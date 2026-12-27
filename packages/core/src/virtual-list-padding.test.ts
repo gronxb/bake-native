@@ -27,7 +27,6 @@ function states(c: any) {
   const layout = createTimelineLayout({ dynamic: true });
   let data = rowsFrom(0, c.count);
   let [above, , below, left] = c.padding;
-  let { viewport } = c.at;
   const show = () => {
     layout.syncConfig({
       data,
@@ -38,7 +37,7 @@ function states(c: any) {
       inverted: c.start === 'inverted',
       alignToEnd: c.alignToEnd === true,
     });
-    layout.setViewport(viewport, above, below);
+    layout.setViewport(c.at.viewport, above, below);
     data.forEach((row, i) => layout.measureRow(i, row.id, row.height));
     return look();
   };
@@ -57,7 +56,6 @@ function states(c: any) {
     else if (step.to !== undefined) layout.onUserScroll(step.to);
     if (step.row !== undefined) layout.scrollToIndex(step.row);
     if (step.padding) [above, , below, left] = step.padding;
-    if (step.height) viewport = step.height - 2 * c.border;
     if (step.heights) data = data.map((row, i) => ({ ...row, height: step.heights[i] ?? row.height }));
     if (step.add) data = [...data, ...rowsFrom(data.length, step.add)];
     got.push(show());
@@ -65,7 +63,7 @@ function states(c: any) {
   return got;
 }
 
-test('the cases are there', () => assert.equal(own.length, 23));
+test('the cases are there', () => assert.equal(own.length, 19));
 
 for (const c of own)
   test(`as Chromium: ${c.name}`, () => {

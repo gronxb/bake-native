@@ -96,7 +96,7 @@ Scroll again and the title moves offscreen with the first contact.
   Put page spacing on a wrapper instead.
 </Callout>
 
-`List` renders a small set of rows near the visible area and reuses them as you scroll. On the web, Tab still goes through the controls in the rows from top to bottom.
+`List` renders a small set of rows near the visible area and reuses them as you scroll. This is called virtualization. On the web, Tab still goes through the controls in the rows from top to bottom.
 
 <Callout type="warn" title="Choose a row height">
   With `itemHeight`, include padding, borders and separators in it, and use a single column with equal-height rows. For [rows with different heights](#close-a-section), use `estimatedItemHeight`.
@@ -151,7 +151,7 @@ A list at its start stays at its start, so new rows push the others away. `List`
 
 ### Go to a row [#go-to-a-row]
 
-The index of `scrollToIndex` counts in the rows that the list shows when you call it. After you add a row, call it in a layout effect. Before that, it goes to the last old row.
+The index of `scrollToIndex` counts in the rows that the list shows when you call it. After you add a row, call it in a layout effect, which runs when the new rows are there.
 
 ```tsx title="Show the newest message"
 const list = useRef<ListHandle>(null);
@@ -163,14 +163,7 @@ useLayoutEffect(() => {
 return <List ref={list} data={messages} {...listProps} />;
 ```
 
-From the next release, the `padding` of a list with its own height scrolls with the rows:
-
-| Call | Where the first row stands |
-| --- | --- |
-| `scrollToOffset({ offset: 0 })` | below the padding |
-| `scrollToIndex({ index: 0 })` | at the edge, with the padding out of view |
-
-In version 0.13.0, the rows ignore the padding. On the web with React, they still do if the list's `style` has a `display`.
+Called in the event that adds the rows, it goes to the last old row.
 
 `scrollToEnd` does nothing in a list without rows. Use `stickyToBottom` when the first rows load later.
 
@@ -295,9 +288,7 @@ Larger `overscan` values can keep more rows in memory.
 
   renderItem: { type: '({ item, index }) => JSX', required: true, description: 'Render a single row using its value and zero-based index.' },
 
-  style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling. From the next release, its padding scrolls with the rows.' },
-
-  onScroll: { type: '({ scrollOffset, contentHeight, viewportHeight, isAtEnd }) => void', description: 'From the next release, contentHeight includes the padding. isAtEnd is true in its last 24 pixels. Needs a style.' },
+  style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling.' },
 
   initialCount: { type: 'number', default: '24', description: 'How many rows the first screen has, before the list knows its size.' },
 
