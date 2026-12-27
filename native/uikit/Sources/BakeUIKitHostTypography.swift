@@ -86,7 +86,7 @@ extension BakeUIKitHost {
     let (font, attrs) = bakeCTFontAttrs(size: CGFloat(fontSize), weight: weight, italic: italic)
     @MainActor func advance(_ ch: String) -> Float {
       let styled = BakeBundleFonts.current.buildAttributedString(
-        text: ch, familiesCSV: familiesCSV, size: CGFloat(fontSize), weight: weight, italic: italic,
+        text: ch, familiesCSV: "", size: CGFloat(fontSize), weight: weight, italic: italic,
         synthesis: 0, fallbackFont: font as CTFont
       )
       let text = styled.map { $0.attributed as CFAttributedString }
@@ -173,7 +173,7 @@ extension BakeUIKitHost {
         // Shape it here too, so a declined styled request does not retry just
         // the first family through NSString.boundingRect.
         return host.measureDefaultFontText(
-          text, fontSize: size, weight: weight, italic: italic != 0,
+          text, fontSize: BakeFontRegistry.defaultFamily == nil ? size : size + 1, weight: weight, italic: italic != 0,
           maxLines: lines, maxW: width, fontVariantNumeric: bits
         )
       }
