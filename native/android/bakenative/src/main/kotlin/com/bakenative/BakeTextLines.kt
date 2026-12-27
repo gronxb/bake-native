@@ -1,11 +1,10 @@
 package com.bakenative
 
+import android.graphics.text.MeasuredText
 import android.graphics.Typeface
-import android.os.Build
 import android.os.LocaleList
 import android.text.TextPaint
 import android.util.LruCache
-import com.bakenative.newer.Text29
 
 /** Host-local LTR runs. Width and height affect fit and placement, never a run's glyphs.
  * Both paints use the same fixed flags and hinting. Color, shader and shadows are draw-only.
@@ -25,10 +24,9 @@ internal class BakeTextLines {
     internal var shapeCount = 0
         private set
 
-    /** The shaped line for [Text29], or null when the paint measures and draws the text: always so on Android 9. */
+    /** Direct platform shaping on the API 34 control. */
     fun line(text: String, paint: TextPaint): Any? {
         BakeBenchCounts.text++
-        if (Build.VERSION.SDK_INT < 29) return null
         if (text.isEmpty() || text.length > 1024) return null
         if (generation != fontGeneration) {
             lines.evictAll()
@@ -39,7 +37,12 @@ internal class BakeTextLines {
         // drawTextRun has an explicit direction. Keep Canvas.drawText's bidi resolution
         // for mixed-direction labels even when their containing box is LTR.
         if (text.canRunFromRightToLeft(0, text.length)) return null
-        val shaped = Text29.shape(text.toCharArray(), paint)
+        @Suppress("DEPRECATION")
+        val shaped = MeasuredText.Builder(text.toCharArray())
+            .setComputeHyphenation(false)
+            .setComputeLayout(true)
+            .appendStyleRun(paint, text.length, false)
+            .build()
         shapeCount++
         lines.put(key, shaped)
         return shaped
