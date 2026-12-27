@@ -286,10 +286,10 @@ void noteKeyDown(void *core, const char *type, const bake_jsi_value *extra) {
 }
 
 // A host counts a sideways offset from the left. JavaScript gets `scrollLeft`, which counts from the start of the content.
-// `pageX` has the offset of the page in it.
+// `pageX` has the offset of the page in it, also when the pointer is over no node.
 void useScrollLeft(jsi::Runtime &rt, void *core, bake_node *node, const char *type, const bake_jsi_value *extra,
                    const jsi::Value &made) {
-  if (!node || !made.isObject()) return;
+  if (!made.isObject()) return;
   const bool scroll = std::strcmp(type, "scroll") == 0;
   // Zero for a page that starts at its left end, and then no field is looked for.
   const double page = scroll ? 0 : bake_jsi_core_scroll_left(core, bake_jsi_core_root(core), 0);
@@ -320,7 +320,7 @@ int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, 
   }
   jsi::Function fn = fnVal.getObject(rt_).getFunction(rt_);
   jsi::Value extraVal = detail::valueToJsi(rt_, extra);
-  useScrollLeft(rt_, doc_.ctx, node, type, extra, extraVal);
+  if (starts_at_the_right_ && *starts_at_the_right_) useScrollLeft(rt_, doc_.ctx, node, type, extra, extraVal);
   jsi::Value res = fn.call(
       rt_,
       jsi::Value(node_event_key(node)),

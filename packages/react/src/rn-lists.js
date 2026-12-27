@@ -130,6 +130,12 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
       if (flow) list.current?.scrollTo({ [axis]: node ? scrollLeftAt(node, offset) : offset, animated });
       else list.current?.scrollToOffset({ offset, animated });
     }
+    // The way from the start of the content to a row with this layout. Its box is the scroll box or the container.
+    function offsetOf(layout) {
+      const node = horizontal && list.current?.getScrollableNode();
+      if (!node || scrollLeftAt(node, 1) > 0) return layout[axis];
+      return node[contentContainerStyle ? 'scrollWidth' : 'clientWidth'] - layout.x - layout.width;
+    }
     return {
       scrollToOffset,
       scrollToLocation({ sectionIndex, itemIndex, animated }) {
@@ -148,7 +154,7 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
             ? widths.totalHeight() - widths.prefixSum(position + 1)
             : widths.prefixSum(position)
           : (inverted ? rows.length - position - 1 : position) * estimatedItemSize;
-        scrollToOffset({ offset: measured ?? estimatedOffset, animated });
+        scrollToOffset({ offset: measured ? offsetOf(measured) : estimatedOffset, animated });
       },
     };
   });
@@ -197,7 +203,7 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
           style: horizontal ? { flexDirection: 'row' } : undefined,
           onLayout: (e) => {
             const layout = e.nativeEvent.layout;
-            measurements.set(id, layout[axis]);
+            measurements.set(id, layout);
             if (widths && layout.width > 0 && widths.setMeasured(index, layout.width + gap)) refresh();
           },
         },

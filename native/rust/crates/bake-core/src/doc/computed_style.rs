@@ -85,6 +85,13 @@ impl DocCore {
                 _ => "static",
             }
             .to_owned(),
+            "flex-direction" => match c.flex_direction {
+                0 => "row",
+                2 => "row-reverse",
+                3 => "column-reverse",
+                _ => "column",
+            }
+            .to_owned(),
             "direction" => if c.inherited.direction == 1 { "rtl" } else { "ltr" }.to_owned(),
             "opacity" => format_num(c.opacity),
             "transform" => {

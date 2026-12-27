@@ -148,6 +148,7 @@ private:
 
   facebook::jsi::Runtime &rt_;
   JsiDocHandle doc_;
+  const bool *const starts_at_the_right_ = bake_jsi_core_starts_at_the_right(doc_.ctx);
   JsiEnv env_;
   bool hydration_taken_ = false;
   bool baked_index_built_ = false;

@@ -1,5 +1,6 @@
 // A right-to-left scroll box starts at its right end, and `scrollLeft` goes from 0 to minus the range (CSSOM View §6).
-import { expect, test } from 'vitest';
+import { expect, test, vi } from 'vitest';
+import { scrollLeftAt } from '../scroll-start.js';
 import { createMockHost } from './mock-host.js';
 import { createSignalSession } from './signal-driver.js';
 
@@ -91,4 +92,24 @@ test.each([
 ] as const)('scrollIntoView in a box %s to a card %s, number %i', (box, card, id, wants) => {
   const is = Object.keys(wants).map((inline) => [inline, wide(box, card)(id, inline)[0]]);
   expect(Object.fromEntries(is)).toEqual(wants);
+});
+
+test('scrollLeftAt goes to the side where the content is, also where only the core can tell', () => {
+  for (const [direction, flexDirection, want] of [
+    ['ltr', 'row', 50],
+    ['rtl', 'row', -50],
+    ['ltr', 'row-reverse', -50],
+    ['rtl', 'row-reverse', 50],
+  ] as const) {
+    const style = { direction, flexDirection };
+    vi.stubGlobal('getComputedStyle', () => style);
+    expect(scrollLeftAt({ id: 7 }, 50)).toBe(want);
+    // A native bundle without an element API of the app.
+    vi.stubGlobal('getComputedStyle', undefined);
+    vi.stubGlobal('__bakeElement', (op: number, id: number, name: keyof typeof style) =>
+      op === 5 && id === 7 ? style[name] : null,
+    );
+    expect(scrollLeftAt({ id: 7 }, 50)).toBe(want);
+    vi.unstubAllGlobals();
+  }
 });

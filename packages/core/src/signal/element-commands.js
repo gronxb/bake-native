@@ -166,6 +166,8 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
         if (arg.inline) inline = arg.inline;
         smooth = arg.behavior === 'smooth';
       }
+      // `inline` names an edge of the element, whose own direction says which one (CSSOM View §6.1).
+      if (this.getComputedStyle(id, 'direction') === 'rtl') inline = { start: 'end', end: 'start' }[inline] ?? inline;
       const parseLen = (val, basis) => {
         if (!val || val === 'auto' || val === 'none') return 0;
         const s = String(val).trim();

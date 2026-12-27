@@ -696,6 +696,12 @@ pub unsafe extern "C" fn bake_jsi_core_note_key_down(ctx: Ctx, shortcut: u8) {
     }
 }
 
+/// Where C++ reads whether `bake_jsi_core_scroll_left` can change a number. The place stays as long as the document.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_starts_at_the_right(ctx: Ctx) -> *const bool {
+    if ctx.is_null() { std::ptr::null() } else { &raw const (*ctx.cast::<DocCore>()).starts_at_the_right }
+}
+
 #[cfg(debug_assertions)]
 thread_local! {
     /// How often C++ asked for `scrollLeft`. An event of what starts at its left end asks nothing.

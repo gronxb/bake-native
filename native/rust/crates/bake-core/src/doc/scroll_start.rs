@@ -17,17 +17,34 @@ impl DocCore {
         }
     }
 
-    /// How far `node` is moved with the content that holds it: that of its parent, or of its containing block.
+    /// The box whose content holds `node`: its parent, or its containing block.
+    unsafe fn holder_of(node: *const Node) -> *const Node {
+        match (*node).computed.position {
+            position @ (POSITION_ABSOLUTE | POSITION_FIXED) => containing_block_of(node, position),
+            _ => (*node).parent,
+        }
+    }
+
+    /// How far `node` is moved with the content that holds it.
     pub(super) unsafe fn shift_of(&self, node: *const Node) -> f64 {
         let position = (*node).computed.position;
-        let holder = match position {
-            POSITION_ABSOLUTE | POSITION_FIXED => containing_block_of(node, position),
-            _ => (*node).parent,
-        };
+        let holder = Self::holder_of(node);
         if holder.is_null() || (*holder).is_root && position == POSITION_FIXED {
             return 0.;
         }
         self.content_shift(holder)
+    }
+
+    /// How much further `node` is moved than its parent. What lies between it and its holder is moved too.
+    pub(super) unsafe fn shift_in_parent(&self, node: *const Node) -> f64 {
+        let holder = Self::holder_of(node);
+        let mut shift = self.shift_of(node);
+        let mut between: *const Node = (*node).parent;
+        while !between.is_null() && between != holder {
+            shift -= self.shift_of(between);
+            between = Self::holder_of(between);
+        }
+        shift
     }
 
     /// `scrollLeft` of a live `node` for an offset `x` of its host: the one place where an offset goes to the app. The other

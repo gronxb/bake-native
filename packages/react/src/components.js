@@ -138,9 +138,8 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
         const node = innerRef.current;
         if (!node || typeof node.scrollTo !== 'function') return;
         const behavior = options?.animated === false ? 'auto' : 'smooth';
-        const width = typeof node.scrollWidth === 'number' ? node.scrollWidth : 1e6;
-        const left = horizontal ? scrollLeftAt(node, width) : 0;
-        const top = horizontal ? 0 : typeof node.scrollHeight === 'number' ? node.scrollHeight : 1e6;
+        const left = horizontal ? scrollLeftAt(node, node.scrollWidth ?? 1e6) : 0;
+        const top = horizontal ? 0 : (node.scrollHeight ?? 1e6);
         node.scrollTo({ left, top, behavior });
       },
       getScrollableNode() {

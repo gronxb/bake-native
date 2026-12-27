@@ -11,9 +11,13 @@ fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
     if new < 0. && old >= 0. || new > 0. && old < 0. {
         return start_of(new);
     }
-    let way = offset - start_of(old);
     let was_inside = (0.0..=old.abs() + pixel).contains(&offset);
-    start_of(new) + if was_inside { way.max(new.min(0.)).min(new.max(0.)) } else { way }
+    if !was_inside && start_of(new) == start_of(old) {
+        return offset;
+    }
+    // When the start moves, the host has to hear of it. No host goes past an end for that, so the overscroll is over.
+    let way = offset - start_of(old);
+    start_of(new) + way.max(new.min(0.)).min(new.max(0.))
 }
 
 impl<H: NativeHostConfig> Doc<H> {
@@ -31,10 +35,14 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             new.1 = (height - self.viewport_h).max(0.);
         }
+        self.starts_at_the_right |= new.0 < 0.;
         let old = std::mem::replace(&mut (*node).scroll_limit, new);
         self.tell_scroll_range(node, (!new_view).then_some(old));
         if new == old {
             return;
+        }
+        if start_of(new.0) != start_of(old.0) {
+            self.note_moved_start();
         }
         let from = ((*node).scroll_x, (*node).scroll_y);
         let pixel = 1.0 / self.dpr;
@@ -133,8 +141,10 @@ mod tests {
             ("less, 50 from the start", 350., -400., -200., 150.),
             ("less than the way", 50., -400., -200., 0.),
             ("everything fits", 50., -400., 0., 0.),
-            ("past the start, as the finger holds it", 430., -400., -600., 630.),
+            ("past the start, which moves", 430., -400., -600., 600.),
             ("past the far end", -30., -400., -600., 170.),
+            ("past the far end, and everything fits", -30., -400., 0., 0.),
+            ("past an end, and the start stays", 230., 200., 100., 230.),
             ("a turn to the right", 100., 400., -400., 400.),
             ("a turn of overscroll", -30., 400., -400., 400.),
             ("a turn of overscroll back", 430., -400., 400., 0.),
