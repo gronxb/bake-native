@@ -209,8 +209,9 @@ prints the commands that bring the real one back. Otherwise a `keyboard:` line n
 - Open every session with `--no-test-ime`. The option does not switch off a test keyboard that is
   already on; closing the session does.
 - The start check does not see a device whose line says `NOT READ`.
-- On a local emulator without a session, the engine's own first open can switch the test keyboard on
-  after the check.
+- The mobile engine keeps the device keyboard during warm-up, relaunches and links. After opening
+  the Android host, the runner reads the keyboard again where it has access to the device's adb
+  server. A `SETUP` failure names the helper if it became active after the start check.
 
 ### iOS keyboard
 
