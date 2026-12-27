@@ -114,7 +114,7 @@ mod tests {
         doc.core.refresh_colors.iter().map(|color| color.node).collect()
     }
 
-    /// The list has the scrollers with a prop and no other node, also when a node comes back.
+    /// The list has the scrollers with a prop and no other node, also after a node is removed.
     #[test]
     fn a_scroller_leaves_the_list_of_colors() {
         let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
@@ -132,13 +132,17 @@ mod tests {
             assert_eq!(listed(&mut doc), [], "both props are gone");
             doc.set_attr(node, ON_REFRESH, Some("true"));
             assert_eq!(listed(&mut doc), [node]);
-            // The node stays alive for whoever holds it, and is put in again.
+            // Whoever holds the node keeps it alive. A write to it and a second insert do nothing.
             (*node).refs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
             doc.remove_node(doc.root, node);
+            doc.set_attr(node, REFRESHING, Some("true"));
+            doc.insert_node(doc.root, node, null_mut());
             assert_eq!(listed(&mut doc), [], "the node is gone");
             doc.host.refresh_colors.clear();
-            doc.insert_node(doc.root, node, null_mut());
-            assert_eq!(listed(&mut doc), [node], "it is back");
+            let next = doc.create_node(Tag::ScrollView);
+            doc.set_attr(next, ON_REFRESH, Some("true"));
+            doc.insert_node(doc.root, next, null_mut());
+            assert_eq!(listed(&mut doc), [next], "another one in its place");
             assert_eq!(doc.host.refresh_colors.len(), 1, "its new view hears the color once");
         }
     }
