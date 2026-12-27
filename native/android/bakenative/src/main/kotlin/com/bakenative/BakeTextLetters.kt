@@ -26,7 +26,7 @@ internal class LetterEnds(val locale: Locale) {
     }
 }
 
-/** A joined word of up to so many characters is looked at letter by letter. The longest words of a language are shorter. */
+/** A joined word of up to so many characters, marks included, is looked at letter by letter. The longest words of a language are shorter. */
 internal const val JOINED_WORD = 32
 
 /** True when the letters on both sides of [at] join, as in an Arabic word. So the one before is drawn narrower than at an end. */
@@ -50,7 +50,8 @@ internal fun joinsAt(text: String, at: Int): Boolean {
 
 /**
  * The end of the longest part of [text], from its first letter on, that [fits]. The first letter stays also when it does not
- * fit, as in Chromium. The answer is the same for every [guess].
+ * fit, as in Chromium. The answer is the same for every [guess]. The exception: inside a joined word of more than
+ * [JOINED_WORD] characters, marks included, it can be a shorter part that fits.
  *
  * A longer part is wider, but not where it ends inside a joined word: with one letter more, the letter before gets its
  * narrower form. So the search first looks only at ends where no letters join. It starts at the one around [guess] and takes
