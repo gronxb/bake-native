@@ -402,6 +402,31 @@ final class EmptyStackBarTests: XCTestCase {
     }
   }
 
+  /// The root under a pushed page leaves the window when the transition ends. The bar is the page's by then.
+  @MainActor
+  func testAPushedPageKeepsItsTintWhenTheRootUnderItLeavesTheWindow() throws {
+    for (optedIn, rootIsDark) in [(true, false), (true, true), (false, true)] {
+      let screen = Screen(stack: false, frame: nil, hostBarHidden: false)
+      defer { screen.end() }
+      let what = "opted in \(optedIn), dark root \(rootIsDark)"
+      screen.window.overrideUserInterfaceStyle = .light
+      let nav = try XCTUnwrap(screen.nav)
+      nav.navigationBar.tintColor = .green
+      screen.root.syncsHostSystemChrome = optedIn
+      if rootIsDark { screen.root.backgroundColor = .black }
+      screen.root.syncSystemBarsToPageBackground()
+      XCTAssertNotNil(screen.root.savedSystemChrome, "SETUP: the root styles the host's screen, \(what)")
+      let before = try rgba(optedIn && rootIsDark ? .white : .green)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), before, "SETUP: \(what)")
+      screen.send("open", "large red", pages: 2)
+      screen.settle(pages: 2) { screen.root.window == nil }
+      XCTAssertNil(screen.root.window, "SETUP: the root is out of the window, \(what)")
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.red), "\(what): the page lost its tint")
+      screen.back(to: 1)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), before, "\(what): the root's page did not get its tint back")
+    }
+  }
+
   @MainActor
   func testTheHostGetsItsTintAndTitlesBackWhenSeveralPagesLeave() throws {
     for (name, jump) in jumps {
