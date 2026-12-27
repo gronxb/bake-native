@@ -37,19 +37,19 @@ Empty rows get an element in this order ([empty-rows.json](list-place/empty-rows
 
 Once an empty row has no slot, a host asks for that attribute. It binds slot 65535, `LIST_ASKS_FOR_ITEMS` in the generated schema, so `initialCount` must be lower.
 
-It asks again after JavaScript took over a baked first screen, and ends that when the list has no empty row any more. In between, JavaScript compares the items of each new `data`.
+It asks again after JavaScript took over a baked first screen, and ends that when the list has no empty row. In between, JavaScript compares the items of each new `data`.
 
-A list that never had an empty row never has the attribute.
+On native, a row with a height on the screen gets a slot before an empty one.
 
-On native, a row with a height on the screen always gets a slot before an empty one.
+A row on the screen, or a run near it, can lack a slot. Then the host binds new slots to these rows, the last one first.
 
-A row on the screen, or a run near it, can lack a slot. Then the host binds slots that are not there yet to these rows, the last slot first.
+The slot pool makes that many and a quarter more, never fewer again.
 
-The slot pool makes that many and a quarter more, and never fewer again.
+The host asks for a need once, only when every row with a slot has its height. So 10,000 rows of height 0 get no slot each: the 24 slots look at them in turn.
 
-The host asks for one need once, and only when every row with a slot has its height. So 10,000 rows of height 0 get no slot each: the 24 slots look at them in turn.
+The slots are bounded: a row with a height on the screen and a run near it need one each. The quarter comes on top, and `initialCount` is the least. On macOS and Windows, two rows past each edge count.
 
-So the slots are bounded: a row with a height on the screen and a run near it need one each. The quarter comes on top, and `initialCount` is the least. On macOS and Windows, two more rows past each edge count too.
+A row not measured yet counts by `estimatedItemHeight`. An estimate of 10 for rows of 100 gives too many slots, and they stay.
 
 iOS and Android count the runs near the screen only when a run is inside it or a row is marked.
 
