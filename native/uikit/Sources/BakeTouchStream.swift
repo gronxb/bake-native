@@ -32,17 +32,26 @@ final class BakeTouchStream {
   /// Milliseconds since the start of the device, as `UITouch.timestamp`. Replaceable for tests.
   var clock: @MainActor () -> UInt64 = { UInt64(ProcessInfo.processInfo.systemUptime * 1000) }
   var waits: Bool { wake != nil }
+  /// A finger is down in this root, on its page or in one of its presentations.
+  private(set) var touching = false
 
   func down(at point: CGPoint, surface: BakeNativeRootView.PressSurface, facts: Facts, place: BakePointerPlace?) {
+    touching = true
     self.place = place
     self.facts = facts
     downMs = clock()
     run(surface.rawValue, at: point, now: downMs)
   }
 
-  func lift(at point: CGPoint) { run(Step.lift, at: point, now: clock()) }
+  func lift(at point: CGPoint) {
+    touching = false
+    run(Step.lift, at: point, now: clock())
+  }
 
-  func cancel() { run(Step.cancel, at: .zero, now: clock()) }
+  func cancel() {
+    touching = false
+    run(Step.cancel, at: .zero, now: clock())
+  }
 
   func wakeUp() { run(Step.wake, at: .zero, now: clock()) }
 
@@ -50,6 +59,7 @@ final class BakeTouchStream {
   func close() {
     wake?.invalidate()
     wake = nil
+    touching = false
     place = nil
   }
 

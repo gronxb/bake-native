@@ -157,7 +157,7 @@ impl DocCore {
                 if let Some(pos) = existing_pos {
                     let ptr = (*parent).children.remove(pos);
                     self.retired_pseudos.push(ptr);
-                    self.page_background_changed(page_background::Change::Generated);
+                    self.page_box_changed(ptr, page_background::Change::Generated);
                     true
                 } else {
                     false

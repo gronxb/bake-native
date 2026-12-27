@@ -552,3 +552,48 @@ fn other_words_change_the_size_of_a_text_that_its_flex_box_shrinks() {
         }
     }
 }
+
+/// In a column the shrunk size takes only the height of the lines from the text. So a price as high as the one before it
+/// moves nothing, and one with another number of lines moves all three.
+#[test]
+fn a_shrunk_text_in_a_column_runs_a_layout_only_for_another_height() {
+    unsafe {
+        for scale in [1., 1.5, 2.625, 3.] {
+            for line in ["", "line-height: 17.3px; "] {
+                let page = |words: &str| {
+                    let mut doc = mock_doc();
+                    doc.dpr = scale;
+                    let root = doc.root;
+                    let scroll = node(&mut doc, root, Tag::ScrollView, "overflow: scroll; width: 300px; height: 800px; flex-shrink: 0");
+                    let row = node(&mut doc, scroll, Tag::View, "flex-shrink: 0; width: 100px; height: 64px");
+                    let text = node(&mut doc, row, Tag::Text, &format!("width: 60px; height: 90px; font-size: 15px; {line}"));
+                    let chart = node(&mut doc, row, Tag::View, "width: 96px; height: 32px");
+                    let last = node(&mut doc, row, Tag::Text, &format!("width: 60px; height: 22px; font-size: 15px; {line}"));
+                    doc.set_text(text, words);
+                    doc.set_text(last, "$1.00");
+                    doc.commit(300., 900.);
+                    (doc, [text, chart, last])
+                };
+                let places = |doc: &Doc, nodes: [*mut Node; 3]| {
+                    nodes.map(|n| {
+                        let frame = doc.node_rect(n);
+                        [frame.y, frame.w, frame.h]
+                    })
+                };
+                let (mut doc, nodes) = page("$100");
+                let mut lines = 1;
+                for (words, now) in [("$101", 1), ("$1", 1), ("one two three four five", 5), ("one two three four sixx", 5), ("$102", 1), ("$103", 1)] {
+                    let runs = doc.layout_runs;
+                    doc.set_text(nodes[0], words);
+                    doc.commit(300., 900.);
+                    let (new, new_nodes) = page(words);
+                    let case = format!("scale {scale}, {line:?}, {words:?}");
+                    assert!(places(&new, new_nodes)[0][2] < 90., "SETUP: shrunk, {case}");
+                    assert_eq!(places(&doc, nodes), places(&new, new_nodes), "{case}");
+                    assert_eq!(doc.layout_runs - runs, u64::from(now != lines), "{case}");
+                    lines = now;
+                }
+            }
+        }
+    }
+}

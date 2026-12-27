@@ -2,9 +2,8 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { defaultClientConditions } from 'vite';
 import { describe, onTestFinished, test } from 'vitest';
-import { NATIVE_EXPORT_CONDITION } from '../src/native-build.ts';
+import { NATIVE_MAIN_FIELDS, NATIVE_RESOLVE_CONDITIONS } from '../src/native-build.ts';
 import { createViteTools } from '../src/runtime.ts';
 import { buildWorkerBundle, createWorkerBuildConfig } from '../src/worker-build.ts';
 
@@ -49,7 +48,7 @@ describe('createWorkerBuildConfig', () => {
       stem: 'calc-worker',
       define: {},
     });
-    assert.deepEqual(nativeCfg.resolve?.conditions, [NATIVE_EXPORT_CONDITION, ...defaultClientConditions]);
+    assert.deepEqual(nativeCfg.resolve?.conditions, [...NATIVE_RESOLVE_CONDITIONS]);
 
     const iosCfg = createWorkerBuildConfig({
       root: '/app',
@@ -58,7 +57,8 @@ describe('createWorkerBuildConfig', () => {
       target: 'ios',
       define: {},
     });
-    assert.deepEqual(iosCfg.resolve?.conditions, [NATIVE_EXPORT_CONDITION, ...defaultClientConditions]);
+    assert.deepEqual(iosCfg.resolve?.conditions, [...NATIVE_RESOLVE_CONDITIONS]);
+    assert.deepEqual(iosCfg.resolve?.mainFields, [...NATIVE_MAIN_FIELDS]);
 
     const webCfg = createWorkerBuildConfig({
       root: '/app',
