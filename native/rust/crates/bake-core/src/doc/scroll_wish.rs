@@ -51,7 +51,7 @@ impl DocCore {
     /// Whether `node` takes a scroll that the app asks for (CSSOM View §6.1): it has a box, and that box scrolls. The
     /// styles have to be settled. A view with `overflow: auto` or `scroll` counts as a scroll view here. One with
     /// `hidden` does not, although a browser scrolls it for a call.
-    unsafe fn takes_scroll(&self, node: *mut Node) -> bool {
+    unsafe fn takes_scroll(&self, node: *const Node) -> bool {
         (*node).is_root
             || Self::has_box(node) && !(matches!((*node).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT) || (*node).holds_scroll())
     }
@@ -67,17 +67,47 @@ impl DocCore {
         true
     }
 
+    /// Whether `node` has a box, for a read before the commit. `None` while its styles or those of what is around it wait
+    /// too: they can give or take the box, and turn the direction.
+    unsafe fn settled_box(node: *const Node) -> Option<bool> {
+        const STYLES: u16 = DIRTY_STYLE | DIRTY_INHERIT | DIRTY_RESTYLE_SUBTREE;
+        let (mut up, mut has_box) = (node, Some(true));
+        loop {
+            let n = &*up;
+            if n.dirty & STYLES != 0 {
+                // What is hidden further down stays hidden, unless the change reaches it. A hidden box itself keeps the
+                // marks from before it was hidden.
+                if has_box != Some(false) || n.dirty & DIRTY_RESTYLE_SUBTREE != 0 {
+                    has_box = None;
+                }
+            } else if !n.is_root && n.computed.display == DISPLAY_NONE {
+                has_box = Some(false);
+            }
+            if n.is_root {
+                return has_box;
+            }
+            if n.parent.is_null() {
+                return Some(false);
+            }
+            up = n.parent;
+        }
+    }
+
     /// `scrollLeft` and `scrollTop` of a live `node` (CSSOM View §6), zero when it has no box or does not scroll. A scroll
     /// that waits for the commit counts already. It is never before the start, but its far end is not known yet.
+    /// While styles wait too, nobody knows the side of the start, and the app reads the `scrollLeft` that it asked for.
     pub unsafe fn scroll_offset(&self, node: *const Node) -> (f32, f32) {
         let waits = self.scroll_wishes.iter().find(|wish| std::ptr::eq(wish.node, node));
         if let Some(ScrollWish { to: Target::Offset { x, y, .. }, .. }) = waits {
-            let end = (*node).scroll_limit.0;
-            // Without a range, or before the first layout, nobody knows the side of the start.
-            let x = if end == 0. || !end.is_finite() { *x } else if end < 0. { x.min(0.) } else { x.max(0.) };
-            return (x, y.max(0.));
+            if Self::settled_box(node).is_none() {
+                return (*x, y.max(0.));
+            }
+            if self.takes_scroll(node) {
+                return (if self.starts_right(node) { x.min(0.) } else { x.max(0.) }, y.max(0.));
+            }
         }
-        if !Self::has_box(node) || !((*node).is_root || (*node).is_scroll_container()) {
+        // The way up last: most elements that are read do not scroll.
+        if !((*node).is_root || (*node).is_scroll_container()) || !Self::has_box(node) {
             return (0., 0.);
         }
         (self.scroll_left(node, (*node).scroll_x), (*node).scroll_y)

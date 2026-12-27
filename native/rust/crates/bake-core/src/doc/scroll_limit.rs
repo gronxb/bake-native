@@ -25,7 +25,7 @@ impl<H: NativeHostConfig> Doc<H> {
     /// of this commit.
     pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, new_view: bool) {
         let (_, mut new) = self.node_scroll_metrics(node);
-        new.0 = self.scroll_left_end(node);
+        new.0 = self.scroll_left_end(node, new.0);
         if (*node).is_root {
             // The hosts scroll the page by this height.
             let height = self.content_height();

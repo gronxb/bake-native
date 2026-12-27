@@ -531,9 +531,9 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_scroll_state(ctx: Ctx, node: *mut Node, out: *mut f32) {
     let Some(doc) = core_owner(ctx, node) else { return };
-    let ((w, h), _) = doc.node_scroll_metrics(node);
+    let ((w, h), (range, _)) = doc.node_scroll_metrics(node);
     let (left, top) = doc.scroll_offset(node);
-    out.cast::<[f32; 5]>().write([w, h, left, top, doc.scroll_left_end(node)]);
+    out.cast::<[f32; 5]>().write([w, h, left, top, doc.scroll_left_end(node, range)]);
 }
 
 #[unsafe(no_mangle)]

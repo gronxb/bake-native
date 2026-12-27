@@ -291,14 +291,21 @@ void useScrollLeft(jsi::Runtime &rt, void *core, bake_node *node, const char *ty
                    const jsi::Value &made) {
   if (!made.isObject()) return;
   const bool scroll = std::strcmp(type, "scroll") == 0;
-  // Zero for a page that starts at its left end, and then no field is looked for.
-  const double page = scroll ? 0 : bake_jsi_core_scroll_left(core, bake_jsi_core_root(core), 0);
-  if (!scroll && page == 0) return;
   const char *key = scroll ? "x" : "pageX";
   const bake_jsi_value *x = field(extra, key);
   if (!x || x->kind != BAKE_JSI_NUMBER) return;
-  const double left = scroll ? bake_jsi_core_scroll_left(core, node, x->number) : x->number + page;
-  if (left != x->number) made.getObject(rt).setProperty(rt, key, left);
+  double client = 0;
+  if (!scroll) {
+    const bake_jsi_value *in_window = field(extra, "clientX");
+    if (!in_window || in_window->kind != BAKE_JSI_NUMBER) return;
+    client = in_window->number;
+  }
+  // The offset of this event, not the one that the core has: a host rounds the start of the content to its pixels.
+  const double offset = x->number - client;
+  bake_node *scroller = scroll ? node : bake_jsi_core_root(core);
+  const double left = bake_jsi_core_scroll_left(core, scroller, offset);
+  // The core counts in single precision. What starts at its left end keeps the number of the host.
+  if (left != static_cast<double>(static_cast<float>(offset))) made.getObject(rt).setProperty(rt, key, client + left);
 }
 
 } // namespace

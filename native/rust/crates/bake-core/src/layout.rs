@@ -156,14 +156,14 @@ impl TaffyLayout {
             .unwrap_or(((0.0, 0.0), (0.0, 0.0)))
     }
 
-    /// How far the content of a box that is scrolled from its right end reaches past its left edge, in device pixels:
-    /// zero for a box that is scrolled from its left end. Taffy does not say it of a page, whose `overflow` is
-    /// `visible`, so the caller does with `rtl_page`.
-    pub(crate) fn overflow_before(&self, id: LayoutNodeId, rtl_page: bool) -> f64 {
-        self.tree.layout(id).map_or(0., |l| {
-            let content = l.scrollable_overflow_rect;
-            if rtl_page || content.is_reversed().x { (-content.left()).max(0.).into() } else { 0. }
-        })
+    /// Whether a box is scrolled from its right end. Never true for a box with `overflow: visible`.
+    pub(crate) fn starts_right(&self, id: LayoutNodeId) -> bool {
+        self.tree.layout(id).is_ok_and(|l| l.scrollable_overflow_rect.is_reversed().x)
+    }
+
+    /// How far the content of a box that is scrolled from its right end reaches past its left edge, in device pixels.
+    pub(crate) fn overflow_before(&self, id: LayoutNodeId) -> f64 {
+        self.tree.layout(id).map_or(0., |l| (-l.scrollable_overflow_rect.left()).max(0.).into())
     }
 
     pub fn scrollable_size(&self, id: LayoutNodeId) -> (f32, f32) {
