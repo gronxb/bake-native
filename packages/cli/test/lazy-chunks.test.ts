@@ -1119,3 +1119,41 @@ ${component(
     assert.ok(replacement.postTapTexts.includes('Photo 7'));
   },
 );
+
+test.each([
+  ['as the last option', "lazy: () => import('./About')", 'export default function About()', true],
+  [
+    'that picks a named export',
+    "bake: false, lazy: () => import('./About').then((m) => ({ default: m.About }))",
+    'export function About()',
+    false,
+  ],
+])('a route with `lazy` %s builds and opens', { timeout: 60_000 }, (_, options, about, baked) => {
+  const { manifest, distDir } = buildProject({
+    'package.json': JSON.stringify({
+      name: 'lazy-route',
+      type: 'module',
+      dependencies: { '@bake-native/react': '*', '@bake-native/react-router': '*', '@bake-native/screens': '*', react: '*' },
+    }),
+    'src/App.tsx': `import { createRouter, route, RouterProvider, useRouter } from '@bake-native/react-router';
+function Home() {
+  const router = useRouter();
+  return <view onClick={() => router.replace('/about')}><text>Open about</text></view>;
+}
+const router = createRouter([route('/', { component: Home }), route('/about', { ${options} })]);
+export default function App() { return <RouterProvider router={router} />; }
+`,
+    'src/About.tsx': `${about} { return <text>About ready</text>; }
+`,
+  }, false);
+  const chunk = manifest.chunks?.find((path: string) => path.startsWith('chunks/About-'));
+  assert.ok(chunk, 'About must be a separate native chunk');
+  assert.equal(Boolean(manifest.screens?.['/about']?.file), baked);
+  if (!existsSync(headlessBin)) return;
+  const p = spawnSync(headlessBin, ['--bundle', join(distDir, 'app.hbc'), '--tap-text', 'Open about'], { encoding: 'utf8' });
+  assert.equal(p.status, 0, p.stderr);
+  const opened = JSON.parse(p.stdout);
+  assert.equal(opened.tapHandled, true);
+  assert.ok(opened.chunksLoaded.includes(chunk));
+  assert.ok(opened.postTapTexts.includes('About ready'), `got ${JSON.stringify(opened.postTapTexts)}`);
+});
