@@ -219,15 +219,11 @@ impl DocCore {
             let f = n.applied.frame.unwrap_or_default();
             let vw = f.w.max(0.0);
             let vh = f.h.max(0.0);
-            let (padding, border) = crate::node::list_edges(n);
+            let (_, border) = crate::node::list_edges(n);
             let (across, down) = (border[1] + border[3], border[0] + border[2]);
             let (cw, ch) = n.list_content_extent.unwrap_or_else(|| {
-                let total = n.computed.list_item_count as f32 * n.computed.list_item_height.max(0.0);
-                if n.computed.list_horizontal {
-                    ((total + padding[1] + padding[3] + across).max(vw), vh)
-                } else {
-                    (vw, (total + padding[0] + padding[2] + down).max(vh))
-                }
+                let content = crate::node::list_estimate(n);
+                if n.computed.list_horizontal { (content.max(vw), vh) } else { (vw, content.max(vh)) }
             });
             let sw = cw.max(vw);
             let sh = ch.max(vh);

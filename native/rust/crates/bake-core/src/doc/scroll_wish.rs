@@ -130,13 +130,11 @@ impl DocCore {
     unsafe fn within_new_range(&self, node: *mut Node, x: f32, y: f32) -> (f32, f32) {
         let mut to = self.within_scroll_range(node, x, y);
         if (*node).effective_view_kind() == VIEW_KIND_LIST {
-            let list = &(*node).computed;
-            let rows = list.list_item_count as f32 * list.list_item_height.max(0.);
-            let port = (*node).applied.frame.unwrap_or_default();
-            if list.list_horizontal {
-                to.0 = to.0.max(x.min(rows - port.w));
+            let (content, port) = (crate::node::list_estimate(&*node), (*node).applied.frame.unwrap_or_default());
+            if (*node).computed.list_horizontal {
+                to.0 = to.0.max(x.min(content - port.w));
             } else {
-                to.1 = to.1.max(y.min(rows - port.h));
+                to.1 = to.1.max(y.min(content - port.h));
             }
         }
         to

@@ -593,6 +593,15 @@ pub fn list_edges(list: &Node) -> ([f32; 4], [f32; 4]) {
     list.applied.list_config.map_or(([0.0; 4], [0.0; 4]), |cfg| (cfg.padding, cfg.border))
 }
 
+/// How long the content of a list is along its axis, before its host has said it: its rows with the height that the app
+/// gave, and the padding and the border around them.
+pub fn list_estimate(list: &Node) -> f32 {
+    let (padding, border) = list_edges(list);
+    let (start, end) = if list.computed.list_horizontal { (3, 1) } else { (0, 2) };
+    let rows = list.computed.list_item_count as f32 * list.computed.list_item_height.max(0.0);
+    rows + padding[start] + padding[end] + border[start] + border[end]
+}
+
 /// Where a virtualized `<List>`'s slot sits, from the outer corner of the list at offset 0: either the exact
 /// content-space origin reported by the host recycler (for dynamic heights, bottom alignment, or inverted lists),
 /// or its row times the row height (down, or across a horizontal list), inside the border and the padding. The
