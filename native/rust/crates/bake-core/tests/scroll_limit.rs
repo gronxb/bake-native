@@ -457,6 +457,6 @@ fn a_box_that_is_hidden_during_its_overscroll_comes_back_at_the_end_of_it() {
                 if (*scroll).scroll_y != want { wrong.push((from, hides_parent, (*scroll).scroll_y)) }
             }
         }
-        assert_eq!(wrong, [], "from, whether the parent was hidden, and where it stands");
+        assert!(wrong.is_empty(), "from, whether the parent was hidden, and where it stands: {wrong:?}");
     }
 }
