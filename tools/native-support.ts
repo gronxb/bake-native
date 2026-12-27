@@ -420,7 +420,7 @@ export function supportMarkdown(css) {
         [
           'getComputedStyle(element)',
           [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ') +
-            '. A property the build refuses reads as its initial value',
+            '. On native targets, a property the build refuses, such as `containerType`, reads as an empty string',
         ],
       ],
     ),
