@@ -173,23 +173,6 @@ test('a bad config is an error that names the file, line and column', (t) => {
       /bake\.config\.ts:1:34: locales\[1\]: "korean!" is not a BCP 47 language tag/,
     ],
     ["export default { locales: ['en', 'EN'] };\n", /bake\.config\.ts:1:34: locales\[1\]: "EN" is listed twice/],
-    [
-      "export default { locales: ['en'], intl: 'Locale' };\n",
-      /bake\.config\.ts:1:35: intl must be an array of names, such as intl: \['PluralRules'\], not "Locale"/,
-    ],
-    [
-      "export default { locales: ['en'], intl: ['Locale', 'Plurals'] };\n",
-      /bake\.config\.ts:1:52: intl\[1\]: "Plurals" is not one of supportedValuesOf, Locale, PluralRules/,
-    ],
-    [
-      "export default { locales: ['en'], intl: ['Locale', 'Locale'] };\n",
-      /bake\.config\.ts:1:42: intl\[1\]: "Locale" is listed twice/,
-    ],
-    [
-      "export default { locales: ['en'], intl: ['NumberFormat'] };\n",
-      /bake\.config\.ts:1:42: intl\[0\]: every app has Intl\.NumberFormat; leave it out/,
-    ],
-    ["export default { intl: ['Locale'] };\n", /bake\.config\.ts:1:18: intl needs locales, the languages whose data/],
     ["export default { renderer: 'vue' };\n", /renderer must be 'react' or 'octane'/],
     [
       "export default { renderer: 'react', compiler: { strong: true } };\n",

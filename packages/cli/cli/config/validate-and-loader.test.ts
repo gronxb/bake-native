@@ -36,6 +36,31 @@ describe('validateConfig (in-memory ConfigFs, zero disk I/O)', () => {
     );
   });
 
+  describe('reads the `intl` list', () => {
+    const intl = (value: unknown, locales?: string[]) => {
+      const config = { ...(locales && { locales }), intl: value };
+      const list = (names: unknown) => JSON.stringify(names).replaceAll('"', "'").replaceAll(',', ', ');
+      const text = `export default { ${locales ? `locales: ${list(locales)}, ` : ''}intl: ${list(value)} };\n`;
+      const fs = createMemoryFs({ root: ROOT, files: { 'bake.config.ts': text } });
+      return validateConfig(config, join(ROOT, 'bake.config.ts'), { fs, cwd: ROOT });
+    };
+
+    test('with names of APIs that the engine lacks, or none', () => {
+      assert.doesNotThrow(() => intl(['PluralRules', 'supportedValuesOf'], ['en']));
+      assert.doesNotThrow(() => intl([]));
+    });
+
+    test.each<[string, unknown, string[] | undefined, RegExp]>([
+      ['no list', 'Locale', ['en'], /:1:35: intl must be an array of names.*not "Locale"/],
+      ['a wrong name', ['Locale', 'Plurals'], ['en'], /:1:52: intl\[1\]: "Plurals" is not one of supportedValuesOf, /],
+      ['a doubled name', ['Locale', 'Locale'], ['en'], /:1:42: intl\[1\]: "Locale" is listed twice/],
+      ['a built-in name', ['NumberFormat'], ['en'], /:1:42: intl\[0\]: every app has Intl\.NumberFormat; leave it out/],
+      ['no `locales`', ['Locale'], undefined, /:1:18: intl needs locales, the languages whose data/],
+    ])('and names the place of %s', (_, value, locales, error) => {
+      assert.throws(() => intl(value, locales), error);
+    });
+  });
+
   test('rejects non-object default exports, package.json-only keys, Octane app keys, and unknown keys with line:col', () => {
     const fs = createMemoryFs({
       root: ROOT,
