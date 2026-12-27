@@ -71,7 +71,7 @@ enum BakeHostText {
       else if let area = view as? BakeTextArea { area.applyTextStyle(meta) }
       else if let label = (view as? BakeControlContainer)?.authorLabel ?? view as? BakeText {
         if buffer.count == 1 {
-          let runsOutBelow = runs.runs_out_below != 0
+          let runsOutBelow = false
           let changed = label.runsOutBelow != runsOutBelow
           label.runsOutBelow = runsOutBelow
           label.applyText(BakeHostPayloads.string(run.text_ptr, run.text_len), meta: meta)
