@@ -578,3 +578,25 @@ fn zero_hop_vtable_equivalence_oracle() {
         assert!(direct_host.direct_gpu_calls >= 2);
     }
 }
+
+/// A table with one of the three calls missing, or two in each other's place, must not pass as the direct host.
+#[test]
+fn a_wrong_refresh_call_in_the_table_is_seen() {
+    let run = |spoil: fn(&mut crate::c_vtable::CHostVTable)| {
+        let mut host = MockHostConfig::new();
+        let root = std::ptr::without_provenance_mut(host.root_view().0);
+        host.with_c_vtable(|table| {
+            spoil(table);
+            run_scripted_sequence(table, root)
+        });
+        host
+    };
+    let mut direct = MockHostConfig::new();
+    let root = direct.root_view();
+    run_scripted_sequence(&mut direct, root);
+    assert_eq!(direct, run(|_| {}), "SETUP: the right table");
+    assert_ne!(direct, run(|table| table.set_refresh_color = None));
+    assert_ne!(direct, run(|table| table.set_on_refresh = None));
+    assert_ne!(direct, run(|table| table.set_refreshing = None));
+    assert_ne!(direct, run(|table| std::mem::swap(&mut table.set_on_refresh, &mut table.set_refreshing)));
+}

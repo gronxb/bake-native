@@ -102,3 +102,44 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bake_host::MockHostConfig;
+    use std::ptr::null_mut;
+
+    unsafe fn listed(doc: &mut Doc<MockHostConfig>) -> Vec<*mut Node> {
+        doc.commit(320., 640.);
+        doc.core.refresh_colors.iter().map(|color| color.node).collect()
+    }
+
+    /// The list has the scrollers with a prop and no other node, also when a node comes back.
+    #[test]
+    fn a_scroller_leaves_the_list_of_colors() {
+        let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+        unsafe {
+            let node = doc.create_node(Tag::ScrollView);
+            doc.insert_node(doc.root, node, null_mut());
+            assert_eq!(listed(&mut doc), []);
+            assert_eq!(doc.core.refresh_colors.capacity(), 0, "no scroller with a prop: nothing is allocated");
+            doc.set_attr(node, REFRESHING, Some("true"));
+            doc.set_attr(node, ON_REFRESH, Some("true"));
+            assert_eq!(listed(&mut doc), [node]);
+            doc.set_attr(node, REFRESHING, None);
+            assert_eq!(listed(&mut doc), [node], "one prop is left");
+            doc.set_attr(node, ON_REFRESH, None);
+            assert_eq!(listed(&mut doc), [], "both props are gone");
+            doc.set_attr(node, ON_REFRESH, Some("true"));
+            assert_eq!(listed(&mut doc), [node]);
+            // The node stays alive for whoever holds it, and is put in again.
+            (*node).refs.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            doc.remove_node(doc.root, node);
+            assert_eq!(listed(&mut doc), [], "the node is gone");
+            doc.host.refresh_colors.clear();
+            doc.insert_node(doc.root, node, null_mut());
+            assert_eq!(listed(&mut doc), [node], "it is back");
+            assert_eq!(doc.host.refresh_colors.len(), 1, "its new view hears the color once");
+        }
+    }
+}
