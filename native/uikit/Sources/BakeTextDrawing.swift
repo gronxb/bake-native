@@ -130,42 +130,45 @@ extension BakeText {
         forceOverlay: padding.forceOverlay
       )
     }
-    var contentHeight = bounds.height - contentInsets.top - contentInsets.bottom
-    var insetBelow = contentInsets.bottom
-    // How far the lines go below the box. Letters, shadow and underline of the last line stick out from there.
-    var below: CGFloat = 0
-    if runsOutBelow, lineH > 0 {
-      let lines = countLines(meta: meta, font: f, width: availW, lineHeight: lineH, scale: scale)
-      contentHeight = max(contentHeight, CGFloat(Double(lines) * lineH))
+    /// The room for lines that are `contentHeight` high together, and for the underline of the last one.
+    func room(contentHeight: CGFloat) -> BakeTextOverflowPadding {
       let free = bounds.height - contentInsets.top - contentHeight
-      insetBelow = max(0, free)
-      // Half a point is a box that rounding to device pixels made lower than its lines.
-      below = free < -0.5 ? ceil(-free) : 0
+      // How far the lines go below the box. Letters, shadow and underline of the last line stick out from there. Half a
+      // point is a box that rounding to device pixels made lower than its lines.
+      let below = free < -0.5 ? ceil(-free) : 0
+      let rows = BakeTextLayoutLogic.rowOverflow(
+        firstBaseline: firstBaselineY, ascent: ascent, descent: descent, lineHeight: lineH,
+        contentHeight: contentHeight, height: bounds.height + below
+      )
+      let letters = BakeTextOverflowPadding(
+        left: padding.left, top: max(padding.top, rows.top),
+        right: padding.right, bottom: below + max(padding.bottom, rows.bottom),
+        forceOverlay: padding.forceOverlay
+      )
+      guard let underline else { return letters }
+      let topEdge = underline.top - 1
+      // Every line of the text has its underline this far below its baseline.
+      let extraBelowBaseline = underline.bottom - firstBaselineY + 1
+      // Less than nothing when the line is so low that its baseline is below it.
+      let lineClearance = min(CGFloat(descent), CGFloat(lineH) - (firstBaselineY - contentInsets.top))
+      let clearance = lineClearance + max(0, free)
+      return BakeTextOverflowPadding(
+        left: letters.left,
+        top: topEdge < 0 ? max(letters.top, ceil(-topEdge)) : letters.top,
+        right: letters.right,
+        bottom: extraBelowBaseline > clearance
+          ? max(letters.bottom, below + ceil(extraBelowBaseline - clearance)) : letters.bottom,
+        forceOverlay: letters.forceOverlay
+      )
     }
-    let rows = BakeTextLayoutLogic.rowOverflow(
-      firstBaseline: firstBaselineY, ascent: ascent, descent: descent, lineHeight: lineH,
-      contentHeight: contentHeight, height: bounds.height + below
-    )
-    padding = BakeTextOverflowPadding(
-      left: padding.left, top: max(padding.top, rows.top),
-      right: padding.right, bottom: below + max(padding.bottom, rows.bottom),
-      forceOverlay: padding.forceOverlay
-    )
-    guard let underline else { return padding }
-    let topEdge = underline.top - 1
-    // Every line of the text has its underline this far below its baseline.
-    let extraBelowBaseline = underline.bottom - firstBaselineY + 1
-    // Less than nothing when the line is so low that its baseline is below it.
-    let lineClearance = min(CGFloat(descent), CGFloat(lineH) - (firstBaselineY - contentInsets.top))
-    let clearance = lineClearance + insetBelow
-    return BakeTextOverflowPadding(
-      left: padding.left,
-      top: topEdge < 0 ? max(padding.top, ceil(-topEdge)) : padding.top,
-      right: padding.right,
-      bottom: extraBelowBaseline > clearance
-        ? max(padding.bottom, below + ceil(extraBelowBaseline - clearance)) : padding.bottom,
-      forceOverlay: padding.forceOverlay
-    )
+    // As if the lines fill the box: this needs no count, and most texts need no room then.
+    let box = bounds.height - contentInsets.top - contentInsets.bottom
+    let filled = room(contentHeight: box)
+    guard lineH > 0, runsOutBelow || filled.bottom > padding.bottom else { return filled }
+    let lines = countLines(meta: meta, font: f, width: availW, lineHeight: lineH, scale: scale)
+    let counted = CGFloat(Double(lines) * lineH)
+    // Only the core says that lines go below the box.
+    return room(contentHeight: runsOutBelow ? counted : min(counted, box))
   }
 
   /// How many lines `drawCoreText` draws, but no more than a view can show.
