@@ -388,31 +388,40 @@ fn an_image_stays_in_a_box_that_clips_or_moves_it() {
             ("display:block", CLIP),
             ("display:block", ""),
         ] {
-            let mut doc = page(&format!(".wide {{ width:40px; height:20px }} .box {{ {place}; {rest} }}"));
-            let root = doc.root;
-            let line = put(&mut doc, root, Tag::Text, "line");
-            let words = text(&mut doc, line, "A");
-            let around = put(&mut doc, line, Tag::Text, "box");
-            let span = put(&mut doc, around, Tag::Text, "");
-            let icon = image(&mut doc, span, "wide", "");
-            commit(&mut doc);
-            let [x, y, ..] = in_line(icon, line);
-            let moved = if rest == MOVE { 50. } else { 0. };
-            if doc.hit_test(x + moved + 4., y + 4.) != icon {
-                wrong.push(format!("{place}; {rest}: no touch on the part that is drawn, image at {x}, {y}"));
-            }
-            let outside = match rest {
-                CLIP => Some(30.),
-                MOVE => Some(4.),
-                _ => None,
-            };
-            // The words are a block of their own beside such a box, as wide as the line.
-            if outside.is_some_and(|outside| ![line, words].contains(&doc.hit_test(x + outside, y + 4.))) {
-                wrong.push(format!("{place}; {rest}: a touch on the part that is not drawn"));
-            }
-            let holder = doc.host.views.get(&id(around)).map(|v| v.children.clone());
-            if view(&doc, line).kind != HostNodeKind::View || holder != Some(vec![id(icon)]) {
-                wrong.push(format!("{place}; {rest}: the box has no view with the image"));
+            // The box is a child of the line, or it is in a span of the line.
+            for deep in [false, true] {
+                let at = format!("{place}; {rest}, deep: {deep}");
+                let mut doc = page(&format!(".wide {{ width:40px; height:20px }} .box {{ {place}; {rest} }}"));
+                let root = doc.root;
+                let line = put(&mut doc, root, Tag::Text, "line");
+                let words = text(&mut doc, line, "A");
+                let mut beside = vec![line, words];
+                let holder = if deep { put(&mut doc, line, Tag::Text, "") } else { line };
+                if deep {
+                    beside.extend([holder, text(&mut doc, holder, "B ")]);
+                }
+                let around = put(&mut doc, holder, Tag::Text, "box");
+                let span = put(&mut doc, around, Tag::Text, "");
+                let icon = image(&mut doc, span, "wide", "");
+                commit(&mut doc);
+                let [x, y, ..] = in_line(icon, line);
+                let moved = if rest == MOVE { 50. } else { 0. };
+                if doc.hit_test(x + moved + 4., y + 4.) != icon {
+                    wrong.push(format!("{at}: no touch on the part that is drawn, image at {x}, {y}"));
+                }
+                let outside = match rest {
+                    CLIP => Some(30.),
+                    MOVE => Some(4.),
+                    _ => None,
+                };
+                // The words are a block of their own beside such a box, as wide as the line.
+                if outside.is_some_and(|outside| !beside.contains(&doc.hit_test(x + outside, y + 4.))) {
+                    wrong.push(format!("{at}: a touch on the part that is not drawn"));
+                }
+                let holder = doc.host.views.get(&id(around)).map(|v| v.children.clone());
+                if view(&doc, line).kind != HostNodeKind::View || holder != Some(vec![id(icon)]) {
+                    wrong.push(format!("{at}: the box has no view with the image"));
+                }
             }
         }
     }
@@ -448,11 +457,13 @@ unsafe fn screen(doc: &MockDoc, nodes: &[*mut Node]) -> Vec<String> {
 }
 
 /// A chip with an image goes between the line and a view of its own as its style changes. Each time the screen is the one
-/// of a first render with that style.
+/// of a first render with that style, also when the chip is in a span of the line. The image has a new direct opacity each
+/// time, written before the commit that changes the chip.
 #[test]
 fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
+    const OPACITIES: [f32; 3] = [0.5, 1., 0.7];
     const STYLES: [&str; 6] = ["", "clip", "", "moved", "placed", "block"];
-    unsafe fn render(style: &str) -> (Box<MockDoc>, Vec<*mut Node>) {
+    unsafe fn render(style: &str, deep: bool) -> (Box<MockDoc>, Vec<*mut Node>) {
         let mut doc = page(
             ".chip { display:inline-block; padding:2px 6px } .wide { width:40px; height:20px }
              .clip { width:30px; overflow:hidden } .moved { transform:translateX(50px) }
@@ -461,28 +472,47 @@ fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
         let root = doc.root;
         let line = put(&mut doc, root, Tag::Text, "line");
         let before = text(&mut doc, line, "A ");
-        let chip = put(&mut doc, line, Tag::Text, &format!("chip {style}"));
+        let holder = if deep { put(&mut doc, line, Tag::Text, "") } else { line };
+        let beside = if deep { text(&mut doc, holder, "C ") } else { before };
+        let chip = put(&mut doc, holder, Tag::Text, &format!("chip {style}"));
         let icon = image(&mut doc, chip, "wide", "Visa");
         let label = text(&mut doc, chip, "x");
         let after = text(&mut doc, line, " B");
         commit(&mut doc);
-        (doc, vec![line, chip, icon, before, label, after])
+        (doc, vec![line, chip, icon, before, label, after, holder, beside])
+    }
+    /// A direct write. A real view has one opacity for it and for the one of a commit.
+    unsafe fn write(doc: &mut MockDoc, icon: *mut Node, opacity: f32) {
+        doc.set_opacity_direct(icon, opacity);
+        let shown = doc.host.views.get_mut(&id(icon)).unwrap();
+        if let Some(direct) = shown.opacity_direct.take() {
+            shown.visual.as_mut().unwrap().opacity = direct;
+        }
     }
     unsafe {
-        // A limit: Chromium has the clipped chip in the line. Here it is a box beside the words, as before.
-        for (style, kind) in [("", HostNodeKind::Text), ("clip", HostNodeKind::View)] {
-            let (fresh, own) = render(style);
-            assert_eq!(view(&fresh, own[0]).kind, kind, "{style:?}");
-        }
-        let (mut doc, nodes) = render(STYLES[0]);
-        for (step, style) in STYLES.into_iter().chain(STYLES.into_iter().rev()).enumerate() {
-            doc.set_class_list(nodes[1], &format!("chip {style}"));
-            commit(&mut doc);
-            let (fresh, own) = render(style);
-            assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "step {step}: {style:?}");
-            assert_eq!(commit(&mut doc), [], "step {step}: {style:?}");
-            let live = doc.host.views_created - doc.host.views_released;
-            assert!(live as usize <= nodes.len(), "step {step}: {live} views for {} nodes", nodes.len());
+        for deep in [false, true] {
+            // A limit: Chromium has the clipped chip in the line. Here it is a box beside the words, as before.
+            for (style, kind) in [("", HostNodeKind::Text), ("clip", HostNodeKind::View)] {
+                let (fresh, own) = render(style, deep);
+                assert_eq!(view(&fresh, own[0]).kind, kind, "{style:?}, deep: {deep}");
+            }
+            let (mut doc, nodes) = render(STYLES[0], deep);
+            let texts_and_image = if deep { nodes.len() } else { nodes.len() - 2 };
+            for (step, style) in STYLES.into_iter().chain(STYLES.into_iter().rev()).enumerate() {
+                let what = format!("step {step}: {style:?}, deep: {deep}");
+                let opacity = OPACITIES[step % OPACITIES.len()];
+                write(&mut doc, nodes[2], opacity);
+                doc.set_class_list(nodes[1], &format!("chip {style}"));
+                commit(&mut doc);
+                let (mut fresh, own) = render(style, deep);
+                write(&mut fresh, own[2], opacity);
+                commit(&mut fresh);
+                assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "{what}");
+                assert_eq!(view(&doc, nodes[2]).visual.as_ref().unwrap().opacity, opacity, "{what}");
+                assert_eq!(commit(&mut doc), [], "{what}");
+                let live = doc.host.views_created - doc.host.views_released;
+                assert!(live as usize <= texts_and_image, "{what}: {live} views for {texts_and_image} nodes");
+            }
         }
     }
 }
