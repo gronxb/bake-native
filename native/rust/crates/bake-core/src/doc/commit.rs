@@ -116,22 +116,6 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             self.layout_state.finish(w, h);
 
-            // An RTL root whose content overflows to the left (negative x in Taffy) shifts its
-            // document coordinates right by `left_overflow` and advances `root.scroll_x` by the
-            // same delta so the viewport stays pinned to the right end (matching Chromium).
-            let new_rtl_shift = if (*root).computed.inherited.direction == 1 {
-                self.layout.rtl_left_overflow((*root).layout_id)
-            } else {
-                0.0
-            };
-            let shift_delta = new_rtl_shift - self.root_rtl_shift;
-            let mut sync_root_rtl_scroll = false;
-            if shift_delta.abs() > 1e-4 {
-                self.root_rtl_shift = new_rtl_shift;
-                (*root).scroll_x = ((*root).scroll_x + shift_delta).max(0.0);
-                sync_root_rtl_scroll = true;
-            }
-
             // 4. Walk tree to apply frames, visuals, transforms, text, custom views, controls,
             //    sticky constraints, a11y, background images, handlers, and bottom-up attachments.
             self.apply_tree(
@@ -142,13 +126,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
-            // Sync root RTL scroll offset *after* `apply_tree` so native scroll hosts (Android
-            // `BakeScroll`, iOS `UIScrollView`) already have the updated `content_size` and do not
-            // clamp `scroll_x` down to 0.
-            if sync_root_rtl_scroll && !(*root).view.is_null() {
-                self.host.set_scroll_to(H::view_from_raw((*root).view), (*root).scroll_x, (*root).scroll_y, false);
-            }
-            // Also after `apply_tree`: the views have their new heights.
+            // After `apply_tree`: the views have their new heights.
             if let Some(field) = field {
                 self.keep_in_view(field);
             }

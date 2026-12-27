@@ -2,18 +2,26 @@
 //! Only a layout that changes this limit can move it, and only an offset that was inside before. One that
 //! was outside belongs to the overscroll of the host, which ends it by itself.
 use super::*;
+use crate::node::start_of;
 
-/// The offset after the limit of one axis went from `old` to `new`. A host rounds its offset to device
-/// pixels, so up to `pixel` past the old limit still counts as its end.
+/// The offset after the limit of one axis went from `old` to `new`, see `Node::scroll_limit`. The way from the start of
+/// the content stays. A host rounds its offset to device pixels, so up to `pixel` past the old end still counts as it.
 fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
-    if (0.0..=old + pixel).contains(&offset) { offset.min(new) } else { offset }
+    // The other end is the start now, and a finger that held the content past an end does not hold it there.
+    if new < 0. && old >= 0. || new > 0. && old < 0. {
+        return start_of(new);
+    }
+    let way = offset - start_of(old);
+    let was_inside = (0.0..=old.abs() + pixel).contains(&offset);
+    start_of(new) + if was_inside { way.max(new.min(0.)).min(new.max(0.)) } else { way }
 }
 
 impl<H: NativeHostConfig> Doc<H> {
     /// Call when the children of the scroll view have the boxes of the layout that ran. `new_view`: its host view is one
     /// of this commit.
     pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, new_view: bool) {
-        let (_, mut new) = self.layout.scroll_metrics((*node).layout_id);
+        let (_, mut new) = self.node_scroll_metrics(node);
+        new.0 = self.scroll_left_end(node);
         if (*node).is_root {
             // The hosts scroll the page by this height.
             let height = self.content_height();
@@ -22,10 +30,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.host.set_page_height(H::view_from_raw((*node).view), height);
             }
             new.1 = (height - self.viewport_h).max(0.);
-            // A right-to-left page overflows to the left. The layout does not count that as a range.
-            if (*node).computed.inherited.direction == 1 {
-                new.0 = self.root_rtl_shift;
-            }
         }
         let old = std::mem::replace(&mut (*node).scroll_limit, new);
         self.tell_scroll_range(node, (!new_view).then_some(old));
@@ -44,11 +48,11 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Tells the host the range of a scroll view inside the page, unless it is as many device pixels as `known`.
     pub(super) unsafe fn tell_scroll_range(&mut self, node: *mut Node, known: Option<(f32, f32)>) {
         let range = (*node).scroll_limit;
-        let pixels = |(x, y): (f32, f32)| ((x * self.dpr).round(), (y * self.dpr).round());
+        let pixels = |(x, y): (f32, f32)| ((x.abs() * self.dpr).round(), (y * self.dpr).round());
         // Before its first layout nobody knows the range.
         let changed = range.1.is_finite() && known.is_none_or(|known| pixels(known) != pixels(range));
         if changed && !(*node).is_root && !(*node).view.is_null() {
-            self.host.set_scroll_range(H::view_from_raw((*node).view), range.0, range.1);
+            self.host.set_scroll_range(H::view_from_raw((*node).view), range.0.abs(), range.1);
         }
     }
 
@@ -101,6 +105,32 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Content that starts at its right end. An offset is counted from the left, so it moves with the start.
+    #[test]
+    fn the_way_from_the_right_end_stays() {
+        for (what, offset, old, new, want) in [
+            ("the first layout", 0., f32::INFINITY, -400., 400.),
+            ("no overflow, then some", 0., 0., -400., 400.),
+            ("growth at the start", 400., -400., -600., 600.),
+            ("growth 50 from the start", 350., -400., -600., 550.),
+            ("growth at the far end", 0., -400., -600., 200.),
+            ("less, 50 from the start", 350., -400., -200., 150.),
+            ("less than the way", 50., -400., -200., 0.),
+            ("everything fits", 50., -400., 0., 0.),
+            ("past the start, as the finger holds it", 430., -400., -600., 630.),
+            ("past the far end", -30., -400., -600., 170.),
+            ("a turn to the right", 100., 400., -400., 400.),
+            ("a turn of overscroll", -30., 400., -400., 400.),
+            ("a turn of overscroll back", 430., -400., 400., 0.),
+            ("overscroll without a range, then some", -30., 0., -400., 400.),
+            ("a turn to the left", 100., -400., 400., 0.),
+        ] {
+            assert_eq!(limited(offset, old, new, 1.), want, "{what}");
+        }
+        // 133.4 is a pixel of the host, and 133.33 the start.
+        assert_eq!(limited(133.4, -133.33, -200., 0.5), 200.);
     }
 
     #[test]

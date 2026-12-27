@@ -2856,7 +2856,8 @@ fn rtl_root_shifts_left_overflow_and_starts_scrolled_to_right_edge() {
         doc.commit(400.0, 800.0);
 
         // 1000px RTL row in a 400px viewport overflows 600px to the left.
-        assert!((doc.root_rtl_shift - 600.0).abs() < 0.5, "shift={}", doc.root_rtl_shift);
+        let range = doc.node_scroll_metrics(doc.root).1.0;
+        assert!((range - 600.0).abs() < 0.5, "range={range}");
         assert!(((*doc.root).scroll_x - 600.0).abs() < 0.5, "scroll_x={}", (*doc.root).scroll_x);
         let app_f = (*app).applied.frame.unwrap();
         assert!((app_f.x - 600.0).abs() < 0.5, "app.x={}", app_f.x);

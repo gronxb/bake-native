@@ -9,7 +9,7 @@ import {
   useReducer,
   useRef,
 } from 'react';
-import { createHeightIndex, inSourceOrder } from '@bake-native/core/host';
+import { createHeightIndex, inSourceOrder, scrollLeftAt } from '@bake-native/core/host';
 import { List } from './list.js';
 import { ScrollView } from './components.js';
 import { View } from './primitives.js';
@@ -120,13 +120,14 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
     if (flow && inverted) list.current?.scrollToEnd({ animated: false });
     if (horizontal) {
       const node = list.current?.getScrollableNode();
-      viewport.current = { offset: node?.scrollLeft ?? 0, width: node?.clientWidth ?? 0 };
+      viewport.current = { offset: Math.abs(node?.scrollLeft ?? 0), width: node?.clientWidth ?? 0 };
       if (viewport.current.width) refresh();
     }
   }, [flow, inverted, horizontal]);
   useImperativeHandle(ref, () => {
     function scrollToOffset({ offset, animated }) {
-      if (flow) list.current?.scrollTo({ [axis]: offset, animated });
+      const node = horizontal && list.current?.getScrollableNode();
+      if (flow) list.current?.scrollTo({ [axis]: node ? scrollLeftAt(node, offset) : offset, animated });
       else list.current?.scrollToOffset({ offset, animated });
     }
     return {
@@ -170,7 +171,8 @@ export const SectionList = /* @__PURE__ */ forwardRef(function SectionList(props
     const ne = event.nativeEvent;
     const node = event.currentTarget ?? list.current?.getScrollableNode();
     const metrics = {
-      scrollOffset: ne?.contentOffset?.[axis] ?? node?.[horizontal ? 'scrollLeft' : 'scrollTop'] ?? 0,
+      // The way from the start, also in a right-to-left list.
+      scrollOffset: Math.abs(ne?.contentOffset?.[axis] ?? node?.[horizontal ? 'scrollLeft' : 'scrollTop'] ?? 0),
       contentHeight: ne?.contentSize?.[size] || node?.[horizontal ? 'scrollWidth' : 'scrollHeight'] || 0,
       viewportHeight: ne?.layoutMeasurement?.[size] || node?.[horizontal ? 'clientWidth' : 'clientHeight'] || 0,
     };

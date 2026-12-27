@@ -518,8 +518,8 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
             [f.x, f.y, f.w, f.h]
         }
         1 => {
-            let ((w, h), (mx, my)) = doc.node_scroll_metrics(node);
-            [mx, my, w, h]
+            let ((w, h), (_, my)) = doc.node_scroll_metrics(node);
+            [doc.scroll_left_end(node), my, w, h]
         }
         2 => {
             let f = doc.node_layout_frame(node);
@@ -694,6 +694,12 @@ pub unsafe extern "C" fn bake_jsi_core_note_key_down(ctx: Ctx, shortcut: u8) {
     if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
         doc.note_key_down(shortcut != 0);
     }
+}
+
+/// `scrollLeft` for an offset that a host reports.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_scroll_left(ctx: Ctx, node: *mut Node, x: f64) -> f64 {
+    core_owner(ctx, node).map_or(x, |doc| f64::from(doc.scroll_left(node, x as f32)))
 }
 
 unsafe extern "C" fn bind_keyboard<H: NativeHostConfig>(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {

@@ -1,0 +1,43 @@
+//! Where the content of a scroll container starts (CSS Overflow 3 §3.3). In a right-to-left one that is its right end, and
+//! the content that does not fit lies left of the box. A native scroll view has no place there: its offsets count from
+//! 0 at the left. So the content is moved right by its overflow, and the box starts at that offset. `limit_scroll` keeps
+//! the way from the start when the content changes. Only the app sees `scrollLeft`, from 0 to minus the range.
+use super::*;
+
+impl DocCore {
+    /// How far the content of `container` is moved right, in device pixels, by the layout that ran last. Zero for what
+    /// does not scroll, and for a List: its rows have their places from the host.
+    pub(super) unsafe fn content_shift(&self, container: *const Node) -> f64 {
+        let n = &*container;
+        let rtl_page = n.is_root && n.computed.inherited.direction == 1;
+        // Each box that a layout places asks this of its container, so the usual answer comes first.
+        let before = self.layout.overflow_before(n.layout_id, rtl_page);
+        if before == 0. || rtl_page || !n.is_root && n.effective_view_kind() == VIEW_KIND_SCROLL { before } else { 0. }
+    }
+
+    /// How far `node` is moved with the content that holds it: that of its parent, or of its containing block.
+    pub(super) unsafe fn shift_of(&self, node: *const Node, is_top_layer: bool) -> f64 {
+        let position = (*node).computed.position;
+        let holder = match position {
+            _ if is_top_layer => return 0.,
+            POSITION_ABSOLUTE | POSITION_FIXED => containing_block_of(node, position),
+            _ => (*node).parent,
+        };
+        if holder.is_null() || (*holder).is_root && position == POSITION_FIXED {
+            return 0.;
+        }
+        self.content_shift(holder)
+    }
+
+    /// `scrollLeft` of a live `node` for an offset `x` of its host: the one place where an offset goes to the app. The other
+    /// way is `scroll_to`.
+    pub unsafe fn scroll_left(&self, node: *const Node, x: f32) -> f32 {
+        (*node).scroll_left_of(x, 1. / self.dpr)
+    }
+
+    /// `scrollLeft` at the end of the content of a live `node`.
+    pub unsafe fn scroll_left_end(&self, node: *const Node) -> f32 {
+        let (_, (range, _)) = self.node_scroll_metrics(node);
+        if self.content_shift(node) > 0. { -range } else { range }
+    }
+}

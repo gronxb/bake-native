@@ -160,14 +160,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 raw.w = width;
             }
             let mut offset = offset_in_parent(node, from_block, self.page_offset_of(node, is_top_layer), is_top_layer, grid);
-            if !(*node).parent.is_null()
-                && (*(*node).parent).is_root
-                && (*node).computed.position != POSITION_FIXED
-                && !is_top_layer
-                && self.root_rtl_shift > 0.0
-            {
-                offset.0 += f64::from(grid.device(self.root_rtl_shift));
-            }
+            offset.0 += self.shift_of(node, is_top_layer);
             let rel = Frame { x: grid.exact(offset.0) as f32, y: grid.exact(offset.1) as f32, ..raw };
             // A row of a List counts from its own corner, so the place of the parent cannot lead to the page.
             // A top layer needs no parent: its containing block is the page or the window.
@@ -582,7 +575,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let (child_scroll_origin, child_parent_in_scroll) =
             if (*node).is_root {
                 let mut page = self.layout.page_frame(PlacedFrom::Flow, (self.viewport_w, self.viewport_h));
-                page.x += self.root_rtl_shift;
+                page.x += self.layout.grid().exact(self.content_shift(node)) as f32;
                 ((0.0, 0.0), page)
             } else if matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
                 let (content_w, content_h) = self.layout.scrollable_size((*node).layout_id);

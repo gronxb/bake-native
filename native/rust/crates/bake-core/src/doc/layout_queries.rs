@@ -30,7 +30,7 @@ impl DocCore {
         let pos = (*node).computed.position;
         let origin_of = |doc: &Self, c: *mut Node| {
             let r = doc.layout_viewport_rect(c);
-            let scroll = (*c).shown_scroll();
+            let scroll = (*c).shown_from_start();
             (r.x - scroll.0, r.y - scroll.1)
         };
         let (ox, oy) = if pos == POSITION_FIXED && !has_fixed_cb_ancestor(node) {
@@ -170,7 +170,7 @@ impl DocCore {
                     self.layout_viewport_rect(c)
                 };
                 let s = &(*c).computed;
-                let scroll = (*c).shown_scroll();
+                let scroll = (*c).shown_from_start();
                 Frame {
                     x: r.x + s.border_width_left - scroll.0,
                     y: r.y + s.border_width_top - scroll.1,

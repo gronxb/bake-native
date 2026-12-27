@@ -41,6 +41,7 @@ typedef struct JsiDocHandle {
 void bake_jsi_core_check_entry(void *);
 #endif
 void bake_jsi_core_note_key_down(void *, uint8_t shortcut);
+double bake_jsi_core_scroll_left(void *, bake_node *, double x);
 void bake_jsi_core_observe_keyboard(void *, uint8_t, uint8_t);
 uint8_t bake_jsi_core_read_keyboard(void *, double out[7]);
 void bake_jsi_core_init_viewport(void *, float, float);

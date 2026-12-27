@@ -466,6 +466,8 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         jsi::Object o(rt);
         o.setProperty(rt, "width", static_cast<double>(f[2]));
         o.setProperty(rt, "height", static_cast<double>(f[3]));
+        // The far end of `scrollLeft`, only when the content starts at its right end.
+        if (f[0] < 0) o.setProperty(rt, "left", static_cast<double>(f[0]));
         return o;
       });
 

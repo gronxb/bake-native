@@ -207,6 +207,8 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
           const ao = this.getScrollOffset(anc.id);
           const maxY = Math.max(0, as.height - ar.height);
           const maxX = Math.max(0, as.width - ar.width);
+          // The far end of `scrollLeft` when the content starts at its right end, from the core.
+          const minX = as.left ?? 0;
           const pt = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-top'), ar.height);
           const pb = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-bottom'), ar.height);
           const pl = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-left'), ar.width);
@@ -214,7 +216,7 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
           const dy = canY && maxY > 0 ? alignAxis(tTop, tBottom, ar.y + pt, ar.y + ar.height - pb, block) : 0;
           const dx = canX && maxX > 0 ? alignAxis(tLeft, tRight, ar.x + pl, ar.x + ar.width - pr, inline) : 0;
           const nextY = Math.max(0, Math.min(maxY, ao.y + dy));
-          const nextX = Math.max(0, Math.min(maxX, ao.x + dx));
+          const nextX = Math.max(minX, Math.min(minX < 0 ? 0 : maxX, ao.x + dx));
           const appliedDy = nextY - ao.y;
           const appliedDx = nextX - ao.x;
           if (appliedDy !== 0 || appliedDx !== 0) {

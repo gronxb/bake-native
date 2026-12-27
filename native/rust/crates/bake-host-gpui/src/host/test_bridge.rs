@@ -390,9 +390,8 @@ impl BakeDesktopHost {
                 let (mut x, mut y, w, h) = abs_doc_rect(node);
                 if y + h > vh || y < 0.0 {
                     let desired = (y - vh * 0.4).max(0.0);
-                    unsafe {
-                        self.set_live_scroll(self.doc.root, 0.0, desired);
-                    }
+                    let root = self.doc.root;
+                    unsafe { self.set_live_scroll(root, (*root).scroll_x, desired) };
                     self.commit_current();
                     let Some(node) = self.live_node(id) else { return Ok(()) };
                     let rect = abs_doc_rect(node);

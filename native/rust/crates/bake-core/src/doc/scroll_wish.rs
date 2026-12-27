@@ -64,7 +64,7 @@ impl DocCore {
         } else {
             return (x, y);
         };
-        (x.max(0.).min(max.0), y.max(0.).min(max.1))
+        (x.max(0.).min(max.0.abs()), y.max(0.).min(max.1))
     }
 
     /// The host of a list reports its content after the commit that changes the rows. Until then the rows count with
@@ -91,7 +91,8 @@ pub(super) unsafe fn visit_list(list: *mut Node) {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// A scroll that the app asks for. Returns whether it waits for the next commit, which the caller has to run.
+    /// A scroll that the app asks for, to a `scrollLeft` and a `scrollTop`. Returns whether it waits for the next
+    /// commit, which the caller has to run.
     ///
     /// # Safety
     /// A non-null node must be live and owned by this document.
@@ -100,7 +101,7 @@ impl<H: NativeHostConfig> Doc<H> {
             return false;
         }
         if !self.layout_dirty() && (*self.root).dirty == 0 && self.scroll_wishes.is_empty() {
-            self.scroll_now(node, x, y, animated);
+            self.scroll_now(node, (*node).offset_of(x), y, animated);
             return false;
         }
         if let Some(Target::Row) = self.wish(node, Target::Offset { x, y, animated }) {
@@ -110,7 +111,7 @@ impl<H: NativeHostConfig> Doc<H> {
         true
     }
 
-    /// Scrolls to an offset within the content that the last layout made.
+    /// Scrolls to an offset of the host within the content that the last layout made.
     pub(super) unsafe fn scroll_now(&mut self, node: *mut Node, x: f32, y: f32, animated: bool) {
         if node.is_null() || (*node).removed || !self.takes_scroll(node) {
             return;
@@ -133,7 +134,8 @@ impl<H: NativeHostConfig> Doc<H> {
             if !self.takes_scroll(node) {
                 continue;
             }
-            let (x, y) = self.within_new_range(node, x, y);
+            // Only now the start of the content is known.
+            let (x, y) = self.within_new_range(node, (*node).offset_of(x), y);
             if (x, y) == ((*node).scroll_x, (*node).scroll_y) {
                 continue;
             }

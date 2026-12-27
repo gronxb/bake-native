@@ -348,6 +348,8 @@ export declare function createListSlotPool(
   scrollCommand(index: number, animated?: boolean): string;
   dispose(): void;
 };
+/** The `scrollLeft` that lies `distance` from the start of the content: below 0 in a right-to-left box. */
+export declare function scrollLeftAt(node: unknown, distance: number): number;
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
 export declare function createMeasureRounds(list: {

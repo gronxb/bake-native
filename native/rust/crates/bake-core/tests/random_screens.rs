@@ -169,7 +169,6 @@ impl Screen {
             let mut range = self.doc.node_scroll_metrics(node).1;
             if item == 0 {
                 range.1 = (self.doc.host.page_heights.last().copied().unwrap_or(0.) - page.window.1).max(0.);
-                if page.settings.2 { range.0 = self.doc.root_rtl_shift }
             } else if !shown.contains(&id) || self.doc.host.views[&id].kind != HostNodeKind::ScrollView {
                 continue;
             }

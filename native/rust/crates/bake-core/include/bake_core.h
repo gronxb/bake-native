@@ -412,6 +412,7 @@ void     bake_node_set_list_slot_layout(bake_node *node, int32_t row, float x, f
 void     bake_node_set_list_content_size(bake_node *node, float width, float height);
 /* The BAKE_LIST_FLAG_* bitmask configured on a <List> node. */
 uint32_t bake_node_list_flags(const bake_node *node);
+/* A scroll of the app: x is `scrollLeft`, from 0 at the start of the content (below 0 when that is its right end). */
 void     bake_node_scroll_to(bake_node *node, float x, float y, uint8_t animated);
 void     bake_node_focus(bake_node *node, uint8_t visible);
 void     bake_node_blur(bake_node *node);

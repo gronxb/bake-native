@@ -285,6 +285,17 @@ void noteKeyDown(void *core, const char *type, const bake_jsi_value *extra) {
   bake_jsi_core_note_key_down(core, shortcut ? 1 : 0);
 }
 
+// A host counts a sideways offset from the left. JavaScript gets `scrollLeft`, which counts from the start of the content.
+void useScrollLeft(jsi::Runtime &rt, void *core, bake_node *node, const char *type, const bake_jsi_value *extra,
+                   const jsi::Value &made) {
+  if (!node || std::strcmp(type, "scroll") != 0) return;
+  const bake_jsi_value *x = field(extra, "x");
+  if (!x || x->kind != BAKE_JSI_NUMBER) return;
+  const double left = bake_jsi_core_scroll_left(core, node, x->number);
+  // A box that starts at its left end has the same number.
+  if (left != x->number && made.isObject()) made.getObject(rt).setProperty(rt, "x", left);
+}
+
 } // namespace
 
 int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra) {
@@ -304,6 +315,7 @@ int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, 
   }
   jsi::Function fn = fnVal.getObject(rt_).getFunction(rt_);
   jsi::Value extraVal = detail::valueToJsi(rt_, extra);
+  useScrollLeft(rt_, doc_.ctx, node, type, extra, extraVal);
   jsi::Value res = fn.call(
       rt_,
       jsi::Value(node_event_key(node)),

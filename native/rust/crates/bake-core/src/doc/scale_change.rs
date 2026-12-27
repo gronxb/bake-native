@@ -16,7 +16,7 @@ impl DocCore {
                 n.applied.visual = None;
             }
             n.scroll_limit = (
-                accepted(n.scroll_x, n.scroll_limit.0, pixel),
+                accepted(n.scroll_x, n.scroll_limit.0.abs(), pixel).copysign(n.scroll_limit.0),
                 accepted(n.scroll_y, n.scroll_limit.1, pixel),
             );
             nodes.extend(n.children.iter().copied().filter(|child| !child.is_null()));

@@ -150,7 +150,8 @@ pub struct Node {
     pub relational_key: Option<u64>,
     pub scroll_x: f32,
     pub scroll_y: f32,
-    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside.
+    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside. The first number
+    /// is below zero when the content starts at its right end: it is `scrollLeft` at the other end.
     pub(crate) scroll_limit: (f32, f32),
     /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
     pub list_slot_binding: ListSlotBinding,
@@ -450,7 +451,12 @@ impl Node {
     /// `overflow` changes. Its native view is not made anew then.
     fn is_hidden_scroller(&self) -> bool {
         let held = || self.applied.handlers.is_some_and(|mask| mask & crate::style_keys::HOST_SCROLL_HELD != 0);
-        self.hides_overflow() && ((self.scroll_x, self.scroll_y) != (0.0, 0.0) || held())
+        self.hides_overflow() && (self.is_scrolled() || held())
+    }
+
+    /// Whether it stands somewhere else than at the start of its content.
+    fn is_scrolled(&self) -> bool {
+        (self.scroll_x, self.scroll_y) != (start_of(self.scroll_limit.0), 0.0)
     }
 
     /// `overflow` other than `visible` and `clip`, which is no scroll container (CSS Overflow 3 §3.1). `computed` has
@@ -471,9 +477,36 @@ impl Node {
         if kept == (0.0, 0.0) || self.is_root || self.is_scroll_container() { kept } else { (0.0, 0.0) }
     }
 
-    fn is_scroll_container(&self) -> bool {
-        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) || self.hides_overflow()
+    /// `shown_scroll` from the start of the content.
+    pub(crate) fn shown_from_start(&self) -> (f32, f32) {
+        if self.is_root || self.is_scroll_container() {
+            (self.scroll_x - start_of(self.scroll_limit.0), self.scroll_y)
+        } else {
+            (0., 0.)
+        }
     }
+
+    /// `scrollLeft` for an offset `x` of the host (CSSOM View §6): zero at the start of the content, and below zero from
+    /// there on when that is its right end. A host rounds the start to a device pixel, which is no way from it.
+    pub fn scroll_left_of(&self, x: f32, pixel: f32) -> f32 {
+        let start = start_of(self.scroll_limit.0);
+        let way = x - start;
+        if start > 0. && way.abs() <= pixel / 2. { 0. } else { way }
+    }
+
+    /// The offset of the host for a `scrollLeft`.
+    pub(crate) fn offset_of(&self, scroll_left: f32) -> f32 {
+        scroll_left + start_of(self.scroll_limit.0)
+    }
+
+    fn is_scroll_container(&self) -> bool {
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) || self.hides_overflow() && self.is_scrolled()
+    }
+}
+
+/// The offset of the start of the content for its end `limit`, see `Node::scroll_limit`.
+pub(crate) fn start_of(limit: f32) -> f32 {
+    (-limit).max(0.)
 }
 
 /// Mark `node` with `bits` and bubble `DIRTY_SUBTREE` up to root.
