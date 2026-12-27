@@ -685,7 +685,7 @@ fn a_box_with_an_empty_clip_path_hides_its_image() {
 unsafe fn entering(class: &str, frames: &str) -> (Box<MockDoc>, Vec<*mut Node>) {
     let mut doc = page(&format!(
         "@keyframes enter {{ {frames} }} .chip {{ display:inline-block; width:40px; height:24px }} .clip {{ overflow:hidden }}
-         .enter {{ animation:enter 1000ms linear }} .red {{ color:#ff0000 }} .kept {{ transform:translateX(0px) }}
+         .enter {{ animation:enter 1000ms linear }} .late {{ animation-delay:200ms }} .filled {{ animation-fill-mode:backwards }} .red {{ color:#ff0000 }} .kept {{ transform:translateX(0px) }}
          .faded {{ opacity:0.25 }} .moved {{ transform:translateX(50px) }}"
     ));
     let root = doc.root;
@@ -698,7 +698,8 @@ unsafe fn entering(class: &str, frames: &str) -> (Box<MockDoc>, Vec<*mut Node>) 
 }
 
 /// A chip with an animation has a view as long as its style names it. So the first frame is there with the commit, before
-/// the first tick, and nothing jumps when the animation ends. A limit: Chromium has the chip in the line.
+/// the first tick, and nothing jumps when the animation ends. During a delay it is the style without the animation, or the
+/// first frame with `animation-fill-mode: backwards`. A limit: Chromium has the chip in the line.
 #[test]
 fn a_box_with_an_animation_shows_its_image_as_in_the_first_frame() {
     const FRAMES: [(&str, &str); 2] = [
@@ -713,32 +714,41 @@ fn a_box_with_an_animation_shows_its_image_as_in_the_first_frame() {
                 screen(&doc, &nodes)
             };
             let (first, last) = (shown(still), shown("chip kept"));
-            // Clipped before, in the line before, and new with the animation.
-            for class in ["chip clip", "chip", "chip enter"] {
+            // Clipped before, in the line before, and new with the animation. Then the same with a delay.
+            for (class, enter) in [
+                ("chip clip", "chip enter"),
+                ("chip", "chip enter"),
+                ("chip enter", "chip enter"),
+                ("chip", "chip enter late"),
+                ("chip enter late", "chip enter late"),
+                ("chip", "chip enter late filled"),
+            ] {
+                let waits = enter == "chip enter late";
+                let first = if waits { &last } else { &first };
                 let (mut doc, nodes) = entering(class, frames);
-                doc.set_class_list(nodes[1], "chip enter");
+                doc.set_class_list(nodes[1], enter);
                 commit(&mut doc);
                 let mut check = |doc: &MockDoc, when: &str, expected: &[String]| {
                     let now = screen(doc, &nodes);
                     if now != expected {
-                        wrong.push(format!("{still:?}, {class:?}, {when}:\n  {now:?}\n  {expected:?}"));
+                        wrong.push(format!("{still:?}, {class:?} to {enter:?}, {when}:\n  {now:?}\n  {expected:?}"));
                     }
                 };
-                check(&doc, "before the first tick", &first);
+                check(&doc, "before the first tick", first);
                 let before = doc.host.calls.len();
                 doc.tick_motion_and_flush(1000.);
-                check(&doc, "at the first tick", &first);
+                check(&doc, "at the first tick", first);
                 // Another style halfway changes nothing of it.
                 doc.tick_motion_and_flush(1500.);
-                doc.set_class_list(nodes[1], "chip enter red");
+                doc.set_class_list(nodes[1], &format!("{enter} red"));
                 commit(&mut doc);
-                doc.tick_motion_and_flush(2100.);
+                doc.tick_motion_and_flush(2300.);
                 commit(&mut doc);
                 check(&doc, "after its end", &last);
                 let goes = |c: &&HostCall| matches!(c, HostCall::CreateView { .. } | HostCall::RemoveChild { .. });
                 let gone = doc.host.calls[before..].iter().filter(goes).count();
                 if gone != 0 {
-                    wrong.push(format!("{still:?}, {class:?}: {gone} views come or go after the first frame"));
+                    wrong.push(format!("{still:?}, {class:?} to {enter:?}: {gone} views come or go after the first frame"));
                 }
             }
         }
