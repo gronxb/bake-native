@@ -177,7 +177,11 @@ final class BakePageController: UIViewController {
     }
     if isMovingFromParent {
       // A page of ours that comes back sets the bar itself.
-      if !(navigationController?.topViewController is BakePageController) { updateBar(barBefore, nil, animated: animated) }
+      if let nav = navigationController, !(nav.topViewController is BakePageController) {
+        // Without the root's screen, the page in front is one the host had before our bar.
+        let rootStays = root?.hostViewController().map(nav.viewControllers.contains) == true
+        updateBar(rootStays ? barBefore : barWithoutHeader, nil, animated: animated)
+      }
       root?.paintAroundOwnPageIfSeen()
     }
   }
@@ -459,7 +463,9 @@ final class BakeScreenStack {
     destination.hidesTabBar = enter.context["hideTabBar"] as? Bool == true
     // The bar may show the `<Header>` of the page below right now, so its present state comes last.
     let below = nav.viewControllers.lazy.compactMap { ($0 as? BakePageController)?.barWithoutHeader }.first
-    let bare = below ?? root.savedNavBar.map(BakeBarState.init) ?? BakeBarState(of: nav)
+    var bare = below ?? root.savedNavBar.map(BakeBarState.init) ?? BakeBarState(of: nav)
+    // One that stands there is the tint of the root's page.
+    bare.tint = nil
     destination.install(page, from: root, in: nav, barWithoutHeader: bare)
     destination.entered = { [weak root] in
       DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.entered", payload: enter.key) }
