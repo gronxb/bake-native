@@ -9,7 +9,6 @@
 
 use crate::doc::DocCore;
 use crate::events::{is_focusable, is_text_entry};
-use crate::layout::LayoutNodeId;
 use crate::node::Node;
 use crate::overlay::OverlayStack;
 use crate::style_keys::HANDLER_BUTTON;
@@ -47,8 +46,8 @@ impl FocusCause {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct TouchPress {
     before: FocusCause,
-    /// The focused node the press is not on. An id, since the node can be freed during the touch.
-    leaves: Option<LayoutNodeId>,
+    /// The focused node the press is not on.
+    leaves: Option<*mut Node>,
 }
 
 /// What a press on `node` gives focus to: its nearest focusable ancestor-or-self within the modal
@@ -101,7 +100,7 @@ impl DocCore {
         self.note_press(hit);
         let focused = self.input.focused;
         let stays = press_focus_target(hit, &self.overlays) == focused;
-        let leaves = focused.as_ref().filter(|_| !stays).map(|n| n.layout_id);
+        let leaves = focused.as_ref().filter(|_| !stays).map(|_| focused);
         self.input.focus_press = Some(TouchPress { before, leaves });
     }
 
@@ -118,7 +117,7 @@ impl DocCore {
     pub(crate) unsafe fn finish_touch_press(&mut self) -> bool {
         let Some(touch) = self.input.focus_press.take() else { return false };
         let focused = self.input.focused;
-        let left = !focused.is_null() && touch.leaves == Some((*focused).layout_id);
+        let left = !focused.is_null() && touch.leaves == Some(focused);
         if !left || !self.input.focus_visible || is_text_entry(focused) {
             return false;
         }
