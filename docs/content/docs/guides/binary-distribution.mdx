@@ -152,6 +152,8 @@ setContentView(root)
 
 Every iOS and Android host already has `CameraView`, `WebView`, `Clipboard`, `Haptics`, `Linking` and `Share`. Leave these out of `requires`.
 
+On iOS, the built-in `Linking` lacks `getInitialURLSync` and `openNotificationSettings`. If the feature calls one of them, the host compiles and registers `LinkingModule` from `native/linking`.
+
 Other views from `bake add` or `bake view new` go into `requires` too. The host [registers them by name](/docs/reference/native-module-specs#host-registration).
 
 `bake release check` cannot look into the host app, so it can pass although a module is not registered. From the next release, it prints the modules and views in `requires` that the update uses.
@@ -184,10 +186,10 @@ Android packages and `bake package spm` cannot compile modules in yet, so the ho
 
 Here `modules` is one folder, written as a string, and the package does not register what it compiles in.
 
-1. Copy the iOS Swift files of the modules into one folder, such as `native/ios`. Leave out `*.mac.swift` and the generated contracts.
+1. Copy the iOS Swift files of the modules into one folder, such as `native/ios`. Leave out `*.mac.swift` and the generated contracts. Give each file a different name.
 2. Keep the originals in `native/<name>`: without them the iOS build can stop. Copy them again after each change.
 3. Name the folder in the same block of `package.json`: `"modules": "native/ios"`.
-4. Let the host register each module in `configure`, as [above](#host-modules).
+4. Let the host register each module in `configure`, as [above](#host-modules). It does not compile them again. The class and its `init` must be `public`.
 
 ## Find the Android runtime [#android-aar]
 
