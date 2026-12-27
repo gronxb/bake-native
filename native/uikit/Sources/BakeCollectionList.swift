@@ -631,6 +631,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
     if sizeChanged {
       takeBox(edges: nextEdges ?? metrics.edges, from: along)
+      // As in `setEdges`: the cells are still those of the old box.
+      slotNeed.waitsForLayout = true
       // UICollectionView can reposition surviving cells. reloadData would recycle
       // them in UIKit's reuse order even though their data has not changed.
       listLayout.invalidateLayout()
