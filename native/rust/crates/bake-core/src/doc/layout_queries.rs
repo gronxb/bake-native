@@ -4,10 +4,9 @@ use crate::layout::PlacedFrom;
 impl DocCore {
     /// What the layout's place of `node` leaves out, in device pixels: a box that no other box of the document
     /// contains is placed from a box of the page. Zero for every other box.
-    pub(super) unsafe fn page_offset_of(&self, node: *const Node, is_top_layer: bool) -> (f64, f64) {
+    pub(super) unsafe fn page_offset_of(&self, node: *const Node, _is_top_layer: bool) -> (f64, f64) {
         let position = (*node).computed.position;
         let from = match position {
-            _ if is_top_layer => return (0., 0.),
             POSITION_ABSOLUTE => PlacedFrom::Absolute,
             POSITION_FIXED => PlacedFrom::Fixed,
             _ => PlacedFrom::Flow,
