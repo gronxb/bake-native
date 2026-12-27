@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
+import android.view.accessibility.AccessibilityManager
 import android.view.accessibility.AccessibilityNodeInfo
 import android.view.accessibility.AccessibilityNodeProvider
 import android.widget.FrameLayout
@@ -74,11 +75,36 @@ class BakeTextBoxTest {
     }
 
     private fun tap(x: Float, y: Float) {
-        for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
-            val event = MotionEvent.obtain(100, 100, action, x * host.density, y * host.density, 0)
-            try { page.dispatchTouchEvent(event) } finally { event.recycle() }
-        }
+        touch(MotionEvent.ACTION_DOWN, x, y)
+        touch(MotionEvent.ACTION_UP, x, y)
         shadowOf(Looper.getMainLooper()).idle()
+    }
+
+    private fun touch(action: Int, x: Float, y: Float) {
+        val event = MotionEvent.obtain(100, 100, action, x * host.density, y * host.density, 0)
+        try { page.dispatchTouchEvent(event) } finally { event.recycle() }
+    }
+
+    /** What the core sends when the text gets its first image or loses its last one: a new view for the same node. */
+    private fun changeView(getsImage: Boolean) = views.commit {
+        if (!getsImage) {
+            views.removeChild(TEXT, IMAGE)
+            views.releaseView(IMAGE)
+        }
+        views.removeChild(1L, TEXT)
+        views.releaseView(TEXT)
+        views.createView(NEW_TEXT, HostNodeKind.Text, if (getsImage) TEXT_WITH_IMAGES else 0)
+        views.setFrame(NEW_TEXT, 10f, 20f, 200f, 24f)
+        views.applyPaint(NEW_TEXT, DecodedPaint(bgArgb = -65536, opacity = 1f))
+        views.setText(NEW_TEXT, words("Paid today"))
+        views.setHandlers(NEW_TEXT, TEXT_NODE, HANDLER_PRESS)
+        views.setA11y(NEW_TEXT, DecodedA11y(role = 3, label = "Paid today"))
+        if (getsImage) {
+            views.createView(IMAGE, HostNodeKind.Image, 0)
+            views.setFrame(IMAGE, 40f, 4f, 16f, 16f)
+            views.insertChild(NEW_TEXT, IMAGE, 0)
+        }
+        views.insertChild(1L, NEW_TEXT, 0)
     }
 
     private fun childrenForAccessibility(view: View) = ArrayList<View>().also(view::addChildrenForAccessibility)
@@ -276,6 +302,87 @@ class BakeTextBoxTest {
         assertEquals(1, row.childCount)
         assertSame(view(NEW_TEXT), row.getChildAt(0))
         assertSame(view(NEW_TEXT), host.nodeViews[TEXT_NODE and BakeViewHost.NODE_KEY_MASK]?.get())
+    }
+
+    /**
+     * The new view hears nothing of the touch that began on the old one. The app gets no second press, and the next
+     * touch is as any other. (In Chromium the first one is a click, for the element stays the same.)
+     */
+    @Test
+    fun aTextThatChangesItsViewUnderAFingerHearsTheNextPress() {
+        for (getsImage in listOf(true, false)) {
+            mount(type = if (getsImage) 0 else TEXT_WITH_IMAGES)
+            views.commit { views.setHandlers(TEXT, TEXT_NODE, HANDLER_PRESS) }
+            touch(MotionEvent.ACTION_DOWN, 18f, 32f)
+            changeView(getsImage)
+            touch(MotionEvent.ACTION_UP, 18f, 32f)
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("gets an image: $getsImage, $presses", presses.size <= 1)
+            presses.clear()
+            tap(18f, 32f)
+            assertEquals("gets an image: $getsImage", listOf(TEXT_NODE to "press"), presses)
+            presses.clear()
+            views.commit {
+                views.removeChild(1L, NEW_TEXT)
+                views.releaseView(NEW_TEXT)
+                if (getsImage) views.releaseView(IMAGE)
+            }
+        }
+    }
+
+    @Test
+    fun aTextThatChangesItsViewUnderAScreenReaderIsStillOneStop() {
+        val manager = activity.getSystemService(AccessibilityManager::class.java)
+        shadowOf(manager).setEnabled(true)
+        shadowOf(manager).setTouchExplorationEnabled(true)
+        for (getsImage in listOf(true, false)) {
+            mount(type = if (getsImage) 0 else TEXT_WITH_IMAGES)
+            val old = view(TEXT)
+            assertTrue(old.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+            assertTrue(old.isAccessibilityFocused)
+            changeView(getsImage)
+            val new = view(NEW_TEXT)
+            assertFalse(old.isAccessibilityFocused)
+            assertNull(old.parent)
+            assertEquals(listOf(new), childrenForAccessibility(page))
+            assertEquals("Paid today", told(new).contentDescription)
+            assertTrue(new.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null))
+            assertTrue(new.isAccessibilityFocused)
+            views.commit {
+                views.removeChild(1L, NEW_TEXT)
+                views.releaseView(NEW_TEXT)
+                if (getsImage) views.releaseView(IMAGE)
+            }
+        }
+    }
+
+    /** `aria-hidden` hides the box and its label. The role `none` leaves the words, and no action of the text. */
+    @Test
+    fun aTextWithAnImageIsHiddenOrWithoutARoleLikeOneWithoutAnImage() {
+        for (type in listOf(0, TEXT_WITH_IMAGES)) {
+            mount(type = type)
+            val text = view(TEXT)
+            views.commit {
+                views.setHandlers(TEXT, TEXT_NODE, HANDLER_PRESS)
+                views.setA11y(TEXT, DecodedA11y(role = 3, flags = A11Y_HIDDEN, label = "Paid today"))
+            }
+            assertEquals("$type", View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, text.importantForAccessibility)
+            assertFalse("$type", text.isImportantForAccessibility)
+            assertFalse("$type", checkNotNull(text.bakeText).isImportantForAccessibility)
+            assertEquals("$type", emptyList<View>(), childrenForAccessibility(page))
+            views.commit { views.setA11y(TEXT, DecodedA11y(role = 0, label = "Paid today")) }
+            assertEquals("$type", listOf(text), childrenForAccessibility(page))
+            with(text.createAccessibilityNodeInfo()) {
+                assertEquals("$type", "Paid today", contentDescription)
+                assertFalse("$type", isClickable)
+                assertFalse("$type", isFocusable)
+            }
+            views.commit {
+                views.removeChild(1L, TEXT)
+                views.releaseView(TEXT)
+                if (type != 0) views.releaseView(IMAGE)
+            }
+        }
     }
 
     private companion object {

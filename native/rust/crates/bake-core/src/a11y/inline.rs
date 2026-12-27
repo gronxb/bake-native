@@ -109,5 +109,21 @@ fn an_image_is_a_stop_of_its_own_only_with_a_press_or_an_id() {
         doc.set_attr(link, "role", Some("link"));
         doc.commit(320., 480.);
         assert!(inline_accessibility(paragraph, null_mut()).contains(r#"{"role":"link","name":"Visa""#));
+        // An image with the role `none` hears a press and is no stop, as every other box.
+        doc.set_attr(link, "role", None);
+        doc.set_handlers(image, HANDLER_PRESS);
+        for (role, is_stop) in [(None, true), (Some("none"), false), (None, true)] {
+            doc.set_attr(image, "role", role);
+            doc.commit(320., 480.);
+            assert_eq!(!inline_accessibility(paragraph, null_mut()).is_empty(), is_stop, "role {role:?}");
+        }
+        // Nothing in a hidden text is a stop, and with the role `none` it keeps its words and its image.
+        doc.set_attr(paragraph, "aria-hidden", Some("true"));
+        doc.commit(320., 480.);
+        assert_eq!(inline_accessibility(paragraph, null_mut()), "");
+        doc.set_attr(paragraph, "aria-hidden", None);
+        doc.set_attr(paragraph, "role", Some("none"));
+        doc.commit(320., 480.);
+        assert!(inline_accessibility(paragraph, null_mut()).contains(r#"{"role":"img","name":"Visa""#));
     }
 }
