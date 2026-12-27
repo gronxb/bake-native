@@ -30,14 +30,19 @@ internal class Android9Windows(val instrumentation: Instrumentation) {
 
     fun main(action: () -> Unit) = instrumentation.runOnMainSync(action)
 
-    /** Report the sample that decided the assertion, even if the window changes during cleanup. */
-    fun waitFor(what: String, ms: Long = 10000, sample: () -> Pair<Boolean, String>) {
+    fun waitFor(what: String, ms: Long = 10000, sample: () -> Pair<Boolean, String>) =
+        waitForSample(what, ms) {
+            lateinit var result: Pair<Boolean, String>
+            main { result = sample() }
+            result
+        }
+
+    /** Shell reads stay on the instrumentation thread. Report exactly the sample that decided the assertion. */
+    fun waitForSample(what: String, ms: Long, sample: () -> Pair<Boolean, String>) {
         val deadline = SystemClock.uptimeMillis() + ms
         var last: String? = null
         do {
-            lateinit var result: Pair<Boolean, String>
-            main { result = sample() }
-            val (ready, observed) = result
+            val (ready, observed) = sample()
             if (observed != last) {
                 note("$what: $observed")
                 last = observed
