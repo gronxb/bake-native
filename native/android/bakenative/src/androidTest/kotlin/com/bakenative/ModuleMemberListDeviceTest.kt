@@ -254,6 +254,42 @@ class ModuleMemberListDeviceTest {
         assertEquals("the other thread waited for the page", false, true in got)
     }
 
+    /** The bound ends a loop that such an object could start. */
+    @Test
+    fun aConstantThatRegistersAModuleIsReadOnlyWhenItIsRegistered() {
+        var reads = 0
+        var registered = 0
+        val got = answers(
+            { root ->
+                val sizes = object : AbstractList<String>() {
+                    override val size: Int get() {
+                        if (++reads < 50) root.registerModuleConstants("Shop", mapOf("open" to "always"))
+                        return 1
+                    }
+                    override fun get(index: Int) = "s"
+                }
+                root.registerModuleConstants("Sizes", mapOf("deep" to listOf(mapOf("sizes" to sizes))))
+                registered = reads
+            },
+            { it.registerModule("Linking") { _, _ -> null } },
+        )
+        val always = listOf("currency false E_UNKNOWN_FUNCTION", "open true is always")
+        assertEquals(listOf(always, always), got)
+        assertEquals("it was read", true, registered > 0)
+        assertEquals("reads after the registration", registered, main { reads })
+    }
+
+    @Test
+    fun aConstantChangedAfterItsRegistrationKeepsItsValue() {
+        val open = arrayListOf("Monday")
+        val got = answers(
+            { it.registerModuleConstants("Shop", mapOf("open" to open)); open += "Tuesday" },
+            { it.registerModule("Linking") { _, _ -> null } },
+        )
+        val monday = listOf("currency false E_UNKNOWN_FUNCTION", "open true is Monday")
+        assertEquals(listOf(monday, monday), got)
+    }
+
     private companion object {
         /** Core's own registry, as `@bake-native/core` has it. `answer` tells what an app gets for a member of Shop. */
         val REGISTRY: String by lazy {

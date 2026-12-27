@@ -178,6 +178,8 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aModuleRegisteredAgainReplacesConstantsAndMethodsForTheRegistry: 'all',
     constantsRegisteredAgainReplaceTheOldOnesForTheRegistry: 'all',
     aConstantCanWaitForAThreadThatRegistersAModule: 'all',
+    aConstantThatRegistersAModuleIsReadOnlyWhenItIsRegistered: 'all',
+    aConstantChangedAfterItsRegistrationKeepsItsValue: 'all',
   },
   NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
   OwnWidthDeviceTest: {

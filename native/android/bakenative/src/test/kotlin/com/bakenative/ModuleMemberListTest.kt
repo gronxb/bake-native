@@ -208,7 +208,7 @@ class ModuleMemberListTest {
         root.registerModuleConstants("Shop", mapOf("open" to "always"))
         assertEquals(listOf(null, mapOf("open" to "always"), null), shop(globals))
         root.host.unregisterModule("Shop")
-        assertEquals(listOf(null, null, null), shop(globals))
+        assertEquals("the constants stay", listOf(null, mapOf("open" to "always"), null), shop(globals))
     }
 
     /** That handler threw the error of the constant. The new one knows nothing of it. */
@@ -243,16 +243,51 @@ class ModuleMemberListTest {
         assertEquals(mapOf("registration" to false, "start" to false, "later" to false), waited)
     }
 
-    /** Then the older members, which are half written, must not be the last ones. */
-    @Test
-    fun aConstantThatRegistersAModuleWhileItIsReadLeavesTheNewestMembers() = root { root ->
+    /** An object of the app that registers a module each time it is read. The bound ends a loop that this could start. */
+    private class Registering(private val register: () -> Unit) : AbstractList<Any?>() {
         var reads = 0
-        root.registerModuleConstants("Shop", mapOf("currency" to "USD"))
-        val globals = root.page { global, _ ->
-            if (global == "__bnModuleConstants" && reads++ == 0) root.registerModuleConstants("Shop", mapOf("open" to "always"))
+        override val size: Int get() {
+            if (++reads < 50) register()
+            return 1
         }
+        override fun get(index: Int) = "s"
+    }
+
+    @Test
+    fun aConstantThatRegistersAModuleIsReadOnlyWhenItIsRegistered() = root { root ->
+        val list = Registering { root.registerModuleConstants("Shop", mapOf("open" to "always")) }
+        val map = object : AbstractMap<String, Any?>() {
+            var reads = 0
+            override val entries: Set<Map.Entry<String, Any?>> get() {
+                if (++reads < 50) root.registerModule("Linking") { _, _ -> null }
+                return mapOf("deep" to listOf(mapOf("sizes" to list))).entries
+            }
+        }
+        root.registerModuleConstants("Sizes", map)
+        val read = listOf(list.reads, map.reads)
+        assertEquals("both were read", true, read.all { it > 0 })
+        var writes = 0
+        // As JNI does, this reads every value.
+        val globals = root.page { global, value -> if (global == "__bnModuleConstants") { writes++; value.toString() } }
+        root.registerModule(Named("Share", "send"))
         shadowOf(Looper.getMainLooper()).idle()
+        assertEquals("reads after the registration", read, listOf(list.reads, map.reads))
+        assertEquals("the start and one registration", 2, writes)
         assertEquals(listOf(listOf("open"), mapOf("open" to "always"), null), shop(globals))
+        assertEquals("{deep=[{sizes=[s]}]}", globals.of("__bnModuleConstants", "Sizes").toString())
+    }
+
+    @Test
+    fun aConstantChangedAfterItsRegistrationKeepsItsValue() = root { root ->
+        val prices = arrayListOf(1, 2)
+        val constants = hashMapOf<String, Any?>("prices" to prices)
+        root.registerModuleConstants("Shop", constants)
+        prices += 3
+        constants["open"] = "late"
+        val globals = root.page()
+        assertEquals(listOf(listOf("prices"), mapOf("prices" to listOf(1, 2)), null), shop(globals))
+        assertEquals(listOf(1, 2), root.host.customModules.getValue("Shop")("prices", emptyList()))
+        assertNull(root.host.customModules.getValue("Shop")("open", emptyList()))
     }
 
     @Test
