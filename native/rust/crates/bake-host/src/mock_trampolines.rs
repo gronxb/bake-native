@@ -8,7 +8,7 @@ use crate::c_vtable::CHostVTable;
 use crate::config::NativeHostConfig;
 use crate::mock::{MockHostConfig, MockViewId};
 use crate::types::{
-    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, FocusChange, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -372,7 +372,7 @@ impl<const SCOPED: bool> Callbacks<SCOPED> {
     }
 
     unsafe extern "C" fn set_focus(ctx: *mut c_void, view: *mut c_void, focused: u8) {
-        unsafe { Self::dispatch(ctx, |host| host.set_focus(ptr_to_view(view), focused != 0)) }
+        unsafe { Self::dispatch(ctx, |host| host.set_focus(ptr_to_view(view), FocusChange::from_u8(focused))) }
     }
 
     unsafe extern "C" fn on_commit_end(ctx: *mut c_void) {
