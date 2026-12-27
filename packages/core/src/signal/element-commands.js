@@ -187,9 +187,9 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
         if (mode === 'center') return (tStart + tEnd) / 2 - (vStart + vEnd) / 2;
         if (tStart < vStart && tEnd > vEnd) return 0;
         if (tStart >= vStart && tEnd <= vEnd) return 0;
-        if (tStart < vStart) return tStart - vStart;
-        if (tEnd > vEnd) return tEnd - vEnd;
-        return 0;
+        // The edge that comes into view first, unless the whole target fits.
+        const fits = tEnd - tStart <= vEnd - vStart;
+        return tStart < vStart === fits ? tStart - vStart : tEnd - vEnd;
       };
       const tr = this.getRect(id);
       let tTop = tr.y - parseLen(this.getComputedStyle(id, 'scroll-margin-top'), 0);
@@ -206,7 +206,7 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
         if (canY || canX) {
           const ar = this.getRect(anc.id);
           const as = this.getScrollSize(anc.id);
-          const ao = this.getScrollOffset(anc.id);
+          const ao = this.getScrollOffset(anc.id, as);
           const maxY = Math.max(0, as.height - ar.height);
           const maxX = Math.max(0, as.width - ar.width);
           // The far end of `scrollLeft` when the content starts at its right end, from the core.

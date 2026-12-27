@@ -518,17 +518,22 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
             [f.x, f.y, f.w, f.h]
         }
         1 => {
-            let ((w, h), (_, my)) = doc.node_scroll_metrics(node);
-            [doc.scroll_left_end(node), my, w, h]
-        }
-        2 => {
             let f = doc.node_layout_frame(node);
             [f.x, f.y, f.w, f.h]
         }
-        3 => [f32::from(u8::from(doc.is_in_modal_overlay(node))), 0.0, 0.0, 0.0],
+        2 => [f32::from(u8::from(doc.is_in_modal_overlay(node))), 0.0, 0.0, 0.0],
         _ => return,
     };
     out.cast::<[f32; 4]>().write(values);
+}
+
+/// `scrollWidth`, `scrollHeight`, `scrollLeft`, `scrollTop`, and `scrollLeft` at the far end.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_scroll_state(ctx: Ctx, node: *mut Node, out: *mut f32) {
+    let Some(doc) = core_owner(ctx, node) else { return };
+    let ((w, h), _) = doc.node_scroll_metrics(node);
+    let (left, top) = doc.scroll_offset(node);
+    out.cast::<[f32; 5]>().write([w, h, left, top, doc.scroll_left_end(node)]);
 }
 
 #[unsafe(no_mangle)]

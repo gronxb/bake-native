@@ -499,7 +499,7 @@ impl Node {
         scroll_left + start_of(self.scroll_limit.0)
     }
 
-    fn is_scroll_container(&self) -> bool {
+    pub(crate) fn is_scroll_container(&self) -> bool {
         matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) || self.hides_overflow() && self.is_scrolled()
     }
 }

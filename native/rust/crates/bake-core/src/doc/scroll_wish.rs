@@ -44,6 +44,11 @@ impl DocCore {
     /// styles have to be settled. A view with `overflow: auto` or `scroll` counts as a scroll view here. One with
     /// `hidden` does not, although a browser scrolls it for a call.
     unsafe fn takes_scroll(&self, node: *mut Node) -> bool {
+        (*node).is_root
+            || Self::has_box(node) && !(matches!((*node).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT) || (*node).holds_scroll())
+    }
+
+    unsafe fn has_box(node: *const Node) -> bool {
         let mut up = node;
         while !(*up).is_root {
             if (*up).computed.display == DISPLAY_NONE || (*up).parent.is_null() {
@@ -51,8 +56,20 @@ impl DocCore {
             }
             up = (*up).parent;
         }
-        (*node).is_root
-            || !(matches!((*node).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT) || (*node).holds_scroll())
+        true
+    }
+
+    /// `scrollLeft` and `scrollTop` of a live `node` (CSSOM View §6), zero when it has no box or does not scroll. A scroll
+    /// that waits for the commit counts already, as the app asked for it: its limit is not known yet.
+    pub unsafe fn scroll_offset(&self, node: *const Node) -> (f32, f32) {
+        let waits = self.scroll_wishes.iter().find(|wish| std::ptr::eq(wish.node, node));
+        if let Some(ScrollWish { to: Target::Offset { x, y, .. }, .. }) = waits {
+            return (*x, *y);
+        }
+        if !Self::has_box(node) || !((*node).is_root || (*node).is_scroll_container()) {
+            return (0., 0.);
+        }
+        (self.scroll_left(node, (*node).scroll_x), (*node).scroll_y)
     }
 
     /// The offset that `node` can show, after a layout. Only a scroll view, a list and the page have a limit.

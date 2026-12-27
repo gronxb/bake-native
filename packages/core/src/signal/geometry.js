@@ -64,7 +64,9 @@ export function createGeometryReader({ bn, nodes, byKey, rootRec }) {
     return { width: r.width, height: r.height };
   }
 
-  function getScrollOffset(id) {
+  // scrollLeft / scrollTop from the core, which knows them also without an event. A core from before that gives none.
+  function getScrollOffset(id, size = getScrollSize(id)) {
+    if (size.x !== undefined) return { x: size.x, y: size.y };
     const rec = nodes.get(id);
     return { x: rec?.scrollLeft || 0, y: rec?.scrollTop || 0 };
   }
@@ -74,8 +76,8 @@ export function createGeometryReader({ bn, nodes, byKey, rootRec }) {
   function readElementGeometry(id) {
     const r = getRect(id);
     const o = getOffsetMetrics(id);
-    const s = getScrollOffset(id);
     const size = getScrollSize(id);
+    const s = getScrollOffset(id, size);
     return [
       r.x,
       r.y,
