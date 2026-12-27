@@ -48,6 +48,11 @@ impl<H: NativeHostConfig> Doc<H> {
         let pixel = 1.0 / self.dpr;
         let to = (limited(from.0, old.0, new.0, pixel), limited(from.1, old.1, new.1, pixel));
         if to == from {
+            // Not for main: a command that ends the overscroll of the host, which the document does not know of.
+            let ends = (to.0.clamp(0., new.0.abs()), to.1.clamp(0., new.1));
+            if ends != to && !(*node).view.is_null() {
+                self.host.set_scroll_to(H::view_from_raw((*node).view), ends.0, ends.1, false);
+            }
             return;
         }
         // A command names both axes, and each host makes another place of one that is past an end.
