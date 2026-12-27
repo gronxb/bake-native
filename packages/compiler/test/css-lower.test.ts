@@ -162,6 +162,48 @@ describe('css/lower', () => {
     assert.match(res.css, /\\27 /);
   });
 
+  // The linter knows no property `-bake-native`, so only the build can answer it.
+  const answered = (condition: string) => {
+    const asked: string[] = [];
+    const { css } = lowerCss(postcss, `@layer base; @supports ${condition} { .a { color: red; } }`, {
+      supports: (list) => {
+        asked.push(...list);
+        return list.map((d) => d === 'display: flex');
+      },
+    });
+    assert.deepEqual(
+      asked.filter((d) => /bake-native: ?true/i.test(d)),
+      [],
+      condition,
+    );
+    if (!css.includes('.a')) return 'goes';
+    return css.includes(`@supports ${condition} {`) ? 'as written' : 'applies';
+  };
+
+  test('leaves a query for the native host to the engine, also in brackets', () => {
+    for (const condition of [
+      '(-bake-native: true)',
+      '((-bake-native: true))',
+      '(not (not (-bake-native: true)))',
+      'not (-bake-native: true)',
+      'not(-bake-native: true)',
+      'not ((-bake-native: true))',
+      // Tailwind writes this one for `@import ... supports(not (-bake-native: true))` in development.
+      '(not (-bake-native: true))',
+      '( not ( -BAKE-NATIVE:TRUE ) )',
+    ])
+      assert.equal(answered(condition), 'as written', condition);
+  });
+
+  test('answers a query that asks for the native host and something else', () => {
+    assert.equal(answered('(not (-bake-native: true)) and (display: flex)'), 'goes');
+    assert.equal(answered('(not (-bake-native: true)) or (display: flex)'), 'applies');
+    assert.equal(answered('(-bake-native: true) and (display: flex)'), 'applies');
+    assert.equal(answered('(-bake-native: true) and (display: nope)'), 'goes');
+    assert.equal(answered('(-bake-native: true) or (display: nope)'), 'applies');
+    assert.equal(answered('(-bake-native: false)'), 'goes');
+  });
+
   test('drops webOnly selectors, declarations, and at-rules guided by lint probe', () => {
     const css = markSource(
       'app.css',
