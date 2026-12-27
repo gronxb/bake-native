@@ -167,8 +167,8 @@ jobs:
           BAKE_CHECK_DESKTOP_TESTS: '1'
         run: |
           set -o pipefail
-          git fetch -q --depth 1 origin d46c9b85a1548b5d5ba652ef3c7240e5142c9308
-          git checkout -q --force --detach d46c9b85a1548b5d5ba652ef3c7240e5142c9308
+          git fetch -q --depth 1 origin 618823d30803b89cb15eeb79d37dc31fc4109564
+          git checkout -q --force --detach 618823d30803b89cb15eeb79d37dc31fc4109564
           echo "RUN AT $(git rev-parse HEAD)"
           cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/whole-1.log"
           ! grep '^SKIPPED' "$RUNNER_TEMP/whole-1.log"
@@ -258,7 +258,7 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" --compile
-      - name: 'Expected green: the whole iOS suite, 1070 tests, a List shows every row'
+      - name: 'Expected green: the whole iOS suite, 1071 tests, a List shows every row'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}

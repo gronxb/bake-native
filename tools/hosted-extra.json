@@ -1,6 +1,6 @@
 {
   "whole-suite-list-pool": {
-    "commit": "d46c9b85a1548b5d5ba652ef3c7240e5142c9308",
+    "commit": "618823d30803b89cb15eeb79d37dc31fc4109564",
     "rust": true,
     "only": [],
     "expected": {
@@ -195,6 +195,7 @@
       "BakeListGrowingSlotsTests/testAnEstimateThatIsTooLowAsksForNothing": "passed",
       "BakeListGrowingSlotsTests/testEachRowInViewHasASlotWhateverTheFirstNumberIs": "passed",
       "BakeListGrowingSlotsTests/testRowsOfHeight0AskForNoSlots": "passed",
+      "BakeListGrowingSlotsTests/testRowsThatStandAtTheEndOfTheListHaveTheirSlots": "passed",
       "BakeListMetricsTests/testAlignToEndShortAndOverflowingLists": "passed",
       "BakeListMetricsTests/testDynamicHeightScrollAnchorPreservationAboveAndBelowViewport": "passed",
       "BakeListMetricsTests/testHeightIndexPrefixSumDynamicUpdatesAndIncrementalExtend": "passed",
