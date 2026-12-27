@@ -4,7 +4,10 @@
 mod support;
 use bake_core::a11y::AxNodeSnapshot;
 use bake_core::baked::{encode_baked_from_doc, load_baked};
+use bake_core::sticky::POSITION_ABSOLUTE;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::{node::Node, tags::Tag};
+use bake_host::MockViewId;
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -121,24 +124,78 @@ fn a_baked_frame_keeps_hidden_and_the_view_comes_after_it() {
     }
 }
 
+/// The text that the host draws for `node`.
+unsafe fn drawn(doc: &MockDoc, node: *mut Node) -> String {
+    let view = &doc.host.views[&MockViewId((*node).view as usize)];
+    view.text_runs.as_ref().expect("a text").runs.iter().map(|run| run.text.as_str()).collect()
+}
+
+/// An app can have no stylesheet at all. The browser's own rules count there too.
+const SHEETS: [Option<&str>; 2] = [Some("body { margin: 0 }"), None];
+
 #[test]
 fn a_hidden_text_in_a_text_is_not_part_of_the_line() {
     unsafe {
-        let mut doc = mock_doc();
-        let line = doc.create_node(Tag::Text);
-        let [one, two] = ["one", " two"].map(|text| {
-            let node = doc.create_node(Tag::Text);
-            doc.set_text(node, text);
-            doc.insert_node(line, node, null_mut());
-            node
-        });
-        let root = doc.root;
-        doc.insert_node(root, line, null_mut());
-        for (hidden, expected) in [(None, "one two"), (Some("true"), "one"), (None, "one two")] {
-            doc.set_attr(two, "hidden", hidden);
+        let mut wrong = Vec::new();
+        for sheet in SHEETS {
+            let mut doc = mock_doc();
+            if let Some(css) = sheet {
+                doc.load_stylesheet(css);
+            }
+            let line = doc.create_node(Tag::Text);
+            // As wide as its words.
+            doc.set_style(line, StyleKey::Position, f64::from(POSITION_ABSOLUTE), UNIT_POINT);
+            let [_, two] = ["one", " two"].map(|text| {
+                let node = doc.create_node(Tag::Text);
+                doc.set_text(node, text);
+                doc.insert_node(line, node, null_mut());
+                node
+            });
+            let root = doc.root;
+            doc.insert_node(root, line, null_mut());
             doc.commit(320., 400.);
-            assert_eq!(names(&doc).concat(), expected, "{hidden:?}");
+            // The mock host gives each letter the same width.
+            let letter = (*line).applied.frame.expect("a frame").w / 7.;
+            assert!(letter > 1., "SETUP: the line has a width");
+            for (hidden, expected) in [(None, "one two"), (Some("true"), "one"), (None, "one two")] {
+                doc.set_attr(two, "hidden", hidden);
+                doc.commit(320., 400.);
+                let letters = ((*line).applied.frame.expect("a frame").w / letter).round() as usize;
+                let got = (names(&doc).concat(), drawn(&doc, line), letters);
+                if got != (expected.to_owned(), expected.to_owned(), expected.len()) {
+                    wrong.push(format!("sheet {sheet:?}, hidden {hidden:?}: (name, drawn, letters wide) = {got:?}"));
+                }
+            }
         }
-        assert!(!(*one).removed);
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}
+
+#[test]
+fn a_hidden_view_takes_no_room_with_and_without_a_stylesheet() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for sheet in SHEETS {
+            let mut doc = mock_doc();
+            if let Some(css) = sheet {
+                doc.load_stylesheet(css);
+            }
+            let [first, second, third] = [(); 3].map(|()| {
+                let node = doc.create_node(Tag::View);
+                doc.set_style(node, StyleKey::Height, 20., UNIT_POINT);
+                let root = doc.root;
+                doc.insert_node(root, node, null_mut());
+                node
+            });
+            for (hidden, room) in [(None, 40.), (Some("true"), 20.), (None, 40.)] {
+                doc.set_attr(second, "hidden", hidden);
+                doc.commit(320., 400.);
+                let got = y(third) - y(first);
+                if got != room {
+                    wrong.push(format!("sheet {sheet:?}, hidden {hidden:?}: {got} instead of {room}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }

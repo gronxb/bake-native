@@ -231,3 +231,19 @@ test('only the built-in Chart forwards top-level points to the chart host', () =
   assert.equal(chart.node.customTypeId, 1);
   assert.deepEqual(chart.node.floats, new Float32Array(points));
 });
+
+test('`hidden` in data-bake-attrs comes and goes on the element', () => {
+  const { node, update } = mount('bake-container', { role: 'group' });
+  assert.equal(node.attrs.has('hidden'), false);
+  for (const bag of [{ hidden: true }, { hidden: true, 'data-n': '1' }]) {
+    update({ role: 'group', 'data-bake-attrs': bag });
+    assert.equal(node.attrs.get('hidden'), 'true');
+    update({ role: 'group', 'data-bake-attrs': { 'data-n': '1' } });
+    assert.equal(node.attrs.get('hidden'), undefined);
+    assert.equal(node.attrs.get('data-n'), '1');
+    update({ role: 'group', 'data-bake-attrs': bag });
+    assert.equal(node.attrs.get('hidden'), 'true');
+    update({ role: 'group' });
+    assert.equal(node.attrs.get('hidden'), undefined);
+  }
+});

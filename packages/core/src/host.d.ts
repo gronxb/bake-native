@@ -162,11 +162,11 @@ export declare function mapRole(role: unknown): string | undefined;
 /** The role of a View, a Text or a Pressable: the written one, or `none` with `accessible={false}`. */
 export declare function boxRole(props: object): string | undefined;
 /** Whether a Pressable with this role is no button: `none` or `presentation`. */
-export declare function hasNoRole(role: string /** The `hidden` attribute for a prop: `true`, `""` and `"hidden"` hide. Anything else leaves it out. */
+export declare function hasNoRole(role: string | undefined): boolean;
+/** The `hidden` attribute for a prop: `true`, `""` and `"hidden"` hide. Anything else leaves it out. */
 export declare function hiddenAttribute(value: unknown): true | undefined;
 /** Why this value of `hidden` is refused, or undefined. */
 export declare function hiddenValueError(value: unknown): string | undefined;
-| undefined): boolean;
 /** The press event for a click, or for the event that began the press. */
 export declare function pressEvent(event: unknown): PressEvent;
 /**
