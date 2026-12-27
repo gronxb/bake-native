@@ -143,6 +143,51 @@ class ListPaddingTest {
         assertEquals(emptyList<String>(), wrong)
     }
 
+    /**
+     * Two rows come at the end and the 100 px of padding below them go, in one commit. The list can scroll by 450 before
+     * and after it, so 420 stays. With a box of 200 it can scroll by 400. Nobody hears the 350 or 300 of the old rows
+     * without the padding, and no row above row 8 comes in.
+     */
+    @Test
+    fun rowsThatComeAsThePaddingGoesLimitTheOffsetOnce() {
+        val wrong = ArrayList<String>()
+        for (height in listOf(150, 200)) for (namesRows in listOf(false, true)) {
+            val list = list(named("padding"))
+            list.setListEdges(BakeListEdges(paddingBottom = 100f))
+            list.scrollToDp(0f, 420f)
+            assertEquals("SETUP", 0f to 420f, list.currentScrollOffsetDp())
+            val said = LinkedHashSet<Float>()
+            list.onScrollEvent = { _, y, _, _, _, _, _ -> said += y }
+            list.onScrollOffset = { _, y -> said += y }
+            bound.clear()
+            if (height != 150) list.applyFrameDeferred(40, 120, 240, 120 + height)
+            list.queueListEdges(BakeListEdges())
+            if (namesRows) list.queueRows(BakeListRows(1, intArrayOf(10, 0, 2), 8, 8))
+            list.queueListConfig(12, 50f, false)
+            list.flushPendingUpdates()
+            val want = if (height == 150) 420f else 400f
+            val got = list.currentScrollOffsetDp().second
+            val above = bound.filter { it < 8 }
+            if (got != want || (said - want).isNotEmpty() || above.isNotEmpty() || list.row(11) == null) {
+                wrong += "$height px, names rows $namesRows: $got, said $said, bound $above, not $want"
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** The list follows its end, also when a row goes and more padding than its height comes in one commit. */
+    @Test
+    fun aListAtItsEndFollowsItWhenARowMakesPlaceForPadding() {
+        val list = list(named("padding"))
+        list.setListEdges(BakeListEdges())
+        list.setListFlags(LIST_FLAG_STICKY_BOTTOM)
+        assertEquals("SETUP: at the end", 0f to 350f, list.currentScrollOffsetDp())
+        list.queueListEdges(BakeListEdges(paddingBottom = 100f))
+        list.queueListConfig(9, 50f, false)
+        list.flushPendingUpdates()
+        assertEquals(0f to 400f, list.currentScrollOffsetDp())
+    }
+
     /** A row scrolls under the border and is cut there, so a finger on the border is on the list. */
     @Test
     fun aFingerOnTheBorderIsOnTheListAndNotOnTheRowUnderIt() {

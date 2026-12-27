@@ -2,7 +2,7 @@
 //! those of "padding and a border" in `docs/design/list-place/padding.json`, moved by the place of the list.
 
 use bake_core::style::Frame;
-use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, StyleKey};
+use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host_gpui::BakeDesktopHost;
 
@@ -89,6 +89,25 @@ fn the_box_and_the_padding_of_one_commit_limit_the_offset_together() {
     assert_eq!(offset_after(150, 34, 9999.0), (0.0, 388.0));
     assert_eq!(offset_after(100, 0, 9999.0), (388.0, 404.0));
     assert_eq!(offset_after(150, 34, 0.0).0, 388.0);
+}
+
+/// Two rows come as the 100 px of padding below them go. The list can scroll by 450 before and after that, and the page
+/// never sees the 350 of the old rows without the padding.
+#[test]
+fn rows_that_come_as_the_padding_goes_leave_the_offset_alone() {
+    let style = |below| format!("width:200px;height:150px;margin:120px 0 0 40px;padding-bottom:{below}px");
+    let mut host = host(&style(100));
+    let _ = painted(&mut host);
+    host.handle_scroll(AT.0 + 100.0, AT.1 + 75.0, 0.0, 420.0);
+    let _ = painted(&mut host);
+    let list = unsafe { (&(*host.document().root).children)[0] };
+    assert_eq!(unsafe { (*list).scroll_y }, 420.0, "SETUP");
+    unsafe {
+        host.document_mut().set_attr(list, "style", Some(&style(0)));
+        host.document_mut().set_style(list, StyleKey::ListItemCount, 12.0, UNIT_POINT);
+    }
+    let _ = painted(&mut host);
+    assert_eq!(unsafe { (*list).scroll_y }, 420.0);
 }
 
 /// The offset stays, so the rows go down by what is new above them.

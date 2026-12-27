@@ -160,6 +160,60 @@ fn a_list_with_padding_is_where_chromium_puts_it() {
     assert!(wrong.is_empty(), "{} of {}: {wrong:#?}", wrong.len(), cases.len());
 }
 
+/// Two rows come at the end and the 100 px of padding below them go, in one commit. The list can scroll by 450 before and
+/// after it, so 420 stays, and no row above row 8 comes in. With `names_rows` JavaScript said which rows came.
+fn padding_makes_place_for_rows(dynamic_height: bool, names_rows: bool) -> (f32, Vec<usize>) {
+    let below = |bottom| ListEdges { padding: [0.0, 0.0, bottom, 0.0], border: [0.0; 4] };
+    let cfg =
+        GpuiListConfig { item_count: 10, item_height: 50.0, dynamic_height, edges: below(100.0), ..Default::default() };
+    let mut list = GpuiVirtualListState::new_with_config(cfg, POOL);
+    list.overscan = 0;
+    let _ = list.sync_config_with_viewport(cfg, POOL, 150.0);
+    if dynamic_height {
+        for row in 0..10 {
+            list.update_measured_size(row, 50.0, 150.0);
+        }
+    }
+    list.scroll_to(420.0, 150.0);
+    assert_eq!((list.scroll_offset, list.max_scroll(150.0)), (420.0, 450.0), "SETUP");
+
+    let next = GpuiListConfig { item_count: 12, edges: below(0.0), ..cfg };
+    let mut events = Vec::new();
+    if names_rows {
+        let edits = vec![bake_core::list_place::RowEdit { at: 10, removed: 0, added: 2 }];
+        let rows = RowsCommand { seq: 1, edits, keep: Keep::Row { old: 8, new: 8 } };
+        events.extend(list.apply_rows(&rows, next, 150.0));
+    }
+    events.extend(list.sync_config_with_viewport(next, POOL, 150.0));
+    let bound = events.iter().filter_map(|event| match event {
+        SlotEvent::Bind { row_pos, .. } => Some(*row_pos),
+        SlotEvent::Unbind { .. } => None,
+    });
+    (list.scroll_offset, bound.filter(|row| *row < 8).collect())
+}
+
+#[test]
+fn rows_that_come_as_the_padding_goes_leave_the_offset_alone() {
+    for dynamic_height in [false, true] {
+        for names_rows in [false, true] {
+            let got = padding_makes_place_for_rows(dynamic_height, names_rows);
+            assert_eq!(got, (420.0, vec![]), "dynamic_height {dynamic_height}, names_rows {names_rows}");
+        }
+    }
+}
+
+/// The list follows its end, also when a row goes and more padding than its height comes in one commit.
+#[test]
+fn a_list_at_its_end_follows_it_when_a_row_makes_place_for_padding() {
+    let cfg = GpuiListConfig { item_count: 10, item_height: 50.0, sticky_to_bottom: true, ..Default::default() };
+    let mut list = GpuiVirtualListState::new_with_config(cfg, POOL);
+    let _ = list.sync_config_with_viewport(cfg, POOL, 150.0);
+    assert_eq!(list.scroll_offset, 350.0, "SETUP: at the end");
+    let edges = ListEdges { padding: [0.0, 0.0, 100.0, 0.0], border: [0.0; 4] };
+    let _ = list.sync_config_with_viewport(GpuiListConfig { item_count: 9, edges, ..cfg }, POOL, 150.0);
+    assert_eq!(list.scroll_offset, 400.0);
+}
+
 /// The rows that get a slot are those in view: padding in view shows no row, and moves the others down.
 #[test]
 fn the_window_begins_after_the_padding() {

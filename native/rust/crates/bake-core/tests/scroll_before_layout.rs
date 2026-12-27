@@ -395,6 +395,56 @@ fn a_list_with_new_rows_scrolls_to_its_new_end() {
     }
 }
 
+/// The end has the padding and the border of the same commit too, down and across. The host reports it afterwards.
+#[test]
+fn a_list_with_new_rows_and_new_edges_scrolls_to_its_new_end() {
+    unsafe {
+        let mut wrong = vec![];
+        for across in [false, true] {
+            let padding = if across { "padding-right:40px" } else { "padding-bottom:40px" };
+            // The size of the box and of a row, the rows and the edges before, the content that the host reported, the
+            // rows and the edges after, and the new end.
+            for (size, item, (rows, edges), reported, (new_rows, new_edges), end) in [
+                (200., 48., (45, padding), 2200., (50, padding), 2240.),
+                (150., 50., (10, ""), 500., (10, padding), 390.),
+                (150., 50., (10, ""), 500., (10, "border:2px solid"), 354.),
+            ] {
+                let mut doc = mock_doc();
+                let list = list(&mut doc, 0);
+                let dress = |doc: &mut Doc, rows: u32, edges: &str| {
+                    let style = format!("width:{size}px;height:{size}px;flex-shrink:0;{edges}");
+                    doc.set_attr(list, "style", Some(&style));
+                    doc.set_style(list, StyleKey::ListItemCount, rows.into(), UNIT_POINT);
+                };
+                doc.set_style(list, StyleKey::ListItemHeight, item, UNIT_POINT);
+                doc.set_style(list, StyleKey::ListHorizontal, across.into(), UNIT_POINT);
+                dress(&mut doc, rows, edges);
+                doc.commit(W, H);
+                let (w, h) = if across { (reported, size) } else { (size, reported) };
+                doc.set_list_content_size(list, w, h);
+                doc.host.calls.clear();
+
+                dress(&mut doc, new_rows, new_edges);
+                let to = if across { (9999., 0.) } else { (0., 9999.) };
+                doc.scroll_to(list, to.0, to.1, false);
+                doc.commit(W, H);
+                let id = MockHostConfig::view_from_raw((*list).view);
+                let host_heard: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
+                    HostCall::SetScrollTo { view, x, y, .. } if *view == id => Some((*x, *y)),
+                    _ => None,
+                }).collect();
+                let want = if across { (end, 0.) } else { (0., end) };
+                let got = ((*list).scroll_x, (*list).scroll_y);
+                if got != want || host_heard != [want] {
+                    let what = format!("across {across}, {new_rows} rows, {new_edges}");
+                    wrong.push(format!("{what}: {got:?}, the host {host_heard:?}, not {want:?}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+}
+
 /// `scrollToIndex` is an attribute, and the host turns it into an offset. It is a wish like the others: one that comes
 /// after a `scrollTo` replaces it, and one that comes before is replaced.
 #[test]

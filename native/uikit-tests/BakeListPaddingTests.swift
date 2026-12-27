@@ -311,6 +311,68 @@ final class BakeListPaddingTests: XCTestCase {
     }
   }
 
+  /// Two rows come at the end and the 100 pt of padding below them go, in one commit. The list can scroll by 450 before
+  /// and after it, so 420 stays. With a box of 200 it can scroll by 400. The core never hears the 350 or 300 of the old
+  /// rows without the padding, and no row above row 8 comes in. The last one follows its end, as a row makes place for
+  /// padding.
+  @MainActor
+  func testRowsThatComeAsThePaddingGoesLimitTheOffsetOnce() throws {
+    let cases: [(height: Int, below: (Int, Int), rows: Int, names: String?, isAtEnd: Bool, from: CGFloat, to: CGFloat)] = [
+      (150, (100, 0), 12, nil, false, 420, 420),
+      (150, (100, 0), 12, "1:10:0:2", false, 420, 420),
+      (200, (100, 0), 12, nil, false, 420, 400),
+      (200, (100, 0), 12, "1:10:0:2", false, 420, 400),
+      (150, (0, 100), 9, nil, true, 350, 400),
+    ]
+    for c in cases {
+      let host = BakeUIKitHost()
+      let page = UIView(frame: CGRect(x: 0, y: 0, width: 400, height: 500))
+      host.rootView = page
+      var table = host.nativeHost.makeVTable()
+      let doc = try XCTUnwrap(bake_native_doc_new(&table, Unmanaged.passUnretained(page).toOpaque()))
+      host.docPtr = BakeDocument(doc, host: host, content: page)
+      defer { host.docPtr = nil }
+      let node = try XCTUnwrap(bake_native_node_create(doc, 4))
+      bake_native_node_set_style(node, 111, 50, UInt8(BAKE_UNIT_POINT))
+      if c.isAtEnd {
+        bake_native_node_set_style(node, 113, Double(BakeListFlags.stickyToBottom.rawValue), UInt8(BAKE_UNIT_POINT))
+      }
+      for _ in 0..<14 {
+        let slot = try XCTUnwrap(bake_native_node_create(doc, BAKE_VIEW_KIND_VIEW))
+        bake_native_node_set_style(slot, 4, 50, UInt8(BAKE_UNIT_POINT))
+        bake_native_node_insert(node, slot, nil)
+      }
+      bake_native_node_insert(try XCTUnwrap(bake_native_doc_root(doc)), node, nil)
+
+      func commit(height: Int, below: Int, rows: Int) {
+        let style = "width:200px;height:\(height)px;margin:120px 0 0 40px;padding-bottom:\(below)px"
+        bake_native_node_set_attr(node, "style", 5, style, style.utf8.count)
+        bake_native_node_set_style(node, 110, Double(rows), UInt8(BAKE_UNIT_POINT))
+        _ = bake_native_doc_commit(doc, 400, 500)
+        host.flushPendingListUpdates()
+      }
+      commit(height: 150, below: c.below.0, rows: 10)
+      let list = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeCollectionList)
+      list.layoutIfNeeded()
+      if !c.isAtEnd { list.scrollToProgrammatic(CGPoint(x: 0, y: c.from), animated: false) }
+      list.layoutIfNeeded()
+      XCTAssertEqual(list.contentOffset.y, c.from, "SETUP: \(c)")
+
+      var offsets: Set<CGFloat> = []
+      var bound: [Int] = []
+      list.onScrollOffset = { offsets.insert($1.y) }
+      list.setBindHandlers(onBind: { _, row in bound.append(row) }, onUnbind: nil)
+      if let names = c.names {
+        bake_native_node_set_attr(node, "data-bake-list-rows", 19, names, names.utf8.count)
+      }
+      commit(height: c.height, below: c.below.1, rows: c.rows)
+      list.layoutIfNeeded()
+      XCTAssertEqual(list.contentOffset.y, c.to, "\(c)")
+      XCTAssertTrue(offsets.isSubset(of: [c.to]), "\(c): \(offsets)")
+      if !c.isAtEnd { XCTAssertEqual(bound.filter { $0 < 8 }, [], "\(c)") }
+    }
+  }
+
   /// The rows that stay in view keep their cells.
   @MainActor
   func testAChangeOfThePaddingBindsOnlyTheRowsThatComeIn() throws {

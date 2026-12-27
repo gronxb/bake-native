@@ -387,10 +387,11 @@ for (const name of ['react', 'octane'] as const)
         assert.deepEqual(got, all);
       });
 
-      test(`${kind}: the padding moves from the top to the bottom, right again when the reader scrolls`, async () => {
+      test(`${kind}: the padding moves from the top to the bottom, with a gap until the reader scrolls`, async () => {
         const [above, below] = ['padding-top: 900px }', 'padding-bottom: 900px }'].map((padding) => tall + padding);
         const got = await page.evaluate(filled, [props, above, below, 2000]);
-        assert.deepEqual({ ...got, changed: true }, all);
+        // The box and its sizes are as before, so no observer calls. This is the known limit.
+        assert.deepEqual(got, { ...all, changed: false });
       });
 
       test(`${kind}: a narrow window moves the padding from the bottom to the top`, async () => {
