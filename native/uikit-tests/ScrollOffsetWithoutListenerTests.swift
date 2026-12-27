@@ -81,7 +81,11 @@ final class ScrollOffsetWithoutListenerTests: XCTestCase {
     }
     XCTAssertEqual(try read(), [0, 0], "SETUP: both at their start")
     let list = try XCTUnwrap(first(BakeCollectionList.self, in: root))
-    let scroll = try XCTUnwrap(first(BakeScrollView.self, in: root) { $0.contentSize.height == 2000 })
+    let scroll = try XCTUnwrap(first(BakeScrollView.self, in: root) { $0 !== root.pageScrollView }, "no scroll view")
+    // A scroll view takes the range of the core as its content size in its own layout pass, which nothing has run so far.
+    window.layoutIfNeeded()
+    XCTAssertEqual(scroll.bounds.size, CGSize(width: 200, height: 100), "SETUP: the box")
+    XCTAssertEqual(scroll.contentSize, CGSize(width: 200, height: 2000), "SETUP: the content")
     list.layoutIfNeeded()
     list.setContentOffset(CGPoint(x: 0, y: 265), animated: false)
     list.layoutIfNeeded()
