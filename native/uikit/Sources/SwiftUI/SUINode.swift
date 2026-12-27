@@ -126,7 +126,7 @@ package struct SUINode: Codable, Equatable, Identifiable, Sendable {
 }
 
 /// The tree of a Host as JS sends it: the root node, and in the same object `answered`, the number of the last value
-/// change that the app has heard (nil before the first one, and from a bundle of version 0.13.0).
+/// change that the app has heard: 0 before the first one, nil from a bundle of version 0.13.0.
 package struct SUITree: Decodable, Sendable {
   package let root: SUINode
   package let answered: Int?

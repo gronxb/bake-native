@@ -98,7 +98,7 @@ export function dispatchSwiftUiEvent(host, suiTarget, parsedPayload, root, eleme
   return (handledSui ? 1 : 0) | (prevented ? 2 : 0);
 }
 
-/** Whether the app gives a prop: one that is left out belongs to the control. `selection: null` of a `Picker` is no choice. */
+/** Whether the app gives a prop: one that is left out belongs to the control. A `Picker` at `null` has no choice. */
 export function givesSwiftUiProp(type, key, value) {
   return value === null ? type === 'swiftui-picker' && key === 'selection' : value !== undefined;
 }
@@ -160,12 +160,11 @@ export function flushDirtySwiftUis(bn, dirtySwiftUis) {
 }
 
 /**
- * Sends a host its tree with `answered`, the number of the last value change that the app has heard. The host keeps
- * the value of a later one. Until a first change the tree has no number.
+ * Sends a host its tree with `answered`, the number of the last value change that the app has heard, 0 before the
+ * first one. The host keeps the value of a later change. A tree without the number is one of version 0.13.0.
  */
 export function sendSwiftUiTree(bn, host, json = JSON.stringify(serializeSwiftUiNode(host))) {
-  const { swiftUiAnswered: answered } = host;
-  bn.customPayload(host.handle, answered ? `${json.slice(0, -1)},"answered":${answered}}` : json);
+  bn.customPayload(host.handle, `${json.slice(0, -1)},"answered":${host.swiftUiAnswered}}`);
   host.lastSwiftUiPayload = json;
   host.swiftUiTold = true;
 }

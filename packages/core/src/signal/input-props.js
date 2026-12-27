@@ -106,16 +106,17 @@ const SWIFT_UI_VALUES = { isonchange: 'isOn', selectionchange: 'selection' };
 /**
  * Controlled SwiftUI controls: after the listeners of a value change have run, a value that `props` does not have goes
  * back. A value that the app does not give belongs to the control. No commit sends the host an equal tree, so it gets
- * one here, unless a commit of a listener has told it already.
+ * one here, unless a commit of a listener has told it already, or a listener has removed the control or its host.
+ *
+ * A host of version 0.13.0 does not number its changes. It gets no tree: it would drop every value that waits, also
+ * the text of a field beside the control.
  */
 export function restoreControlledSwiftUi(bn, host, target, eventPayload, scheduleDirectCommit) {
   const key = SWIFT_UI_VALUES[String(eventPayload?.event).toLowerCase()];
-  if (!key || host.swiftUiTold || target.subtreeRoot !== host || !host.handle || typeof bn.customPayload !== 'function')
-    return;
+  if (!key || !(eventPayload.change > 0) || !host?.handle || host.swiftUiTold) return;
+  if (host.destroyed || target.destroyed || target.subtreeRoot !== host) return;
   const controlled = target.props?.[key];
   if (!givesSwiftUiProp(target.type, key, controlled) || controlled === eventPayload.payload?.[key]) return;
-  // A host of version 0.13.0 sends no number. It skips a tree that is equal to the last one, so each needs a new one.
-  if (!(eventPayload.change > 0)) host.swiftUiAnswered = (host.swiftUiAnswered ?? 0) + 1;
   sendSwiftUiTree(bn, host);
   if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
 }

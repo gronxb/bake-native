@@ -26,17 +26,18 @@ import SwiftUI
   package init(root: SUINode) { self.root = root }
 
   /// A tree from JS: its props are the truth again. The value of a switch or a choice waits for the tree that has
-  /// `answered` its own change; a tree without a number (an older bundle) answers all. If the app does not give
-  /// `isOn` or `selection`, the value belongs to the control and stays. An equal tree comes only to refuse a value, so
-  /// it leaves text, numbers and sheets alone.
+  /// `answered` its own change. If the app does not give `isOn` or `selection`, the value belongs to the control and
+  /// stays. An equal tree comes only to refuse a value, so it leaves text, numbers and sheets alone. A tree without a
+  /// number is one of a bundle of version 0.13.0: it answers everything, as it did there.
   package func update(_ root: SUINode, answered: Int? = nil) {
     let same = root == self.root
     var wentBack = false
     for (id, values) in pending {
       let node = root.node(id)
       let kept = values.filter { key, set in
-        guard key == "isOn" || key == "selection" else { return same && answered != nil }
-        return node.map { $0[key] == nil || set.change > answered ?? .max } ?? false
+        guard let answered else { return false }
+        guard key == "isOn" || key == "selection" else { return same }
+        return node.map { $0[key] == nil || set.change > answered } ?? false
       }
       if kept.count != values.count { wentBack = true }
       pending[id] = kept.isEmpty ? nil : kept

@@ -515,9 +515,11 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const target = nodes.get(Math.round(numPayload));
       if (!isConnectedToRoot(target)) return 0;
       const details = eventDetails(extra, strPayload);
-      const heard = dispatchSwiftUiEvent(targetRec, target, details, root, elementFn, externalRefListenerRunner);
-      restoreControlledSwiftUi(bn, targetRec, target, details, scheduleDirectCommit);
-      return heard;
+      try {
+        return dispatchSwiftUiEvent(targetRec, target, details, root, elementFn, externalRefListenerRunner);
+      } finally {
+        restoreControlledSwiftUi(bn, targetRec, target, details, scheduleDirectCommit);
+      }
     }
 
     let parsedPayload = eventDetails(extra, strPayload);
