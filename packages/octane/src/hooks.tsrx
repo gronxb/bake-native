@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState } from 'octane';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { Dimensions, Keyboard } from '@bake-native/core';
-import { browserFrame, checkWebPressableDisplay } from '@bake-native/core/host';
+import { attachWebRefresh, browserFrame, checkWebPressableDisplay } from '@bake-native/core/host';
 import { createRootHook } from './root-context.js';
+import { flushSync } from '#web-flush';
 
 export const useAlert = createRootHook(createContext, useContext, 'alert');
 export const useAppState = createRootHook(createContext, useContext, 'appState');
@@ -70,6 +71,24 @@ export function useWebLayout(elRef, onLayout) {
       return () => ro.disconnect();
     }
   }, [onLayout]);
+}
+
+/** Pull to refresh of a browser's scroller, whose element `elRef` holds. */
+export function useWebRefresh(elRef, props) {
+  const pull = useRef(null);
+  const { refreshing, onRefresh } = props;
+  const wanted = !props.horizontal && (refreshing !== undefined || Boolean(onRefresh));
+  useLayoutEffect(() => {
+    if (!wanted) return;
+    pull.current = attachWebRefresh(elRef.current, flushSync);
+    return () => {
+      pull.current.disconnect();
+      pull.current = null;
+    };
+  }, [wanted]);
+  useLayoutEffect(() => {
+    pull.current?.update({ refreshing, onRefresh });
+  }, [wanted, refreshing, onRefresh]);
 }
 
 /** Dev-only web check for non-flex/non-grid `display` on `<Pressable>` (re-checks on class or inline display change). */

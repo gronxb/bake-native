@@ -21,6 +21,7 @@ impl DocCore {
             && (*self.root).dirty == 0
             && self.overlays.pending_focus.is_none()
             && self.scroll_wishes.is_empty()
+            && self.refresh_writes.is_empty()
         {
             return false;
         }
@@ -163,6 +164,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
 
         self.settle_scroll_wishes();
+        self.tell_refresh();
         self.tell_scroll_moves();
         self.finish_parked(&mut stats);
         self.sync_host_focus();

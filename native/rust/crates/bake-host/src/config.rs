@@ -110,6 +110,11 @@ pub trait NativeHostConfig {
     /// The height of the page in the scroll view of the root, with the bottom padding of the root. Only when it changed,
     /// after the frames of the commit. A host that reads `content_height` itself ignores it.
     fn set_page_height(&mut self, _view: Self::View, _height: f32) {}
+    /// Whether the scroller has an `onRefresh`, only when it changed. Before `set_refreshing` in one commit.
+    fn set_on_refresh(&mut self, _view: Self::View, _on: bool) {}
+    /// Every write of `refreshing`, also with the same value: that is the answer to a `refresh` event. Never in a
+    /// commit without a write, so an event can wait through other commits.
+    fn set_refreshing(&mut self, _view: Self::View, _refreshing: bool) {}
 
     // -- GPU hotpath --
     fn supports_direct_transform(&self) -> bool {
