@@ -24,7 +24,6 @@ import {
   NativeDepsError,
   appModuleSpecs,
   calledSpecs,
-  missingPermissions,
   nativeDepComponents,
   packageDepIssues,
   unpinnedPackages,
@@ -48,8 +47,8 @@ import { writeBundleNotices } from './build-notices.ts';
 import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';
 import { prebuiltHostWarning } from './desktop-installed.ts';
-import { calledPermissions } from './called-permissions.ts';
-import { installedPermissionProblems, specPermissions } from './installed-permissions.ts';
+import { permissionFindings } from './permission-findings.ts';
+import { specPermissions } from './installed-permissions.ts';
 import { hermescCompile, compileNative } from './build-hermes.ts';
 import {
   PACKAGED_TARGETS,
@@ -254,45 +253,24 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     required: moduleRequirements.nativeModules.filter((name) => specs.has(name)),
     optional: moduleRequirements.optionalNativeModules.filter((name) => specs.has(name)),
   };
-  // Collect permissions required by rendered native views (@permission) and called module specs (@permission).
-  const requiredPerms = new Set<string>(calledPermissions(activeCalls, specs));
-  for (const v of linkedViews.filter((v) => views.includes(v.name))) {
-    for (const p of v.permissions) requiredPerms.add(p);
-  }
-  const requiredPermissions = [...requiredPerms].sort();
-  if ((target === 'ios' || target === 'android') && requiredPermissions.length) {
-    const missing = missingPermissions(requiredPermissions, opts.permissions?.declared ?? []);
-    if (missing.length) {
-      throwErrors(
-        missing.map((perm) => ({
-          id: 'permission-missing',
-          file: 'bake.config.ts',
-          line: 1,
-          column: 1,
-          subject: perm,
-          message:
-            `permission "${perm}" is required by the ${target} bundle, but bake.config.ts does not declare it. ` +
-            `Add \`permissions: { ${perm}: 'Explain why the app needs ${perm}.' }\` to bake.config.ts (or inside targets for ${target}).`,
-        })),
-        target,
-      );
-    }
-  }
-  const open = installedPermissionProblems(
-    target,
-    [
+  // The permissions of rendered native views and called module members (@permission), and of installed ones.
+  const permissions = permissionFindings(target, {
+    calls: activeCalls,
+    specs,
+    views: linkedViews.filter((v) => views.includes(v.name)).flatMap((v) => v.permissions),
+    parts: [
       ...ownModules
         .filter((m: any) => m.platforms.includes(target) && specs.has(m.module))
         .map((m: any) => ({ label: `native.${m.module}`, permissions: specPermissions(specs.get(m.module)!) })),
       ...viewModulePermissions(opts.root, target),
       ...linkedViews.map((v) => ({ label: `the view ${v.name}`, permissions: v.permissions })),
     ],
-    requiredPermissions,
-    opts.permissions,
-  );
-  if (target === 'ios' && open.length)
+    config: opts.permissions,
+  });
+  const requiredPermissions = permissions.required;
+  if (permissions.errors.length)
     throwErrors(
-      open.map(({ permission, message }) => ({
+      permissions.errors.map(({ permission, message }) => ({
         id: 'permission-missing',
         file: 'bake.config.ts',
         line: 1,
@@ -302,7 +280,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       })),
       target,
     );
-  sourceWarnings.push(...open.map((problem) => problem.message));
+  sourceWarnings.push(...permissions.warnings);
   const prebuilt =
     (target === 'mac' || target === 'windows') && !bakeNativeCheckout() ? prebuiltHostWarning(opts.root, target) : null;
   if (prebuilt) sourceWarnings.push(prebuilt);
