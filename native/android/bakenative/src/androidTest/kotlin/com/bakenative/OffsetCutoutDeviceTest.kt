@@ -114,14 +114,18 @@ class OffsetCutoutDeviceTest {
                 }
                 checkEdge(screen, Edge.TOP, screen.read { window(screen.decor).top })
                 screen.main { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-                screen.waitFor("SETUP: landscape") { screen.decor.width > screen.decor.height }
-                screen.instrumentation.waitForIdleSync()
-                val sideways = screen.read { window(screen.decor) }
-                when {
-                    sideways.left > 0 -> checkEdge(screen, Edge.LEFT, sideways.left)
-                    sideways.right > 0 -> checkEdge(screen, Edge.RIGHT, sideways.right)
-                    else -> w.note("No side cutout in landscape: $sideways")
+                val sideVisible = screen.comes(10000) {
+                    val cutout = screen.decor.rootWindowInsets?.displayCutout
+                    screen.decor.width > screen.decor.height && cutout != null &&
+                        (cutout.safeInsetLeft > 0 || cutout.safeInsetRight > 0)
                 }
+                val sideways = screen.read { window(screen.decor) }
+                w.note("landscape: $sideways")
+                check(sideVisible && (sideways.left > 0 || sideways.right > 0)) {
+                    "SETUP: the tall cutout has to lie on a side in landscape: $sideways"
+                }
+                if (sideways.left > 0) checkEdge(screen, Edge.LEFT, sideways.left)
+                else checkEdge(screen, Edge.RIGHT, sideways.right)
             } finally {
                 try {
                     screen.main { activity.requestedOrientation = previous }

@@ -75,6 +75,25 @@ class SplitKeyboardDeviceTest {
         check(ime.isNotEmpty() && ime != "null" && !ime.startsWith("com.callstack.agentdevice.imehelper/")) {
             "SETUP: need an on-screen keyboard, found $ime"
         }
+        val key = "show_ime_with_hard_keyboard"
+        val previous = w.shell("settings get secure $key")
+        w.note("before split: $key=$previous")
+        check(previous in listOf("0", "1", "null")) { "SETUP: unexpected $key=$previous" }
+        try {
+            if (previous == "0") {
+                w.shell("settings put secure $key 1")
+                assertEquals("SETUP: enable the on-screen keyboard", "1", w.shell("settings get secure $key"))
+            }
+            exerciseSplit(w, ime)
+        } finally {
+            if (previous == "0") w.shell("settings put secure $key 0")
+            val restored = w.shell("settings get secure $key")
+            w.note("restored: $key=$restored")
+            assertEquals("RESTORE: $key", previous, restored)
+        }
+    }
+
+    private fun exerciseSplit(w: Android9Windows, ime: String) {
         val upper = w.launch(ImeTestActivity::class.java)
         val automation = w.instrumentation.uiAutomation
         fun toggle() = automation.performGlobalAction(AccessibilityService.GLOBAL_ACTION_TOGGLE_SPLIT_SCREEN)
