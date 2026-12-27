@@ -655,7 +655,7 @@ fn a_scroll_to_a_row_is_over_when_a_row_in_view_is_measured_and_empty() {
     assert_eq!(list.scroll_offset, list.max_scroll(120.0));
 }
 
-/// 15 headers and 15 closed sections on the screen, and 24 slots.
+/// 15 headers and 15 closed sections on the screen, and 24 slots. The list asks for the other 6.
 #[test]
 fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
     let height = |row: usize| if row % 101 == 0 { 40.0 } else { 0.0 };
@@ -663,16 +663,25 @@ fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
     settle(&mut list, 600.0, &height);
     let headers: Vec<_> = (0..15).map(|section| (section * 101, section as f32 * 40.0)).collect();
     assert_eq!(on_screen(&list, 600.0), headers);
-    assert_eq!(list.news_of_empty_rows().collect::<Vec<_>>(), [0, 2], "JavaScript hears of the missing slots");
-    assert_eq!(list.news_of_empty_rows().count(), 0, "once");
+    let asked = |list: &mut GpuiVirtualListState| -> Vec<usize> {
+        let events = list.ask_for_slots(600.0);
+        events.iter().map(|e| if let SlotEvent::Bind { slot_index, .. } = e { *slot_index } else { 0 }).collect()
+    };
+    assert_eq!(asked(&mut list), [29, 28, 27, 26, 25, 24], "the last slot first");
+    assert!(asked(&mut list).is_empty(), "once");
+    let named = list.slot_ask.rows.clone();
+    assert!(named.iter().all(|&(_, row)| row % 101 == 1), "a row of a closed section: {named:?}");
+    let _ = list.sync_config_with_viewport(GpuiListConfig::from_node_fields(15 * 101, 177.0, false, BAKE_LIST_FLAG_DYNAMIC_HEIGHT), 38, 600.0);
+    assert!(named.iter().all(|&(slot, row)| list.slot_to_row[slot] == Some(row)), "each new slot shows its row");
+    assert!(asked(&mut list).is_empty(), "enough");
     let mut enough = list_of(15 * 101, 30);
     settle(&mut enough, 600.0, &height);
-    assert_eq!(enough.news_of_empty_rows().collect::<Vec<_>>(), [0]);
+    assert!(asked(&mut enough).is_empty());
 }
 
-/// The public docs say which `initialCount` a screen of 20 headers needs, with more sections above and below it.
+/// A screen of 20 headers, with more sections above and below it.
 #[test]
-fn a_slot_for_each_closed_section_near_the_screen_is_enough() {
+fn a_list_with_a_slot_for_each_closed_section_near_the_screen_asks_for_none() {
     for (pool, enough) in [(40, false), (120, true)] {
         let height = |open: Option<usize>| {
             move |row: usize| match row % 101 {
@@ -683,11 +692,11 @@ fn a_slot_for_each_closed_section_near_the_screen_is_enough() {
         };
         let mut list = list_of(60 * 101, pool);
         settle(&mut list, 600.0, &height(None));
-        let mut told = list.news_of_empty_rows().any(|news| news == LIST_NEWS_NO_SLOT);
+        let mut asked = !list.ask_for_slots(600.0).is_empty();
         list.scroll_to(600.0, 600.0);
         settle(&mut list, 600.0, &height(None));
-        told |= list.news_of_empty_rows().any(|news| news == LIST_NEWS_NO_SLOT);
-        assert_eq!(told, !enough, "{pool} slots");
+        asked |= !list.ask_for_slots(600.0).is_empty();
+        assert_eq!(asked, !enough, "{pool} slots");
         if enough {
             // Section 39 is the last one on the screen.
             settle(&mut list, 600.0, &height(Some(39)));

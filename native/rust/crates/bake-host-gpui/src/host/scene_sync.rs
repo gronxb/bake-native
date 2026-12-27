@@ -243,6 +243,7 @@ impl BakeDesktopHost {
                 }
 
                 if self.runtime.is_some() {
+                    events.extend(vl.ask_for_slots(vp_len));
                     for news in vl.news_of_empty_rows() {
                         let news =
                             SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos: news as usize };

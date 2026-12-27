@@ -10,6 +10,7 @@
 //!   preservation uses the exact same invariant (`oldRowTop < scroll_offset => scroll_offset += delta`).
 
 mod height_index;
+mod slot_need;
 pub use height_index::HeightIndex;
 
 use std::collections::HashMap;
@@ -19,7 +20,7 @@ use bake_core::list_goal::{self, Goal, Request, STICKY_BOTTOM_THRESHOLD};
 use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
-    BAKE_LIST_FLAG_STICKY_BOTTOM, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT, LIST_NEWS_STOP,
+    BAKE_LIST_FLAG_STICKY_BOTTOM, LIST_NEWS_ASK, LIST_NEWS_STOP,
 };
 
 /// The offsets of a desktop list are not rounded to pixels.
@@ -95,9 +96,9 @@ pub struct GpuiVirtualListState {
     pub(crate) asks_for_items: bool,
     /// JavaScript heard that.
     asked_for_items: bool,
-    /// A run near the screen has no slot, and whether JavaScript heard that.
-    short: bool,
-    told_short: bool,
+    /// One row of each empty run near the screen that has no slot.
+    runs_without_slot: Vec<u32>,
+    slot_ask: slot_need::SlotAsk,
     initialized_sticky: bool,
     /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
@@ -165,8 +166,8 @@ impl GpuiVirtualListState {
             empty_row_waits: false,
             asks_for_items: false,
             asked_for_items: false,
-            short: false,
-            told_short: false,
+            runs_without_slot: Vec::new(),
+            slot_ask: Default::default(),
             initialized_sticky: false,
             holds_top: false,
             goal: Goal::None,
@@ -217,7 +218,7 @@ impl GpuiVirtualListState {
             }
             self.slot_to_row.truncate(pool_size);
         } else if pool_size > self.slot_to_row.len() {
-            self.slot_to_row.resize(pool_size, None);
+            events.extend(self.add_slots(pool_size));
         }
 
         // Update height index while preserving measured heights in dynamic mode.
@@ -578,7 +579,7 @@ impl GpuiVirtualListState {
             }
             return events;
         }
-        let (start, end) = self.visible_range(viewport_len);
+        let (start, end) = self.rows_for_slots(viewport_len);
         self.choose_empty_rows(start, end, viewport_len);
         let empty = &self.empty.rows;
         let shows = |row: usize| {
@@ -625,17 +626,16 @@ impl GpuiVirtualListState {
     pub(crate) fn news_of_empty_rows(&mut self) -> impl Iterator<Item = u32> + use<> {
         let asks = if self.asks_for_items { LIST_NEWS_ASK } else { LIST_NEWS_STOP };
         let asks = (self.asks_for_items != self.asked_for_items).then_some(asks);
-        let short = (self.short && !self.told_short).then_some(LIST_NEWS_NO_SLOT);
         self.asked_for_items = self.asks_for_items;
-        self.told_short |= self.short;
-        asks.into_iter().chain(short)
+        asks.into_iter()
     }
 
     /// Finds the empty rows that get one of the slots which the rows with a height in `start..end` leave.
     fn choose_empty_rows(&mut self, start: usize, end: usize, viewport_len: f32) {
         self.empty_row_waits = false;
+        self.runs_without_slot.clear();
         if self.heights.empty_rows() == 0 {
-            (self.asks_for_items, self.short) = (false, false);
+            self.asks_for_items = false;
             self.empty.rows.clear();
             return;
         }
@@ -648,10 +648,9 @@ impl GpuiVirtualListState {
         };
         let (mut empty, mut from) = (std::mem::take(&mut self.empty), start);
         empty.runs.clear();
-        let (mut with_height, mut knows_heights) = (0, true);
+        let mut with_height = 0;
         while from < end {
             if self.row_height(from) > 0.0 {
-                knows_heights &= self.heights.is_measured(from);
                 (from, with_height) = (from + 1, with_height + 1);
                 continue;
             }
@@ -660,7 +659,7 @@ impl GpuiVirtualListState {
             from = to;
         }
         let limit = self.slot_to_row.len().saturating_sub(with_height);
-        let is_short = empty.runs.len() > limit;
+        let near = empty.runs.len();
         if self.heights.waiting_rows() > 0 {
             self.add_waiting_runs(place, start, end, &mut empty.runs);
         }
@@ -668,9 +667,10 @@ impl GpuiVirtualListState {
         empty.choose(again, limit);
         // The slots are what there is: a run too many has none.
         self.empty_row_waits = empty.waits || empty.rows.iter().skip(limit).any(|&row| again(row));
+        // The first rows are one of each run, the nearest run first.
+        self.runs_without_slot.extend(empty.rows.iter().take(near).skip(limit));
         empty.rows.truncate(limit);
         self.asks_for_items |= self.heights.empty_rows() > empty.rows.len();
-        self.short = is_short && knows_heights;
         self.empty = empty;
     }
 
