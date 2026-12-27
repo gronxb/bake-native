@@ -66,7 +66,8 @@ impl Page {
 
     /// The user scrolls a right-to-left box to `left`, which is `scrollLeft`.
     unsafe fn user_scrolls(&mut self, left: f32) {
-        self.doc.set_scroll_offset(self.scroll, self.range() + left, 0.);
+        let start = self.range();
+        self.doc.set_scroll_offset(self.scroll, start + left, 0.);
     }
 
     unsafe fn app_scrolls(&mut self, left: f32) {
