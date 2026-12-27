@@ -23,7 +23,7 @@ unsafe fn page(style: &str, text: &str, change: impl FnOnce(&mut Doc<MockHostCon
 
 /// The size of a text, as a host tells it: each "\n" ends a line, and the text is as wide as its widest line.
 fn size(text: &str, advance: impl Fn(char) -> f32, limit: u8, room: f32) -> (f32, f32) {
-    let (mut widest, mut lines) = (0_f32, 0.);
+    let (mut widest, mut lines) = (0_f32, 0_f32);
     for line in text.split('\n') {
         let whole: f32 = line.chars().map(&advance).sum();
         widest = widest.max(whole.min(room));
