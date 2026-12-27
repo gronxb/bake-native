@@ -4,8 +4,7 @@ import { NOTICES, NOTICES_JSON, placedAt, readNoticesJson } from './notices.ts';
 import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
-import { intlSdk } from '@bake-native/compiler';
-import { androidNdk, featureIntl, intlNotices, unnamedIntl } from './android-intl-library.ts';
+import { featureIntl, intlNotices, intlTools, unnamedIntl } from './android-intl-library.ts';
 import {
   buildMultiScreenResumableQrlBundle,
   buildResumableQrlBootShell,
@@ -331,7 +330,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       viewTags,
       customViewWrappers: bundle.jsx?.wrappers ? [...bundle.jsx.wrappers.keys()] : [],
       swiftUiReach: inputs.swiftUiReach,
-      hasIntl: Boolean(intl),
+      intl: intl?.apis,
       hasWorkers: (bundle.workerChunks?.length ?? 0) > 0,
       assetEntries: images.assets,
       loadedModules: bundle.loadedModules,
@@ -467,9 +466,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (!fontsFinished) {
     ({ css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir));
   }
-  // The compiler of a feature's Intl library: missing, it stops the build here and not after the long part of it.
-  if (intl?.library) androidNdk(intl.apis, intlUses);
-  const intlLink = intl && (await intlSdk(opts.root, target, intl));
+  const intlLink = intl && (await intlTools({ root: opts.root, target, plan: intl, uses: intlUses }));
   const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
   const seenWorkerHbc = new Set<string>();
   const uniqueWorkerChunks = (inputs.bundle.workerChunks ?? [])
@@ -580,6 +577,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(emittedChunks.length ? ['lazy-chunks'] : []),
       ...(uniqueWorkerChunks.length ? ['worker'] : []),
       ...(qrlChunkCount > 0 ? ['resumable-qrl'] : []),
+      // The start call names APIs that the binary may not have. A 0.13 binary has the call and throws for them.
+      ...(intlPrefix ? ['intl-apis'] : []),
     ],
     modules: runtimeModules,
     ...moduleRequirements,
@@ -651,6 +650,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         ...manifestViewportFit(target, opts.viewportFit),
         frame,
         requires,
+        // The views of `native/<name>` on screen, for `bake release check`.
+        ...(shownViews.size ? { registryViews: [...shownViews.keys()].sort() } : {}),
         // For `bake release check`, which can only warn about them.
         ...(permissions.unclear.length ? { unclearPermissions: permissions.unclear } : {}),
         ...screenMetadata,

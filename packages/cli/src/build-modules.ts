@@ -132,6 +132,12 @@ export function linkedViewSignatures(root: string, target: string): Record<strin
   return Object.fromEntries(views.map((v) => [v.name, v.signature]));
 }
 
+/** Every view in a binary for `target`, as its package manifest lists them. */
+export const binaryViews = (root: string, target: string) => ({
+  linkedViews: linkedViewSignatures(root, target),
+  registryViews: registryViewNames(root, target),
+});
+
 /** A view with the `@permission` names of its spec. `label` is how a message names it. */
 export interface ViewPermissions {
   name: string;
@@ -139,12 +145,24 @@ export interface ViewPermissions {
   permissions: string[];
 }
 
+/** Registry views that every iOS and Android host has built in. */
+export const BUILT_IN_VIEWS = ['CameraView', 'WebView'];
+
+/** The views of `native/<name>` that a binary for `target` has. The ones its host brings are in `requires`. */
+export function registryViewNames(root: string, target: string): string[] {
+  const builtIn = target === 'ios' || target === 'android' ? BUILT_IN_VIEWS : [];
+  return [...new Set([...builtIn, ...viewModulePermissions(root, target).map(({ name }) => name)])].sort();
+}
+
 /** The registry views the app has on `target` (`kind: 'view'`), with the `@permission` names of their specs. */
 export function viewModulePermissions(root: string, target: string): ViewPermissions[] {
   return appViewModules(root).flatMap((m) => {
     const spec = m.files.find((f) => f.role === 'spec');
     if (!spec || !m.platforms.includes(target)) return [];
-    const { name, permissions } = readViewSpec(readFileSync(join(m.dir, spec.path), 'utf8'), `native/${m.name}/${spec.path}`);
+    const { name, permissions } = readViewSpec(
+      readFileSync(join(m.dir, spec.path), 'utf8'),
+      `native/${m.name}/${spec.path}`,
+    );
     return [{ name, label: `the view ${name}`, permissions }];
   });
 }

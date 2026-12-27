@@ -74,7 +74,6 @@ test.for([
         direct,
         nativeModuleNames: full.support.linked,
         viewTags: full.viewTags,
-        hasIntl: false,
         hasWorkers: false,
         assetEntries: images.assets,
         loadedModules,

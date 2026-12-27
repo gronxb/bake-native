@@ -41,5 +41,25 @@ final class ModuleRegistrationTests: XCTestCase {
     root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
     wait(for: [success, rejected], timeout: 3)
   }
+
+  /// A package registers its modules before the host's `configure`, so the host's own one must win.
+  @MainActor
+  func testASecondRegistrationReplacesTheFirst() {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    defer { root.destroy() }
+    root.registerModule(Catalog { "package" })
+    root.registerModule(Catalog { "host" })
+    let answered = expectation(description: "both kinds of calls reach the second module")
+    root.onJsLog = { _, message in
+      XCTAssertEqual(message, "USD:host:host/monthly")
+      answered.fulfill()
+    }
+    let js = """
+      var prefix = globalThis.__bnModuleConstants.Catalog.currency + ":" + __bn.invokeModule("Catalog", "current", []);
+      __bn.invokeModule("Catalog", "lookup", ["monthly"]).then(function(value) { console.log(prefix + ":" + value); });
+    """
+    root.loadBundle(baked: nil, bundle: Data(js.utf8), initialSize: root.bounds.size, deferHermes: false)
+    wait(for: [answered], timeout: 3)
+  }
 }
 #endif

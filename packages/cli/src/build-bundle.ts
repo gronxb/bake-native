@@ -341,7 +341,11 @@ export async function bundleNative(
   }
   const canvas = startCaps.canvas || renderedViews.has('canvas');
   const media = startCaps.media || renderedViews.has('bake-view-video');
-  const scanned = scanBundleCapabilities(programs, canvas);
+  const scanned = scanBundleCapabilities(
+    programs,
+    canvas,
+    initialChunks.map((o: any) => o.fileName),
+  );
   const elementApi = startCaps.elementApi || canvas || scanned.elementApi;
   const viewRef = startCaps.viewRef || scanned.viewRef;
   const usage = scanned.usage;
@@ -432,6 +436,7 @@ export async function bundleNative(
             ? programs
             : outputs.filter((o) => o.type === 'chunk' && /\bIntl\b/.test(o.code!)).map((o) => parseAst(o.code!)),
           opts.locales,
+          opts.intl ?? [],
         )
       : undefined,
     images,
@@ -446,7 +451,7 @@ export async function bundleNative(
     moduleImports,
     getImportersOf: (moduleGraph as ReturnType<typeof moduleGraphPlugin> | null)?.getImportersOf,
     webFetch,
-    binaryFetch: webFetch && usage.names.has('fetch'),
+    binaryFetch: webFetch && (usage.everything || usage.names.has('fetch')),
     elementApi,
     media,
     viewRef,

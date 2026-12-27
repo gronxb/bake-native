@@ -421,6 +421,8 @@ uint32_t bake_native_doc_touch(BakeNativeDoc *doc, float x, float y, uint8_t ste
                                uint64_t now_ms, uint64_t *target_id);
 /* The number of running animations. The bit is set when bake_native_doc_take_layout_report has something to give. */
 #define BAKE_MOTION_LAYOUT_REPORT 0x80000000u
+/* This bit is set when a frame changed something behind a backdrop-filter. */
+#define BAKE_MOTION_GLASS_REFRESH 0x40000000u
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);
@@ -519,8 +521,9 @@ size_t bake_native_node_list_items(
 
 /// Which of the rows that are 0 high have a cell, in order. `runs` has `[from, until]` for each run of them and
 /// `tops` its place. `marked` has the rows that are to be measured again, in order. Returns how many rows it
-/// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_short` says that a run near the
-/// screen has none of the `limit` slots. `edge` is the answer of `bake_native_list_view_edge`.
+/// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_near` gets `[from, until]`, the runs
+/// up to a viewport away. With more of them than `limit` some have no slot, and the answer has exactly one row of each
+/// run, in the same places. `edge` is the answer of `bake_native_list_view_edge`.
 size_t bake_native_list_empty_rows(
     const uint32_t *runs,
     const float *tops,
@@ -534,7 +537,7 @@ size_t bake_native_list_empty_rows(
     float edge,
     size_t limit,
     uint32_t *out_rows,
-    bool *out_short);
+    uint32_t *out_near);
 
 /// What a scroll of the app goes on to while the rows on the way get their heights. `request` is a row,
 /// `BAKE_LIST_GOAL_END` or `BAKE_LIST_GOAL_OFFSET`. The answer is a row, `BAKE_LIST_GOAL_NONE`, `BAKE_LIST_GOAL_END`

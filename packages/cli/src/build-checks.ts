@@ -5,6 +5,7 @@ import { linkNativeImports, nativeApiBindings, nativeBundleUses } from './native
 import { appModules, parseModuleSpec, readLock, type ModuleSpec } from '@bake-native/codegen';
 import {
   allowed,
+  componentStyleMessage,
   componentDeclarations,
   decodeMappings,
   dialogWarnings,
@@ -23,7 +24,7 @@ import { UI_SCOPE } from '@bake-native/compiler';
 import { nativeTool } from './toolchain.js';
 import { execTool } from './tool-run.js';
 import { HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
-import { isExtension } from '@bake-native/compiler';
+import { INTL_EXTENSIONS, isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import { createFileLookup } from './file-lookup.ts';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
@@ -51,6 +52,8 @@ export interface CssSource {
   file: string;
   line: number;
   css: string;
+  /** An object in the `style` of a component. */
+  component?: true;
 }
 
 export interface SourcePos {
@@ -59,6 +62,10 @@ export interface SourcePos {
   column: number;
   abs?: string;
 }
+
+/** The package that a source file belongs to, or undefined for a file of the app. */
+export const packageOf = (file: string): string | undefined =>
+  /.*(?:^|[\\/])node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/.exec(file)?.[1].replace('\\', '/');
 
 /** A read of an `Intl` API in the source. */
 export interface IntlUse extends SourcePos {
@@ -72,16 +79,43 @@ export function intlExtensionUses({ program, where }: Pick<PreparedBundleCheck, 
     .map(({ name, start }) => ({ ...where(start), api: name }));
 }
 
-/** Check the emitted chunks, including lazy modules, at the same positions as global checks. */
-export function intlLint(
+/** The reads of `Intl` members that neither the engine has nor `named` holds, at the positions of the global checks. */
+export function missingIntlUses(
   { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
   target: string,
-  extensions = false,
-): BuildFinding[] {
+  named: readonly string[] = [],
+): IntlUse[] {
   if (!HERMES_TARGETS.has(target)) return [];
   return intlUses(program)
-    .filter(({ name }) => !extensions || !isExtension(name))
-    .map(({ name, start }) => ({ ...where(start), id: 'intl-unsupported', message: intlMessage(name, target) }));
+    .filter(({ name }) => !named.includes(name))
+    .map(({ name, start }) => ({ ...where(start), api: name }));
+}
+
+/**
+ * The errors for these reads of a whole build. `named`: the APIs that `intl` in bake.config.ts names. Each error shows
+ * the list with every API that the app needs, to replace the old one. A package cannot add an API to the app's
+ * binary, so its use needs the app's entry too.
+ */
+export function intlFindings(missing: IntlUse[], target: string, named: readonly string[] = []): BuildFinding[] {
+  const entry = INTL_EXTENSIONS.filter((name) => named.includes(name) || missing.some(({ api }) => api === name));
+  return missing.map(({ api, ...at }) => {
+    const by = packageOf(at.file);
+    const message = intlMessage(api, target, { entry, change: named.length > 0 });
+    return { ...at, id: 'intl-unsupported', message: `${by ? `The package ${by} uses it. ` : ''}${message}` };
+  });
+}
+
+/** Checks the emitted chunks, including lazy modules. */
+export function intlLint(
+  checks: Pick<PreparedBundleCheck, 'program' | 'where'>[],
+  target: string,
+  named: readonly string[] = [],
+): BuildFinding[] {
+  return intlFindings(
+    checks.flatMap((check) => missingIntlUses(check, target, named)),
+    target,
+    named,
+  );
 }
 
 /**
@@ -212,6 +246,8 @@ export function lintCSS({ sources, target, androidMinSdk, preview }: any): any[]
   };
   const out = execTool(nativeTool('bake-css-lint'), [], { input: JSON.stringify(input) });
   const diags: any[] = JSON.parse(out);
+  const ofComponents = new Set(allSources.filter((s) => s.component).map((s) => `${s.file}:${s.line}`));
+  for (const d of diags) if (ofComponents.has(`${d.file}:${d.line}`)) d.message = componentStyleMessage(d.message);
   if (!previewStyles.length) return diags;
   return diags.filter((d) => d.file !== PREVIEW_SHEET_FILE && d.id !== 'css-line-clamp-overflow');
 }
@@ -502,7 +538,7 @@ export function prepareBundleCheck(
     swiftUses,
     styles: styles.map((st: any) => {
       const w = where(st.start);
-      return { file: w.file, line: w.line, css: st.css };
+      return { file: w.file, line: w.line, css: st.css, ...(st.component && { component: st.component }) };
     }),
   };
 }

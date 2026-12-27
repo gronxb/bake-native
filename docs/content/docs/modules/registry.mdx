@@ -85,7 +85,7 @@ npx bake module diff network --stat
 
 The prebuilt desktop host on macOS and Windows uses its own `Clipboard` and `Share`. It uses your copy only when its spec has a member that the host lacks. A host you build with `--bakenative` always uses your copy.
 
-In version 0.13.0 your code must also call that member.
+In version 0.13.0 the prebuilt host uses your copy only when your code also calls that member.
 
 When you’re ready to merge, run the upgrade.
 

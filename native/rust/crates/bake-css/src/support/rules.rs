@@ -65,8 +65,9 @@ rules! {
         "width / height / orientation / aspect-ratio / resolution / prefers-color-scheme / prefers-reduced-motion / hover / pointer";
     "css-keyframes-property" => "@keyframes properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter with a value that draws nothing",
         "native does not animate the other layout properties (width, margins, padding, insets) or the rest", "animate transform / opacity, height, or the paint properties";
-    "css-transition-property" => "transitions of properties other than opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow, height, and filter, which has no effect (and those Chromium does not animate either)",
-        "native does not animate the other layout properties (width, margins, padding, insets) or the rest", "transition transform / opacity, height, or the paint properties";
+    "css-transition-property" => "transitions outside opacity, transform, translate, rotate, scale, background-color, color, border colors, outline-color, box-shadow and height. Names Chromium leaves unchanged and filter are accepted without effect",
+        "the property changes at once without a transition. In a list with an animated property or all, fill, stroke, stroke-dasharray and stroke-dashoffset have no effect on the transition",
+        "transition a supported property such as color or opacity";
     "css-animation-paused" => "animation-play-state: paused (in the animation shorthand)", "it is ignored: the animation runs",
         "add / remove the animation with a class";
     "css-display-table" => "display: table and table display roles",

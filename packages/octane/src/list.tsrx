@@ -295,8 +295,11 @@ export function BakeList(props) @{
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);
   const slotWindow = useTimelineWeb ? null : win.prepare(props.data, win.capacity, keyExtractor, recycleItems);
   useLayoutEffect(() => {
-    if (slotWindow) win.commit(slotWindow);
+    if (slotWindow && win.commit(slotWindow)) renderWindow(bump);
   }, [win, slotWindow]);
+  const handleBind = useMemo(() => (event) => {
+    if (win.onBind(event)) renderWindow(bump);
+  }, [win]);
   const scrollInside = WEB && style != null && !useTimelineWeb;
   const className = props.class ?? props.className;
 
@@ -549,7 +552,7 @@ export function BakeList(props) @{
       data-bake-scroll-index={scrollIndexAttr}
       style={style}
       class={className}
-      onBind={win.onBind}
+      onBind={handleBind}
       onScroll={onNativeScroll}
       data-bake-refreshing={refresh['data-bake-refreshing']}
       onRefresh={refresh.onRefresh}
@@ -558,7 +561,7 @@ export function BakeList(props) @{
         @if (props.renderSlot) {
           <NativeSignalSlot
             slot={slot}
-            view={slotWindow}
+            view={slotWindow.forSlots}
             itemHeight={h}
             dynamic={dynamic}
             renderSlot={props.renderSlot}
@@ -569,7 +572,7 @@ export function BakeList(props) @{
             data={props.data}
             itemHeight={h}
             dynamic={dynamic}
-            view={slotWindow}
+            view={slotWindow.forSlots}
             recycleViews={recycleViews}
             renderItem={props.renderItem}
           />

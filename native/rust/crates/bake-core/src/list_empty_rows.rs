@@ -71,9 +71,10 @@ pub struct EmptyRows {
     pub rows: Vec<u32>,
     /// A marked row is not among them: look again after the next measurement.
     pub waits: bool,
-    /// There are more runs near the viewport than `limit`, so one of them has no slot. A list with rows that were
-    /// never measured does not know yet.
-    pub short: bool,
+    /// For [`Self::choose_in_list`]: the runs up to a viewport away, by their places in `runs` as the host gave them. With
+    /// more of them than `limit` some have no slot, and `rows` has exactly one row of each run, in the same places. A
+    /// list with rows that were never measured does not know yet.
+    pub near: Range<usize>,
     again: Vec<u32>,
     known: Vec<u32>,
 }
@@ -88,10 +89,12 @@ impl EmptyRows {
 
     /// The empty rows that UICollectionView and RecyclerView have as items, in order. They make a cell for each item
     /// that is 0 high near the viewport, and none far away. So `runs` has those of the whole list, and each one
-    /// farther than a viewport gets one row.
+    /// farther than a viewport gets one row. They come in the order of the list.
     pub fn choose_in_list(&mut self, viewport: f32, marked: impl Fn(u32) -> bool, limit: usize) {
+        let first = self.runs.iter().position(|run| run.distance <= viewport).unwrap_or(0);
         self.sort_runs();
         let near = self.runs.partition_point(|run| run.distance <= viewport);
+        self.near = first..first + near;
         self.choose_among(near, &marked, limit);
         self.rows.extend(self.runs[near..].iter().filter_map(|run| run.speaker(&marked)));
         self.rows.sort_unstable();
@@ -102,8 +105,7 @@ impl EmptyRows {
     }
 
     fn choose_among(&mut self, runs: usize, marked: impl Fn(u32) -> bool, limit: usize) {
-        let Self { runs: all, rows, waits, short, again, known } = self;
-        *short = runs > limit;
+        let Self { runs: all, rows, waits, again, known, .. } = self;
         rows.clear();
         again.clear();
         known.clear();
@@ -181,6 +183,30 @@ mod tests {
     }
 
     #[test]
+    fn the_answer_says_which_runs_are_near_and_has_their_rows_in_these_places() {
+        // One run of two rows every 100 px, and a viewport of 200 px.
+        let tops: Vec<f32> = (0..20).map(|i| i as f32 * 100.0).collect();
+        for (inverted, offset) in [(false, 0.0), (false, 850.0), (false, 1800.0), (true, 850.0)] {
+            let place = ListPlace { offset, viewport: 200.0, max_scroll: 1800.0, inverted, edge: 0.5 };
+            let top = |i: usize| if inverted { tops[tops.len() - 1 - i] } else { tops[i] };
+            let runs: Vec<_> = (0..tops.len()).map(|i| place.run(3 * i as u32, 3 * i as u32 + 2, top(i))).collect();
+            let near: Vec<_> = (0..runs.len()).filter(|&i| runs[i].distance <= 200.0).collect();
+            for limit in [0, 1, near.len() - 1, near.len(), 40] {
+                let mut empty = EmptyRows { runs: runs.clone(), ..EmptyRows::default() };
+                empty.choose_in_list(200.0, |_| false, limit);
+                assert_eq!(empty.near.clone().collect::<Vec<_>>(), near, "{offset}, inverted: {inverted}");
+                if near.len() > limit {
+                    assert_eq!(empty.rows.len(), runs.len(), "limit {limit}");
+                    assert!(empty.rows.iter().zip(&runs).all(|(row, run)| (run.from..run.to).contains(row)));
+                }
+            }
+        }
+        let mut empty = EmptyRows::default();
+        empty.choose_in_list(200.0, |_| false, 3);
+        assert_eq!(empty.near, 0..0);
+    }
+
+    #[test]
     fn the_rows_with_a_slot_are_those_of_the_table() {
         let table: Value =
             serde_json::from_str(include_str!("../../../../../docs/design/list-place/empty-rows.json")).unwrap();
@@ -199,7 +225,6 @@ mod tests {
             }));
             let marked = numbers("marked");
             empty.choose(|row| marked.contains(&row), number(&case["limit"]) as usize);
-            assert_eq!(empty.short, empty.runs.len() as u64 > case["limit"].as_u64().unwrap(), "{}", case["name"]);
             if let Some(native) = case.get("native") {
                 // The rows with a height have their slots first.
                 let left = number(&native["slots"]) - number(&native["rowsWithHeight"]);
