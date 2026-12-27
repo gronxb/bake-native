@@ -41,7 +41,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-const BLOCKED_SCHEMES: &[&str] = &["javascript", "data", "blob", "about"];
+const BLOCKED_SCHEMES: &[&str] = &["javascript", "data", "blob", "about", "file"];
 
 fn scheme_of(url: &str) -> Option<String> {
     if url.bytes().any(|b| b <= 0x20 || b == 0x7f) {

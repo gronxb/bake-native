@@ -1,6 +1,9 @@
 {
   "name": "linking",
-  "version": "2.1.7",
+  "version": "2.2.0",
   "description": "Open URLs with the app that handles them, and read the URL the app was opened with, and open the app's settings.",
-  "bake": ">=0.0.1"
+  "bake": ">=0.0.1",
+  "upgradeNotes": {
+    "2.2.0": "Linking.openURL refuses file: links with E_ARGUMENT, and canOpenURL answers false for them."
+  }
 }

@@ -67,6 +67,7 @@ Subscribe with `watchLinks` and call its return value to unsubscribe.
 | --- | --- |
 | Read the launch URL synchronously | `getInitialURLSync()` returns a URL or `null` |
 | Check whether a URL can open | `await Linking.canOpenURL(url)`. On web, a `true` result cannot confirm that an external app is installed. |
+| Open a link | `await Linking.openURL(url)`. From `linking` 2.2.0, `file:` links are refused with `E_ARGUMENT`. |
 | Open app or notification settings | `openSettings()` or `openNotificationSettings()`. Both reject with `E_UNAVAILABLE` on web. |
 
 <Accordions type="single">
