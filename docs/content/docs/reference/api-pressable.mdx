@@ -104,7 +104,7 @@ export function App() @{
   },
   onPressIn: {
     type: '(event) => void',
-    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift. In version 0.13.0, it never waits. On the web, version 0.13.0 also runs it for a right or middle click. The next release does not.',
+    description: 'Runs when the button starts to look pressed: at once, or 100 ms after a touch in content that can scroll on iOS and Android. A quicker tap runs it at the lift. In version 0.13.0, it never waits, and a right click runs it too, on the web also a middle click. From the next release, only the main button starts a press.',
   },
   onPressOut: {
     type: '(event) => void',
@@ -179,8 +179,6 @@ From the next release, `accessible={false}` on the outer one lets VoiceOver reac
 
 This section describes the next release.
 
-In version 0.13.0, on every platform, `onPressOut` runs with `onPointerUp` only: also handle `onPointerCancel` and `onPointerLeave`. These also run without a press or a second time. Do there only what may run twice, and remove them after the upgrade.
-
 On iOS and Android, a finger on a button in a list may be about to scroll. `Pressable` does what a system list does:
 
 - **A drag never looks like a press.** The pressed style, `onPressIn` and `:active` wait 100 ms, and do not come if the content scrolls first. Where nothing can scroll, they come at once.
@@ -211,6 +209,8 @@ To keep a text field focused while its toolbar button is pressed, cancel `onPoin
 ```
 
 Your own Android `ScrollView` around a BakeNative view keeps the touch that stops it. The BakeNative view gets no pointer events then.
+
+**Version 0.13.0:** on every platform, `onPressOut` runs with `onPointerUp` only: also handle `onPointerCancel` and `onPointerLeave`. These also run without a press or a second time. Do there only what may run twice, and remove them after the upgrade.
 
 ## Layout and display [#layout-and-display]
 
