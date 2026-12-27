@@ -19,7 +19,10 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 
-/** A text is cut at the same letter as by a search that halves it, from any guess. */
+/**
+ * A text is cut behind a letter that fits and does not with one letter more, from any guess. Without letters that run from
+ * right to left there is one such place, and a search that halves finds it too.
+ */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -51,7 +54,7 @@ class LettersThatFitTest {
             "\ud83c\uddf0\ud83c\uddf7\ud83c\uddef\ud83c\uddf5", "1\ufe0f\u20e3", "\u2764\ufe0f",
         ),
         "marks" to listOf("e\u0301\u0302a", "n\u0303o", "\u0915\u094d\u0937\u093f", "\u0e01\u0e33\u0e49", "a\u0323\u0307"),
-        "right to left" to listOf(
+        RIGHT_TO_LEFT to listOf(
             "\u05e9\u05dc\u05d5\u05dd", "\u05dc\u05db\u05dc", "\u0633\u0644\u0627\u0645", "\u0645\u0631\u062d\u0628\u0627", "\u0644\u0644\u0643\u0644",
         ),
     )
@@ -60,46 +63,103 @@ class LettersThatFitTest {
         val random = Random(20261227)
         fun title(from: List<String>) = List(random.nextInt(1, 9)) { from[random.nextInt(from.size)] }.joinToString(" ")
         val alone = words.flatMap { (name, some) -> List(40) { name to title(some) } }
-        return alone + List(80) { "mixed" to title(words.values.flatten()) }
+        return alone + List(80) { MIXED to title(words.values.flatten()) }
     }
 
-    /** The widths are those of the paint that draws. The narrowest is less than any letter, and less than nothing. */
-    @Test
-    fun theCutIsWhereHalvingFindsIt() {
-        val wrong = mutableMapOf<String, MutableList<String>>()
+    private fun letterAfter(text: String, end: Int) = BreakIterator.getCharacterInstance().run { setText(text); following(end) }
+
+    private fun letterBefore(text: String, end: Int) = BreakIterator.getCharacterInstance().run { setText(text); preceding(end) }
+
+    private fun runsFromRightToLeft(text: String) = text.any {
+        val direction = Character.getDirectionality(it)
+        direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT || direction == Character.DIRECTIONALITY_RIGHT_TO_LEFT_ARABIC
+    }
+
+    /** The rule. The first letter stays also when it does not fit, as in Chromium. */
+    private fun keepsTheRule(text: String, end: Int, fits: (end: Int) -> Boolean): Boolean {
+        val first = letterAfter(text, 0)
+        val isLetterEnd = end == text.length || end >= first && letterAfter(text, letterBefore(text, end)) == end
+        return isLetterEnd && (end == first || fits(end)) && (end == text.length || !fits(letterAfter(text, end)))
+    }
+
+    private class Checked {
+        /** By the kind of the text, all cuts and those that are wrong. */
         val cuts = mutableMapOf<String, Int>()
-        var checked = 0
-        var questions = 0
-        var most = 0
+        val wrong = mutableMapOf<String, MutableList<String>>()
+
+        /** Cuts of mixed texts, by whether they have letters that run from right to left. */
+        val mixed = mutableMapOf<Boolean, Int>()
+
+        override fun toString() =
+            wrong.map { (kind, some) -> "$kind: ${some.size} of ${cuts[kind]} are wrong\n${some.take(12).joinToString("\n")}" }.joinToString("\n")
+    }
+
+    /**
+     * Cuts every title at every limit with [search], which gives null for a cut that is not to be checked. The widths are those
+     * of the paint that draws. The narrowest limit is less than any letter, and less than nothing.
+     */
+    private fun cutAll(search: (text: String, guess: Int, fits: (end: Int) -> Boolean) -> Int?): Checked {
+        val checked = Checked()
         for (spacing in listOf(0f, 0.1f, -0.05f)) {
             val paint = TextPaint().apply { textSize = 1024f; letterSpacing = spacing }
             for ((kind, text) in titles()) for (limit in listOf(-300f, 0f, 90f, 700f, 2100f, 3333f, 6400f, 19000f)) {
                 fun width(end: Int) = paint.drawnAdvance(text, 0, end)
                 fun fits(end: Int) = ceil(width(end)) <= limit
-                fun shown(end: Int): String {
-                    val next = BreakIterator.getCharacterInstance().run { setText(text); following(end) }
-                    return "$end (${width(end)} wide, ${if (next < 0) "the end" else "with one letter more ${width(next)}"})"
-                }
-                val expected = byHalving(text, ::fits)
+                fun shown(end: Int) = "$end (${width(end)} wide, " +
+                    if (end >= text.length) "the end)" else "with one letter more ${width(letterAfter(text, end))})"
                 val guess = paint.getOffsetForAdvance(text, 0, text.length, 0, text.length, false, limit)
-                var asked = 0
-                val found = lettersThatFit(text, guess) { end ->
-                    asked += 1
-                    fits(end)
-                }
-                checked += 1
-                cuts.merge(kind, 1, Int::plus)
-                questions += asked
-                most = maxOf(most, asked)
-                if (found != expected) {
-                    wrong.getOrPut(kind) { mutableListOf() } +=
-                        "spacing $spacing, limit $limit, guess $guess: ${shown(found)}, by halving ${shown(expected)}, of \"$text\""
-                }
+                val found = search(text, guess, ::fits) ?: continue
+                val rightToLeft = runsFromRightToLeft(text)
+                checked.cuts.merge(kind, 1, Int::plus)
+                if (kind == MIXED) checked.mixed.merge(rightToLeft, 1, Int::plus)
+                val halved = byHalving(text, ::fits)
+                if (keepsTheRule(text, found, ::fits) && (rightToLeft || found == halved)) continue
+                checked.wrong.getOrPut(kind) { mutableListOf() } +=
+                    "spacing $spacing, limit $limit, guess $guess: ${shown(found)}, by halving ${shown(halved)}, of \"$text\""
             }
         }
-        println("$checked cuts, $questions widths asked for after the guess, at most $most for one")
-        val report = wrong.map { (kind, some) -> "$kind: ${some.size} of ${cuts[kind]} differ\n${some.take(12).joinToString("\n")}" }
-        assertTrue(report.joinToString("\n"), wrong.isEmpty())
+        return checked
+    }
+
+    @Test
+    fun theLastLetterFitsAndOneMoreDoesNot() {
+        val checked = cutAll { text, guess, fits -> lettersThatFit(text, guess, fits) }
+        assertTrue("$checked", checked.wrong.isEmpty())
+        // 40 titles of each kind and 80 mixed ones, with 3 letter spacings and 8 limits.
+        assertEquals(words.keys.associateWith { 960 } + (MIXED to 1920), checked.cuts)
+        assertEquals("mixed titles of both directions, ${checked.mixed}", setOf(true, false), checked.mixed.keys)
+    }
+
+    /** The test above sees each wrong cut of these two searches, in every kind of text. */
+    @Test
+    fun aLetterLessAndALetterMoreAreWrong() {
+        val less = cutAll { text, guess, fits ->
+            lettersThatFit(text, guess, fits).takeIf { it > letterAfter(text, 0) }?.let { letterBefore(text, it) }
+        }
+        val more = cutAll { text, guess, fits ->
+            lettersThatFit(text, guess, fits).takeIf { it < text.length }?.let { letterAfter(text, it) }
+        }
+        for ((name, checked) in listOf("a letter less" to less, "a letter more" to more)) {
+            assertEquals("$name: every kind is cut", words.keys + MIXED, checked.cuts.keys)
+            assertEquals("$name: every cut is wrong", checked.cuts, checked.wrong.mapValues { it.value.size })
+        }
+    }
+
+    /**
+     * An Arabic letter is narrower where it joins the next one, so four letters of this word are wider than all five. Chromium
+     * 159.0.8154.6 shows five where they fit and four do not: measured with `nowrap` at 64px in Times New Roman and Segoe UI,
+     * three texts that start with the word, in both directions.
+     */
+    @Test
+    fun aWordNarrowerThanItsPartStaysWhole() {
+        val text = "\u0645\u0631\u062d\u0628\u0627 \u0645\u0631\u062d\u0628\u0627"
+        val limit = 2100f
+        val paint = TextPaint().apply { textSize = 1024f }
+        val widths = (1..6).map { paint.drawnAdvance(text, 0, it) }
+        val fitting = widths.map { ceil(it) <= limit }.drop(2)
+        assertEquals("SETUP: 3 and 5 letters fit, 4 and 6 do not, $widths", listOf(true, false, true, false), fitting)
+        val guess = paint.getOffsetForAdvance(text, 0, text.length, 0, text.length, false, limit)
+        assertEquals("guess $guess, $widths", 5, lettersThatFit(text, guess) { ceil(paint.drawnAdvance(text, 0, it)) <= limit })
     }
 
     /** The end found, with no more questions than a search that halves may ask, and three. */
@@ -168,6 +228,9 @@ class LettersThatFitTest {
     }
 
     private companion object {
+        const val RIGHT_TO_LEFT = "right to left"
+        const val MIXED = "mixed"
+
         /** The characters of a long message on one line. */
         const val LONG = 5000
     }
