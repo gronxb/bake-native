@@ -13,6 +13,7 @@ export function dispatchSwiftUiEvent(host, suiTarget, parsedPayload, root, eleme
   if (!evName) return 0;
   // Before the listeners run: a tree that one of them causes is the answer already.
   if (parsedPayload.change > 0) host.swiftUiAnswered = parsedPayload.change;
+  host.swiftUiTold = false;
   const evPayload =
     parsedPayload && typeof parsedPayload.payload === 'object' && parsedPayload.payload !== null
       ? parsedPayload.payload
@@ -161,5 +162,5 @@ export function sendSwiftUiTree(bn, host, json = JSON.stringify(serializeSwiftUi
   const { swiftUiAnswered: answered } = host;
   bn.customPayload(host.handle, answered ? `${json.slice(0, -1)},"answered":${answered}}` : json);
   host.lastSwiftUiPayload = json;
-  host.swiftUiTold = answered;
+  host.swiftUiTold = true;
 }

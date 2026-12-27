@@ -29,7 +29,7 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
       lastCustomPayload: undefined,
       lastSwiftUiPayload: undefined,
       swiftUiAnswered: undefined,
-      swiftUiTold: undefined,
+      swiftUiTold: false,
       lastExtraStyle: '',
       lastInlineText: undefined,
       lastInputPayload: '',

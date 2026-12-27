@@ -109,12 +109,12 @@ const SWIFT_UI_VALUES = { isonchange: 'isOn', selectionchange: 'selection' };
  */
 export function restoreControlledSwiftUi(bn, host, target, eventPayload, scheduleDirectCommit) {
   const key = SWIFT_UI_VALUES[String(eventPayload?.event).toLowerCase()];
-  if (!key || target.subtreeRoot !== host || !host.handle || typeof bn.customPayload !== 'function') return;
+  if (!key || host.swiftUiTold || target.subtreeRoot !== host || !host.handle || typeof bn.customPayload !== 'function')
+    return;
   const controlled = target.props?.[key];
   if (controlled === undefined || controlled === eventPayload.payload?.[key]) return;
   // A host of version 0.13.0 sends no number. It skips a tree that is equal to the last one, so each needs a new one.
   if (!(eventPayload.change > 0)) host.swiftUiAnswered = (host.swiftUiAnswered ?? 0) + 1;
-  else if (host.swiftUiTold === eventPayload.change) return;
   sendSwiftUiTree(bn, host);
   if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
 }
