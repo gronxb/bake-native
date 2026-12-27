@@ -30,6 +30,8 @@
 //! `RANDOM_ROWS=<first seed>,<histories>` runs others, for example `RANDOM_ROWS=5000,1000`.
 #![allow(unsafe_op_in_unsafe_fn)]
 
+#[path = "support/marks.rs"]
+mod marks;
 #[path = "support/row_model.rs"]
 mod row_model;
 #[allow(dead_code, reason = "random_screens.rs uses the rest")]
@@ -470,6 +472,8 @@ impl Run {
             if !first { self.saw(GREW) }
         }
         self.screen.commit(&self.page);
+        let lost = marks::unreachable_marks(self.screen.doc.root);
+        if !lost.is_empty() { return Err(format!("[marks]\n  shows    {lost:?}\n  expected none that the next commit cannot reach")) }
         if first && self.page.shown {
             self.check()?;
         }
