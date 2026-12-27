@@ -126,10 +126,13 @@ fn a_glass_in_a_closed_menu_counts_when_the_menu_opens() {
         unsafe {
             let (mut doc, [_, around, _, inside, beside]) = page("glass");
             let menu = (*beside).parent;
+            let spinner = add(&mut doc, menu, "");
             doc.set_class_list(menu, "closed");
             assert_eq!(frames(&mut doc, inside, "slide", 0., flush), NONE, "the menu is closed, {flush}");
+            assert_eq!(frames(&mut doc, spinner, "slide", 500., flush), NONE, "nobody sees what moves in it, {flush}");
             assert_eq!(frames(&mut doc, menu, "closed fade", 1000., flush), EACH, "it opens beside a glass, {flush}");
             assert_eq!(frames(&mut doc, inside, "slide", 2000., flush), EACH, "it is open, {flush}");
+            assert_eq!(frames(&mut doc, spinner, "slide", 2500., flush), EACH, "what moves in it shows, {flush}");
             doc.set_class_list(menu, "");
             doc.set_class_list(beside, "glass closed");
             assert_eq!(frames(&mut doc, inside, "slide", 3000., flush), NONE, "the other glass is transparent, {flush}");
@@ -147,6 +150,48 @@ fn a_glass_that_goes_with_all_children_of_its_box_counts_no_more() {
         assert_eq!(frames(&mut doc, inside, "slide", 0., true), EACH);
         doc.clear_children((*beside).parent);
         assert_eq!(frames(&mut doc, inside, "slide", 1000., true), NONE);
+    }
+}
+
+/// An open layer lies over the page, so the opacity of the boxes around it is not its own (`<Modal>`, `<Overlay>`).
+#[test]
+fn a_glass_in_an_open_layer_shows_in_a_transparent_box() {
+    for attribute in ["aria-modal", "data-bake-pass"] {
+        unsafe {
+            let (mut doc, [behind, around, ..]) = page("");
+            let layer = doc.create_node(Tag::Modal);
+            doc.set_attr(layer, attribute, Some("true"));
+            doc.insert_node(around, layer, std::ptr::null_mut());
+            let glass = add(&mut doc, layer, "glass");
+            let beside = add(&mut doc, layer, "");
+            doc.show_modal(layer);
+            doc.set_class_list(around, "closed");
+            assert_eq!(frames(&mut doc, behind, "slide", 0., true), EACH, "{attribute}, on the page");
+            assert_eq!(frames(&mut doc, beside, "slide", 1000., true), EACH, "{attribute}, in the layer");
+            doc.set_class_list(layer, "closed");
+            assert_eq!(frames(&mut doc, behind, "slide", 2000., true), NONE, "{attribute}, the layer is transparent");
+            doc.set_class_list(layer, "");
+            doc.remove_node(layer, glass);
+            assert_eq!(frames(&mut doc, behind, "slide", 3000., true), NONE, "{attribute}, no glass");
+        }
+    }
+}
+
+/// JavaScript may keep a node that it removed. It is off the page for good: the core takes no removed node back.
+#[test]
+fn a_glass_that_moves_counts_once_and_one_that_left_does_not() {
+    unsafe {
+        let (mut doc, [behind, _, _, inside, beside]) = page("glass");
+        let holder = (*beside).parent;
+        doc.insert_node(behind, beside, std::ptr::null_mut());
+        assert_eq!(frames(&mut doc, inside, "slide", 0., true), EACH, "it moved");
+        doc.remove_node(behind, beside);
+        assert_eq!(frames(&mut doc, inside, "slide", 1000., true), NONE, "it left");
+        doc.insert_node(holder, beside, std::ptr::null_mut());
+        assert!((*holder).children.is_empty() && (*beside).parent.is_null(), "a removed node stays out");
+        assert_eq!(frames(&mut doc, inside, "slide", 2000., true), NONE, "still out");
+        add(&mut doc, holder, "glass");
+        assert_eq!(frames(&mut doc, inside, "slide", 3000., true), EACH, "a new one");
     }
 }
 
