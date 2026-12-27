@@ -321,7 +321,9 @@ fn a_reversed_page_starts_at_its_top() {
             ("100%", 0., [100., -100., -300.], [100., -100., -300.]),
         ] {
             let mut doc = mock_doc();
-            doc.load_stylesheet(&format!("html, body {{ height: {height}; margin: 0 }} body {{ display: flex; flex-direction: column-reverse }}"));
+            doc.load_stylesheet(&format!(
+                "html, body, #root {{ height: {height}; margin: 0 }} #root {{ display: flex; flex-direction: column-reverse }}"
+            ));
             let root = doc.root;
             let lines = [0; 3].map(|_| add(&mut doc, root, Tag::View, "width:100px;height:200px;flex-shrink:0"));
             let tops = |doc: &MockDoc| lines.map(|line| doc.node_rect(line).y);
