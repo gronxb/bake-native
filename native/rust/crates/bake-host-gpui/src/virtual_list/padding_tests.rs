@@ -313,7 +313,7 @@ fn any_mix_of_one_commit_limits_the_offset_once() {
     assert!(wrong.is_empty(), "{} of 4000: {:#?}", wrong.len(), &wrong[..wrong.len().min(5)]);
 }
 
-/// `commits.json`: every part of a commit alone and in pairs. No part moves the list before the last one.
+/// `commits.json`: every part of a commit alone and in pairs. No part limits the list or takes it to its end before the last one.
 #[test]
 fn every_commit_of_the_table_ends_where_it_says() {
     let table: Value =
@@ -358,7 +358,9 @@ fn every_commit_of_the_table_ends_where_it_says() {
         }
         let got = [from, between, list.max_scroll(port), list.scroll_offset];
         let from = if at_end { 410.0 } else { 400.0 };
-        let want = [from, from, number(&case["end"]), number(&case["offset"])];
+        // A row above the lower edge moves a list that holds that edge.
+        let pushed = from + if at_end { part("measured", 50.0) - 50.0 } else { 0.0 };
+        let want = [from, pushed, number(&case["end"]), number(&case["offset"])];
         if got != want {
             wrong.push(format!("{}: {got:?}, not {want:?}", case["name"]));
         }

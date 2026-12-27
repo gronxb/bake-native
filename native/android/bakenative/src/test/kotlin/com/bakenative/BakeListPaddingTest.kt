@@ -123,7 +123,7 @@ class BakeListPaddingTest {
         state.flush { assertFalse("only once", it.hasEdges) }
     }
 
-    /** `docs/design/list-place/commits.json`: every part of a commit alone and in pairs. No part moves the list before the last. */
+    /** `docs/design/list-place/commits.json`: every part of a commit alone and in pairs. No part limits the list or takes it to its end before the last. */
     @Test
     fun everyCommitOfTheTableEndsWhereItSays() {
         val table = JSONObject(File("../../../docs/design/list-place/commits.json").readText()).getJSONArray("cases")
@@ -153,9 +153,11 @@ class BakeListPaddingTest {
             metrics.closeCommit()
             if (set.has("to")) metrics.onProgrammaticScroll(part("to", 0))
 
+            // A row above the lower edge moves a list that holds that edge.
+            val pushed = from + if (atEnd) part("measured", 50) - 50f else 0f
             val got = listOf(from, metrics.maxScrollDp(), metrics.currentScrollOffsetDp)
             val want = listOf(if (atEnd) 410 else 400, case.getInt("end"), case.getInt("offset")).map(Int::toFloat)
-            if (got == want && between.all { it == from }) null else "${case.getString("name")}: $got by $between, not $want"
+            if (got == want && between == listOf(from, pushed, pushed)) null else "${case.getString("name")}: $got by $between, not $want"
         }
         assertEquals(emptyList<String>(), wrong)
     }

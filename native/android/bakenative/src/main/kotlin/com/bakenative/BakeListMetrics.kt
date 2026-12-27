@@ -220,7 +220,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         if (consumeInitialBottomScroll() != null) {
             return
         }
-        if (stickyToBottom && isPinnedToBottom && safeCount > oldCount) {
+        if (!inCommit && stickyToBottom && isPinnedToBottom && safeCount > oldCount) {
             currentScrollOffsetDp = maxScrollDp()
         } else if (inverted && !isPinnedToBottom && safeCount != oldCount && viewportExtentDp > 0f) {
             // Older rows came or went above the screen: an inverted list counts from its end.

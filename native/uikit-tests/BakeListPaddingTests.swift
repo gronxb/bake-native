@@ -453,7 +453,7 @@ final class BakeListPaddingTests: XCTestCase {
     }
   }
 
-  /// `commits.json`: every part of a commit alone and in pairs. No part moves the list before the last one.
+  /// `commits.json`: every part of a commit alone and in pairs. No part limits the list or takes it to its end before the last one.
   func testEveryCommitOfTheTableEndsWhereItSays() throws {
     let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
       .deletingLastPathComponent()
@@ -487,19 +487,19 @@ final class BakeListPaddingTests: XCTestCase {
       let from = list.scrollOffset
       XCTAssertEqual(from, isAtEnd ? 410 : 400, "SETUP: \(name)")
 
-      var between: Set<CGFloat> = []
+      var between: [CGFloat] = []
       list.openCommit(at: from)
       edges(box: part("box", 150), below: part("below", 60))
-      between.insert(list.scrollOffset)
-      if measures {
-        list.recordMeasuredExtent(row: 8, extent: part("measured", 50), currentScrollOffset: list.scrollOffset)
-        between.insert(list.scrollOffset)
-      }
+      between.append(list.scrollOffset)
+      list.recordMeasuredExtent(row: 8, extent: part("measured", 50), currentScrollOffset: list.scrollOffset)
+      between.append(list.scrollOffset)
       config(rows: Int(part("count", 10)), height: part("row", 50), follows: isAtEnd || set["follows"] != nil)
-      between.insert(list.scrollOffset)
+      between.append(list.scrollOffset)
       _ = list.closeCommit(onItsWay: false)
       if set["to"] != nil { list.onProgrammaticScroll(offset: part("to", 0)) }
-      XCTAssertEqual(between, [from], name)
+      // A row above the lower edge moves a list that holds that edge.
+      let pushed = from + (isAtEnd ? part("measured", 50) - 50 : 0)
+      XCTAssertEqual(between, [from, pushed, pushed], name)
       XCTAssertEqual([list.maxScroll, list.scrollOffset], [number(one["end"]), number(one["offset"])], name)
     }
   }
