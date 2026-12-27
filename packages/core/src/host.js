@@ -30,9 +30,12 @@ export {
 } from './view-defaults.js';
 export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
 export { activateOnKey, submitOnKey } from './submit-key.js';
-export { INNER_BUTTON, defineInnerButton, pressIsTaken } from './inner-button.js';
+export { INNER_BUTTON, defineInnerButton } from './inner-button.js';
 export { pressEvent, startLongPress } from './press.js';
+export { beginsPress, holdWebPress } from './web-press.js';
 export { boxRole, hasNoRole, mapRole } from './role.js';
+export { hiddenAttribute, hiddenValueError } from './hidden.js';
+export { scrollLeftAt } from './scroll-start.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
 export { BUILTIN_VIEWS, customViewBindings } from './views.js';
@@ -58,6 +61,7 @@ export {
 export { refreshProps } from './signal/refresh-event.js';
 export { attachWebRefresh } from './web-refresh.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
+export { createLater } from './signal/commit-reports.js';
 export { createMeasureRounds } from './list-measure-rounds.js';
 export { createHeightIndex, createTimelineLayout } from './virtual-list-engine.js';
 export {

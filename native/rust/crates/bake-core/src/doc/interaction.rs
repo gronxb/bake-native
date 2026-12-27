@@ -191,12 +191,23 @@ impl DocCore {
         )
     }
 
-    /// Last committed border box relative to the immediate parent, before paint transforms.
+    /// Last committed border box relative to the immediate parent, before paint transforms, where a parent that
+    /// scrolls stands at its start.
     pub unsafe fn node_layout_frame(&self, node: *const Node) -> Frame {
         if node.is_null() || (*node).removed {
             return Frame::default();
         }
-        (*node).applied.frame.unwrap_or_default()
+        let mut frame = (*node).applied.frame.unwrap_or_default();
+        if let Some((x, y)) = crate::place::offset(node) {
+            let (shift, grid) = (self.shift_in_parent(node), self.layout.grid());
+            if shift.0 != 0. {
+                frame.x = grid.exact(x - shift.0) as f32;
+            }
+            if shift.1 != 0. {
+                frame.y = grid.exact(y - shift.1) as f32;
+            }
+        }
+        frame
     }
 
     /// `node`'s `scrollWidth` / `scrollHeight` (CSSOM View: its client size plus how far its
@@ -222,7 +233,12 @@ impl DocCore {
             let sh = ch.max(vh);
             return ((sw, sh), ((sw - vw).max(0.0), (sh - vh).max(0.0)));
         }
-        self.layout.scroll_metrics(n.layout_id)
+        let mut metrics = self.layout.scroll_metrics(n.layout_id);
+        if n.is_root && n.computed.inherited.direction == 1 {
+            // A right-to-left page overflows to the left. The layout does not count that as a range.
+            metrics.1.0 = self.layout.grid().exact(self.content_shift(node).0) as f32;
+        }
+        metrics
     }
 }
 

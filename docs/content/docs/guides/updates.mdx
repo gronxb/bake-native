@@ -29,7 +29,7 @@ npx bake build --target android
 npx bake release check dist/android --against shipped/checkout.aar
 ```
 
-If the feature includes [`Intl` APIs from `locales`](/docs/guides/web-apis#intl) (not available yet), build the update with the package command instead.
+If the feature names [`Intl` APIs](/docs/guides/web-apis#intl-list) (not available yet), build the update with the package command instead.
 It adds the name of the feature's `Intl` library to the bundle. Use the name of the shipped package, and publish `dist/android`.
 
 ```npm
@@ -59,7 +59,78 @@ A nonzero exit code means you should stop and resolve the reported mismatch.
 
 The check counts [modules the host registers](/docs/guides/binary-distribution#register-modules) as present, without looking at the host.
 
+It refuses an update that needs a [permission](/docs/reference/config-platforms#permissions) the package lacks. From the next release, it also warns about [permissions it cannot judge](/docs/reference/manifest).
+
+From the next release, it refuses an update that shows a view of `native/<name>` which the installed app lacks. For a package from version 0.13.0 or older, it only warns. It also prints the native modules and views [the host app must register](/docs/guides/binary-distribution#host-modules).
+
+From the next release, it refuses an update that calls a [built-in method](#built-in-apis) which the installed app lacks, or that was built for another target. A package from 0.13.0 counts as having the methods of 0.13.0, so the check refuses such an update there too.
+
+For an iOS or Android package from 0.13.0, pass the `.xcframework`, `.aar` or `.apk`. From only a folder or JSON file it cannot tell the target. From the next release, it says so.
+
+The installed app does not check that an update fits it, so check every update before you publish it. In CI, commit `shipped/` or download it in an earlier step:
+
+```yaml title=".github/workflows/update.yml"
+- run: npx bake build --target ios
+- run: npx bake release check dist/ios --against shipped/Checkout.xcframework # [!code ++]
+- run: ./publish-update.sh dist/ios # your own upload
+```
+
+From the next release, `bake package ios`, `bake package android` and `bake build` of a feature package print this command when they finish.
+
 Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
+
+### Updates that call built-in APIs [#built-in-apis]
+
+`Linking`, `Share` and `Keyboard` have a native part in the app. From the next release, the check compares each of their methods that the update calls:
+
+```tsx
+import { Linking } from '@bake-native/react';
+
+export function HelpButton() {
+  // In an app without `native/linking`, the update needs only `openURL`.
+  return (
+    <view role="button" onClick={() => Linking.openURL('https://example.com/help')}>
+      <text>Help</text>
+    </view>
+  );
+}
+```
+
+`hasNative` from `@bake-native/core` asks the app whether it has a method. The check reads calls like this:
+
+| Code in the update | What the check does |
+| --- | --- |
+| `Linking.openURL(url)` | Needs `openURL` |
+| `Linking[name](url)` | Needs every method that the call could mean. If the installed app lacks one, it prints the file and line of the call |
+| `typeof Linking.openSettings` | Changes nothing: the call behind it still needs the method. The update brings this JavaScript object, so it always has the method |
+| `hasNative('Linking.openSettings')` | On macOS and Windows, a call behind this check does not need the method. iOS and Android apps answer `true` for every method of a module they have, so there the check still refuses the update if the installed app lacks the method |
+
+The check compares method names only. It does not notice a new argument or option of a method the app has.
+
+From the next release, `bake build` warns with the file and line when a target has the module but not the method. Put such a call behind [`import.meta.env.BAKE_TARGET`](/docs/guides/web-apis).
+
+If your app has its own copy, such as `native/linking` in starter apps, this table replaces the rules above for `Linking`:
+
+| `Linking` comes from | The update needs |
+| --- | --- |
+| Your copy in `native/linking` | The methods it calls |
+| `@bake-native/react` or another BakeNative package | Every method of your copy |
+
+The same holds for `Share` and `native/share`.
+
+For a copy, the check compares [method signatures](/docs/reference/manifest#requires), and `hasNative` is not a guard on any target.
+
+An update does not bring the native changes of a [registry module](/docs/modules/registry). For a native fix, ship a new app version.
+
+### Updates with extra `Intl` APIs [#intl]
+
+From the next release, an app can name [extra `Intl` APIs](/docs/guides/web-apis#intl-list) in `intl`. They are part of the native app, so an update cannot bring them. Ship a new version of the app first when:
+
+- the installed app was built with 0.13.0, and the update has `intl`
+- the update calls an API that the installed app does not have
+- you add a language to `locales` in an app with `intl`
+
+`bake release check` refuses such an update.
 
 ## Switch bundles at launch
 

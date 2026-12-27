@@ -2,6 +2,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 use bake_core::list_goal::{self, Goal, Request};
 use bake_core::list_place::RowEdit;
+use bake_core::list_slot_need::{LaidOutRow, SlotNeed};
 use bake_core::style::Frame;
 use bake_core::text_extras::{DecorationLines, decoration_lines};
 use bake_core::{doc::{NativeDoc, PageLook}, node::Node};
@@ -461,10 +462,11 @@ pub unsafe extern "C" fn bake_native_node_list_items(
 /// Which of the rows that are 0 high have a cell, in order (`EmptyRows::choose_in_list` of the core). `runs` has
 /// `[from, until]` for each run of them and `tops` its place. `marked` has the rows that are to be measured again,
 /// in order. Returns how many rows it wrote: never more than `run_count + limit`, which `out_rows` has room for.
-/// `out_short` says that a run near the screen has none of the `limit` slots.
+/// `out_near` gets `[from, until]`, the runs up to a viewport away. With more of them than `limit` some have no slot, and
+/// the answer has exactly one row of each run, in the same places.
 /// # Safety
-/// The inputs must be readable for their counts, `out_rows` writable for `run_count + limit` numbers and `out_short`
-/// for one value.
+/// The inputs must be readable for their counts, `out_rows` writable for `run_count + limit` numbers and `out_near`
+/// for two.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_list_empty_rows(
     runs: *const u32,
@@ -479,7 +481,7 @@ pub unsafe extern "C" fn bake_native_list_empty_rows(
     edge: f32,
     limit: usize,
     out_rows: *mut u32,
-    out_short: *mut bool,
+    out_near: *mut u32,
 ) -> usize {
     let place = bake_core::list_empty_rows::ListPlace { offset, viewport, max_scroll, inverted, edge };
     let runs = (0..run_count).map(|i| place.run(*runs.add(2 * i), *runs.add(2 * i + 1), *tops.add(i)));
@@ -490,10 +492,42 @@ pub unsafe extern "C" fn bake_native_list_empty_rows(
         empty.runs.clear();
         empty.runs.extend(runs);
         empty.choose_in_list(viewport, is_marked, limit);
-        *out_short = empty.short;
+        *out_near = empty.near.start as u32;
+        *out_near.add(1) = empty.near.end as u32;
         std::ptr::copy_nonoverlapping(empty.rows.as_ptr(), out_rows, empty.rows.len());
         empty.rows.len()
     })
+}
+
+/// The slots that a list asks for, as `[slot, row]` for each, the last slot first (`SlotNeed::ask` of the core).
+/// `laid_out` has `[row, facts]` for each of its `count` rows, in order: the bits of `BAKE_LIST_ROW_*`. `closed` has a row of
+/// each closed run near the screen that has no slot, and `short_runs` of these runs get none of the `slots`. `asked` is the
+/// number of slots of the last ask. Returns how many slots it wrote, 0 when the need is no larger than the last one: never
+/// more than `count + closed_count`, which `out_asks` has room for. A list asks only while it lacks a slot and each row
+/// with one has its height.
+/// # Safety
+/// `laid_out` must be readable for `2 * count` numbers, `closed` for `closed_count`, and `out_asks` writable for
+/// `2 * (count + closed_count)`.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_list_slot_need(
+    laid_out: *const u32,
+    count: usize,
+    closed: *const u32,
+    closed_count: usize,
+    short_runs: usize,
+    slots: usize,
+    asked: usize,
+    out_asks: *mut u32,
+) -> usize {
+    let laid_out = (0..count).map(|i| LaidOutRow::from_facts(*laid_out.add(2 * i), *laid_out.add(2 * i + 1)));
+    let closed = (0..closed_count).map(|i| *closed.add(i));
+    let mut need = SlotNeed::after(asked);
+    let asks = need.ask(laid_out, closed, short_runs, slots, || true);
+    for (i, &(slot, row)) in asks.iter().enumerate() {
+        *out_asks.add(2 * i) = slot;
+        *out_asks.add(2 * i + 1) = row;
+    }
+    asks.len()
 }
 
 /// `bake_core::list_goal::start`: what a scroll goes on to, as a number. `request` is a row, `LIST_GOAL_END` or

@@ -40,7 +40,6 @@
     "LIST_ASKS_FOR_ITEMS": 65535,
     "LIST_NEWS_ASK": 0,
     "LIST_NEWS_STOP": 1,
-    "LIST_NEWS_NO_SLOT": 2,
     "LIST_GOAL_NONE": -1,
     "LIST_GOAL_END": -2,
     "LIST_GOAL_PINNED": -3,

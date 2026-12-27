@@ -96,7 +96,7 @@ In Octane, pass the label as `children` so `Pressable` receives a string.
 | `lineColor` | `string` | `'#16a34a'` | The color of the line and the end dot. |
 | `style` | `object` | none | Give the chart a `width` and a `height`. |
 
-`Chart` also takes the other [View props](/docs/reference/api-view#props).
+`Chart` also takes the other [View props](/docs/reference/api-view#props), except [`hidden`](/docs/reference/api-view#hidden): put the chart in a `<View hidden>`.
 
 - Coordinates are in points from the chart's top-left corner, and `y` grows downward. Scale your data to the chart size yourself.
 - Nothing is drawn for fewer than two numbers or an odd count.

@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-keyboard-chat-octane",
+  "private": true,
+  "type": "module",
+  "description": "A KeyboardAwareScrollView with column-reverse. tests/e2e/scenarios/keyboard-chat drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

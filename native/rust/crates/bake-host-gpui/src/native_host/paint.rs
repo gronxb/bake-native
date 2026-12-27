@@ -15,7 +15,6 @@ pub(super) struct SlotPaint {
 #[derive(Debug)]
 pub struct LayerProperties {
     pub opacity: f32,
-    pub filter_blur: f32,
     pub overflow_clip: bool,
     pub background_clip: u8,
     pub border_is_ring: bool,
@@ -25,7 +24,6 @@ impl From<&ResolvedVisual> for LayerProperties {
     fn from(v: &ResolvedVisual) -> Self {
         Self {
             opacity: v.opacity,
-            filter_blur: v.filter_blur,
             overflow_clip: v.overflow_clip,
             background_clip: v.background_clip,
             border_is_ring: v.border_curve & 2 != 0,

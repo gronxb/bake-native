@@ -86,11 +86,17 @@ export function lexical(body: any[] | null | undefined, names: string[], importe
   }
 }
 
-/** The names the scope of a function declares: its parameters and the declarations of its body. */
-export function functionNames(fn: any, imported?: Set<any>): string[] {
+/** The names that the parameters of a function see: a default does not see the declarations of the body. */
+export function parameterNames(fn: any): string[] {
   const names = ['arguments'];
   if (fn.type === 'FunctionExpression' && fn.id) names.push(fn.id.name);
   for (const p of fn.params) patternNames(p, names);
+  return names;
+}
+
+/** The names the scope of a function declares: its parameters and the declarations of its body. */
+export function functionNames(fn: any, imported?: Set<any>): string[] {
+  const names = parameterNames(fn);
   if (fn.body.type === 'BlockStatement') {
     hoistVars(fn.body, names, imported);
     lexical(fn.body.body, names, imported);

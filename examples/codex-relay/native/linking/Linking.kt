@@ -70,8 +70,8 @@ class LinkingModule(private val context: Context) : LinkingSpec() {
     companion object {
         private val main by lazy { Handler(Looper.getMainLooper()) }
 
-        /** Schemes that are script or inline content, not another app. */
-        private val BLOCKED = setOf("javascript", "data", "blob", "about")
+        /** Schemes that are script, inline content or a file, not another app. */
+        private val BLOCKED = setOf("javascript", "data", "blob", "about", "file")
 
         /** Validates `url` as an absolute URL with a permitted scheme, returning its lowercased scheme. */
         fun validateURL(url: String): String {

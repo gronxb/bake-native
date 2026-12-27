@@ -58,7 +58,10 @@ class BakeFontListAllocationTest {
     }
 
     @After
-    fun closeBundle() = BakeFontRegistry.replaceManifestFontFaces(emptyList())
+    fun closeBundle() {
+        BakeTypefaceCache.setDefaultFamily(null)
+        BakeFontRegistry.replaceManifestFontFaces(emptyList())
+    }
 
     @Test
     fun aTextInTheFirstFontOfAListAllocatesNothing() {
@@ -75,6 +78,21 @@ class BakeFontListAllocationTest {
         assertEquals("bytes for 1000 texts", 0L, bytesPer1000 { resolve() })
         val planted = bytesPer1000 { kept = Any(); resolve() }
         assertTrue("one object of 16 B for each text is seen: $planted B", planted >= 16_000)
+    }
+
+    /** The app's default font comes after the one named font, which has all of the text. */
+    @Test
+    @Config(sdk = [28, 34])
+    fun aTextInItsOnlyNamedFontAllocatesNothing() {
+        BakeFontRegistry.replaceManifestFontFaces(listOf(rule("Latin", "face/BakeFace-Regular.ttf", emptyList())))
+        BakeTypefaceCache.registerFont("Default Korean", font("BakeCorpusSans-Regular.ttf"))
+        val families = listOf("Latin")
+        for (default in listOf(null, "Default Korean")) {
+            BakeTypefaceCache.setDefaultFamily(default)
+            fun resolve() = BakeFontRegistry.resolve(families, 400, false, FONT_SYNTHESIS_ALL, "HI HI HI HI")
+            assertNull("SETUP: the named font has the text", resolve()!!.runs)
+            assertEquals("default font $default: bytes for 1000 texts", 0L, bytesPer1000 { resolve() })
+        }
     }
 
     /** Both fonts come from `registerFont` (#1009), and the second one draws a part of the text. */

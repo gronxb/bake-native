@@ -766,4 +766,24 @@ mod tests {
             assert_eq!(ev_snap.value_text, "Custom value");
         }
     }
+
+    /// The element of the native control, and the box that `Slider` draws with CSS on desktop.
+    #[test]
+    fn aria_hidden_takes_a_slider_out_of_the_tree() {
+        unsafe {
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
+            for tag in [crate::tags::Tag::Slider, crate::tags::Tag::View] {
+                let slider = doc.create_node(tag);
+                doc.set_attr(slider, "role", Some("slider"));
+                doc.set_attr(slider, "aria-label", Some("Volume"));
+                doc.insert_node(doc.root, slider, std::ptr::null_mut());
+                for (value, hidden) in [(None, false), (Some("true"), true), (Some("false"), false)] {
+                    doc.set_attr(slider, "aria-hidden", value);
+                    doc.commit(200.0, 200.0);
+                    assert_eq!(compute_applied_a11y(slider).flags & BAKE_A11Y_HIDDEN != 0, hidden);
+                    assert_eq!(build_a11y_snapshot(slider, 0.0, 0.0, std::ptr::null()).is_none(), hidden);
+                }
+            }
+        }
+    }
 }
