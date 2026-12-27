@@ -80,11 +80,12 @@ fn word_break_looks_at_the_letter_under_the_marks() {
         let runs = vec![TextRun::new(text, Default::default())];
         TextLayout::new(Arc::new(FixedBackend), runs, BlockStyle { word_break, ..Default::default() }).break_opportunities().to_vec()
     };
-    let rows: [(&str, &[usize], &[usize]); 16] = [
+    let rows: [(&str, &[usize], &[usize]); 18] = [
         ("கிX", &[2], &[]),
         ("கிகி", &[2], &[]),
         ("కిక", &[2], &[]),
         ("e\u{301}e\u{301}", &[2], &[]),
+        ("e\u{301}X", &[2], &[]),
         ("e\u{301}-a", &[2, 3], &[3]),
         ("1\u{301}a", &[2], &[]),
         ("a\u{200C}a", &[2], &[]),
@@ -92,6 +93,8 @@ fn word_break_looks_at_the_letter_under_the_marks() {
         ("漢\u{301}漢", &[2], &[]),
         ("\u{FF76}\u{FF9E}가", &[2], &[]),
         ("கி가", &[2], &[]),
+        // Two Hangul syllables, written in their parts.
+        ("\u{1112}\u{1161}\u{11AB}\u{1100}\u{1173}", &[3], &[]),
         ("x.\u{301}漢", &[3], &[3]),
         // These hold on to the letter behind them, also with a mark.
         ("(\u{301}a", &[], &[]),
