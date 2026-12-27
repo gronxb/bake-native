@@ -1,6 +1,5 @@
-//! What the boxes of the page cost a commit: a few allocations each when a layout runs, the same however long the page
-//! is, and nothing when none runs. The first is the list of children that Taffy makes for a block. What the boxes paint
-//! costs a commit nothing.
+//! What the boxes of the page cost a commit: nothing, unless a box hangs on the window. Then it is a few allocations each
+//! when a layout runs, the same however long the page is. What the boxes paint costs a commit nothing.
 #![allow(unsafe_op_in_unsafe_fn)]
 mod support;
 
@@ -71,12 +70,12 @@ unsafe fn costs(css: &str, rows: usize, fixed: usize) -> [(usize, u64); 2] {
     [cost(&mut doc, row, height), cost(&mut doc, row, view_ref)]
 }
 
-/// Without a box that hangs on the window each box of the page costs one allocation. Taffy hands such boxes up through
-/// the page in lists: four more, and one or two again each time a list doubles.
+/// Each box of the page holds one child, and Taffy lists the child of such a block without an allocation. It hands the
+/// boxes that hang on the window up through the page in lists: four, and one or two again each time a list doubles.
 #[test]
 fn what_a_box_of_the_page_costs_does_not_grow_with_the_page() {
     unsafe {
-        for (fixed, each) in [(0, 1), (1, 5), (100, 10)] {
+        for (fixed, each) in [(0, 0), (1, 4), (100, 9)] {
             for rows in [10, 1000] {
                 let at = format!("{rows} rows, {fixed} fixed boxes");
                 let [html_only, html_and_body, all] =
