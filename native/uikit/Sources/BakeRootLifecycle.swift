@@ -20,13 +20,18 @@ extension BakeNativeRootView {
 
   /// The core measures every text again and sends it, so its view takes the new font too.
   private func layOutWithNewFonts() {
+    layOutAgain { _, doc in doc.use { core in bake_native_doc_invalidate_font_metrics(core) } }
+  }
+
+  /// Changes the document, then lays the page out again at the size it has. The app can ask for this from code that the
+  /// core calls. The core has to be idle for it, so both then wait.
+  func layOutAgain(after change: @escaping @MainActor (BakeNativeRootView, BakeDocument) -> Void) {
     guard let doc else { return }
-    // The app can change the font from code that the core calls. The core has to be idle for this.
     guard doc.uses == 0 else {
-      DispatchQueue.main.async { [weak self] in self?.layOutWithNewFonts() }
+      DispatchQueue.main.async { [weak self] in self?.layOutAgain(after: change) }
       return
     }
-    doc.use { core in bake_native_doc_invalidate_font_metrics(core) }
+    change(self, doc)
     guard viewportSize.width > 0, viewportSize.height > 0 else { return }
     _ = doc.use { core in bake_native_doc_commit(core, Float(viewportSize.width), Float(viewportSize.height)) }
     _ = settlePendingLayoutUpdates(doc: doc)
@@ -52,6 +57,7 @@ extension BakeNativeRootView {
   private func setBackground(_ background: Bool) {
     lifecycleBackground = background
     updateRootVisibility()
+    if background { BakeMemoryTrim.shared.want(self, onlyWhileHidden: true) } else { BakeMemoryTrim.shared.shown(self) }
   }
 
   func registerEngineNotificationObservers() {
@@ -163,7 +169,17 @@ extension BakeNativeRootView {
         self.sendHostEventValue("__bakeAppState", payload: "active")
       }
     }
-    visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs, appResignObs, appActiveObs]
+    let memoryObs = NotificationCenter.default.addObserver(
+      forName: UIApplication.didReceiveMemoryWarningNotification,
+      object: nil,
+      queue: .main
+    ) { [weak self] _ in
+      MainActor.assumeIsolated {
+        guard let self else { return }
+        BakeMemoryTrim.shared.want(self, onlyWhileHidden: false)
+      }
+    }
+    visibilityObservers = [appBgObs, appFgObs, sceneBgObs, sceneFgObs, appResignObs, appActiveObs, memoryObs]
   }
 
   #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)

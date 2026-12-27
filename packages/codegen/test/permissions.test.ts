@@ -45,6 +45,17 @@ describe('permissions', () => {
     ]);
   });
 
+  test('resolvePermissions says per platform which permissions the config sets to false', () => {
+    const refused = (shared: any, targets: any = ['ios', 'android']) => resolvePermissions({ shared, targets }).refused;
+    assert.equal(refused({ camera: 'Scan a receipt' }), undefined);
+    assert.deepEqual(refused({ camera: false }), { ios: ['camera'], android: ['camera'] });
+    assert.deepEqual(refused({ camera: false }, ['android']), { android: ['camera'] });
+    assert.deepEqual(refused({ camera: { usage: 'Scan', android: false }, photos: { ios: false } }), {
+      ios: ['photos'],
+      android: ['camera'],
+    });
+  });
+
   test('resolvePermissions fails closed on missing iOS usage string and unknown names', () => {
     assert.throws(
       () => resolvePermissions({ shared: { camera: true }, targets: ['ios'] }),

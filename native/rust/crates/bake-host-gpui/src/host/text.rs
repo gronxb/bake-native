@@ -24,7 +24,7 @@ pub fn estimate_text_width(text: &str, font_size: f32, weight: u16) -> f32 {
 
 /// The size of a text for a host that has no font: [`measure_lines`] with the estimate.
 pub(crate) fn estimate_text_size(text: &str, font_size: f32, weight: u16, max_lines: u8, max_w: f32) -> (f32, f32) {
-    let measured = measure_lines(text, max_w, max_lines, 0, |s| Some(estimate_text_width(s, font_size, weight)));
+    let measured = measure_lines(text, max_w, max_lines, 0, 1.0, |s| Some(estimate_text_width(s, font_size, weight)));
     let (width, lines) = measured.unwrap_or_default();
     (width.ceil(), lines as f32 * (font_size * 1.25).ceil().max(1.0))
 }
@@ -62,7 +62,7 @@ where
     if text.is_empty() {
         return Vec::new();
     }
-    if nowrap && ellipsis && max_w.is_finite() && max_w > 0.0 {
+    if nowrap && ellipsis && max_w.is_finite() {
         let single = text.split('\n').next().unwrap_or("");
         if measure(single) <= max_w {
             return vec![(single.to_owned(), false)];
@@ -75,7 +75,7 @@ where
         return vec![(kept, true)];
     }
 
-    let limit_w = if max_w.is_finite() && max_w > 0.0 && (ellipsis || max_lines != 1) {
+    let limit_w = if max_w.is_finite() && (ellipsis || max_lines != 1) {
         Some(max_w)
     } else {
         None
@@ -290,9 +290,9 @@ fn wrap_opportunities(para: &str, word_break: u8) -> Vec<usize> {
 }
 
 /// The width of a box that hugs a text, CSS fit-content: the text's `own` width, without a soft line
-/// break (max-content), but no more than the space there is. `max_w` is not finite or 0: no limit.
+/// break (max-content), but no more than the space there is. Only an infinite `max_w` is no limit.
 pub(crate) fn fit_content(own: f32, max_w: f32) -> f32 {
-    if max_w.is_finite() && max_w > 0.0 { own.min(max_w) } else { own }
+    if max_w.is_finite() { own.min(max_w) } else { own }
 }
 
 /// The width ([`fit_content`]) and the number of lines of a text, broken as [`wrap_text_lines_styled`]
@@ -303,14 +303,16 @@ pub(crate) fn measure_lines(
     max_w: f32,
     max_lines: u8,
     word_break: u8,
+    scale: f64,
     mut measure: impl FnMut(&str) -> Option<f32>,
 ) -> Option<(f32, usize)> {
+    let room = bake_text::host_room(max_w, scale);
     let (mut own, mut count) = (0.0f32, 0usize);
     for para in text.split('\n') {
         let mut width = measure(para)?;
-        if fit_content(width, max_w) < width {
+        if fit_content(width, room) < width {
             let mut lines = Vec::new();
-            wrap_paragraph_pub(para, max_w, false, word_break, &mut |s| measure(s).unwrap_or(0.0), &mut lines);
+            wrap_paragraph_pub(para, room, false, word_break, &mut |s| measure(s).unwrap_or(0.0), &mut lines);
             // Only the space at its end, which hangs, did not fit.
             if let [line] = lines.as_slice() {
                 width = measure(line)?;
@@ -354,7 +356,8 @@ pub(crate) fn wrap_paragraph_pub<F>(
             let mut cut = start;
             for (i, c) in para[start..next].char_indices() {
                 let to = start + i + c.len_utf8();
-                if cut > start && measure(&para[start..to]) > mw {
+                // Spaces hang at the end of a line: never cut before one.
+                if cut > start && !bake_text::hangs(c.encode_utf16(&mut [0; 2])[0]) && measure(&para[start..to]) > mw {
                     break;
                 }
                 cut = to;

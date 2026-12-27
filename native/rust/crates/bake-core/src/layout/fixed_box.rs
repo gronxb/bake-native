@@ -5,6 +5,17 @@ use super::*;
 use crate::style::{Dim, StyleComputed};
 use taffy::style::{CoreStyle, FlexDirection, Overflow};
 
+/// What the size of a box takes from its text, see [`TaffyLayout::shrunk`].
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) enum Shrunk {
+    #[default]
+    No,
+    /// In a row: the longest word.
+    ByWord,
+    /// In a column: the height of the lines, and nothing else.
+    ByHeight,
+}
+
 /// What the last layout says about the content of a leaf.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Room {
@@ -17,8 +28,7 @@ pub(crate) struct Room {
     pub(crate) ascii: bool,
     /// An ASCII text with fewer letters ends inside, however it breaks. 0 when only its lines can tell.
     pub(crate) letters: u32,
-    /// See [`TaffyLayout::is_shrunk`].
-    pub(crate) shrunk: bool,
+    pub(crate) shrunk: Shrunk,
 }
 
 /// The rooms that somebody asked for since the last change of the tree. A price ticker asks for the same ones in every
@@ -96,13 +106,13 @@ impl TaffyLayout {
 
     /// Whether a flex container made the box smaller than its style says, but not smaller than its longest word, or than
     /// its lines in a column (CSS Flexbox §4.5): then its size depends on its words.
-    pub(crate) fn is_shrunk(&self, id: LayoutNodeId, css: &StyleComputed) -> bool {
-        let Some(outer) = self.tree.parent(id) else { return false };
-        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return false };
-        let (Ok(o), Ok(around)) = (self.tree.layout(outer), self.tree.style(outer)) else { return false };
+    pub(crate) fn shrunk(&self, id: LayoutNodeId, css: &StyleComputed) -> Shrunk {
+        let Some(outer) = self.tree.parent(id) else { return Shrunk::No };
+        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return Shrunk::No };
+        let (Ok(o), Ok(around)) = (self.tree.layout(outer), self.tree.style(outer)) else { return Shrunk::No };
         // The automatic minimum of a scroll container is 0.
         if around.display != Display::Flex || style.position.is_out_of_flow() || self.scrolls(id) || style.flex_shrink <= 0.0 {
-            return false;
+            return Shrunk::No;
         }
         let row = matches!(around.flex_direction, FlexDirection::Row | FlexDirection::RowReverse);
         let sides = |l: &taffy::Layout| {
@@ -125,7 +135,16 @@ impl TaffyLayout {
         // A box at its maximum is not shrunk.
         let declared = length(declared).min(length(max));
         let own = if style.box_sizing == taffy::BoxSizing::ContentBox { sides(l) } else { 0.0 };
-        min.is_auto() && used + NOISE < declared + own
+        match min.is_auto() && used + NOISE < declared + own {
+            false => Shrunk::No,
+            true if row => Shrunk::ByWord,
+            true => Shrunk::ByHeight,
+        }
+    }
+
+    /// Whether content of the height `h` is as high as that of the last layout.
+    pub(crate) fn is_as_high(&self, id: LayoutNodeId, h: f32) -> bool {
+        (self.grid.css(self.grid.measured(h)) - self.leaf_content_height(id)).abs() <= NOISE
     }
 
     /// Whether nothing that runs out of the box can be scrolled to: it is hidden on both axes.
@@ -136,14 +155,14 @@ impl TaffyLayout {
 
     /// How high the content of `id` can get, no wider than its box, before a scroll range can change: up to the end of
     /// the next box around it that scrolls, or of what that box holds without it. Below 0 when any content has to be
-    /// measured. `sticks`: whether something in that page, given by its id, reads the end of what runs out.
-    pub(crate) fn room_inside(&self, id: LayoutNodeId, sticks: impl Fn(LayoutNodeId) -> bool) -> f32 {
-        let room = self.device_room(id, sticks).map_or(-1.0, |room| self.grid.css(room));
+    /// measured.
+    pub(crate) fn room_inside(&self, id: LayoutNodeId) -> f32 {
+        let room = self.device_room(id).map_or(-1.0, |room| self.grid.css(room));
         // The old content has to end inside too.
         if self.leaf_content_height(id) <= room { room } else { -1.0 }
     }
 
-    fn device_room(&self, id: LayoutNodeId, sticks: impl Fn(LayoutNodeId) -> bool) -> Option<f32> {
+    fn device_room(&self, id: LayoutNodeId) -> Option<f32> {
         let own = self.tree.layout(id).ok()?;
         let old = self.leaf_content_height(id);
         // What runs out of a box that scrolls itself is its own range.
@@ -165,21 +184,21 @@ impl TaffyLayout {
             if is_page || self.scrolls(outer) {
                 // When the old content ran out, what the box holds can end where that one did.
                 let held = if fitted { l.scrollable_overflow_rect.bottom() } else { 0.0 };
-                // What a scroll box holds never ends above its own end.
+                // What a scroll box holds never ends above its own end, and a page with a height of its own counts only
+                // what ends below the window. A page as high as its content ends with all that runs out of it, see
+                // [`Self::page_end`]. The boxes that hang on the window are not in what the window holds.
                 let own_end = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
-                let end = if !is_page {
-                    held.max(own_end)
-                } else if !page_ends_with_boxes(m) {
-                    held
-                } else if sticks(outer) {
-                    held.max(own_end)
-                } else {
-                    f32::INFINITY
-                };
+                let end = if is_page && !self.page_fills(outer) { held } else { held.max(own_end) };
                 return Some(end - (start - l.border.top));
             }
             inner = outer;
         }
+    }
+
+    /// Whether content of the size `(w, h)`, measured at [`Self::leaf_width`], is no wider than the box of `id` and ends
+    /// inside `room`, the answer of [`Self::room_inside`]. That one looks at the old content.
+    pub(crate) fn ends_in_room(&self, id: LayoutNodeId, (w, h): (f32, f32), room: f32) -> bool {
+        w <= self.leaf_width(id) && self.grid.css(self.grid.measured(h)) <= room
     }
 
     /// Whether content of the size `(w, h)`, measured at [`Self::leaf_width`], runs out of the box of `id` just as far
@@ -211,13 +230,6 @@ impl TaffyLayout {
         alike(end(before, width, after), old.right() - old.left().min(0.0), room_w)
             && alike(end(l.padding.top, self.grid.measured(h), l.padding.bottom), old.bottom(), room_h)
     }
-}
-
-/// Whether what runs out of a box is not in the height of the page, which is the only place that decides this. See
-/// `DocCore::content_height`: it takes the end of the lowest box in the page, here `one` of them, and what runs out only
-/// when no box has a height. A page that counts what runs out always has to answer `false`.
-fn page_ends_with_boxes(one: &taffy::Layout) -> bool {
-    one.location.y + one.size.height > 0.0
 }
 
 /// Device pixels: far below one unit of layout (1/64), and above what the sums of `f32` lose.

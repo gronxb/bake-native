@@ -6,6 +6,7 @@ mod fixed_box;
 mod flex_text;
 mod grid;
 mod measure;
+mod page_root;
 mod style_map;
 
 use bake_css::ComputedStyle as CssComputed;
@@ -15,7 +16,7 @@ use taffy::prelude::{
 };
 
 pub(crate) use device_grid::DeviceGrid;
-pub(crate) use fixed_box::Room;
+pub(crate) use fixed_box::{Room, Shrunk};
 pub(crate) use flex_text::flex_text_offset;
 use measure::{apply_leaf_baselines, measure_leaf_node};
 use style_map::{justify_self_to_taffy, set_math_grid, to_taffy_style};
@@ -28,6 +29,7 @@ use crate::tags::{
 };
 
 pub(crate) use measure::LayoutEnv;
+pub(crate) use page_root::{PageStyles, PlacedFrom, holder as page_holder};
 pub use measure::{MeasureWidth, HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 
 pub type LayoutNodeId = taffy::NodeId;
@@ -72,6 +74,7 @@ pub struct TaffyLayout {
     pub(crate) rooms: fixed_box::Rooms,
     env: LayoutEnv,
     grid: DeviceGrid,
+    page: Option<page_root::PageBoxes>,
 }
 
 impl Default for TaffyLayout {
@@ -91,6 +94,7 @@ impl TaffyLayout {
             rooms: Default::default(),
             env: LayoutEnv::default(),
             grid: DeviceGrid::ONE,
+            page: None,
             runs: 0,
             #[cfg(test)]
             child_writes: 0,
@@ -102,10 +106,11 @@ impl TaffyLayout {
     }
 
     /// The device pixels per CSS pixel of the styles that follow. Styles set at another scale are stale
-    /// after a change: true if there can be any.
-    pub(crate) fn set_scale(&mut self, scale: f32) -> bool {
+    /// after a change: the device pixel of the old scale in CSS pixels, if there can be any.
+    pub(crate) fn set_scale(&mut self, scale: f32) -> Option<f32> {
         let grid = DeviceGrid::new(scale);
-        std::mem::replace(&mut self.grid, grid) != grid && self.runs > 0
+        let old = std::mem::replace(&mut self.grid, grid);
+        (old != grid && self.runs > 0).then(|| old.css(1.0))
     }
 
     pub(crate) fn grid(&self) -> DeviceGrid {
@@ -129,13 +134,6 @@ impl TaffyLayout {
     /// Synthetic layout wrappers have no document node.
     pub fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
         self.tree.get_node_context(id).copied().filter(|ptr| !ptr.is_null())
-    }
-
-    pub fn content_height(&self, id: LayoutNodeId) -> f32 {
-        self.tree
-            .layout(id)
-            .map(|l| self.grid.css(l.scrollable_overflow_rect.bottom().max(0.0)))
-            .unwrap_or(0.0)
     }
 
     /// The box's `scrollWidth` / `scrollHeight` (its client size plus the reachable scroll range,
@@ -323,6 +321,7 @@ impl LayoutEngine for TaffyLayout {
 
     fn remove(&mut self, id: LayoutNodeId) {
         self.rooms.forget();
+        self.remove_page(id);
         let _ = self.tree.remove(id);
     }
 
@@ -383,7 +382,7 @@ impl LayoutEngine for TaffyLayout {
                                 let parent_ts = to_taffy_style(
                                     &(*layout_parent).computed,
                                     (*layout_parent).css_computed.as_deref(),
-                                    (*layout_parent).is_root,
+                                    false,
                                     false,
                                     w,
                                     h,
@@ -422,7 +421,7 @@ impl LayoutEngine for TaffyLayout {
             self.child_writes += 1;
         }
         self.rooms.forget();
-        let _ = self.tree.set_children(id, children);
+        let _ = self.tree.set_children(self.child_box(id), children);
     }
 
     fn mark_dirty(&mut self, id: LayoutNodeId) {

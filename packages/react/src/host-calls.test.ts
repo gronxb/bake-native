@@ -207,7 +207,7 @@ test('a view the build reads in full takes its props as they are written', () =>
     ['a value the adapter converts', 'Text', `{ style: { lineHeight: 20, color: "red" } }`],
     ['a value the adapter converts', 'Text', `{ style: { fontFamily: "System" } }`],
     ['a value the adapter converts', 'Text', `{ style: { textAlign: "auto" } }`],
-    ['a text property on a View', 'View', `{ style: { color: "red" } }`],
+    ['a value the adapter converts', 'View', `{ style: { fontSize: 16 } }`],
     ['a property no view has', 'View', `{ style: { elevation: 2 } }`],
     ['a property no view has', 'View', `{ style: { __proto__: props.base } }`],
     ['a property no view has', 'View', `{ style: { constructor: 1 } }`],

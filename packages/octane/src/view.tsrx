@@ -9,8 +9,8 @@ import {
   textAttributes,
 } from './host-attributes.js';
 import { ForwardedViewWeb, BakeNativeSafeAreaViewWeb, BakeNativeContainerWeb, BakeNativeImageWeb, BakeNativeTextWeb } from './view-web.tsrx';
-import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import { keepMark, mapRole, octaneStyle, wrapNativeLayoutHandler } from './style.js';
+import { boxRole, imageFit, imageSource, lineClampStyle, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
+import { keepMark, octaneStyle, wrapNativeLayoutHandler } from './style.js';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 
@@ -126,11 +126,13 @@ const BakeNativeSafeAreaView = WEB ? BakeNativeSafeAreaViewWeb : BakeNativeSafeA
 function BakeNativeTextNative(props) @{
   const cls = props.class ?? props.className;
   const ref = props.ref == null ? undefined : viewRefCallback(props.ref);
-  const style = octaneStyle(props.style);
+  const base = octaneStyle(props.style);
   const numberOfLines =
     typeof props.numberOfLines === 'number' && Number.isInteger(props.numberOfLines) && props.numberOfLines >= 0
       ? props.numberOfLines
       : undefined;
+  const clamped = lineClampStyle(base, numberOfLines, true);
+  const style = typeof clamped === 'object' ? keepMark(clamped, base) : clamped;
   const host = textAttributes(props, NATIVE_TEXT_EXPLICIT_ATTRS);
   <bake-text
     ref={ref}
@@ -221,7 +223,7 @@ function BakeNativeImageNative(props) @{
     aria-label={props['aria-label'] ?? props.accessibilityLabel}
     aria-description={props['aria-description'] ?? props.accessibilityHint}
     data-bake-attrs={extraHostAttrs(props, NATIVE_IMAGE_EXPLICIT_ATTRS)}
-    role={mapRole(props.accessibilityRole ?? props.role)}
+    role={boxRole(props)}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}
     onLoad={props.onLoad}

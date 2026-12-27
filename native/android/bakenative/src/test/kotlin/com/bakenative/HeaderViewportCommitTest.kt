@@ -44,8 +44,20 @@ internal object NativeCalls {
     val textLanguages = mutableListOf<String>()
     val dark = mutableListOf<Boolean>()
     val fontScales = mutableListOf<Float>()
+    /** The types of [nodeEvents] that came while another native call still ran. */
+    val nestedNodeEvents = mutableListOf<String>()
+    /** The handler of the page. */
+    var onNodeEvent: ((node: Long, type: String, number: Double) -> Unit)? = null
     /** Type and payload of every event of a node, in order. */
     val nodeEvents = mutableListOf<Pair<String, Any?>>()
+    /** Whether the root wraps its content, each time the host said so. */
+    val wrapsContent = mutableListOf<Boolean>()
+    /** The root and what the user does with it, for every trim that was asked for, in order. */
+    val trims = mutableListOf<Pair<Long, Int>>()
+    /** The roots whose document was given back, in order. */
+    val freed = mutableListOf<Long>()
+    /** A function further out uses the document of this root. */
+    var heldRoot = 0L
     var js: (() -> Unit)? = null
     /** Runs inside the next native commit, as what it flushes does. */
     var inNextCommit: (() -> Unit)? = null
@@ -64,10 +76,27 @@ internal object NativeCalls {
         textLanguages.clear()
         dark.clear()
         fontScales.clear()
+        nestedNodeEvents.clear()
+        onNodeEvent = null
         nodeEvents.clear()
+        wrapsContent.clear()
+        trims.clear()
+        freed.clear()
+        heldRoot = 0L
         js = null
         inNextCommit = null
         depth = 0
+    }
+
+    fun nodeEvent(node: Long, type: String, number: Double, payload: Any?) {
+        nodeEvents += type to payload
+        if (depth > 0) nestedNodeEvents += type
+        depth++
+        try {
+            onNodeEvent?.invoke(node, type, number)
+        } finally {
+            depth--
+        }
     }
 
     fun take(): List<String> = log.toList().also { log.clear() }
@@ -92,7 +121,13 @@ class ShadowNativeRoot : ShadowViewGroup() {
 
     /** No JavaScript runs in these tests, so the document is always freed at once. False takes the page out of the root. */
     @Implementation
-    fun nativeDestroy(handle: Long): Boolean = true
+    fun nativeDestroy(handle: Long): Boolean = NativeCalls.freed.add(handle)
+
+    @Implementation
+    fun nativeTrimMemory(handle: Long, screen: Int): Boolean {
+        NativeCalls.trims += handle to screen
+        return handle != NativeCalls.heldRoot
+    }
 
     @Implementation
     fun nativePageBackgroundArgb(handle: Long): Int = NativeCalls.pageBackground
@@ -128,6 +163,11 @@ class ShadowNativeRoot : ShadowViewGroup() {
     ): Boolean {
         NativeCalls.keyboard.add(height)
         return false
+    }
+
+    @Implementation
+    fun nativeSetWrapsContent(handle: Long, wraps: Boolean) {
+        NativeCalls.wrapsContent += wraps
     }
 
     @Implementation
@@ -183,6 +223,10 @@ class ShadowNativeRoot : ShadowViewGroup() {
     fun nativeEvalScript(handle: Long, code: String, url: String) = NativeCalls.enter("eval $code")
 
     @Implementation
+    fun nativeSettlePromise(handle: Long, promiseId: Long, ok: Boolean, value: Any?) =
+        NativeCalls.enter("settle $promiseId $ok $value")
+
+    @Implementation
     fun nativeLoadStylesheet(handle: Long, css: String): Boolean {
         NativeCalls.enter("css $css")
         return true
@@ -191,13 +235,13 @@ class ShadowNativeRoot : ShadowViewGroup() {
     // jni_events.rs drops an event without a node unless it is pointerover or closerequest.
     @Implementation
     fun nativeDispatchEvent(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Boolean {
-        NativeCalls.nodeEvents += type to extra
+        NativeCalls.nodeEvent(nodePtr, type, payload, extra)
         return false
     }
 
     @Implementation
     fun nativeDispatchEventFlags(handle: Long, nodePtr: Long, type: String, payload: Double, extra: Any?): Int {
-        NativeCalls.nodeEvents += type to extra
+        NativeCalls.nodeEvent(nodePtr, type, payload, extra)
         return 0
     }
 

@@ -25,13 +25,13 @@ For [optional calls](/docs/modules/system#optional), use `get` inside a handler 
 
 ## Generate a contract [#generate-a-contract]
 
-Create Greeter once. For app modules, `bake build` generates the native contracts. For a separate host, generate them explicitly.
+For app modules, `bake build` generates the native contracts. For a separate host, generate them explicitly.
 
 ```npm
 npx bake module gen native/greeter/Greeter.native.ts
 ```
 
-Edit files outside `native/greeter/generated/`, which holds the three native contracts. Web uses the original TypeScript interface directly. The starter includes implementations for your configured targets.
+Edit files outside `native/greeter/generated/`, which holds the three native contracts. The starter includes implementations for your configured targets.
 
 | Platform | Contract | Implementation you maintain |
 | --- | --- | --- |
@@ -41,6 +41,8 @@ Edit files outside `native/greeter/generated/`, which holds the three native con
 | Web | TypeScript interface from `Greeter.native.ts` | `Greeter.web.ts` |
 
 In a separate iOS or Android host, compile the generated contract and the implementation together. Call `root.registerModule(GreeterModule())` before loading the bundle.
+
+If the host uses a package from `bake package ios`, `android` or `spm`, [register the module in `configure`](/docs/guides/binary-distribution#register-modules).
 
 ## Change a method and regenerate [#change-a-method]
 
@@ -53,7 +55,7 @@ Suppose you want callers to choose the punctuation. Replace just the `hello` dec
 
 Repeat this cycle whenever the API changes.
 
-1. Regenerate from the spec with [the generator above](#generate-a-contract) for a separate host. App builds handle generation automatically.
+1. Regenerate from the spec with [the generator above](#generate-a-contract) for a separate host.
 2. Update each platform implementation. The old one-argument method no longer satisfies the generated Swift, Kotlin or Rust contract.
 3. Update the callers and tests. TypeScript reports **Expected 2 arguments, but got 1** for the old call.
 4. Run your type checker and tests. [Rebuild and run each host](/docs/quick-start#run-the-counter) to compile the native implementations and verify the behavior.
