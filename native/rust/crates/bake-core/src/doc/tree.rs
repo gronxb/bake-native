@@ -59,6 +59,7 @@ impl DocCore {
         }
         self.keyboard.remove(node);
         self.forget_scroll_wish(node);
+        self.forget_refresh(node);
         self.child_changes.forget(node);
     }
 

@@ -57,8 +57,9 @@ function Container({ observeOnly = false, children, style, className, testID, na
     <Pane style={[paneStyle(b.hidden ? null : geometry.secondary, false, geometry.system), isOverlapping && !b.hidden ? b.overlayStyle : null]} hidden={!secondaryVisible || b.hidden}>{secondary}</Pane>
   </>;
   const content = mobile ?
-    <Native style={fill} options={{ mounted, ...payload(options), observeOnly }}
-      onGeometry={event => setNative(decodeGeometry(event))}>{slots}</Native> : slots;
+    <Native style={observeOnly ? fill : cover} options={{ mounted, ...payload(options), observeOnly }}
+      onGeometry={event => setNative(decodeGeometry(event))}>{slots}</Native> :
+    observeOnly ? slots : <View style={cover}>{slots}</View>;
   return <View style={[{position:'relative', overflow:'hidden'}, style ?? fill]} nativeID={nativeID} className={className} testID={testID}
     onLayout={event => {
       const { width, height } = event.nativeEvent.layout;
@@ -71,6 +72,9 @@ function Container({ observeOnly = false, children, style, className, testID, na
   </View>;
 }
 const fill = { position: 'relative', overflow: 'hidden', flex: 1, width: '100%', height: '100%', minWidth: 0, minHeight: 0 } as const;
+// The box of the panes, the native view on iOS and Android. It is out of the flow, as the panes are, so the
+// container's padding and flex styles move them on no target.
+const cover = { position: 'absolute', left: 0, top: 0, width: '100%', height: '100%' } as const;
 export const ArrangementView = Object.assign((props: Props) => <Container {...props} />, { Primary, Secondary });
 export function SystemLayoutObserver(props: ViewProps & Pick<Props,'onSystemLayoutChange'>) {
   return <Container {...props} observeOnly />;

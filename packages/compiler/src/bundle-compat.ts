@@ -150,6 +150,7 @@ export function checkUses(
       continue;
     }
     if (requires.includes(u.module)) continue; // a host capability (not typed yet)
+    if (u.optional) continue; // the code checks for the module first, so a host without it is fine
     errors.push({
       file: u.file,
       line: u.line,

@@ -34,12 +34,16 @@ export function unsentEventIssue(h, target) {
 }
 
 const OWN_COLORS = 'each platform draws the switch in its own colors';
+// The renderers and core have the two props. They stay refused until every host has them.
+const NO_PULL_YET = 'not every platform has pull to refresh yet';
 const UNUSED_PROPS = {
   Switch: { trackColor: OWN_COLORS, thumbColor: OWN_COLORS, ios_backgroundColor: OWN_COLORS },
   ActivityIndicator: { hidesWhenStopped: 'a stopped indicator renders nothing' },
+  ScrollView: { refreshing: NO_PULL_YET, onRefresh: NO_PULL_YET },
+  List: { refreshing: NO_PULL_YET, onRefresh: NO_PULL_YET },
 };
 
-/** The refusal of a React Native prop that `component` never used, or undefined. */
+/** The refusal of a prop that has no effect on `component`, or undefined. */
 export function unusedPropIssue(component, prop) {
   const props = Object.hasOwn(UNUSED_PROPS, component) ? UNUSED_PROPS[component] : undefined;
   if (props && Object.hasOwn(props, prop))

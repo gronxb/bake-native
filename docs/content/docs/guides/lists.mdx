@@ -151,7 +151,7 @@ A list at its start stays at its start, so new rows push the others away. `List`
 
 ### Go to a row [#go-to-a-row]
 
-The index of `scrollToIndex` counts in the rows that the list shows when you call it. To go to a row that you just added, call it in a layout effect, which runs after the new rows are there.
+The index of `scrollToIndex` counts in the rows that the list shows when you call it. After you add a row, call it in a layout effect, which runs when the new rows are there.
 
 ```tsx title="Show the newest message"
 const list = useRef<ListHandle>(null);
@@ -163,7 +163,9 @@ useLayoutEffect(() => {
 return <List ref={list} data={messages} {...listProps} />;
 ```
 
-In the event that adds the rows, the list still shows the old ones. An index past them goes to the last old row.
+Called in the event that adds the rows, it goes to the last old row.
+
+`scrollToEnd` does nothing in a list without rows. Use `stickyToBottom` when the first rows load later.
 
 ## Close a section [#close-a-section]
 

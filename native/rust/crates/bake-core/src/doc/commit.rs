@@ -5,7 +5,8 @@ use std::time::Instant;
 impl DocCore {
     unsafe fn prepare_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) -> bool {
         // A host can also write `dpr` alone, as the desktop host does when its window goes to another screen.
-        if self.layout.set_scale(self.dpr) {
+        if let Some(old_pixel) = self.layout.set_scale(self.dpr) {
+            self.drop_old_scale(old_pixel);
             self.clear_measurements();
             self.css.set_environment(w, h, self.dark_mode, self.dpr);
             self.mark_all_dirty();
@@ -21,6 +22,7 @@ impl DocCore {
             && (*self.root).dirty == 0
             && self.overlays.pending_focus.is_none()
             && self.scroll_wishes.is_empty()
+            && self.refresh_writes.is_empty()
         {
             return false;
         }
@@ -163,6 +165,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
 
         self.settle_scroll_wishes();
+        self.tell_refresh();
         self.tell_scroll_moves();
         self.finish_parked(&mut stats);
         self.sync_host_focus();

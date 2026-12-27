@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,6 +17,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
 class ActiveListsTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val host = BakeViewHost(
         context = RuntimeEnvironment.getApplication(),
         onDispatchEvent = { _, _, _, _ -> },

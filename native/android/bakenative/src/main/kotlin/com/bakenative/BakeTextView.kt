@@ -135,7 +135,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         val next = opacity.coerceIn(0f, 1f)
         if (visualOpacity != next) {
             visualOpacity = next
-            invalidate()
+            // The drawing holds the opacity only while there is an effects overlay. Without one it is the view's `alpha`.
+            if (effectsOverlay?.isActive == true) invalidate()
         }
         syncEffectsAlpha()
     }

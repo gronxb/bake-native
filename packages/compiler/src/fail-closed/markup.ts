@@ -285,19 +285,25 @@ export function markupIssues(
   const reading = { resolve: (expr: any): any[] => follow(expr, false), sides: names.sides };
   // A style object used by several elements is one place in the source: it is read and reported once.
   const cssOf = new Map<any, string | null>();
+  const checkedCssOf = new Map<any, string | null>();
   const reported = new Set<string>();
   const once = (key: string): boolean => !reported.has(key) && !!reported.add(key);
-  const addStyle = (slot: any): void => {
+  /** Whether a style on this element is one the engine reads: the browser reads the others, and SVG has its own check. */
+  const inlineChecked = (tag: string, inSvg: boolean): boolean =>
+    target !== 'web' && !inSvg && tag !== 'svg' && !SUPPORT.elements.supported[tag]?.svg;
+  const addStyle = (slot: any, tag: string, inSvg = false): void => {
+    const checked = inlineChecked(tag, inSvg);
+    const known = checked ? checkedCssOf : cssOf;
     const values = rowMembers.get(slot) ?? [slot];
     // The value itself, and each style it reaches by name: a finding then points to that object.
     for (const val of values.flatMap((v) => [v, ...referencedStyles(v, follow, names.sides)])) {
-      if (!cssOf.has(val)) cssOf.set(val, styleCss(val, reading));
-      const css = cssOf.get(val);
+      if (!known.has(val)) known.set(val, styleCss(val, reading, checked));
+      const css = known.get(val);
       if (css) styles.push({ css, start: val.start });
     }
   };
   const checkInlineStyle = (slot: any, tag: string, nth = 0, inSvg = false): void => {
-    if (target === 'web' || inSvg || tag === 'svg' || SUPPORT.elements.supported[tag]?.svg) return;
+    if (!inlineChecked(tag, inSvg)) return;
     for (const val of rowMembers.get(slot) ?? [slot]) {
       for (const finding of inlineStyleIssues(val, reading)) {
         // A style reached by name has its own place in the source. One in the slot is looked up from its element.
@@ -450,7 +456,7 @@ export function markupIssues(
           props.push([k, same ? lit(vals[0]) : null]);
           if (k === 'style') {
             vals.forEach((slot) => {
-              addStyle(slot);
+              addStyle(slot, h.type, inSvg);
               checkInlineStyle(slot, h.type, nth, inSvg);
             });
           }
@@ -483,7 +489,7 @@ export function markupIssues(
                   const name = p.key.name ?? lit(p.key);
                   props.push([name, typeof lit(p.value) === 'string' ? lit(p.value) : null]);
                   if (name === 'style') {
-                    addStyle(p.value);
+                    addStyle(p.value, h.type, inSvg);
                     checkInlineStyle(p.value, h.type, nth, inSvg);
                   }
                 }
@@ -503,7 +509,7 @@ export function markupIssues(
                 props.push([key, typeof lit(val) === 'string' ? lit(val) : null]);
               }
               if (key === 'style') {
-                addStyle(val);
+                addStyle(val, h.type, inSvg);
                 checkInlineStyle(val, h.type, nth, inSvg);
               }
             }
@@ -530,10 +536,10 @@ export function markupIssues(
           }
         }
         if (h.props?.style) {
-          const css = typeof h.props.style === 'string' ? `x { ${h.props.style} }` : null;
-          if (css) styles.push({ css, start: at });
           if (typeof h.props.style === 'string') {
-            checkInlineStyle({ type: 'Literal', value: h.props.style, start: at }, h.type, nth, inSvg);
+            const style = { type: 'Literal', value: h.props.style, start: at };
+            addStyle(style, h.type, inSvg);
+            checkInlineStyle(style, h.type, nth, inSvg);
           }
         }
         if (inSvg) {

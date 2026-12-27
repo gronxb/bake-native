@@ -32,6 +32,8 @@ pub struct MockHostConfig {
     pub page_heights: Vec<f32>,
     /// Every range of a scroll view, in order. Not one of `calls` either.
     pub scroll_ranges: Vec<MockScrollRange>,
+    /// `set_on_refresh` and `set_refreshing`, in their order.
+    pub refresh_calls: Vec<(MockViewId, &'static str, bool)>,
     /// The size of the last full paint, and the last `flat`, which a span without items sends too.
     pub paint_spans: BTreeMap<MockViewId, PaintSpan>,
     next_id: usize,
@@ -61,6 +63,7 @@ impl MockHostConfig {
             paint: BTreeMap::new(),
             page_heights: Vec::new(),
             scroll_ranges: Vec::new(),
+            refresh_calls: Vec::new(),
             paint_spans: BTreeMap::new(),
             next_id: 2,
         }
@@ -339,6 +342,14 @@ impl NativeHostConfig for MockHostConfig {
 
     fn set_scroll_range(&mut self, view: Self::View, x: f32, y: f32) {
         self.scroll_ranges.push(MockScrollRange { view, x, y, calls_before: self.calls.len() });
+    }
+
+    fn set_on_refresh(&mut self, view: Self::View, on: bool) {
+        self.refresh_calls.push((view, "onRefresh", on));
+    }
+
+    fn set_refreshing(&mut self, view: Self::View, refreshing: bool) {
+        self.refresh_calls.push((view, "refreshing", refreshing));
     }
 
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {

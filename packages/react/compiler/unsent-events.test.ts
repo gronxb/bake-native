@@ -5,7 +5,7 @@ import { reactChecks } from './compiler.ts';
 async function check(jsx: string, target: string) {
   const checks = reactChecks(process.cwd(), target);
   // One line, every source column live, as in the identity transform before tree shaking.
-  const code = `import {View, Pressable, Switch, ActivityIndicator} from '@bake-native/react'; export function App() { return ${jsx}; }`;
+  const code = `import {View, Pressable, Switch, ActivityIndicator, ScrollView, List} from '@bake-native/react'; export function App() { return ${jsx}; }`;
   const map = {
     version: 3,
     sources: ['src/App.tsx'],
@@ -56,6 +56,27 @@ test('a color prop on a Switch is refused on every target with what to do', asyn
         [['react-prop', prop]],
       );
       assert.match(errors[0].message, new RegExp(`its own colors. Instead: remove ${prop}`));
+    }
+});
+
+// The renderers have the two props before every host has them. No app may use them before that.
+test('pull to refresh is refused on all five targets, on a ScrollView and on a List', async () => {
+  for (const target of ['ios', 'android', 'mac', 'windows', 'web'])
+    for (const prop of ['refreshing={busy}', 'onRefresh={load}']) {
+      const [name] = prop.split('=');
+      const scroll = await check(`<ScrollView ${prop} />`, target);
+      assert.deepEqual(
+        scroll.map((e) => [e.id, e.subject]),
+        [['react-prop', name]],
+        `ScrollView, ${target}`,
+      );
+      assert.match(scroll[0].message, /not every platform has pull to refresh yet/);
+      const list = await check(`<List data={rows} itemHeight={40} renderItem={row} ${prop} />`, target);
+      assert.deepEqual(
+        list.map((e) => [e.id, e.subject]),
+        [['list-prop', name]],
+        `List, ${target}`,
+      );
     }
 });
 

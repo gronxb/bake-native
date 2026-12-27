@@ -104,7 +104,7 @@ export function checkReactStyle(
       }
     }
     if (!inSvg) {
-      const css = styleCss(val, reading);
+      const css = styleCss(val, reading, component !== null || native);
       if (css) styles.push({ ...loc(file, source, val.start), css });
     }
     if (component === null) {
