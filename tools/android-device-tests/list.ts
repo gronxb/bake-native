@@ -18,6 +18,16 @@ const ANDROID_15_AND_LATER = [35, 36, 37];
 export type Levels = 'all' | readonly number[];
 
 export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Levels>>>> = {
+  BackRoomDeviceTest: {
+    oneBackClearsTheRoom: 'all',
+    aSecondBackDoesNotRepeatTheHide: 'all',
+    backDuringCloseFinishesOnce: 'all',
+  },
+  FirstWindowDeviceTest: {
+    launchDrawableSurvivesUntilTheFirstPage: 'all',
+    uncaughtErrorBeforeFirstPageStaysInsideTheCard: 'all',
+  },
+  UpperPaneDeviceTest: { aKeyboardInTheLowerTaskDoesNotOpenInTheUpperTask: ANDROID_9 },
   BakeImeAllocationTest: {
     aLayoutWithoutAChangeAllocatesNothing: 'all',
     aLayoutAllocatesNothingWithTheKeyboardInEachMode: ANDROID_9_AND_10,
