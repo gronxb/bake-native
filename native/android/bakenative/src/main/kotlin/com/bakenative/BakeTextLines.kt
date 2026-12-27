@@ -27,6 +27,7 @@ internal class BakeTextLines {
 
     /** The shaped line for [Text29], or null when the paint measures and draws the text: always so on Android 9. */
     fun line(text: String, paint: TextPaint): Any? {
+        BakeBenchCounts.text++
         if (Build.VERSION.SDK_INT < 29) return null
         if (text.isEmpty() || text.length > 1024) return null
         if (generation != fontGeneration) {

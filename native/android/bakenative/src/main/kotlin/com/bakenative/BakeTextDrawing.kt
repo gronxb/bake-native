@@ -245,6 +245,7 @@ private fun BakeText.drawDirectSingleLine(
             c.translate(drawX + ox, baselineY + oy)
             c.scale(1f / BakeTextLineBreaker.LAYOUT_SCALE, 1f / BakeTextLineBreaker.LAYOUT_SCALE)
             BakeTextLineBreaker.atLayoutSize(p) {
+                BakeBenchCounts.text++
                 if (Build.VERSION.SDK_INT >= 29 && line != null) {
                     Text29.draw(c, line, end, 0f, 0f, p)
                 } else {

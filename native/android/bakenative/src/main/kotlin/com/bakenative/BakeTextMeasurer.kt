@@ -151,6 +151,7 @@ internal class BakeTextMeasurer(
     private fun shapePart(start: Int, end: Int, rtl: Boolean, face: Typeface, runs: List<BakeFontRun>?) {
         if (runs.isNullOrEmpty()) {
             paint.typeface = face
+            BakeBenchCounts.text++
             BakeAndroid9Calls.textRunAdvances(paint, advanceChars, start, end, rtl, advances)
             return
         }
@@ -160,6 +161,7 @@ internal class BakeTextMeasurer(
             val to = min(end, run.end)
             if (to <= from) continue
             paint.typeface = run.typeface
+            BakeBenchCounts.text++
             BakeAndroid9Calls.textRunAdvances(paint, advanceChars, from, to, rtl, advances)
         }
     }

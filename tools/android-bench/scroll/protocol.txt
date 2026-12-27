@@ -1,0 +1,74 @@
+Private scrolling comparison on the Air
+
+The two keep branches are for measurement only. Neither belongs in a pull request.
+Freeze the merged main revision and the exact kit and control diffs with Audit before building.
+If the paths move again, port the same counters and have the revised range read first.
+
+The kit commit is B. The only child A replaces the surviving Android 9 compatibility
+choices on the scrolling path by the direct calls for API 34. B keeps today's code.
+The workload, counters and all other code match. No claim is made for code that has
+since been removed or paths that never run. The ordinary sticky header is a negative
+control, so it must report zero hits. The slanted header must report one per scrollTo.
+Record the text, matrix and opacity totals separately for each launch.
+
+Build before taking a lease. Use the same arm64-v8a release toolchain, minSdk and R8 settings
+for all four APKs. Build the scroll-bench catalog assets once and keep those same assets,
+including build.json, across the four variants. Reuse the identical Rust and Hermes inputs.
+Set BAKE_BENCH_ID to head on B, then base, control and plant on A. In a fresh evidence folder
+save each <id>.apk and its source HEAD in <id>.commit immediately after each build. Return to B.
+With AAPT2 and APKSIGNER pointing to the chosen SDK tools, and BESIDE, LANES and MACHINE
+pointing to the approved installed machine check, run
+  python3 -I tools/android-bench/scroll/seal.py FOLDER A B MAIN
+Require matching assets, native libraries, signatures, IDs and the approved source identities.
+Verify the printed seal and the installed sampler digests with Audit before timing.
+Do not use old APKs, a second implementation of the process check or manual exclusions.
+
+After the coordinator releases the quiet Air following d-verdict, use one 90-minute API 34
+arm64-v8a home Simlock lease and an exclusive measurement lock. Allow 70 minutes of work
+including setup and cleanup, reserve 7200 MB for 90 minutes at 80 MB/min above the 31000 MiB
+floor, and keep ten minutes for cleanup. No agents, builds, recording or other devices alongside.
+The supervising wrapper verifies the worker, lease, ADB socket, power, refresh rate (60 Hz),
+theme, load, free space and all three animation scales. It owns the disk stop and always
+closes and disconnects the session. It exports the verified LEASE_ID, LEASE_STARTED_MS
+(epoch milliseconds), ANDROID_SERIAL, ADB_SERVER_SOCKET, BENCH_LOCK (path), BENCH_KEY,
+APPROVED_SEAL and the same three sampler paths. No device is created by this kit.
+  node tools/android-bench/scroll/run.mjs FOLDER
+The observations directory must not exist. Never restart a measured job, even with a new folder.
+Do not read comparison times before the controls and machine checks clear the run.
+
+Run 40 base/control pairs, 40 base/plant pairs, then 40 base/head pairs. Odd pairs start with
+base, even pairs with the other APK. Use a fresh process each time. Every launch warms up
+for 180 frames then moves half a row per frame for 300 frames (150 rows). The existing
+movement check allows at most two half-steps of offset error. Only the plant spends an
+additional 2,000,000 ns of thread CPU inside each measured animation callback. Against
+a planning budget of 16.67 ms per frame this is 12%, or 6% at 33.33 ms. No sleep.
+The measured frame work is the sum of FrameMetrics.ANIMATION_DURATION,
+LAYOUT_MEASURE_DURATION and DRAW_DURATION. INTENDED_VSYNC_TIMESTAMP selects frames only.
+Main-thread CPU is the difference of Debug.threadCpuTimeNanos at the two boundaries,
+divided by 300. Log original durations after the sticky trials have finished.
+
+Keep the earlier short-launch rule. The app rejects lost frames or a count more than
+three away from 300. Only a rejected launch with fewer frames or nonzero loss can be
+replaced immediately in its original position. Save it and count it by side. A ninth
+short launch across the 160 non-plant starts, or four more for head than for its paired
+base, makes the result inconclusive. A short launch anywhere in the plant block ends
+calibration. A crash, a bad distance, a long count with no loss, a malformed row, a
+missing log or a wrong digest stops the job. No retry of a test or campaign.
+
+For each block use the installed beside.mjs with a new state file. Look before the first
+pair, inside at every midpoint, then after every pair following the machine reading.
+No sampling inside a side. Take a final look on interruption. Require 40 completed looks
+and an open table. The check alone supplies the marked pair IDs. More than six marked
+pairs per block, load, unknown status, a failed look or disagreement invalidates a verdict.
+No machine names or process records go in the public report.
+
+Use 100 * (other - base) / base on each pair. Compute each row twice, first on all pairs,
+then without marked pairs. Recalculate exact two-sided 95% median interval ranks for
+each sample size. At 40 pairs use the 14th and 27th sorted changes. Frame work and main
+CPU must both have coverage and stable A/A controls (median within ±1%, interval width
+at most three points) in both analyses. Both plant intervals must lie wholly above +3%
+in both analyses before B starts. Otherwise report only the safe reason and stop.
+For every covered stable row, upper bound at most +3% passes, lower bound above +3%
+is over, and an interval crossing +3% cannot answer. No verdict for an uncovered row.
+Refer ambiguity to Audit. Repair or revert an over-limit path before the gate.
+Report the input seal, kit and APK SHA-256 values and the raw-file hashes with the verdict.

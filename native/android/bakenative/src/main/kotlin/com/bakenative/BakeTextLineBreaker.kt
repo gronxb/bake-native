@@ -86,6 +86,7 @@ internal object BakeTextLineBreaker {
 
     /** The width of a part of [text] at the size that [paint] has. [line] is the shaped line of the whole text, if there is one. */
     fun advance(text: String, start: Int, end: Int, paint: TextPaint, line: Any?): Float {
+        BakeBenchCounts.text++
         val exact = if (Build.VERSION.SDK_INT >= 29 && line != null) {
             Text29.width(line, end)
         } else {

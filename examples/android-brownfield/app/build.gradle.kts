@@ -45,6 +45,10 @@ android {
         // The iOS app's bundle id (examples/ios-brownfield/project.yml; examples/brownfield-catalog.ts APP).
         applicationId = "com.bakenative.examples.brownfield"
         if (relayPush) applicationId = "com.gronstudio.codexrelay"
+        // Private measurement builds. Same code and assets for base, control and plant.
+        val arm = providers.environmentVariable("BAKE_BENCH_ID").get()
+        require(arm in listOf("base", "control", "plant", "head"))
+        applicationIdSuffix = ".$arm"
         minSdk = 28
         targetSdk = 36
         versionCode = 1

@@ -1173,6 +1173,17 @@
       "bundle": "header-viewport"
     },
     {
+      "id": "scroll-bench",
+      "renderer": "react",
+      "category": "layout",
+      "section": "screen",
+      "order": 999,
+      "title": "Scroll bench",
+      "description": "Test branch only: a list that is moved from code",
+      "example": "tests/scroll/bench",
+      "bundle": "scroll-bench"
+    },
+    {
       "id": "list-insert",
       "renderer": "octane",
       "category": "lifecycle",
