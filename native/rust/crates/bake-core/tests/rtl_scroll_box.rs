@@ -464,6 +464,24 @@ fn a_scroll_view_needs_no_overflow_style() {
     }
 }
 
+/// The user agent's `overflow: auto` is the same with CSS and without it, for both elements that scroll. What the app writes
+/// on both axes wins.
+#[test]
+fn both_elements_that_scroll_have_the_same_default() {
+    unsafe {
+        for tag in [Tag::ScrollView, Tag::List] {
+            for (style, want) in [("", "auto"), ("opacity:1", "auto"), ("overflow-y:visible", "auto"), ("overflow:hidden", "hidden")] {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let node = add(&mut doc, root, tag, style);
+                doc.commit(400., 800.);
+                let told = ["overflow-x", "overflow-y"].map(|name| doc.computed_style_prop(node, name));
+                assert_eq!(told, [want, want], "{tag:?} {style:?}");
+            }
+        }
+    }
+}
+
 /// The far end is `scrollLeft` at it. Chromium has the same numbers at a scale of 1 and 1.5, for `fixed` and `absolute`.
 #[test]
 fn a_box_out_of_flow_counts_only_on_the_side_that_scrolls() {
