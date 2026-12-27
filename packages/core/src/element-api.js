@@ -191,8 +191,9 @@ export function installElementApi(global, element) {
     },
   };
   global.__bakeActiveElement = () => nativeDocument.activeElement;
-  // getComputedStyle(element): a live view (each read asks the core). Properties outside the
-  // supported list throw (fail-closed); getPropertyValue takes kebab-case names, and custom
+  // getComputedStyle(element): a live view (each read asks the core). A property
+  // outside the supported list is a build error where the build can read its name, else it reads as
+  // an empty string; getPropertyValue takes kebab-case names, and custom
   // properties (`--name`, case-sensitive, with env() substituted) as written.
   const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
   global.getComputedStyle = function getComputedStyle(el) {

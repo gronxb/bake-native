@@ -138,18 +138,13 @@ impl DocCore {
             "visibility" => if c.inherited.visibility == 1 { "hidden" } else { "visible" }.to_owned(),
             "z-index" => c.z_index.to_string(),
             "border-radius" => format_px(c.border_radius_tl),
-            "overflow-x" => match c.overflow_x {
-                1 => "hidden",
-                2 => "auto",
-                _ => "visible",
-            }
-            .to_owned(),
-            "overflow-y" => match c.overflow_y {
-                1 => "hidden",
-                2 => "auto",
-                _ => "visible",
-            }
-            .to_owned(),
+            "overflow-x" => overflow_keyword(c.overflow_x).to_owned(),
+            "overflow-y" => overflow_keyword(c.overflow_y).to_owned(),
+            // CSSOM: one value if both axes agree, else `x y`.
+            "overflow" => match (overflow_keyword(c.overflow_x), overflow_keyword(c.overflow_y)) {
+                (x, y) if x == y => x.to_owned(),
+                (x, y) => format!("{x} {y}"),
+            },
             "scroll-margin-top" => format_css_length(
                 n.css_computed.as_deref().map_or(bake_css::Length::Px(0.0), |css| css.c1.scroll_margin.top),
             ),
@@ -180,6 +175,14 @@ impl DocCore {
                 .and_then(|css| css.declared.get(other).cloned())
                 .unwrap_or_default(),
         }
+    }
+}
+
+fn overflow_keyword(axis: u8) -> &'static str {
+    match axis {
+        1 => "hidden",
+        2 => "auto",
+        _ => "visible",
     }
 }
 

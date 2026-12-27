@@ -8,7 +8,7 @@ export const DOM_ELEMENT_RULES: readonly FailClosedRuleSpec[] = [
     category: 'dom-elements',
     severity: 'error',
     summary: 'Allow only supported getComputedStyle() properties and custom properties',
-    why: 'Native elements answer only the allow-listed computed style properties and `--*` custom properties; any other property throws E_UNSUPPORTED.',
+    why: 'Native elements answer only the allow-listed computed style properties and `--*` custom properties; any other property reads as an empty string at run time.',
     fix: 'Read one of the allow-listed properties or `getPropertyValue("--name")` on an element ref.',
     docs: `${SUPPORT_DOCS}#element-apis`,
     allowlist: () => SUPPORT.element?.computedStyle ?? [],
