@@ -412,7 +412,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         moduleConstants[name] = constants
         host.registerModule(name) { method, _ -> if (constants.containsKey(method)) constants[method] else null }
         // A handler for promises stays, and only it knows its methods.
-        if (name !in host.customAsyncModules) host.moduleMembers[name] = constants.keys.toList()
+        if (!host.customAsyncModules.containsKey(name)) host.moduleMembers[name] = constants.keys.toList()
     }
 
     /** Send a host event from native Android code to JS listeners (`host.on(name, cb)`). */
