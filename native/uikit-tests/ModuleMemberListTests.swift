@@ -72,6 +72,14 @@ final class ModuleMemberListTests: XCTestCase {
   }
 
   @MainActor
+  func testConstantsAloneKeepTheListOfTheBuiltinModule() {
+    let builtin = log(members("Linking")) { _ in }
+    XCTAssertTrue(builtin.contains("openURL"), builtin)
+    XCTAssertEqual(
+      log(members("Linking")) { $0.registerModuleConstants("Linking", constants: ["shop": 1]) }, builtin)
+  }
+
+  @MainActor
   func testEachRootNamesItsOwnModules() {
     let first = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 200, height: 300))
     let second = BakeNativeRootView(frame: CGRect(x: 10, y: 40, width: 100, height: 100))
