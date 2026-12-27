@@ -4,7 +4,7 @@
 
 mod support;
 use bake_core::{node::Node, tags::Tag};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr::null_mut;
 use support::{mock_doc, MockDoc as Doc};
@@ -18,6 +18,8 @@ const AUTO: &str = "width: 96px";
 
 thread_local! {
     static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
+    /// How often the host was asked how wide the characters of a number are.
+    static NUMBERS_ASKED: Cell<usize> = const { Cell::new(0) };
 }
 
 /// "W" is the widest letter, as in most fonts.
@@ -45,7 +47,10 @@ unsafe fn page(style: &str, words: &str) -> (Box<Doc>, *mut Node) {
     let mut doc = mock_doc();
     doc.hooks_mut().measure_text = Some(measure);
     // The characters of numbers, and of the lines that the core breaks. Neither is a question about a word.
-    doc.word_advances = Some(|_, _, text, _, _, _, _| Some(text.chars().map(advance).collect()));
+    doc.word_advances = Some(|_, _, text, _, _, _, _| {
+        NUMBERS_ASKED.set(NUMBERS_ASKED.get() + 1);
+        Some(text.chars().map(advance).collect())
+    });
     doc.run_advances = Some(|_, text, _, _, _, _, _| Some(text.chars().map(advance).collect()));
     doc.load_stylesheet("html, body, #root { height: 100%; margin: 0 }");
     let text = doc.create_node(Tag::Text);
@@ -133,6 +138,21 @@ fn another_width_of_the_box_gives_the_lines_of_a_new_page() {
     assert!(wrong.is_empty(), "{}:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The second text with a number learns its characters, all at once for the same price.
+#[test]
+fn a_price_that_is_there_twenty_times_is_one_question() {
+    unsafe {
+        let (mut doc, text) = page(FIXED, "1");
+        ASKED.take();
+        NUMBERS_ASKED.set(0);
+        // 76px, and at most 160px by its number of characters.
+        doc.set_text(text, &["$1234.50"; 20].join(" "));
+        doc.commit(390., 844.);
+        assert_eq!((NUMBERS_ASKED.get(), asked_words().len()), (1, 0));
+        assert!(pieces(text).is_empty(), "each price fits");
+    }
+}
+
 /// 52 words of two letters, which surely fit, and `more`.
 fn latin(more: &str) -> String {
     let short = (0..52).map(|n| format!("{}{}", char::from(b'a' + n % 26), if n < 26 { 'a' } else { 'b' }));
@@ -145,8 +165,8 @@ fn a_word_that_cannot_be_the_widest_is_not_asked_for() {
     for (more, core, want) in [
         // At most 160px, and it is: seven words of at most 100px to 140px are left out.
         ("banana orange kitchen sunset marble vases WWWWWWWW papers", true, &["WWWWWWWW"][..]),
-        // At most 200px, but it is only 40px wide.
-        ("banana llllllllll vases WWWWWW", true, &["llllllllll", "WWWWWW"][..]),
+        // At most 200px, but it is only 40px wide. The next one is 120px. "banana" could be too, "vases" could not.
+        ("banana llllllllll vases WWWWWW", true, &["llllllllll", "WWWWWW", "banana"][..]),
         // All fit, so each could be the one that does not.
         ("banana orange banana vases", false, &["banana", "orange", "vases"][..]),
     ] {

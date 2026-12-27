@@ -83,7 +83,12 @@ fn a_new_text_looks_and_scrolls_as_in_a_new_document() {
 fn the_core_breaks_the_lines_of_a_fixed_box_only_for_a_word_that_is_wider() {
     unsafe {
         for of_box in BOXES {
-            assert!(!Page::new(of_box, LONG).seen().0.is_empty(), "{of_box}");
+            let pieces = Page::new(of_box, LONG).seen().0.len();
+            if of_box.starts_with("width: 0") {
+                assert_eq!(pieces, 3, "{of_box}");
+            } else {
+                assert!(pieces > 0, "{of_box}");
+            }
             let fits = Page::new(of_box, "a b c d e f g h").seen().0;
             assert_eq!(fits.is_empty(), !of_box.starts_with("width: 0"), "{of_box}: {fits:?}");
         }

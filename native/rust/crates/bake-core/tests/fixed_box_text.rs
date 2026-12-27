@@ -254,6 +254,26 @@ fn wide_digits_of_an_apps_own_font_do_not_pass_for_a_word_that_fits() {
     }
 }
 
+/// The width of a number is added up from its characters. Many small errors must not make one that is too wide fit.
+#[test]
+fn a_long_number_sticks_out_whatever_the_page_knows_of_its_digits() {
+    unsafe {
+        let draw = |old: Option<&str>| {
+            let mut doc = screen(true);
+            doc.dpr = 3.;
+            let node = add(&mut doc, "box", old.unwrap_or(""));
+            let style = "flex-shrink: 0; width: 3738.75px; overflow: hidden; font-size: 22px; letter-spacing: 1.38px";
+            doc.set_attr(node, "style", Some(style));
+            doc.commit(390., 844.);
+            // 302 x 12.38px are 3738.76px, one hundredth more than the box has.
+            doc.set_text(node, &"1".repeat(302));
+            doc.commit(390., 844.);
+            by_core(node)
+        };
+        assert_eq!([draw(None), draw(Some("1"))], [true, true], "in a page without a number, and with one");
+    }
+}
+
 /// A font with kerning, in em: a "1" is narrower before "," or ".", and wider before "7".
 fn kerned(text: &str) -> Vec<f32> {
     let chars: Vec<char> = text.chars().collect();
