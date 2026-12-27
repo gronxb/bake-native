@@ -77,7 +77,8 @@ impl BakeDesktopHost {
         changed |= self.resize_page(page_w, page_h, scale);
         // Again after everything that runs the app's code, which may have opened or closed a modal.
         changed |= self.sync_modal_layer(win_w, win_h, show_titlebar);
-        for _ in 0..3 {
+        // One repeat: enough for a handler that answers this commit, and an end for one that always does.
+        for _ in 0..2 {
             if !changed {
                 break;
             }

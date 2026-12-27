@@ -221,6 +221,23 @@ fn a_modal_that_the_new_size_opens_or_closes_is_right_in_the_same_frame() {
     }
 }
 
+/// The listener measures the open modal and commits at once: it finds the new size already.
+#[test]
+fn a_resize_listener_that_commits_finds_an_open_modal_with_its_new_size() {
+    let mut host = page(true, true);
+    let js = b"__bnHostEvent = function (name) { if (name === 'resize') { __bn.commit(); console.log('modal ' + __bn.localRect(modal).height); } };";
+    host.runtime.as_ref().unwrap().eval_bundle(js, "listener.js").unwrap();
+    let before = host.logs().len();
+    assert!(before_paint(&mut host, 674., true));
+    let told: Vec<&str> = host.logs()[before..].iter().map(|(_, line)| line.as_str()).collect();
+    assert_eq!(told, ["modal 674"]);
+    assert_eq!(end_of(&host, "confirm", true), (674., false));
+    assert_eq!(host.doc.viewport_h, 674. - TITLEBAR_HEIGHT);
+    let layouts = host.doc.layout_runs;
+    paint(&mut host, 674., true);
+    assert_eq!(host.doc.layout_runs, layouts);
+}
+
 /// It opens or closes the modal and changes its own box each time it is told.
 #[test]
 fn a_listener_that_never_settles_ends_with_the_layer_of_the_modals_that_are_open() {
@@ -245,7 +262,7 @@ fn a_listener_that_never_settles_ends_with_the_layer_of_the_modals_that_are_open
     let events = resizes(&host);
     let shown = before_paint(&mut host, 674., true);
     let calls = host.logs().iter().filter(|(_, line)| line == "call").count();
-    assert!((1..=3).contains(&calls), "{calls} calls");
+    assert!((1..=2).contains(&calls), "{calls} calls");
     assert_eq!(shown, host.doc.has_modal());
     assert_eq!(host.separate_modal_layer(), shown);
     assert_eq!(host.doc.modal_viewport().is_some(), shown);
