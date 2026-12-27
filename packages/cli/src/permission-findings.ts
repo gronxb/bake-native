@@ -15,7 +15,10 @@ type Member = { name: string; permissions?: readonly string[] };
 export type CalledSpec = { permissions?: readonly string[]; members: readonly Member[] };
 
 interface CalledPermissions {
-  /** By permission, the first call that names a member with it: `src/App.tsx:4 calls native.Audio.startRecording`. */
+  /**
+   * By permission, the first call that surely needs it, because of the member it names or because the whole module
+   * needs it: `src/App.tsx:4 calls native.Audio.startRecording`.
+   */
   clear: Map<string, string>;
   /** By permission, the first call that does not say which member it means, but can reach one with it. */
   unclear: Map<string, string>;
@@ -28,15 +31,17 @@ function calledPermissions(calls: readonly NativeCall[], specs: ReadonlyMap<stri
     const spec = call.module === null ? undefined : specs.get(call.module);
     if (!spec) continue;
     const place = `${call.file}:${call.line}`;
+    const add = (found: Map<string, string>, permissions: readonly string[] = [], text: string) => {
+      for (const permission of permissions) if (!found.has(permission)) found.set(permission, `${place} ${text}`);
+    };
+    const module = `native.${call.module}`;
+    // Every member needs the permissions of the module, so it does not matter which one the call means.
+    add(clear, spec.permissions, `calls ${call.member ? `${module}.${call.member}` : module}`);
     for (const member of spec.members) {
-      if (call.member && member.name !== call.member) continue;
-      const name = `native.${call.module}.${member.name}`;
-      for (const permission of [...(spec.permissions ?? []), ...(member.permissions ?? [])]) {
-        const [found, text] = call.member
-          ? [clear, `${place} calls ${name}`]
-          : [unclear, `${place} does not name the native member it calls, so it can be ${name}`];
-        if (!found.has(permission)) found.set(permission, text);
-      }
+      const name = `${module}.${member.name}`;
+      if (!call.member)
+        add(unclear, member.permissions, `does not name the native member it calls, so it can be ${name}`);
+      else if (member.name === call.member) add(clear, member.permissions, `calls ${name}`);
     }
   }
   for (const permission of clear.keys()) unclear.delete(permission);
@@ -53,8 +58,8 @@ export interface PermissionFindings {
 }
 
 /**
- * A call that names its member needs the permission: without it the build stops. A call that does not name it
- * stops nothing, because it can be any member. The app then gets what it gets for an unused part (installed-permissions.ts).
+ * A call that names its member needs the permission: without it the build stops. A call that does not name it stops
+ * the build only for a permission of the whole module, because it can be any member. The app then gets what it gets for an unused part (installed-permissions.ts).
  */
 export function permissionFindings(
   target: string,

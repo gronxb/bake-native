@@ -83,6 +83,20 @@ test('the manifest requires what clear calls need, and lists what it cannot judg
   assert.deepEqual([clear.required, clear.unclear], [['camera'], []]);
 });
 
+test('a permission of the whole module is needed by a call that does not name its member', () => {
+  const location = { permissions: ['location'], members: [{ name: 'getCurrentPosition', permissions: ['motion'] }] };
+  const calls = [{ module: 'Location', member: null, file: 'src/App.tsx', line: 4 }];
+  const found = permissionFindings('android', {
+    calls,
+    specs: new Map([['Location', location]]),
+    views: [],
+    parts: [{ label: 'native.Location', permissions: ['location', 'motion'] }],
+    config: resolvePermissions({ shared: { location: false }, targets: ['android'] }),
+  });
+  assert.deepEqual([found.required, found.unclear], [['location'], ['motion']]);
+  assert.match(found.errors[0]!.message, /src\/App\.tsx:4 calls native\.Location, .*`location: false`/);
+});
+
 test('no code of our own packages leaves the module of a native call open', () => {
   const open: string[] = [];
   const read = (dir: string): void => {
