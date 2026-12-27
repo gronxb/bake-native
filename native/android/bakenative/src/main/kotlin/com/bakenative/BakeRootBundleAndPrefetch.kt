@@ -72,6 +72,7 @@ internal fun BakeNativeRootView.loadBundleDirectoryImpl(
     val manifestJson = runCatching {
         if (manifestFile.isFile) manifestFile.readText(Charsets.UTF_8) else null
     }.getOrNull()
+    applyViewportFit(manifestJson)
     val frameRelPath = resolveScreenAndPrefetch(h, manifestJson, screen, params)
 
     var bakedBytes: ByteArray? = null
@@ -110,6 +111,7 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
     val manifestJson = runCatching {
         context.assets.open("$prefix/manifest.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
     }.getOrNull()
+    applyViewportFit(manifestJson)
     val frameRelPath = resolveScreenAndPrefetch(h, manifestJson, screen, params)
 
     var bakedBytes: ByteArray? = null
@@ -475,7 +477,8 @@ internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = 
     host.earlyImages.tell()
     host.waitsForJs = false
     host.activeLists.measureEach { list ->
-        list.jsListens()
+        // The page can have taken it away in the event of an earlier one.
+        if (list.isActive) list.jsListens()
         false
     }
     noteDevShown("hydrated")

@@ -499,10 +499,15 @@ impl StyleResolver {
 
     /// [`Self::canvas_background`] for these html and body styles.
     pub fn canvas_of(html: &ComputedStyle, body: &ComputedStyle) -> Rgba {
-        let painted = |c: Option<Rgba>| c.filter(|c| c.a > 0.0);
-        painted(html.background_color)
-            .or(painted(body.background_color))
-            .unwrap_or_else(|| html.canvas_color())
+        let color = Self::canvas_source(html, body).background_color;
+        color.filter(|c| c.a > 0.0).unwrap_or_else(|| html.canvas_color())
+    }
+
+    /// Whose background the window takes: html's when it paints one, a color or an image, else body's
+    /// (CSS Backgrounds 3 §2.11.2).
+    pub fn canvas_source<'a>(html: &'a ComputedStyle, body: &'a ComputedStyle) -> &'a ComputedStyle {
+        let painted = html.background_color.is_some_and(|c| c.a > 0.0) || html.bg.has_image();
+        if painted { html } else { body }
     }
 
     /// Sets what JS set on html and body (`document.documentElement` / `document.body`: classes,

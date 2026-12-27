@@ -64,13 +64,17 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     }
   }
 
-  /// `computeUnderlineRect` rounds to whole CSS px, so an automatic gap must not start from a rounded baseline.
+  /// A half device pixel goes down once, for an automatic gap and for a given offset.
   func testAnAutomaticUnderlineCountsFromTheExactBaseline() {
-    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(24.25, scale: 2, givenOffset: false), 24.25)
-    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(24.25, scale: 2, givenOffset: true), 24.5)
-    // Half a CSS px at 3x, with the noise of a 32-bit float: still a half.
+    func top(_ y: CGFloat, _ scale: Double, offset: CGFloat? = nil) -> CGFloat {
+      BakeTextTypography.decorationLines(
+        baselineY: y, fontSize: 16, ascent: 13, offset: offset, scale: scale
+      ).underline.top * CGFloat(scale)
+    }
+    XCTAssertEqual(top(24.25, 2), 51)
+    XCTAssertEqual(top(24.25, 2, offset: 0), 49)
     let half = CGFloat(Float(10.5).nextDown)
-    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(half, scale: 3, givenOffset: false), 10.5)
+    XCTAssertEqual(top(half, 3), 35)
   }
 
   /// The insets of a snapped frame leave the frame itself. Padding stays.
@@ -131,7 +135,7 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     // Unclipped single-line box where ascender rises above 0 and descender + underline drop below height 20.
     let pad = BakeTextOverflowPadding.zero.includingLine(
       boundsHeight: 20, baseline: 16, ascent: 18, descent: 5,
-      underline: BakeTextTypography.computeUnderlineRect(baselineY: 16, fontSize: 20, explicitOffset: nil)
+      underline: BakeDecorationLine(top: 17, height: 2)
     )
     // topEdge = 16 - 18 - 1 = -3 -> padTop >= 3
     // bottomEdge = max(16+5+2=23, 16+1+2+1=20) = 23 -> 23 - 20 = 3 -> padBottom >= 3
@@ -145,7 +149,7 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     // Underline extending deeper than descender increases bottom padding.
     let underlinePad = BakeTextOverflowPadding.zero.includingLine(
       boundsHeight: 20, baseline: 16, ascent: 12, descent: 1,
-      underline: BakeTextTypography.computeUnderlineRect(baselineY: 16, fontSize: 40, explicitOffset: nil)
+      underline: BakeDecorationLine(top: 18, height: 4)
     )
     // bottomEdge = max(16+1+2=19, 16+2+4+1=23) = 23 -> padBottom = 3
     XCTAssertEqual(underlinePad.bottom, 3)

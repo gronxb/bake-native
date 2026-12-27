@@ -46,13 +46,20 @@ fn events(host: &BakeDesktopHost) -> Vec<String> {
     host.logs().iter().map(|(_, line)| line.clone()).collect()
 }
 
+/// What the window does for one frame.
+fn frame(host: &mut BakeDesktopHost) {
+    host.flush_rafs();
+    host.build_scene(400., 600., 1.);
+}
+
 /// The wheel to the end, then `js` and the frame after it: the offset, and the events since the wheel.
 fn after(host: &mut BakeDesktopHost, js: &str) -> (f32, Vec<String>) {
     assert!(host.handle_scroll(100., 100., 0., 1000.));
+    frame(host);
     let before = events(host);
     assert_eq!(before.last().map(String::as_str), Some("scroll 0 150"));
     host.runtime.as_ref().unwrap().eval_bundle(format!("{js}; __bn.commit();").as_bytes(), "change.js").unwrap();
-    host.commit_current();
+    frame(host);
     let offset = unsafe { (*scroll_view(host)).scroll_y };
     (offset, events(host)[before.len()..].to_vec())
 }
@@ -68,7 +75,7 @@ fn a_taller_box_and_shorter_content_send_one_event_with_the_new_end() {
         assert_eq!(after(&mut host, js), (end, vec![format!("scroll 0 {end}")]), "{js}");
         // A steady frame.
         let sent = events(&host).len();
-        host.commit_current();
+        frame(&mut host);
         assert_eq!(events(&host).len(), sent, "{js}");
     }
 }
@@ -106,11 +113,12 @@ fn a_shorter_page_sends_one_event_with_its_new_end() {
     );
     host.boot_hermes_and_eval(js.as_bytes(), "page.js").unwrap();
     assert!(host.scroll_page_by(5000.));
+    frame(&mut host);
     assert_eq!(events(&host), ["page 600"]);
     let js = "__bn.remove(root, lines[4]); __bn.remove(root, lines[5]); __bn.commit();";
     host.runtime.as_ref().unwrap().eval_bundle(js.as_bytes(), "change.js").unwrap();
     for _ in 0..2 {
-        host.commit_current();
+        frame(&mut host);
         assert_eq!(unsafe { (*host.doc.root).scroll_y }, 200.);
         assert_eq!(events(&host), ["page 600", "page 200"]);
     }

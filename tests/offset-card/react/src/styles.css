@@ -3,3 +3,32 @@
   inset: 0;
   background-color: rgba(0, 0, 0, 0.5);
 }
+
+@font-face {
+  font-family: "Card Korean";
+  src: url("../../../../native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf") format("truetype");
+  font-weight: 400;
+}
+
+.card-action {
+  height: 36px;
+  padding: 0 10px;
+  border-radius: 6px;
+  background-color: #e2e8f0;
+  align-items: center;
+  justify-content: center;
+}
+
+.sample {
+  width: 230px;
+  height: 40px;
+  line-height: 40px;
+  font-size: 24px;
+  color: #111;
+  background-color: #fff;
+  font-family: "Geist Mono";
+}
+
+.korean {
+  font-family: "Card Korean", "Geist Mono";
+}

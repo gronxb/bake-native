@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.app.Activity
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -15,9 +14,9 @@ import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -33,11 +32,11 @@ private fun rule(runs: List<Run>, marked: Set<Int>, limit: Int): List<Int> {
 }
 
 private var choices = 0
-private val core = BakeEmptyRowChoice { runs, tops, runCount, marked, markedCount, offset, viewport, maxScroll, inverted, limit, out ->
+private val core = BakeEmptyRowChoice { runs, tops, runCount, marked, markedCount, offset, viewport, maxScroll, inverted, edge, limit, out ->
     choices++
     val all = (0 until runCount).map { i ->
         val end = offset + viewport
-        val fromEnd = if (inverted) maxScroll - offset > 0.5f && tops[i] >= end - 0.5f else offset > 0f && tops[i] <= offset + 0.5f
+        val fromEnd = if (inverted) maxScroll - offset > 0.5f && tops[i] >= end - edge else offset > 0f && tops[i] <= offset + edge
         Run(runs[2 * i] until runs[2 * i + 1], maxOf(offset - tops[i], tops[i] - end, 0f), fromEnd)
     }
     val (near, far) = all.partition { it.distance <= viewport }
@@ -51,7 +50,10 @@ private val core = BakeEmptyRowChoice { runs, tops, runCount, marked, markedCoun
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class ListEmptyRowsTest {
-    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    @get:Rule val coreListGoals = CoreListGoals()
+    @get:Rule val shownActivity = ShownActivity()
+
+    private val activity = shownActivity.activity
     private val root = run {
         BakeNativeRootView.skipNativeInitForTest = true
         try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }

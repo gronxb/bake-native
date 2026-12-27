@@ -15,6 +15,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -30,6 +31,8 @@ import org.robolectric.shadows.ShadowChoreographer
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 29, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class BakeStoppedFlingTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val root = run {
         BakeNativeRootView.skipNativeInitForTest = true

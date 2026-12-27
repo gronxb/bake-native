@@ -24,10 +24,14 @@ mod locale;
 mod pointer;
 mod pointer_stream;
 mod press_events;
+#[cfg(test)]
+mod role_none_tests;
 mod runtime;
 mod image_sync;
 mod measurement;
 mod module_calls;
+#[cfg(test)]
+mod narrow_text_tests;
 pub(crate) use measurement::DesktopFonts;
 mod scene_sync;
 mod select_activation;
@@ -129,7 +133,7 @@ pub struct BakeDesktopHost {
     dev: Option<DevClient>,
     dev_build: u32,
     /// Set when a synchronous main-thread accessibility action mutated host state outside a GPUI
-    /// frame so the window tick loop repaints on the next vsync.
+    /// frame, or a frame changed the page, so the window tick loop repaints on the next vsync.
     visual_dirty: bool,
     /// Pending native `<select>` popup menu queued by click, keyboard activation, or a11y invoke.
     pending_select_menu: Option<crate::select_menu::SelectMenuRequest>,

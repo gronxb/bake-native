@@ -1,6 +1,6 @@
 import { rustFieldType, rustId, rustTrait } from '../specs/rust.ts';
 import { snake, upperCamel, type ModuleSpec, type ModuleSpecField } from '../specs/types.ts';
-import { appDirectoriesFile } from './app-directories.ts';
+import { desktopModuleFiles } from './app-directories.ts';
 import { WINDOWS_MODULES_RS } from './greenfield-windows-runtime.ts';
 import type { AppModuleUnit } from './types.ts';
 
@@ -13,11 +13,11 @@ export function greenfieldWindowsFiles(auto: readonly AppModuleUnit[], specs: Ma
   const entries = auto.map((m) => `${snake(m.module)}_spec::definition(${m.rust}::${m.module}Module::default())`);
   return [
     { path: 'gpui/modules.rs', text: WINDOWS_MODULES_RS },
-    ...appDirectoriesFile('windows', 'gpui/app_directories.rs', auto, appId),
+    ...desktopModuleFiles('windows', 'gpui/', auto, appId),
     {
       path: 'gpui/registry.rs',
       text: `extern crate self as bake_runtime;
-${auto.length ? 'mod app_directories;\n' : ''}mod modules;
+${auto.length ? 'mod app_directories;\nmod file_address;\n' : ''}mod modules;
 ${declarations.join('\n')}
 
 fn registry_modules() -> Vec<bake_host_gpui::ModuleDefinition> {

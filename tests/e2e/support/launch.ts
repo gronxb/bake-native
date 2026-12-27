@@ -2,6 +2,7 @@
 // describes the launch per kind of target (a LaunchPlan); `launch` picks the entry for the running
 // platform and refuses a platform it does not know, so nothing falls through to another host.
 import { BUNDLES } from '@bake-native/testing/targets';
+import { checkKeyboardAfterOpen, type KeyboardWorker } from '../control/android-keyboard.ts';
 import { type DesktopLaunchRequest, writeDesktopLaunch } from './desktop-launch.ts';
 import { PLATFORMS } from './platform.ts';
 
@@ -22,12 +23,14 @@ export interface LaunchFixtures {
   platform: string;
   app?: { open(path?: string): Promise<unknown>; clearState?: () => Promise<unknown> };
   device?: {
+    readonly unstable_raw: KeyboardWorker;
     openApp(bundleId: string, options: { relaunch: boolean; launchArguments: string[] }): Promise<unknown>;
   };
 }
 
 export interface LaunchDeps {
   writeDesktopLaunch: typeof writeDesktopLaunch;
+  checkKeyboard: typeof checkKeyboardAfterOpen;
 }
 
 /** Android launches skip activity transitions, so a screen is ready when it is shown. */
@@ -46,7 +49,7 @@ function need<T>(fixture: T | undefined, name: string, platform: string): T {
 export async function launch(
   { app, device, platform }: LaunchFixtures,
   plan: LaunchPlan,
-  deps: LaunchDeps = { writeDesktopLaunch },
+  deps: LaunchDeps = { writeDesktopLaunch, checkKeyboard: checkKeyboardAfterOpen },
 ): Promise<unknown> {
   switch (platform) {
     case 'web': {
@@ -60,11 +63,15 @@ export async function launch(
         relaunch: true,
         launchArguments: plan.ios(),
       });
-    case 'android':
-      return need(device, 'device', platform).openApp(BUNDLES.androidBrownfield, {
+    case 'android': {
+      const phone = need(device, 'device', platform);
+      const result = await phone.openApp(BUNDLES.androidBrownfield, {
         relaunch: true,
         launchArguments: plan.android(),
       });
+      deps.checkKeyboard(phone.unstable_raw);
+      return result;
+    }
     case 'macos':
     case 'windows': {
       const request = plan.desktop();

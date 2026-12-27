@@ -115,7 +115,7 @@ The label `queue: repair` is for the repair of a red `main`, and only the audit 
 ## Zero-hop `NativeHostConfig` invariants
 
 - **No op-stream buffers or shadow-tree diffs.** Hermes JSI mutates `bake_node*` directly with 14-bit dirty masks. `bake-core` drives native hosts through the single `bake-host::NativeHostConfig` contract (`Doc<H: NativeHostConfig>` static dispatch for Rust hosts such as GPUI and `MockHostConfig`; 0-hop `CHostVTable` C function pointers on iOS; 0-hop vtable with single `on_commit_end()` JNI batch flush on Android).
-- **Preserve every 0-hop fast path.** `ViewRef` GPU overrides (`set_transform_direct` / `set_opacity_direct`) bypass layout and reconciliation; fixed-box `<Text>` updates skip layout completely; `.baked` first-screen snapshots load directly into `NativeHostConfig`; and `HostNodeKind::List` keeps native `UICollectionView` (iOS) / `RecyclerView` (Android) recycling first-class via `set_list_config` and `list_scroll_to`.
+- **Preserve every 0-hop fast path.** `ViewRef` GPU overrides (`set_transform_direct` / `set_opacity_direct`) bypass layout and reconciliation; a new text in a `<Text>` with a fixed width and height runs no layout, unless the text sticks out of its box and this changes how far something around it can scroll or how high the page is, or its flex container has squeezed the box so that its size depends on the words; `.baked` first-screen snapshots load directly into `NativeHostConfig`; and `HostNodeKind::List` keeps native `UICollectionView` (iOS) / `RecyclerView` (Android) recycling first-class via `set_list_config` and `list_scroll_to`.
 - **Single UA layout rule (W3C CSS Flexbox + CSS initial values).** `<View>` and `<view>` carry only three UA-origin declarations across all five targets and renderers: `display: flex`, `flex-direction: column`, and `box-sizing: border-box`. Every other property keeps its W3C CSS initial value (`flex-shrink: 1`, `flex-basis: auto`, `flex-grow: 0`, `min-width: auto`, `min-height: auto`, `align-items: normal`, `align-content: normal`, `justify-content: normal`, `position: static`, `overflow: visible`, `z-index: auto`), and raw text inside `<View>` forms an anonymous flex item per CSS Flexbox §4. An app that wants React Native layout behavior (`flexShrink: 0`, `minWidth/minHeight: 0`, `position: relative`, `alignContent: flex-start`) writes it as explicit styles; it never goes in engine UA defaults.
 
 ## Host semantics and hop budget
@@ -136,6 +136,20 @@ The label `queue: repair` is for the repair of a red `main`, and only the audit 
   boundary crossings, thread hops, copies, and steady-state allocations at or below `origin/main`.
   Verify A1–A7 (at most 3% regression), Android steady-state allocations (0 B per commit),
   and CoinList and Bouncing Balls p95 and p99 against that baseline.
+
+## Native parts and over-the-air updates
+
+- **Never drop a native part because the app does not use it today.** An over-the-air update replaces the bundle
+  (JavaScript, CSS, assets), never the installed binary. Example: an app ships without a `fetch()` call, and a later
+  update adds one. If the build had dropped the native network code, that update would fail on every installed app.
+  So the native side of `fetch()` and of every other built-in API is in every binary.
+- **A native part is optional only when the app names it itself**, in `bake.config.ts` or with `bake add`, as for large
+  parts such as extra `Intl` APIs. Never infer the list from what the code uses. Use without the opt-in is a build
+  error that names the setting.
+- **Unused JavaScript may be dropped**, because each update brings its own. The bundle must carry all JavaScript that
+  its code needs. When the build cannot tell whether an API is used, it keeps it.
+- **`bake release check` is the safety net, not a reason to drop a part.** It must refuse an update that needs a
+  native part which the shipped binary does not have.
 
 ## Brownfield roots (offset and smaller than the window)
 
@@ -237,7 +251,8 @@ optimization project.
 - Typecheck each oracle file after you edit it (Vitest strips types without
   checking them).
 - Oracle files: `packages/**/*.oracle.test.ts`, `tools/**/*.oracle.test.ts`, `tests/**/*.oracle.test.ts`
-  (`vitest.oracle.config.ts`). Gap check: `pnpm oracles` (add each owned file as another
-  `--source`), e.g. `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-url.js`.
+  (`vitest.oracle.config.ts`). Gap check: `pnpm oracles` (its one `--source` lists each
+  owned file, separated by commas), e.g. `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-url.js,packages/core/src/web-headers.js`.
+  A second `--source` replaces the first: check "Inputs: N source files" in the report.
 
 <!-- END @tanstack/oracles -->
