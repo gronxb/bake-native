@@ -166,14 +166,14 @@ class BakeListSlotsTest {
     }
 
     @Test
-    fun aRowTakesAFreeSlotThenOneThatIsNotOnTheScreenThenTheFarthest() {
+    fun aRowTakesAFreeSlotThenOneThatIsNotOnTheScreenAndNeverOneOfAVisibleRow() {
         val view = Owner(-1, -1, false)
         slots.owners.remove(1)
         assertEquals(1, slots.slotFor(2, view, { false }) { true })
         slots.owners[1] = Owner(1)
         assertEquals(1, slots.slotFor(2, view, { false }) { it.slotIndex == 1 })
-        assertEquals(0, slots.slotFor(2, view, { false }) { false })
-        assertEquals(2, slots.slotFor(0, slots.owners.getValue(0), { false }) { false })
+        assertEquals("all three are on the screen", -1, slots.slotFor(2, view, { false }) { false })
+        assertEquals("the farthest", 2, slots.slotFor(0, slots.owners.getValue(0), { false }) { true })
         val isEmpty = { row: Int -> row == 1 || row == 7 }
         assertEquals("the empty row 1 gives its slot", 1, slots.slotFor(2, view, isEmpty) { false })
         assertEquals("an empty row takes none from the screen", -1, slots.slotFor(7, view, isEmpty) { false })

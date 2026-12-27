@@ -80,6 +80,16 @@ class BakeListBinderTest {
     }
 
     @Test
+    fun aRowTakesNoSlotOfAnotherRowOnTheScreen() {
+        val views = List(3) { Owner() }
+        views.forEachIndexed { row, view -> binder.bind(view, row) }
+        news()
+        assertFalse(binder.bind(Owner(), 3))
+        assertEquals(emptyList<String>(), news())
+        assertEquals(listOf(0, 1, 2), views.map { it.boundRow })
+    }
+
+    @Test
     fun anEmptyRowTakesNoSlotOfARowOnTheScreen() {
         metrics.recordMeasuredExtent(3, 0f, 0f)
         val views = List(3) { Owner() }
