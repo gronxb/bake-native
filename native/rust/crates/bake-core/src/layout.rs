@@ -102,10 +102,11 @@ impl TaffyLayout {
     }
 
     /// The device pixels per CSS pixel of the styles that follow. Styles set at another scale are stale
-    /// after a change: true if there can be any.
-    pub(crate) fn set_scale(&mut self, scale: f32) -> bool {
+    /// after a change: the device pixel of the old scale in CSS pixels, if there can be any.
+    pub(crate) fn set_scale(&mut self, scale: f32) -> Option<f32> {
         let grid = DeviceGrid::new(scale);
-        std::mem::replace(&mut self.grid, grid) != grid && self.runs > 0
+        let old = std::mem::replace(&mut self.grid, grid);
+        (old != grid && self.runs > 0).then(|| old.css(1.0))
     }
 
     pub(crate) fn grid(&self) -> DeviceGrid {
