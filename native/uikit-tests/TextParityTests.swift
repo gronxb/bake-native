@@ -509,40 +509,42 @@ final class TextParityTests: XCTestCase {
     label.applyFrame(label.frame)
     label.applyText(text, meta: meta)
 
+    // The letters of this font are higher than the line, so the second view of the label draws them.
+    let second = try XCTUnwrap(label.overflowTextView)
+    let shown = try inkOfHalves(boxSize, scale: scale) { ctx in
+      label.draw(label.bounds)
+      ctx.translateBy(x: second.frame.minX, y: second.frame.minY)
+      second.draw(second.bounds)
+    }
+    XCTAssertGreaterThan(shown.upper, 100, "line 1")
+    XCTAssertGreaterThan(shown.lower, 100, "line 2 in the lower half of a label with numberOfLines = 2")
+    // Without the second view nothing is there, so the two numbers above are of what it draws.
+    let alone = try inkOfHalves(boxSize, scale: scale) { _ in label.draw(label.bounds) }
+    print("PARITY541 with the second view \(shown), the label alone \(alone)")
+    XCTAssertEqual(alone.upper + alone.lower, 0, "the label alone")
+  }
+
+  /// The ink in the upper and in the lower half of what `draw` draws.
+  private func inkOfHalves(
+    _ size: CGSize, scale: CGFloat, draw: (CGContext) -> Void
+  ) throws -> (upper: Double, lower: Double) {
     let format = UIGraphicsImageRendererFormat()
     format.scale = scale
     format.opaque = false
     format.preferredRange = .standard
-    let img = UIGraphicsImageRenderer(size: boxSize, format: format).image { _ in
-      label.draw(label.bounds)
+    let image = UIGraphicsImageRenderer(size: size, format: format).image { draw($0.cgContext) }
+    let picture = try XCTUnwrap(image.cgImage)
+    let (width, height) = (picture.width, picture.height)
+    var rgba = [UInt8](repeating: 0, count: width * height * 4)
+    let copy = try XCTUnwrap(CGContext(
+      data: &rgba, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+      space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+    ))
+    copy.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
+    let ink = { (rows: Range<Int>) in
+      rows.reduce(0.0) { sum, y in (0..<width).reduce(sum) { $0 + Double(rgba[(y * width + $1) * 4 + 3]) / 255 } }
     }
-    let cg = try XCTUnwrap(img.cgImage)
-    let w = cg.width
-    let h = cg.height
-    var rgba = [UInt8](repeating: 0, count: w * h * 4)
-    let bctx = try XCTUnwrap(
-      CGContext(
-        data: &rgba,
-        width: w,
-        height: h,
-        bitsPerComponent: 8,
-        bytesPerRow: w * 4,
-        space: CGColorSpaceCreateDeviceRGB(),
-        bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
-      )
-    )
-    bctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
-    var line2Ink: Double = 0
-    for y in (h / 2)..<h {
-      for x in 0..<w {
-        line2Ink += Double(rgba[(y * w + x) * 4 + 3]) / 255.0
-      }
-    }
-    XCTAssertGreaterThan(
-      line2Ink,
-      100.0,
-      "Expected wrapped line 2 ink in lower half of numberOfLines=2 label (got \(line2Ink))"
-    )
+    return (ink(0..<(height / 2)), ink((height / 2)..<height))
   }
 
   /// Regression test for streaming text growing from 1 line -> 2+ lines:

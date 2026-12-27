@@ -1,6 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- fetch and network images are built in (BakeNet: HttpURLConnection). Cleartext http:// follows
-     the app's Network Security Config: HTTPS only by default (docs: guides/fetch, guides/images). -->
+     the app's Network Security Config: HTTPS only by default (docs: guides/fetch, guides/images).
+     Haptics are built in as well. Neither permission shows a prompt. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
 </manifest>

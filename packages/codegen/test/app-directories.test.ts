@@ -32,7 +32,7 @@ describe('the folders of a desktop app', () => {
   test('every place that compiles a desktop module gets them, once, with the id of the app', () => {
     const app = (path: string) => [{ name: 'echo', module: 'Echo', locked: true, files: [{ path, text: '' }] }];
     const link = (target: string, path: string) =>
-      registrationFiles(target, [], { app: app(path), specs, bakenative: '..', desktopHost: true, appId: id });
+      registrationFiles(target, { app: app(path), specs, bakenative: '..', desktopHost: true, appId: id });
     const places: [string, string, { path: string; text: string }[], string?][] = [
       ['AppDirectories.swift', 'appID: String? = ', desktopPluginFiles('mac', mac, specs, [], undefined, id)],
       ['gpui/swift/AppDirectories.swift', 'appID: String? = ', greenfieldDesktopFiles('mac', mac, specs, id)],

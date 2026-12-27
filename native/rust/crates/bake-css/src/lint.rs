@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 use crate::lint_custom_prop::{self, bad_env, blank_comments};
 use crate::lint_filter::{self, FilterFinding, FilterFindings};
+use crate::lint_page::PageSubject;
 pub use crate::lint_custom_prop::{Vars, collect_vars};
 use crate::lint_vars::substitutions;
 use crate::motion;
@@ -198,6 +199,8 @@ struct Linter<'a> {
     block: Vec<(String, String)>,
     /// True while linting declarations directly belonging to a selector targeting `::placeholder`.
     in_placeholder: bool,
+    /// Which of `html`, `body` and `#root` those declarations style.
+    page: PageSubject,
 }
 
 impl<'a> Linter<'a> {
@@ -219,6 +222,7 @@ impl<'a> Linter<'a> {
             out: Vec::new(),
             block: Vec::new(),
             in_placeholder: false,
+            page: PageSubject::default(),
         }
     }
 
@@ -309,7 +313,7 @@ impl<'a> Linter<'a> {
                             self.report(DiagnosticKind::AtRule, "css-at-rule", i, format!("invalid @property {condition}"));
                         }
                     }
-                    "container" => { self.container_condition(&condition, i); self.rules(prelude_end + 1, close); }
+                    "container" => self.report(DiagnosticKind::AtRule, "css-container", i, format!("`@container {condition}`")),
                     "media" => { self.media_condition(&condition, i); self.rules(prelude_end + 1, close); }
                     "keyframes" | "-webkit-keyframes" => self.keyframes(prelude_end + 1, close),
                     "supports" => match native_gate(&condition) {
@@ -349,25 +353,17 @@ impl<'a> Linter<'a> {
         }
     }
 
-    fn container_condition(&mut self, condition: &str, at: usize) {
-        if resolver::has_env(condition.as_bytes()) {
-            self.report(DiagnosticKind::AtRule, "css-env", at, format!("env() in the condition `@container {condition}`"));
-        } else if let Some(feature) = crate::media::unknown_container_feature(condition) {
-            self.report(DiagnosticKind::AtRule, "css-container-feature", at, format!("the container query `{feature}`"));
-        }
-    }
-
     /// A style rule (selector list `selector` at `at`, block `start..end`) and its nested rules
     /// as the parser lowers them ([`crate::nesting`]).
     fn style_rule(&mut self, selector: &str, at: usize, start: usize, end: usize) {
         self.selector_text(selector, at);
-        let prev_placeholder = self.in_placeholder;
-        self.in_placeholder = selectors::parse_list(selector, false).is_some_and(|list| {
-            list.iter().any(|s| s.subject().pseudo_element == Some(selectors::PseudoElement::Placeholder))
-        });
+        let list = selectors::parse_list(selector, false).unwrap_or_default();
+        let is_placeholder = list.iter().any(|s| s.subject().pseudo_element == Some(selectors::PseudoElement::Placeholder));
+        let around = (self.in_placeholder, self.page);
+        (self.in_placeholder, self.page) = (is_placeholder, PageSubject::of(&list));
         if !nesting::has_nested_rule(self.b, start, end) {
             self.declarations(start, end);
-            self.in_placeholder = prev_placeholder;
+            (self.in_placeholder, self.page) = around;
             return;
         }
         let items = nesting::split_body(self.b, start, end);
@@ -378,7 +374,7 @@ impl<'a> Linter<'a> {
             self.declaration(s, e);
         }
         self.block.clear();
-        self.in_placeholder = prev_placeholder;
+        (self.in_placeholder, self.page) = around;
         for item in items {
             let nesting::BodyItem::Rule { prelude, body } = item else { continue };
             let p_at = self.first_non_ws(prelude.0, prelude.1);
@@ -391,7 +387,7 @@ impl<'a> Linter<'a> {
                     "layer" if condition.is_empty() || crate::layers::parse_layer_name(&condition).is_some() => {
                         self.style_rule(selector, p_at, body.0, body.1);
                     }
-                    "container" => { self.container_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
+                    "container" => self.report(DiagnosticKind::AtRule, "css-container", p_at, format!("`@container {condition}`")),
                     "media" => { self.media_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
                     "supports" => match native_gate(&condition) {
                         Some(true) => self.style_rule(selector, p_at, body.0, body.1),
@@ -581,6 +577,10 @@ impl<'a> Linter<'a> {
         }
         if let Some(id) = support::property_rule(&name) {
             self.report(DiagnosticKind::Property, id, at, format!("`{name}: {value}`"));
+            return;
+        }
+        if let Some((id, what)) = self.page.refuses(&name, &value, self.vars) {
+            self.report(DiagnosticKind::Property, id, at, what);
             return;
         }
         if name == "backdrop-filter" || name == "-webkit-backdrop-filter" {
