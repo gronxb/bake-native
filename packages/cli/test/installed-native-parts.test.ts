@@ -16,7 +16,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { addModules } from '@bake-native/codegen';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { inspectDesktopCustomRequirements } from '../src/desktop-host-plan.ts';
+import { GPUI_BUILTIN_METHODS, inspectDesktopCustomRequirements } from '../src/desktop-host-plan.ts';
 import { selectDesktopReferencedModules } from '../src/dev/desktop-runner.ts';
 import { packageManifest } from '../src/package.ts';
 import { bake, repo } from './native-link-support.ts';
@@ -137,21 +137,28 @@ describe('the prebuilt desktop hosts', () => {
 
 /** Clipboard, Linking and Share are in every host: each needs every member of their specs. */
 describe('the modules every host has', () => {
-  const hosts: Record<string, (member: string) => boolean> = {
-    android: (
-      (text) => (m: string) =>
-        text.includes(`"${m}"`)
-    )(
-      readFileSync(
-        join(repo, 'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostModules.kt'),
-        'utf8',
-      ),
-    ),
+  const source = (path: string) => readFileSync(join(repo, path), 'utf8');
+  const android = source('native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHostModules.kt');
+  const ios = source('native/uikit/Sources/BakeUIKitHostModules.swift');
+  const desktopCalls = source('native/rust/crates/bake-host-gpui/src/platform.rs');
+  const desktopRuntime = source('native/rust/crates/bake-host-gpui/src/host/runtime/hermes.rs');
+  /** The members of a built-in module that the desktop runtime lets JavaScript call. */
+  const desktopAllowed = (name: string) =>
+    new RegExp(`\\("${name}",\\s*&\\[([^\\]]*)\\]`).exec(desktopRuntime.replace(/\(\s+"/g, '("'))?.[1] ?? '';
+
+  const hosts: Record<string, (name: string, member: string) => boolean> = {
+    android: (name, member) => android.includes(`"${name}.${member}"`),
+    ios: (name, member) => ios.includes(`"${name}.${member}"`),
+    // A desktop member is written in three places: what the build knows, what JavaScript may call, and the call.
+    'desktop build': (name, member) => GPUI_BUILTIN_METHODS[name]?.has(member) === true,
+    'desktop runtime': (name, member) => desktopAllowed(name).includes(`"${member}"`),
+    'desktop host': (name, member) => desktopCalls.includes(`("${name}", "${member}")`),
   };
   for (const [host, has] of Object.entries(hosts))
     test(`${host} has every member of Clipboard, Linking and Share`, () => {
-      const all = builtinSpecs().flatMap(([name, members]) => members.map((m) => `${name}.${m}`));
-      expect(all.filter((m) => !has(m))).toEqual([]);
+      const all = builtinSpecs().flatMap(([name, members]) => members.map((m) => [name, m] as const));
+      expect(all.length).toBeGreaterThan(0);
+      expect(all.filter(([name, m]) => !has(name, m)).map((pair) => pair.join('.'))).toEqual([]);
     });
 
   test('a build unit names sources that exist', () => {
