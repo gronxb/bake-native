@@ -17,6 +17,8 @@ final class BakeRefreshControl: UIRefreshControl, BakeDecorationView {
   private weak var scroller: UIScrollView?
   /// The app's word since the last `settle`. A pull that waits for its answer goes on through any other change.
   private var answer: Bool?
+  /// Out of its window since the last `catchUp`, as in a scroller that is hidden.
+  private var left = false
   private lazy var pulled = BakeNativeTargetAction { [weak self] _ in
     if let self, self.hears, !self.loads { self.onPull?() }
   }
@@ -56,13 +58,21 @@ final class BakeRefreshControl: UIRefreshControl, BakeDecorationView {
     beginRefreshing()
   }
 
+  /// A spinner that left the window begins again when it is back, because the scroller may stand at its start then.
+  private func catchUp() {
+    if left && isRefreshing { endRefreshing() }
+    left = false
+    beginIfReady()
+  }
+
   private func beginLater() {
-    guard loads, !isRefreshing else { return }
-    DispatchQueue.main.async { [weak self] in self?.beginIfReady() }
+    guard left || loads && !isRefreshing else { return }
+    DispatchQueue.main.async { [weak self] in self?.catchUp() }
   }
 
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    if window == nil { left = true }
     beginLater()
   }
 
