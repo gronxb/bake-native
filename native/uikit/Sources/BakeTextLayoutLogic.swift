@@ -98,6 +98,14 @@ enum BakeTextLayoutLogic {
     return space - (space / 2 * s).rounded(.down) / s
   }
 
+  /// Where a placeholder of `size` starts in the content box `box` when it is too wide for it, else nil. CSS aligns
+  /// such a line to its start, whatever `text-align` says. Its middle is the middle of the box, on a device pixel.
+  static func tooWidePlaceholderOrigin(_ size: CGSize, in box: CGRect, rtl: Bool, scale: CGFloat) -> CGPoint? {
+    guard size.width > box.width else { return nil }
+    let s = scale.isFinite ? max(1, scale) : 1
+    return CGPoint(x: rtl ? box.maxX - size.width : box.minX, y: ((box.midY - size.height / 2) * s).rounded() / s)
+  }
+
   /// Whether `NSParagraphStyle` explicit line-height should be applied (skipped for single-line boxes
   /// where UIKit's top-heavy leading would misplace the single line).
   static func shouldApplyLineHeight(

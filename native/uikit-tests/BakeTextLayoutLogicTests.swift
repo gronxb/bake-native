@@ -29,6 +29,20 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 2, direction: 1), .right)
   }
 
+  func testOnlyATooWidePlaceholderGetsAnOriginAndItIsAtItsStart() {
+    let box = CGRect(x: 2, y: 0, width: 100, height: 52)
+    func origin(_ width: CGFloat, rtl: Bool = false, scale: CGFloat = 3) -> CGPoint? {
+      BakeTextLayoutLogic.tooWidePlaceholderOrigin(CGSize(width: width, height: 37), in: box, rtl: rtl, scale: scale)
+    }
+    XCTAssertNil(origin(99))
+    XCTAssertNil(origin(100))
+    // The middle is at 7.5: 23 of 3 pixels in a point, 15 of 2.
+    XCTAssertEqual(origin(130), CGPoint(x: 2, y: CGFloat(23) / 3))
+    XCTAssertEqual(origin(130, rtl: true), CGPoint(x: -28, y: CGFloat(23) / 3))
+    XCTAssertEqual(origin(130, scale: 2), CGPoint(x: 2, y: 7.5))
+    XCTAssertEqual(origin(130, scale: 0), CGPoint(x: 2, y: 8))
+  }
+
   func testTextMetaInsetsSanitizesNonFinite() {
     var meta = bake_text_meta()
     meta.inset_top = 4
