@@ -82,7 +82,7 @@ unsafe extern "C" fn letters(
 fn a_word_without_a_bound_and_a_known_price_do_not_hide_the_widest_word() {
     let text = "a بببببببببب ₩123456 WWWWWW iii iil ili ill lii lil";
     let hooks = |doc: &mut Doc<MockHostConfig>| {
-        doc.hooks_mut().measure_text = Some(letters);
+        unsafe { doc.hooks_mut() }.measure_text = Some(letters);
         doc.word_advances = Some(|_, _, text, _, _, _, _| {
             NUMBERS_ASKED.set(NUMBERS_ASKED.get() + 1);
             Some(text.chars().map(advance).collect())
