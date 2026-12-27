@@ -429,3 +429,34 @@ fn a_closed_keyboard_leaves_no_empty_space() {
         }
     }
 }
+
+/// The host ends its overscroll by itself, but a box with `display: none` has no view on the screen that could. So it comes
+/// back at the end that it was held past, and the host hears that.
+#[test]
+fn a_box_that_is_hidden_during_its_overscroll_comes_back_at_the_end_of_it() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for (from, want) in [(-30., 0.), (180., 150.), (60., 60.)] {
+            for hides_parent in [false, true] {
+                let mut doc = mock_doc();
+                let root = doc.root;
+                let around = node(&mut doc, root, Tag::View, "");
+                let own = "height:150px;flex-shrink:0";
+                let scroll = node(&mut doc, around, Tag::ScrollView, own);
+                (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, LINE); });
+                doc.commit(W, H);
+                doc.set_scroll_offset(scroll, 0., from);
+                let (hidden, style) = if hides_parent { (around, "") } else { (scroll, own) };
+                set_style(&mut doc, hidden, &format!("{style};display:none"));
+                doc.commit(W, H);
+                doc.host.calls.clear();
+                set_style(&mut doc, hidden, style);
+                doc.commit(W, H);
+                let told = told(&mut doc, scroll);
+                println!("PROBE from {from}, parent hidden {hides_parent}: {} told {told:?}", (*scroll).scroll_y);
+                if (*scroll).scroll_y != want { wrong.push((from, hides_parent, (*scroll).scroll_y)) }
+            }
+        }
+        assert_eq!(wrong, [], "from, whether the parent was hidden, and where it stands");
+    }
+}
