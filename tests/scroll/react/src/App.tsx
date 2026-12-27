@@ -6,15 +6,18 @@ import '../../src/styles.css';
 // containers, a header above a vertical list (overflow-y: auto), a horizontal card strip
 // (overflow-x: auto), and a scrolling panel with a strip and a text field inside it. The list's
 // onScroll writes its scrollTop into the header. Below them a tall block makes the page itself
-// scroll, and one more container sits far below the first screen.
+// scroll, and one more container sits far below the first screen. Last, a right-to-left strip that
+// starts at its right end and writes its scrollLeft below itself.
 const ROWS = Array.from({ length: 24 }, (_, i) => i + 1);
 const CARDS = Array.from({ length: 10 }, (_, i) => i + 1);
 const CHIPS = Array.from({ length: 8 }, (_, i) => i + 1);
 const PARAGRAPHS = [1, 2, 3, 4, 5, 6];
 const TAIL = [1, 2, 3, 4, 5, 6, 7, 8];
+const SIDES = [1, 2, 3];
 
 export default function App() {
   const [top, setTop] = useState(0);
+  const [left, setLeft] = useState(0);
 
   return (
     <View accessibilityRole="main" className="page">
@@ -74,6 +77,21 @@ export default function App() {
           </View>
         ))}
       </ScrollView>
+      <ScrollView
+        horizontal
+        className="mirror"
+        testID="mirror"
+        onScroll={(e) => setLeft(Math.round((e as React.UIEvent).currentTarget.scrollLeft))}
+      >
+        {SIDES.map((c) => (
+          <View className="side" key={c}>
+            {'Side ' + c}
+          </View>
+        ))}
+      </ScrollView>
+      <Text className="status sans small" testID="mirror-status">
+        {'mirror scrollLeft ' + left}
+      </Text>
     </View>
   );
 }
