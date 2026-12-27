@@ -146,7 +146,7 @@ export function refusedValueCases(renderer: any, App: unknown) {
     const trees = page.trees();
     expect(trees.map((t) => t.tree.answered)).toEqual([1]);
     expect(find(trees[0].tree, 'toggle')!.props.isOn).toBe(true);
-    expect(find(trees[0].tree, 'text')!.text).toBe('kept');
+    expect(trees[0].tree.children.at(-1)!.text).toBe('kept');
     page.close();
   });
 
