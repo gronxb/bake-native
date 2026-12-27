@@ -243,6 +243,8 @@ impl DocCore {
                 old_in_display_none,
                 new_in_display_none,
             );
+            // Its box is a stacking context from the start, as with `will-change: transform` (CSS Animations 1 §3).
+            new_computed.has_transform |= self.motion.has_active_keyframe_transform(node);
             if let Some(c) = self.motion.initial_color(node) {
                 new_computed.inherited.color = c;
             }
