@@ -64,6 +64,16 @@ impl DocCore {
         }
     }
 
+    /// Call when `direction` of the node turns. A scroll container stands at its start then, and keeps its vertical offset
+    /// (Chromium 159.0.8154.6). The start of a right-to-left page is its right end: the layout of this commit moves it on
+    /// from the old start to the new one.
+    pub(super) unsafe fn scroll_to_start(&mut self, node: *mut Node) {
+        let start = if (*node).is_root { self.root_rtl_shift } else { 0. };
+        if (*node).scroll_x != start {
+            self.move_scroll(node, start, (*node).scroll_y);
+        }
+    }
+
     /// The scroll views that commits moved since the last call. Only a host without `REPORTS_SET_SCROLL`
     /// gets any, and sends their `scroll` events.
     pub fn take_unreported_scrolls(&mut self) -> Vec<u64> {

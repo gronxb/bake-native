@@ -145,8 +145,8 @@ impl<H: NativeHostConfig> Doc<H> {
             // Sync root RTL scroll offset *after* `apply_tree` so native scroll hosts (Android
             // `BakeScroll`, iOS `UIScrollView`) already have the updated `content_size` and do not
             // clamp `scroll_x` down to 0.
-            if sync_root_rtl_scroll && !(*root).view.is_null() {
-                self.host.set_scroll_to(H::view_from_raw((*root).view), (*root).scroll_x, (*root).scroll_y, false);
+            if sync_root_rtl_scroll && !self.scroll_moves.contains(&root) {
+                self.tell_scroll(root, false);
             }
             // Also after `apply_tree`: the views have their new heights.
             if let Some(field) = field {

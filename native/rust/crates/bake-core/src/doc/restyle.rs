@@ -311,8 +311,8 @@ impl DocCore {
                 || new_computed.inherited.white_space != old_inherited.white_space
                 || prev_css.as_deref().map(|c| c.text_align)
                     != (*node).css_computed.as_deref().map(|c| c.text_align);
-            let parent_align_changed =
-                text_align_changed || new_computed.inherited.direction != old_inherited.direction;
+            let turned = new_computed.inherited.direction != old_inherited.direction;
+            let parent_align_changed = text_align_changed || turned;
             if new_computed != (*node).computed || css_diff.grid || text_align_changed {
                 let layout_changed =
                     new_computed.layout_differs(&(*node).computed) || css_diff.grid || text_align_changed;
@@ -327,6 +327,9 @@ impl DocCore {
                     self.rename_outer(node);
                 }
                 (*node).computed = new_computed;
+                if turned {
+                    self.scroll_to_start(node);
+                }
                 if hidden_changed && !self.banners.is_empty() {
                     self.recompute_visible_banner();
                 }
