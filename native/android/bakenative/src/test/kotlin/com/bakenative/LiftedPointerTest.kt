@@ -207,4 +207,23 @@ class LiftedPointerTest {
         send(MotionEvent.ACTION_UP)
         assertTrue(events.isEmpty())
     }
+
+    private fun checkCardStartsListening(duringDown: Boolean) {
+        mount(HANDLER_POINTER)
+        card.removeView(row) // Only a plain card and its pointer-only child.
+        assertFalse(card.isClickable)
+        val listen = { host.setHandlers(card, 1L, HANDLER_PRESS) }
+        if (duringDown) onDown = listen else onUp = listen
+        send(MotionEvent.ACTION_DOWN)
+        assertEquals("SETUP: listener after pointerdown", duringDown, card.isClickable)
+        send(MotionEvent.ACTION_UP)
+        shadowOf(Looper.getMainLooper()).idle()
+        assertTrue("SETUP: the card now listens", card.isClickable)
+        assertEquals(listOf("3 pointerdown", "3 pointerup", "1 press"), events)
+        assertEquals(listOf(0.0), presses)
+    }
+
+    @Test fun theCardGainsItsPressInTheChildsPointerDown() = checkCardStartsListening(true)
+
+    @Test fun theCardGainsItsPressInTheChildsPointerUp() = checkCardStartsListening(false)
 }
