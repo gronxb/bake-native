@@ -1,0 +1,7 @@
+.page { background-color: #ffffff; color: #111827; font-family: system-ui; font-size: 15px; line-height: 20px; padding: 12px; }
+.buttons { flex-direction: row; gap: 6px; margin-bottom: 8px; }
+.btn { align-items: center; justify-content: center; height: 36px; padding: 0 8px; border: 1px solid #9ca3af; border-radius: 6px; background-color: #f3f4f6; }
+.edge { height: 20px; }
+.list { width: 280px; height: 260px; background-color: #dbeafe; }
+.head { height: 40px; padding: 0 8px; justify-content: center; background-color: #93c5fd; }
+.row { height: 30px; padding: 0 8px; justify-content: center; border-bottom: 1px solid #93c5fd; }
