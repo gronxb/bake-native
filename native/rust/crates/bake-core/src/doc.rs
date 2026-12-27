@@ -65,6 +65,7 @@ mod text_measure;
 mod text_sign;
 mod measurement;
 mod narrow_text;
+mod widest_word;
 mod number_widths;
 mod touch;
 pub use touch::*;

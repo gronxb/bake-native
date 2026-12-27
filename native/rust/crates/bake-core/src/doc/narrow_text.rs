@@ -14,13 +14,14 @@ use super::measurement::Measurement;
 use super::number_widths::is_number;
 use super::text::{each_token, laid_out_text};
 use super::text_measure::{measurer, node_font_families};
+use super::widest_word::{widest_ems, widest_word};
 use super::*;
 use bake_services::TextMeasureCache;
 use std::cell::RefCell;
 
-/// How many words of one text get a place among the measured texts of the page (2,048, the oldest goes first). So a very
-/// long text does not push out all the others. Each pass asks for its other words again.
-const KEPT_WORDS: usize = 256;
+/// How many questions for the words of one text get a place among the measured texts of the page (2,048, the oldest goes
+/// first). So a very long text does not push out all the others. Each pass asks its other questions again.
+const KEPT_TEXTS: usize = 256;
 
 /// Whether a line of `n` may only break between words. Otherwise a word is cut where the box ends
 /// (`overflow-wrap`, `break-all`), or no line breaks at the box at all (`nowrap`, `pre`).
@@ -186,41 +187,46 @@ pub(super) unsafe fn settle<H: NativeHostConfig>(
     if any {
         metrics.widest_letter(n, styled);
     }
-    let mut words = Vec::new();
+    // Most texts here are one word, which needs no list.
+    let (mut first, mut more) = (None, Vec::new());
     // Without a word that fits at 1 em, "W" is known only if another text asked for it. Then nothing is left out by it.
-    doubtful(n, text, width, metrics.fonts, dpr, |word, bound, _| words.push((if any { bound } else { f64::INFINITY }, word)));
-    if words.is_empty() {
+    doubtful(n, text, width, metrics.fonts, dpr, |word, bound, _| {
+        let found = (if any { bound } else { f64::INFINITY }, word);
+        if first.is_none() {
+            first = Some(found);
+        } else if first != Some(found) {
+            more.push(found);
+        }
+    });
+    let widest = match first {
+        None => None,
+        Some((_, word)) if more.is_empty() => Some(measure(metrics, word, f32::INFINITY, 1).0),
+        Some(word) => {
+            more.push(word);
+            // The core adds the spacing of the longest line to the widest one, so lines of several words are not exact with it.
+            let joins = counted(i.letter_spacing) == 0.;
+            let unit = bake_text::layout_unit(dpr.into());
+            let most = |answer: f32, letters: usize| largest_answer(answer.into(), letters as f64, 0., unit);
+            let (mut asked, mut of_the_page) = (0, None);
+            let widest = widest_word(more, width.into(), joins, most, |text, lines| {
+                if asked == KEPT_TEXTS {
+                    of_the_page = Some(std::mem::replace(metrics.cache, TextMeasureCache::new(0)));
+                }
+                asked += 1;
+                measure(metrics, text, f32::INFINITY, lines).0
+            });
+            if let Some(cache) = of_the_page {
+                *metrics.cache = cache;
+            }
+            widest
+        }
+    };
+    let Some(widest) = widest else {
         fits(n, width);
         return false;
-    }
-    let widest = widest_word(words, metrics, |metrics, word| measure(metrics, word, f32::INFINITY, 1).0);
+    };
     n.narrow_below.set(widest);
     is_narrow(width, widest, dpr)
-}
-
-/// The width of the widest of `words`, each with the most it can be. A word is asked for alone and once, the one that can be
-/// widest first, until none is left that can be wider than an answer.
-fn widest_word<H>(
-    mut words: Vec<(f64, &str)>, metrics: &mut Measurement<'_, H>,
-    ask: impl Fn(&mut Measurement<'_, H>, &str) -> f32,
-) -> f32 {
-    words.sort_unstable_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.cmp(b.1)));
-    words.dedup();
-    let mut widest = 0_f32;
-    let mut of_the_page = None;
-    for (at, (bound, word)) in words.into_iter().enumerate() {
-        if bound <= f64::from(widest) {
-            break;
-        }
-        if at == KEPT_WORDS {
-            of_the_page = Some(std::mem::replace(metrics.cache, TextMeasureCache::new(0)));
-        }
-        widest = widest.max(ask(metrics, word));
-    }
-    if let Some(cache) = of_the_page {
-        *metrics.cache = cache;
-    }
-    widest
 }
 
 /// How wide a character of a font can be, to know without a measure that a word fits.
@@ -252,16 +258,8 @@ impl CharWidth {
         let (widest, spacing) = (f64::from(self.widest), f64::from(self.spacing));
         let mut width = 0.;
         for c in word.chars() {
-            let bound = match c {
-                '!'..='~' => widest,
-                // Latin, Greek, Cyrillic and their marks; dashes, quotes and "…"; joined emoji.
-                '\u{A1}'..='\u{52F}' | '\u{2010}'..='\u{2027}' | '\u{200D}' | '\u{FE0F}' | '\u{1F000}'..='\u{1FAFF}'
-                // Kana, ideographs, Hangul and full-width forms.
-                | '\u{3001}'..='\u{30FF}' | '\u{3400}'..='\u{4DBF}' | '\u{4E00}'..='\u{9FFF}' | '\u{AC00}'..='\u{D7A3}'
-                | '\u{F900}'..='\u{FAFF}' | '\u{FF01}'..='\u{FF60}' => 2. * widest,
-                _ => return f64::INFINITY,
-            };
-            width += bound + spacing;
+            let Some(ems) = widest_ems(c) else { return f64::INFINITY };
+            width += ems * widest + spacing;
         }
         width
     }
