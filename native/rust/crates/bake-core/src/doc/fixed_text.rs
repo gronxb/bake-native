@@ -2,7 +2,7 @@
 //! than the text before it and one of the two ends below everything else in the scroll box or the page around it: that
 //! end is in the scroll range, the sticky limit and the height of the page.
 use super::narrow_text::{self, keeps_words_whole};
-use super::text_measure::measurer;
+use super::text_measure::{has_wide_word, measurer};
 use super::*;
 use crate::layout::{Room, Shrunk};
 use crate::tags::VIEW_KIND_VIEW;
@@ -210,16 +210,19 @@ impl<H: NativeHostConfig> Doc<H> {
         let known = room.ascii && letters.ascii && (room.content > 0.0 || text.is_empty());
         let width = self.layout.leaf_width(id);
         // A word that is too wide runs out sideways, and the core breaks the lines then. So the words are asked for first.
+        // For lines alone the text is not measured: they end inside however many they are, and the host breaks them when it
+        // draws. At a width of 0 the core makes the pieces in any case.
+        let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
         if room.shrunk == Shrunk::No
             && ends_inside(n, room, letters, known.then_some(room.content))
-            && narrow_text::learns_that_it_fits(n, width, &mut self.measurement())
+            && (narrow_text::learns_that_it_fits(n, width, &mut self.measurement())
+                || width > 0.0 && !has_wide_word(n, width, &mut self.measurement(), styled, fonts))
         {
             return true;
         }
         let width = MeasureWidth::Definite(width);
         // Pieces that the core made are of the old text.
         narrow_text::refresh(node);
-        let (styled, fonts) = (self.styled_measure, self.styled_font_metrics);
         let content = measurer(&mut self.measurement(), styled, fonts, &RefCell::default())(node, width);
         (room.shrunk == Shrunk::No || self.layout.is_as_high(id, content.1))
             && (room.hides_overflow
