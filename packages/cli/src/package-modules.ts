@@ -1,31 +1,22 @@
 // Which native modules and views of an app are in its feature package, and which ones the host app brings.
-import { existsSync, readFileSync } from 'node:fs';
-import { join, relative } from 'node:path';
+import { readFileSync } from 'node:fs';
 import { appModules, readLock } from '@bake-native/codegen';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
 import { unavailableModules } from './build-checks.ts';
 import { packageConfig, type PackageConfig } from './package.ts';
-import { readSwiftModules, type RegisteredModule, type SwiftSource } from './swift-modules.ts';
-import { listFiles } from './xcframework.ts';
+import { packagedSwiftFiles } from './packaged-swift.ts';
+import { readSwiftModules, type RegisteredModule } from './swift-modules.ts';
 
 /** Every iOS and Android host has these modules and views built in. */
 const BUILT_IN = new Set<string>([...FIRST_PARTY_MODULES, 'Haptics', 'CameraView', 'WebView']);
 
-/** The Swift that `bake package ios` compiles in from the `modules` folder of package.json. */
-function packagedSwift(modulesDir?: string | null): SwiftSource[] {
-  if (!modulesDir || !existsSync(modulesDir)) return [];
-  return listFiles(modulesDir, '.swift')
-    .filter((file) => !/Tests?\.swift$/.test(file))
-    .map((file) => ({ file: relative(modulesDir, file).replaceAll('\\', '/'), text: readFileSync(file, 'utf8') }));
-}
-
 /**
- * The module classes in the `modules` folder, which the generated entry point creates and registers. A class that it
+ * The module classes in the `modules` folders, which the generated entry point creates and registers. A class that it
  * cannot create stops the build, unless package.json leaves the module to the host.
  */
-export function packagedModules({ modulesDir, specs, requires }: PackageConfig): RegisteredModule[] {
+export function packagedModules({ modulesDirs, specs, requires }: PackageConfig): RegisteredModule[] {
   const { registered, unclear } = readSwiftModules(
-    packagedSwift(modulesDir),
+    packagedSwiftFiles(modulesDirs).map(({ path, file }) => ({ file, text: readFileSync(path, 'utf8') })),
     specs.map((spec) => spec.name),
   );
   const open = unclear.filter(({ module }) => module === null || !requires.includes(module));
@@ -61,7 +52,12 @@ function appNatives(root: string, target: 'ios' | 'android', pkg: PackageConfig)
   const written = (pkg.schema.modules ?? [])
     .map((m: { name: string }) => m.name)
     .filter((name: string) => !BUILT_IN.has(name) && !absent.has(name));
-  return { modules: [...new Set([...names('module'), ...written])].sort(), views: names('view').sort() };
+  return {
+    modules: [...new Set([...names('module'), ...written])].sort(),
+    views: names('view').sort(),
+    /** Where the iOS code of a module is, by module. */
+    folders: new Map(own.filter((m) => m.platforms.includes('ios')).map((m) => [m.module, `native/${m.name}`])),
+  };
 }
 
 /**
@@ -70,7 +66,7 @@ function appNatives(root: string, target: 'ios' | 'android', pkg: PackageConfig)
  */
 export function packageNatives(command: PackageCommand, root: string, pkg: PackageConfig): PackageNatives {
   const target = command === 'bake package android' ? 'android' : 'ios';
-  // Only `bake package ios` compiles the `modules` folder in.
+  // Only `bake package ios` compiles the `modules` folders in.
   const registered = command === 'bake package ios' ? packagedModules(pkg) : [];
   const inPackage = new Set(registered.map(({ module }) => module));
   // One list serves all three commands, so it can name a module that only this package compiles in.
@@ -87,13 +83,15 @@ export function packageNatives(command: PackageCommand, root: string, pkg: Packa
     ...(modules.length ? [`${modules.join(', ')} with \`registerModule\` in \`configure\``] : []),
     ...(views.length ? [`${views.join(', ')} with \`BakeNativeCustomViewRegistry\``] : []),
   ];
+  const inApp = modules.filter((name) => command === 'bake package ios' && natives.folders.has(name));
+  const folders = inApp.map((name) => `"${natives.folders.get(name)}"`).join(', ');
   throw new Error(
     [
       `${command}: the package does not hold the native code of ${names.join(', ')}, and an over-the-air update cannot bring it.`,
       `If the host app has it, say so in package.json: "bakenative": { "package": { ${id}"requires": [${list}] } }`,
       `The host app then registers ${register.join(' and ')}, before the bundle loads.`,
-      ...(modules.length && command === 'bake package ios'
-        ? [`Or compile ${modules.join(', ')} in: name the folder with the Swift code as \`modules\` in the same block.`]
+      ...(inApp.length
+        ? [`Or compile ${inApp.join(', ')} into the package, in the same block: "modules": [${folders}]`]
         : []),
       'Or remove from the folder `native` what the app does not need.',
     ].join('\n  '),

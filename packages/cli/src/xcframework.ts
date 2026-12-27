@@ -27,6 +27,7 @@ import { basename, dirname, join } from 'node:path';
 import { frameworkBundleVersions } from '@bake-native/compiler';
 import { swiftSpec } from '@bake-native/codegen';
 import { appEntrySwift, packageEntrySwift } from './package-entry.ts';
+import { packagedSwiftFiles } from './packaged-swift.ts';
 
 /** Deployment targets: keep equal to Package.swift and build-hermes (--macos / --ios). */
 export const IOS_MIN = '16.0';
@@ -519,8 +520,8 @@ ${names.map((n) => `    ${bin(n)},`).join('\n')}
  * The app's module sources, staged against the runtime module (`import BakeNativeKit`), with the
  * contracts generated from its specs (`specs`: parsed native/<name>/<Name>.native.ts).
  */
-function stageModuleSources(modulesDir: string | undefined, dir: string, specs: any[] = []): string[] {
-  if (!modulesDir || !existsSync(modulesDir)) return [];
+export function stageModuleSources(modulesDirs: readonly string[], dir: string, specs: any[] = []): string[] {
+  if (!modulesDirs.length) return [];
   mkdirSync(dir, { recursive: true });
   const swift: string[] = [];
   for (const spec of specs) {
@@ -528,10 +529,9 @@ function stageModuleSources(modulesDir: string | undefined, dir: string, specs: 
     writeFileSync(staged, swiftSpec(spec, { source: `${spec.name}.native.ts`, imports: ['BakeNativeKit'] }));
     swift.push(staged);
   }
-  for (const file of listFiles(modulesDir, '.swift')) {
-    if (/Tests?\.swift$/.test(file)) continue; // module tests run in the host's test target
-    const text = readFileSync(file, 'utf8');
-    const staged = join(dir, basename(file));
+  for (const { path, stagedName } of packagedSwiftFiles(modulesDirs)) {
+    const text = readFileSync(path, 'utf8');
+    const staged = join(dir, stagedName);
     writeFileSync(
       staged,
       text.replace(/^([ \t]*)import[ \t]+(BakeNativeCore|BakeNativeApple)[ \t]*$/gm, '$1import BakeNativeKit'),
@@ -552,7 +552,7 @@ export async function buildPackageXCFramework({
   bundleDir,
   runtime,
   manifest,
-  modulesDir,
+  modulesDirs = [],
   specs = [],
   /** The module classes that the entry point registers. */
   modules = [],
@@ -576,7 +576,7 @@ export async function buildPackageXCFramework({
   if (existsSync(join(bundleDir, 'fonts')))
     cpSync(join(bundleDir, 'fonts'), join(resources, 'fonts'), { recursive: true });
   writeFileSync(join(resources, 'BakeNativePackage.json'), JSON.stringify(manifest, null, 2) + '\n');
-  const swift = stageModuleSources(modulesDir, join(work, 'modules'), specs);
+  const swift = stageModuleSources(modulesDirs, join(work, 'modules'), specs);
   const entry = join(work, `${product}.swift`);
   writeFileSync(entry, packageEntrySwift(product, modules));
   const frameworks = await Promise.all(

@@ -308,7 +308,7 @@ const config = (schema, extra = {}) => ({
   name: 'Norrow',
   id: 'com.bakenative.example.norrow',
   version: '1.0.0',
-  modulesDir: null,
+  modulesDirs: [],
   schemaPath: '',
   schema,
   requires: [],

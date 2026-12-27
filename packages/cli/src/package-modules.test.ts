@@ -79,7 +79,10 @@ for (const command of ['spm', 'ios', 'android']) {
     );
     assert.match(error, /"package": \{ "id": "com\.[^"]+", "requires": \["Greeter", "Gauge"\] \}/);
     assert.match(error, /Greeter with `registerModule`.* and Gauge with `BakeNativeCustomViewRegistry`/);
-    assert.equal(error.includes('as `modules` in the same block'), command === 'ios');
+    assert.equal(
+      error.includes('Or compile Greeter into the package, in the same block: "modules": ["native/greeter"]'),
+      command === 'ios',
+    );
     assert.ok(existsSync(old), 'the package of the last build is still there');
   });
 
@@ -100,7 +103,7 @@ for (const command of ['spm', 'ios', 'android']) {
 }
 
 test('only bake package ios has the modules of the `modules` folder in the package', async () => {
-  const root = app(GREETER, packaged({ modules: 'native' }));
+  const root = app(GREETER, packaged({ modules: ['native/greeter'] }));
   assert.match(await errorOf('ios', root), PASSED);
   assert.match(await errorOf('spm', root), /native code of Greeter,/);
   assert.match(await errorOf('android', root), /native code of Greeter,/);

@@ -23,7 +23,8 @@ export interface PackageConfig {
   name: string;
   id: string;
   version: string;
-  modulesDir: string | null;
+  /** The folders whose Swift `bake package ios` compiles in. */
+  modulesDirs: string[];
   /** The parsed specs of its own modules (native/<name>/<Name>.native.ts). */
   specs: any[];
   schemaPath: string;
@@ -55,7 +56,7 @@ export const RUNTIME_VERSION: string = readCoreJson('package.json').version;
 /**
  * The app's package declaration, `package.json` "bakenative": { "package": { ... } }:
  *   name         Swift product (default: from the package name)    id   package id (default com.bakenative.app.<name>)
- *   modules      directory of the app's own native modules' Swift implementations
+ *   modules      the folder, or a list of folders such as native/<name>, whose Swift the iOS package compiles in
  *   schema       signatures of modules without a spec (native-modules.json a host wrote); the
  *                specs in native/<name>/<Name>.native.ts give the rest
  *   requires     host capabilities the app may use (native modules the host injects)
@@ -99,7 +100,7 @@ export function packageConfig(root: string, unavailable = new Set<string>()): Pa
     name,
     id,
     version: p.version ?? json.version ?? '0.0.0',
-    modulesDir: p.modules ? resolve(root, p.modules) : null,
+    modulesDirs: [p.modules ?? []].flat().map((dir: string) => resolve(root, dir)),
     schemaPath,
     schema,
     specs,
@@ -162,7 +163,7 @@ export function resolveAppPackageConfig(
     name,
     id,
     version: json.version ?? '0.0.0',
-    modulesDir: null,
+    modulesDirs: [],
     schemaPath,
     schema,
     specs,

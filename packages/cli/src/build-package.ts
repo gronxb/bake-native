@@ -121,7 +121,7 @@ export async function writeAppPackages(
       bundleDir,
       runtime,
       manifest,
-      modulesDir: pkg.modulesDir,
+      modulesDirs: pkg.modulesDirs,
       specs: pkg.specs,
       modules: registered.map(({ className }) => className),
       assetsDir: existsSync(join(opts.root, 'assets')) ? join(opts.root, 'assets') : null,
