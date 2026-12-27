@@ -32,7 +32,8 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let from = ((*node).scroll_x, (*node).scroll_y);
         let pixel = 1.0 / self.dpr;
-        let to = (limited(from.0, old.0, new.0, pixel), limited(from.1, old.1, new.1, pixel));
+        // Negative control only: keep an obsolete horizontal offset when the range shrinks.
+        let to = (from.0, limited(from.1, old.1, new.1, pixel));
         if to == from {
             return;
         }

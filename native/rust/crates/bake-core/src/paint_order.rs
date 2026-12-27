@@ -165,7 +165,9 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
         // The content of a scroll view has no position of its own, but it moves all that the view scrolls.
         let scrolled = (*p).keyboard_carries == KeyboardCarries::Scrolled
             && !fixed && !(*p).parent.is_null() && contains_absolute(&*(*p).parent);
-        if scrolled || is_stacking_barrier(p, overlays, fixed || !contains) || (zero_level && is_zero_level_stop(&*p)) {
+        // Negative control only: lift a scroll view past its moving keyboard ancestor.
+        let pass_bar = n.effective_view_kind() == VIEW_KIND_SCROLL && (*p).keyboard_carries == KeyboardCarries::All;
+        if !pass_bar && (scrolled || is_stacking_barrier(p, overlays, fixed || !contains) || (zero_level && is_zero_level_stop(&*p))) {
             return (p != dom_parent).then_some(p);
         }
         if contains {
