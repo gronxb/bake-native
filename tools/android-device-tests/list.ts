@@ -168,6 +168,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theFieldOfAShorterScrollViewEndsAtTheKeyboard: 'all',
   },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  ModuleMemberListDeviceTest: {
+    javaScriptReadsTheMembersOfTheBuiltinModules: 'all',
+    javaScriptOfEachRootReadsTheMembersOfItsOwnModules: 'all',
+  },
   NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
   OwnWidthDeviceTest: {
     aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
