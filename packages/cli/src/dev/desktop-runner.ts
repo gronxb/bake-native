@@ -7,7 +7,7 @@ import { heldIntl } from '@bake-native/compiler';
 import type { DevOptions } from '../../cli/dev.js';
 import { desktopAppId } from '../app-id.ts';
 import { toolchainDir } from '../compat.js';
-import { GPUI_BUILTIN_METHODS, GPUI_BUILTIN_MODULES } from '../desktop-host-plan.ts';
+import { GPUI_BUILTIN_MODULES } from '../desktop-host-plan.ts';
 import { buildDesktopIntlPlugin, resolveDesktopJsiInclude } from '../desktop-intl-build.ts';
 import { desktopLaunch } from '../desktop-launch.ts';
 import {
@@ -44,26 +44,13 @@ export function readDesktopDevManifest(
 }
 
 /**
- * Computes which referenced native modules require standalone desktop plugins:
- * custom modules plus any builtin module extended with a non-builtin method in `requires.native`.
+ * The app modules the bundle calls. The plugin has every module of the app; one it cannot have is a problem
+ * now only when it is in this list.
  */
 export function selectDesktopReferencedModules(manifest: DesktopDevManifest): string[] {
-  const extendedBuiltins = new Set<string>();
-  for (const key of Object.keys(manifest.requires?.native ?? {})) {
-    const dot = key.indexOf('.');
-    if (dot <= 0) continue;
-    const modName = key.slice(0, dot);
-    const member = key.slice(dot + 1);
-    const builtinMembers = GPUI_BUILTIN_METHODS[modName];
-    if (builtinMembers && !builtinMembers.has(member)) extendedBuiltins.add(modName);
-  }
   return [
-    ...new Set([
-      ...(manifest.requires?.nativeModules ?? []),
-      ...(manifest.requires?.optionalNativeModules ?? []),
-      ...extendedBuiltins,
-    ]),
-  ].filter((m) => !GPUI_BUILTIN_MODULES.has(m) || extendedBuiltins.has(m));
+    ...new Set([...(manifest.requires?.nativeModules ?? []), ...(manifest.requires?.optionalNativeModules ?? [])]),
+  ].filter((m) => !GPUI_BUILTIN_MODULES.has(m));
 }
 
 /** Stable key identifying the active desktop host configuration (plugin modules, fingerprint, and Intl plan). */
@@ -98,11 +85,9 @@ export function desktopRunner(
   const resolveState = (dir: string) => {
     const manifest = readDesktopDevManifest(dir);
     const referenced = selectDesktopReferencedModules(manifest);
-    const pluginRes = referenced.length
-      ? resolveDesktopPluginUnits(opts.root, target, referenced)
-      : { units: [], unsupported: [] };
+    const pluginRes = resolveDesktopPluginUnits(opts.root, target);
     const pluginModules = pluginRes.units.map((u) => u.module);
-    const unsupportedModules = pluginRes.unsupported;
+    const unsupportedModules = pluginRes.unsupported.map((u) => ({ ...u, called: referenced.includes(u.module) }));
     const pluginFp = pluginModules.length
       ? computeDesktopPluginFingerprint({ root: opts.root, target, appId, selectedModules: pluginModules })
       : null;
@@ -139,7 +124,7 @@ export function desktopRunner(
           for (const u of unsupportedModules) {
             emit({
               event: 'notice',
-              message: `${target}  skipping standalone plugin for ${u.module} (${u.reason}); pass --bakenative for a source build`,
+              message: `${target}  skipping standalone plugin for ${u.module} (${u.reason})${u.called ? '' : ', which the bundle does not call yet'}; pass --bakenative for a source build`,
             });
           }
 
@@ -156,7 +141,7 @@ export function desktopRunner(
             });
             if (built) extraEnv.BAKE_DESKTOP_PLUGINS = built.pluginPath;
           } else if (opts.managedPlugins) {
-            // Suppress any stale initial packaged plugin if all custom module calls were removed during watch.
+            // Suppress any stale initial packaged plugin if the last module was removed during watch.
             extraEnv.BAKE_DESKTOP_PLUGINS = '';
           }
 

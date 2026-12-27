@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { checkUses, type IntlLink } from '@bake-native/compiler';
 import {
@@ -14,6 +14,8 @@ import {
   checkoutRelative,
   greenfieldHost,
   greenfieldModuleFiles,
+  installedViews,
+  readViewSpec,
   registrationFiles,
   specsSchema,
   writeRegistration,
@@ -24,6 +26,7 @@ import { materializeAppleRuntime } from './apple-runtime.ts';
 import { intlLibraryFiles } from './intl-library-files.ts';
 import { repo } from './toolchain.js';
 import { throwErrors } from './build-checks.ts';
+import { appViews } from './build-plugins.ts';
 
 /**
  * Targets `bake package` produces (`ios` XCFramework and `android` feature AAR). Each Android AAR
@@ -36,7 +39,7 @@ export function bakeNativeCheckout(): string | null {
 }
 
 /**
- * <root>/.bake/native/<target>: the registration of the first-party modules `names` (unchanged
+ * <root>/.bake/native/<target>: the registration of the app's native modules and views (unchanged
  * files are not rewritten). Null for Apple and Windows outside an BakeNative checkout: run
  * `bake native link --bakenative <path>` there.
  */
@@ -85,7 +88,7 @@ export function linkModules(
     else write();
   }
   if (!bakenative && (FAMILY as Record<string, string>)[target] !== 'android') return null;
-  const files = registrationFiles(target, names, {
+  const files = registrationFiles(target, {
     desktopHost: host === 'desktop',
     intl,
     intlLibrary: intlLibraryFiles,
@@ -113,13 +116,41 @@ export function linkModules(
   return result;
 }
 
-/** The build units of the used views on `target`'s host family: [{ name, unit }]. */
-export function viewUnits(root: string, catalog: any[], used: string[], target: string) {
-  return used
-    .map((name) => {
-      const entry = catalog.find((v) => v.name === name);
-      return { name, signature: entry?.signature, unit: entry && appViewUnit(root, entry, target) };
-    })
+/** The names of the app's own views in a binary for `target`, rendered or not. */
+export function ownViewNames(root: string, catalog: ReturnType<typeof appViews>, target: string): string[] {
+  return installedViews(root, catalog, target)
+    .filter((v) => v.source === 'app')
+    .map((v) => v.name);
+}
+
+/**
+ * The views in a binary for `target`, rendered or not, the host's and the app's own: { name: signature }.
+ * No desktop host registers the app's `native/views`, so none is promised there.
+ */
+export function linkedViewSignatures(root: string, target: string): Record<string, string> {
+  const views = installedViews(root, appViews(root), target).filter((v) => v.source !== 'app' || target !== 'mac');
+  return Object.fromEntries(views.map((v) => [v.name, v.signature]));
+}
+
+/** The registry views the app has on `target` (`kind: 'view'`), with the `@permission` names of their specs. */
+export function viewModulePermissions(root: string, target: string): { label: string; permissions: string[] }[] {
+  return appViewModules(root).flatMap((m) => {
+    const spec = m.files.find((f) => f.role === 'spec');
+    if (!spec || !m.platforms.includes(target)) return [];
+    const { name, permissions } = readViewSpec(readFileSync(join(m.dir, spec.path), 'utf8'), `native/${m.name}/${spec.path}`);
+    return [{ label: `the view ${name}`, permissions }];
+  });
+}
+
+/** The build units of the app's own views on `target`, rendered or not: [{ name, signature, permissions, unit }]. */
+export function viewUnits(root: string, catalog: any[], rendered: string[], target: string) {
+  return installedViews(root, catalog, target, rendered)
+    .map((entry) => ({
+      name: entry.name as string,
+      signature: entry.signature,
+      permissions: (entry.spec?.permissions ?? []) as string[],
+      unit: appViewUnit(root, entry, target),
+    }))
     .filter((v) => v.unit);
 }
 

@@ -70,7 +70,7 @@ export default defineConfig({
   targets: ['ios', { // [!code ++]
     target: 'android', // [!code ++]
     minSdk: 31, // [!code ++]
-    usesPermissions: ['android.permission.VIBRATE'], // [!code ++]
+    usesPermissions: ['android.permission.NFC'], // [!code ++]
     usesFeatures: [{ name: 'android.hardware.camera', required: false }], // [!code ++]
   }], // [!code ++]
 });
@@ -79,7 +79,9 @@ export default defineConfig({
 `usesPermissions` adds Android permission names. Each `usesFeatures` entry names hardware, optional by default.
 Set `required: true` only if the app cannot run without it.
 
-Rebuild with `npx bake run android` on API 31 or newer. Check the merged manifest for `VIBRATE` and an optional camera.
+Haptics need `android.permission.VIBRATE`. Add it here in version 0.13.0. From the next release, every app has it.
+
+Rebuild with `npx bake run android` on API 31 or newer. Check the merged manifest for `NFC` and an optional camera.
 To access the camera, also declare `permissions.camera` below.
 
 ## Declare permissions [#permissions]
@@ -98,7 +100,9 @@ export default defineConfig({
 });
 ```
 
-Declare only the permissions your app uses. A reason string supplies the iOS usage description and selects the default Android permissions.
+From the next release, every native module and view you add is in the app, called or not. Declare the permissions of all of them: an over-the-air update can call them later, but it cannot add a permission. Version 0.13.0 leaves out a module that your code does not call.
+
+A reason string supplies the iOS usage description and selects the default Android permissions.
 
 | Setting | Effect |
 | --- | --- |
@@ -126,7 +130,17 @@ Android names below omit the `android.permission.` prefix. Use the full name in 
 
 ### Check the prompt
 
-Request access at runtime where required. A missing declaration for a protected module member can trigger `permission-missing`.
+Request access at runtime where required. In every version, a direct call to a protected method without its permission is the build error `permission-missing`.
+
+From the next release, the build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
+
+| `permissions.microphone` | iOS build | Android build |
+| --- | --- | --- |
+| Not in the config | Stops | Warns |
+| A reason, or `false` if your app never uses that part | Passes | Passes |
+
+For a part that your code does not call, a permission without an iOS usage text, such as `notifications`, does not stop the iOS build.
+Version 0.13.0 does not check unused parts, or a view you add with `bake add`.
 
 For example, [add a scanner](/docs/modules/views#camera-view) with `requestPermission={true}` and rebuild.
 On an iPhone that hasn't granted or denied access, open the scanner and look for **Scan a receipt.** in the prompt.

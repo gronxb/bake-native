@@ -90,7 +90,7 @@ test('Apple registration links the selected adapter and reuses the arm64 device 
       mkdirSync((args as string[]).at(-1)!);
       return Buffer.alloc(0);
     });
-    const generate = () => registrationFiles('ios', [], { bakenative: '.', out: root, intl });
+    const generate = () => registrationFiles('ios', { bakenative: '.', out: root, intl });
     const files = generate();
     assert.deepEqual(generate(), files);
     assert.equal(run.mock.calls.length, 1);
@@ -99,7 +99,7 @@ test('Apple registration links the selected adapter and reuses the arm64 device 
     assert.match(pkg, /_bake_app_install_intl/);
     assert.match(pkg, /pluralrules\.cpp/);
     assert.doesNotMatch(pkg, /segmenter\.cpp/);
-    assert.throws(() => registrationFiles('mac', [], { bakenative: '.', prebuilt: true, intl }), /JSI headers/);
+    assert.throws(() => registrationFiles('mac', { bakenative: '.', prebuilt: true, intl }), /JSI headers/);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
@@ -114,7 +114,7 @@ test('GPUI registration selects the host adapters and cleans stale Cargo inputs'
     for (const target of ['mac', 'windows'] as const) {
       const out = join(root, target);
       const options = { bakenative: '.', out };
-      const files = registrationFiles(target, [], { ...options, intl: { ...plural, sdk: root, packs } });
+      const files = registrationFiles(target, { ...options, intl: { ...plural, sdk: root, packs } });
       const contents = (path: string) => files.find((f) => f.path === path)!.text;
       assert.equal(contents('gpui-intl/sources.txt'), root + '\npluralrules.cpp\n');
       assert.equal(contents('gpui-intl/FormatJS_NOTICES.html'), 'licenses');
@@ -122,7 +122,7 @@ test('GPUI registration selects the host adapters and cleans stale Cargo inputs'
       if (target === 'mac') assert.match(contents('Package.swift'), /aarch64-apple-darwin.*libformatjs_intl_hermes\.a/);
       writeRegistration(out, files);
       assert.deepEqual(writeRegistration(out, files).written, []);
-      writeRegistration(out, registrationFiles(target, [], options));
+      writeRegistration(out, registrationFiles(target, options));
       assert.ok(!existsSync(join(out, 'gpui-intl/sources.txt')));
     }
     assert.equal(vi.mocked(execFileSync).mock.calls.length, 0);
@@ -167,7 +167,7 @@ test('each Android app links and installs only its own API', () => {
   try {
     const link = { ...plural, sdk: root, packs };
     writeFileSync(join(root, 'THIRD_PARTY_NOTICES.html'), 'licenses');
-    const files = registrationFiles('android', [], { intl: link, intlLibrary: intlLibraryFiles });
+    const files = registrationFiles('android', { intl: link, intlLibrary: intlLibraryFiles });
     const cmake = files.find((f) => f.path.endsWith('CMakeLists.txt'))!.text;
     assert.match(cmake, /pluralrules\.cpp/);
     assert.match(cmake, /--gc-sections/);
@@ -181,12 +181,12 @@ test('each Android app links and installs only its own API', () => {
     assert.ok(cmake.includes(`[==[${intlLibraryFiles.source.replaceAll('\\', '/')}]==]`));
     assert.match(cmake, /JSI_EXPORT=\)/);
     assert.doesNotMatch(cmake, /hermesvm|rustJniLibs|hermes-include/);
-    assert.throws(() => registrationFiles('android', [], { intl: link }), /needs the files it is compiled with/);
+    assert.throws(() => registrationFiles('android', { intl: link }), /needs the files it is compiled with/);
     assert.doesNotMatch(cmake, /segmenter\.cpp|numberformat\.cpp|kolibri-android/);
     const out = join(root, 'generated');
     writeRegistration(out, files);
     assert.deepEqual(writeRegistration(out, files).written, []);
-    writeRegistration(out, registrationFiles('android', []));
+    writeRegistration(out, registrationFiles('android'));
     assert.ok(!existsSync(join(out, 'src/main/cpp/intl.cpp')));
     assert.ok(!existsSync(join(out, 'src/main/assets/FormatJS_NOTICES.html')));
     const start = intlBootstrap(link);

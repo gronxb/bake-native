@@ -366,7 +366,10 @@ export function moduleSupport(modules: any[], uses: any[], target: string, locke
     }
   }
   const linked = [...mentioned].filter((name) => !absent.has(name)).sort();
-  return { errors, available, linked, required, absent };
+  // What the binary gets: every module with an implementation here, called or not, because an over-the-air
+  // update brings JavaScript only. A called module without one is supplied by its brownfield host.
+  const installed = modules.filter((m) => m.platforms.includes(target) || available.includes(m));
+  return { errors, available, installed, linked, required, absent };
 }
 
 /**
