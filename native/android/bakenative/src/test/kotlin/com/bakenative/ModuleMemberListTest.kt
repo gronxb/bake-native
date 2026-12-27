@@ -102,8 +102,9 @@ class ModuleMemberListTest {
     @Test
     fun aRunningPageIsToldOnceForEachRegistrationThatChangesAList() = root { root ->
         val told = ArrayList<List<String>?>()
+        var name = "Linking"
         root.registerModule(Named("Shop", "open"))
-        root.host.moduleMembers.start({ told += root.lists["Linking"] }) { assertEquals(listOf("open"), it["Shop"]) }
+        root.host.moduleMembers.start({ told += root.lists[name] }) { assertEquals(listOf("open"), it["Shop"]) }
         assertEquals("nothing came late", 0, told.size)
         root.registerModule(Named("Linking", "openShop"))
         root.registerModule(Named("Linking", "openCart"))
@@ -111,10 +112,11 @@ class ModuleMemberListTest {
         root.registerModule("Linking") { _, _ -> null }
         assertEquals(listOf(listOf("openShop"), listOf("openCart"), null), told)
         told.clear()
-        root.registerModuleConstants("Linking", mapOf("scheme" to "shop"))
-        root.registerAsyncModule("Linking") { _, _, resolve, _ -> resolve(null) }
-        root.host.unregisterModule("Linking")
-        assertEquals(listOf(listOf("scheme"), null, BUILTIN_MEMBERS["Linking"]), told)
+        name = "Share"
+        root.registerModuleConstants("Share", mapOf("scheme" to "shop"))
+        root.registerAsyncModule("Share") { _, _, resolve, _ -> resolve(null) }
+        root.host.unregisterModule("Share")
+        assertEquals(listOf(listOf("scheme"), null, BUILTIN_MEMBERS["Share"]), told)
     }
 
     /** Runs [work] on another thread, and waits until the lock stops it. */
