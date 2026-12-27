@@ -27,6 +27,8 @@ export {
   satisfies,
 } from './bundle-compat.ts';
 
+export { hostMembers, joinMembers, MEMBERS_0_13_0, type ModuleMembers, type UnclearMember } from './host-members.ts';
+
 export { canvasDependencies, guardCanvasOperations } from './canvas-dependencies.ts';
 
 export { mixColors, parseColor, serializeColor, type Color } from './css/color.ts';

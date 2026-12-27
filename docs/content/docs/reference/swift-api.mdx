@@ -73,6 +73,7 @@ Pass the directory containing `app.hbc` and `manifest.json`. Create a new view i
 | --- | --- |
 | Bundle directory with assets and fonts | `loadBundle(at:)` |
 | A specific [launch screen](/docs/guides/screens) and string parameters | `loadBundle(at:screen:params:)` |
+| An over-the-air update. The app does not check that it fits: [check it before you publish](/docs/guides/updates) | `loadBundle(at:)` |
 | Bytecode and optional snapshot URLs | `loadBundle(hbcURL:bakedURL:)` |
 | Optional snapshot data and bytecode data | `loadBundle(baked:bundle:)` |
 

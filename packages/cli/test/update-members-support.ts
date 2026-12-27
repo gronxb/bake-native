@@ -16,8 +16,16 @@ export const app = (imports: string, body: string, head = ''): string =>
   `import { View, Text, ${imports} } from '@bake-native/react';\n${head}` +
   `export default function App() {\n  return <View onClick={() => {\n${body}\n}}><Text>x</Text></View>;\n}\n`;
 
-/** Builds an app and returns its manifest and its warnings. `files`: by path, `src/App.tsx` among them. */
-export async function build(target: NativeTarget, files: Record<string, string>) {
+export interface Built {
+  manifest: any;
+  warnings: string[];
+}
+
+/** Builds an app, one process for each target at the same time: most of a build waits for other programs. `files`: by path, `src/App.tsx` among them. */
+export async function build(
+  targets: readonly NativeTarget[],
+  files: Record<string, string>,
+): Promise<Record<NativeTarget, Built>> {
   const root = mkdtempSync(join(tmpdir(), 'bake-update-members-'));
   try {
     mkdirSync(join(root, 'node_modules/@bake-native'), { recursive: true });
@@ -26,19 +34,32 @@ export async function build(target: NativeTarget, files: Record<string, string>)
       const from = [join(repo, 'node_modules', name), join(repo, 'packages', name.split('/').at(-1)!)].find(existsSync);
       if (from) symlinkSync(from, join(root, 'node_modules', name), 'junction');
     }
-    const all = { 'package.json': '{"name":"probe","private":true,"type":"module"}', ...files };
+    const all = {
+      'package.json': '{"name":"probe","private":true,"type":"module"}',
+      ...files,
+    };
     for (const [path, text] of Object.entries(all)) {
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), text);
     }
-    const args = [bake, 'build', '--root', root, '--target', target, '--json'];
-    const log = await new Promise<string>((done, fail) =>
-      execFile(process.execPath, args, { cwd: repo, maxBuffer: 1 << 26 }, (error, stdout, stderr) =>
-        error ? fail(new Error(stdout + stderr)) : done(stdout + stderr),
-      ),
-    );
-    const manifest = JSON.parse(readFileSync(join(root, 'dist', target, 'manifest.json'), 'utf8'));
-    return { manifest, log };
+    const one = async (target: NativeTarget): Promise<[NativeTarget, Built]> => {
+      const args = [bake, 'build', '--root', root, '--target', target, '--json'];
+      const report = await new Promise<string>((done, fail) =>
+        execFile(process.execPath, args, { cwd: repo, maxBuffer: 1 << 26 }, (error, stdout, stderr) =>
+          error ? fail(new Error(stdout + stderr)) : done(stdout),
+        ),
+      );
+      const manifest = JSON.parse(readFileSync(join(root, 'dist', target, 'manifest.json'), 'utf8'));
+      return [target, { manifest, warnings: JSON.parse(report).targets[target].warnings ?? [] }];
+    };
+    // Every process has to end before its folder goes.
+    const builds = await Promise.allSettled(targets.map(one));
+    return Object.fromEntries(
+      builds.map((result) => {
+        if (result.status === 'rejected') throw result.reason;
+        return result.value;
+      }),
+    ) as Record<NativeTarget, Built>;
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

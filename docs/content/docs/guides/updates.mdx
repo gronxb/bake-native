@@ -63,9 +63,43 @@ It refuses an update that needs a [permission](/docs/reference/config-platforms#
 
 From the next release, it refuses an update that shows a view of `native/<name>` which the installed app lacks. For a package from version 0.13.0 or older, it only warns. It also prints the native modules and views that [the host app must have registered](/docs/guides/binary-distribution#host-modules).
 
-Check every update before you publish it. The installed app does not make this comparison.
+From the next release, it refuses an update that calls a [system module method](#system-modules) which the installed app lacks. It also refuses an update built for another target.
+
+Check every update before you publish it. The installed app does not make this comparison. In CI, let it stop the release:
+
+```yaml title=".github/workflows/update.yml"
+- run: npx bake build --target ios
+- run: npx bake release check dist/ios --against shipped/Checkout.xcframework # [!code ++]
+```
+
+From the next release, `bake package ios` and `bake package android` print this command when they finish.
 
 Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
+
+### Updates that call system modules [#system-modules]
+
+`Linking`, `Share` and the other [system modules](/docs/modules/system) have a native part in the app. From the next release, the check compares each method that the update calls:
+
+```tsx
+import { Linking } from '@bake-native/react';
+
+export function HelpButton() {
+  // An update with this call needs `openURL` and nothing else of `Linking`.
+  return (
+    <view role="button" onClick={() => Linking.openURL('https://example.com/help')}>
+      <text>Help</text>
+    </view>
+  );
+}
+```
+
+- **Name the method.** When the build cannot tell which one a call means, as in `Linking[name](url)`, the update needs them all. The check then prints the file and line.
+- **`typeof Linking.openSettings` is no guard.** The `Linking` object is JavaScript and comes with the update, so it always has the method.
+- **`hasNative('Linking.openSettings')` is a guard on macOS and Windows.** iOS and Android apps answer `true` for every method of a module they have, so there the check refuses the update all the same.
+
+When no app on a target has a method, `bake build` warns with the file and line. Put such a call behind [`import.meta.env.BAKE_TARGET`](/docs/guides/web-apis).
+
+An update does not bring the native changes of a [registry module](/docs/modules/registry). When a fix is in its Swift, Kotlin or Rust code, ship a new version of the app.
 
 ### Updates with extra `Intl` APIs [#intl]
 
