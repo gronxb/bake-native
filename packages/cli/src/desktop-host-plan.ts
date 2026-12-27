@@ -19,8 +19,12 @@ export const GPUI_BUILTIN_METHODS: Readonly<Record<string, ReadonlySet<string>>>
   Storage: new Set(['set', 'setItem', 'get', 'getItem', 'keys']),
 };
 
-/** The host answers every member of this module, so an app's copy of it, such as `native/clipboard`, stays out. */
+/**
+ * The host does all that this module of the app does, so the app's copy, such as `native/clipboard`, stays out.
+ * Not so for `Linking`: the copy opens links that the host refuses, and on Windows it knows the launch URL.
+ */
 export function hostHasModule(spec: { name: string; members: readonly { name: string }[] }): boolean {
+  if (spec.name === 'Linking') return false;
   const methods = GPUI_BUILTIN_METHODS[spec.name];
   return !!methods && spec.members.every((member) => methods.has(member.name));
 }
@@ -130,7 +134,7 @@ export function inspectDesktopCustomRequirements({
   ]);
 
   for (const modName of [...linked].sort()) {
-    // Every host has the built-in modules. An app's copy with more members (`hostHasModule`) goes in beside them.
+    // Every host has the built-in modules. An app's copy that does more (`hostHasModule`) goes in and wins.
     if (GPUI_BUILTIN_MODULES.has(modName) && !availablePlugins.has(modName) && !beyondHost.has(modName)) continue;
     const isRequired = requiredModules.has(modName) || beyondHost.has(modName);
     const hasPlugin = availablePlugins.has(modName);

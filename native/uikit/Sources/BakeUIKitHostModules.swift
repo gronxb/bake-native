@@ -133,7 +133,7 @@ extension BakeUIKitHost {
     case "Clipboard.readText", "Clipboard.getString":
       return .sync(UIPasteboard.general.string ?? "")
 
-    case "Linking.getInitialURL":
+    case "Linking.getInitialURL", "Linking.getInitialURLSync":
       return .sync(BakeNativeLinking.initialURL)
 
     case "Linking.canOpenURL":
@@ -165,6 +165,17 @@ extension BakeUIKitHost {
       UIApplication.shared.open(url, options: [:]) { [weak self] ok in
         DispatchQueue.main.async {
           self?.onSettlePromise?(reqId, true, ok, nil)
+        }
+      }
+      return .asyncPending
+
+    case "Linking.openNotificationSettings":
+      guard let url = URL(string: UIApplication.openNotificationSettingsURLString) else {
+        return .error("E_UNAVAILABLE: no settings URL")
+      }
+      UIApplication.shared.open(url, options: [:]) { [weak self] ok in
+        DispatchQueue.main.async {
+          self?.onSettlePromise?(reqId, ok, nil, ok ? nil : "E_FAILED: Settings did not open")
         }
       }
       return .asyncPending

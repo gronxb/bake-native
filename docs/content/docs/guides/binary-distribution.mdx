@@ -155,7 +155,7 @@ Not every part goes into `requires`:
 | Part | What to do |
 | --- | --- |
 | `CameraView`, `WebView`, `Clipboard`, `Haptics`, `Linking`, `Share` | Leave it out of `requires`. Every iOS and Android host already has it. |
-| `Linking` with `getInitialURLSync` or `openNotificationSettings` | The built-in one of iOS lacks both. The host compiles and registers `LinkingModule` from `native/linking`. Name `Linking` in `requires`, so `bake release check` reminds you. |
+| `Linking` with `getInitialURLSync` or `openNotificationSettings` | From the next release, leave it out too. In version 0.13.0, the built-in one of iOS lacks both: the host compiles and registers `LinkingModule` from `native/linking`, and you name `Linking` in `requires`. |
 | Other views from `bake add` or `bake view new` | Name them in `requires`. The host [registers them by name](/docs/reference/native-module-specs#host-registration). |
 
 `bake release check` cannot look into the host app, so it can pass although a module is not registered. From the next release, it prints the modules and views in `requires` that the update uses.

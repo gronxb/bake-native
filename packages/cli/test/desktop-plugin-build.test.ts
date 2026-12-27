@@ -393,7 +393,7 @@ test.skipIf(process.platform !== 'darwin')(
   },
 );
 
-test('a copy of a built-in module goes into the plugin only when it has a member that the host lacks', () => {
+test('a copy of a built-in module goes into the plugin only when it does more than the host', () => {
   const root = mkdtempSync(join(tmpdir(), 'bake-plugin-builtins-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const units = () => ['windows', 'mac'].map((t) => resolveDesktopPluginUnits(root, t as any).units.map((u) => u.module));
