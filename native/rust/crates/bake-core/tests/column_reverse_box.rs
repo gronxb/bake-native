@@ -369,3 +369,59 @@ fn the_focused_field_stays_in_view_when_the_keyboard_opens() {
         }
     }
 }
+
+/// The app turns the box, or makes it, and scrolls it in one event. After the commit it stands where Chromium 159.0.8154.6
+/// has it. Until then Chromium already reads that number. Ours limits the number that was asked for by the side of the last
+/// layout: a known limit, for only the commit settles the styles.
+#[test]
+fn a_scroll_in_the_event_of_a_turn_counts_from_the_new_start() {
+    const DOWN: &str = "column";
+    const UP: &str = "column-reverse";
+    const CASES: [(&str, &str, f32, f32, f32); 16] = [
+        // (before, after, asked, read at once, read after the commit)
+        (DOWN, UP, -50., 0., -50.),
+        (DOWN, UP, 50., 50., 0.),
+        (DOWN, UP, -999., 0., -140.),
+        (DOWN, UP, 999., 999., 0.),
+        (UP, DOWN, -50., -50., 0.),
+        (UP, DOWN, 50., 0., 50.),
+        (UP, DOWN, -999., -999., 0.),
+        (UP, DOWN, 999., 0., 140.),
+        (DOWN, DOWN, -50., 0., 0.),
+        (DOWN, DOWN, 50., 50., 50.),
+        (DOWN, DOWN, -999., 0., 0.),
+        (DOWN, DOWN, 999., 999., 140.),
+        // A new box.
+        ("", UP, -50., 0., -50.),
+        ("", UP, 50., 50., 0.),
+        ("", UP, -999., 0., -140.),
+        ("", UP, 999., 999., 0.),
+    ];
+    unsafe {
+        let mut wrong = Vec::new();
+        for (before, after, asked, at_once, later) in CASES {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let style = |flow: &str| format!("{SIZE};overflow:auto;flex-direction:{flow}");
+            let scroll = doc.create_node(Tag::View);
+            add(&mut doc, scroll, Tag::View, "width:100px;height:240px;flex-shrink:0");
+            if !before.is_empty() {
+                doc.set_attr(scroll, "style", Some(&style(before)));
+                doc.insert_node(root, scroll, null_mut());
+                doc.commit(400., 300.);
+            }
+            doc.set_attr(scroll, "style", Some(&style(after)));
+            if before.is_empty() {
+                doc.insert_node(root, scroll, null_mut());
+            }
+            doc.scroll_to(scroll, 0., asked, false);
+            let read = doc.scroll_offset(scroll).1;
+            doc.commit(400., 300.);
+            let is = (read, doc.scroll_offset(scroll).1);
+            if is != (at_once, later) {
+                wrong.push(format!("{before} to {after}, asked for {asked}: {is:?}, not {:?}", (at_once, later)));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 16:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
