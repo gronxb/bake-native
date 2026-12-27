@@ -155,6 +155,20 @@ fn an_offset_that_does_not_change_sends_nothing() {
     }
 }
 
+/// However small a step is, the offset is another one, so the app hears where the steps end.
+#[test]
+fn steps_that_are_smaller_than_a_pixel_are_told() {
+    for (kind, first, last) in [
+        (Tag::ScrollView, "0 0.0009765625", "0 1"),
+        (Tag::List, "0 0.0009765625 of 500 end false", "0 1 of 500 end false"),
+    ] {
+        let mut host = boot(kind, 0);
+        assert_event(&mut host, "__bn.scrollTo(scroll, 0, 1 / 1024, false)", first);
+        let steps = "for (var i = 2; i <= 1024; i++) __bn.scrollTo(scroll, 0, i / 1024, false)";
+        assert_event(&mut host, steps, last);
+    }
+}
+
 /// Measured in Chromium 159.0.8154.6: `scrollTop = 100; scrollTop = 0` from 0 sends one event, with 0. So does
 /// `scrollTo` twice.
 #[test]
@@ -460,6 +474,26 @@ fn scrolls_that_wait_for_one_commit_are_told_in_their_order() {
         );
         assert_eq!(frame(&mut host), [b, a], "{kind:?}");
         assert_eq!(frame(&mut host), [""; 0], "{kind:?}: a frame later");
+    }
+}
+
+/// The same when only one of the two is animated.
+#[test]
+fn a_plain_and_an_animated_scroll_that_wait_for_one_commit_are_told_in_their_order() {
+    for (kind, b, a) in [(Tag::ScrollView, "b 30", "a 10"), (Tag::List, "b 30 end false", "a 10 end false")] {
+        for first_is_animated in [false, true] {
+            let mut host = boot_two(kind);
+            eval(
+                &host,
+                &format!(
+                    "__bn.attr(page, 'style', 'width: 210px; margin: 40px 0 0 30px');
+                    __bn.scrollTo(b, 0, 30, {first_is_animated}); __bn.scrollTo(a, 0, 10, {}); __bn.commit()",
+                    !first_is_animated
+                ),
+            );
+            assert_eq!(frame(&mut host), [b, a], "{kind:?}, the first is animated: {first_is_animated}");
+            assert_eq!(frame(&mut host), [""; 0], "{kind:?}: a frame later");
+        }
     }
 }
 
