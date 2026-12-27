@@ -1,5 +1,6 @@
 //! Where the two rules of the core break a text, beside Chromium: `min_content_tokens` (min-content, and whether a word is
-//! wider than its box) and the line breaker of `bake_text`. It prints every text where one of them is different.
+//! wider than its box) and the line breaker of `bake_text`. It prints every text and names the rule that is different.
+//! `break_rules_chromium.mjs` measured `break_rules_chromium.tsv`.
 use super::text::min_content_tokens;
 use bake_text::inline::{InlineItem, InlineParagraph};
 use bake_text::{BlockStyle, FixedBackend, TextStyle, WordBreak};
@@ -43,9 +44,13 @@ fn the_two_rules_beside_chromium() {
         let breaker = lines(text, word_break);
         found[at].0 += usize::from(min_content != chromium);
         found[at].1 += usize::from(breaker != chromium);
-        if min_content != chromium || breaker != chromium {
-            println!("{mode}\t{text}\tChromium: {chromium}\tmin-content: {min_content}\tline breaker: {breaker}");
-        }
+        let differ = match (min_content != chromium, breaker != chromium) {
+            (false, false) => "same",
+            (true, false) => "MIN-CONTENT",
+            (false, true) => "BREAKER",
+            (true, true) => "BOTH",
+        };
+        println!("{differ}\t{mode}\t{text}\tChromium: {chromium}\tmin-content: {min_content}\tline breaker: {breaker}");
     }
     println!("different of 75, (min-content, line breaker): normal {:?}, keep-all {:?}, break-all {:?}", found[0], found[1], found[2]);
     // The one text of the line breaker is Thai, which needs a dictionary. For `break-all` only the printed lines count.

@@ -1,5 +1,4 @@
-# Chromium 159.0.8154.6, headless, 2026-12-27, devicePixelRatio 1 and 3 (the same lines): the lines of each text in a box of 0px.
-# 20px Arial, no `lang` ("ko" and "ja" give the same lines). word-break, text, lines without their spaces.
+# Chromium 159.0.8154.6, made by break_rules_chromium.mjs: word-break, text, its lines without their spaces.
 normal	-123456789	-123456789
 normal	$-1,234.50	$-1,234.50
 normal	+82-10	+82- | 10
