@@ -647,7 +647,7 @@ final class EmbeddedOffsetCardViewController: UIViewController {
 
   override func viewDidLoad() {
     super.viewDidLoad()
-    view.backgroundColor = .systemGroupedBackground
+    view.backgroundColor = .systemGreen
 
     let topBar = UIView()
     topBar.translatesAutoresizingMaskIntoConstraints = false
@@ -693,7 +693,7 @@ final class EmbeddedOffsetCardViewController: UIViewController {
 
     rootView.translatesAutoresizingMaskIntoConstraints = false
     rootView.fitsContent = false
-    rootView.clipsToBounds = true
+    rootView.clipsToBounds = false
     scrollView.addSubview(rootView)
 
     let bottomSpacer = UIView()

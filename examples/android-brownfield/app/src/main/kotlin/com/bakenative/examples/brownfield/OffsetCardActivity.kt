@@ -42,7 +42,7 @@ class OffsetCardActivity : ComponentActivity() {
         val barBg = if (dark) Color.rgb(34, 34, 40) else Color.rgb(241, 245, 249)
         val spacerBg = if (dark) Color.rgb(46, 46, 54) else Color.rgb(226, 232, 240)
 
-        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val root = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.rgb(52, 199, 89)) }
 
         lateinit var nativeScroll: ScrollView
 
@@ -73,7 +73,7 @@ class OffsetCardActivity : ComponentActivity() {
         )
         root.addView(topBar, LinearLayout.LayoutParams(MATCH_PARENT, dp(56)))
 
-        val scrollBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val scrollBody = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL; clipChildren = false }
         scrollBody.addView(
             View(this).apply { setBackgroundColor(spacerBg) },
             LinearLayout.LayoutParams(MATCH_PARENT, dp(60)),
@@ -81,6 +81,7 @@ class OffsetCardActivity : ComponentActivity() {
 
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
+            clipChildren = false
         }
         row.addView(
             View(this).apply { setBackgroundColor(spacerBg) },

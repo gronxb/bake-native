@@ -1,5 +1,6 @@
-.dark-layer {
-  position: fixed;
-  inset: 0;
-  background-color: rgba(0, 0, 0, 0.5);
-}
+html { box-sizing: border-box; height: 100%; border: 6px solid #7c3aed; background: linear-gradient(#fde68a, #93c5fd); }
+body { margin: 20px; }
+#root { box-sizing: border-box; height: 180px; padding: 20px; border-radius: 28px; background-color: #ffffff; box-shadow: 0 10px 20px rgba(0, 0, 0, 0.45); }
+.kid { width: 90px; height: 50px; background-color: #1d4ed8; }
+.word { color: #ffffff; font-size: 16px; line-height: 20px; }
+.below { position: absolute; z-index: -1; left: 0; top: 150px; width: 280px; height: 120px; background-color: #ec4899; }
