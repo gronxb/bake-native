@@ -329,11 +329,13 @@ From the next release, the current screen stays until the new one has loaded:
 
 ### The first route [#lazy-first-route]
 
-Use `component` for each route that can be the first. That is `/`, a route that a link opens at launch, and the first route of each [screen group](/docs/guides/screens#remember-the-signed-in-screen). With `lazy`, there is no earlier screen to keep. From the next release:
+Use `component` for each route that can be the first. That is `/`, a route that a link opens at launch, and the first route of each [screen group](/docs/guides/screens#remember-the-signed-in-screen).
+
+With `lazy`, there is no earlier screen to keep. From the next release:
 
 - **On the web**, the first route is empty until it has loaded.
 - **After `setScreenGroup`**, the app switches at once. The new first route is empty until it has loaded.
-- **On native**, the whole app waits for the first route at launch, behind its baked frame. A route with `bake: false` has no baked frame. If it does not load, the app has to be restarted.
+- **On native**, the whole app waits for the first route at launch, behind its baked frame. If it does not load, the app has to be restarted. A route with `bake: false` has no baked frame.
 
 The build stops if a baked route does not load: fix the error it names. It also stops if the route waits for a timer or a request: load it with `import()` alone, or set `bake: false`. If such a route still waits at launch, taps before it is ready are lost.
 
