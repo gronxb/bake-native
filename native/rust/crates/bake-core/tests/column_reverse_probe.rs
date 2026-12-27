@@ -29,5 +29,6 @@ fn a_column_reverse_box_starts_at_its_lower_end() {
         }
         println!("range {range}, offset {offset}, start {start:?}, at 0 and 140 {reached:?}");
         assert_eq!((range, start), (140., [20., -60., -140.]));
+        assert_eq!(reached, [[160., 80., 0.], [20., -60., -140.]], "the range reaches every line, the start is its lower end");
     }
 }
