@@ -225,6 +225,37 @@ final class BakeListGrowingSlotsTests: XCTestCase {
     }
   }
 
+  /// JavaScript is slow, or its page never makes more slots: a layout that finds nothing new does not ask the core.
+  @MainActor
+  func testAListThatWaitsForItsSlotsAsksTheCoreOnce() {
+    let page = Page(flags: [], estimate: 20, high: 20, answers: false)
+    defer { page.window.isHidden = true }
+    page.frames(10)
+    for _ in 0..<10 {
+      page.list.setNeedsLayout()
+      page.list.layoutIfNeeded()
+    }
+    XCTAssertEqual([page.list.slotNeed.questions, page.asks], [1, 7], "10 rows in view and 3 slots")
+    page.list.applyFrame(CGRect(x: 40, y: 120, width: 300, height: 220))
+    page.frames(10)
+    XCTAssertEqual([page.list.slotNeed.questions, page.asks], [2, 7 + 8], "11 rows in view")
+  }
+
+  /// The first commit says that 4 rows are in view, not the 10 of the estimate. The 10 cells stand until the next layout.
+  @MainActor
+  func testACommitThatChangesHeightsAsksForTheRowsOfTheNextLayout() {
+    let page = Page(flags: .dynamicHeight, estimate: 20, high: 20, answers: false)
+    defer { page.window.isHidden = true }
+    for slot in page.slots { slot.frame.size = .zero }
+    page.list.layoutIfNeeded()
+    XCTAssertEqual([page.list.visibleCells.count, page.asks], [10, 0], "SETUP: no slot has a height yet")
+    for slot in page.slots { slot.frame.size = CGSize(width: 300, height: 60) }
+    page.list.syncDynamicSlotMeasurements()
+    page.frames(10)
+    XCTAssertEqual(page.list.visibleCells.count, 4, "SETUP")
+    XCTAssertEqual([page.asks, page.named[3] ?? -1], [1, 3], "one row lacks a slot")
+  }
+
   /// By the estimate more rows are in view than there are slots. The ones that have a slot say that 2 are.
   @MainActor
   func testAnEstimateThatIsTooLowAsksForNothing() {

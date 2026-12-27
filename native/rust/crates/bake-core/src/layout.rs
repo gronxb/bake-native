@@ -156,14 +156,14 @@ impl TaffyLayout {
             .unwrap_or(((0.0, 0.0), (0.0, 0.0)))
     }
 
-    /// Leftward overflow extent for a right-to-left container or document root (`direction: rtl`),
-    /// in CSS px. Taffy always populates `scrollable_overflow_rect.left()` (even on `overflow: visible`
-    /// roots where `is_reversed().x` is false), so callers gate this on `direction == 1`.
-    pub fn rtl_left_overflow(&self, id: LayoutNodeId) -> f32 {
-        self.tree
-            .layout(id)
-            .map(|l| self.grid.css((-l.scrollable_overflow_rect.left()).max(0.0)))
-            .unwrap_or(0.0)
+    /// Whether a box is scrolled from its right end. Never true for a box with `overflow: visible`.
+    pub(crate) fn starts_right(&self, id: LayoutNodeId) -> bool {
+        self.tree.layout(id).is_ok_and(|l| l.scrollable_overflow_rect.is_reversed().x)
+    }
+
+    /// How far the content of a box that is scrolled from its right end reaches past its left edge, in device pixels.
+    pub(crate) fn overflow_before(&self, id: LayoutNodeId) -> f64 {
+        self.tree.layout(id).map_or(0., |l| (-l.scrollable_overflow_rect.left()).max(0.).into())
     }
 
     pub fn scrollable_size(&self, id: LayoutNodeId) -> (f32, f32) {

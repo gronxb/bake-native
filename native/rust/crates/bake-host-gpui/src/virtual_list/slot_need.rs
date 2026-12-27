@@ -1,51 +1,39 @@
-//! Each row in view has a slot. A list that has too few asks JavaScript for more: it binds the slots that are not there
-//! yet to the rows that lack one.
-//!
-//! It asks when the rows that have a slot have their heights: before that nobody knows how many rows the view shows.
-//! So rows that turn out 0 high ask for nothing. The bound is the rows with a height, one row of each closed run, and the
-//! overscan.
+//! The rows of a desktop list that lack a slot. `bake_core::list_slot_need` says which slots the list asks for.
 
-use bake_core::style_keys::LIST_ASKS_FOR_ITEMS;
+use bake_core::list_slot_need::LaidOutRow;
 
 use super::{GpuiVirtualListState, SlotEvent};
 
-/// The next number has its own meaning.
-const MOST_SLOTS: usize = LIST_ASKS_FOR_ITEMS as usize - 1;
-
-/// What the list asked for.
-#[derive(Debug, Clone, Default)]
-pub(super) struct SlotAsk {
-    /// The number of slots.
-    slots: usize,
-    /// The new slots, and the row that JavaScript draws in each of them first.
-    rows: Vec<(usize, usize)>,
-}
-
 impl GpuiVirtualListState {
-    /// The binds that ask JavaScript for the slots that rows in view lack, the last slot first: it says how many there
-    /// have to be. One need is asked for once, however long the render takes.
+    /// The binds that ask JavaScript for the slots that rows in view lack.
     pub(crate) fn ask_for_slots(&mut self, viewport_len: f32) -> Vec<SlotEvent> {
         let slots = self.slot_to_row.len();
         if slots == 0 || self.item_count == 0 || viewport_len <= 0.0 {
             return Vec::new();
         }
-        let in_view = self.rows_without_slot(viewport_len, 0).count() + self.runs_without_slot.len();
-        if slots + in_view <= slots.max(self.slot_ask.slots) || !self.bound_rows_are_measured() {
-            return Vec::new();
-        }
-        let rows = self.rows_without_slot(viewport_len, self.overscan);
-        let runs = self.runs_without_slot.iter().map(|&row| row as usize);
-        let rows: Vec<_> = (slots..MOST_SLOTS).zip(rows.chain(runs)).collect();
-        self.slot_ask = SlotAsk { slots: slots + rows.len(), rows };
-        let ask = |&(slot_index, row_pos): &(usize, usize)| SlotEvent::Bind { slot_index, row_pos };
-        self.slot_ask.rows.iter().rev().map(ask).collect()
+        let mut need = std::mem::take(&mut self.slot_need);
+        let in_view = self.window(viewport_len, 0);
+        let (start, end) = self.window(viewport_len, self.overscan);
+        let rows = (start..end).filter(|&row| self.row_height(row) > 0.0).map(|row| LaidOutRow {
+            row: row as u32,
+            has_slot: self.row_to_slot.contains_key(&row),
+            beside: !(in_view.0..in_view.1).contains(&row),
+            ..LaidOutRow::default()
+        });
+        let runs = &self.runs_without_slot;
+        let asks = need.ask(rows, runs.iter().copied(), runs.len(), slots, || self.bound_rows_are_measured());
+        let bind = |&(slot, row): &(u32, u32)| SlotEvent::Bind { slot_index: slot as usize, row_pos: row as usize };
+        let events = asks.iter().map(bind).collect();
+        self.slot_need = need;
+        events
     }
 
     /// JavaScript made `pool_size` slots. Each new one shows the row that it was asked for.
     pub(super) fn add_slots(&mut self, pool_size: usize) -> Vec<SlotEvent> {
         self.slot_to_row.resize(pool_size, None);
         let mut events = Vec::new();
-        for (slot_index, row_pos) in std::mem::take(&mut self.slot_ask.rows) {
+        for (slot, row) in self.slot_need.named.drain(..).rev() {
+            let (slot_index, row_pos) = (slot as usize, row as usize);
             if slot_index < pool_size && row_pos < self.item_count && !self.row_to_slot.contains_key(&row_pos) {
                 self.slot_to_row[slot_index] = Some(row_pos);
                 self.row_to_slot.insert(row_pos, slot_index);
@@ -60,11 +48,6 @@ impl GpuiVirtualListState {
         let (start, end) = self.visible_range(viewport_len);
         let with_height = (start..end).filter(|&row| self.row_height(row) > 0.0).count();
         if with_height > self.slot_to_row.len() { self.window(viewport_len, 0) } else { (start, end) }
-    }
-
-    fn rows_without_slot(&self, viewport_len: f32, overscan: usize) -> impl Iterator<Item = usize> {
-        let (start, end) = self.window(viewport_len, overscan);
-        (start..end).filter(move |row| self.row_height(*row) > 0.0 && !self.row_to_slot.contains_key(row))
     }
 
     fn bound_rows_are_measured(&self) -> bool {

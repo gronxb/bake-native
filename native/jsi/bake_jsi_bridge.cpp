@@ -285,6 +285,29 @@ void noteKeyDown(void *core, const char *type, const bake_jsi_value *extra) {
   bake_jsi_core_note_key_down(core, shortcut ? 1 : 0);
 }
 
+// A host counts a sideways offset from the left. JavaScript gets `scrollLeft`, which counts from the start of the content.
+// `pageX` has the offset of the page in it, also when the pointer is over no node.
+void useScrollLeft(jsi::Runtime &rt, void *core, bake_node *node, const char *type, const bake_jsi_value *extra,
+                   const jsi::Value &made) {
+  if (!made.isObject()) return;
+  const bool scroll = std::strcmp(type, "scroll") == 0;
+  const char *key = scroll ? "x" : "pageX";
+  const bake_jsi_value *x = field(extra, key);
+  if (!x || x->kind != BAKE_JSI_NUMBER) return;
+  double client = 0;
+  if (!scroll) {
+    const bake_jsi_value *in_window = field(extra, "clientX");
+    if (!in_window || in_window->kind != BAKE_JSI_NUMBER) return;
+    client = in_window->number;
+  }
+  // The offset of this event, not the one that the core has: a host rounds the start of the content to its pixels.
+  const double offset = x->number - client;
+  bake_node *scroller = scroll ? node : bake_jsi_core_root(core);
+  const double left = bake_jsi_core_scroll_left(core, scroller, offset);
+  // The core counts in single precision. What starts at its left end keeps the number of the host.
+  if (left != static_cast<double>(static_cast<float>(offset))) made.getObject(rt).setProperty(rt, key, client + left);
+}
+
 } // namespace
 
 int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra) {
@@ -304,6 +327,7 @@ int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, 
   }
   jsi::Function fn = fnVal.getObject(rt_).getFunction(rt_);
   jsi::Value extraVal = detail::valueToJsi(rt_, extra);
+  if (starts_at_the_right_ && *starts_at_the_right_) useScrollLeft(rt_, doc_.ctx, node, type, extra, extraVal);
   jsi::Value res = fn.call(
       rt_,
       jsi::Value(node_event_key(node)),
