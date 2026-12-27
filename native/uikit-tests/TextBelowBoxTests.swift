@@ -331,6 +331,44 @@ final class TextBelowBoxTests: XCTestCase {
     }
   }
 
+  /// Each thing that the lines depend on: with another one the label counts again, and then not again.
+  func testEachInputOfTheLinesIsCountedAgain() throws {
+    let lines = BakeTextLines.shared
+    let changes: [(String, (BakeText) -> Void)] = [
+      ("text", { $0.rawText = "Big gap now or later or never" }),
+      ("font", { $0.font = .systemFont(ofSize: 24) }),
+      ("size", { $0.lastMeta?.font_size = 24 }),
+      ("family", { $0.customFontFamilyCSV = "Helvetica Neue" }),
+      ("weight", { $0.lastMeta?.weight = 700 }),
+      ("slant", { $0.lastMeta?.italic = 1 }),
+      ("synthesis", { $0.fontSynthesis = 0 }),
+      ("spacing", { $0.lastMeta?.letter_spacing = 2 }),
+      ("numerals", { $0.fontVariantNumeric = BakeFontVariantNumeric.tabularNums }),
+      ("direction", { $0.lastMeta?.direction = 1 }),
+      ("width", { $0.bounds.size.width = 90 }),
+      ("scale", { $0.contentScaleFactor = $0.contentScaleFactor == 2 ? 3 : 2 }),
+      ("limit", { $0.lastMaxLines = 2 }),
+      ("fonts of the app", { _ in lines.clear() }),
+    ]
+    for (name, change) in changes {
+      let label = BakeText(frame: CGRect(x: 0, y: 0, width: 120, height: 14))
+      var meta = bake_text_meta()
+      (meta.argb, meta.font_size, meta.line_height, meta.weight) = (0xFF00_0000, 29.12, 14, 600)
+      label.applyText("Big gap now Big gap now", meta: meta)
+      label.runsOutBelow = true
+      let counted = { () -> Int in
+        let before = lines.countedTexts
+        _ = label.computeTextOverflowPadding()
+        return lines.countedTexts - before
+      }
+      _ = counted()
+      XCTAssertEqual(counted(), 0, "SETUP: \(name)")
+      change(label)
+      XCTAssertEqual(counted(), 1, name)
+      XCTAssertEqual(counted(), 0, "once, \(name)")
+    }
+  }
+
   /// A padding below the text shows lines too, so only what is lower than it needs room.
   func testTheRoomBeginsBelowThePadding() throws {
     try withText(terms, css: "box-sizing: border-box; height: 60px; padding-top: 10px; padding-bottom: 30px;") { label in
