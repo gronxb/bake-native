@@ -7,6 +7,16 @@ export interface NativeCall {
   module: string | null;
   /** The member it names; null when the bundle does not say which one. */
   member?: string | null;
+  /** The bundle does not name the module either: this is one of all that it can be. */
+  open?: boolean;
+  file?: string;
+  line?: number;
+}
+
+/** A view that the app shows. The place is where it does. */
+export interface ShownView {
+  label: string;
+  permissions: readonly string[];
   file?: string;
   line?: number;
 }
@@ -16,32 +26,38 @@ export type CalledSpec = { permissions?: readonly string[]; members: readonly Me
 
 interface CalledPermissions {
   /**
-   * By permission, the first call that surely needs it, because of the member it names or because the whole module
-   * needs it: `src/App.tsx:4 calls native.Audio.startRecording`.
+   * By permission, the first use that surely needs it: a view on screen, a call that names a member with it, or a call
+   * of a module that needs it for every member. `src/App.tsx:4 calls native.Audio.startRecording`.
    */
   clear: Map<string, string>;
   /** By permission, the first call that does not say which member it means, but can reach one with it. */
   unclear: Map<string, string>;
 }
 
-function calledPermissions(calls: readonly NativeCall[], specs: ReadonlyMap<string, CalledSpec>): CalledPermissions {
+function calledPermissions(
+  calls: readonly NativeCall[],
+  specs: ReadonlyMap<string, CalledSpec>,
+  views: readonly ShownView[],
+): CalledPermissions {
   const clear = new Map<string, string>();
   const unclear = new Map<string, string>();
-  for (const call of calls) {
-    const spec = call.module === null ? undefined : specs.get(call.module);
+  const add = (found: Map<string, string>, permissions: readonly string[] = [], text: string) => {
+    for (const permission of permissions) if (!found.has(permission)) found.set(permission, text);
+  };
+  for (const { label, permissions, file, line } of views)
+    add(clear, permissions, `${file ? `${file}:${line}` : 'the app'} shows ${label}`);
+  for (const { module, member: called, open, file, line } of calls) {
+    const spec = module === null ? undefined : specs.get(module);
     if (!spec) continue;
-    const place = `${call.file}:${call.line}`;
-    const add = (found: Map<string, string>, permissions: readonly string[] = [], text: string) => {
-      for (const permission of permissions) if (!found.has(permission)) found.set(permission, `${place} ${text}`);
-    };
-    const module = `native.${call.module}`;
+    const name = `native.${module}`;
+    const place = `${file}:${line}`;
+    const guess = `${place} does not name the native ${open ? 'module' : 'member'} it calls, so it can be ${name}`;
     // Every member needs the permissions of the module, so it does not matter which one the call means.
-    add(clear, spec.permissions, `calls ${call.member ? `${module}.${call.member}` : module}`);
+    if (open) add(unclear, spec.permissions, guess);
+    else add(clear, spec.permissions, `${place} calls ${called ? `${name}.${called}` : name}`);
     for (const member of spec.members) {
-      const name = `${module}.${member.name}`;
-      if (!call.member)
-        add(unclear, member.permissions, `does not name the native member it calls, so it can be ${name}`);
-      else if (member.name === call.member) add(clear, member.permissions, `calls ${name}`);
+      if (!called) add(unclear, member.permissions, `${guess}.${member.name}`);
+      else if (member.name === called) add(clear, member.permissions, `${place} calls ${name}.${called}`);
     }
   }
   for (const permission of clear.keys()) unclear.delete(permission);
@@ -58,8 +74,9 @@ export interface PermissionFindings {
 }
 
 /**
- * A call that names its member needs the permission: without it the build stops. A call that does not name it stops
- * the build only for a permission of the whole module, because it can be any member. The app then gets what it gets for an unused part (installed-permissions.ts).
+ * A view on screen and a call that names its member need the permission: without it the build stops. A call that names
+ * only the module stops the build for a permission of the whole module. Any other call can mean a part that needs
+ * nothing, so it stops nothing: the app gets what it gets for an unused part (installed-permissions.ts).
  */
 export function permissionFindings(
   target: string,
@@ -72,16 +89,16 @@ export function permissionFindings(
   }: {
     calls: readonly NativeCall[];
     specs: ReadonlyMap<string, CalledSpec>;
-    /** Permissions of the views on screen. */
-    views: readonly string[];
+    /** The views on screen, of the app and of the registry. */
+    views: readonly ShownView[];
     /** The native parts in the binary, in use or not. */
     parts: readonly InstalledNativePart[];
     config?: ResolvedPermissions;
   },
 ): PermissionFindings {
-  const called = calledPermissions(calls, specs);
-  const required = [...new Set([...called.clear.keys(), ...views])].sort();
-  const unclear = [...called.unclear.keys()].filter((p) => !views.includes(p)).sort();
+  const called = calledPermissions(calls, specs, views);
+  const required = [...called.clear.keys()].sort();
+  const unclear = [...called.unclear.keys()].sort();
   const found = { required, unclear, errors: [], warnings: [] };
   if (target !== 'ios' && target !== 'android') return found;
   const line = (permission: string) => `\`permissions: { ${permission}: 'Explain why the app needs ${permission}.' }\``;
@@ -93,7 +110,7 @@ export function permissionFindings(
       message:
         call && refused
           ? `${call}, which needs the permission "${permission}", but bake.config.ts sets \`${permission}: false\`. ` +
-            `Replace \`false\` with the reason, as in ${line(permission)}, or remove the call.`
+            `Replace \`false\` with the reason, as in ${line(permission)}, or remove it from the code.`
           : `permission "${permission}" is required by the ${target} bundle, but bake.config.ts does not declare it. ` +
             `Add ${line(permission)} to bake.config.ts (or inside targets for ${target}).`,
     };

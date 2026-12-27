@@ -108,7 +108,13 @@ Keep the shipped package for [update compatibility checks](/docs/guides/updates)
 ## Register native modules in the host [#register-modules]
 
 If the feature has its own modules in `native/<name>`, the host team compiles each one together with its [generated contract](/docs/reference/native-module-specs#generate-a-contract).
-Only `bake package ios` can compile Swift modules in: name their folder as `modules` in `bakenative.package`.
+Only `bake package ios` can compile Swift modules in. Put their iOS code in a folder of its own and name it as `modules`:
+
+```json title="package.json"
+"bakenative": {
+  "package": { "modules": "native/ios" }
+}
+```
 
 In both cases the host registers every module in `configure`, which runs before the bundle loads:
 
@@ -125,17 +131,18 @@ CheckoutView(configure: { root in
 <Tab value="Android">
 
 ```kotlin
-root = Checkout.mount(container) { view ->
+root = Checkout.createView(this, false, null, null, null) { view -> // [!code ++]
     view.registerModule(GreeterModule()) // [!code ++]
-}
+} // [!code ++]
+setContentView(root)
 ```
-
-Here `container` is a `ViewGroup` in your layout. `mount` replaces `createView`.
 
 </Tab>
 </Tabs>
 
-Register every module before you ship the host, because an update cannot add it.
+No package holds the views you add with `bake add` or `bake view new`. The host [registers each view](/docs/reference/native-module-specs#host-registration) too.
+
+Register every module and view before you ship the host, because an update cannot add it.
 For an `ios` or `android` package, `bake release check` counts these modules as present. It can pass although the host has no such module.
 
 From the next release, the command warns and names the modules it does not include. Version 0.13.0 leaves them out without a message.

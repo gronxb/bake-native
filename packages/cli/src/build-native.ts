@@ -181,6 +181,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     support,
     calls,
     linkedViews,
+    shownViews,
     views,
     viewTags,
     nativeDeps,
@@ -253,16 +254,22 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     required: moduleRequirements.nativeModules.filter((name) => specs.has(name)),
     optional: moduleRequirements.optionalNativeModules.filter((name) => specs.has(name)),
   };
+  const registryViews = viewModulePermissions(opts.root, target);
   // The permissions of rendered native views and called module members (@permission), and of installed ones.
   const permissions = permissionFindings(target, {
     calls: activeCalls,
     specs,
-    views: linkedViews.filter((v) => views.includes(v.name)).flatMap((v) => v.permissions),
+    views: [
+      ...linkedViews
+        .filter((v) => views.includes(v.name))
+        .map((v) => ({ label: `the view ${v.name}`, permissions: v.permissions })),
+      ...registryViews.filter((v) => shownViews.has(v.name)).map((v) => ({ ...v, ...shownViews.get(v.name) })),
+    ],
     parts: [
       ...ownModules
         .filter((m: any) => m.platforms.includes(target) && specs.has(m.module))
         .map((m: any) => ({ label: `native.${m.module}`, permissions: specPermissions(specs.get(m.module)!) })),
-      ...viewModulePermissions(opts.root, target),
+      ...registryViews,
       ...linkedViews.map((v) => ({ label: `the view ${v.name}`, permissions: v.permissions })),
     ],
     config: opts.permissions,
