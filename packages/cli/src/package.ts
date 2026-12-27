@@ -199,7 +199,12 @@ export function packageManifest(
     registryViews = [],
   }: { linkedViews?: Readonly<Record<string, string>>; registryViews?: readonly string[] } = {},
 ) {
-  const perms = [...new Set([...declaredPermissions(config?.target, config?.permissions), ...(bundleManifest.requires?.permissions ?? [])])].sort();
+  const perms = [
+    ...new Set([
+      ...declaredPermissions(config?.target, config?.permissions),
+      ...(bundleManifest.requires?.permissions ?? []),
+    ]),
+  ].sort();
   return {
     format: 2,
     name: pkg.name,
@@ -216,7 +221,9 @@ export function packageManifest(
       modules: [...FIRST_PARTY_MODULES],
       // The native views the binary has (name -> spec signature), rendered by its bundle or not.
       views: Object.fromEntries(
-        Object.entries({ ...linkedViews, ...bundleManifest.requires?.views }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        Object.entries({ ...linkedViews, ...bundleManifest.requires?.views }).sort(([a], [b]) =>
+          a < b ? -1 : a > b ? 1 : 0,
+        ),
       ),
       // The views of `native/<name>`, for `bake release check` alone: they have no signature.
       registryViews,

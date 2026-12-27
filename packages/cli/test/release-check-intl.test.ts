@@ -41,12 +41,15 @@ describe.each(['ios', 'mac', 'windows', 'android'])('an update for %s', (target)
   });
 
   // The binary's installer compares version and languages before it looks for the API, so a `typeof` check throws too.
-  test.each([['PluralRules'], ['ListFormat']])('is refused for a language or a version when it only asks for %s', (api) => {
-    const asks = { ...shipped, apis: [api], uses: [] };
-    expect(reasons({ ...asks, locales: ['ko', 'fr'] }, shipped)).toEqual([expect.stringContaining('fr')]);
-    expect(reasons({ ...asks, version: '9' }, shipped)).toEqual([expect.stringContaining('9')]);
-    expect(reasons(asks, shipped)).toEqual([]);
-  });
+  test.each([['PluralRules'], ['ListFormat']])(
+    'is refused for a language or a version when it only asks for %s',
+    (api) => {
+      const asks = { ...shipped, apis: [api], uses: [] };
+      expect(reasons({ ...asks, locales: ['ko', 'fr'] }, shipped)).toEqual([expect.stringContaining('fr')]);
+      expect(reasons({ ...asks, version: '9' }, shipped)).toEqual([expect.stringContaining('9')]);
+      expect(reasons(asks, shipped)).toEqual([]);
+    },
+  );
 
   test('runs with a new language when it calls no API and the binary has no library to ask', () => {
     expect(reasons({ ...shipped, locales: ['ko', 'fr'], uses: [] })).toEqual([]);

@@ -57,10 +57,7 @@ test('each error shows the whole list of the app, with the names it has and ever
   const messages = (named: string[]) => intlLint(chunks, 'ios', named).map((e) => e.message);
   const [segmenter, list, unknown] = messages(['PluralRules']);
   for (const message of [segmenter, list])
-    assert.match(
-      message,
-      /Change `intl` in bake\.config\.ts to `intl: \['PluralRules', 'ListFormat', 'Segmenter'\]`/,
-    );
+    assert.match(message, /Change `intl` in bake\.config\.ts to `intl: \['PluralRules', 'ListFormat', 'Segmenter'\]`/);
   assert.doesNotMatch(unknown, /bake\.config/);
   assert.match(messages([])[0], /Add `intl: \['ListFormat', 'Segmenter'\]` beside `locales`/);
 });
