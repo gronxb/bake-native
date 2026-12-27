@@ -66,7 +66,8 @@ final class PlaceholderDrawProbeTests: XCTestCase {
           let drawn = Probe(frame: frame)
           drawn.place = place
           prepare(drawn, size)
-          print("PROBE   \(name): \(try picture(drawn) == own ? "SAME" : "other") picture, calls \(drawn.calls.count)")
+          let same = try picture(drawn) == own
+          print("PROBE   \(name): \(same ? "SAME" : "other") picture, calls \(drawn.calls.count)")
         }
       }
     }
