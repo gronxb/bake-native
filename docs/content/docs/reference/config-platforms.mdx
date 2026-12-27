@@ -79,6 +79,8 @@ export default defineConfig({
 `usesPermissions` adds Android permission names. Each `usesFeatures` entry names hardware, optional by default.
 Set `required: true` only if the app cannot run without it.
 
+Haptics need `android.permission.VIBRATE`. Add it here in version 0.13.0. From the next release, every app has it.
+
 Rebuild with `npx bake run android` on API 31 or newer. Check the merged manifest for `NFC` and an optional camera.
 To access the camera, also declare `permissions.camera` below.
 
@@ -98,7 +100,9 @@ export default defineConfig({
 });
 ```
 
-Declare the permissions of every native module and view you add, called or not. An over-the-air update can call them later, but it cannot add a permission. A reason string supplies the iOS usage description and selects the default Android permissions.
+From the next release, every native module and view you add is in the app, called or not. Declare the permissions of all of them: an over-the-air update can call them later, but it cannot add a permission. Version 0.13.0 has only the ones your code uses.
+
+A reason string supplies the iOS usage description and selects the default Android permissions.
 
 | Setting | Effect |
 | --- | --- |
@@ -126,9 +130,11 @@ Android names below omit the `android.permission.` prefix. Use the full name in 
 
 ### Check the prompt
 
-Request access at runtime where required. On iOS, a missing reason for an installed module is the build error `permission-missing`. On Android it is a warning, and an error when the app calls the module.
+Request access at runtime where required. A missing declaration for a module your code calls is the build error `permission-missing`.
 
-Set a permission to `false` when an installed module has it and your app will never ask, for example `microphone: false` for playback only.
+From the next release, iOS builds also stop for an installed module that your code does not call. Android builds warn. Version 0.13.0 does not check such a module.
+
+If your app will never ask, set the permission to `false`, for example `microphone: false` for playback only.
 
 For example, [add a scanner](/docs/modules/views#camera-view) with `requestPermission={true}` and rebuild.
 On an iPhone that hasn't granted or denied access, open the scanner and look for **Scan a receipt.** in the prompt.
