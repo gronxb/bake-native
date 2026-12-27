@@ -8,7 +8,7 @@
 
 use super::bridge::AndroidViewId;
 use bake_host::{
-    ControlPatch, CustomPayload, HostNodeKind, ListConfig, NodeId, ResolvedA11y, ResolvedImage,
+    ControlPatch, CustomPayload, FocusChange, HostNodeKind, ListConfig, NodeId, ResolvedA11y, ResolvedImage,
     ResolvedTextRuns, ResolvedVisual, StickyConstraint, Transform2D,
 };
 
