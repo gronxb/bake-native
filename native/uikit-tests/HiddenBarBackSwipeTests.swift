@@ -371,6 +371,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
 
   /// A page that is off the screen can still be on top, as under a full-screen modal. It hears nothing when it goes then.
   /// The test runner has no scene, so UIKit never ends a presentation there. The host shows another screen instead.
+  /// This is about the delegate only: the test shows the bar itself, so it says nothing about who gives the bar back.
   func testTheHostReplacesACoveredPage() throws {
     for place in [Place.hiddenByTheHost, .hiddenHeader] {
       let stage = Stage(place)

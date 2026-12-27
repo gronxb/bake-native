@@ -538,13 +538,23 @@ final class EmptyStackBarTests: XCTestCase {
   /// A page of the host, which can set the bar itself when it comes.
   private final class HostPage: UIViewController {
     var tint: UIColor?
-    var showsBar = false
+    var hidesBar: Bool?
+    var largeTitles: Bool?
 
     override func viewWillAppear(_ animated: Bool) {
       super.viewWillAppear(animated)
-      if let tint { navigationController?.navigationBar.tintColor = tint }
-      if showsBar { navigationController?.setNavigationBarHidden(false, animated: animated) }
+      guard let nav = navigationController else { return }
+      if let tint { nav.navigationBar.tintColor = tint }
+      if let hidesBar { nav.setNavigationBarHidden(hidesBar, animated: animated) }
+      if let largeTitles { nav.navigationBar.prefersLargeTitles = largeTitles }
     }
+  }
+
+  @MainActor
+  private func look(of nav: UINavigationController) throws -> String {
+    let bar = nav.navigationBar, own = nav.topViewController?.navigationItem.standardAppearance?.backgroundColor
+    return try "hidden \(nav.isNavigationBarHidden), large titles \(bar.prefersLargeTitles), tint \(rgba(bar.tintColor)), "
+      + "page's own color \(own.map { try rgba($0) } ?? [])"
   }
 
   /// `first` and the root's screen lie under our page: "day red", or "day hidden" on a host that shows its bar.
@@ -592,7 +602,7 @@ final class EmptyStackBarTests: XCTestCase {
         defer { screen.end() }
         let page = HostPage()
         page.tint = sets == "a tint" ? .blue : nil
-        page.showsBar = sets == "the bar"
+        page.hidesBar = sets == "the bar" ? false : nil
         let list = [first, screen.owner, page]
         nav.setViewControllers(list, animated: true)
         screen.settle(pages: 3) { nav.viewControllers == list }
@@ -622,6 +632,61 @@ final class EmptyStackBarTests: XCTestCase {
         if when == "under the host's page" { screen.back(to: 3) }
       }
     }
+  }
+
+  /// Two pages of the host lie over ours. When ours goes then, the bar belongs to the upper one, whatever it set.
+  @MainActor
+  func testAPageUnderPagesOfTheHostChangesNoBarWhenItGoes() throws {
+    for animated in [true, false] {
+      for sets in ["a hidden bar", "large titles"] {
+        let what = "\(sets), animated \(animated)", hides = sets == "a hidden bar"
+        let (screen, nav, first, _) = try pageOverTheRoot(what, hostBarHidden: !hides)
+        defer { screen.end() }
+        let lower = HostPage(), upper = HostPage()
+        // Each value differs from the one of our page first, and is the same again at the end.
+        if hides { (lower.hidesBar, upper.hidesBar) = (false, true) } else { (lower.largeTitles, upper.largeTitles) = (false, true) }
+        let own = UINavigationBarAppearance()
+        own.backgroundColor = .blue
+        upper.navigationItem.standardAppearance = own
+        nav.pushViewController(lower, animated: animated)
+        screen.settle(pages: 4)
+        nav.pushViewController(upper, animated: animated)
+        screen.settle(pages: 5)
+        _ = screen.rest()
+        let before = try look(of: nav)
+        XCTAssertEqual(hides ? nav.isNavigationBarHidden : nav.navigationBar.prefersLargeTitles, true, "SETUP: \(what)")
+        nav.setViewControllers([first, screen.owner, lower, upper], animated: animated)
+        screen.settle(pages: 4)
+        _ = screen.rest()
+        XCTAssertEqual(nav.viewControllers, [first, screen.owner, lower, upper], "SETUP: \(what)")
+        XCTAssertEqual(try look(of: nav), before, "\(what): our page changed the bar of the host's page")
+      }
+    }
+  }
+
+  /// Two ways to the same list: a page of the host over the root, or in the place of ours over the root.
+  @MainActor
+  func testAHostPageInThePlaceOfOursHasTheSameBarAsOneOverTheRoot() throws {
+    var looks: [String] = []
+    for replaces in [false, true] {
+      let screen = Screen(stack: false, frame: nil, hostBarHidden: true)
+      defer { screen.end() }
+      let nav = try XCTUnwrap(screen.nav)
+      nav.navigationBar.tintColor = .green
+      let first = UIViewController(), page = HostPage()
+      nav.setViewControllers([first, screen.owner], animated: false)
+      screen.settle(pages: 2)
+      screen.send("header", "root red", pages: 2)
+      screen.settle(pages: 2) { nav.navigationBar.prefersLargeTitles }
+      if replaces { screen.send("open", "day light", pages: 3) }
+      let list = [first, screen.owner, page]
+      if replaces { nav.setViewControllers(list, animated: true) } else { nav.pushViewController(page, animated: true) }
+      screen.settle(pages: 3) { nav.viewControllers == list }
+      XCTAssertEqual(nav.viewControllers, list, "SETUP: replaces \(replaces)")
+      looks.append(try look(of: nav))
+    }
+    XCTAssertTrue(looks[0].hasPrefix("hidden false, large titles true, tint [255, 0, 0, 255]"), "over the root: \(looks[0])")
+    XCTAssertEqual(looks[1], looks[0], "in the place of ours")
   }
 
   /// White buttons of a dark root belong to the root's page: not to a light page over it, and not to the host's page
