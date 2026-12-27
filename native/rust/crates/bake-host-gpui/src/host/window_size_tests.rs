@@ -238,6 +238,39 @@ fn a_resize_listener_that_commits_finds_an_open_modal_with_its_new_size() {
     assert_eq!(host.doc.layout_runs, layouts);
 }
 
+/// A panel that gets narrower for the new size and opens a modal when it is told its new width.
+#[test]
+fn a_modal_that_the_second_onlayout_opens_is_drawn_in_the_same_frame() {
+    let mut host = page(true, false);
+    let js = format!(
+        "var calls = 0, armed = false;
+        __bn.handlers(page, {HANDLER_LAYOUT});
+        __bn.commit();
+        __bnDispatch = function (key, type) {{
+            if (type !== 'layout' || key !== 0 || !armed) return 0;
+            console.log('call');
+            calls++;
+            if (calls === 1) __bn.attr(page, 'style', 'width: 300px');
+            if (calls === 2) __bn.showModal(modal);
+            return 1;
+        }};"
+    );
+    host.runtime.as_ref().unwrap().eval_bundle(js.as_bytes(), "listener.js").unwrap();
+    frame(&mut host, ASKED + TITLEBAR_HEIGHT, true);
+    host.runtime.as_ref().unwrap().eval_bundle(b"armed = true;", "arm.js").unwrap();
+    let events = resizes(&host);
+    assert!(before_paint(&mut host, 674., true));
+    assert_eq!(host.logs().iter().filter(|(_, line)| line == "call").count(), 2);
+    assert!(host.separate_modal_layer());
+    assert_eq!(host.doc.modal_viewport(), Some((W, 674.)));
+    host.build_modal_scene(W, 674.);
+    paint(&mut host, 674., true);
+    // The next frame has it in the tree at its place, and changes nothing else.
+    assert!(before_paint(&mut host, 674., true));
+    assert_eq!(end_of(&host, "confirm", true), (674., false));
+    assert_eq!(resizes(&host), events + 1);
+}
+
 /// It opens or closes the modal and changes its own box each time it is told.
 #[test]
 fn a_listener_that_never_settles_ends_with_the_layer_of_the_modals_that_are_open() {

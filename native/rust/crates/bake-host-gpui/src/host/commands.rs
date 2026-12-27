@@ -68,8 +68,10 @@ impl BakeDesktopHost {
 
     /// Give the page and an open modal the size of the window, before anything reads the layout for
     /// this frame: the accessibility tree is built before the elements are painted, and a page that
-    /// stays still gets no later frame. Commits once if a size or the modal layer changed, else not at
-    /// all. Returns whether a modal overlay is open at the end.
+    /// stays still gets no later frame. Commits if a size or the modal layer changed, else not at all,
+    /// and a second time if the app's answer to the first one opened or closed a modal or changed a box
+    /// that it observes. Painting tells the app of what the second one changed. Returns whether a modal
+    /// overlay is open at the end.
     pub(crate) fn sync_window_size(&mut self, win_w: f32, win_h: f32, scale: f32, show_titlebar: bool) -> bool {
         // The modal first: a `resize` listener that commits sees both new sizes.
         let mut changed = self.sync_modal_layer(win_w, win_h, show_titlebar);
@@ -83,7 +85,9 @@ impl BakeDesktopHost {
                 break;
             }
             self.commit_current();
-            changed = self.sync_modal_layer(win_w, win_h, show_titlebar);
+            // A box that `onLayout` changed is told in the next commit, which may open a modal too. That
+            // commit is due in this frame anyway: painting comes too late for the element of the modal.
+            changed = self.sync_modal_layer(win_w, win_h, show_titlebar) || self.doc.has_layout_report();
         }
         self.doc.has_modal()
     }
