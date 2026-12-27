@@ -684,6 +684,8 @@ fn try_all(first: u64, count: u64, history: impl Fn(u64) -> Vec<Step> + Sync) ->
         all.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
     });
     results.sort_by_key(|(seed, _)| *seed);
+    assert!(results.iter().map(|(seed, _)| *seed).eq(first..first + count), "a seed was left out");
+    println!("{count} histories ran, seeds {first} to {}", first + count - 1);
     for (seed, result) in results {
         match result {
             Ok(one) => one.into_iter().for_each(|(name, (alone, changed))| {
@@ -711,7 +713,7 @@ fn try_all(first: u64, count: u64, history: impl Fn(u64) -> Vec<Step> + Sync) ->
 fn asked() -> (u64, u64) {
     let given = std::env::var("RANDOM_SCREENS").ok();
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
-    if let [first, count] = numbers[..] { (first, count) } else { (1, 60) }
+    if let [first, count] = numbers[..] { (first, count) } else { (1, 1000) }
 }
 
 #[test]
