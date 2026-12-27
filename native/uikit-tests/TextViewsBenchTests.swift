@@ -9,6 +9,16 @@ import XCTest
 /// Run only: how long 300 texts take to mount and draw, how many views they have, and how much memory those take. The
 /// arms of a row run in turns in one process, and the first one runs twice, so its two numbers say how much is noise.
 /// Nothing here judges a time.
+///
+/// How to read the numbers, written before any of them existed. "Ratio" is the median ratio to the first arm.
+/// 1. Noise first: the ratio of the repeated first arm is between 0.99 and 1.01. Outside of that the row has no result,
+///    whatever its other arms say. It runs again with 120 rounds, and then with 240. After that a device decides.
+/// 2. FAMILY: the ratio of "own-family". FIXED: the ratio of "clipped" at the base divided by the one at the change, each
+///    from its own run, and rule 1 holds for both runs.
+/// 3. Up to 1.02 is within the limit of 3 %, and from 1.04 on it is above. Between them a device decides.
+/// 4. Memory has a clear step when "own-family" differs from "app-font" by more than five times what "app-font-again"
+///    does, and by more than 5 %.
+/// 5. All raw times are kept, no round is left out, and a row that has a result does not run again for a better one.
 @MainActor
 final class TextViewsBenchTests: XCTestCase {
   private let texts = 300
