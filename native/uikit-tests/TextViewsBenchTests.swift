@@ -13,8 +13,8 @@ import XCTest
 /// How to read the numbers, written before any of them existed. "Ratio" is the median ratio to the first arm.
 /// 1. Noise first: the ratio of the repeated first arm is between 0.99 and 1.01. Outside of that the row has no result,
 ///    whatever its other arms say. It runs again with 120 rounds, and then with 240. After that a device decides.
-/// 2. FAMILY: the ratio of "own-family". FIXED: the ratio of "clipped" at the base divided by the one at the change, each
-///    from its own run, and rule 1 holds for both runs.
+/// 2. FAMILY: the ratio of "own-family". FIXED and LOW: the ratio of "clipped" at the base divided by the one at the
+///    change, each from its own run, and rule 1 holds for both runs.
 /// 3. Up to 1.02 is within the limit of 3 %, and from 1.04 on it is above. Between them a device decides.
 /// 4. Memory has a clear step when "own-family" differs from "app-font" by more than five times what "app-font-again"
 ///    does, and by more than 5 %.
@@ -67,6 +67,19 @@ final class TextViewsBenchTests: XCTestCase {
       Arm(name: "visible", css: box, secondViews: 0, text: text),
       Arm(name: "clipped", css: box + "overflow: hidden;", secondViews: 0, text: text),
       Arm(name: "visible-again", css: box, secondViews: 0, text: text),
+    ])
+  }
+
+  /// Texts of several lines whose letters are higher than the line, in boxes as high as their lines. They have a second
+  /// view in both builds. One that counts the lines of such a text breaks it once more. The clipped arm has no second
+  /// view, so only its ratio in one build against the other says something.
+  func testWrappedTextsWithLowLines() throws {
+    let text = { (index: Int) in "Row \(index) was paid on Friday, 12 December, and the rest follows in January" }
+    let box = "font-family: system-ui; font-size: 16px; line-height: 12px; width: 200px;"
+    try run("LOW", [
+      Arm(name: "visible", css: box, secondViews: texts, text: text),
+      Arm(name: "clipped", css: box + "overflow: hidden;", secondViews: 0, text: text),
+      Arm(name: "visible-again", css: box, secondViews: texts, text: text),
     ])
   }
 
