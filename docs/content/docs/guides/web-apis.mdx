@@ -143,7 +143,7 @@ export default defineConfig({
 
 You write the list, because an update cannot bring a native part. A build that finds an API missing from it stops and shows the complete list for that target. Build every native target and name them all.
 
-One list serves all native targets, but some cannot hold the APIs:
+One list serves all native targets, but some cannot hold them:
 
 | Where | With `intl` |
 |---|---|
@@ -165,14 +165,14 @@ export function plural(count: number) {
 
 With a `typeof` check, the build goes on without the API. With `try` and `catch`, it stops.
 
-The code stays on its fallback until `intl` names the API and you ship a new binary. Do not ask with `'PluralRules' in Intl`: it can be `true` for an API that the binary lacks.
+The code stays on its fallback until `intl` names the API and you ship a new binary. Do not ask with `'PluralRules' in Intl`: it can be `true` for a missing API.
 
 <Accordions type="single">
 <Accordion title="Android feature packages with these APIs">
 
 From the next release, and once the FormatJS packages are published, [`bake package android`](/docs/guides/binary-distribution) puts the APIs into the AAR. The host app builds nothing.
 
-- The build then needs a compiler: `sdkmanager "ndk;28.2.13676358"`.
+- The build needs a compiler: `sdkmanager "ndk;28.2.13676358"`.
 - Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). On an x86_64 emulator, the APIs are `undefined`.
 - Build an [update](/docs/guides/updates) with the same command and `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` has `bakenative.package`.
 
