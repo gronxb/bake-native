@@ -23,6 +23,8 @@ struct Case {
 
 const CASES: &[Case] = &[
     Case { name: "one word", style: BOX, text: LONG, lines: &[(LONG, 0.)], scrolls: (78., 12.) },
+    // The digits alone would fit, but the minus stays with them.
+    Case { name: "a number with a minus", style: BOX, text: "-123456", lines: &[("-123456", 0.)], scrolls: (42., 12.) },
     Case {
         name: "the second word is too wide", style: BOX, text: "a extraordinary",
         lines: &[("a", 0.), (LONG, 0.)], scrolls: (78., 24.),
@@ -66,6 +68,7 @@ const CASES: &[Case] = &[
 /// These stay with the host: the core sends no pieces. Chromium draws them as the host does.
 const BY_HOST: &[(&str, &str, &str)] = &[
     ("each word fits", BOX, "Mina Kim"),
+    ("a line may break after the dash", BOX, "abcde–fghij"),
     ("exactly as wide as its word", "width: 78px; height: 12px", LONG),
     ("the word may break", "width: 40px; height: 12px; overflow-wrap: anywhere", LONG),
     ("each character may break", "width: 40px; height: 12px; word-break: break-all", LONG),
@@ -182,7 +185,7 @@ fn a_tab_keeps_its_size_when_the_core_breaks_the_lines() {
     }
 }
 
-/// The control: it is green before the repair too.
+/// The control: no word is wider than its box, so the core sends no pieces.
 #[test]
 fn a_text_whose_words_fit_or_may_break_stays_with_the_host() {
     for (name, style, text) in BY_HOST {

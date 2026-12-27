@@ -61,6 +61,8 @@ mod switch_size;
 pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
+#[cfg(test)]
+mod break_rules_tests;
 mod text_measure;
 mod text_sign;
 mod measurement;

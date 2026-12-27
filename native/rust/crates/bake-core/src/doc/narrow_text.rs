@@ -339,6 +339,9 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 #[cfg(test)]
+mod widest_word_tests;
+
+#[cfg(test)]
 mod tests {
     use super::{CharWidth, growth, is_narrow, largest_answer, uncut};
 

@@ -3,11 +3,13 @@
 //
 // Each text stands in a box without width, so each of its break opportunities is a new line. The page is measured without a
 // language and with "ko" and "ja": the script stops if they differ.
+// It does so for each `word-break`. A place that `tests/breaks.rs` leaves out for `break-all` is named there.
 // - `single`: for each mark, one digit for each two letters around it. 1: a break before the mark. 2: after it. 3: both.
 // - `pairs`: for each mark, one digit for each mark after it, both between two "가". 1, 2, 4: before, between, after.
 // - `groups`: one character of each list after the other, the last list first in the order of the digits. The parts of a
-//   Hangul syllable, marks that belong to the character before them, and hyphens at the start of a word.
-// - `texts`: the UTF-16 offsets where a line starts.
+//   Hangul syllable, marks that belong to the character before them, hyphens at the start of a word, and spaces that are
+//   no " ".
+// - `breaks` of the `texts`: the UTF-16 offsets where a line starts.
 import { createRequire } from 'node:module';
 const { chromium } = createRequire(new URL('../../../../../tests/e2e/package.json', import.meta.url))('playwright');
 
@@ -15,7 +17,7 @@ const letters = ['가', '漢', 'か', 'a', '1', '😀'];
 const marks = [
   ...'()[]{}「」『』【】〈〉《》（）［］｛｝〔〕〖〗“”‘’«»"\'',
   ...',.!?:;、。，．！？：；・…‥/-\u2010–—〜~',
-  ...'%％℃°¢‰₩$＄￦¥€£₫+',
+  ...'%％℃°¢‰₩$＄￦¥€£₫+\u2212±',
   ...'々ヽゝ〃ーっ&·＋×→※①㎡',
   ...'\u2060\uFEFF\u00A0\u202F\u2011',
 ];
@@ -74,7 +76,9 @@ const groups = [
   // At the start of a word a hyphen stays with the letter after it.
   [hyphens, [...'aé1가(']],
   [[...'a가(\u00A0'], hyphens, [...'aé1가(']],
+  [[...'가a)'], [...'\u1680\u2002\u2003\u2007\u2008\u2009\u200A\u2028\u2029\u205F\u3000'], [...'가a(%']],
 ];
+const modes = ['normal', 'keep-all', 'break-all'];
 const around = marks.flatMap((mark) => letters.flatMap((left) => letters.map((right) => left + mark + right)));
 const between = marks.flatMap((first) => marks.map((second) => `가${first}${second}가`));
 const product = (lists) =>
@@ -85,11 +89,11 @@ const all = [...around, ...between, ...grouped.flat(), ...texts];
 const browser = await chromium.launch();
 try {
   const page = await browser.newPage();
-  const measure = (lang) =>
+  const measure = (mode, lang) =>
     page.evaluate(
-      ([all, lang]) => {
+      ([all, mode, lang]) => {
         document.documentElement.lang = lang;
-        document.body.style.cssText = 'margin: 0; font: 16px/20px sans-serif';
+        document.body.style.cssText = 'margin: 0; font: 16px/20px sans-serif; word-break: ' + mode;
         const boxes = all.map((text) => {
           const box = document.createElement('div');
           box.style.cssText = 'width: 0; height: 600px';
@@ -119,48 +123,61 @@ try {
           return starts;
         });
       },
-      [all, lang],
+      [all, mode, lang],
     );
-  const [found, ...others] = [await measure(''), await measure('ko'), await measure('ja')];
-  for (const other of others) {
-    const i = all.findIndex((_, i) => String(found[i]) !== String(other[i]));
-    if (i >= 0) throw new Error(`${all[i]}: the language counts: ${found[i]} and ${other[i]}`);
+  const breaks = {};
+  for (const mode of modes) {
+    const [found, ...others] = [await measure(mode, ''), await measure(mode, 'ko'), await measure(mode, 'ja')];
+    for (const other of others) {
+      const i = all.findIndex((_, i) => String(found[i]) !== String(other[i]));
+      if (i >= 0) throw new Error(`${all[i]}: the language counts: ${found[i]} and ${other[i]}`);
+    }
+    // One bit for each character after the first one.
+    const digit = (i) => {
+      let at = 0;
+      const offsets = [...all[i]].map((char) => (at += char.length)).slice(0, -1);
+      return offsets.reduce((sum, offset, bit) => sum + (found[i].includes(offset) ? 1 << bit : 0), 0);
+    };
+    const rows = (from, length) =>
+      marks.map((_, row) => Array.from({ length }, (_, i) => digit(from + row * length + i)).join(''));
+    let from = around.length + between.length;
+    breaks[mode] = {
+      single: rows(0, letters.length ** 2),
+      pairs: rows(around.length, marks.length),
+      groups: grouped.map((texts) => {
+        const digits = texts.map((_, k) => digit(from + k)).join('');
+        from += texts.length;
+        return digits;
+      }),
+      texts: texts.map((_, i) => found[from + i]),
+    };
   }
-  // One bit for each character after the first one.
-  const digit = (i) => {
-    let at = 0;
-    const offsets = [...all[i]].map((char) => (at += char.length)).slice(0, -1);
-    return offsets.reduce((sum, offset, bit) => sum + (found[i].includes(offset) ? 1 << bit : 0), 0);
-  };
-  const rows = (from, length) =>
-    marks.map((_, row) => Array.from({ length }, (_, i) => digit(from + row * length + i)).join(''));
-  let from = around.length + between.length;
   const table = {
     chromium: browser.version(),
     letters,
     marks,
-    single: rows(0, letters.length ** 2),
-    pairs: rows(around.length, marks.length),
-    groups: groups.map((lists, i) => {
-      const digits = grouped[i].map((_, k) => digit(from + k)).join('');
-      from += grouped[i].length;
-      return [lists.map((list) => list.join('')), digits];
-    }),
-    texts: texts.map((text, i) => [text, found[from + i]]),
+    groups: groups.map((lists) => lists.map((list) => list.join(''))),
+    texts,
   };
   // A character that nobody sees in the file, and a part of a syllable, is written as its number.
   const visible = (json) =>
-    json.replace(/\p{M}|\p{Cf}|(?! )\p{Zs}|[\u2010\u2011\u1100-\u11FF\uA960-\uA97F\uD7B0-\uD7FF]/gu, (char) => {
+    json.replace(/\p{M}|\p{Cf}|(?! )\p{Zs}|[\u2010\u2011\u2028\u2029\u1100-\u11FF\uA960-\uA97F\uD7B0-\uD7FF]/gu, (char) => {
       return Array.from(
         { length: char.length },
         (_, i) => `\\u${char.charCodeAt(i).toString(16).padStart(4, '0')}`,
       ).join('');
     });
-  const list = (items) => `[\n${items.map((item) => `    ${JSON.stringify(item)}`).join(',\n')}\n  ]`;
+  const list = (items, space) =>
+    `[\n${items.map((item) => `${space}  ${JSON.stringify(item)}`).join(',\n')}\n${space}]`;
   const fields = Object.entries(table).map(([name, value]) => {
-    const long = ['single', 'pairs', 'groups', 'texts'].includes(name);
-    return `  "${name}": ${long ? list(value) : JSON.stringify(value)}`;
+    const long = ['groups', 'texts'].includes(name);
+    return `  "${name}": ${long ? list(value, '  ') : JSON.stringify(value)}`;
   });
+  const places = modes.map((mode) => {
+    const lists = Object.entries(breaks[mode]).map(([name, value]) => `      "${name}": ${list(value, '      ')}`);
+    return `    "${mode}": {\n${lists.join(',\n')}\n    }`;
+  });
+  fields.push(`  "breaks": {\n${places.join(',\n')}\n  }`);
   process.stdout.write(visible(`{\n${fields.join(',\n')}\n}\n`));
 } finally {
   await browser.close();
