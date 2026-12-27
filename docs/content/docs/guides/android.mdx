@@ -43,7 +43,7 @@ dependencies {
 | 0.13.0 (latest release) | Android 10 (`minSdk = 29`) | 2.1 or newer |
 | Next release (unpublished) | Android 9 (`minSdk = 28`) | 2.0 or newer |
 
-Kotlin 2.0 builds fail because the compiler cannot read the [Kotlin 2.2 metadata](https://github.com/JetBrains/kotlin/blob/master/libraries/kotlinx-metadata/jvm/ReadMe.md#detailed-explanation) in the standard library 0.13.0 requests. Upgrade Kotlin or [build the runtime from source](/docs/installation#build-from-source).
+With 0.13.0, Kotlin 2.0 cannot read the [Kotlin 2.2 metadata](https://github.com/JetBrains/kotlin/blob/master/libraries/kotlinx-metadata/jvm/ReadMe.md#detailed-explanation) in the requested standard library. Upgrade Kotlin or [build the runtime from source](/docs/installation#build-from-source).
 
 Use `compileSdk` 35 or newer and Android Gradle plugin 8.6.0 or newer. Keep higher versions.
 
@@ -144,12 +144,13 @@ fun CheckoutScreen() {
 </Tab>
 </Tabs>
 
-Also [set the keyboard mode](/docs/guides/brownfield#android-keyboard) of the activity to `adjustResize`.
+Set the activity's [keyboard mode](/docs/guides/brownfield#android-keyboard) to `adjustResize`.
+In split screen, Android 9 can move the lower window up without shrinking it.
+When the keyboard opens below the card, [`Keyboard.isVisible()`](/docs/reference/api-keyboard#api) returns `true` and `Keyboard.getHeight()` returns `0`.
 
-The app starts on the first layout with a width. A view without layout never runs.
+The app starts only after layout gives the view a width.
 
-Open Checkout. Confirm that the screen responds to taps and that images appear.
-If images are missing, check the asset prefix and copy the entire bundle again.
+Open Checkout and check taps and images. For missing images, check the asset prefix and recopy the entire bundle.
 
 From the next release, a red panel over the screen shows [a JavaScript error that no code catches](/docs/guides/brownfield#javascript-errors). By default, only debug builds show it.
 
@@ -160,11 +161,13 @@ With Views, call `root.destroy()` when you take a root out of an activity that s
 You can also call it from a native module method, on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
 
 <Callout type="info" title="When the host handles system bars">
-  The root reserves only the space covered by system bars. A card clear of the bars gets no extra space.
+  Only the part of a system bar or cutout that overlaps the card counts.
+  On Android 9, the system inset can include the cutout even with the status bar hidden.
+  Count the cutout only once when setting padding.
 
-  The root uses its place from the layout, so a `translationY` that stays on the root or its parent does not count. The space then stays as it is until the place in the layout changes.
+  Insets follow the root's layout position. A persistent `translationY` on the root or its parent leaves them unchanged.
 
-  While a list, a sheet or a transition moves the root, its page stays as it is. The space is updated once the root rests.
+  When a list, sheet or transition moves the root, insets update once it stops.
 
   A Material `BottomSheetBehavior` created in code opens its sheet right below the status bar. A sheet as tall as the window then ends below the window. Attach it in XML with `app:layout_behavior` and `app:paddingTopSystemWindowInsets="true"` to let the sheet reach the top.
 
