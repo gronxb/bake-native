@@ -29,6 +29,7 @@ import {
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
+import { applyHidden } from './host-attributes.js';
 import { validatePrimitiveProp } from './primitives.contract.js';
 import { useWebRefresh } from './web-refresh.js';
 import { StyleSheet, hostStyle, styleKind } from './style.js';
@@ -156,6 +157,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
     marker: !isNative && 'bake-view',
     extraStyle: { flexGrow: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
   });
+  applyHidden(hostProps, props);
   useHostLayout(hostProps, props.onLayout);
   if (onScroll) hostProps.onScroll = onScroll;
   if (isNative) Object.assign(hostProps, refreshProps(props));
@@ -203,6 +205,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
   const isNative = useNativeHost();
   const tag = isNative ? 'bake-textinput' : multiline ? 'textarea' : 'input';
   const hostProps = buildHostProps('TextInput', textInputKind, props, ref, { marker: 'bake-textinput' });
+  applyHidden(hostProps, props);
   if (isNative) hostProps.multiline = multiline;
   if (value !== undefined) hostProps.value = value;
   if (defaultValue !== undefined) hostProps.defaultValue = defaultValue;
@@ -272,8 +275,11 @@ export const ActivityIndicator = forwardRef(function ActivityIndicator(props, re
   const hostProps = buildHostProps('ActivityIndicator', spinnerKind, props, native ? ref : spinRef, {
     extraStyle: { width: dim, height: dim },
   });
+  applyHidden(hostProps, props);
   hostProps.role = hostProps.role ?? 'progressbar';
-  hostProps.style = native ? { ...hostProps.style, color } : { ...webSpinnerStyle(dim), ...hostProps.style, color };
+  hostProps.style = native
+    ? { ...hostProps.style, color }
+    : { ...webSpinnerStyle(dim, hostProps.hidden), ...hostProps.style, color };
   return createElement(native ? 'bake-spinner' : 'span', hostProps);
 });
 
@@ -288,6 +294,7 @@ export const Switch = forwardRef(function Switch(props, ref) {
   const isNative = useNativeHost();
   const tag = isNative ? 'bake-switch' : 'input';
   const hostProps = buildHostProps('Switch', switchKind, props, ref);
+  applyHidden(hostProps, props);
   if (disabled) hostProps.disabled = true;
   if (isNative) {
     const checked = Boolean(value);
@@ -387,6 +394,7 @@ export const CustomView = forwardRef(function CustomView(props, ref) {
   const isNative = useNativeHost();
   const tag = isNative ? 'bake-custom' : 'div';
   const hostProps = buildHostProps('View', customKind, props, ref, { marker: !isNative && 'bake-view' });
+  applyHidden(hostProps, props);
   if (isNative) {
     return createElement(tag, { ...props, ...hostProps });
   }
@@ -415,6 +423,7 @@ export function defineCustomView(spec) {
       style: props.style,
       className: props.className ?? props.class,
       accessible: props.accessible,
+      hidden: props.hidden,
       onLayout: props.onLayout,
       customTypeId: resolvedTypeId,
       ...bindings(props),

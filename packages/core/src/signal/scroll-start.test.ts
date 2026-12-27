@@ -203,3 +203,39 @@ test.each([
     expect(['rtl', at, ...bordered(true, sizes, id, at)]).toEqual(['rtl', at, 0 - x!, y]);
   }
 });
+
+/** A `column-reverse` box of 100 px with three lines of 80 px, at `scrollTop`. The numbers are Chromium 159.0.8154.6. */
+function lines(scrollTop: number, line: number, block: string) {
+  const host: any = createMockHost();
+  let to = scrollTop;
+  const isBox = (handle: unknown) => handle === session.nodes.get(1)!.handle;
+  host.scrollTo = (_: unknown, __: number, y: number) => void (to = y);
+  host.rect = (handle: unknown) => {
+    if (isBox(handle)) return { x: 0, y: 0, width: 200, height: 100 };
+    const i = [2, 3, 4].findIndex((id) => session.nodes.get(id).handle === handle);
+    return { x: 0, y: 20 - 80 * i - scrollTop, width: 100, height: 80 };
+  };
+  host.scrollSize = () => ({ width: 200, height: 240, x: 0, y: scrollTop, top: -140 });
+  host.computedStyle = (handle: unknown, property: string) =>
+    property === 'overflow-y' && isBox(handle) ? 'scroll' : '';
+  const session: any = createSignalSession(host);
+  const commands: any[] = [1, 2, 3, 4].flatMap((id) => [
+    { op: 'create', id, type: 'View', props: {} },
+    { op: 'insert', id, parent: id === 1 ? null : 1 },
+  ]);
+  session.applyBatch({ commands }, { dispatchEvent() {} }, (id: number) => ({ id }));
+  session.scrollIntoView(line + 1, { block });
+  return to + 0;
+}
+
+// Line 3 from the start, then line 2 from there, then line 1.
+test.each([
+  ['start', [-140, -60, 0]],
+  ['center', [-140, -70, 0]],
+  ['end', [-140, -80, 0]],
+  ['nearest', [-140, -80, 0]],
+] as const)('scrollIntoView reaches every line of a reversed box, %s', (block, wants) => {
+  let at = 0;
+  const is = [3, 2, 1].map((line) => (at = lines(at, line, block)));
+  expect(is).toEqual(wants);
+});

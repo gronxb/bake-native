@@ -1,5 +1,6 @@
 // Octane primitive syntax checks (View, Text, Image, SafeAreaView) and shared syntax validators.
 import {
+  hiddenValueError,
   imageFit,
   imageSource,
   isSafeAreaEdge,
@@ -62,6 +63,7 @@ const OCTANE_EVENT_PROPS = [
   'onClick',
 ];
 const OCTANE_PRIMITIVE_PROPS = new Set([
+  'hidden',
   'children',
   'class',
   'className',
@@ -218,9 +220,14 @@ export function octanePrimitiveIssues(
     if (found && !isNullishNode(value)) out.push({ ...found, start, tag, nth: 0 });
     return Boolean(found);
   };
-  const reportUnused = (tag: string, name: unknown, start: number) => {
+  // Whether the component refuses the prop, or this written value of `hidden`.
+  const reportUnused = (tag: string, name: unknown, value: any, start: number): boolean => {
     const found = unusedPropIssue(tag, String(name));
     if (found) out.push({ ...found, start, tag, nth: 0 });
+    if (found || name !== 'hidden') return Boolean(found);
+    const message = hiddenValueError(lit(value));
+    if (message) out.push({ id: 'hidden-value', subject: 'hidden', message, start, tag, nth: 0 });
+    return Boolean(message);
   };
   walkLive(
     program,
@@ -231,8 +238,8 @@ export function octanePrimitiveIssues(
       const importedTag = imported.get(component.name);
       if (importedTag) {
         for (const entry of props.arguments[0].elements) {
-          const [op, key] = entry.elements;
-          if (lit(op) !== 'spread') reportUnused(importedTag, lit(key), entry.start);
+          const [op, key, value] = entry.elements;
+          if (lit(op) !== 'spread') reportUnused(importedTag, lit(key), value, entry.start);
         }
         return;
       }
@@ -243,7 +250,7 @@ export function octanePrimitiveIssues(
           if (lit(op) === 'spread') continue;
           const name = lit(key);
           if (reportUnsentEvent(styleOnlyTag, name, value, entry.start)) continue;
-          reportUnused(styleOnlyTag, name, entry.start);
+          reportUnused(styleOnlyTag, name, value, entry.start);
           if (typeof name === 'string' && STYLE_PROP_NAMES.has(name)) {
             addStyle(value, styleOnlyTag);
             addInlineStyle?.(value, styleOnlyTag);
@@ -271,6 +278,7 @@ export function octanePrimitiveIssues(
         const [op, key, value] = entry.elements;
         const name = lit(key);
         if (lit(op) !== 'spread' && reportUnsentEvent(tag, name, value, entry.start)) continue;
+        if (name === 'hidden' && reportUnused(tag, name, value, entry.start)) continue;
         if (lit(op) === 'spread') {
           out.push({
             ...issue(

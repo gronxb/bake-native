@@ -188,6 +188,69 @@ fn a_right_to_left_box_sends_an_event_only_when_scroll_left_changes() {
     assert!(wrong.is_empty(), "{} of 9:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// The same for `scrollTop` of content that starts at its lower end.
+#[test]
+fn a_reversed_box_sends_an_event_only_when_scroll_top_changes() {
+    let mut host = BakeDesktopHost::new(400., 600., 1.);
+    host.load_stylesheet("body { margin: 0 }");
+    let js = format!(
+        "var root = __bn.root(), scroll = __bn.create({scroll}), line = __bn.create({view});
+        function height(px) {{ __bn.attr(line, 'style', 'width: 50px; flex-shrink: 0; height: ' + px + 'px'); }}
+        function flow(to) {{
+            __bn.attr(scroll, 'style', 'margin: 40px 0 0 30px; width: 200px; height: 200px; flex: none; flex-direction: ' + to);
+        }}
+        flow('column-reverse');
+        height(600);
+        __bn.insert(scroll, line, null);
+        __bn.insert(root, scroll, null);
+        __bn.handlers(scroll, {HANDLER_SCROLL});
+        __bnDispatch = function (key, type, n, extra) {{
+            if (type === 'scroll') console.log('scroll ' + n + ' ' + extra.x + ' ' + extra.y);
+            return 1;
+        }};
+        __bn.commit();",
+        view = Tag::View as u32,
+        scroll = Tag::ScrollView as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "reversed.js").unwrap();
+    let place = |host: &BakeDesktopHost| unsafe { (*(&(*host.doc.root).children)[0]).scroll_y };
+    let mut wrong = Vec::new();
+    let mut sent = 0;
+    let mut check = |host: &mut BakeDesktopHost, what: &str, at: f32, want: &[&str]| {
+        // One event, and not another one a frame later.
+        for _ in 0..2 {
+            frame(host);
+        }
+        let all = events(host);
+        if place(host) != at || all[sent..] != *want {
+            wrong.push(format!("{what}: at {}, told {:?}, not {at}, {want:?}", place(host), &all[sent..]));
+        }
+        sent = all.len();
+    };
+    let eval = |host: &BakeDesktopHost, js: &str| {
+        host.runtime.as_ref().unwrap().eval_bundle(format!("{js}; __bn.commit();").as_bytes(), "change.js").unwrap();
+    };
+    check(&mut host, "the first layout", 400., &[]);
+    eval(&host, "height(700)");
+    check(&mut host, "more content at the start", 500., &[]);
+    assert!(host.handle_scroll(100., 100., 0., -1000.));
+    check(&mut host, "the wheel to the far end", 0., &["scroll -500 0 -500"]);
+    eval(&host, "height(500)");
+    check(&mut host, "less content at the far end", 0., &["scroll -300 0 -300"]);
+    eval(&host, "height(600)");
+    check(&mut host, "more content away from the start", 100., &[]);
+    eval(&host, "flow('column')");
+    check(&mut host, "a turn", 0., &["scroll 0 0 0"]);
+    eval(&host, "flow('column-reverse')");
+    check(&mut host, "a turn back, from start to start", 400., &[]);
+    assert!(host.handle_scroll(100., 100., 0., -100.));
+    eval(&host, "flow('column-reverse; display: none')");
+    check(&mut host, "the wheel, and then no box", 300., &["scroll 0 0 0"]);
+    eval(&host, "flow('column-reverse')");
+    check(&mut host, "the box is back", 300., &[]);
+    assert!(wrong.is_empty(), "{} of 9:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The app hears of two boxes in the order in which they were scrolled (CSSOM View §13.2). Content that grows at the start
 /// of the right-to-left box `a` moves its host, and is no scroll. The steps are those of `bake-core/tests/rtl_scroll_box.rs`.
 #[test]
@@ -284,7 +347,7 @@ fn a_layout_that_moves_a_box_by_less_than_a_pixel_sends_an_event() {
         let sent = events(&host).len();
         assert_eq!(sent, 1, "SETUP: {what}: {:?}", events(&host));
         let scroll = unsafe { (&(*host.doc.root).children)[0] };
-        let left = |host: &BakeDesktopHost| unsafe { host.doc.scroll_left(scroll, (*scroll).scroll_x) };
+        let left = |host: &BakeDesktopHost| unsafe { host.doc.scroll_from_start(scroll, ((*scroll).scroll_x, 0.)).0 };
         let before = left(&host);
         eval(&host, &format!("width({width}); __bn.commit()"));
         for _ in 0..2 {

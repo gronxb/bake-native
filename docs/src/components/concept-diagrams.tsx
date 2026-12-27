@@ -379,7 +379,7 @@ export function FailClosedPillarsCard() {
           <Pill tone="emerald">3. Safe OTA contracts</Pill>
           <div className="mt-2 text-xs font-semibold text-fd-foreground">requires ⊆ provides</div>
           <p className="mt-1 text-xs text-fd-muted-foreground">
-            Hosts verify manifest.json capabilities and frame.baked pairing before activating updates (bake release check).
+            bake release check compares an update with the app you shipped. The phone does not, so run it before you publish.
           </p>
         </div>
       </div>
