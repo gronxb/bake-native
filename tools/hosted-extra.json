@@ -1,0 +1,29 @@
+{
+  "linking-green": {
+    "commit": "9f8e13f30d15999fd167a1c3153dd98be88260cd",
+    "rust": true,
+    "only": ["BuiltinLinkingTests", "ModuleRegistrationTests"],
+    "expected": {
+      "BuiltinLinkingTests/testALinkWithoutASchemeIsAnArgumentError": "passed",
+      "BuiltinLinkingTests/testRefusedLinksReachNoApp": "passed",
+      "BuiltinLinkingTests/testTheLaunchURLIsReadInTheSameCall": "passed",
+      "ModuleRegistrationTests/testASecondRegistrationReplacesTheFirst": "passed",
+      "ModuleRegistrationTests/testRegisteredInstanceHandlesSyncAndAsyncCallsAndRejectsBadArguments": "passed"
+    }
+  },
+  "linking-red": {
+    "commit": "60c1bf333cd8ade4e9cfcdfb38f2b7cf58af129c",
+    "rust": true,
+    "only": ["BuiltinLinkingTests"],
+    "expected": {
+      "BuiltinLinkingTests/testALinkWithoutASchemeIsAnArgumentError": {
+        "stops": [53, 55]
+      },
+      "BuiltinLinkingTests/testRefusedLinksReachNoApp": {
+        "must": [41, 41, 41, 41, 41, 41],
+        "may": [41]
+      },
+      "BuiltinLinkingTests/testTheLaunchURLIsReadInTheSameCall": "passed"
+    }
+  }
+}
