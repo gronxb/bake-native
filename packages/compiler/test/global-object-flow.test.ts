@@ -363,6 +363,55 @@ describe('the global object that is handed on', () => {
     expect(groups('globalThis.window = globalThis; use(window.fetch);')).toEqual(['webFetch']);
   });
 
+  // An answer about one expression must not change the answer about another one.
+  describe('the order of the statements', () => {
+    const inEachOrder = <T>(list: T[]): T[][] =>
+      list.length < 2
+        ? [list]
+        : list.flatMap((first, i) => inEachOrder(list.filter((_, j) => j !== i)).map((rest) => [first, ...rest]));
+
+    test.each<[string, string[]]>([
+      ['a property of another object in an object', ['use({ a: event.self });', 'self.fetch("/");']],
+      ['a property of another object in a list', ['use([event.self]);', 'self.fetch("/");']],
+      ['a property of another object as an argument', ['use(event.self);', 'self.fetch("/");']],
+      ['a function that returns it', ['use(async () => event.self);', 'self.fetch("/");']],
+      ['a variable that holds it', ['var a = event.self;', 'use([a]);', 'self.fetch("/");']],
+      ['two variables that hold each other', ['var a = b;', 'var b = a || self;', 'use(event[a]);', 'b.fetch("/");']],
+    ])('does not matter with %s', (_, statements) => {
+      const all = ['globalThis.self = globalThis;', ...statements];
+      for (const order of inEachOrder(all)) {
+        expect(groups(order.join('\n')), order.join(' ')).toEqual(['webFetch']);
+        if (!order.some((line) => line.startsWith('var'))) expect(groups(...order), 'as files').toEqual(['webFetch']);
+      }
+    });
+  });
+
+  test.each<[string, string, string[]]>([
+    ['`Function`', 'const k = "Function"; use(globalThis[k]("return fetch")(), k);', ALL],
+    ['`eval` in a parameter', 'const f = (k) => globalThis[k]; use(f("eval")("fetch"), f("eval"));', ALL],
+    [
+      '`Function` in a pattern',
+      'const k = "Function"; const { [k]: F } = globalThis; use(F("return fetch"), F, k);',
+      ALL,
+    ],
+    ['`Function` by `Reflect.get`', 'use(Reflect.get(globalThis, "Function")("return fetch"));', ALL],
+    ['`eval` by its description', 'use(Object.getOwnPropertyDescriptor(globalThis, "eval").value("fetch"));', ALL],
+    ['`Function` that is put together', 'use(globalThis["Funct" + rest]("return fetch"));', ALL],
+    ['`constructor`', 'const k = "constructor"; use(client.run[k]("return fetch"), k);', ALL],
+    [
+      '`constructor` in a parameter',
+      'const f = (k) => client.run[k]("return fetch"); use(f("constructor"), f("a"));',
+      ALL,
+    ],
+    [
+      '`valueOf` in a parameter',
+      'const f = (k) => globalThis[k]().alert; use(f("valueOf"), f("valueOf"));',
+      ['dialogs'],
+    ],
+  ])('counts what a key in a variable reads: %s', (_, code, expected) => {
+    expect(groups(code)).toEqual(expected);
+  });
+
   // The limits that global-object-flow.ts names. A build with one of these lacks `fetch`.
   test.each([
     [
@@ -379,6 +428,8 @@ describe('the global object that is handed on', () => {
       'a name from a variable that is read from `this`',
       'function read(name) { return this[name]; } use(read("fetch"), read("app"));',
     ],
+    ['the object behind `this`', 'function load() { return this.globalThis.fetch("/"); } use(load(), load());'],
+    ['`Function` behind `this`', 'function load() { return this.Function("return fetch")(); } use(load(), load());'],
     ['a timer that gets a text, which the lint refuses', 'setTimeout("fetch(\'/\')");'],
   ])('does not see %s', (_, code) => {
     expect(groups(code)).toEqual([]);

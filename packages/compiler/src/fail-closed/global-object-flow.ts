@@ -8,7 +8,8 @@
 // - `Function` that is taken from a function and kept: `const F = run.constructor; F('return fetch')`.
 // - The global object that the platform hands over: `event.target` of a listener on it.
 // - `this` that a function outside of a class hands on whole. A bundle is not strict code, so `this` is the global object
-//   in a call without an object. A part that is read from it by name counts, whoever calls the function.
+//   in a call without an object. A part that is read from it by name counts, whoever calls the function, but not
+//   what is behind it: `this.globalThis.fetch`, `this.Function('return fetch')`.
 // `setTimeout('text')` needs no `Escape`: the native timers run no text, and the lint refuses it, also in packages.
 import { FUNCTION_TYPES, lit, walkAst } from './ast-utils.ts';
 import { staticPropName, unwrapExpr } from './guards.ts';
@@ -135,27 +136,34 @@ export class GlobalObjectFlow {
   /** `wanted`: the names that matter. `canvas`: whether `self` is the global object too. */
   constructor(programs: any[], wanted: Iterable<string>, canvas = false) {
     this.canvas = canvas;
-    this.wanted = [...wanted, 'globalThis', 'self', 'window', 'global'];
+    this.wanted = [...wanted, 'globalThis', 'self', 'window', 'global', 'Function', 'eval'];
     for (const program of programs) this.programs.push(this.read(program));
     this.handToParameters();
   }
 
   /** Whether an expression may be the global object: whether any value it can have is. */
   mayBeGlobal(expr: any): boolean {
-    const seen = new Set<any>();
-    const visit = (e: any): boolean => {
-      const n = unwrapExpr(e);
-      if (!n) return false;
-      const known = this.answers.get(n);
-      if (known !== undefined) return known;
-      if (seen.has(n)) return false;
-      seen.add(n);
-      return this.step(n, visit);
-    };
-    const answer = visit(expr);
-    if (answer) this.answers.set(unwrapExpr(expr), true);
-    else for (const n of seen) this.answers.set(n, false);
-    return answer;
+    for (;;) {
+      const seen = new Set<any>();
+      let found = false;
+      const visit = (e: any): boolean => {
+        const n = unwrapExpr(e);
+        if (!n) return false;
+        const known = this.answers.get(n);
+        if (known !== undefined) return known;
+        if (seen.has(n)) return false;
+        seen.add(n);
+        if (!this.step(n, visit)) return false;
+        this.answers.set(n, true);
+        found = true;
+        return true;
+      };
+      if (visit(expr)) return true;
+      // In a circle, a "no" may rest on a node that was not finished. It holds once a pass finds no new "yes".
+      if (found) continue;
+      for (const n of seen) this.answers.set(n, false);
+      return false;
+    }
   }
 
   /** Whether a read from this expression counts: from the global object, or from a `this` that may be it. */
@@ -170,7 +178,8 @@ export class GlobalObjectFlow {
     const readBy = (key: any, node: any): void => {
       const { found, all } = this.keysOf(key);
       for (const name of found) names.add(name);
-      if (!all || found.some((name) => this.isItself(name))) escapes.push({ node, how: 'computed read' });
+      if (!all || found.some((name) => RUNS_TEXT.test(name) || this.isItself(name)))
+        escapes.push({ node, how: 'computed read' });
     };
     for (const { sinks, stores, late, reads, open, calls } of this.programs) {
       for (const { object, key, value } of late)
@@ -224,8 +233,7 @@ export class GlobalObjectFlow {
         if (isFunctionText(callee)) return !this.binding(callee.callee);
         const { found, builtin } = this.target(n);
         if (builtin && callee.object.name === 'Object' && RETURNS_FIRST.test(builtin)) return visit(n.arguments[0]);
-        if (callee.type === 'MemberExpression' && staticPropName(callee.property, callee.computed) === 'valueOf')
-          return visit(callee.object);
+        if (callee.type === 'MemberExpression' && this.mayBeNamed(callee, 'valueOf')) return visit(callee.object);
         return found.some((fn) => any(this.returns.get(fn)));
       }
     }
@@ -300,6 +308,12 @@ export class GlobalObjectFlow {
   /** The functions an expression may be. */
   private functionsOf(expr: any): { found: any[]; all: boolean } {
     return this.allOf(expr, (n) => (FUNCTION_TYPES.has(n.type) ? [n] : NO_CALL.test(n.type) ? [] : undefined));
+  }
+
+  /** Whether a member may have this name, as far as the text says. */
+  private mayBeNamed({ property, computed }: any, name: string): boolean {
+    const own = staticPropName(property, computed);
+    return own === undefined ? this.namesOf(property).found.includes(name) : own === name;
   }
 
   /** The names a computed key may have. A symbol is none, and neither is a text that starts like no wanted name. */
@@ -457,7 +471,7 @@ export class GlobalObjectFlow {
   /** `f.constructor('text')` is `Function('text')`. */
   private makesFunction({ callee, arguments: args }: any): boolean {
     const n = unwrapExpr(callee);
-    if (n?.type !== 'MemberExpression' || staticPropName(n.property, n.computed) !== 'constructor') return false;
+    if (n?.type !== 'MemberExpression' || !this.mayBeNamed(n, 'constructor')) return false;
     const isText = (arg: any): boolean => arg.type === 'TemplateLiteral' || typeof lit(arg) === 'string';
     return args.some((arg: any) => isText(unwrapExpr(arg))) || this.functionsOf(n.object).found.length > 0;
   }
