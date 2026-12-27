@@ -155,6 +155,14 @@ JSON.stringify(events);`,
     'function',
   ]);
 
+  // An update may name an API that this binary does not hold. It is absent, and the APIs beside it work.
+  const absent = probe(
+    'absent',
+    `${intlBootstrap({ ...plan, apis: ['PluralRules', 'ListFormat'] })}
+JSON.stringify([typeof Intl.ListFormat, 'ListFormat' in Intl, new Intl.PluralRules('en').select(1)]);`,
+  );
+  assert.deepEqual(absent, ['undefined', false, 'one']);
+
   for (const locales of [[], ['ko'], ['en'], ['ko', 'en'], ['en', 'ko']]) {
     const actual = probe(
       locales.join(',') || 'empty',

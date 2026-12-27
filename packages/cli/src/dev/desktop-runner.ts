@@ -3,6 +3,7 @@ import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { promisify } from 'node:util';
+import { heldIntl } from '@bake-native/compiler';
 import type { DevOptions } from '../../cli/dev.js';
 import { desktopAppId } from '../app-id.ts';
 import { toolchainDir } from '../compat.js';
@@ -105,7 +106,8 @@ export function desktopRunner(
     const pluginFp = pluginModules.length
       ? computeDesktopPluginFingerprint({ root: opts.root, target, appId, selectedModules: pluginModules })
       : null;
-    const intl = manifest.intl ?? null;
+    // The host does not depend on which of its APIs the code calls.
+    const intl = manifest.intl ? heldIntl(manifest.intl) : null;
     return { manifest, pluginModules, unsupportedModules, pluginFp, intl };
   };
 

@@ -719,6 +719,7 @@ export async function buildTargets(
 export async function checkCommand({
   root,
   locales,
+  intl,
   targets,
   styles = [],
   json,
@@ -754,6 +755,7 @@ export async function checkCommand({
         {
           root,
           locales,
+          intl,
           out,
           targets,
           styles,

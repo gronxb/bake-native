@@ -325,7 +325,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       viewTags,
       customViewWrappers: bundle.jsx?.wrappers ? [...bundle.jsx.wrappers.keys()] : [],
       swiftUiReach: inputs.swiftUiReach,
-      hasIntl: Boolean(intl),
+      intl: intl?.apis,
       hasWorkers: (bundle.workerChunks?.length ?? 0) > 0,
       assetEntries: images.assets,
       loadedModules: bundle.loadedModules,
@@ -573,6 +573,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(emittedChunks.length ? ['lazy-chunks'] : []),
       ...(uniqueWorkerChunks.length ? ['worker'] : []),
       ...(qrlChunkCount > 0 ? ['resumable-qrl'] : []),
+      // The start call names APIs that the binary may not have. A 0.13 binary has the call and throws for them.
+      ...(intlPrefix ? ['intl-apis'] : []),
     ],
     modules: runtimeModules,
     ...moduleRequirements,

@@ -60,6 +60,10 @@ export interface SourcePos {
   abs?: string;
 }
 
+/** The package that a source file belongs to, or undefined for a file of the app. */
+export const packageOf = (file: string): string | undefined =>
+  /.*(?:^|[\\/])node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/.exec(file)?.[1].replace('\\', '/');
+
 /** A read of an `Intl` API in the source. */
 export interface IntlUse extends SourcePos {
   api: string;
@@ -72,16 +76,27 @@ export function intlExtensionUses({ program, where }: Pick<PreparedBundleCheck, 
     .map(({ name, start }) => ({ ...where(start), api: name }));
 }
 
-/** Check the emitted chunks, including lazy modules, at the same positions as global checks. */
+/**
+ * Check the emitted chunks, including lazy modules, at the same positions as global checks. `named`: the APIs that
+ * `intl` in bake.config.ts names. A package cannot add one to the app's binary, so its use needs the app's entry too.
+ */
 export function intlLint(
   { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
   target: string,
-  extensions = false,
+  named: readonly string[] = [],
 ): BuildFinding[] {
   if (!HERMES_TARGETS.has(target)) return [];
   return intlUses(program)
-    .filter(({ name }) => !extensions || !isExtension(name))
-    .map(({ name, start }) => ({ ...where(start), id: 'intl-unsupported', message: intlMessage(name, target) }));
+    .filter(({ name }) => !named.includes(name))
+    .map(({ name, start }) => {
+      const at = where(start);
+      const by = packageOf(at.file);
+      return {
+        ...at,
+        id: 'intl-unsupported',
+        message: `${by ? `The package ${by} uses it. ` : ''}${intlMessage(name, target)}`,
+      };
+    });
 }
 
 /**

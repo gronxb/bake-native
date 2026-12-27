@@ -7,7 +7,7 @@ import { runInNewContext } from 'node:vm';
 import { build, parseAst } from 'vite';
 import { afterEach, test, vi } from 'vitest';
 import { intlLint } from '../src/build-checks.ts';
-import { formatjsEnabled, intlBootstrap, intlPlan, mergeIntlPlans } from '@bake-native/compiler';
+import { formatjsEnabled, heldIntl, intlBootstrap, intlPlan, mergeIntlPlans } from '@bake-native/compiler';
 import { registrationFiles, writeRegistration } from '@bake-native/codegen';
 import { intlLibraryFiles } from '../src/intl-library-files.ts';
 import { interfaceFingerprint } from '../src/fingerprint.ts';
@@ -19,7 +19,7 @@ const packs = locales.map((locale) => ({
   tags: [locale],
   json: JSON.stringify({ locale }),
 }));
-const plural = intlPlan([parseAst('new Intl.PluralRules()')], locales)!;
+const plural = intlPlan([parseAst('new Intl.PluralRules()')], locales, ['PluralRules'])!;
 
 vi.mock('node:child_process', { spy: true });
 afterEach(() => {
@@ -31,13 +31,21 @@ test('only explicitly localized native bundles can extend the Hermes surface', (
     assert.equal(formatjsEnabled(target, []), false);
     assert.equal(formatjsEnabled(target, locales), target !== 'web');
   }
-  for (const enabled of [true, false]) {
+  for (const named of [['PluralRules'], []]) {
     const program = parseAst('new Intl.PluralRules(); Intl.unknown();');
     const where = (offset: number) => ({ file: 'app.js', line: 1, column: offset + 1 });
-    const errors = intlLint({ program, where }, 'android', enabled);
-    assert.equal(errors.length, enabled ? 1 : 2);
+    const errors = intlLint({ program, where }, 'android', named);
+    assert.equal(errors.length, named.length ? 1 : 2);
     assert.match(errors.at(-1)!.message, /Intl.unknown/);
   }
+  const read = (file: string) =>
+    intlLint({ program: parseAst('new Intl.ListFormat()'), where: () => ({ file, line: 1, column: 1 }) }, 'ios')[0]
+      .message;
+  assert.match(
+    read('node_modules/.pnpm/@acme+dates@1.0.0/node_modules/@acme/dates/a.js'),
+    /^The package @acme\/dates uses it\. .*Add `intl: \['ListFormat'\]`/,
+  );
+  assert.match(read('src/App.tsx'), /^`Intl\.ListFormat` is not supported on ios/);
 });
 
 test('Intl diagnostics ignore unused exports but still check lazy code', async () => {
@@ -123,18 +131,18 @@ test('GPUI registration selects the host adapters and cleans stale Cargo inputs'
   }
 });
 
-test('native, guarded and eliminated uses do not select any adapter', () => {
-  assert.equal(
-    intlPlan([parseAst('function f(Intl, window){return [Intl.Locale, window.Intl.Segmenter]}')], locales),
-    undefined,
-  );
-  assert.equal(
-    intlPlan([parseAst('new Intl.NumberFormat(); typeof Intl.PluralRules; "Segmenter" in Intl')], locales),
-    undefined,
-  );
+test('bake.config.ts decides what the binary gets, and the code which of it an update needs', () => {
+  const named = ['Segmenter', 'PluralRules'];
+  const plan = (code: string) => intlPlan([parseAst(code)], locales, named)!;
+  const local = plan('function f(Intl, window){return [Intl.Locale, window.Intl.Segmenter]}');
+  assert.deepEqual([local.apis, local.uses], [['PluralRules', 'Segmenter'], []]);
+  assert.deepEqual(plan('new Intl.NumberFormat(); typeof Intl.PluralRules; "Segmenter" in Intl').uses, []);
+  assert.deepEqual(plan('new Intl.PluralRules(); new Intl.ListFormat()').uses, ['PluralRules']);
+  assert.equal(intlPlan([parseAst('new Intl.PluralRules()')], locales, []), undefined);
   const lazy = intlPlan(
     [parseAst('globalThis.Intl["Segmenter"];'), parseAst('const {ListFormat} = Intl')],
     ['fr', 'ko'],
+    ['ListFormat', 'Segmenter'],
   )!;
   const merged = mergeIntlPlans([plural, lazy, plural])!;
   assert.deepEqual(merged.locales, ['ko', 'en', 'fr']);
@@ -150,6 +158,8 @@ test('native, guarded and eliminated uses do not select any adapter', () => {
     }).hash;
   assert.notEqual(hash(plural), hash(merged));
   assert.notEqual(hash(plural), hash({ ...plural, locales: ['fr'] }));
+  // A call that comes or goes changes the update, not the binary.
+  assert.equal(hash(plural), hash({ ...plural, uses: [] }));
 });
 
 test('each Android app links and installs only its own API', () => {
@@ -188,7 +198,7 @@ test('each Android app links and installs only its own API', () => {
         requests.push({ version, locales: [...tags], apis: [...apis] });
       },
     });
-    assert.deepEqual(requests, [plural]);
+    assert.deepEqual(requests, [heldIntl(plural)]);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

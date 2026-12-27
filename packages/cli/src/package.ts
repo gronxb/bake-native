@@ -3,6 +3,7 @@ import { basename, join, resolve } from 'node:path';
 import {
   RUNTIME_PROVIDES,
   defaultRuntimeRange,
+  heldIntl,
   memberSignatures,
   satisfies,
   type IntlPlan,
@@ -209,8 +210,8 @@ export function packageManifest(
         Object.entries(bundleManifest.requires?.views ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),
       ...(perms.length ? { permissions: perms } : {}),
-      // The package's Intl library, for the updates that must run with it.
-      ...(bundleManifest.intl?.library ? { intl: bundleManifest.intl } : {}),
+      // The Intl APIs and languages compiled into the package, also when there are none.
+      intl: heldIntl(bundleManifest.intl),
       runtime: RUNTIME_PROVIDES,
     },
     thirdParty: pkg.thirdParty,

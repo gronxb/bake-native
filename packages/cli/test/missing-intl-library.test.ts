@@ -1,5 +1,5 @@
 // An app that uses Intl.PluralRules and the like needs `libbakeapp-intl.so`. A package without it builds and
-// installs, and throws at the first use, so the build has to stop.
+// installs, and lacks the API at the first use, so the build has to stop.
 import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -60,7 +60,7 @@ test("a feature's bundle needs the library it names, and an app's library does n
 });
 
 test('a use inside try and catch stops the build too, and a use behind a typeof check does not', () => {
-  const refused = (code: string) => intlErrors({ intl: intlPlan([parseAst(code)], ['ko']) }).length;
+  const refused = (code: string) => intlErrors({ intl: intlPlan([parseAst(code)], ['ko'], ['PluralRules']) }).length;
   // Decided in #505: the bundler cannot know that the catch block has a fallback.
   assert.equal(refused('let one; try { one = new Intl.PluralRules("ko").select(1) } catch { one = "other" }'), 1);
   assert.equal(
@@ -115,7 +115,7 @@ test('the error begins with the API, its place in the source and what to write i
     list,
     /^Intl\.ListFormat \(node_modules\/dates\/index\.js:3:9, src\/b\.ts:1:1, src\/b\.ts:2:1 and 1 more\)/,
   );
-  assert.match(reason, /first use would throw on the phone.*\(libbakeapp-intl\.so\)\.$/);
+  assert.match(reason, /API would be missing on the phone.*\(libbakeapp-intl\.so\)\.$/);
   assert.deepEqual(rest, []);
   // Without positions, as in a cached build, the API still comes first.
   assert.match(missingIntlMessage(missing), /^Intl\.PluralRules does not work in an Android package yet\./);

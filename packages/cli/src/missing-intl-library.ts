@@ -12,7 +12,7 @@ export interface MissingIntl {
 }
 
 /**
- * A bundle that uses the FormatJS `Intl` APIs loads a library at the first use, and throws there when the package
+ * A bundle whose app names FormatJS `Intl` APIs loads a library at the first use, and has none of them when the package
  * does not have it: `libbakeapp-intl.so` for an app, or the library that a feature package's bundle names. Says
  * which APIs need it and on which ABIs it is missing; null when nothing is.
  *
@@ -56,5 +56,5 @@ export function missingIntlMessage({ apis, library }: MissingIntl, uses: IntlUse
     (api) =>
       `Intl.${api}${intlPlaces(api, uses)} does not work in an Android package yet. Instead: ${INTL_INSTEAD[api]}.`,
   );
-  return `${lines.join('\n')}\nThe first use would throw on the phone, because bake cannot add the app's Intl library to the package (${library}).`;
+  return `${lines.join('\n')}\nThe API would be missing on the phone, because bake cannot add the app's Intl library to the package (${library}).`;
 }

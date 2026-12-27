@@ -432,6 +432,7 @@ export async function bundleNative(
             ? programs
             : outputs.filter((o) => o.type === 'chunk' && /\bIntl\b/.test(o.code!)).map((o) => parseAst(o.code!)),
           opts.locales,
+          opts.intl ?? [],
         )
       : undefined,
     images,

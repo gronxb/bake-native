@@ -174,7 +174,7 @@ export function inspectDesktopCustomRequirements({
     reasons.push(`custom Rust desktop view(s): ${customViewsFound.join(', ')}`);
   }
   if (hasIntl && !dynamicIntl) {
-    reasons.push('FormatJS desktop Intl C++ extensions (`locales` with Intl APIs)');
+    reasons.push('FormatJS desktop Intl C++ extensions (`intl` in bake.config.ts)');
   }
 
   return {

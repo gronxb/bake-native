@@ -105,15 +105,18 @@ same('a feature names its own', L.libraryFile('libcheck-out+2_intl.so'), 'libche
 ['libc.so', 'libhermesvm.so', 'lib_intl.so', '/data/libx_intl.so', '../libx_intl.so', 'libx_intl.so.1', 'libx_intl.so\0', 'x_intl.so'].forEach(function (name) {
   is('file ' + name, function () { L.libraryFile(name); }, Error, '"' + name + '" is not the name of a feature\'s Intl library (lib<prefix>_intl.so)');
 });
-same('an app without a library', L.findLibrary(''), undefined);
-var noLibrary = 'This app has no libx_intl.so, the Intl library of the feature. Use the package that `bake package android` built with this bundle', inner;
+same('an app without a library', L.findLibrary('', 'dlopen failed: library "libbakeapp-intl.so" not found'), "Rebuild the native host with the bundle's Intl extensions");
+same('a feature without a library', L.findLibrary('libx_intl.so', 'dlopen failed: library "libx_intl.so" not found'), 'This app has no libx_intl.so, the Intl library of the feature. Use the package that `bake package android` built with this bundle');
+// A library that is there and does not load is an error, not a missing one.
+var broken = 'dlopen failed: library "liblog2.so" not found: needed by /data/app/lib/arm64/libx_intl.so', inner;
+function load() { L.findLibrary('libx_intl.so', broken); }
 Error.prepareStackTrace = function () {
   Error.prepareStackTrace = undefined;
-  inner = caught(function () { L.findLibrary('libx_intl.so'); }).e;
+  inner = caught(load).e;
   return 'the page made this stack';
 };
-is('no library', function () { L.findLibrary('libx_intl.so'); }, Error, noLibrary);
-same('asked again while the error is made', String(inner && inner.message), noLibrary);
+is('broken library', load, Error, "This app's Intl library cannot be used: " + broken);
+same('asked again while the error is made', String(inner && inner.message), "This app's Intl library cannot be used: " + broken);
 for (var i = 0; i < 10000; i++) if (!(caught(L.throwRange).e instanceof RangeError)) throw new Error('CASE repeat ' + i);
 "#;
 
@@ -145,6 +148,63 @@ fn a_runtime_closes_after_an_error_and_the_next_one_starts_clean() {
       var got; try { Intl.Locale.throwRange(); } catch (e) { got = e; }
       if (!(got instanceof RangeError) || got.message !== 'bad locale') throw new Error('CASE ' + got);
     "#, 100).unwrap();
+}
+
+const NAMED: &str = r#"
+var installs = 0, getters = 0, logged = [], define = Object.defineProperty;
+console.warn = function (text) { logged.push(text); };
+Object.defineProperty = function (o, k, d) { if (o === Intl && d.get) getters++; return define(o, k, d); };
+function same(name, got, want) { if (got !== want) throw new Error('CASE ' + name + ': ' + String(got)); }
+"#;
+
+/// An over-the-air update names an API that came after this binary. Guarded code gets its fallback, other code
+/// fails as in an engine without the API, and what the binary holds works.
+#[test]
+fn an_api_that_the_library_does_not_hold_is_absent() {
+    let library = stand_in("intl_without_list_format", &[]);
+    run(&library, &format!(r#"{NAMED}
+      __bnPrepareIntl('1', ['ko'], ['Locale', 'ListFormat', 'PluralRules']);
+      same('getters', getters, 3);
+      same('nothing is loaded at the start', installs, 0);
+      same('guarded', typeof Intl.ListFormat === 'undefined' ? 'fallback' : 'api', 'fallback');
+      same('in', 'ListFormat' in Intl, false);
+      same('own', Object.getOwnPropertyDescriptor(Intl, 'ListFormat'), undefined);
+      var failure; try {{ new Intl.PluralRules('ko'); }} catch (e) {{ failure = e; }}
+      same('unguarded', failure instanceof TypeError, true);
+      typeof Intl.ListFormat; typeof Intl.PluralRules;
+      same('the log', logged.join('|'), 'Intl.ListFormat is undefined. Rebuild the host for Intl.ListFormat|Intl.PluralRules is undefined. Rebuild the host for Intl.PluralRules');
+      same('Locale', typeof Intl.Locale, 'function');
+      same('one install for each API', installs, 3);
+    "#)).unwrap();
+}
+
+/// With every named API in the library nothing is said, and a part is loaded once, at its first read.
+#[test]
+fn an_api_that_the_library_holds_is_loaded_once_at_its_first_read() {
+    let library = stand_in("intl_with_everything", &[]);
+    run(&library, &format!(r#"{NAMED}
+      __bnPrepareIntl('1', ['ko'], ['Locale']);
+      same('getters', getters, 1);
+      same('at the start', installs, 0);
+      var first = Intl.Locale;
+      same('again', Intl.Locale, first);
+      same('installs', installs, 1);
+      same('the log', logged.length, 0);
+    "#)).unwrap();
+}
+
+/// A library that is there and cannot be loaded is not a missing API: the read throws, and throws again.
+#[test]
+fn a_library_that_does_not_load_throws() {
+    let broken = Path::new(env!("CARGO_TARGET_TMPDIR")).join("libintl_broken.dylib");
+    std::fs::write(&broken, "not a library").unwrap();
+    run(&broken, r#"
+      __bnPrepareIntl('1', ['ko'], ['Locale']);
+      for (var i = 0; i < 2; i++) {
+        var got = 'no error'; try { typeof Intl.Locale; } catch (e) { got = String(e); }
+        if (got.indexOf('failed to load') < 0) throw new Error('CASE ' + got);
+      }
+    "#).unwrap();
 }
 
 #[test]

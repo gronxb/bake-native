@@ -134,7 +134,8 @@ export function chunkCheckCacheKey(input: {
   target: string;
   renderer?: string;
   factory: boolean | 'cjs';
-  intl: boolean;
+  /** `intl` of bake.config.ts. */
+  intl?: readonly string[];
   isRegistryChunk: boolean;
 }): string {
   return sha256(
@@ -142,7 +143,7 @@ export function chunkCheckCacheKey(input: {
       input.target,
       input.renderer ?? '',
       String(input.factory),
-      input.intl ? '1' : '0',
+      (input.intl ?? []).join(),
       input.isRegistryChunk ? '1' : '0',
       input.root,
       input.fileName,

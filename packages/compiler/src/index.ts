@@ -162,6 +162,8 @@ export {
 export { download, intlSdk, member, npmArchive } from './formatjs/assets.ts';
 export {
   formatjsEnabled,
+  heldIntl,
+  INTL_EXTENSIONS,
   intlBootstrap,
   intlPlan,
   intlSources,

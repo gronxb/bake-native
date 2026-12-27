@@ -137,7 +137,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
         target,
         renderer: opts.renderer,
         factory: dev ? true : 'cjs',
-        intl: Boolean(bundle.intl),
+        intl: bundle.intl?.apis,
         isRegistryChunk: registryChunks.has(chunk.fileName),
       });
       const hit = chunkCheckCache.get(cacheKey);
@@ -189,7 +189,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     const p = prepared[i];
     const meta = uncachedChunks[i];
     const r = finishBundleCheck(p, moduleNames);
-    const intlErrors = intlLint(p, target, !!bundle.intl);
+    const intlErrors = intlLint(p, target, bundle.intl?.apis);
     const chunkIntlUses = bundle.intl ? intlExtensionUses(p) : [];
     intlUses.push(...chunkIntlUses);
     const swiftErrors = swiftUiTarget(r.errors, r.swiftUses, swiftImports, target);

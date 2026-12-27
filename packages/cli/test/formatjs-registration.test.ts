@@ -61,6 +61,8 @@ test('only the requested extensions and their actual data dependencies reach the
   assert.doesNotMatch(source, /__add|load\(|pack0/);
   const selected = ['PluralRules', 'RelativeTimeFormat', 'DisplayNames'];
   assert.deepEqual(packKinds(selected), selected);
+  // Asked for another API, as an update may, it installs nothing instead of throwing.
+  assert.doesNotMatch(source, /Rebuild the host for Intl\."/);
   const subset = intlInstaller(link(selected));
   for (const api of selected) assert.ok(subset.includes(`load("__addLocaleData", ${api}Data);`));
   assert.doesNotMatch(subset, /NumberFormat|ListFormat|DurationFormat|Segmenter|Collator/);

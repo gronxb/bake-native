@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { intlUses } from '../intl.ts';
 
 // Keep the four built-in APIs and their prototype methods on the OS implementation.
-const extensions = [
+export const INTL_EXTENSIONS: readonly string[] = [
   'supportedValuesOf',
   'Locale',
   'PluralRules',
@@ -20,7 +20,10 @@ export const version = `${sdkVersion}-bake.1`;
 export interface IntlPlan {
   version: string;
   locales: string[];
+  /** What `intl` in bake.config.ts names: the binary holds these. */
   apis: string[];
+  /** The named APIs that the code calls: an update runs only in a binary that has them. An older bake wrote none. */
+  uses?: string[];
   /** The file name of the library that has them, for a feature package. An app's own library has a fixed name. */
   library?: string;
 }
@@ -35,7 +38,7 @@ export function formatjsEnabled(target: string, locales?: string[]): boolean {
 }
 
 export function isExtension(name: string): boolean {
-  return extensions.includes(name);
+  return INTL_EXTENSIONS.includes(name);
 }
 
 /** Match CLDR tags, preserving the script implied by regions such as zh-TW. */
@@ -53,11 +56,20 @@ export function localeCandidates(tag: string): string[] {
   ];
 }
 
-// Read the final chunks, including lazy chunks, after the bundler eliminated unused imports.
-export function intlPlan(programs: any[], locales: string[]): IntlPlan | undefined {
-  const used = new Set(programs.flatMap((p) => intlUses(p)).map((u) => u.name));
-  const apis = extensions.filter((name) => used.has(name));
-  if (apis.length) return { version, locales: Intl.getCanonicalLocales(locales), apis };
+/** `named`: `intl` of bake.config.ts. `programs`: the final chunks, also the lazy ones, without unused imports. */
+export function intlPlan(programs: any[], locales: string[], named: readonly string[]): IntlPlan | undefined {
+  const apis = INTL_EXTENSIONS.filter((name) => named.includes(name));
+  if (!apis.length) return;
+  const called = new Set(programs.flatMap((p) => intlUses(p)).map((u) => u.name));
+  const uses = apis.filter((name) => called.has(name));
+  return { version, locales: Intl.getCanonicalLocales(locales), apis, uses };
+}
+
+/** What a binary built with `plan` holds, whatever its own code calls. */
+export function heldIntl(plan: IntlPlan | undefined): IntlPlan {
+  if (!plan) return { version, locales: [], apis: [] };
+  const { uses: _, ...held } = plan;
+  return held;
 }
 
 export function mergeIntlPlans(plans: IntlPlan[]): IntlPlan | undefined {
@@ -74,7 +86,7 @@ export function mergeIntlPlans(plans: IntlPlan[]): IntlPlan | undefined {
     )
       throw new Error('Invalid or incompatible FormatJS requirements. Rebuild the bundle.');
   }
-  const apis = extensions.filter((name) => plans.some((p) => p.apis.includes(name)));
+  const apis = INTL_EXTENSIONS.filter((name) => plans.some((p) => p.apis.includes(name)));
   return { version, locales: Intl.getCanonicalLocales(plans.flatMap((p) => p.locales)), apis };
 }
 

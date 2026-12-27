@@ -297,7 +297,7 @@ for (const [renderer, { file, menu }] of Object.entries(cases)) {
           nativeModuleNames: full.support.linked,
           viewTags: full.viewTags,
           swiftUiReach: full.swiftUiReach,
-          hasIntl: Boolean(full.bundle.intl),
+          intl: full.bundle.intl?.apis,
           hasWorkers: false,
           assetEntries: full.bundle.images.assets,
           loadedModules: full.bundle.loadedModules,

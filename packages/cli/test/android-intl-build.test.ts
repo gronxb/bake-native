@@ -23,7 +23,10 @@ function buildAndroid(packageJson: object) {
     join(root, 'package.json'),
     JSON.stringify({ name: 'checkout', private: true, type: 'module', ...packageJson }),
   );
-  writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['android'], locales: ['ko', 'en'] };\n");
+  writeFileSync(
+    join(root, 'bake.config.ts'),
+    "export default { targets: ['android'], locales: ['ko', 'en'], intl: ['Locale'] };\n",
+  );
   writeFileSync(
     join(root, 'src/App.tsx'),
     `import { useState } from 'react';

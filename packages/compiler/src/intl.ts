@@ -23,11 +23,13 @@ export const INTL_INSTEAD: Record<string, string> = {
 };
 const INSTEAD_DEFAULT = '`Intl.DateTimeFormat`, `Intl.NumberFormat`, `Intl.Collator` or `Intl.getCanonicalLocales`';
 
-/** The diagnostic text for `Intl.<name>` on `target`. */
-export function intlMessage(name: string, target: string): string {
+/** The diagnostic text for `Intl.<name>` on `target`. `worker`: in code where bake.config.ts cannot add it. */
+export function intlMessage(name: string, target: string, worker = false): string {
   return (
     `\`Intl.${name}\` is not supported on ${target}: Hermes has no Intl.${name} on any native target (only ${[...HERMES_INTL].map((m) => `Intl.${m}`).join(', ')}). ` +
-    (Object.hasOwn(INTL_INSTEAD, name) ? 'Declare locales in bake.config.ts to link the FormatJS extension. ' : '') +
+    (Object.hasOwn(INTL_INSTEAD, name) && !worker
+      ? `Add \`intl: ['${name}']\` beside \`locales\` in bake.config.ts, and the app's binary gets it. `
+      : '') +
     `Instead: ${INTL_INSTEAD[name] ?? INSTEAD_DEFAULT}, or guard with \`typeof Intl.${name} !== 'undefined'\` and keep that fallback (intl-unsupported).`
   );
 }
