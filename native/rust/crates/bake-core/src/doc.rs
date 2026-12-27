@@ -539,6 +539,7 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
 }
 
 /// How many of the first children paint the page itself ([`crate::css_bridge::page_looks`]).
+/// They stay the first ones: the `before` of an insert is never a box of the page, because JS never gets one.
 pub(crate) unsafe fn page_boxes(node: &Node) -> usize {
     node.children.iter().take_while(|&&c| (*c).page_box().is_some()).count()
 }
