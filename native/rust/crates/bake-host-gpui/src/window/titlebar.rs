@@ -20,6 +20,14 @@ pub fn desktop_modal_insets(show_titlebar: bool) -> [f32; 4] {
     ]
 }
 
+/// The size of the page in a window of this size: what GPUI gives the page's element. It ends the title
+/// bar and the window at whole device pixels.
+pub(crate) fn page_size_in_window(win_w: f32, win_h: f32, scale: f32, show_titlebar: bool) -> (f32, f32) {
+    let page_top = if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 };
+    let height = (win_h * scale).round() - (page_top * scale).round();
+    ((win_w * scale).round() / scale, height.max(0.0) / scale)
+}
+
 /// Whether the window paints its title bar above the modal layer: on Windows, where the caption
 /// buttons are part of the title bar the window draws. macOS draws its traffic lights itself,
 /// above any content.

@@ -61,7 +61,7 @@ fn painted(scene: &SceneFrame, key: u64) -> Option<Frame> {
 fn check(script: &str, title_bar: f32, in_window: &[&str], on_page: &[&str]) {
     let mut host = host_with(script);
     let height = PAGE.1 + title_bar;
-    host.sync_window_size(PAGE.0, height, title_bar > 0.0);
+    host.sync_window_size(PAGE.0, height, 1.0, title_bar > 0.0);
     let tree = host.a11y_tree_in_window(title_bar).expect("a tree");
     let window_scene = host.build_modal_scene(PAGE.0, height);
     let page_scene = host.build_scene_split(PAGE.0, PAGE.1, 1.0, false);

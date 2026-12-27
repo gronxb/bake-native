@@ -667,7 +667,7 @@ fn titlebar_window_origin_aligns_pointer_client_rect_and_measure_in_window_acros
     //    and press the modal box at window (31, 72): clientX/Y = (31, 72), pageY = 82 (CSSOM View adds
     //    viewport scroll to modal pageY), rect = measureInWindow = (16, 54).
     unsafe { host.set_live_scroll(host.doc.root, 0.0, 10.0) };
-    assert!(host.sync_window_size(400.0, 500.0 + titlebar, true));
+    assert!(host.sync_window_size(400.0, 500.0 + titlebar, 1.0, true));
     host.build_modal_scene(400.0, 500.0 + titlebar);
     host.handle_pointer_down(31.0, 72.0);
     host.handle_pointer_up(31.0, 72.0);

@@ -12,7 +12,7 @@ use std::sync::atomic::Ordering;
 use bake_jsi::JsiValue;
 use gpui::{SharedString, WindowTextSystem};
 
-use crate::TITLEBAR_HEIGHT;
+use crate::window::page_size_in_window;
 
 use super::BakeDesktopHost;
 use super::handle::{DesktopHostHandle, DesktopModuleHandler, HostCommand};
@@ -70,7 +70,7 @@ impl BakeDesktopHost {
     /// this frame: the accessibility tree is built before the elements are painted, and a page that
     /// stays still gets no later frame. Commits once if a size or the modal layer changed, else not at
     /// all. Returns whether a modal overlay is currently open.
-    pub(crate) fn sync_window_size(&mut self, win_w: f32, win_h: f32, show_titlebar: bool) -> bool {
+    pub(crate) fn sync_window_size(&mut self, win_w: f32, win_h: f32, scale: f32, show_titlebar: bool) -> bool {
         let was_separate = self.separate_modal_layer;
         let modal_open = self.doc.has_modal();
         let modal_changed = if show_titlebar && modal_open {
@@ -81,9 +81,9 @@ impl BakeDesktopHost {
             self.set_separate_modal_layer(false);
             self.doc.clear_modal_viewport()
         };
-        let page_top = if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 };
+        let (page_w, page_h) = page_size_in_window(win_w, win_h, scale, show_titlebar);
         // Last, because it tells JS, which may commit: the modal has its size by then.
-        let page_changed = self.resize_page(win_w, (win_h - page_top).max(0.0), self.doc.dpr);
+        let page_changed = self.resize_page(page_w, page_h, scale);
         if page_changed || modal_changed || was_separate != self.separate_modal_layer {
             self.commit_current();
         }
