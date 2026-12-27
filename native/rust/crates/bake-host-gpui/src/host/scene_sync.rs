@@ -6,7 +6,7 @@
 use bake_core::doc::CommitStats;
 use bake_core::list_empty_rows::{changed_items, newest_items_seq};
 use bake_core::list_goal::Request;
-use bake_core::node::Node;
+use bake_core::node::{GeneratedKind, Node};
 use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, LIST_ASKS_FOR_ITEMS};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_host::NativeHostConfig;
@@ -465,15 +465,18 @@ impl BakeDesktopHost {
             if depth >= 3 {
                 return None;
             }
+            // The boxes of the page come first, the outermost before the others.
+            let mut page = None;
             for &c in &(*node).children {
                 if !c.is_null() && !(*c).removed && !(*c).computed.is_hidden() {
-                    if let Some(found) = find_bg(c, depth + 1) {
-                        return Some(found);
+                    let found = find_bg(c, depth + 1);
+                    if !matches!((*c).generated, Some(GeneratedKind::Page(_))) {
+                        return page.or(found);
                     }
-                    break;
+                    page = found.or(page);
                 }
             }
-            None
+            page
         }
         unsafe { find_bg(self.doc.root, 0) }.unwrap_or(if self.doc.dark_mode {
             0xFF09090B
