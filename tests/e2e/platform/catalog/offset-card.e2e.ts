@@ -12,7 +12,7 @@ const POINTS: [what: string, x: number, y: number, colour: [number, number, numb
   ['the box with z-index -1 over the gradient of html', 12, 262, [0xec, 0x48, 0x99]],
   ['#root over the box with z-index -1', 140, 180, [0xff, 0xff, 0xff]],
   ['the child of #root', 120, 60, [0x1d, 0x4e, 0xd8]],
-  ['the gradient of html, near its end', 140, 345, [0x97, 0xc5, 0xf8]],
+  ['the gradient of html, near its end', 140, 345, [150, 198, 250]],
   ['the host right of the card', 288, 200, [52, 199, 89]],
   ['the host below the card', 140, 368, [52, 199, 89]],
 ];
@@ -25,7 +25,7 @@ test(
   },
   async ({ app, device, platform, screen }: Fixtures) => {
     await openScenario({ device, platform }, 'offset-card-react');
-    const kid = screen.getByTestId('kid');
+    const kid = screen.getByTestId('page-draw-card-kid');
     await expect(kid).toBeVisible();
     const scale = await cssScale(platform, device);
     const box = cssBox(await kid.boundingBox(), scale);

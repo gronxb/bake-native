@@ -6,7 +6,7 @@ import './styles.css';
 export default function App() {
   return (
     <>
-      <View className="kid" testID="kid">
+      <View className="kid" testID="page-draw-card-kid">
         <Text className="word">Kid</Text>
       </View>
       <View className="below" />
