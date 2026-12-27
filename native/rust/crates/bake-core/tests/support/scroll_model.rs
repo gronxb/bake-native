@@ -62,7 +62,8 @@ impl Offset {
 
     /// `x` after a commit that made `new` of this box. What stays is the way from the start (Chromium 159.0.8154.6). A box
     /// that turned around stands at its start, except that one which turned twice while nobody saw it never turned.
-    /// `bounces` is set when the document left an overscroll to the host in a turn.
+    /// `bounces` is set when the document left an overscroll to the host in a turn. An answer past an end counts only while
+    /// the host hears nothing, see `commit`.
     fn across(&self, new: &Self, now: f32, bounces: &mut bool) -> f32 {
         let (Some(old_range), Some(range)) = (self.range, new.range) else { return new.start() };
         if !self.rtl && !new.rtl { return after(self.at.0, old_range.0, range.0, self.pixel, now) }
@@ -71,7 +72,7 @@ impl Offset {
         let x = if self.rtl != new.rtl && old_range.0 != 0. {
             // When all content fits now, the start is 0 on both sides, and the host ends its overscroll there. Chromium cannot
             // decide who does it, because its `scrollLeft` has no overscroll. So only then the document may leave it to the host.
-            *bounces = range.0 == 0. && past_an_end && (now - held).abs() < NOISE;
+            *bounces = range.0 == 0. && self.start() == new.start() && past_an_end && (now - held).abs() < NOISE;
             if *bounces { held } else { new.start() }
         } else if past_an_end {
             // Past an end the finger holds it, and the host ends that by itself. Without a range every offset is past
@@ -90,6 +91,15 @@ impl Offset {
 
 /// The sum of three numbers is not the same in all bits.
 const NOISE: f32 = 1e-3;
+
+/// Whether an offset of the host is a place of the content.
+pub fn is_inside((x, y): (f32, f32), range: (f32, f32)) -> bool {
+    ended(x, range.0) == x && ended(y, range.1) == y
+}
+
+fn ended(offset: f32, end: f32) -> f32 {
+    if (-NOISE..=end + NOISE).contains(&offset) { offset } else { offset.clamp(0., end) }
+}
 
 impl Offsets {
     pub fn new() -> Self {
@@ -183,7 +193,13 @@ impl Offsets {
             offset.range = Some(new);
             let mut bounces = false;
             offset.at = (old.across(offset, now.0, &mut bounces), after(old.at.1, old.range.unwrap_or(new).1, new.1, old.pixel, now.1));
-            if old.at != offset.at && old.range.is_some() { seen.push("an offset limited") }
+            if old.at != offset.at && old.range.is_some() {
+                seen.push("an offset limited");
+                // The host hears of it, and a command is a place of the content on both axes. So the overscroll is over.
+                let ends = (ended(offset.at.0, new.0), ended(offset.at.1, new.1));
+                if ends != offset.at { seen.push("an overscroll that a command ends") }
+                offset.at = ends;
+            }
             if bounces { seen.push("an overscroll left to the host in a turn") }
             if old.at.0 != old.start() && old.rtl != offset.rtl { seen.push("a turn of a scrolled one") }
             if item != 0 && offset.rtl && offset.at.0 != offset.start() { seen.push("a right-to-left box at an offset") }
