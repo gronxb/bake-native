@@ -515,7 +515,9 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     }
 
     override fun draw(canvas: Canvas) {
-        if (BackdropCaptureSuppression.isHidden(this) || groupAlpha == 0 || alpha <= 0f) return
+        // RenderNode hides a zero-alpha recording and can reuse it when only the opacity changes.
+        // A software capture has no such compositor and must omit the invisible view itself.
+        if (BackdropCaptureSuppression.isHidden(this) || groupAlpha == 0 || (alpha <= 0f && !canvas.isHardwareAccelerated)) return
         if (groupAlpha == 255) {
             super.draw(canvas)
             return
