@@ -8,6 +8,62 @@ fn make_doc() -> Box<Doc<MockHostConfig>> {
     Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID)
 }
 
+// CSS Flexbox §5.1 and §8.2. A generated flex box starts as a row. The mock
+// measures "1." at 12px, so its end in a 120px LTR row is at x=120 (left 108).
+#[test]
+fn before_and_after_justify_their_text_at_the_end_of_a_row() {
+    unsafe {
+        let mut doc = make_doc();
+        doc.load_stylesheet(
+            r#".item::before, .item::after {
+                content: "1."; display: flex; width: 120px; justify-content: flex-end;
+                font-size: 10px; line-height: 20px;
+            }
+            .item::after { direction: rtl }"#,
+        );
+        let item = doc.create_node(Tag::View);
+        doc.set_class_list(item, "item");
+        doc.insert_node(doc.root, item, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+        assert_eq!((*item).computed.flex_direction, 1, "the View remains a column");
+        let children = &(*item).children;
+        assert_eq!(children.len(), 2);
+        for (child, kind, left, right) in [
+            (children[0], GeneratedKind::Before, 108.0, 0.0),
+            (children[1], GeneratedKind::After, 0.0, 108.0),
+        ] {
+            assert_eq!((*child).generated, Some(kind));
+            let text = (*child).applied.text_meta.expect("generated text sent to the host");
+            assert_eq!([text.inset_left, text.inset_right], [left, right], "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn removing_an_explicit_column_restores_the_pseudo_elements_row() {
+    unsafe {
+        let mut doc = make_doc();
+        doc.load_stylesheet(
+            r#".item::after {
+                content: "1."; display: inline-flex; width: 120px; justify-content: flex-end;
+                font-size: 10px; line-height: 20px;
+            }
+            .column::after { flex-direction: column }"#,
+        );
+        let item = doc.create_node(Tag::View);
+        doc.insert_node(doc.root, item, std::ptr::null_mut());
+        for (class, direction, left) in [("item column", 1, 0.0), ("item", 0, 108.0)] {
+            doc.set_class_list(item, class);
+            doc.commit(390.0, 844.0);
+            let children = &(*item).children;
+            let after = *children.last().expect("::after");
+            assert_eq!((*after).generated, Some(GeneratedKind::After));
+            assert_eq!((*after).computed.flex_direction, direction, "{class}");
+            assert_eq!((*after).applied.text_meta.unwrap().inset_left, left, "{class}");
+        }
+    }
+}
+
 #[test]
 fn before_and_after_generate_flex_items_without_leaking_into_author_tree() {
     unsafe {
