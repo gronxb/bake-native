@@ -39,8 +39,13 @@ go on when its first navigation was called, because JavaScript gives no sign bet
 the app that go on at the same moment are in one turn: what they open waits together. The histories have both, with a
 slow and with a ready route, in the same turn and in the next.
 
+A turn also begins when a group is chosen and when the app is mounted, because the router looks at the loaders of the
+display then. No rule says so: it is what the router does, and an open question. It only decides whether code three
+steps deep still belongs to the turn.
+
 A load that somebody answers from outside gives its component some steps later in the same turn. No rule says whether
-code that goes on in that turn sees the screen filled already, so for such a call only this one flag is not compared.
+code that goes on in that turn sees the screen filled already, so for such a call only this one flag of this one route is not compared. That is an open question, not a rule. The flag is
+compared at the end of the turn, and the reach of `a flag that is not compared` says how often it was left out.
 
 A loader that throws is heard of two steps later. A navigation that asks for the same route in between hears of it one
 step after the others, and so does the first mount. What takes its place in that step, or ends the root, leaves nobody who waits.
@@ -282,6 +287,26 @@ const constructed = [
     name: 'a route that has just thrown is asked for again, and not replaced',
     enters: ['error', 'two parts'],
     build: thrownTwice(),
+  },
+  {
+    name: 'the root starts again after the mount said that the first route failed',
+    enters: ['error', 'a loader starts the root'],
+    build: before(
+      empty,
+      ['mends', 'starts', 'there'],
+      [['goes on', ['group', 'guest'], 1, ['back'], { later: [2, ['push', 1]], next: ['back'] }]],
+      { native: true },
+    ),
+  },
+  {
+    name: 'code goes on in the turn in which the empty screen is answered',
+    enters: ['a flag that is not compared', 'code goes on while a navigation waits'],
+    build: before(['slow', 'opens later', 'there'], there, [
+      [
+        ['push', 1],
+        ['answers', 0, true],
+      ],
+    ]),
   },
   {
     name: 'the root ends before the mount says that the first route failed',
@@ -830,6 +855,12 @@ oracleProperty<Plan, Seen[]>({
       corrupt: change((turn, at) => (at === 1 ? { ...turn, errors: ['/member-b'] } : turn)),
     },
     {
+      name: 'the mount said that the first route failed before the root started again, and nobody hears of it',
+      law: 'one error',
+      history: { constructed: 'the root starts again after the mount said that the first route failed' },
+      corrupt: change((turn, at) => (at === 1 ? { ...turn, errors: [] } : turn)),
+    },
+    {
       name: 'a navigation that heard of the failure before it was replaced does not report it',
       law: 'one error',
       history: { constructed: 'a route that has just thrown is asked for again, and replaced two awaits later' },
@@ -903,6 +934,16 @@ oracleProperty<Plan, Seen[]>({
       corrupt: change((turn, at) =>
         at === 1 ? { ...turn, published: [[visit('/member', 0), visit('/member-a', 1, true)]] } : turn,
       ),
+    },
+    {
+      name: 'a screen that was answered while code went on stays empty at the end of the turn',
+      law: 'a screen',
+      history: { constructed: 'code goes on in the turn in which the empty screen is answered' },
+      corrupt: change((turn, at) => {
+        const [front, ...others] = turn.shown.stacks;
+        const stacks = [front.map((v, i) => (i ? v : { ...v, empty: true })), ...others];
+        return at === 1 ? { ...turn, shown: { ...turn.shown, stacks } } : turn;
+      }),
     },
     {
       name: 'the component is there at once but the page is not drawn again',

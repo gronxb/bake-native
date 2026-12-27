@@ -219,7 +219,11 @@ export function expected(plan: Plan): Seen[] {
         if (more?.later) goesOn(...more.later);
         if (more) made(more.next);
         const undecided = ended.flatMap(({ load, well }) => (well ? [load.path] : []));
-        if (undecided.length) for (const one of calls.slice(from)) one.undecided = undecided;
+        for (const one of undecided.length ? calls.slice(from) : []) {
+          one.undecided = undecided;
+          if (one.shown.stacks.flat().some((v) => undecided.includes(v.path)))
+            notes.push('a flag that is not compared');
+        }
       },
     });
   }
@@ -321,8 +325,8 @@ export function expected(plan: Plan): Seen[] {
   }
   function mount() {
     if (router !== 'waits' || !all(view).every(({ path }) => there.has(path))) return;
-    router = 'mounted';
-    linked = true;
+    beginTurn();
+    [router, linked] = ['mounted', true];
     mounts[0]++;
   }
   /** The empty screens on the display ask for what they need. */
