@@ -10,10 +10,26 @@ struct BakeInstalledFonts {
   /// Only families that are installed: another one can still be registered.
   private var families: [String: BakeDefaultFontFaces] = [:]
 
+  /// The names that were asked with `isOfTheApp`, also those of no font.
+  private var ofTheApp: [String: Bool] = [:]
+
   /// How often the core was asked.
   var questions: Int { families.values.reduce(0) { $0 + $1.questions } }
 
   mutating func has(_ family: String) -> Bool { faces(family) != nil }
+
+  /// True for a font that the app registered: its file is not one of the system's. The answer stays until a bundle
+  /// brings fonts or the app sets its default font, so a list that ends in names of other platforms costs nothing.
+  mutating func isOfTheApp(_ family: String) -> Bool {
+    if let known = ofTheApp[family] { return known }
+    var own = false
+    if has(family), let font = self.font(family, size: 12, weight: 400, italic: false) {
+      let file = CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL
+      own = file?.path.contains("/System/Library/") != true
+    }
+    ofTheApp[family] = own
+    return own
+  }
 
   /// The font of `family` that CSS picks for the style, or nil when the family is not installed.
   mutating func font(_ family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont? {
@@ -55,6 +71,8 @@ struct BakeInstalledFonts {
   static let shared = BakeInstalledFonts()
 
   func has(_ family: String) -> Bool { match(family) != nil }
+
+  func isOfTheApp(_ family: String) -> Bool { false }
 
   func font(_ family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont? {
     match(family).map { CTFontCreateWithFontDescriptor($0, max(1, size), nil) }

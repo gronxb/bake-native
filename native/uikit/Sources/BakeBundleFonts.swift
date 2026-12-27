@@ -105,15 +105,17 @@ final class BakeBundleFonts {
   }
 
   /// True when `familiesCSV` resolves to a declared `@font-face` that differs from `defaultFamily`
-  /// or to another installed or generic family (`monospace`, `serif`). A family after the default one counts only for
-  /// text that is not ASCII, such as the Hebrew in `["Bake Parity Sans", "Bake Parity Hebrew"]`.
+  /// or to another installed or generic family (`monospace`, `serif`). A family after the default one or the system's
+  /// counts only for text that is not ASCII, such as the Hebrew in `["Bake Parity Sans", "Bake Parity Hebrew"]`. After
+  /// the system's only a font of the app counts: `-apple-system, "Helvetica Neue"` is a usual list.
   func hasCustomMatch(familiesCSV: String, defaultFamily: String?, text: String? = nil) -> Bool {
     guard !familiesCSV.isEmpty else { return false }
     let families = families(familiesCSV)
     let defLower = defaultFamily?.lowercased()
     var sawDefault = false
-    // Behind the default font a family draws only what that one lacks.
-    func isAsked() -> Bool { !sawDefault || text?.unicodeScalars.contains(where: { $0.value > 0x7F }) != false }
+    var sawSystem = false
+    // Behind such a font a family draws only what that one lacks.
+    func isAsked() -> Bool { !(sawDefault || sawSystem) || text?.unicodeScalars.contains(where: { $0.value > 0x7F }) != false }
     for fam in families {
       let lower = fam.lowercased()
       if let rules = rulesByFamily[lower], !rules.isEmpty {
@@ -123,12 +125,12 @@ final class BakeBundleFonts {
         }
         if isAsked() { return true }
       } else if Self.isExplicitGenericFamily(lower) {
-        if isAsked() { return true }
+        if !sawSystem && isAsked() { return true }
       } else if let defLower, lower == defLower {
         sawDefault = true
       } else if lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system" {
-        return false
-      } else if isAsked(), BakeInstalledFonts.shared.has(fam) {
+        sawSystem = true
+      } else if isAsked(), sawSystem ? BakeInstalledFonts.shared.isOfTheApp(fam) : BakeInstalledFonts.shared.has(fam) {
         return true
       }
     }

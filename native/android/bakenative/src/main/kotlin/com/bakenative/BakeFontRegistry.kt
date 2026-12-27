@@ -230,7 +230,9 @@ internal object BakeFontRegistry {
         var at = 0
         while (at < order.size) {
             if (order[at] < 0) {
-                platformFont(families[-1 - order[at]], weight, italic, fontSynthesis)?.let(fonts::add)
+                val font = platformFont(families[-1 - order[at]], weight, italic, fontSynthesis)
+                // `system-ui, sans-serif` is one font, and a text in one font is not looked at.
+                if (font != null && fonts.none { it.family == font.family }) fonts.add(font)
                 at++
                 continue
             }
@@ -272,7 +274,7 @@ internal object BakeFontRegistry {
 
     /** A font that the app registered itself, or a generic family. */
     private fun platformFont(family: String, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont? {
-        val lower = family.lowercase(Locale.US)
+        val lower = family.lowercase(Locale.US).let { if (it == "system-ui") "sans-serif" else it }
         if (BakeTypefaceCache.isDefaultFont(lower)) return defaultFont(weight, italic)
         val generic = lower.removePrefix("ui-")
         val base = when (generic) {
