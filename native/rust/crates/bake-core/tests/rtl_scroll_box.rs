@@ -21,7 +21,7 @@ unsafe fn add(doc: &mut MockDoc, parent: *mut Node, tag: Tag, style: &str) -> *m
 
 /// `scrollLeft` at the end of the content.
 unsafe fn left_end(doc: &MockDoc, node: *const Node) -> f32 {
-    doc.scroll_left_end(node, doc.node_scroll_metrics(node).1.0)
+    doc.scroll_end(node, doc.node_scroll_metrics(node).1).0
 }
 
 const SIZE: &str = "width:200px;height:100px;flex-shrink:0";
@@ -565,7 +565,7 @@ fn a_turn_without_a_range_leaves_the_bounce_to_the_host() {
             }
             if released {
                 doc.set_scroll_offset(scroll, 0., 0.);
-                assert_eq!(doc.scroll_left(scroll, (*scroll).scroll_x), 0.);
+                assert_eq!(doc.scroll_from_start(scroll, ((*scroll).scroll_x, 0.)).0, 0.);
             }
             doc.set_attr(wide, "style", Some(WIDE));
             doc.commit(400., 800.);
@@ -920,5 +920,169 @@ fn a_moved_start_takes_no_place_in_the_order_of_the_scrolls() {
             }
         }
         assert!(wrong.is_empty(), "{} of 3:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// What happens around a turn of direction. `Gone` is `display: none`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum How {
+    Shown,
+    ThereAndBackInOneEvent,
+    WhileGone,
+    ThereAndBackWhileGone,
+    WhileItDoesNotScroll,
+}
+use How::*;
+
+/// `direction` turns while a page or box of 200 px stands 60 px from its start and 40 px down. All from Chromium
+/// 159.0.8154.6: the other direction has no such `scrollLeft`, so it goes to 0 with one `scroll` event, and `scrollTop`
+/// stays. A turn and one back that no layout of the box sees are none, without an event. A host counts from the left end.
+#[test]
+fn a_turn_goes_to_the_start_and_keeps_the_height() {
+    unsafe {
+        let (mut wrong, mut tried) = (Vec::new(), 0);
+        for what in ["the page", "a box", "a hidden box", "a box that turns itself"] {
+            for from_rtl in [false, true] {
+                for how in [Shown, ThereAndBackInOneEvent, WhileGone, ThereAndBackWhileGone, WhileItDoesNotScroll] {
+                    if what == "the page" && !matches!(how, Shown | ThereAndBackInOneEvent) {
+                        continue;
+                    }
+                    let mut doc = mock_doc();
+                    doc.load_stylesheet("body { margin: 0 }");
+                    let root = doc.root;
+                    let outer = add(&mut doc, root, Tag::View, "width:100%");
+                    let scroll = if what == "the page" { root } else { add(&mut doc, outer, Tag::View, "") };
+                    let holder = if what == "the page" { outer } else { scroll };
+                    add(&mut doc, holder, Tag::View, "width:700px;height:900px;flex-shrink:0");
+                    let set = |doc: &mut MockDoc, rtl: bool, more: &str| {
+                        let itself = what == "a box that turns itself";
+                        if !itself {
+                            doc.set_environment(false, 1., rtl, "ar");
+                        }
+                        if what != "the page" {
+                            let direction = if itself { ["direction:ltr", "direction:rtl"][usize::from(rtl)] } else { "" };
+                            doc.set_attr(scroll, "style", Some(&format!("{SIZE};{more};{direction}")));
+                        }
+                    };
+                    let scrolls = if what == "a hidden box" { "overflow:hidden" } else { "overflow:auto" };
+                    let gone = format!("{scrolls};display:none");
+                    let gone = gone.as_str();
+                    let range = if what == "the page" { 300. } else { 500. };
+                    let start = |rtl: bool| if rtl { range } else { 0. };
+
+                    set(&mut doc, from_rtl, "overflow:auto");
+                    doc.commit(400., 300.);
+                    assert_eq!((*scroll).scroll_x, start(from_rtl), "{what}, {how:?}: before the test");
+                    let left = if from_rtl { -60. } else { 60. };
+                    doc.set_scroll_offset(scroll, start(from_rtl) + left, 40.);
+                    set(&mut doc, from_rtl, scrolls);
+                    doc.commit(400., 300.);
+                    let at = (doc.scroll_from_start(scroll, ((*scroll).scroll_x, 0.)).0, (*scroll).scroll_y);
+                    assert_eq!(at, (left, 40.), "{what}, {how:?}: before the test");
+                    let to = !from_rtl;
+                    let turns: Vec<(bool, &str)> = match how {
+                        Shown => vec![(to, scrolls)],
+                        ThereAndBackInOneEvent => vec![(from_rtl, scrolls)],
+                        WhileGone => vec![(from_rtl, gone), (to, gone), (to, scrolls)],
+                        ThereAndBackWhileGone => vec![
+                            (from_rtl, gone), (to, gone), (from_rtl, gone), (from_rtl, scrolls),
+                        ],
+                        WhileItDoesNotScroll => vec![(from_rtl, "overflow:visible"), (to, "overflow:visible"), (to, scrolls)],
+                    };
+                    if how == ThereAndBackInOneEvent {
+                        set(&mut doc, to, scrolls);
+                    }
+                    doc.host.scroll_events.clear();
+                    for (rtl, more) in turns {
+                        set(&mut doc, rtl, more);
+                        doc.host.calls.clear();
+                        doc.commit(400., 300.);
+                    }
+
+                    tried += 1;
+                    let stays = matches!(how, ThereAndBackInOneEvent | ThereAndBackWhileGone);
+                    let want = if stays { (left, 40.) } else { (0., 40.) };
+                    let is = (doc.scroll_from_start(scroll, ((*scroll).scroll_x, 0.)).0, (*scroll).scroll_y);
+                    let view = MockViewId((*scroll).view as usize);
+                    let told: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
+                        HostCall::SetScrollTo { view: of, x, y, animated } if *of == view => Some((*x, *y, *animated)),
+                        _ => None,
+                    }).collect();
+                    // A box that is gone keeps its host view, so that one still stands there.
+                    let host = match how {
+                        ThereAndBackInOneEvent | ThereAndBackWhileGone => vec![],
+                        _ => vec![(start(to), 40., false)],
+                    };
+                    let (events, one) = (doc.host.scroll_events.clone(), if stays { vec![] } else { vec![view] });
+                    if (is, &told, &events) != (want, &host, &one) {
+                        wrong.push(format!(
+                            "{what}, from right to left {from_rtl}, {how:?}: {is:?} {told:?} {events:?}, not {want:?} {host:?} {one:?}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert_eq!(tried, 34);
+        assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The start changes its side with `direction` and with `row-reverse`, so both together leave it where it is. All from
+/// Chromium 159.0.8154.6: only a start on the other side brings `scrollLeft` to 0, with one `scroll` event. That a box
+/// does not scroll in the event of the change, and scrolls again later, is no difference.
+#[test]
+fn only_a_start_on_the_other_side_moves_a_box_that_turns() {
+    const ALL: [(&str, bool); 4] = [
+        ("direction:ltr;flex-direction:row", false),
+        ("direction:ltr;flex-direction:row-reverse", true),
+        ("direction:rtl;flex-direction:row", true),
+        ("direction:rtl;flex-direction:row-reverse", false),
+    ];
+    unsafe {
+        let (mut wrong, mut tried) = (Vec::new(), 0);
+        for (from, from_right) in ALL {
+            for (to, to_right) in ALL.into_iter().filter(|(to, _)| *to != from) {
+                for scrolls_in_the_event in [true, false] {
+                    let mut doc = mock_doc();
+                    let root = doc.root;
+                    let scroll = add(&mut doc, root, Tag::View, &format!("{SIZE};{from};overflow:auto"));
+                    add(&mut doc, scroll, Tag::View, "width:700px;height:900px;flex-shrink:0");
+                    doc.commit(400., 300.);
+                    let start = |right: bool| if right { 500. } else { 0. };
+                    assert_eq!((*scroll).scroll_x, start(from_right), "{from}: before the test");
+                    let left = if from_right { -60. } else { 60. };
+                    doc.set_scroll_offset(scroll, start(from_right) + left, 40.);
+                    doc.commit(400., 300.);
+                    doc.host.scroll_events.clear();
+                    if !scrolls_in_the_event {
+                        doc.set_attr(scroll, "style", Some(&format!("{SIZE};{to};overflow:visible")));
+                        doc.commit(400., 300.);
+                    }
+                    doc.set_attr(scroll, "style", Some(&format!("{SIZE};{to};overflow:auto")));
+                    doc.host.calls.clear();
+                    doc.commit(400., 300.);
+
+                    tried += 1;
+                    let turned = from_right != to_right;
+                    let view = MockViewId((*scroll).view as usize);
+                    let is = (doc.scroll_from_start(scroll, ((*scroll).scroll_x, 0.)).0, (*scroll).scroll_y);
+                    let told: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
+                        HostCall::SetScrollTo { view: of, x, y, .. } if *of == view => Some((*x, *y)),
+                        _ => None,
+                    }).collect();
+                    let want = if turned { (0., 40.) } else { (left, 40.) };
+                    // A box that scrolls again has a new view, which stands at 0 until it hears of its place.
+                    let host = if turned || !scrolls_in_the_event { vec![(start(to_right) + want.0, 40.)] } else { vec![] };
+                    let (events, one) = (doc.host.scroll_events.clone(), if turned { vec![view] } else { vec![] });
+                    if (is, &told, &events) != (want, &host, &one) {
+                        wrong.push(format!(
+                            "{from} to {to}, scrolls in the event {scrolls_in_the_event}: {is:?} {told:?} {events:?}, not {want:?} {host:?} {one:?}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert_eq!(tried, 24);
+        assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
     }
 }

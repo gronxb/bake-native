@@ -213,15 +213,16 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
           const ao = this.getScrollOffset(anc.id, as);
           const maxY = Math.max(0, as.height - clientHeight);
           const maxX = Math.max(0, as.width - clientWidth);
-          // The far end of `scrollLeft` when the content starts at its right end, from the core.
+          // The far end of `scrollLeft` and `scrollTop` when the content starts at its right or lower end, from the core.
           const minX = as.left ?? 0;
+          const minY = as.top ?? 0;
           const pt = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-top'), clientHeight);
           const pb = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-bottom'), clientHeight);
           const pl = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-left'), clientWidth);
           const pr = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-right'), clientWidth);
           const dy = canY && maxY > 0 ? alignAxis(tTop, tBottom, top + pt, top + clientHeight - pb, block) : 0;
           const dx = canX && maxX > 0 ? alignAxis(tLeft, tRight, left + pl, left + clientWidth - pr, inline) : 0;
-          const nextY = Math.max(0, Math.min(maxY, ao.y + dy));
+          const nextY = Math.max(minY, Math.min(minY < 0 ? 0 : maxY, ao.y + dy));
           const nextX = Math.max(minX, Math.min(minX < 0 ? 0 : maxX, ao.x + dx));
           const appliedDy = nextY - ao.y;
           const appliedDx = nextX - ao.x;

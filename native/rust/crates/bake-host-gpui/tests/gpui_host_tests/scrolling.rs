@@ -547,6 +547,29 @@ fn programmatic_inner_scroll_stops_at_the_end_of_the_padding_box() {
 }
 
 #[test]
+fn a_test_scrolls_a_reversed_box_by_its_scroll_top() {
+    let mut host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 }
+         .chat { display: flex; flex-direction: column-reverse; height: 200px; overflow: auto; }
+         .rows { height: 680px; flex-shrink: 0; }",
+    );
+    unsafe {
+        let doc = host.document_mut();
+        let chat = doc.create_node(Tag::View);
+        let rows = doc.create_node(Tag::View);
+        doc.set_attr(chat, "data-testid", Some("chat"));
+        doc.set_class_list(chat, "chat");
+        doc.set_class_list(rows, "rows");
+        doc.insert_node(chat, rows, std::ptr::null_mut());
+        doc.insert_node(doc.root, chat, std::ptr::null_mut());
+    }
+    host.commit_current();
+    assert_eq!(host.scroll_container_for_test(Some("chat"), 0.0, -120.0), Some((0.0, -120.0)));
+    assert_eq!(host.scroll_container_for_test(Some("chat"), 0.0, -700.0), Some((0.0, -480.0)));
+}
+
+#[test]
 fn viewport_fixed_button_escapes_scroller_and_hits_above_later_content() {
     let mut host = BakeDesktopHost::new(390.0, 844.0, 1.0);
     host.load_stylesheet(
