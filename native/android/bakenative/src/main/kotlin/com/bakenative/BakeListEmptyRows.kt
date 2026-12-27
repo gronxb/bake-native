@@ -7,7 +7,7 @@ import kotlin.math.max
 internal fun interface BakeEmptyRowChoice {
     fun choose(
         runs: IntArray, tops: FloatArray, runCount: Int, marked: IntArray, markedCount: Int,
-        offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, limit: Int, out: IntArray,
+        offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, edge: Float, limit: Int, out: IntArray,
     ): Int
 }
 
@@ -176,9 +176,7 @@ internal class BakeListEmptyRows(
             if (!metrics.isMeasured(row)) marked[markedCount++] = row
             if (runCount == 0 || runs[2 * runCount - 1] != row) {
                 runs[2 * runCount] = row
-                // The core knows no pixels. A run that less than one keeps from the upper edge is at that edge, so its
-                // last row is the nearest one, and the rows that open there open above the reader.
-                tops[runCount++] = if (!metrics.inverted && top > offset && top <= offset + metrics.edgeDp) offset else top
+                tops[runCount++] = top
             }
             runs[2 * runCount - 1] = row + 1
         }
@@ -190,7 +188,7 @@ internal class BakeListEmptyRows(
         if (chosen.size < runCount + limit) chosen = IntArray((runCount + limit) * 3 / 2)
         val answer = choice.choose(
             runs, tops, runCount, marked, markedCount,
-            offset, metrics.viewportExtentDp, metrics.maxScrollDp(), metrics.inverted, limit, chosen,
+            offset, metrics.viewportExtentDp, metrics.maxScrollDp(), metrics.inverted, metrics.edgeDp, limit, chosen,
         )
         if (answer == -1) return -1
         val chosenCount = if (answer < 0) answer.inv() else answer

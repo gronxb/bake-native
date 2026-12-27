@@ -10,6 +10,7 @@ import com.bakenative.batch.HostNodeKind
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -64,6 +65,8 @@ class CountingWebView : ShadowWebView() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], shadows = [CountingWebView::class])
 class WebViewLifetimeTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val main = shadowOf(Looper.getMainLooper())
 
     private fun settle() = main.idleFor(1, TimeUnit.SECONDS)
