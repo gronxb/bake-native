@@ -695,11 +695,13 @@ fn the_known_failures_still_fail() {
 /// The two histories that found what another scale of the screen left behind: an inline box and the end of a scroll box.
 #[test]
 fn nothing_of_an_old_scale_stays() {
+    let mut red = Vec::new();
     for (what, history) in [("random page 1005", random(1005, 30)), ("page with scrollers 705", scrollers(705, 30))] {
         if let Err(error) = check(&history, None) {
-            panic!("{what}: {error}");
+            red.push(format!("{what}: {error}"));
         }
     }
+    assert!(red.is_empty(), "{} of 2:\n{}", red.len(), red.join("\n"));
 }
 
 /// The same law for a paragraph whose room changes, most often only in its height. Always the same 60 seeds.
