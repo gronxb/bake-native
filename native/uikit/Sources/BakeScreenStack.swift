@@ -42,6 +42,8 @@ final class BakePageController: UIViewController {
   private(set) var barWithoutHeader: BakeBarState?
   /// The bar of the host's page under this one and the pages of ours below it, which can all leave at once.
   private var barBefore: BakeBarState?
+  /// The host has its bar again. UIKit can still name this page as the top until it is gone.
+  private var gaveBarBack = false
   /// The bar came with the transition that shows this page.
   private var barSlidIn = false
   /// How often this page was laid out once more under its bar. For tests.
@@ -116,7 +118,7 @@ final class BakePageController: UIViewController {
         hostKeepsItsBar ? .system : style, tint: root.hostTint(of: bar, over: style), on: navigationItem
       )
     }
-    if navigationController?.topViewController === self {
+    if navigationController?.topViewController === self, !gaveBarBack {
       updateBar(animated: false)
     }
   }
@@ -130,8 +132,10 @@ final class BakePageController: UIViewController {
   }
 
   /// `tint`: the one of a page whose `<Header>` names none.
-  private func updateBar(_ base: BakeBarState?, _ spec: BakeHeaderSpec?, tint: UIColor? = nil, animated: Bool) {
-    guard let nav = navigationController, let base else { return }
+  private func updateBar(
+    _ base: BakeBarState?, _ spec: BakeHeaderSpec?, tint: UIColor? = nil, in nav: UINavigationController? = nil, animated: Bool
+  ) {
+    guard let nav = nav ?? navigationController, let base else { return }
     BakeHostBar.setTint(spec?.tintColor ?? tint ?? base.tint, on: nav.navigationBar)
     nav.navigationBar.prefersLargeTitles = base.largeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? base.hidden
@@ -167,6 +171,7 @@ final class BakePageController: UIViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
+    gaveBarBack = false
     root?.readHostBarAgain()
     syncHeader()
     updateBar(animated: animated)
@@ -180,15 +185,26 @@ final class BakePageController: UIViewController {
         if ctx.isCancelled { self?.view.accessibilityElementsHidden = false }
       }
     }
-    if isMovingFromParent {
-      // A page of ours that comes back sets the bar itself.
-      if let nav = navigationController, !(nav.topViewController is BakePageController) {
-        // Without the root's screen, the page in front is one the host had before our bar.
-        let rootStays = root?.hostViewController().map(nav.viewControllers.contains) == true
-        updateBar(rootStays ? barBefore : barWithoutHeader, nil, animated: animated)
-      }
-      root?.paintAroundOwnPageIfSeen()
+    // A new list of pages can take this one out of its controller before UIKit says that it disappears.
+    guard let nav = navigationController ?? stack else { return }
+    let exit = pageExit(from: nav)
+    guard exit != .covered else { return }
+    if case .toHost(let rootStays) = exit {
+      gaveBarBack = true
+      // Without the root's screen, the page in front is one the host had before our bar.
+      updateBar(rootStays ? barBefore : barWithoutHeader, nil, in: nav, animated: animated)
     }
+    root?.paintAroundOwnPageIfSeen()
+  }
+
+  private func pageExit(from nav: UINavigationController) -> BakePageExit {
+    // The transition of a modal over the stack names the modal, which is no page of it.
+    let coming = nav.transitionCoordinator?.viewController(forKey: .to).flatMap { $0.navigationController === nav ? $0 : nil }
+    let front = coming ?? (nav.topViewController === self ? nil : nav.topViewController)
+    return .of(
+      self, in: nav.viewControllers, front: front, frontIsOurs: front is BakePageController,
+      root: root?.hostViewController(), isMovingFromParent: isMovingFromParent
+    )
   }
 
   /// The root under this page is out of the window, where UIKit tells it nothing of a system switch.
