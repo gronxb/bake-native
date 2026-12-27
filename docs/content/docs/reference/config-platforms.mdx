@@ -139,7 +139,7 @@ From the next release, the build also checks every module and view you add, used
 | Not in the config | Stops | Warns |
 | A reason, or `false` if your app never uses that part | Passes | Passes |
 
-A permission without an iOS usage text, such as `notifications`, does not stop the iOS build.
+For a part that your code does not call, a permission without an iOS usage text, such as `notifications`, does not stop the iOS build.
 Version 0.13.0 does not check unused parts, or a view you add with `bake add`.
 
 For example, [add a scanner](/docs/modules/views#camera-view) with `requestPermission={true}` and rebuild.
