@@ -20,8 +20,6 @@ mod dump_paints;
 mod fixed_text;
 mod font_cache;
 mod font_metrics;
-mod glass;
-pub use glass::MOTION_GLASS_REFRESH;
 mod host_apply;
 mod host_content;
 mod child_order;
@@ -216,7 +214,6 @@ pub struct DocCore {
     pub layout: TaffyLayout,
     pub root: *mut Node,
     child_changes: child_positions::ChildChanges,
-    glasses: glass::Glasses,
     // Generated leaves removed during cascade. The host releases them before painting.
     retired_pseudos: Vec<*mut Node>,
     pub viewport_w: f32,
@@ -310,7 +307,6 @@ impl DocCore {
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
             child_changes: Default::default(),
-            glasses: Default::default(),
             retired_pseudos: Vec::new(),
             viewport_w: 0.0,
             viewport_h: 0.0,

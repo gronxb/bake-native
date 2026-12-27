@@ -105,14 +105,13 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
 internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
     devState.motionCallbackPosted = false
     val nowMs = frameTimeNanos.toDouble() / 1_000_000.0
-    val ticked = devState.tickMotionForTest?.invoke(nowMs) ?: run {
+    val remaining = devState.tickMotionForTest?.invoke(nowMs) ?: run {
         val h = nativeHandle
         if (h == 0L) return
         jniTickMotion(h, nowMs)
     }
-    val remaining = ticked and MOTION_GLASS_REFRESH.inv()
     updateFitsContentIfNeeded()
-    if (ticked != remaining) invalidateBackdropBlurs()
+    invalidateBackdropBlurs()
     if (remaining > 0) {
         if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
             syncDecorOuterScrim(motionActive = true)

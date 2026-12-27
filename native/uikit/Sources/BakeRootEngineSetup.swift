@@ -475,15 +475,14 @@ extension BakeNativeRootView {
       let hadBackdrop = host.backdropBlurViews.count > 0
       ticked = d.use { core in bake_native_doc_tick_motion(core, nowMs) }
       // A motion tick may publish a new base visual before the next document commit.
-      let behindGlass = ticked & BAKE_MOTION_GLASS_REFRESH != 0
-      if hadBackdrop || behindGlass { host.applyEffects(doc: d) }
+      if hadBackdrop { host.applyEffects(doc: d) }
       syncFixedWrapperBackdropAlpha()
-      if behindGlass { host.refreshBackdropBlurs(in: self) }
+      host.refreshBackdropBlurs(in: self)
       if fitsContent {
         updateContentHeightIfNeeded()
       }
     }
-    let remaining = ticked & ~(BAKE_MOTION_LAYOUT_REPORT | BAKE_MOTION_GLASS_REFRESH)
+    let remaining = ticked & ~BAKE_MOTION_LAYOUT_REPORT
     if remaining == 0 {
       motionDisplayLink?.invalidate()
       motionDisplayLink = nil
@@ -497,7 +496,7 @@ extension BakeNativeRootView {
       host.onDispatchEvent?(binding.node, type, elapsed, name)
     }
     // Last: a listener can close the page.
-    if ticked & BAKE_MOTION_LAYOUT_REPORT != 0 { reportLayoutChange() }
+    if ticked != remaining { reportLayoutChange() }
     return remaining
   }
 

@@ -145,7 +145,6 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
         let c = &n.computed;
         let radius = if matches!(n.effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_SCROLL)
             && c.display != DISPLAY_NONE && c.inherited.visibility != 1 && !c.clip_path_empty
-            && !(c.backdrop_blur > 0. && doc.in_unseen_box(n))
         { c.backdrop_blur.max(0.) } else { 0. };
         let previous = s.paint.visuals.get(&key);
         if let Some(base) = n.applied.visual {

@@ -416,9 +416,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTickM
     }
     #[cfg(feature = "hermes")]
     super::instance::report_layout(&_outer);
-    let (_held, inst) = hold_mut(handle);
-    let glass = if inst.doc.take_glass_refresh() { bake_core::doc::MOTION_GLASS_REFRESH } else { 0 };
-    (inst.doc.motion.active_count() | glass) as jint
+    let (_held, inst) = hold(handle);
+    inst.doc.motion.active_count() as jint
 }
 
 #[unsafe(no_mangle)]
