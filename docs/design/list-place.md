@@ -12,7 +12,7 @@ A `List` only noticed rows that came before its first row. A chat with a fixed f
 
 **The law** holds for every `List` with its own scroll area and every change of its data:
 
-- Away from its start, one row keeps its place on the screen. It is the first visible row, counted from the start, that is still in the data in its order.
+- Away from its start, one row keeps its place on the screen. It is the first visible row with a height, counted from the start, still in the data in order.
 - At its start, the list stays there.
 
 | List | Starts at | First visible row is counted from |
@@ -50,7 +50,7 @@ A row that leaves its order counts as removed and added. When no visible row sta
 
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
-| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts packages/core/src/virtual-list-scroll-goal.test.ts` | all tests pass, 59 of them named `as Chromium` | ⏳ |
+| E1 | the web `List` is where Chromium is | `pnpm exec vitest run packages/core/src/list-place.test.ts packages/core/src/virtual-list-scroll-goal.test.ts` | all tests pass, 102 of them named `as Chromium` | ⏳ |
 | E2 | the core picks Chromium's row, and the desktop list moves to it | `cargo test -p bake-core --test list_place`, `cargo test -p bake-host-gpui chromium_has_it` | all tests pass | ⏳ |
 | E3 | the Android list is where Chromium is, API 28 and 34 | `gradlew :bakenative:testDebugUnitTest --tests '*BakeListPlaceTest' --tests '*ListScrollGoalTest'` | 0 failed | ⏳ |
 | E4 | the iOS list is where Chromium is | `xcodebuild test` with `-only-testing:` for `BakeNativeKitTests/BakeListPlaceTests` and `BakeNativeKitTests/BakeListScrollGoalTests` | 0 failures | ⏳ |

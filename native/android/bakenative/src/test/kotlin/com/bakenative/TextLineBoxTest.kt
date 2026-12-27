@@ -37,6 +37,7 @@ class TextLineBoxTest {
     )
 
     @get:Rule val core = CoreFontAnswers()
+    @get:Rule val lines = CoreDecorationLines()
 
     private val fonts: File = generateSequence(File("").absoluteFile) { it.parentFile }
         .map { File(it, "tests/e2e/parity5/fonts") }
