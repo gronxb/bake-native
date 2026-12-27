@@ -54,7 +54,8 @@ impl<H: NativeHostConfig> Doc<H> {
         if new == old {
             return;
         }
-        if start_of(new.0) != start_of(old.0) {
+        let start_moved = start_of(new.0) != start_of(old.0);
+        if start_moved {
             self.note_moved_start();
         }
         let pixel = 1.0 / self.dpr;
@@ -64,8 +65,9 @@ impl<H: NativeHostConfig> Doc<H> {
             to = (to.0.clamp(0., new.0.abs()), to.1.clamp(0., new.1));
             self.set_scroll_offset(node, to.0, to.1);
         }
-        // The tolerance is for the subtraction of the start.
-        let app_reads_another = to.1 != from.1 || (self.scroll_left(node, to.0) - read).abs() > 1e-3;
+        // The tolerance is for the subtraction of another start.
+        let tolerance = if start_moved { 1e-3 } else { 0. };
+        let app_reads_another = to.1 != from.1 || (self.scroll_left(node, to.0) - read).abs() > tolerance;
         self.note_scroll_move(node, to != from, app_reads_another);
     }
 
