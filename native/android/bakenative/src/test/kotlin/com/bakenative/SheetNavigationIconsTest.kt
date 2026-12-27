@@ -334,6 +334,51 @@ class SheetNavigationIconsTest {
     }
 
     @Test
+    fun aDarkGradientFooterStopsTheSearchAtThePageIcons() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val child = footer(Color.TRANSPARENT)
+        assertEquals("clear footer", "dark", buttons(window))
+        child.applyGradient(90f, 2, Color.BLACK, Color.DKGRAY, 0, 0, 0f, 1f, 0f, 0f)
+        assertEquals("gradient hides the white sheet", "white", buttons(window))
+    }
+
+    @Test
+    fun anImageFooterKeepsThePageIconsUntilItGoesAway() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val image = BakeImageView(activity)
+        image.setImageDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        surface.addView(image)
+        image.applyFrame(0, surface.height - bar, surface.width, surface.height)
+        assertEquals("image covers the strip", "white", buttons(window))
+        image.visibility = View.GONE
+        assertEquals("sheet visible", "dark", buttons(window))
+    }
+
+    @Test
+    fun aCoveringBackgroundImageIsDifferentFromAnUnpaintedTextBox() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val child = footer(Color.TRANSPARENT)
+        val text = BakeText(activity)
+        child.addView(text)
+        text.applyFrame(0, 0, child.width, child.height)
+        assertEquals("no text fill", "dark", buttons(window))
+        child.applyBackgroundImage("missing.png", 0, 0, bundleAssetPrefix = null, bundleDir = null)
+        assertEquals("pending image", "white", buttons(window))
+    }
+
+    @Test
+    fun anUnknownSurfaceBehindAWhiteFillDoesNotHideIt() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val image = BakeImageView(activity)
+        image.setImageDrawable(android.graphics.drawable.ColorDrawable(Color.BLACK))
+        modal.addView(image, 0)
+        image.applyFrame(0, surface.top, modal.width, modal.height)
+        assertEquals("white sheet in front", "dark", buttons(window))
+        image.translationZ = 1f
+        assertEquals("image in front", "white", buttons(window))
+    }
+
+    @Test
     fun theFootersBottomCurveCanMovePastTheStrip() {
         val window = open(Color.BLACK, Color.WHITE)
         val child = footer(Color.BLACK)
