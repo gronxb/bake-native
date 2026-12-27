@@ -372,6 +372,83 @@ fn the_focused_field_stays_in_view_when_the_keyboard_opens() {
     }
 }
 
+/// A `KeyboardAwareScrollView` goes back to the `scrollTop` that it had before the keyboard, also when its range is another
+/// one by then: the keyboard adds its height at the lower end, and content can come while it is open.
+#[test]
+fn the_box_goes_back_to_its_scroll_top_when_the_keyboard_closes() {
+    // See `KeyboardFrame` and `scroll_to_focus`.
+    const HIDDEN: u8 = 0;
+    const SHOWN: u8 = 1;
+    const WILL_SHOW: u8 = 2;
+    const WILL_HIDE: u8 = 3;
+    const MOVE: u8 = 4;
+    const REVEAL: f32 = 0.;
+    const RESTORE: f32 = 2.;
+    let frame = |phase, height: f64| {
+        let target = if phase == WILL_HIDE || phase == HIDDEN { 0. } else { 300. };
+        KeyboardFrame { height, phase, progress: height / 300., target, visible: height > 0., ..Default::default() }
+    };
+    let (mut wrong, mut tried) = (Vec::new(), 0);
+    for (flow, before) in [("column", 300.), ("column-reverse", -100.)] {
+        for grown in [1200, 1400] {
+            for end in ["it stays open", "it closes at once", "it moves out"] {
+                unsafe {
+                    let mut doc = mock_doc();
+                    let root = doc.root;
+                    let scroll = add(&mut doc, root, Tag::ScrollView,
+                        &format!("position:relative;height:800px;width:200px;flex-shrink:0;flex-direction:{flow}"));
+                    let content = add(&mut doc, scroll, Tag::View, "position:relative;width:200px;flex-shrink:0");
+                    let tall = add(&mut doc, content, Tag::View, "width:200px;height:1200px;flex-shrink:0");
+                    let field = add(&mut doc, content, Tag::TextInput,
+                        "position:absolute;box-sizing:border-box;height:40px;width:100px;top:900px;left:0");
+                    doc.bind_keyboard(content, 6, 0., 0.);
+                    doc.commit(400., 800.);
+                    doc.focus_node(field, true);
+                    doc.scroll_to(scroll, 0., before, false);
+                    doc.commit(400., 800.);
+                    // The keyboard comes up to 500, and the field ends at 640.
+                    assert_eq!((doc.scroll_offset(scroll).1, doc.node_rect(field).y), (before, 600.), "{flow}");
+                    doc.keyboard_frame(frame(WILL_SHOW, 0.));
+                    doc.scroll_to_focus(scroll, 0., REVEAL);
+                    doc.keyboard_frame(frame(MOVE, 150.));
+                    doc.keyboard_frame(frame(SHOWN, 300.));
+                    doc.scroll_to_focus(scroll, 0., REVEAL);
+                    let shown = doc.node_rect(field).y;
+                    assert!((0. ..=460.).contains(&shown), "{flow}: the field is at {shown}");
+                    doc.set_attr(tall, "style", Some(&format!("width:200px;height:{grown}px;flex-shrink:0")));
+                    doc.commit(400., 800.);
+                    match end {
+                        "it stays open" => doc.scroll_to_focus(scroll, 0., RESTORE),
+                        "it closes at once" => {
+                            doc.keyboard_frame(frame(HIDDEN, 0.));
+                            doc.scroll_to_focus(scroll, 0., RESTORE);
+                        }
+                        _ => {
+                            doc.keyboard_frame(frame(WILL_HIDE, 300.));
+                            doc.scroll_to_focus(scroll, 0., RESTORE);
+                            let (from, at) = (doc.scroll_offset(scroll).1, doc.node_rect(field).y);
+                            doc.keyboard_frame(frame(MOVE, 150.));
+                            let (moved, half) = (doc.node_rect(field).y - at, (from - before) / 2.);
+                            if (moved - half).abs() > 0.01 {
+                                wrong.push(format!("{flow}, {grown}, half way: moved by {moved}, not {half}"));
+                            }
+                            doc.keyboard_frame(frame(HIDDEN, 0.));
+                            doc.scroll_to_focus(scroll, 0., RESTORE);
+                        }
+                    }
+                    tried += 1;
+                    let is = doc.scroll_offset(scroll).1;
+                    if is != before {
+                        wrong.push(format!("{flow}, {grown}, {end}: {is}, not {before}"));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(tried, 12);
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
 /// The app changes a style of a box, or makes the box, and scrolls it in one event. After the commit it stands where Chromium
 /// 159.0.8154.6 has it. Until then Chromium already reads that number. Ours is not checked against the styles that wait: a
 /// known limit, for only the commit settles them. `scrollLeft` is the number that was asked for, and `scrollTop` is limited

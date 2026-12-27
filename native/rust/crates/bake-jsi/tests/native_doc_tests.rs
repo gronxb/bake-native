@@ -1104,6 +1104,52 @@ fn an_event_of_a_left_to_right_page_asks_for_no_scroll_left() {
     assert_eq!(calls, [0; 3]);
 }
 
+/// Only a page that starts at its right end changes `pageX`. A reversed box on it, also one that is gone, costs a pointer
+/// nothing, and neither does a page that turned back. The scroll of another box asks once.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pointer_asks_only_on_a_page_that_starts_at_its_right_end() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, other = b.create(0), box = b.create(0), tall = b.create(0), wide = b.create(0);
+        b.attr(other, "style", "width:100px;height:50px;flex-shrink:0");
+        b.attr(box, "style", "width:100px;height:100px;flex-shrink:0;overflow:scroll;display:flex;flex-direction:column-reverse");
+        b.attr(tall, "style", "width:100px;height:500px;flex-shrink:0");
+        b.attr(wide, "style", "width:1000px;height:50px;flex-shrink:0");
+        b.insert(box, tall);
+        b.insert(b.root(), other);
+        b.commit();
+        globalThis.__bnDispatch = function () { return 1; };
+    "#,
+    );
+    let other = unsafe { (&(*doc.root).children)[0] };
+    let page = &raw mut *doc;
+    let number = |name: &str| (name.to_owned(), JsiValue::Number(20.));
+    let pointer = JsiValue::Object(vec![number("clientX"), number("pageX")]);
+    let scroll = JsiValue::Object(vec![number("x"), number("y")]);
+    let mut asked = |change: &str| {
+        eval(&rt, &format!("{change}; b.commit();"));
+        let calls = ["pointermove", "scroll"].map(|event| {
+            let before = doc_ops::SCROLL_START_CALLS.get();
+            rt.dispatch_event(other, event, 1., Some(if event == "scroll" { &scroll } else { &pointer }));
+            doc_ops::SCROLL_START_CALLS.get() - before
+        });
+        (calls, unsafe { now(page).root.as_ref().unwrap().scroll_x })
+    };
+    let is = [
+        asked(""),
+        asked("b.insert(b.root(), box)"),
+        asked("b.remove(b.root(), box)"),
+        asked(r#"b.insert(b.root(), wide); b.stylesheet("html { direction: rtl } body { margin: 0 }", "page")"#),
+        asked(r#"b.stylesheet("html { direction: ltr } body { margin: 0 }", "page")"#),
+    ];
+    // 1000 px in 320: the page stands at 680 as long as it starts at its right end.
+    assert_eq!(is, [([0, 0], 0.), ([0, 1], 0.), ([0, 1], 0.), ([1, 1], 680.), ([0, 1], 0.)]);
+}
+
 /// The offset that the document has, whoever moved the box, and zero for what has no box or does not scroll (CSSOM View §6).
 /// Chromium 159.0.8154.6, a box of 200 by 100 px with 600 by 400 px of content.
 #[test]
