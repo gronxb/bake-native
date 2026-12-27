@@ -1,0 +1,40 @@
+{
+  "placeholder-green": {
+    "commit": "99415f52fe8909721b2f57ae78f7eadc98b905c7",
+    "rust": true,
+    "only": ["PlaceholderFitTests", "BakeTextLayoutLogicTests"],
+    "expected": {
+      "PlaceholderFitTests/testAChangedDirectionAloneMovesTheCut": "passed",
+      "PlaceholderFitTests/testAChangedPlaceholderIsDrawnAgain": "passed",
+      "PlaceholderFitTests/testAPlaceholderThatFitsIsDrawnAsBefore": "passed",
+      "PlaceholderFitTests/testAPlaceholderThatIsTooWideKeepsItsSizeAndIsCut": "passed",
+      "PlaceholderFitTests/testARightToLeftPlaceholderIsCutAtItsLeft": "passed",
+      "PlaceholderFitTests/testATooWidePlaceholderShowsItsStartInEveryAlignment": "passed",
+      "BakeTextLayoutLogicTests/testAFieldHasItsTextInTheMiddleOfItsLine": "passed",
+      "BakeTextLayoutLogicTests/testAlignmentMappingForLabelsAndFields": "passed",
+      "BakeTextLayoutLogicTests/testAnAutomaticUnderlineCountsFromTheExactBaseline": "passed",
+      "BakeTextLayoutLogicTests/testBlinkFirstLineBaselineAndHalfLeadingDelta": "passed",
+      "BakeTextLayoutLogicTests/testClippingSuppressesGlyphAndUnderlineOverflowButKeepsShadows": "passed",
+      "BakeTextLayoutLogicTests/testDeviceRowRoundsOnceAndAHalfGoesTowardsTheBottom": "passed",
+      "BakeTextLayoutLogicTests/testInsetsOnDeviceRowsGiveTheSnappedFrame": "passed",
+      "BakeTextLayoutLogicTests/testInstalledFamilyUsesTheSameMeasureForCanvasAndWrapping": "passed",
+      "BakeTextLayoutLogicTests/testLineClampDisplayStringAndEllipsis": "passed",
+      "BakeTextLayoutLogicTests/testOnlyATooWidePlaceholderGetsAnOriginAndItIsAtItsStart": "passed",
+      "BakeTextLayoutLogicTests/testOverflowPaddingForShadowsAscenderDescenderUnderlineStrokeAndItalic": "passed",
+      "BakeTextLayoutLogicTests/testOverflowingSingleLinePaintsFromStartUnlessClipped": "passed",
+      "BakeTextLayoutLogicTests/testShouldApplyLineHeightGating": "passed",
+      "BakeTextLayoutLogicTests/testSingleLineFitAndAlignedLineX": "passed",
+      "BakeTextLayoutLogicTests/testSingleLineToleranceAndEffectiveDrawBox": "passed",
+      "BakeTextLayoutLogicTests/testSystemHeadingUsesChromiumBaselineAtDeviceScale": "passed",
+      "BakeTextLayoutLogicTests/testTextMetaInsetsSanitizesNonFinite": "passed"
+    }
+  },
+  "shrink-probe": {
+    "commit": "d02eeab26d3bbfd84409be70a8df93f16537b4b6",
+    "rust": true,
+    "only": ["PlaceholderShrinkProbeTests"],
+    "expected": {
+      "PlaceholderShrinkProbeTests/testPrintWhatMakesThePlaceholderSmaller": "passed"
+    }
+  }
+}
