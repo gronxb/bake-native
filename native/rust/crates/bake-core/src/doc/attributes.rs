@@ -138,7 +138,7 @@ impl DocCore {
                 }
             }
         } else if name.eq_ignore_ascii_case("aria-hidden") {
-            let next = matches!(value, Some("true") | Some("1"));
+            let next = false && matches!(value, Some("true") | Some("1"));
             if (*node).a11y.hidden != next {
                 (*node).a11y.hidden = next;
                 mark_dirty(node, DIRTY_A11Y);
