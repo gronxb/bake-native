@@ -65,11 +65,13 @@ class NamedFontsOnlyTest {
         "$kind ${number.incrementAndGet()}".also { BakeTypefaceCache.registerFont(it, file) }
 
     /** The bundle declares one family, "Brand". */
-    private fun declareBrand(file: File = sans, weight: Int = 400, italic: Boolean = false, variable: Boolean = false) = BakeFontRegistry.replaceManifestFontFaces(
+    private fun declareBrand(
+        file: File = sans, weight: Int = 400, italic: Boolean = false, variable: Boolean = false, ranges: List<IntRange> = emptyList(),
+    ) = BakeFontRegistry.replaceManifestFontFaces(
         listOf(
             BakeFontFaceRule(
                 family = "Brand", familyLower = "brand", weightMin = weight, weightMax = weight, italic = italic,
-                unicodeRanges = emptyList(), file = file, assetPath = null, assets = null, isVariable = variable,
+                unicodeRanges = ranges, file = file, assetPath = null, assets = null, isVariable = variable,
             ),
         ),
     )
@@ -299,6 +301,25 @@ class NamedFontsOnlyTest {
             assertEquals("$first, an icon", measured(listOf(icons), ICON), measured(listOf(first, icons), ICON), 0.01f)
         }
         assertNull("only the system's font: nothing is looked at", BakeFontRegistry.resolve(listOf("system-ui", "sans-serif"), 400, false, FONT_SYNTHESIS_ALL, "HI $KOREAN"))
+    }
+
+    /** `unicode-range` holds when the list has one font: that file has an "I", but may not draw it. */
+    @Test
+    fun aCharacterOutOfTheRangeIsNotDrawnInThatFont() {
+        val bold = repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf")
+        val system = inTypeface(Typeface.DEFAULT, "I")
+        assertEquals("SETUP: three looks", 3, setOf(inFile(sans, "I"), inFile(bold, "I"), system).size)
+        val default = register("Default", bold)
+        for (ranges in listOf(listOf(0x48..0x48), listOf(0x20..0x20, 0x48..0x48))) {
+            declareBrand(ranges = ranges)
+            BakeTypefaceCache.setDefaultFamily(null)
+            assertEquals("$ranges, the system's font", system, drawn(listOf("Brand"), "I"))
+            assertEquals("$ranges, in the range", inFile(sans, "H"), drawn(listOf("Brand"), "H"))
+            BakeTypefaceCache.setDefaultFamily(default)
+            assertEquals("$ranges, the default font", inFile(bold, "I"), drawn(listOf("Brand"), "I"))
+            assertEquals("$ranges, in the range", inFile(sans, "H"), drawn(listOf("Brand"), "H"))
+            assertEquals("$ranges, both", 2, BakeFontRegistry.resolve(listOf("Brand"), 400, false, FONT_SYNTHESIS_ALL, "HI")!!.runs!!.size)
+        }
     }
 
     /** A field is drawn with spans, so it needs no font behind another one. */
