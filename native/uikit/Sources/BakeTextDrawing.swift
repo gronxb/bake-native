@@ -27,18 +27,13 @@ extension BakeText {
       if sides.left > 0 { padL = max(padL, sides.left) }
       if sides.right > 0 { padR = max(padR, sides.right) }
       let rows = BakeTextLayoutLogic.rowOverflow(of: pieces, insetTop: contentInsets.top, height: bounds.height)
-      padT = max(padT, rows.top)
-      padB = max(padB, rows.bottom)
+      _ = rows
       for box in inline.boxes {
         guard box.rect.width > 0, box.rect.height > 0, box.opacity > 0.001 else { continue }
         if box.rect.minX < 0 { padL = max(padL, ceil(-box.rect.minX)) }
         if box.rect.minY < 0 { padT = max(padT, ceil(-box.rect.minY)) }
         if box.rect.maxX > bounds.width { padR = max(padR, ceil(box.rect.maxX - bounds.width)) }
         if box.rect.maxY > bounds.height { padB = max(padB, ceil(box.rect.maxY - bounds.height)) }
-      }
-      for underline in inline.underlines(insetTop: contentInsets.top, offset: underlineOffset, scale: textScale) {
-        if underline.top < 0 { padT = max(padT, ceil(-underline.top)) }
-        if underline.bottom > bounds.height { padB = max(padB, ceil(underline.bottom - bounds.height)) }
       }
       return BakeTextOverflowPadding(
         left: padL, top: padT, right: padR, bottom: padB,
@@ -130,29 +125,7 @@ extension BakeText {
         forceOverlay: padding.forceOverlay
       )
     }
-    let rows = BakeTextLayoutLogic.rowOverflow(
-      firstBaseline: firstBaselineY, ascent: ascent, descent: descent, lineHeight: lineH,
-      contentHeight: bounds.height - contentInsets.top - contentInsets.bottom, height: bounds.height
-    )
-    padding = BakeTextOverflowPadding(
-      left: padding.left, top: max(padding.top, rows.top),
-      right: padding.right, bottom: max(padding.bottom, rows.bottom),
-      forceOverlay: padding.forceOverlay
-    )
-    guard let underline else { return padding }
-    let topEdge = underline.top - 1
-    // Every line of the text has its underline this far below its baseline.
-    let extraBelowBaseline = underline.bottom - firstBaselineY + 1
-    // Less than nothing when the line is so low that its baseline is below it.
-    let lineClearance = min(CGFloat(descent), CGFloat(lineH) - (firstBaselineY - contentInsets.top))
-    let clearance = lineClearance + contentInsets.bottom
-    return BakeTextOverflowPadding(
-      left: padding.left,
-      top: topEdge < 0 ? max(padding.top, ceil(-topEdge)) : padding.top,
-      right: padding.right,
-      bottom: extraBelowBaseline > clearance ? max(padding.bottom, ceil(extraBelowBaseline - clearance)) : padding.bottom,
-      forceOverlay: padding.forceOverlay
-    )
+    return padding
   }
 
   func singleLineToleranceWidth(for availWidth: CGFloat) -> CGFloat {
