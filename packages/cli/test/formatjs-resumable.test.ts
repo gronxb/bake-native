@@ -29,6 +29,7 @@ for (const [expr, expected, installs] of [
     const intl = intlPlan(
       chunks.map((c) => parseAst(c.code)),
       ['ko', 'en'],
+      ['ListFormat', ...installs],
     )!;
     const split = splitNativeChunks(chunks, { resumable: true });
     const qrl = extractOctaneResumablePlan(split.rewrittenEntryCode!, parseAst, root);
