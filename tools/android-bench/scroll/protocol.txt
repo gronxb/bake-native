@@ -55,11 +55,14 @@ base, makes the result inconclusive. A short launch anywhere in the plant block 
 calibration. A crash, a bad distance, a long count with no loss, a malformed row, a
 missing log or a wrong digest stops the job. No retry of a test or campaign.
 
-For each block use the installed beside.mjs with a new state file. Look before the first
+For each block use the installed beside.mjs with a new directory and state file. Look before the first
 pair, inside at every midpoint, then after every pair following the machine reading.
+Immediately after the initial look in each block, require a fresh machine.py reading with
+one-minute load at most 8 and more than 31000 MiB free. Never extend the baseline wait.
 No sampling inside a side. Take a final look on interruption. Require 40 completed looks
 and an open table. The check alone supplies the marked pair IDs. More than six marked
 pairs per block, load, unknown status, a failed look or disagreement invalidates a verdict.
+On disagreement retain the raw evidence locally and write only a safe reason, no result table.
 No machine names or process records go in the public report.
 
 Use 100 * (other - base) / base on each pair. Compute each row twice, first on all pairs,

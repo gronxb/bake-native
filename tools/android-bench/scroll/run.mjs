@@ -1,11 +1,11 @@
 // Private, single-use measurement driver. The coordinator's wrapper owns the lease, lock and cleanup of Simlock.
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { assessment, controlPasses, plantPasses } from './compare.mjs';
-import { assignMarks, checkWork, excess, MarkedRun, read, recordShort, ShortLaunch } from './sample.mjs';
+import { assignMarks, checkBaseline, checkWork, excess, MarkedRun, read, recordShort, ShortLaunch } from './sample.mjs';
 
 process.umask(0o077);
 const env = process.env;
@@ -54,8 +54,8 @@ function verifyDevice() {
   if (scales !== 'Animation settings: disabled=false window=1.0 transition=1.0 animator=1.0') throw new Error('scales');
   appendFileSync(file('device.txt'), stage + ' API 34 arm64-v8a ' + scales + '\n');
 }
-function machine(start) {
-  command('python3', ['-I', env.MACHINE, start ? 'start' : file('machine.log'), start ? '38200' : '31001'],
+function machine(start, log) {
+  command('python3', ['-I', env.MACHINE, start ? 'start' : log, start ? '38200' : '31001'],
     start ? Math.max(1, Math.min(610000, deadline - Date.now())) : 10000);
 }
 function prepare() {
@@ -122,19 +122,22 @@ async function launch(side) {
 async function block(name) {
   stage = name;
   verifyDevice();
-  const state = file(name + '-beside.json');
+  mkdirSync(file(name));
+  const part = (key) => join(file(name), key);
+  const state = part(name + '-beside.json');
+  const logPath = part('machine.log');
   const pairs = [];
   const look = (inside = false, final = false) => {
     const limit = final ? 15000 : Math.min(610000, deadline - Date.now());
     if (limit <= 0) throw new MarkedRun('time');
     const report = command(process.execPath, [env.BESIDE, 'look', state, env.LANES, ...(inside ? ['inside'] : [])], limit);
     if (!report) throw new MarkedRun('missing machine report');
-    writeFileSync(file(name + '-beside.txt'), report + '\n');
+    writeFileSync(part(name + '-beside.txt'), report + '\n');
   };
   const measure = async (index, side) => {
     for (let attempt = 1; ; attempt++) {
       const log = await launch(side);
-      writeFileSync(file([name, index, side, attempt].join('-') + '.log'), log + '\n', { flag: 'wx' });
+      writeFileSync(part([name, index, side, attempt].join('-') + '.log'), log + '\n', { flag: 'wx' });
       try {
         const sample = read(log, side);
         if (!sample) throw new Error('incomplete log');
@@ -150,27 +153,28 @@ async function block(name) {
   let inProgress = false;
   try {
     guard();
-    machine(false);
+    machine(false, logPath);
     look();
     inProgress = true;
-    machine(false);
+    machine(false, logPath);
+    checkBaseline(readFileSync(logPath, 'utf8'));
     for (let index = 1; index <= 40; index++) {
       const order = index % 2 ? ['base', name] : [name, 'base'];
       const a = await measure(index, order[0]);
       look(true);
       const b = await measure(index, order[1]);
-      machine(false);
+      machine(false, logPath);
       look();
       const pair = { index, order, base: index % 2 ? a : b, other: index % 2 ? b : a };
       pairs.push(pair);
-      appendFileSync(file(name + '.jsonl'), JSON.stringify(pair) + '\n');
+      appendFileSync(part(name + '.jsonl'), JSON.stringify(pair) + '\n');
     }
     inProgress = false;
   } finally {
     if (inProgress) look(false, true);
   }
   const marks = JSON.parse(command(process.execPath, [env.BESIDE, 'marks', state, '40']));
-  save(file(name + '-marks.json'), marks);
+  save(part(name + '-marks.json'), marks);
   verifyDevice();
   return assignMarks(pairs, marks);
 }
@@ -184,7 +188,9 @@ async function run() {
   const head = await block('head');
   if (excess(short)) throw new MarkedRun('excess short head launches');
   const report = assessment(control, head);
-  save(file('result.json'), { report, sensitivity: assessment(control, plant) });
+  if (report.disagreement) throw new MarkedRun('verdict changes without marked pairs');
+  const sensitivity = assessment(control, plant).rows;
+  save(file('result.json'), { report, sensitivity: { frame: sensitivity.frame, 'main thread': sensitivity['main thread'] } });
   return report.decision;
 }
 
@@ -205,7 +211,8 @@ try {
   }
   if (ownsOutput) {
     save(file('short.json'), short);
-    const hashes = Object.fromEntries(readdirSync(out).sort().map((name) => [name, hash(file(name))]));
+    const files = readdirSync(out, { recursive: true }).filter((name) => statSync(file(name)).isFile());
+    const hashes = Object.fromEntries(files.sort().map((name) => [name, hash(file(name))]));
     save(file('hashes.json'), hashes);
   }
 }

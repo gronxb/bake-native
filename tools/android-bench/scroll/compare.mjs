@@ -72,5 +72,5 @@ export function assessment(control, change) {
   const crossing = rows.some((key) => results[key].decision === unknown &&
     steady(results[key].all.control) && steady(results[key].unmarked.control));
   const decision = !controlPasses(control) || different || disputed || crossing ? unknown : over ? 'over' : 'pass';
-  return { rows: results, decision };
+  return { rows: results, decision, disagreement: different };
 }

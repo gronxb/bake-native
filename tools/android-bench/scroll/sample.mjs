@@ -3,6 +3,16 @@ import { rows } from './compare.mjs';
 export class MarkedRun extends Error {}
 export class ShortLaunch extends Error {}
 
+// machine.py records local time, three load averages and free MiB. Do not start another wait.
+export function checkBaseline(log) {
+  const fields = log.trimEnd().split('\n').at(-1).trim().split(/\s+/);
+  const [load, five, fifteen, free] = fields.slice(1).map(Number);
+  if (fields.length !== 5 || ![load, five, fifteen].every((x) => Number.isFinite(x) && x >= 0) ||
+      !Number.isSafeInteger(free) || free <= 31000 || load > 8) {
+    throw new MarkedRun('missing machine reading, high load or low disk after baseline');
+  }
+}
+
 export function checkWork(log, result) {
   const frames = log.split('\n').filter((line) => line.startsWith('WORK '))
     .flatMap((line) => line.slice(5).split(';')).map((row) => row.split(',').map(Number));

@@ -1,6 +1,15 @@
 import { expect, test } from 'vitest';
 import { rows } from './compare.mjs';
-import { read, MarkedRun, ShortLaunch, assignMarks, recordShort, excess, checkWork } from './sample.mjs';
+import { read, MarkedRun, ShortLaunch, assignMarks, recordShort, excess, checkWork, checkBaseline } from './sample.mjs';
+
+test('baseline checks the latest machine reading after the wait and rejects missing data', () => {
+  const ok = '12:00:00 8.0 7.5 6.8 38100\n';
+  expect(() => checkBaseline(ok)).not.toThrow();
+  expect(() => checkBaseline(ok + '12:01:00 8.01 7.5 6.8 38100\n')).toThrow(MarkedRun);
+  expect(() => checkBaseline('12:01:00 1 2 3 31000')).toThrow(MarkedRun);
+  expect(() => checkBaseline('')).toThrow(MarkedRun);
+  expect(() => checkBaseline('12:01:00 NaN 1 1 38100')).toThrow(MarkedRun);
+});
 
 const log = [
   'CALLS text=900 matrix=300 opacity=600',

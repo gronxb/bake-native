@@ -55,5 +55,7 @@ test('removing machine-marked pairs must not change the verdict', () => {
   expect(out.rows.frame.all.decision).toBe('over');
   expect(out.rows.frame.unmarked.decision).toBe('cannot answer');
   expect(out.decision).toBe('cannot answer');
+  expect(out.disagreement).toBe(true);
+  expect(assessment(block(0), block(2, 6)).disagreement).toBe(false);
   expect(out.rows['sticky ordinary'].decision).toBe('not covered');
 });
