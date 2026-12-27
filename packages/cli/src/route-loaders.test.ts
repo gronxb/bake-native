@@ -20,15 +20,15 @@ const places: [string, (loader: string) => string][] = [
 ];
 const loaders = ['lazy', '__bnLoad'].flatMap((key) =>
   chunks.flatMap((chunk) =>
-    forms.flatMap(([form, then, lines]) =>
-      places.map(([place, wrap]) => ({ key, chunk, form, then, lines, place, wrap })),
+    forms.flatMap(([form, callback, lines]) =>
+      places.map(([place, wrap]) => ({ key, chunk, form, callback, lines, place, wrap })),
     ),
   ),
 );
 
-test.each(loaders)('$key: $chunk in $form, $place', ({ key, chunk, then, lines, wrap }) => {
+test.each(loaders)('$key: $chunk in $form, $place', ({ key, chunk, callback, lines, wrap }) => {
   assert.equal(
-    lowerRouteLoaders(wrap(`${key}: () => Promise.resolve().then(${then(chunk)})`)),
+    lowerRouteLoaders(wrap(`${key}: () => Promise.resolve().then(${callback(chunk)})`)),
     wrap(`${key}: () => ${chunk}${lines}`),
   );
 });

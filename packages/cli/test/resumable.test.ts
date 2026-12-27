@@ -96,11 +96,13 @@ const loaderPlaces: [string, (loader: string) => string][] = [
   ['the last key in minified code', (loader) => `{bake:!1,${loader}}`],
 ];
 const loaders = ['lazy', '__bnLoad'].flatMap((key) =>
-  loaderForms.flatMap(([form, then]) => loaderPlaces.map(([place, wrap]) => ({ key, form, then, place, wrap }))),
+  loaderForms.flatMap(([form, callback]) =>
+    loaderPlaces.map(([place, wrap]) => ({ key, form, callback, place, wrap })),
+  ),
 );
 
-test.each(loaders)('a route loads its chunk at once: $key as $form, $place', ({ key, then, wrap }) => {
-  const options = wrap(`${key}: () => Promise.resolve().then(${then})`);
+test.each(loaders)('a route loads its chunk at once: $key as $form, $place', ({ key, callback, wrap }) => {
+  const options = wrap(`${key}: () => Promise.resolve().then(${callback})`);
   const entry = `const __toESM = (mod) => mod;\nroute("/about", ${options});\nroute("/after", {});`;
   const split = splitNativeChunks([
     { isEntry: true, fileName: 'app.js', code: entry },
