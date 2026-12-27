@@ -85,6 +85,14 @@ internal class BakeListReach(private val metrics: BakeListMetrics) {
             top + metrics.rowExtentDp(row) >= offset - above - EDGE_DP
     }
 
+    /** The same for each list. Without rows that are 0 high only the rows in view are laid out. */
+    fun laysOut(row: Int): Boolean {
+        if (known) return has(row)
+        if (row !in 0 until metrics.itemCount) return false
+        val top = metrics.rowTopDp(row)
+        return top < offset + metrics.viewportExtentDp && top + metrics.rowExtentDp(row) > offset
+    }
+
     /** From [from] away from the viewport, whose edge is [distance] away. Returns how far the last run is that fits. */
     private fun side(from: Int, step: Int, distance: Float, most: Float, toChoose: Boolean): Float {
         var row = from

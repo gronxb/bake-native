@@ -20,8 +20,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   internal var lastScrollIndexSeq: UInt32 = 0
   private var configuredItemCount: Int = 0
   private var loadedItemCount: Int = 0
-  private var hasPerformedInitialLoad: Bool = false
-  private var needsReload: Bool = false
+  var hasPerformedInitialLoad: Bool = false
+  var needsReload: Bool = false
   private var needsPostLayoutPass: Bool = false
   private var pendingScrollOffset: CGPoint?
   private var isInLayoutPass: Bool = false
@@ -31,16 +31,19 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// A slot has another row since the last pass, and its height is not read yet.
   private var hasNewlyBoundSlots = false
   /// A cell on the screen has no slot. It gets one when another cell needs its slot no more.
-  private var cellsWait = false
+  var cellsWait = false
   private var reports = BakeListReports()
   let coreReports = BakeListCoreReports()
   private let emptyCells = BakeListEmptyCells()
+  var slotNeed = BakeListSlotNeed()
   private var hasBorder = false
 
-  private var slots = BakeListSlots<UIView>()
-  private var slotOwners: [ObjectIdentifier: BakeListSlotCell] = [:]
+  var slots = BakeListSlots<UIView>()
+  var slotOwners: [ObjectIdentifier: BakeListSlotCell] = [:]
 
   private var onBindSlot: (@MainActor (Int, Int) -> Void)?
+  /// The number of a slot that is not there yet and the row that lacks one.
+  private(set) var onAskForSlot: (@MainActor (Int, Int) -> Void)?
   private var onUnbindSlot: (@MainActor (Int) -> Void)?
   private var onScrollEvent: (@MainActor (BakeListScrollEvent) -> Void)?
   var onScrollOffset: (@MainActor (UIView, CGPoint) -> Void)?
@@ -102,7 +105,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     return metrics.horizontal ? CGPoint(x: clamped, y: 0) : CGPoint(x: 0, y: clamped)
   }
 
-  private func scheduleReload() {
+  func scheduleReload() {
     needsReload = true
     setNeedsLayout()
   }
@@ -196,7 +199,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     for cell in slotOwners.values where cell.boundRow >= 0 && !visibleIds.contains(ObjectIdentifier(cell)) {
       if let slotView = cell.hostedSlotView { unbindCell(cell, slotView: slotView) }
     }
-    if cellsWait && !slots.isBaked && slotOwners.values.contains(where: { $0.boundRow < 0 }) { bindCellsWithoutSlot() }
+    guard cellsWait && !slots.isBaked else { return }
+    if slots.hasFree || slotOwners.values.contains(where: { $0.boundRow < 0 }) { bindCellsWithoutSlot() }
   }
 
   /// UIKit asks the data source only once for the cell of a row on the screen.
@@ -328,7 +332,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       }
       if needsPostLayoutPass { setNeedsLayout() }
       sweepOffscreenBoundCells()
-      emptyCells.lookAgain(metrics, slotOwners.values) { [weak self] in self?.syncDynamicSlotMeasurements() }
+      emptyCells.lookAgain(metrics, slotOwners.values, lacksSlots: lacksSlots) { [weak self] in self?.syncDynamicSlotMeasurements() }
+      askForSlots()
     }
 
     // Only bordered lists can have a padding-box background or a border ring.
@@ -477,20 +482,15 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func setBindHandlers(
     onBind: (@MainActor (Int, Int) -> Void)?,
     onUnbind: (@MainActor (Int) -> Void)?,
-    onScroll: (@MainActor (BakeListScrollEvent) -> Void)? = nil
+    onScroll: (@MainActor (BakeListScrollEvent) -> Void)? = nil,
+    onAskForSlot: (@MainActor (Int, Int) -> Void)? = nil
   ) {
     onBindSlot = onBind
+    self.onAskForSlot = onAskForSlot
     onUnbindSlot = onUnbind
     onScrollEvent = onScroll
     if onScroll == nil {
       reports.forgetEvent()
-    }
-  }
-
-  func registerSlot(_ slotView: UIView, at index: Int) {
-    guard slots.insert(slotView, at: index) else { return }
-    if configuredItemCount > 0 {
-      scheduleReload()
     }
   }
 
@@ -612,6 +612,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       cell.isNewlyBound = false
       if let slotView = cell.hostedSlotView { onSlotMeasuredExtent(slotView, size: slotView.bakeLayoutFrame.size) }
     }
+    askForSlots()
   }
 
   /// Reads the height of each slot that got a row in this pass. A row that looks like the one before it in
@@ -717,6 +718,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     emptyCells.tell(metrics, onBindSlot)
     // Scrolling beyond the baked pool left empty cells.
     bindCellsWithoutSlot()
+    askForSlots()
   }
 
   private func bind(_ cell: BakeListSlotCell, row: Int) {
@@ -730,7 +732,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
     var slotView = cell.hostedSlotView
     if slotView == nil {
-      slotView = slots.take(for: row)
+      slotView = slots.take(for: row, named: slotNeed.slot(for: row))
       if slotView == nil && !slots.isBaked {
         let visibleIds = Set(visibleCells.map { ObjectIdentifier($0) })
         if let old = slotOwners.toTakeOver(for: row, in: metrics, visible: visibleIds), let reclaimed = old.hostedSlotView {
