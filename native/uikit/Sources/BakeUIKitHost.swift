@@ -206,9 +206,8 @@ final class BakeUIKitHost {
   /// and replayed once JS adopts the views.
   var isRuntimeReady: Bool = true
 
-  static let builtinModuleNames: [String] = [
-    "Platform", "Clipboard", "Linking", "Share", "Storage", "Haptics", "BakeDialogs", "HttpStream", "Crypto", "Keyboard",
-  ]
+  /// By module, the members that it names. A module that is only a handler cannot name its own, so it is not here.
+  var moduleMembers = BakeBuiltinModules.members
 
   // Overlap CoreText's first font lookup and shaping with root setup and bundle I/O.
   // Only system font data is touched here. The host's font caches stay on the main actor.
@@ -281,10 +280,12 @@ final class BakeUIKitHost {
 
   func registerModule(_ name: String, handler: @escaping SyncModuleHandler) {
     syncModules[name] = handler
+    moduleMembers[name] = nil
   }
 
   func registerAsyncModule(_ name: String, handler: @escaping AsyncModuleHandler) {
     asyncModules[name] = handler
+    moduleMembers[name] = nil
   }
 
   func registerModuleConstants(_ name: String, constants: [String: Any]) {
@@ -292,7 +293,7 @@ final class BakeUIKitHost {
   }
 
   var registeredModuleNames: [String] {
-    var set = Set(Self.builtinModuleNames)
+    var set = Set(BakeBuiltinModules.members.keys)
     for k in syncModules.keys { set.insert(k) }
     for k in asyncModules.keys { set.insert(k) }
     for k in moduleConstants.keys { set.insert(k) }

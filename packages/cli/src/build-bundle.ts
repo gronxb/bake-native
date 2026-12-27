@@ -8,7 +8,9 @@ import {
   tsconfigPathsPlugin,
   type PlainFileNotice,
 } from '@bake-native/bundler-vite';
-import { directReport } from '@bake-native/compiler';
+import { directReport, newMembers } from '@bake-native/compiler';
+import { type AppModule, appModules } from '@bake-native/codegen';
+import { packageConfig } from './package.js';
 import { canvasDependencies } from '@bake-native/compiler';
 import { imageAssets } from './assets.ts';
 import { markupIssues, scanBundleCapabilities } from '@bake-native/compiler';
@@ -116,6 +118,21 @@ export function defines(target: string, opts: Record<string, any>) {
   };
 }
 
+/** `__BAKE_NEW_MEMBERS__`, which a bundle asks in an app from 0.13.0. Most bundles need none. */
+export function newMembersDefine(
+  target: string,
+  opts: Record<string, any>,
+  since?: Parameters<typeof newMembers>[2],
+): Record<string, string> {
+  if (!Object.keys(newMembers(target, new Set(), since)).length) return {};
+  const own = [
+    ...appModules(opts.root).filter((m) => m.platforms.includes(target as AppModule['platforms'][number])),
+    ...(packageConfig(opts.root)?.schema?.modules ?? []).map((m: any) => ({ module: m.name })),
+  ];
+  const members = newMembers(target, new Set(own.map((m) => m.module)), since);
+  return Object.keys(members).length ? { __BAKE_NEW_MEMBERS__: JSON.stringify(members) } : {};
+}
+
 export interface NativeCapabilities {
   webFetch: boolean;
   elementApi: boolean;
@@ -138,6 +155,7 @@ export function nativeDefines(
 ): Record<string, string> {
   return {
     ...defines(target, opts),
+    ...newMembersDefine(target, opts),
     // For packages; app code is refused (node-global.ts).
     global: 'globalThis',
     __BAKE_WEB_FETCH__: JSON.stringify(caps.webFetch),

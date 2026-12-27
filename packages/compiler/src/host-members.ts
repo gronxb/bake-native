@@ -87,11 +87,11 @@ export const hostMembers = (target: string): Record<string, string[]> =>
  * the app brings itself. Its copy of `Linking` can have a member that our own got later.
  */
 export function newMembers(
-  _target: string,
-  _own: ReadonlySet<string>,
-  _since: Readonly<Record<string, ModuleMembers>> = MEMBERS_SINCE_0_13_0,
-): Record<string, string[]> {
-  return {};
+  target: string,
+  own: ReadonlySet<string>,
+  since: Readonly<Record<string, ModuleMembers>> = MEMBERS_SINCE_0_13_0,
+): ModuleMembers {
+  return Object.fromEntries(Object.entries(since[target] ?? {}).filter(([module]) => !own.has(module)));
 }
 
 /** A place whose call does not name the member. `requires.moduleMembers` then holds all members of the module. */

@@ -186,8 +186,12 @@ class BakeViewHost(
         return 0
     }
 
+    /** By module, the members that it names. A module that is only a handler cannot name its own, so it is not here. */
+    internal val moduleMembers = HashMap(BUILTIN_MEMBERS)
+
     fun registerModule(name: String, handler: (method: String, args: List<Any?>) -> Any?) {
         customModules[name] = handler
+        moduleMembers.remove(name)
     }
 
     fun registerAsyncModule(
@@ -195,11 +199,14 @@ class BakeViewHost(
         handler: (method: String, args: List<Any?>, resolve: (Any?) -> Unit, reject: (String) -> Unit) -> Unit,
     ) {
         customAsyncModules[name] = handler
+        moduleMembers.remove(name)
     }
 
     fun unregisterModule(name: String) {
         customModules.remove(name)
         customAsyncModules.remove(name)
+        moduleMembers.remove(name)
+        BUILTIN_MEMBERS[name]?.let { moduleMembers[name] = it }
     }
 
     internal fun registeredModuleNames(): Set<String> = customModules.keys + customAsyncModules.keys

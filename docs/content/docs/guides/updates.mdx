@@ -103,7 +103,7 @@ export function HelpButton() {
 | `Linking.openURL(url)` | Needs `openURL` |
 | `Linking[name](url)` | Needs every method that the call could mean. If the installed app lacks one, it prints the file and line of the call |
 | `typeof Linking.openSettings` | Changes nothing: the call behind it still needs the method. The update brings this JavaScript object, so it always has the method |
-| `hasNative('Linking.openSettings')` | On macOS and Windows, a call behind this check does not need the method. iOS and Android apps answer `true` for every method of a module they have, so there the check still refuses the update if the installed app lacks the method |
+| `hasNative('Linking.openSettings')` | A call behind this check does not need the method. In an iOS or Android app from 0.13.0 this works only for method names that BakeNative knows: a misspelled name answers `true` there. So does a module that the app registers in native code only |
 
 The check compares method names only. It does not notice a new argument or option of a method the app has.
 

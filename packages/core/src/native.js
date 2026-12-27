@@ -36,6 +36,17 @@ const ASYNC_MODULE_METHODS = {
 let cachedSignalBn = null;
 let cachedSignalModules = new Map();
 
+/**
+ * Whether the host has `key`. A module that is only a handler in the app has no list, so it has every name. A phone app
+ * from 0.13.0 has no lists at all; for that one the build says which members came later.
+ */
+function hostHas(name, key) {
+  if (globalThis.__bnAllowUnregisteredModules === true) return true;
+  const lists = globalThis.__bnAllowedMethods;
+  if (!lists) return typeof __BAKE_NEW_MEMBERS__ === 'undefined' || !__BAKE_NEW_MEMBERS__[name]?.includes(key);
+  return !Array.isArray(lists[name]) || lists[name].includes(key);
+}
+
 function signalHostModule(name) {
   const bn = globalThis.__bn;
   if (!bn || typeof bn.invokeModule !== 'function') return undefined;
@@ -56,11 +67,7 @@ function signalHostModule(name) {
     if (modConsts && Object.prototype.hasOwnProperty.call(modConsts, key)) return true;
     const failed = globalThis.__bnFailedConstants?.[name];
     if (Array.isArray(failed) && failed.includes(key)) return true;
-    if (globalThis.__bnAllowUnregisteredModules !== true) {
-      const allowedMethods = globalThis.__bnAllowedMethods?.[name];
-      if (Array.isArray(allowedMethods)) return allowedMethods.includes(key);
-    }
-    return true;
+    return hostHas(name, key);
   };
   mod = new Proxy(Object.create(null), {
     get(_, key) {
@@ -69,10 +76,7 @@ function signalHostModule(name) {
       if (modConsts && Object.prototype.hasOwnProperty.call(modConsts, key)) return modConsts[key];
       const failed = globalThis.__bnFailedConstants?.[name];
       if (Array.isArray(failed) && failed.includes(key)) return bn.invokeModule(name, key, []);
-      if (globalThis.__bnAllowUnregisteredModules !== true) {
-        const allowedMethods = globalThis.__bnAllowedMethods?.[name];
-        if (Array.isArray(allowedMethods) && !allowedMethods.includes(key)) return undefined;
-      }
+      if (!hostHas(name, key)) return undefined;
       if (!methodCache[key]) {
         const isAsync = Boolean(ASYNC_MODULE_METHODS[name]?.[key]);
         methodCache[key] = function () {

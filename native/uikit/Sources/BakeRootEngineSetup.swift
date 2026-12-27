@@ -414,6 +414,12 @@ extension BakeNativeRootView {
       rt.use { js in bake_jsi_set_global(js, namePtr, rawModNames) }
     }
 
+    let rawMembers = BakeJsiValueCodec.toRaw(host.moduleMembers)
+    defer { bake_jsi_value_free(rawMembers) }
+    "__bnAllowedMethods".withCString { namePtr in
+      rt.use { js in bake_jsi_set_global(js, namePtr, rawMembers) }
+    }
+
     let rawConsts = BakeJsiValueCodec.toRaw(host.allModuleConstants)
     defer { bake_jsi_value_free(rawConsts) }
     "__bnModuleConstants".withCString { namePtr in

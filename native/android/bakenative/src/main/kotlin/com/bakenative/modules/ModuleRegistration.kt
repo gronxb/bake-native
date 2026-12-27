@@ -63,7 +63,5 @@ internal fun BakeNativeRootView.installGeneratedModule(
     registerAsyncModule(module.name) { method, args, resolve, reject ->
         checkNotNull(members.getValue(method).callAsync)(args, installedModules.promise(module, resolve, reject))
     }
+    host.moduleMembers[module.name] = members.keys.toList()
 }
-
-/** By module, the members that this root has. A module that is only a handler cannot name its own, so it is not here. */
-internal fun BakeNativeRootView.moduleMembers(): Map<String, List<String>> = emptyMap()

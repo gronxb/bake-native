@@ -45,8 +45,11 @@ export function memberFindings(
   objects: ReadonlyMap<string, ObjectMethods>,
 ): MemberFindings {
   const host = hostMembers(target);
-  // The phone hosts do not say which members they have, so `hasNative` is true there for one that is missing.
-  const guards = target === 'mac' || target === 'windows';
+  const desktop = target === 'mac' || target === 'windows';
+  // A phone app from 0.13.0 does not name its members: the bundle knows only which ones came later
+  // (`__BAKE_NEW_MEMBERS__`), so `hasNative` is true there for a name that no app ever had.
+  const guards = (call: MemberCall) =>
+    call.guarded && (desktop || Boolean(call.module && call.member && host[call.module]?.includes(call.member)));
   const called = new Map<string, Set<string>>();
   const unclear = new Map<string, UnclearMember>();
   /** One for each member and line: a check with `typeof` reads the member twice. */
@@ -56,7 +59,7 @@ export function memberFindings(
     for (const member of members) called.get(module)!.add(member);
   };
   for (const call of calls) {
-    if (call.probe || call.open || call.unused || (guards && call.guarded)) continue;
+    if (call.probe || call.open || call.unused || guards(call)) continue;
     const { file, line } = call;
     const modules = call.module === null ? Object.keys(host) : [call.module];
     for (const module of modules) {
@@ -85,7 +88,7 @@ export function memberFindings(
       // Core's objects do without a missing module, and so does code that asks for it.
       else if (!KNOWN.has(module) || methods || call.optional || call.noop) continue;
       for (const member of members.filter((name) => !has?.includes(name))) {
-        const effect = methods && guards ? 'does nothing' : 'throws';
+        const effect = methods && desktop ? 'does nothing' : 'throws';
         const key = `${file}:${line} ${module}.${member}`;
         if (warnings.has(key)) continue;
         warnings.set(

@@ -2,7 +2,6 @@ package com.bakenative
 
 import com.bakenative.modules.BakeNativeGenerated
 import com.bakenative.modules.BakeNativeSpecModule
-import com.bakenative.modules.moduleMembers
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -35,7 +34,7 @@ class ModuleMemberListTest {
 
     @Test
     fun aRootWithoutModulesOfTheAppNamesTheBuiltinOnes() = root { root ->
-        val members = root.moduleMembers()
+        val members = root.host.moduleMembers
         assertEquals(BUILTIN_MODULES, members.keys)
         assertEquals(listOf("impact", "notification", "selection"), members["Haptics"]?.sorted())
     }
@@ -44,8 +43,8 @@ class ModuleMemberListTest {
     fun aModuleOfTheAppNamesItsMembersAndACopyReplacesTheBuiltinListWhole() = root { root ->
         root.registerModule(Named("Shop", "open", "close"))
         root.registerModule(Named("Linking", "openShop"))
-        assertEquals(listOf("close", "open"), root.moduleMembers()["Shop"]?.sorted())
-        assertEquals(listOf("openShop"), root.moduleMembers()["Linking"])
+        assertEquals(listOf("close", "open"), root.host.moduleMembers["Shop"]?.sorted())
+        assertEquals(listOf("openShop"), root.host.moduleMembers["Linking"])
     }
 
     @Test
@@ -54,8 +53,8 @@ class ModuleMemberListTest {
         root.registerModule("Shop") { _, _ -> null }
         root.registerModule("Linking") { _, _ -> null }
         root.registerAsyncModule("Share") { _, _, resolve, _ -> resolve(null) }
-        for (name in listOf("Shop", "Linking", "Share")) assertNull(name, root.moduleMembers()[name])
-        assertEquals(BUILTIN_MODULES - setOf("Linking", "Share"), root.moduleMembers().keys)
+        for (name in listOf("Shop", "Linking", "Share")) assertNull(name, root.host.moduleMembers[name])
+        assertEquals(BUILTIN_MODULES - setOf("Linking", "Share"), root.host.moduleMembers.keys)
     }
 
     @Test
@@ -63,10 +62,10 @@ class ModuleMemberListTest {
         root { second ->
             first.registerModule(Named("Shop", "open"))
             second.registerModule(Named("Linking", "openShop"))
-            assertEquals(listOf("open"), first.moduleMembers()["Shop"])
-            assertNull(second.moduleMembers()["Shop"])
-            assertEquals(6, first.moduleMembers()["Linking"]?.size)
-            assertEquals(listOf("openShop"), second.moduleMembers()["Linking"])
+            assertEquals(listOf("open"), first.host.moduleMembers["Shop"])
+            assertNull(second.host.moduleMembers["Shop"])
+            assertEquals(6, first.host.moduleMembers["Linking"]?.size)
+            assertEquals(listOf("openShop"), second.host.moduleMembers["Linking"])
         }
     }
 }

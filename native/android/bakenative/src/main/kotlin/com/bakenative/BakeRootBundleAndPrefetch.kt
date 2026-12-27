@@ -419,6 +419,7 @@ private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long, props: Map<St
     if (!props.isNullOrEmpty()) jniSetGlobal(handle, "__bakeInitialProps", props)
     val knownModules = collectAllowedModules(host.registeredModuleNames(), moduleConstants.keys)
     jniSetGlobal(handle, "__bnAllowedModules", knownModules)
+    jniSetGlobal(handle, "__bnAllowedMethods", host.moduleMembers)
     jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
     if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
 }

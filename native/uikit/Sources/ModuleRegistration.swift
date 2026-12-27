@@ -48,6 +48,7 @@ extension BakeNativeRootView {
         Task { @MainActor in complete(.failure(error)) }
       }
     }
+    host.moduleMembers[name] = definitions.map(\.name)
   }
 }
 #endif
