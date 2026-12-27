@@ -246,6 +246,28 @@ export function lazyRouteScreensPlugin(parseAst: (code: string) => any) {
   };
 }
 
+// Each form names its own closing brackets: an optional one here takes the bracket of `.then(` or
+// the brace of the route's options.
+const CHUNK_REQUIRE = String.raw`require\(["'][^"']+["']\)`;
+const LOADED_CHUNK = String.raw`((?:/\*[^*]*\*/\s*)?(?:__toESM\(${CHUNK_REQUIRE}\)|${CHUNK_REQUIRE}))`;
+const ROUTE_LOADER = new RegExp(
+  String.raw`(\b(?:__bnLoad|lazy)\s*:\s*\(\)\s*=>\s*)Promise\.resolve\(\)\.then\(\s*` +
+    String.raw`(?:\(\)\s*=>\s*${LOADED_CHUNK}|function\s*\(\)\s*\{\s*return\s+${LOADED_CHUNK}\s*;?\s*\})\s*\)`,
+  'g',
+);
+
+/**
+ * Lowers route lazy loaders (`__bnLoad` / `lazy`) to direct synchronous `require(...)` on native,
+ * because `__bn.evalChunk` evaluates local `.hbc` chunks synchronously with zero Suspense flash.
+ * Keeps the newline count, so later lines keep their place in the source map.
+ */
+function lowerRouteLoaders(code: string): string {
+  return code.replace(ROUTE_LOADER, (match: string, key: string, arrow?: string, body?: string) => {
+    const newlines = match.split('\n').length - 1;
+    return key + (arrow ?? body) + '\n'.repeat(newlines);
+  });
+}
+
 /**
  * Splits Rolldown's native CommonJS output into a deterministic, zero-cascade boot shell (`app.js`)
  * plus content-hashed on-demand lazy chunks (`chunks/<logical>-<hash8>.hbc`).
@@ -323,16 +345,7 @@ export function splitNativeChunks(
         return id === undefined ? all : `require(${JSON.stringify(id)})`;
       },
     );
-    // Lower route lazy loaders (`__bnLoad` / `lazy`) to direct synchronous `require(...)` on native
-    // because `__bn.evalChunk` evaluates local `.hbc` chunks synchronously with zero Suspense flash.
-    // Preserve newline count so downstream lines keep exact source map line alignment.
-    return withLogicalIds.replace(
-      /(\b(?:__bnLoad|lazy)\s*:\s*\(\)\s*=>\s*)Promise\.resolve\(\)\.then\(\s*(?:\(\)\s*=>\s*|function\s*\(\)\s*\{\s*return\s+)((?:\/\*[^*]*\*\/\s*)?(?:__toESM\()?require\(["'][^"']+["']\)\)?)\s*;?\s*\}?\s*\)/g,
-      (match: string, p1: string, p2: string) => {
-        const newlines = (match.match(/\n/g) ?? []).length;
-        return p1 + p2 + (newlines > 0 ? '\n'.repeat(newlines) : '');
-      },
-    );
+    return lowerRouteLoaders(withLogicalIds);
   };
   const extraChunks: NativeExtraChunk[] = [];
   const lazyChunkCode = new Map<string, string>();
