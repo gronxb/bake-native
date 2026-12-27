@@ -533,7 +533,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   /// All parts of the commit are in. The list goes to its place and says so, once.
   internal func endCommit() {
-    guard metrics.inCommit else { return }
+    // PLANTED: a commit that brought nothing stays open.
+    guard metrics.inCommit, commitChanged || wish != nil else { return }
     let (shift, target) = closeCommit()
     guard commitChanged || wish != nil else { return }
     setNeedsLayout()
