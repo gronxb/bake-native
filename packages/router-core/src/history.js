@@ -59,6 +59,8 @@ export function createRouter(entries, options = {}) {
   let current;
   // The history that a loader holds back. While `open`, the same turn of JavaScript can still add to it.
   let waiting;
+  // The new group's first screen while a loader holds a group change back. Nothing goes back behind it.
+  let ground;
   let publish;
 
   function launch() {
@@ -100,50 +102,68 @@ export function createRouter(entries, options = {}) {
     publish?.(same ? [...next.screens] : next.screens);
   }
 
+  function commit(next) {
+    waiting = ground = undefined;
+    if (next === current) return;
+    put(next);
+    state.notify();
+  }
+
   /** Shows `next` in this call, or once, when every component in it is there. */
   function show(next) {
+    // These screens stay or come whether they load or not: the user has left every other place.
+    const settled = new Set(
+      stacksOf(ground ?? current ?? { screens: [] }).flatMap((stack) => stack.map(({ key }) => key)),
+    );
     const loads = new Map();
-    for (const { entry } of stacksOf(next).flat()) {
-      const component = resolveRouteComponent(entry);
-      if (typeof component?.then === 'function') loads.set(entry, component);
+    for (const { key, entry } of stacksOf(next).flat()) {
+      let load = loads.get(entry)?.load;
+      const needed = !settled.has(key);
+      try {
+        load ??= resolveRouteComponent(entry);
+      } catch (error) {
+        if (needed) throw error;
+        load = Promise.reject(error);
+      }
+      if (typeof load?.then === 'function') loads.set(entry, { load, needed: needed || loads.get(entry)?.needed });
     }
+    const first = !current;
     current ??= next;
-    waiting = undefined;
-    if (!loads.size) {
-      if (next === current) return;
-      put(next);
-      return state.notify();
-    }
+    if (!loads.size) return commit(next);
     // A page is drawn again only for another visit, and the first screen can be drawn without its component.
     const held = { next: mapVisits(next, (screen) => (loads.has(screen.entry) ? { ...screen } : screen)), open: true };
     waiting = held;
     Promise.resolve().then(() => (held.open = false));
-    const all = Array.from(loads, ([{ path }, load]) =>
+    // A load that failed is an uncaught error. After another navigation nobody waits for it.
+    const all = Array.from(loads, ([{ path }, { load, needed }]) =>
       load.catch((cause) => {
-        throw new Error(`The route "${path}" did not load: ${cause?.message ?? cause}`, { cause });
+        if (waiting !== held) return;
+        const error = new Error(`The route "${path}" did not load: ${cause?.message ?? cause}`, { cause });
+        if (!needed || first) return void Promise.reject(error);
+        // The navigation is dropped, and a group change that waits below it is not.
+        waiting = undefined;
+        if (ground) show(ground);
+        throw error;
       }),
     );
-    // A load that failed is an uncaught error, and the screen stays. After another navigation nobody waits for it.
-    Promise.all(all).then(
-      () => waiting === held && show(held.next),
-      (error) => {
-        if (waiting !== held) return;
-        waiting = undefined;
-        throw error;
-      },
-    );
+    Promise.all(all).then(() => waiting === held && commit(held.next));
   }
 
   /**
    * The one way to another history. Calls of the same turn build on each other and are shown together. A later one
-   * starts from what is on the screen, so it drops what waits.
+   * starts from what is on the screen, or from the group that is about to open, so it drops what else waits.
    */
   function change(edit) {
     now();
-    const base = waiting?.open ? waiting.next : current;
+    const start = ground ?? current;
+    const base = waiting?.open ? waiting.next : start;
     const next = edit(base);
-    if (next !== base) show(next);
-    else if (base === current) show(current);
+    if (next !== base || base === start) show(next);
+  }
+
+  function changeGroup() {
+    ground = launch();
+    show(ground);
   }
 
   const reduce = (history, action) =>
@@ -153,6 +173,8 @@ export function createRouter(entries, options = {}) {
   function switchTab(id) {
     change((history) => {
       const { tabs } = history;
+      // The bar of the group that closes is still there to tap.
+      if (ground && !tabs?.items.some((item) => item.id === id)) return history;
       if (!tabs) throw new RangeError('No tabs in the active group');
       if (tabs.selected.id === id) return toRoot(history);
       const next = selectTab(tabs, id, tabRoot);
@@ -162,15 +184,18 @@ export function createRouter(entries, options = {}) {
 
   function dismiss(key) {
     // The host can report a screen that the app has closed already. That is no step back.
-    if (findVisit(key))
-      change((history) => mapStacks(history, (stack) => reduceStack(stack, { type: 'dismiss', key })));
+    if (!findVisit(key)) return;
+    const without = (history) => mapStacks(history, (stack) => reduceStack(stack, { type: 'dismiss', key }));
+    if (!ground) return change(without);
+    // A screen of the group that closes: the host has removed it, and the group change goes on.
+    put(without(current));
+    state.notify();
   }
 
   function connect(setScreens) {
     publish = setScreens;
-    const relaunch = () => change(launch);
-    const unsubscribe = subscribeScreenGroup(relaunch);
-    if (current && resolveActiveScreen(config).group !== current.group) relaunch();
+    const unsubscribe = subscribeScreenGroup(changeGroup);
+    if (current && resolveActiveScreen(config).group !== current.group) changeGroup();
     else setScreens(read());
     return () => {
       unsubscribe();
