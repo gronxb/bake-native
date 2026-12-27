@@ -7,6 +7,41 @@ function failure(code: string, message: string): Error {
   return Object.assign(new Error(message), { code });
 }
 
+// The part up to the line `end` is the same text in Audio.web.ts and FileSystem.web.ts: a module is one file of its own.
+// oxlint-disable-next-line no-control-regex -- the URL parser drops them
+const isFileAddress = (uri: string) => /^[\0-\x20]*file:/i.test(uri);
+
+/** Where a `file:` address is refused on every host, because it could mean another file than the one it was made for. */
+const REFUSED: [RegExp, string][] = [
+  [/[#?]/, 'write # as %23, ? as %3F'],
+  [/\\/, 'write \\ as %5C'],
+  [/\t/, 'write a tab as %09'],
+  [/\n/, 'write a line break as %0A'],
+  [/\r/, 'write a line break as %0D'],
+  [/%00/, 'a name cannot have a NUL (%00)'],
+  [/%2f/i, 'a name cannot have a / (%2F)'],
+  // oxlint-disable-next-line no-control-regex -- the URL parser drops them
+  [/[\0-\x20]$/, 'write a space at the end as %20'],
+  [/^file:(?!\/(?!\/)|\/\/[^/]*\/|\/\/[a-z][:|]$)/i, 'write file:/// and an absolute path'],
+];
+
+/** The names of a `file:` address, or why it is refused. The URL parser of the browser reads it, so dots and `C|` are done. */
+function fileAddressNames(uri: string): string[] | string {
+  // oxlint-disable-next-line no-control-regex -- the URL parser drops them
+  const address = uri.replace(/^[\0-\x20]+/, '');
+  const url = URL.canParse(address) ? new URL(address) : null;
+  if (!url || url.host) return 'a file: address cannot name another host';
+  const problem = REFUSED.find(([found]) => found.test(address));
+  if (problem) return problem[1];
+  try {
+    // A % without two hex digits stays.
+    return url.pathname.split('/').map((name) => name.replace(/(?:%[0-9a-f]{2})+/gi, decodeURIComponent));
+  } catch {
+    return 'the % signs are not UTF-8 text';
+  }
+}
+// end
+
 let audioEl: HTMLAudioElement | null = null;
 let volume = 1.0;
 let isLooping = false;
@@ -57,6 +92,11 @@ const web: Audio = {
     const trimmed = uri.trim();
     if (!trimmed) {
       throw failure('E_ARGUMENT', 'Audio.load: uri must not be empty');
+    }
+    // Before the trim: a space at the end is refused instead of dropped.
+    const refused = isFileAddress(uri) && fileAddressNames(uri);
+    if (typeof refused === 'string') {
+      throw failure('E_ARGUMENT', `Audio.load: ${refused}: "${uri}"`);
     }
     if (options?.volume !== undefined) {
       if (!Number.isFinite(options.volume) || options.volume < 0 || options.volume > 1) {

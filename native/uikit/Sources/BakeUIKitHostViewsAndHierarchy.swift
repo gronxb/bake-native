@@ -362,6 +362,7 @@ extension BakeUIKitHost {
       }
       updateStickyOwners(in: child)
     }
+    bakeRestoreClipBackdrops(around: child, in: parent)
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false
     }
@@ -407,6 +408,8 @@ extension BakeUIKitHost {
     }
     child.bakeIsHoistedOverlay = false
     child.bakeHoistedOriginOffset = nil
+    // A native bar that comes back goes into the page first, as a new one does.
+    if child.bakeIsPinnedChrome { child.bakeIsPinnedChrome = false }
     child.removeFromSuperview()
     updateStickyOwners(in: child)
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {

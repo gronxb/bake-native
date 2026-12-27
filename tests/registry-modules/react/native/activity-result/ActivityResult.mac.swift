@@ -180,7 +180,7 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
       if seconds.isFinite && seconds >= 0 { duration = seconds }
     }
     return PickedAsset(
-      uri: fileURL.absoluteString,
+      uri: uri(of: fileURL),
       name: values?.name ?? fileURL.lastPathComponent,
       mimeType: mime,
       width: width,
@@ -188,6 +188,11 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
       size: values?.fileSize,
       duration: duration
     )
+  }
+
+  private static func uri(of file: URL) -> String {
+    let uri = BakeFileAddress.addressOrPath(of: file.path)
+    return file.hasDirectoryPath && !uri.hasSuffix("/") ? uri + "/" : uri
   }
 
   public static func document(from fileURL: URL, copyToCache: Bool) throws -> PickedDocument {
@@ -206,7 +211,7 @@ public final class ActivityResultModule: ActivityResultSpec, @unchecked Sendable
     let values = try? target.resourceValues(forKeys: [.fileSizeKey, .nameKey])
     let mime = UTType(filenameExtension: target.pathExtension)?.preferredMIMEType
     return PickedDocument(
-      uri: target.absoluteString,
+      uri: uri(of: target),
       name: values?.name ?? fileURL.lastPathComponent,
       mimeType: mime,
       size: values?.fileSize

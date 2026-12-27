@@ -137,6 +137,20 @@ The label `queue: repair` is for the repair of a red `main`, and only the audit 
   Verify A1–A7 (at most 3% regression), Android steady-state allocations (0 B per commit),
   and CoinList and Bouncing Balls p95 and p99 against that baseline.
 
+## Native parts and over-the-air updates
+
+- **Never drop a native part because the app does not use it today.** An over-the-air update replaces the bundle
+  (JavaScript, CSS, assets), never the installed binary. Example: an app ships without a `fetch()` call, and a later
+  update adds one. If the build had dropped the native network code, that update would fail on every installed app.
+  So the native side of `fetch()` and of every other built-in API is in every binary.
+- **A native part is optional only when the app names it itself**, in `bake.config.ts` or with `bake add`, as for large
+  parts such as extra `Intl` APIs. Never infer the list from what the code uses. Use without the opt-in is a build
+  error that names the setting.
+- **Unused JavaScript may be dropped**, because each update brings its own. The bundle must carry all JavaScript that
+  its code needs. When the build cannot tell whether an API is used, it keeps it.
+- **`bake release check` is the safety net, not a reason to drop a part.** It must refuse an update that needs a
+  native part which the shipped binary does not have.
+
 ## Brownfield roots (offset and smaller than the window)
 
 - **Never assume the root fills the window or starts at its top-left.** An embedded root can sit under a

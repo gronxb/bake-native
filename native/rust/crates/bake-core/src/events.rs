@@ -47,6 +47,9 @@ pub struct InputState {
     /// Last focus delivered to a mounted view. Cleared before the node is freed.
     pub(crate) host_focused: *mut Node,
     pub focus_visible: bool,
+    /// A layer gave `focused` the focus back and had opened without the keyboard. The host has not heard of it yet.
+    /// Any later focus call ends it, so `ref.focus()` still opens the keyboard.
+    pub(crate) keyboard_stays_closed: bool,
     pub(crate) cause: FocusCause,
     /// The touch that may count as a press for `:focus-visible`.
     pub(crate) focus_press: Option<TouchPress>,
@@ -105,6 +108,7 @@ impl InputState {
         if !target.is_null() && (*target).removed {
             return (prev, prev);
         }
+        self.keyboard_stays_closed = false;
         // A text field always shows the focus. A host report repeats what is so already, and a style
         // must not become dirty for that.
         let effective_visible = visible || is_text_entry(target);
@@ -258,6 +262,16 @@ fn inverse_transform_local(n: &Node, f: Frame, rel_x: f32, rel_y: f32) -> Option
     ))
 }
 
+/// Whether a point in border-box coordinates is inside the border: `overflow` clips there (CSS
+/// Overflow 3 §3), and the border takes its own touches. A spread ring lies outside the box.
+fn in_padding_box(s: &crate::style::StyleComputed, f: Frame, x: f32, y: f32) -> bool {
+    s.border_is_ring
+        || (x >= s.border_width_left
+            && y >= s.border_width_top
+            && x < f.w - s.border_width_right
+            && y < f.h - s.border_width_bottom)
+}
+
 // Both viewport hits and host-placed surfaces arrive here in pre-transform box coordinates.
 unsafe fn hit_test_local<const ANY: bool>(
     node: *mut Node,
@@ -284,20 +298,21 @@ unsafe fn hit_test_local<const ANY: bool>(
     if clips && !inside && !n.is_root {
         return std::ptr::null_mut();
     }
+    let shows_content = !clips || n.is_root || in_padding_box(&n.computed, f, px, py);
     // pointer-events: 0=auto, 1=none, 2=box-none, 3=box-only
     let pe = if n.kind == crate::tags::Tag::Modal && n.get_attr("data-bake-pass").is_some() {
         2
     } else {
         n.computed.inherited.pointer_events
     };
-    if pe != 3 && let Some(p) = &n.paragraph {
+    if pe != 3 && shows_content && let Some(p) = &n.paragraph {
         if let Some(target) = p.hit(n, px, py) {
             return target;
         }
         return if inside && pe != 1 && pe != 2 { node } else { std::ptr::null_mut() };
     }
     let self_matches = inside && pe != 1 && pe != 2 && !n.is_root;
-    if pe != 3 && !n.children.is_empty() {
+    if pe != 3 && shows_content && !n.children.is_empty() {
         let scroll = n.shown_scroll();
         let child_x = px + scroll.0;
         let child_y = py + scroll.1;
