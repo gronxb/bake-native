@@ -9,7 +9,7 @@
 
 An iOS build now needs the usage text of every installed module. Without it the build stops and names the line to add to `bake.config.ts`, for example `permissions: { microphone: 'Record a voice note.' }`. Write `microphone: false` when the app will not ask for it. On Android the same case is a warning.
 
-An error in the native code of an installed module now stops the build before the app calls the module. `bake package ios` and `bake package spm` stop when the app has its own views in `native/views`, also when no screen shows them, and name the views to remove. On macOS and Windows the app's own copy of `Clipboard`, `Linking` or `Share` now replaces the built-in one, as on iOS and Android. A view in Rust or a module that the prebuilt desktop host cannot take stops `bake package`.
+An error in the native code of an installed module now stops the build before the app calls the module. `bake package ios` and `bake package spm` stop when the app has its own views in `native/views`, also when no screen shows them, and name the views to remove. On macOS and Windows the app's own copy of a built-in module, such as `Linking`, is compiled in when it has methods that the host lacks. Its methods then replace the built-in ones. A view in Rust or a module that the prebuilt desktop host cannot take stops `bake package`.
 
 `bake package ios`, `android` and `spm` now warn when the package does not hold the native code of a module in `native/<name>`, and name it. The host app must compile and register it, as before.
 
