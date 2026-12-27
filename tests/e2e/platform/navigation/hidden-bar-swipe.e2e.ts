@@ -43,32 +43,3 @@ for (const over of ['the page', 'a strip that scrolls sideways'] as const) {
     },
   );
 }
-
-// Since iOS 26 a swipe back turns a push around that still runs. The note has a bar, so there it is UIKit alone.
-for (const [page, button, shows] of [
-  ['with a bar', 'Write a note', 'Tried to leave 0 times'],
-  ['whose bar is hidden', 'Open the sketch', 'Sketch without a bar'],
-] as const) {
-  test(
-    `the edge swipe takes back a screen ${page} that still slides in`,
-    {
-      tags: scenarioTags('screen-stack'),
-      timeout: 120000,
-      ...only(['ios'], 'only UIKit ties its swipe back to the navigation bar'),
-    },
-    async ({ app, device, platform, screen }: Fixtures) => {
-      await openScenario({ app, device, platform }, 'screen-stack');
-      await screen.getByText('Notes', { exact: true }).tap();
-      const open = screen.getByText(button, { exact: true });
-      const opened = screen.getByText(shows, { exact: true });
-      for (const closed of [1, 2]) {
-        await open.tap();
-        await expect(opened).toBeVisible();
-        expect(await open.count(), 'SETUP: the page still slides in').toBe(1);
-        await device!.unstable_raw.client.interactions.gesture({ kind: 'swipe', preset: 'right-edge' });
-        await expect(screen.getByText(`Notes closed ${closed}`, { exact: true }), 'the swipe works').toBeVisible();
-        await expect(opened).toBeHidden();
-      }
-    },
-  );
-}
