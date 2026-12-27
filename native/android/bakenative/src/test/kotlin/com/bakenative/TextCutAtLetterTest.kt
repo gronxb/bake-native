@@ -80,6 +80,40 @@ class TextCutAtLetterTest {
         }
         assertEquals("word, long word", "a Internati\u2026", view("a Internationalization", 100).shown())
         assertEquals("letter-spacing", "Cache the \u2026", view(LIST, 120, spacing = 2f).shown())
+        assertEquals("narrower letters", "Cache the prod\u2026", view(LIST, 120, spacing = -1f).shown())
+        assertEquals("narrower letters, 60px", "Cache \u2026", view(LIST, 60, spacing = -1f).shown())
+    }
+
+    /** A drawing measures the text and keeps the width for its layout. A view that was not drawn has none, and asks for it. */
+    @Test
+    fun theKeptWidthCutsAsANewOne() {
+        for (spacing in listOf(-1f, 0f, 2f)) for (width in 8..290 step 3) {
+            val drawn = view(LIST, width, spacing = spacing).shown()
+            val layout = view(LIST, width, spacing = spacing).ensureLayout(width.toFloat())
+            assertEquals("$width px, letter-spacing $spacing", layout.text.toString(), drawn)
+            assertEquals("$width px, letter-spacing $spacing: lines", 1, layout.lineCount)
+        }
+    }
+
+    /** In the box the text fits in one of the two fonts only, so the width in the first font gives a wrong answer. */
+    @Test
+    fun aFontThatComesAfterTheFirstDrawCutsAnew() {
+        val families = listOf(null, "Bake Parity Sans")
+        val widths = families.map { family ->
+            BakeTypefaceCache.setDefaultFamily(family)
+            view(LIST, 1000).also { it.picture() }.measuredDirectW
+        }
+        assertTrue("SETUP: two widths, $widths", kotlin.math.abs(widths[0] - widths[1]) > 4f)
+        val box = (widths.sum() / 2).toInt()
+        for ((first, second) in listOf(families, families.reversed())) {
+            BakeTypefaceCache.setDefaultFamily(first)
+            val view = view(LIST, box)
+            val before = view.shown()
+            BakeTypefaceCache.setDefaultFamily(second)
+            val after = view.shown()
+            assertTrue("SETUP: cut in one font only, \"$before\" and \"$after\"", (before == LIST) != (after == LIST))
+            assertEquals("from $first to $second", view(LIST, box).shown(), after)
+        }
     }
 
     @Test
@@ -112,6 +146,7 @@ class TextCutAtLetterTest {
             assertEquals("22px, align $align", "C\u2026", view(LIST, 22, align = align).shown())
             val narrow = view(LIST, 8, align = align)
             assertEquals("8px, align $align", "C\u2026", narrow.shown())
+            assertEquals("8px, align $align: lines", 1, checkNotNull(narrow.staticLayout).lineCount)
             assertEquals("8px, align $align: the letter starts where an uncut one does", uncut, narrow.picture().ink().first)
             assertTrue("8px, align $align: the same picture", narrow.picture().sameAs(atStart))
         }
