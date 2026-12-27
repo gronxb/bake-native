@@ -206,8 +206,7 @@ impl BakeGpuiView {
                         }
                         h.present_image_picker(cx);
                         Self::sync_document(&h, &view.svg_cache, &mut view.document_epoch);
-                        let scroll_waits = h.scroll_waits_for_drawing();
-                        let fired = h.flush_due_timers() + if scroll_waits { 0 } else { h.flush_rafs() };
+                        let (fired, scroll_waits) = h.tick_timers_and_frame();
                         if fired > 0 {
                             h.commit_current();
                         }

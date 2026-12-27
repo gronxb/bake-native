@@ -526,6 +526,24 @@ fn a_scroll_waits_for_the_window_to_draw() {
     }
 }
 
+/// Else an app that scrolls from a timer hears of a scroll in each tick, and its animation callbacks run there too.
+#[test]
+fn a_scroll_from_a_timer_waits_for_the_window_to_draw() {
+    for (kind, expected) in [(Tag::ScrollView, "0 30"), (Tag::List, "0 30 of 500 end false")] {
+        let mut host = boot(kind, 0);
+        eval(&host, "requestAnimationFrame(function () { console.log('callback'); })");
+        let before = host.logs().len();
+        for y in [10, 20, 30] {
+            eval(&host, &format!("setTimeout(function () {{ __bn.scrollTo(scroll, 0, {y}, false); }}, 0)"));
+            assert_eq!(host.tick_timers_and_frame(), (1, true), "{kind:?}: {y}");
+            host.commit_current();
+            assert_eq!(host.logs().len(), before, "{kind:?}: {y}: not in the tick");
+        }
+        assert_eq!(frame(&mut host), [expected, "callback"], "{kind:?}");
+        assert_eq!(host.tick_timers_and_frame(), (0, false), "{kind:?}: a still page");
+    }
+}
+
 /// The wheel and the app move the same scroller before one frame. The app was last.
 #[test]
 fn a_wheel_and_then_the_app_in_one_frame_are_one_event() {
