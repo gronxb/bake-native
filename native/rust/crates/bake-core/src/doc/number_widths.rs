@@ -19,7 +19,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             let mut fonts = self.fonts.borrow_mut();
             let Some(table) = fonts.number_table(font, numeric) else { return false };
             // A number before it brought all of these.
-            if table.bound(word, 0.).is_some() {
+            if table.bound(word).is_some() {
                 return true;
             }
             let Some(text) = table.question(word) else { return false };
@@ -74,16 +74,16 @@ impl NumberWidths {
         self.chars.iter().position(|&known| known == c)
     }
 
-    /// The sum of the widest advances: `word` is no wider than this, before anyone rounds. `None`: it has a character or a
-    /// pair that was not seen.
-    pub fn bound(&self, word: &str, letter_spacing: f32) -> Option<f64> {
+    /// The sum of the widest advances: `word` is no wider than this without letter spacing, before anyone rounds. `None`:
+    /// it has a character or a pair that was not seen.
+    pub fn bound(&self, word: &str) -> Option<f64> {
         let (mut width, mut before) = (0., None);
         for c in word.chars() {
             let at = self.index(c)?;
             if before.is_some_and(|before: usize| self.seen[before] & 1 << at == 0) {
                 return None;
             }
-            width += f64::from(self.widest[at]) + f64::from(letter_spacing);
+            width += f64::from(self.widest[at]);
             before = Some(at);
         }
         Some(width)
@@ -171,18 +171,18 @@ mod tests {
     #[test]
     fn the_first_question_answers_for_all_prices_and_the_next_one_for_a_new_character() {
         let mut table = NumberWidths::new(0);
-        assert_eq!(table.bound("1", 0.), None);
+        assert_eq!(table.bound("1"), None);
         // 16 characters: two of each, two more for each pair of them, and the word.
         assert_eq!(ask(&mut table, "$1.50"), 2 * 16 + 2 * (16 * 15 / 2) + 5);
         for before in START.chars() {
             for after in START.chars() {
-                assert!(table.bound(&format!("{before}{after}"), 0.).is_some(), "{before}{after}");
+                assert!(table.bound(&format!("{before}{after}")).is_some(), "{before}{after}");
             }
         }
-        assert_eq!(table.bound("1K", 0.), None);
+        assert_eq!(table.bound("1K"), None);
         assert_eq!(ask(&mut table, "1K"), 2 + 2 * 16 + 2);
         for c in START.chars() {
-            assert!(table.bound(&format!("{c}K{c}KK"), 0.).is_some(), "{c}");
+            assert!(table.bound(&format!("{c}K{c}KK")).is_some(), "{c}");
         }
     }
 
@@ -191,11 +191,11 @@ mod tests {
         let mut table = NumberWidths::new(0);
         ask(&mut table, "1a");
         ask(&mut table, "1b");
-        assert_eq!(table.bound("1ab", 0.), None);
+        assert_eq!(table.bound("1ab"), None);
         // Nothing is new but the pair.
         assert_eq!(ask(&mut table, "1ab"), 3);
-        assert!(table.bound("1ab", 0.).is_some());
-        assert_eq!(table.bound("1ba", 0.), None);
+        assert!(table.bound("1ab").is_some());
+        assert_eq!(table.bound("1ba"), None);
     }
 
     #[test]
@@ -203,20 +203,19 @@ mod tests {
         let mut table = NumberWidths::new(0);
         ask(&mut table, "1");
         // The widest "1" is the one before a "7".
-        assert_eq!(table.bound("17", 0.), Some(13.));
-        assert_eq!(table.bound("1,1", 0.), Some(21.));
-        assert_eq!(table.bound("1,1", 2.), Some(27.));
+        assert_eq!(table.bound("17"), Some(13.));
+        assert_eq!(table.bound("1,1"), Some(21.));
         for n in 0..5000 {
             let word = format!("${},{:03}", n * 7919 % 100, n * 31 % 1000);
             let width = f64::from(advances(&word).iter().sum::<f32>());
-            assert!(width <= table.bound(&word, 0.).unwrap(), "{word}");
+            assert!(width <= table.bound(&word).unwrap(), "{word}");
         }
         // The check sees a table that takes no account of pairs.
         let mut without = NumberWidths::new(0);
         without.learn("1", &[6.]);
         without.learn("7", &[5.]);
         without.seen = [u64::MAX; CAPACITY];
-        assert!(f64::from(advances("17").iter().sum::<f32>()) > without.bound("17", 0.).unwrap());
+        assert!(f64::from(advances("17").iter().sum::<f32>()) > without.bound("17").unwrap());
     }
 
     #[test]
@@ -229,7 +228,7 @@ mod tests {
         assert_eq!(table.chars.len(), CAPACITY);
         assert_eq!(table.question(&format!("1{}", other(48))), None);
         for n in 0..48 {
-            assert!(table.bound(&format!("7{0}5{0}", other(n)), 0.).is_some());
+            assert!(table.bound(&format!("7{0}5{0}", other(n))).is_some());
         }
     }
 }

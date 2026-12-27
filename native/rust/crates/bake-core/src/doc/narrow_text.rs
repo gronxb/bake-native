@@ -51,10 +51,24 @@ fn is_system_font(family: &str) -> bool {
 }
 
 /// The most that a host can answer for a word whose letters add up to `sum`. It rounds up to a layout unit, and so does the
-/// core after it added `spacing`. Both add in `f32`. Too much here only asks for one word more; too little would cut one.
+/// core after it added `spacing`. Both add letter by letter in `f32`, so the noise grows with the letters. Too much here only
+/// asks for one word more; too little would cut one.
 fn largest_answer(sum: f64, letters: f64, spacing: f32, unit: f64) -> f64 {
     let rounded = if spacing == 0. { unit } else { 2. * unit };
-    sum + rounded + 4. * f64::from(f32::EPSILON) * (sum.abs() + 2. * letters * f64::from(spacing.abs()))
+    sum + rounded + (letters + 4.) * f64::from(f32::EPSILON) * (sum.abs() + 2. * letters * f64::from(spacing.abs()))
+}
+
+/// How much wider a letter can be than an advance measured at `size` says. Android (Skia) cuts a font size to 1/64 device px,
+/// which is `unit`, but measures a whole word at 64 times its size, where next to nothing is cut. So this is the most that
+/// the cut can take. `None`: it can take all.
+fn growth(size: f64, unit: f64) -> Option<f64> {
+    (size > unit).then(|| size / (size - unit))
+}
+
+/// The most that `letters` characters of a number can be wide in a word, of the advances they have in other texts, which add
+/// up to `sum`. Android also cuts each advance and each kerning to 1/256 device px, a quarter of `unit`.
+fn uncut(sum: f64, letters: f64, unit: f64, growth: f64) -> f64 {
+    (sum + letters * 2. * unit / 4.) * growth
 }
 
 /// Gives `found` each word of `text` that could be wider than `width`, how wide it can be, and whether a table knows its
@@ -66,7 +80,9 @@ unsafe fn doubtful<'a>(
     let (room, unit, spacing) = (f64::from(width), bake_text::layout_unit(dpr.into()), counted(i.letter_spacing));
     let fonts = fonts.borrow();
     let (w, tables) = fonts.letters(Font::of(n, dpr));
-    let by_w = w.map(|w| CharWidth::new(i.font_size, w, spacing));
+    let growth = growth(i.font_size.into(), unit);
+    let grown = |width: f32, growth: f64| (f64::from(width) * growth) as f32;
+    let by_w = w.zip(growth).map(|(w, growth)| CharWidth::new(grown(i.font_size, growth), grown(w, growth), spacing));
     // The digits of an app's own font can be wider than 1 em and "W". An auto height leaves that out, see `CharWidth`.
     let own_font = has_fixed_size(n) && node_font_families(n).first().is_some_and(|name| !is_system_font(name));
     each_token(text, false, i.word_break == 2, |word| {
@@ -82,9 +98,10 @@ unsafe fn doubtful<'a>(
         } else {
             let numeric = crate::text_extras::inherited_font_variant_numeric(n);
             let table = tables.iter().find(|table| table.numeric == numeric);
-            let sum = table.and_then(|table| table.bound(word, spacing));
-            // Android rounds each advance to 1/256 device px, at another size for one character than for the word.
-            sum.map(|sum| largest_answer(sum + letters * unit / 4., letters, spacing, unit))
+            table.and_then(|table| table.bound(word)).zip(growth).map(|(sum, growth)| {
+                let sum = uncut(sum, letters, unit, growth) + letters * f64::from(spacing);
+                largest_answer(sum, letters, spacing, unit)
+            })
         };
         let bound = by_table.map_or(by_w, |by_table| by_table.min(by_w));
         if bound > room {
@@ -323,7 +340,7 @@ impl<H: NativeHostConfig> Doc<H> {
 
 #[cfg(test)]
 mod tests {
-    use super::{CharWidth, is_narrow};
+    use super::{CharWidth, growth, is_narrow, largest_answer, uncut};
 
     /// The advances of Helvetica (its AFM file) from "!" to "~", in 1/1000 em.
     const HELVETICA: [u16; 94] = [
@@ -422,6 +439,50 @@ mod tests {
         assert!(outside > 0 && outside * 100 < spared, "the named limit: {outside} of {spared}");
         // The check catches a bound that is too small.
         assert!(CharWidth::new(5., 5., 0.).surely_fits("WWWW", 20.) && 4. * helvetica(b'W') * 10. > 20.);
+    }
+
+    /// Android's rounding, with letters of random widths and kerning: the real width is never more than the bound.
+    #[test]
+    fn a_number_is_never_wider_than_its_cut_advances_allow() {
+        let mut seed = 0x1498_u64;
+        let mut random = || {
+            seed = seed.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
+            (seed >> 33) as f64 / f64::from(1_u32 << 31)
+        };
+        let cut = |value: f64, steps: f64| (value * steps).floor() / steps;
+        let (mut only_letters, mut only_size) = (0, 0);
+        for _ in 0..100_000 {
+            let (size, letters) = (6. + 60. * random(), 1 + (random() * 30.) as usize);
+            let (mut real, mut sum) = (0., 0.);
+            for _ in 0..letters {
+                let (advance, kerning) = (0.2 + 0.8 * random(), 0.1 * (random() - 0.5));
+                real += (advance + kerning) * size;
+                sum += cut(advance * cut(size, 64.), 256.) + cut(kerning * cut(size, 64.), 256.);
+            }
+            let letters = letters as f64;
+            let grows = growth(size, 1. / 64.).unwrap();
+            assert!(real <= uncut(sum, letters, 1. / 64., grows), "{letters} letters at {size}px: {real}px, cut {sum}px");
+            // The check sees a bound that leaves out one of the two.
+            only_letters += u32::from(real > sum + letters * 2. / 256.);
+            only_size += u32::from(real > sum * grows);
+        }
+        assert!(only_letters > 1000 && only_size > 1000, "{only_letters}, {only_size}");
+        assert_eq!((growth(1. / 64., 1. / 64.), growth(0., 1. / 64.)), (None, None));
+    }
+
+    /// A host that adds up hundreds of letters in `f32`, one after the other, and rounds up to a layout unit.
+    #[test]
+    fn the_noise_of_a_long_sum_is_in_the_largest_answer() {
+        let (advance, unit) = (8.37_f32, 1. / 96.);
+        for letters in [10_u16, 100, 465, 5000] {
+            let answer = (f64::from((0..letters).fold(0_f32, |sum, _| sum + advance)) / unit).ceil() * unit;
+            let sum = f64::from(advance) * f64::from(letters);
+            assert!(answer <= largest_answer(sum, letters.into(), 0., unit), "{letters} letters: {answer}px of {sum}px");
+            // The check sees an allowance that does not grow with the letters.
+            if letters == 465 {
+                assert!(answer > sum + unit + 4. * f64::from(f32::EPSILON) * sum);
+            }
+        }
     }
 
     #[test]
