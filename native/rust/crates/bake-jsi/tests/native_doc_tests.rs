@@ -1154,7 +1154,9 @@ fn scroll_into_view_keeps_an_item_inside_the_border() {
         // A width in another unit, and one that the border style takes away.
         rows("thin", "border-top-width:1.25em;font-size:16px;border-bottom-style:none", function (size) { return "width:50px;height:" + size + "px"; },
             function (s) { return s.y; }, [[4, "end", 520]]);
-        if (wrong.length) throw Error(wrong.length + " of 9:\n" + wrong.join("\n"));
+        rows("ring", "border:none;box-shadow:0 0 0 10px red", function (size) { return "width:50px;height:" + size + "px"; },
+            function (s) { return s.y; }, [[4, "end", 500]]);
+        if (wrong.length) throw Error(wrong.length + " of 10:\n" + wrong.join("\n"));
     "#,
     );
 }

@@ -35,6 +35,8 @@ impl DocCore {
         }
         let kebab = camel_to_kebab(prop);
         let c = &n.computed;
+        // A ring is drawn as the border of a box that has none.
+        let border = |width| format_px(if c.border_is_ring { 0. } else { width });
         match kebab.as_str() {
             "padding-top" => format_dim(c.padding_top),
             "padding-right" => format_dim(c.padding_right),
@@ -145,10 +147,10 @@ impl DocCore {
             }
             "visibility" => if c.inherited.visibility == 1 { "hidden" } else { "visible" }.to_owned(),
             "z-index" => c.z_index.to_string(),
-            "border-top-width" => format_px(c.border_width_top),
-            "border-right-width" => format_px(c.border_width_right),
-            "border-bottom-width" => format_px(c.border_width_bottom),
-            "border-left-width" => format_px(c.border_width_left),
+            "border-top-width" => border(c.border_width_top),
+            "border-right-width" => border(c.border_width_right),
+            "border-bottom-width" => border(c.border_width_bottom),
+            "border-left-width" => border(c.border_width_left),
             "border-radius" => format_px(c.border_radius_tl),
             "overflow-x" => match c.overflow_x {
                 1 => "hidden",
