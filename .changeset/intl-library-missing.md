@@ -2,8 +2,8 @@
 'bake-native': minor
 ---
 
-**Breaking change.** `bake package android` and `bake run android` stop with an error when the app uses an `Intl` API that needs the app's Intl library (`Intl.PluralRules`, `ListFormat`, `Segmenter` or another that `intl` names) and the package does not contain it.
+**Breaking change.** `bake package android` and `bake run android` stop with an error when `intl` names an `Intl` API (`PluralRules`, `ListFormat`, `Segmenter` or another) and the package does not contain the app's Intl library. Before, the build passed, and the first use threw on the phone.
 
-This matters for an app that has the FormatJS packages (`@bake-native/formatjs-android`). Its build passed before, and the first use threw on the phone. As long as those packages are not on npm, every other app with such a use stops earlier, as before, with the message that the package is not on npm.
+As long as the FormatJS packages are not on npm, a build with `intl` stops earlier, with the message that the package is not on npm.
 
-With the packages, the build also stops for an app that caught that error, as in `try { new Intl.PluralRules() } catch { … }`, and ran on its own fallback. To keep the fallback, ask first: `if (typeof Intl.PluralRules !== 'undefined')`. The build then leaves the API out and does not stop. Otherwise write what the error names in place of the API.
+To keep a fallback of your own, leave the API out of `intl` and ask first: `if (typeof Intl.PluralRules !== 'undefined')`. The build then goes on without the API. It does not go on for `try { new Intl.PluralRules() } catch { … }`.

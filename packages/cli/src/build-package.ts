@@ -17,6 +17,7 @@ import {
 import { buildPackageAar } from './build-android-package.ts';
 import { unavailableModules, type IntlUse } from './build-checks.ts';
 import { buildAndroidIntlLibraries } from './android-intl-library.ts';
+import { refusePackagedIntl } from './missing-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
 import { packageManifest, resolveAppPackageConfig } from './package.js';
 import { binaryViews, ownViewNames } from './build-modules.ts';
@@ -63,6 +64,10 @@ export async function writeAppPackages(
     opts.targets.map((target: string) => {
       const command = `bake package ${target}` as PackageCommand;
       refuseOwnViews(command, opts.root, target);
+      if (target === 'ios') {
+        const { intl } = JSON.parse(readFileSync(join(opts.out, target, 'manifest.json'), 'utf8'));
+        refusePackagedIntl(command, intl?.apis, report.targets[target].intlUses);
+      }
       return [target, packageNatives(command, opts.root, packages[target])] as const;
     }),
   );

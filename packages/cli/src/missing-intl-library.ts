@@ -50,6 +50,16 @@ export function intlPlaces(api: string, uses: IntlUse[]): string {
   return places.length ? ` (${places.slice(0, 3).join(', ')}${more})` : '';
 }
 
+/** `bake package ios` links no Intl library, so the package would lack each API that its manifest names. */
+export function refusePackagedIntl(command: string, apis: string[] = [], uses: IntlUse[] = []): void {
+  if (!apis.length) return;
+  const names = apis.map((api) => `Intl.${api}${intlPlaces(api, uses)}`).join(', ');
+  throw new Error(
+    `${command}: \`intl\` in bake.config.ts names ${names}, and an iOS package cannot hold these APIs yet. ` +
+      `Take the names out of \`intl\` and replace each use, or keep a fallback after a \`typeof\` check. ${intlInstead(apis)}`,
+  );
+}
+
 /** The build error for the app's developer: one line per API, with where the app reads it and what to write instead. */
 export function missingIntlMessage({ apis, library }: MissingIntl, uses: IntlUse[] = []): string {
   const lines = apis.map(

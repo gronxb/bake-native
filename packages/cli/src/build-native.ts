@@ -467,9 +467,10 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (!fontsFinished) {
     ({ css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir));
   }
+  // First the npm package: nobody should install a compiler for a library that cannot be downloaded.
+  const intlLink = intl && (await intlSdk(opts.root, target, intl));
   // The compiler of a feature's Intl library: missing, it stops the build here and not after the long part of it.
   if (intl?.library) androidNdk(intl.apis, intlUses);
-  const intlLink = intl && (await intlSdk(opts.root, target, intl));
   const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
   const seenWorkerHbc = new Set<string>();
   const uniqueWorkerChunks = (inputs.bundle.workerChunks ?? [])

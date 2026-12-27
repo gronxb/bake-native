@@ -136,7 +136,7 @@ export function releaseCommand(o: InferValue<typeof release>) {
     );
   } else {
     console.log(
-      `✗ ${relative(process.cwd(), manifestFile)} must not ship to ${pkgLabel} (the device would reject it and run the embedded bundle):`,
+      `✗ ${relative(process.cwd(), manifestFile)} must not ship to ${pkgLabel} (it could call something that this app does not have):`,
     );
     for (const r of result.reasons) console.log(`    ${r}`);
   }

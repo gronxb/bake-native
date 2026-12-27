@@ -141,15 +141,17 @@ export default defineConfig({
 });
 ```
 
-You write the list, because an over-the-air update cannot bring a native part. A build that finds an API missing from it stops, names the API and shows the complete list for your app.
+You write the list, because an update cannot bring a native part. A build that finds an API missing from it stops and shows the complete list for that target. Build every native target and name them all.
 
-`intl` is one list for all native targets, but some cannot hold the APIs:
+One list serves all native targets, but some cannot hold the APIs:
 
 | Where | With `intl` |
 |---|---|
-| iOS, macOS and Windows apps | Has the APIs |
+| iOS app | Has the APIs |
+| macOS and Windows app | Has the APIs. The build can need a [BakeNative checkout](/docs/guides/desktop#desktop-standalone) |
+| iOS [feature package](/docs/guides/binary-distribution) | Not yet: `bake package ios` stops, also when no code calls the API |
 | Android [feature package](/docs/guides/binary-distribution) | Has the APIs |
-| Standalone Android app | Not yet: `bake run android` stops when `intl` names one, also when no code calls it |
+| Standalone Android app | Not yet: `bake run android` stops, also when no code calls the API |
 | [Web Worker](/docs/guides/web-workers#rules) | Never: format the text on the main thread |
 
 ### Keep a fallback for a missing API
@@ -168,11 +170,11 @@ The code stays on its fallback until `intl` names the API and you ship a new bin
 <Accordions type="single">
 <Accordion title="Android feature packages with these APIs">
 
-[`bake package android`](/docs/guides/binary-distribution) puts the APIs into the AAR. The host app builds nothing.
+From the next release, and once the FormatJS packages are published, [`bake package android`](/docs/guides/binary-distribution) puts the APIs into the AAR. The host app builds nothing.
 
 - The build then needs a compiler: `sdkmanager "ndk;28.2.13676358"`.
-- Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). An x86_64 emulator has none, and the APIs are `undefined` there.
-- Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` has `bakenative.package`.
+- Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). On an x86_64 emulator, the APIs are `undefined`.
+- Build an [update](/docs/guides/updates) with the same command and `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` has `bakenative.package`.
 
 </Accordion>
 </Accordions>
