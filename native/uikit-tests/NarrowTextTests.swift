@@ -10,10 +10,12 @@ import XCTest
 @MainActor
 final class NarrowTextTests: XCTestCase {
   /// The label of `text` in a box `width` wide, in a root away from the window's corner. With `part`, the
-  /// CSS of its last word, the text is a paragraph of two pieces.
+  /// CSS of its last word, the text is a paragraph of two pieces. With `first`, the same label shows that text with
+  /// that `style` before, in a commit of its own.
   private func withText(
     _ text: String = "Mina Kim", part: String? = nil, width: Double, css: String = "",
-    font: String = "font-family: system-ui;", check: (BakeText) throws -> Void
+    font: String = "font-family: system-ui;", first: (text: String, style: String)? = nil, style: String = "",
+    check: (BakeText) throws -> Void
   ) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
@@ -31,8 +33,12 @@ final class NarrowTextTests: XCTestCase {
     let node = try XCTUnwrap(bake_native_node_create(doc, 1))
     bake_native_node_set_attr(node, "class", 5, "box", 3)
     bake_native_node_insert(bake_native_doc_root(doc), node, nil)
-    if part == nil {
+    func write(_ text: String, _ style: String) {
+      bake_native_node_set_attr(node, "style", 5, style, style.utf8.count)
       bake_native_node_set_text(node, text, text.utf8.count)
+    }
+    if part == nil {
+      write(first?.text ?? text, first?.style ?? style)
     } else {
       let cut = try XCTUnwrap(text.lastIndex(of: " ").map(text.index(after:)))
       for (piece, name) in [(String(text[..<cut]), "data-bake-text"), (String(text[cut...]), "class")] {
@@ -53,6 +59,12 @@ final class NarrowTextTests: XCTestCase {
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
     root.commitForTesting(width: 240, height: 200)
+    if first != nil {
+      let before = bakeMountedView(try XCTUnwrap(bake_native_node_view(node)))
+      write(text, style)
+      root.commitForTesting(width: 240, height: 200)
+      XCTAssertTrue(before === bakeMountedView(try XCTUnwrap(bake_native_node_view(node))), "SETUP: the same label")
+    }
     try check(try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText))
     let word = try XCTUnwrap(root.wordWidthsForTesting(like: "box", width: 240, height: 200))
     XCTAssertEqual(word.core, word.label, accuracy: word.pixel, "SETUP: the core and the label have one font, \(font) \(css)")
@@ -397,6 +409,78 @@ final class NarrowTextTests: XCTestCase {
           }
         }
       }
+    }
+  }
+
+  // A heading whose line is less than half as high as its letters. Each of its words is a line of its own at 80 px.
+  private let lowHeading = "font-size: 29.12px; line-height: 14px; font-weight: 600; box-sizing: content-box;"
+
+  /// The box is one line high and the host breaks its text into more: Chromium draws them all, below the box too. The
+  /// same text in a box as high as its lines, with a padding that holds all the ink, says where the ink ends.
+  func testLinesBelowABoxOfFixedHeightAreDrawn() throws {
+    for (text, lines) in [("Big gap", 2), ("Big gap big", 3)] {
+      for underline in ["", "text-decoration: underline; text-underline-offset: 12px;"] {
+        let name = "\(lines) lines, \(underline)"
+        var whole: CGFloat = 0
+        try withText(text, width: 80, css: lowHeading + underline + "padding: 30px;") { label in
+          XCTAssertEqual(label.bounds.height, CGFloat(lines * 14 + 60), accuracy: 0.01, "SETUP: \(name)")
+          whole = try ink(label).bottom - 30
+          XCTAssertGreaterThan(whole, CGFloat(lines * 14 + 3), "SETUP: the ink ends below the last line, \(name)")
+        }
+        // A new box, and one that held a single line before and gets no other size.
+        for first in [nil, (text: "Big", style: "")] {
+          try withText(text, width: 80, css: lowHeading + underline + "height: 14px;", first: first) { label in
+            XCTAssertNil(label.inlinePaint, name)
+            XCTAssertEqual(label.bounds.height, 14, accuracy: 0.01, name)
+            XCTAssertEqual(try ink(label).bottom, whole, accuracy: 0.34, "\(name), before: \(first?.text ?? "nothing")")
+          }
+        }
+      }
+    }
+  }
+
+  /// The letters are higher than their lines, but this box is higher than its text and holds them all.
+  func testLowLinesInsideAHighBoxGetNoSecondView() throws {
+    try withText("Big gap", width: 80, css: lowHeading + "height: 56px; padding-top: 20px;") { label in
+      XCTAssertEqual(label.bounds.height, 76, accuracy: 0.01, "SETUP: room for four lines")
+      let rows = try ink(label)
+      XCTAssertGreaterThan(rows.top, 0, "SETUP: the letters begin inside the box")
+      XCTAssertLessThan(rows.bottom, 76, "SETUP: the letters end inside the box")
+      XCTAssertNil(label.overflowTextView)
+    }
+  }
+
+  /// A text without ink has nothing to draw outside its box. The same text in black is the control.
+  func testATextWithoutInkGetsNoSecondView() throws {
+    for (css, seen) in [("", true), ("visibility: hidden;", false), ("color: transparent;", false)] {
+      try withText("Big gap", width: 80, css: lowHeading + css) { label in
+        XCTAssertNil(label.inlinePaint, css)
+        XCTAssertEqual(label.overflowTextView != nil, seen, css)
+      }
+    }
+  }
+
+  /// The box of one label clips and then does not, and the other way round. Nothing else changes, so the core does not
+  /// send the text again. The letter spacing makes UIKit keep an attributed text for the label.
+  func testAChangeOfOverflowOnTheSameLabelShowsAndHidesTheLetters() throws {
+    let css = lowHeading + "letter-spacing: 1px;"
+    var whole: (top: CGFloat, bottom: CGFloat) = (0, 0)
+    try withText("Big gap", width: 80, css: css) { label in
+      whole = try ink(label)
+      XCTAssertLessThan(whole.top, -1, "SETUP: the letters begin above the box")
+      XCTAssertGreaterThan(whole.bottom, 31, "SETUP: the letters end below the box")
+    }
+    let (visible, hidden) = ("overflow: visible;", "overflow: hidden;")
+    try withText("Big gap", width: 80, css: css, first: ("Big gap", hidden), style: visible) { label in
+      let rows = try ink(label)
+      XCTAssertEqual(rows.top, whole.top, accuracy: 0.34)
+      XCTAssertEqual(rows.bottom, whole.bottom, accuracy: 0.34)
+    }
+    try withText("Big gap", width: 80, css: css, first: ("Big gap", visible), style: hidden) { label in
+      XCTAssertNil(label.overflowTextView)
+      let rows = try ink(label)
+      XCTAssertGreaterThanOrEqual(rows.top, 0)
+      XCTAssertLessThanOrEqual(rows.bottom, 28)
     }
   }
 
