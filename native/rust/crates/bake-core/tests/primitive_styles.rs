@@ -54,8 +54,8 @@ fn text_uses_the_registered_sans_stack_and_keeps_a_system_fallback() {
 }
 
 /// The families that a `<Text>`, a text field and the universal `TextInput` ask the host for when the app gives them no
-/// font of their own, with the style sheets that ship. React's `<Text>` names `system-ui`, so neither the font around it nor the host's default font
-/// reaches it: `--font-sans` does.
+/// font of their own, with the style sheets that ship. React's `<Text>` names `system-ui`, so neither the
+/// font around it nor the host's default font reaches it: `--font-sans` does.
 #[test]
 fn a_text_and_a_field_without_a_font_of_their_own() {
     const CONTROLS: &str = include_str!("../../../../../packages/core/src/controls.css");
