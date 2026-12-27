@@ -17,6 +17,22 @@ pub mod controls;
 pub mod css_bridge;
 pub mod custom_view;
 pub mod doc;
+
+/// BENCH ONLY, never to land: a known cost at one of three places. PLANTED has the steps of each, "30,100,40": a placed box, a new limit of a
+/// scroll box, one of 100 reads of an offset. Each step waits for the one before. Without PLANTED the program stops.
+#[inline(never)]
+pub(crate) fn planted(at: usize) {
+    static STEPS: std::sync::OnceLock<[u64; 3]> = std::sync::OnceLock::new();
+    let steps = STEPS.get_or_init(|| {
+        let given = std::env::var("PLANTED").expect("PLANTED is not set");
+        let all: Vec<u64> = given.split(',').map(|one| one.parse().expect("PLANTED has no number")).collect();
+        all.try_into().expect("PLANTED has not three numbers")
+    });
+    let mut x = 1u64;
+    for _ in 0..steps[at] {
+        x = std::hint::black_box(x.wrapping_mul(31).wrapping_add(1));
+    }
+}
 pub mod events;
 pub mod focus_visible;
 pub mod gesture;
