@@ -256,3 +256,15 @@ jobs:
           cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --lib --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/gpui.log" || x=$?
           echo "CARGO EXIT $x"; grep -E '^SKIPPED|^test result' "$RUNNER_TEMP/gpui.log" || true
           [ "$x" -eq 0 ] && ! grep '^SKIPPED' "$RUNNER_TEMP/gpui.log"
+      - name: 'Expected green: bake-host-gpui, all tests of the library, with the repaired sheet test'
+        if: ${{ !cancelled() }}
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
+        run: |
+          git fetch -q --no-tags --depth=1 origin 6edea0112a3e61fc56ef829ec8fe9b03dc7e5a42
+          git checkout -q --force --detach 6edea0112a3e61fc56ef829ec8fe9b03dc7e5a42
+          echo "RUN AT $(git rev-parse HEAD)"; df -h . | tail -1
+          x=0; set -o pipefail
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --lib --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/gpui-sheet.log" || x=$?
+          echo "CARGO EXIT $x"; grep -E '^SKIPPED|^test result' "$RUNNER_TEMP/gpui-sheet.log" || true
+          [ "$x" -eq 0 ] && ! grep '^SKIPPED' "$RUNNER_TEMP/gpui-sheet.log"
