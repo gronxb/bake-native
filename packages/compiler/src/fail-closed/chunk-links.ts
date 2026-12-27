@@ -1,5 +1,7 @@
 // `bake dev` keeps each module as a chunk of its own: `const x = require("./x.js"); x.install(globalThis);`.
 // This finds what `x.install` is in the other chunk. What it cannot tell is unknown, and then every global counts.
+// Not seen: a method that is taken out of its object, exported, and called as `x.method()`, where it hands on its whole
+// `this` and so changes another export. In a standard module that `this` is undefined.
 import { posix } from 'node:path';
 import { lit, walkAst } from './ast-utils.ts';
 import { staticPropName, unwrapExpr } from './guards.ts';
