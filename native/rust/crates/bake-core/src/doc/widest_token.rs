@@ -65,6 +65,51 @@ mod tests {
         assert_eq!(widest(&pieces, in_helvetica), helvetica(b'W'));
     }
 
+    /// As `estimate_text_width` of `bake-host-gpui` does it: 1.02 for each scalar of an emoji, 0.6 for a digit.
+    fn in_the_estimate_of_gpui(text: &str) -> f32 {
+        text.chars().map(|c| if u32::from(c) >= 0x2E80 { 1.02 } else { 0.6 }).sum()
+    }
+
+    /// As a font draws them: each of these emoji is one glyph.
+    fn in_an_emoji_font(text: &str) -> f32 {
+        if text.is_ascii() { text.len() as f32 * 0.55 } else { 1.3 }
+    }
+
+    #[test]
+    fn a_year_is_measured_beside_eight_emoji_of_several_characters() {
+        let flags = "🇺🇸 🇫🇷 🇩🇪 🇵🇱 🇨🇦 🇰🇷 🇯🇵 🇮🇳";
+        let tones = "👍🏻 👍🏼 👍🏽 👍🏾 👍🏿 👋🏻 👋🏼 👋🏽";
+        let families = "👨‍👩‍👦 👨‍👩‍👧 👩‍👩‍👦 👩‍👩‍👧 👨‍👨‍👦 👨‍👨‍👧 👩‍👦‍👦 👩‍👧‍👧";
+        let mut wrong = Vec::new();
+        for (name, emoji) in [("flags", flags), ("tones", tones), ("families", families)] {
+            for count in [7, 8] {
+                let text = format!("2026 {}", emoji.split(' ').take(count).collect::<Vec<_>>().join(" "));
+                let pieces = min_content_tokens(&text, WordBreak::Normal);
+                assert_eq!(pieces.len(), count + 1, "SETUP: {pieces:?}");
+                for (font, width) in
+                    [("GPUI's estimate", in_the_estimate_of_gpui as fn(&str) -> f32), ("an emoji font", in_an_emoji_font)]
+                {
+                    let exact = pieces.iter().map(|piece| width(piece)).fold(0., f32::max);
+                    let found = widest(&pieces, width);
+                    if found != exact {
+                        wrong.push(format!("{count} {name} in {font}: {found}, not {exact}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
+    /// The vowel signs of Devanagari stand beside their letter and have a width.
+    #[test]
+    fn a_vowel_sign_with_a_width_counts() {
+        let words = "abcde bcdea cdeab deabc eabcd abced abdce acbde कीकीकी";
+        let pieces = min_content_tokens(words, WordBreak::Normal);
+        assert_eq!(pieces.len(), 9, "SETUP: {pieces:?}");
+        let width: fn(&str) -> f32 = |piece| piece.chars().count() as f32 * 0.6;
+        assert_eq!(widest(&pieces, width), width("कीकीकी"));
+    }
+
     /// Beside the exact way, which measures each piece: how often the estimate is too small.
     #[test]
     fn the_estimate_is_seldom_too_small() {
