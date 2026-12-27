@@ -170,7 +170,7 @@ export function elementRefIssues(
                   `element:${type}`,
                   `element.${method}('${type}')`,
                   unsentEvent(type.toLowerCase()) ?? null,
-                  `native element handles deliver only ${[...allowedEvents].join(', ')} (other events throw E_UNSUPPORTED)`,
+                  `native element handles deliver only ${[...allowedEvents].join(', ')} (another event can throw E_UNSUPPORTED or never arrive)`,
                   'use a JSX event handler or one of the supported ref events',
                 ),
                 start: node.arguments[0].start,

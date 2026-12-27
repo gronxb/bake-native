@@ -106,6 +106,8 @@ pub struct GpuiVirtualListState {
     holds_top: bool,
     /// Where a scroll of the app goes on to ([`list_goal`]).
     goal: Goal,
+    /// There is no JavaScript yet: it draws row `i` in slot `i` when it starts.
+    unheard: bool,
 }
 
 impl Default for GpuiVirtualListState {
@@ -171,7 +173,28 @@ impl GpuiVirtualListState {
             initialized_sticky: false,
             holds_top: false,
             goal: Goal::None,
+            unheard: false,
         }
+    }
+
+    /// What JavaScript hears of `events`: nothing before it runs, and then each slot that has another row than
+    /// JavaScript draws there.
+    pub(crate) fn events_for_javascript(&mut self, events: Vec<SlotEvent>, runs: bool) -> Vec<SlotEvent> {
+        if !runs {
+            self.unheard = true;
+            return Vec::new();
+        }
+        if !std::mem::take(&mut self.unheard) {
+            return events;
+        }
+        let slots = self.slot_to_row.iter().enumerate();
+        slots
+            .filter_map(|(slot_index, row)| match *row {
+                Some(row_pos) if row_pos == slot_index => None,
+                Some(row_pos) => Some(SlotEvent::Bind { slot_index, row_pos }),
+                None => Some(SlotEvent::Unbind { slot_index }),
+            })
+            .collect()
     }
 
     /// Synchronize config, pool size, and viewport, returning any `(Bind | Unbind)` events.
@@ -491,8 +514,13 @@ impl GpuiVirtualListState {
     }
 
     pub fn is_at_bottom(&self, viewport_len: f32) -> bool {
+        self.is_bottom(self.scroll_offset, viewport_len)
+    }
+
+    /// Whether `offset` is the end of the content, or near enough to it.
+    pub(crate) fn is_bottom(&self, offset: f32, viewport_len: f32) -> bool {
         let ms = self.max_scroll(viewport_len);
-        ms <= 0.5 || (ms - self.scroll_offset) <= STICKY_BOTTOM_THRESHOLD
+        ms <= 0.5 || (ms - offset) <= STICKY_BOTTOM_THRESHOLD
     }
 
     #[inline]

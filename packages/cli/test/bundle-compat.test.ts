@@ -162,6 +162,18 @@ test('build check: uses of the package modules, built-ins and capabilities', () 
   assert.match(errors[1].message, /native\.Wallet is neither/);
 });
 
+test('build check: a module that the code checks for first needs no declaration', () => {
+  const src = [
+    "if ('StatusBar' in native) native.StatusBar.setHidden(true);",
+    'native.StatusBar.setHidden(true);',
+  ].join('\n');
+  const { errors } = checkUses(nativeUses(src, 'a.tsrx'), { schema: SHARE, packageName: 'App' });
+  assert.deepEqual(
+    errors.map((e) => e.line),
+    [2],
+  );
+});
+
 test('build check: a dynamic access requires the whole module (or every package module)', () => {
   const TWO = {
     modules: [

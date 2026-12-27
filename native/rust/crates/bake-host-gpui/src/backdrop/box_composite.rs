@@ -103,22 +103,6 @@ pub(super) fn fingerprint_backdrop(
             0u8.hash(&mut h);
         }
         r.bg_argb.hash(&mut h);
-        // A foreground filter on a box behind the target changes the sampled pixels.
-        r.css_effects.filter.len().hash(&mut h);
-        for op in &r.css_effects.filter {
-            use bake_css::CssFilterOp::*;
-            std::mem::discriminant(op).hash(&mut h);
-            match *op {
-                Blur(v) | Brightness(v) | Contrast(v) | Grayscale(v) | Opacity(v) | Saturate(v) => {
-                    v.to_bits().hash(&mut h);
-                }
-                DropShadow(s) => {
-                    let c = s.color;
-                    [s.x, s.y, s.blur, s.spread, c.r, c.g, c.b, c.a].map(f64::to_bits).hash(&mut h);
-                }
-                Unsupported => {}
-            }
-        }
         r.border_colors.hash(&mut h);
         r.ring_color_argb.hash(&mut h);
         r.opacity.to_bits().hash(&mut h);
@@ -243,8 +227,6 @@ pub(super) fn composite_record_box(
             background_clip: rec.background_clip,
             css_background: rec.css_background.clone(),
             css_effects: rec.css_effects.clone(),
-            children: Vec::new(),
-            clip_children: rec.content_clip.is_some(),
             ua_focus_ring: false,
         };
         if let Some(bmp) = raster_box_effects_premul_rgba(&spec, scale) {
@@ -460,23 +442,15 @@ mod tests {
     }
 
     #[test]
-    fn filtered_pixels_are_sampled_and_blurred_across_the_background_edge() {
-        let mut rec = sample_record(Frame { x: 0.0, y: 0.0, w: 8.0, h: 8.0 }, 1.0, PaintContent::Box);
-        let key = |r: &PaintRecord| {
-            fingerprint_backdrop(std::slice::from_ref(r), r, (0, 0, 16, 8), 2.0, 1.0, 0xFF00_0000, &PageLines::default(), &|_| None)
-        };
-        let raw = key(&rec);
-        rec.css_effects.write().filter.push(bake_css::CssFilterOp::Grayscale(1.0));
-        assert_ne!(raw, key(&rec));
+    fn pixels_are_sampled_and_blurred_across_the_background_edge() {
+        let rec = sample_record(Frame { x: 0.0, y: 0.0, w: 8.0, h: 8.0 }, 1.0, PaintContent::Box);
         let mut canvas = BackdropCanvas::new(0, 0, 16, 8, 0xFF00_0000);
         composite_record_box(&mut canvas, &rec, 1.0, [0, 0, 16, 8]);
-        let gray = canvas.rgba[0];
-        assert!(gray > 0 && gray < 255);
-        assert_eq!(&canvas.rgba[..4], &[gray, gray, gray, 255]);
+        assert_eq!(&canvas.rgba[..4], &[255, 0, 0, 255]);
         let edge = 8 * 4;
         assert_eq!(canvas.rgba[edge], 0);
         bake_core::paint_effects::blur_premul_rgba_mirror(&mut canvas.rgba, 16, 8, 2.0);
-        assert!(canvas.rgba[edge] > 0 && canvas.rgba[edge] < gray);
+        assert!(canvas.rgba[edge] > 0 && canvas.rgba[edge] < 255);
     }
 
     #[test]

@@ -382,7 +382,12 @@ impl StyleResolver {
                 let len = |t: &str| lengths::parse_math_len(t).filter(|e| !e.has_pct()).map(|e| c.length_expr(&e).resolve(Some(0.0)).unwrap_or(0.0));
                 let col = |t: &str| colors::parse(t).map(|cs| cs.resolve(current, scheme));
                 match (p, r) {
-                    (P::Filter, Some(r)) => crate::rare_set!(s.fx, filter, crate::effects::filters(r, &len, &col, current).unwrap_or_default()),
+                    // No host draws a `filter`. One that would draw is an invalid declaration, so it makes no
+                    // stacking context either. One that changes no pixel does (Filter Effects 1, 5).
+                    (P::Filter, Some(r)) => {
+                        let v = if crate::effects::is_identity(r, &len) { crate::effects::filters(r, &len, &col, current) } else { None };
+                        crate::rare_set!(s.fx, filter, v.unwrap_or_default());
+                    }
                     (P::Filter, None) => crate::rare_set!(s.fx, filter, Vec::new()),
                     (P::BackdropFilter, Some(r)) => crate::rare_set!(s.fx, backdrop_filter, crate::effects::filters(r, &len, &col, current).unwrap_or_default()),
                     (P::BackdropFilter, None) => crate::rare_set!(s.fx, backdrop_filter, Vec::new()),

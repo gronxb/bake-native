@@ -176,8 +176,10 @@ export function octanePrimitiveIssues(
   program: any,
   dead: Set<any>,
   bakeTarget: string,
-  addStyle: (slot: any) => void,
+  addStyle: (slot: any, tag: string) => void,
   addInlineStyle?: (slot: any, tag: string) => void,
+  /** The style of any other component. */
+  addComponentStyle?: (slot: any) => void,
 ): any[] {
   const components = new Map<string, string>();
   const styleOnlyComponents = new Map<string, string>();
@@ -220,13 +222,12 @@ export function octanePrimitiveIssues(
     const found = unusedPropIssue(tag, String(name));
     if (found) out.push({ ...found, start, tag, nth: 0 });
   };
-  if (components.size === 0 && styleOnlyComponents.size === 0 && imported.size === 0) return out;
   walkLive(
     program,
     (node) => {
       if (node.type !== 'CallExpression' || node.arguments.length !== 3) return;
       const [target, component, props] = node.arguments;
-      if (lit(target) !== 'native' || component.type !== 'Identifier' || !isPropsCall(props)) return;
+      if (lit(target) !== 'native' || !isPropsCall(props)) return;
       const importedTag = imported.get(component.name);
       if (importedTag) {
         for (const entry of props.arguments[0].elements) {
@@ -244,14 +245,20 @@ export function octanePrimitiveIssues(
           if (reportUnsentEvent(styleOnlyTag, name, value, entry.start)) continue;
           reportUnused(styleOnlyTag, name, entry.start);
           if (typeof name === 'string' && STYLE_PROP_NAMES.has(name)) {
-            addStyle(value);
+            addStyle(value, styleOnlyTag);
             addInlineStyle?.(value, styleOnlyTag);
           }
         }
         return;
       }
       const tag = components.get(component.name);
-      if (!tag) return;
+      if (!tag) {
+        for (const entry of props.arguments[0].elements) {
+          const [op, key, value] = entry.elements;
+          if (lit(op) !== 'spread' && lit(key) === 'style') addComponentStyle?.(value);
+        }
+        return;
+      }
       const allowed =
         tag === 'Image'
           ? OCTANE_IMAGE_PROPS
@@ -301,7 +308,7 @@ export function octanePrimitiveIssues(
             out.push({ id: 'safe-area-edges', subject: name, message: e.message, start: entry.start, tag, nth: 0 });
           }
         } else if (name === 'style') {
-          addStyle(value);
+          addStyle(value, tag);
           addInlineStyle?.(value, tag);
         } else if (tag === 'Image') {
           try {
