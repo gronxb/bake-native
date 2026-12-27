@@ -273,6 +273,16 @@ describe.each(['mac', 'windows'] as const)('%s', (target) => {
     const dev = run({}, { dev: true });
     assert.deepEqual([dev.errors, dev.warnings.length], [[], 1]);
     assert.match(dev.warnings[0]!, /`permissions: \{ microphone: .*`bake build` stops here/);
+    // Nobody has seen what macOS does there, so the text promises nothing.
+    const mayEnd = "has none of your app's texts, so macOS may refuse the call or end the program";
+    assert.equal(dev.warnings[0]!.includes(mayEnd), target === 'mac');
+  });
+
+  test('two texts for the one that macOS shows give one line in the build', () => {
+    const texts = { microphone: 'Record.', location: 'Find shops.', locationAlways: 'Track a run.' };
+    const { errors, warnings } = run(texts);
+    assert.deepEqual([errors, warnings.length], [[], target === 'mac' ? 1 : 0]);
+    if (target === 'mac') assert.match(warnings[0]!, /shows that of `permissions\.location`/);
   });
 
   test('a part that no code calls gives a warning with its cost, and an entry or `false` ends it', () => {

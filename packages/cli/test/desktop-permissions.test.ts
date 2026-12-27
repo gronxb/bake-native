@@ -129,8 +129,14 @@ describe('macOS', () => {
   // The hardened runtime closes these resources without the entitlement, whatever Info.plist says.
   test('a signed app has the entitlement of each named permission', async () => {
     const { entitlements } = await pack('mac', { microphone: NOTE, camera: 'Scan it.', location: 'Find shops.' });
-    for (const key of ['device.audio-input', 'device.camera', 'personal-information.location'])
-      expect(entitlements).toMatch(new RegExp(`<key>com\\.apple\\.security\\.${key}</key>\\s*<true/>`));
+    const on = [...entitlements.matchAll(/<key>com\.apple\.security\.([^<]+)<\/key>\s*<true\/>/g)].map(
+      ([, key]) => key,
+    );
+    expect(on.filter((key) => /^(device|personal-information)\./.test(key!)).sort()).toEqual([
+      'device.audio-input',
+      'device.camera',
+      'personal-information.location',
+    ]);
   });
 
   test('an app without permissions gets no text and no entitlement for them', async () => {
@@ -187,6 +193,25 @@ describe('Windows', () => {
   });
 });
 
+// The whole list: a name too many would let an update pass that the app cannot serve.
+describe('the permissions that a package claims', () => {
+  const FREE = {
+    mac: ['biometrics', 'notifications'],
+    windows: ['biometrics', 'bluetooth', 'calendars', 'contacts', 'notifications', 'photos'],
+  };
+  test.each(['mac', 'windows'] as const)('%s: the named ones and those that need nothing there', async (target) => {
+    const claims = async (permissions: object, used: string[] = []) =>
+      (await pack(target, permissions, used)).pkg.provides.permissions;
+    expect(await claims({})).toEqual(FREE[target]);
+    // The first bundle wanted it, and nobody gave it to the app.
+    expect(await claims({}, ['microphone'])).toEqual(FREE[target]);
+    expect(await claims({ microphone: NOTE })).toEqual([...FREE[target], 'microphone'].sort());
+    expect(await claims({ microphone: NOTE, notifications: false })).toEqual(
+      [...FREE[target], 'microphone'].filter((name) => name !== 'notifications').sort(),
+    );
+  });
+});
+
 describe.each(['mac', 'windows'] as const)('an update for %s', (target) => {
   test('may start to use a permission that the installed app has', async () => {
     const { pkg } = await pack(target, { microphone: NOTE });
@@ -202,11 +227,5 @@ describe.each(['mac', 'windows'] as const)('an update for %s', (target) => {
   test('is refused for one that the installed app lacks', async () => {
     const { pkg } = await pack(target, {});
     expect(refusals(pkg, 'microphone')).toEqual([expect.stringContaining('permission `microphone`')]);
-  });
-
-  // The package repeats what its bundle requires, so it says that it has a permission that nobody gave it.
-  test('is not told that the app has a permission because its first bundle wanted it', async () => {
-    const { pkg } = await pack(target, {}, ['microphone']);
-    expect(pkg.provides.permissions ?? []).not.toContain('microphone');
   });
 });
