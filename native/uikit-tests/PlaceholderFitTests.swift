@@ -10,7 +10,7 @@ import XCTest
 @MainActor
 final class PlaceholderFitTests: XCTestCase {
   private static let height: CGFloat = 60, inset: CGFloat = 13, wide: CGFloat = 400, scale = 2
-  private static let latin = "name@acme.dev", hebrew = "שלום עולם שלום"
+  private nonisolated static let latin = "name@acme.dev", hebrew = "שלום עולם שלום"
 
   private struct Look: Equatable {
     var text = PlaceholderFitTests.latin
