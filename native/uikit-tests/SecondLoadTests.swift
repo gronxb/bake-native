@@ -185,6 +185,19 @@ final class SecondLoadTests: XCTestCase {
     }
   }
 
+  /// A closed root reads nothing, whichever way the host loads.
+  func testALoadAfterDestroyReadsNothing() throws {
+    for (name, load) in try ways() {
+      withRoot { root, logs in
+        root.loadBundle(baked: nil, bundle: Self.app, initialSize: root.bounds.size, deferHermes: false)
+        root.destroy()
+        load(root)
+        XCTAssertNil(root.bundleDirectory, "the folder, \(name)")
+        XCTAssertEqual(logs(), [], name)
+      }
+    }
+  }
+
   func testAnotherRootLoadsAsBefore() {
     withRoot { running, _ in
       running.loadBundle(baked: nil, bundle: Self.app, initialSize: running.bounds.size, deferHermes: false)
