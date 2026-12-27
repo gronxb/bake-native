@@ -625,28 +625,38 @@ fn a_box_that_direct_writes_move_keeps_its_own_view() {
 }
 
 /// A box with an empty `clip-path` shows nothing of its image, and no touch finds it (CSS Masking 1 §5.1), in a chip, in
-/// a plain span and with a span between. A direct write to the image changes nothing of that.
+/// a plain span and with a span between. Chromium 159 does so in each of the four. A direct write to the image changes
+/// nothing of that.
 #[test]
 fn a_box_with_an_empty_clip_path_hides_its_image() {
+    unsafe fn render(class: &str, deep: bool) -> (Box<MockDoc>, [*mut Node; 5]) {
+        let mut doc = page(".chip { display:inline-block; width:40px; height:24px; opacity:0.5 } .none { clip-path:inset(50%) }");
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line");
+        let before = text(&mut doc, line, "A ");
+        let around = put(&mut doc, line, Tag::Text, class);
+        let inner = if deep { put(&mut doc, around, Tag::Text, "") } else { around };
+        let icon = image(&mut doc, inner, "icon", "");
+        commit(&mut doc);
+        (doc, [line, before, around, inner, icon])
+    }
     let mut wrong = Vec::new();
     unsafe {
         for (class, deep) in [("chip", false), ("", false), ("chip", true), ("", true)] {
             let what = format!("{class:?}, a span between: {deep}");
-            let mut doc = page(".chip { display:inline-block; width:40px; height:24px; opacity:0.5 } .none { clip-path:inset(50%) }");
-            let root = doc.root;
-            let line = put(&mut doc, root, Tag::Text, "line");
-            let before = text(&mut doc, line, "A ");
-            let around = put(&mut doc, line, Tag::Text, class);
-            let inner = if deep { put(&mut doc, around, Tag::Text, "") } else { around };
-            let icon = image(&mut doc, inner, "icon", "");
-            commit(&mut doc);
-            let nodes = [line, before, around, inner, icon];
+            let (mut doc, nodes) = render(class, deep);
+            let [_, _, around, inner, icon] = nodes;
+            let (fresh, own) = render(&format!("{class} none"), deep);
+            let clipped = screen(&fresh, &own);
             let first = screen(&doc, &nodes);
             let finds = |doc: &MockDoc| {
                 let mut points = (0..75u16).flat_map(|x| [4., 10., 16., 28., 34., 40.].map(|y| (f32::from(x) * 4., y)));
                 points.any(|(x, y)| [around, inner, icon].contains(&doc.hit_test(x, y)))
             };
             assert!(seen(&doc, icon) > 0. && finds(&doc), "SETUP: {what}");
+            if seen(&fresh, own[4]) != 0. {
+                wrong.push(format!("{what}, from the first commit: seen {}", seen(&fresh, own[4])));
+            }
             for round in ["clipped", "clipped again"] {
                 doc.set_class_list(around, &format!("{class} none"));
                 commit(&mut doc);
@@ -654,6 +664,7 @@ fn a_box_with_an_empty_clip_path_hides_its_image() {
                 if seen_now != 0. || touched {
                     wrong.push(format!("{what}, {round}: seen {seen_now}, a touch finds it: {touched}"));
                 }
+                assert_eq!(screen(&doc, &nodes), clipped, "{what}, {round}: as one that is clipped from the first commit");
                 doc.set_class_list(around, class);
                 commit(&mut doc);
                 assert_eq!(screen(&doc, &nodes), first, "{what}: drawn again");
