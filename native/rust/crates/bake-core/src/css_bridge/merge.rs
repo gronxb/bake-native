@@ -269,16 +269,6 @@ pub fn merge_css_and_inline(
         |k| inline.length_px(k, font_size, root_font_size, viewport_w, viewport_h),
     );
 
-    let filter_blur = css
-        .fx
-        .filter
-        .iter()
-        .filter_map(|op| match op {
-            CssFilterOp::Blur(sigma) => Some(*sigma as f32),
-            _ => None,
-        })
-        .fold(0.0f32, f32::max);
-
     let backdrop_blur = {
         let from_fx = css
             .fx
@@ -432,7 +422,7 @@ pub fn merge_css_and_inline(
         outline_color: css.fx.outline_color.map(rgba_to_argb).unwrap_or(0),
         outline_offset: css.fx.outline_offset as f32,
         shadow,
-        filter_blur,
+        filter_blur: 0.0,
         backdrop_blur,
         appearance_auto: css.appearance == bake_css::CssAppearance::Auto,
         field_sizing_content: css.c1.field_sizing == bake_css::CssFieldSizing::Content,
@@ -620,7 +610,7 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             | StyleKey::ShadowRadius
             | StyleKey::ShadowOpacity
             | StyleKey::Elevation => dst.shadow = src.shadow,
-            StyleKey::FilterBlur => dst.filter_blur = src.filter_blur,
+            StyleKey::FilterBlur => {}
             StyleKey::BackdropBlur => dst.backdrop_blur = src.backdrop_blur,
             StyleKey::PointerEvents => dst.inherited.pointer_events = src.inherited.pointer_events,
             StyleKey::Cursor => dst.inherited.cursor = src.inherited.cursor,

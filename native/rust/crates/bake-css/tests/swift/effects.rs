@@ -31,10 +31,10 @@ fn conic_stops_are_turn_fractions() {
 }
 
 #[test]
-fn shadows_outline_filter_cascade() {
+fn shadows_outline_and_a_filter_that_draws_nothing_cascade() {
     let cs = style(
         "div { color: #00f; font-size: 10px; box-shadow: 1px 2px 3px 4px red, inset 0 0 1em; text-shadow: 1px 1px; \
-         outline: 2px dashed; outline-offset: 0.5em; filter: blur(2px) drop-shadow(1px 1px 2px currentcolor) grayscale(150%) }",
+         outline: 2px dashed; outline-offset: 0.5em; filter: blur(0) grayscale(0) saturate(1) }",
         n("div"),
     );
     assert_eq!(cs.fx.box_shadow.len(), 2);
@@ -42,8 +42,7 @@ fn shadows_outline_filter_cascade() {
     assert!(cs.fx.box_shadow[1].inset && cs.fx.box_shadow[1].blur == 10.0 && cs.fx.box_shadow[1].color == Rgba::rgb(0.0, 0.0, 1.0));
     assert_eq!(cs.fx.text_shadow[0].color, Rgba::rgb(0.0, 0.0, 1.0));
     assert_eq!((cs.fx.outline_style, cs.used_outline_width(), cs.fx.outline_color, cs.fx.outline_offset), (CssOutlineStyle::Dashed, 2.0, None, 5.0));
-    assert_eq!(cs.fx.filter[0], CssFilterOp::Blur(2.0));
-    assert_eq!(cs.fx.filter[2], CssFilterOp::Grayscale(1.0));
+    assert_eq!(cs.fx.filter, [CssFilterOp::Blur(0.0), CssFilterOp::Grayscale(0.0), CssFilterOp::Saturate(1.0)]);
     assert!(cs.has_effects());
     // Round trip through the snapshot codec.
     let back = ComputedStyle::from_binary(&cs.to_binary()).unwrap();
@@ -53,6 +52,33 @@ fn shadows_outline_filter_cascade() {
     let d = style("div { outline-width: 4px }", n("div"));
     assert_eq!(d.used_outline_width(), 0.0);
     assert!(!d.has_effects());
+}
+
+/// Native hosts draw no `filter`. The build refuses one that draws, so such a value comes at run time only: it is an
+/// invalid declaration, and a rule below it does not come through. A value that changes no pixel stays, because it makes
+/// a stacking context.
+#[test]
+fn a_filter_that_draws_computes_to_none() {
+    let filter = |value: &str| style(&format!("div {{ font-size: 10px; --zero: 0px; --some: 2px; filter: {value} }}"), n("div")).fx.filter.clone();
+    for draws in [
+        "blur(3px)", "blur(0.1em)", "blur(var(--some))", "brightness(0.5)", "contrast(0)", "grayscale(1)", "opacity(50%)", "saturate(0)",
+        "drop-shadow(0 0 0 red)", "sepia(1)", "invert(1)", "hue-rotate(90deg)", "blur(0) brightness(2)", "brightness(2) blur(0)",
+    ] {
+        assert!(filter(draws).is_empty(), "{draws}");
+    }
+    for same in [
+        "blur(0)", "blur()", "blur(0em)", "blur(calc(1px - 1px))", "blur(var(--zero))", "blur(var(--unset, 0))", "brightness(1)", "contrast(100%)",
+        "grayscale(0)", "opacity(1)", "saturate(1)", "sepia(0)", "invert(0%)", "hue-rotate(0deg)",
+    ] {
+        assert_eq!(filter(same).len(), 1, "{same}");
+    }
+    assert!(filter("none").is_empty());
+    // The limit: CSS drops an invalid declaration and keeps the valid one before it. Here the last one counts.
+    assert!(filter("blur(0); filter: blur(4px)").is_empty());
+    assert_eq!(filter("blur(4px); filter: blur(0)").len(), 1);
+    // `backdrop-filter` is another property.
+    let glass = style("div { filter: blur(3px); backdrop-filter: blur(3px) }", n("div"));
+    assert_eq!((glass.fx.filter.len(), glass.fx.backdrop_filter.as_slice()), (0, [CssFilterOp::Blur(3.0)].as_slice()));
 }
 
 #[test]

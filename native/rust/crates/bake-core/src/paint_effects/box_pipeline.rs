@@ -1,10 +1,9 @@
 //! Offscreen box effects and text-shadow rasterization pipelines.
 
-use bake_css::{CssFilterOp, CssShadow};
+use bake_css::CssShadow;
 use bake_svg::{clamp_border_radii, BoxCanvas, RoundedRect, ShadowClip, Transform};
 
 use super::border_sides::BorderSides;
-use super::filters::{apply_color_filter, apply_drop_shadow, blur_premul_rgba};
 use super::focus_ring::{focus_ring, focus_ring_colors, paint_focus_ring};
 use super::geometry::{
     adjust_shadow_radius, argb_to_svg_rgba, composite_premul_over, effects_outsets_for_spec,
@@ -16,8 +15,8 @@ use super::outline::paint_outline;
 use super::sided_box::paint_border_sides;
 use super::{BoxEffectSpec, RasterizedBitmap};
 
-/// Rasterize a box's CSS effects (shadows, background/gradient, inset shadows, border, optional
-/// filtered children, outline, and CSS filter chain) into a premultiplied RGBA8 bitmap.
+/// Rasterize a box's CSS effects (shadows, background/gradient, inset shadows, border and
+/// outline) into a premultiplied RGBA8 bitmap.
 pub fn raster_box_effects_premul_rgba(spec: &BoxEffectSpec, scale: f32) -> Option<RasterizedBitmap> {
     raster_box_effects_premul_rgba_subpixel(spec, scale, 0, 0)
 }
@@ -136,7 +135,7 @@ pub(crate) fn raster_box_effects_premul_rgba_inner(
         );
     }
 
-    // Resume on a fresh BoxCanvas for inset shadows, border, children, and outline.
+    // Resume on a fresh BoxCanvas for inset shadows, border, and outline.
     let mut top_canvas = BoxCanvas::new(
         cw,
         ch,
@@ -198,34 +197,7 @@ pub(crate) fn raster_box_effects_premul_rgba_inner(
         top_canvas.fill_ring(&outer, &inner, argb_to_svg_rgba(spec.border_color));
     }
 
-    // 5. Filtered subtree child boxes (e.g. `.p-blur > .p-dot`, `.p-drop > .p-dot`)
-    if !spec.children.is_empty() {
-        if spec.clip_children {
-            top_canvas.begin_clip_layer(&inner);
-        }
-        for child in &spec.children {
-            let c_r = clamp_border_radii(
-                child.w as f64,
-                child.h as f64,
-                child.radii.map(f64::from),
-            )
-            .map(|v| v as f32);
-            let c_outer = RoundedRect::new(child.x, child.y, child.w, child.h, c_r.map(|v| (v, v)));
-            if (child.bg_argb >> 24) > 0 {
-                top_canvas.fill_rrect(&c_outer, argb_to_svg_rgba(child.bg_argb));
-            }
-            if child.border_widths.iter().any(|&w| w > 0.0) && (child.border_color >> 24) > 0 {
-                let c_inner =
-                    padding_rrect(child.x, child.y, child.w, child.h, c_r, child.border_widths);
-                top_canvas.fill_ring(&c_outer, &c_inner, argb_to_svg_rgba(child.border_color));
-            }
-        }
-        if spec.clip_children {
-            top_canvas.end_clip_layer();
-        }
-    }
-
-    // 6. CSS outline
+    // 5. CSS outline
     let outline_rgba = fx
         .outline_color
         .map(svg_rgba)
@@ -254,57 +226,6 @@ pub(crate) fn raster_box_effects_premul_rgba_inner(
 
     let top_data = top_canvas.finish().data;
     composite_premul_over(&mut rgba, &top_data);
-
-    // 6b. Pre-rasterized `<svg>` children inside a filtered container (source-over before filter).
-    for child in &spec.children {
-        let Some((sw, sh, ref pix)) = child.svg_rgba else {
-            continue;
-        };
-        if sw == 0 || sh == 0 || pix.len() < (sw as usize) * (sh as usize) * 4 {
-            continue;
-        }
-        let dst_x0 = (ox_px as f32 + child.x * scale).round() as i32;
-        let dst_y0 = (oy_px as f32 + child.y * scale).round() as i32;
-        for sy in 0..sh {
-            let dy = dst_y0 + sy as i32;
-            if dy < 0 || dy >= ch as i32 {
-                continue;
-            }
-            for sx in 0..sw {
-                let dx = dst_x0 + sx as i32;
-                if dx < 0 || dx >= cw as i32 {
-                    continue;
-                }
-                let si = ((sy * sw + sx) * 4) as usize;
-                let sa = pix[si + 3] as u32;
-                if sa == 0 {
-                    continue;
-                }
-                let di = ((dy as u32 * cw + dx as u32) * 4) as usize;
-                let inv = 255 - sa;
-                for k in 0..4 {
-                    rgba[di + k] = (pix[si + k] as u32 + (rgba[di + k] as u32 * inv + 127) / 255)
-                        .min(255) as u8;
-                }
-            }
-        }
-    }
-
-    // 7. CSS filter chain (in declared order)
-    for &op in &fx.filter {
-        match op {
-            CssFilterOp::Blur(sigma) => {
-                blur_premul_rgba(&mut rgba, cw, ch, (sigma as f32) * scale)
-            }
-            CssFilterOp::DropShadow(s) => apply_drop_shadow(&mut rgba, cw, ch, s, scale),
-            CssFilterOp::Brightness(_)
-            | CssFilterOp::Contrast(_)
-            | CssFilterOp::Grayscale(_)
-            | CssFilterOp::Opacity(_)
-            | CssFilterOp::Saturate(_) => apply_color_filter(&mut rgba, op),
-            CssFilterOp::Unsupported => {}
-        }
-    }
 
     Some(RasterizedBitmap {
         width: cw,
@@ -366,9 +287,7 @@ pub fn raster_text_shadows_premul_rgba(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paint_effects::{
-        effects_outsets, needs_effects_or_complex_gradient, EffectChildBox,
-    };
+    use crate::paint_effects::{effects_outsets, needs_effects_or_complex_gradient};
     use bake_css::{
         BackgroundStyle, ConicGradient, CssOutlineStyle, EffectsStyle, GradientStop, Length,
         RadialGradient, RadialShape, RadialSize, Rare, Rgba,
@@ -400,8 +319,6 @@ mod tests {
             background_clip: 0,
             css_background: Rare::new(),
             css_effects: fx,
-            children: Vec::new(),
-            clip_children: false,
             ua_focus_ring: false,
         };
         let outsets = effects_outsets(&spec.css_effects, 1.0);
@@ -449,8 +366,6 @@ mod tests {
             background_clip: 0,
             css_background: Rare::new(),
             css_effects: fx,
-            children: Vec::new(),
-            clip_children: false,
             ua_focus_ring: false,
         };
         let bmp = raster_box_effects_premul_rgba(&spec, 1.0).unwrap();
@@ -501,8 +416,6 @@ mod tests {
             background_clip: 0,
             css_background: bg.clone(),
             css_effects: fx.clone(),
-            children: Vec::new(),
-            clip_children: false,
             ua_focus_ring: false,
         };
         let bmp = raster_box_effects_premul_rgba(&spec, 1.0).unwrap();
@@ -560,8 +473,6 @@ mod tests {
             background_clip: 0,
             css_background: Rare::new(),
             css_effects: fx,
-            children: Vec::new(),
-            clip_children: false,
             ua_focus_ring: false,
         };
         let count_top_runs = |scale: f32| -> usize {
@@ -591,64 +502,6 @@ mod tests {
     }
 
     #[test]
-    fn drop_shadow_projects_svg_child_bitmap_into_outset() {
-        let mut fx: Rare<EffectsStyle> = Rare::new();
-        fx.write().filter = vec![CssFilterOp::DropShadow(CssShadow {
-            inset: false,
-            x: 0.0,
-            y: 30.0,
-            blur: 0.0,
-            spread: 0.0,
-            color: Rgba {
-                r: 0.0,
-                g: 136.0 / 255.0,
-                b: 1.0,
-                a: 1.0,
-            },
-        })];
-        // Solid opaque 10x4 orange SVG bitmap at (0, 0).
-        let mut svg_pix = Vec::with_capacity(10 * 4 * 4);
-        for _ in 0..(10 * 4) {
-            svg_pix.extend_from_slice(&[255, 68, 0, 255]);
-        }
-        let spec = BoxEffectSpec {
-            w: 10.0,
-            h: 4.0,
-            radii: [0.0; 4],
-            border_widths: [0.0; 4],
-            border_color: 0,
-            bg_argb: 0,
-            text_color_argb: 0xFF00_0000,
-            background_clip: 0,
-            css_background: Rare::new(),
-            css_effects: fx,
-            children: vec![EffectChildBox {
-                x: 0.0,
-                y: 0.0,
-                w: 10.0,
-                h: 4.0,
-                radii: [0.0; 4],
-                bg_argb: 0,
-                border_widths: [0.0; 4],
-                border_color: 0,
-                css_background: Rare::new(),
-                svg_rgba: Some((10, 4, svg_pix)),
-            }],
-            clip_children: false,
-            ua_focus_ring: false,
-        };
-        let bmp = raster_box_effects_premul_rgba(&spec, 1.0).unwrap();
-        let outsets = effects_outsets(&spec.css_effects, 1.0);
-        // Original SVG pixel at (5, 2) stays orange; projected drop-shadow at (5, 32) is #0088ff.
-        let ox = outsets[3].round() as u32;
-        let oy = outsets[0].round() as u32;
-        let i_src = (((oy + 2) * bmp.width + (ox + 5)) * 4) as usize;
-        let i_sh = (((oy + 32) * bmp.width + (ox + 5)) * 4) as usize;
-        assert_eq!(&bmp.premul_rgba[i_src..i_src + 4], &[255, 68, 0, 255]);
-        assert_eq!(&bmp.premul_rgba[i_sh..i_sh + 4], &[0, 136, 255, 255]);
-    }
-
-    #[test]
     fn ua_focus_ring_paints_chromium_blue_and_white_halo_with_outsets() {
         let spec = BoxEffectSpec {
             w: 28.0,
@@ -661,8 +514,6 @@ mod tests {
             background_clip: 0,
             css_background: Rare::new(),
             css_effects: Rare::new(),
-            children: Vec::new(),
-            clip_children: false,
             ua_focus_ring: true,
         };
         let outsets = effects_outsets_for_spec(&spec, 2.0);

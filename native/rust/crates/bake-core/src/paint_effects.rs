@@ -1,8 +1,7 @@
 //! Shared Blink/Skia-parity CSS paint effects and gradient rasterizer (`bake-core`):
 //! outer, multiple, and inset `box-shadow`, CSS `outline` (`solid` / `dashed` / `dotted` /
 //! rounded / `outline-offset`), `radial-gradient`, `conic-gradient`, `linear-gradient`,
-//! `text-shadow`, and CSS `filter` (`blur`, `brightness`, `contrast`, `grayscale`, `opacity`,
-//! `saturate`, `drop-shadow`).
+//! `text-shadow`, and the blur of `backdrop-filter`. No host draws a CSS `filter`.
 //!
 //! Pure rasterization built on `bake_svg::BoxCanvas` (Skia analytic AA + Skia Gaussian mask
 //! blur), outputting premultiplied RGBA8 so every native host (GPUI desktop, Android, etc.)
@@ -32,7 +31,7 @@ pub use box_pipeline::{
     raster_box_effects_premul_rgba, raster_box_effects_premul_rgba_subpixel,
     raster_text_shadows_premul_rgba,
 };
-pub use filters::{apply_color_filter, blur_premul_rgba, blur_premul_rgba_mirror};
+pub use filters::blur_premul_rgba_mirror;
 pub use focus_ring::{FocusRingLine, focus_ring, focus_ring_colors};
 pub use geometry::{
     effects_outsets, effects_outsets_for_spec, has_box_effects, has_custom_gradient_layout,
@@ -63,24 +62,6 @@ pub struct RasterizedBitmap {
     pub premul_rgba: Vec<u8>,
 }
 
-/// Simple child box captured into a filtered parent's offscreen layer (e.g. `.p-blur > .p-dot`,
-/// `.p-drop > .p-dot`).
-#[derive(Clone, Debug, PartialEq)]
-pub struct EffectChildBox {
-    pub x: f32,
-    pub y: f32,
-    pub w: f32,
-    pub h: f32,
-    pub radii: [f32; 4],
-    pub bg_argb: u32,
-    pub border_widths: [f32; 4],
-    pub border_color: u32,
-    pub css_background: Rare<BackgroundStyle>,
-    /// Optional pre-rasterized premultiplied RGBA8 bitmap for an `<svg>` child inside a filtered
-    /// container (`width_px, height_px, premul_rgba`), blitted before the CSS filter chain runs.
-    pub svg_rgba: Option<(u32, u32, Vec<u8>)>,
-}
-
 /// Complete specification of a box rendered via the offscreen CSS effects pipeline.
 #[derive(Clone, PartialEq)]
 pub struct BoxEffectSpec {
@@ -94,8 +75,6 @@ pub struct BoxEffectSpec {
     pub background_clip: u8,
     pub css_background: Rare<BackgroundStyle>,
     pub css_effects: Rare<EffectsStyle>,
-    pub children: Vec<EffectChildBox>,
-    pub clip_children: bool,
     /// Paints the UA `:focus-visible` ring ([`focus_ring()`]).
     pub ua_focus_ring: bool,
 }
