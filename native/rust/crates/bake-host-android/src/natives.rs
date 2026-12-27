@@ -15,6 +15,7 @@ pub(crate) struct Class {
 
 // Defined with #[no_mangle] across the host crates; declared here only for their addresses.
 unsafe extern "system" {
+    fn Java_com_bakenative_BakeDecorationLines_nativeLines();
     fn Java_com_bakenative_BakeFontMatch_nativeChain();
     fn Java_com_bakenative_BakeFontMatch_nativeMatch();
     fn Java_com_bakenative_BakeListGoalRule_nativeAfterRows();
@@ -77,6 +78,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetWrapsContent();
     fn Java_com_bakenative_BakeNativeRootView_nativeSettlePromise();
     fn Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate();
     fn Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber();
@@ -89,6 +91,12 @@ unsafe extern "system" {
 }
 
 pub(crate) static CLASSES: &[Class] = &[
+    Class {
+        name: c"com/bakenative/BakeDecorationLines",
+        methods: &[
+            (c"nativeLines", c"(FFFFF)J", Java_com_bakenative_BakeDecorationLines_nativeLines),
+        ],
+    },
     Class {
         name: c"com/bakenative/BakeFontMatch",
         methods: &[
@@ -164,12 +172,13 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSetScrollOffset", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset),
             (c"nativeSetStylesheet", c"(JLjava/lang/String;Ljava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet),
             (c"nativeSetViewIntrinsicSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize),
+            (c"nativeSetWrapsContent", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeSetWrapsContent),
             (c"nativeSettlePromise", c"(JJZLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSettlePromise),
             (c"nativeStartHermesAndHydrate", c"(J[BFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate),
             (c"nativeTakeGlobalNumber", c"(JLjava/lang/String;D)D", Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber),
             (c"nativeTickMotion", c"(JD)I", Java_com_bakenative_BakeNativeRootView_nativeTickMotion),
             (c"nativeTouch", c"(JFFIJ)I", Java_com_bakenative_BakeNativeRootView_nativeTouch),
-            (c"nativeTrimMemory", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
+            (c"nativeTrimMemory", c"(JI)Z", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
             (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),
             (c"nativeViewForNode", c"(JJ)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewForNode),

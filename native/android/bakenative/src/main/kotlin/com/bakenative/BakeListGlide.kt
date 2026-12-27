@@ -71,6 +71,14 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
         metrics.currentScrollOffsetDp = target
     }
 
+    /** Where a layout with new heights puts the list at once, so that [settle] needs no second one. `NaN` without a jump. */
+    fun jumpsTo(): Float {
+        if (!hasGoal || list.moves || animations > 0) return Float.NaN
+        val target = goalDp()
+        metrics.goesOnTo(target)
+        return target
+    }
+
     /** The animation is over, or rows got their heights. A list whose rows never stop changing does not go on for ever. */
     fun settle() {
         if (!hasGoal || list.moves) return

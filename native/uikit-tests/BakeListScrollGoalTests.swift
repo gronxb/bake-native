@@ -291,9 +291,17 @@ final class BakeListScrollGoalTests: XCTestCase {
     let inverted: Bool?
     let fixed: Bool?
     let steps: [Step]
+    /// The history is for a screen with this many pixels for each point.
+    let pixels: CGFloat?
     let expected: CGFloat
     /// With 2 or 3 pixels for each point an offset loses less than a point.
     let exact: CGFloat?
+
+    /// UIKit puts a list on whole pixels. With 3 of them for each point, 240.5 becomes 240.67: that is two pixels
+    /// from the edge at 240, and the history is about one.
+    func fits(scale: CGFloat) -> Bool {
+      steps.compactMap(\.offset).allSatisfy { abs($0 * scale - ($0 * scale).rounded()) < 0.01 }
+    }
   }
 
   private func goals() throws -> Goals {
@@ -333,8 +341,12 @@ final class BakeListScrollGoalTests: XCTestCase {
 
   @MainActor
   func testAScrollEndsWhereTheHistoriesSay() throws {
-    let histories = try goals().histories
-    XCTAssertEqual(histories.count, 34)
+    let all = try goals().histories
+    XCTAssertEqual(all.count, 41)
+    // The others are in `testARowWithLessThanAPixelInViewIsNotInView`, which has no screen.
+    let scale = UIScreen.main.scale
+    let histories = all.filter { $0.pixels == nil || $0.fits(scale: scale) }
+    XCTAssertEqual(histories.count, scale == 3 ? 33 : 29)
     for history in histories {
       var flags: BakeListFlags = history.fixed == true ? [] : .dynamicHeight
       if history.sticky == true { flags.insert(.stickyToBottom) }
@@ -343,6 +355,31 @@ final class BakeListScrollGoalTests: XCTestCase {
       defer { window.isHidden = true }
       for step in history.steps { take(step, flags, history.estimate, in: list) }
       XCTAssertEqual(list.contentOffset.y, history.exact ?? history.expected, accuracy: 0.5, history.name)
+    }
+  }
+
+  /// The histories for a screen with 1 to 3 pixels for each point, all of them on any device: no UIKit rounds here.
+  func testARowWithLessThanAPixelInViewIsNotInView() throws {
+    let histories = try goals().histories.filter { $0.pixels != nil }
+    XCTAssertEqual(histories.count, 20)
+    for history in histories {
+      var flags: BakeListFlags = .dynamicHeight
+      if history.inverted == true { flags.insert(.inverted) }
+      var list = BakeListMetrics()
+      list.syncConfig(
+        itemCount: history.count, itemHeight: history.estimate, horizontal: false, flags: flags, currentScrollOffset: 0
+      )
+      for step in history.steps {
+        if let view = step.view {
+          list.setViewport(size: CGSize(width: 300, height: view), currentScrollOffset: list.scrollOffset)
+        }
+        if let offset = step.offset { list.onProgrammaticScroll(offset: offset) }
+        for row in 0..<history.count {
+          guard let height = step.heights?[String(row)] else { continue }
+          list.recordMeasuredExtent(row: row, extent: height, currentScrollOffset: list.scrollOffset)
+        }
+      }
+      XCTAssertEqual(list.scrollOffset, history.exact ?? history.expected, accuracy: 0.01, history.name)
     }
   }
 

@@ -7,13 +7,13 @@ use crate::config::NativeHostConfig;
 use crate::mock_trampolines;
 use crate::paint::PaintSpan;
 use crate::types::{
-    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
 
 pub use crate::mock_records::{
-    HostCall, MockViewId, MockViewState, OwnedA11y, OwnedControlPatch, OwnedCustomPayload,
+    HostCall, MockScrollRange, MockViewId, MockViewState, OwnedA11y, OwnedControlPatch, OwnedCustomPayload,
     OwnedHttpReq, OwnedImage, OwnedModuleCall, OwnedTextMeasureReq, OwnedTextRun, OwnedTextRuns,
 };
 
@@ -30,6 +30,10 @@ pub struct MockHostConfig {
     pub paint: BTreeMap<MockViewId, Vec<u32>>,
     /// Every page height, in order. Not one of `calls`, since most hosts read it themselves.
     pub page_heights: Vec<f32>,
+    /// Every range of a scroll view, in order. Not one of `calls` either.
+    pub scroll_ranges: Vec<MockScrollRange>,
+    /// `set_on_refresh` and `set_refreshing`, in their order.
+    pub refresh_calls: Vec<(MockViewId, &'static str, bool)>,
     /// The size of the last full paint, and the last `flat`, which a span without items sends too.
     pub paint_spans: BTreeMap<MockViewId, PaintSpan>,
     next_id: usize,
@@ -58,6 +62,8 @@ impl MockHostConfig {
             direct_gpu_calls: 0,
             paint: BTreeMap::new(),
             page_heights: Vec::new(),
+            scroll_ranges: Vec::new(),
+            refresh_calls: Vec::new(),
             paint_spans: BTreeMap::new(),
             next_id: 2,
         }
@@ -114,16 +120,19 @@ fn deterministic_measure_text(req: &OwnedTextMeasureReq) -> Size {
     }
     let bold_bonus = if req.weight >= 600 { 1.05 } else { 1.0 };
     let italic_bonus = if req.italic != 0 { 1.02 } else { 1.0 };
+    // Rounded to `f32` once, as a width that a host gives. Rounded at each step, 4 characters of 11px are a bit wider than
+    // 26.4px, and in a box of 26.4px they need a second line.
     // No letter has a smallest width, as in a browser: five letters of 1 px are 2.5 px wide there.
-    let glyph_advance = font_size * 0.6 * bold_bonus * italic_bonus + req.letter_spacing;
-    let raw_w = (char_count as f32 * glyph_advance).max(0.0);
-    let width = if req.max_width.is_finite() && req.max_width > 0.0 {
+    let glyph_advance = f64::from(font_size) * 0.6 * bold_bonus * italic_bonus + f64::from(req.letter_spacing);
+    let raw_w = (char_count as f64 * glyph_advance).max(0.0) as f32;
+    // Only an infinite width means "no limit". A width of 0 leaves one character on each line.
+    let width = if req.max_width.is_finite() {
         raw_w.min(req.max_width)
     } else {
         raw_w
     };
-    let mut lines = if req.max_width.is_finite() && req.max_width > 0.0 {
-        (raw_w / req.max_width).ceil().max(1.0) as u32
+    let mut lines = if req.max_width.is_finite() {
+        (raw_w / req.max_width).ceil().max(1.0).min(char_count as f32) as u32
     } else {
         1
     };
@@ -330,6 +339,18 @@ impl NativeHostConfig for MockHostConfig {
         self.page_heights.push(height);
     }
 
+    fn set_scroll_range(&mut self, view: Self::View, x: f32, y: f32) {
+        self.scroll_ranges.push(MockScrollRange { view, x, y, calls_before: self.calls.len() });
+    }
+
+    fn set_on_refresh(&mut self, view: Self::View, on: bool) {
+        self.refresh_calls.push((view, "onRefresh", on));
+    }
+
+    fn set_refreshing(&mut self, view: Self::View, refreshing: bool) {
+        self.refresh_calls.push((view, "refreshing", refreshing));
+    }
+
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {
         self.direct_gpu_calls += 1;
         if let Some(state) = self.views.get_mut(&view) {
@@ -389,9 +410,9 @@ impl NativeHostConfig for MockHostConfig {
         self.calls.push(HostCall::SetA11y { view, a11y: owned });
     }
 
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
+    fn set_focus(&mut self, view: Self::View, focused: FocusChange) {
         if let Some(state) = self.views.get_mut(&view) {
-            state.focused = focused;
+            state.focused = focused.has_focus();
         }
         self.calls.push(HostCall::SetFocus { view, focused });
     }

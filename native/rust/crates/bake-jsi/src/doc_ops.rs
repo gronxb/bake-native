@@ -2,7 +2,7 @@
 //! requiring a concrete host, including immediate updates to already mounted views.
 
 use crate::{BakeJsiRuntimeRaw, JsiEnvC};
-use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate};
+use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate, ReleaseWake, Trim, TrimScreen};
 use bake_core::node::Node;
 use bake_core::style::Transform2D;
 use bake_core::style_keys::StyleKey;
@@ -134,6 +134,32 @@ pub unsafe extern "C" fn bake_jsi_core_init_viewport(ctx: Ctx, w: f32, h: f32) {
     }
 }
 
+/// `DocCore::begin_trim`: 0 wait, 1 nothing to collect, 2 collect.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_begin_trim(
+    ctx: Ctx,
+    screen: u8,
+    wake: Option<unsafe extern "C" fn(*mut c_void)>,
+    wake_ctx: *mut c_void,
+) -> u8 {
+    let Some(doc) = ctx.cast::<DocCore>().as_mut() else {
+        return 1;
+    };
+    let wake = wake.map(|call| ReleaseWake { call, ctx: wake_ctx });
+    match doc.begin_trim(TrimScreen::from_u8(screen), wake) {
+        Trim::Wait => 0,
+        Trim::Nothing => 1,
+        Trim::Collect => 2,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_end_trim(ctx: Ctx) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
+        doc.end_trim();
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_is_live(ctx: Ctx, node: *mut Node) -> u8 {
     u8::from(
@@ -153,6 +179,16 @@ pub unsafe extern "C" fn bake_jsi_core_root(ctx: Ctx) -> *mut Node {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_font_scale(ctx: Ctx) -> f32 {
     ctx.cast::<DocCore>().as_ref().map_or(1., |d| d.font_scale)
+}
+
+/// `Call` of `bake_jsi_c.cpp` asks before every entry into JavaScript. Debug and test builds only.
+#[cfg(debug_assertions)]
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_jsi_core_check_entry(ctx: Ctx) {
+    assert!(
+        !bake_core::doc::is_committing(ctx.cast_const().cast()),
+        "JavaScript was entered while its document commits. The host has to hold the event back until the commit returns."
+    );
 }
 
 #[unsafe(no_mangle)]
@@ -581,6 +617,7 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
+        0 if flag != 0 => _ = doc.give_focus_back(node),
         0 => _ = doc.focus_node_from_script(node),
         1 if doc.input.focused == node => _ = doc.focus_node(null_mut(), false),
         2 => doc.focus_reported(node, flag != 0),

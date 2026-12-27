@@ -319,7 +319,8 @@ internal fun clearFocusToPage(focused: View) {
     (parent as? BakeNativeRootView)?.let { page -> page.withBlockedDescendants { page.requestFocus() } }
 }
 
-private inline fun ViewGroup.withBlockedDescendants(action: () -> Unit) {
+/** No view inside takes the focus while [action] runs. */
+internal inline fun ViewGroup.withBlockedDescendants(action: () -> Unit) {
     val before = descendantFocusability
     descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
     try {

@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.app.Activity
 import android.os.Looper
 import android.os.SystemClock
 import android.view.InputDevice
@@ -19,7 +18,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -33,8 +31,9 @@ import org.robolectric.shadows.ShadowChoreographer
 @Config(sdk = [28, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class ListScrollGoalTest {
     @get:Rule val coreListGoals = CoreListGoals()
+    @get:Rule val shownActivity = ShownActivity()
 
-    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val activity = shownActivity.activity
     private val root = run {
         BakeNativeRootView.skipNativeInitForTest = true
         try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }
@@ -332,7 +331,7 @@ class ListScrollGoalTest {
         draws = false
         val all = JSONObject(File("../../../docs/design/list-place/goals.json").readText()).getJSONArray("histories")
         val histories = (0 until all.length()).map(all::getJSONObject).filter { it.optDouble("pixels", 1.0) == 1.0 }
-        assertEquals(18, histories.size)
+        assertEquals(25, histories.size)
         val wrong = histories.mapNotNull { history ->
             fun has(name: String) = history.optBoolean(name)
             assertEquals("SETUP", 40, history.getInt("estimate"))
@@ -559,46 +558,53 @@ class ListScrollGoalTest {
         }
     }
 
-    /** Runs what is due now, one task after the other. A task that posts itself again would never end `idle()`. */
-    private fun drain(name: String, most: Int): Int {
-        var tasks = 0
-        while (!main.isIdle) {
-            assertTrue("$name: more than $most tasks and no end", tasks < most)
-            tasks++
-            main.runOneTask()
-        }
-        return tasks
-    }
-
-    /** The goal is past the last row, or the rows there never keep a height. A commit costs a few layouts, and no loop starts. */
+    /**
+     * The goal is past the last row, or the rows there never keep a height. The same
+     * commits cost no more layouts than without a goal, neither one of them nor all together. The list without a goal
+     * stands at the same place: which rows are in view, and which have a height already, also changes the layouts.
+     */
     @Test
     fun aGoalThatIsNeverReachedMakesNoLoop() {
-        for (row in listOf(40, 500, LIST_GOAL_END)) for (changes in listOf(false, true)) {
-            val name = "goal $row, the rows ${if (changes) "get another height in each commit" else "have no height yet"}"
-            draws = false
-            val list = list(41)
-            var layouts = 0
-            list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> layouts++ }
-            list.applyScrollToIndex(++seq, row, false)
-            var tasks = drain(name, 40)
-            main.idleFor(Duration.ofMillis(50))
-            val jump = layouts
-            var most = 0
-            repeat(50) { commit ->
-                val before = layouts
-                if (changes) {
-                    height = { if (commit % 2 == 0) 70f else 20f }
-                    draw()
+        val wrong = mutableListOf<String>()
+        for (changes in listOf(false, true)) {
+            var plain = IntArray(0)
+            for (row in listOf(null, 40, 500, LIST_GOAL_END)) {
+                val name = "goal ${row ?: "none"}, the rows ${if (changes) "get another height in each commit" else "have no height yet"}"
+                draws = false
+                val list = list(41)
+                var layouts = 0
+                list.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
+                    // A task that posts itself again would never let `idleFor` end.
+                    check(++layouts < 1000) { "$name: a loop of layouts" }
                 }
-                tasks = maxOf(tasks, drain(name, 40))
-                main.idleFor(Duration.ofMillis(16))
-                most = maxOf(most, layouts - before)
+                if (row == null) list.scrollToDp(0f, 41 * 40f - 120f, false) else list.applyScrollToIndex(++seq, row, false)
+                main.idleFor(Duration.ofMillis(50))
+                val jump = layouts
+                val each = IntArray(50) { commit ->
+                    val before = layouts
+                    if (changes) {
+                        height = { if (commit % 2 == 0) 70f else 20f }
+                        // One commit, as the core makes it: the frames first, then the list once.
+                        root.host.deferListSync = true
+                        draw()
+                        root.host.deferListSync = false
+                        root.host.flushPendingListUpdates()
+                    }
+                    main.idleFor(Duration.ofMillis(16))
+                    layouts - before
+                }
+                if (jump == 0) wrong += "SETUP: $name: the jump lays nothing out"
+                if (changes && each.max() == 0) wrong += "SETUP: $name: a commit lays nothing out"
+                if (row == null) {
+                    plain = each
+                    continue
+                }
+                val both = "${each.joinToString(" ")}, and ${plain.joinToString(" ")} without a goal"
+                if (each.max() > plain.max()) wrong += "$name: more layouts in one commit: $both"
+                if (each.sum() > plain.sum()) wrong += "$name: more layouts in all commits: $both"
             }
-            println("PROBE $name: $jump layouts for the jump, at most $most in a commit, at most $tasks tasks in a turn")
-            assertTrue("SETUP: $name: the jump lays the list out", jump > 0)
-            if (changes) assertTrue("SETUP: $name: a commit lays the list out", most > 0)
-            assertTrue("$name: $most layouts in one commit", most <= if (changes) 4 else 0)
         }
+        assertEquals(emptyList<String>(), wrong)
     }
 
     private companion object {

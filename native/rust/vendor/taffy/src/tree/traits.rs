@@ -374,6 +374,11 @@ pub trait LayoutBlockContainer: LayoutPartialTree {
     /// Interpreted in the container's axes (see [`LayoutPartialTree::get_core_container_style`]).
     fn get_block_child_style(&self, child_node_id: NodeId) -> Self::BlockItemStyle<'_>;
 
+    /// Bake patch 21: the emptied item lists of earlier blocks, when the tree keeps them
+    fn block_item_lists(&mut self) -> Option<&mut crate::compute::BlockItemLists> {
+        None
+    }
+
     /// Compute the specified node's size or full layout given the specified constraints
     #[cfg(feature = "block_layout")]
     fn compute_block_child_layout(

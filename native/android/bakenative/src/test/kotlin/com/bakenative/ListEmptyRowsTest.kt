@@ -1,6 +1,5 @@
 package com.bakenative
 
-import android.app.Activity
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
@@ -18,7 +17,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -53,8 +51,9 @@ private val core = BakeEmptyRowChoice { runs, tops, runCount, marked, markedCoun
 @Config(sdk = [28, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class ListEmptyRowsTest {
     @get:Rule val coreListGoals = CoreListGoals()
+    @get:Rule val shownActivity = ShownActivity()
 
-    private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+    private val activity = shownActivity.activity
     private val root = run {
         BakeNativeRootView.skipNativeInitForTest = true
         try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }

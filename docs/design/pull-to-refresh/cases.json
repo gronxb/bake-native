@@ -1,0 +1,68 @@
+{
+  "farEnough": 64,
+  "steps": {
+    "touch": "a finger goes down; how many px of content are above the top edge that the reader sees",
+    "move": "where the finger is now, from where it went down: px to the right, px down",
+    "up": "the finger lets go",
+    "cancel": "the system, a second finger or a native scroller takes the touch",
+    "far": "the system says that the pull is far enough, the finger is still down",
+    "refreshing": "core writes the prop: a commit, or the answer to an event",
+    "onRefresh": "the prop is there or not",
+    "removed": "the scroller goes away"
+  },
+  "shows": {
+    "a number": "how far the spinner has come with the finger, 0 is no spinner",
+    "waits": "the event is sent, the answer is not there",
+    "loads": "refreshing is true; the spinner is announced as busy when this begins"
+  },
+  "hosts": {"all":"every target","release":"the event goes when the finger lets go: Android and web","system":"the system chooses the moment: iOS"},
+  "cases": [
+    {"row":"1","name":"a pull moves the spinner half as far as the finger","hosts":"all","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,40],"shows":20},{"do":["move",10,100],"shows":50}]},
+    {"row":"2","name":"a scroll that arrives at the top is no pull","hosts":"all","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",50],"shows":0},{"do":["move",0,60],"shows":0},{"do":["move",0,400],"shows":0},{"do":["up"],"shows":0}]},
+    {"row":"3","name":"up first, then down","hosts":"all","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,-20],"shows":0},{"do":["move",0,400],"shows":0},{"do":["up"],"shows":0}]},
+    {"row":"3","name":"sideways first, then down","hosts":"all","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",30,10],"shows":0},{"do":["move",30,400],"shows":0},{"do":["up"],"shows":0}]},
+    {"row":"3","name":"as far sideways as down is no pull","hosts":"all","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",20,20],"shows":0},{"do":["move",20,400],"shows":0},{"do":["up"],"shows":0}]},
+    {"row":"4","name":"no onRefresh","hosts":"all","onRefresh":false,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,400],"shows":0},{"do":["up"],"shows":0}]},
+    {"row":"5","name":"the app starts loading by itself","hosts":"all","onRefresh":true,"refreshing":false,"steps":[{"do":["refreshing",true],"shows":"loads"}]},
+    {"row":"6","name":"far enough, the finger lets go","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,128],"shows":64},{"do":["up"],"shows":"waits","sends":1}]},
+    {"row":"6","name":"far enough, the system says so with the finger still down","hosts":"system","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,200],"shows":100},{"do":["far"],"shows":"waits","sends":1},{"do":["move",0,300],"shows":"waits"},{"do":["up"],"shows":"waits"}]},
+    {"row":"7","name":"one pixel too short","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,127],"shows":63.5},{"do":["up"],"shows":0}]},
+    {"row":"7","name":"far enough, then back before the finger lets go","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,300],"shows":150},{"do":["move",0,100],"shows":50},{"do":["up"],"shows":0}]},
+    {"row":"7","name":"back at the start: the pull goes on","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,60],"shows":30},{"do":["move",0,-40],"shows":0},{"do":["move",0,128],"shows":64},{"do":["up"],"shows":"waits","sends":1}]},
+    {"row":"8","name":"the touch is cancelled","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,300],"shows":150},{"do":["cancel"],"shows":0}]},
+    {"row":"9","name":"onRefresh goes away during a pull","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,300],"shows":150},{"do":["onRefresh",false],"shows":0},{"do":["up"],"shows":0}]},
+    {"row":"9","name":"onRefresh goes away and comes back during a pull","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,300],"shows":150},{"do":["onRefresh",false],"shows":0},{"do":["onRefresh",true],"shows":0},{"do":["move",0,320],"shows":0},{"do":["up"],"shows":0}]},
+    {"row":"10","name":"refreshing becomes true during a pull","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,300],"shows":150},{"do":["refreshing",true],"shows":"loads"},{"do":["move",0,320],"shows":"loads"},{"do":["up"],"shows":"loads"}]},
+    {"row":"11","name":"the answer is true","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,200],"shows":100},{"do":["up"],"shows":"waits","sends":1},{"do":["refreshing",true],"shows":"loads"}]},
+    {"row":"12","name":"the answer is false","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,200],"shows":100},{"do":["up"],"shows":"waits","sends":1},{"do":["refreshing",false],"shows":0}]},
+    {"row":"12","name":"await first, then refreshing: no second event","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,200],"shows":100},{"do":["up"],"shows":"waits","sends":1},{"do":["refreshing",false],"shows":0},{"do":["refreshing",true],"shows":"loads"},{"do":["refreshing",false],"shows":0}]},
+    {"row":"13","name":"another pull while the event waits","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,200],"shows":100},{"do":["up"],"shows":"waits","sends":1},{"do":["touch",0],"shows":"waits"},{"do":["move",0,200],"shows":"waits"},{"do":["up"],"shows":"waits"}]},
+    {"row":"13","name":"the answer comes during that other pull","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,200],"shows":100},{"do":["up"],"shows":"waits","sends":1},{"do":["touch",0],"shows":"waits"},{"do":["move",0,200],"shows":"waits"},{"do":["refreshing",false],"shows":0},{"do":["move",0,210],"shows":0},{"do":["up"],"shows":0}]},
+    {"row":"14","name":"the app stops loading","hosts":"all","onRefresh":true,"refreshing":false,"steps":[{"do":["refreshing",true],"shows":"loads"},{"do":["refreshing",false],"shows":0}]},
+    {"row":"15","name":"a pull while it loads","hosts":"all","onRefresh":true,"refreshing":true,"steps":[{"do":["touch",0],"shows":"loads"},{"do":["move",0,400],"shows":"loads"},{"do":["up"],"shows":"loads"}]},
+    {"row":"16","name":"onRefresh goes away while it loads","hosts":"all","onRefresh":true,"refreshing":true,"steps":[{"do":["onRefresh",false],"shows":"loads"},{"do":["refreshing",false],"shows":0}]},
+    {"row":"17","name":"removed before the answer","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,200],"shows":100},{"do":["up"],"shows":"waits","sends":1},{"do":["removed"],"shows":0},{"do":["refreshing",true],"shows":0}]},
+    {"row":"17","name":"removed while it loads","hosts":"all","onRefresh":true,"refreshing":true,"steps":[{"do":["removed"],"shows":0},{"do":["refreshing",false],"shows":0}]},
+    {"row":"c","name":"refreshing true and then false with the finger down","hosts":"release","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,100],"shows":50},{"do":["refreshing",true],"shows":"loads"},{"do":["refreshing",false],"shows":0},{"do":["move",0,400],"shows":0},{"do":["up"],"shows":0}]},
+    {"row":"d","name":"no touch: the app shows the spinner and hides it, with no onRefresh","hosts":"all","onRefresh":false,"refreshing":false,"steps":[{"do":["refreshing",true],"shows":"loads"},{"do":["refreshing",false],"shows":0}]},
+    {"row":"g","name":"a second finger after the event changes nothing","hosts":"system","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,200],"shows":100},{"do":["far"],"shows":"waits","sends":1},{"do":["cancel"],"shows":"waits"},{"do":["refreshing",true],"shows":"loads"}]},
+    {"row":"g","name":"the answer is false with the finger still down","hosts":"system","onRefresh":true,"refreshing":false,"steps":[{"do":["touch",0],"shows":0},{"do":["move",0,200],"shows":100},{"do":["far"],"shows":"waits","sends":1},{"do":["refreshing",false],"shows":0},{"do":["move",0,300],"shows":0},{"do":["up"],"shows":0}]}
+  ],
+  "nested": [
+    {"name":"a: an empty box, or one with little content, is at its top edge","scrollers":[{"above":0,"onRefresh":true}],"answers":0},
+    {"name":"one box below its top","scrollers":[{"above":1,"onRefresh":true}],"answers":null},
+    {"name":"b: the inner one has onRefresh","scrollers":[{"above":0,"onRefresh":true},{"above":0,"onRefresh":true}],"answers":0},
+    {"name":"b: the inner one has onRefresh and is below its top","scrollers":[{"above":40,"onRefresh":true},{"above":0,"onRefresh":true}],"answers":null},
+    {"name":"b: the inner one has none, the outer one is at its top","scrollers":[{"above":0,"onRefresh":false},{"above":0,"onRefresh":true}],"answers":1},
+    {"name":"b: the inner one has none, the outer one is below its top","scrollers":[{"above":0,"onRefresh":false},{"above":40,"onRefresh":true}],"answers":null},
+    {"name":"b: the inner one has none and is below its top","scrollers":[{"above":40,"onRefresh":false},{"above":0,"onRefresh":true}],"answers":null},
+    {"name":"b: through two without onRefresh","scrollers":[{"above":0,"onRefresh":false},{"above":0,"onRefresh":false},{"above":0,"onRefresh":true}],"answers":2},
+    {"name":"b: none has onRefresh","scrollers":[{"above":0,"onRefresh":false},{"above":0,"onRefresh":false}],"answers":null}
+  ],
+  "place": [
+    {"name":"nothing covers the box","boxTop":120,"coveredTo":0,"spinnerTop":0},
+    {"name":"e: the cover ends at the box","boxTop":120,"coveredTo":120,"spinnerTop":0},
+    {"name":"e: a bar covers the top of the box","boxTop":0,"coveredTo":96,"spinnerTop":96},
+    {"name":"e: the bar covers a part of an offset box","boxTop":40,"coveredTo":96,"spinnerTop":56}
+  ]
+}

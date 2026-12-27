@@ -1,6 +1,7 @@
 //! A scroll that an app asks for while something waits for a commit. The content it can scroll does not have its new
 //! size yet, so the document keeps the wish and settles it at the end of that commit. The last wish of a node counts.
 use super::*;
+use crate::tags::VIEW_KIND_VIEW;
 
 pub(super) const SCROLL_INDEX: &str = "data-bake-scroll-index";
 
@@ -35,8 +36,8 @@ impl DocCore {
         }
     }
 
-    /// An offset for a list came later than the command in its attribute. The host may not have read that yet, or may
-    /// still be on the way to its row.
+    /// The command in the attribute of a list is over: an offset came later, or the list takes no scroll. The host may
+    /// not have read it yet, and reads it after the commit.
     unsafe fn end_scroll_index(&mut self, node: *mut Node) {
         if (*node).kind == Tag::List && (*node).get_attr(SCROLL_INDEX).is_some() {
             (*node).set_attr(SCROLL_INDEX, None);
@@ -45,6 +46,21 @@ impl DocCore {
 
     pub(super) fn forget_scroll_wish(&mut self, node: *mut Node) {
         self.scroll_wishes.retain(|wish| wish.node != node);
+    }
+
+    /// Whether `node` takes a scroll that the app asks for (CSSOM View §6.1): it has a box, and that box scrolls. The
+    /// styles have to be settled. A view with `overflow: auto` or `scroll` counts as a scroll view here. One with
+    /// `hidden` does not, although a browser scrolls it for a call.
+    unsafe fn takes_scroll(&self, node: *mut Node) -> bool {
+        let mut up = node;
+        while !(*up).is_root {
+            if (*up).computed.display == DISPLAY_NONE || (*up).parent.is_null() {
+                return false;
+            }
+            up = (*up).parent;
+        }
+        (*node).is_root
+            || !(matches!((*node).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT) || (*node).holds_scroll())
     }
 
     /// The offset that `node` can show, after a layout. Only a scroll view, a list and the page have a limit.
@@ -95,14 +111,13 @@ impl<H: NativeHostConfig> Doc<H> {
             self.scroll_now(node, x, y, animated);
             return false;
         }
-        self.end_scroll_index(node);
         self.wish(node, Target::Offset { x, y, animated });
         true
     }
 
     /// Scrolls to an offset within the content that the last layout made.
     pub(super) unsafe fn scroll_now(&mut self, node: *mut Node, x: f32, y: f32, animated: bool) {
-        if node.is_null() || (*node).removed {
+        if node.is_null() || (*node).removed || !self.takes_scroll(node) {
             return;
         }
         // Always clamp scroll containers to their laid-out scrollable bounds (CSSOM View §4.5).
@@ -121,11 +136,22 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn settle_scroll_wishes(&mut self) {
         for i in 0..self.scroll_wishes.len() {
             let ScrollWish { node, to } = self.scroll_wishes[i];
-            let Target::Offset { x, y, animated } = to else { continue };
+            let taken = self.takes_scroll(node);
+            let Target::Offset { x, y, animated } = to else {
+                if !taken {
+                    self.end_scroll_index(node);
+                }
+                continue;
+            };
+            if !taken {
+                continue;
+            }
+            self.end_scroll_index(node);
+            let wanted = (x, y);
             let (x, y) = self.within_new_range(node, x, y);
             if (x, y) == ((*node).scroll_x, (*node).scroll_y) {
                 if (*node).kind == Tag::List && !self.scroll_moves.contains(&node) {
-                    self.tell_scroll(node, false);
+                    self.tell_list_wish(node, wanted);
                 }
                 continue;
             }
@@ -143,6 +169,18 @@ impl<H: NativeHostConfig> Doc<H> {
             self.note_unreported_scroll(node);
         }
         self.scroll_wishes.clear();
+    }
+
+    /// The rows of a new list count with their estimates, which can be lower than its box while the rows are not. So the
+    /// host hears of the wish as it is, and limits it by the heights that it knows. The offset of the document stays
+    /// within the range until the host reports another one.
+    unsafe fn tell_list_wish(&mut self, node: *mut Node, (x, y): (f32, f32)) {
+        if (*node).view.is_null() {
+            return;
+        }
+        let known = |wanted: f32, now: f32| if wanted.is_finite() { wanted.max(0.) } else { now };
+        let (x, y) = (known(x, (*node).scroll_x), known(y, (*node).scroll_y));
+        self.host.set_scroll_to(H::view_from_raw((*node).view), x, y, false);
     }
 
     pub(super) unsafe fn tell_scroll(&mut self, node: *mut Node, animated: bool) {

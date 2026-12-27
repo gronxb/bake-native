@@ -355,6 +355,30 @@ fn a_new_list_takes_a_scroll_in_the_event_that_creates_it() {
     }
 }
 
+/// 3 rows of 48 in a box of 200: with these numbers nothing scrolls. The host knows the real heights, so it gets the number
+/// that the app asked for. The document, and what JavaScript reads, stays within the range until the host reports.
+#[test]
+fn a_list_whose_estimates_are_lower_than_its_box_hears_where_the_app_wants_it() {
+    unsafe {
+        for (wanted, host_hears) in [(144., 144.), (9999., 9999.), (0., 0.), (-40., 0.), (f32::INFINITY, 0.), (f32::NAN, 0.)] {
+            for commit_first in [false, true] {
+                let mut doc = mock_doc();
+                let list = list(&mut doc, 3);
+                if commit_first {
+                    doc.commit(W, H);
+                    // Else the scroll does not wait for a commit.
+                    doc.set_style(list, StyleKey::Opacity, 0.5, UNIT_POINT);
+                }
+                let what = format!("to {wanted}, a commit first: {commit_first}");
+                doc.scroll_to(list, 0., wanted, false);
+                assert_eq!((*list).scroll_y, 0., "{what}: right after the call");
+                doc.commit(W, H);
+                assert_eq!(((*list).scroll_y, told(&mut doc, list)), (0., vec![(host_hears, AT_ONCE)]), "{what}");
+            }
+        }
+    }
+}
+
 /// The host has reported 45 rows. Its next report comes after the commit.
 #[test]
 fn a_list_with_new_rows_scrolls_to_its_new_end() {
