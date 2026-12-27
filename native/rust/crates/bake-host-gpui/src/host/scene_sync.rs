@@ -475,9 +475,10 @@ impl BakeDesktopHost {
         /// The color of the innermost box of the page that covers the top edge of the root.
         unsafe fn page_bg(root: *const Node, width: f32) -> Option<u32> {
             let boxes = (&(*root).children).iter().take_while(|&&c| is_page_box(&*c));
+            let at_top = |c: &Node| c.applied.frame.is_some_and(|f| f.y <= 0.5 && f.y + f.h > 0.5);
+            let full_width = |c: &Node| c.applied.frame.is_some_and(|f| f.x <= 0.5 && f.x + f.w >= width - 0.5);
             boxes
-                .filter(|&&c| !(*c).computed.is_hidden())
-                .filter(|&&c| (*c).applied.frame.is_some_and(|f| f.x <= 0.5 && f.y <= 0.5 && f.x + f.w >= width - 0.5))
+                .filter(|&&c| !(*c).computed.is_hidden() && at_top(&*c) && full_width(&*c))
                 .map(|&c| (*c).computed.background_color)
                 .filter(|bg| bg >> 24 >= 0xE0)
                 .last()
