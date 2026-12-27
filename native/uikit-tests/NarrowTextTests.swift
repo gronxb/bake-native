@@ -430,8 +430,8 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
-  /// The second views that are really made for ordinary text of two lines in the font of the system: none. An
-  /// underline far below the letters is the control: it needs one, so the count can see a view.
+  /// The second views that are really made for ordinary text of two lines in the font of the system: none. A
+  /// text with an underline offset is the control: it always gets one, so the count can see a view.
   func testOrdinaryTextInTheSystemFontMakesNoSecondView() throws {
     let bold = "font-weight: 700;"
     let sizes = [(12, 16, ""), (14, 20, ""), (16, 24, ""), (18, 28, ""), (20, 28, ""), (14, 20, bold)]
