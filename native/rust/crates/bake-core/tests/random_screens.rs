@@ -38,7 +38,7 @@ mod screen_model;
 mod scroll_model;
 mod support;
 
-use bake_core::{doc::Doc, layout::host_node_id, node::Node, style_keys::{HANDLER_PRESS, HOST_SCROLL_HELD}};
+use bake_core::{doc::Doc, layout::host_node_id, node::Node, style::Dim, style_keys::{HANDLER_PRESS, HOST_SCROLL_HELD}};
 use bake_host::{HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
 use screen_model::*;
 use scroll_model::{HIDDEN, Offsets, scrollers, settled, with_scrollers, with_scrolls};
@@ -145,6 +145,7 @@ impl Screen {
                 self.doc.set_handlers(self.nodes[&item], mask);
             }
             Change::Sheet(sheet) => self.doc.set_stylesheet(SHEETS[sheet].0, SHEETS[sheet].1),
+            Change::FullPage => self.doc.set_stylesheet(FULL_PAGE.0, FULL_PAGE.1),
             Change::Settings => self.settings(page),
         }
     }
@@ -229,6 +230,19 @@ impl Screen {
             }
         }
         lines
+    }
+
+    /// The texts that run out below a box of fixed width and height.
+    unsafe fn running_out(&self, page: &Page) -> Vec<usize> {
+        let runs_out = |&(&item, &node): &(&usize, &*mut Node)| {
+            let style = &(*node).computed;
+            page.items[&item].live
+                && page.items[&item].kind == Kind::Text
+                && matches!(style.width, Dim::Point(_) | Dim::Percent(_))
+                && matches!(style.height, Dim::Point(_))
+                && self.doc.node_scroll_metrics(node).1.1 > 0.
+        };
+        self.nodes.iter().filter(runs_out).map(|(&item, _)| item).collect()
     }
 
     /// Whether some paragraph has more than one line.
@@ -356,6 +370,7 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     let (mut seen, mut last, mut steps) = (Seen::new(), Vec::<String>::new(), Vec::new());
     let (mut planted, mut commits, mut window) = (false, 0, page.window);
     let mut offsets = Offsets::new();
+    let (mut ran_out, mut any, mut written) = (Vec::new(), false, false);
     for step in settled(history) {
         if let Step::Scroll { node, app, x, y } = step {
             if let Some(to) = offsets.place(node, app, x, y).filter(|_| page.items[&node].live) {
@@ -428,6 +443,10 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
             fresh.host_scrolls(item, offsets.get(item));
         }
         let expected = fresh.lines(&page);
+        let run_out = fresh.running_out(&page);
+        any |= !run_out.is_empty();
+        written |= steps.iter().any(|step| matches!(step, Step::Text { node, .. } if ran_out.contains(node) || run_out.contains(node)));
+        ran_out = run_out;
         if lines != expected {
             let at = lines.iter().zip(&expected).position(|(a, b)| a != b).unwrap_or(lines.len().min(expected.len()));
             let line = |lines: &[String]| lines.get(at).cloned().unwrap_or("nothing".into());
@@ -462,8 +481,14 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
         return Err(format!("after everything is removed: {left:?} views and nodes are left, expected (0, {empty})"));
     }
     seen.extend(offsets.seen.into_iter().map(|(what, n)| (what.to_owned(), (n, n))));
+    if any {
+        seen.insert(RUNS_OUT.into(), (1, u32::from(written)));
+    }
     Ok(seen)
 }
+
+/// Counts histories: some text runs out of a box of fixed size, and such a text gets other words.
+const RUNS_OUT: &str = "(histories) a text that runs out of its fixed box got other words";
 
 /// A panic in the core is a failure like any other.
 fn check(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
@@ -560,6 +585,22 @@ fn problems(seen: &Seen, failed: &Failed, histories: u64) -> Vec<String> {
     }
     all.extend(too_rare(seen, histories));
     all
+}
+
+/// Half of the histories of `fixed_text` have to reach what they are for.
+fn too_few_run_out(seen: &Seen, histories: u64) -> Option<String> {
+    let written = seen.get(RUNS_OUT).map_or(0, |n| n.1);
+    (u64::from(written) * 2 < histories).then(|| format!("{written} of {histories} {RUNS_OUT}"))
+}
+
+#[test]
+fn a_run_with_too_few_texts_that_run_out_is_rejected() {
+    let seen = |written| Seen::from([(RUNS_OUT.into(), (60, written))]);
+    assert_eq!(too_few_run_out(&seen(30), 60), None);
+    // A text that runs out and never gets other words shows nothing.
+    for less in [seen(29), seen(0), Seen::new()] {
+        assert!(too_few_run_out(&less, 60).is_some(), "{less:?}");
+    }
 }
 
 #[test]
@@ -668,6 +709,31 @@ fn a_scrolled_screen_shows_what_a_new_one_shows_at_the_offsets_of_the_model() {
     assert_eq!(red, [""; 0]);
 }
 
+/// The same law in a page with a height of its own, which counts only what ends below the window.
+#[test]
+fn a_changed_screen_in_a_page_as_high_as_the_window_shows_what_a_new_one_shows() {
+    let (first, count) = asked();
+    let (seen, failed) = try_all(first, count, |seed| [vec![Step::FullPage], random(seed, 30)].concat());
+    assert_eq!(problems(&seen, &failed, count), [""; 0]);
+}
+
+/// The same law for a text that runs out of a box of fixed size, in both kinds of page. The other histories hardly ever
+/// have one.
+#[test]
+fn other_words_in_a_box_of_fixed_size_show_what_a_new_screen_shows() {
+    let (first, count) = asked();
+    let mut red = Vec::new();
+    for (page, start) in [("grows", vec![]), ("is as high as the window", vec![Step::FullPage])] {
+        println!("\nin a page that {page}:");
+        let (seen, failed) = try_all(first, count, |seed| [start.clone(), fixed_text(seed, 12)].concat());
+        if !failed.is_empty() {
+            red.push(format!("in a page that {page}, see above: {failed:?}"));
+        }
+        red.extend(too_few_run_out(&seen, count).map(|few| format!("in a page that {page}: {few}")));
+    }
+    assert_eq!(red, [""; 0]);
+}
+
 const LAST_BIT: &str = "item  frame, x";
 
 /// Histories out of the first 2,000 of each kind that fail for a known reason (#1160), by class. Remove a line when its
@@ -676,6 +742,15 @@ const KNOWN: [(u64, &str); 4] = [
     // The place of a box differs in the last bit of its number.
     (77, LAST_BIT), (404, LAST_BIT), (1668, LAST_BIT), (1839, LAST_BIT),
 ];
+
+/// A seed names one history on every target. The sum (FNV-1a) was calculated outside Rust, by the same generator written in
+/// JavaScript with 64-bit numbers.
+#[test]
+fn a_seed_gives_the_same_history_on_every_target() {
+    let text = format!("{:?}", scrollers(705, 30));
+    let sum = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |sum, byte| (sum ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3));
+    assert_eq!(sum, 0x9fa2_fcec_c366_aa9e, "{text}");
+}
 
 /// The seeds of `known` that do not fail as listed.
 fn repaired(known: &[(u64, &'static str)], history: impl Fn(u64) -> Vec<Step>) -> Vec<String> {

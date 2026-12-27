@@ -36,6 +36,7 @@ pub const SHEETS: [(&str, &str); 7] = [
     ("late", "@media (max-height: 400px) { .leaf { margin-left: 13px } }"),
     ("late", ""),
 ];
+pub const FULL_PAGE: (&str, &str) = ("page", "html, body, #root { height: 100% }");
 /// `random` draws only the first ones, here and in `WINDOWS`, so a new one at the end changes no seed.
 pub const RANDOM_STYLES: usize = 15;
 pub const STYLES: [&str; 35] = [
@@ -101,6 +102,8 @@ pub enum Step {
     Label { node: usize, label: usize },
     Press { node: usize, on: bool },
     Sheet(usize),
+    /// The page gets the height of the window. `random` never draws it.
+    FullPage,
     Window(usize),
     Settings(usize),
     /// The places are those of `Offsets::place`. Without `app` the user scrolls, and the host reports it.
@@ -146,6 +149,7 @@ pub enum Change {
     Label(usize),
     Press(usize),
     Sheet(usize),
+    FullPage,
     Settings,
 }
 
@@ -320,6 +324,11 @@ impl Page {
                 }
                 Change::Sheet(sheet)
             }
+            Step::FullPage => {
+                self.sheets.retain(|sheet| sheet.0 != FULL_PAGE.0);
+                self.sheets.push(FULL_PAGE);
+                Change::FullPage
+            }
             Step::Window(window) => {
                 self.window = WINDOWS[window];
                 return None;
@@ -333,14 +342,14 @@ impl Page {
     }
 }
 
-/// Gives a number below `n`, the same ones for the same seed.
+/// Gives a number below `n`, the same ones for the same seed, also on a target with 32 bits.
 pub fn picker(seed: u64) -> impl FnMut(usize) -> usize {
     let mut state = seed.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     move |n| {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
-        (state >> 11) as usize % n
+        ((state >> 11) % n as u64) as usize
     }
 }
 
@@ -386,6 +395,38 @@ pub fn paragraph(seed: u64, commits: usize, row: bool) -> Vec<Step> {
                 _ => Step::Style { node: 3, style: OWN[pick(4)] },
             });
         }
+        history.push(Step::Commit);
+    }
+    history
+}
+
+/// A few random commits, then a text in a box of fixed size directly in the page, which gets other words in each commit.
+/// Often something around it changes in the same commit.
+pub fn fixed_text(seed: u64, commits: usize) -> Vec<Step> {
+    let mut pick = picker(seed + 1_000_000);
+    let mut history = random(seed, 4);
+    let (node, other) = (1000, 1001);
+    // Nothing, `stiff`, `pad`, `big`, `up`, `stick`, `turn`.
+    let class = [0, 3, 4, 8, 11, 14, 16][pick(7)];
+    history.extend([
+        Step::Create { id: node, kind: Kind::Text, parent: 0, at: pick(8), class, text: 3 },
+        Step::Number { node, number: pick(2) },
+        Step::Number { node, number: 3 },
+        Step::Create { id: other, kind: Kind::View, parent: 0, at: pick(8), class: 0, text: 0 },
+        Step::Commit,
+    ]);
+    for _ in 0..commits {
+        let around = match pick(8) {
+            0 => Some(Step::Window(pick(RANDOM_WINDOWS))),
+            1 => Some(Step::Number { node: other, number: [3, 4][pick(2)] }),
+            2 => Some(Step::Class { node: other, class: [0, 4, 6, 10][pick(4)], leaf: false }),
+            3 => Some(Step::Number { node, number: [5, 6][pick(2)] }),
+            _ => None,
+        };
+        let (words, text_first) = (Step::Text { node, text: pick(TEXTS.len()) }, pick(2) == 0);
+        if text_first { history.push(words) }
+        history.extend(around);
+        if !text_first { history.push(words) }
         history.push(Step::Commit);
     }
     history
