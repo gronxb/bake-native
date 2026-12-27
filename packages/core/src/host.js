@@ -58,6 +58,7 @@ export {
 export { refreshProps } from './signal/refresh-event.js';
 export { attachWebRefresh } from './web-refresh.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
+export { createLater } from './signal/commit-reports.js';
 export { createMeasureRounds } from './list-measure-rounds.js';
 export { createHeightIndex, createTimelineLayout } from './virtual-list-engine.js';
 export {
