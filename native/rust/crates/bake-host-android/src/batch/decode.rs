@@ -2,7 +2,7 @@
 //! machine without the JVM or the original document and its borrowed buffers.
 use super::wire::{DecodedBatchOp as Op, PackedCommitBatch, tag};
 use bake_host::{
-    ControlKind, Frame, HostNodeKind, ListConfig, MockViewId, NodeId, OwnedA11y, OwnedControlPatch,
+    ControlKind, FocusChange, Frame, HostNodeKind, ListConfig, MockViewId, NodeId, OwnedA11y, OwnedControlPatch,
     OwnedCustomPayload, OwnedImage, OwnedTextRun, OwnedTextRuns, ResolvedVisual, StickyConstraint,
     Transform2D,
 };
@@ -123,6 +123,13 @@ impl Reader<'_> {
             0 => false,
             1 => true,
             _ => panic!("invalid flag"),
+        }
+    }
+
+    fn focus_change(&mut self) -> FocusChange {
+        match self.int() {
+            v @ 0..=3 => FocusChange::from_u8(v as u8),
+            _ => panic!("invalid focus change"),
         }
     }
 
@@ -270,7 +277,7 @@ impl Reader<'_> {
             },
             tag::SET_FOCUS => Op::SetFocus {
                 view,
-                focused: self.flag(),
+                focused: self.focus_change(),
             },
             _ => panic!("unknown Android batch opcode {tag}"),
         }

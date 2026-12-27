@@ -14,6 +14,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -23,6 +24,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class StickyAndScrimTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private fun createHost(activity: Activity): BakeViewHost = BakeViewHost(
         context = activity,
         onDispatchEvent = { _, _, _, _ -> },

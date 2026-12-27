@@ -44,6 +44,13 @@
     "./tsconfig.native.json": "./tsconfig.native.json",
     "./package.json": "./package.json"
   },
+  "imports": {
+    "#web-flush": {
+      "bake-native": "./src/web-flush.native.js",
+      "browser": "./src/web-flush.js",
+      "default": "./src/web-flush.native.js"
+    }
+  },
   "files": [
     "src",
     "!src/**/*.test.*",

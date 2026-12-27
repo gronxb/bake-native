@@ -1,7 +1,7 @@
 //! Core zero-hop host trait implemented by every BakeNative platform backend and test mock.
 
 use crate::types::{
-    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, FocusChange, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -31,10 +31,6 @@ pub trait NativeHostConfig {
     /// The operating system draws the switch, and dims a disabled one by itself. The core dims it for a host
     /// that draws the switch itself.
     const SYSTEM_DRAWS_SWITCH: bool = true;
-
-    /// The native scroll view tells the app of each new offset, also of one that `set_scroll_to` gave it. For a
-    /// host without such a view the core notes the scroll views that it moved itself.
-    const REPORTS_SET_SCROLL: bool = true;
 
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
@@ -107,9 +103,23 @@ pub trait NativeHostConfig {
     fn set_custom(&mut self, view: Self::View, payload: &CustomPayload);
     fn set_sticky(&mut self, view: Self::View, sticky: Option<&StickyConstraint>);
     fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool);
+    /// A new view of a box that had another one stands where the box is. Nobody scrolled, so a host that sends the
+    /// `scroll` events itself sends none for it.
+    fn restore_scroll(&mut self, view: Self::View, x: f32, y: f32) {
+        self.set_scroll_to(view, x, y, false);
+    }
     /// The height of the page in the scroll view of the root, with the bottom padding of the root. Only when it changed,
     /// after the frames of the commit. A host that reads `content_height` itself ignores it.
     fn set_page_height(&mut self, _view: Self::View, _height: f32) {}
+    /// How far the content of a scroll view can scroll on each axis, in CSS px: once for a new view, then only when it is
+    /// another number of device pixels. After the frames of the commit, and before a `set_scroll_to` for that range. A host
+    /// that asks the core for the range when it needs it ignores this.
+    fn set_scroll_range(&mut self, _view: Self::View, _x: f32, _y: f32) {}
+    /// Whether the scroller has an `onRefresh`, only when it changed. Before `set_refreshing` in one commit.
+    fn set_on_refresh(&mut self, _view: Self::View, _on: bool) {}
+    /// Every write of `refreshing`, also with the same value: that is the answer to a `refresh` event. Never in a
+    /// commit without a write, so an event can wait through other commits.
+    fn set_refreshing(&mut self, _view: Self::View, _refreshing: bool) {}
 
     // -- GPU hotpath --
     fn supports_direct_transform(&self) -> bool {
@@ -128,7 +138,7 @@ pub trait NativeHostConfig {
     // -- Input / A11y / Focus / Commit --
     fn set_handlers(&mut self, view: Self::View, node_id: NodeId, mask: u32);
     fn set_a11y(&mut self, view: Self::View, a11y: &ResolvedA11y);
-    fn set_focus(&mut self, view: Self::View, focused: bool);
+    fn set_focus(&mut self, view: Self::View, change: FocusChange);
     /// Returns `true` when the host buffers out-of-band updates (e.g. fixed-box `set_text`,
     /// `set_focus`, `set_scroll_to`, `list_scroll_to`) that need `on_commit_end()` even when
     /// the document tree has no pending layout/style dirty bits.

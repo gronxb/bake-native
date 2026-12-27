@@ -40,6 +40,15 @@ typedef struct BakeStickyOffset {
 BakeStickyOffset bake_native_sticky_offset(BakeStickyConstraint constraint, float scroll_x,
                                            float scroll_y, float width, float height);
 
+typedef struct BakeDecorationLines {
+  int32_t underline_top, line_through_top, thickness;
+} BakeDecorationLines;
+
+/* Where the lines of `text-decoration` go for one line of text, in whole device px, y down. `baseline`, `font_size`
+ * and `ascent` are device px, `ascent` the one that placed the baseline. `underline_offset` is CSS px, NAN for auto. */
+BakeDecorationLines bake_native_decoration_lines(float baseline, float font_size, float ascent, float underline_offset,
+                                     float scale);
+
 typedef struct BakeHostSize {
   float width, height;
 } BakeHostSize;
@@ -204,6 +213,7 @@ typedef struct BakeCHostVTable {
   void (*list_scroll_to)(void *, void *, float offset, uint8_t animated);
   void (*set_handlers)(void *, void *, uint64_t node_id, uint32_t mask);
   void (*set_a11y)(void *, void *, const BakeResolvedA11y *);
+  /* 0 blur, 1 focus, 2 focus with the keyboard left closed, 3 focused already, open the keyboard. Treat every other value as 1. */
   void (*set_focus)(void *, void *, uint8_t focused);
   void (*on_commit_end)(void *);
   BakeHostSize (*measure_text)(void *, const BakeTextMeasureReq *);
@@ -216,6 +226,9 @@ typedef struct BakeCHostVTable {
                       uint32_t count, size_t bytes, uint32_t index);
   /* New insets, in points, for the text of the last set_text. NULL gets set_text instead. */
   void (*set_text_insets)(void *, void *, float top, float right, float bottom, float left);
+  /* How far a scroll view can scroll, in points: once for a new view, then when it changed. After the frames of a
+   * commit and before a set_scroll_to for that range. Not for the root. */
+  void (*set_scroll_range)(void *, void *, float x, float y);
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed
@@ -395,6 +408,8 @@ void     bake_native_doc_set_font_scale(BakeNativeDoc *doc, float font_scale);
 void     bake_native_doc_commit_current(BakeNativeDoc *doc, bake_commit_stats *out);
 uint32_t bake_native_doc_drain_release_queue(BakeNativeDoc *doc);
 void     bake_native_doc_set_external_chrome(BakeNativeDoc *doc, uint8_t external_header, uint8_t external_tabbar);
+/* Whether the host makes the root as high as bake_native_node_content_height. */
+void     bake_native_doc_set_wraps_content(BakeNativeDoc *doc, uint8_t wraps);
 int      bake_native_doc_set_stylesheet(BakeNativeDoc *doc, const char *key, size_t key_len,
                                  const char *css, size_t css_len);
 void     bake_native_doc_note_key_down(BakeNativeDoc *doc, uint8_t shortcut);
@@ -406,6 +421,8 @@ uint32_t bake_native_doc_touch(BakeNativeDoc *doc, float x, float y, uint8_t ste
                                uint64_t now_ms, uint64_t *target_id);
 /* The number of running animations. The bit is set when bake_native_doc_take_layout_report has something to give. */
 #define BAKE_MOTION_LAYOUT_REPORT 0x80000000u
+/* This bit is set when a frame changed something behind a backdrop-filter. */
+#define BAKE_MOTION_GLASS_REFRESH 0x40000000u
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);
@@ -426,6 +443,20 @@ bake_node *bake_native_doc_hit_test(const BakeNativeDoc *doc, float x, float y);
 uint8_t  bake_native_doc_has_active_motion(const BakeNativeDoc *doc);
 uint8_t  bake_native_doc_take_layout_report(BakeNativeDoc *doc);
 uint32_t bake_native_doc_root_bg_argb(const BakeNativeDoc *doc);
+/* The Canvas color of the document's color-scheme, always opaque: what the window paints behind a page
+   without a color of its own (page_argb 0). */
+uint32_t bake_native_doc_canvas_argb(const BakeNativeDoc *doc);
+/* Whether text over the top of page (null: the document root), and text in a bar over it, needs
+   light colors. bar_argb is the bar's own background, 0 when the page shows through. window_argb is
+   an opaque color the host app painted the window with, 0 for the canvas: it shows where the page has no color.
+   page_argb: the opaque color that paints the page (html's and body's counts), 0 when it is not one color. */
+typedef struct { bool page_is_dark; bool bar_is_dark; uint32_t page_argb; } bake_page_look;
+bake_page_look bake_native_doc_page_look(const BakeNativeDoc *doc, const bake_node *page, uint32_t bar_argb, uint32_t window_argb);
+/* A number of this document that changes when an answer of bake_native_doc_page_look may have.
+   Valid until the document is freed: read it instead of asking again. */
+const uint64_t *bake_native_doc_page_look_version(const BakeNativeDoc *doc);
+/* The host shows this page on a screen of its own, so it no longer answers for the page under it. */
+void     bake_native_node_set_on_own_screen(bake_node *page);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
 uint32_t bake_native_doc_overlay_backdrop_argb(const BakeNativeDoc *doc);
 void    *bake_native_doc_top_overlay_view(const BakeNativeDoc *doc);
@@ -452,7 +483,6 @@ void    *bake_native_doc_open_sheet_view(const BakeNativeDoc *doc);
 float    bake_native_node_content_height(const BakeNativeDoc *doc);
 uint32_t bake_native_node_list_flags(const bake_node *node);
 void     bake_native_node_get_rect(const bake_node *node, bake_frame *out);
-void     bake_native_node_get_scroll_size(const bake_node *node, bake_frame *out);
 char       *bake_native_doc_layout_dump_json(BakeNativeDoc *doc);
 char       *bake_native_doc_a11y_json(const BakeNativeDoc *doc);
 char       *bake_native_node_a11y_error_message(const bake_node *node);
@@ -479,11 +509,62 @@ int32_t bake_native_node_list_rows(
     uint32_t *out_edits,
     size_t capacity);
 
-/// Reads the optional `<bake-list>` scroll-to-index command.
+/// The rows of a `<bake-list>` that got another item since the change `last_seq`, as `[from, until]` for each
+/// run. They count in the rows of now. Writes the number of the newest change, which is where a new view starts
+/// (it asks with `UINT32_MAX`). Returns how many numbers the runs have. With too little room none is written.
+size_t bake_native_node_list_items(
+    const bake_node *list,
+    uint32_t last_seq,
+    uint32_t *out_seq,
+    uint32_t *out_rows,
+    size_t capacity);
+
+/// Which of the rows that are 0 high have a cell, in order. `runs` has `[from, until]` for each run of them and
+/// `tops` its place. `marked` has the rows that are to be measured again, in order. Returns how many rows it
+/// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_near` gets `[from, until]`, the runs
+/// up to a viewport away. With more of them than `limit` some have no slot, and the answer has exactly one row of each
+/// run, in the same places. `edge` is the answer of `bake_native_list_view_edge`.
+size_t bake_native_list_empty_rows(
+    const uint32_t *runs,
+    const float *tops,
+    size_t run_count,
+    const uint32_t *marked,
+    size_t marked_count,
+    float offset,
+    float viewport,
+    float max_scroll,
+    bool inverted,
+    float edge,
+    size_t limit,
+    uint32_t *out_rows,
+    uint32_t *out_near);
+
+/// What a scroll of the app goes on to while the rows on the way get their heights. `request` is a row,
+/// `BAKE_LIST_GOAL_END` or `BAKE_LIST_GOAL_OFFSET`. The answer is a row, `BAKE_LIST_GOAL_NONE`, `BAKE_LIST_GOAL_END`
+/// or `BAKE_LIST_GOAL_PINNED`.
+int32_t bake_native_list_goal_start(int32_t request, bool sticky, float target, float max_scroll);
+
+/// The goal after rows came or went, or after their number changed. `edits` has `[at, removed, added]` for each run,
+/// `numbers` in all.
+int32_t bake_native_list_goal_after_rows(
+    int32_t goal,
+    const uint32_t *edits,
+    size_t numbers,
+    uint32_t count,
+    bool stays_at_start);
+
+/// Whether the list is at its goal for good. `measured`: each row in view has its own height.
+bool bake_native_list_goal_is_over(int32_t goal, bool moving, float viewport, bool measured);
+
+/// A row is in view with more than this much of it. `pixel` is the size of a device pixel for a host that loses one
+/// when it rounds an offset, and 0 for the others.
+float bake_native_list_view_edge(float pixel);
+
+/// Reads the optional `<bake-list>` command of `scrollToIndex` and `scrollToEnd`: a row, or `BAKE_LIST_GOAL_END`.
 void bake_native_node_list_commands(
     const bake_node *list,
     uint32_t *out_scroll_seq,
-    uint32_t *out_scroll_index,
+    int32_t *out_scroll_goal,
     uint8_t *out_scroll_animated);
 
 /* The store copies all inputs. Callbacks are synchronous, non-reentrant, and

@@ -374,6 +374,8 @@ impl DocCore {
                 self.note_scroll_index(node);
             }
             return;
+        } else if self.set_refresh_attr(node, name, value) {
+            return;
         } else if name.eq_ignore_ascii_case(STYLE_SCOPE_ATTR) {
             // A style scope (`css_bridge::scope`): the subtree restyles against its sheet alone.
             if let Some(key) = value.filter(|k| !k.is_empty()) {

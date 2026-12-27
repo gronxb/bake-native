@@ -207,6 +207,7 @@ extension BakeNativeUIKitHost {
           label.lastVisual?.opacity = p.opacity
           label.lastVisual?.filter_blur = p.filter_blur
         }
+        bakeSyncScrollerOpacity(view, p.opacity)
         view.alpha = BakeDecorationLogic.clampedViewOpacity(p.opacity)
         if bakeHasSuperlayerDecorations(view) { bakeLayoutOuterRing(of: view) }
       }
@@ -227,6 +228,7 @@ extension BakeNativeUIKitHost {
     state?.borderPaint = box.borderPaint
     state?.gradientPoints = box.gradient
     state?.verticalRadii = box.vertical
+    state?.edgePaint = box.edges
     if let target = view as? BakeView {
       target.applyPaint(box.style, flat: p.flat != 0)
     } else if let label = view as? BakeText {
@@ -272,7 +274,7 @@ extension BakeViewAuxState {
       edgeLayers = nil
       return
     }
-    let bounds = view.bounds
+    let bounds = CGRect(origin: .zero, size: view.bounds.size)
     let insets = bakeBorderInsets(box.style)
     let inner = bounds.inset(by: insets)
     let ring = box.borderPaint.ring(box.style, bounds: bounds, edge: inner)
@@ -285,7 +287,6 @@ extension BakeViewAuxState {
       edgeLayers = (0..<4).map { _ in
         let layer = CAShapeLayer()
         layer.actions = bakeDisabledLayerActions
-        layer.zPosition = -999
         layer.fillRule = .evenOdd
         let mask = CAShapeLayer()
         mask.actions = bakeDisabledLayerActions
@@ -294,7 +295,8 @@ extension BakeViewAuxState {
         return layer
       }
     }
-    let suppressed = (view as? BakeView)?.hasEffectsOverlay == true || (view as? BakeText)?.hasEffectsOverlay == true
+    let covered = (view as? BakeView)?.hasEffectsOverlay == true || (view as? BakeText)?.hasEffectsOverlay == true
+    let suppressed = covered && clipBorder != .above
     for (i, layer) in (edgeLayers ?? []).enumerated() {
       let kind = edges.kind(i)
       let width = CGFloat(edges.widths[i])
@@ -324,6 +326,7 @@ extension BakeViewAuxState {
         layer.path = ring
       }
     }
+    bakePlaceEdgeLayers(of: view)
   }
 }
 #endif

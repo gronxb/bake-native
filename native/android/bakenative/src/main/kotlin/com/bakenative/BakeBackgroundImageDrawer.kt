@@ -31,6 +31,7 @@ internal class BakeBackgroundImageDrawer {
     private var naturalHDp: Float = 0f
 
     val hasBitmap: Boolean get() = bitmap != null
+    val hasSource: Boolean get() = url.isNotEmpty()
 
     fun apply(
         hostView: View,

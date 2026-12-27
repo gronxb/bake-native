@@ -147,8 +147,12 @@ extension BakeUIKitHost {
       handlerBindings[node] = HandlerBinding(node)
     }
     view.bakeTouchActionMask = flags.touchActionMask
+    if let scroll = view as? BakeScrollView {
+      let scrolls = mask & UInt32(BAKE_HOST_SCROLL_HELD) == 0
+      if scroll.isScrollEnabled != scrolls { scroll.isScrollEnabled = scrolls }
+    }
 
-    // 1. Press gesture (BakeView, BakeText, BakeImageView, BakeSvgView)
+    // 1. Press gesture (BakeView, BakeScrollView, BakeText, BakeImageView, BakeSvgView)
     if let text = view as? BakeText, flags.wantsPress {
       text.setTextPressHandler { [weak self] gesture in
         guard let self else { return }
@@ -208,14 +212,18 @@ extension BakeUIKitHost {
             self.onDispatchEvent?(node, "bind", packed, nil)
           },
           onUnbind: flags.isListBindOnly ? nil : unbind,
-          onScroll: flags.isListBindOnly ? nil : scroll
+          onScroll: flags.isListBindOnly ? nil : scroll,
+          // For JavaScript that is a bind of a slot that it has to make.
+          onAskForSlot: { [weak self] slotIdx, pos in
+            let packed = BakeEventFlagDecoder.packListBindPayload(slotIdx: slotIdx, position: pos)
+            self?.onDispatchEvent?(node, "bind", packed, nil)
+          }
         )
       } else {
         list.setBindHandlers(onBind: nil, onUnbind: nil, onScroll: nil)
       }
     } else if let sv = view as? BakeScrollView {
       sv.documentHost = self
-      sv.nodePtr = node
       // Always deliver node scroll offsets so JS element handles keep live scrollTop / scrollLeft
       // (used by KeyboardAwareScrollView restoration and scrollIntoView) even without an onScroll
       // listener. JS updates cached offsets and invokes user listeners only if registered.

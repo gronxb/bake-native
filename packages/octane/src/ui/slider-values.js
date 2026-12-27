@@ -33,3 +33,6 @@ export function sliderKeyValue(key, value, min, max, step) {
   if (by === undefined) return undefined;
   return snap(Number((value + by).toFixed(10)), min, max, step);
 }
+
+/** The value of an ARIA attribute that is true or false: `false` is written out, no value is no attribute. */
+export const ariaBoolean = (value) => (value == null ? undefined : String(value));

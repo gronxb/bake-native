@@ -236,6 +236,8 @@ fn a_new_text_without_a_layout_takes_the_old_value_away() {
             let root = doc.root;
             let style = format!("{SPACED}; width: {width}px");
             let node = text(&mut doc, root, first, &style);
+            // The page is higher than any lines of the text, so nobody has to know how many there are.
+            add(&mut doc, root, Tag::View, "height: 800px");
             commit(&mut doc);
             doc.set_attr(node, "style", Some(&format!("{FONT}; {style}; height: 20px")));
             commit(&mut doc);

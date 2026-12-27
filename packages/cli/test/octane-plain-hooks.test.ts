@@ -3,7 +3,7 @@
 // A hook in a plain `.ts` or `.js` module runs on the renderer's runtime, as one in `.tsrx` does.
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -11,7 +11,7 @@ import { parseAst } from 'vite';
 import { onTestFinished, test } from 'vitest';
 import { nativeDefines, rendererModule } from '../src/build-bundle.ts';
 import { loadBuildTools } from '../src/build-tools.ts';
-import { useNativeRuntime } from '../src/octane-runtime.ts';
+import { octaneClientFile, useNativeRuntime } from '../src/octane-runtime.ts';
 import { NATIVE_RENDERER } from '../src/toolchain.js';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -46,6 +46,13 @@ const CASES: [string, string, string | null][] = [
 ];
 test.for(CASES)('points a plain module at the native runtime: %s', ([, source, want]) => {
   assert.equal(useNativeRuntime(source, parseAst(source), NAMES), want);
+});
+
+test("Octane's own imports: a native app is no server, so it takes the file that browsers take", () => {
+  const signals = join(realpathSync(resolve(repo, 'packages/octane/node_modules/octane')), 'dist/signals');
+  const file = (name: string) => octaneClientFile(name, join(signals, 'engine.js'));
+  assert.equal(file('#octane/dist/signals/server-reads'), join(signals, 'server-reads-elsewhere.js'));
+  assert.equal(file('#octane/dist/signals/node-storage'), undefined);
 });
 
 const NO_CAPABILITIES = {

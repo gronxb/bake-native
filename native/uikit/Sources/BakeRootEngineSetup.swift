@@ -156,7 +156,12 @@ extension BakeNativeRootView {
       self.updateMotionLink()
     }
     host.onSettlePromise = { [weak self] reqId, ok, value, err in
-      guard let self, let rt = self.runtime else { return }
+      guard let self else { return }
+      if self.host.applyingPatch {
+        self.host.enqueueCommand { [weak host = self.host] in host?.onSettlePromise?(reqId, ok, value, err) }
+        return
+      }
+      guard let rt = self.runtime else { return }
       if ok {
         let rawVal = BakeJsiValueCodec.toRaw(value)
         defer { bake_jsi_value_free(rawVal) }
@@ -289,6 +294,7 @@ extension BakeNativeRootView {
     if let doc {
       doc.use { core in bake_native_doc_set_canvas_presenter(core, presentCanvas) }
       doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
+      doc.use { core in bake_native_doc_set_wraps_content(core, fitsContent ? 1 : 0) }
       host.installDocumentHooks(doc: doc)
     }
     host.docPtr = doc
@@ -469,14 +475,15 @@ extension BakeNativeRootView {
       let hadBackdrop = host.backdropBlurViews.count > 0
       ticked = d.use { core in bake_native_doc_tick_motion(core, nowMs) }
       // A motion tick may publish a new base visual before the next document commit.
-      if hadBackdrop { host.applyEffects(doc: d) }
+      let behindGlass = ticked & BAKE_MOTION_GLASS_REFRESH != 0
+      if hadBackdrop || behindGlass { host.applyEffects(doc: d) }
       syncFixedWrapperBackdropAlpha()
-      host.refreshBackdropBlurs(in: self)
+      if behindGlass { host.refreshBackdropBlurs(in: self) }
       if fitsContent {
         updateContentHeightIfNeeded()
       }
     }
-    let remaining = ticked & ~BAKE_MOTION_LAYOUT_REPORT
+    let remaining = ticked & ~(BAKE_MOTION_LAYOUT_REPORT | BAKE_MOTION_GLASS_REFRESH)
     if remaining == 0 {
       motionDisplayLink?.invalidate()
       motionDisplayLink = nil
@@ -490,7 +497,7 @@ extension BakeNativeRootView {
       host.onDispatchEvent?(binding.node, type, elapsed, name)
     }
     // Last: a listener can close the page.
-    if ticked != remaining { reportLayoutChange() }
+    if ticked & BAKE_MOTION_LAYOUT_REPORT != 0 { reportLayoutChange() }
     return remaining
   }
 

@@ -133,8 +133,6 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
       }
       if (p === 'position') return 'relative';
       if (p === 'display') return 'flex';
-      if (p === 'overflow' || p === 'overflowX' || p === 'overflowY' || p === 'overflow-x' || p === 'overflow-y')
-        return 'visible';
       if (p === 'boxSizing' || p === 'box-sizing') return 'border-box';
       if (p === 'direction') return 'ltr';
       if (p === 'transform') return 'none';

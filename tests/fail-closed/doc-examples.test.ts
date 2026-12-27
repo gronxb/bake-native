@@ -16,7 +16,7 @@ import { dirname, join } from 'node:path';
 import { test } from 'vitest';
 import { frameworks } from '../../docs/src/lib/framework-markdown.ts';
 import { docExamples } from './doc-examples.ts';
-import { AROUND, docApp, MODULES, NOT_RUN } from './doc-examples-app.ts';
+import { AROUND, docApp, MODULES, NOT_RUN, permissionsOf } from './doc-examples-app.ts';
 import { repo } from './renderer-app.ts';
 
 const docs = join(repo, 'docs/content/docs');
@@ -67,7 +67,11 @@ for (const { framework, app } of apps) {
 
     symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
     writeFileSync(join(root, 'package.json'), '{ "name": "docs", "private": true, "type": "module" }');
-    writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['ios'] };\n");
+    const permissions = permissionsOf(pages, MODULES);
+    writeFileSync(
+      join(root, 'bake.config.ts'),
+      `export default { targets: ['ios'], permissions: {\n${permissions}} };\n`,
+    );
     for (const path of [...Object.keys(app.files), ...app.assets])
       mkdirSync(dirname(join(root, path)), { recursive: true });
     for (const [path, code] of Object.entries(app.files)) writeFileSync(join(root, path), code);

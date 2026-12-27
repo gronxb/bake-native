@@ -23,12 +23,14 @@ test('buildDesktopPackageManifest produces a BakeNativePackage.json compatible w
     target: 'mac',
     arch: 'arm64',
     bundleManifest,
+    linkedNative: { 'Notes.save': 'sig1' },
+    linkedViews: { Gauge: 'sig2' },
   });
 
   assert.equal(pkgManifest.format, 2);
   assert.equal(pkgManifest.platform, 'mac');
   assert.equal(pkgManifest.arch, 'arm64');
-  assert.deepEqual(pkgManifest.provides.modules, ['Clipboard', 'Linking']);
+  assert.deepEqual(pkgManifest.provides.modules, ['Clipboard', 'Linking', 'Share']);
 
   // Matching bundle passes OTA compatibility gate.
   const ok = releaseCheck(bundleManifest, pkgManifest);
@@ -39,20 +41,17 @@ test('buildDesktopPackageManifest produces a BakeNativePackage.json compatible w
   assert.equal(badBytecode.ok, false);
   assert.match(badBytecode.reasons.join('\n'), /Hermes bytecode/);
 
-  // New native module not present in shipped binary is caught fail-closed.
-  const missingModule = releaseCheck(
-    {
-      ...bundleManifest,
-      requires: bundleRequires({
-        events: ['click'],
-        style: ['display'],
-        modules: ['Clipboard', 'Linking', 'Share'],
-      }),
-    },
-    pkgManifest,
-  );
-  assert.equal(missingModule.ok, false);
-  assert.match(missingModule.reasons.join('\n'), /module `Share`/);
+  // An update may call a built-in module, and any module or view that the binary has, called before or not.
+  const update = (requires: object) =>
+    releaseCheck({ ...bundleManifest, requires: { ...bundleManifest.requires, ...requires } }, pkgManifest);
+  assert.deepEqual(update({ modules: ['Clipboard', 'Linking', 'Share'] }), { ok: true, reasons: [] });
+  assert.deepEqual(update({ native: { 'Notes.save': 'sig1' }, views: { Gauge: 'sig2' } }), { ok: true, reasons: [] });
+
+  // One that the shipped binary does not have is caught fail-closed.
+  const missing = update({ native: { 'Notes.drop': 'sig3' }, views: { Map: 'sig4' } });
+  assert.equal(missing.ok, false);
+  assert.match(missing.reasons.join('\n'), /native\.Notes\.drop: the package no longer provides it/);
+  assert.match(missing.reasons.join('\n'), /view `Map`: the package does not include it/);
 });
 
 test('buildDesktopUpdateManifest emits OTA and native installer contracts cleanly', () => {

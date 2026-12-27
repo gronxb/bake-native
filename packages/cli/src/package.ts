@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import {
+  FIRST_PARTY_MODULES,
   RUNTIME_PROVIDES,
   defaultRuntimeRange,
   memberSignatures,
@@ -10,7 +11,8 @@ import {
 import { defaultAppId } from './app-id.ts';
 import { productName } from './xcframework.ts';
 import { readCoreJson } from './package-root.ts';
-import { appModuleSpecs, specsSchema, type NativeSchema } from '@bake-native/codegen';
+import { appModuleSpecs, specsSchema, type NativeSchema, type ResolvedPermissions } from '@bake-native/codegen';
+import { declaredPermissions } from './installed-permissions.ts';
 import {
   type AndroidPackageIdentity,
   type ThirdPartyDecl,
@@ -22,7 +24,8 @@ export interface PackageConfig {
   name: string;
   id: string;
   version: string;
-  modulesDir: string | null;
+  /** The folders whose Swift `bake package ios` compiles in. */
+  modulesDirs: string[];
   /** The parsed specs of its own modules (native/<name>/<Name>.native.ts). */
   specs: any[];
   schemaPath: string;
@@ -54,7 +57,7 @@ export const RUNTIME_VERSION: string = readCoreJson('package.json').version;
 /**
  * The app's package declaration, `package.json` "bakenative": { "package": { ... } }:
  *   name         Swift product (default: from the package name)    id   package id (default com.bakenative.app.<name>)
- *   modules      directory of the app's own native modules' Swift implementations
+ *   modules      the folder, or a list of folders such as native/<name>, whose Swift the iOS package compiles in
  *   schema       signatures of modules without a spec (native-modules.json a host wrote); the
  *                specs in native/<name>/<Name>.native.ts give the rest
  *   requires     host capabilities the app may use (native modules the host injects)
@@ -98,7 +101,7 @@ export function packageConfig(root: string, unavailable = new Set<string>()): Pa
     name,
     id,
     version: p.version ?? json.version ?? '0.0.0',
-    modulesDir: p.modules ? resolve(root, p.modules) : null,
+    modulesDirs: [p.modules ?? []].flat().map((dir: string) => resolve(root, dir)),
     schemaPath,
     schema,
     specs,
@@ -161,7 +164,7 @@ export function resolveAppPackageConfig(
     name,
     id,
     version: json.version ?? '0.0.0',
-    modulesDir: null,
+    modulesDirs: [],
     schemaPath,
     schema,
     specs,
@@ -187,9 +190,15 @@ export function packageProvides(pkg: PackageConfig) {
 export function packageManifest(
   pkg: PackageConfig,
   bundleManifest: BundleABI,
-  declaredPermissions?: readonly string[],
+  /** What the config declares; the package gets the part of its own target. */
+  config?: { target: string; permissions?: ResolvedPermissions },
+  /** Every view in the binary (binaryViews). */
+  {
+    linkedViews = {},
+    registryViews = [],
+  }: { linkedViews?: Readonly<Record<string, string>>; registryViews?: readonly string[] } = {},
 ) {
-  const perms = [...new Set([...(declaredPermissions ?? []), ...(bundleManifest.requires?.permissions ?? [])])].sort();
+  const perms = [...new Set([...declaredPermissions(config?.target, config?.permissions), ...(bundleManifest.requires?.permissions ?? [])])].sort();
   return {
     format: 2,
     name: pkg.name,
@@ -202,12 +211,14 @@ export function packageManifest(
     provides: {
       ...packageProvides(pkg),
       hermesBytecode: bundleManifest.hermesBytecode,
-      // The first-party modules compiled into the package: the ones its bundle uses.
-      modules: [...(bundleManifest.requires?.modules ?? [])].sort(),
-      // The native views compiled into the package (name -> spec signature): its bundle's.
+      // The built-in modules: every host has all of them.
+      modules: [...FIRST_PARTY_MODULES],
+      // The native views the binary has (name -> spec signature), rendered by its bundle or not.
       views: Object.fromEntries(
-        Object.entries(bundleManifest.requires?.views ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        Object.entries({ ...linkedViews, ...bundleManifest.requires?.views }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),
+      // The views of `native/<name>`, for `bake release check` alone: they have no signature.
+      registryViews,
       ...(perms.length ? { permissions: perms } : {}),
       // The package's Intl library, for the updates that must run with it.
       ...(bundleManifest.intl?.library ? { intl: bundleManifest.intl } : {}),

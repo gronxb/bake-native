@@ -1702,6 +1702,7 @@ mod tests {
             overflow: Default::default(),
             scrollbar_width: 0.0,
             contain: Default::default(),
+            contains_out_of_flow: false,
             position: Default::default(),
             #[cfg(feature = "flexbox")]
             flex_direction: Default::default(),

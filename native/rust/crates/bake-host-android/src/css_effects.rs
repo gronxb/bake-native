@@ -112,8 +112,6 @@ pub(crate) unsafe fn prepare_node_box_effects(
         background_clip: n.computed.background_clip,
         css_background: css.map(|cs| cs.bg.clone()).unwrap_or_default(),
         css_effects: cs_fx,
-        children: Vec::new(),
-        clip_children: false,
         ua_focus_ring,
     })
 }
@@ -173,24 +171,22 @@ mod tests {
         node
     }
 
+    /// A `filter` that changes no pixel keeps its stacking context in the core. It gets no bitmap, also not on a glass.
     #[test]
-    fn filters_rasterize_and_preserve_backdrop_for_compositing() {
-        use bake_css::CssFilterOp;
+    fn a_filter_makes_no_bitmap() {
         let mut doc = test_doc();
         unsafe {
-            let node = make_box_node(&mut doc, 32.0, 20.0, 0xFFFF0000, vec![]);
-            let css = (*node).css_computed.as_mut().unwrap();
-            let fx = Arc::make_mut(css).fx.write();
-            fx.filter.push(CssFilterOp::Grayscale(1.0));
-            fx.backdrop_filter.push(CssFilterOp::Blur(4.0));
-            let spec = prepare_node_box_effects(node, false, false).unwrap();
-            assert_eq!(spec.css_effects.backdrop_filter, [CssFilterOp::Blur(4.0)]);
-            let image = rasterize_prepared_effects(&spec, 1.0).unwrap().bitmap;
-            let i = (image.width * 10 + 16) as usize * 4;
-            let pixel = &image.premul_rgba[i..i + 4];
-            assert_eq!(pixel[0], pixel[1]);
-            assert_eq!(pixel[1], pixel[2]);
-            assert_eq!(pixel[3], 255);
+            doc.load_stylesheet(
+                ".box { width: 32px; height: 20px; background-color: red; backdrop-filter: blur(4px) }
+                 .same { filter: blur(0) brightness(1) } .draws { filter: grayscale(1) }",
+            );
+            for class in ["box", "box same", "box draws"] {
+                let node = doc.create_node(Tag::View);
+                doc.set_class_list(node, class);
+                doc.insert_node(doc.root, node, std::ptr::null_mut());
+                doc.commit(390.0, 844.0);
+                assert!(prepare_node_box_effects(node, false, false).is_none(), "{class}");
+            }
         }
     }
 

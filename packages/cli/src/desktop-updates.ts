@@ -7,7 +7,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
-import { RUNTIME_PROVIDES, defaultRuntimeRange } from '@bake-native/compiler';
+import { FIRST_PARTY_MODULES, RUNTIME_PROVIDES, defaultRuntimeRange } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import type { DesktopTarget } from './desktop-host-plan.ts';
 import { RUNTIME_VERSION } from './package.js';
@@ -52,6 +52,7 @@ export interface DesktopPackageManifest {
     hermesBytecode: number;
     modules: string[];
     views: Record<string, string>;
+    registryViews: readonly string[];
     permissions?: string[];
     runtime: typeof RUNTIME_PROVIDES;
   };
@@ -69,6 +70,9 @@ export function buildDesktopPackageManifest({
   target,
   arch,
   bundleManifest,
+  linkedNative = {},
+  linkedViews = {},
+  registryViews = [],
   nativeBuild = 0,
 }: {
   id: string;
@@ -77,6 +81,12 @@ export function buildDesktopPackageManifest({
   target: DesktopTarget;
   arch: string;
   bundleManifest?: DesktopBundleManifestInput | null;
+  /** The member signatures of every module in the binary, called by the bundle or not. */
+  linkedNative?: Readonly<Record<string, string>>;
+  /** The spec signatures of every view in the binary, rendered by the bundle or not. */
+  linkedViews?: Readonly<Record<string, string>>;
+  /** The views of `native/<name>` in the binary. */
+  registryViews?: readonly string[];
   nativeBuild?: number;
 }): DesktopPackageManifest {
   const perms = [...new Set(bundleManifest?.requires?.permissions ?? [])].sort();
@@ -96,13 +106,14 @@ export function buildDesktopPackageManifest({
       package: id,
       nativeBuild,
       native: Object.fromEntries(
-        Object.entries(bundleManifest?.requires?.native ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        Object.entries({ ...linkedNative, ...bundleManifest?.requires?.native }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),
       hermesBytecode: bundleManifest?.hermesBytecode ?? COMPAT.hermes.bytecode,
-      modules: [...new Set(bundleManifest?.requires?.modules ?? [])].sort(),
+      modules: [...FIRST_PARTY_MODULES],
       views: Object.fromEntries(
-        Object.entries(bundleManifest?.requires?.views ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        Object.entries({ ...linkedViews, ...bundleManifest?.requires?.views }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),
+      registryViews,
       ...(perms.length ? { permissions: perms } : {}),
       runtime: RUNTIME_PROVIDES,
     },

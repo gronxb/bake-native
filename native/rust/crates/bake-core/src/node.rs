@@ -12,6 +12,7 @@ use crate::controls::{ControlKind, ControlState};
 use crate::custom_view::CustomViewData;
 use crate::doc::ReleaseQueue;
 use crate::layout::LayoutNodeId;
+use crate::list_goal::Request;
 use crate::style::{Applied, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::tags::{
     Tag, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_LIST,
@@ -80,6 +81,10 @@ pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
     pub is_root: bool,
+    /// The host shows this page on a screen of its own, over the root's page.
+    pub(crate) on_own_screen: bool,
+    /// Somebody asked for the colour of this page, or of one in it (`doc::page_background`).
+    pub(crate) page_asked: std::cell::Cell<bool>,
     pub parent: *mut Node,
     pub children: Vec<*mut Node>,
     /// Expected child in a sequential FFI walk. Always check it against the live children.
@@ -225,6 +230,8 @@ impl Node {
             doc,
             kind,
             is_root,
+            on_own_screen: false,
+            page_asked: Default::default(),
             parent: std::ptr::null_mut(),
             children: Vec::new(),
             walk_index: std::cell::Cell::new(0),
@@ -296,6 +303,15 @@ impl Node {
     #[inline]
     pub fn is_generated(&self) -> bool {
         self.generated.is_some()
+    }
+
+    /// Which box of the page this node paints: 0 is `html`, 1 `body`, 2 `#root`.
+    #[inline]
+    pub(crate) fn page_box(&self) -> Option<usize> {
+        match self.generated {
+            Some(GeneratedKind::Page(i)) => Some(i.into()),
+            _ => None,
+        }
     }
 
     /// Whether selectors see this node among the children of its parent: an element, and no string.
@@ -418,10 +434,43 @@ impl Node {
         {
             base = VIEW_KIND_VIEW;
         }
-        if base == VIEW_KIND_VIEW && (self.computed.overflow_x == 2 || self.computed.overflow_y == 2) {
+        let auto = self.computed.overflow_x == 2 || self.computed.overflow_y == 2;
+        if base == VIEW_KIND_VIEW && (auto || self.is_hidden_scroller()) {
             return VIEW_KIND_SCROLL;
         }
         base
+    }
+
+    /// A view that was scrolled and has `overflow: hidden` now. Its host keeps the scroll view, which draws and hits the
+    /// content at the offset, and no finger moves it (CSS Overflow 3 §3.1). A hidden view that was never scrolled is a plain one.
+    pub fn holds_scroll(&self) -> bool {
+        self.computed.overflow_x != 2
+            && self.computed.overflow_y != 2
+            && self.is_hidden_scroller()
+            && self.kind.host_view_kind() != VIEW_KIND_SCROLL
+            && self.effective_view_kind() == VIEW_KIND_SCROLL
+    }
+
+    /// Whether the user and the app can scroll this box.
+    pub fn takes_scroll(&self) -> bool {
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) && !self.holds_scroll()
+    }
+
+    /// Scrolled, or held already: also when shorter content brings it back to (0, 0), it stays what it is until its
+    /// `overflow` changes. Its native view is not made anew then.
+    fn is_hidden_scroller(&self) -> bool {
+        let held = || self.applied.handlers.is_some_and(|mask| mask & crate::style_keys::HOST_SCROLL_HELD != 0);
+        self.hides_overflow() && ((self.scroll_x, self.scroll_y) != (0.0, 0.0) || held())
+    }
+
+    /// `overflow` other than `visible` and `clip`, which is no scroll container (CSS Overflow 3 §3.1). `computed` has
+    /// one number for `hidden` and `clip`.
+    fn hides_overflow(&self) -> bool {
+        use bake_css::CssOverflow::{Clip, Visible};
+        (self.computed.overflow_x != 0 || self.computed.overflow_y != 0)
+            && !self.css_computed.as_deref().is_some_and(|css| {
+                matches!((css.overflow_x, css.overflow_y), (Clip | Visible, Clip | Visible))
+            })
     }
 
     /// The offset that moves the content of this box now (CSSOM View §4). `scroll_x` and `scroll_y` outlive a time in
@@ -433,14 +482,7 @@ impl Node {
     }
 
     fn is_scroll_container(&self) -> bool {
-        // `computed` has one number for `hidden` and `clip`, which is none (CSS Overflow §3.1).
-        let clip = |css: &bake_css::ComputedStyle| {
-            use bake_css::CssOverflow::{Clip, Visible};
-            matches!((css.overflow_x, css.overflow_y), (Clip | Visible, Clip | Visible))
-        };
-        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST)
-            || ((self.computed.overflow_x != 0 || self.computed.overflow_y != 0)
-                && !self.css_computed.as_deref().is_some_and(clip))
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) || self.hides_overflow()
     }
 }
 
@@ -492,20 +534,25 @@ pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
     false
 }
 
-/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, index, animated)`.
-/// JavaScript counted `index` in the rows after change `rows`. The one here counts in the rows of now.
+/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, row, animated)`. `index` is `end`
+/// for the end. JavaScript counted it in the rows after change `rows`. The one here counts in the rows of now.
 ///
 /// # Safety
 /// `list` must be live.
-pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u32, bool)> {
+pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, Request, bool)> {
     let raw = (*list).get_attr("data-bake-scroll-index")?;
     let mut parts = raw.split(':');
     let seq = parts.next()?.parse::<u32>().ok()?;
-    let index = parts.next()?.parse::<u32>().ok()?;
+    let index = parts.next()?;
     let animated = parts.next().is_some_and(|v| v == "1" || v == "true");
     let rows = parts.next().and_then(|rows| rows.parse().ok());
-    let index = rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows));
-    if seq > 0 { Some((seq, index, animated)) } else { None }
+    let request = if index == "end" {
+        Request::End
+    } else {
+        let index = index.parse::<u32>().ok()?;
+        Request::Row(rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows)))
+    };
+    if seq > 0 { Some((seq, request, animated)) } else { None }
 }
 
 /// Where a virtualized `<List>`'s slot sits in the list's content: either the exact content-space
@@ -549,4 +596,6 @@ pub enum GeneratedKind {
     Before,
     AnonymousText,
     After,
+    /// What `html` (0), `body` (1) or `#root` (2) paints. Its layout box is the one of the page.
+    Page(u8),
 }

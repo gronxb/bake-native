@@ -212,7 +212,7 @@ internal object BakeImageLoader {
                         decodeBytes(bytes, src, targetWPx, targetHPx, density, decodeAnimated)
                     } else null
                 }
-                BakeFileAddress.isOne(src) -> {
+                BakeFileAddress.isAddress(src) -> {
                     val f = File(BakeFileAddress.path(src))
                     if (!f.isFile) null else decodeBytes(f.readBytes(), src, targetWPx, targetHPx, density, decodeAnimated)
                 }

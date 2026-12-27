@@ -1,11 +1,11 @@
 import { swiftSpec } from '../specs/swift.ts';
 import type { ModuleSpec } from '../specs/types.ts';
-import { appDirectoriesFile } from './app-directories.ts';
+import { desktopModuleFiles } from './app-directories.ts';
 import type { AppModuleUnit } from './types.ts';
 
 /** Swift and Rust dispatch tables share spec order, including constants and subscriptions. */
 export function greenfieldMacFiles(auto: readonly AppModuleUnit[], specs: Map<string, ModuleSpec>, appId?: string) {
-  const files = appDirectoriesFile('mac', 'gpui/swift/AppDirectories.swift', auto, appId);
+  const files = desktopModuleFiles('mac', 'gpui/swift/', auto, appId);
   const modules = auto.map(({ module, files: sources }, index) => {
     const spec = specs.get(module)!;
     for (const [i, source] of sources.entries())

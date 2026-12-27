@@ -6,6 +6,7 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
     when (view) {
         is BakeRecyclerList -> {
             activeLists.add(view)
+            view.emptyRows.choice = chooseEmptyRows
             view.onSlotRow = { slotIdx, row -> onSetListSlotRow(nodePtr, slotIdx, row) }
             view.onSlotLayout = { slotIdx, row, xDp, yDp ->
                 val layoutCb = onSetListSlotLayout

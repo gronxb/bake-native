@@ -100,35 +100,6 @@ class BakeTextTypographyTest {
     }
 
     @Test
-    fun computeUnderlineRectCssMatchesChromiumFormula() {
-        // Matches bake_core::text_extras::compute_underline_rect reference cases.
-        assertEquals(BakeUnderlineRect(40f, 1f), computeUnderlineRectCss(39f, 16f, null))
-        assertEquals(BakeUnderlineRect(40f, 1f), computeUnderlineRectCss(39f, 16f, Float.NaN))
-        assertEquals(BakeUnderlineRect(119f, 1f), computeUnderlineRectCss(119f, 16f, 0f))
-        assertEquals(BakeUnderlineRect(282f, 1f), computeUnderlineRectCss(279f, 16f, 3f))
-        assertEquals(BakeUnderlineRect(363f, 1f), computeUnderlineRectCss(359f, 16f, 4f))
-
-        assertEquals(BakeUnderlineRect(50f, 2f), computeUnderlineRectCss(48f, 24f, null))
-        assertEquals(BakeUnderlineRect(171f, 2f), computeUnderlineRectCss(168f, 24f, 3f))
-        assertEquals(BakeUnderlineRect(226f, 2f), computeUnderlineRectCss(228f, 24f, -2f))
-        assertEquals(BakeUnderlineRect(294f, 2f), computeUnderlineRectCss(288f, 24f, 6f))
-    }
-
-    @Test
-    fun computeUnderlineRectPxScalesCleanlyWithDensity() {
-        // 16px CSS font at 2x density (32px physical), baseline 39dp (78px physical), auto offset -> top 40dp (80px), h 1dp (2px)
-        assertEquals(
-            BakeUnderlineRect(80f, 2f),
-            computeUnderlineRectPx(baselinePx = 78f, fontSizePx = 32f, explicitOffsetCssPx = null, density = 2f),
-        )
-        // 24px CSS font at 3x density (72px physical), baseline 48dp (144px physical), offset 3dp -> top 51dp (153px), h 2dp (6px)
-        assertEquals(
-            BakeUnderlineRect(153f, 6f),
-            computeUnderlineRectPx(baselinePx = 144f, fontSizePx = 72f, explicitOffsetCssPx = 3f, density = 3f),
-        )
-    }
-
-    @Test
     fun fontFeatureSettingsForNumericMapsAllBitsInOrder() {
         assertNull(fontFeatureSettingsForNumeric(0))
         // Unsupported high bits (5..7) alone produce null.
@@ -212,56 +183,6 @@ class BakeTextTypographyTest {
         assertTrue("the picture has the background", enabled.getPixel(150, 6) != Color.WHITE)
         assertTrue("the picture has the border", enabled.getPixel(150, 0) != enabled.getPixel(150, 6))
         assertTrue("the picture has the text", !picture(false, Color.RED).sameAs(enabled))
-    }
-
-    @Test
-    fun bakeTextUnderlineOffsetShiftsPaintedUnderlineYForLtrAndRtl() {
-        val ctx = RuntimeEnvironment.getApplication()
-
-        fun lowestNonWhiteY(textDirection: Int, offsetDp: Float): Int {
-            val view = BakeText(ctx)
-            view.applyFrame(0, 0, 160, 60)
-            view.applyText(
-                str = "      ",
-                argb = Color.BLACK,
-                fontSizePx = 16f,
-                weight = 400,
-                maxLines = 1,
-                textAlign = 0,
-                textDecoration = 1,
-                direction = textDirection,
-            )
-            view.applyTextExtras(
-                fontFamilyCsv = "",
-                fontSynthesis = FONT_SYNTHESIS_ALL,
-                textShadowSpec = "",
-                fontVariantNumeric = 0,
-                underlineOffsetDp = offsetDp,
-            )
-            val bmp = Bitmap.createBitmap(160, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-            view.draw(Canvas(bmp))
-            var maxY = -1
-            for (y in 0 until bmp.height) {
-                for (x in 0 until bmp.width) {
-                    if (bmp.getPixel(x, y) != Color.WHITE && y > maxY) {
-                        maxY = y
-                    }
-                }
-            }
-            return maxY
-        }
-
-        // LTR: explicit 8dp offset must shift underline significantly below 0dp offset.
-        val ltrZero = lowestNonWhiteY(textDirection = 0, offsetDp = 0f)
-        val ltrEight = lowestNonWhiteY(textDirection = 0, offsetDp = 8f)
-        assertTrue("Expected LTR underline pixels at offset 0 (got $ltrZero)", ltrZero >= 0)
-        assertTrue("Expected LTR underline at offset 8 ($ltrEight) below offset 0 ($ltrZero)", ltrEight >= ltrZero + 6)
-
-        // RTL: explicit 8dp offset must also shift underline significantly below 0dp offset.
-        val rtlZero = lowestNonWhiteY(textDirection = 1, offsetDp = 0f)
-        val rtlEight = lowestNonWhiteY(textDirection = 1, offsetDp = 8f)
-        assertTrue("Expected RTL underline pixels at offset 0 (got $rtlZero)", rtlZero >= 0)
-        assertTrue("Expected RTL underline at offset 8 ($rtlEight) below offset 0 ($rtlZero)", rtlEight >= rtlZero + 6)
     }
 
     @Test

@@ -10,8 +10,9 @@ fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// Call when the children of the scroll view have the boxes of the layout that ran.
-    pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node) {
+    /// Call when the children of the scroll view have the boxes of the layout that ran. `new_view`: its host view is one
+    /// of this commit.
+    pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, new_view: bool) {
         let (_, mut new) = self.layout.scroll_metrics((*node).layout_id);
         if (*node).is_root {
             // The hosts scroll the page by this height.
@@ -27,6 +28,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
         let old = std::mem::replace(&mut (*node).scroll_limit, new);
+        self.tell_scroll_range(node, (!new_view).then_some(old));
         if new == old {
             return;
         }
@@ -39,19 +41,25 @@ impl<H: NativeHostConfig> Doc<H> {
         self.move_scroll(node, to.0, to.1);
     }
 
-    /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset.
-    pub(super) unsafe fn tell_scroll_moves(&mut self) {
-        while let Some(node) = self.scroll_moves.pop() {
-            self.tell_scroll(node, false);
-            self.note_unreported_scroll(node);
+    /// Tells the host the range of a scroll view inside the page, unless it is as many device pixels as `known`.
+    pub(super) unsafe fn tell_scroll_range(&mut self, node: *mut Node, known: Option<(f32, f32)>) {
+        let range = (*node).scroll_limit;
+        let pixels = |(x, y): (f32, f32)| ((x * self.dpr).round(), (y * self.dpr).round());
+        // Before its first layout nobody knows the range.
+        let changed = range.1.is_finite() && known.is_none_or(|known| pixels(known) != pixels(range));
+        if changed && !(*node).is_root && !(*node).view.is_null() {
+            self.host.set_scroll_range(H::view_from_raw((*node).view), range.0, range.1);
         }
     }
 
-    pub(super) unsafe fn note_unreported_scroll(&mut self, node: *mut Node) {
-        let id = u64::from((*node).layout_id);
-        if !H::REPORTS_SET_SCROLL && !self.unreported_scrolls.contains(&id) {
-            self.unreported_scrolls.push(id);
+    /// Call at the end of a commit, and before an animated scroll in it. The host gets each scroll view that moved since the
+    /// last call once, at its offset of now, in the order in which they moved. An app hears of them in this order.
+    pub(super) unsafe fn tell_scroll_moves(&mut self) {
+        for i in 0..self.scroll_moves.len() {
+            let node = self.scroll_moves[i];
+            self.tell_scroll(node, false);
         }
+        self.scroll_moves.clear();
     }
 }
 
@@ -62,12 +70,6 @@ impl DocCore {
         if !self.scroll_moves.contains(&node) {
             self.scroll_moves.push(node);
         }
-    }
-
-    /// The scroll views that commits moved since the last call. Only a host without `REPORTS_SET_SCROLL`
-    /// gets any, and sends their `scroll` events.
-    pub fn take_unreported_scrolls(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.unreported_scrolls)
     }
 }
 

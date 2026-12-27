@@ -51,6 +51,13 @@
     "./tsconfig.native.json": "./tsconfig.native.json",
     "./package.json": "./package.json"
   },
+  "imports": {
+    "#react-dom": {
+      "bake-native": "./src/dom.js",
+      "browser": "react-dom",
+      "default": "./src/dom.js"
+    }
+  },
   "files": [
     "src",
     "!src/**/*.test.*",

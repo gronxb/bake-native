@@ -28,7 +28,7 @@ import { expectRealKeyboard } from './test-keyboard.ts';
 type Env = Readonly<Record<string, string | undefined>>;
 type Exec = (file: string, args: string[], env?: Record<string, string>) => string;
 
-const csv = (raw: string | undefined) =>
+export const csv = (raw: string | undefined) =>
   (raw ?? '')
     .split(',')
     .map((item) => item.trim())
@@ -132,7 +132,7 @@ const attachedDevices = (server?: string) =>
     .filter((serial) => !RESERVED_ANDROID_SERIALS.includes(serial));
 
 /** The device agent-device recorded for an attached session (no record: undefined). */
-function attachedSessionSerial(session: string): string | undefined {
+export function attachedSessionSerial(session: string): string | undefined {
   const root = process.env.AGENT_DEVICE_STATE_DIR || join(homedir(), '.agent-device');
   try {
     const record = JSON.parse(readFileSync(join(root, 'remote-connections', `${session}.json`), 'utf8'));

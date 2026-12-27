@@ -12,7 +12,7 @@ extension BakeUIKitHost {
     if let removedNode = viewToNode.removeValue(forKey: ObjectIdentifier(v)) {
       handlerBindings.removeValue(forKey: removedNode)
     }
-    (v as? BakeScrollView)?.nodePtr = nil
+    (v as? BakeScrollView)?.applyScrollRange(nil)
     let key = ObjectIdentifier(v)
     if stickyPlacements[key] != nil { setSticky(view: v, constraint: nil) }
     if let sui = portalHosts.removeValue(forKey: key)?.host {

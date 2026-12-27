@@ -942,6 +942,14 @@ test('scrollToIndex counts in the rows that the list shows at the call', (t) => 
     list.current.scrollToIndex({ index: 11 });
   });
   assert.deepEqual(sent(), ['1:0:0:1', '1:9:0:0'], 'in the event itself the last old row is the limit');
+
+  host = modelHost(t, { App: App as any });
+  host.render({ inEffect: false });
+  host.run(() => {
+    add();
+    list.current.scrollToEnd();
+  });
+  assert.deepEqual(sent(), ['1:0:0:1', '1:end:0:0'], 'the end is the one after the rows of the same commit');
 });
 
 test('the last scroll call of an event wins in a native List, and an offset alone renders nothing', (t) => {
@@ -972,16 +980,26 @@ test('the last scroll call of an event wins in a native List, and an offset alon
     listRef.current.scrollToIndex({ index: 3 });
     listRef.current.scrollToEnd();
   });
-  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], [undefined, [90, 240]]);
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], ['3:end:0:0', [90]]);
   host.run(() => {
     listRef.current.scrollToOffset({ offset: 90 });
     listRef.current.scrollToIndex({ index: 3 });
   });
-  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], ['3:3:0:0', [90, 240, 90]]);
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], ['4:3:0:0', [90, 90]]);
 
   renders = 0;
   for (let i = 0; i < 3; i++) host.run(() => listRef.current.scrollToOffset({ offset: 90 }));
-  assert.deepEqual([renders, offsets.length], [0, 6], 'no index waits any more');
+  assert.deepEqual([renders, offsets.length], [0, 5], 'no index waits any more');
+  host.run(() => {
+    listRef.current.scrollToEnd({ animated: true });
+    listRef.current.scrollToOffset({ offset: 90 });
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets.length], [undefined, 6], 'the end waits no more');
+  host.run(() => {
+    listRef.current.scrollToOffset({ offset: 90 });
+    listRef.current.scrollToEnd();
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets.length], ['6:end:0:0', 7], 'the end is the last');
 });
 
 test('StrictMode preserves committed List slots across an abandoned empty render', (t) => {

@@ -93,6 +93,8 @@ export const SCENARIOS = {
   'list-modal-react': scenario('react/list-modal'),
   'list-place': scenario('octane/list-place'),
   'list-place-react': scenario('react/list-place'),
+  'list-sections': scenario('octane/list-sections'),
+  'list-sections-react': scenario('react/list-sections'),
   'view-swap': scenario('octane/view-swap'),
   'view-swap-react': scenario('react/view-swap'),
   'keyed-move': scenario('octane/keyed-move'),
@@ -128,6 +130,8 @@ export const SCENARIOS = {
   'host-layout-react': scenario('react/host-layout', english),
   'layout-loop': scenario('octane/layout-loop'),
   'layout-loop-react': scenario('react/layout-loop'),
+  'page-root': scenario('octane/page-root'),
+  'page-root-react': scenario('react/page-root'),
   'font-scale-react': scenario('react/font-scale', english),
   pretext: scenario('octane/pretext'),
   'pretext-react': scenario('react/pretext'),
@@ -187,7 +191,8 @@ export const SCENARIOS = {
   'order-embed': scenario('octane/order', embedded),
   'order-embed-react': scenario('react/order', { ...english, ...embedded }),
   'home-embed': scenario('octane/home', { ...english, ...embedded }),
-  'offset-card-react': scenario('react/offset-card', { ...english, ...embedded }),
+  // Outside the mobile hosts the same card runs without a native scrolling parent.
+  'offset-card-react': scenario('react/offset-card', english),
   gallery: scenario('gallery', embedded),
 };
 

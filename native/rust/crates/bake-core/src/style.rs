@@ -482,7 +482,7 @@ impl StyleComputed {
             outline_color: color_val(StyleKey::OutlineColor, inherited.color, 0x00000000),
             outline_offset: num_px(StyleKey::OutlineOffset, font_size).unwrap_or(0.0),
             shadow,
-            filter_blur: num_px(StyleKey::FilterBlur, font_size).unwrap_or(0.0),
+            filter_blur: 0.0,
             backdrop_blur: num_px(StyleKey::BackdropBlur, font_size).unwrap_or(0.0),
             appearance_auto: true,
             field_sizing_content: false,
@@ -574,12 +574,11 @@ impl StyleComputed {
         self.display == crate::tags::DISPLAY_NONE || self.inherited.visibility == 1
     }
 
-    /// True when CSS `transform` (even `translateX(0px)`), `filter: blur(...)`, or `backdrop-filter: blur(...)`
+    /// True when CSS `transform` (even `translateX(0px)`) or `backdrop-filter: blur(...)`
     /// causes this element to establish a containing block for `position: fixed` descendants.
     pub fn establishes_fixed_cb(&self) -> bool {
         self.has_transform
             || !self.transform.is_identity()
-            || self.filter_blur > 0.0
             || self.backdrop_blur > 0.0
     }
 
@@ -751,6 +750,8 @@ pub struct Applied {
     pub frame: Option<Frame>,
     pub snapped_frame: Option<Frame>,
     pub visual: Option<AppliedVisual>,
+    /// What the page's colour depends on in `visual` (`doc::page_background`).
+    pub(crate) page: crate::page_appearance::PagePaint,
     pub transform: Option<Transform2D>,
     /// The text with the insets of its box. The host got them with `snapped_insets` added.
     pub text_meta: Option<AppliedTextMeta>,

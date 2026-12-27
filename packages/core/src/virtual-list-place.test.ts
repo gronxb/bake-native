@@ -155,11 +155,12 @@ for (const start of ['stickyToBottom', 'inverted'] as const) {
   }
 }
 
-test('a row that has no height keeps the estimate and asks for nothing', () => {
+test('a row that is 0 high takes no place and asks for one render', () => {
   const layout = createTimelineLayout({ count: 30, estimatedHeight: ESTIMATE, dynamic: true });
   layout.setViewport(VIEWPORT);
-  for (let i = 0; i < 3; i++) assert.equal(layout.measureRow(3, 'row-3', 0).changed, false);
-  assert.equal(layout.totalHeight(), 30 * ESTIMATE);
+  const changed = [1, 2, 3].map(() => layout.measureRow(3, 'row-3', 0).changed);
+  assert.deepEqual(changed, [true, false, false]);
+  assert.equal(layout.totalHeight(), 29 * ESTIMATE);
 });
 
 /** The rows change after `scrollToIndex` and before the first frame. Answers the row that is then at the top, or at

@@ -36,6 +36,10 @@ typedef struct JsiDocHandle {
   const JsiDocOps *ops;
 } JsiDocHandle;
 
+#ifdef BAKE_JSI_CHECKS
+// Ends the process when JavaScript is entered while a commit holds this document.
+void bake_jsi_core_check_entry(void *);
+#endif
 void bake_jsi_core_note_key_down(void *, uint8_t shortcut);
 void bake_jsi_core_observe_keyboard(void *, uint8_t, uint8_t);
 uint8_t bake_jsi_core_read_keyboard(void *, double out[7]);

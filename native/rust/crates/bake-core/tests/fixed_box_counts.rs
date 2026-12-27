@@ -98,3 +98,30 @@ fn the_quotes_of_a_coin_list_run_no_layout() {
     println!("coin list, 4 rows: {counts:?}");
     assert_eq!((counts.layouts, counts.measured, counts.cached), (0, 0, 0));
 }
+
+/// A label directly in the page, without a `line-height`. Letters outside ASCII can come from another font with other
+/// lines, so the text is measured, and it still ends in its box.
+#[test]
+fn a_label_in_the_page_runs_no_layout_when_its_letters_come_from_another_script() {
+    type Words = fn(usize) -> String;
+    let korean: Words = |update| format!("{}원 남음", ["가나", "다라마", "바"][update % 3]);
+    let mixed: Words = |update| format!("가격 {}원", update * 7919 % 2003);
+    let once: Words = |update| if update < UPDATES / 2 { format!("{update}") } else { format!("{update}원") };
+    let each: Words = |update| if update % 2 == 0 { format!("{update}") } else { "품절".into() };
+    for (name, words) in [("Korean", korean), ("Korean with digits", mixed), ("one change", once), ("a change each time", each)] {
+        unsafe {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let label = node(&mut doc, root, Tag::Text, "font-size: 16px; width: 104px; height: 24px");
+            doc.set_text(label, &words(0));
+            doc.commit(390., 844.);
+            let before = doc.layout_runs;
+            for update in 1..=UPDATES {
+                doc.set_text(label, &words(update));
+                doc.commit(390., 844.);
+            }
+            println!("{name}: {} layouts for {UPDATES} texts", doc.layout_runs - before);
+            assert_eq!(doc.layout_runs - before, 0, "{name}");
+        }
+    }
+}

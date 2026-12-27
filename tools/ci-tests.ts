@@ -77,8 +77,8 @@ export interface SharedTest {
 /** Tests that a macOS job names and `unit-tests` runs as well, before the merge. */
 export const ALSO_ON_LINUX: Readonly<Record<string, SharedTest>> = {
   'packages/cli/test/first-screen-bake.test.ts': {
-    reason: 'one test starts the Hermes host, which does not build on Linux',
-    notOnLinux: 'the test that starts the Hermes host is skipped',
+    reason: 'its last tests start the Hermes host, which does not build on Linux',
+    notOnLinux: 'the tests that start the Hermes host are skipped',
   },
   'packages/cli/test/lazy-chunks.test.ts': {
     reason: 'its tests start the built bundles in the Hermes host, which does not build on Linux',

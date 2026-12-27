@@ -102,6 +102,9 @@ public:
   explicit Call(bake_jsi_runtime *rt) : rt_(rt && rt->bridge && rt->gate.enter() ? rt : nullptr) {
     // Outside a call the page is simply gone: nobody waits for an answer.
     if (!rt_ && rt && rt->gate.inCall()) refused(rt);
+#ifdef BAKE_JSI_CHECKS
+    if (rt_) bake_jsi_core_check_entry(rt_->doc);
+#endif
   }
   ~Call() {
     if (rt_ && rt_->gate.leave()) freeRuntime(rt_);

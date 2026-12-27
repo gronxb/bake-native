@@ -24,7 +24,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     XCTAssertEqual(MemoryLayout<BakeTextMeasureReq>.stride, 56)
     XCTAssertEqual(MemoryLayout<BakeHttpReq>.stride, 80)
     XCTAssertEqual(MemoryLayout<BakeModuleCall>.stride, 56)
-    XCTAssertEqual(MemoryLayout<BakeCHostVTable>.stride, 224)
+    XCTAssertEqual(MemoryLayout<BakeCHostVTable>.stride, 232)
     XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.apply_paint), 208)
     XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.set_text_insets), 216)
     XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.request_frame), 184)

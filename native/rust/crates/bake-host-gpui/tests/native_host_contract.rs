@@ -10,6 +10,7 @@ use bake_core::{
 };
 use bake_host_gpui::scene::retained::build_scene;
 use bake_host::{Frame, HostNodeKind, ListConfig, NativeHostConfig};
+use bake_host_gpui::host::BakeDesktopHost;
 use bake_host_gpui::native_host::{GpuiNativeHost, GpuiRetainedView, GpuiViewId};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -396,4 +397,20 @@ fn fractional_layout_is_reported_while_retained_paint_stays_pixel_aligned() {
         assert_ne!(rect[0].as_f64().unwrap() as f32, paint.x);
         assert_eq!(rect, &serde_json::json!([162.609375, 61, 64.796875, 34]));
     }
+}
+
+/// A page that scrolls asks for a frame in each step.
+#[test]
+fn asking_for_a_frame_allocates_nothing() {
+    let mut host = BakeDesktopHost::new(400., 600., 1.);
+    let mut step = || {
+        // SAFETY: Nothing moves the document, and no JavaScript runs.
+        unsafe { host.document_mut() }.host.request_frame();
+        assert_eq!(host.flush_rafs(), 1);
+    };
+    step();
+    step();
+    let before = ALLOCATIONS.get();
+    (0..10).for_each(|_| step());
+    assert_eq!(ALLOCATIONS.get() - before, 0);
 }

@@ -66,8 +66,20 @@ export async function pickPhoto() {
 }
 ```
 
+From the next release, an iOS app that only picks files sets [`camera: false`](/docs/reference/config-platforms#check-the-prompt), because the module can also [take photos](#permissions).
+
 Select a photo to get a temporary file with a local `uri`. Cancel the picker to get `null`.
 This also handles Android `content://` URIs before upload.
+
+The `uri` of a file on Windows differs between two versions. `bake-modules.json` shows yours:
+
+| | Version 1.1.2 | Version 1.1.3 |
+| --- | --- | --- |
+| How to get it | `bake add` with BakeNative 0.13 | Needs BakeNative 0.14.0, which is not out yet |
+| `my photo.png` | Not encoded: `my photo.png` | Encoded: `my%20photo.png` |
+| A network path, such as `\\nas\photos\a.png` | Starts with `file:` | Is that path. Check for `file:` before you parse it as a URL |
+
+Upgrade `activity-result` and `file-system` [together](#file-system).
 
 | Task | ActivityResult method |
 | --- | --- |
@@ -152,6 +164,44 @@ export async function saveNote(body: string) {
 Call `saveNote('Hello')` from an event handler. The result should be `Hello`.
 On the web, files live in memory for the current page.
 
+The module works with files in the app's folders and at any path that the app may open. Pass a picked `uri` to `toTempFile` first, as in [Pick a photo or document](#activity-result):
+
+- iOS and Android limit which paths these are.
+- On Windows, and on macOS without a sandbox, a call can read, write and delete every file that the user can. Check a path that comes from outside your app.
+
+The rules for names in a `file://` URI differ between the two versions of this module. `bake-modules.json` shows yours:
+
+| | Version 1 | Version 2.1.0 |
+| --- | --- | --- |
+| How to get it | `bake add` with BakeNative 0.13 | Needs BakeNative 0.14.0, which is not out yet |
+| Names | Only English letters, digits, `.`, `_` and `-`. Windows and the web do not decode a URI | Any name. Encode it with `encodeURIComponent` |
+| A raw `#` or `?` | Can name another file | Fails with `E_ARGUMENT`: write `%23` or `%3F` |
+| Windows: a file with a network path, such as `\\nas\files\a.txt` | Its `uri` starts with `file:` | Its `uri` is that path. Check for `file:` before you parse it as a URL. To add a name, add `\` and the name, not encoded |
+| Windows: a name in the list below | Not refused. Never use one | A `file://` URI with it fails with `E_ARGUMENT`. The `uri` of such a file is its plain path |
+
+Upgrade `file-system`, `activity-result` and `audio` together: `npx bake module upgrade` without a name does that. On Windows, an old one may not find a file such as `my photo.png` that a new one returns.
+
+This example needs version 2.1.0:
+
+```ts title="src/reports.ts"
+import { FileSystem } from '../native/file-system/FileSystem.native';
+
+export async function readReports() {
+  const folder = FileSystem.documentDirectory + 'com.example.reports/';
+  await FileSystem.writeAsString(folder + encodeURIComponent('Report #4.txt'), 'Done');
+  const names = await FileSystem.readDirectory(folder); // ['Report #4.txt'], not encoded
+  return Promise.all(names.map((name) => FileSystem.readAsString(folder + encodeURIComponent(name))));
+}
+```
+
+The result is `['Done']`.
+
+Windows reads these names as another file. Pass the path of such a file to no call: `delete` can remove `a` instead of `a.`.
+
+- a dot or a space at the end: `a.` means `a`
+- a colon: `a:b` means a part of `a`
+- a device, with or without an ending: `CON`, `PRN`, `AUX`, `NUL`, `CONIN$`, `CONOUT$`, `COM1` to `COM9` and `LPT1` to `LPT9`
+
 From version 2.0.0 of this module, each app has its own folders on a desktop. The constants hold them as `file://` URIs:
 
 | | macOS | Windows |
@@ -163,7 +213,7 @@ From version 2.0.0 of this module, each app has its own folders on a desktop. Th
 - `<id>` is `app.mac.appId` or `app.windows.appId` if you set one, otherwise `app.appId`. See the [desktop settings](/docs/reference/config-desktop#macos-and-windows).
 - Without an id, `bake dev` makes one from the name in `package.json`: `@acme/my-app` becomes `com.bakenative.app.myapp`. Projects that get the same id share their folders. `bake package desktop` stops with an error until you set an id.
 - A sandboxed macOS app uses the folders of its container.
-- Version 1 used `~/Documents/`, `~/Library/Caches/` and `$TMPDIR/` on macOS, and one folder for all apps on Windows. `bake module upgrade file-system` prints the old paths and moves no files.
+- Version 1 used `~/Documents/`, `~/Library/Caches/` and `$TMPDIR/` on macOS, and the same three folders for all apps on Windows. `bake module upgrade file-system` prints the old paths and moves no files.
 
 | Task | FileSystem API |
 | --- | --- |
@@ -190,12 +240,12 @@ import { FileSystem } from '../native/file-system/FileSystem.native';
 export async function clearCache() {
   const directory = FileSystem.cacheDirectory; // ends with "/"
   for (const name of await FileSystem.readDirectory(directory)) {
-    await FileSystem.delete(directory + name);
+    await FileSystem.delete(directory + encodeURIComponent(name));
   }
 }
 ```
 
-This works for names of English letters, digits, `.`, `_` and `-`. Other characters, such as a space, `#`, `?` or `%`, can make the call fail or point to a different file. Keep such files in a folder of their own, and delete that folder: `delete(directory + 'com.example.images')`.
+On Windows, `clearCache` stops with an error at a name from the list above. If the folder has a network path, it also stops at a name that needs encoding, such as `my photo.png`.
 
 ## Refresh when the app returns [#lifecycle]
 
