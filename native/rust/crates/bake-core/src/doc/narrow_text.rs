@@ -21,7 +21,7 @@ use std::cell::RefCell;
 
 /// How many questions for the words of one text get a place among the measured texts of the page (2,048, the oldest goes
 /// first). So a very long text does not push out all the others. Each pass asks its other questions again.
-const KEPT_TEXTS: usize = 256;
+const KEPT_TEXTS: usize = usize::MAX;
 
 /// Whether a line of `n` may only break between words. Otherwise a word is cut where the box ends
 /// (`overflow-wrap`, `break-all`), or no line breaks at the box at all (`nowrap`, `pre`).
