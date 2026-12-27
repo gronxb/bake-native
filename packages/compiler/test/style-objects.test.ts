@@ -329,6 +329,11 @@ App();`;
     assert.deepEqual(check("{ filter: 'blur(3px)' }").css, ['x { filter: blur(3px) }']);
   });
 
+  test('a container property is one error: the linter does not get it', () => {
+    const { issues, css } = check("{ width: 40, containerType: 'inline-size' }");
+    assert.deepEqual([issues, css], [[['inline-style-property', "containerType: 'inline-size'"]], ['x { width: 40px }']]);
+  });
+
   test('a style the component gets from elsewhere is left to it', () => {
     for (const style of ['props.style', 'size', 'read()', "'width: 1px'", 'undefined'])
       assert.deepEqual(check(style), { issues: [], css: [], notes: [] }, style);

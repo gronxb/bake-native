@@ -247,7 +247,9 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
                 updateVisibility("hidden")
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
+            override fun onActivityDestroyed(activity: Activity) {
+                if (activity === act) modalState.stopStripWatch()
+            }
         }
         devState.activityLifecycleCallbacks = cb
         devState.registeredLifecycleApp = app

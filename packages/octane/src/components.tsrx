@@ -10,7 +10,8 @@ import {
   hasNoRole,
   spinWebElement,
   startLongPress,
-  pressIsTaken,
+  beginsPress,
+  holdWebPress,
   refreshProps,
   submitOnKey,
   viewRefCallback,
@@ -70,7 +71,16 @@ export function Pressable(props) @{
     longPressRef.current?.();
     longPressRef.current = null;
   };
-  useEffect(() => cancelLongPress, []);
+  // Web: drops the press this button follows, and what to call at its end.
+  const dropRef = WEB ? useRef(null) : null;
+  const pressOutRef = WEB ? useRef(null) : null;
+  useEffect(() => () => {
+    cancelLongPress();
+    dropRef?.current?.();
+  }, []);
+  if (WEB) useLayoutEffect(() => {
+    pressOutRef.current = props.onPressOut;
+  });
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   const isDisabled = disabled === true;
@@ -123,28 +133,28 @@ export function Pressable(props) @{
     end();
     props.onPressOut?.(e);
   };
+  // Web: only these need the end of a press. `onPressOut` may come while pressed, so `onPressIn` is enough.
+  const needsEnd =
+    'onPressIn' in props ||
+    'onPressOut' in props ||
+    typeof props.onLongPress === 'function' ||
+    typeof props.style === 'function' ||
+    typeof props.children === 'function';
   const handlers = WEB
     ? {
         ...host,
         onClick,
         onPointerDown: (e) => {
-          const own = !pressIsTaken(e);
-          if (own) begin(e);
+          const own = !isDisabled && beginsPress(e);
+          if (own && needsEnd) {
+            begin(e);
+            dropRef.current = holdWebPress(e, (event) => {
+              end();
+              pressOutRef.current?.(event);
+            });
+          }
           host.onPointerDown?.(e);
-          if (own && !isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
-        },
-        onPointerUp: (e) => {
-          end();
-          host.onPointerUp?.(e);
-          if (!isDisabled && typeof props.onPressOut === 'function' && !pressIsTaken(e)) props.onPressOut(e);
-        },
-        onPointerCancel: (e) => {
-          end();
-          host.onPointerCancel?.(e);
-        },
-        onPointerLeave: (e) => {
-          end();
-          host.onPointerLeave?.(e);
+          if (own && typeof props.onPressIn === 'function') props.onPressIn(e);
         },
       }
     : {

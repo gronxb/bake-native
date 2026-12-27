@@ -60,6 +60,7 @@ export {
   annotateVendorFindings,
   apiEventListenerIssues,
   builtinViewIssues,
+  customViewUses,
   checkElement,
   checkImageSourceSyntax,
   checkSafeAreaEdgesSyntax,

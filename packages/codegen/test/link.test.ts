@@ -18,7 +18,6 @@ import {
   greenfieldMacFiles,
   greenfieldModuleFiles,
   greenfieldWindowsFiles,
-  moduleUnits,
   parseModuleSpec,
   registrationFiles,
   resolvePermissions,
@@ -82,10 +81,7 @@ describe('native linking and greenfield generation', () => {
     );
   });
 
-  test('moduleUnits and registrationFiles generate Apple, Android, and Windows outputs', () => {
-    assert.equal(moduleUnits('ios', ['Clipboard'])[0]!.name, 'Clipboard');
-    assert.throws(() => moduleUnits('ios', ['NonExistent']), /is not a first-party module/);
-
+  test('registrationFiles generate Apple, Android, and Windows outputs', () => {
     const perms = resolvePermissions({ shared: { camera: 'Scan QR codes' }, targets: ['ios', 'android'] });
     const specs = new Map([['Demo', DEMO_SPEC]]);
     const app = [
@@ -104,15 +100,15 @@ describe('native linking and greenfield generation', () => {
       },
     ];
 
-    const ios = registrationFiles('ios', [], { bakenative: '../..', app, specs, permissions: perms });
+    const ios = registrationFiles('ios', { bakenative: '../..', app, specs, permissions: perms });
     assert.ok(ios.some((f) => f.path === 'Package.swift'));
     assert.ok(ios.some((f) => f.path === 'Info.plist.fragment' && f.text.includes('NSCameraUsageDescription')));
 
-    const android = registrationFiles('android', [], { app, specs, permissions: perms, minSdk: 30 });
+    const android = registrationFiles('android', { app, specs, permissions: perms, minSdk: 30 });
     assert.ok(android.some((f) => f.path === 'build.gradle.kts' && f.text.includes('minSdk = 30')));
     assert.ok(android.some((f) => f.path === 'src/main/AndroidManifest.xml' && f.text.includes('CAMERA')));
 
-    const win = registrationFiles('windows', [], { bakenative: '../..', app, specs, desktopHost: true });
+    const win = registrationFiles('windows', { bakenative: '../..', app, specs, desktopHost: true });
     assert.ok(win.some((f) => f.path === 'Cargo.toml'));
     assert.ok(win.some((f) => f.path === 'gpui/modules.rs'));
     assert.ok(win.some((f) => f.path === 'gpui/registry.rs'));

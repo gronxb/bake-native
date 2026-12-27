@@ -104,7 +104,7 @@ export function checkReactStyle(
       }
     }
     if (!inSvg) {
-      const css = styleCss(val, reading);
+      const css = styleCss(val, reading, component !== null || native);
       if (css) styles.push({ ...loc(file, source, val.start), css });
     }
     if (component === null) {
@@ -128,7 +128,7 @@ export function checkComponentStyle(ctx: ReactStyleCheckContext, node: any): voi
     if (val?.type !== 'ObjectExpression') continue;
     // The object itself, and each one it spreads by name.
     for (const part of [val, ...referencedStyles(val, reading.resolve, scope.sides)]) {
-      const css = styleCss(part, reading);
+      const css = styleCss(part, reading, true);
       if (css) styles.push({ ...loc(file, source, part.start), css, component: true });
     }
     for (const err of inlineStyleIssues(val, reading)) {

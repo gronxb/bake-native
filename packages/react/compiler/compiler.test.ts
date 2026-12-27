@@ -1090,6 +1090,11 @@ export default () => <><Card style={{ cornerRadius: 4, width: 1 }} /><Card look=
     assert.deepEqual([errors, css], [[], ['x { --soft: blur(3px); filter: var(--soft) }']]);
   });
 
+  test('a container property is one error: the linter does not get it', async () => {
+    const { errors, css } = await check("<Card style={{ width: 40, containerType: 'inline-size' }} />");
+    assert.deepEqual([errors, css], [[['inline-style-property', 'containerType']], ['x { width: 40px }']]);
+  });
+
   test('an object that a style spreads by name is checked, on a component and on an element', async () => {
     const soft = "{ filter: 'blur(3px)', userSelect: 'none' }";
     for (const use of [
