@@ -33,7 +33,7 @@ export const runtimeGlobals: string[] = /* @__PURE__ */ (() => [
 ])();
 
 /** The globals of a program that a bundle includes on demand. */
-function usageCollector(programs: any[], canvas: boolean) {
+function usageCollector(programs: any[], canvas: boolean, fileNames?: readonly string[]) {
   const bundles = new Set<string>();
   const names = new Set<string>();
   const reads: MemberRead[] = [];
@@ -41,7 +41,7 @@ function usageCollector(programs: any[], canvas: boolean) {
     reads,
     /** Adds the reads from the global object. Where it leaves the bundle's sight, every group counts. */
     finish(): void {
-      const flow = new GlobalObjectFlow(programs, bundleByGlobal.keys(), canvas);
+      const flow = new GlobalObjectFlow(programs, bundleByGlobal.keys(), canvas, fileNames);
       const leaks = flow.leaks();
       for (const { name, object } of reads) if (flow.countsReadOf(object)) this.add(name);
       for (const name of leaks.names) this.add(name);
@@ -79,8 +79,8 @@ export function globalUsage(programs: any[], canvas = false) {
  * `viewRef`, `visibility`, `customProperties`, and `globalUsage` in one `freeReferences`
  * + one `walkAst` per chunk instead of six separate full-bundle AST traversals.
  */
-export function scanBundleCapabilities(programs: any[], canvas = false) {
-  const collector = usageCollector(programs, canvas);
+export function scanBundleCapabilities(programs: any[], canvas = false, fileNames?: readonly string[]) {
+  const collector = usageCollector(programs, canvas, fileNames);
   const { usage, wanted, add, reads } = collector;
   let elementApi = false;
   let viewRef = false;

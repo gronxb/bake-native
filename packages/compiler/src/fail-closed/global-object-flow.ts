@@ -13,6 +13,7 @@
 //   what is behind it: `this.globalThis.fetch`, `this.Function('return fetch')`.
 // `setTimeout('text')` needs no `Escape`: the native timers run no text, and the lint refuses it, also in packages.
 import { FUNCTION_TYPES, lit, walkAst } from './ast-utils.ts';
+import { ChunkLinks } from './chunk-links.ts';
 import { staticPropName, unwrapExpr } from './guards.ts';
 import {
   calledDirectly,
@@ -136,14 +137,19 @@ export class GlobalObjectFlow {
   /** Functions of `Object` and `Reflect` that the bundle writes. */
   private readonly patched = new Set<string | undefined>();
   private readonly answers = new Map<any, boolean>();
+  private readonly links: ChunkLinks;
   private readonly canvas: boolean;
   private readonly wanted: readonly string[];
 
-  /** `wanted`: the names that matter. `canvas`: whether `self` is the global object too. */
-  constructor(programs: any[], wanted: Iterable<string>, canvas = false) {
+  /**
+   * `wanted`: the names that matter. `canvas`: whether `self` is the global object too. `fileNames`: the file of each
+   * program, to follow a call into another chunk.
+   */
+  constructor(programs: any[], wanted: Iterable<string>, canvas = false, fileNames: readonly string[] = []) {
     this.canvas = canvas;
     this.wanted = [...wanted, 'globalThis', 'self', 'window', 'global', 'Function', 'eval'];
     for (const program of programs) this.programs.push(this.read(program));
+    this.links = new ChunkLinks(programs, fileNames, (id) => !this.binding(id));
     this.handToParameters();
   }
 
@@ -360,7 +366,16 @@ export class GlobalObjectFlow {
       !this.binding(from) &&
       !this.patched.has(undefined) &&
       !this.patched.has(method);
+    const exported = method === undefined ? undefined : this.links.valuesOf(this.onlyValue(from), method);
+    const functions = exported?.map((value) => this.functionsOf(value));
+    if (functions) return { found: functions.flatMap((f) => f.found), all: functions.every((f) => f.all), args };
     return { found: [], all: false, args, builtin: builtin ? method : undefined };
+  }
+
+  /** What a name always holds: `require("./x.js")` in `const x = require("./x.js")`. */
+  private onlyValue(n: any): any {
+    const binding = n?.type === 'Identifier' ? this.binding(n) : undefined;
+    return binding && !binding.unknown && binding.values.size === 1 ? unwrapExpr([...binding.values][0]) : n;
   }
 
   /** The global object as `this` of `object.method()`, where the bundle has a method of this name that reads it. */
