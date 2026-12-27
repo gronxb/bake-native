@@ -5,7 +5,7 @@ import UIKit
 /// enough, and the app's `refreshing` when it ends. UIKit adds the control to the scroller's subviews, and it is not one
 /// of the core's children.
 @MainActor
-final class BakeRefreshControl: UIRefreshControl, BakeDecorationView {
+final class BakeRefreshControl: UIRefreshControl {
   /// The scroller has an `onRefresh`.
   var hears = false
   /// What the app said last.
