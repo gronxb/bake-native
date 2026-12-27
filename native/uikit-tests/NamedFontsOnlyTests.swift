@@ -146,6 +146,40 @@ final class NamedFontsOnlyTests: XCTestCase {
     }
   }
 
+  /// `system-ui` names the system's font, whatever the app's default font is. On Android it does the same.
+  func testTheSystemsFontIsNotTheDefaultOne() {
+    let system = names(NSAttributedString(string: "AV", attributes: [.font: UIFont.systemFont(ofSize: 16)]))
+    XCTAssertNotEqual(system, [Self.systemFamily], "SETUP: one look")
+    for list in ["system-ui", "sans-serif", "-apple-system", "system-ui, sans-serif", "No Such Font, system-ui", "system-ui, \(Self.systemFamily)"] {
+      XCTAssertEqual(drawn("AV", list, default: nil), system, "\(list), no default font")
+      XCTAssertEqual(drawn("AV", list, default: Self.systemFamily), system, list)
+    }
+    XCTAssertEqual(drawn("AV", "\(Self.systemFamily), system-ui", default: Self.systemFamily), [Self.systemFamily], "named first")
+    XCTAssertEqual(drawn("AV", "No Such Font", default: Self.systemFamily), [Self.systemFamily], "no font of the list")
+    for list in ["system-ui", "system-ui, sans-serif", "No Such Font"] {
+      XCTAssertFalse(fonts().hasCustomMatch(familiesCSV: list, defaultFamily: nil, text: "AV"), "\(list): nothing is looked at")
+    }
+  }
+
+  /// Bold, italic and digits of one width: the same font as a text has in an app without a default font.
+  func testTheSystemsFontKeepsItsStyleBesideADefaultOne() throws {
+    let digits = BakeFontVariantNumeric.supportedMask
+    for (weight, italic, numeric) in [(400, false, 0), (700, false, 0), (400, true, 0), (400, false, digits)] as [(UInt16, Bool, UInt8)] {
+      BakeFontRegistry.setDefaultFamily(nil)
+      let want = bakeFont(size: 16, weight: weight, italic: italic, fontVariantNumeric: numeric)
+      BakeFontRegistry.setDefaultFamily(Self.systemFamily)
+      let built = try XCTUnwrap(fonts().firstAvailableFont(
+        familiesCSV: "system-ui", size: 16, weight: weight, italic: italic, synthesis: bakeFontSynthesisAll,
+        fallbackFont: bakeFont(size: 16, weight: weight, italic: italic, fontVariantNumeric: numeric) as CTFont,
+        fontVariantNumeric: numeric
+      ))
+      func look(_ font: UIFont) -> String {
+        "\(font.fontName) \(font.pointSize) \(NSAttributedString(string: "AV 1.17", attributes: [.font: font]).size().width)"
+      }
+      XCTAssertEqual(look(built.font as UIFont), look(want), "\(weight) \(italic) \(numeric)")
+    }
+  }
+
   /// A font that the app registered counts after the system's font, too.
   func testARegisteredFontNamedAfterTheSystemsFontIsUsed() {
     XCTAssertTrue(
