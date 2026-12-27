@@ -59,8 +59,14 @@ export function isNodeBuiltin(specifier: string): boolean {
   return NODE_BUILTINS.has(base);
 }
 
-/** Fail-closed finding for importing a Node.js built-in module into a native bundle. */
-export function nodeBuiltinIssue(specifier: string): { id: string; subject: string; message: string } {
+/**
+ * Fail-closed finding for importing a Node.js built-in module into a native bundle. `browser` is the
+ * package that imports it and its file for browsers, which the app can choose with an alias.
+ */
+export function nodeBuiltinIssue(
+  specifier: string,
+  browser?: { name: string; file: string },
+): { id: string; subject: string; message: string } {
   const base = specifier.replace(/^node:/, '').split('/', 1)[0];
   const insteadByBuiltin: Record<string, string> = {
     crypto: 'Web Crypto (`crypto.getRandomValues`, `crypto.randomUUID`), or a native module',
@@ -75,13 +81,17 @@ export function nodeBuiltinIssue(specifier: string): { id: string; subject: stri
     os: '`Platform` from `@bake-native/core` or a native module',
     process: '`import.meta.env`',
   };
+  const instead =
+    insteadByBuiltin[base] ?? "a Web/Hermes API, a native module, or branch on `import.meta.env.BAKE_TARGET === 'web'`";
   return issue(
     'node-builtin-import',
     specifier,
     `importing Node.js built-in \`${specifier}\``,
     null,
     'native targets run in Hermes with no Node.js standard library',
-    insteadByBuiltin[base] ?? "a Web/Hermes API, a native module, or branch on `import.meta.env.BAKE_TARGET === 'web'`",
+    browser
+      ? `${instead}. Or, if \`${browser.file}\`, the file of \`${browser.name}\` for browsers, works without a DOM, choose it with \`vite.resolve.alias\` in bake.config.ts`
+      : instead,
   );
 }
 
