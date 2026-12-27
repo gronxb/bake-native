@@ -400,7 +400,7 @@ export function App() @{
     );
     assert.deepEqual(refused, []);
     const code = readFileSync(join((await built).dir, 'app.js'), 'utf8');
-    const browser = /[\w./~@+-]*\/octane\/(?:dist\/(?:node\/)?(?:runtime|dom[\w-]*)|src\/web-flush)\.js/g;
+    const browser = /[\w./~@+-]*\/octane\/(?:dist\/(?:node\/)?(?:runtime|dom[\w-]*)|src\/web-flush\.js)[\w./-]*/g;
     assert.deepEqual([...new Set(code.match(browser))], []);
   },
 );

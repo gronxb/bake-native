@@ -2,7 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { Dimensions, Keyboard } from '@bake-native/core';
 import { attachWebRefresh, browserFrame, checkWebPressableDisplay } from '@bake-native/core/host';
 import { createRootHook } from './root-context.js';
-import { flushSync } from './web-flush.js';
+import { flushSync } from '#web-flush';
 
 export const useAlert = createRootHook(createContext, useContext, 'alert');
 export const useAppState = createRootHook(createContext, useContext, 'appState');
