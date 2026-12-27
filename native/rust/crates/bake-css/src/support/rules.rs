@@ -125,12 +125,12 @@ rules! {
     "css-forgiving-selector" => ":is() / :where() with an entry the engine cannot parse",
         "the unparsable entry would be dropped silently", "remove or fix the entry";
     "css-container" => "@container, container, container-type and container-name",
-        "a native style does not follow the size of a box around the element",
+        "container queries are not part of the CSS that native targets support",
         "@media for the size of the window, or onLayout for the size of a box";
-    "css-page-effect" => "opacity below 1, transforms, backdrop-filter, clip-path, transitions and animations on html, body, :root and #root",
+    "css-page-effect" => "opacity below 1, transforms, backdrop-filter, clip-path, transitions and animations on html, body, :root and #root (none and a duration of 0s are allowed)",
         "the page is not a view, so nothing can fade, move, clip or animate it",
         "the declaration on a View in #root that holds the page, or @supports not (-bake-native: true)";
-    "css-page-overflow" => "overflow other than visible on #root",
+    "css-page-overflow" => "overflow other than visible on #root (html and body may set overflow)",
         "the page scrolls as a whole, and #root neither clips nor scrolls",
         "a View in #root with this overflow, or overflow: hidden on html or body for a page that does not scroll";
     "css-appearance" => "appearance values other than none / auto / button", "they would be approximated by auto", "appearance: none or auto";

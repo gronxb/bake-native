@@ -349,7 +349,7 @@ pub const KEYWORD_CORPUS: &[&str] = &[
     "square", "decimal", "decimal-leading-zero", "lower-roman", "upper-roman", "lower-greek", "lower-alpha", "lower-latin",
     "upper-alpha", "upper-latin", "armenian", "georgian", "disclosure-open", "disclosure-closed", "hebrew", "cjk-ideographic",
     "hiragana", "katakana", "hiragana-iroha", "katakana-iroha", "default", "pointer", "text", "move", "grab", "grabbing", "not-allowed",
-    "crosshair", "col-resize", "row-resize", "ew-resize", "ns-resize", "copy", "alias", "context-menu", "wait", "help", "button", "textfield", "menulist", "menulist-button", "checkbox", "radio", "searchfield", "fixed", "inline-size", "size",
+    "crosshair", "col-resize", "row-resize", "ew-resize", "ns-resize", "copy", "alias", "context-menu", "wait", "help", "button", "textfield", "menulist", "menulist-button", "checkbox", "radio", "searchfield", "inline-size", "size",
     "textarea", "push-button", "square-button", "listbox", "meter", "progress-bar", "slider-horizontal", "light", "dark",
     "light dark", "only light", "antialiased", "subpixel-antialiased", "currentcolor", "transparent", "context-fill", "context-stroke", "min-content", "max-content",
     "fit-content", "-webkit-fill-available", "content", "span 2", "span name", "name", "1", "0", "-1", "2", "thin", "medium",

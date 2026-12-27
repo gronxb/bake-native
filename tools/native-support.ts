@@ -223,8 +223,8 @@ export function supportMarkdown(css) {
     'In development, an `Image` with such an SVG gives one console warning per source. ' +
       'On the web, inline SVG text that the build did not report does too. A release build does not check images.',
     '',
-    'After the image has loaded, development downloads a network SVG again to read it, ' +
-      'also when the address shows no type, as in `https://example.com/avatar`. ' +
+    'Development downloads a loaded network SVG again to read it. ' +
+      'It does this for any image whose address shows no type, such as `https://example.com/avatar`. ' +
       'Known cases without a warning:',
     '',
     table(
@@ -417,7 +417,11 @@ export function supportMarkdown(css) {
         ['Scrolling', 'scrollLeft, scrollTop, scrollWidth, scrollHeight'],
         ['Focus', 'focus(), blur(), contains(), document.activeElement'],
         ['addEventListener / removeEventListener (capture, once)', s.element.events.map(code).join(', ')],
-        ['getComputedStyle(element)', [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ')],
+        [
+          'getComputedStyle(element)',
+          [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ') +
+            '. A property the build refuses reads as its initial value',
+        ],
       ],
     ),
     '',
