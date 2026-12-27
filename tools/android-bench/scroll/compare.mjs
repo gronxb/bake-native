@@ -3,6 +3,35 @@ export const rows = ['bind', 'measure', 'draw', 'frame', 'main thread', 'sticky 
 const deciding = ['frame', 'main thread'];
 const unknown = 'cannot answer';
 
+// Minimum total calls per launch, in text / matrix / opacity order. Sticky controls are exact.
+const minima = {
+  bind: [0, 150, 0],
+  measure: [1, 0, 0],
+  draw: [150, 0, 0],
+  frame: [150, 150, 1],
+  'main thread': [150, 150, 1],
+  'sticky slanted': [0, 10250, 0],
+  'sticky ordinary': [0, 0, 0],
+};
+
+/** Freeze eligibility over every launch, including marked pairs, before looking at times. */
+export function coverage(block) {
+  const { all } = subsets(block);
+  return Object.fromEntries(rows.map((key) => {
+    const minimum = minima[key];
+    const perSide = ['base', 'other'].map((side) => minimum.map((limit, index) => {
+      const values = all.map((pair) => pair[side].hits[key][index]);
+      if (values.some((n) => !Number.isSafeInteger(n) || n < 0)) throw new Error('bad counters: ' + key);
+      if (key.startsWith('sticky ') && values.some((n) => n !== limit)) throw new Error('wrong sticky path');
+      return Math.min(...values);
+    }));
+    const covered = key !== 'sticky ordinary' && perSide.every((counts) => counts.every((n, i) => n >= minimum[i]));
+    return [key, { minimum, perSide, covered }];
+  }));
+}
+
+export const decidingCovered = (counts) => deciding.every((key) => counts[key].covered);
+
 export function bounds(values) {
   const n = values.length;
   if (n < 34 || n > 40 || !values.every(Number.isFinite)) throw new Error('invalid interval input');
@@ -32,23 +61,24 @@ function subsets(block) {
 
 function row(pairs, key) {
   if (pairs.length < 34) return { decision: unknown, reason: 'more than 15% marked', n: pairs.length };
-  const counts = ['base', 'other'].map((side) => Math.min(...pairs.map((p) => p[side].ran[key])));
   const interval = bounds(pairs.map(({ base, other }) => {
     if (!(base[key] > 0 && other[key] > 0)) throw new Error('missing work time for ' + key);
     return 100 * (other[key] - base[key]) / base[key];
   }));
-  return { ...interval, counts, decision: counts.every((c) => c > 0) ? classify(interval) : 'not covered' };
+  return { ...interval, decision: classify(interval) };
 }
 
 export function controlPasses(block) {
+  if (!decidingCovered(coverage(block))) return false;
   return Object.values(subsets(block)).every((pairs) => deciding.every((key) => {
     const result = row(pairs, key);
-    return result.decision !== 'not covered' && steady(result);
+    return steady(result);
   }));
 }
 
 export function plantCalibration(block) {
   const chargeUs = 2000;
+  if (!decidingCovered(coverage(block))) return { chargeUs, passes: false, reason: 'not covered' };
   const { all, unmarked } = subsets(block);
   function evaluate(pairs) {
     if (pairs.length < 34) return { n: pairs.length, passes: false };
@@ -64,19 +94,19 @@ export function plantCalibration(block) {
 }
 
 export function assessment(control, change) {
+  const aa = coverage(control), ab = coverage(change);
   const c = subsets(control), b = subsets(change);
   const results = {};
   for (const key of rows) {
     const evaluate = (which) => {
+      if (!aa[key].covered || !ab[key].covered) return { decision: 'not covered' };
       const baseline = row(c[which], key);
-      const result = row(b[which], key);
-      const decision = baseline.decision === 'not covered' ? 'not covered'
-        : !steady(baseline) ? unknown : result.decision;
-      return { ...result, control: baseline, decision };
+      if (!steady(baseline)) return { decision: unknown, control: baseline };
+      return { ...row(b[which], key), control: baseline };
     };
     const all = evaluate('all'), unmarked = evaluate('unmarked');
     const decision = all.decision === unmarked.decision ? all.decision : unknown;
-    results[key] = { all, unmarked, decision };
+    results[key] = { all, unmarked, decision, counts: { control: aa[key], change: ab[key] } };
   }
   const different = rows.some((key) => results[key].all.decision !== results[key].unmarked.decision);
   const disputed = deciding.some((key) => !['pass', 'over'].includes(results[key].decision));

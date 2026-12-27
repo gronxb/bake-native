@@ -1,9 +1,12 @@
 import { expect, test } from 'vitest';
-import { assessment, bounds, classify, controlPasses, plantCalibration, rows } from './compare.mjs';
+import { assessment, bounds, classify, controlPasses, coverage, plantCalibration, rows } from './compare.mjs';
 
 function block(delta: number, marks = 0) {
   const sample = (value: number) => ({
     ...Object.fromEntries(rows.map((name: string) => [name, value])),
+    hits: Object.fromEntries(rows.map((name: string) => [name,
+      name === 'sticky ordinary' ? [0, 0, 0] : name === 'sticky slanted' ? [0, 10250, 0] : [150, 150, 1],
+    ])),
     ran: Object.fromEntries(rows.map((name: string) => [name, name === 'sticky ordinary' ? 0 : 2])),
   });
   return Array.from({ length: 40 }, (_, i) => ({
@@ -32,11 +35,36 @@ test('controls reject drift, spread, missing coverage and an insensitive plant',
   const wide = [...block(-2).slice(0, 20), ...block(2).slice(20)];
   expect(controlPasses(wide)).toBe(false);
   const missing = block(0);
-  missing[0].base.ran.frame = 0;
+  missing[0].base.hits.frame = [0, 0, 0];
   expect(controlPasses(missing)).toBe(false);
   expect(plantCalibration(block(3)).passes).toBe(false);
   expect(plantCalibration(block(12)).passes).toBe(true);
   expect(plantCalibration(block(12, 7)).passes).toBe(false);
+});
+
+test('coverage comes from counters on both sides before reading any timings', () => {
+  for (const side of ['base', 'other'] as const) {
+    for (const [row, kind] of [['frame', 0], ['main thread', 1], ['frame', 2]] as const) {
+      const pairs = block(12, 1);
+      const data = pairs[0][side];
+      data.hits[row][kind]--;
+      Object.defineProperty(data, 'frame', { get: () => { throw new Error('premature time read'); } });
+      expect(coverage(pairs)[row].covered).toBe(false);
+      expect(controlPasses(pairs)).toBe(false);
+      expect(plantCalibration(pairs).passes).toBe(false);
+    }
+  }
+});
+
+test('a phase below its minimum has no verdict even if its only miss was marked', () => {
+  const pairs = block(2, 1);
+  pairs[0].other.hits.draw = [149, 1000, 1000];
+  Object.defineProperty(pairs[0].other, 'draw', { get: () => { throw new Error('uncovered draw'); } });
+  const result = assessment(block(0), pairs);
+  expect(result.rows.draw.decision).toBe('not covered');
+  expect(result.rows.draw.unmarked.decision).toBe('not covered');
+  expect(result.rows.draw.all).not.toHaveProperty('median');
+  expect(result.rows.frame.decision).toBe('pass');
 });
 
 function measuredPlant(frameUs: number[], marks = 0) {

@@ -28,16 +28,43 @@ class ScrollBench(private val activity: Activity) :
     private lateinit var page: ViewGroup
     private lateinit var ordinary: ViewGroup
     private lateinit var list: ViewGroup
-    private var lost = 0
+    private data class Loss(val previous: Long, val current: Long, val count: Int)
+    private val losses = mutableListOf<Loss>()
     private var frame = 0
     private var stepPx = 0
     private var fromPx = 0
     private var fromVsync = 0L
     private var fromCpu = 0L
 
-    /** Runs of the changed code in scrollBy, in measuring and layout, in drawing, and in the main thread's whole time. */
-    private val runs = LongArray(4)
-    private var seen = 0
+    private val token = requireNotNull(activity.intent.getStringExtra(ATTEMPT))
+    private fun note(line: String) { Log.i(TAG, "$token ${activity.packageName} $line") }
+
+    private class Hits {
+        var text = 0
+        var matrix = 0
+        var opacity = 0
+        val total get() = text + matrix + opacity
+        fun mark() {
+            text = BakeBenchCounts.text
+            matrix = BakeBenchCounts.matrix
+            opacity = BakeBenchCounts.opacity
+        }
+        fun addSince(previous: Hits) {
+            text += BakeBenchCounts.text - previous.text
+            matrix += BakeBenchCounts.matrix - previous.matrix
+            opacity += BakeBenchCounts.opacity - previous.opacity
+        }
+        fun clear() {
+            text = 0
+            matrix = 0
+            opacity = 0
+        }
+        override fun toString() = "text=$text matrix=$matrix opacity=$opacity"
+    }
+
+    // Preallocate the phase counters. No snapshots or log messages during the measured callbacks.
+    private val runs = Array(3) { Hits() }
+    private val seen = Hits()
     private val planted = activity.packageName.endsWith(".plant")
     private var plantedFrames = 0
     private var plantedCpu = 0L
@@ -49,12 +76,14 @@ class ScrollBench(private val activity: Activity) :
 
     fun start() {
         check(android.os.Build.VERSION.SDK_INT == 34) { "Use only on the assigned API 34 emulator" }
+        check(token.matches(Regex("[0-9a-f]{32}")))
+        note("BEGIN")
         activity.window.decorView.postDelayed({
             val scrolling = scrollable(activity.window.decorView)
             val inner = scrolling.lastOrNull { it is ScrollingView }
             // The document can scroll by its own margin. It holds the two pages, and is not one of them.
             val outer = scrolling.filter { it !is ScrollingView && scrollable(it).none { inside -> inside !== it && inside !is ScrollingView } }
-            if (inner == null || outer.size != 2) return@postDelayed Log.i(TAG, "FAILED not a list and two pages: $scrolling").let {}
+            if (inner == null || outer.size != 2) return@postDelayed note("FAILED not a list and two pages: $scrolling").let {}
             list = inner
             page = outer[0]
             ordinary = outer[1]
@@ -67,10 +96,8 @@ class ScrollBench(private val activity: Activity) :
 
     /** Gives the runs since the last call to [part], or only to the whole. */
     private fun count(part: Int) {
-        val now = BakeBenchCounts.run { text + matrix + opacity }
-        if (part < 3) runs[part] += (now - seen).toLong()
-        runs[3] += (now - seen).toLong()
-        seen = now
+        if (part < 3) runs[part].addSince(seen)
+        seen.mark()
     }
 
     /** Layout is done, and drawing begins. What comes first in the queue then runs right after the drawing. */
@@ -85,7 +112,7 @@ class ScrollBench(private val activity: Activity) :
         if (frame == WARM_UP) {
             fromVsync = vsync
             fromPx = offset()
-            runs.fill(0)
+            for (part in runs) part.clear()
             startText = BakeBenchCounts.text
             startMatrix = BakeBenchCounts.matrix
             startOpacity = BakeBenchCounts.opacity
@@ -118,8 +145,8 @@ class ScrollBench(private val activity: Activity) :
     override fun onFrameMetricsAvailable(window: Window, now: FrameMetrics, dropped: Int) {
         val row = LongArray(PARTS.size + 1) { i -> now.getMetric(if (i == 0) FrameMetrics.INTENDED_VSYNC_TIMESTAMP else PARTS[i - 1].second) }
         synchronized(metrics) {
+            if (dropped > 0) losses += Loss(metrics.lastOrNull()?.get(0) ?: -1, row[0], dropped)
             metrics += row
-            lost += dropped
         }
     }
 
@@ -127,35 +154,40 @@ class ScrollBench(private val activity: Activity) :
 
     private fun finish(toVsync: Long, cpuNs: Long, movedPx: Int) {
         activity.window.decorView.viewTreeObserver.removeOnPreDrawListener(this)
-        val counted = runs.copyOf()
+        val counted = IntArray(3) { runs[it].total }
+        for ((i, part) in PARTS.withIndex()) note("HITS ${part.first} ${runs[i]}")
         val text = BakeBenchCounts.text - startText
         val matrix = BakeBenchCounts.matrix - startMatrix
         val opacity = BakeBenchCounts.opacity - startOpacity
-        Log.i(TAG, "CALLS text=$text matrix=$matrix opacity=$opacity")
-        Log.i(TAG, "PLANT frames=$plantedFrames cpuNs=$plantedCpu")
+        note("CALLS text=$text matrix=$matrix opacity=$opacity")
+        note("PLANT frames=$plantedFrames cpuNs=$plantedCpu")
         // The last frames are reported after they were drawn.
         list.postDelayed({
             activity.window.removeOnFrameMetricsAvailableListener(this)
-            val (frames, dropped) = synchronized(metrics) {
-                metrics.filter { it[0] in fromVsync until toVsync } to lost
+            val (frames, gaps) = synchronized(metrics) {
+                metrics.filter { it[0] in fromVsync until toVsync } to losses.toList()
             }
-            Log.i(TAG, "SAMPLE frames=${frames.size} dropped=$dropped distance=$movedPx step=$stepPx cpuNs=$cpuNs")
+            val dropped = gaps.sumOf { it.count }
+            val outside = gaps.any { it.previous < fromVsync || it.current >= toVsync || it.current <= it.previous }
+            note("WINDOW from=$fromVsync until=$toVsync")
+            note("SAMPLE frames=${frames.size} dropped=$dropped distance=$movedPx step=$stepPx cpuNs=$cpuNs")
             when {
-                abs(movedPx - FRAMES * stepPx) > 2 * stepPx -> Log.i(TAG, "FAILED the list moved $movedPx px instead of ${FRAMES * stepPx}")
-                dropped > 0 || abs(frames.size - FRAMES) > 3 -> Log.i(TAG, "FAILED ${frames.size} frames instead of $FRAMES, $dropped lost")
+                outside -> note("FAILED loss outside or across sample boundaries")
+                abs(movedPx - FRAMES * stepPx) > 2 * stepPx -> note("FAILED the list moved $movedPx px instead of ${FRAMES * stepPx}")
+                dropped > 0 || abs(frames.size - FRAMES) > 3 -> note("FAILED ${frames.size} frames instead of $FRAMES, $dropped lost")
                 else -> {
-                    for ((i, part) in PARTS.withIndex()) Log.i(TAG, "BENCH ${part.first} = ${frames.sumOf { it[i + 1] } / 1e3 / frames.size}")
-                    Log.i(TAG, "BENCH frame = ${frames.sumOf { it.drop(1).sum() } / 1e3 / frames.size}")
-                    Log.i(TAG, "BENCH main thread = ${cpuNs / 1e3 / FRAMES}")
-                    for ((i, part) in PARTS.withIndex()) Log.i(TAG, "RAN ${part.first} = ${counted[i].toDouble() / FRAMES}")
-                    Log.i(TAG, "RAN frame = ${(counted[0] + counted[1] + counted[2]).toDouble() / FRAMES}")
-                    Log.i(TAG, "RAN main thread = ${counted[3].toDouble() / FRAMES}")
+                    for ((i, part) in PARTS.withIndex()) note("BENCH ${part.first} = ${frames.sumOf { it[i + 1] } / 1e3 / frames.size}")
+                    note("BENCH frame = ${frames.sumOf { it.drop(1).sum() } / 1e3 / frames.size}")
+                    note("BENCH main thread = ${cpuNs / 1e3 / FRAMES}")
+                    for ((i, part) in PARTS.withIndex()) note("RAN ${part.first} = ${counted[i].toDouble() / FRAMES}")
+                    note("RAN frame = ${(counted[0] + counted[1] + counted[2]).toDouble() / FRAMES}")
+                    note("RAN main thread = ${(text + matrix + opacity).toDouble() / FRAMES}")
                     if (timeSticky()) {
                         // Retain the individual work durations only after all timed work, including sticky.
                         for (chunk in frames.chunked(32)) {
-                            Log.i(TAG, "WORK " + chunk.joinToString(";") { it.joinToString(",") })
+                            note("WORK " + chunk.joinToString(";") { it.joinToString(",") })
                         }
-                        Log.i(TAG, "BENCH done")
+                        note("BENCH done")
                     }
                 }
             }
@@ -167,25 +199,45 @@ class ScrollBench(private val activity: Activity) :
     private fun timeSticky(): Boolean {
         val pages = listOf("sticky slanted" to page, "sticky ordinary" to ordinary)
         val times = List(pages.size) { LongArray(BLOCKS) }
-        val ran = LongArray(pages.size)
+        val ran = Array(pages.size) { Hits() }
+        val before = Hits()
         for (block in -1 until BLOCKS) for ((i, named) in pages.withIndex()) {
             val view = named.second
-            val before = BakeBenchCounts.run { text + matrix + opacity }
+            before.mark()
             val from = System.nanoTime()
             for (call in 0 until CALLS) view.scrollTo(0, if (call % 2 == 0) stepPx else stepPx / 2)
             val took = System.nanoTime() - from
             if (block < 0) continue
             times[i][block] = took
-            ran[i] += (BakeBenchCounts.run { text + matrix + opacity } - before).toLong()
+            ran[i].addSince(before)
         }
         for ((i, named) in pages.withIndex()) {
-            Log.i(TAG, "BENCH ${named.first} = ${times[i].sorted()[BLOCKS / 2] / 1e3 / CALLS}")
-            Log.i(TAG, "RAN ${named.first} = ${ran[i].toDouble() / BLOCKS / CALLS}")
+            note("BENCH ${named.first} = ${times[i].sorted()[BLOCKS / 2] / 1e3 / CALLS}")
+            note("HITS ${named.first} ${ran[i]}")
+            note("RAN ${named.first} = ${ran[i].total.toDouble() / BLOCKS / CALLS}")
         }
-        // The slanted header gets a matrix in every call, an ordinary one never. Else the names above are wrong.
-        val right = ran[0] == BLOCKS.toLong() * CALLS && ran[1] == 0L && pages.all { it.second.scrollY != 0 }
-        if (!right) Log.i(TAG, "FAILED the sticky headers got ${ran[0]} and ${ran[1]} matrices")
-        return right
+        // Repeat the alternating positions outside the timed loops and check each call.
+        // Two updates on one position must not stand in for a missing update on the next.
+        for ((i, named) in pages.withIndex()) {
+            val view = named.second
+            val want = if (i == 0) 1 else 0
+            val check = Hits()
+            for (call in 0 until CALLS) {
+                before.mark()
+                view.scrollTo(0, if (call % 2 == 0) stepPx else stepPx / 2)
+                check.clear()
+                check.addSince(before)
+                if (check.matrix != want || check.total != want || view.scrollY == 0) {
+                    note("FAILED ${named.first} call=$call $check y=${view.scrollY}")
+                    return false
+                }
+            }
+            if (ran[i].matrix != want * BLOCKS * CALLS || ran[i].total != ran[i].matrix) {
+                note("FAILED ${named.first} ${ran[i]}")
+                return false
+            }
+        }
+        return true
     }
 
     private fun scrollable(view: View): List<ViewGroup> {
@@ -195,6 +247,7 @@ class ScrollBench(private val activity: Activity) :
     }
 
     companion object {
+        const val ATTEMPT = "ScrollBenchAttempt"
         const val PAGE = "scroll-bench"
         private const val TAG = "ScrollBench"
         private const val WARM_UP = 180

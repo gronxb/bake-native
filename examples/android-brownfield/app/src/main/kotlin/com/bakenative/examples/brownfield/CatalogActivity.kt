@@ -490,6 +490,7 @@ class CatalogActivity : ComponentActivity() {
         moduleSlug?.takeIf { it.isNotBlank() }?.let { initialProps.put("module", it) }
         val initialPropsJson = initialProps.takeIf { it.length() > 0 }?.toString()
         val target = ExampleActivity.intent(this, row, initialPropsJson)
+        intent.getStringExtra(ScrollBench.ATTEMPT)?.let { target.putExtra(ScrollBench.ATTEMPT, it) }
         if (bundleRelDir != null) {
             target.putExtra(ExampleActivity.EXTRA_BUNDLE, bundleRelDir)
         }

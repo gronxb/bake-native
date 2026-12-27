@@ -7,6 +7,10 @@ plugins {
 val relayPush = providers.gradleProperty("codexRelayPush").orNull == "true"
 if (relayPush) apply(plugin = "com.google.gms.google-services")
 
+// Measurement APK provenance, independent of the shared JavaScript bundle's build.json.
+val scrollRevision = providers.exec { commandLine("git", "rev-parse", "HEAD") }.standardOutput.asText.get().trim()
+require(providers.exec { commandLine("git", "status", "--porcelain") }.standardOutput.asText.get().isBlank())
+
 // The home's tabs, one asset folder each (examples/brownfield-catalog.ts RENDERER,
 // tools/check-brownfield.ts): make.ts builds each tab's bundles into build/<folder>/ (<name>/,
 // examples.json, build.json), and they go into the APK's assets as <folder>/.
@@ -49,6 +53,7 @@ android {
         val arm = providers.environmentVariable("BAKE_BENCH_ID").get()
         require(arm in listOf("base", "control", "plant", "head"))
         applicationIdSuffix = ".$arm"
+        manifestPlaceholders["scrollRevision"] = scrollRevision
         minSdk = 28
         targetSdk = 36
         versionCode = 1

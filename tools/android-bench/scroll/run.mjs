@@ -1,11 +1,11 @@
 // Private, single-use measurement driver. The coordinator's wrapper owns the lease, lock and cleanup of Simlock.
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { setTimeout as sleep } from 'node:timers/promises';
-import { assessment, controlPasses, plantCalibration } from './compare.mjs';
-import { assignMarks, checkBaseline, checkWork, excess, MarkedRun, read, recordShort, ShortLaunch } from './sample.mjs';
+import { setImmediate as yieldToSignals, setTimeout as sleep } from 'node:timers/promises';
+import { assessment, controlPasses, coverage, decidingCovered, plantCalibration } from './compare.mjs';
+import { assignMarks, attemptLog, checkBaseline, checkWork, excess, MarkedRun, read, readCounters, recordShort, ShortLaunch } from './sample.mjs';
 
 process.umask(0o077);
 const env = process.env;
@@ -32,10 +32,16 @@ function command(bin, args, timeout = 30000, options = {}) {
 const adb = (...args) => command('adb', args);
 const shell = (...args) => adb('shell', ...args);
 const guard = () => {
-  if (cancelled || Date.now() >= deadline || readFileSync(env.BENCH_LOCK, 'utf8') !== env.BENCH_KEY) {
+  if (cancelled || existsSync(join(folder, 'CANCEL')) || Date.now() >= deadline ||
+      readFileSync(env.BENCH_LOCK, 'utf8') !== env.BENCH_KEY) {
     throw new MarkedRun('time, lock or stop signal');
   }
 };
+async function boundary() {
+  // A signal delivered during a synchronous sampler or ADB command runs on the next event-loop turn.
+  await yieldToSignals();
+  guard();
+}
 function verifyDevice() {
   guard();
   const local = { ...env };
@@ -74,7 +80,7 @@ function prepare() {
     'beside.mjs': env.BESIDE, 'host-processes.mjs': join(beside, 'host-processes.mjs'),
     'host-processes.txt': join(beside, 'host-processes.txt'), 'machine.py': env.MACHINE, 'lanes.txt': env.LANES,
   };
-  for (const name of ['run.mjs', 'sample.mjs', 'compare.mjs', 'protocol.txt', 'seal.py']) files[name] = join(import.meta.dirname, name);
+  for (const name of ['run.mjs', 'sample.mjs', 'compare.mjs', 'protocol.txt', 'seal.py', 'supervise.py']) files[name] = join(import.meta.dirname, name);
   for (const [name, path] of Object.entries(files)) {
     if (hash(path) !== manifest.hashes[name]) throw new Error('input mismatch');
   }
@@ -96,26 +102,60 @@ function prepare() {
   }
 }
 
-async function launch(side) {
-  guard();
-  started = true;
+// Every attempt has a distinct directory. Persist before stopping the process, including on interruption.
+async function launch(side, dir) {
+  await boundary();
+  const token = randomBytes(16).toString('hex');
   const id = pkg(side);
+  const path = (name) => join(dir, name);
+  mkdirSync(dir);
+  save(path('start.json'), { token, id, side, start: Date.now() });
+  started = true;
+  let pid, last = '', complete = false;
+  const capture = () => {
+    const raw = adb('logcat', '-d', '--pid=' + pid, '-v', 'raw', '-s', 'ScrollBench:*', 'AndroidRuntime:E');
+    const filtered = raw.split('\n').filter((line) => line.startsWith(token + ' ') || line.includes('FATAL EXCEPTION')).join('\n');
+    if (filtered !== last) {
+      writeFileSync(path('partial.log'), filtered + '\n');
+      last = filtered;
+    }
+    return attemptLog(raw, token, id);
+  };
   try {
     const result = shell('am', 'start', '-W', '-S', '-n', id + '/com.bakenative.examples.brownfield.CatalogActivity',
-      '--es', 'open', 'react/scroll-bench');
+      '--es', 'open', 'react/scroll-bench', '--es', 'ScrollBenchAttempt', token);
+    writeFileSync(path('start.log'), result, { flag: 'wx' });
     if (!/^Status: ok\s*$/m.test(result)) throw new Error('launch');
-    const pid = shell('pidof', '-s', id);
+    pid = shell('pidof', '-s', id);
     if (!/^\d+$/.test(pid)) throw new Error('no process');
+    save(path('process.json'), { pid });
     const until = Date.now() + 60000;
     do {
       guard();
-      const log = adb('logcat', '-d', '--pid=' + pid, '-v', 'raw', '-s', 'ScrollBench:*', 'AndroidRuntime:E');
-      if (/^FAILED|^BENCH done|FATAL EXCEPTION/m.test(log)) return log;
+      const log = capture();
+      if (/^FAILED|^BENCH done/m.test(log)) {
+        writeFileSync(path('complete.log'), log + '\n', { flag: 'wx' });
+        if (shell('pidof', '-s', id) !== pid) throw new Error('process changed');
+        await boundary();
+        complete = true;
+        return { log, token, digest: hash(path('complete.log')) };
+      }
       await sleep(500);
     } while (Date.now() < until);
     throw new Error('launch timeout');
   } finally {
-    shell('am', 'force-stop', id);
+    try {
+      if (!complete && /^\d+$/.test(pid)) {
+        try { capture(); } catch { /* keep the original failure and previous partial output */ }
+        try {
+          const crash = adb('logcat', '-d', '-b', 'crash', '--pid=' + pid, '-v', 'raw');
+          writeFileSync(path('crash.log'), crash, { flag: 'wx' });
+        } catch { /* the device may be gone */ }
+      }
+    } finally {
+      shell('am', 'force-stop', id);
+      save(path('end.json'), { complete, end: Date.now() });
+    }
   }
 }
 
@@ -136,13 +176,12 @@ async function block(name) {
   };
   const measure = async (index, side) => {
     for (let attempt = 1; ; attempt++) {
-      const log = await launch(side);
-      writeFileSync(part([name, index, side, attempt].join('-') + '.log'), log + '\n', { flag: 'wx' });
+      const key = [index, side, attempt].join('-');
+      const { log, token, digest } = await launch(side, part(key));
       try {
-        const sample = read(log, side);
-        if (!sample) throw new Error('incomplete log');
-        checkWork(log, sample);
-        return sample;
+        const hits = readCounters(log, side);
+        if (!hits) throw new Error('incomplete log');
+        return { side, key, token, digest, hits };
       } catch (error) {
         if (!(error instanceof ShortLaunch)) throw error;
         recordShort(short, name, index, side);
@@ -169,6 +208,7 @@ async function block(name) {
       pairs.push(pair);
       appendFileSync(part(name + '.jsonl'), JSON.stringify(pair) + '\n');
     }
+    await boundary();
     inProgress = false;
   } finally {
     if (inProgress) look(false, true);
@@ -176,7 +216,29 @@ async function block(name) {
   const marks = JSON.parse(command(process.execPath, [env.BESIDE, 'marks', state, '40']));
   save(part(name + '-marks.json'), marks);
   verifyDevice();
-  return assignMarks(pairs, marks);
+  await boundary();
+  const marked = assignMarks(pairs, marks);
+  const counts = coverage(marked);
+  save(part('coverage.json'), counts);
+  if (!decidingCovered(counts)) throw new MarkedRun('missing frame or CPU coverage');
+  if (name === 'head' && excess(short)) throw new MarkedRun('excess short head launches');
+  const used = new Set();
+  function decode(entry, index, side) {
+    if (entry.side !== side || !entry.key.startsWith(index + '-' + side + '-') || used.has(entry.token)) {
+      throw new Error('attempt mismatch');
+    }
+    used.add(entry.token);
+    const path = part(entry.key + '/complete.log');
+    if (hash(path) !== entry.digest) throw new Error('attempt changed');
+    const log = readFileSync(path, 'utf8').trimEnd();
+    const result = read(log, side);
+    checkWork(log, result);
+    return result;
+  }
+  return marked.map((p) => ({
+    index: p.index, marked: p.marked,
+    base: decode(p.base, p.index, 'base'), other: decode(p.other, p.index, name),
+  }));
 }
 
 async function run() {
@@ -190,17 +252,17 @@ async function run() {
     throw new MarkedRun('plant share below 6% or interval not wholly above 3%');
   }
   const head = await block('head');
-  if (excess(short)) throw new MarkedRun('excess short head launches');
   const report = assessment(control, head);
   if (report.disagreement) throw new MarkedRun('verdict changes without marked pairs');
   const sensitivity = assessment(control, plant).rows;
-  save(file('result.json'), { report, calibration, sensitivity: { frame: sensitivity.frame, 'main thread': sensitivity['main thread'] } });
-  return report.decision;
+  await boundary();
+  return { report, calibration, sensitivity: { frame: sensitivity.frame, 'main thread': sensitivity['main thread'] } };
 }
 
-let answer, cleanupFailed = false;
+let answer, result, cleanupFailed = false;
 try {
-  answer = await run();
+  result = await run();
+  answer = result.report.decision;
 } catch (error) {
   answer = !started ? 'not started' : error instanceof MarkedRun ? 'cannot answer' : 'stopped';
   if (ownsOutput) save(file('stop.json'), {
@@ -215,6 +277,15 @@ try {
   }
   if (ownsOutput) {
     save(file('short.json'), short);
+    if (result && !cleanupFailed) {
+      try {
+        await boundary();
+        save(file('result.json'), result);
+      } catch {
+        answer = 'cannot answer';
+        save(file('stop.json'), { stage, answer, reason: 'cancelled or unable to save after cleanup' });
+      }
+    }
     const files = readdirSync(out, { recursive: true }).filter((name) => statSync(file(name)).isFile());
     const hashes = Object.fromEntries(files.sort().map((name) => [name, hash(file(name))]));
     save(file('hashes.json'), hashes);

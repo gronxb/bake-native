@@ -11,6 +11,21 @@ since been removed or paths that never run. The ordinary sticky header is a nega
 control, so it must report zero hits. The slanted header must report one per scrollTo.
 Record the text, matrix and opacity totals separately for each launch.
 
+Freeze coverage from counters alone before decoding the timing rows. Minima are absolute
+calls per measured launch, in the order text / matrix / opacity, on both sides of every pair.
+  bind             0 / 150 / 0     sticky motion in the scroll callback
+  measure          1 /   0 / 0     at least one text measurement
+  draw           150 /   0 / 0     at least one text call per row moved on average
+  frame          150 / 150 / 1     sum of those three phases
+  main thread    150 / 150 / 1     total over the UI-thread window
+  sticky slanted   0 / 10250 / 0   exact, 41 blocks of 250 calls
+  sticky ordinary  0 /   0 / 0     exact, negative control only, never a verdict
+The 150-call floors correspond to 150 rows of travel. Conditional opacity must be
+observed at least once in each deciding row. A missed minimum excludes the row from
+both analyses, even when the miss was marked. Missing frame or CPU coverage closes
+the block before timing analysis. A sticky mismatch stops the job. Also verify every
+alternating sticky position once in a separate untimed pass after the timed blocks.
+
 Build before taking a lease. Use the same arm64-v8a release toolchain, minSdk and R8 settings
 for all four APKs. Build the scroll-bench catalog assets once and keep those same assets,
 including build.json, across the four variants. Reuse the identical Rust and Hermes inputs.
@@ -20,20 +35,35 @@ With AAPT2 and APKSIGNER pointing to the chosen SDK tools, and BESIDE, LANES and
 pointing to the approved installed machine check, run
   python3 -I tools/android-bench/scroll/seal.py FOLDER A B MAIN
 Require matching assets, native libraries, signatures, IDs and the approved source identities.
+The shared bundle and its build.json come from clean B. The signed manifest of each
+APK identifies the checkout that built its Kotlin code. Require one common signing
+certificate, exactly arm64-v8a, minSdk 28 and targetSdk 36.
 Verify the printed seal and the installed sampler digests with Audit before timing.
 Do not use old APKs, a second implementation of the process check or manual exclusions.
 
 After the coordinator releases the quiet Air following d-verdict, use one 90-minute API 34
 arm64-v8a home Simlock lease and an exclusive measurement lock. Allow 70 minutes of work
 including setup and cleanup, reserve 7200 MB for 90 minutes at 80 MB/min above the 31000 MiB
-floor, and keep ten minutes for cleanup. No agents, builds, recording or other devices alongside.
-The supervising wrapper verifies the worker, lease, ADB socket, power, refresh rate (60 Hz),
-theme, load, free space and all three animation scales. It owns the disk stop and always
-closes and disconnects the session. It exports the verified LEASE_ID, LEASE_STARTED_MS
-(epoch milliseconds), ANDROID_SERIAL, ADB_SERVER_SOCKET, BENCH_LOCK (path), BENCH_KEY,
-APPROVED_SEAL and the same three sampler paths. No device is created by this kit.
-  node tools/android-bench/scroll/run.mjs FOLDER
+floor. The 70 minutes are an estimate. Stop the driver by minute 80 at the latest to
+reserve ten minutes for cleanup. No agents, builds, recording or other devices alongside.
+Use Node 24.22.1. With APPROVED_SEAL set to the reviewed hash and the same three sampler
+paths, invoke the supervisor once, only on the coordinator's word:
+  python3 -I tools/android-bench/scroll/supervise.py --approved-slot FOLDER
+It takes the lock, pins the home lease to this worker, checks the local ADB socket,
+AC power, battery saver, light theme and 60 Hz, and starts run.mjs. The driver reads
+all three animation scales. The supervisor checks time, the lock, cancellation and
+free space once per second while the driver runs. On interruption it records CANCEL,
+requests termination and stops its own process group if necessary. It verifies app
+removal and attempts both close and disconnect, then releases only its own run.
+Require released.json with matching hashes and no CANCEL for any usable result.
+If the supervisor itself dies, a missing release record closes the job. No numbers
+or restart. Tell the coordinator. Use the saved session to verify device ownership,
+remove only matching installed APKs, close and disconnect, release that run alone,
+and confirm its lease is absent locally before handing off. Leave any other lock alone.
 The observations directory must not exist. Never restart a measured job, even with a new folder.
+Record the attempt ID and side before launch. Only accept a log with that nonce and package,
+one BEGIN, one terminal record and the same live process at completion. Persist partial
+output before force-stop. The raw intended-vsync stamps must increase within [from, until).
 Do not read comparison times before the controls and machine checks clear the run.
 
 Run 40 base/control pairs, 40 base/plant pairs, then 40 base/head pairs. Odd pairs start with
@@ -54,12 +84,15 @@ Main-thread CPU is the difference of Debug.threadCpuTimeNanos at the two boundar
 divided by 300. Log original durations after the sticky trials have finished.
 
 Keep the earlier short-launch rule. The app rejects lost frames or a count more than
-three away from 300. Only a rejected launch with fewer frames or nonzero loss can be
+three away from 300. A drop outside or across the measurement boundaries stops the
+job without a replacement. Only a rejected launch with fewer frames or nonzero loss can be
 replaced immediately in its original position. Save it and count it by side. A ninth
 short launch across the 160 non-plant starts, or four more for head than for its paired
 base, makes the result inconclusive. A short launch anywhere in the plant block ends
 calibration. A crash, a bad distance, a long count with no loss, a malformed row, a
-missing log or a wrong digest stops the job. No retry of a test or campaign.
+missing log or a wrong digest stops the job. A replacement requires matching CALLS,
+phase counters, WINDOW, PLANT and SAMPLE records with valid travel, one matching FAILED
+line and no completion marker. No retry of a test or campaign.
 
 For each block use the installed beside.mjs with a new directory and state file. Look before the first
 pair, inside at every midpoint, then after every pair following the machine reading.

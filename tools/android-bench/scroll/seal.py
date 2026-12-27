@@ -30,32 +30,46 @@ def seal(folder, base, head, main):
     require(git('rev-parse', base + '^') == head, 'the direct-call control must be a child of the kit')
     require(git('merge-base', main, head) == main, 'unexpected main')
     reference = None
+    signer = None
     hashes = {}
     for side in ('base', 'control', 'plant', 'head'):
         apk = folder / (side + '.apk')
         commit = (folder / (side + '.commit')).read_text().strip()
         require(commit == (head if side == 'head' else base), 'build provenance mismatch')
-        subprocess.run([os.environ['APKSIGNER'], 'verify', apk], check=True)
+        certs = subprocess.check_output([os.environ['APKSIGNER'], 'verify', '--print-certs', apk], text=True)
+        digests = re.findall(r'^Signer #\d+ certificate SHA-256 digest: ([a-fA-F0-9]{64})$', certs, re.M)
+        require(len(digests) == 1, 'need exactly one signer')
+        if signer is None:
+            signer = digests[0]
+        require(digests[0] == signer, 'different APK signer')
         info = subprocess.check_output([os.environ['AAPT2'], 'dump', 'badging', apk], text=True)
         require("package: name='com.bakenative.examples.brownfield." + side + "'" in info, 'wrong app id')
-        require("native-code: 'arm64-v8a'" in info, 'wrong architecture')
+        fields = [line.strip() for line in info.splitlines()]
+        require([s for s in fields if s.startswith('native-code:')] == ["native-code: 'arm64-v8a'"], 'wrong architecture')
+        require("minSdkVersion:'28'" in fields and "targetSdkVersion:'36'" in fields, 'unexpected SDK levels')
+        tree = subprocess.check_output([os.environ['AAPT2'], 'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk], text=True)
+        require(set(re.findall(r'scroll-source:([a-f0-9]{40})', tree)) == {commit}, 'signed revision mismatch')
         hashes[side] = digest(apk.read_bytes())
         with ZipFile(apk) as archive:
+            require(len(set(archive.namelist())) == len(archive.namelist()), 'duplicate archive member')
+            require(archive.getinfo('assets/react/scroll-bench/app.hbc').file_size > 0, 'empty React benchmark')
+            require(json.loads(archive.read('assets/react/build.json'))['commit'] == git('rev-parse', '--short=8', head),
+                    'shared React bundle must come from clean B')
             files = {path: digest(archive.read(path)) for path in sorted(archive.namelist())
                      if path.startswith(('assets/', 'lib/')) and not path.endswith('/')}
-        require(any(path.endswith('/scroll-bench/app.hbc') for path in files), 'missing benchmark bundle')
+        require({p.split('/')[1] for p in files if p.startswith('lib/')} == {'arm64-v8a'}, 'wrong native library ABI')
         require('lib/arm64-v8a/libbakenative.so' in files, 'missing runtime')
         if reference is None:
             reference = files
         require(files == reference, 'different native libraries or assets')
     beside = Path(os.environ['BESIDE'])
-    files = [root / name for name in ('run.mjs', 'sample.mjs', 'compare.mjs', 'protocol.txt', 'seal.py')]
+    files = [root / name for name in ('run.mjs', 'sample.mjs', 'compare.mjs', 'protocol.txt', 'seal.py', 'supervise.py')]
     files += [beside, beside.with_name('host-processes.mjs'), beside.with_name('host-processes.txt'),
               Path(os.environ['MACHINE']), Path(os.environ['LANES'])]
     for path in files:
         hashes[path.name] = digest(path.read_bytes())
     # Names and local contents of the machine policy never enter the public report.
-    data = dict(main=main, head=head, base=base, hashes=hashes,
+    data = dict(main=main, head=head, base=base, hashes=hashes, signerSha256=signer,
                 commonAssetsAndLibraries=digest(json.dumps(reference, sort_keys=True).encode()))
     path = folder / 'sealed.json'
     with path.open('x') as stream:
