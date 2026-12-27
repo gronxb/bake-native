@@ -34,7 +34,7 @@ class TextWidthsDeviceTest {
         val letters = (('a'..'z') + ('A'..'Z')).map { it.toString() }
         val paint = TextPaint().apply {
             placeLettersExactly()
-            typeface = BakeTypefaceCache.getForText("H", 400)
+            typeface = BakeTypefaceCache.get(400)
         }
         fun steps(letter: String, sizePx: Float): Float {
             paint.textSize = sizePx

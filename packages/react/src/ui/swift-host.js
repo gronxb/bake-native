@@ -118,11 +118,7 @@ export function Slider(p) {
     min: p.min ?? 0,
     max: p.max ?? 1,
     step: p.step,
-    modifiers: [
-      ...S.styleModifiers(p.style),
-      ...S.common(p, p.disabled),
-      ...(p.accessibilityLabel != null ? [S.accessibilityLabel(p.accessibilityLabel)] : []),
-    ],
+    modifiers: S.sliderModifiers(p),
     onValueChange: p.onValueChange && ((e) => p.onValueChange(e.value)),
   });
 }

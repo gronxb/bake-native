@@ -133,7 +133,7 @@ class BakeAssetDefaultFontTest {
         assertEquals(expected.plainPixels, found.plainPixels)
     }
 
-    /** From Android 10 on, as for a folder. The assets come first, because every fallback font stays for the process. */
+    /** The filler is the app's default font: no other unnamed font draws a text. From Android 10 on, as for a folder. */
     @Test
     fun aFontOfTheAssetsFillsMissingCharactersAsInAFolder() {
         assumeTrue(Build.VERSION.SDK_INT >= 29)
@@ -143,6 +143,7 @@ class BakeAssetDefaultFontTest {
         val looks = listOf(Place.ASSETS, Place.FOLDER).map { place ->
             val latin = newFamily()
             val filler = newFamily()
+            BakeNativeRootView.setDefaultFontFamily(filler)
             val root = open(place, listOf(BundleFace(latin, regular), BundleFace(filler, hebrew)))
             val filled = root.advances(filler)
             assertNotEquals("SETUP: $place, the system font looks like the filler", unfilled, filled)
