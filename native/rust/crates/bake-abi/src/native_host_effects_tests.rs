@@ -524,12 +524,12 @@ fn a_glass_follows_what_is_behind_it_and_what_it_is_in() {
         (*doc).set_stylesheet("test", ".menu {opacity:0;transition:opacity 100ms linear} .open {opacity:1} \
             .glass {width:32px;height:32px;backdrop-filter:blur(8px)} \
             .dot {transition:transform 100ms linear} .moved {transform:translateX(9px)}");
-        let frame = |now: f64| {
+        let frame = move |now: f64| {
             let ticked = bake_native_doc_tick_motion(doc, now);
             bake_native_doc_apply_effects(doc, state, 1., None, None, None);
             ticked
         };
-        let commit = || {
+        let commit = move || {
             bake_native_doc_commit(doc, 100., 100.);
             bake_native_doc_apply_effects(doc, state, 1., None, None, None);
         };
