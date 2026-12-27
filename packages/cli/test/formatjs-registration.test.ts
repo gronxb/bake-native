@@ -63,6 +63,9 @@ test('only the requested extensions and their actual data dependencies reach the
   assert.deepEqual(packKinds(selected), selected);
   // Asked for another API, as an update may, it installs nothing instead of throwing.
   assert.doesNotMatch(source, /Rebuild the host for Intl\."/);
+  // Another version, or a language without data, is an error.
+  assert.match(source, /throw jsi::JSError\(rt, "Rebuild the host for this FormatJS version"\)/);
+  assert.match(source, /throw jsi::JSError\(rt, "Rebuild the host for Intl locale " \+ tag\)/);
   const subset = intlInstaller(link(selected));
   for (const api of selected) assert.ok(subset.includes(`load("__addLocaleData", ${api}Data);`));
   assert.doesNotMatch(subset, /NumberFormat|ListFormat|DurationFormat|Segmenter|Collator/);
