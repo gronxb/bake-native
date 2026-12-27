@@ -265,10 +265,10 @@ fn placing_an_image_again_makes_no_host_call_and_no_allocation() {
     }
 }
 
-/// A child with `display: none` has no view to take away: a commit makes the host calls it makes without that child.
-/// The allocations it adds are the ones it added before a text could hold images (measured on 525249a78).
+/// What a child with `display: none` adds to a commit is what it added before a text could hold images (measured on
+/// f753b67f6 with this test). It has no view to take away.
 #[test]
-fn a_hidden_child_of_a_text_without_an_image_adds_no_host_call_and_no_new_allocation() {
+fn a_hidden_child_of_a_text_without_an_image_costs_what_it_cost_before() {
     let mut added = std::collections::BTreeSet::new();
     unsafe {
         for (class, span_class) in [("p", ""), ("p", "pill"), ("p nowrap narrow", "pill")] {
@@ -306,13 +306,15 @@ fn a_hidden_child_of_a_text_without_an_image_adds_no_host_call_and_no_new_alloca
             });
             assert!(costs[0].iter().any(|c| c.1 > 0), "the commits do reach the host");
             for (without, with) in costs[0].iter().zip(&costs[1]) {
-                assert_eq!((with.1, &with.2), (without.1, &without.2), "{class} {span_class}: the calls of change {}", with.0);
-                added.insert((class, span_class, with.0, with.3 as i64 - without.3 as i64));
+                let new: Vec<_> = with.2.iter().filter(|call| !without.2.contains(call)).collect();
+                assert!(new.iter().all(|call| matches!(call, HostCall::SetText { .. })), "{class} {span_class}: {new:?}");
+                assert_eq!(with.1 - without.1, new.len() as u32, "{class} {span_class}: no call goes and none is doubled");
+                added.insert((class, span_class, with.0, new.len(), with.3 as i64 - without.3 as i64));
             }
         }
     }
-    let added: Vec<_> = added.into_iter().filter(|a| a.3 != 0).collect();
-    assert_eq!(added, [("p", "", 0, 7)], "(class, class of the span, change, allocations)");
+    let added: Vec<_> = added.into_iter().filter(|a| (a.3, a.4) != (0, 0)).collect();
+    assert_eq!(added, [("p", "", 0, 0, 7)], "(class, class of the span, change, texts sent, allocations)");
 }
 
 #[test]
