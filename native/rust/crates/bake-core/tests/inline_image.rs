@@ -535,7 +535,8 @@ fn a_faded_box_fades_its_image_once_in_each_form() {
     unsafe {
         for own in [1., 0.5] {
             let mut doc = page(
-                ".chip { display:inline-block; width:80px; height:24px; opacity:0.5 } .clip { overflow:hidden } .row { display:flex }",
+                ".chip { display:inline-block; width:80px; height:24px; opacity:0.5 } .clip { overflow:hidden } .row { display:flex }
+                 .hide { visibility:hidden }",
             );
             let root = doc.root;
             let line = put(&mut doc, root, Tag::Text, "line");
@@ -552,6 +553,17 @@ fn a_faded_box_fades_its_image_once_in_each_form() {
                 commit(&mut doc);
                 assert_eq!(seen(&doc, icon), 0.5 * own, "{style:?}, the image has {own}");
                 assert_eq!(commit(&mut doc), [], "{style:?}, the image has {own}");
+            }
+            // The form changes while the image is not drawn.
+            for style in ["clip", "row", ""] {
+                doc.set_class_list(icon, "icon hide");
+                commit(&mut doc);
+                doc.set_class_list(chip, &format!("chip {style}"));
+                commit(&mut doc);
+                assert_eq!(seen(&doc, icon), 0., "{style:?}, hidden");
+                doc.set_class_list(icon, "icon");
+                commit(&mut doc);
+                assert_eq!(seen(&doc, icon), 0.5 * own, "{style:?}, drawn again, the image has {own}");
             }
         }
     }
@@ -599,6 +611,14 @@ fn a_box_that_direct_writes_move_keeps_its_own_view() {
             assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "{class}: before the next commit");
             assert_eq!(commit(&mut doc), [], "{class}");
         }
+        // Back in the line without a direct write, its old view is on no screen: the first write waits for the commit.
+        let (mut doc, nodes) = render("chip clip");
+        doc.set_class_list(nodes[1], "chip");
+        commit(&mut doc);
+        assert!(!(*nodes[1]).view_attached, "SETUP: in the line");
+        assert!(!doc.set_transform_direct(nodes[1], by(50.)), "nobody would see it");
+        commit(&mut doc);
+        assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "after the commit");
     }
 }
 

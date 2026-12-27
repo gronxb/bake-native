@@ -2,7 +2,7 @@
 //! Every glyph is half its font size wide (`fixed_measure`), so 8px at 16px.
 use super::tests::fixed_measure;
 use super::*;
-use bake_host::{HostNodeKind, MockHostConfig, NativeHostConfig};
+use bake_host::{HostCall, HostNodeKind, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
 
 struct Row {
@@ -181,4 +181,50 @@ fn a_direct_opacity_keeps_the_opacity_of_the_span() {
         let view = MockHostConfig::view_from_raw((*row.icon).view);
         assert_eq!(row.doc.host.views[&view].visual.unwrap().opacity, 0.125);
     }
+}
+
+/// A commit that lays the page out again comes to each image. It paints none that has nothing new, also none that is not
+/// drawn at all, in a faded text or outside of one.
+#[test]
+fn a_new_layout_paints_no_image_again() {
+    const HIDDEN: &str = "visibility:hidden";
+    const EMPTY: &str = "clip-path:inset(50%)";
+    let mut wrong = Vec::new();
+    unsafe {
+        for holder in [Tag::Text, Tag::View] {
+            for (style, opacity) in [("", 1.), ("opacity:0.5", 0.5), (HIDDEN, 0.), (EMPTY, 0.), ("visibility:hidden;opacity:0.5", 0.)] {
+                let what = format!("{style:?} in a {holder:?}");
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.styled_measure = Some(fixed_measure);
+                doc.load_stylesheet("body { margin: 0 }");
+                let mut add = |parent: *mut Node, tag: Tag, style: &str| {
+                    let node = doc.create_node(tag);
+                    doc.set_attr(node, "style", Some(style));
+                    doc.insert_node(parent, node, null_mut());
+                    node
+                };
+                let page = add(null_mut(), Tag::View, "");
+                let sibling = add(page, Tag::View, "height:10px");
+                let around = add(page, holder, "");
+                // The line has the opacity of a span in the image. A View fades its own content.
+                let span = add(around, holder, "opacity:0.5");
+                let icon = add(span, Tag::Image, &format!("width:16px;height:16px;{style}"));
+                let root = doc.root;
+                doc.insert_node(root, page, null_mut());
+                doc.commit(300., 200.);
+                let expected = if holder == Tag::Text { opacity * 0.5 } else { opacity };
+                assert_eq!((*icon).applied.visual.as_ref().unwrap().opacity, expected, "SETUP: {what}");
+                doc.set_attr(sibling, "style", Some("height:20px"));
+                let before = doc.host.calls.len();
+                let has_new = image::has_new_opacity(&*icon);
+                doc.commit(300., 200.);
+                let icon = MockHostConfig::view_from_raw((*icon).view);
+                let painted = doc.host.calls[before..].iter().any(|c| matches!(c, HostCall::SetVisual { view, .. } if *view == icon));
+                if has_new || painted {
+                    wrong.push(format!("{what}: asks for a new paint: {has_new}, the host painted: {painted}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
