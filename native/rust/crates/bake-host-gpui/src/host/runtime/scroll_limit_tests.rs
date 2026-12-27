@@ -115,3 +115,57 @@ fn a_shorter_page_sends_one_event_with_its_new_end() {
         assert_eq!(events(&host), ["page 600", "page 200"]);
     }
 }
+
+/// Content that starts at its right end moves the host with each change of its width. The app reads the way from the
+/// start, so only a change of that way is a scroll (CSSOM View §4.5 and §6).
+#[test]
+fn a_right_to_left_box_sends_an_event_only_when_scroll_left_changes() {
+    let mut host = BakeDesktopHost::new(400., 600., 1.);
+    host.load_stylesheet("body { margin: 0 }");
+    let js = format!(
+        "var root = __bn.root(), scroll = __bn.create({scroll}), row = __bn.create({view});
+        function width(px) {{ __bn.attr(row, 'style', 'height: 50px; flex-shrink: 0; width: ' + px + 'px'); }}
+        function turn(to) {{
+            __bn.attr(scroll, 'style', 'margin: 40px 0 0 30px; width: 200px; height: 50px; flex: none; flex-direction: row; direction: ' + to);
+        }}
+        turn('rtl');
+        width(600);
+        __bn.insert(scroll, row, null);
+        __bn.insert(root, scroll, null);
+        __bn.handlers(scroll, {HANDLER_SCROLL});
+        __bnDispatch = function (key, type, n, extra) {{
+            if (type === 'scroll') console.log('scroll ' + extra.x + ' ' + extra.y);
+            return 1;
+        }};
+        __bn.commit();",
+        view = Tag::View as u32,
+        scroll = Tag::ScrollView as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "right-to-left.js").unwrap();
+    let place = |host: &BakeDesktopHost| unsafe { (*(&(*host.doc.root).children)[0]).scroll_x };
+    let mut wrong = Vec::new();
+    let mut sent = 0;
+    let mut check = |host: &mut BakeDesktopHost, what: &str, at: f32, want: &[&str]| {
+        host.commit_current();
+        let all = events(host);
+        if place(host) != at || all[sent..] != *want {
+            wrong.push(format!("{what}: at {}, told {:?}, not {at}, {want:?}", place(host), &all[sent..]));
+        }
+        sent = all.len();
+    };
+    let eval = |host: &BakeDesktopHost, js: &str| {
+        host.runtime.as_ref().unwrap().eval_bundle(format!("{js}; __bn.commit();").as_bytes(), "change.js").unwrap();
+    };
+    check(&mut host, "the first layout", 400., &[]);
+    eval(&host, "width(700)");
+    check(&mut host, "more content at the start", 500., &[]);
+    assert!(host.handle_scroll(100., 60., -1000., 0.));
+    check(&mut host, "the wheel to the far end", 0., &["scroll -500 0"]);
+    eval(&host, "width(500)");
+    check(&mut host, "less content at the far end", 0., &["scroll -300 0"]);
+    eval(&host, "width(600)");
+    check(&mut host, "more content away from the start", 100., &[]);
+    eval(&host, "turn('ltr')");
+    check(&mut host, "a turn", 0., &["scroll 0 0"]);
+    assert!(wrong.is_empty(), "{} of 6:\n{}", wrong.len(), wrong.join("\n"));
+}
