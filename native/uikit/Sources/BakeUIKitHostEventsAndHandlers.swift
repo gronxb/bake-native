@@ -5,13 +5,31 @@ import UIKit
 
 /// The root observes the down before UIKit delivers it to the recognizers. Remember
 /// that contact here, so a later touch or accessibility action cannot take its click.
-private final class BakeRelayTapGesture: BakeNativeTapGesture {
+private final class BakeRelayTapGesture: BakeNativeTapGesture, UIGestureRecognizerDelegate {
   weak var stream: BakeTouchStream?
   private(set) var payload: Double = 0
+  private(set) var trackingTouch = false
+  var afterTouch: (@MainActor () -> Void)?
+
+  // A sibling recognizer can dispatch pointerdown before our touchesBegan.
+  func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+    trackingTouch = true
+    return true
+  }
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+    trackingTouch = true
     payload = stream?.relayPayload ?? 0
     super.touchesBegan(touches, with: event)
+  }
+
+  // UIKit resets after the action has fired, or after a cancellation or failure.
+  override func reset() {
+    super.reset()
+    trackingTouch = false
+    let finish = afterTouch
+    afterTouch = nil
+    finish?()
   }
 
   override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
@@ -155,16 +173,54 @@ extension BakeUIKitHost {
     handlerBindings[node]
   }
 
+  private func bindOwnPress(_ view: UIView, node: OpaquePointer, wantsPress: Bool) {
+    if let text = view as? BakeText, wantsPress {
+      text.setTextPressHandler { [weak self] gesture in
+        guard let self else { return }
+        var target = node
+        if let doc = self.docPtr, let root = self.rootView, gesture.state == .ended {
+          let point = gesture.location(in: root)
+          target = doc.use { core in bake_native_doc_hit_test(core, Float(point.x), Float(point.y)) } ?? node
+        }
+        self.onDispatchEvent?(target, "press", 0, nil)
+      }
+    } else if let pressable = view as? BakePressableView {
+      if wantsPress {
+        pressable.setPressHandler { [weak self] in
+          self?.onDispatchEvent?(node, "press", 0, nil)
+        }
+      } else {
+        pressable.setPressHandler(nil)
+      }
+    }
+  }
+
   func setHandlers(view: UIView, node: OpaquePointer, mask: UInt32) {
     let flags = BakeEventFlagDecoder.decodeHandlerMask(mask)
     let key = ObjectIdentifier(view)
     let previous = viewToNode.updateValue(node, forKey: key)
     let needsRelay = mask & UInt32(BAKE_HOST_PRESS_RELAY) != 0
       && (view as? BakeControlContainer)?.sendsActivationPress != true
-    if let previous, previous != node || !needsRelay,
-       let binding = handlerBindings[previous], let relay = binding.pressRelay {
-      view.removeGestureRecognizer(relay)
-      binding.pressRelay = nil
+    var deferredPress = false
+    if let previous, let binding = handlerBindings[previous],
+       let relay = binding.pressRelay as? BakeRelayTapGesture {
+      // A newer mask supersedes any pending change, including a return to a relay.
+      relay.afterTouch = nil
+      if previous == node && !needsRelay && relay.trackingTouch {
+        deferredPress = true
+        let wantsPress = flags.wantsPress
+        relay.afterTouch = { [weak self, weak view, weak binding, weak relay] in
+          guard let view, let relay else { return }
+          view.removeGestureRecognizer(relay)
+          guard let self, let binding, self.handlerBindings[node] === binding,
+                binding.pressRelay === relay else { return }
+          binding.pressRelay = nil
+          self.bindOwnPress(view, node: node, wantsPress: wantsPress)
+        }
+      } else if previous != node || !needsRelay {
+        binding.pressRelay = nil
+        view.removeGestureRecognizer(relay)
+      }
     }
     if let previous, previous != node { handlerBindings.removeValue(forKey: previous) }
     if !flags.hasAnyHandler {
@@ -185,34 +241,20 @@ extension BakeUIKitHost {
       (view as? BakePressableView)?.setPressHandler(nil)
       // Replacing a recognizer in flight loses the down when a listener changes.
       if let binding = handlerBindings[node], binding.pressRelay == nil {
-        let relay = BakeRelayTapGesture { [weak self] gesture in
+        let relay = BakeRelayTapGesture { [weak self, weak binding] gesture in
+          guard let self, let binding, self.handlerBindings[node] === binding else { return }
           let payload = (gesture as? BakeRelayTapGesture)?.payload ?? 0
-          self?.onDispatchEvent?(node, "press", payload, nil)
+          self.onDispatchEvent?(node, "press", payload, nil)
         }
         relay.stream = (rootView as? BakeNativeRootView)?.touchStream
+        relay.delegate = relay
         relay.cancelsTouchesInView = false
         binding.pressRelay = relay
         view.addGestureRecognizer(relay)
         view.isUserInteractionEnabled = true
       }
-    } else if let text = view as? BakeText, flags.wantsPress {
-      text.setTextPressHandler { [weak self] gesture in
-        guard let self else { return }
-        var target = node
-        if let doc = self.docPtr, let root = self.rootView, gesture.state == .ended {
-          let point = gesture.location(in: root)
-          target = doc.use { core in bake_native_doc_hit_test(core, Float(point.x), Float(point.y)) } ?? node
-        }
-        self.onDispatchEvent?(target, "press", 0, nil)
-      }
-    } else if let pressable = view as? BakePressableView {
-      if flags.wantsPress {
-        pressable.setPressHandler { [weak self] in
-          self?.onDispatchEvent?(node, "press", 0, nil)
-        }
-      } else {
-        pressable.setPressHandler(nil)
-      }
+    } else if !deferredPress {
+      bindOwnPress(view, node: node, wantsPress: flags.wantsPress)
     }
 
     // 2. Pointer/Drag gesture on any view with HANDLER_POINTER

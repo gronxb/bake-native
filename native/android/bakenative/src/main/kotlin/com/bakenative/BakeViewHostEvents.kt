@@ -243,14 +243,21 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                 consumesTouch -> findPressableAncestor(v)
                 else -> null
             }
+            // The binding survives a mask change, including a relay gaining its own click.
+            // Snapshot the choice before JS can change relaysPress or replace the binding.
+            val borrowed = if (target == null) null else bindingOf(target)?.takeIf { it.relaysPress }
             if (wantsPointer) {
                 dispatchPointerTouchEvent(v, ev, nodePtr)
             }
-            if (target != null && v.isAttachedToWindow && v.visibility == View.VISIBLE) {
-                if (target === v) {
+            if (target != null && v.isAttachedToWindow && v.visibility == View.VISIBLE &&
+                target.isAttachedToWindow && target.visibility == View.VISIBLE
+            ) {
+                if (borrowed != null) {
                     // The core owns both ends, including a lift just across the edge.
-                    if ((viewNodePtrs[v] ?: 0L) == nodePtr) relayTap(nodePtr, ev)
-                } else finishTap(v, target, ev)
+                    if (bindingOf(target) === borrowed) relayTap(borrowed.nodePtr, ev)
+                } else if (target !== v && target.isClickable && isLiftInsideViewOrAncestor(v, target, ev.x, ev.y)) {
+                    target.performClick()
+                }
             }
             if (v is BakeScroll) {
                 // Even when its content fits and Android would drop the down, the box
@@ -288,20 +295,10 @@ private fun BakeViewHost.relayTap(node: Long, event: MotionEvent) {
     onDispatchEvent(node, "press", -1.0 - event.downTime.toDouble(), null)
 }
 
-private fun BakeViewHost.finishTap(view: View, target: View, event: MotionEvent) {
-    if (target.isClickable) {
-        if (isLiftInsideViewOrAncestor(view, target, event.x, event.y)) target.performClick()
-        return
-    }
-    // A pointerup can remove the binding before the click.
-    val binding = relayOf(target) ?: return
-    relayTap(binding.nodePtr, event)
-}
-
-private fun BakeViewHost.relayOf(view: View): BakeViewHost.HandlerBinding? {
+private fun BakeViewHost.bindingOf(view: View): BakeViewHost.HandlerBinding? {
     // Reuse the boxed ID from the view map when indexing the binding map.
     val id = viewNodePtrs[view]
-    return if (id == null) null else handlerBindings[id]?.takeIf { it.relaysPress }
+    return if (id == null) null else handlerBindings[id]
 }
 
 internal fun isLiftInsideViewOrAncestor(v: View, ancestor: View, localX: Float, localY: Float): Boolean {
@@ -325,7 +322,7 @@ internal fun BakeViewHost.findPressableAncestor(view: View): View? {
         }
         // A pointer-only descendant consumed the touch. Stop at the same binding that
         // would have received the tap had that descendant left it to this view.
-        if (cur.isEnabled && relayOf(cur) != null) return cur
+        if (cur.isEnabled && bindingOf(cur)?.relaysPress == true) return cur
         // Stop at modal boundary (after allowing a clickable BakeModalView itself above)
         // or once we leave BakeNative-managed views (e.g. Dialog FrameLayout / brownfield host).
         if (cur is BakeModalView) return null

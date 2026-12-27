@@ -83,6 +83,7 @@ impl<H: NativeHostConfig> Doc<H> {
             node,
             layout_ran,
             false,
+            0,
             snapped_origin,
             scroll_origin,
             parent_in_scroll,
@@ -95,6 +96,7 @@ impl<H: NativeHostConfig> Doc<H> {
         node: *mut Node,
         layout_ran: bool,
         recheck_lifts: bool,
+        ancestor_pointer: u32,
         snapped_origin: (f32, f32),
         scroll_origin: (f32, f32),
         parent_in_scroll: Frame,
@@ -500,10 +502,8 @@ impl<H: NativeHostConfig> Doc<H> {
             // snapshot all use the original listeners. A view keeps its own press action.
             if relay != 0 {
                 if relay & !eff_handlers & HANDLER_PRESS != 0 {
-                    eff_handlers |= crate::style_keys::HOST_PRESS_RELAY;
-                    if (relay | eff_handlers) & crate::style_keys::HANDLER_POINTER == 0 {
-                        eff_handlers |= Self::relay_pointer(node);
-                    }
+                    // Android gives the whole stream to the view that consumes the tap.
+                    eff_handlers |= crate::style_keys::HOST_PRESS_RELAY | ancestor_pointer;
                 }
                 eff_handlers |= relay;
             }
@@ -616,6 +616,12 @@ impl<H: NativeHostConfig> Doc<H> {
             };
 
         let child_len = (*node).children.len();
+        // Carry the logical path through nested lifts. Siblings share this lookup.
+        let child_pointer = if child_len != 0 && ancestor_pointer == 0 {
+            super::host_lift::pointer_bit(&*node)
+        } else {
+            ancestor_pointer
+        };
         let child_recheck_lifts = recheck_lifts
             || recreated_view
             || ((dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_TRANSFORM | DIRTY_HANDLERS)) != 0
@@ -627,6 +633,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 c,
                 layout_ran,
                 child_recheck_lifts,
+                child_pointer,
                 my_snapped_origin,
                 child_scroll_origin,
                 child_parent_in_scroll,
