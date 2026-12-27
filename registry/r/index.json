@@ -7137,7 +7137,7 @@
       }
     },
     "linking": {
-      "latest": "2.1.7",
+      "latest": "2.2.0",
       "description": "Open URLs with the app that handles them, and read the URL the app was opened with, and open the app's settings.",
       "versions": {
         "1.0.0": {
@@ -8019,6 +8019,91 @@
             }
           ],
           "sha256": "122d9716ef97a759bff5a82712c8987f13590230867248f764ce906f472e9728"
+        },
+        "2.2.0": {
+          "module": "Linking",
+          "description": "Open URLs with the app that handles them, and read the URL the app was opened with, and open the app's settings.",
+          "bake": ">=0.0.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "Linking.ios.swift",
+              "role": "impl",
+              "platforms": [
+                "ios"
+              ],
+              "sha256": "0738128d53be625c4e38c957d758693862fe51b96511bb91ac544b3eafed9981"
+            },
+            {
+              "path": "Linking.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "d9ce231922b03021709327f84957a751241dc485da8ec48e47ab57ab7eb809af"
+            },
+            {
+              "path": "Linking.mac.swift",
+              "role": "impl",
+              "platforms": [
+                "mac"
+              ],
+              "sha256": "37fafd731f73d5af7c1c16108b8b0d07afbe297b615d5e918fd30332e3751101"
+            },
+            {
+              "path": "Linking.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "89a3036cb7baa5cb50e79732c74b5d183642a36fbe5839c6917bcb8d8f088003"
+            },
+            {
+              "path": "Linking.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "b90945a4a894531cab5ed520b2d5e05a70e10b73cc9c47ed8fad500b53c9d6bf"
+            },
+            {
+              "path": "LinkingTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "b4ae11ed9034559d548251a9d13f767166f4f9768d1e219ca4efc2aa0b86acfb"
+            },
+            {
+              "path": "LinkingTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "84b193e5ae26e391180e6dcef3242556902737629746f50d76bb3aef224ef776"
+            },
+            {
+              "path": "linking.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "cc716610c674ee254c181fbcebad1d6c941c958e5c272de931701602e07e624b"
+            }
+          ],
+          "sha256": "dd91f746dc8b852baaa860163c8b3128e0fa950de70bfe34a0b968de030acef7"
         }
       }
     },

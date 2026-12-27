@@ -152,7 +152,7 @@ Calling `worker.terminate()` interrupts tight loops on native Hermes runtimes an
 
 | Rule | Details |
 |---|---|
-| **Inside a worker** | ECMAScript globals plus `self`, `name`, `postMessage`, `close`, event listeners, timers, `queueMicrotask`, `performance.now()`, `crypto.{getRandomValues, randomUUID}`, `URL`, `URLSearchParams`, `DOMException`, `Intl` and `console` |
+| **Inside a worker** | ECMAScript globals plus `self`, `name`, `postMessage`, `close`, event listeners, timers, `queueMicrotask`, `performance.now()`, `crypto.{getRandomValues, randomUUID}`, `URL`, `URLSearchParams`, `DOMException`, [built-in `Intl`](/docs/guides/web-apis#intl) and `console` |
 | **Main thread only** | UI elements, `fetch`, `WebSocket`, native modules and nested `Worker` calls stay on the main thread; calling them inside a worker fails the native build (`worker-global`) |
 | **Static relative URL** | Pass `new URL('./file.worker.ts', import.meta.url)` with a relative path; dynamic or missing entries fail (`worker-specifier`, `worker-missing`) |
 | **Bundle output** | Native builds emit `chunks/worker-<stem>-<hash>.hbc` (from the worker filename) and add `"worker"` and `"lazy-chunks"` to [`manifest.json`](/docs/reference/manifest#requires); copy `chunks/` with `app.hbc` and rebuild native hosts |

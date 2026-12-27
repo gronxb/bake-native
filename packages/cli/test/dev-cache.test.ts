@@ -144,7 +144,7 @@ test('cache keys reflect every input dimension', () => {
     target: 'ios',
     renderer: 'react',
     factory: true,
-    intl: false,
+    intl: [],
     isRegistryChunk: false,
   });
   assert.notEqual(
@@ -157,7 +157,7 @@ test('cache keys reflect every input dimension', () => {
       target: 'ios',
       renderer: 'react',
       factory: true,
-      intl: false,
+      intl: [],
       isRegistryChunk: false,
     }),
   );
