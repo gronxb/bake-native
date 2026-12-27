@@ -452,7 +452,6 @@ test('the CSS reload of bake dev reports what the build reports, until the file 
       direct,
       nativeModuleNames: full.support.linked,
       viewTags: full.viewTags,
-      hasIntl: false,
       hasWorkers: false,
       assetEntries: images.assets,
       loadedModules,

@@ -8,8 +8,13 @@
 namespace bake::intl {
 namespace jsi = facebook::jsi;
 using Install = void (*)(jsi::Runtime &, const std::string &, jsi::Array &, jsi::Array &);
-/** The installer of the Intl library that the bundle names, empty when it names none. Throws when there is none. */
-using Find = Install (*)(jsi::Runtime &, const std::string &library);
+/** The installer of the app's Intl library. Null when the binary has no such library, and why, for the log. */
+struct Found {
+  Install install = nullptr;
+  std::string missing = "Rebuild the native host with the bundle's Intl extensions";
+};
+/** Looks for the library that the bundle names, empty when it names none. Throws for one that is there and unusable. */
+using Find = Found (*)(jsi::Runtime &, const std::string &library);
 
 // No JSI roots in a getter's captures. The host may run several independent bundles.
 struct Plan {
@@ -54,6 +59,19 @@ inline jsi::Object withDefault(jsi::Runtime &rt, const jsi::Object &ctor, const 
   return wrapped;
 }
 
+// An update may name an API that this binary does not have. The property then goes away, as in an engine without the
+// API, so that a `typeof` check takes its fallback. It is gone after the first read, so the log says it once.
+inline jsi::Value absent(jsi::Runtime &rt, const jsi::Object &intl, const std::string &api, const std::string &why) {
+  auto global = rt.global();
+  global.getPropertyAsObject(rt, "Reflect").getPropertyAsFunction(rt, "deleteProperty")
+      .call(rt, intl, jsi::String::createFromUtf8(rt, api));
+  auto console = global.getProperty(rt, "console");
+  if (console.isObject())
+    console.asObject(rt).getPropertyAsFunction(rt, "warn")
+        .call(rt, jsi::String::createFromUtf8(rt, "Intl." + api + " is undefined. " + why));
+  return jsi::Value::undefined();
+}
+
 inline void defer(jsi::Runtime &rt, const std::shared_ptr<const Plan> &plan, const std::string &api) {
   jsi::Object desc(rt);
   desc.setProperty(rt, "configurable", true);
@@ -70,21 +88,30 @@ inline void defer(jsi::Runtime &rt, const std::shared_ptr<const Plan> &plan, con
         // Remove the getter before entering the SDK. A failed pack load must
         // never leave a partially populated registry visible to the app.
         define(rt, intl, api, jsi::Value::undefined());
+        std::string missing;
         try {
-          jsi::Array tags(rt, plan->tags.size()), names(rt, 1);
-          for (size_t i = 0; i < plan->tags.size(); ++i)
-            tags.setValueAtIndex(rt, i, jsi::String::createFromUtf8(rt, plan->tags[i]));
-          names.setValueAtIndex(rt, 0, jsi::String::createFromUtf8(rt, api));
-          plan->find(rt, plan->library)(rt, plan->version, tags, names);
-          auto ctor = intl.getPropertyAsFunction(rt, api.c_str());
-          if (api == "Locale" || api == "supportedValuesOf") return ctor;
-          auto wrapped = withDefault(rt, ctor, plan->tags.front());
-          define(rt, intl, api, wrapped);
-          return wrapped;
+          auto found = plan->find(rt, plan->library);
+          missing = found.missing;
+          if (found.install) {
+            jsi::Array tags(rt, plan->tags.size()), names(rt, 1);
+            for (size_t i = 0; i < plan->tags.size(); ++i)
+              tags.setValueAtIndex(rt, i, jsi::String::createFromUtf8(rt, plan->tags[i]));
+            names.setValueAtIndex(rt, 0, jsi::String::createFromUtf8(rt, api));
+            found.install(rt, plan->version, tags, names);
+            auto value = intl.getProperty(rt, api.c_str());
+            if (!value.isUndefined()) {
+              if (api == "Locale" || api == "supportedValuesOf") return value;
+              auto wrapped = withDefault(rt, value.asObject(rt), plan->tags.front());
+              define(rt, intl, api, wrapped);
+              return wrapped;
+            }
+            missing = "Rebuild the host for Intl." + api;
+          }
         } catch (...) {
           defer(rt, plan, api);
           throw;
         }
+        return absent(rt, intl, api, missing);
       }));
   rt.global().getPropertyAsObject(rt, "Object").getPropertyAsFunction(rt, "defineProperty")
       .call(rt, rt.global().getPropertyAsObject(rt, "Intl"), jsi::String::createFromUtf8(rt, api), desc);

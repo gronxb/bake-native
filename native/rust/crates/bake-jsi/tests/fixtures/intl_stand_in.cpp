@@ -65,11 +65,13 @@ void addLocale(jsi::Runtime &rt) {
   add(rt, locale, "libraryFile", [](jsi::Runtime &rt, const jsi::Value *args) -> jsi::Value {
     return jsi::String::createFromUtf8(rt, bake::intl::libraryFile(rt, args[0].asString(rt).utf8(rt)));
   });
-  // The Android host's search for a library that is not in the app.
+  // The Android host's search for a library that dlopen did not open, with dlopen's error. Returns the text for the log.
   add(rt, locale, "findLibrary", [](jsi::Runtime &rt, const jsi::Value *args) -> jsi::Value {
     static bake::intl::Libraries libraries;
-    libraries.find(rt, args[0].asString(rt).utf8(rt), [](const std::string &) { return bake::intl::Library{}; });
-    return jsi::Value::undefined();
+    const std::string error = args[1].asString(rt).utf8(rt);
+    const auto found = libraries.find(rt, args[0].asString(rt).utf8(rt),
+        [&](const std::string &file) { return bake::intl::notOpened(file, error.c_str()); });
+    return jsi::String::createFromUtf8(rt, found.missing);
   });
   // A function made during a call must stay guarded after that call.
   add(rt, locale, "makeThrower", [](jsi::Runtime &rt, const jsi::Value *) -> jsi::Value {
@@ -82,9 +84,13 @@ void addLocale(jsi::Runtime &rt) {
 }
 }  // namespace
 
-static void install(jsi::Runtime &rt, const std::string &version, jsi::Array &, jsi::Array &) {
+// Like the generated installer: it holds one API, and does nothing for another.
+static void install(jsi::Runtime &rt, const std::string &version, jsi::Array &, jsi::Array &apis) {
   if (version != "1") throw jsi::JSError::createRangeError(rt, "Rebuild the host for this version");
-  addLocale(rt);
+  auto count = rt.global().getProperty(rt, "installs");
+  if (count.isNumber()) rt.global().setProperty(rt, "installs", count.getNumber() + 1);
+  for (size_t i = 0; i < apis.size(rt); ++i)
+    if (apis.getValueAtIndex(rt, i).asString(rt).utf8(rt) == "Locale") addLocale(rt);
 }
 
 EXPORT void bake_app_install_intl(jsi::Runtime &host, const std::string &version, jsi::Array &locales, jsi::Array &apis) {

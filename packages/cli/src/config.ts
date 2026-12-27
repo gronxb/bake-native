@@ -336,12 +336,26 @@ export interface BakeConfig {
    * with `setLocale`, else the first of the user's languages that is in this list, else the first
    * tag. The writing direction follows it, never the device.
    * Without it the app has one locale, `en`. Right-to-left locales are
-   * supported on every target (web, iOS, macOS, Android, and Windows). An explicit list selects FormatJS data for
-   * statically referenced Intl APIs. On Android, iOS, macOS and Windows the build fetches
-   * and caches the SDK for used Hermes extensions. Web loads polyfills for missing APIs
-   * when the module that uses them runs.
+   * supported on every target (web, iOS, macOS, Android, and Windows).
    */
   locales?: string[];
+  /**
+   * `Intl` APIs that the app's native binary gets besides the four that every app has (`Collator`, `DateTimeFormat`,
+   * `NumberFormat`, `getCanonicalLocales`), with the data of all `locales`: `['PluralRules', 'ListFormat']`.
+   * The list is explicit because an over-the-air update cannot bring a native part: a binary holds what is named
+   * here, also when no code calls it yet. A native build stops at a use of an API that is not named.
+   * The web is not affected: it has the browser's `Intl`.
+   */
+  intl?: (
+    | 'supportedValuesOf'
+    | 'Locale'
+    | 'PluralRules'
+    | 'ListFormat'
+    | 'DisplayNames'
+    | 'Segmenter'
+    | 'RelativeTimeFormat'
+    | 'DurationFormat'
+  )[];
   /**
    * Launch screens baked as per-screen first-screen snapshots (`frames/<screen>.baked`) alongside
    * the single `app.hbc` and `manifest.json`. Accepts either a shorthand list (`['login', 'main']`,
