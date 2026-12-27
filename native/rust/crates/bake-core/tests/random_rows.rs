@@ -18,8 +18,12 @@
 //! document has its slots in the order of the rows and no free ones.
 //!
 //! Limits, which only Audit may add to: all rows have one height; the list runs down, without padding; no animated scroll;
-//! which row keeps its place when others come or go, and where a scroll to a row stops; the order of the slots'
-//! views, which belongs to the host, so a row draws nothing outside its slot; rules that count slots.
+//! which row keeps its place when others come or go, and where a scroll to a row stops; rules that count slots.
+//! The lines "order" and "scroll" of the list's own view are left out. The offset and the scroll range are compared, as the
+//! core tells them.
+//!
+//! Not looked at here, an open question: which of two rows that overlap lies on top. Every slot clips, so no row reaches
+//! another one. On the web the later row lies on top.
 //!
 //! `RANDOM_ROWS=<first seed>,<histories>` runs others, for example `RANDOM_ROWS=5000,1000`.
 #![allow(unsafe_op_in_unsafe_fn)]
