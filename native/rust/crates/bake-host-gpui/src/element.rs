@@ -399,6 +399,7 @@ impl Element for BakeGpuiRootElement {
                 h.hovered_cursor_style(),
             )
         };
+        self.svg_cache.borrow_mut().use_default_font(default_font.as_deref());
         // A dialog in its own layer may blur the whole page.
         let blurred =
             separate_modals || prepaint.scene.records.iter().any(|r| crate::backdrop::backdrop_blur_css_px(r).is_some());
@@ -562,6 +563,7 @@ impl Element for BakeGpuiModalOverlayElement {
             )
         };
         window.set_cursor_style(cursor_style, &prepaint.hitbox);
+        self.svg_cache.borrow_mut().use_default_font(default_font.as_deref());
         drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, false);
         self.svg_cache.borrow_mut().page_lines.begin_layer();
         let shifted_page_records = if prepaint

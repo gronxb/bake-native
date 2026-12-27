@@ -142,7 +142,7 @@ internal object BakeFontRegistry {
     private var chainGeneration = -1L
     /** Stays when another bundle opens, see [BakeFontFileCache]. */
     private val typefaces = BakeFontFileCache<Typeface>()
-    private var fallbackGeneration = 0
+    private var defaultGeneration = 0
 
     /** The fonts of one style, or null when it is drawn in the app's default font. */
     private class StyleFonts(
@@ -160,18 +160,18 @@ internal object BakeFontRegistry {
     fun replaceManifestFontFaces(rules: List<BakeFontFaceRule>) {
         manifestRules.clear()
         manifestRules.addAll(rules)
-        dropTypefacesWithOldFallbacks()
+        dropTypefacesWithAnOldDefaultFont()
         typefaces.checkAll(rules.mapNotNull { it.file })
         BakeFontBytes.dropMissingFiles()
         BakeFontCoverages.dropMissingFiles()
         BakeTextLines.fontsChanged()
     }
 
-    /** A typeface holds the fallback fonts it was made with. */
-    private fun dropTypefacesWithOldFallbacks() {
-        val generation = BakeTypefaceCache.fallbackGeneration
-        if (generation != fallbackGeneration) typefaces.clear()
-        fallbackGeneration = generation
+    /** A typeface holds the default font it was made with. */
+    private fun dropTypefacesWithAnOldDefaultFont() {
+        val generation = BakeTypefaceCache.defaultGeneration
+        if (generation != defaultGeneration) typefaces.clear()
+        defaultGeneration = generation
     }
 
     /**
@@ -209,7 +209,7 @@ internal object BakeFontRegistry {
         if (generation != chainGeneration) {
             // A font was registered, or another one is the default.
             chains.clear()
-            dropTypefacesWithOldFallbacks()
+            dropTypefacesWithAnOldDefaultFont()
             chainGeneration = generation
         }
         for (i in chains.indices) {
@@ -217,7 +217,8 @@ internal object BakeFontRegistry {
         }
         // An animated weight makes a style for each step.
         if (chains.size == MAX_STYLES) chains.clear()
-        val fonts = BakeFontChain.of(listedFonts(families, used, italic, fontSynthesis), used, italic, fontSynthesis)
+        val listed = listedFonts(families, used, italic, fontSynthesis)
+        val fonts = BakeFontChain.of(withDefaultFont(listed, used, italic), listed.size, used, italic, fontSynthesis)
         chains.add(StyleFonts(families.toList(), used, italic, fontSynthesis, fonts))
         return fonts
     }
@@ -229,7 +230,9 @@ internal object BakeFontRegistry {
         var at = 0
         while (at < order.size) {
             if (order[at] < 0) {
-                platformFont(families[-1 - order[at]], weight, italic, fontSynthesis)?.let(fonts::add)
+                val font = platformFont(families[-1 - order[at]], weight, italic, fontSynthesis)
+                // `system-ui, sans-serif` is one font, and a text in one font is not looked at.
+                if (font != null && fonts.none { it.family == font.family }) fonts.add(font)
                 at++
                 continue
             }
@@ -245,11 +248,25 @@ internal object BakeFontRegistry {
         return fonts
     }
 
+    /**
+     * The app's default font after the named ones. From Android 10 a font of the app has it attached, so a text in one
+     * named font is not looked at character by character. Nothing can be attached to a font of the system, and a font with
+     * a `unicode-range` would draw a character out of it before Android asks the attached one.
+     */
+    private fun withDefaultFont(fonts: List<BakeListedFont>, weight: Int, italic: Boolean): List<BakeListedFont> {
+        if (fonts.isEmpty() || fonts.any { it.isDefault }) return fonts
+        if (fonts.none { it.hasRange }) {
+            if (!BakeTypefaceCache.hasDefaultFont) return fonts
+            if (Build.VERSION.SDK_INT >= 29 && fonts.none { it.glyphs is BakeSystemGlyphs }) return fonts
+        }
+        return fonts + defaultFont(weight, italic)
+    }
+
     private fun bundledFont(rule: BakeFontFaceRule, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont {
         val file by lazy(LazyThreadSafetyMode.NONE) { rule.glyphs() }
         return BakeListedFont(
             rule.family, { rule.coversCodePoint(it) && file.has(it) },
-            hasSpace = rule.coversCodePoint(0x20), isDefault = false,
+            hasSpace = rule.coversCodePoint(0x20), isDefault = false, hasRange = rule.unicodeRanges.isNotEmpty(),
         ) { instantiateRule(rule, weight, italic, fontSynthesis) }
     }
 
@@ -261,7 +278,7 @@ internal object BakeFontRegistry {
 
     /** A font that the app registered itself, or a generic family. */
     private fun platformFont(family: String, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont? {
-        val lower = family.lowercase(Locale.US)
+        val lower = family.lowercase(Locale.US).let { if (it == "system-ui") "sans-serif" else it }
         if (BakeTypefaceCache.isDefaultFont(lower)) return defaultFont(weight, italic)
         val generic = lower.removePrefix("ui-")
         val base = when (generic) {
@@ -313,10 +330,16 @@ internal object BakeFontRegistry {
         val needFakeBold = !rule.isVariable && synthWeight && requestedWeight >= 600 && rule.weightMax < 600
         val needFakeItalic = synthStyle && requestedItalic && !rule.italic
         val source = rule.sourceId ?: return null
-        val key = "v=${rule.isVariable}|i=${rule.italic}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic"
+        // Draws what this font lacks. Android 9 cannot attach it, so there it is a font of the list.
+        val last = if (Build.VERSION.SDK_INT < 29) null else BakeTypefaceCache.lastFont(requestedWeight, requestedItalic, fontSynthesis)
+        // The system's fonts, which draw the rest, take it too. In steps of 100, so an animated weight makes few typefaces.
+        val textWeight = if (synthWeight) requestedWeight.coerceIn(100, 900) / 100 * 100 else 400
+        val textItalic = synthStyle && requestedItalic
+        val key = "v=${rule.isVariable}|i=${rule.italic}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic|" +
+            "t=$textWeight|$textItalic|${last?.key}"
         typefaces[source, key]?.let { return it }
 
-        val built = buildTypeface(rule, source, targetWeight, needFakeBold, needFakeItalic) ?: return null
+        val built = buildTypeface(rule, source, targetWeight, needFakeBold, needFakeItalic, textWeight, textItalic, last) ?: return null
         typefaces[source, key] = built
         return built
     }
@@ -327,28 +350,36 @@ internal object BakeFontRegistry {
         targetWeight: Int,
         fakeBold: Boolean,
         fakeItalic: Boolean,
+        textWeight: Int,
+        textItalic: Boolean,
+        last: BakeLastFont?,
     ): Typeface? {
         val variation = if (rule.isVariable) "'wght' $targetWeight" else null
         val fileWeight = targetWeight.coerceIn(100, 900)
-        // With the fallback script faces (e.g. Hebrew/Arabic) that are registered.
-        val direct = if (Build.VERSION.SDK_INT < 29) null else { weight: Int, italic: Boolean ->
-            Fonts29.typeface(rule, fileWeight, variation, BakeTypefaceCache.fallbackFiles(), weight, italic)
+        val direct = if (Build.VERSION.SDK_INT < 29) null else { _: Int, _: Boolean ->
+            // Android adds the bold from a difference of 200 on.
+            val drawnWeight = if (fakeBold) maxOf(textWeight, fileWeight + 200) else textWeight
+            Fonts29.typeface(
+                rule, if (fakeBold) fileWeight else drawnWeight, textItalic && !fakeItalic, variation, last, drawnWeight, textItalic,
+            )
         }
         if (fakeBold || fakeItalic) {
             val base = BakeStyledFonts.Base(source, typefaces.stamp(source), variation)
             return BakeStyledFonts.of(base, if (fakeBold) 700 else fileWeight, fakeItalic, direct) { typefaceBelow29(rule, variation) }
         }
-        return direct?.let { runCatching { it(400, false) }.getOrNull() } ?: typefaceBelow29(rule, variation)
+        return direct?.let { runCatching { it(400, false) }.getOrNull() } ?:
+            typefaceBelow29(rule, variation, if (rule.isVariable) textWeight else null)
     }
 
-    /** The font as Android 9 reads it. Null when the file cannot be read. */
-    private fun typefaceBelow29(rule: BakeFontFaceRule, variation: String?): Typeface? = runCatching {
+    /** The font as Android 9 reads it, or as one of [weight], which the system's fonts then take too. Null when it cannot be read. */
+    private fun typefaceBelow29(rule: BakeFontFaceRule, variation: String?, weight: Int? = null): Typeface? = runCatching {
         val builder = when {
             rule.file != null -> Typeface.Builder(rule.file)
             rule.assets != null && rule.assetPath != null -> Typeface.Builder(rule.assets, rule.assetPath)
             else -> return null
         }
         if (variation != null) builder.setFontVariationSettings(variation)
+        if (weight != null) builder.setWeight(weight)
         builder.build()
     }.getOrNull()
 

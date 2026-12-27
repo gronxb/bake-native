@@ -251,7 +251,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         } else {
             resolvedFamilyName = null
             resolvedRuns = null
-            paint.typeface = BakeTypefaceCache.getForText(textValue, w, lastItalic, fontSynthesis)
+            paint.typeface = BakeTypefaceCache.get(w, lastItalic, fontSynthesis)
         }
     }
 

@@ -294,6 +294,7 @@ impl DocCore {
                 } else if new_computed.inherited.text_transform != old_inherited.text_transform {
                     self.rename_outer(node);
                 }
+                self.glasses.note_style(node, &(*node).computed, &new_computed);
                 (*node).computed = new_computed;
                 if hidden_changed && !self.banners.is_empty() {
                     self.recompute_visible_banner();

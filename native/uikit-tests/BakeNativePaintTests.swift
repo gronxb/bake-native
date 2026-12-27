@@ -692,6 +692,43 @@ final class BakeNativePaintTests: XCTestCase {
     }
   }
 
+  /// A movement inside the only glass leaves its picture alone. One behind it brings a new one, in the last frame too.
+  func testAMotionFrameDrawsAGlassAgainOnlyForWhatItShows() throws {
+    let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    defer { root.destroy() }
+    root.layoutIfNeeded()
+    let behind = try add("behind", to: root)
+    let menu = try add("menu", to: root)
+    let glass = try add("glass", to: root, parent: menu)
+    _ = try add("inside", to: root, parent: glass)
+    let css = ".behind, .glass {position:absolute;width:80px;height:50px} .behind {background-color:red} .glass {backdrop-filter:blur(4px)}"
+      + ".inside {width:10px;height:10px} .menu, .behind, .inside {transition:opacity 100ms linear}"
+    func picture() throws -> CGImage? {
+      guard let contents = bakeBackdropBlurLayer(of: try view(glass), create: false)?.contents else { return nil }
+      return (contents as! CGImage)
+    }
+    var now = 0.0
+    /// For each frame of a movement: whether the glass has a new picture.
+    func frames(_ rule: String) throws -> [Bool] {
+      try commit(root, css + rule)
+      root.host.refreshBackdropBlurs(in: root)
+      now += 1000
+      return try [0.0, 50, 100, 150].map { step in
+        let before = try picture()
+        root.handleMotionTick(nowMs: now + step)
+        return try picture() !== before
+      }
+    }
+    _ = try frames("")
+    XCTAssertEqual(try frames(".inside {opacity:0.5}"), [false, false, false, false])
+    XCTAssertEqual(try frames(".behind {opacity:0.5}"), [true, true, true, false])
+    _ = try frames(".menu {opacity:0}")
+    try commit(root, css + ".menu {opacity:0} ")
+    XCTAssertNil(try picture(), "a closed menu has no glass")
+    XCTAssertEqual(try frames(""), [false, true, true, false])
+    XCTAssertNotNil(try picture())
+  }
+
   func testBackdropClipsToRoundedBoxAndClearsOnHideResetAndRemoval() throws {
     let root = BakeNativeRootView(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
     defer { root.destroy() }

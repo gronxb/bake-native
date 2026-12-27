@@ -10,10 +10,48 @@ struct BakeInstalledFonts {
   /// Only families that are installed: another one can still be registered.
   private var families: [String: BakeDefaultFontFaces] = [:]
 
+  /// The names that were asked with `isOfTheApp`, also those of no font.
+  private var ofTheApp: [String: Bool] = [:]
+  private static let mostNames = 64
+
+  /// The system's font in each style that was asked beside a default font of the app.
+  private var system: [UInt64: CTFont] = [:]
+
+  /// How many names that were asked with `isOfTheApp` are kept.
+  var knownNames: Int { ofTheApp.count }
+
   /// How often the core was asked.
   var questions: Int { families.values.reduce(0) { $0 + $1.questions } }
 
   mutating func has(_ family: String) -> Bool { faces(family) != nil }
+
+  /// True for a font that the app registered: its file is not one of the system's. The answer stays until a bundle
+  /// brings fonts or the app sets its default font, so a list that ends in names of other platforms costs nothing.
+  mutating func isOfTheApp(_ family: String) -> Bool {
+    if let known = ofTheApp[family] { return known }
+    var own = false
+    if has(family), let font = self.font(family, size: 12, weight: 400, italic: false) {
+      let file = CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL
+      own = file?.path.contains("/System/Library/") != true
+    }
+    // An app can make names as it runs.
+    if ofTheApp.count >= Self.mostNames { ofTheApp.removeAll(keepingCapacity: true) }
+    ofTheApp[family] = own
+    return own
+  }
+
+  /// The system's font, also when the app has a default font. Without one it is the font of `bakeFont`.
+  mutating func systemFont(size: CGFloat, weight: UInt16, italic: Bool, fontVariantNumeric: UInt8) -> CTFont {
+    let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
+    if let known = system[key] { return known }
+    let font = bakeMakeSystemFont(
+      size: CGFloat(bakeFontSize(size)), weight: weight, italic: italic,
+      numericBits: fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+    ) as CTFont
+    if system.count >= 512 { system.removeAll(keepingCapacity: true) }
+    system[key] = font
+    return font
+  }
 
   /// The font of `family` that CSS picks for the style, or nil when the family is not installed.
   mutating func font(_ family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont? {
@@ -55,6 +93,8 @@ struct BakeInstalledFonts {
   static let shared = BakeInstalledFonts()
 
   func has(_ family: String) -> Bool { match(family) != nil }
+
+  func isOfTheApp(_ family: String) -> Bool { false }
 
   func font(_ family: String, size: CGFloat, weight: UInt16, italic: Bool) -> CTFont? {
     match(family).map { CTFontCreateWithFontDescriptor($0, max(1, size), nil) }

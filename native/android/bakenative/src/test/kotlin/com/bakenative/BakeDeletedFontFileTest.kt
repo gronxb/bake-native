@@ -91,7 +91,7 @@ class BakeDeletedFontFileTest {
     @Test
     fun withoutItsDeletedItalicFileTheFamilyDrawsTheRegularOne() = deleteOne("Italic Gone", italic, regular)
 
-    /** The deleted file is of another family, which is only a fallback of the default font. */
+    /** The deleted file is of another family, which no text names. */
     @Test
     fun theDefaultFontKeepsItsItalicFileWhenAFallbackFontIsDeleted() {
         BakeTypefaceCache.setDefaultFamily("Kept Default")
