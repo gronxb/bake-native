@@ -117,3 +117,21 @@ package struct SUINode: Codable, Equatable, Identifiable, Sendable {
     try? JSONDecoder().decode(SUINode.self, from: Data(json.utf8))
   }
 }
+
+/// The tree of a Host as JS sends it: the root node, and in the same object `answered`, the number of the last value
+/// change that the app has heard (nil before the first one, and from a bundle of version 0.13.0).
+package struct SUITree: Decodable, Sendable {
+  package let root: SUINode
+  package let answered: Int?
+
+  private enum Key: CodingKey { case answered }
+
+  package init(from decoder: Decoder) throws {
+    root = try SUINode(from: decoder)
+    answered = try decoder.container(keyedBy: Key.self).decodeIfPresent(Int.self, forKey: .answered)
+  }
+
+  package static func from(json: String) -> SUITree? {
+    try? JSONDecoder().decode(SUITree.self, from: Data(json.utf8))
+  }
+}

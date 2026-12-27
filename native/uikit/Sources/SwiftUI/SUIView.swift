@@ -8,8 +8,10 @@ import SwiftUI
   @Published package var root: SUINode
   /// Sends `type` with `payload` to the listener of host node `id` (the renderer's event path).
   package var send: @MainActor (_ id: Int, _ type: String, _ payload: [String: Any]) -> Void = { _, _, _ in }
-  /// Values set by the user that JS has not echoed yet, by node id and prop.
-  var pending: [Int: [String: SUIValue]] = [:]
+  /// Values set by the user that JS has not answered yet, by node id and prop, each with the number of its change.
+  var pending: [Int: [String: (value: SUIValue, change: Int)]] = [:]
+  /// The number of the last value change. It goes to JS with the event, and a tree says which one it `answered`.
+  private(set) var change = 0
   /// The renderer's page content for `BakeView`s (nil where there is none).
   package weak var portals: SUIPortalProvider?
   /// True during off-screen `SUIMeasure` passes so `SUIBakeView` queries sizes without stealing
@@ -23,10 +25,24 @@ import SwiftUI
 
   package init(root: SUINode) { self.root = root }
 
-  /// A new tree from JS: its props are the truth again.
-  package func update(_ root: SUINode) {
-    pending.removeAll()
-    guard root != self.root else { return }
+  /// A tree from JS: its props are the truth again. The value of a switch or a choice waits for the tree that has
+  /// `answered` its own change; a tree without a number (an older bundle) answers all. An equal tree comes only to
+  /// refuse such a value, so it leaves text, numbers and sheets alone.
+  package func update(_ root: SUINode, answered: Int? = nil) {
+    let same = root == self.root
+    var wentBack = false
+    for (id, values) in pending {
+      let kept = values.filter { key, set in
+        guard let answered else { return false }
+        return key == "isOn" || key == "selection" ? set.change > answered : same
+      }
+      if kept.count != values.count { wentBack = true }
+      pending[id] = kept.isEmpty ? nil : kept
+    }
+    guard !same else {
+      if wentBack { objectWillChange.send() }
+      return
+    }
     let oldStructures = Self.listStructures(in: self.root)
     let newStructures = Self.listStructures(in: root)
     if !oldStructures.isEmpty && oldStructures != newStructures {
@@ -67,10 +83,11 @@ import SwiftUI
     return out
   }
 
-  func value(_ n: SUINode, _ key: String) -> SUIValue? { pending[n.id]?[key] ?? n[key] }
+  func value(_ n: SUINode, _ key: String) -> SUIValue? { pending[n.id]?[key]?.value ?? n[key] }
 
   func set(_ n: SUINode, _ key: String, _ v: SUIValue, event: String, payload: [String: Any]) {
-    pending[n.id, default: [:]][key] = v
+    change += 1
+    pending[n.id, default: [:]][key] = (v, change)
     objectWillChange.send()
     send(n.id, event, payload)
   }

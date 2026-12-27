@@ -11,6 +11,8 @@ export function dispatchSwiftUiEvent(host, suiTarget, parsedPayload, root, eleme
   if (host?.type !== 'swiftui-host' || (suiTarget.subtreeRoot || suiTarget) !== host) return 0;
   const evName = String(parsedPayload?.event || '').toLowerCase();
   if (!evName) return 0;
+  // Before the listeners run: a tree that one of them causes is the answer already.
+  if (parsedPayload.change > 0) host.swiftUiAnswered = parsedPayload.change;
   const evPayload =
     parsedPayload && typeof parsedPayload.payload === 'object' && parsedPayload.payload !== null
       ? parsedPayload.payload
@@ -145,12 +147,19 @@ export function flushDirtySwiftUis(bn, dirtySwiftUis) {
   if (dirtySwiftUis.size === 0) return;
   for (const suiRec of dirtySwiftUis) {
     if (!suiRec.handle || suiRec.destroyed) continue;
-    const tree = serializeSwiftUiNode(suiRec);
-    const json = JSON.stringify(tree);
-    if (json !== suiRec.lastSwiftUiPayload) {
-      bn.customPayload(suiRec.handle, json);
-      suiRec.lastSwiftUiPayload = json;
-    }
+    const json = JSON.stringify(serializeSwiftUiNode(suiRec));
+    if (json !== suiRec.lastSwiftUiPayload) sendSwiftUiTree(bn, suiRec, json);
   }
   dirtySwiftUis.clear();
+}
+
+/**
+ * Sends a host its tree with `answered`, the number of the last value change that the app has heard. The host keeps
+ * the value of a later one. Until a first change the tree has no number.
+ */
+export function sendSwiftUiTree(bn, host, json = JSON.stringify(serializeSwiftUiNode(host))) {
+  const { swiftUiAnswered: answered } = host;
+  bn.customPayload(host.handle, answered ? `${json.slice(0, -1)},"answered":${answered}}` : json);
+  host.lastSwiftUiPayload = json;
+  host.swiftUiTold = answered;
 }
