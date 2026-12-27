@@ -35,7 +35,8 @@ class BakeListSlotNeedTest {
 
     private fun look(vararg bare: Int) {
         need.startLook()
-        bare.forEach(need::lacks)
+        bare.forEach { need.visit(it, hasSlot = false) }
+        need.endRun()
         need.ask()
     }
 
@@ -71,15 +72,30 @@ class BakeListSlotNeedTest {
     }
 
     @Test
-    fun aRowOfHeight0NeedsNoneAndAClosedRunNeedsOne() {
+    fun aClosedRunNeedsOneSlotHoweverManyRowsItHas() {
         for (row in 5..20) metrics.recordMeasuredExtent(row, 0f, 0f)
-        look(5, 6)
-        assertEquals(emptyList<Pair<Int, Int>>(), news())
-        slots.owners.getValue(1).boundRow = 5
+        need.startLook()
+        need.visit(5, hasSlot = false)
+        need.visit(6, hasSlot = true)
+        need.endRun()
+        need.ask()
+        assertEquals("one row of the run has a slot", emptyList<Pair<Int, Int>>(), news())
+        look(4, 5, 6, 7, 21)
+        assertEquals(listOf(5 to 21, 4 to 5, 3 to 4), news())
+    }
+
+    @Test
+    fun aClosedRunNearTheScreenNeedsOneToo() {
+        for (row in listOf(5, 40, 60)) metrics.recordMeasuredExtent(row, 0f, 0f)
         need.closedRuns(intArrayOf(5, 40, 60), 2)
+        slots.owners.getValue(1).boundRow = 5
         look(3)
         assertEquals("row 5 has a slot", listOf(5 to 60, 4 to 40, 3 to 3), news())
+        need.forget()
+        look(3, 40)
+        assertEquals("row 40 is counted once", listOf(5 to 60, 4 to 40, 3 to 3), news())
         need.noClosedRuns()
+        look(3, 40)
         assertFalse(need.isDue())
     }
 
@@ -111,7 +127,7 @@ class BakeListSlotNeedTest {
     fun aListHasNoMoreSlotsThanNumbers() {
         metrics.setConfig(200_000, 20f)
         need.startLook()
-        for (row in 3 until 100_000) need.lacks(row)
+        for (row in 3 until 100_000) need.visit(row, hasSlot = false)
         need.ask()
         assertEquals(LIST_ASKS_FOR_ITEMS - 1 - 3, told.size)
         assertEquals(LIST_ASKS_FOR_ITEMS - 2, told.first().first)

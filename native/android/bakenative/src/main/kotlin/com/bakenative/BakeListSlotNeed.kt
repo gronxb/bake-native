@@ -13,10 +13,15 @@ internal class BakeListSlotNeed(private val metrics: BakeListMetrics, private va
     /** Who hears of a bind, or null. */
     var listener: () -> ((slotIndex: Int, row: Int) -> Unit)? = { null }
 
-    /** Rows with a height that are laid out without a slot. */
+    /** Rows that are laid out without a slot: each one with a height, and one of each closed run that has none at all. */
     private val bare = ArrayList<Int>()
+    private var bareRuns = 0
 
-    /** One row of each closed run near the screen, and how many of these runs have no slot. */
+    /** The closed run that [visit] is in: its first row, or -1. */
+    private var run = -1
+    private var runHasSlot = false
+
+    /** One row of each closed run near the screen, and how many of these runs have no slot. They can be off the screen. */
     private var closed = NONE
     private var closedLack = 0
 
@@ -25,10 +30,30 @@ internal class BakeListSlotNeed(private val metrics: BakeListMetrics, private va
     private var first = 0
     private var rows = NONE
 
-    fun startLook() = bare.clear()
+    fun startLook() {
+        bare.clear()
+        bareRuns = 0
+        run = -1
+    }
 
-    fun lacks(row: Int) {
-        if (!metrics.isEmpty(row)) bare.add(row)
+    /** The next row that is laid out, in their order. */
+    fun visit(row: Int, hasSlot: Boolean) {
+        if (metrics.isEmpty(row)) {
+            runHasSlot = hasSlot || (run >= 0 && runHasSlot)
+            if (run < 0) run = row
+            return
+        }
+        endRun()
+        if (!hasSlot) bare.add(row)
+    }
+
+    /** After the last [visit]. */
+    fun endRun() {
+        if (run >= 0 && !runHasSlot) {
+            bare.add(run)
+            bareRuns++
+        }
+        run = -1
     }
 
     fun closedRuns(rows: IntArray, lack: Int) {
@@ -38,7 +63,9 @@ internal class BakeListSlotNeed(private val metrics: BakeListMetrics, private va
 
     fun noClosedRuns() = closedRuns(NONE, 0)
 
-    private fun total() = min(slots.items.size + bare.size + closedLack, MOST_SLOTS)
+    private fun runsOffScreen() = max(0, closedLack - bareRuns)
+
+    private fun total() = min(slots.items.size + bare.size + runsOffScreen(), MOST_SLOTS)
 
     /** Whether [ask] has something to say. */
     fun isDue(): Boolean =
@@ -48,7 +75,7 @@ internal class BakeListSlotNeed(private val metrics: BakeListMetrics, private va
         if (!isDue()) return
         val tell = listener() ?: return
         val from = slots.items.size
-        val runs = closed.filter { it < metrics.itemCount && !slots.shows(it) }.take(closedLack)
+        val runs = closed.filter { it < metrics.itemCount && it !in bare && !slots.shows(it) }.take(runsOffScreen())
         val named = (bare + runs).take(MOST_SLOTS - from).toIntArray()
         asked = total()
         first = from

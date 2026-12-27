@@ -83,6 +83,7 @@ internal class BakeListEmptyRows(
     private fun tryAgain() {
         need.startLook()
         waits = bindAgain()
+        need.endRun()
     }
 
     /** JavaScript took over a first screen that was there before it, and heard nothing until now. */

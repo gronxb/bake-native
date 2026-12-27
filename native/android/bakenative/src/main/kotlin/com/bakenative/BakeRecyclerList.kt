@@ -755,9 +755,9 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             // A row that says its height at once lays the list out: the next look goes on.
             val holder = getChildViewHolder(getChildAt(i) ?: return true.also { emptyRows.need.startLook() }) as SlotViewHolder
             val row = metrics.adapterPosToDataRow(holder.bindingAdapterPosition)
-            if (holder.isBound || row < 0 || binder.bind(holder, row)) continue
-            waits = true
-            emptyRows.need.lacks(row)
+            if (row < 0) continue
+            if (!holder.isBound && !binder.bind(holder, row)) waits = true
+            emptyRows.need.visit(row, holder.isBound)
         }
         return waits
     }
