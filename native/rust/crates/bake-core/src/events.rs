@@ -283,6 +283,8 @@ unsafe fn hit_test_local<const ANY: bool>(
     acc_sy: f32,
     overlays: &OverlayStack,
 ) -> *mut Node {
+    #[cfg(test)]
+    let sorted = pre_hermes_tests::count_hit_visit();
     let n = &*node;
     if n.removed || n.computed.is_hidden() || n.computed.clip_path_empty || crate::node::is_list_slot_unbound(node) {
         return std::ptr::null_mut();
@@ -334,6 +336,10 @@ unsafe fn hit_test_local<const ANY: bool>(
             });
             if !found.is_null() { return found; }
         } else {
+            #[cfg(test)]
+            if sorted {
+                return pre_hermes_tests::sorted_hit(node, overlays, self_matches, test_child);
+            }
             // Both ends of a tap use this hit. Keep the frontmost hit in document order
             // with the paint comparator, without allocating and sorting a list per parent.
             let mut best: Option<(*mut Node, *mut Node)> = None;

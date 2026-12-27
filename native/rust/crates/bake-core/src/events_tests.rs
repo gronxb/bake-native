@@ -272,3 +272,88 @@ fn a_click_goes_to_the_nearest_common_ancestor_of_the_press_and_the_release() {
         assert!(doc.click_target(None, id(y)).is_null());
     }
 }
+
+// Count entries into hit_test_local, including the root and rejected boxes. Sorting and
+// enumerating siblings are separate costs. The two walks use the same geometry and clips.
+thread_local! {
+    static VISITS: std::cell::Cell<Option<(bool, usize)>> = const { std::cell::Cell::new(None) };
+}
+
+pub(super) fn count_hit_visit() -> bool {
+    let Some((sorted, count)) = VISITS.get() else { return false };
+    VISITS.set(Some((sorted, count + 1)));
+    sorted
+}
+
+// Front to back, with the first-hit exit of fa7729922.
+pub(super) unsafe fn sorted_hit(
+    node: *mut Node,
+    overlays: &OverlayStack,
+    self_matches: bool,
+    test_child: impl Fn(*mut Node) -> *mut Node,
+) -> *mut Node {
+    for child in paint_children(node, overlays).into_iter().rev() {
+        if overlays.is_open(child) { continue; }
+        if self_matches && (*child).computed.z_index < 0
+            && !crate::paint_order::establishes_stacking_context(node, overlays)
+        {
+            return node;
+        }
+        let hit = test_child(child);
+        if !hit.is_null() { return hit; }
+    }
+    if self_matches { node } else { std::ptr::null_mut() }
+}
+
+#[test]
+fn how_many_boxes_a_pointer_hit_visits() {
+    fn compare(root: &mut Node, name: &str, x: f32, y: f32, expected: *mut Node) {
+        let overlays = OverlayStack::default();
+        let counts = [true, false].map(|sorted| {
+            VISITS.set(Some((sorted, 0)));
+            let hit = unsafe { hit_test(root, &overlays, x, y) };
+            let (_, visits) = VISITS.take().unwrap();
+            assert_eq!(hit, expected, "{name} at ({x}, {y}), sorted={sorted}");
+            visits
+        });
+        println!("hit visits {name} ({x},{y}) sorted={} current={}", counts[0], counts[1]);
+    }
+
+    // 100 rows, each holding 19 tiles. An unclipped row can have overflowing descendants.
+    // Keep the arena fixed in memory for all measurements.
+    let mut root = test_node(true);
+    root.applied.frame = Some(Frame { x: 0., y: 0., w: 380., h: 2000. });
+    let mut nodes: Vec<_> = (0..2000).map(|_| test_node(false)).collect();
+    for (i, group) in nodes.chunks_exact_mut(20).enumerate() {
+        let (row, tiles) = group.split_first_mut().unwrap();
+        row.parent = &mut root;
+        row.applied.frame = Some(Frame { x: 0., y: 20. * i as f32, w: 380., h: 20. });
+        root.children.push(row);
+        for (j, tile) in tiles.iter_mut().enumerate() {
+            tile.parent = row;
+            tile.applied.frame = Some(Frame { x: 20. * j as f32, y: 0., w: 20., h: 20. });
+            row.children.push(tile);
+        }
+    }
+    for (name, clip) in [("page", 0), ("clipped rows", 1)] {
+        for row in nodes.iter_mut().step_by(20) {
+            row.computed.overflow_y = clip;
+        }
+        for (i, j) in [(0, 0), (50, 9), (99, 18)] {
+            compare(&mut root, name, 20. * j as f32 + 10., 20. * i as f32 + 10., &mut nodes[20 * i + j + 1]);
+        }
+    }
+
+    root.children.clear();
+    let mut layers: Vec<_> = (0..200).map(|_| test_node(false)).collect();
+    for layer in &mut layers {
+        layer.parent = &mut root;
+        layer.applied.frame = root.applied.frame;
+        root.children.push(layer);
+    }
+    compare(&mut root, "layers in tree order", 190., 1000., &mut layers[199]);
+    for (i, layer) in layers.iter_mut().enumerate() {
+        layer.computed.z_index = 200 - i as i32;
+    }
+    compare(&mut root, "layers in reverse z order", 190., 1000., &mut layers[0]);
+}
