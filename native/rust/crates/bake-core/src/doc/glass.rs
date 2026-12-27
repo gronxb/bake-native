@@ -1,7 +1,7 @@
 //! When a `backdrop-filter` has to be drawn again after a frame of a movement.
 //!
 //! A glass shows what lies behind it, so a movement inside it changes nothing in its picture. Any other movement can.
-//! The core only counts: a host draws all its glasses again or none.
+//! The core answers for all glasses at once: a host draws all of them again or none.
 
 use super::*;
 
@@ -13,49 +13,54 @@ pub(super) const UNSEEN_OPACITY: f32 = 0.01;
 
 #[derive(Default)]
 pub(super) struct Glasses {
-    /// A box had a glass once. Until then nothing here walks the tree.
-    seen: bool,
-    /// How many glasses show. `None`: count again.
-    shown: Option<u32>,
+    /// The boxes with a `backdrop-filter`. A node leaves with `clear_node_references`, before it is freed.
+    boxes: Vec<*mut Node>,
+    /// The tick came with changes that only its commit works out.
+    pending: bool,
     refresh: bool,
 }
 
 impl Glasses {
-    pub(super) fn seen(&self) -> bool {
-        self.seen
-    }
-
-    /// Boxes came or went.
-    pub(super) fn recount(&mut self) {
-        self.shown = None;
-    }
-
-    pub(super) fn note_style(&mut self, old: &StyleComputed, new: &StyleComputed) {
-        let shows = |style: &StyleComputed| (style.backdrop_blur > 0., style.display == DISPLAY_NONE, style.inherited.visibility);
-        self.seen |= new.backdrop_blur > 0.;
-        if shows(old) != shows(new) {
-            self.shown = None;
+    pub(super) fn note_style(&mut self, node: *mut Node, old: &StyleComputed, new: &StyleComputed) {
+        match (old.backdrop_blur > 0., new.backdrop_blur > 0.) {
+            (false, true) => self.boxes.push(node),
+            (true, false) => self.forget(node),
+            _ => {}
         }
     }
-}
 
-/// Whether `style` is that of a glass with a picture. Both counts below ask this, so that they can be compared.
-fn is_glass(style: &StyleComputed) -> bool {
-    style.backdrop_blur > 0. && !style.is_hidden()
-}
-
-unsafe fn count_shown(node: *const Node) -> u32 {
-    let style = &(*node).computed;
-    if style.display == DISPLAY_NONE && !(*node).is_root {
-        return 0;
+    pub(super) fn forget(&mut self, node: *mut Node) {
+        self.boxes.retain(|&glass| glass != node);
     }
-    let own = u32::from(is_glass(style));
-    own + (*node).children.iter().map(|&child| count_shown(child)).sum::<u32>()
+
+    /// Whether `node` is a glass or holds one.
+    pub(super) unsafe fn any_in(&self, node: *const Node) -> bool {
+        self.boxes.iter().any(|&glass| glass.cast_const() == node || unsafe { is_in(glass, node) })
+    }
+
+    /// Whether a glass can show the change of `node`.
+    unsafe fn any_shows(&self, node: *const Node) -> bool {
+        // A new size inside a glass can change the glass itself.
+        let resized = (*node).dirty & DIRTY_LAYOUT != 0;
+        self.boxes.iter().any(|&glass| unsafe { (resized || !is_in(node, glass)) && has_picture(glass) })
+    }
 }
 
 unsafe fn ancestors(node: *const Node) -> impl Iterator<Item = *const Node> {
     let parent = |n: *const Node| unsafe { (*n).parent.cast_const() };
     std::iter::successors(Some(node), move |&n| Some(parent(n)).filter(|p| !p.is_null())).skip(1)
+}
+
+unsafe fn is_in(node: *const Node, outer: *const Node) -> bool {
+    ancestors(node).any(|p| p == outer)
+}
+
+unsafe fn has_picture(glass: *const Node) -> bool {
+    let style = &(*glass).computed;
+    !style.is_hidden()
+        && style.opacity > UNSEEN_OPACITY
+        && !in_unseen_box(glass)
+        && !ancestors(glass).any(|p| unsafe { (*p).computed.display == DISPLAY_NONE && !(*p).is_root })
 }
 
 /// Whether `node` lies in a box that is transparent: a closed menu that stays mounted. A glass there needs no picture.
@@ -72,30 +77,20 @@ impl DocCore {
     }
 
     /// After a tick and before its changes are applied. `pending`: [`DocCore::has_pending_changes`] before the tick.
-    pub(super) unsafe fn note_motion(&mut self, moved: impl Iterator<Item = *mut Node>, pending: bool) {
-        if !self.glasses.seen || self.glasses.refresh {
+    pub(super) unsafe fn note_motion(&mut self, mut moved: impl Iterator<Item = *mut Node>, pending: bool) {
+        let glasses = &mut self.glasses;
+        glasses.pending |= pending;
+        if pending || glasses.refresh || glasses.boxes.is_empty() {
             return;
         }
-        if pending {
-            self.glasses.refresh = true;
-            return;
-        }
-        for node in moved {
-            if node.is_null() || (*node).removed || (*node).dirty == 0 {
-                continue;
-            }
-            let shown = *self.glasses.shown.get_or_insert_with(|| unsafe { count_shown(self.root) });
-            let around = ancestors(node).filter(|&p| unsafe { is_glass(&(*p).computed) }).count() as u32;
-            // A new size inside a glass can change the glass itself.
-            if shown > 0 && ((*node).dirty & DIRTY_LAYOUT != 0 || around < shown) {
-                self.glasses.refresh = true;
-                return;
-            }
-        }
+        glasses.refresh = moved.any(|node| unsafe {
+            !node.is_null() && !(*node).removed && (*node).dirty != 0 && glasses.any_shows(node)
+        });
     }
 
-    /// Whether a tick since the last question changed something that a glass can show.
+    /// Whether a tick since the last question changed something that a glass can show. Asked after its commit.
     pub fn take_glass_refresh(&mut self) -> bool {
-        std::mem::take(&mut self.glasses.refresh)
+        let pending = std::mem::take(&mut self.glasses.pending) && !self.glasses.boxes.is_empty();
+        std::mem::take(&mut self.glasses.refresh) || pending
     }
 }

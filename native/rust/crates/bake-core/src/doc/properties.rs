@@ -325,9 +325,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let first_override = n.direct_opacity.is_none();
         let crosses_boundary = (n.computed.opacity < 1.0) != (clamped < 1.0);
         // The glass in a box that was transparent has no picture yet. A commit gives it one.
-        let shows_glass = self.glasses.seen()
-            && n.computed.opacity <= glass::UNSEEN_OPACITY && clamped > glass::UNSEEN_OPACITY
-            && (!n.children.is_empty() || n.computed.backdrop_blur > 0.);
+        let shows_glass = n.computed.opacity <= glass::UNSEEN_OPACITY && clamped > glass::UNSEEN_OPACITY
+            && self.glasses.any_in(node);
         n.direct_opacity = Some(clamped);
         n.computed.opacity = clamped;
 
