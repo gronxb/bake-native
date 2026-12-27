@@ -32,7 +32,7 @@ export function expectRealKeyboard(shell: Shell, serial: string, session?: strin
       ]
     : [`adb -s ${serial} shell ime set ${before}`];
   throw new Error(
-    `it uses agent-device's test keyboard, which shows no window. ${
+    `it uses agent-device's test keyboard (${keyboard}), which shows no window. ${
       session
         ? 'Open the session again with --no-test-ime (this can lease another device)'
         : 'Close the agent-device session that uses it. If none is left, switch back'
