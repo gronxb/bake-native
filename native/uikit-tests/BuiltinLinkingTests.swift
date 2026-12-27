@@ -26,5 +26,23 @@ final class BuiltinLinkingTests: XCTestCase {
     BakeNativeLinking.setInitialURL(nil)
     XCTAssertNil(read("getInitialURLSync") as? String)
   }
+
+  func testRefusedLinksReachNoApp() {
+    let root = BakeNativeRootView()
+    defer { root.destroy() }
+    for link in ["javascript:void(0)", "data:text/plain,a", "blob:a", "about:blank", "file:///a.txt", "FILE:///a.txt"] {
+      if case .sync(let can) = root.host.invokeModule(reqId: 1, module: "Linking", method: "canOpenURL", args: [link]) {
+        XCTAssertEqual(can as? Bool, false, link)
+      } else {
+        XCTFail("canOpenURL did not answer at once: \(link)")
+      }
+      // An answer in the same call means that the system was not asked.
+      if case .error(let why) = root.host.invokeModule(reqId: 2, module: "Linking", method: "openURL", args: [link]) {
+        XCTAssertEqual(why, "refused URL scheme: \(link)")
+      } else {
+        XCTFail("the system was asked to open \(link)")
+      }
+    }
+  }
 }
 #endif
