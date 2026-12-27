@@ -39,6 +39,17 @@ internal object BakeBarIcons {
         return theme xor ((new xor theme) or (old xor theme))
     }
 
+    /**
+     * Whether Android itself made the navigation buttons of [window] dark. It does so from Android 15 on (`targetSdk` 35)
+     * when the window gets a light background, until somebody sets a color for the navigation bar.
+     */
+    fun androidDarkensButtons(window: Window): Boolean =
+        Build.VERSION.SDK_INT >= 35 && Insets30.forcedDarkNavigation(window)
+
+    /** The bits of [DARK] that the user sees: [of], and what Android does itself. */
+    fun shown(window: Window): Int =
+        if (androidDarkensButtons(window)) of(window) or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else of(window)
+
     private fun ofTheme(window: Window): Int {
         val theme = window.context.obtainStyledAttributes(
             intArrayOf(android.R.attr.windowLightStatusBar, android.R.attr.windowLightNavigationBar),
@@ -69,7 +80,7 @@ internal fun BakeNativeRootView.syncModalBarIcons() {
     val icons = if (savedWindowChrome != null && lastSyncedBarColor != lastSyncedNavigationBarColor) {
         BakeBarIcons.forColors(lastSyncedWindowChromeBg, lastSyncedWindowChromeBg)
     } else {
-        BakeBarIcons.of(hostActivity()?.window ?: return)
+        BakeBarIcons.shown(hostActivity()?.window ?: return)
     }
     BakeBarIcons.set(modal, icons)
 }
