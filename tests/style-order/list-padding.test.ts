@@ -390,6 +390,21 @@ for (const name of ['react', 'octane'] as const)
               });
         });
 
+    // A List is no flex container, so its content starts at the upper end, unlike that of a scroll box.
+    for (const [kind, props, runs] of kinds)
+      for (const c of cases.filter((c) => runs(c) && c.name === 'padding'))
+        test(`${kind}: column-reverse changes nothing`, async () => {
+          const styles = [styleOf(c), ...c.steps.map((step) => styleOf(c, step))].map((style) => ({
+            ...style,
+            flexDirection: 'column-reverse',
+          }));
+          const got = await page.evaluate(history, [c, props, styles, rowsOf(c.count)]);
+          assert.deepEqual(
+            got.map((state: any) => state.place),
+            [c.at, ...c.steps.map((step) => step.at)],
+          );
+        });
+
     // The measured numbers do not depend on where the padding comes from.
     for (const from of ['class', 'sheet'] as const)
       for (const [kind, props, runs] of kinds)

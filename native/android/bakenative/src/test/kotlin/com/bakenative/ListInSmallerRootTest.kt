@@ -4,7 +4,6 @@ import android.app.Activity
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
-import android.view.Window
 import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -34,8 +33,6 @@ class ListInSmallerRootTest {
         val root = try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }
         val window = FrameLayout(activity)
         window.addView(root, FrameLayout.LayoutParams(300, 400).apply { leftMargin = 60; topMargin = 200 })
-        // Without the title bar of the activity, which would move every place in the window.
-        activity.requestWindowFeature(Window.FEATURE_NO_TITLE)
         activity.setContentView(window)
         window.measure(exactly(800), exactly(1200))
         window.layout(0, 0, 800, 1200)
@@ -87,7 +84,10 @@ class ListInSmallerRootTest {
             val (row, x, y) = place
             val container = (0 until list.childCount).map { list.getChildAt(it) }
                 .single { (list.getChildViewHolder(it) as SlotViewHolder).boundRow == row }
+            // The bar of the activity is above `window`.
             val at = IntArray(2).also(container::getLocationInWindow)
+            val corner = IntArray(2).also(window::getLocationInWindow)
+            for (axis in 0..1) at[axis] -= corner[axis]
             assertEquals("slot $slot, row $row", listOf(100f + x, 320f + y - offset), at.map(Int::toFloat))
         }
         val slotOf0 = shown.entries.single { it.value.first == 0 }.key
