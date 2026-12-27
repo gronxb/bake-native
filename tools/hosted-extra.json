@@ -1,6 +1,6 @@
 {
-  "whole-suite-1360-g": {
-    "commit": "fe9a6d908ec324aa11f60dd89cfe79f529feaa3b",
+  "whole-suite-1360-h": {
+    "commit": "8c32d00fea7131e10d1b243a163259f9c0177d69",
     "rust": true,
     "only": [],
     "expected": {
@@ -556,9 +556,11 @@
       "EarlyImageLoadTests/testLoadAfterHermesStarts": "passed",
       "EarlyImageLoadTests/testLoadBeforeHermesStarts": "passed",
       "EmptyStackBarTests/testAHostPageInThePlaceOfOursHasTheHostsValuesAndNeverLosesItsBar": "passed",
+      "EmptyStackBarTests/testAHostPageInThePlaceOfOursHasTheSameBarAsOneOverTheRoot": "passed",
       "EmptyStackBarTests/testAHostThatOptedInHasWhiteButtonsOverAPushedDarkPage": "passed",
       "EmptyStackBarTests/testAPageHasItsBarAgainWhenASwipeBackToTheHostIsGivenUp": "passed",
       "EmptyStackBarTests/testAPageOfTheHostOverOursLeavesTheBarAlone": "passed",
+      "EmptyStackBarTests/testAPageUnderPagesOfTheHostChangesNoBarWhenItGoes": "passed",
       "EmptyStackBarTests/testAPageWithoutAHeaderHasTheHostsTintAgainOnlyWhenARedPageOverItLeaves": "passed",
       "EmptyStackBarTests/testAPushedPageKeepsItsTintWhenTheRootUnderItLeavesTheWindow": "passed",
       "EmptyStackBarTests/testBarComesWithTheHeaderOfThePushedPageAndGoesWithIt": "passed",
@@ -1073,8 +1075,8 @@
       "ViewportFitTests/testWithoutTheKeyThePageStaysInsideTheSafeArea": "passed"
     }
   },
-  "new-list-red-5": {
-    "commit": "a99129e75cffec88dcf404397d7d24d3feb69a13",
+  "buried-page-red": {
+    "commit": "91a06f90ede83d91a4f88b42730fc4ad96a3ff34",
     "rust": false,
     "only": ["EmptyStackBarTests"],
     "expected": {
@@ -1092,19 +1094,15 @@
       "EmptyStackBarTests/testAPageHasItsBarAgainWhenASwipeBackToTheHostIsGivenUp": "passed",
       "EmptyStackBarTests/testAHostThatOptedInHasWhiteButtonsOverAPushedDarkPage": "passed",
       "EmptyStackBarTests/testAPushedPageKeepsItsTintWhenTheRootUnderItLeavesTheWindow": "passed",
-      "EmptyStackBarTests/testTheHostsPageHasItsOwnBarWhenARootWithAHeaderLeavesUnderAPage": {
-        "must": [531, 532, 533, 533],
-        "may": [531, 532, 533]
-      },
-      "EmptyStackBarTests/testTheNextPageHasTheHostsBarWhenTheHostSetsANewList": {
-        "must": [578, 579, 580],
-        "may": [578, 579, 580]
-      },
-      "EmptyStackBarTests/testAHostPageInThePlaceOfOursHasTheHostsValuesAndNeverLosesItsBar": {
-        "must": [600, 600, 601, 601, 601, 602, 602],
-        "may": [600, 601, 602]
-      },
+      "EmptyStackBarTests/testTheHostsPageHasItsOwnBarWhenARootWithAHeaderLeavesUnderAPage": "passed",
+      "EmptyStackBarTests/testTheNextPageHasTheHostsBarWhenTheHostSetsANewList": "passed",
+      "EmptyStackBarTests/testAHostPageInThePlaceOfOursHasTheHostsValuesAndNeverLosesItsBar": "passed",
       "EmptyStackBarTests/testAPageOfTheHostOverOursLeavesTheBarAlone": "passed",
+      "EmptyStackBarTests/testAPageUnderPagesOfTheHostChangesNoBarWhenItGoes": {
+        "must": [662, 662, 662, 662],
+        "may": [662]
+      },
+      "EmptyStackBarTests/testAHostPageInThePlaceOfOursHasTheSameBarAsOneOverTheRoot": "passed",
       "EmptyStackBarTests/testTheWhiteButtonsOfADarkRootStayWithIt": "passed",
       "EmptyStackBarTests/testTheHostGetsItsTintAndTitlesBackWhenSeveralPagesLeave": "passed"
     }
