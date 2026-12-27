@@ -9,7 +9,7 @@ description: Run an action on a press and restyle the content while a finger is 
 
 ## Usage [#usage]
 
-Replace your [starter app’s](/docs/quick-start) root component with this example. The button darkens while pressed and counts each press.
+Replace your [starter app’s](/docs/quick-start) root component with this example.
 
 <FrameworkTabs label="Press counter">
 <FrameworkTab value="React">
@@ -76,7 +76,7 @@ export function App() @{
 
 1. [Run the app](/docs/quick-start#run-the-counter). The text reads **Count: 0**.
 2. Press **Add one**. The text reads **Count: 1**.
-3. Press and hold **Add one**. The button turns dark blue while your finger is down. When you lift it, it turns light blue again and the text reads **Count: 2**.
+3. Press and hold **Add one**. The button is dark blue until you lift your finger. Then the text reads **Count: 2**.
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
@@ -128,7 +128,7 @@ export function App() @{
   },
   accessible: {
     type: 'boolean',
-    description: 'From the next release, false makes a press area that is no button for screen readers or the Tab key. Version 0.13.0 ignores it. Screen readers can then reach what is in it, such as a text field that onPress focuses. Use it only if they can do the same with something inside. A role you set wins. Keep the value constant: on the web, a change creates the element and its content again. A field in it loses focus, and text that you do not keep in state.',
+    description: 'From the next release, false makes a press area that is no button for screen readers. The Tab key skips it too, except on Android. Version 0.13.0 ignores it. Screen readers can then reach what is in it, such as a text field that onPress focuses. Use it only if they can do the same with something inside. A role you set wins. Keep the value constant: on the web, a change creates the element and its content again. A field in it loses focus, and text that you do not keep in state.',
   },
   onLayout: {
     type: '(event: LayoutChangeEvent) => void',
@@ -169,11 +169,11 @@ A press goes to the inner button, then to the one around it. `event.stopPropagat
 
 The outer button still gets `onPressIn` and its pressed style. After a long press with `onLongPress`, neither button gets `onPress`.
 
-If either button is disabled, a press on the inner one runs neither. If it must work then, put them side by side in a `View`.
+If either button is disabled, a press on the inner one runs neither. If the inner one must work while the outer one is disabled, put them side by side in a `View`.
 
 On iOS, VoiceOver takes both as one element and cannot reach the inner button. Offer its action elsewhere or put them side by side.
 
-From the next release, you can set `accessible={false}` on the outer one, but only if something inside also does what it does. Screen readers and the Tab key then skip it.
+From the next release, `accessible={false}` on the outer one lets VoiceOver reach the inner one. Screen readers then skip the outer one, so something inside must also do its action.
 
 ## Presses and scrolling [#presses-and-scrolling]
 
@@ -221,7 +221,9 @@ On the web, a `Pressable` takes `:disabled` styles as an HTML button does. Its r
 | From the next release, inside a `<button>`, where HTML allows no other `<button>` | `<bakenative-button role="button">` | Yes |
 | From the next release, with `accessible={false}` or `role="none"` | `<bakenative-button role="none">` | No, only a click or a touch presses it |
 
-The selector `button` finds only a real `<button>`. In CSS use the class, in tests the `testID` or the role and name.
+Version 0.13.0 uses a `<button>` for all three.
+
+The selector `button` finds only the first row. In CSS use the class, in tests the `testID` or the role and name.
 
 The default is a flex column.
 
