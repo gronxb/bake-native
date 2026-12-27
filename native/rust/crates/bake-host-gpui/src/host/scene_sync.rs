@@ -174,7 +174,6 @@ impl BakeDesktopHost {
 
         let mut list_nodes = Vec::new();
         unsafe { collect_lists(self.doc.root, &mut self.doc.host, &mut list_nodes) };
-        self.doc.host.scrolled.committed();
 
         let mut pending_dispatches = Vec::new();
 
@@ -412,8 +411,8 @@ impl BakeDesktopHost {
     /// then (in the commit after this) the layout. So a scroll that the layout makes is told in the next frame.
     /// Returns how much there was to do.
     pub fn flush_rafs(&mut self) -> usize {
-        // It knows where a list goes, and which node it was.
-        if self.doc.host.scrolled.waits_for_commit() {
+        // Only a commit knows where such a list goes and how high its rows are.
+        if self.a_told_list_still_has_to_move() {
             self.commit_current();
         }
         // Before the app hears: what it scrolls then asks for the next frame.

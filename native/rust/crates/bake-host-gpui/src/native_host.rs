@@ -57,8 +57,6 @@ pub struct GpuiRetainedView {
     pub sticky: Option<StickyConstraint>,
     /// Current viewport position, independent of the last programmatic request.
     pub scroll_offset: (f32, f32),
-    /// A scroll of the app changed the offset. [`GpuiNativeHost::record_scroll`] knows the node and notes it.
-    scroll_moved: bool,
     pub scroll_to: Option<(f32, f32, bool)>,
     pub list_config: Option<ListConfig>,
     pub(crate) list: Option<Box<GpuiVirtualListState>>,
@@ -89,7 +87,6 @@ impl GpuiRetainedView {
             custom: None,
             sticky: None,
             scroll_offset: (0., 0.),
-            scroll_moved: false,
             scroll_to: None,
             list_config: None,
             list: None,
@@ -189,19 +186,25 @@ impl GpuiNativeHost {
         self.retained(node)?.field_lines.as_ref()
     }
 
+    /// The host moved `node`. A scroll of the app is noted by [`Self::app_scrolled`], and is no news here.
     pub(crate) fn record_scroll(&mut self, node: &bake_core::node::Node) {
         let id = Self::view_from_raw(node.view);
         if let Some(Some(view)) = self.views.get_mut(id.0) {
             let offset = (node.scroll_x, node.scroll_y);
-            let moved = view.scroll_offset != offset;
-            if moved {
+            if view.scroll_offset != offset {
                 self.scene.invalidate();
                 view.scroll_offset = offset;
-            }
-            if std::mem::take(&mut view.scroll_moved) || moved {
                 self.scrolled.note(u64::from(node.layout_id));
                 self.ask_to_tell_scrolls();
             }
+        }
+    }
+
+    /// A scroll of the app moved `view`. The document binds the node of each scroll view and list, also without a handler.
+    fn app_scrolled(&mut self, view: GpuiViewId) {
+        if let Some((node, _)) = self.view(view).and_then(|view| view.handlers) {
+            self.scrolled.note(node.bits());
+            self.ask_to_tell_scrolls();
         }
     }
 
@@ -520,10 +523,10 @@ impl NativeHostConfig for GpuiNativeHost {
             self.list_scroll_to(view, if horizontal { x } else { y }, animated);
         } else {
             state.scroll_to = Some((x, y, animated));
-            if std::mem::replace(&mut state.scroll_offset, (x, y)) != (x, y) {
-                state.scroll_moved = true;
-                self.scrolled.app_scrolled();
-                self.ask_to_tell_scrolls();
+            let moved = std::mem::replace(&mut state.scroll_offset, (x, y)) != (x, y);
+            // The document also asks boxes that are no scrollers.
+            if moved && matches!(state.kind, HostNodeKind::ScrollView | HostNodeKind::Root) {
+                self.app_scrolled(view);
             }
         }
     }
@@ -543,22 +546,20 @@ impl NativeHostConfig for GpuiNativeHost {
         let desktop = self.desktop.is_some();
         let state = self.view_mut(view);
         state.list_scroll_to = Some((offset, animated));
-        // The list goes there in the next commit, maybe after another request. This one counts when it moves the list.
-        let len = state.list.as_ref().map_or(0., |list| list.viewport_len(state.frame.w, state.frame.h));
-        let moves = |list: &GpuiVirtualListState| {
-            (offset.clamp(0., list.max_scroll(len)) - list.scroll_offset).abs() > 1e-3
-        };
-        let moved = desktop && state.list.as_deref().is_some_and(moves);
-        state.scroll_moved |= moved;
-        // Live slots rebind after measurement so JS receives each bind/unbind.
-        if !desktop && let Some(list) = &mut state.list {
-            let len = list.viewport_len(state.frame.w, state.frame.h);
+        let Some(list) = &mut state.list else { return };
+        let len = list.viewport_len(state.frame.w, state.frame.h);
+        if !desktop {
             list.scroll_to(offset, len);
             state.scroll_offset = list.scroll_xy();
+            return;
         }
-        if moved {
-            self.scrolled.app_scrolled();
-            self.ask_to_tell_scrolls();
+        // Live slots rebind after measurement so JS receives each bind/unbind. So the list goes there in the next commit,
+        // maybe after another request. This one counts when it moves the list.
+        let to = offset.clamp(0., list.max_scroll(len));
+        let to = if list.horizontal { (to, 0.) } else { (0., to) };
+        let from = std::mem::replace(&mut state.scroll_offset, to);
+        if (to.0 - from.0).abs().max((to.1 - from.1).abs()) > 1e-3 {
+            self.app_scrolled(view);
         }
     }
 

@@ -52,11 +52,14 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
-    /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset.
+    /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset, in the
+    /// order in which they moved. An app hears of them in this order.
     pub(super) unsafe fn tell_scroll_moves(&mut self) {
-        while let Some(node) = self.scroll_moves.pop() {
+        for i in 0..self.scroll_moves.len() {
+            let node = self.scroll_moves[i];
             self.tell_scroll(node, false);
         }
+        self.scroll_moves.clear();
     }
 }
 

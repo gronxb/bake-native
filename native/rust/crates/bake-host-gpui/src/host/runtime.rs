@@ -12,6 +12,7 @@ use std::time::Instant;
 
 use bake_core::baked::{BakedError, compute_hbc_identity, load_baked_with_params};
 use bake_core::doc::{CommitStats, Doc};
+use bake_host::NativeHostConfig;
 use bake_jsi::JsiValue;
 use crate::native_host::GpuiNativeHost;
 
@@ -98,6 +99,9 @@ impl BakeDesktopHost {
         doc.viewport_w = width;
         doc.viewport_h = height;
         doc.dpr = dpr;
+        // The document binds its root only when that has a handler. The app hears of each scroll of the page.
+        let root = bake_core::layout::host_node_id(unsafe { (*doc.root).layout_id });
+        doc.host.set_handlers(GpuiNativeHost::ROOT_ID, root, 0);
         doc
     }
 

@@ -123,6 +123,17 @@ impl BakeDesktopHost {
         false
     }
 
+    /// Whether the app is about to hear of a `List` that it scrolled, and the list has not gone there yet.
+    pub(in crate::host) fn a_told_list_still_has_to_move(&self) -> bool {
+        self.runtime.is_some()
+            && self.doc.host.scrolled.nodes().iter().any(|&id| {
+                self.live_node(id).is_some_and(|node| unsafe {
+                    hears_of_scrolls(node)
+                        && self.doc.host.retained(&*node).is_some_and(|view| view.list_scroll_to.is_some())
+                })
+            })
+    }
+
     /// Tell the app of each scroller, and of the page, that moved since it last heard of scrolls, whoever moved it.
     /// Returns whether it heard of one.
     pub(in crate::host) fn tell_scrolls(&mut self) -> bool {
@@ -149,12 +160,10 @@ impl BakeDesktopHost {
     /// The `scroll` event of a `List` or `ScrollView`, with the values of now. Returns whether JavaScript was called.
     unsafe fn notify_scroll(&self, node: *mut Node) -> bool {
         let Some(rt) = &self.runtime else { return false };
-        let handlers = (*node).handlers;
-        let is_list = (*node).effective_view_kind() == VIEW_KIND_LIST;
-        // A `ScrollView` tells also without a handler: `element.scrollTop` comes from this event.
-        if is_list && (handlers & HANDLER_LIST_BIND_ONLY != 0 || handlers & HANDLER_SCROLL == 0) {
+        if !hears_of_scrolls(node) {
             return false;
         }
+        let is_list = (*node).effective_view_kind() == VIEW_KIND_LIST;
         // Without a scroll box it has no offset, as in browsers. The document keeps the offset for its return.
         let has_box = has_scroll_box(node);
         let (x, y) = if has_box { ((*node).scroll_x, (*node).scroll_y) } else { (0., 0.) };
@@ -212,6 +221,13 @@ impl BakeDesktopHost {
             rt.dispatch_host_event("scroll", &payload);
         }
     }
+}
+
+/// A `ScrollView` tells also without a handler: `element.scrollTop` comes from this event.
+unsafe fn hears_of_scrolls(node: *const Node) -> bool {
+    let handlers = (*node).handlers;
+    (*node).effective_view_kind() != VIEW_KIND_LIST
+        || (handlers & HANDLER_SCROLL != 0 && handlers & HANDLER_LIST_BIND_ONLY == 0)
 }
 
 /// Whether `node` has a box that can be scrolled: it and all around it are displayed, and its `overflow` makes one.

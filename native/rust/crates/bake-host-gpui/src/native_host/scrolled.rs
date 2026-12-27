@@ -1,5 +1,5 @@
-//! The scrollers whose offset changed since the app last heard of scrolls. Each cause of a scroll passes
-//! `GpuiNativeHost::record_scroll`, so nothing here knows who scrolled.
+//! The scrollers whose offset changed since the app last heard of scrolls, in the order in which they moved first. A
+//! scroll is noted at once, also one of the app: its box may be gone, or another one scrolled, before the next look.
 
 /// How long the tick of the window leaves a scroll to the next drawn frame. A window that is covered draws none.
 /// The number is a choice, not a measurement: some frames of a slow window, and short for a person.
@@ -10,8 +10,6 @@ pub(crate) struct Scrolled {
     nodes: Vec<u64>,
     /// The memory of the time before, so that a scroll in each frame allocates nothing.
     spare: Vec<u64>,
-    /// The app moved a scroller, and no commit has noted which one.
-    waits_for_commit: bool,
     /// When the tick of the window first saw what waits.
     seen_at: Option<f64>,
 }
@@ -23,21 +21,13 @@ impl Scrolled {
         }
     }
 
-    pub(super) fn app_scrolled(&mut self) {
-        self.waits_for_commit = true;
-    }
-
-    /// Call when a commit has noted all scrollers.
-    pub(crate) fn committed(&mut self) {
-        self.waits_for_commit = false;
-    }
-
-    pub(crate) fn waits_for_commit(&self) -> bool {
-        self.waits_for_commit
+    /// What waits to be told.
+    pub(crate) fn nodes(&self) -> &[u64] {
+        &self.nodes
     }
 
     pub(super) fn has_any(&self) -> bool {
-        self.waits_for_commit || !self.nodes.is_empty()
+        !self.nodes.is_empty()
     }
 
     /// Whether what waits is left to the frame that the window is about to draw. `now` is in milliseconds.
@@ -81,12 +71,10 @@ mod tests {
     fn a_scroll_waits_for_the_window_to_draw_but_not_for_a_covered_one() {
         let mut scrolled = Scrolled::default();
         assert!(!scrolled.is_for_the_next_drawn_frame(1000.), "nothing waits");
-        scrolled.app_scrolled();
+        scrolled.note(7);
         for (now, waits) in [(2000., true), (2099., true), (2100., false), (2200., false)] {
             assert_eq!(scrolled.is_for_the_next_drawn_frame(now), waits, "{now}");
         }
-        scrolled.note(7);
-        scrolled.committed();
         scrolled.take();
         assert!(!scrolled.is_for_the_next_drawn_frame(2201.), "it is told");
         scrolled.note(7);
