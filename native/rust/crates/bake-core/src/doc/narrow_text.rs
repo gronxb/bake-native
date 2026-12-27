@@ -72,6 +72,13 @@ fn uncut(sum: f64, letters: f64, unit: f64, growth: f64) -> f64 {
     (sum + letters * 2. * unit / 4.) * growth
 }
 
+/// The pieces of `text` that no line breaks, as wide as they have to fit: a U+3000 hangs at the end of a line.
+fn words(text: &str, word_break: u8) -> impl Iterator<Item = &str> {
+    let hangs = |c: char| u16::try_from(u32::from(c)).is_ok_and(bake_text::hangs);
+    let pieces = unbroken_pieces(text, WordBreak::from_code(word_break));
+    pieces.map(move |word| word.trim_end_matches(hangs)).filter(|word| !word.is_empty())
+}
+
 /// Gives `found` each word of `text` that could be wider than `width`, how wide it can be, and whether a table knows its
 /// characters. Asks nothing and allocates nothing.
 unsafe fn doubtful<'a>(
@@ -86,7 +93,7 @@ unsafe fn doubtful<'a>(
     let by_w = w.zip(growth).map(|(w, growth)| CharWidth::new(grown(i.font_size, growth), grown(w, growth), spacing));
     // The digits of an app's own font can be wider than 1 em and "W". An auto height leaves that out, see `CharWidth`.
     let own_font = has_fixed_size(n) && node_font_families(n).first().is_some_and(|name| !is_system_font(name));
-    for word in unbroken_pieces(text, WordBreak::from_code(i.word_break)) {
+    for word in words(text, i.word_break) {
         let any_digit = own_font && word.bytes().any(|byte| byte.is_ascii_digit());
         let letters = word.chars().count() as f64;
         let by_w = by_w.filter(|_| !any_digit).map_or(f64::INFINITY, |by_w| by_w.bound(word));
@@ -183,7 +190,7 @@ pub(super) unsafe fn settle<H: NativeHostConfig>(
     // "W" is asked only when a word fits at 1 em, and once for each font.
     let by_em = CharWidth::new(i.font_size, 0., counted(i.letter_spacing));
     let room = width - 1. / (64. * dpr);
-    let any = unbroken_pieces(text, WordBreak::from_code(i.word_break)).any(|word| by_em.surely_fits(word, room));
+    let any = words(text, i.word_break).any(|word| by_em.surely_fits(word, room));
     if any {
         metrics.widest_letter(n, styled);
     }

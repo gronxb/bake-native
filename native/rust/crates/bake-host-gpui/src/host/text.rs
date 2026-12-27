@@ -279,6 +279,11 @@ pub(crate) fn measure_lines(
     Some((fit_content(own, max_w), count))
 }
 
+/// A line without the spaces that hang at its end.
+fn trim_hanging(line: &str) -> &str {
+    line.trim_end_matches(|c: char| u16::try_from(u32::from(c)).is_ok_and(bake_text::hangs))
+}
+
 pub(crate) fn wrap_paragraph_pub<F>(
     para: &str,
     mw: f32,
@@ -295,7 +300,7 @@ pub(crate) fn wrap_paragraph_pub<F>(
     while start < para.len() {
         let mut end = None;
         for &p in ops.iter().filter(|&&p| p > start) {
-            if measure(para[start..p].trim_end()) <= mw {
+            if measure(trim_hanging(&para[start..p])) <= mw {
                 end = Some(p);
             } else {
                 break;
@@ -317,7 +322,7 @@ pub(crate) fn wrap_paragraph_pub<F>(
         let slice = if preserve_spaces {
             &para[start..end]
         } else {
-            para[start..end].trim_end()
+            trim_hanging(&para[start..end])
         };
         lines.push(slice.to_owned());
         start = end;

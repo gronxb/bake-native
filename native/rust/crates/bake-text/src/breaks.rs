@@ -108,7 +108,8 @@ fn is_mark(c: u32) -> bool {
     c >= 0x300 && extends(c) && part(c).is_none()
 }
 
-pub(crate) fn is_wide(c: u32) -> bool {
+/// Ideographs, kana, Hangul, full-width forms and emoji.
+pub fn is_wide(c: u32) -> bool {
     matches!(c,
         0x1100..=0x115F | 0x2E80..=0x303E | 0x3041..=0x33FF | 0x3400..=0x4DBF | 0x4E00..=0x9FFF |
         0xA000..=0xA4CF | 0xAC00..=0xD7A3 | 0xF900..=0xFAFF | 0xFE30..=0xFE4F | 0xFF00..=0xFF60 |
@@ -139,11 +140,13 @@ pub(crate) fn scalars(text: &[u16]) -> Vec<(usize, u32)> {
 /// The UTF-16 offsets where a line may start. Next to a space it has none.
 pub(crate) fn line_breaks(text: &[u16], word_break: WordBreak) -> Vec<usize> {
     let chars = scalars(text);
-    let at = |i: usize| {
+    let mut indicators = Indicators::default();
+    let at = |&i: &usize| {
         let after = || chars.get(i + 1).map(|&(_, c)| c);
-        breaks_before(chars[..i].iter().rev().map(|&(_, c)| c), chars[i].1, after, word_break)
+        let back = chars[..i].iter().rev().map(|&(_, c)| c);
+        breaks_before(back, indicators.before(chars[i].1), chars[i].1, after, word_break)
     };
-    (1..chars.len()).filter(|&i| at(i)).map(|i| chars[i].0).collect()
+    (0..chars.len()).filter(at).map(|i| chars[i].0).collect()
 }
 
 /// The UTF-16 offsets between two letters, where `keep-all` allows no break.
@@ -153,29 +156,58 @@ pub(crate) fn inside_words(text: &[u16]) -> Vec<usize> {
     (1..chars.len()).filter(inside).map(|i| chars[i].0).collect()
 }
 
-fn breaks_at(text: &str, at: usize, next: char, word_break: WordBreak) -> bool {
+fn is_indicator(c: u32) -> bool {
+    (0x1F1E6..=0x1F1FF).contains(&c)
+}
+
+/// Counts the regional indicators directly before a character, forwards: a long run of flags is read once.
+#[derive(Default)]
+struct Indicators(usize);
+
+impl Indicators {
+    /// Those before `next`. Takes each character of a text, in order.
+    fn before(&mut self, next: u32) -> usize {
+        let count = self.0;
+        self.0 = if is_indicator(next) { count + 1 } else { 0 };
+        count
+    }
+}
+
+/// `indicators`: those directly before `next`.
+fn breaks_at(text: &str, at: usize, indicators: usize, next: char, word_break: WordBreak) -> bool {
     let after = || text[at + next.len_utf8()..].chars().next().map(u32::from);
     let back = text[..at].chars().rev().map(u32::from);
     #[cfg(test)]
     let back = back.inspect(|_| tests::STEPS.set(tests::STEPS.get() + 1));
-    breaks_before(back, next.into(), after, word_break)
+    breaks_before(back, indicators, next.into(), after, word_break)
 }
 
 /// The offsets in bytes where a line may start. Next to a space it has none.
 pub fn line_starts(text: &str, word_break: WordBreak) -> impl Iterator<Item = usize> {
-    text.char_indices().filter(move |&(at, next)| breaks_at(text, at, next, word_break)).map(|(at, _)| at)
+    let mut indicators = Indicators::default();
+    let starts = move |&(at, next): &(usize, char)| breaks_at(text, at, indicators.before(next.into()), next, word_break);
+    text.char_indices().filter(starts).map(|(at, _)| at)
 }
 
-/// The pieces of `text` that no line breaks, without the spaces between them. Allocates nothing.
+/// The pieces of `text` that no line breaks, without the document spaces between them. Any other space stays with the
+/// character before it, as in the min-content width of Chromium. Allocates nothing.
 pub fn unbroken_pieces(text: &str, word_break: WordBreak) -> impl Iterator<Item = &str> {
-    let is_between = |c: char| is_document_space(c.into()) || is_space(c.into()) || c == '\u{200B}';
-    let mut from = 0;
+    let mut indicators = Indicators::default();
+    let mut chars = text.char_indices();
+    let mut start = None;
     std::iter::from_fn(move || {
-        let start = text.len() - text[from..].trim_start_matches(is_between).len();
-        let mut chars = text[start..].char_indices().map(|(at, c)| (start + at, c));
-        chars.next()?;
-        from = chars.find(|&(at, c)| is_between(c) || breaks_at(text, at, c, word_break)).map_or(text.len(), |(at, _)| at);
-        Some(&text[start..from])
+        for (at, c) in chars.by_ref() {
+            let between = is_document_space(c.into()) || c == '\u{200B}';
+            let ends = breaks_at(text, at, indicators.before(c.into()), c, word_break) || between;
+            let piece = if ends { start.take() } else { None };
+            if !between {
+                start = start.or(Some(at));
+            }
+            if let Some(from) = piece {
+                return Some(&text[from..at]);
+            }
+        }
+        start.take().map(|from| &text[from..])
     })
 }
 
@@ -201,9 +233,11 @@ fn is_inside_a_word(back: impl Iterator<Item = u32> + Clone, next: u32) -> bool 
     letter(next) && base(back.clone()).is_some_and(|(prev, _)| letter(prev)) && !keycap()
 }
 
-/// Whether a line may start with `next`. `back`: the characters before it, the nearest first. `after`: the one after it.
+/// Whether a line may start with `next`. `back`: the characters before it, the nearest first, and `indicators`: how many of
+/// them are regional indicators before the first other one. `after`: the one after it.
 fn breaks_before(
-    back: impl Iterator<Item = u32> + Clone, next: u32, after: impl FnOnce() -> Option<u32>, word_break: WordBreak,
+    back: impl Iterator<Item = u32> + Clone, indicators: usize, next: u32, after: impl FnOnce() -> Option<u32>,
+    word_break: WordBreak,
 ) -> bool {
     use Class::Joiner;
     let Some(last) = back.clone().next() else { return false };
@@ -226,10 +260,9 @@ fn breaks_before(
     if held || last >= 0x80 && class(last) == Joiner {
         return false;
     }
-    let indicator = |c: &u32| (0x1F1E6..=0x1F1FF).contains(c);
-    if indicator(&last) && indicator(&next) {
+    if indicators > 0 && is_indicator(next) {
         // Two of them are a flag.
-        return back.take_while(indicator).count() % 2 == 0;
+        return indicators % 2 == 0;
     }
     let Some((prev, before)) = base(back.clone()) else { return false };
     let (class_before, class_after) = (class(prev), class(next));
