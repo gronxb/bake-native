@@ -1,4 +1,4 @@
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, expect, test, vi } from 'vitest';
@@ -53,6 +53,8 @@ test('bake check ends with exit code 1 when a target fails', async () => {
 });
 
 test('bake check --aot has nothing to check in a React app, and refuses a folder that is not there', async () => {
+  mkdirSync(join(root, 'src'));
+  writeFileSync(join(root, 'src/App.tsx'), 'export default () => null;');
   await aotCommand({ root, renderer: 'react', json: true });
   expect(JSON.parse(out.join(''))).toMatchObject({ ok: true, skipped: true, renderer: 'react' });
   await expect(aotCommand({ root: join(root, 'missing') })).rejects.toThrow('Project directory not found');

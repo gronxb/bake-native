@@ -60,11 +60,14 @@ test("a feature's bundle needs the library it names, and an app's library does n
 });
 
 test('a use inside try and catch stops the build too, and a use behind a typeof check does not', () => {
-  const refused = (code: string) => intlErrors({ intl: intlPlan([parseAst(code)], ['ko'], ['PluralRules']) }).length;
+  const refused = (code: string, named: string[]) =>
+    intlErrors({ intl: intlPlan([parseAst(code)], ['ko'], named) }).length;
   // Decided in #505: the bundler cannot know that the catch block has a fallback.
-  assert.equal(refused('let one; try { one = new Intl.PluralRules("ko").select(1) } catch { one = "other" }'), 1);
+  const caught = 'let one; try { one = new Intl.PluralRules("ko").select(1) } catch { one = "other" }';
+  assert.equal(refused(caught, ['PluralRules']), 1);
+  // Such code needs no entry in `intl`, so nothing is missing without one.
   assert.equal(
-    refused('const one = typeof Intl.PluralRules !== "undefined" ? new Intl.PluralRules("ko").select(1) : "other"'),
+    refused('const one = typeof Intl.PluralRules !== "undefined" ? new Intl.PluralRules("ko").select(1) : "other"', []),
     0,
   );
 });

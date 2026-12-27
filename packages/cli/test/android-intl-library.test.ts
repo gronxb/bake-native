@@ -177,7 +177,7 @@ test('an update must fit the Intl library of the package it runs in', () => {
   assert.deepEqual(reasons(intl, intl), []);
   assert.deepEqual(reasons(undefined, intl), []);
   assert.deepEqual(reasons({ ...intl, locales: ['ko'] }, intl), []);
-  assert.match(reasons(intl)[0], /^Intl\.PluralRules: the package has no Intl library/);
+  assert.match(reasons(intl)[0], /^Intl\.PluralRules: the package has none of these APIs/);
   // `bake build` does not know the package's name.
   assert.match(reasons(plan, intl)[0], /does not name its library.*libpay_intl\.so.*bake package android/);
   assert.match(reasons({ ...intl, apis: ['PluralRules', 'ListFormat'] }, intl)[0], /Intl\.ListFormat/);

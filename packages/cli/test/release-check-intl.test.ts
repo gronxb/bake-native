@@ -1,6 +1,6 @@
 // An over-the-air update brings JavaScript, never a native part. `bake release check` must refuse an update that
 // calls an `Intl` API, or needs a language, that the shipped binary does not have, on every native target.
-import { releaseCheck, type IntlPlan } from '@bake-native/compiler';
+import { releaseCheck, REQUIRES_FORMAT, RUNTIME_PROVIDES, type IntlPlan } from '@bake-native/compiler';
 import { describe, expect, test } from 'vitest';
 import { packageManifest, resolveAppPackageConfig } from '../src/package.ts';
 
@@ -13,7 +13,7 @@ describe.each(['ios', 'mac', 'windows', 'android'])('an update for %s', (target)
   const bundle = (intl?: IntlPlan) => ({
     target,
     hermesBytecode: 1,
-    hostProtocol: 1,
+    hostProtocol: RUNTIME_PROVIDES.hostProtocol,
     batchDigest: '',
     requires: {},
     ...(intl && { intl: { ...intl, ...library } }),
@@ -59,7 +59,7 @@ describe.each(['ios', 'mac', 'windows', 'android'])('an update for %s', (target)
   test('is refused by a binary of 0.13.0, which throws for an API that it does not have', () => {
     const { provides, ...pkgManifest } = packageManifest(pkg, bundle(shipped));
     const runtime = { ...provides.runtime, globals: provides.runtime.globals.filter((g: string) => g !== 'intl-apis') };
-    const update = { ...bundle(shipped), requires: { globals: ['intl-apis'] } };
+    const update = { ...bundle(shipped), requires: { format: REQUIRES_FORMAT, globals: ['intl-apis'] } };
     const refused = releaseCheck(update, { ...pkgManifest, provides: { ...provides, runtime } });
     expect(refused.reasons.filter((r) => r.includes('intl-apis'))).toHaveLength(1);
     const runs = releaseCheck(update, { ...pkgManifest, provides });
