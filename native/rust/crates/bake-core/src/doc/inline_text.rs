@@ -112,7 +112,7 @@ pub(crate) struct ParagraphState {
     space: Space,
     positioned: bool,
     relative_basis: bool,
-    /// An image has a percentage, which depends on `space.own` also where `space.basis` is 0.
+    /// An image outside of the inline-blocks has a percentage, which depends on `space.own` also where `space.basis` is 0.
     relative_image: bool,
     /// A text without inline boxes that is too narrow for one of its words (`narrow_text`).
     pub(crate) plain: bool,
@@ -494,16 +494,9 @@ impl Builder {
                 let space = self.state.space.inside(&c.computed);
                 let mut inner = prepare(child, metrics, styled, font, space, false);
                 layout_lines(&mut inner, MeasureWidth::MaxContent, 0);
-                let width = inner.layout.width;
-                if inner.relative_image && let Some(space) = self.state.space.settled(space, width as f32) {
-                    inner = prepare(child, metrics, styled, font, space, false);
-                    layout_lines(&mut inner, MeasureWidth::MaxContent, 0);
-                    inner.layout.width = width;
-                }
                 inner.position();
                 let geometry = geometry::atomic(&c.computed, &self.boxes[index], self.state.space.basis, &inner.layout);
                 self.state.relative_basis |= inner.relative_basis;
-                self.state.relative_image |= inner.relative_image;
                 let first = self.state.runs.len();
                 for f in &mut inner.paint {
                     f.run += first;

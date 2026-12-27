@@ -60,8 +60,6 @@ pub(super) struct Space {
     pub basis: f32,
     /// For its images: the width of its own content.
     pub own: MeasureWidth,
-    /// Only its width is asked for, or that of a box around it.
-    intrinsic: bool,
 }
 
 impl Default for Space {
@@ -72,24 +70,13 @@ impl Default for Space {
 
 impl Space {
     pub fn new(width: MeasureWidth) -> Self {
-        Self { basis: basis_of(width), own: width, intrinsic: !matches!(width, MeasureWidth::Definite(_)) }
+        Self { basis: basis_of(width), own: width }
     }
 
-    /// In an inline-block with the style `s`.
+    /// In an inline-block with the style `s`. Without a width of its own, a percentage of an image in it is as `auto`.
+    /// Chromium counts it from the width that the content then gives the box (CSS Sizing 3 §5.2.1): a limit for now.
     pub fn inside(self, s: &StyleComputed) -> Self {
-        let own = match (content_width(s, self.basis), self.own) {
-            (Some(width), _) => MeasureWidth::Definite(width),
-            (None, MeasureWidth::MinContent) => MeasureWidth::MinContent,
-            (None, _) => MeasureWidth::MaxContent,
-        };
-        Self { own, intrinsic: self.intrinsic || own == MeasureWidth::MaxContent, ..self }
-    }
-
-    /// The percentage of an image is as `auto` for the `width` of its inline-block, and then it counts from that width
-    /// (CSS Sizing 3 §5.2.1). `None` where only a width is asked for: inline-blocks in one another would double the work
-    /// each time.
-    pub fn settled(self, inside: Self, width: f32) -> Option<Self> {
-        (!self.intrinsic && inside.intrinsic).then_some(Self { own: MeasureWidth::Definite(width), intrinsic: false, ..self })
+        Self { own: content_width(s, self.basis).map_or(MeasureWidth::MaxContent, MeasureWidth::Definite), ..self }
     }
 }
 
@@ -198,17 +185,11 @@ mod tests {
         let line = Space::new(MeasureWidth::Definite(300.));
         let auto = line.inside(&s);
         assert_eq!((auto.basis, auto.own), (300., MeasureWidth::MaxContent));
-        let settled = line.settled(auto, 40.).unwrap();
-        assert_eq!((settled.basis, settled.own), (300., MeasureWidth::Definite(40.)));
-        assert!(auto.settled(auto.inside(&s), 40.).is_none(), "only the width of the box around it is asked for");
-        assert_eq!(Space::new(MeasureWidth::MinContent).inside(&s).own, MeasureWidth::MinContent);
         s.width = Dim::Percent(50.);
         s.padding_left = Dim::Point(10.);
         for (box_sizing, own) in [(0, 150.), (1, 140.)] {
             s.box_sizing = box_sizing;
             assert_eq!(line.inside(&s).own, MeasureWidth::Definite(own));
-            assert!(line.settled(line.inside(&s), 40.).is_none(), "its width is known");
-            assert!(auto.settled(auto.inside(&s), 40.).is_none(), "a known width in a box without one");
         }
     }
 

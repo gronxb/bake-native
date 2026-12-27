@@ -666,37 +666,40 @@ fn a_changed_font_synthesis_of_an_ancestor_reaches_the_runs() {
     }
 }
 
-/// The percentage of an image needs a second layout of each inline-block around it. One in another, they must not
-/// double the work each time: twice as many boxes would then allocate more than 60 times as much.
+/// An inline-block is laid out once, also with an image in percent in it, however many boxes are around it.
 #[test]
-fn an_image_in_percent_in_many_boxes_does_not_double_the_work_with_each_box() {
+fn an_image_in_percent_costs_the_same_in_one_box_and_in_many() {
     unsafe {
         for every_second in ["", ";width:200px"] {
-            let [few, many] = [6, 12].map(|depth| {
-                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-                doc.styled_measure = Some(fixed_measure);
-                let mut parent = doc.root;
-                let mut add = |tag: Tag, style: &str| {
-                    let node = doc.create_node(tag);
-                    doc.set_attr(node, "style", Some(style));
-                    doc.insert_node(parent, node, std::ptr::null_mut());
-                    parent = node;
-                    node
-                };
-                add(Tag::Text, "display:block;width:300px;font-size:16px;line-height:24px");
-                for i in 0..depth {
-                    add(Tag::Text, &format!("display:inline-block{}", if i % 2 == 1 { every_second } else { "" }));
-                }
-                let icon = add(Tag::Image, "width:50%");
-                doc.set_intrinsic_size(icon, 40., 20.);
-                ALLOCATIONS.set(Some(0));
-                doc.commit(300., 200.);
-                let allocations = ALLOCATIONS.replace(None).unwrap();
-                let want = if every_second.is_empty() { 20. } else { 100. };
-                assert_eq!((*icon).applied.frame.unwrap().w, want, "SETUP: {depth} boxes{every_second}");
-                allocations
+            let more_than_in_pixels = [1, 5, 10].map(|depth| {
+                let [percent, pixels] = ["width:50%", "width:40px"].map(|size| {
+                    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                    doc.styled_measure = Some(fixed_measure);
+                    let mut parent = doc.root;
+                    let mut add = |tag: Tag, style: &str| {
+                        let node = doc.create_node(tag);
+                        doc.set_attr(node, "style", Some(style));
+                        doc.insert_node(parent, node, std::ptr::null_mut());
+                        parent = node;
+                        node
+                    };
+                    add(Tag::Text, "display:block;width:300px;font-size:16px;line-height:24px");
+                    for i in 0..depth {
+                        add(Tag::Text, &format!("display:inline-block{}", if i % 2 == 0 { every_second } else { "" }));
+                    }
+                    let icon = add(Tag::Image, size);
+                    doc.set_intrinsic_size(icon, 40., 20.);
+                    ALLOCATIONS.set(Some(0));
+                    doc.commit(300., 200.);
+                    let allocations = ALLOCATIONS.replace(None).unwrap() as isize;
+                    let has_basis = !every_second.is_empty() && depth % 2 == 1 && size == "width:50%";
+                    let want = if has_basis { 100. } else { 40. };
+                    assert_eq!((*icon).applied.frame.unwrap().w, want, "SETUP: {size} in {depth} boxes{every_second}");
+                    allocations
+                });
+                percent - pixels
             });
-            assert!(many < 10 * few, "every second box{every_second}: {few} allocations for 6 boxes, {many} for 12");
+            assert!(more_than_in_pixels.iter().all(|&n| n == more_than_in_pixels[0]), "{every_second:?}: {more_than_in_pixels:?}");
         }
     }
 }
