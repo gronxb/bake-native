@@ -236,6 +236,8 @@ fn a_new_text_without_a_layout_takes_the_old_value_away() {
             let root = doc.root;
             let style = format!("{SPACED}; width: {width}px");
             let node = text(&mut doc, root, first, &style);
+            // The page is higher than any lines of the text, so nobody has to know how many there are.
+            add(&mut doc, root, Tag::View, "height: 800px");
             commit(&mut doc);
             doc.set_attr(node, "style", Some(&format!("{FONT}; {style}; height: 20px")));
             commit(&mut doc);
@@ -252,8 +254,8 @@ fn a_new_text_without_a_layout_takes_the_old_value_away() {
     }
 }
 
-/// The same for a spacing that the text inherits. Its own box stays, so no layout measures it. (A `style` of its own
-/// lays the text out again, and that measures it.)
+/// The same for a spacing that the text inherits. It reaches another place then, and a new `style` runs a layout in any
+/// case, so that one measures it, once.
 #[test]
 fn a_new_letter_spacing_in_a_fixed_box_takes_the_old_value_away() {
     unsafe {
@@ -266,8 +268,26 @@ fn a_new_letter_spacing_in_a_fixed_box_takes_the_old_value_away() {
         doc.host.calls.clear();
         doc.set_attr(column, "style", Some("width: 100px; letter-spacing: 2px"));
         commit(&mut doc);
-        assert_eq!(calls(&doc), (1, 0, 0), "one text, nothing measured");
+        assert_eq!(calls(&doc), (1, 0, 1), "one text, measured once");
         assert!(!told(&doc, node));
+    }
+}
+
+/// A new theme gives every text another color. The text reaches as far as before, so nothing is measured.
+#[test]
+fn a_new_color_in_a_fixed_box_measures_nothing() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let column = add(&mut doc, root, Tag::View, "width: 100px; letter-spacing: 1px; color: black");
+        let node = text(&mut doc, column, WORDS, "width: 64px; height: 20px");
+        commit(&mut doc);
+        assert!(told(&doc, node), "SETUP");
+        doc.host.calls.clear();
+        doc.set_attr(column, "style", Some("width: 100px; letter-spacing: 1px; color: red"));
+        commit(&mut doc);
+        assert_eq!(calls(&doc), (1, 0, 0), "one text, nothing measured");
+        assert!(told(&doc, node));
     }
 }
 
@@ -434,7 +454,7 @@ fn a_box_as_wide_as_its_text_asks_the_host_for_no_line() {
             HostCall::MeasureText { req, .. } if req.text != WORDS => Some(req.text.as_str()),
             _ => None,
         }).collect();
-        assert_eq!(asked, [""; 0], "only the text is measured");
+        assert_eq!(asked, ["W"], "only the text is measured, and once a letter of its font");
     }
 }
 
@@ -471,8 +491,7 @@ fn a_balanced_text_with_letter_spacing_has_the_lines_of_the_core() {
         (SPACED, "balance", 60, FOUR, "ab cd\nef gh", true),
         // The host measured these letters itself.
         ("letter-spacing: 0", "balance", 60, FOUR, "ab cd\nef gh", false),
-        // A word that is wider than the box: the host decides.
-        (SPACED, "pretty", 40, "aa bb c abcdefghijk dd", "aa\nbb c\nabcdefghijk\ndd", false),
+        (SPACED, "pretty", 60, "aa bb cc dd", "aa bb\ncc dd", true),
     ] {
         unsafe {
             let mut doc = mock();
@@ -481,6 +500,32 @@ fn a_balanced_text_with_letter_spacing_has_the_lines_of_the_core() {
             commit(&mut doc);
             assert_eq!((*node).balanced_text.as_deref(), Some(lines), "SETUP: {spacing}, {wrap}");
             assert_eq!(told(&doc, node), expected, "{spacing}, {wrap}");
+        }
+    }
+}
+
+/// Chromium balances no text with a word that is wider than its box (`docs/design/narrow-text/text-wrap.cjs`).
+#[test]
+fn a_text_with_a_word_wider_than_its_box_has_the_same_lines_with_every_text_wrap() {
+    for (width, value, lines) in [
+        (40, "aa bb c abcdefghijk dd", ["aa bb", "c", "abcdefghijk", "dd"]),
+        // Balanced, the last two lines would be "ab cd" and "ef gh".
+        (60, "abcdefghijk ab cd ef gh", ["abcdefghijk", "ab cd ef", "gh", ""]),
+        (60, "aa bb cc abcdefghijk dd ee f", ["aa bb cc", "abcdefghijk", "dd ee f", ""]),
+    ] {
+        for wrap in ["wrap", "balance", "pretty"] {
+            unsafe {
+                let mut doc = mock();
+                let root = doc.root;
+                let node = text(&mut doc, root, value, &format!("{SPACED}; text-wrap: {wrap}; width: {width}px"));
+                commit(&mut doc);
+                let mut placed = [const { String::new() }; 4];
+                for piece in (*node).text_fragments() {
+                    placed[piece.line as usize].push_str(&piece.text);
+                }
+                assert_eq!(placed.each_ref().map(|line| line.trim_end()), lines, "{value}, {wrap}");
+                assert!(!told(&doc, node), "{value}, {wrap}");
+            }
         }
     }
 }
@@ -524,6 +569,27 @@ fn a_balanced_text_is_told_anew_for_each_width() {
             commit(&mut doc);
             assert_eq!(sent(&doc, node), lines, "{width} px");
             assert_eq!(told(&doc, node), expected, "{width} px");
+        }
+    }
+}
+
+/// Balanced lines of a wider box say nothing about a box that is narrower than a word: the core breaks the lines there.
+#[test]
+fn a_balanced_text_that_gets_too_narrow_for_a_word_is_told_of_its_broken_lines() {
+    unsafe {
+        let mut doc = mock();
+        let root = doc.root;
+        let column = add(&mut doc, root, Tag::View, "width: 65px");
+        let node = text(&mut doc, column, "abcdefgh ab cd efg hi", &format!("{SPACED}; text-wrap: balance"));
+        // The long word is 56 px wide and the widest balanced line. Balanced lines may be 0.05 px wider than their box.
+        for (width, lines, expected) in [
+            (65., "abcdefgh\nab cd\nefg hi", true),
+            (55.97, "abcdefgh ab cd efg hi", false),
+            (65., "abcdefgh\nab cd\nefg hi", true),
+        ] {
+            doc.set_attr(column, "style", Some(&format!("width: {width}px")));
+            commit(&mut doc);
+            assert_eq!((sent(&doc, node).as_str(), told(&doc, node)), (lines, expected), "{width} px");
         }
     }
 }

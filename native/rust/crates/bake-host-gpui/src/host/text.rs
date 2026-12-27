@@ -2,6 +2,8 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
+use bake_core::doc::{PROBE_SLACK, fit_piece};
+
 /// Estimate proportional horizontal advance of a UTF-8 string at `font_size` & `weight`
 /// for fast Taffy layout measurement when a GPU text system is not directly invoked.
 pub fn estimate_text_width(text: &str, font_size: f32, weight: u16) -> f32 {
@@ -24,7 +26,7 @@ pub fn estimate_text_width(text: &str, font_size: f32, weight: u16) -> f32 {
 
 /// The size of a text for a host that has no font: [`measure_lines`] with the estimate.
 pub(crate) fn estimate_text_size(text: &str, font_size: f32, weight: u16, max_lines: u8, max_w: f32) -> (f32, f32) {
-    let measured = measure_lines(text, max_w, max_lines, 0, |s| Some(estimate_text_width(s, font_size, weight)));
+    let measured = measure_lines(text, max_w, max_lines, 0, 1.0, |s| Some(estimate_text_width(s, font_size, weight)));
     let (width, lines) = measured.unwrap_or_default();
     (width.ceil(), lines as f32 * (font_size * 1.25).ceil().max(1.0))
 }
@@ -44,7 +46,7 @@ where
     wrap_text_lines_styled(text, max_w, max_lines, ellipsis, preserve_spaces, false, 0, measure)
 }
 
-/// Full text wrapper honoring `white-space: nowrap` character-level ellipsis truncation and CSS
+/// Full text wrapper with the cut at a letter (`nowrap`: `bake_host::CUT_AT_LETTER`) and CSS
 /// `word-break` (`0 = normal`, `1 = break-all`, `2 = keep-all`).
 pub fn wrap_text_lines_styled<F>(
     text: &str,
@@ -62,20 +64,19 @@ where
     if text.is_empty() {
         return Vec::new();
     }
-    if nowrap && ellipsis && max_w.is_finite() && max_w > 0.0 {
+    if nowrap && ellipsis && max_w.is_finite() {
         let single = text.split('\n').next().unwrap_or("");
-        if measure(single) <= max_w {
+        let width = measure(single);
+        if width <= max_w {
             return vec![(single.to_owned(), false)];
         }
-        let ell_w = measure("…");
-        let mut kept = single.to_owned();
-        while !kept.is_empty() && measure(&kept) + ell_w > max_w {
-            kept.pop();
-        }
-        return vec![(kept, true)];
+        let room = max_w - measure("…");
+        // The core's own cut of a paragraph: whole letters, and the first one stays without room too.
+        let kept = fit_piece(single, width, room, PROBE_SLACK, true, false, &mut measure);
+        return vec![(single[kept.map_or(0..0, |(part, _)| part)].to_owned(), true)];
     }
 
-    let limit_w = if max_w.is_finite() && max_w > 0.0 && (ellipsis || max_lines != 1) {
+    let limit_w = if max_w.is_finite() && (ellipsis || max_lines != 1) {
         Some(max_w)
     } else {
         None
@@ -290,9 +291,9 @@ fn wrap_opportunities(para: &str, word_break: u8) -> Vec<usize> {
 }
 
 /// The width of a box that hugs a text, CSS fit-content: the text's `own` width, without a soft line
-/// break (max-content), but no more than the space there is. `max_w` is not finite or 0: no limit.
+/// break (max-content), but no more than the space there is. Only an infinite `max_w` is no limit.
 pub(crate) fn fit_content(own: f32, max_w: f32) -> f32 {
-    if max_w.is_finite() && max_w > 0.0 { own.min(max_w) } else { own }
+    if max_w.is_finite() { own.min(max_w) } else { own }
 }
 
 /// The width ([`fit_content`]) and the number of lines of a text, broken as [`wrap_text_lines_styled`]
@@ -303,14 +304,16 @@ pub(crate) fn measure_lines(
     max_w: f32,
     max_lines: u8,
     word_break: u8,
+    scale: f64,
     mut measure: impl FnMut(&str) -> Option<f32>,
 ) -> Option<(f32, usize)> {
+    let room = bake_text::host_room(max_w, scale);
     let (mut own, mut count) = (0.0f32, 0usize);
     for para in text.split('\n') {
         let mut width = measure(para)?;
-        if fit_content(width, max_w) < width {
+        if fit_content(width, room) < width {
             let mut lines = Vec::new();
-            wrap_paragraph_pub(para, max_w, false, word_break, &mut |s| measure(s).unwrap_or(0.0), &mut lines);
+            wrap_paragraph_pub(para, room, false, word_break, &mut |s| measure(s).unwrap_or(0.0), &mut lines);
             // Only the space at its end, which hangs, did not fit.
             if let [line] = lines.as_slice() {
                 width = measure(line)?;
@@ -354,7 +357,8 @@ pub(crate) fn wrap_paragraph_pub<F>(
             let mut cut = start;
             for (i, c) in para[start..next].char_indices() {
                 let to = start + i + c.len_utf8();
-                if cut > start && measure(&para[start..to]) > mw {
+                // Spaces hang at the end of a line: never cut before one.
+                if cut > start && !bake_text::hangs(c.encode_utf16(&mut [0; 2])[0]) && measure(&para[start..to]) > mw {
                     break;
                 }
                 cut = to;
@@ -380,6 +384,49 @@ mod tests {
         let measure = |s: &str| (s.chars().count() as f32) * 10.0;
         let out = wrap_text_lines_styled("A far too long title", 70.0, 1, true, false, true, 0, measure);
         assert_eq!(out, vec![("A far ".to_owned(), true)]);
+    }
+
+    /// Chromium 159.0.8154.6, docs/design/cut-words/nowrap.cjs: whole letters, and the first one also without room.
+    #[test]
+    fn a_cut_at_a_letter_keeps_whole_letters_and_the_first_one() {
+        // Every code point is 10 wide, so a cut between two code points of one letter has room.
+        let measure = |s: &str| (s.chars().count() as f32) * 10.0;
+        let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}";
+        let families = family.repeat(2);
+        for (text, width, kept) in [
+            ("e\u{301}e\u{301}e\u{301}", 40.0, "e\u{301}"),
+            (families.as_str(), 90.0, family),
+            ("Cache", 5.0, "C"),
+            // The first word alone is wider than the box.
+            ("Internationalization of apps", 60.0, "Inter"),
+            (family, 30.0, family),
+        ] {
+            let out = wrap_text_lines_styled(text, width, 1, true, false, true, 0, measure);
+            assert_eq!(out, vec![(kept.to_owned(), true)], "{text:?} in {width}");
+        }
+    }
+
+    /// Chromium 159.0.8154.6 keeps the same letters in a box of 5 px.
+    #[test]
+    fn the_first_letter_stays_with_its_vowel_sign() {
+        for letter in ["கி", "กำ", "కి", "ಕಿ", "\u{11013}\u{1103A}"] {
+            let measure = |s: &str| 10.0 * s.chars().count() as f32;
+            let out = wrap_text_lines_styled(&letter.repeat(2), 5.0, 1, true, false, true, 0, measure);
+            assert_eq!(out, vec![(letter.to_owned(), true)]);
+        }
+    }
+
+    /// The kept letters and the sign may be this much wider than the box here: `PROBE_SLACK`, 0.05 px. iOS allows 0.01 px
+    /// and Android nothing on its grid of 1/64 px, so at 2/64 px too much only this host keeps the letter.
+    #[test]
+    fn letters_and_the_sign_may_pass_the_box_by_the_slack() {
+        // "a" and the sign are 10 wide, and "b" is wider by `more`.
+        for (steps, kept) in [(0, "aaaaaaaab"), (2, "aaaaaaaab"), (3, "aaaaaaaab"), (4, "aaaaaaaa")] {
+            let more = steps as f32 / 64.0;
+            let measure = |s: &str| s.chars().map(|c| if c == 'b' { 10.0 + more } else { 10.0 }).sum::<f32>();
+            let out = wrap_text_lines_styled("aaaaaaaabaa", 100.0, 1, true, false, true, 0, measure);
+            assert_eq!(out, vec![(kept.to_owned(), true)], "100 px and {steps}/64");
+        }
     }
 
     #[test]

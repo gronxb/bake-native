@@ -1,7 +1,8 @@
-import { createContext, useContext, useEffect, useState } from 'octane';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { Dimensions, Keyboard } from '@bake-native/core';
-import { browserFrame, checkWebPressableDisplay } from '@bake-native/core/host';
+import { attachWebRefresh, browserFrame, checkWebPressableDisplay } from '@bake-native/core/host';
 import { createRootHook } from './root-context.js';
+import { flushSync } from '#web-flush';
 
 export const useAlert = createRootHook(createContext, useContext, 'alert');
 export const useAppState = createRootHook(createContext, useContext, 'appState');
@@ -47,7 +48,8 @@ export function useKeyboardFrame(enabled, component, phases = false) {
  * Web `onLayout` observer for Octane views: measures the element box with `ResizeObserver`
  * and delivers React Native's `LayoutChangeEvent`.
  */
-export function useWebLayout(elRef, onLayout) {
+// `tag` changes when the ref gets another element, which then needs an observer of its own.
+export function useWebLayout(elRef, onLayout, tag) {
   useEffect(() => {
     if (typeof onLayout !== 'function' || typeof globalThis.window === 'undefined') return;
     const node = elRef.current;
@@ -69,7 +71,25 @@ export function useWebLayout(elRef, onLayout) {
       ro.observe(node, { box: 'border-box' });
       return () => ro.disconnect();
     }
-  }, [onLayout]);
+  }, [onLayout, tag]);
+}
+
+/** Pull to refresh of a browser's scroller, whose element `elRef` holds. */
+export function useWebRefresh(elRef, props) {
+  const pull = useRef(null);
+  const { refreshing, onRefresh } = props;
+  const wanted = !props.horizontal && (refreshing !== undefined || Boolean(onRefresh));
+  useLayoutEffect(() => {
+    if (!wanted) return;
+    pull.current = attachWebRefresh(elRef.current, flushSync);
+    return () => {
+      pull.current.disconnect();
+      pull.current = null;
+    };
+  }, [wanted]);
+  useLayoutEffect(() => {
+    pull.current?.update({ refreshing, onRefresh });
+  }, [wanted, refreshing, onRefresh]);
 }
 
 /** Dev-only web check for non-flex/non-grid `display` on `<Pressable>` (re-checks on class or inline display change). */

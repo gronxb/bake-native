@@ -9,7 +9,7 @@
 use super::{InlineBox, InlineItem, InlineParagraph, VerticalAlign, bidi::joins};
 use crate::backend::TextBackend;
 use crate::cache::TextStyleKey;
-use crate::layout::extends;
+use crate::letters::extends;
 use crate::style::TextStyle;
 
 /// Two letters of one font that stand beside each other in two texts.

@@ -1,4 +1,5 @@
 // Shared AST literal, traversal, and inline style helpers for fail-closed checks.
+import { isUnitless } from '@bake-native/core/host';
 
 export const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
@@ -180,35 +181,6 @@ export const isPropsCall = (n: any): boolean =>
 
 const camelToKebab = (k: string): string =>
   k.startsWith('--') ? k : k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()).replace(/^(webkit|moz|ms)-/, '-$1-');
-
-/** Properties that take a plain number, as the runtime writes them (`UNITLESS_EXTRA_CSS_PROPS` in core). */
-const UNITLESS = new Set([
-  'opacity',
-  'z-index',
-  'flex',
-  'flex-grow',
-  'flex-shrink',
-  'order',
-  'font-weight',
-  'line-height',
-  'zoom',
-  'fill-opacity',
-  'stroke-opacity',
-  'stroke-width',
-  'aspect-ratio',
-  'scale',
-  'tab-size',
-  'grid-area',
-  'grid-row',
-  'grid-row-start',
-  'grid-row-end',
-  'grid-column',
-  'grid-column-start',
-  'grid-column-end',
-  'animation-iteration-count',
-  '-webkit-line-clamp',
-  'line-clamp',
-]);
 
 const encodeInvalidInlineCssVar = (raw: string): string =>
   `__bake_invalid_var__(${JSON.stringify(raw)
@@ -406,7 +378,7 @@ function propertyDecls(rawKey: string, name: string, node: any): string[] {
   if (typeof v === 'number' && /(?:^color$|Color$)/.test(rawKey)) return [];
   const other = isKnown(node) ? 'initial' : UNKNOWN_VALUE;
   const text = (propName: string) => {
-    if (typeof v === 'number') return v === 0 || UNITLESS.has(propName) ? String(v) : `${v}px`;
+    if (typeof v === 'number') return v === 0 || isUnitless(propName) ? String(v) : `${v}px`;
     return typeof v === 'string' ? v : other;
   };
   const pair = SIDE_PAIRS[rawKey];

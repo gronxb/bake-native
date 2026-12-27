@@ -30,6 +30,7 @@ internal fun BakeText.ensureLayout(widthPx: Float): StaticLayout {
     val existing = staticLayout
     if (!layoutDirty && existing != null && layoutWidthPx == widthUnits) return existing
     layoutRuns = null
+    layoutCutAtLetter = false
     val sl = styledText?.let { styledLayout(it, widthPx) } ?: plainLayout(widthUnits)
     staticLayout = sl
     layoutWidthPx = widthUnits
@@ -80,16 +81,20 @@ private fun BakeText.staysWhole(widestPx: Float, widthUnits: Int): Boolean =
 private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val runs = resolvedRuns
     val fm = paint.fontMetrics
-    val whole = staysWhole(BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines), widthUnits)
+    val cutsAtLetter = cutsAtLetter(textOverflow)
+    val widestPx = if (cutsAtLetter && directMeasuredWidthPx == widthUnits && measuredDirectW >= 0f) measuredDirectW
+    else BakeTextLineBreaker.widestLinePx(textValue, paint, runs, measuredLines)
+    val whole = staysWhole(widestPx, widthUnits)
+    val atLetter = cutsAtLetter && !whole
     // Lines drawn by the layout are cut out one by one, so they must not lie over each other.
     val extra = (lineHeightPx - (fm.descent - fm.ascent)).coerceAtLeast(0f) * BakeTextLineBreaker.LAYOUT_SCALE
-    fun buildLayout(src: CharSequence, limitLines: Int): StaticLayout =
+    fun buildLayout(src: CharSequence, limitLines: Int, unbroken: Boolean = whole): StaticLayout =
         BakeTextLineBreaker.breakLines(
-            if (lastLetterSpacingPx == 0f) src else withoutSpacingAtBreaks(src), paint, widthUnits, whole,
+            if (lastLetterSpacingPx == 0f) src else withoutSpacingAtBreaks(src), paint, widthUnits, unbroken,
         ) {
             setTextDirection(directionHeuristic())
             setLineSpacing(extra, 1f)
-            if (textAlign == 3) setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
+            if (textAlign == 3 && !atLetter) setJustificationMode(Layout.JUSTIFICATION_MODE_INTER_WORD)
             if (limitLines > 0) setMaxLines(limitLines)
         }
     val clampLines = clampLines()
@@ -99,12 +104,12 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     val layoutSource = if (lineRuns != null) BakeFontRegistry.toSpannable(layoutText, lineRuns) else layoutText
     val sign = signOf(textOverflow)
     if (sign == null && clampLines <= 1) return buildLayout(layoutSource, clampLines)
-    // Wrap at word boundaries first, then clamp to `clampLines` with a trailing sign,
-    // matching Chromium `-webkit-line-clamp` (and GPUI `wrap_text_lines`).
-    val unclamped = buildLayout(layoutSource, 0)
-    if (unclamped.lineCount <= clampLines) return unclamped
-    val lineStart = unclamped.getLineStart(clampLines - 1)
-    val lineEnd = unclamped.getLineEnd(clampLines - 1)
+    // Under a clamp the lines are broken first, and the last one that is left gets the sign, as in Chromium. A text
+    // that is cut at a letter is one line and has no such breaks.
+    val unclamped = if (atLetter) null else buildLayout(layoutSource, 0)
+    if (unclamped != null && unclamped.lineCount <= clampLines) return unclamped
+    val lineStart = unclamped?.getLineStart(clampLines - 1) ?: 0
+    val lineEnd = unclamped?.getLineEnd(clampLines - 1) ?: layoutText.length
     if (sign == null) {
         // `setMaxLines` alone keeps the lines after the clamp.
         var end = lineEnd
@@ -120,9 +125,19 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
     // The letters and the sign at the size the lines are broken at. Chromium rounds each up to a step of 1/64 px.
     BakeTextLineBreaker.atLayoutSize(paint) {
         val limit = widthUnits - ceil(signAdvance(sign, signFace))
-        while (last.isNotEmpty()) {
-            if (ceil(paint.drawnAdvance(last, 0, last.length)) <= limit) break
-            last = BakeTextLayoutMath.dropLastCodePoint(last)
+        if (atLetter) {
+            // The letter whose end is nearest to the limit, when all of the text runs one way in the first font.
+            val guess = paint.getOffsetForAdvance(last, 0, last.length, 0, last.length, false, limit)
+            last = last.substring(0, lettersThatFit(last, guess) { end ->
+                val advance = if (clampedRuns == null) paint.drawnAdvance(last, 0, end)
+                else measureMixedRunsAdvance(last, 0, end, clampedRuns)
+                ceil(advance) <= limit
+            })
+        } else {
+            while (last.isNotEmpty()) {
+                if (ceil(paint.drawnAdvance(last, 0, last.length)) <= limit) break
+                last = BakeTextLayoutMath.dropLastCodePoint(last)
+            }
         }
     }
     fun clamped(): StaticLayout {
@@ -130,8 +145,11 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
         val signRuns = runsWithSign(clampedRuns, prefix.length + last.length, sign, signFace)
         layoutRuns = signRuns
         val source = if (signRuns != null) BakeFontRegistry.toSpannable(clampedText, signRuns) else clampedText
-        return buildLayout(source, clampLines)
+        val layout = buildLayout(source, clampLines)
+        // The letters were chosen to fit with the sign. Only a first letter that does not fit still needs a wider layout.
+        return if (atLetter && layout.lineCount > 1) buildLayout(source, clampLines, unbroken = true) else layout
     }
+    layoutCutAtLetter = atLetter
     // `paint` measures one font; with several, the sign can still wrap onto a line of its own.
     var fitted = clamped()
     while (fitted.lineCount > clampLines && last.isNotEmpty()) {
@@ -144,13 +162,14 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
 internal fun BakeText.drawBakeText(canvas: Canvas) {
     val w = width.toFloat()
     val h = height.toFloat()
-    if (w <= 0f || h <= 0f) return
+    // A box without width still shows its text: only `overflow` cuts it off.
+    if (h <= 0f) return
     val activeOv = effectsOverlay?.takeIf { it.isActive }
     val opacityLayer = if (activeOv != null && visualOpacity > 0f && visualOpacity < 1f) {
         canvas.saveLayerAlpha(
-            -activeOv.outsetLeftPx,
+            min(-activeOv.outsetLeftPx, inlineTextLeftPx()),
             -activeOv.outsetTopPx,
-            w + activeOv.outsetRightPx,
+            max(w + activeOv.outsetRightPx, inlineTextRightPx()),
             h + activeOv.outsetBottomPx,
             (visualOpacity * 255f).roundToInt().coerceIn(0, 255),
         )
@@ -205,6 +224,7 @@ private fun BakeText.drawBakeTextBody(canvas: Canvas, w: Float, h: Float) {
                 canUseDirectSingleLine = staysWhole(measuredDirectW, widthUnits)
                 if (canUseDirectSingleLine) directLine = line
             } else {
+                measuredDirectW = -1f
                 canUseDirectSingleLine = false
             }
         }
@@ -253,7 +273,7 @@ private fun BakeText.drawDirectSingleLine(
             c.restoreToCount(scaled)
         }
     }
-    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
+    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY, ascentPx)
     if (save >= 0) canvas.restoreToCount(save)
 }
 
@@ -264,6 +284,7 @@ private fun BakeText.drawMultiLineLayout(
     contentW: Float,
 ) {
     val sl = ensureLayout(contentW)
+    val align = if (layoutCutAtLetter) 0 else textAlign
     val runs = layoutRuns
     val save = canvas.save()
     if (box.overflowClip) box.clipToPaddingBox(canvas, w, h)
@@ -274,7 +295,7 @@ private fun BakeText.drawMultiLineLayout(
     if (styledText != null) {
         canvas.translate(insetLeftPx, insetTopPx)
         sl.draw(canvas)
-    } else if (textDirection == 0 && textAlign != 3 && (runs == null || !sl.hasRunFromRightToLeft(runs))) {
+    } else if (textDirection == 0 && align != 3 && (runs == null || !sl.hasRunFromRightToLeft(runs))) {
         val src = sl.text
         for (i in 0 until sl.lineCount) {
             val start = sl.getLineStart(i)
@@ -286,7 +307,7 @@ private fun BakeText.drawMultiLineLayout(
             val hasDecoration = (lastTextDecoration and 3) != 0
             val hasBreaks = runs == null && nextLineBreakMark(src, start, end) < end
             val advance = when {
-                textAlign == 0 && !hasDecoration -> 0f
+                align == 0 && !hasDecoration -> 0f
                 runs != null && lastLetterSpacingPx != 0f -> {
                     measureMixedRunsAdvance(src, start, sl.getLineVisibleEnd(i), runs)
                 }
@@ -299,7 +320,7 @@ private fun BakeText.drawMultiLineLayout(
                 }
                 else -> paint.drawnAdvance(src, start, sl.getLineVisibleEnd(i))
             }
-            val lineX = lineOrigin(if (textAlign == 0) 0f else advance)
+            val lineX = lineOrigin(if (align == 0) 0f else advance, align)
             if (runs != null) {
                 drawTextWithShadows(canvas) { c, p, ox, oy ->
                     drawMixedRunsSegment(c, src, start, end, lineX + ox, baselineY + oy, p, runs)
@@ -315,7 +336,7 @@ private fun BakeText.drawMultiLineLayout(
                 }
             }
             if (hasDecoration) {
-                drawTextDecorations(canvas, lineX, advance, baselineY)
+                drawTextDecorations(canvas, lineX, advance, baselineY, ascentPx)
             }
         }
     } else {
@@ -332,7 +353,7 @@ private fun BakeText.drawMultiLineLayout(
             BakeTextLineBreaker.atLayoutSize(paint) {
                 val lineLeft = sl.getLineLeft(i) * toPx
                 val lineRight = sl.getLineRight(i) * toPx
-                val lineDx = BakeTextLayoutMath.computeRtlLineDx(textDirection, textAlign, contentW, lineLeft, lineRight)
+                val lineDx = BakeTextLayoutMath.computeRtlLineDx(textDirection, align, contentW, lineLeft, lineRight)
                 lineX = insetLeftPx + lineDx + lineLeft
                 lineW = lineRight - lineLeft
                 val lineSave = canvas.save()
@@ -355,6 +376,7 @@ private fun BakeText.drawMultiLineLayout(
                     lineX = lineX,
                     lineWidth = lineW,
                     baselineY = targetBaseline,
+                    ascentPx = ascentPx,
                     decorationMask = 1,
                     applyOriginOffset = false,
                 )
@@ -373,12 +395,12 @@ private fun StaticLayout.hasRunFromRightToLeft(runs: List<BakeFontRun>): Boolean
     return false
 }
 
-private fun BakeText.lineOrigin(advance: Float): Float =
+private fun BakeText.lineOrigin(advance: Float, align: Int = textAlign): Float =
     BakeTextLayoutMath.computeLineOrigin(
         insetLeftPx = insetLeftPx,
         width = contentWidthPx(),
         advance = advance,
-        textAlign = textAlign,
+        textAlign = align,
         noWrap = maxLines == 1 && textOverflow == 0,
         letterSpacingPx = lastLetterSpacingPx,
         adjustPreApi35Tracking = Build.VERSION.SDK_INT < 35,
@@ -425,6 +447,7 @@ private fun BakeText.drawTextDecorations(
     lineX: Float,
     lineWidth: Float,
     baselineY: Float,
+    ascentPx: Float,
     decorationMask: Int = lastTextDecoration,
     applyOriginOffset: Boolean = true,
 ) {
@@ -436,23 +459,15 @@ private fun BakeText.drawTextDecorations(
         lineX
     }
     decorationPaint.color = lastArgb
+    val lines = BakeDecorationLines.rule.lines(baselineY, paint.textSize, ascentPx, underlineOffsetDp, density)
+    val thickness = BakeDecorationLines.thickness(lines)
     if ((active and 1) != 0) {
-        val ul = computeUnderlineRectPx(
-            baselinePx = baselineY,
-            fontSizePx = paint.textSize,
-            explicitOffsetCssPx = underlineOffsetDp.takeIf { it.isFinite() },
-            density = density,
-        )
-        canvas.drawRect(x, ul.topPx, x + lineWidth, ul.topPx + ul.heightPx, decorationPaint)
+        val top = BakeDecorationLines.underlineTop(lines)
+        canvas.drawRect(x, top, x + lineWidth, top + thickness, decorationPaint)
     }
     if ((active and 2) != 0) {
-        val metrics = BakeTextLayoutMath.computeDecorationMetrics(
-            baselineY = baselineY,
-            textSizePx = paint.textSize,
-            strikePosPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikePosition(paint) else 0f,
-            strikeThickPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikeThickness(paint) else 0f,
-        )
-        canvas.drawRect(x, metrics.strikeTop, x + lineWidth, metrics.strikeTop + metrics.strikeThickness, decorationPaint)
+        val top = BakeDecorationLines.lineThroughTop(lines)
+        canvas.drawRect(x, top, x + lineWidth, top + thickness, decorationPaint)
     }
 }
 

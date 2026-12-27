@@ -7,7 +7,7 @@ import android.widget.ImageView
 internal fun BakeViewHost.releaseViewResources(view: View) {
     // A detach can be a move. Count live chrome until the slot is retired.
     if (view is BakeHeaderView) headerViewCount--
-    if (view is BakeTabBarView) tabBarViewCount--
+    if (view is BakeTabBarView) tabBarViews.remove(view)
     if (view is BakeControlView) {
         view.onPick = null
         view.dismissPicker()
@@ -72,6 +72,7 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
         VIEW_KIND_LIST -> BakeRecyclerList(context).also {
             activeLists.add(it)
             it.passOf = { view -> factoryPasses[view] }
+            it.waitsForJs = waitsForJs
         }
         VIEW_KIND_IMAGE -> BakeImageView(context).apply {
             bundleAssetPrefix = this@createViewImpl.bundleAssetPrefix
@@ -83,7 +84,7 @@ internal fun BakeViewHost.createViewImpl(viewKind: Int): View {
         VIEW_KIND_SVG -> BakeSvgView(context)
         VIEW_KIND_CONTROL -> BakeControlView(context)
         VIEW_KIND_HEADER -> BakeHeaderView(context).also { headerViewCount++ }
-        VIEW_KIND_TABBAR -> BakeTabBarView(context).also { tabBarViewCount++ }
+        VIEW_KIND_TABBAR -> BakeTabBarView(context).also(tabBarViews::add)
         VIEW_KIND_MODAL -> BakeModalView(context)
         VIEW_KIND_VIDEO -> BakeVideoView(context).apply {
             bundleAssetPrefix = this@createViewImpl.bundleAssetPrefix
@@ -169,7 +170,10 @@ internal fun BakeViewHost.createCustomViewImpl(viewKind: Int, customTypeId: Int)
 internal fun BakeViewHost.insertChildImpl(parent: View, child: View, index: Int) {
     if (parent is BakeRecyclerList) {
         activeLists.add(parent)
-        listSlotParents[child] = parent
+        val isNew = listSlotParents.put(child, parent) !== parent
+        // A new view gets its frame before its parent, and no other one while it stays as big. `isLaidOut` is no help:
+        // a view that leaves the window forgets that, but keeps its size.
+        if (isNew && (child.width > 0 || child.height > 0)) parent.recordSlotFrameDp(child, child.width / density, child.height / density)
         if (deferListSync) {
             parent.registerSlotDeferred(index, child)
             pendingListSyncs.add(parent)

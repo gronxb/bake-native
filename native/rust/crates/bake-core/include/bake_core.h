@@ -90,12 +90,27 @@ typedef struct bake_node bake_node;
 #define BAKE_HANDLER_KEYBOARD_SCROLL   (1u << 21)
 #define BAKE_HANDLER_PARENT_LAYOUT     (1u << 22)
 #define BAKE_HANDLER_BUTTON            (1u << 23)
+/* In the mask of set_handlers only: a scroll view that no finger moves */
+#define BAKE_HOST_SCROLL_HELD          (1u << 24)
 
 /* List behavior flags (StyleKey::ListFlags bitmask) */
 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
 #define BAKE_LIST_FLAG_STICKY_BOTTOM   (1u << 1)
 #define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
 #define BAKE_LIST_FLAG_INVERTED        (1u << 3)
+
+/* The slot that a host binds to say something of the empty rows of a list. No list has it. */
+#define BAKE_LIST_ASKS_FOR_ITEMS 0xffffu
+/* What it says, in place of the row: an empty row has no slot, no row is empty any more, a closed section stays closed. */
+#define BAKE_LIST_NEWS_ASK       0u
+#define BAKE_LIST_NEWS_STOP      1u
+#define BAKE_LIST_NEWS_NO_SLOT   2u
+
+/* The goal of a scroll in a list, in place of a row: none, the end, "the list follows its end now", an offset. */
+#define BAKE_LIST_GOAL_NONE      (-1)
+#define BAKE_LIST_GOAL_END       (-2)
+#define BAKE_LIST_GOAL_PINNED    (-3)
+#define BAKE_LIST_GOAL_OFFSET    (-4)
 
 /* Accessibility flags bitmask for bake_a11y_props.flags */
 #define BAKE_A11Y_HIDDEN       (1u << 0)
@@ -232,7 +247,7 @@ typedef struct bake_text_meta {
   uint8_t  max_lines;
   uint8_t  text_align;
   uint8_t  text_decoration;
-  uint8_t  text_overflow;
+  uint8_t  text_overflow;  // 0 no sign, 1 "…", 2 "..."; +4: one line, cut at a letter (CUT_AT_LETTER)
   uint8_t  direction;
   uint8_t  text_transform;
   float    line_height;
@@ -300,6 +315,7 @@ typedef struct bake_host {
                         uint16_t weight, uint8_t max_lines, float max_w,
                         float *out_w, float *out_h);
   void  (*set_a11y)(void *ctx, void *view, const bake_a11y_props *a11y);
+  /* 0 blur, 1 focus, 2 focus with the keyboard left closed, 3 focused already, open the keyboard. Treat every other value as 1. */
   void  (*set_focus)(void *ctx, void *view, uint8_t focused);
   void  (*set_background_image)(void *ctx, void *view, const char *url, size_t url_len,
                                 const bake_bg_image_spec *spec);

@@ -307,8 +307,16 @@ fn composite_text<'l>(
             let mut ellipsis_x = line_x;
             if !line.text.is_empty() {
                 let shaped = shape_single(line.text, window);
-                blit_shaped(canvas, line.text, &shaped, line_x, y_f, window);
-                ellipsis_x += spaced_width(line.text, shaped.width.into(), ls);
+                let mut text_x = line_x;
+                if line.ellipsis && *rtl {
+                    // The sign is at the left end of the line.
+                    let glyph = ellipsis_cmap_glyph
+                        .and_then(|_| window.text_system().advance(fid, px(*font_size), '…').ok());
+                    text_x += f32::from(glyph.map_or_else(|| shape_single("…", window).width, |size| size.width));
+                } else {
+                    ellipsis_x += spaced_width(line.text, shaped.width.into(), ls);
+                }
+                blit_shaped(canvas, line.text, &shaped, text_x, y_f, window);
             }
             if line.ellipsis {
                 if let Some(gid) = ellipsis_cmap_glyph {

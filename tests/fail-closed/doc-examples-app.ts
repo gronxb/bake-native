@@ -8,6 +8,15 @@ type ByFramework = (framework: Framework) => string;
 /** Registry modules that the pages install with `bake add`. */
 export const MODULES = ['arrangement-view', 'camera-view', 'enriched-markdown', 'hinge', 'web-view'];
 
+/** The `permissions` that the pages tell a reader of `modules` to put into bake.config.ts. */
+export const permissionsOf = (pages: readonly { source: string }[], modules: readonly string[]): string =>
+  pages
+    .map(({ source }) => source.replaceAll('\r', ''))
+    .filter((source) => modules.some((name) => new RegExp(`bake add [^\\n]*\\b${name}\\b`).test(source)))
+    .flatMap((source) => [...source.matchAll(/^```ts title="bake\.config\.ts"\npermissions: \{\n([^]*?)^\},$/gm)])
+    .map(([, entries]) => entries)
+    .join('');
+
 /** Files that a page tells the reader to add, or leaves out. `asset` is a picture or a video. */
 const PAGE_FILES: Record<string, Record<string, 'asset' | ByFramework>> = {
   'guides/media.mdx': { 'cover.png': 'asset', 'media/intro.png': 'asset', 'media/intro.mp4': 'asset' },
@@ -81,6 +90,7 @@ export const AROUND: {
     imports: (framework) =>
       `import { ArrangementView, Primary, Secondary } from '../native/arrangement-view'; import { Text } from '@bake-native/${framework}';`,
   },
+  { page: 'reference/api-modal.mdx', first: '<Overlay', names: { saved: 'true' } },
   { page: 'guides/ui.mdx', first: '<Header', from: 'ui', names: { setEnabled: '(_on: boolean) => {}' } },
   { page: 'guides/ui.mdx', first: '<TabBar', from: 'ui', names: { tab: `'home'`, setTab: '(_id: string) => {}' } },
   { page: 'modules/registry.mdx', first: '<Pressable', names: { showConnection: '() => {}' } },

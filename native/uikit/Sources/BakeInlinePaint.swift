@@ -186,6 +186,8 @@ struct BakePreparedInlineFragment {
   let originX: CGFloat
   /// The exact baseline. It is rounded to a device pixel in the view, with the inset above it.
   let baselineY: CGFloat
+  /// The one the core placed the baseline with.
+  let ascent: Float
   let width: CGFloat
   let fontSize: Float
   let letterSpacing: Float
@@ -209,6 +211,22 @@ final class BakeInlinePaintState {
   var cacheScale: Double = 0
   var boxPrepareCount = 0
   var textPrepareCount = 0
+
+  var hasUnderline: Bool { runs.contains { $0.textDecoration & 1 != 0 } }
+
+  /// The underline of each piece that has one, in the label. The "…" has none.
+  func underlines(insetTop: CGFloat, offset: CGFloat?, scale: Double) -> [BakeDecorationLine] {
+    guard hasUnderline else { return [] }
+    return fragments.compactMap { piece in
+      guard !piece.isEllipsis, runs.indices.contains(piece.runIndex) else { return nil }
+      let run = runs[piece.runIndex]
+      guard run.textDecoration & 1 != 0 else { return nil }
+      return BakeTextTypography.decorationLines(
+        baselineY: insetTop + CGFloat(piece.baseline), fontSize: run.fontSize, ascent: Double(piece.ascent),
+        offset: offset, scale: scale
+      ).underline
+    }
+  }
 }
 
 extension BakeBorderPaint {
@@ -401,6 +419,7 @@ extension BakeText {
     if boxes.isEmpty && fragments.isEmpty {
       if inlinePaint == nil { return }
       inlinePaint = nil
+      cutTextInNextLayout()
     } else {
       let inline = inlinePaint ?? BakeInlinePaintState()
       let boxesChanged = inline.boxes != boxes
@@ -423,8 +442,11 @@ extension BakeText {
   /// Only a label with inline paint keeps its runs.
   func applyInlineRuns(_ runs: [BakeInlineRun]) {
     guard let inline = inlinePaint, inline.runs != runs else { return }
+    let hadUnderline = inline.hasUnderline
     inline.runs = runs
     inline.textDirty = true
+    // The runs come after the pieces, and an underline can be outside of the box.
+    if hadUnderline || inline.hasUnderline { updateOverflowTextLayer() }
     setNeedsDisplay()
   }
 
@@ -495,6 +517,7 @@ extension BakeText {
           color: color,
           originX: frag.rect.minX,
           baselineY: CGFloat(frag.baseline),
+          ascent: frag.ascent,
           width: frag.rect.width,
           fontSize: run.fontSize,
           letterSpacing: 0,
@@ -583,6 +606,7 @@ extension BakeText {
         color: color,
         originX: frag.rect.minX,
         baselineY: CGFloat(frag.baseline),
+        ascent: frag.ascent,
         width: frag.rect.width,
         fontSize: run.fontSize,
         letterSpacing: run.letterSpacing,
@@ -643,14 +667,12 @@ extension BakeText {
       if (frag.textDecoration & 3) != 0 {
         drawCoreTextDecorations(
           textDecoration: frag.textDecoration,
-          font: frag.primaryFont,
           fontSize: frag.fontSize,
           color: frag.color,
           lineX: origin.x,
           lineWidth: frag.width,
-          baselineY: baselineY,
-          // Exact, also for a given offset: `computeUnderlineRect` rounds it once, to whole CSS px (#1007).
-          underlineBaselineY: exactBaseline,
+          baselineY: exactBaseline,
+          ascent: Double(frag.ascent),
           scale: scale,
           in: ctx
         )

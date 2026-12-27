@@ -2,7 +2,7 @@
 //! uses them. `tests/breaks.rs` holds them to a table measured in Chromium. The rules of CSS for spaces come after this one
 //! (`soft_wrap_opportunities`).
 
-use crate::layout::extends;
+use crate::letters::extends;
 
 #[derive(Clone, Copy, PartialEq)]
 enum Class {

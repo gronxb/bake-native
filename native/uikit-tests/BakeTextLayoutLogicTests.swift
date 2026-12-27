@@ -64,13 +64,17 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     }
   }
 
-  /// `computeUnderlineRect` rounds to whole CSS px, so an automatic gap must not start from a rounded baseline.
+  /// A half device pixel goes down once, for an automatic gap and for a given offset.
   func testAnAutomaticUnderlineCountsFromTheExactBaseline() {
-    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(24.25, scale: 2, givenOffset: false), 24.25)
-    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(24.25, scale: 2, givenOffset: true), 24.5)
-    // Half a CSS px at 3x, with the noise of a 32-bit float: still a half.
+    func top(_ y: CGFloat, _ scale: Double, offset: CGFloat? = nil) -> CGFloat {
+      BakeTextTypography.decorationLines(
+        baselineY: y, fontSize: 16, ascent: 13, offset: offset, scale: scale
+      ).underline.top * CGFloat(scale)
+    }
+    XCTAssertEqual(top(24.25, 2), 51)
+    XCTAssertEqual(top(24.25, 2, offset: 0), 49)
     let half = CGFloat(Float(10.5).nextDown)
-    XCTAssertEqual(BakeTextLayoutLogic.underlineBaseline(half, scale: 3, givenOffset: false), 10.5)
+    XCTAssertEqual(top(half, 3), 35)
   }
 
   /// The insets of a snapped frame leave the frame itself. Padding stays.
@@ -131,7 +135,7 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     // Unclipped single-line box where ascender rises above 0 and descender + underline drop below height 20.
     let pad = BakeTextOverflowPadding.zero.includingLine(
       boundsHeight: 20, baseline: 16, ascent: 18, descent: 5,
-      underline: BakeTextTypography.computeUnderlineRect(baselineY: 16, fontSize: 20, explicitOffset: nil)
+      underline: BakeDecorationLine(top: 17, height: 2)
     )
     // topEdge = 16 - 18 - 1 = -3 -> padTop >= 3
     // bottomEdge = max(16+5+2=23, 16+1+2+1=20) = 23 -> 23 - 20 = 3 -> padBottom >= 3
@@ -145,7 +149,7 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     // Underline extending deeper than descender increases bottom padding.
     let underlinePad = BakeTextOverflowPadding.zero.includingLine(
       boundsHeight: 20, baseline: 16, ascent: 12, descent: 1,
-      underline: BakeTextTypography.computeUnderlineRect(baselineY: 16, fontSize: 40, explicitOffset: nil)
+      underline: BakeDecorationLine(top: 18, height: 4)
     )
     // bottomEdge = max(16+1+2=19, 16+2+4+1=23) = 23 -> padBottom = 3
     XCTAssertEqual(underlinePad.bottom, 3)
@@ -328,6 +332,46 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     )
     XCTAssertEqual(reused.displayed, "Fits")
     XCTAssertEqual(makeCalls, 0)
+  }
+
+  /// Chromium 159.0.8154.6, docs/design/cut-words/nowrap.cjs: `white-space: nowrap` cuts at a letter, a clamp of one
+  /// line behind a word.
+  func testATextOnOneLineIsCutAtALetterAndAClampedOneBehindAWord() {
+    let font = systemCTFont(size: 16)
+    let attributed: (String) -> NSAttributedString = { s in
+      NSAttributedString(string: s, attributes: [NSAttributedString.Key(rawValue: kCTFontAttributeName as String): font])
+    }
+    func width(_ s: String) -> CGFloat {
+      CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed(s)), nil, nil, nil))
+    }
+    func kept(_ text: String, _ width: CGFloat, atLetter: Bool) -> String? {
+      BakeTextLayoutLogic.clampDisplayString(
+        text: text, maxLines: 1, ellipsis: true, cutAtLetter: atLetter, availWidth: width, primaryFont: font,
+        makeAttributed: attributed
+      ).clampedPrefix
+    }
+    let sign = BakeTextLayoutLogic.cmapEllipsisGlyph(for: font)!.advance
+    let text = "Cache the product list"
+    let box = width("Cache the pro") + sign + 1
+    XCTAssertEqual(kept(text, box, atLetter: true), "Cache the pro")
+    XCTAssertEqual(kept(text, box, atLetter: false)?.trimmingCharacters(in: .whitespaces), "Cache the")
+    let exact = width("Cache the pro") + sign
+    XCTAssertEqual(kept(text, exact, atLetter: true), "Cache the pro", "the box is as wide as the letters and the sign")
+    XCTAssertEqual(kept(text, exact - 2 / 64, atLetter: true), "Cache the pr", "2/64 px too wide; the desktop keeps the letter")
+    XCTAssertNil(kept(text, width(text) + 1, atLetter: true), "it fits")
+    XCTAssertEqual(kept(text, 2, atLetter: true), "C", "the first letter stays without room")
+    let letter = "e\u{301}"
+    XCTAssertEqual(kept(letter + letter + letter + letter, width(letter + letter) + sign + 1, atLetter: true), letter + letter)
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+    XCTAssertEqual(kept(family + family + family, width(family) + sign + 1, atLetter: true), family)
+  }
+
+  func testALineThatIsCutAtALetterStandsAtTheStartEdge() {
+    for align in [BakeTextAlignmentKind.center, .right, .left, .natural] {
+      XCTAssertEqual(BakeTextLayoutLogic.alignment(align, cut: true, rightToLeft: false), .left)
+      XCTAssertEqual(BakeTextLayoutLogic.alignment(align, cut: true, rightToLeft: true), .right)
+      XCTAssertEqual(BakeTextLayoutLogic.alignment(align, cut: false, rightToLeft: true), align)
+    }
   }
 
   func testAFieldHasItsTextInTheMiddleOfItsLine() {

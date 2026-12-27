@@ -37,6 +37,7 @@ import { rangeAccepts } from './third-party.js';
 import { LAZY_CHUNK_RUNTIME, sha256, type NativeExtraChunk } from './native-chunks.ts';
 import { throwErrors, webOnlyReport } from './build-checks.ts';
 import { appName } from './app-name.ts';
+import { manifestViewportFit } from './viewport-fit.ts';
 import { type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
@@ -46,12 +47,15 @@ import { hasInteractiveNode, hasWheelNode, interactionWakeError, interactionWhee
 import { writeBundleNotices } from './build-notices.ts';
 import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';
+import { prebuiltHostWarning } from './desktop-installed.ts';
+import { installedPermissionProblems, specPermissions } from './installed-permissions.ts';
 import { hermescCompile, compileNative } from './build-hermes.ts';
 import {
   PACKAGED_TARGETS,
   bakeNativeCheckout,
   withDepsFindings,
   linkModules,
+  viewModulePermissions,
   appSources,
   packageNative,
   appNative,
@@ -200,7 +204,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     customProperties,
   } = bundle;
   const intl = featureIntl(bundleIntl, target, opts.appPackages);
-  const ownModules = support.available;
+  const ownModules = support.installed;
   // A Swift package declared `from` a version: the generated package's Package.resolved pins it.
   // In a BakeNative checkout the build writes that package (below), even when this fails, so
   // `swift package resolve` has one to resolve; elsewhere `bake native link` writes and checks it.
@@ -251,8 +255,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   };
   // Collect permissions required by rendered native views (@permission) and called module specs (@permission).
   const requiredPerms = new Set<string>();
-  for (const v of linkedViews) {
-    for (const p of (v as any).unit?.spec?.permissions ?? []) requiredPerms.add(p);
+  for (const v of linkedViews.filter((v) => views.includes(v.name))) {
+    for (const p of v.permissions) requiredPerms.add(p);
   }
   for (const call of activeCalls) {
     const spec = specs.get(call.module);
@@ -284,6 +288,34 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       );
     }
   }
+  const open = installedPermissionProblems(
+    target,
+    [
+      ...ownModules
+        .filter((m: any) => m.platforms.includes(target) && specs.has(m.module))
+        .map((m: any) => ({ label: `native.${m.module}`, permissions: specPermissions(specs.get(m.module)!) })),
+      ...viewModulePermissions(opts.root, target),
+      ...linkedViews.map((v) => ({ label: `the view ${v.name}`, permissions: v.permissions })),
+    ],
+    requiredPermissions,
+    opts.permissions,
+  );
+  if (target === 'ios' && open.length)
+    throwErrors(
+      open.map(({ permission, message }) => ({
+        id: 'permission-missing',
+        file: 'bake.config.ts',
+        line: 1,
+        column: 1,
+        subject: permission,
+        message,
+      })),
+      target,
+    );
+  sourceWarnings.push(...open.map((problem) => problem.message));
+  const prebuilt =
+    (target === 'mac' || target === 'windows') && !bakeNativeCheckout() ? prebuiltHostWarning(opts.root, target) : null;
+  if (prebuilt) sourceWarnings.push(prebuilt);
   const nativeSigs = () => (pkg ? packageNative(pkg, activeCalls, target) : appNative(specs, activeCalls, target));
   const sources = appSources(chunks, opts.root);
   const sourceTexts = sources.map((abs) => ({ abs, text: readFileSync(abs, 'utf8') }));
@@ -343,6 +375,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
           fonts: fontFiles,
           native: nativeSigs() ?? null,
           modulesUsed: [runtimeModules, moduleRequirements],
+          modulesLinked: [...ownModuleNames].sort(),
           views: viewRequires(views, viewList),
           permissions: requiredPermissions,
           workers: (bundle.workerChunks ?? []).map((w: any) => [w.hbcRel, sha256(w.code)]).sort(),
@@ -640,6 +673,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         ...(opts.prefetch !== false && opts.prefetchTokenRefresh
           ? { prefetchTokenRefresh: opts.prefetchTokenRefresh }
           : {}),
+        ...manifestViewportFit(target, opts.viewportFit),
         frame,
         requires,
         ...screenMetadata,

@@ -23,10 +23,9 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { basename, dirname, join, resolve } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { frameworkBundleVersions } from '@bake-native/compiler';
-import { coreSource, packageRoot } from './package-root.ts';
-import { moduleUnits, swiftSpec } from '@bake-native/codegen';
+import { swiftSpec } from '@bake-native/codegen';
 
 /** Deployment targets: keep equal to Package.swift and build-hermes (--macos / --ios). */
 export const IOS_MIN = '16.0';
@@ -651,7 +650,7 @@ public struct ${product}View: View {
 export function appEntrySwift(
   product: string,
   os: string,
-  { runtimeImport = true }: { runtimeImport?: boolean; moduleClasses?: string[]; viewClasses?: string[] } = {},
+  { runtimeImport = true }: { runtimeImport?: boolean } = {},
 ): string {
   if (os !== 'ios') {
     throw new Error(`bake package spm only generates iOS entry points (received ${os})`);
@@ -743,8 +742,6 @@ export async function buildAppXCFramework({
   work,
   outDir,
   version,
-  modules = [],
-  views = [],
 }: any) {
   const os = target;
   const resources = join(work, 'BakeNativeApp');
@@ -759,23 +756,10 @@ export async function buildAppXCFramework({
     cpSync(join(bundleDir, 'fonts'), join(resources, 'fonts'), { recursive: true });
   if (!existsSync(join(resources, 'app.hbc')))
     throw new Error(`${bundleDir}/app.hbc is missing (hermesc did not run?)`);
-  const firstParty = firstPartySources(os, modules);
-  if (views.length && !embedRuntime) {
-    // The view's JSI glue (C++) calls the core's C ABI and JSI, which the runtime framework links
-    // hidden: build it into one framework with the runtime.
-    throw new Error(
-      `native views (${views.join(', ')}) need --embed-runtime for now: the runtime framework does not export the C ABI their JSI glue calls`,
-    );
-  }
-  const nativeViews = viewSources(os, views, join(work, 'views'));
   const entry = join(work, `${product}.swift`);
   writeFileSync(
     entry,
-    appEntrySwift(product, os, {
-      runtimeImport: !embedRuntime,
-      moduleClasses: firstParty.classes,
-      viewClasses: nativeViews.classes,
-    }),
+    appEntrySwift(product, os, { runtimeImport: !embedRuntime }),
   );
 
   const frameworks = await Promise.all(
@@ -796,17 +780,14 @@ export async function buildAppXCFramework({
           await buildFramework({
             ...common,
             ...spec,
-            swift: [...spec.swift, ...firstParty.swift, ...nativeViews.swift, entry],
-            cxx: [...spec.cxx, ...nativeViews.cxx],
-            includes: [...spec.includes, ...nativeViews.includes],
-            swiftFlags: [...(spec.swiftFlags ?? []), ...nativeViews.swiftFlags],
+            swift: [...spec.swift, entry],
           })
         ).framework;
       }
       return (
         await buildFramework({
           ...common,
-          swift: [...firstParty.swift, entry],
+          swift: [entry],
           frameworkPaths: [xcframeworkSlice(runtime, slice)],
           frameworks: [RUNTIME_MODULE[os]],
         })
@@ -855,94 +836,6 @@ ${names.map((n) => `    ${bin(n)},`).join('\n')}
 }
 
 // ---------------------------------------------------------------- native views
-
-/**
- * The sources of the native views `names` (manifest.json `requires.views`) for an app framework
- * built with the runtime in it: per view the generated Swift base + its interop entry, the
- * implementation (native-support.json `views.<Name>.build.apple.sources`) and the generated C++
- * JSI glue, staged into one module. The module is compiled with C++ interop for the glue's
- * `internal import`; `-disable-cxx-interop-requirement-at-import` keeps it importable from plain
- * Swift (the app), as the SwiftPM targets do (docs/design/native-views.md §6).
- */
-export function viewSources(
-  os: string,
-  names: string[],
-  dir: string,
-): { swift: string[]; cxx: string[]; includes: string[]; classes: string[]; swiftFlags: string[] } {
-  if (!names.length) return { swift: [], cxx: [], includes: [], classes: [], swiftFlags: [] };
-  const repoRoot = resolve(packageRoot, '../..');
-  const support: Record<string, any> =
-    JSON.parse(readFileSync(join(coreSource, 'native-support.json'), 'utf8')).views ?? {};
-  rmSync(dir, { recursive: true, force: true });
-  mkdirSync(join(dir, 'include'), { recursive: true });
-  const swift: string[] = [],
-    cxx: string[] = [],
-    classes: string[] = [],
-    maps: string[] = [],
-    headers: string[] = [];
-  for (const name of [...new Set(names)].sort()) {
-    const unit = support[name]?.build?.apple;
-    if (!unit || !(support[name].targets ?? []).includes(os))
-      throw new Error(`the ${name} view has no ${os} implementation (native-support.json views.${name})`);
-    const generated = join(coreSource, 'views/generated/apple');
-    const files = [
-      ...listFiles(join(generated, `${name}ViewSpec`), '.swift'),
-      ...listFiles(join(repoRoot, unit.sources), '.swift'),
-    ];
-    for (const file of files) {
-      const staged = join(dir, basename(file));
-      // One module: the view modules' imports are this module (the runtime is merged into it too).
-      const text = readFileSync(file, 'utf8').replace(
-        /^([ \t]*)import[ \t]+(BakeNativeNativeViews|BakeNativeApple|BakeNativeCore|BakeNativeViewVideoSpec|BakeNative\w+ViewSpec|BakeNativeView\w+Spec)[ \t]*$/gm,
-        '$1// (merged into this module)',
-      );
-      writeFileSync(staged, text);
-      swift.push(staged);
-    }
-    cxx.push(...listFiles(join(generated, `${name}ViewJSI`), '.cpp'));
-    headers.push(join(generated, `${name}ViewJSI/include`));
-    maps.push(
-      `module ${name}ViewJSI {\n  header "${join(generated, `${name}ViewJSI/include/${name}ViewJSIApple.h`)}"\n  requires cplusplus\n  export *\n}\n`,
-    );
-    classes.push(unit.class);
-  }
-  writeFileSync(join(dir, 'include/module.modulemap'), maps.join(''));
-  return {
-    swift,
-    cxx,
-    classes,
-    includes: [
-      join(dir, 'include'),
-      ...headers,
-      join(repoRoot, 'native/hermes/BakeNativeJSI/include'),
-      join(repoRoot, 'native/hermes/artifacts/include'),
-      join(repoRoot, 'native/rust/apple/Sources/CBakeNativeRust/include'),
-    ],
-    swiftFlags: ['-cxx-interoperability-mode=default', '-Xfrontend', '-disable-cxx-interop-requirement-at-import'],
-  };
-}
-
-// ---------------------------------------------------------------- first-party modules
-
-/**
- * The Swift sources and classes of the first-party modules `names` (manifest.json
- * `requires.modules`) for an app framework or package: they compile into its module, so a
- * framework holds exactly the modules its bundle uses (their files import the runtime module
- * only when it is a separate one).
- */
-export function firstPartySources(target: string, names: string[]): { swift: string[]; classes: string[] } {
-  const units = moduleUnits(target, names);
-  const repoRoot = resolve(packageRoot, '../..');
-  const missing = units.find((u: any) => !existsSync(join(repoRoot, u.unit.sources)));
-  if (missing)
-    throw new Error(
-      `the ${missing.name} module's sources (${missing.unit.sources}) are not here: build app frameworks and packages from an BakeNative checkout`,
-    );
-  return {
-    swift: units.flatMap((u: any) => listFiles(join(repoRoot, u.unit.sources), '.swift')),
-    classes: units.map((u: any) => u.unit.class),
-  };
-}
 
 // ---------------------------------------------------------------- app packages
 
@@ -1013,7 +906,6 @@ export async function buildPackageXCFramework({
   work,
   outDir,
   version,
-  modules = [],
 }: any) {
   if (target !== 'ios') throw new Error(`packages for ${target} are not built yet`);
   rmSync(work, { recursive: true, force: true });
@@ -1031,10 +923,8 @@ export async function buildPackageXCFramework({
     cpSync(join(bundleDir, 'fonts'), join(resources, 'fonts'), { recursive: true });
   writeFileSync(join(resources, 'BakeNativePackage.json'), JSON.stringify(manifest, null, 2) + '\n');
   const own = stageModuleSources(modulesDir, join(work, 'modules'), specs);
-  // The first-party modules the bundle uses, compiled into the package (provides.modules).
-  const firstParty = firstPartySources(target, modules);
   const entry = join(work, `${product}.swift`);
-  writeFileSync(entry, packageEntrySwift(product, [...own.classes, ...firstParty.classes]));
+  writeFileSync(entry, packageEntrySwift(product, own.classes));
   const frameworks = await Promise.all(
     TARGET_SLICES[target].map(
       async (slice) =>
@@ -1042,7 +932,7 @@ export async function buildPackageXCFramework({
           await buildFramework({
             module: product,
             slice,
-            swift: [entry, ...own.swift, ...firstParty.swift],
+            swift: [entry, ...own.swift],
             isStatic: true,
             frameworkPaths: [xcframeworkSlice(runtime, slice)],
             frameworks: [RUNTIME_MODULE[target]],

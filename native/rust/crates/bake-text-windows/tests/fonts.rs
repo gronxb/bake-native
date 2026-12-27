@@ -4,8 +4,9 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use bake_text::faces::FontFaceSet;
 use bake_text::inline::{InlineItem, InlineParagraph};
-use bake_text::{BlockStyle, ShapeRun, TextBackend, TextStyle};
+use bake_text::{BlockStyle, ShapeRun, TextBackend, TextLayout, TextRun, TextStyle};
 use bake_text_windows::DirectWriteBackend;
 use font::{find_app, slant_axis, wide};
 use windows::Win32::Graphics::DirectWrite::*;
@@ -40,6 +41,37 @@ fn characters_missing_from_the_face_use_system_fallback() {
     assert!(b.fallback_runs() > 0);
     assert!(shaped.advances[3..].iter().sum::<f64>() > 20.0, "{:?}", shaped.advances);
     assert!(shaped.advances[..2].iter().all(|&a| a > 0.0));
+}
+
+/// `line-height: normal` is that of the first font, whatever font the letters come from. So bake-core takes the line of
+/// the last ASCII text in a box of fixed size for the next one (`doc/fixed_text.rs`).
+#[test]
+fn letters_of_a_taller_font_leave_the_line_as_high_as_the_first_font_says() {
+    let css = r#"@font-face { font-family: "Digits"; src: url("BakeParitySans-Regular.ttf"); unicode-range: U+20, U+30-39; }
+        @font-face { font-family: "Tall"; src: url("../../../../native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf"); }"#;
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts");
+    let sheet = bake_css::StyleSheet::new(css);
+    let b = Arc::new(DirectWriteBackend::with_faces(FontFaceSet::from_rules(&sheet.font_faces, &dir)).unwrap());
+    let layout = |text: &str, families: &[&str]| {
+        let style = style(families);
+        TextLayout::new(b.clone(), vec![TextRun::new(text, style.clone())], BlockStyle { text: style, ..Default::default() })
+    };
+    let both = ["Digits", "Tall"];
+    let line = layout("1", &both).measure(None).1;
+    let tall = layout("1", &["Tall"]).measure(None).1;
+    assert!(tall > 1.3 * line, "SETUP: a line of the second font is {tall}, of the first {line}");
+    for text in ["words", "12 words", "12 words 34 and more of them"] {
+        let (width, height) = layout(text, &both).measure(None);
+        assert_eq!(height, line, "{text}");
+        let (_, wrapped) = layout(text, &both).measure(Some(width / 2.0));
+        assert_eq!(wrapped, layout(text, &both).lines(Some(width / 2.0)).len() as f64 * line, "{text}");
+    }
+    let drawn = |text: &str, families: &[&str]| {
+        let units: Vec<u16> = text.encode_utf16().collect();
+        b.drawn_families(&b.shape(&units, &[ShapeRun { range: 0..units.len(), style: &style(families) }]).paragraph)
+    };
+    assert_eq!(drawn("words", &both), drawn("words", &["Tall"]), "the letters are those of the second font");
+    assert_ne!(drawn("12", &both), drawn("12", &["Tall"]), "the digits are those of the first");
 }
 
 /// The app's own font files take the face Chromium draws for the weight, not the nearest one.

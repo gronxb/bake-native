@@ -1,0 +1,166 @@
+<!doctype html>
+<meta charset="utf-8" />
+<title>#532: text in a box that is too narrow</title>
+<!-- Open it in Chromium. The page prints JSON: the size of each text box, and for each line its text, its start
+     and its width, from the left edge of the box. `char` is the width of one character: 6 in the core tests. -->
+<style>
+  body { margin: 0 300px; }
+  .box, .row { margin-bottom: 40px; }
+  .text { font: 10px/12px 'Courier New', monospace; }
+  .row { display: flex; width: 100px; }
+  .full { flex: none; width: 100px; height: 10px; }
+  .shrinks { min-width: 0; }
+  .center { text-align: center; }
+  .right { text-align: right; }
+  .rtl { direction: rtl; }
+  .clamp { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 1; overflow: hidden; }
+  .nowrap { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .nowrap-visible { white-space: nowrap; }
+  .anywhere { overflow-wrap: anywhere; }
+  .break-all { word-break: break-all; }
+  .keep-all { word-break: keep-all; }
+  .spaced { letter-spacing: 1px; }
+  .tiny { font-size: 0.16667px; }
+  .half { font-size: 0.5px; }
+  textarea { display: block; box-sizing: border-box; padding: 0; border: 0; resize: none; field-sizing: content; }
+  .inline-box span { padding: 0 3px; background: #dde; }
+  pre { white-space: pre-wrap; }
+  .clamp2 { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+  .dots { text-overflow: ellipsis; }
+  .one { white-space: pre; overflow: hidden; height: 12px; }
+</style>
+<div id="stage"></div>
+<!-- Where a clamp draws "…". ellipsis.mjs compares the pixels of each line with the lines it could be. -->
+<div id="ellipsis"></div>
+<pre id="out"></pre>
+<script>
+  // name, class, width (null: the row of #532), html
+  const cases = [
+    ['row of #532', 'shrinks', null, 'Mina Kim'],
+    ['0px', '', 0, 'Mina Kim'],
+    ['0.5px', '', 0.5, 'Mina Kim'],
+    ['1px', '', 1, 'Mina Kim'],
+    ['just below the widest word', '', 23, 'Mina Kim'],
+    ['one word', '', 0, 'Mina'],
+    ['short words', '', 0, 'I am extraordinary'],
+    ['short words below a long one', '', 77, 'I am extraordinary'],
+    ['after a hyphen', '', 0, 'well-known'],
+    ['between ideographs', '', 0, '合同'],
+    ['keep-all', 'keep-all', 0, '한국 사람'],
+    ['center', 'center', 0, 'Mina Kim'],
+    ['right', 'right', 0, 'Mina Kim'],
+    ['center, one line fits', 'center', 20, 'Mina I'],
+    ['right, one line fits', 'right', 20, 'Mina I'],
+    ['rtl', 'rtl', 0, 'Mina Kim'],
+    ['rtl center', 'rtl center', 0, 'Mina Kim'],
+    ['overflow-wrap: anywhere', 'anywhere', 0, 'Kim'],
+    ['word-break: break-all', 'break-all', 0, 'Kim'],
+    ['inline box', 'inline-box', 0, 'Mina <span>Kim</span>'],
+    ['line-clamp at 0px', 'clamp', 0, 'Mina Kim'],
+    ['line-clamp at 1px', 'clamp', 1, 'Mina Kim'],
+    ['line-clamp at 23px', 'clamp', 23, 'Mina Kim'],
+    ['nowrap, clipped', 'nowrap', 0, 'Mina Kim'],
+    ['nowrap, visible', 'nowrap-visible', 0, 'Mina Kim'],
+    ['nowrap, visible, rtl', 'nowrap-visible rtl', 0, 'Mina Kim'],
+  ];
+  // The cases that every host runs through its own measure (#980), and those with letter spacing. A tiny character
+  // is 0.1px wide, so more than one fits in these boxes.
+  for (const width of [0, 0.3, 0.6])
+    cases.push(
+      [`two words, ${width}px`, '', width, 'Mina Kim'],
+      [`Korean, ${width}px`, '', width, '한국 사람'],
+      [`a long word, ${width}px`, '', width, 'extraordinary'],
+      [`a long word, anywhere, ${width}px`, 'anywhere', width, 'extraordinary'],
+      [`two words, anywhere, ${width}px`, 'anywhere', width, 'Mina Kim'],
+      [`Hebrew, rtl, ${width}px`, 'rtl', width, 'שלום עולם'],
+      [`spaced, ${width}px`, 'spaced', width, 'Mina Kim'],
+      [`spaced, anywhere, ${width}px`, 'spaced anywhere', width, 'Kim'],
+      [`spaced, tiny, anywhere, ${width}px`, 'spaced tiny anywhere', width, 'abcd'],
+    );
+  // Which spaces hang: 20px hold 3 characters.
+  for (const [name, space] of [['no-break', '\u00a0'], ['narrow no-break', '\u202f'], ['ideographic', '\u3000']])
+    cases.push([`${name} space, anywhere`, 'anywhere', 20, `aaa${space}bbb`]);
+  // name, class, width, value: only the height of the field is read, 12px for each line. The characters are 0.3px wide.
+  // A field lays its text out in at least 1px.
+  const fields = [0, 0.3, 0.6, 1].map((width) => [`textarea, small characters, ${width}px`, 'half', width, 'abcdabcd']);
+  for (const width of [0, 0.3, 0.6, 1]) cases.push([`the same in a box, ${width}px`, 'half anywhere', width, 'abcdabcd']);
+  // name, clamp, text, its lines before anything is cut. The box is 50px wide: 8 characters, or 7 and the "…".
+  const cuts = [
+    ['one line, too wide', 'clamp', 'extraordinary', ['extraordinary']],
+    ['two lines, the last too wide', 'clamp2', 'aa extraordinary', ['aa', 'extraordinary']],
+    ['two lines, the first too wide', 'clamp2', 'extraordinary aa', ['extraordinary', 'aa']],
+    ['two lines, both too wide', 'clamp2', 'extraordinary extraordinary', ['extraordinary', 'extraordinary']],
+    ['cut only by hidden lines', 'clamp2', 'aa bb cc dd ee ff gg', ['aa bb cc', 'dd ee ff']],
+    ['the first too wide, and hidden lines', 'clamp2', 'extraordinary aa bb cc dd', ['extraordinary', 'aa bb cc']],
+  ];
+  document.getElementById('ellipsis').append(...cuts.flatMap(([name, clamp, text, natural]) =>
+    ['', ' dots'].map((dots) => {
+      const box = document.createElement('div');
+      box.className = 'box';
+      box.style.width = '50px';
+      const add = (className, line) => {
+        const element = document.createElement('div');
+        element.className = className;
+        element.textContent = line;
+        box.append(element);
+      };
+      add(`text ${clamp}${dots}`, text);
+      box.dataset.name = `${name}, ${dots ? 'with text-overflow: ellipsis' : 'bare clamp'}`;
+      box.dataset.lines = natural.length;
+      for (const [n, line] of natural.entries())
+        for (const shown of [line, ...Array.from({ length: line.length + 1 }, (_, i) => `${line.slice(0, i)}…`).filter((cut) => cut.length <= 8)]) {
+          add('text one', shown);
+          box.lastChild.dataset.line = n;
+        }
+      return box;
+    }),
+  ));
+  const round = (n) => Math.round(n * 1000) / 1000;
+  const lines = (text) => {
+    const left = text.getBoundingClientRect().left;
+    const found = [];
+    const walker = document.createTreeWalker(text, NodeFilter.SHOW_TEXT);
+    const range = document.createRange();
+    for (let node; (node = walker.nextNode()); )
+      for (let i = 0; i < node.length; i++) {
+        range.setStart(node, i);
+        range.setEnd(node, i + 1);
+        const rect = range.getClientRects()[0];
+        if (!rect || !node.data[i].trim()) continue;
+        const middle = (rect.top + rect.bottom) / 2;
+        const last = found.at(-1);
+        const line = last && Math.abs(last.middle - middle) < 3 ? last : found[found.push({ text: '', middle, x: Infinity, end: -Infinity }) - 1];
+        line.text += node.data[i];
+        line.x = Math.min(line.x, rect.left - left);
+        line.end = Math.max(line.end, rect.right - left);
+      }
+    return found.map(({ text, x, end }) => ({ text, x: round(x), width: round(end - x) }));
+  };
+  const stage = document.getElementById('stage');
+  const results = cases.map(([name, className, width, html]) => {
+    const box = document.createElement('div');
+    box.className = width === null ? 'row' : 'box';
+    if (width !== null) box.style.width = `${width}px`;
+    box.innerHTML = `${width === null ? '<div class="full"></div>' : ''}<div class="text ${className}">${html}</div>`;
+    stage.append(box);
+    const text = box.querySelector('.text');
+    const rect = text.getBoundingClientRect();
+    return { name, width: round(rect.width), height: round(rect.height), lines: lines(text) };
+  });
+  for (const [name, className, width, value] of fields) {
+    const field = document.createElement('textarea');
+    field.className = `text ${className}`;
+    field.style.width = `${width}px`;
+    field.value = value;
+    stage.append(field);
+    const rect = field.getBoundingClientRect();
+    results.push({ name, width: round(rect.width), height: round(rect.height), lines: round(rect.height / 12) });
+  }
+  const probe = document.createElement('span');
+  probe.className = 'text';
+  probe.textContent = 'M'.repeat(100);
+  stage.append(probe);
+  const char = round(probe.getBoundingClientRect().width / 100);
+  probe.remove();
+  document.getElementById('out').textContent = JSON.stringify({ chromium: navigator.userAgent, dpr: devicePixelRatio, char, results }, null, 1);
+</script>

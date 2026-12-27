@@ -26,6 +26,8 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   var drawnLinesRecord: BakeDrawnLines?
   #endif
   var lastEllipsis: Bool = false
+  /// A text that does not fit is cut behind its last letter that has room, and not where its last line ends.
+  var lastCutAtLetter = false
   var contentInsets = UIEdgeInsets.zero
   private var isDrawingText: Bool = false
   private var hasAppliedLineHeight: Bool = false
@@ -112,6 +114,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       updateCornerGeometry()
       updateDecorationLayers()
       refreshLineHeightModeIfNeeded()
+      refreshClampedTextIfNeeded()
+      updateOverflowTextLayer()
+    } else if lastClampedWidth < 0, lastEllipsis {
       refreshClampedTextIfNeeded()
       updateOverflowTextLayer()
     }
@@ -355,6 +360,13 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     }
   }
 
+  /// The core has taken its pieces back, so the label cuts its text itself. A new text often comes in the same
+  /// commit and is cut then, so the old one is not shaped here.
+  func cutTextInNextLayout() {
+    lastClampedWidth = -1
+    setNeedsLayout()
+  }
+
   private func refreshClampedTextIfNeeded() {
     guard !hasStyledRuns else { return }
     guard lastMaxLines > 0, lastEllipsis, let meta = lastMeta, let f = font else { return }
@@ -394,6 +406,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     contentInsets = BakeTextLayoutLogic.textMetaEdgeInsets(meta).uiEdgeInsets
     lastMaxLines = meta.max_lines
     lastEllipsis = meta.text_overflow != 0
+    lastCutAtLetter = meta.text_overflow & bakeCutAtLetter != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
     updateOverflowTextLayer()
@@ -518,6 +531,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     textColor = resolvedColor
     lastMaxLines = meta.max_lines
     lastEllipsis = meta.text_overflow != 0
+    lastCutAtLetter = meta.text_overflow & bakeCutAtLetter != 0
     numberOfLines = Int(meta.max_lines)
     syncLineBreakMode()
 

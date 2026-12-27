@@ -15,7 +15,7 @@ import { intlInstaller, intlSources } from '@bake-native/compiler';
 import { readLock } from '../registry/lock.ts';
 import { appModuleFiles, calledSpecs } from '../specs/emit.ts';
 import type { ModuleSpec } from '../specs/types.ts';
-import { appDirectoriesFile } from './app-directories.ts';
+import { desktopModuleFiles } from './app-directories.ts';
 import { androidFiles } from './android.ts';
 import { appleFiles } from './apple.ts';
 import { greenfieldDesktopFiles } from './greenfield-desktop.ts';
@@ -23,11 +23,10 @@ import { greenfieldDesktopViewFiles } from './greenfield-desktop-views.ts';
 import {
   ANDROID_MIN_SDK,
   FAMILY,
-  listUnits,
   type AppModuleSource,
   type RegistrationOptions,
 } from './types.ts';
-import { appCustomViewUnits, appUnits, moduleUnits, targetNativeDeps } from './units.ts';
+import { appCustomViewUnits, appUnits, targetNativeDeps } from './units.ts';
 import { windowsFiles } from './windows.ts';
 
 /** Where the registration keeps copies of the app's module sources (apple, android, windows). */
@@ -44,13 +43,12 @@ const APP_SOURCE_DIRS = [
 ];
 
 /**
- * The registration files for `names` on `target`: [{ path, text }], paths relative to the output
+ * The registration files on `target`: [{ path, text }], paths relative to the output
  * directory. `bakenative`: the BakeNative checkout (its Package.swift) relative to the output directory,
  * with forward slashes (apple and windows reference it by path).
  */
 export function registrationFiles(
   target: string,
-  names: readonly string[],
   {
     intl,
     intlLibrary,
@@ -69,30 +67,23 @@ export function registrationFiles(
     appId,
   }: RegistrationOptions = {},
 ): { path: string; text: string }[] {
-  const own = new Set(app.map((m) => m.module));
-  const units = moduleUnits(
-    target,
-    names.filter((n) => !own.has(n)),
-  );
+  if (!FAMILY[target])
+    throw new Error(`no native registration for target ${target} (${Object.keys(FAMILY).join(', ')})`);
   const mods = appUnits(target, app);
   const customViewUnits = appCustomViewUnits(target, customViews);
   const family = FAMILY[target]!;
   if (family !== 'android' && !bakenative)
     throw new Error(`registration for ${target} needs the BakeNative checkout path (bakenative)`);
-  // Native views (docs/design/native-views.md): [{ name, unit }] of the views the bundles use,
-  // sorted; the build refused any the host family does not implement (view-<name>).
+  // Native views (docs/design/native-views.md): [{ name, unit }] of the views the app has here, sorted;
+  // the build refused any that a bundle uses and the host family does not implement (view-<name>).
   const v = [...new Map(views.map((x) => [x.name, x])).values()].sort((a, b) => (a.name < b.name ? -1 : 1));
   if (family === 'apple' && prebuilt) {
     const problems: string[] = [];
     if (intl) problems.push('FormatJS needs a BakeNative source checkout with JSI headers');
-    if (units.length)
-      problems.push(
-        `the bundle uses ${listUnits(units)} without a copy in the app: add ${units.length === 1 ? 'it' : 'them'} with \`bake add ${units.map((u) => u.name.toLowerCase()).join(' ')}\``,
-      );
-    const sourceViews = v.filter(({ unit }) => !unit.app || unit.spec.commands.length);
+    const sourceViews = v.filter(({ unit }) => unit.spec.commands.length);
     if (sourceViews.length)
       problems.push(
-        `the bundle renders the native view${sourceViews.length === 1 ? '' : 's'} ${sourceViews.map((x) => x.name).join(', ')}, which needs the source checkout`,
+        `the app has the native view${sourceViews.length === 1 ? '' : 's'} ${sourceViews.map((x) => x.name).join(', ')} with commands, which ${sourceViews.length === 1 ? 'needs' : 'need'} the source checkout`,
       );
     if (problems.length)
       throw new Error(
@@ -130,9 +121,7 @@ export function registrationFiles(
   if (desktopHost && (target === 'mac' || target === 'windows'))
     ownFiles.push(...greenfieldDesktopFiles(target, mods, specs, appId), ...greenfieldDesktopViewFiles(customViews));
   if (target === 'mac')
-    ownFiles.push(
-      ...appDirectoriesFile('mac', 'Sources/BakeNativeAppModules/App/AppDirectories.swift', mods, appId),
-    );
+    ownFiles.push(...desktopModuleFiles('mac', 'Sources/BakeNativeAppModules/App/', mods, appId));
   if (intl && (target === 'windows' || target === 'mac')) {
     ownFiles.push(
       { path: 'gpui-intl/install.cpp', text: intlInstaller(intl, { msvc: target === 'windows' }) },
@@ -156,7 +145,6 @@ export function registrationFiles(
     return [
       ...appleFiles(
         target,
-        units,
         bakenative!,
         v,
         mods,
@@ -176,7 +164,6 @@ export function registrationFiles(
     return [
       ...androidFiles(
         target,
-        units,
         v,
         minSdk,
         mods,
@@ -190,7 +177,7 @@ export function registrationFiles(
       ),
       ...ownFiles,
     ];
-  return [...windowsFiles(target, units, bakenative!, v, mods, auto, contracts, deps, where), ...ownFiles];
+  return [...windowsFiles(target, bakenative!, v, mods, auto, contracts, deps, where), ...ownFiles];
 }
 
 /**
