@@ -32,6 +32,7 @@ pub struct MockHostConfig {
     pub page_heights: Vec<f32>,
     /// `set_on_refresh` and `set_refreshing`, in their order.
     pub refresh_calls: Vec<(MockViewId, &'static str, bool)>,
+    pub refresh_colors: Vec<(MockViewId, u32)>,
     /// The size of the last full paint, and the last `flat`, which a span without items sends too.
     pub paint_spans: BTreeMap<MockViewId, PaintSpan>,
     next_id: usize,
@@ -334,6 +335,10 @@ impl NativeHostConfig for MockHostConfig {
 
     fn set_page_height(&mut self, _view: Self::View, height: f32) {
         self.page_heights.push(height);
+    }
+
+    fn set_refresh_color(&mut self, view: Self::View, argb: u32) {
+        self.refresh_colors.push((view, argb));
     }
 
     fn set_on_refresh(&mut self, view: Self::View, on: bool) {

@@ -101,3 +101,66 @@ fn only_scrollers_tell_the_host() {
         assert_eq!(heard(&mut doc), []);
     }
 }
+
+/// Commits, and returns the colors that the host heard and whether it heard anything else.
+unsafe fn colors(doc: &mut MockDoc) -> (Vec<u32>, u32) {
+    let stats = doc.commit(320., 640.);
+    (std::mem::take(&mut doc.host.refresh_colors).into_iter().map(|(_, argb)| argb).collect(), stats.host_calls)
+}
+
+const RED: u32 = 0xffff_0000;
+const BLUE: u32 = 0xff00_00ff;
+
+#[test]
+fn a_scroller_with_one_of_the_props_tells_its_color_once() {
+    for tag in [Tag::ScrollView, Tag::List] {
+        for prop in [REFRESHING, ON_REFRESH] {
+            let mut doc = mock_doc();
+            unsafe {
+                let node = scroller(&mut doc, tag, &[("style", "height: 100px; color: #ff0000"), (prop, "true")]);
+                assert_eq!(colors(&mut doc).0, [RED], "{tag:?} {prop}: with the view");
+                doc.set_attr(node, prop, Some("true"));
+                assert_eq!(colors(&mut doc).0, [], "{tag:?} {prop}: the same color");
+                doc.set_attr(node, "style", Some("height: 100px; color: #0000ff"));
+                assert_eq!(colors(&mut doc).0, [BLUE], "{tag:?} {prop}: another color");
+                assert_eq!(colors(&mut doc).0, [], "{tag:?} {prop}: nothing new");
+                doc.set_attr(node, "style", Some("height: 100px; color: #0000ff; visibility: hidden"));
+                assert_eq!(colors(&mut doc).0, [0], "{tag:?} {prop}: hidden");
+            }
+        }
+    }
+}
+
+/// The color is inherited, and a prop can come after the scroller has its view.
+#[test]
+fn the_color_of_a_parent_and_a_late_prop() {
+    let mut doc = mock_doc();
+    unsafe {
+        let parent = scroller(&mut doc, Tag::View, &[("style", "color: #ff0000")]);
+        let node = doc.create_node(Tag::ScrollView);
+        doc.insert_node(parent, node, null_mut());
+        assert_eq!(colors(&mut doc).0, []);
+        doc.set_attr(node, ON_REFRESH, Some("true"));
+        assert_eq!(colors(&mut doc).0, [RED], "with the prop");
+        doc.set_attr(parent, "style", Some("color: #0000ff"));
+        assert_eq!(colors(&mut doc).0, [BLUE], "the parent has another one");
+        doc.set_attr(node, ON_REFRESH, None);
+        doc.set_attr(parent, "style", Some("color: #ff0000"));
+        assert_eq!(colors(&mut doc).0, [], "no prop any more");
+        doc.set_attr(node, REFRESHING, Some("true"));
+        assert_eq!(colors(&mut doc).0, [RED], "a prop again");
+    }
+}
+
+#[test]
+fn a_scroller_without_the_props_costs_no_call() {
+    for tag in [Tag::ScrollView, Tag::List] {
+        let mut doc = mock_doc();
+        unsafe {
+            let node = scroller(&mut doc, tag, &[("style", "height: 100px; color: #ff0000")]);
+            assert_eq!(colors(&mut doc).0, [], "{tag:?}");
+            doc.set_attr(node, "style", Some("height: 100px; color: #0000ff"));
+            assert_eq!(colors(&mut doc), (vec![], 0), "{tag:?}: another color is no call to the host");
+        }
+    }
+}
