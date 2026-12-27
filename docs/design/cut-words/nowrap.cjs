@@ -19,7 +19,7 @@ const CASES = [
   ['spans', 'Cache <b>the product</b> list and more', 120], ['inline code', 'Cache <code>theProduct</code> list and more', 120],
   ['wrapping part', 'Cache <i style="font-style:normal;white-space:normal">the product list</i> and more', 120],
   ['line break in a part', 'Cache <i style="font-style:normal;white-space:pre">the\nproduct list</i> and more', 120],
-  ['letter-spacing', LIST, 120, 'letter-spacing:2px;'], ['center', LIST, 120, 'text-align:center;'], ['right', LIST, 120, 'text-align:right;'],
+  ['letter-spacing', LIST, 120, 'letter-spacing:2px;'], ['narrower letters', LIST, 120, 'letter-spacing:-1px;'], ['center', LIST, 120, 'text-align:center;'], ['right', LIST, 120, 'text-align:right;'],
 ];
 const MODES = [['nowrap, ellipsis', ONE, 1], ['clamp 1', CLAMP(1), 1], ['clamp 1, ellipsis', CLAMP(1) + 'text-overflow:ellipsis;', 1], ['clamp 2', CLAMP(2), 2], ['clamp 1, nowrap', CLAMP(1) + 'white-space:nowrap;', 1], ['clamp 2, nowrap, ellipsis', CLAMP(2) + ONE, 1]];
 (async () => {
