@@ -31,7 +31,9 @@ final class PlaceholderShrinkProbeTests: XCTestCase {
     if on.contains(.scene), let scene { window = UIWindow(windowScene: scene) } else { window = UIWindow(frame: frame) }
     window.frame = frame
     window.backgroundColor = .white
-    if on.contains(.largeText) { window.traitOverrides.preferredContentSizeCategory = .accessibilityLarge }
+    if on.contains(.largeText), #available(iOS 17.0, *) {
+      window.traitOverrides.preferredContentSizeCategory = .accessibilityLarge
+    }
     return window
   }
 
