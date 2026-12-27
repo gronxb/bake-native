@@ -43,13 +43,13 @@ A list that never had an empty row never has the attribute.
 
 On native, a row with a height on the screen always gets a slot before an empty one.
 
-A row on the screen, or a run near it, can lack a slot. Then the host binds the slots that are not there yet, the last one first. Each goes to a row that lacks one.
+A row on the screen, or a run near it, can lack a slot. Then the host binds slots that are not there yet to these rows, the last slot first.
 
 The slot pool makes that many and a quarter more, and never fewer again.
 
 The host asks for one need once, and only when every row with a slot has its height. So 10,000 rows of height 0 get no slot each: the 24 slots look at them in turn.
 
-So a list has at most `initialCount` slots or, if that is more, one for each row with a height on the screen, one for each run near it, and a quarter more. On macOS and Windows, two more rows past each edge count too.
+So the slots are bounded: a row with a height on the screen and a run near it need one each. The quarter comes on top, and `initialCount` is the least. On macOS and Windows, two more rows past each edge count too.
 
 iOS and Android count the runs near the screen only when a run is inside it or a row is marked.
 
