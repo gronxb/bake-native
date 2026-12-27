@@ -776,6 +776,16 @@ fn nothing_of_an_old_scale_stays() {
     }
 }
 
+/// Two histories of a wide run: a `ScrollView` whose style says nothing of `overflow`, on a page that turns right-to-left.
+#[test]
+fn a_scroll_view_without_overflow_scrolls_from_the_right() {
+    for (what, history) in [("random page 568", random(568, 30)), ("page with scrollers 507", scrollers(507, 30))] {
+        if let Err(error) = check(&history, None) {
+            panic!("{what}: {error}");
+        }
+    }
+}
+
 /// The same law for a paragraph whose room changes, most often only in its height. Always the same 60 seeds.
 #[test]
 fn a_paragraph_in_another_room_shows_what_a_new_one_shows() {

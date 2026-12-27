@@ -444,3 +444,75 @@ fn a_held_box_keeps_its_way_from_the_start() {
         }
     }
 }
+
+/// A `ScrollView` scrolls without a word about `overflow`, also when its other styles are CSS.
+#[test]
+fn a_scroll_view_needs_no_overflow_style() {
+    unsafe {
+        for style in ["", "opacity:1", "overflow-x:visible", "overflow-y:clip"] {
+            for (rtl, left, end) in [(false, 0., 100.), (true, -100., -100.)] {
+                let mut doc = mock_doc();
+                doc.set_environment(false, 1., rtl, "ar");
+                let root = doc.root;
+                let scroll = add(&mut doc, root, Tag::ScrollView, style);
+                let wide = add(&mut doc, scroll, Tag::View, "width:500px;height:400px;flex-shrink:0");
+                doc.commit(400., 800.);
+                let told = (doc.node_rect(wide).x, doc.scroll_left_end(scroll));
+                assert_eq!(told, (left, end), "{style:?}, right-to-left {rtl}");
+            }
+        }
+    }
+}
+
+/// The far end is `scrollLeft` at it. Chromium has the same numbers at a scale of 1 and 1.5, for `fixed` and `absolute`.
+#[test]
+fn a_box_out_of_flow_counts_only_on_the_side_that_scrolls() {
+    unsafe {
+        // The insets, then the place and the far end: left to right without a width of the box and with 100 px, then
+        // right to left.
+        for (inset, wants) in [
+            ("left:2px", [(2., 12.), (2., 0.), (2., 0.), (2., 0.)]),
+            ("right:2px", [(-12., 0.), (88., 0.), (-12., -12.), (88., 0.)]),
+            ("left:-30px", [(-30., 0.), (-30., 0.), (-30., -30.), (-30., -30.)]),
+            ("right:-30px", [(20., 30.), (120., 30.), (20., 0.), (120., 0.)]),
+            ("left:95px", [(95., 105.), (95., 5.), (95., 0.), (95., 0.)]),
+            ("", [(0., 10.), (0., 0.), (-10., -10.), (90., 0.)]),
+        ] {
+            for position in ["fixed", "absolute"] {
+                for (i, want) in wants.into_iter().enumerate() {
+                    for scale in [1., 1.5] {
+                        let (rtl, size) = (i > 1, ["", "width:100px;height:60px"][i % 2]);
+                        let mut doc = mock_doc();
+                        doc.set_environment(false, scale, rtl, "ar");
+                        let root = doc.root;
+                        let row = add(&mut doc, root, Tag::View, "flex-direction:row;flex-wrap:wrap");
+                        let scroll = add(&mut doc, row, Tag::ScrollView, &format!("transform:translateX(5px);{size}"));
+                        let out = add(&mut doc, scroll, Tag::View, &format!("position:{position};top:2px;{inset}"));
+                        add(&mut doc, out, Tag::View, "width:10px;height:10px");
+                        doc.commit(400., 800.);
+                        let left = doc.node_rect(out).x - doc.node_rect(scroll).x;
+                        let told = (left.round(), doc.scroll_left_end(scroll).round());
+                        assert_eq!(told, want, "{position} {inset:?}, {size:?}, right-to-left {rtl}, {scale}");
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The finger holds the content past the end while the box turns around. That is no place in the content, so the box goes to
+/// its new start.
+#[test]
+fn a_turn_ends_the_bounce_of_a_plain_scroll_view() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let scroll = add(&mut doc, root, Tag::ScrollView, "opacity:1");
+        let wide = add(&mut doc, scroll, Tag::View, "width:500px;height:400px;flex-shrink:0");
+        doc.commit(400., 800.);
+        doc.set_scroll_offset(scroll, -30., 0.);
+        doc.set_environment(false, 1.5, true, "ar");
+        doc.commit(400., 800.);
+        assert_eq!(((*scroll).scroll_x, doc.node_rect(wide).x), (100., -100.));
+    }
+}
