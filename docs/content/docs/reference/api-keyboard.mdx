@@ -142,10 +142,10 @@ On iOS and Android, a shrinking `ScrollView` keeps a visible focused field in vi
 Your layout or `KeyboardAvoidingView` with `'padding'` (default) or `'height'` can shrink it.
 Outside edge-to-edge mode, Android's `adjustResize` can shorten the view.
 
-A `ScrollView` that keeps its height does not scroll automatically for the keyboard.
-In split screen, Android 9 can move the entire lower window up without shrinking it.
+A `ScrollView` scrolls automatically for the keyboard only when it shrinks.
+In split screen, Android 9 can move the lower window up without shrinking it.
 
-Use `KeyboardAvoidingView` or `KeyboardAwareScrollView` where the system leaves the height unchanged:
+Use `KeyboardAvoidingView` or `KeyboardAwareScrollView` when the keyboard covers the page without shrinking it:
 
 - on iOS
 - on Android in an edge-to-edge window, the default from Android 15 with `targetSdk` 35 or newer
@@ -161,10 +161,10 @@ Use `KeyboardAvoidingView` or `KeyboardAwareScrollView` where the system leaves 
 | macOS, Windows | `visible` stays `false` and `height` stays `0`. `dismiss()` does nothing. |
 
 <Callout title="Focus and keyboard visibility can differ">
-  With a hardware keyboard, height can stay at 0 while a field has focus.
+  With a hardware keyboard, a focused field can still leave `height` at 0.
 
-  On Android, `'keyboardDidShow'` with `height: 0` means the keyboard is open but covers none of the card or page.
-  Android reports a floating keyboard that takes no window space as closed, with height 0.
+  On Android, `'keyboardDidShow'` with `height: 0` means the keyboard is open but covers none of your screen, for example after `adjustResize`.
+  On Android, `Keyboard` reports a floating keyboard that takes no window space as closed, with height 0.
 </Callout>
 
 Before Android 11, a field in a floating sheet does not report the keyboard. A floating sheet is an Android window of its own that is less tall than the page, and the system moves it above the keyboard.

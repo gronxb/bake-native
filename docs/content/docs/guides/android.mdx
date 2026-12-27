@@ -146,24 +146,26 @@ fun CheckoutScreen() {
 
 Set the activity's [keyboard mode](/docs/guides/brownfield#android-keyboard) to `adjustResize`.
 In split screen, Android 9 can move the lower window up without shrinking it.
-When the keyboard opens below the card, [`Keyboard.isVisible()`](/docs/reference/api-keyboard#api) returns `true` and `Keyboard.getHeight()` returns `0`.
+In that lower window, a card above the open keyboard gets `true` from [`Keyboard.isVisible()`](/docs/reference/api-keyboard#api) and `0` from `Keyboard.getHeight()`.
 
 The app starts only after layout gives the view a width.
 
-Open Checkout and check taps and images. For missing images, check the asset prefix and recopy the entire bundle.
+Check taps and images in Checkout. For missing images, verify the prefix and recopy the bundle.
 
 From the next release, a red panel over the screen shows [a JavaScript error that no code catches](/docs/guides/brownfield#javascript-errors). By default, only debug builds show it.
 
-With Views, call `root.destroy()` when you take a root out of an activity that stays open. The Compose example does this in `onRelease`.
+Call `root.destroy()` when removing a root from a running activity. The Compose example uses `onRelease`.
 
-`destroy()` also removes the screens and tabs of that root. To show the screen again, create a new root.
+This removes the root's screens and tabs. Create a new root to reopen the screen.
 
-You can also call it from a native module method, on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
+A native module can also call `destroy()` on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
 
 <Callout type="info" title="When the host handles system bars">
-  Only the part of a system bar or cutout that overlaps the card counts.
+  By default, the root reserves only the space where system bars or cutouts overlap the card.
+  A card clear of both gets no extra space.
+
   On Android 9, the system inset can include the cutout even with the status bar hidden.
-  Count the cutout only once when setting padding.
+  If your host pads its container, use the larger of the system inset and the cutout's safe inset on each side.
 
   Insets follow the root's layout position. A persistent `translationY` on the root or its parent leaves them unchanged.
 
