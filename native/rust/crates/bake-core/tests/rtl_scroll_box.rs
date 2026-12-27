@@ -534,3 +534,31 @@ fn a_turn_ends_the_bounce_of_a_plain_scroll_view() {
         assert_eq!(((*scroll).scroll_x, doc.node_rect(wide).x), (100., -100.));
     }
 }
+
+/// As above, but all content fits after the turn. The host ends its own bounce at 0, which is the start, and content that
+/// comes back later starts at the right.
+#[test]
+fn a_turn_without_a_range_leaves_the_bounce_to_the_host() {
+    unsafe {
+        for released in [false, true] {
+            let mut doc = mock_doc();
+            let root = doc.root;
+            let scroll = add(&mut doc, root, Tag::ScrollView, "opacity:1");
+            let wide = add(&mut doc, scroll, Tag::View, "width:500px;height:400px;flex-shrink:0");
+            doc.commit(400., 800.);
+            doc.set_scroll_offset(scroll, -30., 0.);
+            doc.set_environment(false, 1.5, true, "ar");
+            doc.set_attr(wide, "style", Some("display:none"));
+            doc.commit(400., 800.);
+            assert_eq!(doc.scroll_left_end(scroll), 0.);
+            if released {
+                doc.set_scroll_offset(scroll, 0., 0.);
+                doc.commit(400., 800.);
+                assert_eq!(doc.scroll_left(scroll, (*scroll).scroll_x), 0.);
+            }
+            doc.set_attr(wide, "style", Some("width:500px;height:400px;flex-shrink:0"));
+            doc.commit(400., 800.);
+            assert_eq!(((*scroll).scroll_x, doc.node_rect(wide).x), (100., -100.), "released {released}");
+        }
+    }
+}

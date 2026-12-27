@@ -65,12 +65,15 @@ impl Offset {
     fn across(&self, new: &Self, now: f32) -> f32 {
         let (Some(old_range), Some(range)) = (self.range, new.range) else { return new.start() };
         if !self.rtl && !new.rtl { return after(self.at.0, old_range.0, range.0, self.pixel, now) }
+        let past_an_end = !(0.0..=old_range.0 + self.pixel).contains(&self.at.0);
+        let held = self.at.0 - self.start() + new.start();
         let x = if self.rtl != new.rtl && old_range.0 != 0. {
-            new.start()
-        } else if !(0.0..=old_range.0 + self.pixel).contains(&self.at.0) {
+            // When all content fits now, the host ends its overscroll at 0, which is the start on both sides. So only then
+            // the document may leave that to the host.
+            if range.0 == 0. && past_an_end && (now - held).abs() < NOISE { held } else { new.start() }
+        } else if past_an_end {
             // Past an end the finger holds it, and the host ends that by itself. Without a range every offset is past
             // the end, and the document has the choice.
-            let held = self.at.0 - self.start() + new.start();
             if old_range.0 == 0. && (now - held).abs() >= NOISE { new.start() } else { held }
         } else if self.rtl != new.rtl {
             new.start()
