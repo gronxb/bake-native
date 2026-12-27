@@ -942,6 +942,63 @@ fn a_scroll_left_of_javascript_reaches_the_host_as_its_offset() {
     }
 }
 
+/// The same up and down: `scrollTop` of a `column-reverse` box goes from 0 to minus the range, and both axes at once.
+#[test]
+fn a_reversed_box_counts_scroll_top_from_its_lower_end() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, heard = [], box = b.create(3), line = b.create(0);
+        function check(ok, what) { if (!ok) throw Error(what + " " + JSON.stringify(heard)); }
+        function flow(more) {
+            b.attr(box, "style", "overflow:scroll;width:200px;height:100px;flex-shrink:0;" + more);
+            b.commit();
+        }
+        b.attr(line, "style", "width:600px;height:400px;flex-shrink:0");
+        b.insert(b.root(), box);
+        b.insert(box, line);
+        globalThis.__bnDispatch = function (key, type, y, extra) { heard.push([type, y, extra.x, extra.y]); return 1; };
+        flow("flex-direction:column-reverse");
+    "#,
+    );
+    let node = unsafe { (&(*doc.root).children)[0] };
+    let send = |x: f64, y: f64| {
+        let at = JsiValue::Object(vec![("x".into(), JsiValue::Number(x)), ("y".into(), JsiValue::Number(y))]);
+        rt.dispatch_event(node, "scroll", y, Some(&at));
+    };
+    // The third one is the start after the rounding of a host.
+    for (x, y) in [(7., 300.), (7., 200.), (7., 300.2), (7., 0.)] {
+        send(x, y);
+    }
+    eval(
+        &rt,
+        r#"
+        check(heard.join(" ") === "scroll,0,7,0 scroll,-100,7,-100 scroll,0,7,0 scroll,-300,7,-300", "reversed");
+        var size = b.scrollSize(box);
+        check(size.top === -300 && size.left === undefined && size.y === 0, "the far end " + JSON.stringify(size));
+        heard = [];
+        flow("flex-direction:column-reverse;direction:rtl");
+    "#,
+    );
+    send(300., 200.);
+    eval(
+        &rt,
+        r#"
+        check(heard.join(" ") === "scroll,-100,-100,-100", "both ends");
+        size = b.scrollSize(box);
+        check(size.top === -300 && size.left === -400, "both far ends " + JSON.stringify(size));
+    "#,
+    );
+    for (to, offset) in [("-100, -50", (300., 250.)), ("-9999, -9999", (0., 0.)), ("50, 50", (400., 300.))] {
+        eval(&rt, &format!("b.scrollTo(box, {to}, false)"));
+        let node = unsafe { &*(&(*doc.root).children)[0] };
+        assert_eq!((node.scroll_x, node.scroll_y), offset, "scrollTo {to}");
+    }
+    eval(&rt, r#"flow("flex-direction:column"); size = b.scrollSize(box); check(size.top === undefined, "a plain column");"#);
+}
+
 /// `pageX` is `clientX` plus `scrollX` (CSSOM View §7), and `scrollX` of a right-to-left page is 0 at its right end. A host
 /// adds its own offset, which counts from the left.
 #[test]
@@ -1009,7 +1066,7 @@ fn page_x_is_right_when_the_pointer_leaves() {
     eval(&rt, r#"heard = []; b.attr(wide, "style", "width:420.375px;height:50px;flex-shrink:0"); b.commit();"#);
     let root = now(page).root;
     unsafe {
-        assert_eq!(now(page).scroll_left(root, 0.), -100.375);
+        assert_eq!(now(page).scroll_from_start(root, (0., 0.)).0, -100.375);
         (&mut *page).set_scroll_offset(root, 100., 0.);
     }
     let at = JsiValue::Object(vec![("clientX".into(), JsiValue::Number(60.)), ("pageX".into(), JsiValue::Number(160.))]);
@@ -1040,11 +1097,57 @@ fn an_event_of_a_left_to_right_page_asks_for_no_scroll_left() {
     let pointer = JsiValue::Object(vec![number("clientX"), number("pageX")]);
     let scroll = JsiValue::Object(vec![number("x"), number("y")]);
     let calls = ["pointermove", "pointerover", "scroll"].map(|event| {
-        let before = doc_ops::SCROLL_LEFT_CALLS.get();
+        let before = doc_ops::SCROLL_START_CALLS.get();
         rt.dispatch_event(node, event, 1., Some(if event == "scroll" { &scroll } else { &pointer }));
-        doc_ops::SCROLL_LEFT_CALLS.get() - before
+        doc_ops::SCROLL_START_CALLS.get() - before
     });
     assert_eq!(calls, [0; 3]);
+}
+
+/// Only a page that starts at its right end changes `pageX`. A reversed box on it, also one that is gone, costs a pointer
+/// nothing, and neither does a page that turned back. The scroll of another box asks once.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pointer_asks_only_on_a_page_that_starts_at_its_right_end() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, other = b.create(0), box = b.create(0), tall = b.create(0), wide = b.create(0);
+        b.attr(other, "style", "width:100px;height:50px;flex-shrink:0");
+        b.attr(box, "style", "width:100px;height:100px;flex-shrink:0;overflow:scroll;display:flex;flex-direction:column-reverse");
+        b.attr(tall, "style", "width:100px;height:500px;flex-shrink:0");
+        b.attr(wide, "style", "width:1000px;height:50px;flex-shrink:0");
+        b.insert(box, tall);
+        b.insert(b.root(), other);
+        b.commit();
+        globalThis.__bnDispatch = function () { return 1; };
+    "#,
+    );
+    let other = unsafe { (&(*doc.root).children)[0] };
+    let page = &raw mut *doc;
+    let number = |name: &str| (name.to_owned(), JsiValue::Number(20.));
+    let pointer = JsiValue::Object(vec![number("clientX"), number("pageX")]);
+    let scroll = JsiValue::Object(vec![number("x"), number("y")]);
+    let mut asked = |change: &str| {
+        eval(&rt, &format!("{change}; b.commit();"));
+        let calls = ["pointermove", "scroll"].map(|event| {
+            let before = doc_ops::SCROLL_START_CALLS.get();
+            rt.dispatch_event(other, event, 1., Some(if event == "scroll" { &scroll } else { &pointer }));
+            doc_ops::SCROLL_START_CALLS.get() - before
+        });
+        (calls, unsafe { now(page).root.as_ref().unwrap().scroll_x })
+    };
+    let is = [
+        asked(""),
+        asked("b.insert(b.root(), box)"),
+        asked("b.remove(b.root(), box)"),
+        asked(r#"b.insert(b.root(), wide); b.stylesheet("html { direction: rtl } body { margin: 0 }", "page")"#),
+        asked(r#"b.stylesheet("html { direction: ltr } body { margin: 0 }", "page")"#),
+    ];
+    // 1000 px in 320: the page stands at 680 as long as it starts at its right end.
+    assert_eq!(is, [([0, 0], 0.), ([0, 1], 0.), ([0, 1], 0.), ([1, 1], 680.), ([0, 1], 0.)]);
 }
 
 /// The offset that the document has, whoever moved the box, and zero for what has no box or does not scroll (CSSOM View §6).
