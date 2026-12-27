@@ -138,10 +138,10 @@ impl DocCore {
             "visibility" => if c.inherited.visibility == 1 { "hidden" } else { "visible" }.to_owned(),
             "z-index" => c.z_index.to_string(),
             "border-radius" => format_px(c.border_radius_tl),
-            "overflow-x" => overflow_keyword(c.overflow_x).to_owned(),
-            "overflow-y" => overflow_keyword(c.overflow_y).to_owned(),
+            "overflow-x" => overflow_keywords(n).0.to_owned(),
+            "overflow-y" => overflow_keywords(n).1.to_owned(),
             // CSSOM: one value if both axes agree, else `x y`.
-            "overflow" => match (overflow_keyword(c.overflow_x), overflow_keyword(c.overflow_y)) {
+            "overflow" => match overflow_keywords(n) {
                 (x, y) if x == y => x.to_owned(),
                 (x, y) => format!("{x} {y}"),
             },
@@ -178,12 +178,22 @@ impl DocCore {
     }
 }
 
-fn overflow_keyword(axis: u8) -> &'static str {
-    match axis {
-        1 => "hidden",
-        2 => "auto",
-        _ => "visible",
-    }
+/// `overflow-x` and `overflow-y`. `computed` has one number for `scroll` and `auto`, and one for `clip` and `hidden`.
+/// What CSS text says is kept beside it; what the element's style object says is only that number.
+fn overflow_keywords(n: &Node) -> (&'static str, &'static str) {
+    let keyword = |axis: StyleKey, number: u8, css: fn(&bake_css::ComputedStyle) -> &'static str| {
+        let own = [StyleKey::Overflow, axis].into_iter().any(|key| n.style.get(key).is_some());
+        match (n.css_computed.as_deref(), number) {
+            (Some(style), _) if !own => css(style),
+            (_, 1) => "hidden",
+            (_, 2) => "auto",
+            _ => "visible",
+        }
+    };
+    (
+        keyword(StyleKey::OverflowX, n.computed.overflow_x, |css| css.overflow_x.as_str()),
+        keyword(StyleKey::OverflowY, n.computed.overflow_y, |css| css.overflow_y.as_str()),
+    )
 }
 
 fn camel_to_kebab(prop: &str) -> String {
