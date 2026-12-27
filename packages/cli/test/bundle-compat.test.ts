@@ -289,7 +289,7 @@ function merge(target, patch) {
   return out;
 }
 
-test('shared cases (tests/compat/cases.json, also run by the Rust core)', () => {
+test('the cases of tests/compat/cases.json', () => {
   const all = JSON.parse(readFileSync(join(repo, 'tests/compat/cases.json'), 'utf8'));
   assert.ok(all.cases.length >= 20);
   for (const c of all.cases) {

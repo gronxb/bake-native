@@ -28,6 +28,7 @@ export {
   UI_COMPONENTS,
   UI_ROOT,
   SWIFT_UI_TARGETS,
+  MENU_WITH_LABEL,
   swiftClassMessage,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,

@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
-import { linkNativeImports, nativeApiBindings, nativeBundleUses } from './native-bundle.ts';
+import { coreObjects, coreSource } from './core-objects.ts';
+import { callsOf, linkNativeImports, nativeApiBindings, nativeBundleUses } from './native-bundle.ts';
 import { appModules, parseModuleSpec, readLock, type ModuleSpec } from '@bake-native/codegen';
 import {
   allowed,
@@ -289,7 +290,9 @@ function nativeSourcePackage(abs: string) {
 function nativeApiLookup() {
   const files = new Map<string, (string | undefined)[] | undefined>();
   return ({ abs, line }: { abs?: string; line: number }): any => {
-    if (!abs || basename(abs) !== 'native.js') return undefined;
+    if (!abs) return undefined;
+    if (basename(abs) === 'platform.js' && coreSource(abs)) return coreObjects().at(line);
+    if (basename(abs) !== 'native.js') return undefined;
     if (!files.has(abs)) {
       const pkg = nativeSourcePackage(abs);
       let declarations: (string | undefined)[] | undefined;
@@ -544,19 +547,16 @@ export function prepareBundleCheck(
 }
 
 export function finishBundleCheck(prepared: PreparedBundleCheck, moduleNames: string[]) {
+  const uses = callsOf(prepared.program, prepared.where, prepared.nativeApiAt, moduleNames, prepared.bindings);
   return {
     errors: prepared.errors,
     warnings: prepared.warnings,
     events: prepared.events,
     views: prepared.views,
     swiftUses: prepared.swiftUses,
-    nativeUses: nativeBundleUses(
-      prepared.program,
-      prepared.where,
-      prepared.nativeApiAt,
-      moduleNames,
-      prepared.bindings,
-    ),
+    nativeUses: uses.filter((use) => !use.object),
+    /** The calls through core's `Linking`, `Share` and `Keyboard`. */
+    objectUses: uses.filter((use) => use.object),
     styles: prepared.styles,
   };
 }

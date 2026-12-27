@@ -104,6 +104,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const installed = appModules(opts.root);
   const appCatalog = installed.filter((m) => m.kind !== 'view');
   const calls: any[] = [];
+  const objectCalls: any[] = [];
   const registryChunks = nativeRegistryChunks(chunks);
   // A package file is chosen by its package.json, so a hot update has nothing new to say.
   const sourceWarnings: string[] = opts.hmr?.prev ? [] : bundle.plainFiles.map(plainFileWarning);
@@ -211,6 +212,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     const swiftErrors = swiftUiTarget(r.errors, r.swiftUses, swiftImports, target);
     errors.push(...swiftErrors);
     calls.push(...r.nativeUses);
+    objectCalls.push(...r.objectUses);
     sourceWarnings.push(...r.warnings);
     inline.push(...r.styles);
     for (const e of r.events as Iterable<string>) events.add(e);
@@ -336,6 +338,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     events,
     support,
     calls,
+    objectCalls,
     linkedViews,
     shownViews,
     views,
