@@ -1,7 +1,8 @@
 //! Where one letter ends (`cluster_boundary`), against the file of Unicode 17.0.0. Chromium 159.0.8154.6 has the same
 //! 2,619 marks: `Intl.Segmenter` was asked for "a" and each code point.
 
-use bake_text::cluster_boundary;
+use bake_text::{BlockStyle, FixedBackend, TextLayout, TextRun, WordBreak, cluster_boundary};
+use std::sync::Arc;
 
 const FACTS: &str = include_str!("../unicode/GraphemeBreakProperty-17.0.0.txt");
 
@@ -69,4 +70,43 @@ fn every_code_point_is_a_mark_or_not_as_unicode_says() {
         .map(|c| format!("{:04X}", c as u32))
         .collect();
     assert!(wrong.is_empty(), "{} code points: {}", wrong.len(), wrong.join(" "));
+}
+
+/// Chromium 159.0.8154.6, in a box of 1 px: the UTF-16 offsets where its lines start. A mark has no say: the letter that it
+/// stands on decides.
+#[test]
+fn word_break_looks_at_the_letter_under_the_marks() {
+    let breaks = |text: &str, word_break| {
+        let runs = vec![TextRun::new(text, Default::default())];
+        TextLayout::new(Arc::new(FixedBackend), runs, BlockStyle { word_break, ..Default::default() }).break_opportunities().to_vec()
+    };
+    let rows: [(&str, &[usize], &[usize]); 16] = [
+        ("கிX", &[2], &[]),
+        ("கிகி", &[2], &[]),
+        ("కిక", &[2], &[]),
+        ("e\u{301}e\u{301}", &[2], &[]),
+        ("e\u{301}-a", &[2, 3], &[3]),
+        ("1\u{301}a", &[2], &[]),
+        ("a\u{200C}a", &[2], &[]),
+        ("か\u{3099}か", &[2], &[]),
+        ("漢\u{301}漢", &[2], &[]),
+        ("\u{FF76}\u{FF9E}가", &[2], &[]),
+        ("கி가", &[2], &[]),
+        ("x.\u{301}漢", &[3], &[3]),
+        // These hold on to the letter behind them, also with a mark.
+        ("(\u{301}a", &[], &[]),
+        ("\u{A0}\u{301}a", &[], &[]),
+        ("“\u{301}a", &[], &[]),
+        ("a\u{2060}\u{301}a", &[], &[]),
+    ];
+    let mut wrong = Vec::new();
+    for (text, break_all, keep_all) in rows {
+        for (word_break, expected) in [(WordBreak::BreakAll, break_all), (WordBreak::KeepAll, keep_all)] {
+            let found = breaks(text, word_break);
+            if found != expected {
+                wrong.push(format!("{text:?} {word_break:?}: {found:?}, Chromium {expected:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} are wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
