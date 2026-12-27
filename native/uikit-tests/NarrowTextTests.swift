@@ -53,6 +53,8 @@ final class NarrowTextTests: XCTestCase {
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
     _ = bake_native_doc_commit(doc, 240, 200)
+    // The app calls this after each commit. It brings `text-underline-offset` to the label.
+    root.host.applyEffects(doc: try XCTUnwrap(root.doc))
     try check(try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText))
   }
 
@@ -380,17 +382,31 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// How many lines the host breaks the text into.
+  private func brokenLines(_ label: BakeText) -> Int {
+    let text = NSAttributedString(string: label.rawText, attributes: [.font: label.font as Any])
+    let typesetter = BakeTextLines.shared.paragraph(text, scale: label.textScale).typesetter
+    let width = Double(label.bounds.width - label.contentInsets.left - label.contentInsets.right) + 0.05
+    var (start, lines) = (0, 0)
+    while start < text.length {
+      start += BakeTextLayoutLogic.lineLength(typesetter, of: text.string as NSString, from: start, width: width)
+      lines += 1
+    }
+    return lines
+  }
+
   /// Text whose letters fit their line gets no second view: body text, a heading and a text with a padding.
   func testAnOrdinaryTextOfTwoLinesGetsNoSecondView() throws {
     for css in [
-      "line-height: normal;", "font-size: 14px; line-height: 20px;", "font-size: 16px; line-height: 24px;",
+      "line-height: normal;", "width: 140px; font-size: 14px; line-height: 20px;", "font-size: 16px; line-height: 24px;",
       "font-size: 24px; line-height: 32px;", "font-size: 30px; line-height: 36px;", "padding: 3px 5px;",
       // A box higher than its lines, by half a line and by less than one: it holds two lines and not three.
       "min-height: 50px;", "height: 50px;", "min-height: 58px;",
     ] {
       try withText("Paid on Friday, 12 December", width: 170, css: css) { label in
         XCTAssertNil(label.inlinePaint, css)
-        XCTAssertGreaterThan(label.bounds.height, 34, "more than one line, \(css)")
+        // Not from the height of the box: some of these are higher than one line by themselves.
+        XCTAssertGreaterThan(brokenLines(label), 1, "SETUP: more than one line, \(css)")
         XCTAssertNil(label.overflowTextView, css)
       }
     }
