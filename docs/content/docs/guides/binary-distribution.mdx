@@ -58,10 +58,6 @@ struct Cart: View {
 
 Use `CheckoutView(fitsContent: true)` for a card inside a scroll view.
 
-<Callout type="warn" title="Does the feature use custom native views?">
-  A package cannot include the views in `native/views` yet. Use direct integration on [iOS](/docs/guides/ios) or [Android](/docs/guides/android).
-</Callout>
-
 </Tab>
 <Tab value="Android">
 
@@ -101,6 +97,11 @@ override fun onDestroy() {
 
 </Tab>
 </Tabs>
+
+<Callout type="warn" title="Does the feature use custom native views?">
+  A package cannot include the views in `native/views` yet. Use direct integration on [iOS](/docs/guides/ios) or [Android](/docs/guides/android).
+  In version 0.13.0, `bake package android` leaves them out without a message.
+</Callout>
 
 Open the host app and navigate to Checkout. It should work with the development server stopped.
 Keep the shipped package for [update compatibility checks](/docs/guides/updates).
@@ -149,25 +150,44 @@ setContentView(root)
 </Tab>
 </Tabs>
 
-A view from `bake add` or `bake view new` goes into `requires` too. The host [registers it by name](/docs/reference/native-module-specs#host-registration).
+Other views from `bake add` or `bake view new` go into `requires` too. The host [registers them by name](/docs/reference/native-module-specs#host-registration).
 
-`bake release check` prints the modules and views in `requires` that the update uses. It cannot look into the host app.
+Every iOS and Android host already has `CameraView`, `WebView`, `Clipboard`, `Haptics`, `Linking` and `Share`. Leave these out of `requires`.
+
+`bake release check` cannot look into the host app, so it can pass although a module is not registered. From the next release, it prints the modules and views in `requires` that the update uses.
 
 ### Put it into the iOS package [#package-modules]
 
-`bake package ios` can compile Swift modules in. Leave a module that uses a third-party SDK to the host. List the other folders as `modules`, beside `name` and `id`:
+`bake package ios` can compile Swift modules in. Leave a module that uses a third-party SDK to the host.
+
+From the next release, list the folders of the other modules as `modules`. In version 0.13.0, follow [the steps below](#package-modules-0-13) instead.
 
 ```json title="package.json"
-"modules": ["native/greeter"]
+{
+  "bakenative": {
+    "package": {
+      "name": "Checkout",
+      "id": "com.example.checkout",
+      "modules": ["native/greeter"] // [!code ++]
+    }
+  }
+}
 ```
 
 The package creates each module with `GreeterModule()` and registers it before `configure`. If the host registers its own `Greeter`, that one is used.
 
 A class whose `init` needs arguments stops the build. Name its module in `requires` and let the host create it.
 
-Android packages and `bake package spm` cannot compile modules in yet, so the host brings them there. The same `requires` list works for all three commands.
+Android packages and `bake package spm` cannot compile modules in yet, so the host brings them there. If you also build one of these, name the module in `requires` as well. `bake package ios` ignores the entry for a module it compiles in.
 
-In version 0.13.0, copy the iOS Swift files of these modules into one folder, but not `*.mac.swift` or the generated contracts. Name it as `modules`, a string. The host registers these modules too.
+### In version 0.13.0 [#package-modules-0-13]
+
+Here `modules` is one folder, written as a string, and the package does not register what it compiles in.
+
+1. Copy the iOS Swift files of the modules into one folder, such as `native/ios`. Leave out `*.mac.swift` and the generated contracts.
+2. Keep the originals in `native/<name>`: without them the iOS build can stop. Copy them again after each change.
+3. Name the folder in the same block of `package.json`: `"modules": "native/ios"`.
+4. Let the host register each module in `configure`, as [above](#host-modules).
 
 ## Find the Android runtime [#android-aar]
 
