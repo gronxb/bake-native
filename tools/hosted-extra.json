@@ -1,0 +1,123 @@
+{
+  "nowrap-layout-logic": {
+    "commit": "01c40fdf34302b4d81f29e2858d5ea35eb4808c2",
+    "rust": true,
+    "only": ["BakeTextLayoutLogicTests"],
+    "expected": {
+      "BakeTextLayoutLogicTests/testAlignmentMappingForLabelsAndFields": "passed",
+      "BakeTextLayoutLogicTests/testTextMetaInsetsSanitizesNonFinite": "passed",
+      "BakeTextLayoutLogicTests/testShouldApplyLineHeightGating": "passed",
+      "BakeTextLayoutLogicTests/testDeviceRowRoundsOnceAndAHalfGoesTowardsTheBottom": "passed",
+      "BakeTextLayoutLogicTests/testAnAutomaticUnderlineCountsFromTheExactBaseline": "passed",
+      "BakeTextLayoutLogicTests/testInsetsOnDeviceRowsGiveTheSnappedFrame": "passed",
+      "BakeTextLayoutLogicTests/testBlinkFirstLineBaselineAndHalfLeadingDelta": "passed",
+      "BakeTextLayoutLogicTests/testOverflowPaddingForShadowsAscenderDescenderUnderlineStrokeAndItalic": "passed",
+      "BakeTextLayoutLogicTests/testOverflowingSingleLinePaintsFromStartUnlessClipped": "passed",
+      "BakeTextLayoutLogicTests/testSystemHeadingUsesChromiumBaselineAtDeviceScale": "passed",
+      "BakeTextLayoutLogicTests/testInstalledFamilyUsesTheSameMeasureForCanvasAndWrapping": "passed",
+      "BakeTextLayoutLogicTests/testClippingSuppressesGlyphAndUnderlineOverflowButKeepsShadows": "passed",
+      "BakeTextLayoutLogicTests/testSingleLineToleranceAndEffectiveDrawBox": "passed",
+      "BakeTextLayoutLogicTests/testLineClampDisplayStringAndEllipsis": "passed",
+      "BakeTextLayoutLogicTests/testATextOnOneLineIsCutAtALetterAndAClampedOneBehindAWord": "passed",
+      "BakeTextLayoutLogicTests/testALineThatIsCutAtALetterStandsAtTheStartEdge": "passed",
+      "BakeTextLayoutLogicTests/testAFieldHasItsTextInTheMiddleOfItsLine": "passed",
+      "BakeTextLayoutLogicTests/testSingleLineFitAndAlignedLineX": "passed"
+    }
+  },
+  "refresh-facts": {
+    "commit": "d30f02e636f49f133da30ffe1076910b95a785df",
+    "rust": true,
+    "only": ["RefreshControlFactsTests"],
+    "expected": {
+      "RefreshControlFactsTests/testTheRoomIsInTheContentInset": "passed",
+      "RefreshControlFactsTests/testTheSystemTakesOnlyItsRoomBackAfterWeWroteTheInset": {
+        "open": [76, 77, 78, 81, 82]
+      },
+      "RefreshControlFactsTests/testTheEndLeavesContentThatStandsAtZero": {
+        "open": [93, 94, 97, 98]
+      },
+      "RefreshControlFactsTests/testAControlThatLeavesRightAfterItsEndTakesItsRoomWithIt": {
+        "open": [110, 111]
+      },
+      "RefreshControlFactsTests/testAnEndRightAfterTheBeginLeavesNoRoom": {
+        "open": [123, 124, 125]
+      },
+      "RefreshControlFactsTests/testMovedBoundsDrawTheSpinnerBelowABar": {
+        "open": [136, 141]
+      },
+      "RefreshControlFactsTests/testTheControlIsASubview": "passed"
+    }
+  },
+  "refresh-green": {
+    "commit": "d30f02e636f49f133da30ffe1076910b95a785df",
+    "rust": false,
+    "only": ["RefreshTests"],
+    "expected": {
+      "RefreshTests/testAPullAsksTheAppOnceAndOnlyWithOnRefresh": "passed",
+      "RefreshTests/testTheAppShowsAndHidesTheSpinnerWithAndWithoutOnRefresh": "passed",
+      "RefreshTests/testOnRefreshThatGoesAwayLeavesTheSpinnerWhileItLoads": "passed",
+      "RefreshTests/testTheSpinnerHasTheColorOfTheScroller": "passed",
+      "RefreshTests/testAScrollerThatWasHiddenWhileItLoadsHasRoomForTheSpinnerAgain": {
+        "open": [148, 149, 152]
+      },
+      "RefreshTests/testAScrollerThatWasHiddenFurtherDownStaysThere": {
+        "open": [170, 171]
+      },
+      "RefreshTests/testAChildIsInsertedAndMovedToItsPlaceBesideTheControl": "passed",
+      "RefreshTests/testRowsThatArriveOverTheStartOfAListMoveNothing": {
+        "open": [200, 203, 205]
+      }
+    }
+  },
+  "refresh-red-a": {
+    "commit": "82ca3248d59b5bf1efc534f8d766d809c0d622eb",
+    "rust": true,
+    "only": ["RefreshTests"],
+    "expected": {
+      "RefreshTests/testAPullAsksTheAppOnceAndOnlyWithOnRefresh": {
+        "must": [68],
+        "may": [68]
+      },
+      "RefreshTests/testTheAppShowsAndHidesTheSpinnerWithAndWithoutOnRefresh": {
+        "must": [84, 88],
+        "may": [84, 88]
+      },
+      "RefreshTests/testOnRefreshThatGoesAwayLeavesTheSpinnerWhileItLoads": {
+        "must": [101],
+        "may": [101]
+      },
+      "RefreshTests/testTheSpinnerHasTheColorOfTheScroller": {
+        "must": [118, 120],
+        "may": [118, 120]
+      },
+      "RefreshTests/testAChildIsInsertedAndMovedToItsPlaceBesideTheControl": {
+        "must": [132],
+        "may": [132]
+      },
+      "RefreshTests/testRowsThatArriveOverTheStartOfAListMoveNothing": {
+        "failed": [149, 152]
+      }
+    }
+  },
+  "refresh-red-b": {
+    "commit": "24ff64ed5714b13318a6041bcf247089c42a8738",
+    "rust": true,
+    "only": ["RefreshTests"],
+    "expected": {
+      "RefreshTests/testAPullAsksTheAppOnceAndOnlyWithOnRefresh": "passed",
+      "RefreshTests/testTheAppShowsAndHidesTheSpinnerWithAndWithoutOnRefresh": "passed",
+      "RefreshTests/testOnRefreshThatGoesAwayLeavesTheSpinnerWhileItLoads": "passed",
+      "RefreshTests/testTheSpinnerHasTheColorOfTheScroller": "passed",
+      "RefreshTests/testAScrollerThatWasHiddenWhileItLoadsHasRoomForTheSpinnerAgain": {
+        "open": [140, 141, 144]
+      },
+      "RefreshTests/testAScrollerThatWasHiddenFurtherDownStaysThere": {
+        "open": [160, 161]
+      },
+      "RefreshTests/testAChildIsInsertedAndMovedToItsPlaceBesideTheControl": "passed",
+      "RefreshTests/testRowsThatArriveOverTheStartOfAListMoveNothing": {
+        "open": [190, 193, 195]
+      }
+    }
+  }
+}
