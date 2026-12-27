@@ -9,7 +9,7 @@ import {
   type PlainFileNotice,
 } from '@bake-native/bundler-vite';
 import { directReport, newMembers } from '@bake-native/compiler';
-import { type AppModule, appModules } from '@bake-native/codegen';
+import { appModules, readLock } from '@bake-native/codegen';
 import { packageConfig } from './package.js';
 import { canvasDependencies } from '@bake-native/compiler';
 import { imageAssets } from './assets.ts';
@@ -26,7 +26,7 @@ import {
   nativeWorkersPlugin,
   type CompiledWorkerChunk,
 } from './native-workers.ts';
-import { failClosed, throwErrors, type BuildFinding, realpathOr } from './build-checks.ts';
+import { failClosed, throwErrors, type BuildFinding, realpathOr, unavailableModules } from './build-checks.ts';
 import { toBundlerPlugins } from './plugin.ts';
 import {
   appViews,
@@ -125,11 +125,13 @@ export function newMembersDefine(
   since?: Parameters<typeof newMembers>[2],
 ): Record<string, string> {
   if (!Object.keys(newMembers(target, new Set(), since)).length) return {};
+  const app = appModules(opts.root);
+  const absent = unavailableModules(app, target, readLock(opts.root).modules);
   const own = [
-    ...appModules(opts.root).filter((m) => m.platforms.includes(target as AppModule['platforms'][number])),
-    ...(packageConfig(opts.root)?.schema?.modules ?? []).map((m: any) => ({ module: m.name })),
+    ...app.map((m) => m.module).filter((name) => !absent.has(name)),
+    ...(packageConfig(opts.root, absent)?.schema?.modules ?? []).map((m: any) => m.name),
   ];
-  const members = newMembers(target, new Set(own.map((m) => m.module)), since);
+  const members = newMembers(target, new Set(own), since);
   return Object.keys(members).length ? { __BAKE_NEW_MEMBERS__: JSON.stringify(members) } : {};
 }
 
