@@ -37,6 +37,13 @@ export {
   type ResolvedPermissions,
 } from './permissions.ts';
 
+export {
+  desktopPermissionKey,
+  type BakeDesktopPermissionsTarget,
+  type BakeDesktopTarget,
+  type ResolvedDesktopPermissions,
+} from './desktop-permissions.ts';
+
 // Native schema -> TypeScript declarations
 export { mergeNativeSchemas, nativeDeclarations, type NativeSchema, type NativeView } from './declarations.ts';
 

@@ -109,6 +109,8 @@ A reason string supplies the iOS usage description and selects the default Andro
 | `usage` | Default reason for iOS. Provide a nonempty reason whenever iOS requires one. |
 | `ios` | Replace `usage` with a more specific reason or set `false` to skip iOS. |
 | `android` | Replace the defaults with one permission name or an array of names. Set `false` to skip Android. |
+| `mac` | From the next release: replace `usage` on macOS or set `false` to skip macOS. |
+| `windows` | From the next release: set `false` to skip Windows, which shows no reason. |
 | `targets[].permissions` | Override individual shared permissions for that target. Here Android omits the microphone. |
 
 ### Choose a permission
@@ -128,6 +130,25 @@ Android names below omit the `android.permission.` prefix. Use the full name in 
 | `calendars` | Calendars | `READ_CALENDAR` |
 | `bluetooth` | Bluetooth | `BLUETOOTH_CONNECT`, `BLUETOOTH_SCAN` |
 
+### macOS and Windows [#desktop-permissions]
+
+From the next release, `bake package desktop` puts every permission you name into the app, used or not:
+
+| Key | macOS reason in `Info.plist` | Windows MSIX capability |
+| --- | --- | --- |
+| `camera` | `NSCameraUsageDescription` | `webcam` |
+| `microphone` | `NSMicrophoneUsageDescription` | `microphone` |
+| `location`, `locationAlways` | `NSLocationUsageDescription` | `location` |
+| `photos` | `NSPhotoLibraryUsageDescription` | None |
+| `contacts` | `NSContactsUsageDescription` | None |
+| `calendars` | `NSCalendarsFullAccessUsageDescription` | None |
+| `bluetooth` | `NSBluetoothAlwaysUsageDescription` | None |
+| `notifications`, `biometrics` | None | None |
+
+A signed macOS app also gets the matching entitlements, except for `bluetooth`. If you set your own [`signing.entitlements`](/docs/reference/config-desktop), add the keys there: the packager stops and prints each missing line.
+
+`bake dev` runs BakeNative's own desktop app, without your reasons. Check them in the packaged app.
+
 ### Check the prompt
 
 Request access at runtime where required.
@@ -143,15 +164,16 @@ From the next release, a permission that is missing or `false` for the target yo
 
 The build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
 
-| `permissions.microphone` | iOS build | Android build |
+| `permissions.microphone` | iOS build | Android, macOS and Windows build |
 | --- | --- | --- |
 | Not in the config | Stops | Warns |
 | A reason, or `false` if your app never uses that part | Passes | Passes |
 
-iOS wants no text for `notifications`, so they stop an iOS build only when your code calls them and the entry is `false`.
+iOS wants no text for `notifications`, so they stop an iOS build only when your code calls them and the entry is `false`. The same holds for each **None** in the macOS and Windows table. For these two, `bake dev` warns where a build stops.
 
 Version 0.13.0 differs:
 
+- It checks no permission on macOS and Windows and puts none into the app.
 - On iOS too, a call that needs `notifications` stops the build without an entry.
 - It does not check unused parts, or a view you add with `bake add`.
 - A computed method name asks for every permission of that module. A computed module name, also inside `StatusBar` or `Linking`, asks for those of every installed module. `false` settles neither.

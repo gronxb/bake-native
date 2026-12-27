@@ -38,10 +38,16 @@ export function missingViews(
  * the native member (`unclearPermissions` in manifest.json), and that the installed app does not have.
  */
 export function releaseWarnings(
-  bundle: { unclearPermissions?: unknown; registryViews?: unknown },
-  pkg: { provides?: { permissions?: unknown; registryViews?: unknown } },
+  bundle: { unclearPermissions?: unknown; registryViews?: unknown; requires?: { permissions?: unknown } },
+  pkg: { platform?: unknown; provides?: { permissions?: unknown; registryViews?: unknown } },
 ): string[] {
   const have = list(pkg.provides?.permissions);
+  // A desktop package from 0.13.0 repeats what its first bundle used, whatever the app has.
+  const desktop = pkg.platform === 'mac' || pkg.platform === 'windows';
+  const claimed =
+    desktop && !Array.isArray(pkg.provides?.registryViews)
+      ? list(bundle.requires?.permissions).filter((permission) => have.includes(permission))
+      : [];
   const views = Array.isArray(pkg.provides?.registryViews) ? [] : list(bundle.registryViews);
   const permissions = list(bundle.unclearPermissions)
     .filter((permission) => !have.includes(permission))
@@ -51,6 +57,12 @@ export function releaseWarnings(
         `and the package does not declare this permission. If the call needs it, it fails in the installed app`,
     );
   return [
+    ...(claimed.length
+      ? [
+          `cannot judge the permissions ${claimed.map((name) => `\`${name}\``).join(', ')}: the package is from an older version, ` +
+            `which lists what its first bundle used, not what the app has. If the app lacks one, the call fails there`,
+        ]
+      : []),
     ...permissions,
     ...views.map(
       (name) =>

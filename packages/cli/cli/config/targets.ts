@@ -1,3 +1,4 @@
+import type { BakeDesktopPermissionsTarget } from '@bake-native/codegen';
 import type { BakeAndroidTarget, BakeIosTarget, BakeTarget } from '../../src/config.js';
 import { validateDmg, validateMsix, validateNsis, validateResources } from './desktop-packaging.ts';
 import {
@@ -41,8 +42,8 @@ const WRONG_HOME_KEYS: Record<string, (target: string) => string> = {
 const ALLOWED_BY_TARGET: Record<Exclude<BakeTarget, 'web'>, string[]> = {
   ios: ['target', 'minimumOSVersion', 'permissions', 'infoPlist'],
   android: ['target', 'minSdk', 'permissions', 'usesPermissions', 'usesFeatures'],
-  mac: ['target', 'dmg', 'minimumSystemVersion', 'resources', 'signing', 'notarize', 'updates'],
-  windows: ['target', 'nsis', 'msix', 'resources', 'signing', 'updates'],
+  mac: ['target', 'dmg', 'minimumSystemVersion', 'permissions', 'resources', 'signing', 'notarize', 'updates'],
+  windows: ['target', 'nsis', 'msix', 'permissions', 'resources', 'signing', 'updates'],
 };
 
 export interface ValidatedTargetsResult {
@@ -52,6 +53,8 @@ export interface ValidatedTargetsResult {
   androidTarget?: ResolvedAndroidTarget;
   iosConfig?: BakeIosTarget;
   androidConfig?: BakeAndroidTarget;
+  /** The permissions of the `mac` and `windows` entries. */
+  desktopPermissions?: { mac?: BakeDesktopPermissionsTarget; windows?: BakeDesktopPermissionsTarget };
 }
 
 export function validateTargets(
@@ -82,6 +85,7 @@ export function validateTargets(
   let androidTarget: ResolvedAndroidTarget | undefined;
   let iosConfig: BakeIosTarget | undefined;
   let androidConfig: BakeAndroidTarget | undefined;
+  const desktopPermissions: NonNullable<ValidatedTargetsResult['desktopPermissions']> = {};
 
   rawTargets.forEach((entry, i) => {
     const locateEntry = (needle: string) => {
@@ -150,6 +154,10 @@ export function validateTargets(
     }
 
     const prefix = `targets[${i}]`;
+    if (target === 'mac' || target === 'windows')
+      desktopPermissions[target] = {
+        permissions: validatePermissionsConfig(obj.permissions, `${prefix}.permissions`, text, fail, where),
+      };
     if (target === 'ios') {
       let minimumOSVersion = IOS_MIN_OS_VERSION;
       let minimumOSVersionExplicit = false;
@@ -232,5 +240,5 @@ export function validateTargets(
     }
   });
 
-  return { targets, desktopPackages, iosTarget, androidTarget, iosConfig, androidConfig };
+  return { targets, desktopPackages, iosTarget, androidTarget, iosConfig, androidConfig, desktopPermissions };
 }

@@ -144,6 +144,8 @@ export interface BakeMacTarget {
   dmg?: boolean | BakeDmgInstaller;
   /** Minimum macOS version (e.g. `'14.0'`). Sets `LSMinimumSystemVersion` and `MACOSX_DEPLOYMENT_TARGET`. Default: `'14.0'`. */
   minimumSystemVersion?: string;
+  /** macOS-specific permission overrides merged on top of top-level `permissions`. */
+  permissions?: BakePermissionsConfig;
   /** Extra files or directories copied to `Contents/Resources/<dest>` before signing. */
   resources?: BakeResources;
   /** Developer ID code signing settings (`codesign`). Omit for local ad-hoc signing. */
@@ -239,6 +241,8 @@ export interface BakeWindowsTarget {
   nsis?: boolean | BakeNsisInstaller;
   /** Also build `<Product>_<version>_x64.msix` during `bake package desktop` (requires `makeappx` from the Windows SDK). */
   msix?: BakeMsixInstaller;
+  /** Windows-specific permission overrides merged on top of top-level `permissions`. */
+  permissions?: BakePermissionsConfig;
   /** Extra files or directories copied next to the staged executable (`<dest>`). */
   resources?: BakeResources;
   /** Authenticode code signing settings applied to the staged `.exe`, NSIS installer, and MSIX package. */
@@ -323,10 +327,10 @@ export interface BakeConfig {
   /** The Android target's settings. */
   android?: BakeAndroidConfig;
   /**
-   * Native permissions declared by the app (single source of truth for iOS Info.plist usage
-   * descriptions, AndroidManifest.xml `<uses-permission>` / `<uses-feature>` entries, and bundle
-   * compatibility checks). Per-target overrides can also be set on `{ target: 'ios', permissions }`
-   * and `{ target: 'android', permissions }`.
+   * Native permissions declared by the app (single source of truth for the Info.plist usage
+   * descriptions of iOS and macOS, macOS entitlements, AndroidManifest.xml `<uses-permission>` /
+   * `<uses-feature>` entries, MSIX capabilities and bundle compatibility checks). Per-target overrides
+   * can also be set on an entry of `targets`, such as `{ target: 'ios', permissions }`.
    */
   permissions?: BakePermissionsConfig;
   /**

@@ -14,8 +14,10 @@ import {
   heldIntl,
   type IntlPlan,
 } from '@bake-native/compiler';
+import type { ResolvedPermissions } from '@bake-native/codegen';
 import { COMPAT } from './compat.js';
 import type { DesktopTarget } from './desktop-host-plan.ts';
+import { declaredPermissions } from './installed-permissions.ts';
 import { RUNTIME_VERSION } from './package.js';
 
 export interface ResolvedDesktopUpdates {
@@ -78,6 +80,7 @@ export function buildDesktopPackageManifest({
   target,
   arch,
   bundleManifest,
+  permissions,
   linkedNative = {},
   linkedViews = {},
   registryViews = [],
@@ -89,6 +92,8 @@ export function buildDesktopPackageManifest({
   target: DesktopTarget;
   arch: string;
   bundleManifest?: DesktopBundleManifestInput | null;
+  /** What bake.config.ts names. An update can use that later; what today's bundle uses gives the app nothing. */
+  permissions?: ResolvedPermissions;
   /** The member signatures of every module in the binary, called by the bundle or not. */
   linkedNative?: Readonly<Record<string, string>>;
   /** The spec signatures of every view in the binary, rendered by the bundle or not. */
@@ -97,7 +102,7 @@ export function buildDesktopPackageManifest({
   registryViews?: readonly string[];
   nativeBuild?: number;
 }): DesktopPackageManifest {
-  const perms = [...new Set(bundleManifest?.requires?.permissions ?? [])].sort();
+  const perms = declaredPermissions(target, permissions);
   return {
     format: 2,
     name,

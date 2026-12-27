@@ -272,6 +272,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...linkedViews.map((v) => ({ label: `the view ${v.name}`, permissions: v.permissions })),
     ],
     config: opts.permissions,
+    dev: opts.command === 'dev',
   });
   const requiredPermissions = permissions.required;
   if (permissions.errors.length)

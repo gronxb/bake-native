@@ -41,7 +41,9 @@ describe('permissions of installed native parts', () => {
     assert.deepEqual(names('ios', [audio, notifications], []), ['microphone']);
     assert.deepEqual(names('android', [audio, notifications], []), ['microphone', 'notifications']);
     assert.deepEqual(names('ios', [audio], ['microphone']), []);
-    for (const target of ['mac', 'windows', 'web']) assert.deepEqual(names(target, [audio], []), []);
+    for (const target of ['mac', 'windows'])
+      assert.deepEqual(names(target, [audio, notifications], []), ['microphone'], target);
+    assert.deepEqual(names('web', [audio], []), []);
   });
 
   test('two parts with one permission give one problem that names both', () => {

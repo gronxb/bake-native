@@ -381,6 +381,7 @@ async function resolveBuildOptions(input: BuildLikeInput) {
       app: app!.resolveDesktop(desktopTarget),
       macPackage: config?.desktopPackages.mac,
       windowsPackage: config?.desktopPackages.windows,
+      permissions: config?.permissions,
       bakenative: input.bakenative,
       host: input.host,
       skipSigning: input.noSign,

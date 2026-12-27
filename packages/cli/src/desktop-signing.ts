@@ -61,13 +61,14 @@ export type MacNotarizeAuth =
  * hardened runtime cleanly with network client access for `fetch` / `WebSocket`.
  */
 export function renderDefaultMacEntitlementsPlist(
-  extra: Readonly<Record<string, boolean | string | readonly string[]>> = {},
+  /** More keys to set to true: those of the app's permissions. */
+  extra: readonly string[] = [],
 ): string {
   const entries: Record<string, boolean | string | readonly string[]> = {
     'com.apple.security.cs.allow-jit': true,
     'com.apple.security.cs.allow-unsigned-executable-memory': true,
     'com.apple.security.network.client': true,
-    ...extra,
+    ...Object.fromEntries(extra.map((key) => [key, true])),
   };
   const body = Object.entries(entries)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
@@ -432,6 +433,7 @@ export function generateAppxManifestXml({
   logoRelativePath = 'Assets\\StoreLogo.png',
   minVersion = '10.0.19041.0',
   maxVersionTested = '10.0.26100.0',
+  deviceCapabilities = [],
 }: {
   identityName: string;
   publisher: string;
@@ -443,6 +445,7 @@ export function generateAppxManifestXml({
   logoRelativePath?: string;
   minVersion?: string;
   maxVersionTested?: string;
+  deviceCapabilities?: readonly string[];
 }): string {
   const quadVersion = /^\d+\.\d+\.\d+$/.test(version) ? `${version}.0` : version;
   const appIdAttr = identityName.replace(/[^A-Za-z0-9]/g, '').slice(0, 48) || 'App';
@@ -480,7 +483,7 @@ export function generateAppxManifestXml({
   </Applications>
   <Capabilities>
     <rescap:Capability Name="runFullTrust" />
-  </Capabilities>
+${deviceCapabilities.map((name) => `    <DeviceCapability Name="${xml(name)}" />\n`).join('')}  </Capabilities>
 </Package>
 `;
 }

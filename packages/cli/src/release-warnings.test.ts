@@ -69,3 +69,14 @@ test('a view on screen that neither the package nor its host has refuses the upd
     2,
   );
 });
+
+test('a desktop package from 0.13.0 repeats what its first bundle used, so its permissions are no proof', () => {
+  const bundle = { requires: { permissions: ['camera', 'microphone'] } };
+  const old = { platform: 'mac', provides: { permissions: ['microphone'] } };
+  const [warning, ...more] = releaseWarnings(bundle, old);
+  assert.deepEqual(more, []);
+  assert.match(warning!, /cannot judge the permissions `microphone`: .*older version/);
+  assert.deepEqual(releaseWarnings(bundle, { ...old, provides: { ...old.provides, registryViews: [] } }), []);
+  assert.deepEqual(releaseWarnings(bundle, { ...old, platform: undefined }), []);
+  assert.deepEqual(releaseWarnings({}, old), []);
+});

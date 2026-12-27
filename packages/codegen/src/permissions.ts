@@ -2,6 +2,12 @@
 // declared in bake.config.ts to iOS Info.plist keys and AndroidManifest.xml entries, renders
 // deterministic platform manifest fragments, and checks host Info.plist / bundle declarations.
 
+import {
+  type BakeDesktopPermissionsTarget,
+  resolveDesktopPermissions,
+  type ResolvedDesktopPermissions,
+} from './desktop-permissions.ts';
+
 /** A platform a BakeNative app builds for. */
 export type BakeTarget = 'web' | 'ios' | 'android' | 'mac' | 'windows';
 
@@ -23,12 +29,16 @@ export type BakePermissionValue =
   | boolean
   | string
   | {
-      /** Human-readable usage description (used for iOS Info.plist when `ios` is not set). */
+      /** Human-readable usage description (used for Info.plist when `ios` or `mac` is not set). */
       usage?: string;
       /** iOS Info.plist usage string, or `false` to omit the permission on iOS. */
       ios?: string | false;
       /** Android permission name(s), or `false` to omit the permission on Android. */
       android?: string | readonly string[] | false;
+      /** macOS Info.plist usage string, or `false` to omit the permission on macOS. */
+      mac?: string | false;
+      /** `false` to omit the permission on Windows, which shows no text. */
+      windows?: false;
     };
 
 /** Map of standard permission names to their configuration. */
@@ -82,6 +92,9 @@ export interface ResolvedPermissions {
   androidUsesFeatures: ResolvedAndroidFeature[];
   /** Permissions the config sets to `false`, per platform. Absent when there are none. */
   refused?: { ios?: BakePermissionName[]; android?: BakePermissionName[] };
+  /** The desktop targets of the app. */
+  mac?: ResolvedDesktopPermissions;
+  windows?: ResolvedDesktopPermissions;
 }
 
 export const BAKE_PERMISSION_NAMES = [
@@ -210,21 +223,23 @@ function normalizePlistValue(value: BakeIosInfoPlistValue): BakeIosInfoPlistValu
 /**
  * Resolves top-level `permissions` plus optional per-target `ios` and `android` settings into a
  * single deterministic permission summary (declared names, iOS Info.plist keys, Android
- * `<uses-permission>` and `<uses-feature>` entries). Fails closed if `ios` is targeted and a
- * permission requiring an Info.plist usage string does not provide one (unless `ios: false`).
+ * `<uses-permission>` and `<uses-feature>` entries). Fails closed if `ios` or `mac` is targeted and a
+ * permission requiring an Info.plist usage string does not provide one (unless set to `false` there).
  */
 export function resolvePermissions(input: {
   shared?: BakePermissionsConfig;
   ios?: BakeIosPermissionsTarget;
   android?: BakeAndroidPermissionsTarget;
+  mac?: BakeDesktopPermissionsTarget;
+  windows?: BakeDesktopPermissionsTarget;
   targets: readonly BakeTarget[];
 }): ResolvedPermissions {
-  const { shared, ios, android, targets } = input;
+  const { shared, ios, android, mac, windows, targets } = input;
   const hasIos = targets.includes('ios');
   const hasAndroid = targets.includes('android');
 
   const names = new Set<BakePermissionName>();
-  for (const map of [shared, ios?.permissions, android?.permissions]) {
+  for (const map of [shared, ios?.permissions, android?.permissions, mac?.permissions, windows?.permissions]) {
     if (!map) continue;
     for (const key of Object.keys(map)) {
       if (!isBakePermissionName(key)) {
@@ -241,7 +256,16 @@ export function resolvePermissions(input: {
   const androidFeatureMap = new Map<string, boolean>();
   const refused: NonNullable<ResolvedPermissions['refused']> = {};
 
-  for (const name of [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
+  const sorted = [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
+  const desktop = {
+    ...(targets.includes('mac') && { mac: resolveDesktopPermissions('mac', sorted, shared, mac?.permissions) }),
+    ...(targets.includes('windows') && {
+      windows: resolveDesktopPermissions('windows', sorted, shared, windows?.permissions),
+    }),
+  };
+  for (const name of [...(desktop.mac?.declared ?? []), ...(desktop.windows?.declared ?? [])]) declared.add(name);
+
+  for (const name of sorted) {
     const spec = BAKE_PERMISSIONS[name];
     const sharedVal = shared?.[name];
     const iosVal = ios?.permissions && Object.hasOwn(ios.permissions, name) ? ios.permissions[name] : sharedVal;
@@ -277,7 +301,7 @@ export function resolvePermissions(input: {
       }
     }
 
-    if (!hasIos && !hasAndroid && sharedVal !== undefined && sharedVal !== false) {
+    if (!hasIos && !hasAndroid && !desktop.mac && !desktop.windows && sharedVal !== undefined && sharedVal !== false) {
       if (typeof sharedVal !== 'object' || sharedVal.ios !== false || sharedVal.android !== false) {
         enabled = true;
       }
@@ -317,6 +341,7 @@ export function resolvePermissions(input: {
     androidUsesPermissions: sortStrings(androidPerms),
     androidUsesFeatures,
     ...(refused.ios || refused.android ? { refused } : {}),
+    ...desktop,
   };
 }
 

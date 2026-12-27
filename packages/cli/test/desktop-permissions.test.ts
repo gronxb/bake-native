@@ -25,7 +25,13 @@ interface Packaged {
 const SIGNED = { identity: 'Developer ID Application: Example (TEAM123456)', hardenedRuntime: true, timestamp: true };
 
 /** Packages an app whose config has `permissions` and whose bundle requires `used`. */
-async function pack(target: Desktop, permissions: unknown, used: string[] = []): Promise<Packaged> {
+async function pack(
+  target: Desktop,
+  permissions: unknown,
+  used: string[] = [],
+  /** By name, the values of an own entitlements file; or `local`: no signing. */
+  signing: Record<string, boolean> | 'local' = {},
+): Promise<Packaged> {
   const root = tempDir('bake-desktop-permissions-');
   const toolchain = join(root, 'toolchain');
   writeFakeToolchain(toolchain, target);
@@ -34,6 +40,10 @@ async function pack(target: Desktop, permissions: unknown, used: string[] = []):
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'notes', version: '1.0.0', type: 'module' }));
   mkdirSync(join(root, 'assets'));
   writeFileSync(join(root, 'assets/logo.png'), 'fake-png');
+  const own = join(root, 'own.entitlements');
+  const keys = Object.entries(signing === 'local' ? {} : signing);
+  if (keys.length)
+    writeFileSync(own, `<plist><dict>${keys.map(([k, on]) => `<key>${k}</key><${on}/>`).join('\n')}</dict></plist>`);
   const config = (await loadBakeConfig(root))!;
   const found: Partial<Packaged> = {};
   const after = (args: string[], flag: string) => args[args.indexOf(flag) + 1]!;
@@ -49,7 +59,11 @@ async function pack(target: Desktop, permissions: unknown, used: string[] = []):
     },
     // What the config says about permissions, as `writeMobileApp` gets it.
     permissions: config.permissions,
-    macPackage: { minimumSystemVersion: '14.0', resources: [], signing: SIGNED },
+    macPackage: {
+      minimumSystemVersion: '14.0',
+      resources: [],
+      ...(signing !== 'local' && { signing: { ...SIGNED, ...(keys.length && { entitlements: own }) } }),
+    },
     windowsPackage: {
       resources: [],
       msix: {
@@ -132,6 +146,33 @@ describe('macOS', () => {
   });
 });
 
+describe('signing on macOS', () => {
+  const KEY = 'com.apple.security.device.audio-input';
+  test('an app that is only signed for this computer builds, has the text and gets no entitlements', async () => {
+    const { plist, entitlements } = await pack('mac', { microphone: NOTE }, [], 'local');
+    expect(plist).toHaveProperty('NSMicrophoneUsageDescription', NOTE);
+    expect(entitlements).toBeUndefined();
+  });
+
+  test('an own entitlements file is used as it is', async () => {
+    const { entitlements } = await pack('mac', { microphone: NOTE }, [], { [KEY]: true });
+    expect(entitlements).toBe(`<plist><dict><key>${KEY}</key><true/></dict></plist>`);
+  });
+
+  test.each([
+    ['without the key', { 'com.apple.security.network.client': true }],
+    ['with the key set to false', { [KEY]: false }],
+  ])('an own file %s stops the packager: file, key and line', async (_, file) => {
+    const error = await pack('mac', { microphone: NOTE }, [], file).catch((e: Error) => e.message);
+    expect(error).toMatch(/own\.entitlements: .*com\.apple\.security\.device\.audio-input/);
+    expect(error).toContain(`<key>${KEY}</key><true/>`);
+  });
+
+  test('an own file without the key is fine when the config refuses the permission', async () => {
+    await expect(pack('mac', { microphone: false }, [], { [KEY]: false })).resolves.toBeDefined();
+  });
+});
+
 describe('Windows', () => {
   test('the MSIX declares the capability of each named permission, after the restricted one', async () => {
     const { appx } = await pack('windows', { microphone: NOTE, camera: 'Scan it.', location: 'Find shops.' });
@@ -149,8 +190,13 @@ describe('Windows', () => {
 describe.each(['mac', 'windows'] as const)('an update for %s', (target) => {
   test('may start to use a permission that the installed app has', async () => {
     const { pkg } = await pack(target, { microphone: NOTE });
-    expect(pkg.provides.permissions).toEqual(['microphone']);
     expect(refusals(pkg, 'microphone')).toEqual([]);
+  });
+
+  // The app needs nothing for it, so there is nothing that an installed app can lack.
+  test('may start to use one that needs no text and no capability, unless the config says `false`', async () => {
+    expect(refusals((await pack(target, {})).pkg, 'notifications')).toEqual([]);
+    expect(refusals((await pack(target, { notifications: false })).pkg, 'notifications')).toHaveLength(1);
   });
 
   test('is refused for one that the installed app lacks', async () => {
@@ -161,6 +207,6 @@ describe.each(['mac', 'windows'] as const)('an update for %s', (target) => {
   // The package repeats what its bundle requires, so it says that it has a permission that nobody gave it.
   test('is not told that the app has a permission because its first bundle wanted it', async () => {
     const { pkg } = await pack(target, {}, ['microphone']);
-    expect(pkg.provides.permissions ?? []).toEqual([]);
+    expect(pkg.provides.permissions ?? []).not.toContain('microphone');
   });
 });

@@ -1,6 +1,12 @@
 // Which permissions a bundle needs, and which ones the app still has to decide in bake.config.ts.
 import { missingPermissions, type ResolvedPermissions } from '@bake-native/codegen';
-import { declaredPermissions, type InstalledNativePart, installedPermissionProblems } from './installed-permissions.ts';
+import {
+  declaredPermissions,
+  type InstalledNativePart,
+  installedPermissionProblems,
+  isPermissionTarget,
+  refusedPermissions,
+} from './installed-permissions.ts';
 
 /** One call the bundle makes to a native module (nativeBundleUses). */
 export interface NativeCall {
@@ -86,6 +92,7 @@ export function permissionFindings(
     views,
     parts,
     config,
+    dev = false,
   }: {
     calls: readonly NativeCall[];
     specs: ReadonlyMap<string, CalledSpec>;
@@ -94,17 +101,19 @@ export function permissionFindings(
     /** The native parts in the binary, in use or not. */
     parts: readonly InstalledNativePart[];
     config?: ResolvedPermissions;
+    /** `bake dev`. A desktop app runs there in BakeNative's own host, so a missing entry changes nothing yet. */
+    dev?: boolean;
   },
 ): PermissionFindings {
   const called = calledPermissions(calls, specs, views);
   const required = [...called.clear.keys()].sort();
   const unclear = [...called.unclear.keys()].sort();
   const found = { required, unclear, errors: [], warnings: [] };
-  if (target !== 'ios' && target !== 'android') return found;
+  if (!isPermissionTarget(target)) return found;
   const line = (permission: string) => `\`permissions: { ${permission}: 'Explain why the app needs ${permission}.' }\``;
   const errors = missingPermissions(required, declaredPermissions(target, config)).map((permission) => {
     const call = called.clear.get(permission);
-    const refused = config?.refused?.[target]?.some((name) => name === permission);
+    const refused = refusedPermissions(target, config).includes(permission);
     return {
       permission,
       message:
@@ -115,6 +124,7 @@ export function permissionFindings(
             `Add ${line(permission)} to bake.config.ts (or inside targets for ${target}).`,
     };
   });
+  const later = dev && (target === 'mac' || target === 'windows') ? errors.splice(0) : [];
   if (errors.length) return { ...found, errors };
   const open = installedPermissionProblems(target, parts, required, config).map(({ permission, message }) => {
     const call = called.unclear.get(permission);
@@ -134,5 +144,12 @@ export function permissionFindings(
     );
   return target === 'ios'
     ? { ...found, errors: open, warnings: byHost }
-    : { ...found, warnings: [...open.map((problem) => problem.message), ...byHost] };
+    : {
+        ...found,
+        warnings: [
+          ...later.map(({ message }) => `${message} \`bake build\` stops here.`),
+          ...open.map((problem) => problem.message),
+          ...byHost,
+        ],
+      };
 }

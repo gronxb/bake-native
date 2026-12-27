@@ -198,6 +198,7 @@ export async function runDesktopCommand(
     app: opts.desktop.app,
     macPackage: opts.desktop.macPackage,
     windowsPackage: opts.desktop.windowsPackage,
+    permissions: opts.permissions,
     bakenative: opts.bakenative,
     viewport: opts.viewport,
     release: Boolean(opts.release),

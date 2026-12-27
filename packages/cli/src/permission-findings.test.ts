@@ -255,3 +255,42 @@ test('no code of our own packages leaves the module of a native call open', () =
     read(join(repo, 'packages', name, 'src'));
   assert.deepEqual(open, []);
 });
+
+describe.each(['mac', 'windows'] as const)('%s', (target) => {
+  const audio = { permissions: undefined, members: [{ name: 'startRecording', permissions: ['microphone'] }] };
+  const run = (shared: object, { used = true, dev = false, permission = 'microphone' } = {}) =>
+    permissionFindings(target, {
+      calls: used ? [{ module: 'Audio', member: 'startRecording', file: 'src/App.tsx', line: 4 }] : [],
+      specs: new Map([['Audio', { ...audio, members: [{ name: 'startRecording', permissions: [permission] }] }]]),
+      views: [],
+      parts: [{ label: 'native.Audio', permissions: [permission] }],
+      config: resolvePermissions({ shared: shared as any, targets: [target] }),
+      dev,
+    });
+
+  test('a clear use without an entry stops the build, and `bake dev` only warns', () => {
+    assert.match(run({}).errors[0]!.message, /permission "microphone" is required .*microphone: 'Explain/);
+    const dev = run({}, { dev: true });
+    assert.deepEqual([dev.errors, dev.warnings.length], [[], 1]);
+    assert.match(dev.warnings[0]!, /`permissions: \{ microphone: .*`bake build` stops here/);
+  });
+
+  test('a part that no code calls gives a warning with its cost, and an entry or `false` ends it', () => {
+    const { errors, warnings } = run({}, { used: false });
+    assert.deepEqual([errors, warnings.length], [[], 1]);
+    assert.match(warnings[0]!, /native\.Audio is installed.*An update that uses it cannot add it to the installed app/);
+    for (const shared of [{ microphone: 'Record a note.' }, { microphone: false }])
+      assert.deepEqual(run(shared, { used: false }).warnings, []);
+  });
+
+  test('a permission that needs nothing in the app stops only when it is refused', () => {
+    const code = { permission: 'biometrics' };
+    assert.deepEqual([run({}, code).errors, run({}, code).warnings], [[], []]);
+    assert.equal(run({ biometrics: false }, code).errors.length, 1);
+  });
+
+  test('the location is asked for by the same rule', () => {
+    assert.equal(run({}, { permission: 'location' }).errors.length, 1);
+    assert.deepEqual(run({ location: 'Find shops.' }, { permission: 'location' }).errors, []);
+  });
+});

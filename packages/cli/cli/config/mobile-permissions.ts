@@ -18,7 +18,7 @@ export function validatePermissionsConfig(
   if (raw === null || typeof raw !== 'object' || Array.isArray(raw)) {
     fail(
       at,
-      `${fieldPrefix} must be an object mapping permission names (${BAKE_PERMISSION_NAMES.join(', ')}) to usage strings, booleans, or { usage, ios, android }`,
+      `${fieldPrefix} must be an object mapping permission names (${BAKE_PERMISSION_NAMES.join(', ')}) to usage strings, booleans, or { usage, ios, android, mac, windows }`,
     );
   }
   const out: Record<string, unknown> = {};
@@ -39,10 +39,13 @@ export function validatePermissionsConfig(
       continue;
     }
     if (val === null || typeof val !== 'object' || Array.isArray(val)) {
-      fail(where, `${fieldPrefix}.${key} must be a boolean, a usage string, or { usage?, ios?, android? }`);
+      fail(
+        where,
+        `${fieldPrefix}.${key} must be a boolean, a usage string, or { usage?, ios?, android?, mac?, windows? }`,
+      );
     }
     const obj = val as Record<string, unknown>;
-    const allowed = ['usage', 'ios', 'android'];
+    const allowed = ['usage', 'ios', 'android', 'mac', 'windows'];
     for (const k of Object.keys(obj)) {
       if (!allowed.includes(k)) {
         fail(locate(text, k) || where, `unknown key ${fieldPrefix}.${key}.${k}; allowed: ${allowed.join(', ')}`);
@@ -51,8 +54,14 @@ export function validatePermissionsConfig(
     if (obj.usage !== undefined && (typeof obj.usage !== 'string' || !obj.usage.trim())) {
       fail(locate(text, 'usage') || where, `${fieldPrefix}.${key}.usage must be a non-empty string`);
     }
-    if (obj.ios !== undefined && obj.ios !== false && (typeof obj.ios !== 'string' || !obj.ios.trim())) {
-      fail(locate(text, 'ios') || where, `${fieldPrefix}.${key}.ios must be a non-empty string or false`);
+    for (const os of ['ios', 'mac']) {
+      const own = obj[os];
+      if (own !== undefined && own !== false && (typeof own !== 'string' || !own.trim())) {
+        fail(locate(text, os) || where, `${fieldPrefix}.${key}.${os} must be a non-empty string or false`);
+      }
+    }
+    if (obj.windows !== undefined && obj.windows !== false) {
+      fail(locate(text, 'windows') || where, `${fieldPrefix}.${key}.windows can only be false: Windows shows no text`);
     }
     if (obj.android !== undefined && obj.android !== false) {
       if (typeof obj.android === 'string') {

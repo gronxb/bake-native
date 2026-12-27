@@ -161,6 +161,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
     androidTarget: rawAndroidResolved,
     iosConfig,
     androidConfig,
+    desktopPermissions,
   } = validateTargets(config.targets, rootDir, text, fail, fs);
   const topAndroid = validateAndroid(config.android, text, fail);
   if (topAndroid.explicit && rawAndroidResolved?.minSdkExplicit && topAndroid.minSdk !== rawAndroidResolved.minSdk) {
@@ -192,6 +193,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
         shared: sharedPermissions,
         ios: iosConfig,
         android: androidConfig,
+        ...desktopPermissions,
         targets: declared,
       });
     } catch (e) {

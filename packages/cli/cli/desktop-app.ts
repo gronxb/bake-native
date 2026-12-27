@@ -66,11 +66,12 @@ import {
   type NoticeComponent,
 } from '../src/notices.ts';
 import { packageRoot } from '../src/package-root.js';
-import { appModules } from '@bake-native/codegen';
+import { appModules, type ResolvedPermissions } from '@bake-native/codegen';
 import { isCompiledJsSource } from '../src/bundle-files.ts';
 import { desktopDisplayName } from '../src/desktop-launch.ts';
 import { commitDesktopPublish, planDesktopPublish } from '../src/desktop-publish.ts';
 import { runningDesktopExes, runningDesktopMessage, type RunningExe } from '../src/desktop-running.ts';
+import { checkOwnEntitlements, macInfoPlist } from '../src/mac-bundle-files.ts';
 import { buildMacDmg } from '../src/mac-dmg.ts';
 import { execTool } from '../src/tool-run.js';
 import { repo } from '../src/toolchain.js';
@@ -265,6 +266,7 @@ export function desktopPackager(
     app,
     macPackage,
     windowsPackage,
+    permissions,
     bakenative,
     host: explicitHost,
     viewport,
@@ -280,6 +282,8 @@ export function desktopPackager(
     app: App;
     macPackage?: ResolvedMacPackage;
     windowsPackage?: ResolvedWindowsPackage;
+    /** What bake.config.ts names: all of it goes into the app, used by the bundle or not. */
+    permissions?: ResolvedPermissions;
     bakenative?: string;
     host?: string;
     viewport: string;
@@ -381,6 +385,7 @@ export function desktopPackager(
           env,
         })
       : undefined;
+  checkOwnEntitlements(macSigningPlan, permissions?.mac?.entitlements);
   const macNotarizeAuth =
     target === 'mac' && !skipNotarize && macPackage?.notarize
       ? resolveMacNotarizeAuth(macPackage.notarize, env)
@@ -576,6 +581,7 @@ export function desktopPackager(
         target,
         arch: desktopArch,
         bundleManifest,
+        permissions,
         linkedNative: linkedMemberSignatures(root, target),
         ...binaryViews(root, target),
       });
@@ -662,16 +668,9 @@ export function desktopPackager(
           LSMinimumSystemVersion: minOs,
           ...(app.copyright && { NSHumanReadableCopyright: app.copyright }),
           ...(app.icon && { CFBundleIconFile: 'AppIcon.icns' }),
+          ...permissions?.mac?.infoPlist,
         };
-        writeFileSync(
-          join(contents, 'Info.plist'),
-          `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>${Object.entries(strings)
-            .map(([key, value]) => `<key>${key}</key><string>${xml(value)}</string>`)
-            .join('')}${app.window.showInTaskbar ? '' : '<key>LSUIElement</key><true/>'}</dict></plist>
-`,
-        );
+        writeFileSync(join(contents, 'Info.plist'), macInfoPlist(strings, !app.window.showInTaskbar));
 
         if (macPackage?.resources.length) {
           stageResources(
@@ -708,7 +707,7 @@ export function desktopPackager(
           let entitlementsFile = signPlan.entitlementsPath;
           if (!entitlementsFile) {
             entitlementsFile = join(work, 'entitlements.plist');
-            writeFileSync(entitlementsFile, renderDefaultMacEntitlementsPlist(), 'utf8');
+            writeFileSync(entitlementsFile, renderDefaultMacEntitlementsPlist(permissions?.mac?.entitlements), 'utf8');
           }
           for (const nested of macNestedSignTargets(appBundlePath)) {
             runTool('codesign', macCodesignArgs({ targetPath: nested, plan: signPlan }));
@@ -1062,6 +1061,7 @@ export function desktopPackager(
             executable: `${product}.exe`,
             minVersion: msix.minVersion,
             maxVersionTested: msix.maxVersionTested,
+            deviceCapabilities: permissions?.windows?.capabilities,
           }),
           'utf8',
         );
