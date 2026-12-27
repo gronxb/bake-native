@@ -71,6 +71,10 @@ export interface Timeline {
   add(body: ItemBody, messageId?: string): string;
   /** What the person wrote: the start of a run, or more for the running one. */
   say(message: { readonly id?: string; readonly text: string }, intent: 'turn_start' | 'steer'): void;
+  /** Puts a message behind the running turn and returns the id of its run. It waits until it is removed. */
+  enqueue(text: string): string;
+  /** Removes a message that waits; false when none has this id. */
+  dequeue(runId: string): boolean;
   /** The run of the items added now. */
   readonly runId: string | null;
   change(id: string, fields: Partial<ItemBody>): void;
@@ -153,6 +157,9 @@ function createTimeline(
   const items: OrchestrationV2TurnItem[] = [];
   const messages = new Map<string, OrchestrationV2ConversationMessage>();
   const runs: OrchestrationV2Run[] = [];
+  /** Runs that wait behind the running one. */
+  const queue: OrchestrationV2Run[] = [];
+  let queued = 0;
   const requests = new Map<string, OrchestrationV2RuntimeRequest>();
   const log: Extract<StreamItem, { sequence: number }>[] = [];
   const listeners = new Set<(item: StreamItem) => void>();
@@ -226,8 +233,11 @@ function createTimeline(
     return {
       ...v2Projection,
       thread: known,
-      runs: runs.filter((run) => visibleTurnItems.some(({ item }) => item.runId === run.id) || run === runs.at(-1)),
-      messages: messagesOf(visibleTurnItems),
+      runs: [
+        ...runs.filter((run) => visibleTurnItems.some(({ item }) => item.runId === run.id) || run === runs.at(-1)),
+        ...queue,
+      ],
+      messages: [...messagesOf(visibleTurnItems), ...queue.map((run) => messages.get(run.userMessageId)!)],
       turnItems: visibleTurnItems.map(({ item }) => item),
       visibleTurnItems,
       runtimeRequests: [...requests.values()],
@@ -261,6 +271,23 @@ function createTimeline(
     else runs[runs.length - 1] = run;
     event(isNew ? 'run.created' : 'run.updated', run);
   };
+  const newRun = (
+    fields: Pick<OrchestrationV2Run, 'id' | 'ordinal' | 'userMessageId' | 'status' | 'requestedAt' | 'startedAt'>,
+  ): OrchestrationV2Run => {
+    const shell = threads.get(threadId)!;
+    return {
+      threadId,
+      providerInstanceId: shell.providerInstanceId,
+      modelSelection: shell.modelSelection,
+      providerThreadId: null,
+      rootNodeId: null,
+      activeAttemptId: null,
+      completedAt: null,
+      checkpointId: null,
+      contextHandoffId: null,
+      ...fields,
+    };
+  };
   const place = (id: string) => {
     const index = items.findIndex((item) => item.id === id);
     if (index < 0) throw new Error(`no item ${id}`);
@@ -270,28 +297,58 @@ function createTimeline(
   return {
     items,
     startRun(at: DateTime.Utc, userMessageId?: string) {
-      const shell = threads.get(threadId)!;
       const ordinal = runs.length + 1;
       putRun(
-        {
+        newRun({
           id: RunId.make(`${threadId}-run-${ordinal}`),
-          threadId,
           ordinal,
-          providerInstanceId: shell.providerInstanceId,
-          modelSelection: shell.modelSelection,
-          providerThreadId: null,
           userMessageId: MessageId.make(userMessageId ?? `${threadId}-item-${items.length}-message`),
-          rootNodeId: null,
-          activeAttemptId: null,
           status: 'running',
           requestedAt: at,
           startedAt: at,
-          completedAt: null,
-          checkpointId: null,
-          contextHandoffId: null,
-        },
+        }),
         true,
       );
+    },
+    enqueue(text: string) {
+      const now = DateTime.nowUnsafe();
+      queued += 1;
+      const id = RunId.make(`${threadId}-queued-${queued}`);
+      const message: OrchestrationV2ConversationMessage = {
+        createdBy: 'user',
+        creationSource: 'web',
+        id: MessageId.make(`${id}-message`),
+        threadId,
+        runId: id,
+        nodeId: null,
+        role: 'user',
+        text,
+        attachments: [],
+        streaming: false,
+        createdAt: now,
+        updatedAt: now,
+      };
+      messages.set(message.id, message);
+      event('message.updated', message);
+      // Behind every run there will be: a queued run has no place among the items yet.
+      const run = newRun({
+        id,
+        ordinal: 1_000_000 + queued,
+        userMessageId: message.id,
+        status: 'queued',
+        requestedAt: now,
+        startedAt: null,
+      });
+      queue.push(run);
+      event('run.created', run);
+      return id as string;
+    },
+    dequeue(runId: string) {
+      const index = queue.findIndex(({ id }) => id === runId);
+      if (index < 0) return false;
+      const [run] = queue.splice(index, 1);
+      event('run.updated', { ...run!, status: 'cancelled', completedAt: DateTime.nowUnsafe() });
+      return true;
     },
     endRun(at: DateTime.Utc, status: OrchestrationV2Run['status'] = 'completed') {
       putRun({ ...runs.at(-1)!, status, completedAt: at }, false);
