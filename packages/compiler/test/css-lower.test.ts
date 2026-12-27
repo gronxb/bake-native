@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 import { lowerCss } from '../src/css/lower.ts';
 import { settleBaselineLayer, usesCascadeLayers } from '../src/css/layers.ts';
-import { evaluateCondition, parseCondition } from '../src/css/supports.ts';
-import { BASELINE_LAYER, WEB_ONLY, gate, markSource, mayNeedLowering, withoutSourceMarks } from '../src/css/utils.ts';
+import { evaluateCondition, hostOf, parseCondition } from '../src/css/supports.ts';
+import { BASELINE_LAYER, markSource, mayNeedLowering, withoutSourceMarks } from '../src/css/utils.ts';
 
 const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -392,7 +392,7 @@ describe('css/lower', () => {
       const cursors: Array<{ selector: string; value: string; webOnly: boolean }> = [];
       const isWebOnly = (node: any): boolean => {
         for (let p = node.parent; p; p = p.parent) {
-          if (p.type === 'atrule' && p.name === 'supports' && gate(p.params) === WEB_ONLY) return true;
+          if (p.type === 'atrule' && p.name === 'supports' && hostOf(p.params) === 'web') return true;
         }
         return false;
       };

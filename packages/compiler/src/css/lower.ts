@@ -11,8 +11,8 @@
 // - Pruning app-declared `webOnly` selectors, declarations, and at-rules
 import { INFINITY, lowerInfinity } from './infinity.ts';
 import { wrapBaselineLayer } from './layers.ts';
-import { lowerSupports } from './supports.ts';
-import { gate, markedSource, mayNeedLowering, NATIVE_ONLY, WEB_ONLY, withoutSourceMarks } from './utils.ts';
+import { hostOf, lowerSupports } from './supports.ts';
+import { markedSource, mayNeedLowering, withoutSourceMarks } from './utils.ts';
 import { declarationEntry, dropSelectors } from './web-only.ts';
 
 /** Whether the stylesheet has anything this module rewrites. */
@@ -20,7 +20,7 @@ function needsLowering(root: any): boolean {
   let needs = false;
   root.walk((node: any) => {
     if (node.type === 'atrule')
-      needs ||= node.name === 'layer' || (node.name === 'supports' && gate(node.params) !== NATIVE_ONLY);
+      needs ||= node.name === 'layer' || (node.name === 'supports' && hostOf(node.params) !== 'native');
     else if (node.type === 'decl') needs ||= INFINITY.test(node.value);
     else if (node.type === 'rule') needs ||= /\\['"]/.test(node.selector);
     if (needs) return false;
@@ -97,7 +97,7 @@ export function lowerCss(
   // `@supports not (-bake-native: true)` holds web-only rules the engine skips: left as written.
   const aside: [any, any][] = [];
   root.walkAtRules('supports', (rule: any) => {
-    if (gate(rule.params) !== WEB_ONLY) return;
+    if (hostOf(rule.params) !== 'web') return;
     const hole = postcss.comment({ text: 'bake-web-only', raws: rule.raws });
     rule.replaceWith(hole);
     aside.push([hole, rule]);
