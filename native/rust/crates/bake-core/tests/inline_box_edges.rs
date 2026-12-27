@@ -406,12 +406,13 @@ fn an_inline_box_in_a_scroller_keeps_its_edges_while_it_scrolls() {
     }
 }
 
-/// The screen gets another scale, and nothing else changes. Letters of 12 px and the padding of 0.25 px are whole layout
-/// steps at each of these scales, so every place stays the same number in CSS px, and only the pixels differ. With the
-/// letters of 9.6 px of the other tests the numbers change too, and then the paint is sent anyway.
+/// The screen gets another scale, and nothing else changes. Here every place stays the same number in CSS px, and only the
+/// pixels differ: letters of 48 px and a padding of 0.25 px are whole layout steps at each of these scales, and the ascent
+/// of 80 px, the descent of 24 px and the line are whole device pixels. In the other tests the numbers change too, and
+/// then the paint is sent anyway.
 #[test]
 fn an_inline_box_gets_the_device_pixels_of_a_new_scale() {
-    const EXACT: &str = "width: 200px; height: 48px; font: 20px/42px FixtureMono";
+    const EXACT: &str = "width: 600px; height: 120px; font: 80px/120px FixtureMono";
     const PADDED: (&str, &str) = ("background-color: #00f; padding: 0 0.25px", "cdefgh");
     let (mut wrong, mut same_numbers) = (Vec::new(), 0);
     for from in SCALES {
