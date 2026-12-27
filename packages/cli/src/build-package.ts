@@ -23,6 +23,7 @@ import { linkedViewSignatures, ownViewNames } from './build-modules.ts';
 import { appViews } from './build-plugins.ts';
 import { COMPAT } from './compat.js';
 import { materializeAppleRuntime } from './apple-runtime.ts';
+import { warnModulesLeftToHost, type PackageCommand } from './package-modules.ts';
 import type { PackageConfig } from './package.js';
 
 export interface AppPackageOutput {
@@ -54,7 +55,7 @@ export async function applePackageRuntime(opts: Record<string, any>): Promise<st
 export async function writeAppPackages(
   opts: Record<string, any>,
   packages: Record<string, PackageConfig>,
-  report: { targets: Record<string, { ok: boolean; intlUses?: IntlUse[] }> },
+  report: { targets: Record<string, { ok: boolean; intlUses?: IntlUse[]; warnings?: string[] }> },
 ): Promise<Record<string, AppPackageOutput>> {
   const outputs: Record<string, AppPackageOutput> = {};
   for (const target of opts.targets) {
@@ -67,6 +68,12 @@ export async function writeAppPackages(
       bundleManifest,
       opts.permissions?.declared,
       linkedViewSignatures(opts.root, target),
+    );
+    warnModulesLeftToHost(
+      `bake package ${target}` as PackageCommand,
+      opts.root,
+      report.targets[target],
+      pkg.modulesDir,
     );
     const outDir = join(opts.out, `${target}-package`);
     rmSync(outDir, { recursive: true, force: true });
@@ -182,7 +189,12 @@ export function refuseOwnViews(command: string, root: string, target: string) {
 }
 
 /** dist/<target>-spm for one built native target. */
-export async function packageXCFramework(opts: Record<string, any>, target: string, runtime: string) {
+export async function packageXCFramework(
+  opts: Record<string, any>,
+  target: string,
+  runtime: string,
+  result: { warnings?: string[] },
+) {
   const t0 = performance.now();
   let raw = opts.name;
   if (!raw) {
@@ -196,6 +208,7 @@ export async function packageXCFramework(opts: Record<string, any>, target: stri
   const version = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).version;
   const tools = opts.embedRuntime ? await runtimeTools() : null;
   refuseOwnViews('bake package spm', opts.root, target);
+  warnModulesLeftToHost('bake package spm', opts.root, result);
   await buildAppXCFramework({
     product,
     target,

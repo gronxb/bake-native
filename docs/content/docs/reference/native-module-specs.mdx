@@ -42,6 +42,8 @@ Edit files outside `native/greeter/generated/`, which holds the three native con
 
 In a separate iOS or Android host, compile the generated contract and the implementation together. Call `root.registerModule(GreeterModule())` before loading the bundle.
 
+[`bake package`](/docs/reference/cli#packaging) leaves this code to the host, but `bake release check` counts the module as present.
+
 ## Change a method and regenerate [#change-a-method]
 
 Suppose you want callers to choose the punctuation. Replace just the `hello` declaration in `native/greeter/Greeter.native.ts`.
