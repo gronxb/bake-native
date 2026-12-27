@@ -2,6 +2,7 @@
 use super::*;
 impl DocCore {
     pub(super) unsafe fn run_layout(&mut self, host: &mut impl NativeHostConfig, w: f32, h: f32) {
+        let h = h - self.keyboard.frame.height as f32;
         let dpr = if self.dpr > 0.0 && self.dpr.is_finite() { self.dpr } else { 1.0 };
         let text_items = std::cell::RefCell::new(Vec::new());
         self.layout.set_env(crate::layout::LayoutEnv {
