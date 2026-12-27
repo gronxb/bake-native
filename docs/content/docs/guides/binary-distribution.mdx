@@ -59,7 +59,7 @@ struct Cart: View {
 Use `CheckoutView(fitsContent: true)` for a card inside a scroll view.
 
 <Callout type="warn" title="Does the feature use custom native views?">
-  An iOS package cannot include the views in `native/views` yet. Use [direct integration](/docs/guides/ios).
+  A package cannot include the views in `native/views` yet. Use direct integration on [iOS](/docs/guides/ios) or [Android](/docs/guides/android).
 </Callout>
 
 </Tab>
@@ -105,10 +105,9 @@ override fun onDestroy() {
 Open the host app and navigate to Checkout. It should work with the development server stopped.
 Keep the shipped package for [update compatibility checks](/docs/guides/updates).
 
-## Register native modules in the host [#register-modules]
+## Decide who brings each native module [#register-modules]
 
-If the feature has its own modules in `native/<name>`, the host team compiles each one together with its [generated contract](/docs/reference/native-module-specs#generate-a-contract).
-Only `bake package ios` can compile Swift modules in. Copy their Swift files, but not the generated contracts, into one folder and name it as `modules`:
+An over-the-air update cannot add native code. So `bake package` needs to know who brings each module and view in `native/<name>`: the host app or the package.
 
 ```json title="package.json"
 {
@@ -116,15 +115,17 @@ Only `bake package ios` can compile Swift modules in. Copy their Swift files, bu
     "package": {
       "name": "Checkout",
       "id": "com.example.checkout",
-      "modules": "native/ios" // [!code ++]
+      "requires": ["Greeter"] // [!code ++]
     }
   }
 }
 ```
 
-Keep the originals in `native/<name>`: without them the iOS build can stop, because the module has no iOS implementation.
+From the next release, the build stops for a module or view that nobody brings, and shows the line to add. Version 0.13.0 leaves it out without a message.
 
-In both cases the host registers every module in `configure`, which runs before the bundle loads:
+### Let the host bring it [#host-modules]
+
+The host team compiles the module together with its [generated contract](/docs/reference/native-module-specs#generate-a-contract). It registers the module in `configure`, which runs before the bundle loads:
 
 <Tabs items={['iOS', 'Android']}>
 <Tab value="iOS">
@@ -148,13 +149,25 @@ setContentView(root)
 </Tab>
 </Tabs>
 
-No package holds the views you add with `bake add` or `bake view new`. The host [registers each view](/docs/reference/native-module-specs#host-registration) too.
-An Android package does not hold the views in `native/views` either, and the command does not say so.
+A view from `bake add` or `bake view new` goes into `requires` too. The host [registers it by name](/docs/reference/native-module-specs#host-registration).
 
-Register every module and view before you ship the host, because an update cannot add it.
-For an `ios` or `android` package, `bake release check` counts these modules as present. It can pass although the host has no such module.
+`bake release check` prints the modules in `requires` that the update uses. It cannot look into the host app.
 
-From the next release, `bake package` warns and names the modules it does not include. Version 0.13.0 leaves them out without a message.
+### Put it into the iOS package [#package-modules]
+
+`bake package ios` can compile Swift modules in. List their folders as `modules`, beside `name` and `id`:
+
+```json title="package.json"
+"modules": ["native/greeter"]
+```
+
+The package creates each module with `GreeterModule()` and registers it before `configure`. If the host registers its own `Greeter`, that one is used.
+
+A class whose `init` needs arguments stops the build. Name its module in `requires` and let the host create it.
+
+Android packages and `bake package spm` cannot compile modules in yet, so the host brings them there. The same `requires` list works for all three commands.
+
+In version 0.13.0, `modules` is one folder, and the host registers these modules too.
 
 ## Find the Android runtime [#android-aar]
 

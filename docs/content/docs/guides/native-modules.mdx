@@ -135,7 +135,7 @@ export function showGreeting() {
 
 For missing modules, [`get`](/docs/modules/system#optional) returns `null` and `getEnforcing` throws by default. Neither lookup validates the TypeScript signature. For optional effects such as haptics, a spec can [skip unsupported calls](/docs/modules/system#unsupported).
 
-`bake package` cannot see that the host has this module. Name it under [`requires`](/docs/guides/binary-distribution#register-modules) before you call it.
+To [package this feature](/docs/guides/binary-distribution#register-modules), name `"Greeter"` in `requires`.
 
 ## Try either module [#try-it]
 
