@@ -144,16 +144,16 @@ extension BakeUIKitHost {
 
     case "Linking.openURL":
       let urlStr = (args.first as? String) ?? ""
-      guard let url = URL(string: urlStr) else {
-        return .error("invalid URL: \(urlStr)")
+      guard let url = URL(string: urlStr), url.scheme != nil else {
+        return .error("E_ARGUMENT: invalid URL: \(urlStr)")
       }
-      if BakeNativeLinking.isRefused(url) { return .error("refused URL scheme: \(urlStr)") }
+      if BakeNativeLinking.isRefused(url) { return .error("E_ARGUMENT: refused URL scheme: \(urlStr)") }
       UIApplication.shared.open(url, options: [:]) { [weak self] ok in
         DispatchQueue.main.async {
           if ok {
             self?.onSettlePromise?(reqId, true, true, nil)
           } else {
-            self?.onSettlePromise?(reqId, false, nil, "Unable to open URL: \(urlStr)")
+            self?.onSettlePromise?(reqId, false, nil, "E_UNAVAILABLE: no app opens \(urlStr)")
           }
         }
       }

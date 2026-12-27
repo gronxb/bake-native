@@ -62,13 +62,26 @@ fn open_on_windows(url: &str) -> Result<(), String> {
     opened.map_err(failed)?.map_err(|code| windows_error(code, url))
 }
 
+/// Why the built-in `Linking` does not hand `url` to the system.
+fn not_opened(url: &str) -> String {
+    let scheme = url.split_once(':').map(|(scheme, _)| scheme.to_ascii_lowercase()).filter(|scheme| {
+        scheme.starts_with(|c: char| c.is_ascii_lowercase())
+            && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
+    });
+    match scheme.as_deref() {
+        None => format!("E_ARGUMENT: invalid URL: {url}"),
+        Some("javascript" | "data" | "blob" | "about" | "file") => format!("E_ARGUMENT: refused URL scheme: {url}"),
+        Some(_) => format!("E_UNAVAILABLE: the built-in Linking opens http, https, mailto and tel links, not {url}"),
+    }
+}
+
 pub fn open_url(url: &str) -> Result<(), String> {
     if !(url.starts_with("http://")
         || url.starts_with("https://")
         || url.starts_with("mailto:")
         || url.starts_with("tel:"))
     {
-        return Err(format!("unsupported URL scheme: {url}"));
+        return Err(not_opened(url));
     }
     #[cfg(target_os = "windows")]
     {
@@ -78,11 +91,11 @@ pub fn open_url(url: &str) -> Result<(), String> {
     #[cfg(not(target_os = "windows"))]
     {
         let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
-        std::process::Command::new(opener)
+        let status = std::process::Command::new(opener)
             .arg(url)
             .status()
-            .map_err(|e| e.to_string())?;
-        Ok(())
+            .map_err(|e| format!("E_FAILED: {url} did not open ({e})"))?;
+        if status.success() { Ok(()) } else { Err(format!("E_UNAVAILABLE: no app opens {url}")) }
     }
 }
 

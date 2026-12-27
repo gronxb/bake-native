@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.app.Activity
+import android.content.ActivityNotFoundException
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -216,11 +217,16 @@ internal fun BakeViewHost.invokeBuiltinModuleTyped(
         }
         "Linking.openURL" -> {
             val raw = argString(args, 0).trim()
-            val url = validateOpenUrl(raw) ?: return arrayOf(-1, "refused URL scheme: $raw")
+            if (!hasUrlScheme(raw)) return arrayOf(-1, "E_ARGUMENT: invalid URL: $raw")
+            val url = validateOpenUrl(raw) ?: return arrayOf(-1, "E_ARGUMENT: refused URL scheme: $raw")
             val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
                 addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
             }
-            context.startActivity(intent)
+            try {
+                context.startActivity(intent)
+            } catch (e: ActivityNotFoundException) {
+                return arrayOf(-1, "E_UNAVAILABLE: no app opens $url")
+            }
             arrayOf(1, null)
         }
         "Linking.openSettings" -> {

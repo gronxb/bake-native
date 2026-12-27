@@ -8,3 +8,5 @@ The built-in `Linking` has every member of the `linking` module on each native t
 On iOS and Android, the built-in `Linking` refuses `file:` links. On iOS it now also refuses `javascript:`, `data:`, `blob:` and `about:` links, as on Android.
 
 On macOS and Windows, an app's own `native/linking` still replaces the built-in one.
+
+When `openURL` of the built-in `Linking` fails, the error has a code: `E_ARGUMENT` for a link that is not a URL or is refused, `E_UNAVAILABLE` when no app opens it.

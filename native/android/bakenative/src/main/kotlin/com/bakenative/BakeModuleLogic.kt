@@ -22,6 +22,11 @@ internal fun formatModuleThrowable(error: Throwable): Array<Any?> = when (error)
     else -> arrayOf(-1, error.message ?: error.javaClass.simpleName)
 }
 
+private val URL_SCHEME = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
+
+/** Without a scheme no app can be asked for `url`. */
+internal fun hasUrlScheme(url: String): Boolean = URL_SCHEME.containsMatchIn(url)
+
 internal enum class CanOpenUrlDecision {
     ALLOW,
     DENY,
