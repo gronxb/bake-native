@@ -5,11 +5,11 @@ use std::sync::{Arc, OnceLock};
 use crate::nesting;
 use crate::font_face::FontFaceRule;
 use crate::layers::{LayerPath, LayerSegment, parse_layer_name, parse_layer_statement};
-use crate::lint;
 use crate::motion::KeyframesRule;
 use crate::registered_props::{RegisteredProperty, parse_property_rule};
 use crate::selectors::{self, ComplexSelector};
 use crate::shorthands::{self, Declaration};
+use crate::supports::native_gate;
 use crate::syntax;
 use crate::text;
 use crate::user_agent::{DRAWN_SWITCH_CSS, USER_AGENT_CSS};
@@ -250,7 +250,7 @@ impl<'a> CssParser<'a> {
                     }
                     "supports" | "-webkit-supports" | "document" | "-moz-document" | "starting-style" => {
                         // `@supports not (-bake-native: true)` holds web-only rules.
-                        if name != "starting-style" && !(name == "supports" && lint::native_gate(&condition) == Some(false)) {
+                        if name != "starting-style" && !(name == "supports" && native_gate(&condition) == Some(false)) {
                             self.i = prelude_end + 1;
                             self.parse_rules(close, media, containers, layer, out);
                         }
@@ -356,7 +356,7 @@ impl<'a> CssParser<'a> {
                                     self.style_rule(selector, body.0, body.1, media, containers, &next_layer, out);
                                 }
                             }
-                            "supports" if lint::native_gate(&condition) != Some(false) => {
+                            "supports" if native_gate(&condition) != Some(false) => {
                                 self.style_rule(selector, body.0, body.1, media, containers, layer, out);
                             }
                             _ => {} // @starting-style, ...: skipped as at top level

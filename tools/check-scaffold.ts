@@ -395,6 +395,9 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
       const tDev = performance.now();
       const devOut = join(appDir, '.bake/dev/1');
       const cfg = await loadBakeConfig(appDir);
+      // `bake dev` sets this for a watching session. Tailwind writes other CSS for development.
+      const nodeEnv = process.env.NODE_ENV;
+      process.env.NODE_ENV = 'development';
       const devRes = await buildNativeDev(
         {
           ...cfg,
@@ -411,7 +414,10 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
           locales: [],
         },
         'android',
-      );
+      ).finally(() => {
+        if (nodeEnv === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = nodeEnv;
+      });
       const hbcPath = join(devRes.dir, 'app.hbc');
       if (devRes.kind !== 'full' || !existsSync(hbcPath) || statSync(hbcPath).size === 0) {
         throw new Error(`${entry.id} standalone dev build did not emit non-empty app.hbc at ${hbcPath}`);
