@@ -38,9 +38,11 @@ mod screen_model;
 #[path = "support/scroll_model.rs"]
 mod scroll_model;
 mod support;
+#[path = "support/view_lines.rs"]
+mod view_lines;
 
 use bake_core::{doc::Doc, layout::host_node_id, node::Node, style::Dim, style_keys::{HANDLER_PRESS, HOST_SCROLL_HELD}};
-use bake_host::{HostCall, HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
+use bake_host::{HostCall, HostNodeKind, MockViewId, MockViewState};
 use screen_model::*;
 use scroll_model::{HIDDEN, OVERSCROLL_ENDS, Offsets, is_inside, reversed, scrollers, settled, with_scrollers, with_scrolls};
 use std::{
@@ -49,13 +51,12 @@ use std::{
     ptr::null_mut,
 };
 use support::{MockDoc, mock_doc};
+use view_lines::{UNKNOWN, view_lines};
 
 /// The first word of the lines that are read from the core, after all lines of the host.
 const RECT: &str = "rect of item ";
 /// The first word of the lines with the pieces of a paragraph, after all others.
 const PIECE: &str = "piece of item ";
-/// An id in the host that belongs to no node of the page.
-const UNKNOWN: &str = "an unknown node";
 
 /// A document, and the node of each item of the page until the app releases it.
 struct Screen {
@@ -268,47 +269,9 @@ impl Screen {
     }
 
     fn view_lines(&self, id: MockViewId, ids: &HashMap<u64, usize>, views: &BTreeMap<MockViewId, usize>, out: &mut Vec<String>) {
-        let name = views.get(&id).map_or("a view of no live node".into(), |item| format!("item {item}"));
-        let MockViewState {
-            kind, custom_type, children, frame, visual, transform, opacity_direct, text_runs, image, control,
-            custom, sticky, scroll_to, list_config, list_scroll_to, handlers, a11y, focused, released, ..
-        } = &self.doc.host.views[&id];
-        // NEVER_SENT: the first value of a field, which a host has without being told. It is the exact value:
-        // no handler, the identity with any origin, a scroll view at (0, 0) that nothing scrolled, and
-        // accessibility with every field at its default. A host that is told these later must clear the old ones.
-        let who = |id: u64| ids.get(&id).map_or(UNKNOWN.into(), |item| format!("item {item}"));
-        // What is held is compared on its own, see `Screen::held`.
-        let handlers = handlers.map(|(node, mask)| (node, mask & !HOST_SCROLL_HELD)).filter(|h| h.1 != 0).map(|(node, mask)| (who(node.bits()), mask));
-        let order: Vec<_> = children.iter().map(|c| views.get(c)).collect();
-        // A line for each part, so that the first difference names it.
-        let mut line = |what: &str, value: &dyn std::fmt::Debug| out.push(format!("{name} {what}: {value:?}"));
-        line("kind", &(kind, custom_type));
-        line("order", &order);
-        line("frame", frame);
-        line("visual", visual);
-        line("transform", &transform.filter(|t| t.0 != Transform2D::default()));
-        line("text", text_runs);
-        line("image, control, custom", &(image, control, custom));
-        line("sticky", sticky);
-        line("list", &(list_config, list_scroll_to));
-        // -0 is the same place as 0.
-        let scroll_to = scroll_to.map(|(x, y, animated)| (x + 0., y + 0., animated)).filter(|&to| to != (0., 0., false) || !matches!(kind, HostNodeKind::Root | HostNodeKind::ScrollView));
-        line("scroll, focus, direct opacity", &(scroll_to, focused, opacity_direct));
-        line("handlers", &handlers);
-        line("accessibility", &a11y.as_ref().filter(|a| **a != unsafe { OwnedA11y::from_raw(&ResolvedA11y::default()) }));
-        line("released", released);
-        let span = self.doc.host.paint_spans.get(&id).copied().unwrap_or_default();
-        if let Some(words) = self.doc.host.paint.get(&id) {
-            let (items, stops) = words.split_at(span.count as usize * 16);
-            for (i, item) in items.chunks(16).enumerate() {
-                // Words 2 and 3 are the id of the node.
-                let node = who(u64::from(item[2]) | (u64::from(item[3]) << 32));
-                line(&format!("paint item {i}"), &format_args!("{node} {:x?} {:x?}", &item[..2], &item[4..]));
-            }
-            line("paint stops", &format_args!("{stops:x?}"));
-        }
-        line("paint size and flat", &span);
-        for &child in children {
+        let item = |item: &usize| format!("item {item}");
+        view_lines(&self.doc.host, id, &|id| views.get(&id).map(item), &|id| ids.get(&id).map(item), out);
+        for &child in &self.doc.host.views[&id].children {
             self.view_lines(child, ids, views, out);
         }
     }
