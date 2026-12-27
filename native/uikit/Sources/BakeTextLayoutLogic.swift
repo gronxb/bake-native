@@ -305,6 +305,30 @@ enum BakeTextLayoutLogic {
     return (left > 0.5 ? ceil(left) : 0, right > 0.5 ? ceil(right) : 0)
   }
 
+  /// How far those pieces stick out above and below a box `height` high, whose content box begins at `insetTop`,
+  /// from their ascent and descent. One point more is for the baseline, which is drawn on a device row.
+  static func rowOverflow(
+    of pieces: [CGRect], insetTop: CGFloat, height: CGFloat
+  ) -> (top: CGFloat, bottom: CGFloat) {
+    let top = pieces.reduce(0) { max($0, -insetTop - $1.minY) }
+    let bottom = pieces.reduce(0) { max($0, insetTop + $1.maxY - height) }
+    return (rowRoom(top), rowRoom(bottom))
+  }
+
+  /// The same for lines that the host breaks, in a box `height` high with `contentHeight` for its lines: from the
+  /// ascent of the first line and the descent of the last one. The box says how many whole lines it holds, so
+  /// no text is measured for it. Half a point is for a box that rounding to device pixels made lower than its lines.
+  static func rowOverflow(
+    firstBaseline: CGFloat, ascent: Double, descent: Double, lineHeight: Double, contentHeight: CGFloat, height: CGFloat
+  ) -> (top: CGFloat, bottom: CGFloat) {
+    let lines = lineHeight > 0 ? max(1, ((Double(contentHeight) + 0.5) / lineHeight).rounded(.down)) : 1
+    let lastBaseline = firstBaseline + CGFloat((lines - 1) * lineHeight)
+    return (rowRoom(CGFloat(ascent) - firstBaseline), rowRoom(lastBaseline + CGFloat(descent) - height))
+  }
+
+  /// Half a point is no ink.
+  private static func rowRoom(_ overflow: CGFloat) -> CGFloat { overflow > 0.5 ? ceil(overflow + 1) : 0 }
+
   /// Computes horizontal drawing origin for a line of width `lineWidth` inside `availWidth`.
   static func alignedLineX(
     alignment: BakeTextAlignmentKind,
