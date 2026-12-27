@@ -1,0 +1,80 @@
+# A row of a List that renders nothing is 0 high
+
+> **TL;DR** A closed section takes no space in a `List`. Each closed section near the screen keeps one row with an element, which sees that the section opens. On native that needs a free slot.
+
+Status: Draft · Owner: List lane · Date: 2026-12-26 · Type: decision
+
+## Problem
+
+A row that renders nothing kept the estimated height on every target, so a closed section left a gap. With its real height of 0, all 3,000 rows of a section fit on the screen, and each would get an element. A native list has 24 slots for all rows.
+
+## Decision
+
+Rows of height 0 that follow each other are a **run**. A row without an element cannot say that it grew. So its height stays 0 until something tells the list, and then the row is **marked**: it is measured again.
+
+| What happens | Marked |
+|---|---|
+| A row gets another item in the data: its key has another item than before | that row |
+| A row of a run grows | the other empty rows of that run |
+
+Empty rows get an element in this order ([empty-rows.json](list-place/empty-rows.json) has the cases):
+
+1. One row of each run near the screen: a marked one if there is one, else the nearest one.
+2. The other marked rows.
+3. The rest, nearest run first.
+
+| Target | How many empty rows get an element |
+|---|---|
+| web | `initialCount`, and more when there are more runs |
+| native | at most the slots that the rows with a height leave free. On iOS and Android it is one per run while no run is inside the screen and no row is marked |
+
+| Part | Where |
+|---|---|
+| The choice for iOS, Android, macOS and Windows | `list_empty_rows.rs` in `bake-core` |
+| The same choice in the browser, and its marks | `list-empty-rows.js` in `@bake-native/core` |
+| Height 0 and the mark | the height index of each native host |
+| The rows that got another item | `data-bake-list-changed="number:from:count:..."` from the slot pool |
+
+Once an empty row has no slot, a host asks for that attribute. It binds slot 65535, `LIST_ASKS_FOR_ITEMS` in the generated schema, so `initialCount` must be lower.
+
+It asks again after JavaScript took over a baked first screen, and ends that when the list has no empty row any more. In between, JavaScript compares the items of each new `data`.
+
+A list that never had an empty row never has the attribute.
+
+On native, a row with a height on the screen always gets a slot before an empty one. When a run near the screen has none, a debug build warns once. iOS and Android wait with that until a run is inside the screen or a row is marked.
+
+The rows above the screen follow the rule of [list-place.md](list-place.md). [zero.json](list-place/zero.json) has Chromium's results for 30 changes with rows of height 0. The tests E1 to E4 of that page read it for every engine.
+
+Chromium never keeps the place of an empty row. The row that stays is the first visible one with a height.
+
+## Alternatives
+
+| Option | Why not |
+|---|---|
+| A height of 1 px | 3,000 closed rows leave a gap of 3,000 px |
+| An element for every empty row | A native list has 24 slots, and the browser would hold 3,000 elements |
+| Measure all rows after each change | It binds every row of the list |
+| Each host picks the rows | Three copies of the rule |
+
+## Expected result
+
+| # | Check | How | Expect | Seen |
+|---|---|---|---|---|
+| E1 | closed sections in Chromium, React and Octane | `pnpm exec vitest run tests/style-order/list-empty-rows.test.ts` | 22 passed | ⏳ |
+| E2 | the choice is the one in the table | in `native/rust`: `cargo test -p bake-core list_empty_rows`; at the root: `pnpm exec vitest run packages/core/src/list-empty-rows.test.ts` | 2 passed; 15 passed | ⏳ |
+| E3 | the desktop list opens a row without a slot | in `native/rust`: `cargo test -p bake-host-gpui` | all tests pass | ⏳ |
+| E4 | Android binds no more rows than it has slots | in `native/android`: `gradlew :bakenative:testDebugUnitTest --tests '*ListEmptyRowsTest'` | 0 failed | ⏳ |
+| E5 | iOS makes a cell for a row of height 0 | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListEmptyRowsTests` | 0 failures | ⏳ |
+| E6 | sections open and close on five targets | `pnpm e2e:<platform> scenarios/list-sections` | 6 passed | ⏳ |
+
+## Not doing
+
+- More slots while the app runs. `initialCount` sets their number.
+- Equal row heights (`itemHeight`). Such a list measures no row.
+
+## Risks
+
+| Risk | Signal | Response |
+|---|---|---|
+| In one run some rows grow by state outside of the data, and the row with the element does not | Those rows stay closed | A known limit, in the public docs: put that state in the item |
+| More runs near the screen than free slots, on native | A section without a slot stays closed until a slot is free, also when its items change | A known limit: the slots are fixed. A debug build warns once. The public docs ask for six times the headers on the screen, also those that are cut off: up to a viewport away, runs and headers need slots too |

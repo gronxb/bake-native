@@ -15,6 +15,7 @@ pub(crate) struct Class {
 
 // Defined with #[no_mangle] across the host crates; declared here only for their addresses.
 unsafe extern "system" {
+    fn Java_com_bakenative_BakeDecorationLines_nativeLines();
     fn Java_com_bakenative_BakeFontMatch_nativeChain();
     fn Java_com_bakenative_BakeFontMatch_nativeMatch();
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
@@ -35,6 +36,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
+    fn Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown();
@@ -86,6 +88,12 @@ unsafe extern "system" {
 
 pub(crate) static CLASSES: &[Class] = &[
     Class {
+        name: c"com/bakenative/BakeDecorationLines",
+        methods: &[
+            (c"nativeLines", c"(FFFFF)J", Java_com_bakenative_BakeDecorationLines_nativeLines),
+        ],
+    },
+    Class {
         name: c"com/bakenative/BakeFontMatch",
         methods: &[
             (c"nativeChain", c"([Ljava/lang/String;[I[Ljava/lang/String;IZ)[I", Java_com_bakenative_BakeFontMatch_nativeChain),
@@ -113,6 +121,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
             (c"nativeKeyboardFrame", c"(JDDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
+            (c"nativeListEmptyRows", c"([I[FI[IIFFFZI[I)I", Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
             (c"nativeNoteKeyDown", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown),

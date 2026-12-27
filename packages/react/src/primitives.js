@@ -4,6 +4,7 @@ import {
   beginsPress,
   checkWebPressableDisplay,
   defineInnerButton,
+  hasNoRole,
   holdWebPress,
   imageFit,
   imageSource,
@@ -59,7 +60,7 @@ function attributes(kind, props, marker) {
   let value;
   if (typeof (value = props.className) === 'string') host.className = marker ? marker + ' ' + value : value;
   else if (marker) host.className = marker;
-  if (kind.name === 'Image') applyA11yProps(host, props);
+  if (kind.name === 'Image') applyA11yProps(host, props, false, true);
   else applyHostProps(host, props);
   return host;
 }
@@ -223,13 +224,14 @@ function imageHost(props) {
 // Without its layout observer, which is a hook on the web.
 function pressableAttributes(props, direct = false, written = false) {
   const host = attributes(written ? writtenPressable : pressable, props, direct ? undefined : 'bake-pressable');
+  const state = props.accessibilityState;
+  const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   if (direct) {
-    host['data-bake-button'] = true;
+    // A disabled one takes the press from a button around it, whatever its role.
+    if (disabled === true || !hasNoRole(host.role)) host['data-bake-button'] = true;
     host.role ??= 'button';
     host.accessibilityRole = host.role;
   } else host.type = 'button';
-  const state = props.accessibilityState;
-  const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   if (typeof disabled === 'boolean') {
     host.disabled = disabled;
     host['aria-disabled'] = String(disabled);
@@ -411,17 +413,19 @@ function mayHoldButton(children) {
 }
 
 // HTML allows no <button> in a <button>, so one inside another is an element of our own (core's inner-button.js).
+// So is one with the role none, which a browser ignores on a <button>. That one is no keyboard stop.
 function useWebButton(host) {
   const inner = useContext(insideButton);
-  if (inner) {
+  const own = inner || hasNoRole(host.role);
+  if (own) {
     defineInnerButton();
     delete host.type;
     host.role ??= 'button';
-    if (host.disabled !== true) host.tabIndex ??= 0;
+    if (host.disabled !== true && !hasNoRole(host.role)) host.tabIndex ??= 0;
   } else if (mayHoldButton(host.children)) {
     host.children = createElement(insideButton.Provider, { value: true }, host.children);
   }
-  return createElement(inner ? INNER_BUTTON : 'button', host);
+  return createElement(own ? INNER_BUTTON : 'button', host);
 }
 
 function PressableDynamic(props) {
@@ -485,7 +489,7 @@ function PressableDynamic(props) {
     if (!disabled) host.onPointerDown = compose(ownPress(hold), host.onPointerDown);
   }
   if (!direct) {
-    useHostLayout(host, props.onLayout);
+    useHostLayout(host, props.onLayout, hasNoRole(host.role));
     usePressableDisplayCheck(host, props.className);
     if (written) host.ref = hostRef(ref, host.ref);
   }
@@ -506,7 +510,7 @@ export const Pressable = /* @__PURE__ */ primitive(function Pressable(props) {
   const ref = props.ref;
   const written = isRef(ref);
   const host = pressableAttributes(props, false, written);
-  useHostLayout(host, props.onLayout);
+  useHostLayout(host, props.onLayout, hasNoRole(host.role));
   usePressableDisplayCheck(host, props.className);
   if (written) host.ref = hostRef(ref, host.ref);
   return useWebButton(host);

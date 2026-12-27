@@ -17,6 +17,7 @@ import {
   overlayOptions,
   syncOverlay,
   customViewBindings,
+  refreshProps,
   spinWebElement,
   submitOnKey,
   webSpinnerStyle,
@@ -28,6 +29,7 @@ import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
 import { validatePrimitiveProp } from './primitives.contract.js';
+import { useWebRefresh } from './web-refresh.js';
 import { StyleSheet, hostStyle, styleKind } from './style.js';
 
 import { useNativeHost } from './host-target.js';
@@ -155,6 +157,8 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
   });
   useHostLayout(hostProps, props.onLayout);
   if (onScroll) hostProps.onScroll = onScroll;
+  if (isNative) Object.assign(hostProps, refreshProps(props));
+  useWebRefresh(innerRef, props);
   if (contentContainerStyle) {
     return createElement(
       tag,

@@ -157,7 +157,8 @@ pub fn encode_baked_from_doc(
 
     unsafe {
         if !doc.root.is_null() {
-            for &c in &(*doc.root).children {
+            // What the page paints itself comes from its styles again.
+            for &c in &(&(*doc.root).children)[crate::doc::page_boxes(&*doc.root)..] {
                 visit(
                     c,
                     NO_PARENT,

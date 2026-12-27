@@ -15,14 +15,17 @@ const SCREEN = `p.gone ? <Text>Gone</Text> : <View><Pressable testID="button" di
     onPressIn={() => log('in')} onPressOut={(event) => { log('out'); if (p.throws) throw new Error('out'); p.seen?.(event); }}
     onPress={() => log('press')}>
     <Text>Press</Text>
-  </Pressable><View style={{ height: 3000 }}/></View>`;
+  </Pressable>{p.pull && <ScrollView refreshing={false} onRefresh={() => log('refresh')} style={{ position: 'absolute', top: 200, width: 200, height: 200 }}>
+    <Pressable style={{ width: 200, height: 80, flexShrink: 0 }} onPressIn={() => log('in')} onPressOut={() => log('out')} onPress={() => log('press')}><Text>Row</Text></Pressable>
+    <View style={{ height: 600 }}/>
+  </ScrollView>}<View style={{ height: 3000 }}/></View>`;
 const LOG = 'const log = (name) => globalThis.log?.push(name);';
 const SOURCES = {
   react: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom';
-import { Pressable, Text, View } from '@bake-native/react'; ${LOG}
+import { Pressable, ScrollView, Text, View } from '@bake-native/react'; ${LOG}
 const App = (p) => { return ${SCREEN}; };
 globalThis.mount = (box, props) => { const root = createRoot(box); const render = (next) => flushSync(() => root.render(<App {...next}/>)); render(props); return render; };`,
-  octane: `import { createRoot, flushSync } from 'octane'; import { Pressable, Text, View } from '@bake-native/octane'; ${LOG}
+  octane: `import { createRoot, flushSync } from 'octane'; import { Pressable, ScrollView, Text, View } from '@bake-native/octane'; ${LOG}
 function App(p) @{ @if (p.gone) { <Text>Gone</Text> } @else { ${SCREEN.slice(SCREEN.indexOf('<View>'))} } }
 globalThis.mount = (box, props) => { const root = createRoot(box); const render = (next) => flushSync(() => root.render(App, next)); render(props); return render; };`,
 };
@@ -42,14 +45,14 @@ for (const name of ['react', 'octane'] as const) {
       cdp = await page.context().newCDPSession(page);
     });
 
-    async function show(props = {}) {
+    async function show(props = {}, script = client) {
       const css = read('core/src/controls.css') + read(name + '/src/primitives.css');
       // A new document each time: Chromium sends no pointerout for a button that setContent put under a resting mouse.
       await page.mouse.up();
       await page.goto('about:blank');
       await page.setContent(`<style>body { margin: 0 } ${css}</style><div id="box"></div>`);
       await page.evaluate(() => delete (globalThis as any).mount);
-      await page.addScriptTag({ type: 'module', content: client });
+      await page.addScriptTag({ type: 'module', content: script });
       await page.waitForFunction(() => (globalThis as any).mount);
       await page.evaluate((props: object) => {
         const g = globalThis as any;
@@ -95,6 +98,20 @@ for (const name of ['react', 'octane'] as const) {
       await touch('touchEnd');
       assert.equal(await heard('scroll, lifted'), 'in out');
       assert.equal(during, 'in out', 'the press ends when the scroll begins');
+    });
+
+    // The pull sends a `pointercancel` and stops what that finger does after it on the window.
+    test('a touch that becomes a pull to refresh', async () => {
+      // A production bundle: a development build refuses the two props until every platform has them.
+      await show({ pull: true }, await bundle(name, SOURCES[name], {}));
+      await touch('touchStart', 100, 240);
+      for (let y = 260; y <= 400; y += 20) await touch('touchMove', 100, y);
+      const during = await heard('pull, finger down');
+      await touch('touchEnd');
+      assert.equal(await heard('pull, lifted'), 'in out refresh');
+      assert.equal(during, 'in out', 'the press ends when the pull begins');
+      await page.touchscreen.tap(100, 240);
+      assert.equal(await raw(), 'in out refresh in out press', 'the next press begins and ends');
     });
 
     test('a finger that lifts outside', async () => {

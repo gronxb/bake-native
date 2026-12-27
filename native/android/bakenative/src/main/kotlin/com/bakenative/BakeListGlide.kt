@@ -67,7 +67,11 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
     fun settle() {
         if (!hasGoal || list.moves) return
         val target = goalDp()
-        if (abs(target - list.offsetDp) > HEIGHT_EPSILON_DP) go(target) else endIfMeasured()
+        val left = abs(target - list.offsetDp)
+        if (left > HEIGHT_EPSILON_DP) return go(target)
+        // The end of the list was before the goal, and is not any more: the last pixel is no animation.
+        if (left > metrics.pixelDp / 2 + 0.01f) list.jumpTo(target)
+        endIfMeasured()
     }
 
     private fun go(targetDp: Float) {
