@@ -185,7 +185,7 @@ final class TextBelowBoxTests: XCTestCase {
   /// end of the box, so it needs no room there. The padding holds what is above the first line. A box that ends with
   /// the last line is the control.
   func testAHighBoxMakesNoRoomBelowALineThatIsNotThere() throws {
-    let heading = "font-size: 29.12px; line-height: 14px; font-weight: 600; padding-top: 20px;"
+    let heading = "font-size: 29.12px; line-height: 14px; font-weight: 600; padding-top: 20px; box-sizing: content-box;"
     for more in ["", "text-decoration: underline;"] {
       try withText("Big gap now", css: heading + "height: 56px;" + more) { label in
         XCTAssertEqual(label.bounds.height, 76, "SETUP")
@@ -314,7 +314,7 @@ final class TextBelowBoxTests: XCTestCase {
 
   /// A padding below the text shows lines too, so only what is lower than it needs room.
   func testTheRoomBeginsBelowThePadding() throws {
-    try withText(terms, css: "height: 60px; padding-top: 10px; padding-bottom: 30px;") { label in
+    try withText(terms, css: "box-sizing: border-box; height: 60px; padding-top: 10px; padding-bottom: 30px;") { label in
       let lines = try XCTUnwrap(wholeLines())
       let below = label.computeTextOverflowPadding().bottom
       XCTAssertGreaterThanOrEqual(below, CGFloat(10 + lines * line - 60))
