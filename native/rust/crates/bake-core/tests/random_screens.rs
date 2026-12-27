@@ -749,6 +749,15 @@ const KNOWN: [(u64, &str); 5] = [
 /// On the pages with scrollers: after another scale the end of a box is still in pixels of the old one.
 const KNOWN_WITH_SCROLLERS: [(u64, &str); 1] = [(705, OLD_SCALE)];
 
+/// A seed names one history on every target. The sum (FNV-1a) was calculated outside Rust, by the same generator written in
+/// JavaScript with 64-bit numbers.
+#[test]
+fn a_seed_gives_the_same_history_on_every_target() {
+    let text = format!("{:?}", scrollers(705, 30));
+    let sum = text.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |sum, byte| (sum ^ u64::from(byte)).wrapping_mul(0x100_0000_01b3));
+    assert_eq!(sum, 0x9fa2_fcec_c366_aa9e, "{text}");
+}
+
 /// The seeds of `known` that do not fail as listed.
 fn repaired(known: &[(u64, &'static str)], history: impl Fn(u64) -> Vec<Step>) -> Vec<String> {
     let fails_as = |seed| check(&history(seed), None).map_or_else(|error| class(&error), |_| "nothing".into());

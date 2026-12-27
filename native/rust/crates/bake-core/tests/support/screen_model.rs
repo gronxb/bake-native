@@ -342,14 +342,14 @@ impl Page {
     }
 }
 
-/// Gives a number below `n`, the same ones for the same seed.
+/// Gives a number below `n`, the same ones for the same seed, also on a target with 32 bits.
 pub fn picker(seed: u64) -> impl FnMut(usize) -> usize {
     let mut state = seed.wrapping_add(1).wrapping_mul(0x9e37_79b9_7f4a_7c15);
     move |n| {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;
-        (state >> 11) as usize % n
+        ((state >> 11) % n as u64) as usize
     }
 }
 
