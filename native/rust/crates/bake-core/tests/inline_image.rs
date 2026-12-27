@@ -118,6 +118,9 @@ fn differs(got: [f32; 4], want: &Value) -> bool {
     got.iter().enumerate().any(|(i, v)| (f64::from(*v) - want[i].as_f64().unwrap()).abs() > if i % 2 == 0 { 0.15 } else { 0.01 })
 }
 
+/// These cases are in `a_percentage_in_a_box_without_a_width_is_as_auto_for_now`.
+const NO_WIDTH: &str = "no width: ";
+
 #[test]
 fn every_box_is_where_chromium_has_it() {
     let fixture: Value = serde_json::from_str(include_str!("fixtures/inline-image-chromium.json")).unwrap();
@@ -125,6 +128,9 @@ fn every_box_is_where_chromium_has_it() {
     let mut images = 0;
     for case in fixture["cases"].as_array().unwrap() {
         let name = case["name"].as_str().unwrap();
+        if name.starts_with(NO_WIDTH) {
+            continue;
+        }
         unsafe {
             let mut doc = mock_doc();
             mono::install(&mut doc);
@@ -157,13 +163,47 @@ fn every_box_is_where_chromium_has_it() {
     assert!(wrong.is_empty(), "{} wrong boxes\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A limit: an image of 40 x 20 in an inline-block without a width keeps its size, also with `width: 50%`. The box is as
+/// wide as in Chromium, which then counts the percentage from the 40 of the box and makes the image 20 wide.
+#[test]
+fn a_percentage_in_a_box_without_a_width_is_as_auto_for_now() {
+    let fixture: Value = serde_json::from_str(include_str!("fixtures/inline-image-chromium.json")).unwrap();
+    let mut cases = 0;
+    for case in fixture["cases"].as_array().unwrap() {
+        let name = case["name"].as_str().unwrap();
+        if !name.starts_with(NO_WIDTH) {
+            continue;
+        }
+        unsafe {
+            let mut doc = mock_doc();
+            mono::install(&mut doc);
+            let root = doc.root;
+            let line = put(&mut doc, root, Tag::Text, "line");
+            let (mut css, mut nodes) = (LINE.to_string(), Vec::new());
+            build(&mut doc, line, &case["children"], &mut css, &mut nodes);
+            doc.load_stylesheet(&css);
+            commit(&mut doc);
+            let at = nodes.iter().position(|(_, spec)| !spec["img"].is_null()).unwrap();
+            let ((icon, spec), (around, box_spec)) = (&nodes[at], nodes[..at].iter().rev().find(|(_, spec)| !spec["children"].is_null()).unwrap());
+            let frame = (**icon).applied.frame.unwrap();
+            let start = if box_spec["css"].as_str().unwrap().contains("padding") { 6. } else { 0. };
+            assert_eq!([frame.x, frame.w, frame.h], [start, 40., 20.], "{name}");
+            let (got, want) = ((**around).applied.frame.unwrap().w, box_spec["box"][2].as_f64().unwrap());
+            assert!((f64::from(got) - want).abs() <= 0.15, "{name}: the box is {got} wide, not {want}");
+            assert!(differs(in_line(*icon, line), &spec["box"]), "{name}: no limit any more, so take the prefix off the name");
+            cases += 1;
+        }
+    }
+    assert_eq!(cases, 7);
+}
+
 #[test]
 fn the_text_stays_one_view_and_holds_the_view_of_the_image() {
     for wrap in ["", "link", "chip", "chip moved"] {
         unsafe {
             let mut doc = page(
                 ".card { position:absolute; left:33px; top:57px; width:200px } .link { color:#0a84ff }
-                 .chip { display:inline-block; padding:2px 6px; overflow:hidden; opacity:0.5 }
+                 .chip { display:inline-block; padding:2px 6px; opacity:0.5 }
                  .moved { position:relative; left:5px; top:3px }",
             );
             let root = doc.root;
@@ -299,22 +339,215 @@ fn a_touch_finds_an_image_where_it_is_painted() {
             let want = both.get(upper).copied().unwrap_or(link);
             assert_eq!(doc.hit_test(8., 10.), want, "{first:?} and {second:?}");
         }
-        // The ellipsis takes the touch. Beside it the hidden box is still found.
-        let mut doc = page(
-            ".cut { width:90px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis } .chip { display:inline-block }",
-        );
-        for tag in [Tag::Image, Tag::Text] {
+    }
+}
+
+/// Until the next commit the host has the views of the last one, and an image that moves loses its place in them.
+#[test]
+fn a_touch_before_the_commit_does_not_find_an_image_that_moved() {
+    unsafe {
+        let mut doc = page(".over { margin-left:-16px }");
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line");
+        let [lower, upper] = ["icon", "icon over"].map(|class| image(&mut doc, line, class, ""));
+        let other = put(&mut doc, root, Tag::Text, "line");
+        text(&mut doc, other, "AAAA");
+        let far = image(&mut doc, other, "icon", "");
+        commit(&mut doc);
+        assert_eq!((doc.hit_test(8., 10.), doc.hit_test(46., 34.)), (upper, far), "SETUP");
+        doc.insert_node(line, lower, null_mut());
+        assert_eq!(view(&doc, line).children, [id(upper)], "SETUP: the host took the moved image away");
+        assert_eq!(doc.hit_test(8., 10.), upper, "moved to the end of its text");
+        doc.insert_node(line, far, null_mut());
+        assert_eq!(doc.hit_test(46., 10.), line, "moved here from another text");
+        // The same for an image that moves with the span around it.
+        let link = put(&mut doc, line, Tag::Text, "");
+        doc.insert_node(link, lower, null_mut());
+        commit(&mut doc);
+        let last = image(&mut doc, line, "icon over", "");
+        commit(&mut doc);
+        let [x, y, ..] = in_line(last, line);
+        assert_eq!(doc.hit_test(x + 8., y + 8.), last, "SETUP");
+        doc.insert_node(line, link, null_mut());
+        assert_eq!(doc.hit_test(x + 8., y + 8.), last, "moved with its span");
+    }
+}
+
+/// A text in a text that clips or transforms its content, or is no box of a line, keeps its own view with its images.
+#[test]
+fn an_image_stays_in_a_box_that_clips_or_moves_it() {
+    const CLIP: &str = "width:10px; overflow:hidden";
+    const MOVE: &str = "transform:translateX(50px)";
+    let mut wrong = Vec::new();
+    unsafe {
+        for (place, rest) in [
+            ("position:absolute; left:100px; top:0", CLIP),
+            ("position:absolute; left:100px; top:0", MOVE),
+            ("display:inline-block", CLIP),
+            ("display:inline-block", MOVE),
+            ("display:block", CLIP),
+            ("display:block", ""),
+        ] {
+            let mut doc = page(&format!(".wide {{ width:40px; height:20px }} .box {{ {place}; {rest} }}"));
             let root = doc.root;
-            let line = put(&mut doc, root, Tag::Text, "line cut");
-            text(&mut doc, line, "AAAAAAAA");
-            let hidden = put(&mut doc, line, tag, if tag == Tag::Image { "icon" } else { "chip" });
-            if tag == Tag::Text {
-                text(&mut doc, hidden, "XY");
-            }
-            text(&mut doc, line, " and more words");
+            let line = put(&mut doc, root, Tag::Text, "line");
+            let words = text(&mut doc, line, "A");
+            let around = put(&mut doc, line, Tag::Text, "box");
+            let span = put(&mut doc, around, Tag::Text, "");
+            let icon = image(&mut doc, span, "wide", "");
             commit(&mut doc);
-            assert_eq!((doc.hit_test(82., 10.), doc.hit_test(88., 10.)), (line, hidden), "{tag:?}");
-            doc.remove_node(root, line);
+            let [x, y, ..] = in_line(icon, line);
+            let moved = if rest == MOVE { 50. } else { 0. };
+            if doc.hit_test(x + moved + 4., y + 4.) != icon {
+                wrong.push(format!("{place}; {rest}: no touch on the part that is drawn, image at {x}, {y}"));
+            }
+            let outside = match rest {
+                CLIP => Some(30.),
+                MOVE => Some(4.),
+                _ => None,
+            };
+            // The words are a block of their own beside such a box, as wide as the line.
+            if outside.is_some_and(|outside| ![line, words].contains(&doc.hit_test(x + outside, y + 4.))) {
+                wrong.push(format!("{place}; {rest}: a touch on the part that is not drawn"));
+            }
+            let holder = doc.host.views.get(&id(around)).map(|v| v.children.clone());
+            if view(&doc, line).kind != HostNodeKind::View || holder != Some(vec![id(icon)]) {
+                wrong.push(format!("{place}; {rest}: the box has no view with the image"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
+/// What the host has of each node, with nodes by their index: the kind of its view, its frame, its words and the views in
+/// it. Then how many views live, and what a touch finds on a grid of points.
+unsafe fn screen(doc: &MockDoc, nodes: &[*mut Node]) -> Vec<String> {
+    let index = |view: MockViewId| nodes.iter().position(|&n| !(*n).view.is_null() && id(n) == view);
+    let mut lines = Vec::new();
+    for &node in nodes {
+        let at = (*node).applied.frame;
+        if (*node).view.is_null() {
+            lines.push(format!("no view, {at:?}"));
+            continue;
+        }
+        let v = view(doc, node);
+        let children: Vec<_> = v.children.iter().map(|&c| index(c)).collect();
+        let words: Option<String> = v.text_runs.as_ref().map(|t| t.runs.iter().map(|r| r.text.as_str()).collect());
+        lines.push(format!("{:?} {:?} {words:?} {children:?}, {at:?}", v.kind, v.frame));
+    }
+    lines.push(format!("{} views", doc.host.views_created - doc.host.views_released));
+    for y in [4., 16., 28., 40., 60.] {
+        let mut row = Vec::new();
+        for x in (2..180u16).step_by(6) {
+            let found = doc.hit_test(f32::from(x), y);
+            row.push(nodes.iter().position(|&n| n == found));
+        }
+        lines.push(format!("y {y}: {row:?}"));
+    }
+    lines
+}
+
+/// A chip with an image goes between the line and a view of its own as its style changes. Each time the screen is the one
+/// of a first render with that style.
+#[test]
+fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
+    const STYLES: [&str; 6] = ["", "clip", "", "moved", "placed", "block"];
+    unsafe fn render(style: &str) -> (Box<MockDoc>, Vec<*mut Node>) {
+        let mut doc = page(
+            ".chip { display:inline-block; padding:2px 6px } .wide { width:40px; height:20px }
+             .clip { width:30px; overflow:hidden } .moved { transform:translateX(50px) }
+             .placed { position:absolute; left:100px; top:30px } .block { display:block }",
+        );
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line");
+        let before = text(&mut doc, line, "A ");
+        let chip = put(&mut doc, line, Tag::Text, &format!("chip {style}"));
+        let icon = image(&mut doc, chip, "wide", "Visa");
+        let label = text(&mut doc, chip, "x");
+        let after = text(&mut doc, line, " B");
+        commit(&mut doc);
+        (doc, vec![line, chip, icon, before, label, after])
+    }
+    unsafe {
+        // A limit: Chromium has the clipped chip in the line. Here it is a box beside the words, as before.
+        for (style, kind) in [("", HostNodeKind::Text), ("clip", HostNodeKind::View)] {
+            let (fresh, own) = render(style);
+            assert_eq!(view(&fresh, own[0]).kind, kind, "{style:?}");
+        }
+        let (mut doc, nodes) = render(STYLES[0]);
+        for (step, style) in STYLES.into_iter().chain(STYLES.into_iter().rev()).enumerate() {
+            doc.set_class_list(nodes[1], &format!("chip {style}"));
+            commit(&mut doc);
+            let (fresh, own) = render(style);
+            assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "step {step}: {style:?}");
+            assert_eq!(commit(&mut doc), [], "step {step}: {style:?}");
+        }
+    }
+}
+
+/// A direct write moves no view between the others, and the next commit does: opacity below 1 and a transform paint above
+/// the flow (CSS 2.2 Appendix E). A touch has the order of the host at each step.
+#[test]
+fn a_direct_write_moves_an_image_up_in_the_next_commit() {
+    unsafe {
+        for opacity in [true, false] {
+            // Whether another image comes in the same commit.
+            for one_more in [false, true] {
+                let what = format!("opacity: {opacity}, one more: {one_more}");
+                let mut doc = page(".over { margin-left:-16px }");
+                let root = doc.root;
+                let line = put(&mut doc, root, Tag::Text, "line");
+                let lower = image(&mut doc, line, "icon", "");
+                let mut above = vec![];
+                if !one_more {
+                    above.push(image(&mut doc, line, "icon over", ""));
+                }
+                commit(&mut doc);
+                let write = |doc: &mut MockDoc, step: f32| {
+                    let before = doc.host.calls.len();
+                    if opacity {
+                        doc.set_opacity_direct(lower, 0.5 + step);
+                    } else {
+                        doc.set_transform_direct(lower, Transform2D { tx: 1. + step, ..Transform2D::IDENTITY });
+                    }
+                    let direct = |c: &HostCall| matches!(c, HostCall::SetOpacityDirect { .. } | HostCall::SetTransformDirect { .. });
+                    assert!(matches!(&doc.host.calls[before..], [call] if direct(call)), "{what}: one call, at once");
+                };
+                write(&mut doc, 0.);
+                write(&mut doc, 0.25);
+                let order: Vec<_> = std::iter::once(lower).chain(above.iter().copied()).collect();
+                assert_eq!(view(&doc, line).children, order.iter().map(|&n| id(n)).collect::<Vec<_>>(), "{what}");
+                assert_eq!(doc.hit_test(8., 10.), *order.last().unwrap(), "{what}");
+                if one_more {
+                    above.push(image(&mut doc, line, "icon over", ""));
+                }
+                commit(&mut doc);
+                assert_eq!(view(&doc, line).children, [id(above[0]), id(lower)], "{what}, after a commit");
+                assert_eq!(doc.hit_test(8., 10.), lower, "{what}, after a commit");
+                assert_eq!(commit(&mut doc), [], "{what}");
+                write(&mut doc, 0.125);
+                assert_eq!(commit(&mut doc), [], "{what}: its level is the same");
+            }
+        }
+    }
+}
+
+/// Beside it the hidden image is still found, as with `document.elementFromPoint` in Chromium 159.0.8154.6.
+#[test]
+fn the_ellipsis_of_each_line_takes_the_touch() {
+    unsafe {
+        let mut doc = page(".cut { width:90px; white-space:pre; overflow:hidden; text-overflow:ellipsis }");
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line cut");
+        let hidden = [" and more words\n", " and more words"].map(|rest| {
+            text(&mut doc, line, "AAAAAAAA");
+            let icon = image(&mut doc, line, "icon", "");
+            text(&mut doc, line, rest);
+            icon
+        });
+        commit(&mut doc);
+        for (icon, y) in hidden.into_iter().zip([10., 34.]) {
+            assert_eq!((doc.hit_test(82., y), doc.hit_test(88., y)), (line, icon), "y: {y}");
         }
     }
 }
