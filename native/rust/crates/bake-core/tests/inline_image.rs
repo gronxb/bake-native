@@ -624,6 +624,66 @@ fn a_box_that_direct_writes_move_keeps_its_own_view() {
     }
 }
 
+/// A line with a chip and its image. `faded` and `moved` are the first frame of the animations as a style.
+unsafe fn entering(class: &str, frames: &str) -> (Box<MockDoc>, Vec<*mut Node>) {
+    let mut doc = page(&format!(
+        "@keyframes enter {{ {frames} }} .chip {{ display:inline-block; width:40px; height:24px }} .clip {{ overflow:hidden }}
+         .enter {{ animation:enter 1000ms linear }} .red {{ color:#ff0000 }}
+         .faded {{ opacity:0.25 }} .moved {{ transform:translateX(50px) }}"
+    ));
+    let root = doc.root;
+    let line = put(&mut doc, root, Tag::Text, "line");
+    let before = text(&mut doc, line, "A ");
+    let chip = put(&mut doc, line, Tag::Text, class);
+    let icon = image(&mut doc, chip, "icon", "");
+    commit(&mut doc);
+    (doc, vec![line, chip, icon, before])
+}
+
+/// An animation of the transform makes a stacking context as `will-change` does (CSS Animations 1 §3), from the commit
+/// that starts it to its end. So the chip has a view for all of it, and the first frame is there before the first tick.
+#[test]
+fn a_box_that_an_animation_moves_has_its_own_view_from_the_first_frame() {
+    const FRAMES: &str = "from { opacity:0.25; transform:translateX(50px) } to { opacity:1; transform:translateX(0px) }";
+    let mut wrong = Vec::new();
+    unsafe {
+        let (still, own) = entering("chip faded moved", FRAMES);
+        let (plain, plain_nodes) = entering("chip", FRAMES);
+        let first = screen(&still, &own);
+        // Clipped before, in the line before, and new with the animation.
+        for class in ["chip clip", "chip", "chip enter"] {
+            let (mut doc, nodes) = entering(class, FRAMES);
+            doc.set_class_list(nodes[1], "chip enter");
+            commit(&mut doc);
+            let mut check = |doc: &MockDoc, when: &str| {
+                let now = screen(doc, &nodes);
+                if now != first {
+                    wrong.push(format!("{class:?}, {when}:\n  {now:?}\n  {first:?}"));
+                }
+            };
+            check(&doc, "before the first tick");
+            let before = doc.host.calls.len();
+            doc.tick_motion_and_flush(1000.);
+            check(&doc, "at the first tick");
+            // In the middle the style changes: the chip stays in its view.
+            doc.tick_motion_and_flush(1500.);
+            doc.set_class_list(nodes[1], "chip enter red");
+            commit(&mut doc);
+            let moves = |c: &&HostCall| {
+                matches!(c, HostCall::CreateView { .. } | HostCall::InsertChild { .. } | HostCall::RemoveChild { .. })
+            };
+            let moved = doc.host.calls[before..].iter().filter(moves).count();
+            if moved != 0 {
+                wrong.push(format!("{class:?}: {moved} views come or go while the animation runs"));
+            }
+            doc.tick_motion_and_flush(2100.);
+            commit(&mut doc);
+            assert_eq!(screen(&doc, &nodes), screen(&plain, &plain_nodes), "{class:?}: after its end");
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A direct write moves no view between the others, and the next commit does: opacity below 1 and a transform paint above
 /// the flow (CSS 2.2 Appendix E). A touch has the order of the host at each step.
 #[test]
