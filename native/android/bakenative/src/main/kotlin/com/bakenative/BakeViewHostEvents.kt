@@ -177,18 +177,22 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     // The root ScrollView owns scrolling and its listener. Never intercept its touches.
     if (view === rootViewProvider?.invoke()) return
     val relay = hasHandlerFlag(mask, HOST_PRESS_RELAY)
-    if (nodePtr != 0L) {
+    val binding = if (nodePtr != 0L) {
         val previous = viewNodePtrs[view]
         if (previous != null && previous != nodePtr) handlerBindings.remove(previous)
-        nodeViews[nodePtr and BakeViewHost.NODE_KEY_MASK] = WeakReference(view)
+        val current = if (previous == nodePtr) handlerBindings[nodePtr]?.takeIf { it.view.get() === view } else null
+        val reference = current?.view ?: WeakReference(view)
+        nodeViews[nodePtr and BakeViewHost.NODE_KEY_MASK] = reference
         viewNodePtrs[view] = nodePtr
-        if (mask == 0) handlerBindings.remove(nodePtr)
-        else {
-            val current = if (previous == nodePtr) handlerBindings[nodePtr] else null
-            val binding = current ?: BakeViewHost.HandlerBinding(nodePtr).also { handlerBindings[nodePtr] = it }
-            binding.relaysPress = relay
+        if (mask == 0) {
+            handlerBindings.remove(nodePtr)
+            null
+        } else {
+            val target = current ?: BakeViewHost.HandlerBinding(nodePtr, reference).also { handlerBindings[nodePtr] = it }
+            target.relaysPress = relay
+            target
         }
-    }
+    } else null
     BakeTouchAction.set(view, mask)
     if (view is BakeScroll) {
         view.boxPassesTouches = hasHandlerFlag(mask, HANDLER_SCROLL_BOX_NONE)
@@ -220,7 +224,7 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
             view !is BakeControlView && view !is BakeNativeCustomView
     } else touchListenerConsumesEvent(mask)
     val trackPress = hasPress && view is BakeView
-    val tracksTap = relay || trackPress || consumesTouch
+    val tracksTap = relay || trackPress || consumesTouch || binding?.borrowedTap == true
     if (!tracksTap) pointerTapTrackers.remove(view)
     if (tracksTap || wantsTouchListener(mask)) {
         view.setOnTouchListener { v, ev ->
@@ -234,54 +238,57 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                         v.parent?.requestDisallowInterceptTouchEvent(false)
                 }
             }
-            val tap = tracksTap && trackTap(v, ev)
-            // A pointerup listener can make the view clickable. Decide who finishes
-            // this tap before the listener changes Android's choice.
-            val target = when {
-                !tap || v.isClickable -> null
-                relay -> v
-                consumesTouch -> findPressableAncestor(v)
-                else -> null
+            if (ev.actionMasked == MotionEvent.ACTION_DOWN && binding != null) {
+                val target = when {
+                    v.isClickable -> null
+                    relay -> binding
+                    consumesTouch -> findPressableAncestor(v)?.let { bindingOf(it) }
+                    else -> null
+                }
+                binding.tapTarget = target
+                binding.borrowedTap = target?.relaysPress == true
+                binding.consumesTap = consumesTouch
             }
-            // The binding survives a mask change, including a relay gaining its own click.
-            // Snapshot the choice before JS can change relaysPress or replace the binding.
-            val borrowed = if (target == null) null else bindingOf(target)?.takeIf { it.relaysPress }
+            val tap = tracksTap && trackTap(v, ev)
+            val target = if (tap) binding?.tapTarget else null
+            val borrowed = binding?.borrowedTap == true
+            // A view that gained a click while held must not start Android's native
+            // pressed state or perform a second click on the same release.
+            val consume = if (binding != null && binding.borrowedTap) binding.consumesTap else consumesTouch
+            if (binding != null &&
+                (ev.actionMasked == MotionEvent.ACTION_CANCEL || ev.actionMasked == MotionEvent.ACTION_UP)
+            ) {
+                binding.tapTarget = null
+                binding.borrowedTap = false
+                binding.consumesTap = false
+            }
             if (wantsPointer) {
                 dispatchPointerTouchEvent(v, ev, nodePtr)
             }
-            if (target != null && v.isAttachedToWindow && v.visibility == View.VISIBLE &&
-                target.isAttachedToWindow && target.visibility == View.VISIBLE
-            ) {
-                if (borrowed != null) {
-                    // The core owns both ends, including a lift just across the edge.
-                    if (bindingOf(target) === borrowed) relayTap(borrowed.nodePtr, ev)
-                } else if (target !== v && target.isClickable && isLiftInsideViewOrAncestor(v, target, ev.x, ev.y)) {
-                    target.performClick()
-                }
-            }
+            if (target != null) finishTap(v, target, borrowed, ev)
             if (v is BakeScroll) {
                 // Even when its content fits and Android would drop the down, the box
                 // still needs the lift. Give the scroller each event exactly once.
-                if (relay && !v.boxPassesTouches) {
+                if (borrowed && !v.boxPassesTouches) {
                     v.onTouchEvent(ev)
                     return@setOnTouchListener true
                 }
                 // It ends its drag and coasts with the lift, so it does not click by itself. Posted, as Android does, and
                 // dropped as there when a commit came first that took the box or its press away.
-                if (hasPress && tap) {
+                if (hasPress && tap && !borrowed) {
                     v.post { if (v.isAttachedToWindow && v.isClickable && viewNodePtrs[v] == nodePtr) v.performClick() }
                 }
-                return@setOnTouchListener consumesTouch
+                return@setOnTouchListener consume
             }
             // With no scrolling ancestor to intercept, Android clicks even a
             // screen-length drag inside a large Pressable (e.g. a modal scrim).
-            if (trackPress && ev.actionMasked == MotionEvent.ACTION_UP && !tap) {
+            if (trackPress && !borrowed && ev.actionMasked == MotionEvent.ACTION_UP && !tap) {
                 val cancel = MotionEvent.obtainNoHistory(ev)
                 cancel.action = MotionEvent.ACTION_CANCEL
                 try { v.onTouchEvent(cancel) } finally { cancel.recycle() }
                 return@setOnTouchListener true
             }
-            consumesTouch
+            consume
         }
     } else {
         view.setOnTouchListener(null)
@@ -290,9 +297,18 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     bindViewSpecificHandlers(view, nodePtr, if (relay) mask and (HANDLER_PRESS or HOST_PRESS_RELAY).inv() else mask)
 }
 
-/** Carry the touch identity to bake_jsi_dispatch_event without allocating an extra payload. */
-private fun BakeViewHost.relayTap(node: Long, event: MotionEvent) {
-    onDispatchEvent(node, "press", -1.0 - event.downTime.toDouble(), null)
+private fun BakeViewHost.finishTap(view: View, binding: BakeViewHost.HandlerBinding, borrowed: Boolean, event: MotionEvent) {
+    val target = binding.view.get() ?: return
+    if (!view.isAttachedToWindow || view.visibility != View.VISIBLE ||
+        !target.isAttachedToWindow || target.visibility != View.VISIBLE || !target.isEnabled ||
+        bindingOf(target) !== binding
+    ) return
+    if (borrowed) {
+        // The core resolves both ends using the original touch, including a lift across the edge.
+        onDispatchEvent(binding.nodePtr, "press", -1.0 - event.downTime.toDouble(), null)
+    } else if (!view.isClickable && target.isClickable && isLiftInsideViewOrAncestor(view, target, event.x, event.y)) {
+        target.performClick()
+    }
 }
 
 private fun BakeViewHost.bindingOf(view: View): BakeViewHost.HandlerBinding? {

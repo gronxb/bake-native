@@ -70,8 +70,14 @@ class BakeViewHost(
     /** Views of `BakeNativeCustomViewRegistry.register(name) { … }`, until they are released. */
     internal val factoryPasses = java.util.IdentityHashMap<View, NativeViewPass>()
     // Each view/node binding has its own identity, even if a released address is reused.
-    internal class HandlerBinding(val nodePtr: Long) {
+    internal class HandlerBinding(val nodePtr: Long, val view: WeakReference<View>) {
         var relaysPress = false
+
+        // A mask change reuses this binding. The current touch keeps the decision
+        // made before pointerdown, even when its target is a different view.
+        var tapTarget: HandlerBinding? = null
+        var borrowedTap = false
+        var consumesTap = false
     }
     internal val handlerBindings = HashMap<Long, HandlerBinding>()
 
