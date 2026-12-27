@@ -119,6 +119,30 @@ fn only_glasses_that_show_count() {
     }
 }
 
+/// A glass is often a `::before` under the content. The real children of its box lie beside it, not in it.
+#[test]
+fn a_glass_that_is_a_pseudo_element_counts() {
+    for flush in [true, false] {
+        unsafe {
+            let mut doc = mock_doc();
+            doc.load_stylesheet(&format!(
+                "{SHEET} .front::before {{ content: ''; position: absolute; width: 50px; height: 50px; backdrop-filter: blur(4px) }}"
+            ));
+            let root = doc.root;
+            let behind = add(&mut doc, root, "");
+            let card = add(&mut doc, root, "");
+            let child = add(&mut doc, card, "");
+            for (turn, class, expected) in [(0., "", NONE), (1., "front", EACH), (2., "", NONE), (3., "front", EACH)] {
+                doc.set_class_list(card, class);
+                doc.commit(200., 200.);
+                let start = turn * 2000.;
+                assert_eq!(frames(&mut doc, behind, "slide", start, flush), expected, "behind, turn {turn}, {flush}");
+                assert_eq!(frames(&mut doc, child, "slide", start + 1000., flush), expected, "a child, turn {turn}, {flush}");
+            }
+        }
+    }
+}
+
 /// A commit that waits is applied with the frame, and it can change anything.
 #[test]
 fn a_change_that_comes_with_the_frame_counts() {
