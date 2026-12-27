@@ -471,7 +471,7 @@ impl Node {
         if kept == (0.0, 0.0) || self.is_root || self.is_scroll_container() { kept } else { (0.0, 0.0) }
     }
 
-    fn is_scroll_container(&self) -> bool {
+    pub(crate) fn is_scroll_container(&self) -> bool {
         matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) || self.hides_overflow()
     }
 }
