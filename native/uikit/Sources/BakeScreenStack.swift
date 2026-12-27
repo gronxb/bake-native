@@ -42,8 +42,13 @@ final class BakePageController: UIViewController {
   private(set) var barWithoutHeader: BakeBarState?
   /// The bar of the host's page under this one and the pages of ours below it, which can all leave at once.
   private var barBefore: BakeBarState?
+  /// The pages under this one when it opened, and whether the root's own screen was one of them.
+  private let before = NSHashTable<UIViewController>.weakObjects()
+  private var rootWasUnder = false
   /// The host has its bar again. UIKit can still name this page as the top until it is gone.
   private var gaveBarBack = false
+  /// A page of the host covers this one, which is still in the list. The bar is as this page left it.
+  private var isUnderHostPage = false
   /// The bar came with the transition that shows this page.
   private var barSlidIn = false
   /// How often this page was laid out once more under its bar. For tests.
@@ -63,6 +68,8 @@ final class BakePageController: UIViewController {
     bar = nav.navigationBar
     barBefore = (nav.topViewController as? BakePageController)?.barBefore ?? BakeBarState(of: nav)
     self.barWithoutHeader = barWithoutHeader
+    nav.viewControllers.forEach(before.add)
+    rootWasUnder = root.hostViewController().map(nav.viewControllers.contains) == true
     syncHeader()
   }
 
@@ -132,10 +139,8 @@ final class BakePageController: UIViewController {
   }
 
   /// `tint`: the one of a page whose `<Header>` names none.
-  private func updateBar(
-    _ base: BakeBarState?, _ spec: BakeHeaderSpec?, tint: UIColor? = nil, in nav: UINavigationController? = nil, animated: Bool
-  ) {
-    guard let nav = nav ?? navigationController, let base else { return }
+  private func updateBar(_ base: BakeBarState?, _ spec: BakeHeaderSpec?, tint: UIColor? = nil, animated: Bool) {
+    guard let nav = navigationController, let base else { return }
     BakeHostBar.setTint(spec?.tintColor ?? tint ?? base.tint, on: nav.navigationBar)
     nav.navigationBar.prefersLargeTitles = base.largeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? base.hidden
@@ -173,6 +178,7 @@ final class BakePageController: UIViewController {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
     gaveBarBack = false
+    isUnderHostPage = false
     root?.readHostBarAgain()
     syncHeader()
     updateBar(animated: animated)
@@ -186,25 +192,43 @@ final class BakePageController: UIViewController {
         if ctx.isCancelled { self?.view.accessibilityElementsHidden = false }
       }
     }
-    // A new list of pages can take this one out of its controller before UIKit says that it disappears.
-    guard let nav = navigationController ?? stack else { return }
-    let exit = pageExit(from: nav)
+    guard let nav = navigationController else { return }
+    // The transition of a modal over the stack names the modal, which is no page of it.
+    let coming = nav.transitionCoordinator?.viewController(forKey: .to).flatMap { $0.navigationController === nav ? $0 : nil }
+    let front = coming ?? (nav.topViewController === self ? nil : nav.topViewController)
+    let exit = pageExit(from: nav, to: front)
+    isUnderHostPage = exit == .covered && front != nil && !(front is BakePageController)
     guard exit != .covered else { return }
     if case .toHost(let rootStays) = exit {
       gaveBarBack = true
       // Without the root's screen, the page in front is one the host had before our bar.
-      updateBar(rootStays ? barBefore : barWithoutHeader, nil, in: nav, animated: animated)
+      updateBar(rootStays ? barBefore : barWithoutHeader, nil, animated: animated)
     }
     root?.paintAroundOwnPageIfSeen()
   }
 
-  private func pageExit(from nav: UINavigationController) -> BakePageExit {
-    // The transition of a modal over the stack names the modal, which is no page of it.
-    let coming = nav.transitionCoordinator?.viewController(forKey: .to).flatMap { $0.navigationController === nav ? $0 : nil }
-    let front = coming ?? (nav.topViewController === self ? nil : nav.topViewController)
-    return .of(
-      self, in: nav.viewControllers, front: front, frontIsOurs: front is BakePageController,
-      root: root?.hostViewController(), isMovingFromParent: isMovingFromParent
+  /// A new page of the host in the place of this one looks like a push over it, until this one leaves the list. By then
+  /// the host has had its turn, so what it changed on the bar stays. A bar that shows stays too: the host may have shown
+  /// it itself, and without it the user could have no way back.
+  private func giveBarBackLate(in nav: UINavigationController) {
+    let front = nav.viewControllers.last { $0 !== self }
+    guard isUnderHostPage, let barWithoutHeader, let barBefore, let front, !(front is BakePageController) else { return }
+    isUnderHostPage = false
+    let host = root?.hostViewController().map(nav.viewControllers.contains) == true ? barBefore : barWithoutHeader
+    let bar = nav.navigationBar
+    if BakeHostBar.pageTint(of: bar) != nil { BakeHostBar.setTint(host.tint, on: bar) }
+    if bar.prefersLargeTitles == (barWithoutHeader.largeTitles || appliedSpec?.largeTitle == true) {
+      bar.prefersLargeTitles = host.largeTitles
+    }
+    if !host.hidden, nav.isNavigationBarHidden, appliedSpec?.hidden ?? barWithoutHeader.hidden {
+      nav.setNavigationBarHidden(false, animated: false)
+    }
+  }
+
+  private func pageExit(from nav: UINavigationController, to front: UIViewController?) -> BakePageExit {
+    .of(
+      self, in: nav.viewControllers, front: front, frontIsOurs: front is BakePageController, before: before.allObjects,
+      root: root?.hostViewController(), rootWasUnder: rootWasUnder, isMovingFromParent: isMovingFromParent
     )
   }
 
@@ -293,7 +317,10 @@ final class BakePageController: UIViewController {
     super.didMove(toParent: parent)
     if parent == nil {
       // A page that goes while a modal of the host covers it hears nothing else.
-      if let stack { BakeHiddenBarBackSwipe.sync(stack) }
+      if let stack {
+        giveBarBackLate(in: stack)
+        BakeHiddenBarBackSwipe.sync(stack)
+      }
       // The root must not find them while JavaScript has not removed the page yet.
       for tabBar in root?.host.tabBars ?? [] where tabBar.page === self { tabBar.removeFromSuperview() }
       releaseBackButtons()
