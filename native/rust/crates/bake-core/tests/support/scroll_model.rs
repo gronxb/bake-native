@@ -19,6 +19,8 @@ struct Offset {
     at: (f32, f32),
     /// The range when it was last shown as a scroller.
     range: Option<(f32, f32)>,
+    /// A device pixel at that time.
+    pixel: f32,
     away: bool,
     /// It is hidden, so neither the user nor the app scrolls it.
     still: bool,
@@ -106,7 +108,6 @@ impl Offsets {
     /// `ranges` are those of a new document, only for the scrollers on the screen. `now` is what the document has.
     pub fn commit(&mut self, page: &Page, ranges: &BTreeMap<usize, (f32, f32)>, now: impl Fn(usize) -> (f32, f32)) {
         let (_, scale, rtl) = page.settings;
-        let pixel = 1. / self.scale;
         let asked = self.asked.take();
         self.all.retain(|item, _| page.items[item].live);
         let mut seen = Vec::new();
@@ -119,7 +120,7 @@ impl Offsets {
         for (&item, &new) in ranges {
             let was_away = self.all.get(&item).is_some_and(|offset| offset.away);
             let offset = self.all.entry(item).or_default();
-            let (from, old, now) = (offset.at, offset.range.unwrap_or(new), now(item));
+            let (from, old, pixel, now) = (offset.at, offset.range.unwrap_or(new), offset.pixel, now(item));
             offset.at = (after(from.0, old.0, new.0, pixel, now.0), after(from.1, old.1, new.1, pixel, now.1));
             if item == 0 && (rtl || self.rtl) {
                 // A right-to-left page starts at its right end, and x counts from the left. The way from the start
@@ -138,7 +139,7 @@ impl Offsets {
                 offset.still = true;
                 seen.push("a hidden box at its offset");
             }
-            (offset.range, offset.away) = (Some(new), false);
+            (offset.range, offset.pixel, offset.away) = (Some(new), 1. / scale, false);
         }
         seen.into_iter().for_each(|what| self.note(what));
         (self.scale, self.rtl) = (scale, rtl);
