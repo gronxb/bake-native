@@ -1,14 +1,15 @@
-// The native modules of an app that a feature package leaves to the host app.
+// Which native modules and views of an app are in its feature package, and which ones the host app brings.
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { appModules } from '@bake-native/codegen';
+import { appModules, readLock } from '@bake-native/codegen';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
-import type { PackageConfig } from './package.ts';
+import { unavailableModules } from './build-checks.ts';
+import { packageConfig, type PackageConfig } from './package.ts';
 import { readSwiftModules, type RegisteredModule, type SwiftSource } from './swift-modules.ts';
 import { listFiles } from './xcframework.ts';
 
-/** Every iOS and Android host has these built in, so a package needs no code for them. */
-const BUILT_IN = new Set<string>([...FIRST_PARTY_MODULES, 'Haptics']);
+/** Every iOS and Android host has these modules and views built in. */
+const BUILT_IN = new Set<string>([...FIRST_PARTY_MODULES, 'Haptics', 'CameraView', 'WebView']);
 
 /** The Swift that `bake package ios` compiles in from the `modules` folder of package.json. */
 function packagedSwift(modulesDir?: string | null): SwiftSource[] {
@@ -41,33 +42,60 @@ export function packagedModules({ modulesDir, specs, requires }: PackageConfig):
   );
 }
 
-/** The modules in `native/<name>` with code for `target` that is not in the package. */
-export function modulesLeftToHost(root: string, target: string, modulesDir?: string | null): string[] {
-  const swift = target === 'ios' ? packagedSwift(modulesDir) : [];
-  return appModules(root)
-    .filter((m) => m.kind === 'module' && m.platforms.includes(target as any) && !BUILT_IN.has(m.module))
-    .filter((m) => !swift.some(({ text }) => new RegExp(`\\b${m.module}Spec\\b|\\bName\\("${m.module}"\\)`).test(text)))
-    .map((m) => m.module);
-}
-
 export type PackageCommand = 'bake package spm' | 'bake package ios' | 'bake package android';
 
-/** Adds a warning to `result` when the package leaves modules to the host. A build without it would hide that. */
-export function warnModulesLeftToHost(
-  command: PackageCommand,
-  root: string,
-  result: { warnings?: string[] },
-  modulesDir?: string | null,
-): void {
-  const names = modulesLeftToHost(root, command.endsWith('android') ? 'android' : 'ios', modulesDir);
-  if (!names.length) return;
-  // A Swift package has no BakeNativePackage.json, so `bake release check` reads nothing from it.
-  const check =
-    command === 'bake package spm'
-      ? ''
-      : ` \`bake release check\` counts ${names.join(', ')} as present, so it relies on the host app.`;
-  (result.warnings ??= []).push(
-    `${command}: the package does not hold the native code of ${names.join(', ')}. The host app must compile it ` +
-      `and call \`registerModule\` before it loads the bundle. An over-the-air update cannot bring it.${check}`,
+export interface PackageNatives {
+  /** The classes that the package creates and registers itself. */
+  registered: RegisteredModule[];
+  /** `requires` of this package: what its host app must register. */
+  requires: string[];
+}
+
+/** The modules and registry views of the app that a host for `target` does not have built in. */
+function appNatives(root: string, target: 'ios' | 'android', pkg: PackageConfig) {
+  const installed = appModules(root);
+  const absent = unavailableModules(installed, target, readLock(root).modules);
+  // A spec without any code counts: the app was written for a host that has the module.
+  const own = installed.filter((m) => !absent.has(m.module) && !BUILT_IN.has(m.module));
+  const names = (kind: 'module' | 'view') => own.filter((m) => m.kind === kind).map((m) => m.module);
+  const written = pkg.schema.modules
+    .map((m: { name: string }) => m.name)
+    .filter((name: string) => !BUILT_IN.has(name) && !absent.has(name));
+  return { modules: [...new Set([...names('module'), ...written])].sort(), views: names('view').sort() };
+}
+
+/**
+ * Who brings each native module and registry view of the app: the package or its host. A part that nobody brings
+ * stops the build, called or not, because an over-the-air update cannot bring it either.
+ */
+export function packageNatives(command: PackageCommand, root: string, pkg: PackageConfig): PackageNatives {
+  const target = command === 'bake package android' ? 'android' : 'ios';
+  // Only `bake package ios` compiles the `modules` folder in.
+  const registered = command === 'bake package ios' ? packagedModules(pkg) : [];
+  const inPackage = new Set(registered.map(({ module }) => module));
+  // One list serves all three commands, so it can name a module that only this package compiles in.
+  const requires = pkg.requires.filter((name) => !inPackage.has(name));
+  const natives = appNatives(root, target, pkg);
+  const modules = natives.modules.filter((name) => !inPackage.has(name) && !requires.includes(name));
+  const views = natives.views.filter((name) => !requires.includes(name));
+  const names = [...modules, ...views];
+  if (!names.length) return { registered, requires };
+  // The id comes from the app until package.json has this block, so the example keeps it.
+  const id = packageConfig(root) ? '' : `"id": "${pkg.id}", `;
+  const list = [...new Set([...pkg.requires, ...names])].map((name) => `"${name}"`).join(', ');
+  const register = [
+    ...(modules.length ? [`${modules.join(', ')} with \`registerModule\` in \`configure\``] : []),
+    ...(views.length ? [`${views.join(', ')} with \`BakeNativeCustomViewRegistry\``] : []),
+  ];
+  throw new Error(
+    [
+      `${command}: the package does not hold the native code of ${names.join(', ')}, and an over-the-air update cannot bring it.`,
+      `If the host app has it, say so in package.json: "bakenative": { "package": { ${id}"requires": [${list}] } }`,
+      `The host app then registers ${register.join(' and ')}, before the bundle loads.`,
+      ...(modules.length && command === 'bake package ios'
+        ? [`Or compile ${modules.join(', ')} in: name the folder with the Swift code as \`modules\` in the same block.`]
+        : []),
+      'Or remove from the folder `native` what the app does not need.',
+    ].join('\n  '),
   );
 }

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { RUNTIME_PROVIDES } from '@bake-native/compiler';
 import { onTestFinished, test, vi } from 'vitest';
 import { releaseCommand } from '../cli/release.ts';
-import { releaseWarnings } from './release-warnings.ts';
+import { hostSupplied, releaseWarnings } from './release-warnings.ts';
 
 test('a permission that an unclear call may need is named when the package does not have it', () => {
   const bundle = { unclearPermissions: ['camera', 'microphone'] };
@@ -28,11 +28,29 @@ test('bake release check prints it, whatever the result is', () => {
   });
   const bundle = join(dir, 'manifest.json');
   const against = join(dir, 'BakeNativePackage.json');
-  writeFileSync(bundle, JSON.stringify({ unclearPermissions: ['camera'], requires: {} }));
-  writeFileSync(against, JSON.stringify({ id: 'shop', provides: { runtime: RUNTIME_PROVIDES } }));
+  writeFileSync(bundle, JSON.stringify({ unclearPermissions: ['camera'], requires: { nativeModules: ['Greeter'] } }));
+  writeFileSync(
+    against,
+    JSON.stringify({ id: 'shop', requires: ['Greeter'], provides: { runtime: RUNTIME_PROVIDES } }),
+  );
   const run = (json: boolean) => releaseCommand({ command: 'release check', bundle, against, json } as any);
   run(false);
   assert.match(log.mock.calls.flat().join('\n'), /! cannot judge the permission `camera`/);
+  assert.match(log.mock.calls.flat().join('\n'), /The host app must have registered Greeter\./);
   run(true);
+  assert.deepEqual(JSON.parse(String(write.mock.calls.at(-1)![0])).hostSupplied, ['Greeter']);
   assert.match(JSON.parse(String(write.mock.calls.at(-1)![0])).warnings[0], /cannot judge the permission `camera`/);
+});
+
+test('the modules and views that the host brings are named when the bundle uses them', () => {
+  const bundle = {
+    requires: { native: { 'Pay.open': '()' }, nativeModules: ['Greeter', 'Audio'], views: { Gauge: '' } },
+  };
+  assert.deepEqual(hostSupplied(bundle, { requires: ['Greeter', 'Unused', 'Pay', 'Gauge'] }), [
+    'Gauge',
+    'Greeter',
+    'Pay',
+  ]);
+  assert.deepEqual(hostSupplied(bundle, {}), []);
+  assert.deepEqual(hostSupplied({}, { requires: ['Greeter'] }), []);
 });

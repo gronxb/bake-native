@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { packageXCFramework, writeAppPackages } from './build-package.ts';
-import { modulesLeftToHost } from './package-modules.ts';
+import { packageNatives } from './package-modules.ts';
 import { resolveAppPackageConfig } from './package.ts';
 
 const spec = (name: string) =>
@@ -13,90 +13,121 @@ export interface ${name} extends NativeModule { hello(): string }
 export const ${name} = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<${name}>('${name}');
 `;
 
-/** An app with Greeter (code for both), Contract (a spec alone) and its copy of the built-in Haptics. */
-function app(config: object = {}) {
-  const root = mkdtempSync(join(tmpdir(), 'bake-left-modules-'));
+const view = (name: string) =>
+  `import type { NativeView } from '@bake-native/core';\nexport interface ${name} extends NativeView {}\n`;
+const GREETER = {
+  'native/greeter/Greeter.native.ts': spec('Greeter'),
+  'native/greeter/Greeter.swift': 'final class GreeterModule: GreeterSpec {}\n',
+  'native/greeter/Greeter.kt': 'class GreeterModule : GreeterSpec()\n',
+};
+const GAUGE = {
+  'native/gauge/Gauge.native.ts': view('Gauge'),
+  'native/gauge/Gauge.swift': 'final class GaugeView: UIView {}\n',
+  'native/gauge/Gauge.kt': 'class GaugeView\n',
+};
+
+/** An app with a copy of the built-in Haptics, and `files`. */
+function app(files: Record<string, string> = {}, config: object = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'bake-package-modules-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
-  const files: Record<string, string> = {
+  const all: Record<string, string> = {
     'package.json': JSON.stringify({ name: 'shop', version: '1.0.0', ...config }),
-    'native/greeter/Greeter.native.ts': spec('Greeter'),
-    'native/greeter/Greeter.swift': 'final class GreeterModule: GreeterSpec {}\n',
-    'native/greeter/Greeter.kt': 'class GreeterModule : GreeterSpec()\n',
-    'native/contract/Contract.native.ts': spec('Contract'),
     'native/haptics/Haptics.native.ts': spec('Haptics'),
     'native/haptics/Haptics.swift': 'final class HapticsModule: HapticsSpec {}\n',
     'native/haptics/Haptics.kt': 'class HapticsModule : HapticsSpec()\n',
+    ...files,
   };
   for (const target of ['ios', 'android'])
-    files[`dist/${target}/manifest.json`] = JSON.stringify({
-      hermesBytecode: 96,
-      requires: { modules: [], views: {} },
-    });
-  for (const [file, text] of Object.entries(files)) {
+    all[`dist/${target}/manifest.json`] = JSON.stringify({ hermesBytecode: 96, requires: { modules: [], views: {} } });
+  for (const [file, text] of Object.entries(all)) {
     mkdirSync(dirname(join(root, file)), { recursive: true });
     writeFileSync(join(root, file), text);
   }
   return root;
 }
+const packaged = (config: object) => ({ bakenative: { package: { name: 'Shop', ...config } } });
 
-/** The warnings of a command. The bundle has no app.hbc, so each stops before it needs Xcode or a JDK. */
-async function warnings(command: string, root: string): Promise<string[]> {
+/** The error of a command. The bundle has no app.hbc, so a command that finds nothing missing stops there. */
+async function errorOf(command: string, root: string): Promise<string> {
   const target = command === 'android' ? 'android' : 'ios';
-  const result: { ok: boolean; warnings?: string[] } = { ok: true };
   const opts = { root, out: join(root, 'dist'), targets: [target], runtime: join(root, 'BakeNative.xcframework') };
-  await assert.rejects(
-    async () =>
-      command === 'spm'
-        ? packageXCFramework(opts, target, opts.runtime, result)
-        : writeAppPackages(opts, { [target]: resolveAppPackageConfig(root) }, { targets: { [target]: result } }),
-    /app\.hbc is missing/,
-  );
-  return result.warnings ?? [];
+  try {
+    if (command === 'spm') await packageXCFramework(opts, target, opts.runtime);
+    else
+      await writeAppPackages(
+        opts,
+        { [target]: resolveAppPackageConfig(root) },
+        { targets: { [target]: { ok: true } } },
+      );
+  } catch (error) {
+    return (error as Error).message;
+  }
+  throw new Error('the command did not stop');
 }
+const PASSED = /app\.hbc is missing/;
 
-for (const command of ['spm', 'ios', 'android'])
-  test(`bake package ${command} names the modules it leaves to the host`, async () => {
-    const [warning, ...more] = await warnings(command, app());
-    assert.deepEqual(more, []);
+for (const command of ['spm', 'ios', 'android']) {
+  test(`bake package ${command} stops for a module and a view that nobody brings`, async () => {
+    const root = app({ ...GREETER, ...GAUGE });
+    const old = join(root, 'dist', command === 'spm' ? 'ios-spm' : `${command}-package`, 'old.txt');
+    mkdirSync(dirname(old), { recursive: true });
+    writeFileSync(old, '');
+    const error = await errorOf(command, root);
     assert.ok(
-      warning?.startsWith(
-        `bake package ${command}: the package does not hold the native code of Greeter. The host app`,
-      ),
-      warning,
+      error.startsWith(`bake package ${command}: the package does not hold the native code of Greeter, Gauge, and`),
+      error,
     );
-    assert.match(warning, /registerModule/);
-    // Only these two packages have a manifest that `bake release check` reads.
-    assert.equal(warning.includes('`bake release check` counts Greeter as present'), command !== 'spm');
+    assert.match(error, /"package": \{ "id": "com\.[^"]+", "requires": \["Greeter", "Gauge"\] \}/);
+    assert.match(error, /Greeter with `registerModule`.* and Gauge with `BakeNativeCustomViewRegistry`/);
+    assert.equal(error.includes('as `modules` in the same block'), command === 'ios');
+    assert.ok(existsSync(old), 'the package of the last build is still there');
   });
 
-test('a module in the `modules` folder is in the iOS package, and nothing is said', async () => {
-  const root = app({ bakenative: { package: { name: 'Shop', modules: 'native' } } });
-  assert.deepEqual(await warnings('ios', root), []);
-  assert.equal((await warnings('android', root)).length, 1, 'the folder is for iOS alone');
+  test(`bake package ${command} takes what package.json leaves to the host`, async () => {
+    const files = { ...GREETER, ...GAUGE };
+    assert.match(await errorOf(command, app(files, packaged({ requires: ['Greeter', 'Gauge'] }))), PASSED);
+    // The names that are there already stay in the example, and so does the id.
+    const error = await errorOf(command, app(files, packaged({ requires: ['Gauge'] })));
+    assert.match(error, /"package": \{ "requires": \["Gauge", "Greeter"\] \}/);
+  });
+
+  test(`bake package ${command}: a spec without code counts, a module of the built-in ones does not`, async () => {
+    assert.match(await errorOf(command, app()), PASSED);
+    assert.match(await errorOf(command, app({ 'native/pay/Pay.native.ts': spec('Pay') })), /native code of Pay,/);
+    const written = JSON.stringify({ version: 1, modules: [{ name: 'Cart', members: [] }] });
+    assert.match(await errorOf(command, app({ 'native-modules.json': written })), /native code of Cart,/);
+  });
+}
+
+test('only bake package ios has the modules of the `modules` folder in the package', async () => {
+  const root = app(GREETER, packaged({ modules: 'native' }));
+  assert.match(await errorOf('ios', root), PASSED);
+  assert.match(await errorOf('spm', root), /native code of Greeter,/);
+  assert.match(await errorOf('android', root), /native code of Greeter,/);
+  // One list for all three commands: the iOS package has the module, and its manifest does not ask the host for it.
+  const both = app(GREETER, packaged({ modules: 'native', requires: ['Greeter', 'Cart'] }));
+  const natives = (command: 'bake package ios' | 'bake package android') =>
+    packageNatives(command, both, resolveAppPackageConfig(both));
+  assert.deepEqual(natives('bake package ios').requires, ['Cart']);
+  assert.deepEqual(natives('bake package android').requires, ['Greeter', 'Cart']);
 });
 
 test('a class that the package cannot create stops `bake package ios` and says who can', async () => {
-  const build = (config: object) => {
-    const root = app({ bakenative: { package: { name: 'Shop', modules: 'native', ...config } } });
-    writeFileSync(
-      join(root, 'native/greeter/Greeter.swift'),
-      'final class GreeterModule: GreeterSpec { init(client: Client) {} }\n',
-    );
-    return warnings('ios', root);
+  const swift = {
+    'native/greeter/Greeter.swift': 'final class GreeterModule: GreeterSpec { init(client: Client) {} }\n',
   };
-  await assert.rejects(build({}), (error: Error) => {
-    assert.match(error.message, /greeter\/Greeter\.swift: GreeterModule: no `init` of it works without arguments/);
-    assert.match(error.message, /"Greeter" in `bakenative\.package\.requires`.*`registerModule` in `configure`/);
-    return true;
-  });
-  assert.deepEqual(await build({ requires: ['Greeter'] }), []);
+  const build = (config: object) =>
+    errorOf('ios', app({ ...GREETER, ...swift }, packaged({ modules: 'native', ...config })));
+  const error = await build({});
+  assert.match(error, /greeter\/Greeter\.swift: GreeterModule: no `init` of it works without arguments/);
+  assert.match(error, /"Greeter" in `bakenative\.package\.requires`.*`registerModule` in `configure`/);
+  assert.match(await build({ requires: ['Greeter'] }), PASSED);
 });
 
-test('a test file in the `modules` folder is not packaged, so it does not count', () => {
-  const root = app();
-  mkdirSync(join(root, 'swift'));
-  writeFileSync(join(root, 'swift/GreeterTests.swift'), 'final class Fake: GreeterSpec {}\n');
-  assert.deepEqual(modulesLeftToHost(root, 'ios', join(root, 'swift')), ['Greeter']);
+test('a test file in the `modules` folder is not packaged, so it does not count', async () => {
+  const fake = { 'swift/GreeterTests.swift': 'final class Fake: GreeterSpec {}\n' };
+  const root = app({ ...GREETER, ...fake }, packaged({ modules: 'swift' }));
+  assert.match(await errorOf('ios', root), /native code of Greeter,/);
 });
 
 test('both hosts have Haptics built in', () => {
