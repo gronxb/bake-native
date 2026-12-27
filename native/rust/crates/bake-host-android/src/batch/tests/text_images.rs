@@ -211,20 +211,25 @@ fn a_text_without_an_image_costs_the_host_calls_it_did() {
             }
             // It records less in two more places. It moves a child without taking it out first, as the sink of a device
             // does (`JniSink`). And it takes a new opacity alone into the view, for which Android sends the visual.
+            // Only a removal that the same commit answers with an insertion of this child under this parent is a move.
             let all = calls.clone();
-            let moved = |parent: MockViewId, child: MockViewId| {
-                all.iter().any(|op| matches!(op, HostCall::InsertChild { parent: p, child: c, .. } if (*p, *c) == (parent, child)))
+            let mut at = 0;
+            let is_same = |op: &HostCall, parent: MockViewId, child: MockViewId| {
+                matches!(op, HostCall::InsertChild { parent: p, child: c, .. } if (*p, *c) == (parent, child))
             };
             let mut faded = Vec::new();
-            calls.retain(|op| match op {
-                HostCall::RemoveChild { parent, child } => !moved(*parent, *child),
-                HostCall::SetVisual { view, visual } if !expected.contains(op) => {
-                    assert_eq!(Some(*visual), model.host.views[view].visual, "{change}: {view:?}");
-                    assert!(!faded.contains(view), "{change}: {view:?} gets two visuals");
-                    faded.push(*view);
-                    false
+            calls.retain(|op| {
+                at += 1;
+                match op {
+                    HostCall::RemoveChild { parent, child } => !all[at..].iter().any(|later| is_same(later, *parent, *child)),
+                    HostCall::SetVisual { view, visual } if !expected.contains(op) => {
+                        assert_eq!(Some(*visual), model.host.views[view].visual, "{change}: {view:?}");
+                        assert!(!faded.contains(view), "{change}: {view:?} gets two visuals");
+                        faded.push(*view);
+                        false
+                    }
+                    _ => true,
                 }
-                _ => true,
             });
             assert_eq!(faded.len(), usize::from(change == "opacity"), "{change}: the views with a new opacity");
             assert_eq!(calls, expected, "{change}");
