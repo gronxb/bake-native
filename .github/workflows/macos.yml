@@ -203,15 +203,6 @@ jobs:
           test "$(git rev-parse HEAD)" = f4c093da1d14d2d33b9548bf1d7e0f8cf6e25b99
           echo "RUN AT f4c093da1d14d2d33b9548bf1d7e0f8cf6e25b99"
           cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast
-      - name: 'Desktop host at the list scroll events: the whole crate'
-        if: ${{ !cancelled() }}
-        run: |
-          set -o pipefail
-          git fetch -q --depth 1 origin 2b1778c2872c2e4157da5195b9c24a50e1eeb97a
-          git checkout -q --force --detach 2b1778c2872c2e4157da5195b9c24a50e1eeb97a
-          test "$(git rev-parse HEAD)" = 2b1778c2872c2e4157da5195b9c24a50e1eeb97a
-          echo "RUN AT 2b1778c2872c2e4157da5195b9c24a50e1eeb97a"
-          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast
 
   apple-host:
     name: Apple Host & iOS Simulator (macOS)
