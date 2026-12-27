@@ -3,6 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
+use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::doc::KeyboardFrame;
 use bake_core::events::paint_children;
 use bake_core::node::Node;
@@ -163,6 +164,126 @@ fn a_box_as_high_as_the_window_follows_the_safe_area_and_not_the_keyboard() {
             doc.keyboard_frame(KeyboardFrame { height: keyboard, target: keyboard, phase, visible, ..Default::default() });
             doc.commit(WINDOW.0 as f32, WINDOW.1 as f32);
             assert_eq!(boxes(&doc), [([0., inset, 200., 120.], 0xffff_dd00)], "inset {inset}, keyboard {keyboard}");
+        }
+    }
+}
+
+/// The box of `#root` has the paint that a view with the same rule has, so the hosts draw both alike.
+#[test]
+fn a_box_is_painted_like_a_view_with_the_same_rule() {
+    unsafe {
+        for rule in [
+            "border-radius: 20px; background: #fd0",
+            "border-radius: 20px 0 5px 0 / 10px; background: linear-gradient(#f00 50%, #0f0 50%)",
+            "background: radial-gradient(#f00, #0f0)",
+            "background: url(a.png) no-repeat",
+            "box-shadow: 6px 8px 0 #888",
+            "box-shadow: 0 0 0 5px #888",
+            "outline: 3px solid #0aa; outline-offset: 2px",
+            "border: 2px dashed #00f; border-top-color: #f00",
+        ] {
+            let mut doc = page(&format!("body {{ margin: 10px }} #root {{ height: 80px; {rule} }}"), "width: 60px; height: 30px");
+            let view = doc.create_node(Tag::View);
+            doc.set_attr(view, "style", Some(&format!("height: 80px; {rule}")));
+            doc.insert_node(doc.root, view, null_mut());
+            doc.commit(WINDOW.0 as f32, WINDOW.1 as f32);
+            let own = (&(*doc.root).children)[0];
+            assert!((*own).is_generated() && !(*view).is_generated(), "{rule}");
+            let [mut a, b] = [own, view].map(|node| (*node).applied.visual.expect("a view that is painted"));
+            // Only touches tell them apart: they pass through the box of the page.
+            assert_eq!(a.border_curve ^ b.border_curve, 0x08, "{rule}");
+            a.border_curve = b.border_curve;
+            assert_eq!(a, b, "{rule}");
+            let image = |node: *mut Node| (*node).css_computed.as_deref().unwrap().bg.clone();
+            assert!(image(own) == image(view), "{rule}");
+        }
+    }
+}
+
+/// The box is the page's, not the app's: it scrolls with the page, and neither a finger nor a screen reader finds it.
+#[test]
+fn a_box_scrolls_with_the_page_and_nobody_else_sees_it() {
+    unsafe {
+        let mut doc = page("body { margin: 10px } #root { background: #fd0 }", "width: 60px; height: 30px / height: 400px");
+        let root = doc.root;
+        let first = (&(*root).children)[1];
+        let height = doc.content_height();
+        assert_eq!(boxes(&doc), [([10., 10., 180., 430.], 0xffff_dd00)]);
+        doc.set_scroll_offset(root, 0., 50.);
+        doc.commit(WINDOW.0 as f32, WINDOW.1 as f32);
+        assert_eq!((boxes(&doc)[0].0, doc.node_rect(first).y), ([10., -40., 180., 430.], -40.));
+        doc.set_scroll_offset(root, 0., 0.);
+        assert!(doc.hit_test(150., 20.).is_null(), "beside the first child");
+        assert_eq!(doc.hit_test(20., 20.), first);
+        assert_eq!(bake_core::ffi_node_inspect::bake_node_first_child(root), first);
+        let plain = page("body { margin: 10px }", "width: 60px; height: 30px / height: 400px");
+        assert_eq!(height, plain.content_height());
+        let nodes = |doc: &MockDoc| doc.layout_dump_json().matches("\"rect\"").count();
+        assert_eq!(nodes(&doc), nodes(&plain));
+        assert_eq!(doc.a11y_snapshot().unwrap().children.len(), 2);
+    }
+}
+
+/// `order` moves the children of a flex container, and never one of them below the page.
+#[test]
+fn a_child_with_a_negative_order_is_painted_over_the_box() {
+    unsafe {
+        let css = "#root { display: flex; flex-direction: column; background: #fd0 }";
+        let doc = page(css, "height: 30px; background: #00f / height: 20px; background: #f0f; order: -1");
+        let painted: Vec<_> = paint_children(doc.root, &doc.overlays).into_iter().map(|node| (*node).computed.background_color).collect();
+        assert_eq!(painted, [0xffff_dd00, 0xffff_00ff, 0xff00_00ff]);
+    }
+}
+
+/// JavaScript that takes every child away leaves the page itself as it is.
+#[test]
+fn a_page_without_children_keeps_its_boxes() {
+    unsafe {
+        let mut doc = page("body { margin: 0 } #root { height: 50px; background: #fd0 }", "height: 30px");
+        for _ in 0..2 {
+            let root = doc.root;
+            let nodes = doc.live_nodes;
+            doc.clear_children(root);
+            doc.commit(WINDOW.0 as f32, WINDOW.1 as f32);
+            assert_eq!(boxes(&doc), [([0., 0., 200., 50.], 0xffff_dd00)]);
+            assert!(doc.live_nodes <= nodes);
+            let node = doc.create_node(Tag::View);
+            doc.insert_node(root, node, null_mut());
+            doc.commit(WINDOW.0 as f32, WINDOW.1 as f32);
+            assert_eq!((boxes(&doc).len(), (*root).children.len()), (1, 2));
+        }
+    }
+}
+
+/// The first screen comes from a `.baked` file with its stylesheet. It has each box once.
+#[test]
+fn the_first_screen_has_the_boxes_once() {
+    unsafe {
+        let css = "html { border: 3px solid #333 } body { margin: 10px } #root { background: #fd0; padding: 5px }";
+        let source = page(css, "width: 60px; height: 30px");
+        let bytes = encode_baked_from_doc(&source, css, 0, 1, WINDOW.0 as f32, WINDOW.1 as f32);
+        let mut doc = mock_doc();
+        load_baked(&mut doc, &bytes, Some(1)).unwrap();
+        doc.commit(WINDOW.0 as f32, WINDOW.1 as f32);
+        assert_eq!(boxes(&doc), boxes(&source));
+        assert_eq!(((*doc.root).children.len(), (*source.root).children.len()), (3, 3));
+    }
+}
+
+/// The host paints the window and its bars in the colour of the page (#736). `#root` covers `body`, and a wrapper covers
+/// both.
+#[test]
+fn the_colour_of_the_page_is_that_of_the_box_on_top() {
+    unsafe {
+        let full = "html, body, #root { height: 100%; margin: 0 }";
+        for (css, kids, expected) in [
+            ("#root { background: #fd0 }", "height: 10px", 0xffff_dd00),
+            ("#root { background: #fd0 }", "height: 120px; flex-shrink: 0; background: #00f", 0xff00_00ff),
+            ("html { background: linear-gradient(#f00, #0f0) } body { background: #0a0 } #root { background: #fd0 }", "height: 10px", 0xffff_dd00),
+            ("html { background: linear-gradient(#f00, #0f0) } body { background: #0a0 }", "height: 10px", 0xff00_aa00),
+            ("#root { background: #fd0; height: 20px }", "height: 10px", 0xffff_ffff),
+        ] {
+            assert_eq!(page(&format!("{full} {css}"), kids).page_background_argb(), expected, "{css}, {kids}");
         }
     }
 }

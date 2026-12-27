@@ -298,6 +298,15 @@ impl Node {
         self.generated.is_some()
     }
 
+    /// Which box of the page this node paints: 0 is `html`, 1 `body`, 2 `#root`.
+    #[inline]
+    pub(crate) fn page_box(&self) -> Option<usize> {
+        match self.generated {
+            Some(GeneratedKind::Page(i)) => Some(i.into()),
+            _ => None,
+        }
+    }
+
     /// Whether selectors see this node among the children of its parent: an element, and no string.
     pub(crate) fn is_sibling(&self) -> bool {
         !self.is_generated() && !crate::doc::is_text_run(self)
@@ -549,4 +558,6 @@ pub enum GeneratedKind {
     Before,
     AnonymousText,
     After,
+    /// What `html` (0), `body` (1) or `#root` (2) paints. Its layout box is the one of the page.
+    Page(u8),
 }

@@ -132,14 +132,28 @@ impl TaffyLayout {
 
     fn page_box_offset(&self, page: &PageBoxes, from: PlacedFrom, before: usize) -> (f64, f64) {
         let Some(i) = self.page_box_of(page, from, before) else { return (0., 0.) };
-        let id = page.ids[i];
-        let from = match self.tree.style(id).map(|style| style.position) {
+        let (x, y) = self.around_page_box(page, i);
+        self.tree.layout(page.ids[i]).map_or((x, y), |l| (x + f64::from(l.location.x), y + f64::from(l.location.y)))
+    }
+
+    /// Where the box that the layout places box `i` of the page from starts.
+    fn around_page_box(&self, page: &PageBoxes, i: usize) -> (f64, f64) {
+        let from = match self.tree.style(page.ids[i]).map(|style| style.position) {
             Ok(Position::Absolute) => PlacedFrom::Absolute,
             Ok(Position::Fixed) => PlacedFrom::Fixed,
             _ => PlacedFrom::Flow,
         };
-        let (x, y) = self.page_box_offset(page, from, i);
-        self.tree.layout(id).map_or((x, y), |l| (x + f64::from(l.location.x), y + f64::from(l.location.y)))
+        self.page_box_offset(page, from, i)
+    }
+
+    /// The layout box of `html` (0), `body` (1) or `#root` (2).
+    pub(crate) fn page_box_id(&self, i: usize) -> Option<LayoutNodeId> {
+        self.page.as_ref().map(|page| page.ids[i])
+    }
+
+    /// As [`Self::page_offset`], for a box of the page itself.
+    pub(crate) fn page_box_origin(&self, i: usize) -> (f64, f64) {
+        self.page.as_ref().map_or((0., 0.), |page| self.around_page_box(page, i))
     }
 
     /// Where the boxes that the layout places from a box of the page start in the window, in device pixels. This

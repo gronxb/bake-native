@@ -99,7 +99,10 @@ impl DocCore {
         if levels == 0 {
             return None;
         }
-        for &child in &(*parent).children {
+        // A wrapper covers what the page paints itself, and `#root` covers `body`.
+        let parent = &*parent;
+        let (own, children) = parent.children.split_at(page_boxes(parent));
+        for &child in children.iter().chain(own.iter().rev()) {
             let applied = &(*child).applied;
             let (Some(frame), Some(visual), Some(kind)) = (applied.snapped_frame, applied.visual, applied.view_kind)
             else {
