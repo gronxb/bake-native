@@ -428,6 +428,25 @@ function useWebButton(host) {
   return createElement(own ? INNER_BUTTON : 'button', host);
 }
 
+// Web: what follows a press to its end. It drops a press whose button goes, and calls the `onPressOut` of that moment.
+// A native target does that itself, so there this costs no hook.
+const useWebPressEnd = native
+  ? () => {}
+  : (onPressOut) => {
+      const dropRef = useRef(null);
+      const pressOutRef = useRef(null);
+      useEffect(() => () => dropRef.current?.(), []);
+      useLayoutEffect(() => {
+        pressOutRef.current = onPressOut;
+      });
+      return (start, end) => {
+        dropRef.current = holdWebPress(start, (event) => {
+          end();
+          pressOutRef.current?.(event);
+        });
+      };
+    };
+
 function PressableDynamic(props) {
   const [pressed, setPressed] = useState(false);
   const longPressRef = useRef(null);
@@ -435,19 +454,8 @@ function PressableDynamic(props) {
     longPressRef.current?.();
     longPressRef.current = null;
   };
-  // Web: drops the press this button follows, and what to call at its end.
-  const dropRef = useRef(null);
-  const pressOutRef = useRef(null);
-  useEffect(
-    () => () => {
-      clearLongPress();
-      dropRef.current?.();
-    },
-    [],
-  );
-  useLayoutEffect(() => {
-    pressOutRef.current = props.onPressOut;
-  });
+  useEffect(() => clearLongPress, []);
+  const followPress = useWebPressEnd(props.onPressOut);
   const resolvedStyle = typeof props.style === 'function' ? props.style({ pressed }) : props.style;
   const resolvedChildren = typeof props.children === 'function' ? props.children({ pressed }) : props.children;
   const nextProps = { ...props, style: resolvedStyle, children: resolvedChildren };
@@ -481,10 +489,7 @@ function PressableDynamic(props) {
   } else {
     const hold = (e) => {
       begin(e);
-      dropRef.current = holdWebPress(e, (event) => {
-        end();
-        pressOutRef.current?.(event);
-      });
+      followPress(e, end);
     };
     if (!disabled) host.onPointerDown = compose(ownPress(hold), host.onPointerDown);
   }

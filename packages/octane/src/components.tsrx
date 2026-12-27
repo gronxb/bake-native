@@ -133,13 +133,19 @@ export function Pressable(props) @{
     end();
     props.onPressOut?.(e);
   };
+  // Web: only these need the end of a press. `onPressOut` by its name, as it may come and go while pressed.
+  const needsEnd =
+    'onPressOut' in props ||
+    typeof props.onLongPress === 'function' ||
+    typeof props.style === 'function' ||
+    typeof props.children === 'function';
   const handlers = WEB
     ? {
         ...host,
         onClick,
         onPointerDown: (e) => {
           const own = !isDisabled && beginsPress(e);
-          if (own) {
+          if (own && needsEnd) {
             begin(e);
             dropRef.current = holdWebPress(e, (event) => {
               end();

@@ -99,6 +99,28 @@ test('a lift that a handler stopped still ends it, before the click, or by itsel
   }
 });
 
+test('a lift that the window never hears ends with the mouse button or the click of that pointer', () => {
+  const sends = (win: EventTarget, type: string, more: object) =>
+    win.dispatchEvent(Object.assign(new Event(type), { clientX: 9, ...more }));
+  const start = (pointerType: string) => {
+    const { win, down, listeners } = setup();
+    const ends: any[] = [];
+    holdWebPress(down({ pointerType }), (event) => void ends.push(event));
+    return { win, ends, listeners };
+  };
+  const mouse = start('mouse');
+  sends(mouse.win, 'mouseup', { button: 2 });
+  assert.equal(mouse.ends.length, 0, 'another button');
+  sends(mouse.win, 'mouseup', { button: 0 });
+  assert.deepEqual([mouse.ends.length, mouse.ends[0].clientX, mouse.listeners()], [1, 9, 0]);
+  const finger = start('touch');
+  sends(finger.win, 'mouseup', { button: 0 });
+  sends(finger.win, 'click', { pointerId: -1 });
+  assert.equal(finger.ends.length, 0, 'a mouse and the keyboard are not this finger');
+  sends(finger.win, 'click', { pointerId: 1 });
+  assert.deepEqual([finger.ends.length, finger.listeners()], [1, 0]);
+});
+
 test('a lift that got lost blocks no later press', () => {
   const { down, win } = setup();
   let ends = 0;

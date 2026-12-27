@@ -15,7 +15,8 @@ const SCREEN = `p.gone ? <Text>Gone</Text> : <View><Pressable testID="button" di
     onPressIn={() => log('in')} onPressOut={(event) => { log('out'); if (p.throws) throw new Error('out'); p.seen?.(event); }}
     onPress={() => log('press')}>
     <Text>Press</Text>
-  </Pressable>{p.pull && <ScrollView refreshing={false} onRefresh={() => log('refresh')} style={{ position: 'absolute', top: 200, width: 200, height: 200 }}>
+  </Pressable>{p.plain && <Pressable style={{ width: 200, height: 80 }} onPressIn={() => log('in')} onPress={() => log('press')}><Text>Plain</Text></Pressable>}
+  {p.pull && <ScrollView refreshing={false} onRefresh={() => log('refresh')} style={{ position: 'absolute', top: 200, width: 200, height: 200 }}>
     <Pressable style={{ width: 200, height: 80, flexShrink: 0 }} onPressIn={() => log('in')} onPressOut={() => log('out')} onPress={() => log('press')}><Text>Row</Text></Pressable>
     <View style={{ height: 600 }}/>
   </ScrollView>}<View style={{ height: 3000 }}/></View>`;
@@ -200,6 +201,38 @@ for (const name of ['react', 'octane'] as const) {
       assert.notEqual(await listeners(), 0);
       await page.mouse.up();
       assert.equal(await heard('an end that throws'), 'in out press');
+      assert.equal(await listeners(), 0);
+    });
+
+    test('a button without onPressOut adds no listener for a press', async () => {
+      await show({ plain: true });
+      await page.mouse.move(100, 120);
+      await page.mouse.down();
+      assert.equal(await raw(), 'in');
+      assert.equal(await listeners(), 0);
+      await page.mouse.up();
+      assert.equal(await heard('plain'), 'in press');
+    });
+
+    test('the main mouse button ends the press while another one stays down', async () => {
+      await show();
+      await page.mouse.move(100, 40);
+      await page.mouse.down();
+      await page.mouse.down({ button: 'right' });
+      assert.equal(await raw(), 'in', 'the second button ends nothing');
+      await page.mouse.up();
+      const during = await raw();
+      await page.mouse.up({ button: 'right' });
+      assert.deepEqual([during, await heard('two mouse buttons')], ['in out press', 'in out press']);
+      assert.equal(await listeners(), 0);
+    });
+
+    test('a lift that an earlier listener of the window hides still ends the press', async () => {
+      await show();
+      await page.evaluate(() => addEventListener('pointerup', (event) => event.stopImmediatePropagation(), true));
+      await page.mouse.click(100, 40);
+      await page.touchscreen.tap(100, 40);
+      assert.equal(await heard('hidden lift'), 'in out press in out press');
       assert.equal(await listeners(), 0);
     });
 
