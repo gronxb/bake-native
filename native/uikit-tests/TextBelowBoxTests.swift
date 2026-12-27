@@ -14,7 +14,8 @@ final class TextBelowBoxTests: XCTestCase {
   /// The label of `text` in a box 120 px wide, in a root away from the window's corner. With `first`, the box
   /// shows that text before it gets `text`. With `then`, the box becomes 20 px high after `check`.
   private func withText(
-    _ text: String, first: String? = nil, css: String, check: (BakeText) throws -> Void,
+    _ text: String, first: String? = nil, css: String, font: String = "font-family: system-ui;",
+    check: (BakeText) throws -> Void,
     then: ((BakeText) throws -> Void)? = nil
   ) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -37,24 +38,27 @@ final class TextBelowBoxTests: XCTestCase {
       body { margin: 0 }
       .box {
         position: absolute; left: 60px; top: 20px; width: 120px; color: black;
-        font-size: 15px; line-height: \(line)px; \(css)
+        font-size: 15px; line-height: \(line)px; \(font) \(css)
       }
       .then { height: 20px }
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
     for value in [first, text].compactMap({ $0 }) {
       bake_native_node_set_text(node, value, value.utf8.count)
-      _ = bake_native_doc_commit(doc, 240, 220)
+      root.commitForTesting(width: 240, height: 220)
       root.layoutIfNeeded()
     }
     let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
     XCTAssertEqual(label.rawText, text)
     try check(label)
-    guard let then else { return }
-    bake_native_node_set_attr(node, "class", 5, "box then", 8)
-    _ = bake_native_doc_commit(doc, 240, 220)
-    root.layoutIfNeeded()
-    try then(label)
+    if let then {
+      bake_native_node_set_attr(node, "class", 5, "box then", 8)
+      root.commitForTesting(width: 240, height: 220)
+      root.layoutIfNeeded()
+      try then(label)
+    }
+    let word = try XCTUnwrap(root.wordWidthsForTesting(like: "box", width: 240, height: 220))
+    XCTAssertEqual(word.core, word.label, accuracy: word.pixel, "SETUP: the core and the label have one font, \(font) \(css)")
   }
 
   /// How many pixels have ink in each of the first 12 lines from the top of `label`'s box: what UIKit shows, also
@@ -85,9 +89,9 @@ final class TextBelowBoxTests: XCTestCase {
   }
 
   /// The ink of each line of `terms` in a box as high as its text.
-  private func wholeInk() throws -> [Int] {
+  private func wholeInk(font: String = "font-family: system-ui;") throws -> [Int] {
     var whole: [Int] = []
-    try withText(terms, css: "") { label in
+    try withText(terms, css: "", font: font) { label in
       whole = try ink(label)
       let lines = Int(label.bounds.height) / line
       XCTAssertGreaterThanOrEqual(lines, 4, "SETUP: more than one line below a box of one")
@@ -104,6 +108,16 @@ final class TextBelowBoxTests: XCTestCase {
         XCTAssertEqual(label.bounds.height, CGFloat(height))
         XCTAssertEqual(try ink(label), whole, "a box \(height) px high")
       }
+    }
+  }
+
+  /// An app without a `font-family`: the core and the label both take the initial font.
+  func testTheLinesBelowALowBoxAreDrawnInTheInitialFont() throws {
+    let whole = try wholeInk(font: "")
+    XCTAssertNotEqual(whole, try wholeInk(), "SETUP: another font")
+    try withText(terms, css: "height: 20px;", font: "") { label in
+      XCTAssertEqual(label.bounds.height, 20)
+      XCTAssertEqual(try ink(label), whole)
     }
   }
 
