@@ -57,9 +57,11 @@ function findings(
 
 const CAMERA = { camera: 'Scan a receipt.' };
 /** `provides.permissions` of a package for `target`, whose bundle needs none. */
-const packaged = (target: string, permissions: any): readonly string[] | undefined => {
+const packaged = (target: string, permissions: any): readonly string[] => {
   const pkg = { name: 'Shop', id: 'shop', version: '1.0.0', runtime: '*', nativeBuild: 1, requires: [], schema: {} };
-  return (packageManifest(pkg as any, { requires: {} } as any, { target, permissions }).provides as any).permissions;
+  return (
+    (packageManifest(pkg as any, { requires: {} } as any, { target, permissions }).provides as any).permissions ?? []
+  );
 };
 test.each([
   ['a picker', PICK, {}, 'warns'],
@@ -118,14 +120,14 @@ describe.each(BOTH)('an app for iOS and Android, built for %s', (target) => {
   });
 
   test.each(Object.entries(elsewhere))('%s: the package does not state it', (_, permissions) => {
-    assert.deepEqual(declaredPermissions(target, permissions), []);
-    assert.equal(packaged(target, permissions), undefined);
+    assert.ok(!declaredPermissions(target, permissions).includes('camera'));
+    assert.ok(!packaged(target, permissions).includes('camera'));
   });
 
   test('a permission of this target passes, and the package states it', () => {
     assert.deepEqual(run('native.ActivityResult.captureMedia();', here).errors, []);
     assert.deepEqual(show(here).errors, []);
-    assert.deepEqual(packaged(target, here), ['camera']);
+    assert.ok(packaged(target, here).includes('camera'));
   });
 
   test('an entry that the config adds by hand for this target counts', () => {
@@ -136,9 +138,26 @@ describe.each(BOTH)('an app for iOS and Android, built for %s', (target) => {
       },
     });
     assert.deepEqual(show(byHand).errors, []);
-    assert.deepEqual(packaged(target, byHand), ['camera']);
-    assert.equal(packaged(other[target], byHand), undefined);
+    assert.ok(packaged(target, byHand).includes('camera'));
+    assert.ok(!packaged(other[target], byHand).includes('camera'));
   });
+});
+
+// The app needs no text and no entry for them on iOS, so an installed app can always ask for them there.
+test('notifications need nothing on iOS, only `false` refuses them', () => {
+  const view = { label: 'the view Inbox', permissions: ['notifications'], file: 'src/App.tsx', line: 9 };
+  const errors = (target: string, config: any) =>
+    permissionFindings(target, { calls: [], specs: new Map(), views: [view], parts: [], config }).errors.length;
+  const allow = { permissions: { notifications: true } };
+  for (const config of [two({}), two({ android: allow }), two({ shared: allow.permissions })]) {
+    assert.equal(errors('ios', config), 0);
+    assert.deepEqual(packaged('ios', config), ['notifications']);
+  }
+  const refused = two({ shared: allow.permissions, ios: { permissions: { notifications: false } } });
+  assert.equal(errors('ios', refused), 1);
+  assert.deepEqual(packaged('ios', refused), []);
+  assert.equal(errors('android', two({})), 1);
+  assert.deepEqual(packaged('android', two({ ios: allow })), []);
 });
 
 test('on iOS `false` settles an unclear call, and nothing at all stops as for every installed module', () => {

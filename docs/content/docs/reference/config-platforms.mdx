@@ -146,10 +146,11 @@ From the next release, the build also checks every module and view you add, used
 | Not in the config | Stops | Warns |
 | A reason, or `false` if your app never uses that part | Passes | Passes |
 
-For a part that your code does not call, a permission without an iOS usage text, such as `notifications`, does not stop the iOS build.
+iOS wants no text for `notifications`, so they stop an iOS build only when your code calls them and the entry is `false`.
 
 Version 0.13.0 differs:
 
+- On iOS too, a call that needs `notifications` stops the build without an entry.
 - It does not check unused parts, or a view you add with `bake add`.
 - A computed name, also inside `StatusBar` or `Linking`, asks for the permissions of every installed module. `false` does not settle that.
 - A permission that you declare for one platform also counts for the other.

@@ -33,16 +33,17 @@ const list = (labels: readonly string[]) => labels.join(', ');
 
 /**
  * The permissions that the app has on `target`: declared for it, or added by hand with `infoPlist` or
- * `usesPermissions`. One that only another target declares is none of them.
+ * `usesPermissions`. One that only another target declares is none of them. One that iOS wants no text for is there
+ * unless the config refuses it.
  */
 export function declaredPermissions(target?: string, resolved?: ResolvedPermissions): string[] {
-  if (!resolved || (target !== 'ios' && target !== 'android')) return [];
-  const granted = new Set(resolved.androidUsesPermissions);
+  if (target !== 'ios' && target !== 'android') return [];
+  const granted = new Set(resolved?.androidUsesPermissions);
   return BAKE_PERMISSION_NAMES.filter((name) => {
-    if (resolved.refused?.[target]?.includes(name)) return false;
-    if (resolved.declaredOn[target].includes(name)) return true;
+    if (resolved?.refused?.[target]?.includes(name)) return false;
+    if (resolved?.declaredOn[target].includes(name)) return true;
     const { iosInfoPlistKey: key, androidPermissions } = BAKE_PERMISSIONS[name];
-    if (target === 'ios') return key !== undefined && Object.hasOwn(resolved.iosInfoPlist, key);
+    if (target === 'ios') return key === undefined || Object.hasOwn(resolved?.iosInfoPlist ?? {}, key);
     return androidPermissions.every((permission) => granted.has(permission));
   });
 }
