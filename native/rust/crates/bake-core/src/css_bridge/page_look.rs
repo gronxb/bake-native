@@ -40,24 +40,22 @@ fn holds_layers(css: &CssComputed, item: bool) -> bool {
 
 /// A box with the paint of `css` and nothing else of it. `below_all`: it lies behind every box of the page.
 fn look(css: &CssComputed, below_all: bool) -> CssComputed {
-    let mut look = CssComputed {
-        display: CssDisplay::Block,
-        z_index: below_all.then_some(i64::from(i32::MIN)),
-        border_width: css.border_width,
-        border_width_specified: css.border_width_specified,
-        border_color: css.border_color,
-        border_style: css.border_style.clone(),
-        border_radius: css.border_radius,
-        border_radius_vertical: css.border_radius_vertical,
-        background_color: css.background_color,
-        color: css.color,
-        color_scheme: css.color_scheme,
-        direction: css.direction,
-        font_size: css.font_size,
-        bg: css.bg.clone(),
-        device_scale: css.device_scale,
-        ..CssComputed::default()
-    };
+    let mut look = CssComputed::default();
+    look.display = CssDisplay::Block;
+    look.z_index = below_all.then_some(i64::from(i32::MIN));
+    look.border_width = css.border_width;
+    look.border_width_specified = css.border_width_specified;
+    look.border_color = css.border_color;
+    look.border_style = css.border_style.clone();
+    look.border_radius = css.border_radius;
+    look.border_radius_vertical = css.border_radius_vertical;
+    look.background_color = css.background_color;
+    look.color = css.color;
+    look.color_scheme = css.color_scheme;
+    look.direction = css.direction;
+    look.font_size = css.font_size;
+    look.bg = css.bg.clone();
+    look.device_scale = css.device_scale;
     rare_set!(look.bg, mask, Default::default());
     rare_set!(look.fx, box_shadow, css.fx.box_shadow.clone());
     rare_set!(look.fx, outline_style, css.fx.outline_style);
