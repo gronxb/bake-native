@@ -465,7 +465,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetGl
         let Ok(val) = jobject_to_jsi_value(&mut env, &value_obj, 0) else {
             return;
         };
-        if let Some(rt) = inst.live() {
+        if let Some(rt) = inst.runtime.as_ref() {
             rt.set_global(&name, &val);
             return;
         }
