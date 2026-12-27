@@ -43,6 +43,23 @@ Import `greeting` from `./greeting` and render it in your heading. [Run the app]
 
 Check [which snapshots were emitted](/docs/reference/manifest#locales-and-frames).
 
+### Extra `Intl` APIs (`intl`) [#intl]
+
+From the next release, `intl` names the `Intl` APIs that the native binary gets besides the four built-in ones, with the data of all `locales`. The FormatJS packages they come from are not published yet, so a build with `intl` stops today.
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  locales: ['en', 'ko'],
+  intl: ['PluralRules', 'ListFormat'], // [!code ++]
+});
+```
+
+The names are `supportedValuesOf`, `Locale`, `PluralRules`, `ListFormat`, `DisplayNames`, `Segmenter`, `RelativeTimeFormat` and `DurationFormat`. `intl` needs `locales`.
+
+The binary holds what you name, also when no code calls it yet. An over-the-air update can use these APIs, but cannot bring new ones. The web build ignores `intl`. [See when to add one](/docs/guides/web-apis#intl-list).
+
 ## Launch screens [#screens]
 
 Export a component from each file shown below. Keep the files inside the app and use paths relative to `bake.config.ts`.

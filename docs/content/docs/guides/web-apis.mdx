@@ -106,7 +106,7 @@ export function describeOrder(day: Date, total: number) {
 
 On iOS and macOS, compact notation is written in English in every language. There, `new Intl.NumberFormat('ko-KR', { notation: 'compact' }).format(12345678)` returns `12M`, not `1235만`.
 
-`DateTimeFormat`, `NumberFormat`, `Collator` and `getCanonicalLocales` are built in on native targets. Eight others stop a native build. On the web, the browser provides them:
+`DateTimeFormat`, `NumberFormat`, `Collator` and `getCanonicalLocales` are built in on native targets. Eight others stop a native build, unless you [name them](#intl-list). On the web, the browser provides them:
 
 | `Intl` API | Use instead |
 |---|---|
@@ -123,9 +123,20 @@ On iOS and macOS, compact notation is written in English in every language. Ther
 `Intl.PluralRules` is not supported on android: Hermes has no Intl.PluralRules on any native target …
 ```
 
-[`locales`](/docs/reference/config-startup#locales) is meant to add these APIs from FormatJS packages, which are not published yet. The error may tell you to add `locales`, to remove it, or to install the Android NDK. None of that makes these APIs work today.
+### Add an API to the native app [#intl-list]
 
-Use the table or a fallback. If your app has `locales`, keep it: it is also the list of your app's languages.
+From the next release, [`intl`](/docs/reference/config-startup#intl) names the APIs that the binary gets. They need FormatJS packages that are not published yet: use the table or a fallback until then.
+
+```ts title="bake.config.ts"
+import { defineConfig } from 'bake-native';
+
+export default defineConfig({
+  locales: ['en', 'ko'],
+  intl: ['PluralRules'], // [!code ++]
+});
+```
+
+The list is yours to write, because an over-the-air update cannot bring a native part. A build that finds an API missing from it stops and shows the line to add.
 
 ### Keep a fallback for a missing API
 
@@ -136,15 +147,17 @@ export function plural(count: number) {
 }
 ```
 
-A `typeof` check leaves the API out of the app, and the build goes on. A `try` and `catch` does not: the build cannot know that the `catch` block has a fallback.
+With a `typeof` check, the build goes on without the API. With `try` and `catch`, it stops.
+
+The code stays on its fallback until you name the API in `intl` and ship a new binary. Do not ask with `'PluralRules' in Intl`: it can be `true` for an API that the binary lacks.
 
 <Accordions type="single">
 <Accordion title="Android feature packages with these APIs">
 
-Once the FormatJS packages are available, [`bake package android`](/docs/guides/binary-distribution) puts the APIs your code uses into the AAR. The host app builds nothing. A standalone Android app cannot include them yet.
+With `intl`, [`bake package android`](/docs/guides/binary-distribution) puts the APIs into the AAR. The host app builds nothing. A standalone Android app cannot include them yet.
 
-- The build then needs a compiler: `sdkmanager "ndk;28.2.13676358"`. Do not install it for this yet. Code without these APIs never needs it.
-- Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). An x86_64 emulator has none, and the first use throws there.
+- The build then needs a compiler: `sdkmanager "ndk;28.2.13676358"`.
+- Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). An x86_64 emulator has none, and the APIs are `undefined` there.
 - Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` has `bakenative.package`. `bake release check` refuses an update that does not fit.
 
 </Accordion>

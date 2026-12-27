@@ -97,7 +97,7 @@ function readPackageManifest(path: string, packageId?: string): Record<string, a
 /**
  * bake release check <bundle dir> --against <package>: the CI gate before an OTA release. The
  * bundle's `requires` against the package's `provides` (its native modules and the runtime it
- * was packaged with), by the rules the device applies (compat.ts, bake-runtime compat.rs). Given
+ * was packaged with; the rules are in bundle-compat.ts of the compiler). Given
  * the bundle directory, also that its files are one build's (bundle-files.ts): app.hbc, app.baked
  * and app.css as manifest.json lists them, and app.baked baked from this app.hbc.
  */

@@ -1,8 +1,8 @@
-// Bundle compatibility (OTA): the build and CI side of native/rust/crates/bake-runtime/src/compat.rs.
+// Bundle compatibility (OTA): what a bundle requires, what a package provides, and whether they fit.
 // Pure functions, no build tools: used by `bake build` (the manifest's `requires` and the build
 // check of the native module API the JS uses), `bake package` (the package's `provides`) and
-// `bake release check <bundle> --against <package>` (CI). The device runs the same rules in the
-// Rust core (`bake_bundle_check`); tests/compat/cases.json pins both to the same answers.
+// `bake release check <bundle> --against <package>` (CI). The phone does not compare them.
+// tests/compat/cases.json holds the answers.
 
 import { readCoreJson } from './package-root.ts';
 
@@ -249,7 +249,7 @@ export function bundleRequires({
   };
 }
 
-// ---------------------------------------------------------------- the check (compat.rs)
+// ---------------------------------------------------------------- the check
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);

@@ -176,7 +176,7 @@ export function resolveAppPackageConfig(
 }
 
 /**
- * The package half of the provides (what `bake_bundle_check` takes on device): the package id,
+ * The package half of the provides (what `bake release check` compares): the package id,
  * its native build number and the signature of every member of its own native modules.
  */
 export function packageProvides(pkg: PackageConfig) {
@@ -184,7 +184,7 @@ export function packageProvides(pkg: PackageConfig) {
   return { package: pkg.id, nativeBuild: pkg.nativeBuild, native: memberSignatures(pkg.schema, owned) };
 }
 
-/** BakeNativePackage.json: what a package provides (the device and `bake release check` read it). */
+/** BakeNativePackage.json: what a package provides (`bake release check` reads it). */
 export function packageManifest(
   pkg: PackageConfig,
   bundleManifest: BundleABI,

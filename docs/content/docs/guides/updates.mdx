@@ -29,7 +29,7 @@ npx bake build --target android
 npx bake release check dist/android --against shipped/checkout.aar
 ```
 
-If the feature includes [`Intl` APIs from `locales`](/docs/guides/web-apis#intl) (not available yet), build the update with the package command instead.
+If the feature names [`Intl` APIs](/docs/guides/web-apis#intl-list) (not available yet), build the update with the package command instead.
 It adds the name of the feature's `Intl` library to the bundle. Use the name of the shipped package, and publish `dist/android`.
 
 ```npm
@@ -56,6 +56,8 @@ Packaged desktop apps embed `BakeNativePackage.json` inside `Contents/Resources/
 The check compares native requirements with the package's capabilities.
 Passing the whole bundle directory also checks file hashes and snapshot pairing.
 A nonzero exit code means you should stop and resolve the reported mismatch.
+
+Check every update before you publish it. The phone does not compare it with the app.
 
 Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
 

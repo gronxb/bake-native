@@ -75,7 +75,7 @@ The native package must supply the capabilities used by this bundle. Adding unre
 | `permissions` | Required [permissions](/docs/reference/config#permissions) | Native package |
 | `runtimeCalls` | Members called on modules without a spec | App host |
 | `modules` | Modules linked by the host ([System modules](/docs/modules/system)) | Package `provides.modules` |
-| `globals` | Runtime features such as `lazy-chunks`, `resumable-qrl` or [`worker`](/docs/guides/web-workers#rules) | Runtime |
+| `globals` | Runtime features such as `lazy-chunks`, `resumable-qrl`, [`worker`](/docs/guides/web-workers#rules) or `intl-apis` | Runtime |
 
 BakeNative omits optional modules that don’t support the build target. If none remain, the manifest omits `optionalNativeModules` entirely.
 
@@ -89,6 +89,20 @@ Read `frame` for the default snapshot. Do not assume that each language has a se
 
 When a manifest includes a `frames` map, each entry identifies a snapshot by locale.
 Only load a file listed in `files` with a matching bytecode identity.
+
+## `Intl` APIs [#intl]
+
+From the next release, a bundle of an app with [`intl`](/docs/reference/config-startup#intl) has an `intl` object:
+
+| Field | Meaning |
+| --- | --- |
+| `version` | FormatJS version of the APIs |
+| `locales` | Languages that the binary has data for |
+| `apis` | APIs that `intl` names. The binary is built with them. |
+| `uses` | APIs that the code calls. An update runs only in a binary that has them. |
+| `library` | File name of the `Intl` library in an Android feature package |
+
+`BakeNativePackage.json` always lists the APIs of the package under `provides.intl`, also when there are none.
 
 ## Launch screens [#defaultscreen-defaultgroup-groups-notfound-and-screens]
 
