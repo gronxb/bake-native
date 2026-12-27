@@ -54,6 +54,7 @@ internal class BakeListReports(private val metrics: BakeListMetrics, private val
     fun unbound(slotIndex: Int) = slot(slotIndex, -1, 0f, 0f)
 
     fun contentSize() {
+        if (metrics.inCommit) return
         onContentSize?.invoke(contentWidthDp + bordersAcross, contentHeightDp + bordersDown)
     }
 

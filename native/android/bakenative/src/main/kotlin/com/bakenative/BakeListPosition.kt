@@ -14,9 +14,9 @@ internal class BakeListPosition(
 ) {
     /**
      * The offset now. Without a layout it is the one that the list is about to have. The rows on the screen do not say it
-     * while the box or the padding is new and they are still at their old places.
+     * while a commit comes in and they are still at their old places.
      */
-    fun offsetDp(): Float = if (metrics.waitsForRows) metrics.currentScrollOffsetDp else laidOutOr(metrics.currentScrollOffsetDp)
+    fun offsetDp(): Float = if (metrics.inCommit) metrics.currentScrollOffsetDp else laidOutOr(metrics.currentScrollOffsetDp)
 
     fun laidOutOr(other: Float): Float = laidOutDp().orIfNaN(other)
 

@@ -57,9 +57,12 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     private var startPadDp = 0f
     private var endPadDp = 0f
 
-    /** The box or the padding is new, and the rows of the same commit still come. Only then the end of the content is known. */
-    var waitsForRows = false
+    /** The parts of a commit come in: box, padding, heights, flags and rows. Only after the last one the end of the content is known. */
+    var inCommit = false
         private set
+
+    /** Rows of this commit put the list at its end. */
+    private var goesToEnd = false
 
     var flags: Int = 0
         private set
@@ -117,6 +120,27 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     val inverted: Boolean
         get() = (flags and LIST_FLAG_INVERTED) != 0
 
+    /**
+     * The parts of one commit follow, and the list is at [offsetDp]. Until [closeCommit] an offset can lie past the end, and
+     * nothing goes to the end: any limit between two parts would be one of a content that never is.
+     */
+    fun openCommit(offsetDp: Float) {
+        inCommit = true
+        goesToEnd = false
+        currentScrollOffsetDp = offsetDp
+    }
+
+    /** All parts are in: the offset is limited, or goes to the end, once. */
+    fun closeCommit() {
+        inCommit = false
+        if (consumeInitialBottomScroll() != null) return
+        val follows = itemCount > 0 && (goesToEnd || (stickyToBottom && isPinnedToBottom))
+        currentScrollOffsetDp = if (follows) maxScrollDp() else limited(currentScrollOffsetDp)
+    }
+
+    private fun limited(offsetDp: Float): Float =
+        if (inCommit) max(0f, offsetDp) else offsetDp.coerceIn(0f, maxScrollDp())
+
     fun setFlags(nextFlags: Int) {
         val wasSticky = stickyToBottom
         val wasInverted = inverted
@@ -142,7 +166,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
      * offset when an initial bottom-pin occurred, or `null` otherwise.
      */
     fun consumeInitialBottomScroll(): Float? {
-        if ((stickyToBottom || inverted) && !initializedSticky && viewportExtentDp > 0f && itemCount > 0) {
+        if (!inCommit && (stickyToBottom || inverted) && !initializedSticky && viewportExtentDp > 0f && itemCount > 0) {
             val target = maxScrollDp()
             currentScrollOffsetDp = target
             if (stickyToBottom) {
@@ -164,8 +188,6 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         val oldExtent = defaultItemExtentDp
         val oldCount = itemCount
         val oldContent = contentExtentDp()
-        val hasNewPort = waitsForRows
-        waitsForRows = false
         itemCount = safeCount
         defaultItemExtentDp = safeExtent
 
@@ -195,37 +217,30 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         if (oldExtent != safeExtent) rebuildBit()
 
         val newContent = contentExtentDp()
-        val maxS = maxScrollDp()
         if (consumeInitialBottomScroll() != null) {
             return
         }
-        if (stickyToBottom && isPinnedToBottom && (safeCount > oldCount || hasNewPort)) {
-            currentScrollOffsetDp = maxS
+        if (stickyToBottom && isPinnedToBottom && safeCount > oldCount) {
+            currentScrollOffsetDp = maxScrollDp()
         } else if (inverted && !isPinnedToBottom && safeCount != oldCount && viewportExtentDp > 0f) {
             // Older rows came or went above the screen: an inverted list counts from its end.
             val added = newContent - oldContent
-            currentScrollOffsetDp = (currentScrollOffsetDp + added).coerceIn(0f, maxS)
-        } else if (currentScrollOffsetDp > maxS) {
-            currentScrollOffsetDp = maxS
+            currentScrollOffsetDp = limited(currentScrollOffsetDp + added)
+        } else {
+            currentScrollOffsetDp = limited(currentScrollOffsetDp)
         }
     }
 
     /**
-     * The box and the padding of one commit limit the offset once, together: the offset stays when they change, so the
-     * rows move (CSSOM View), and the end of the content limits it. A list that follows its end goes with it when the
-     * padding changes. With [rowsFollow] the rows of the same commit limit it, once. Returns what [setViewportExtent] does.
+     * The offset stays when the box or the padding changes, so the rows move (CSSOM View), and the end of the content
+     * limits it. A list that follows its end goes with it when the padding changes. Returns what [setViewportExtent] does.
      */
-    fun setScrollport(viewportDp: Float, startPadDp: Float, endPadDp: Float, rowsFollow: Boolean = false): Boolean {
+    fun setScrollport(viewportDp: Float, startPadDp: Float, endPadDp: Float): Boolean {
         val padded = this.startPadDp != startPadDp || this.endPadDp != endPadDp
         this.startPadDp = startPadDp
         this.endPadDp = endPadDp
-        if ((rowsFollow || waitsForRows) && (initializedSticky || !(stickyToBottom || inverted))) {
-            waitsForRows = true
-            viewportExtentDp = if (viewportDp.isFinite() && viewportDp > 0f) viewportDp else 0f
-            return false
-        }
         if (setViewportExtent(viewportDp)) return true
-        if (padded && stickyToBottom && isPinnedToBottom && viewportExtentDp > 0f && itemCount > 0) {
+        if (padded && !inCommit && stickyToBottom && isPinnedToBottom && viewportExtentDp > 0f && itemCount > 0) {
             currentScrollOffsetDp = maxScrollDp()
         }
         return false
@@ -240,10 +255,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         if (consumeInitialBottomScroll() != null) {
             return true
         }
-        val maxS = maxScrollDp()
-        if (currentScrollOffsetDp > maxS) {
-            currentScrollOffsetDp = maxS
-        }
+        currentScrollOffsetDp = limited(currentScrollOffsetDp)
         return false
     }
 
@@ -454,7 +466,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
             holdsTop = rows.keepsRow && !rows.changeBetween(upper, rows.oldRow)
         }
         itemCount = count
-        waitsForRows = false
+        goesToEnd = inCommit && (goesToEnd || (rows.atStart && (inverted || stickyToBottom)))
         emptyRowsChanged = emptyRowsChanged || shownRows != null
         shownRows = null
         if (measured.isNotEmpty()) {
@@ -468,7 +480,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
             rows.keepsRow -> rowTopDp(rows.newRow) - distance
             else -> currentScrollOffsetDp
         }
-        currentScrollOffsetDp = target.coerceIn(0f, end)
+        currentScrollOffsetDp = limited(target)
         return currentScrollOffsetDp
     }
 
@@ -556,12 +568,11 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         val pushes = pushesContent(dataRow, oldRowTop, oldRowTop + hOld, currentScrollDp)
         setMeasuredExtentInternal(dataRow, measuredExtentDp, hOld)
         if (hOld == 0f) measureRunAgain(dataRow)
-        val newMaxScroll = maxScrollDp()
         val delta = measuredExtentDp - hOld
         val targetOffset = when {
-            stickyToBottom && isPinnedToBottom -> newMaxScroll
-            pushes -> (currentScrollDp + delta).coerceIn(0f, newMaxScroll)
-            else -> currentScrollDp.coerceIn(0f, newMaxScroll)
+            !inCommit && stickyToBottom && isPinnedToBottom -> maxScrollDp()
+            pushes -> limited(currentScrollDp + delta)
+            else -> limited(currentScrollDp)
         }
         currentScrollOffsetDp = targetOffset
         return RowMeasureUpdate(

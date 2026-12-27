@@ -30,6 +30,10 @@ internal class BakeListUpdates {
     var laidOut = false
     var synced = false
 
+    /** The heights of the slots are read with the other parts, and not before them. */
+    var measures = false
+    val hasOtherParts: Boolean get() = hasFrame || hasEdges || hasFlags || hasConfig
+
     fun frame(l: Int, t: Int, r: Int, b: Int) {
         hasFrame = true
         left = l
@@ -87,6 +91,7 @@ internal class BakeListUpdates {
         indexSeq = 0
         laidOut = false
         synced = false
+        measures = false
     }
 }
 

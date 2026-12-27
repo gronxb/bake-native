@@ -47,11 +47,21 @@ internal class BakeListGlide(private val metrics: BakeListMetrics, private val l
         goal = LIST_GOAL_NONE
     }
 
-    /** Rows came or went, maybe between here and the row. An animation goes on by an animation, a jump by a jump. */
+    /** Rows came or went, maybe between here and the row. */
     fun apply(rows: BakeListRows) {
+        take(rows)
+        goOn()
+    }
+
+    /** The goal is another row now. */
+    fun take(rows: BakeListRows) {
         if (!hasGoal) return
         val staysAtStart = rows.atStart && !list.moves && metrics.viewportExtentDp > 0f
         goal = BakeListGoalRule.core.afterRows(goal, rows.edits, metrics.itemCount, staysAtStart)
+    }
+
+    /** An animation goes on by an animation, a jump by a jump. */
+    fun goOn() {
         if (!hasGoal) return
         val target = goalDp()
         metrics.goesOnTo(target)
