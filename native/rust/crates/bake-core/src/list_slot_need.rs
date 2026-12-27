@@ -56,6 +56,11 @@ pub struct SlotNeed {
 }
 
 impl SlotNeed {
+    /// For a host that keeps the number of slots of the last ask itself.
+    pub fn after(asked: usize) -> Self {
+        Self { asked, ..Self::default() }
+    }
+
     /// The binds that ask for the slots which rows lack, or none.
     ///
     /// `laid_out` is in the order of the layout. `closed` has a row of each closed run near the screen that has no slot,
@@ -134,7 +139,7 @@ mod tests {
             let number = |name: &str| case[name].as_u64().unwrap() as usize;
             let laid_out = numbers(&case["laidOut"]);
             let laid_out = laid_out.chunks_exact(2).map(|row| LaidOutRow::from_facts(row[0], row[1]));
-            let mut need = SlotNeed { asked: number("asked"), ..SlotNeed::default() };
+            let mut need = SlotNeed::after(number("asked"));
             let asks = need.ask(laid_out, numbers(&case["closed"]), number("short"), number("slots"), || true);
             let asks: Vec<u32> = asks.iter().flat_map(|&(slot, row)| [slot, row]).collect();
             assert_eq!(asks, numbers(&case["asks"]), "{}", case["name"]);
