@@ -27,8 +27,10 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
   #endif
   var lastEllipsis: Bool = false
   var contentInsets = UIEdgeInsets.zero
-  /// The core's word that lines may be below the box, where they show. Only then the label counts its lines.
+  /// The core's word that lines may be below the box, where they show.
   var runsOutBelow = false
+  /// Nil until the room below the text needs the number of its lines.
+  var countedLines: BakeCountedLines?
   private var isDrawingText: Bool = false
   private var hasAppliedLineHeight: Bool = false
   var gradientLayer: CAGradientLayer?

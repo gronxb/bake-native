@@ -171,18 +171,25 @@ extension BakeText {
     return room(contentHeight: runsOutBelow ? counted : min(counted, box))
   }
 
-  /// How many lines `drawCoreText` draws, but no more than a view can show.
+  /// How many lines `drawCoreText` draws, but no more than a view can show. The room is calculated before the text is
+  /// drawn, so the label has no lines yet and breaks the text for it. It keeps the number for the next calculation.
   private func countLines(meta: bake_text_meta, font: UIFont, width: CGFloat, lineHeight: Double, scale: Double) -> Int {
-    BakeTextLines.shared.countedTexts &+= 1
     let shown = Int((Double(BakeTextOverflowPadding.highestView) / scale / lineHeight).rounded(.up))
     let most = lastMaxLines > 0 ? min(shown, Int(lastMaxLines)) : shown
     let attrs = baseAttributes(meta: meta, font: font)
-    let isCustom = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: font, baseAttrs: attrs).isCustom
+    let built = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: font, baseAttrs: attrs)
+    let text = BakeCountedLines.Text(
+      value: NSAttributedString(attributedString: built.attr), letterSpacing: meta.letter_spacing,
+      width: width, scale: scale, most: most
+    )
+    if let countedLines, countedLines.text == text { return countedLines.count }
+    BakeTextLines.shared.countedTexts &+= 1
     var lines = 0
-    eachLine(meta: meta, font: font, baseAttrs: attrs, isCustom: isCustom, width: width, scale: scale) { _ in
+    eachLine(meta: meta, font: font, baseAttrs: attrs, isCustom: built.isCustom, width: width, scale: scale) { _ in
       lines += 1
       return lines < most
     }
+    countedLines = BakeCountedLines(text: text, count: lines)
     return lines
   }
 

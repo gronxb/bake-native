@@ -1,6 +1,21 @@
 import CoreText
 import Foundation
 
+/// The number of lines of a text, with everything that it depends on.
+struct BakeCountedLines {
+  struct Text: Equatable {
+    let value: NSAttributedString
+    let letterSpacing: Float
+    let width: CGFloat
+    let scale: Double
+    /// Where the count ends.
+    let most: Int
+  }
+
+  let text: Text
+  let count: Int
+}
+
 /// Reuse only the immutable paragraph. Each box still fits, clamps and aligns it at its own size.
 @MainActor
 final class BakeTextLines {
