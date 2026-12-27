@@ -23,6 +23,9 @@ struct BakeListEmptyRuns {
 
   /// A run near the screen has no slot.
   fileprivate(set) var isShort = false
+  /// One row of each run near the screen while `isShort`, and how many of these runs get no slot.
+  fileprivate(set) var shortRows: [Int] = []
+  fileprivate(set) var short = 0
   /// The answer of the core, and room to sort it.
   fileprivate var chosen: [UInt32] = []
   fileprivate var speakers: [Int] = []
@@ -255,18 +258,12 @@ enum BakeListCellIndex {
 /// What JavaScript hears of the empty rows, each thing once: the `listNews…` to bind `listAsksForItems` to.
 struct BakeListEmptyNews {
   private var asks = false
-  private var toldShort = false
 
-  mutating func next(_ list: BakeListMetrics) -> [Int] {
-    var news: [Int] = []
+  mutating func next(_ list: BakeListMetrics) -> Int? {
     let asksNow = list.emptyRows > (asks ? 0 : list.emptyRowsWithCell)
-    if asksNow != asks { news.append(asksNow ? BakeEventFlagDecoder.listNewsAsk : BakeEventFlagDecoder.listNewsStop) }
+    if asksNow == asks { return nil }
     asks = asksNow
-    if list.emptyRuns.isShort && !toldShort {
-      toldShort = true
-      news.append(BakeEventFlagDecoder.listNewsNoSlot)
-    }
-    return news
+    return asksNow ? BakeEventFlagDecoder.listNewsAsk : BakeEventFlagDecoder.listNewsStop
   }
 }
 
@@ -332,6 +329,8 @@ extension BakeListMetrics {
 
     empty.speakers.removeAll(keepingCapacity: true)
     empty.extra.removeAll(keepingCapacity: true)
+    empty.shortRows.removeAll(keepingCapacity: true)
+    let near = Float(offset - viewportExtent)...Float(offset + 2 * viewportExtent)
     var place = 0
     for run in empty.tops.indices {
       let from = place
@@ -340,8 +339,10 @@ extension BakeListMetrics {
       let nearest = empty.nearest(to: Int(empty.runs[2 * run]), in: self, offset: offset)
       let speaker = empty.chosen[place - 1] == nearest ? place - 1 : from
       empty.speakers.append(Int(empty.chosen[speaker]))
+      if empty.isShort && near.contains(empty.tops[run]) { empty.shortRows.append(Int(empty.chosen[speaker])) }
       for other in from..<place where other != speaker { empty.extra.append(Int(empty.chosen[other])) }
     }
+    empty.short = max(0, empty.shortRows.count - limit)
     // The core counts a run at the edge as in view. The next step of a scroll would take these cells away again.
     if !needs(empty.extra, empty, offset) { empty.extra.removeAll(keepingCapacity: true) }
     if empty.speakers == shownEmptyRows && empty.extra == extraEmptyRows { return false }
@@ -359,8 +360,8 @@ final class BakeListEmptyCells {
 
   /// Before JavaScript runs nobody listens, and the news wait.
   func tell(_ list: BakeListMetrics, _ bind: (@MainActor (Int, Int) -> Void)?) {
-    guard let bind else { return }
-    for news in told.next(list) { bind(BakeEventFlagDecoder.listAsksForItems, news) }
+    guard let bind, let news = told.next(list) else { return }
+    bind(BakeEventFlagDecoder.listAsksForItems, news)
   }
 
   /// The height of an empty row is certain when JavaScript had its turn, and then other rows get the cells. No

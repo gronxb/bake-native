@@ -74,9 +74,17 @@ extension Dictionary where Key == ObjectIdentifier, Value == BakeListSlotCell {
   }
 
   /// The cell whose slot `row` takes over: one that is off the screen, or else one of an empty row when `row` has a
-  /// height. That is the slot order of `bake-core/src/list_empty_rows.rs`.
-  func toTakeOver(for row: Int, in list: BakeListMetrics, visible: Set<ObjectIdentifier>) -> BakeListSlotCell? {
-    if let hidden = values.first(where: { !visible.contains(ObjectIdentifier($0)) }) { return hidden }
+  /// height. That is the slot order of `bake-core/src/list_empty_rows.rs`. A cell that UIKit has just made is not in
+  /// `visible` yet, so the place of its row in `bounds` counts too. After a reload `row` itself can have an old cell.
+  func toTakeOver(
+    for row: Int, in list: BakeListMetrics, visible: Set<ObjectIdentifier>, _ bounds: CGRect
+  ) -> BakeListSlotCell? {
+    let hidden = values.filter { !visible.contains(ObjectIdentifier($0)) }
+    func isInView(_ row: Int) -> Bool {
+      row >= 0 && row < list.itemCount && list.hasCell(at: row) && list.cellFrame(at: row).intersects(bounds)
+    }
+    let old = hidden.first { $0.boundRow == row } ?? hidden.first { !isInView($0.boundRow) }
+    if let old { return old }
     return list.isEmpty(row) ? nil : emptiest(in: list)
   }
 }
