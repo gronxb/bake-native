@@ -85,9 +85,9 @@ class FallbackFontSynthesisTest {
 
     @Test
     fun anUprightFallbackFileIsSlantedOnlyWhenTheStyleAllowsIt() {
-        val fallbacks = listOf(listOf(BakeFontFile.InFolder(hebrew.path)))
+        val lastFont = listOf(BakeFontFile.InFolder(hebrew.path))
         fun drawn(plain: UnsynthesizedStyle?, italic: Boolean): List<Int> {
-            val drawnAs = Fonts29.drawnAs(BakeFontFile.InFolder(regular.path).bytes(), fallbacks, plain)
+            val drawnAs = Fonts29.drawnAs(BakeFontFile.InFolder(regular.path).bytes(), lastFont, plain)
             return pixels(HEBREW, drawnAs(400, italic))
         }
         val file = drawn(null, false)

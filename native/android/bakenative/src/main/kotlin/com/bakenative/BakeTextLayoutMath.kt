@@ -87,19 +87,6 @@ internal object BakeTextLayoutMath {
         return (wb shl 32) or hb
     }
 
-    fun firstPrivateUseCodePoint(text: String): Int {
-        var i = 0
-        val n = text.length
-        while (i < n) {
-            val cp = Character.codePointAt(text, i)
-            if ((cp in 0xE000..0xF8FF) || (cp in 0xF0000..0xFFFFD) || (cp in 0x100000..0x10FFFD)) {
-                return cp
-            }
-            i += Character.charCount(cp)
-        }
-        return -1
-    }
-
     /** Names a style in the typeface cache. */
     fun typefaceKey(weight: Int, italic: Boolean, fontSynthesis: Int): Int =
         (weight.coerceIn(100, 900) shl 3) or (if (italic) 4 else 0) or (fontSynthesis and 3)

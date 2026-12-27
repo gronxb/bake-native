@@ -142,7 +142,7 @@ internal object BakeFontRegistry {
     private var chainGeneration = -1L
     /** Stays when another bundle opens, see [BakeFontFileCache]. */
     private val typefaces = BakeFontFileCache<Typeface>()
-    private var fallbackGeneration = 0
+    private var defaultGeneration = 0
 
     /** The fonts of one style, or null when it is drawn in the app's default font. */
     private class StyleFonts(
@@ -160,18 +160,18 @@ internal object BakeFontRegistry {
     fun replaceManifestFontFaces(rules: List<BakeFontFaceRule>) {
         manifestRules.clear()
         manifestRules.addAll(rules)
-        dropTypefacesWithOldFallbacks()
+        dropTypefacesWithAnOldDefaultFont()
         typefaces.checkAll(rules.mapNotNull { it.file })
         BakeFontBytes.dropMissingFiles()
         BakeFontCoverages.dropMissingFiles()
         BakeTextLines.fontsChanged()
     }
 
-    /** A typeface holds the fallback fonts it was made with. */
-    private fun dropTypefacesWithOldFallbacks() {
-        val generation = BakeTypefaceCache.fallbackGeneration
-        if (generation != fallbackGeneration) typefaces.clear()
-        fallbackGeneration = generation
+    /** A typeface holds the default font it was made with. */
+    private fun dropTypefacesWithAnOldDefaultFont() {
+        val generation = BakeTypefaceCache.defaultGeneration
+        if (generation != defaultGeneration) typefaces.clear()
+        defaultGeneration = generation
     }
 
     /**
@@ -209,7 +209,7 @@ internal object BakeFontRegistry {
         if (generation != chainGeneration) {
             // A font was registered, or another one is the default.
             chains.clear()
-            dropTypefacesWithOldFallbacks()
+            dropTypefacesWithAnOldDefaultFont()
             chainGeneration = generation
         }
         for (i in chains.indices) {
@@ -217,7 +217,8 @@ internal object BakeFontRegistry {
         }
         // An animated weight makes a style for each step.
         if (chains.size == MAX_STYLES) chains.clear()
-        val fonts = BakeFontChain.of(listedFonts(families, used, italic, fontSynthesis), used, italic, fontSynthesis)
+        val listed = withDefaultFont(listedFonts(families, used, italic, fontSynthesis), used, italic)
+        val fonts = BakeFontChain.of(listed, used, italic, fontSynthesis)
         chains.add(StyleFonts(families.toList(), used, italic, fontSynthesis, fonts))
         return fonts
     }
@@ -243,6 +244,16 @@ internal object BakeFontRegistry {
             }
         }
         return fonts
+    }
+
+    /**
+     * The app's default font after the named ones. From Android 10 a font of the app has it attached, so a text in one
+     * named font is not looked at character by character. Nothing can be attached to a font of the system.
+     */
+    private fun withDefaultFont(fonts: List<BakeListedFont>, weight: Int, italic: Boolean): List<BakeListedFont> {
+        if (fonts.isEmpty() || !BakeTypefaceCache.hasDefaultFont || fonts.any { it.isDefault }) return fonts
+        if (Build.VERSION.SDK_INT >= 29 && fonts.none { it.glyphs is BakeSystemGlyphs }) return fonts
+        return fonts + defaultFont(weight, italic)
     }
 
     private fun bundledFont(rule: BakeFontFaceRule, weight: Int, italic: Boolean, fontSynthesis: Int): BakeListedFont {
@@ -330,9 +341,9 @@ internal object BakeFontRegistry {
     ): Typeface? {
         val variation = if (rule.isVariable) "'wght' $targetWeight" else null
         val fileWeight = targetWeight.coerceIn(100, 900)
-        // With the fallback script faces (e.g. Hebrew/Arabic) that are registered.
+        // With the app's default font, which draws what this one lacks.
         val direct = if (Build.VERSION.SDK_INT < 29) null else { weight: Int, italic: Boolean ->
-            Fonts29.typeface(rule, fileWeight, variation, BakeTypefaceCache.fallbackFiles(), weight, italic)
+            Fonts29.typeface(rule, fileWeight, variation, BakeTypefaceCache.defaultFiles(), weight, italic)
         }
         if (fakeBold || fakeItalic) {
             val base = BakeStyledFonts.Base(source, typefaces.stamp(source), variation)

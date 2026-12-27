@@ -32,8 +32,8 @@ internal fun staysWithPrevious(codePoint: Int, previous: Int): Boolean {
 /**
  * The fonts of one style in the order the core gives them. Each character takes the first one that has it.
  *
- * A character that no listed font has stays in the first font, so Android looks for it as before: from Android 10 in
- * every font of the bundle, then in the system's.
+ * A character that no listed font has stays in the first font, so Android looks for it in the app's default font, when
+ * that is attached to the first one, and then in the system's. A font of the app that is not named is never used.
  */
 internal class BakeFontChain private constructor(
     private val fonts: List<BakeListedFont>,
@@ -83,21 +83,21 @@ internal class BakeFontChain private constructor(
             val codePoint = Character.codePointAt(text, at)
             val font = fontOf(text, from, at, codePoint, current)
             if (font != current) {
-                if (at > start) runs.add(run(text, start, at, fonts[current]))
+                if (at > start) runs.add(run(start, at, fonts[current]))
                 start = at
                 current = font
             }
             at += Character.charCount(codePoint)
         }
-        runs.add(run(text, start, to, fonts[current]))
+        runs.add(run(start, to, fonts[current]))
         val base = fonts[first]
         val typeface = if (base.isDefault) BakeTypefaceCache.get(weight, italic, fontSynthesis) else base.typeface!!
         return BakeResolvedFont(base.family, typeface, runs)
     }
 
-    private fun run(text: CharSequence, start: Int, end: Int, font: BakeListedFont) = BakeFontRun(
+    private fun run(start: Int, end: Int, font: BakeListedFont) = BakeFontRun(
         start, end,
-        if (font.isDefault) BakeTypefaceCache.getForText(text.substring(start, end), weight, italic, fontSynthesis)
+        if (font.isDefault) BakeTypefaceCache.get(weight, italic, fontSynthesis)
         else font.typeface!!,
     )
 

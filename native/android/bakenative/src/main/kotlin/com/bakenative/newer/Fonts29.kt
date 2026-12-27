@@ -12,7 +12,7 @@ import com.bakenative.BakeFontMatch
 import com.bakenative.UnsynthesizedStyle
 import java.nio.ByteBuffer
 
-/** Typefaces from the shared bytes of font files, with the fallback families that only Android 10 can attach. */
+/** Typefaces from the shared bytes of font files, with the app's default font behind them, which only Android 10 can attach. */
 @RequiresApi(29)
 internal object Fonts29 {
     /** As `Typeface.createFromFile` makes it: the style of the file, with the system's fallback fonts. */
@@ -24,13 +24,14 @@ internal object Fonts29 {
 
     /**
      * The font in any weight and slant, as `Typeface.create(typeface(bytes), weight, italic)` draws it, with
-     * [fallbacks] before the system's. It does not use the cache of that call, see [com.bakenative.BakeStyledFonts].
-     * [plain] keeps Android from making the [fallbacks] bold or slanted. The system's fonts it does not reach.
+     * the family of the files [lastFont] before the system's. It does not use the cache of that call, see
+     * [com.bakenative.BakeStyledFonts].
+     * [plain] keeps Android from making the [lastFont] bold or slanted. The system's fonts it does not reach.
      */
     @JvmStatic
     fun drawnAs(
-        bytes: ByteBuffer, fallbacks: List<List<BakeFontFile>>, plain: UnsynthesizedStyle?,
-    ): (Int, Boolean) -> Typeface = Styles(builder(Font.Builder(bytes).build(), fallbacks, plain))
+        bytes: ByteBuffer, lastFont: List<BakeFontFile>, plain: UnsynthesizedStyle?,
+    ): (Int, Boolean) -> Typeface = Styles(builder(Font.Builder(bytes).build(), lastFont, plain))
 
     /** A class of its own, not a lambda: R8 may merge a lambda with one of a class that Android 9 loads. */
     private class Styles(private val builder: Typeface.CustomFallbackBuilder) : (Int, Boolean) -> Typeface {
@@ -43,7 +44,7 @@ internal object Fonts29 {
      */
     @JvmStatic
     fun typeface(
-        rule: BakeFontFaceRule, weight: Int, variation: String?, fallbacks: List<List<BakeFontFile>>,
+        rule: BakeFontFaceRule, weight: Int, variation: String?, lastFont: List<BakeFontFile>,
         textWeight: Int, textItalic: Boolean,
     ): Typeface {
         val bytes = if (rule.file != null) BakeFontBytes.of(rule.file)
@@ -52,16 +53,17 @@ internal object Fonts29 {
         if (variation != null) font.setFontVariationSettings(variation)
         font.setWeight(weight)
         font.setSlant(slant(rule.italic))
-        return builder(font.build(), fallbacks, null).setStyle(FontStyle(textWeight, slant(textItalic))).build()
+        return builder(font.build(), lastFont, null).setStyle(FontStyle(textWeight, slant(textItalic))).build()
     }
 
     private fun slant(italic: Boolean) = if (italic) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT
 
     private fun builder(
-        font: Font, fallbacks: List<List<BakeFontFile>>, plain: UnsynthesizedStyle?,
+        font: Font, lastFont: List<BakeFontFile>, plain: UnsynthesizedStyle?,
     ): Typeface.CustomFallbackBuilder {
         val builder = Typeface.CustomFallbackBuilder(FontFamily.Builder(font).build())
-        for (files in fallbacks) (if (plain == null) family(files) else family(files, plain))?.let { builder.addCustomFallback(it) }
+        val last = if (plain == null) family(lastFont) else family(lastFont, plain)
+        if (last != null) builder.addCustomFallback(last)
         return builder
     }
 

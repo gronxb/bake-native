@@ -105,14 +105,15 @@ final class BakeBundleFonts {
   }
 
   /// True when `familiesCSV` resolves to a declared `@font-face` that differs from `defaultFamily`
-  /// (either as the primary family, or as a fallback `@font-face` needed for non-ASCII text such as
-  /// Hebrew/Arabic in `["Bake Parity Sans", "Bake Parity Hebrew"]`), or names a generic family
-  /// (`monospace`, `serif`) before the default one.
+  /// or to another installed or generic family (`monospace`, `serif`). A family after the default one counts only for
+  /// text that is not ASCII, such as the Hebrew in `["Bake Parity Sans", "Bake Parity Hebrew"]`.
   func hasCustomMatch(familiesCSV: String, defaultFamily: String?, text: String? = nil) -> Bool {
     guard !familiesCSV.isEmpty else { return false }
     let families = families(familiesCSV)
     let defLower = defaultFamily?.lowercased()
     var sawDefault = false
+    // Behind the default font a family draws only what that one lacks.
+    func isAsked() -> Bool { !sawDefault || text?.unicodeScalars.contains(where: { $0.value > 0x7F }) != false }
     for fam in families {
       let lower = fam.lowercased()
       if let rules = rulesByFamily[lower], !rules.isEmpty {
@@ -120,19 +121,14 @@ final class BakeBundleFonts {
           sawDefault = true
           continue
         }
-        if !sawDefault { return true }
-        if let t = text {
-          if t.unicodeScalars.contains(where: { $0.value > 0x7F }) { return true }
-        } else {
-          return true
-        }
+        if isAsked() { return true }
       } else if Self.isExplicitGenericFamily(lower) {
-        if !sawDefault { return true }
+        if isAsked() { return true }
       } else if let defLower, lower == defLower {
         sawDefault = true
       } else if lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system" {
         return false
-      } else if !sawDefault, BakeInstalledFonts.shared.has(fam) {
+      } else if isAsked(), BakeInstalledFonts.shared.has(fam) {
         return true
       }
     }
@@ -223,6 +219,25 @@ final class BakeBundleFonts {
     return ok
   }
 
+  /// The family of the app's default font. A macOS build of this package is only for its unit tests and has none.
+  private static var defaultFamily: String? {
+    #if canImport(UIKit)
+    return BakeFontRegistry.defaultFamily
+    #else
+    return nil
+    #endif
+  }
+
+  /// True for a character that is drawn in the font of the one before it: a mark, a joiner, a line end.
+  private static func staysWithPrevious(_ scalar: Unicode.Scalar, _ previous: Unicode.Scalar) -> Bool {
+    if scalar.isASCII && scalar.value >= 0x20 { return false }
+    if previous.value == 0x200D || (0x1F3FB...0x1F3FF).contains(scalar.value) { return true }
+    switch scalar.properties.generalCategory {
+    case .nonspacingMark, .enclosingMark, .spacingMark, .format, .control, .lineSeparator, .paragraphSeparator: return true
+    default: return false
+    }
+  }
+
   /// Builds the ordered fallback chain for `familiesCSV` at `(weight, italic)`.
   private func resolvedChain(
     familiesCSV: String,
@@ -256,7 +271,9 @@ final class BakeBundleFonts {
     ) {
       return generic
     }
-    if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" { return fallbackFont }
+    if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" || lower == defaultFamily?.lowercased() {
+      return fallbackFont
+    }
     guard let font = BakeInstalledFonts.shared.font(family, size: size, weight: weight, italic: italic) else { return nil }
     return fontVariantNumeric == 0 ? font : BakeTextTypography.applyingFontVariantNumeric(fontVariantNumeric, to: font)
   }
@@ -311,7 +328,7 @@ final class BakeBundleFonts {
     return nil
   }
 
-  /// The fonts of the list in order, up to the first one of the platform, which draws every other character.
+  /// The fonts of the list in order. The fonts that a character is looked for in later are not in it.
   private func listedFonts(
     familiesCSV: String,
     size: CGFloat,
@@ -341,8 +358,6 @@ final class BakeBundleFonts {
         ) {
           resolvedEntries.append((nil, ct, pf))
         }
-        // A platform face accepts every remaining scalar via CoreText fallback.
-        if let last = resolvedEntries.last, last.rule == nil { break }
       }
     }
     return resolvedEntries
@@ -368,8 +383,7 @@ final class BakeBundleFonts {
     guard !fonts.isEmpty else { return fallbackFont }
     let first = fonts.remove(at: fonts.firstIndex { $0.rule?.coversCodePoint(0x20) ?? true } ?? 0).font
     // The descriptor of a font keeps its slant and its features.
-    var others = (fonts.map { $0.font } + [fallbackFont]).map(CTFontCopyFontDescriptor)
-    if let more = CTFontCopyAttribute(fallbackFont, kCTFontCascadeListAttribute) as? [CTFontDescriptor] { others += more }
+    let others = (fonts.map { $0.font } + [fallbackFont]).map(CTFontCopyFontDescriptor)
     let descriptor = CTFontDescriptorCreateCopyWithAttributes(
       CTFontCopyFontDescriptor(first), [kCTFontCascadeListAttribute: others] as CFDictionary
     )
@@ -402,9 +416,12 @@ final class BakeBundleFonts {
       return (out, primaryEntry.family, primaryEntry.font)
     }
 
+    // What no font of the list has: the app's default font comes next, then the system's fonts.
+    let rest = Self.defaultFamily == nil ? (resolvedEntries.first(where: { $0.rule == nil })?.font ?? fallbackFont) : fallbackFont
     var utf16Offset = 0
     var runStart = 0
     var runFont: CTFont?
+    var previous: Unicode.Scalar = " "
 
     func flushRun(end: Int) {
       guard let f = runFont, end > runStart else { return }
@@ -413,20 +430,16 @@ final class BakeBundleFonts {
 
     for scalar in text.unicodeScalars {
       let scalarLen = scalar.utf16.count
-      var chosen: CTFont = fallbackFont
-      for entry in resolvedEntries {
-        if let rule = entry.rule {
-          if rule.coversCodePoint(scalar.value),
-             let path = rule.fileURL?.path,
-             hasGlyph(font: entry.font, filePath: path, scalar: scalar) {
-            chosen = entry.font
-            break
-          }
-        } else {
+      var chosen = rest
+      if let runFont, Self.staysWithPrevious(scalar, previous) {
+        chosen = runFont
+      } else {
+        for entry in resolvedEntries where has(entry, scalar) {
           chosen = entry.font
           break
         }
       }
+      previous = scalar
       if let cur = runFont, cur === chosen {
         // extend current run
       } else {
@@ -439,6 +452,16 @@ final class BakeBundleFonts {
     flushRun(end: utf16Offset)
 
     return (out, primaryEntry.family, primaryEntry.font)
+  }
+
+  /// Every font of the platform is taken to have ASCII, and most texts ask for nothing else.
+  private func has(_ entry: (rule: BakeFontFaceRule?, font: CTFont, family: String), _ scalar: Unicode.Scalar) -> Bool {
+    guard let rule = entry.rule else {
+      return scalar.isASCII
+        || hasGlyph(font: entry.font, filePath: CTFontCopyPostScriptName(entry.font) as String, scalar: scalar)
+    }
+    guard rule.coversCodePoint(scalar.value), let path = rule.fileURL?.path else { return false }
+    return hasGlyph(font: entry.font, filePath: path, scalar: scalar)
   }
 
   /// Measures styled text using `@font-face` per-character runs and `BakeTextMeasure` Blink rounding.
