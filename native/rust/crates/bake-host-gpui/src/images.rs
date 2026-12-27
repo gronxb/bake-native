@@ -124,6 +124,9 @@ impl SvgImageCache {
         };
     }
 
+    /// Before a layer paints: the app's default font, which can draw a part of every text.
+    pub(crate) fn use_default_font(&mut self, _family: Option<&str>) {}
+
     /// How many pictures the painters of this window made and did not drop from its atlas yet.
     /// GPUI has no public way to count them. For `tests/atlas_pictures.rs`.
     #[doc(hidden)]

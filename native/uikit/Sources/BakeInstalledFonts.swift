@@ -13,6 +13,9 @@ struct BakeInstalledFonts {
   /// The names that were asked with `isOfTheApp`, also those of no font.
   private var ofTheApp: [String: Bool] = [:]
 
+  /// How many names that were asked with `isOfTheApp` are kept.
+  var knownNames: Int { ofTheApp.count }
+
   /// How often the core was asked.
   var questions: Int { families.values.reduce(0) { $0 + $1.questions } }
 
