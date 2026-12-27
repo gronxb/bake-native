@@ -125,11 +125,17 @@ impl DocCore {
     }
 
     fn note_scroll_move(&mut self, node: *mut Node, moves_host: bool, app_reads_another: bool) {
-        if let Some(known) = self.scroll_moves.iter_mut().find(|known| known.node == node) {
-            known.moves_host |= moves_host;
-            known.app_reads_another |= app_reads_another;
-        } else if moves_host || app_reads_another {
-            self.scroll_moves.push(ScrollMove { node, moves_host, app_reads_another });
+        match self.scroll_moves.iter().position(|known| known.node == node) {
+            // The app hears of scrolls in their order. What moved only the host was none, so this one is the first.
+            Some(i) if app_reads_another && !self.scroll_moves[i].app_reads_another => {
+                let known = self.scroll_moves.remove(i);
+                self.scroll_moves.push(ScrollMove { node, moves_host: known.moves_host || moves_host, app_reads_another });
+            }
+            Some(i) => self.scroll_moves[i].moves_host |= moves_host,
+            None if moves_host || app_reads_another => {
+                self.scroll_moves.push(ScrollMove { node, moves_host, app_reads_another });
+            }
+            None => {}
         }
     }
 
