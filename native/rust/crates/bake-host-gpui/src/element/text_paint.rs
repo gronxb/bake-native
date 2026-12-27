@@ -12,7 +12,7 @@ use crate::drawn_text::{gpui_fonts, painted_with};
 use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
-use crate::text_lines::{LineRule, PageLine, fits_one_line, spaced_width};
+use crate::text_lines::{LinePlace, LineRule, PageLine, fits_one_line, place_line, spaced_width};
 
 mod decoration;
 #[cfg(target_os = "macos")]
@@ -148,6 +148,11 @@ impl<'a> TextPaintParams<'a> {
             word_break: self.word_break,
             letter_spacing: self.letter_spacing,
         }
+    }
+
+    /// Where a line that the page broke stands in `room`. `sign`: the width of the "…" it ends in.
+    fn place(&self, room: f32, text: f32, sign: Option<f32>) -> LinePlace {
+        place_line(self.text_align, room, text, sign, sign.is_some() && self.nowrap && !self.placed, self.rtl)
     }
 
     /// Keeps a line that the page broke and drew `x` px into the content box, for the copy behind a blur.
@@ -401,24 +406,15 @@ fn paint_gpui_text(
         } else {
             s_w
         };
-        let total_w = align_w + ell_w;
-        let extra_w = (f32::from(text_bounds.size.width) - total_w).max(0.0);
-        let align = match p.text_align {
-            // The whole line was too long, so it stands at the start edge.
-            _ if has_ell && p.nowrap && !p.placed => if p.rtl { 2 } else { 0 },
-            align => align,
-        };
-        let x_off = match align {
-            1 => px(extra_w * 0.5),
-            2 => px(extra_w),
-            _ => px(0.0),
-        };
-        p.keep_line(svg_cache, s, has_ell, x_off.into());
+        let place = p.place(text_bounds.size.width.into(), align_w, has_ell.then_some(ell_w));
+        let text_x = text_bounds.origin.x + px(place.text);
+        let ell_x = text_bounds.origin.x + px(place.sign);
+        p.keep_line(svg_cache, s, has_ell, place.line);
         if !s.is_empty() {
             paint_segment(
                 s,
                 &shaped,
-                text_bounds.origin.x + x_off,
+                text_x,
                 y_f,
                 lh_f,
                 has_ls,
@@ -438,7 +434,6 @@ fn paint_gpui_text(
                 scale,
             );
             let baseline_y = placement.draw_y + (lh_f + font_asc - font_desc) * 0.5;
-            let ell_x = text_bounds.origin.x + x_off + px(s_w);
             if has_underline {
                 decorated(f32::from(ell_x), ell_w, placement.decoration_baseline).paint_underline(color, window);
             }
@@ -451,7 +446,7 @@ fn paint_gpui_text(
             paint_segment(
                 "…",
                 ell,
-                text_bounds.origin.x + x_off + px(s_w),
+                ell_x,
                 y_f,
                 lh_f,
                 false,
