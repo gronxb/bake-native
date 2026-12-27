@@ -108,7 +108,9 @@ Keep the shipped package for [update compatibility checks](/docs/guides/updates)
 ## Register native modules in the host [#register-modules]
 
 If the feature has its own modules in `native/<name>`, the host team compiles each one together with its [generated contract](/docs/reference/native-module-specs#generate-a-contract).
-Only `bake package ios` can compile Swift modules in. Copy their Swift files, but not the generated contracts, into one folder and name it as `modules`:
+
+Only `bake package ios` can compile Swift modules in. Leave a module that uses a third-party SDK to the host.
+Copy their iOS Swift files, but not `*.mac.swift` or the generated contracts, into one folder and name it as `modules`:
 
 ```json title="package.json"
 {
@@ -122,7 +124,7 @@ Only `bake package ios` can compile Swift modules in. Copy their Swift files, bu
 }
 ```
 
-Keep the originals in `native/<name>`: without them the iOS build can stop, because the module has no iOS implementation.
+Keep the originals in `native/<name>`: without them the iOS build can stop, because the module has no iOS implementation. Copy them again after each change.
 
 In both cases the host registers every module in `configure`, which runs before the bundle loads:
 
