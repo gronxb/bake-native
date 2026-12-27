@@ -67,7 +67,7 @@ From the next release, it refuses an update that calls a [built-in method](#buil
 
 For an iOS or Android package from 0.13.0, pass the `.xcframework`, `.aar` or `.apk`. From only a folder or JSON file it cannot tell the target, and says so.
 
-The installed app does not make this comparison, so check every update before you publish it. In CI, commit `shipped/` or download it in an earlier step:
+The installed app compares nothing, so check every update before you publish it. In CI, commit `shipped/` or download it in an earlier step:
 
 ```yaml title=".github/workflows/update.yml"
 - run: npx bake build --target ios
@@ -96,7 +96,7 @@ export function HelpButton() {
 }
 ```
 
-- **Name the method.** A call like `Linking[name](url)` needs them all. If the installed app lacks one, the check prints the file and line of the call.
+- **Name the method.** A call like `Linking[name](url)` needs them all. If the installed app lacks one, the check prints the call's file and line.
 - **`typeof Linking.openSettings` is no guard.** The update brings this JavaScript object, so it always has the method.
 - **`hasNative('Linking.openSettings')` is a guard on macOS and Windows.** iOS and Android apps answer `true` for every method of a module they have. There the check still refuses the update if the installed app lacks the method.
 
@@ -104,7 +104,7 @@ These rules hold for the built-in objects from `@bake-native/core`, `/react` and
 
 From the next release, `bake build` warns with the file and line when a target has the module but not the method. Put such a call behind [`import.meta.env.BAKE_TARGET`](/docs/guides/web-apis).
 
-An update does not bring the native changes of a [registry module](/docs/modules/registry). For a fix in its Swift, Kotlin or Rust code, ship a new version of the app.
+An update does not bring the native changes of a [registry module](/docs/modules/registry). For a fix in its native code, ship a new version of the app.
 
 ### Updates with extra `Intl` APIs [#intl]
 
