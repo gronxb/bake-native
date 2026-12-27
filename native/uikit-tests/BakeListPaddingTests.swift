@@ -383,7 +383,7 @@ final class BakeListPaddingTests: XCTestCase {
     )
     let mixes: [Mix] = [
       ("higher rows", [], false, nil, 10, 60, 420, 300),
-      ("at its end, a row in view grows and two come", [.dynamicHeight, .stickyToBottom], false, 8, 12, 50, 460, 310),
+      ("at its end, a row in view grows and two come", [.dynamicHeight, .stickyToBottom], false, 9, 12, 50, 460, 310),
       ("on its way to 420, a row in view grows and two come", .dynamicHeight, true, 5, 12, 50, 420, 310),
     ]
     for mix in mixes {
