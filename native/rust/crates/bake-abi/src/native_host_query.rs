@@ -285,18 +285,6 @@ pub unsafe extern "C" fn bake_native_node_get_rect(node: *const Node, out: *mut 
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_native_node_get_scroll_size(node: *const Node, out: *mut Frame) {
-    if node.is_null() || out.is_null() || (*node).doc.is_null() {
-        return;
-    }
-    let ((w, h), (mx, my)) = (*(*node).doc.cast::<NativeDoc>()).node_scroll_metrics(node);
-    *out = Frame { x: mx, y: my, w, h };
-}
-
-/// # Safety
-/// Use a live native document and its borrowed nodes or null, serialized without
-/// reentry. Inputs must be readable and outputs writable for their declared lengths.
-#[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_layout_dump_json(doc: *mut NativeDoc) -> *mut c_char {
     if doc.is_null() {
         return std::ptr::null_mut();
