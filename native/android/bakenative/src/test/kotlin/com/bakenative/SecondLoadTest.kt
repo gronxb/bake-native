@@ -4,6 +4,8 @@ import android.app.Activity
 import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
+import com.bakenative.modules.BakeNativeMember
+import com.bakenative.modules.BakeNativeSpecModule
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -42,22 +44,24 @@ class SecondLoadTest {
             BakeNativeRootView.skipNativeInitForTest = false
         }
         root.nativeHandle = 1L
-        container.addView(root, FrameLayout.LayoutParams(420, 260))
+        // A card: smaller than its container, and not at its corner.
+        container.addView(root, FrameLayout.LayoutParams(420, 260).apply { leftMargin = 40; topMargin = 120 })
         if (laidOut) layout()
     }
 
     private fun layout() {
         container.measure(
-            View.MeasureSpec.makeMeasureSpec(420, View.MeasureSpec.EXACTLY),
-            View.MeasureSpec.makeMeasureSpec(260, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(800, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(1400, View.MeasureSpec.EXACTLY),
         )
-        container.layout(0, 0, 420, 260)
+        container.layout(0, 0, 800, 1400)
     }
 
     private fun openRunningApp() {
         open()
         root.loadBundle(null, ByteArray(1), 210f, 130f)
         assertTrue("SETUP", root.hermesStarted)
+        assertEquals("SETUP", listOf(40, 120, 460, 380), listOf(root.left, root.top, root.right, root.bottom))
         assertFalse("SETUP", root.host.waitsForJs)
         NativeCalls.take()
         NativeCalls.language.clear()
@@ -86,7 +90,7 @@ class SecondLoadTest {
         "calls ${NativeCalls.log}", "language ${NativeCalls.language}", "viewport ${root.viewportDpForTest}",
         "waits ${root.host.waitsForJs}", "bundle ${root.pendingHbc?.size}", "folder ${root.bundleDir}",
         "assets ${root.bundleAssetPrefix}", "screen ${root.devState.bundleScreen}", "group ${root.devState.screenGroupStorageKey}",
-        "prefetches ${root.metrics.prefetchesStarted}",
+        "prefetches ${root.metrics.prefetchesStarted}", "box ${root.left} ${root.top} ${root.right} ${root.bottom}",
     )
 
     private fun warnings() = ShadowLog.getLogsForTag("BakeNative").count { it.msg == WARNING }
@@ -210,6 +214,26 @@ class SecondLoadTest {
         root.loadBundle(null, ByteArray(2), 210f, 130f)
         assertTrue(root.hermesStarted)
         assertEquals(0, warnings())
+    }
+
+    /** A module of the old app lets go during the reload and tells the host, which loads something else at once. */
+    @Test
+    fun aLoadInsideTheReloadDoesNotTakeTheRoot() {
+        openRunningApp()
+        var released = 0
+        root.registerModule(object : BakeNativeSpecModule("Device") {
+            override fun members(): List<BakeNativeMember> = emptyList()
+            override fun releaseResources() {
+                if (released++ == 0) root.loadBundle(null, ByteArray(3), 100f, 50f)
+            }
+        })
+        root.resetForReload(root.nativeHandle)
+        assertEquals("SETUP", 1, released)
+        NativeCalls.take()
+        root.loadBundle(null, ByteArray(2), 210f, 130f)
+        assertEquals(listOf("start 210.0 x 130.0"), NativeCalls.log.filter { it.startsWith("start") })
+        assertTrue(root.hermesStarted)
+        assertEquals("the load of the host", 1, warnings())
     }
 
     @Test
