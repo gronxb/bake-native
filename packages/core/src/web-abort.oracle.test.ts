@@ -1007,7 +1007,7 @@ const abortConstructed = [
 
 oracleProperty<AbortHistory, AbortExpected>({
   id: 'web-abort-signal-parity',
-  owns: ['packages/core/src/web-abort.js'],
+  owns: ['packages/core/src/web-abort.js', 'packages/core/src/realm.js'],
   law: {
     statement:
       'For every sequence of AbortController, AbortSignal.abort, AbortSignal.any, abort listeners, onabort handlers, abort(), throwIfAborted(), and invalid calls, BakeNative AbortController and AbortSignal produce the exact same aborted flags, reasons, listener dispatch order, trusted event flags, and error outcomes as Node native WHATWG implementations.',

@@ -1,0 +1,170 @@
+// The global object may go from hand to hand. The build counts the globals that are read wherever it can follow it, and
+// where it cannot, every group of globals counts: a bundle that carries too much works, one that carries too little does not.
+import { minifySync, parseAst } from 'vite';
+import { describe, expect, test } from 'vitest';
+import { globalUsage, scanBundleCapabilities } from '../src/fail-closed/globals.ts';
+
+const ALL = ['dialogs', 'matchMedia', 'webCrypto', 'webFetch', 'webSocket'];
+
+/** The groups that both scans count in the files of a bundle, also when they are minified. */
+function groups(...files: string[]): string[] {
+  const of = (codes: string[]): string[][] => {
+    const programs = codes.map((code) => parseAst(code));
+    return [globalUsage(programs).bundles, scanBundleCapabilities(programs).usage.bundles].map((s) => [...s].sort());
+  };
+  const [found, ...others] = [
+    ...of(files),
+    ...of(files.map((code) => minifySync('a.js', code, { module: true }).code)),
+  ];
+  for (const other of others) expect(other).toEqual(found);
+  return found!;
+}
+
+describe('the global object that is handed on', () => {
+  test.each<[string, string, string[]]>([
+    ['to a named function', 'function load(g) { return g.fetch("/"); } use(load(globalThis));', ['webFetch']],
+    [
+      'to a function in a variable',
+      'const load = (g) => g.fetch("/"); use(load(globalThis), load(globalThis));',
+      ['webFetch'],
+    ],
+    [
+      'to a parameter with a default',
+      'function load(g = client) { return g.fetch("/"); } use(load(globalThis));',
+      ['webFetch'],
+    ],
+    ['as a default', 'function load(g = globalThis) { return g.fetch("/"); } use(load(), load(client));', ['webFetch']],
+    [
+      'through two functions',
+      'function a(g) { return b(1, g); } function b(n, g) { return g.confirm(n); } use(a(globalThis));',
+      ['dialogs'],
+    ],
+    ['as the second of two values', 'let g; g = client; g = g || globalThis; use(g.fetch);', ['webFetch']],
+    ['in a property', 'const env = { root: globalThis }; use(env.root.fetch);', ALL],
+    [
+      'in a property that is written later',
+      'const env = {}; env.root = globalThis; use(() => new env.root.WebSocket(url));',
+      ALL,
+    ],
+    ['by a method', 'const env = { get() { return globalThis; } }; use(env.get().fetch);', ALL],
+    ['by a function that is handed on', 'function get() { return globalThis; } use(get);', ALL],
+    ['to an unknown function', 'use(globalThis);', ALL],
+    ['to a method', 'client.start(globalThis);', ALL],
+    ['to a constructor', 'use(new Client(globalThis));', ALL],
+    ['in a list', 'const all = [globalThis]; for (const g of all) use(g.fetch);', ALL],
+    ['under a computed key', 'const env = make(); env[key] = globalThis; use(env);', ALL],
+    ['in itself under a usual name', 'globalThis.window = globalThis; use(globalThis.window.fetch);', ['webFetch']],
+    ['in itself under another name', 'globalThis.root = globalThis;', ALL],
+    ['as a copy', 'const env = { ...globalThis }; use(env.fetch);', ALL],
+    ['by an export', 'const g = globalThis; export { g };', ALL],
+    ['by a loop over the keys', 'for (const name in globalThis) use(name);', ALL],
+    ['by a list of the keys', 'use(Object.keys(globalThis));', ALL],
+    ['by a name that is known when the app runs', 'use(globalThis[name()]);', ALL],
+    ['by a name in a variable', "const name = 'fetch'; use(globalThis[name]);", ['webFetch']],
+    ['by the names of a list', "for (const name of ['app', 'fetch']) use(globalThis[name]);", ['webFetch']],
+    ['by the names of an unknown list', 'for (const name of names) use(globalThis[name]);', ALL],
+    [
+      'by a name in a parameter',
+      "function read(g, name) { return g[name]; } use(read(globalThis, 'fetch'), read(globalThis, 'confirm'));",
+      ['dialogs', 'webFetch'],
+    ],
+    ['by a name in a pattern', 'const { [name()]: value } = globalThis; use(value);', ALL],
+    ['by its description', "use(Object.getOwnPropertyDescriptor(globalThis, 'fetch').value);", ['webFetch']],
+    [
+      'in an object that is read by any name',
+      'const env = { root: globalThis }; const g = env[name()]; use(g.fetch);',
+      ALL,
+    ],
+    ['in an object with a loop over it', 'const env = { root: globalThis }; for (const k in env) use(k);', ALL],
+    ['in an object that is handed to an unknown function', 'use({ root: globalThis });', ALL],
+    ['in an object of somebody else', 'const env = make(); env.root = globalThis;', ALL],
+    ['in a field of a class', 'class Client { root = globalThis; } use(new Client());', ALL],
+    ['by a method as `this`', 'client.load.call(globalThis);', ALL],
+    ['by `apply`', 'client.load.apply(globalThis, []);', ALL],
+    [
+      'by a function that is one of its own',
+      'globalThis.load = function () { return this.fetch; }; use(globalThis.load());',
+      ALL,
+    ],
+    [
+      'through variables that hold each other',
+      'let a = client, b = a; a = b; use(b.fetch); b = globalThis; use(a.fetch);',
+      ['webFetch'],
+    ],
+    ['as the first of two values', 'let g = globalThis; use((g ||= client).fetch);', ['webFetch']],
+    [
+      'by a key that is written on the way',
+      "let g, name; use((g = globalThis)[(name = 'fetch')] ?? g[name]);",
+      ['webFetch'],
+    ],
+    ['by an unknown key that is written on the way', 'let g, k; use((g = globalThis)[(k = name())] ?? g[k]);', ALL],
+    [
+      'as `this` of a function that may be another one',
+      'const get = () => globalThis.app ?? client.load; get().call(globalThis);',
+      ALL,
+    ],
+    [
+      'as `this` of a function that the bundle put in the place of one of the runtime',
+      'globalThis.setTimeout = function () { use(this.fetch); }; globalThis.setTimeout.call(globalThis);',
+      ALL,
+    ],
+    [
+      'as `this` of a method that has the name of a function of the runtime',
+      'const timers = first ? globalThis : client; timers.setTimeout.call(globalThis);',
+      ALL,
+    ],
+    [
+      'as `this` of a global that is written with an unknown value',
+      '[globalThis.load] = client.all; globalThis.load.call(globalThis);',
+      ALL,
+    ],
+    ['as `this`', '(function () { use(this.fetch); }).call(globalThis);', ALL],
+  ])('%s', (_, code, expected) => {
+    expect(groups(code)).toEqual(expected);
+  });
+
+  // The build then asks the host app for binary `fetch()`, although nothing names `fetch`.
+  test('says when it cannot follow the object', () => {
+    expect(globalUsage([parseAst('use(globalThis);')]).everything).toBe(true);
+    expect(globalUsage([parseAst('use(globalThis.fetch);')]).everything).toBe(false);
+  });
+
+  test('in a property that another chunk reads', () => {
+    expect(groups('export const env = {}; env.root = globalThis;', 'use(env.root.fetch);')).toEqual(ALL);
+  });
+
+  test.each([
+    ['a read of something else', 'function start(g) { g.app = 1; use(g.app); } start(globalThis);'],
+    ['a question', 'use("app" in globalThis, globalThis === client, typeof globalThis, !globalThis);'],
+    [
+      '`Object` functions that only ask',
+      'use(Object.prototype.hasOwnProperty.call(globalThis, "app"), Object.getPrototypeOf(globalThis));',
+    ],
+    ['a definition', 'Object.defineProperty(globalThis, "app", { value: 1 }); Object.assign(globalThis, { app: 1 });'],
+    [
+      'the `this` of a function of the runtime',
+      'use(setTimeout.bind(globalThis), globalThis.setTimeout.bind(globalThis));',
+    ],
+    [
+      'the `this` of a function of the runtime that a function returns',
+      `function find() { const run = globalThis.queueMicrotask; return typeof run === 'function' ? run : void 0; }
+      const run = find(); if (run !== void 0) run.call(globalThis, done);`,
+    ],
+    [
+      'the `this` of a wrapped function of the runtime',
+      `const raw = globalThis.queueMicrotask; globalThis.queueMicrotask = function (fn) { raw(fn); };
+      globalThis.queueMicrotask.call(globalThis, done);`,
+    ],
+    ['a function that calls itself on its own result', 'let node = globalThis.app; node = node.next.call(node);'],
+    ['a function that is its own result', 'let next = () => next(); next = next().call(client); use(next);'],
+    ['a value that is made once under a symbol', "use((globalThis[Symbol.for('app')] ??= { count: 0 }).count);"],
+    ['the same in older syntax', "let g, k; use((g = globalThis)[(k = Symbol.for('app'))] ?? (g[k] = { count: 0 }));"],
+    ['a key that is a symbol', "const key = Symbol.for('app'); use(globalThis[key], globalThis[Symbol.toStringTag]);"],
+    ['a key that starts like no global of a group', 'use(globalThis[`__app_${name()}`]);'],
+    ['a name that is written', 'globalThis[name()] = 1; delete globalThis[name()];'],
+    ['`hasOwnProperty` of an empty object', "const has = {}.hasOwnProperty; use(has.call(globalThis, 'app'));"],
+    ['another object', 'function load(g) { return g.fetch("/"); } use(load(client));'],
+  ])('counts nothing for %s', (_, code) => {
+    expect(groups(code)).toEqual([]);
+  });
+});

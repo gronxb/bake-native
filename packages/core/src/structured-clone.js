@@ -305,13 +305,14 @@ function isErrorInstance(val) {
   return objToString.call(val) === '[object Error]';
 }
 
+// `Blob` and `File` come with `fetch()`. A bundle without it must not name them, or it would carry it for this.
 function findFileCtor(val, g) {
-  const gFile = g?.File;
+  const gFile = typeof __BAKE_WEB_FETCH__ === 'undefined' || __BAKE_WEB_FETCH__ ? g?.File : null;
   return hasGetterBrand(val, gFile, 'name') ? gFile : null;
 }
 
 function findBlobCtor(val, g) {
-  const gBlob = g?.Blob;
+  const gBlob = typeof __BAKE_WEB_FETCH__ === 'undefined' || __BAKE_WEB_FETCH__ ? g?.Blob : null;
   return hasGetterBrand(val, gBlob, 'size') ? gBlob : null;
 }
 

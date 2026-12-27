@@ -13,7 +13,8 @@ import {
 } from './api-rules.ts';
 import { regexpFlagIssues } from './regexp-rules.ts';
 import { computedStyleIssues, dialogIssues, documentEventIssues } from './globals-rules.ts';
-import { collectMemberRead, readsOfGlobalObject, type MemberRead } from './global-values.ts';
+import { collectMemberRead, type MemberRead } from './global-values.ts';
+import { GlobalObjectFlow } from './global-object-flow.ts';
 import { freeReferences, type FreeReference } from './scope.ts';
 import { SUPPORT } from './support.ts';
 import { unreachableBranches } from './unreachable.ts';
@@ -32,31 +33,44 @@ export const runtimeGlobals: string[] = /* @__PURE__ */ (() => [
 ])();
 
 /** The globals of a program that a bundle includes on demand. */
-function usageCollector() {
+function usageCollector(programs: any[], canvas: boolean) {
   const bundles = new Set<string>();
   const names = new Set<string>();
+  const reads: MemberRead[] = [];
   return {
-    usage: { bundles, names },
+    reads,
+    /** Adds the reads from the global object. Where it leaves the bundle's sight, every group counts. */
+    finish(): void {
+      const flow = new GlobalObjectFlow(programs, bundleByGlobal.keys(), canvas);
+      const leaks = flow.leaks();
+      for (const { name, object } of reads) if (flow.mayBeGlobal(object)) this.add(name);
+      for (const name of leaks.names) this.add(name);
+      if (!leaks.escapes.length) return;
+      this.usage.everything = true;
+      for (const bundle of bundleByGlobal.values()) bundles.add(bundle);
+    },
+    /** `everything`: the global object cannot be followed, so names may be read that are not in `names`. */
+    usage: { bundles, names, everything: false },
     /** Whether a read of this name could add something. */
     wanted: (name: string): boolean => bundleByGlobal.has(name) && !names.has(name),
-    add(ref: FreeReference): void {
-      const bundle = bundleByGlobal.get(ref.name);
+    add(name: string): void {
+      const bundle = bundleByGlobal.get(name);
       if (!bundle) return;
       bundles.add(bundle);
-      names.add(ref.name);
+      names.add(name);
     },
   };
 }
 
 /** `canvas`: whether the app has a canvas, where `self` is the global object. */
 export function globalUsage(programs: any[], canvas = false) {
-  const { usage, wanted, add } = usageCollector();
+  const collector = usageCollector(programs, canvas);
+  const { usage, wanted, add, reads } = collector;
   for (const program of programs) {
-    for (const ref of freeReferences(program)) add(ref);
-    const reads: MemberRead[] = [];
+    for (const ref of freeReferences(program)) add(ref.name);
     walkAst(program, (n, parent) => collectMemberRead(n, parent, wanted, reads));
-    for (const ref of readsOfGlobalObject(program, reads, canvas)) add(ref);
   }
+  collector.finish();
   return usage;
 }
 
@@ -66,7 +80,8 @@ export function globalUsage(programs: any[], canvas = false) {
  * + one `walkAst` per chunk instead of six separate full-bundle AST traversals.
  */
 export function scanBundleCapabilities(programs: any[], canvas = false) {
-  const { usage, wanted, add } = usageCollector();
+  const collector = usageCollector(programs, canvas);
+  const { usage, wanted, add, reads } = collector;
   let elementApi = false;
   let viewRef = false;
   let visibility = false;
@@ -77,9 +92,8 @@ export function scanBundleCapabilities(programs: any[], canvas = false) {
       const rname = ref.name;
       if (rname === 'getComputedStyle' || rname === '__bakeActiveElement') elementApi = true;
       else if (rname === '__bakeDocument') visibility = true;
-      add(ref);
+      add(rname);
     }
-    const reads: MemberRead[] = [];
     walkAst(program, (n, parent) => {
       collectMemberRead(n, parent, wanted, reads);
       if (n.type === 'MemberExpression' && !n.computed && n.property?.type === 'Identifier') {
@@ -104,9 +118,9 @@ export function scanBundleCapabilities(programs: any[], canvas = false) {
         if (s === undefined || s.startsWith('--')) customProperties = true;
       }
     });
-    for (const ref of readsOfGlobalObject(program, reads, canvas)) add(ref);
   }
 
+  collector.finish();
   return {
     elementApi,
     viewRef,

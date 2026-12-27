@@ -1,7 +1,7 @@
 // Standard WHATWG DOM Events (Event, CustomEvent, EventTarget) for native targets (Hermes has
 // none). Zero external dependencies; designed to compose cleanly with web-abort.js (AbortSignal
 // extends BakeEventTarget, and EventTarget.addEventListener honors `{ signal }`).
-import { DOMExceptionPolyfill } from './dom-exception.js';
+import { REALM, realmOf } from './realm.js';
 
 const EVENT_STATE = new WeakMap();
 const CUSTOM_DETAIL = new WeakMap();
@@ -30,12 +30,6 @@ function now() {
     return globalThis.performance.now();
   }
   return Date.now();
-}
-
-function resolveDOMException(g) {
-  if (g && typeof g.DOMException === 'function') return g.DOMException;
-  if (typeof globalThis.DOMException === 'function') return globalThis.DOMException;
-  return DOMExceptionPolyfill;
 }
 
 function getEventState(self) {
@@ -562,7 +556,7 @@ export class BakeEventTarget {
     TARGET_STATE.set(this, {
       listeners: new Map(),
       eventHandlers: new Map(),
-      globalObj: globalThis,
+      realm: REALM,
       onListenerChange: null,
     });
   }
@@ -616,15 +610,13 @@ export class BakeEventTarget {
       throw new TypeError("Failed to execute 'dispatchEvent' on 'EventTarget': parameter 1 is not of type 'Event'.");
     }
     if (evSt.dispatching) {
-      const DOMEx = resolveDOMException(targetSt.globalObj);
-      throw new DOMEx(
+      throw targetSt.realm.exception(
         "Failed to execute 'dispatchEvent' on 'EventTarget': The event is already being dispatched.",
         'InvalidStateError',
       );
     }
     if (!evSt.initialized) {
-      const DOMEx = resolveDOMException(targetSt.globalObj);
-      throw new DOMEx(
+      throw targetSt.realm.exception(
         "Failed to execute 'dispatchEvent' on 'EventTarget': The event provided is uninitialized.",
         'InvalidStateError',
       );
@@ -648,9 +640,9 @@ export function setTargetListenerObserver(target, observer) {
   getTargetState(target).onListenerChange = observer;
 }
 
-/** Internal hook used by web-abort.js to bind an EventTarget to its realm global object. */
-export function setTargetGlobal(target, globalObj) {
-  getTargetState(target).globalObj = globalObj || globalThis;
+/** Internal hook used by web-abort.js to bind an EventTarget to the realm (realm.js) it was made for. */
+export function setTargetRealm(target, realm) {
+  getTargetState(target).realm = realm;
 }
 
 /** Create a trusted BakeEvent (isTrusted === true) for internal platform/API dispatch. */
@@ -663,8 +655,7 @@ export function dispatchTrustedEvent(target, event) {
   const targetSt = getTargetState(target);
   const evSt = getEventState(event);
   if (evSt.dispatching) {
-    const DOMEx = resolveDOMException(targetSt.globalObj);
-    throw new DOMEx(
+    throw targetSt.realm.exception(
       "Failed to execute 'dispatchEvent' on 'EventTarget': The event is already being dispatched.",
       'InvalidStateError',
     );
@@ -725,6 +716,7 @@ export function setEventHandler(target, type, value) {
 
 /** Install `Event`, `CustomEvent`, and `EventTarget` on `g` when missing (or `force: true`). */
 export function installWebEvents(g, { force = false } = {}) {
+  const realm = realmOf(g);
   const define = (name, value) => {
     if (force || typeof g[name] === 'undefined') {
       Object.defineProperty(g, name, {
@@ -741,7 +733,7 @@ export function installWebEvents(g, { force = false } = {}) {
       : new Proxy(BakeEventTarget, {
           construct(_target, args, newTarget) {
             const instance = Reflect.construct(BakeEventTarget, args, newTarget);
-            setTargetGlobal(instance, g);
+            setTargetRealm(instance, realm);
             return instance;
           },
         });

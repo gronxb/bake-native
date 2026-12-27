@@ -343,8 +343,7 @@ export function blobBytes(blob) {
 
 export function installWebFetch(g, post) {
   const define = (name, value) => {
-    if (typeof g[name] === 'undefined')
-      Object.defineProperty(g, name, { value, writable: true, configurable: true, enumerable: false });
+    if (!(name in g)) Object.defineProperty(g, name, { value, writable: true, configurable: true, enumerable: false });
   };
   define('TextEncoder', TextEncoderPolyfill);
   define('TextDecoder', TextDecoderPolyfill);
