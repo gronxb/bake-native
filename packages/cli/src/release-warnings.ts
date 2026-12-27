@@ -20,6 +20,16 @@ export function hostSupplied(
     .sort();
 }
 
+/**
+ * The target that an app package is for. One from 0.13.0 for a phone does not say it, but its file does. Undefined for
+ * the bare folder or `BakeNativePackage.json` of such a package.
+ */
+export function packagedTarget(file: string, pkg: { platform?: unknown }): string | undefined {
+  if (typeof pkg.platform === 'string') return pkg.platform;
+  if (/\.(aar|apk)$/i.test(file)) return 'android';
+  return /\.(xc)?framework[\\/]*$/i.test(file) ? 'ios' : undefined;
+}
+
 /** The views of `native/<name>` that the bundle shows, and neither the package nor its host has. */
 export function missingViews(
   bundle: { registryViews?: unknown },

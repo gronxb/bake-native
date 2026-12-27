@@ -2,6 +2,7 @@ import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import {
   FIRST_PARTY_MODULES,
+  hostMembers,
   RUNTIME_PROVIDES,
   defaultRuntimeRange,
   heldIntl,
@@ -210,6 +211,7 @@ export function packageManifest(
     name: pkg.name,
     id: pkg.id,
     version: pkg.version,
+    ...(config ? { platform: config.target } : {}),
     runtime: { built: RUNTIME_VERSION, range: pkg.runtime },
     requires: pkg.requires,
     // The package's half, plus the runtime it was packaged with (`bake release check` compares
@@ -219,6 +221,7 @@ export function packageManifest(
       hermesBytecode: bundleManifest.hermesBytecode,
       // The built-in modules: every host has all of them.
       modules: [...FIRST_PARTY_MODULES],
+      ...(config ? { moduleMembers: hostMembers(config.target) } : {}),
       // The native views the binary has (name -> spec signature), rendered by its bundle or not.
       views: Object.fromEntries(
         Object.entries({ ...linkedViews, ...bundleManifest.requires?.views }).sort(([a], [b]) =>
