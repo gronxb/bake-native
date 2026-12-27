@@ -213,8 +213,8 @@ fn a_right_to_left_page_keeps_its_place() {
     }
 }
 
-/// A right-to-left `ScrollView` stays at its right edge, which is its offset 0. For each step the left and right edge of
-/// the row and `scrollTop`, all from Chromium 159.0.8154.6.
+/// A right-to-left `ScrollView` stays at its right edge, which is the end of its range for a host. For
+/// each step the left and right edge of the row and `scrollTop`, all from Chromium 159.0.8154.6.
 #[test]
 fn a_right_to_left_scroll_view_stays_at_its_start() {
     unsafe {
@@ -224,7 +224,8 @@ fn a_right_to_left_scroll_view_stays_at_its_start() {
         let scroll = node(&mut doc, root, Tag::ScrollView, "width:200px;height:150px;flex-shrink:0");
         let row = node(&mut doc, scroll, Tag::View, "width:600px;height:300px;flex-shrink:0");
         doc.commit(400., 800.);
-        doc.set_scroll_offset(scroll, 0., 150.);
+        let start = (*scroll).scroll_x;
+        doc.set_scroll_offset(scroll, start, 150.);
         for (width, height, place) in [
             (600., 150., (-200., 400., 150.)),
             (300., 150., (100., 400., 150.)),
@@ -236,7 +237,7 @@ fn a_right_to_left_scroll_view_stays_at_its_start() {
             doc.commit(400., 800.);
             let rect = doc.node_rect(row);
             assert_eq!((rect.x, rect.x + rect.w, (*scroll).scroll_y), place, "{width} px in a box {height} px high");
-            assert_eq!((*scroll).scroll_x, 0., "{width} px in a box {height} px high");
+            assert_eq!((*scroll).scroll_x, width - 200., "{width} px in a box {height} px high");
         }
     }
 }

@@ -8,7 +8,7 @@ mod support;
 use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::doc::KeyboardFrame;
 use bake_core::{node::Node, style_keys::{StyleKey, UNIT_POINT}, tags::Tag};
-use bake_host::HostCall;
+use bake_host::{HostCall, MockViewId};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -85,10 +85,11 @@ impl Page {
         self.restyle(self.items[0], &format!("width:{width}px;height:50px;flex-shrink:0"));
     }
 
-    /// The offsets that the host got in the last commit.
-    fn told(&self) -> Vec<f32> {
+    /// The offsets that the host got for a box or the page in the last commit.
+    unsafe fn told(&self, node: *mut Node) -> Vec<f32> {
+        let of_the_node = MockViewId((*node).view as usize);
         self.doc.host.calls.iter().filter_map(|call| match call {
-            HostCall::SetScrollTo { x, .. } => Some(*x),
+            HostCall::SetScrollTo { view, x, .. } if *view == of_the_node => Some(*x),
             _ => None,
         }).collect()
     }
@@ -117,7 +118,7 @@ fn all_content_of_a_right_to_left_box_can_be_reached() {
                 let first = *page.lefts().last().unwrap();
                 let offset = (*page.scroll).scroll_x;
                 let far = if offset == 0. { page.range() } else { 0. };
-                let told = page.told();
+                let told = page.told(page.scroll);
                 page.doc.set_scroll_offset(page.scroll, far, 0.);
                 let is = (first, *page.lefts().last().unwrap());
                 let should_tell = if offset == 0. { vec![] } else { vec![offset] };
@@ -149,7 +150,7 @@ fn a_hidden_box_shows_the_start_and_is_no_scroll_view() {
     unsafe {
         let mut page = Page::new(true, None, Tag::View, "overflow:hidden", &[ROW]);
         for scrolled in [false, true] {
-            assert_eq!((page.lefts(), page.told()), (vec![-400.], vec![]), "scrolled {scrolled}");
+            assert_eq!((page.lefts(), page.told(page.scroll)), (vec![-400.], vec![]), "scrolled {scrolled}");
             assert_eq!((*page.scroll).effective_view_kind(), bake_core::tags::VIEW_KIND_VIEW);
             page.app_scrolls(-100.);
         }
@@ -236,7 +237,9 @@ fn a_box_that_scrolls_later_starts_at_its_start_and_comes_back_to_its_offset() {
         page.restyle(page.scroll, &with(&page, "visible"));
         assert_eq!(page.lefts(), [-400.]);
         page.restyle(page.scroll, &with(&page, "scroll"));
-        assert_eq!((page.lefts(), page.told()), (vec![-300.], vec![300.]), "back, and the new view stands there");
+        assert_eq!((page.lefts(), page.told(page.scroll)), (vec![-300.], vec![300.]), "back, and the new view stands there");
+        // The row stuck out of the page by 200 px, so the page stood at 200. Now the box clips it.
+        assert_eq!(page.told(page.doc.root), [0.], "the page has nothing to scroll any more");
     }
 }
 
@@ -411,10 +414,10 @@ fn a_first_screen_from_a_file_starts_at_the_right_end() {
         let scroll = (&(*doc.root).children)[0];
         let mut page = Page { items: (*scroll).children.to_vec(), doc, scroll, style: String::new() };
         page.commit();
-        assert_eq!((page.lefts(), page.told()), (vec![-400.], vec![400.]), "the first commit");
+        assert_eq!((page.lefts(), page.told(page.scroll)), (vec![-400.], vec![400.]), "the first commit");
         page.doc.set_style(page.items[0], StyleKey::Width, 700., UNIT_POINT);
         page.commit();
-        assert_eq!((page.lefts(), page.told()), (vec![-500.], vec![500.]), "a change after it");
+        assert_eq!((page.lefts(), page.told(page.scroll)), (vec![-500.], vec![500.]), "a change after it");
     }
 }
 
