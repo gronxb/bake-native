@@ -31,9 +31,30 @@ class BuiltinLinkingTest {
             val error = assertThrows(link, IllegalStateException::class.java) {
                 host.invokeModule("Linking", "openURL", listOf(link))
             }
-            assertEquals("refused URL scheme: $link", error.message)
+            assertEquals("E_ARGUMENT: refused URL scheme: $link", error.message)
             assertNull(link, shadowOf(app).nextStartedActivity)
         }
+    }
+
+    @Test
+    fun aLinkWithoutASchemeIsAnArgumentError() {
+        for (link in listOf("", "example.com", "/a", "-a")) {
+            val error = assertThrows(link, IllegalStateException::class.java) {
+                host.invokeModule("Linking", "openURL", listOf(link))
+            }
+            assertEquals("E_ARGUMENT: invalid URL: $link", error.message)
+            assertNull(link, shadowOf(app).nextStartedActivity)
+        }
+    }
+
+    @Test
+    fun aLinkThatNoAppOpensIsUnavailable() {
+        // Like a device: starting an activity that no app has is an error.
+        shadowOf(app).checkActivities(true)
+        val error = assertThrows(IllegalStateException::class.java) {
+            host.invokeModule("Linking", "openURL", listOf("shop://cart/7"))
+        }
+        assertEquals("E_UNAVAILABLE: no app opens shop://cart/7", error.message)
     }
 
     @Test

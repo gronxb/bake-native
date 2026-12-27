@@ -38,7 +38,19 @@ final class BuiltinLinkingTests: XCTestCase {
       }
       // An answer in the same call means that the system was not asked.
       if case .error(let why) = root.host.invokeModule(reqId: 2, module: "Linking", method: "openURL", args: [link]) {
-        XCTAssertEqual(why, "refused URL scheme: \(link)")
+        XCTAssertEqual(why, "E_ARGUMENT: refused URL scheme: \(link)")
+      } else {
+        XCTFail("the system was asked to open \(link)")
+      }
+    }
+  }
+
+  func testALinkWithoutASchemeIsAnArgumentError() {
+    let root = BakeNativeRootView()
+    defer { root.destroy() }
+    for link in ["", "example.com", "/a", "-a"] {
+      if case .error(let why) = root.host.invokeModule(reqId: 1, module: "Linking", method: "openURL", args: [link]) {
+        XCTAssertEqual(why, "E_ARGUMENT: invalid URL: \(link)")
       } else {
         XCTFail("the system was asked to open \(link)")
       }

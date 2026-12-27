@@ -198,9 +198,23 @@ mod tests {
 
     #[test]
     fn only_links_for_a_browser_a_mail_app_and_a_phone_open() {
-        for link in ["", "example.com", "-a", "file:///tmp/a", "javascript:void(0)", " https://example.com"] {
+        for (link, code) in [
+            ("", "E_ARGUMENT: "),
+            ("example.com", "E_ARGUMENT: "),
+            ("-a", "E_ARGUMENT: "),
+            (" https://example.com", "E_ARGUMENT: "),
+            ("1a:b", "E_ARGUMENT: "),
+            ("file:///tmp/a", "E_ARGUMENT: "),
+            ("FILE:///tmp/a", "E_ARGUMENT: "),
+            ("javascript:void(0)", "E_ARGUMENT: "),
+            ("data:text/plain,a", "E_ARGUMENT: "),
+            ("blob:a", "E_ARGUMENT: "),
+            ("about:blank", "E_ARGUMENT: "),
+            ("shop://cart/7", "E_UNAVAILABLE: "),
+            ("ms-settings:privacy", "E_UNAVAILABLE: "),
+        ] {
             let err = open_url(link).expect_err(link);
-            assert!(err.starts_with("unsupported URL scheme: "), "{err}");
+            assert!(err.starts_with(code), "{link}: {err}");
         }
     }
 
