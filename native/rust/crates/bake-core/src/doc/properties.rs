@@ -303,6 +303,7 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).paint_span.flat = false;
             self.apply_view_transform(node, true);
             (*node).dirty &= !DIRTY_TRANSFORM;
+            self.note_new_level(node);
             return true;
         }
         mark_dirty(node, DIRTY_TRANSFORM);
@@ -344,6 +345,7 @@ impl<H: NativeHostConfig> Doc<H> {
             vis.opacity = shown;
             let bg_argb = vis.bg_argb;
             self.page_painted(node, bg_argb, shown, page_background::Change::DirectOpacity);
+            self.note_new_level(node);
             return;
         }
         // The first override transfers ownership of root SVG opacity to the host.

@@ -419,33 +419,49 @@ fn an_image_stays_in_a_box_that_clips_or_moves_it() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// Such a write moves no view between the others: the upper image stays the upper one until the next commit.
+/// A direct write moves no view between the others, and the next commit does: opacity below 1 and a transform paint above
+/// the flow (CSS 2.2 Appendix E). A touch has the order of the host at each step.
 #[test]
-fn a_touch_after_a_direct_write_finds_the_image_that_the_host_has_on_top() {
+fn a_direct_write_moves_an_image_up_in_the_next_commit() {
     unsafe {
         for opacity in [true, false] {
-            let mut doc = page(".over { margin-left:-16px } .red { background-color:red }");
-            let root = doc.root;
-            let line = put(&mut doc, root, Tag::Text, "line");
-            let [lower, upper] = ["icon", "icon over"].map(|class| image(&mut doc, line, class, ""));
-            commit(&mut doc);
-            if opacity {
-                doc.set_opacity_direct(lower, 0.5);
-            } else {
-                doc.set_transform_direct(lower, Transform2D { tx: 1., ..Transform2D::IDENTITY });
+            // Whether another image comes in the same commit.
+            for one_more in [false, true] {
+                let what = format!("opacity: {opacity}, one more: {one_more}");
+                let mut doc = page(".over { margin-left:-16px }");
+                let root = doc.root;
+                let line = put(&mut doc, root, Tag::Text, "line");
+                let lower = image(&mut doc, line, "icon", "");
+                let mut above = vec![];
+                if !one_more {
+                    above.push(image(&mut doc, line, "icon over", ""));
+                }
+                commit(&mut doc);
+                let write = |doc: &mut MockDoc, step: f32| {
+                    let before = doc.host.calls.len();
+                    if opacity {
+                        doc.set_opacity_direct(lower, 0.5 + step);
+                    } else {
+                        doc.set_transform_direct(lower, Transform2D { tx: 1. + step, ..Transform2D::IDENTITY });
+                    }
+                    let direct = |c: &HostCall| matches!(c, HostCall::SetOpacityDirect { .. } | HostCall::SetTransformDirect { .. });
+                    assert!(matches!(&doc.host.calls[before..], [call] if direct(call)), "{what}: one call, at once");
+                };
+                write(&mut doc, 0.);
+                write(&mut doc, 0.25);
+                let order: Vec<_> = std::iter::once(lower).chain(above.iter().copied()).collect();
+                assert_eq!(view(&doc, line).children, order.iter().map(|&n| id(n)).collect::<Vec<_>>(), "{what}");
+                assert_eq!(doc.hit_test(8., 10.), *order.last().unwrap(), "{what}");
+                if one_more {
+                    above.push(image(&mut doc, line, "icon over", ""));
+                }
+                commit(&mut doc);
+                assert_eq!(view(&doc, line).children, [id(above[0]), id(lower)], "{what}, after a commit");
+                assert_eq!(doc.hit_test(8., 10.), lower, "{what}, after a commit");
+                assert_eq!(commit(&mut doc), [], "{what}");
+                write(&mut doc, 0.125);
+                assert_eq!(commit(&mut doc), [], "{what}: its level is the same");
             }
-            assert_eq!(view(&doc, line).children, [id(lower), id(upper)], "opacity: {opacity}");
-            assert_eq!(doc.hit_test(8., 10.), upper, "opacity: {opacity}");
-            // Another image comes, and still nothing paints this one.
-            let third = image(&mut doc, line, "icon over", "");
-            commit(&mut doc);
-            assert_eq!(view(&doc, line).children, [id(lower), id(upper), id(third)], "opacity: {opacity}, a new image");
-            assert_eq!(doc.hit_test(8., 10.), third, "opacity: {opacity}, a new image");
-            // The next commit that paints the image gives it its new place in both.
-            doc.set_class_list(lower, "icon red");
-            commit(&mut doc);
-            assert_eq!(view(&doc, line).children, [id(upper), id(third), id(lower)], "opacity: {opacity}, after a commit");
-            assert_eq!(doc.hit_test(8., 10.), lower, "opacity: {opacity}, after a commit");
         }
     }
 }

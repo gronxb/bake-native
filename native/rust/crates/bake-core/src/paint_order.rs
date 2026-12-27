@@ -245,10 +245,15 @@ pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &Ove
     (z, z == 0 && positioned)
 }
 
-/// The level of an image in a text since the last commit that painted it. The host's order and a touch both take it from
-/// here: a direct write changes the style, but moves no view between the others.
+/// The level of an image in a text at the last commit. The host's order and a touch both take it from here: a direct
+/// write changes the style, but moves no view between the others.
 pub(crate) fn committed_level(image: &Node) -> (i32, bool) {
     image.stack_key.map_or((0, false), |(level, _)| level)
+}
+
+/// Whether a direct write gave `image` another level than the last commit, in the view of `text`.
+pub(crate) unsafe fn has_new_level(image: *mut Node, text: *const Node, overlays: &OverlayStack) -> bool {
+    stack_key(image, text, overlays) != committed_level(&*image)
 }
 
 pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node, usize)>) {

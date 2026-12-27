@@ -162,6 +162,16 @@ impl ParagraphState {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
+    /// After a direct write to `node`: an image in a text can have another place among the others in the next commit. Only
+    /// the way to it is marked. The image stays clean, so the next direct writes go to the host at once too.
+    pub(in crate::doc) unsafe fn note_new_level(&self, node: *mut Node) {
+        if let Some(text) = paragraph_of_image(&*node)
+            && crate::paint_order::has_new_level(node, text, &self.overlays)
+        {
+            mark_dirty(node, 0);
+        }
+    }
+
     /// Brings the images of a paragraph to the host after its text. `placed`: the lines were laid out again.
     pub(in crate::doc) unsafe fn apply_images(
         &mut self,
@@ -192,6 +202,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).dirty = 0;
                 continue;
             };
+            if crate::paint_order::has_new_level(node, ptr, &self.overlays) {
+                (*node).dirty |= DIRTY_VISUAL;
+            }
             let place = (*ptr).applied.place.at((grid.device(x).into(), grid.device(y).into()));
             let scroll_origin = (in_scroll.x + x - frame.x, in_scroll.y + y - frame.y);
             self.apply_inline_box(node, (frame, place), placed, snapped_origin, scroll_origin, in_scroll, stats);
