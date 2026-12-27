@@ -92,6 +92,9 @@ fn build_c_vtable<const SCOPED: bool>(ctx: *mut c_void) -> CHostVTable {
         request_frame: Some(Callbacks::<SCOPED>::request_frame),
         start_http: Some(Callbacks::<SCOPED>::start_http),
         invoke_module: Some(Callbacks::<SCOPED>::invoke_module),
+        set_refresh_color: Some(Callbacks::<SCOPED>::set_refresh_color),
+        set_on_refresh: Some(Callbacks::<SCOPED>::set_on_refresh),
+        set_refreshing: Some(Callbacks::<SCOPED>::set_refreshing),
     }
 }
 
@@ -247,6 +250,18 @@ impl<const SCOPED: bool> Callbacks<SCOPED> {
                 host.set_text_insets(ptr_to_view(view), [top, right, bottom, left], false);
             })
         }
+    }
+
+    unsafe extern "C" fn set_refresh_color(ctx: *mut c_void, view: *mut c_void, argb: u32) {
+        unsafe { Self::dispatch(ctx, |host| host.set_refresh_color(ptr_to_view(view), argb)) }
+    }
+
+    unsafe extern "C" fn set_on_refresh(ctx: *mut c_void, view: *mut c_void, on: u8) {
+        unsafe { Self::dispatch(ctx, |host| host.set_on_refresh(ptr_to_view(view), on != 0)) }
+    }
+
+    unsafe extern "C" fn set_refreshing(ctx: *mut c_void, view: *mut c_void, refreshing: u8) {
+        unsafe { Self::dispatch(ctx, |host| host.set_refreshing(ptr_to_view(view), refreshing != 0)) }
     }
 
     unsafe extern "C" fn set_image(ctx: *mut c_void, view: *mut c_void, img: *const ResolvedImage) {

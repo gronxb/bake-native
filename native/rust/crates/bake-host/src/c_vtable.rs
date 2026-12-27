@@ -124,6 +124,9 @@ pub struct CHostVTable {
     pub set_text_insets: Option<
         unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, top: f32, right: f32, bottom: f32, left: f32),
     >,
+    pub set_refresh_color: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, argb: u32)>,
+    pub set_on_refresh: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, on: u8)>,
+    pub set_refreshing: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, refreshing: u8)>,
 }
 
 impl Default for CHostVTable {
@@ -157,6 +160,9 @@ impl Default for CHostVTable {
             invoke_module: None,
             apply_paint: None,
             set_text_insets: None,
+            set_refresh_color: None,
+            set_on_refresh: None,
+            set_refreshing: None,
         }
     }
 }
@@ -407,6 +413,27 @@ impl NativeHostConfig for CHostVTable {
     fn set_focus(&mut self, view: Self::View, change: FocusChange) {
         if let Some(f) = self.set_focus {
             unsafe { f(self.ctx, view, change as u8) };
+        }
+    }
+
+    #[inline(always)]
+    fn set_refresh_color(&mut self, view: Self::View, argb: u32) {
+        if let Some(f) = self.set_refresh_color {
+            unsafe { f(self.ctx, view, argb) };
+        }
+    }
+
+    #[inline(always)]
+    fn set_on_refresh(&mut self, view: Self::View, on: bool) {
+        if let Some(f) = self.set_on_refresh {
+            unsafe { f(self.ctx, view, on.into()) };
+        }
+    }
+
+    #[inline(always)]
+    fn set_refreshing(&mut self, view: Self::View, refreshing: bool) {
+        if let Some(f) = self.set_refreshing {
+            unsafe { f(self.ctx, view, refreshing.into()) };
         }
     }
 

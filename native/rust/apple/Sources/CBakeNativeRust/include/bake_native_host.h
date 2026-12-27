@@ -226,6 +226,11 @@ typedef struct BakeCHostVTable {
                       uint32_t count, size_t bytes, uint32_t index);
   /* New insets, in points, for the text of the last set_text. NULL gets set_text instead. */
   void (*set_text_insets)(void *, void *, float top, float right, float bottom, float left);
+  /* Pull to refresh. The CSS color of a scroller that has one of the two props, 0 for a hidden one. */
+  void (*set_refresh_color)(void *, void *, uint32_t argb);
+  void (*set_on_refresh)(void *, void *, uint8_t on);
+  /* Every write of the prop, also the same value again: the answer to a refresh event. */
+  void (*set_refreshing)(void *, void *, uint8_t refreshing);
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed

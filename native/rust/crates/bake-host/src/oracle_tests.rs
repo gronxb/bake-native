@@ -172,6 +172,13 @@ fn run_scripted_sequence<H: NativeHostConfig>(
     };
     host.set_list_config(views[5], &list_cfg);
     host.list_scroll_to(views[5], 560.0, true);
+    for scroller in [views[4], views[5]] {
+        host.set_refresh_color(scroller, 0xffdc_2626);
+        host.set_on_refresh(scroller, true);
+        host.set_refreshing(scroller, true);
+        host.set_refreshing(scroller, false);
+        host.set_on_refresh(scroller, false);
+    }
     host.set_handlers(primary, NodeId::from_bits(42), 0b1011_0101);
 
     let (label, a11y_val, test_id, hint) =
@@ -564,6 +571,8 @@ fn zero_hop_vtable_equivalence_oracle() {
         assert_eq!(direct_host.commit_ends, vtable_host.commit_ends);
         assert_eq!(direct_host.frame_requests, vtable_host.frame_requests);
         assert_eq!(direct_host.direct_gpu_calls, vtable_host.direct_gpu_calls);
+        // Neither is one of `calls`.
+        assert_eq!((direct_host.refresh_calls.len(), direct_host.refresh_colors.len()), (8, 2));
         assert_eq!(direct_host, vtable_host);
         assert!(!direct_host.calls.is_empty());
         assert!(direct_host.direct_gpu_calls >= 2);
