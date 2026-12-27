@@ -382,6 +382,35 @@ fn only_the_scroll_view_that_changed_is_told() {
     }
 }
 
+/// A host tells the app of scrolls in the order in which it hears of them (CSSOM View §13.2).
+#[test]
+fn the_host_hears_of_scrolls_in_the_order_in_which_the_app_made_them() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let scrolls = [(); 3].map(|()| {
+            let scroll = node(&mut doc, root, Tag::ScrollView, "height:150px;flex-shrink:0");
+            (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, LINE); });
+            scroll
+        });
+        let other = node(&mut doc, root, Tag::View, "height:10px");
+        doc.commit(W, H);
+        doc.host.calls.clear();
+        // The commit settles them, and has this to do first.
+        set_style(&mut doc, other, "height:20px");
+        let order = [1, 0, 2].map(|i| scrolls[i]);
+        for scroll in order {
+            assert!(doc.scroll_to(scroll, 0., 40., false), "SETUP: it waits for the commit");
+        }
+        doc.commit(W, H);
+        let told: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
+            HostCall::SetScrollTo { view, .. } => Some(*view),
+            _ => None,
+        }).collect();
+        assert_eq!(told, order.map(|scroll| MockHostConfig::view_from_raw((*scroll).view)));
+    }
+}
+
 /// A box with `display: none` has no layout, and no limit: Chromium shows it again where it was.
 #[test]
 fn a_hidden_scroll_view_keeps_its_offset() {

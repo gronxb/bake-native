@@ -428,6 +428,41 @@ fn a_handler_that_removes_a_waiting_scroller_takes_its_event_away() {
     }
 }
 
+/// CSSOM View §13.2: a scroller waits for its event from its first scroll on. So `b`, which was first, is told first, and
+/// can take `a` away.
+#[test]
+fn scrollers_are_told_in_the_order_in_which_the_app_scrolled_them() {
+    for (kind, b, a) in [(Tag::ScrollView, "b 30", "a 10"), (Tag::List, "b 30 end false", "a 10 end false")] {
+        let mut host = boot_two(kind);
+        eval(&host, "__bn.scrollTo(b, 0, 30, false); __bn.scrollTo(a, 0, 10, false)");
+        assert_eq!(frame(&mut host), [b, a], "{kind:?}");
+        assert_eq!(frame(&mut host), [""; 0], "{kind:?}: a frame later");
+        let mut host = boot_two(kind);
+        eval(
+            &host,
+            "heard.b = function () { __bn.remove(page, a); __bn.commit(); };
+            __bn.scrollTo(b, 0, 30, false); __bn.scrollTo(a, 0, 10, false)",
+        );
+        assert_eq!(frame(&mut host), [b], "{kind:?}: its handler removes the other one");
+        assert_eq!(frame(&mut host), [""; 0], "{kind:?}: a frame after that");
+    }
+}
+
+/// The same when both scrolls wait for a commit, because the app changed the page before them.
+#[test]
+fn scrolls_that_wait_for_one_commit_are_told_in_their_order() {
+    for (kind, b, a) in [(Tag::ScrollView, "b 30", "a 10"), (Tag::List, "b 30 end false", "a 10 end false")] {
+        let mut host = boot_two(kind);
+        eval(
+            &host,
+            "__bn.attr(page, 'style', 'width: 210px; margin: 40px 0 0 30px');
+            __bn.scrollTo(b, 0, 30, false); __bn.scrollTo(a, 0, 10, false); __bn.commit()",
+        );
+        assert_eq!(frame(&mut host), [b, a], "{kind:?}");
+        assert_eq!(frame(&mut host), [""; 0], "{kind:?}: a frame later");
+    }
+}
+
 /// Chromium 159.0.8154.6 sends one event, with 0, for a box that was scrolled and has no scroll box when the frame comes:
 /// `display: none` on it or on its parent, `overflow: visible` and `overflow: clip`. With `overflow: hidden` it has one.
 /// The box stands where it was when it is back.
@@ -450,19 +485,26 @@ fn a_box_that_goes_after_a_scroll_tells_that_it_has_no_offset() {
         (Tag::View, own("overflow: auto"), own("overflow: hidden"), own("overflow: auto"), ["0 10", "0 15"]),
         (Tag::ScrollView, own(""), own("visibility: hidden"), own(""), ["0 10", "0 15"]),
     ] {
-        let mut host = boot(kind, 0);
-        eval(&host, &shown);
-        assert_eq!(frame(&mut host), [""; 0], "SETUP: {kind:?}");
-        assert!(host.handle_scroll(100., 100., 0., 10.), "SETUP: {kind:?}");
-        eval(&host, &away);
-        assert_eq!(frame(&mut host), [told], "{kind:?}: {away}");
-        assert_eq!(frame(&mut host), [""; 0], "{kind:?}: {away}: a frame later");
-        eval(&host, &back);
-        for _ in 0..2 {
-            assert_eq!(frame(&mut host), [""; 0], "{kind:?}: {back}");
+        for wheel in [true, false] {
+            let mut host = boot(kind, 0);
+            eval(&host, &shown);
+            assert_eq!(frame(&mut host), [""; 0], "SETUP: {kind:?}");
+            if wheel {
+                assert!(host.handle_scroll(100., 100., 0., 10.), "SETUP: {kind:?}");
+                eval(&host, &away);
+            } else {
+                // In one turn: the host sees the box only without its scroll view.
+                eval(&host, &format!("__bn.scrollTo(scroll, 0, 10, false); {away}"));
+            }
+            assert_eq!(frame(&mut host), [told], "{kind:?}, wheel: {wheel}: {away}");
+            assert_eq!(frame(&mut host), [""; 0], "{kind:?}, wheel: {wheel}: {away}: a frame later");
+            eval(&host, &back);
+            for _ in 0..2 {
+                assert_eq!(frame(&mut host), [""; 0], "{kind:?}, wheel: {wheel}: {back}");
+            }
+            assert!(host.handle_scroll(100., 100., 0., 5.), "{kind:?}, wheel: {wheel}: it scrolls again");
+            assert_eq!(frame(&mut host), [after], "{kind:?}, wheel: {wheel}: {back}: it stood where it was");
         }
-        assert!(host.handle_scroll(100., 100., 0., 5.), "{kind:?}: it scrolls again");
-        assert_eq!(frame(&mut host), [after], "{kind:?}: {back}: it stood where it was");
     }
 }
 
@@ -493,7 +535,8 @@ fn an_app_hears_of_a_scroll_before_its_animation_frame() {
 }
 
 /// The host commits and looks at every list again after it told the app. A list whose rows alone are heard of, or
-/// nothing, needs no second commit.
+/// nothing, needs no second commit. A list that the app scrolls goes there in a commit: one before its event when it is
+/// told, and else that of the frame.
 #[test]
 fn a_list_without_a_scroll_handler_costs_no_second_commit() {
     let walks = |host: &mut BakeDesktopHost| {
@@ -508,6 +551,9 @@ fn a_list_without_a_scroll_handler_costs_no_second_commit() {
         assert_eq!(walks(&mut host), (0, 1), "SETUP: {mask}: a still page");
         assert!(host.handle_scroll(100., 100., 0., 10.), "SETUP: {mask}");
         assert_eq!(walks(&mut host), if tells { (1, 2) } else { (0, 1) }, "{mask}");
+        eval(&host, "__bn.scrollTo(scroll, 0, 60, false)");
+        assert_eq!(walks(&mut host), if tells { (1, 3) } else { (0, 1) }, "{mask}: the app");
+        assert!(!host.has_pending_rafs(), "{mask}: the app: no other frame");
     }
 }
 
