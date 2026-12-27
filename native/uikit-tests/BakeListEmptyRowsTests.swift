@@ -139,6 +139,8 @@ final class BakeListEmptyRowsTests: XCTestCase {
           if (payload % 16777216 < 2) asked++;
           return;
         }
+        // This page makes no more slots than it has.
+        if (slot >= slots.length) return;
         rows[slot] = payload - slot * 16777216;
         if (show(slot)) __bn.commit();
       };

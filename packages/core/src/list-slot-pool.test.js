@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createListSlotPool, createTimelineLayout, defaultListKey, listRowKey } from '@bake-native/core/host';
-import { LIST_ASKS_FOR_ITEMS, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT, LIST_NEWS_STOP } from './signal/schema.js';
+import { LIST_ASKS_FOR_ITEMS, LIST_NEWS_ASK, LIST_NEWS_STOP } from './signal/schema.js';
 
 test('plain JS mounts, scrolls and edits a keyed window without replacing physical slots', () => {
   const pool = createListSlotPool(3);
@@ -666,23 +666,6 @@ test('a list that is made again, or gets a new host view, hears of items when it
     const last = pool.update(data).items;
     assert.equal(change(pool), last, 'one end is enough');
   }
-});
-
-test('a closed section without a slot is a warning, and changes nothing', () => {
-  const pool = createListSlotPool(3, true);
-  const data = Array.from({ length: 40 }, (_, id) => ({ id }));
-  pool.update(data);
-  const [warn, warnings] = [console.warn, []];
-  console.warn = (text) => warnings.push(text);
-  try {
-    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_ASK });
-    pool.onBind({ slot: LIST_ASKS_FOR_ITEMS, position: LIST_NEWS_NO_SLOT });
-  } finally {
-    console.warn = warn;
-  }
-  assert.equal(warnings.length, 1);
-  assert.match(warnings[0], /has no slot.*initialCount/);
-  assert.equal(pool.update(data.map((row) => ({ ...row }))).items, '1:0:40');
 });
 
 test('a row that streams names no row of a closed section', () => {

@@ -102,8 +102,6 @@ pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;
 pub const LIST_NEWS_ASK: u32 = 0;
 /// The list has no empty row any more, and that ends.
 pub const LIST_NEWS_STOP: u32 = 1;
-/// Once for a list: [`crate::list_empty_rows::EmptyRows::short`].
-pub const LIST_NEWS_NO_SLOT: u32 = 2;
 
 /// In place of a row, for the hosts that get the goal of a scroll as a number ([`crate::list_goal`]). No goal.
 pub const LIST_GOAL_NONE: i32 = -1;

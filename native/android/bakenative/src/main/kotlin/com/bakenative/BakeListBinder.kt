@@ -16,9 +16,13 @@ internal class BakeListBinder<S : Any, H : BakeSlotOwner>(
     var onBind: ((slotIndex: Int, row: Int) -> Unit)? = null
     var onUnbind: ((slotIndex: Int) -> Unit)? = null
 
-    /** False when an empty row finds no slot. */
-    fun bind(view: H, row: Int, again: Boolean = false): Boolean {
-        val slot = slotOf(view, row, again)
+    init {
+        emptyRows.need.listener = { onBind }
+    }
+
+    /** False when the row finds no slot. */
+    fun bind(view: H, row: Int): Boolean {
+        val slot = slotOf(view, row)
         if (slot < 0) return false
         view.boundRow = row
         view.isBound = true
@@ -29,9 +33,10 @@ internal class BakeListBinder<S : Any, H : BakeSlotOwner>(
         return true
     }
 
-    private fun slotOf(view: H, row: Int, again: Boolean): Int {
+    private fun slotOf(view: H, row: Int): Int {
         if (view.slotIndex in 0 until pool.items.size) return view.slotIndex
-        val slot = pool.slotFor(row, view, metrics::isEmpty, again, isOffscreen)
+        val named = emptyRows.need.slotFor(row)
+        val slot = if (named >= 0) named else pool.slotFor(row, view, metrics::isEmpty, isOffscreen)
         if (slot >= 0) give(slot, view)
         return slot
     }
@@ -40,7 +45,8 @@ internal class BakeListBinder<S : Any, H : BakeSlotOwner>(
     fun give(index: Int, view: H) {
         val before = pool.owners[index]
         if (before != null && before !== view) {
-            if (before.isBound && metrics.emptyRows > 0) emptyRows.unbound()
+            // A row at an edge may be laid out all the same: its place is counted in dp, and the layout has pixels.
+            if (before.isBound) emptyRows.unbound()
             if (before.unbind(release = true)) unbound(index)
         }
         attach(pool.items[index], view)
