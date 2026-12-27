@@ -95,17 +95,22 @@ class NavigationButtonsDeviceTest {
         return root
     }
 
-    /** The app starts with a page of this style. */
-    private fun aFirstPageHasWhiteButtons(style: String) {
+    /** The app starts with a page of this style, and with a box of the style [inside] that fills it. */
+    private fun aFirstPageHasWhiteButtons(style: String, inside: String? = null) {
         lateinit var root: BakeNativeRootView
         main {
             root = BakeNativeRootView(activity)
             root.syncsHostWindowChrome = true
             parent.addView(root, size())
             val script = """
-                var page = __bn.create(0);
-                __bn.attr(page, "style", "width: 280px; height: 160px; flex-shrink: 0; $style");
-                __bn.insert(__bn.root(), page, null);
+                function box(parent, style) {
+                    var made = __bn.create(0);
+                    __bn.attr(made, "style", "width: 280px; height: 160px; flex-shrink: 0; " + style);
+                    __bn.insert(parent, made, null);
+                    return made;
+                }
+                var page = box(__bn.root(), "$style");
+                ${if (inside == null) "" else "box(page, \"$inside\");"}
                 __bn.commit();
             """.trimIndent()
             root.loadBundle(null, script.toByteArray(), 280f, 160f)
@@ -136,8 +141,10 @@ class NavigationButtonsDeviceTest {
 
     @Test fun anAppThatStartsDarkHasWhiteButtons() = aFirstPageHasWhiteButtons("background-color: $DARK_CSS")
 
-    @Test fun soHasAPageWithAGradientOverItsColour() = aFirstPageHasWhiteButtons(
-        "background-color: $DARK_CSS; background-image: linear-gradient(to bottom, #202030, #101014)",
+    /** A gradient has no colour for the bars, so the box behind it gives it. */
+    @Test fun soHasAPageWithAGradientInADarkBox() = aFirstPageHasWhiteButtons(
+        "background-color: $DARK_CSS",
+        inside = "background-image: linear-gradient(to bottom, #202030, #101014)",
     )
 
     /** A colour that fades sends a new one in each frame. The window keeps its one drawable for all of them. */

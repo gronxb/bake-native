@@ -166,7 +166,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   NavigationButtonsDeviceTest: {
     theButtonsFollowAPageThatChangesBetweenLightAndDark: FROM_ANDROID_15,
     anAppThatStartsDarkHasWhiteButtons: FROM_ANDROID_15,
-    soHasAPageWithAGradientOverItsColour: FROM_ANDROID_15,
+    soHasAPageWithAGradientInADarkBox: FROM_ANDROID_15,
     aPageThatFadesToDarkEndsWithWhiteButtons: FROM_ANDROID_15,
     aWindowThatFadesInKeepsItsAlphaAndHasWhiteButtons: FROM_ANDROID_15,
     aModalHasTheButtonsOfThePageBehindIt: FROM_ANDROID_15,
