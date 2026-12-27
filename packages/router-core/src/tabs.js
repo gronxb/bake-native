@@ -58,56 +58,38 @@ export function tabConfiguration(entries) {
   return { routes, groups };
 }
 
+// The tabs of one moment: a change gives new ones, so a navigation that waits leaves these as they are.
 // A Map preserves mount order when focus moves between already visited tabs.
-export function tabHistory(items, initial, createRoot) {
-  const owner = (path) => items.find((item) => item.routes.some((route) => route.path === path));
-  let selected = owner(initial.route.path);
+const owner = (items, path) => items.find((item) => item.routes.some((route) => route.path === path));
+
+export function openTabs(items, initial) {
+  const selected = owner(items, initial.route.path);
   if (!selected) return null;
-  const stacks = new Map([[selected.id, [initial]]]);
   const bar = items.map(({ id, title, icon }) => ({ id, title, icon }));
+  return { items, bar, launch: initial.key, selected, stacks: new Map([[selected.id, [initial]]]) };
+}
+
+export function selectTab(tabs, id, createRoot) {
+  const selected = tabs.items.find((item) => item.id === id);
+  if (!selected) throw new RangeError('Unknown tab: ' + id);
+  const stacks = tabs.stacks.has(id)
+    ? tabs.stacks
+    : new Map(tabs.stacks).set(id, [createRoot(selected.routes[0].path)]);
+  return { ...tabs, selected, stacks };
+}
+
+export function validateTab(tabs, path) {
+  const target = owner(tabs.items, path);
+  if (target && target !== tabs.selected) throw new RangeError('Call switchTab before navigating to ' + path);
+}
+
+export function tabLayout({ bar, launch, selected, stacks }) {
+  const current = stacks.get(selected.id);
   return {
-    get active() {
-      return selected.id;
-    },
-    get screens() {
-      return stacks.get(selected.id);
-    },
-    set screens(value) {
-      stacks.set(selected.id, value);
-    },
-    select(id) {
-      const item = items.find((item) => item.id === id);
-      if (!item) throw new RangeError('Unknown tab: ' + id);
-      if (!stacks.has(id)) stacks.set(id, [createRoot(item.routes[0].path)]);
-      selected = item;
-    },
-    validate(path) {
-      const target = owner(path);
-      if (target && target !== selected) throw new RangeError('Call switchTab before navigating to ' + path);
-    },
-    dismissInactive(key, reduce) {
-      for (const [id, screens] of stacks) {
-        if (id === selected.id) continue;
-        const next = reduce(screens, { type: 'dismiss', key });
-        if (next !== screens) {
-          stacks.set(id, next);
-          return true;
-        }
-      }
-      return false;
-    },
-    mapStacks(change) {
-      for (const [id, screens] of stacks) stacks.set(id, change(screens));
-    },
-    layout() {
-      const current = this.screens;
-      return {
-        bar,
-        active: selected.id,
-        hidden: selected.hideTabBarOn.includes(current[current.length - 1].route.path),
-        stackHidden: current.every((screen) => selected.hideTabBarOn.includes(screen.route.path)),
-        stacks: Array.from(stacks, ([id, screens]) => ({ id, stackId: initial.key + '-' + id, screens })),
-      };
-    },
+    bar,
+    active: selected.id,
+    hidden: selected.hideTabBarOn.includes(current[current.length - 1].route.path),
+    stackHidden: current.every((screen) => selected.hideTabBarOn.includes(screen.route.path)),
+    stacks: Array.from(stacks, ([id, screens]) => ({ id, stackId: launch + '-' + id, screens })),
   };
 }

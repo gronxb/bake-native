@@ -2,7 +2,6 @@ import { createContext, memo, useContext, useLayoutEffect, useMemo, useRef, useS
 import { TabBar } from '@bake-native/octane/ui';
 import { ScreenStack } from '@bake-native/octane/screens';
 import { hasNativeScreens } from '@bake-native/screens';
-import { resolveRouteComponent } from '@bake-native/core/host';
 
 export { createRouter, group, tab, tabs, route, setScreenGroup } from '@bake-native/router-core';
 
@@ -40,7 +39,7 @@ export function usePreventDismiss(when, onPrevented) {
 }
 
 function RoutePage({ screen }) @{
-  const Component = resolveRouteComponent(screen.entry);
+  const Component = screen.entry.component;
   @if (Component) {
     <VisitContext value={screen.key}>
       <Component route={screen.route} />

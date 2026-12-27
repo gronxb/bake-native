@@ -1,8 +1,6 @@
 import {
-  Suspense,
   createContext,
   createElement,
-  lazy,
   memo,
   useContext,
   useLayoutEffect,
@@ -13,7 +11,6 @@ import {
 } from 'react';
 import { ScreenStack, TabBar } from '@bake-native/react/screens';
 import { hasNativeScreens } from '@bake-native/screens';
-import { resolveRouteComponent } from '@bake-native/core/host';
 
 export { createRouter, group, tab, tabs, route, setScreenGroup } from '@bake-native/router-core';
 
@@ -50,18 +47,9 @@ export function usePreventDismiss(when, onPrevented) {
   }, [router, key, when]);
 }
 
+// The router shows a screen when its component is there. Only the first one can be drawn before that, empty.
 const Page = memo(function Page({ screen: { entry, route } }) {
-  // Native route chunks resolve synchronously. On web keep a single lazy component
-  // across visits so navigation cannot restart an import or remount the screen.
-  if (!entry.lazyComponent) {
-    const Component = resolveRouteComponent(entry);
-    if (typeof Component?.then !== 'function') return Component && createElement(Component, { route });
-    entry.lazyComponent = lazy(async () => {
-      const mod = await Component;
-      return { default: typeof mod === 'function' ? mod : (mod[entry.__bnExport] ?? mod.default ?? mod.App) };
-    });
-  }
-  return createElement(Suspense, { fallback: null }, createElement(entry.lazyComponent, { route }));
+  return entry.component ? createElement(entry.component, { route }) : null;
 });
 
 function renderScreen(screen) {

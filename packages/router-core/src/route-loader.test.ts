@@ -20,7 +20,10 @@ function later(path: `/${string}`) {
   return { entry: route(path, { lazy }), Component, lazy, calls };
 }
 const settled = () => new Promise((done) => setTimeout(done));
+/** What the user does next is another event. */
+const nextEvent = settled;
 
+type Router = ReturnType<typeof createRouter>;
 const disconnects: (() => void)[] = [];
 afterEach(() => disconnects.splice(0).forEach((disconnect) => disconnect()));
 function start(entries: unknown[]) {
@@ -59,10 +62,62 @@ test.each(['push', 'replace', 'reset'] as const)('%s waits for the loader and co
   assert.equal(about.lazy.mock.calls.length, 1);
 });
 
-test('the last navigation wins, whichever loader answers first', async () => {
+// Whether a file is loaded already must not change where the user ends up.
+test.each([
+  ['push, push', (router: Router) => (router.push('/one'), router.push('/two')), ['/', '/one', '/two']],
+  ['push, replace', (router: Router) => (router.push('/one'), router.replace('/two')), ['/', '/two']],
+  ['push, reset', (router: Router) => (router.push('/one'), router.reset('/two')), ['/two']],
+  ['push, back', (router: Router) => (router.push('/one'), router.back()), ['/']],
+  ['push, push, back', (router: Router) => (router.push('/one'), router.push('/two'), router.back()), ['/', '/one']],
+  ['push, push, popToTop', (router: Router) => (router.push('/one'), router.push('/two'), router.popToTop()), ['/']],
+])('%s in one turn ends the same with loaded and with slow loaders', async (_, navigate, expected) => {
+  const [one, two] = [later('/one'), later('/two')];
+  const slow = start([home, one.entry, two.entry]);
+  navigate(slow.router);
+  two.calls[0]?.resolve();
+  await settled();
+  one.calls[0].resolve();
+  await settled();
+  assert.deepEqual(slow.paths(), expected);
+  assert.equal(slow.commits.length, 1);
+  assert.equal(
+    slow.router.read().every((screen: { entry: { component: unknown } }) => screen.entry.component),
+    true,
+  );
+
+  const loaded = start([home, route('/one', { component }), route('/two', { component })]);
+  navigate(loaded.router);
+  assert.deepEqual(loaded.paths(), expected);
+});
+
+test('a navigation that only one slow screen holds back does not wait for a screen that it left', async () => {
+  const one = later('/one');
+  const { router, commits } = start([home, one.entry, route('/now', { component })]);
+  router.push('/one');
+  router.replace('/now');
+  assert.deepEqual(commits, [['/', '/now']]);
+  one.calls[0].resolve();
+  await settled();
+  assert.equal(commits.length, 1);
+});
+
+test('two taps on the same button open one screen', async () => {
+  const about = later('/about');
+  const { router, commits } = start([home, about.entry]);
+  router.push('/about');
+  await nextEvent();
+  router.push('/about');
+  about.calls[0].resolve();
+  await settled();
+  assert.deepEqual(commits, [['/', '/about']]);
+  assert.equal(about.lazy.mock.calls.length, 1);
+});
+
+test('the navigation of the last event wins, whichever loader answers first', async () => {
   const [one, two] = [later('/one'), later('/two')];
   const { router, commits } = start([home, one.entry, two.entry]);
   router.push('/one');
+  await nextEvent();
   router.push('/two');
   two.calls[0].resolve();
   await settled();
@@ -71,25 +126,30 @@ test('the last navigation wins, whichever loader answers first', async () => {
   assert.deepEqual(commits, [['/', '/two']]);
 });
 
-test('a navigation to a route that is there drops the one that waits', async () => {
+test('a later navigation to a route that is there drops the one that waits', async () => {
   const about = later('/about');
   const { router, commits } = start([home, route('/now', { component }), about.entry]);
   router.push('/about');
+  await nextEvent();
   router.push('/now');
   about.calls[0].resolve();
   await settled();
   assert.deepEqual(commits, [['/', '/now']]);
 });
 
-test('going back drops the navigation that waits, also on the first screen', async () => {
+test('going back drops the navigation that waits and goes back, and on the first screen it only drops it', async () => {
   const about = later('/about');
   const { router, commits } = start([home, route('/now', { component }), about.entry]);
   router.push('/now');
   router.push('/about');
+  await nextEvent();
   router.back();
+  await nextEvent();
   router.push('/about');
+  assert.equal(router.canGoBack(), false);
+  await nextEvent();
   router.back();
-  about.calls.forEach((call) => call.resolve());
+  about.calls[0].resolve();
   await settled();
   assert.deepEqual(commits, [['/', '/now'], ['/']]);
 });
@@ -99,10 +159,76 @@ test('a screen that the user closes natively drops the navigation that waits', a
   const { router, commits } = start([home, route('/now', { component }), about.entry]);
   router.push('/now');
   router.push('/about');
+  await nextEvent();
   router.dismiss(router.read()[1].key);
   about.calls[0].resolve();
   await settled();
   assert.deepEqual(commits, [['/', '/now'], ['/']]);
+});
+
+test('the late report of a screen that the app has closed does not drop it', async () => {
+  const about = later('/about');
+  const { router, paths } = start([home, route('/now', { component }), about.entry]);
+  router.push('/now');
+  const { key } = router.read()[1];
+  router.back();
+  router.push('/about');
+  await nextEvent();
+  router.dismiss(key);
+  about.calls[0].resolve();
+  await settled();
+  assert.deepEqual(paths(), ['/', '/about']);
+});
+
+test('a route of a group that is closed while it waits never appears', async () => {
+  const [inbox, login] = [later('/inbox'), route('/login', { component })];
+  const { router, commits } = start([group('guest', [login]), group('member', [home, inbox.entry])]);
+  setScreenGroup('member');
+  router.push('/inbox');
+  await nextEvent();
+  setScreenGroup('guest');
+  inbox.calls[0].resolve();
+  await settled();
+  assert.deepEqual(commits, [['/'], ['/login']]);
+});
+
+test('the first screen is empty until its loader answers, and a navigation meanwhile keeps it below', async () => {
+  const [first, about] = [later('/'), later('/about')];
+  const { router, commits } = start([first.entry, about.entry]);
+  const empty = router.read()[0];
+  assert.equal(empty.entry.component, null);
+  await nextEvent();
+  router.push('/about');
+  about.calls[0].resolve();
+  await settled();
+  assert.deepEqual(commits, []);
+  first.calls[0].resolve();
+  await settled();
+  assert.deepEqual(commits, [['/', '/about']]);
+  assert.notEqual(router.read()[0], empty); // another object, or a page that keeps its last picture stays empty
+  assert.equal(router.read()[0].key, empty.key);
+});
+
+test('going back while the first screen loads does not leave it empty', async () => {
+  const first = later('/');
+  const { router, commits } = start([first.entry]);
+  await nextEvent();
+  router.back();
+  first.calls[0].resolve();
+  await settled();
+  assert.deepEqual(commits, [['/']]);
+});
+
+test('a first loader that throws at once throws at every read', () => {
+  const router = createRouter([
+    route('/', {
+      lazy: () => {
+        throw new Error('broken chunk');
+      },
+    }),
+  ]);
+  assert.throws(() => router.read(), /broken chunk/);
+  assert.throws(() => router.read(), /broken chunk/);
 });
 
 test('a guard that comes while a navigation waits does not drop it', async () => {
@@ -142,25 +268,49 @@ test('a group shows its first route when it is there', async () => {
   assert.deepEqual(commits, [['/inbox']]);
 });
 
-test('a loader that fails leaves the screen as it is, and the next navigation asks again', async () => {
-  const about = later('/about');
-  const { router, commits, paths } = start([home, about.entry]);
-  const failures: unknown[] = [];
-  const listen = (error: unknown) => failures.push(error);
-  process.on('unhandledRejection', listen);
-  const others = process.listeners('unhandledRejection').filter((other) => other !== listen);
+/** The uncaught errors while `run` runs. */
+async function uncaught(run: () => Promise<void>) {
+  const failures: Error[] = [];
+  const listen = (error: Error) => failures.push(error);
+  const others = process.listeners('unhandledRejection');
   others.forEach((other) => process.off('unhandledRejection', other));
+  process.on('unhandledRejection', listen);
   try {
-    router.push('/about');
-    const error = new Error('offline');
-    about.calls[0].reject(error);
+    await run();
     await settled();
     await settled();
-    assert.deepEqual([paths(), commits, failures], [['/'], [], [error]]);
   } finally {
     process.off('unhandledRejection', listen);
     others.forEach((other) => process.on('unhandledRejection', other));
   }
+  return failures;
+}
+
+test('a load that fails after another navigation is no error', async () => {
+  const about = later('/about');
+  const { router, commits } = start([home, route('/now', { component }), about.entry]);
+  const failures = await uncaught(async () => {
+    router.push('/about');
+    await nextEvent();
+    router.push('/now');
+    about.calls[0].reject(new Error('offline'));
+  });
+  assert.deepEqual([failures, commits], [[], [['/', '/now']]]);
+});
+
+test('a loader that fails leaves the screen as it is, and the next navigation asks again', async () => {
+  const about = later('/about');
+  const { router, commits, paths } = start([home, about.entry]);
+  const error = new Error('offline');
+  const failures = await uncaught(async () => {
+    router.push('/about');
+    about.calls[0].reject(error);
+  });
+  assert.deepEqual([paths(), commits], [['/'], []]);
+  assert.deepEqual(
+    failures.map(({ message, cause }) => [message, cause]),
+    [['The route "/about" did not load: offline', error]],
+  );
   router.push('/about');
   expect(about.lazy).toHaveBeenCalledTimes(2);
   about.calls[1].resolve();

@@ -5,11 +5,12 @@ import {
   buildRouteSearch,
   normalizeScreensConfig,
   resolveActiveScreen,
+  resolveRouteComponent,
 } from '@bake-native/core/host';
 import { createStateStore } from './state.js';
 import { reduceStack } from './stack.js';
 
-import { tabConfiguration, tabHistory } from './tabs.js';
+import { openTabs, selectTab, tabConfiguration, tabLayout, validateTab } from './tabs.js';
 export { group, tab, tabs } from './tabs.js';
 export { route, setScreenGroup } from '@bake-native/core';
 
@@ -27,80 +28,149 @@ function visit(key, entry, params, search, transition, hideTabBar = false) {
   };
 }
 
+// What the router shows at one moment: `screens` is the stack in front, `tabs` holds it among the others.
+const stacksOf = ({ tabs, screens }) => (tabs ? [...tabs.stacks.values()] : [screens]);
+
+/** `history` with `change(stack, inFront)` for each stack, or itself when that gives the same stacks. */
+function mapStacks(history, change) {
+  const { tabs, screens } = history;
+  if (!tabs) {
+    const next = change(screens, true);
+    return next === screens ? history : { ...history, screens: next };
+  }
+  const front = tabs.selected.id;
+  const stacks = new Map(Array.from(tabs.stacks, ([id, stack]) => [id, change(stack, id === front)]));
+  if (![...stacks].some(([id, stack]) => stack !== tabs.stacks.get(id))) return history;
+  return { ...history, tabs: { ...tabs, stacks }, screens: stacks.get(front) };
+}
+
+const mapVisits = (history, change) =>
+  mapStacks(history, (stack) => {
+    const next = stack.map(change);
+    return next.some((screen, i) => screen !== stack[i]) ? next : stack;
+  });
+
 export function createRouter(entries, options = {}) {
   const { routes, groups } = tabConfiguration(entries);
   const config = normalizeScreensConfig(routes, options);
   const hidesTabBar = (entry) =>
     groups.get(entry.group ?? null)?.some((item) => item.hideTabBarOn.includes(entry.path)) ?? false;
-  let tabs;
   let sequence = 0;
-  let screens;
-  let activeGroup;
+  let current;
+  // The history that a loader holds back. While `open`, the same turn of JavaScript can still add to it.
+  let waiting;
   let publish;
 
   function launch() {
-    const current = resolveActiveScreen(config);
-    activeGroup = current.group;
+    const active = resolveActiveScreen(config);
     const key = String(sequence++);
-    const entry = config.entryMap[current.screen];
+    const entry = config.entryMap[active.screen];
     if (!entry) {
-      const fallback = { component: config.notFoundComponent, path: NOT_FOUND_SCREEN, group: activeGroup };
-      return visit(key, fallback, Object.freeze({}), Object.freeze({}));
+      const fallback = { component: config.notFoundComponent, path: NOT_FOUND_SCREEN, group: active.group };
+      return open(active.group, visit(key, fallback, Object.freeze({}), Object.freeze({})));
     }
-    return visit(
-      key,
-      entry,
-      buildRouteParams(entry.defaultParams, current.allowParams, current.pathParams),
-      buildRouteSearch(entry.defaultSearch, current.allowParams),
-      undefined,
-      hidesTabBar(entry),
+    const params = buildRouteParams(entry.defaultParams, active.allowParams, active.pathParams);
+    const search = buildRouteSearch(entry.defaultSearch, active.allowParams);
+    return open(active.group, visit(key, entry, params, search, undefined, hidesTabBar(entry)));
+  }
+
+  function open(group, initial) {
+    const items = groups.get(group);
+    return { group, screens: [initial], tabs: items ? openTabs(items, initial) : null };
+  }
+
+  function tabRoot(path) {
+    const entry = config.entryMap[path];
+    const params = buildRouteParams(entry.defaultParams, false);
+    const search = buildRouteSearch(entry.defaultSearch, false);
+    return visit(String(sequence++), entry, params, search, undefined, hidesTabBar(entry));
+  }
+
+  // The first screen has none before it to keep, so its visit is there at once and empty until its loader answers.
+  function now() {
+    if (!current) show(launch());
+    return current;
+  }
+  const read = () => now().screens;
+  const state = createStateStore(read, () => now().tabs?.selected.id ?? null);
+
+  function put(next) {
+    const same = current.screens === next.screens;
+    current = next;
+    publish?.(same ? [...next.screens] : next.screens);
+  }
+
+  /** Shows `next` in this call, or once, when every component in it is there. */
+  function show(next) {
+    const loads = new Map();
+    for (const { entry } of stacksOf(next).flat()) {
+      const component = resolveRouteComponent(entry);
+      if (typeof component?.then === 'function') loads.set(entry, component);
+    }
+    current ??= next;
+    waiting = undefined;
+    if (!loads.size) {
+      if (next === current) return;
+      put(next);
+      return state.notify();
+    }
+    // A page is drawn again only for another visit, and the first screen can be drawn without its component.
+    const held = { next: mapVisits(next, (screen) => (loads.has(screen.entry) ? { ...screen } : screen)), open: true };
+    waiting = held;
+    Promise.resolve().then(() => (held.open = false));
+    const all = Array.from(loads, ([{ path }, load]) =>
+      load.catch((cause) => {
+        throw new Error(`The route "${path}" did not load: ${cause?.message ?? cause}`, { cause });
+      }),
+    );
+    // A load that failed is an uncaught error, and the screen stays. After another navigation nobody waits for it.
+    Promise.all(all).then(
+      () => waiting === held && show(held.next),
+      (error) => {
+        if (waiting !== held) return;
+        waiting = undefined;
+        throw error;
+      },
     );
   }
 
-  function initialize(initial = launch()) {
-    const items = groups.get(activeGroup);
-    tabs = items
-      ? tabHistory(items, initial, (path) => {
-          const entry = config.entryMap[path];
-          return visit(
-            String(sequence++),
-            entry,
-            buildRouteParams(entry.defaultParams, false),
-            buildRouteSearch(entry.defaultSearch, false),
-            undefined,
-            hidesTabBar(entry),
-          );
-        })
-      : null;
-    return tabs?.screens ?? [initial];
+  /**
+   * The one way to another history. Calls of the same turn build on each other and are shown together. A later one
+   * starts from what is on the screen, so it drops what waits.
+   */
+  function change(edit) {
+    now();
+    const base = waiting?.open ? waiting.next : current;
+    const next = edit(base);
+    if (next !== base) show(next);
+    else if (base === current) show(current);
   }
 
-  const read = () => (screens ??= initialize());
-  const state = createStateStore(read, () => tabs?.active ?? null);
-  function commit(next) {
-    screens = next;
-    if (tabs) tabs.screens = next;
-    publish?.(next);
-    state.notify();
-  }
+  const reduce = (history, action) =>
+    mapStacks(history, (stack, inFront) => (inFront ? reduceStack(stack, action) : stack));
+  const toRoot = (history) => reduce(history, { type: 'pop', count: history.screens.length - 1 });
+
   function switchTab(id) {
-    read();
-    if (!tabs) throw new RangeError('No tabs in the active group');
-    if (tabs.active === id) return pop(read().length - 1);
-    tabs.select(id);
-    commit(tabs.screens);
+    change((history) => {
+      const { tabs } = history;
+      if (!tabs) throw new RangeError('No tabs in the active group');
+      if (tabs.selected.id === id) return toRoot(history);
+      const next = selectTab(tabs, id, tabRoot);
+      return { ...history, tabs: next, screens: next.stacks.get(id) };
+    });
   }
-  function dispatch(action) {
-    const next = reduceStack(read(), action);
-    if (next !== screens) commit(next);
-    else if (action.type === 'dismiss' && tabs?.dismissInactive(action.key, reduceStack)) publish?.([...screens]);
+
+  function dismiss(key) {
+    // The host can report a screen that the app has closed already. That is no step back.
+    if (findVisit(key))
+      change((history) => mapStacks(history, (stack) => reduceStack(stack, { type: 'dismiss', key })));
   }
 
   function connect(setScreens) {
     publish = setScreens;
-    const relaunch = () => commit(initialize());
+    const relaunch = () => change(launch);
     const unsubscribe = subscribeScreenGroup(relaunch);
-    if (screens && resolveActiveScreen(config).group !== activeGroup) relaunch();
+    if (current && resolveActiveScreen(config).group !== current.group) relaunch();
     else setScreens(read());
     return () => {
       unsubscribe();
@@ -109,42 +179,41 @@ export function createRouter(entries, options = {}) {
   }
 
   function navigate(type, path, { params, search, transition } = {}) {
-    read();
-    const entry = config.entryMap[path];
-    if (!entry) throw new RangeError(`Unknown route "${path}"`);
-    if (entry.group && entry.group !== activeGroup) throw new RangeError(`Inactive screen group "${entry.group}"`);
-    tabs?.validate(path);
-    for (const name of Object.keys(entry.defaultParams)) {
-      if (typeof params?.[name] !== 'string') throw new TypeError(`Missing string parameter "${name}" for ${path}`);
-    }
-    const screen = visit(
-      String(sequence++),
-      entry,
-      Object.freeze({ ...params }),
-      Object.freeze({ ...entry.defaultSearch, ...search }),
-      transition,
-      hidesTabBar(entry),
-    );
-    if (!tabs && groups.has(activeGroup) && screens[0].entry.path === NOT_FOUND_SCREEN) {
-      commit(initialize(screen));
-    } else dispatch({ type, screen });
+    change((history) => {
+      const { group, tabs, screens } = history;
+      const entry = config.entryMap[path];
+      if (!entry) throw new RangeError(`Unknown route "${path}"`);
+      if (entry.group && entry.group !== group) throw new RangeError(`Inactive screen group "${entry.group}"`);
+      if (tabs) validateTab(tabs, path);
+      for (const name of Object.keys(entry.defaultParams)) {
+        if (typeof params?.[name] !== 'string') throw new TypeError(`Missing string parameter "${name}" for ${path}`);
+      }
+      const screen = visit(
+        String(sequence++),
+        entry,
+        Object.freeze({ ...params }),
+        Object.freeze({ ...entry.defaultSearch, ...search }),
+        transition,
+        hidesTabBar(entry),
+      );
+      if (!tabs && groups.has(group) && screens[0].entry.path === NOT_FOUND_SCREEN) return open(group, screen);
+      return reduce(history, { type, screen });
+    });
   }
 
   // The visit itself holds its guards, so they go with it, whichever way it leaves the history.
-  const stacksNow = () => (read(), tabs ? tabs.layout().stacks.map((stack) => stack.screens) : [screens]);
   const findVisit = (key) =>
-    stacksNow()
+    stacksOf(now())
       .flat()
       .find((screen) => screen.key === key);
   function setGuards(key, change) {
     const visit = findVisit(key);
     if (!visit) return;
     const guards = change(visit.guards ?? []);
-    const held = { ...visit, guards, preventDismiss: guards.length > 0 };
-    const swap = (list) => (list.includes(visit) ? list.map((screen) => (screen === visit ? held : screen)) : list);
-    tabs?.mapStacks(swap);
-    screens = tabs ? tabs.screens : swap(screens);
-    publish?.([...screens]);
+    const hold = (screen) => (screen.key === key ? { ...screen, guards, preventDismiss: guards.length > 0 } : screen);
+    // Also in the history that waits, which has this screen under the next one.
+    if (waiting) waiting.next = mapVisits(waiting.next, hold);
+    put(mapVisits(current, hold));
   }
 
   /** Keeps the visit `key` when the user goes back natively, until the returned call. The app's own `pop` still works. */
@@ -160,23 +229,23 @@ export function createRouter(entries, options = {}) {
     for (const guard of guards()) if (guards().includes(guard)) guard.onPrevented();
   }
 
-  const pop = (count = 1) => dispatch({ type: 'pop', count });
+  const pop = (count = 1) => change((history) => reduce(history, { type: 'pop', count }));
 
   return {
     read,
     connect,
     switchTab,
-    layout: () => tabs?.layout() ?? null,
+    layout: () => (current?.tabs ? tabLayout(current.tabs) : null),
     subscribe: state.subscribe,
     select: state.select,
-    dismiss: (key) => dispatch({ type: 'dismiss', key }),
+    dismiss,
     preventDismiss,
     dismissPrevented,
     push: (path, options) => navigate('push', path, options),
     replace: (path, options) => navigate('replace', path, options),
     reset: (path, options) => navigate('reset', path, options),
     pop,
-    popToTop: () => pop(read().length - 1),
+    popToTop: () => change(toRoot),
     back: () => pop(),
     canGoBack: () => read().length > 1,
   };

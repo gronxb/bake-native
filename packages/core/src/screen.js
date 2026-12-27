@@ -581,40 +581,31 @@ function syncRegisteredGlobal() {
 }
 
 /**
- * Resolves a route entry's component synchronously (on native where `__bn.evalChunk` loads
- * `chunks/<screen>-<hash>.hbc` on demand) or returns a Promise when an async `lazy` loader is used on web.
+ * The component of a route entry when it is there: given, loaded before, or by a loader that answers at once
+ * (a native chunk). Otherwise the promise of it. A load that failed is not kept: the next call asks again.
  */
 export function resolveRouteComponent(entry) {
   if (!entry) return null;
   if (entry.component) return entry.component;
+  if (entry.loading) return entry.loading;
   const loader = entry.__bnLoad || entry.lazy;
   if (typeof loader !== 'function') return null;
   const loaded = loader();
-  if (loaded && typeof loaded.then === 'function') return loaded;
-  let comp = null;
-  if (isComponentLike(loaded)) {
-    comp = loaded;
-  } else if (loaded && typeof loaded === 'object') {
-    if (entry.__bnExport && isComponentLike(loaded[entry.__bnExport])) {
-      comp = loaded[entry.__bnExport];
-    } else if (isComponentLike(loaded.default)) {
-      comp = loaded.default;
-    } else if (isComponentLike(loaded.App)) {
-      comp = loaded.App;
-    } else {
-      for (const v of Object.values(loaded)) {
-        if (isComponentLike(v)) {
-          comp = v;
-          break;
-        }
-      }
-    }
+  if (typeof loaded?.then !== 'function') return (entry.component = componentOf(entry, loaded));
+  const done = () => (entry.loading = undefined);
+  entry.loading = Promise.resolve(loaded).then((module) => (entry.component = componentOf(entry, module)));
+  entry.loading.then(done, done);
+  return entry.loading;
+}
+
+function componentOf(entry, loaded) {
+  if (isComponentLike(loaded)) return loaded;
+  if (loaded && typeof loaded === 'object') {
+    const named = [loaded[entry.__bnExport], loaded.default, loaded.App, ...Object.values(loaded)];
+    const found = named.find(isComponentLike);
+    if (found) return found;
   }
-  if (!comp) {
-    throw new Error(`route(${JSON.stringify(entry.path)}): lazy route chunk did not export a component`);
-  }
-  entry.component = comp;
-  return comp;
+  throw new Error(`route(${JSON.stringify(entry.path)}): lazy route chunk did not export a component`);
 }
 
 /** Internal launch registration shared by router bindings. */
