@@ -13,6 +13,8 @@ const states = { overlay: ['fold-demo'], preview: ['fold-demo', 'fold-switch'], 
 for (const r of ['octane', 'react']) for (const [s, taps] of Object.entries(states)) for (const size of ['phone', 'desktop'])
   cells.push({ name: `module-app-${r}-${s}-${size}`, app: `module-app-${r}`, wh: SIZES[size], scheme: 'light', scale: 1, open: true, actions: taps.map((tap) => ({ tap })) });
 let failed = 0;
+// PROOF_CELLS: only the cells whose name starts so (a run without the host has no pages of codex-relay).
+const start = process.env.PROOF_CELLS; if (start) cells.splice(0, cells.length, ...cells.filter((c) => c.name.startsWith(start)));
 if (only) cells.splice(0, cells.length, ...cells.filter((c) => c.name === only));
 for (const c of cells) for (const k of only ? ['A'] : ['A', 'B']) {
   const dir = join(target === 'mac' ? M : P, 'shots', target, k, c.name); mkdirSync(dir, { recursive: true });
