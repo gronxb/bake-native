@@ -14,6 +14,11 @@ func bakeFieldAlignment(_ meta: bake_text_meta) -> NSTextAlignment {
 
 // MARK: - BakeTextInput
 
+extension NSAttributedString.Key {
+  /// The `direction` of a field, in its placeholder. It draws nothing itself.
+  fileprivate static let bakeFieldDirection = NSAttributedString.Key("bakeFieldDirection")
+}
+
 @MainActor
 final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   let textEditing = BakeTextEditing()
@@ -134,8 +139,10 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
       placeholder = nil
       return
     }
+    // `drawPlaceholder(in:)` reads the direction, and UIKit calls it again only for another string.
     var attrs: [NSAttributedString.Key: Any] = [
       .foregroundColor: bakeColor(placeholderColorArgb),
+      .bakeFieldDirection: lastTextMeta?.direction ?? 0,
     ]
     if let f = font {
       attrs[.font] = f
@@ -197,8 +204,8 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   override func editingRect(forBounds bounds: CGRect) -> CGRect { bounds.inset(by: contentInsets) }
   override func placeholderRect(forBounds bounds: CGRect) -> CGRect { bounds.inset(by: contentInsets) }
 
-  /// UIKit lets a placeholder that is too wide become smaller. CSS keeps its size and cuts it: the label that draws
-  /// here ends at the content box.
+  /// UIKit draws a placeholder that is too wide smaller (seen in an app on iOS 26.4) or ends it with "…" (in the
+  /// tests). CSS keeps its size and cuts it: the label that draws here ends at the content box.
   override func drawPlaceholder(in rect: CGRect) {
     guard let text = attributedPlaceholder,
           let origin = BakeTextLayoutLogic.tooWidePlaceholderOrigin(

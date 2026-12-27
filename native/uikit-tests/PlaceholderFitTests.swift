@@ -8,9 +8,10 @@ import XCTest
 /// `font-size: 31.0588px` a text 251.9px wide in a box 234.9px wide is drawn at 31.0588px. The part that a narrow field
 /// shows is therefore the start of what a wide field shows, pixel by pixel.
 ///
-/// Measured on iOS 27.2 (iPhone 18 Pro), the `minimumScaleFactor` of the label in which UIKit draws a placeholder: 1.0
-/// at 14 points, 0.875 at 16 and 0.4507579 at 31.0588, the same in boxes 174 and 374 points wide and 26 to 52 high.
-/// `adjustsFontSizeToFitWidth` was false in all of them. Other sizes were not measured.
+/// In these fields UIKit itself keeps the size too, but ends the text with "…": seen in pictures of iOS 26.4.1, and the
+/// ink is in the same columns on iOS 27.2. An app on iOS 26.4 drew all of the text smaller; no test here shows that.
+/// The label in which UIKit draws had, on iOS 27.2, `adjustsFontSizeToFitWidth` false and a `minimumScaleFactor` of 1.0
+/// at 14 points, 0.875 at 16 and 0.4507579 at 31.0588, in boxes 174 and 374 points wide. No other size was measured.
 @MainActor
 final class PlaceholderFitTests: XCTestCase {
   private static let height: CGFloat = 60, inset: CGFloat = 13, wide: CGFloat = 400
@@ -27,11 +28,14 @@ final class PlaceholderFitTests: XCTestCase {
     var align: UInt8 = 0
   }
 
-  private struct Picture: Equatable {
+  private struct Picture: Equatable, CustomStringConvertible {
     /// One array of pixels for each column.
     var columns: [[UInt32]]
 
     var ink: [Int] { columns.indices.filter { columns[$0].contains { $0 != 0xFFFF_FFFF } } }
+
+    /// Short: a failure prints both pictures.
+    var description: String { "ink \(ink.first ?? -1)...\(ink.last ?? -1) of \(columns.count) columns" }
   }
 
   private func show(_ look: Look, on field: BakeTextInput) {
@@ -100,8 +104,7 @@ final class PlaceholderFitTests: XCTestCase {
     let whole = try picture(field(start, width: Self.wide))
     let inset = Int(Self.inset) * Self.scale, shown = Int(box) * Self.scale
     let first = look.rtl ? whole.columns.count - inset - shown : inset
-    let ink = [narrow, whole].map { "\($0.ink.first ?? -1)...\($0.ink.last ?? -1)" }
-    let what = "\(look.text) at \(look.size), align \(look.align), in \(part) of its width, ink \(ink)"
+    let what = "\(look.text) at \(look.size), align \(look.align), in \(part) of its width, \(narrow) and \(whole)"
     XCTAssertFalse(whole.ink.isEmpty, "SETUP: \(what)", line: line)
     let same = (0..<shown).filter { narrow.columns[inset + $0] == whole.columns[first + $0] }.count
     XCTAssertEqual(same, shown, "\(what): columns as in the wide field", line: line)
