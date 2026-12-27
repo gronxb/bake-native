@@ -103,6 +103,8 @@ fn a_rule_for_what_is_in_a_changed_box_counts_when_the_box_was_hidden() {
         "hide, |, open, |, show, |",
         "hide, |, open, show, |",
         "hide, |, open, |, close, |, show, |",
+        // The last class counts too when the one before was missed.
+        "hide, |, open, |, close, |, show, |, open, |",
         // Something else changes in it, in the commit that hides it or later. Then the class.
         "other class, hide, |, open, show, |",
         "other class, hide, |, open, |, show, |",
