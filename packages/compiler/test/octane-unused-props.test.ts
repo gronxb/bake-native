@@ -129,6 +129,8 @@ it('hidden is refused where Octane does not take it, on all five targets', () =>
       ['WebView', '<View hidden>'],
       ['KeyboardAwareScrollView', '<View hidden>'],
       ['KeyboardToolbar', '<View hidden>'],
+      ['List', '<View hidden>'],
+      ['Slider', '<View hidden>'],
     ]) {
       const found = hiddenOn(tag, 'true', target);
       expect(

@@ -5,7 +5,7 @@ import { reactChecks } from './compiler.ts';
 async function check(jsx: string, target: string) {
   const checks = reactChecks(process.cwd(), target);
   // One line, every source column live, as in the identity transform before tree shaking.
-  const code = `import {View, SafeAreaView, Text, Image, Pressable, Switch, ActivityIndicator, ScrollView, List, TextInput, Modal, Overlay, KeyboardAvoidingView, KeyboardStickyView, CustomView, Chart, WebView, KeyboardAwareScrollView, KeyboardToolbar} from '@bake-native/react'; export function App() { return ${jsx}; }`;
+  const code = `import {View, SafeAreaView, Text, Image, Pressable, Switch, ActivityIndicator, ScrollView, List, TextInput, Modal, Overlay, KeyboardAvoidingView, KeyboardStickyView, CustomView, Chart, WebView, KeyboardAwareScrollView, KeyboardToolbar, Slider} from '@bake-native/react'; export function App() { return ${jsx}; }`;
   const map = {
     version: 3,
     sources: ['src/App.tsx'],
@@ -135,5 +135,16 @@ test('hidden is taken by the primitives, until-found is refused, and a component
       assert.deepEqual([refused?.slice(0, 2), more], [['react-prop', 'hidden'], []], `${tag}, ${target}`);
       assert.match(refused[2], instead);
     }
+    const list = await found('<List data={rows} itemHeight={20} renderItem={Row} hidden />');
+    // These two have a check of all their props.
+    const slider = await found('<Slider hidden />');
+    assert.deepEqual(
+      [...list, ...slider].map((e) => e.slice(0, 2)),
+      [
+        ['list-prop', 'hidden'],
+        ['ui-prop', 'hidden'],
+      ],
+      target,
+    );
   }
 });

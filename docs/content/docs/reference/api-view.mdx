@@ -167,13 +167,13 @@ From the next release, `hidden` takes a view and its children off the screen and
 | `Modal`, `Overlay` | `visible={false}` |
 | `List`, `Slider`, `Chart`, `WebView`, `KeyboardAwareScrollView`, `KeyboardToolbar` | Put it in a `<View hidden>` |
 
-The build refuses `hidden` on `Modal`, `Overlay`, `Chart`, `WebView`, `KeyboardAwareScrollView` and `KeyboardToolbar`. It also refuses `hidden="until-found"`, because native targets have no find in page.
+The build refuses `hidden` on every component in the last two rows. It also refuses `hidden="until-found"`, because native targets have no find in page.
 
 A view from `defineCustomView` takes `hidden` too. If you wrote a `renderWeb` for it, put `hidden` on the element that you return. Put a view of a registry module in a `<View hidden>`.
 
-In version 0.13.0, the React build refuses `hidden`. The Octane build refuses it on `View`, `SafeAreaView`, `Text` and `Image` for native targets, and ignores it elsewhere. Until the next release, render the view only when it is open: `{open && <View>…</View>}` in React, `@if (open) { … }` in Octane.
+In version 0.13.0, `hidden` does not work: the build refuses it on some components and ignores it on others. Until the next release, render the view only when it is open: `{open && <View>…</View>}` in React, `@if (open) { … }` in Octane.
 
-As in HTML, a `display` of your own wins over `hidden`, from a class or from `style`. [Tailwind starters](/docs/guides/shadcn) made with the next release turn this around: there `hidden` wins over a class such as `flex`.
+As in HTML, a `display` of your own wins over `hidden`, from a class or from `style`. [Tailwind starters](/docs/guides/shadcn) made with the next release turn this around: there `hidden` wins over both.
 
 In a Tailwind app made with version 0.13.0 or earlier, add this rule when you update. Without it, `hidden` with the class `flex` hides the view on the web only. Add it inside the existing `@layer base` block:
 

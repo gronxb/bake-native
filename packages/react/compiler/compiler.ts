@@ -188,16 +188,16 @@ function checkSource(
       return;
     }
     const primitive = isReactPkg && Object.hasOwn(contract.primitiveProps, name);
-    // A primitive's own check says the same. The others would lose the prop without a word.
-    if (isReactPkg && !primitive)
+    // The root exports it too, with the same props. Its style and spreads are those of a primitive there.
+    const uiFromRoot = isReactPkg && !primitive && Boolean(REACT_UI_ROOT[name]);
+    // The own check of these two says the same. The others would lose the prop without a word.
+    if (isReactPkg && !primitive && !uiFromRoot)
       for (const { name: key, value, node: at } of attributes) {
         const refused =
           key && (unusedPropIssue(name, key)?.message ?? (key === 'hidden' && hiddenValueError(literal(value))));
         if (refused) report(at, 'react-prop', refused, key);
       }
     const view = binding && importedView?.(binding.module, binding.defaultImport ? 'default' : binding.name);
-    // The root exports it too, with the same props. Its style and spreads are those of a primitive there.
-    const uiFromRoot = isReactPkg && !primitive && Boolean(REACT_UI_ROOT[name]);
     const universal = uiFromRoot || binding?.module === '@bake-native/react/ui';
     const swift = binding?.module === '@bake-native/react/ui/swift-ui';
     const intrinsic =
