@@ -36,6 +36,8 @@ impl<H: NativeHostConfig> Doc<H> {
             new.1 = (height - self.viewport_h).max(0.);
         }
         self.starts_at_the_right |= new.0 < 0.;
+        let from = ((*node).scroll_x, (*node).scroll_y);
+        let read = self.scroll_left(node, from.0);
         let old = std::mem::replace(&mut (*node).scroll_limit, new);
         self.tell_scroll_range(node, (!new_view).then_some(old));
         if new == old {
@@ -44,14 +46,18 @@ impl<H: NativeHostConfig> Doc<H> {
         if start_of(new.0) != start_of(old.0) {
             self.note_moved_start();
         }
-        let from = ((*node).scroll_x, (*node).scroll_y);
         let pixel = 1.0 / self.dpr;
-        let to = (limited(from.0, old.0, new.0, pixel), limited(from.1, old.1, new.1, pixel));
-        if to == from {
-            return;
+        let mut to = (limited(from.0, old.0, new.0, pixel), limited(from.1, old.1, new.1, pixel));
+        if to != from {
+            // A command names both axes, and each host makes another place of one that is past an end.
+            to = (to.0.clamp(0., new.0.abs()), to.1.clamp(0., new.1));
+            self.place_scroll(node, to.0, to.1);
         }
-        // A command names both axes, and each host makes another place of one that is past an end.
-        self.move_scroll(node, to.0.clamp(0., new.0.abs()), to.1.clamp(0., new.1));
+        // Content that starts at its right end can move the host and leave `scrollLeft`, or the other way round. The
+        // tolerance is for the subtraction of the start.
+        if to.1 != from.1 || (self.scroll_left(node, to.0) - read).abs() > 1e-3 {
+            self.note_unreported_scroll(node);
+        }
     }
 
     /// Call when the scroll view of `node` leaves the screen or the host releases it: nothing ends its overscroll then.
@@ -83,8 +89,13 @@ impl<H: NativeHostConfig> Doc<H> {
     pub(super) unsafe fn tell_scroll_moves(&mut self) {
         while let Some(node) = self.scroll_moves.pop() {
             self.tell_scroll(node, false);
-            self.note_unreported_scroll(node);
         }
+    }
+
+    /// Moves a scroll view inside a commit, to another place for the app too.
+    pub(super) unsafe fn move_scroll(&mut self, node: *mut Node, x: f32, y: f32) {
+        self.place_scroll(node, x, y);
+        self.note_unreported_scroll(node);
     }
 
     pub(super) unsafe fn note_unreported_scroll(&mut self, node: *mut Node) {
@@ -96,16 +107,16 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 impl DocCore {
-    /// Moves a scroll view inside a commit. `tell_scroll_moves` tells the host.
-    pub(super) unsafe fn move_scroll(&mut self, node: *mut Node, x: f32, y: f32) {
+    /// Moves the host of a scroll view inside a commit. `tell_scroll_moves` tells it.
+    unsafe fn place_scroll(&mut self, node: *mut Node, x: f32, y: f32) {
         self.set_scroll_offset(node, x, y);
         if !self.scroll_moves.contains(&node) {
             self.scroll_moves.push(node);
         }
     }
 
-    /// The scroll views that commits moved since the last call. Only a host without `REPORTS_SET_SCROLL`
-    /// gets any, and sends their `scroll` events.
+    /// The scroll views whose `scrollLeft` or `scrollTop` commits changed since the last call. Only a host without
+    /// `REPORTS_SET_SCROLL` gets any, and sends their `scroll` events.
     pub fn take_unreported_scrolls(&mut self) -> Vec<u64> {
         std::mem::take(&mut self.unreported_scrolls)
     }
