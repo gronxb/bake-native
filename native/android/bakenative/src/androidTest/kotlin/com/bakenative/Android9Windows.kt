@@ -20,7 +20,8 @@ import org.junit.Assume.assumeTrue
 internal class Android9Windows(val instrumentation: Instrumentation) {
     init {
         assumeTrue("the Android 9 window manager", Build.VERSION.SDK_INT == 28)
-        check(shell("getprop ro.kernel.qemu") == "1") { "SETUP: these tests require a leased Android 9 emulator" }
+        val emulator = shell("getprop ro.kernel.qemu")
+        check(emulator == "1") { "SETUP: need an emulator, ro.kernel.qemu=$emulator" }
     }
 
     fun shell(command: String): String =
@@ -29,15 +30,22 @@ internal class Android9Windows(val instrumentation: Instrumentation) {
 
     fun main(action: () -> Unit) = instrumentation.runOnMainSync(action)
 
-    fun waitFor(what: String, condition: () -> Boolean) {
-        val deadline = SystemClock.uptimeMillis() + 10000
-        var ready = false
+    /** Report the sample that decided the assertion, even if the window changes during cleanup. */
+    fun waitFor(what: String, ms: Long = 10000, sample: () -> Pair<Boolean, String>) {
+        val deadline = SystemClock.uptimeMillis() + ms
+        var last: String? = null
         do {
-            main { ready = condition() }
+            lateinit var result: Pair<Boolean, String>
+            main { result = sample() }
+            val (ready, observed) = result
+            if (observed != last) {
+                note("$what: $observed")
+                last = observed
+            }
             if (ready) return
             SystemClock.sleep(50)
         } while (SystemClock.uptimeMillis() < deadline)
-        throw AssertionError(what)
+        throw AssertionError("$what: $last")
     }
 
     private val tasks = mutableListOf<Activity>()
@@ -56,7 +64,10 @@ internal class Android9Windows(val instrumentation: Instrumentation) {
         tasks += activity
         return during(restore = {
             main { if (!activity.isDestroyed) activity.finishAndRemoveTask() }
-            waitFor("RESTORE: test activity still present") { activity.isDestroyed }
+            waitFor("RESTORE: close test activity") {
+                val destroyed = activity.isDestroyed
+                destroyed to "${activity.javaClass.simpleName} destroyed=$destroyed"
+            }
             tasks.remove(activity)
         }) { action(activity) }
     }
@@ -102,7 +113,11 @@ internal class Android9Windows(val instrumentation: Instrumentation) {
     fun requirePortrait(activity: Activity) {
         val decor = activity.window.decorView
         waitFor("SETUP: need a full portrait window with focus") {
-            !activity.isInMultiWindowMode && decor.hasWindowFocus() && decor.height > decor.width && decor.width > 0
+            val frame = decor.frameOnScreen()
+            val split = activity.isInMultiWindowMode
+            val focus = decor.hasWindowFocus()
+            (!split && focus && frame.height() > frame.width() && frame.width() > 0) to
+                "frame=$frame split=$split focus=$focus"
         }
     }
 
