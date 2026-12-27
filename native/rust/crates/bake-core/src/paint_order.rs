@@ -292,6 +292,13 @@ pub(crate) unsafe fn visit_children(
     overlays: &OverlayStack,
     mut visit: impl FnMut(*mut Node),
 ) -> bool {
+    // Negative control only. A lifted scroll view must still be collected by its
+    // new parent. Follow the same path through the moving bar as lift_target.
+    unsafe fn descend(child: *mut Node, overlays: &OverlayStack) -> bool {
+        !overlays.entries.is_empty() || (*child).keyboard_carries == KeyboardCarries::All
+            || !is_stacking_barrier(child, overlays, true)
+    }
+
     unsafe fn collect(
         cur: *const Node,
         target: *const Node,
@@ -304,7 +311,7 @@ pub(crate) unsafe fn visit_children(
                 visit(child);
             }
             if (*child).applied.has_lift_candidate
-                && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
+                && descend(child, overlays)
             {
                 reordered |= collect(child, target, overlays, visit);
             }
@@ -318,7 +325,7 @@ pub(crate) unsafe fn visit_children(
             visit(child);
         }
         if (*child).applied.has_lift_candidate
-            && (!overlays.entries.is_empty() || !is_stacking_barrier(child, overlays, true))
+            && descend(child, overlays)
         {
             reordered |= collect(child, parent, overlays, &mut visit);
         }
