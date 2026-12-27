@@ -32,13 +32,13 @@ export default function App() @{
 };
 
 /** An app with `camera-view` installed. Each build gets its own: parallel builds of one app write the same files. */
-async function app(files: Record<string, string>, permissions: string) {
+async function app(files: Record<string, string>, permissions: string, targets = `['ios', 'android']`) {
   const renderer = 'src/App.tsrx' in files ? 'octane' : 'react';
   const root = mkdtempSync(join(tmpdir(), 'bake-shown-view-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   const all: Record<string, string> = {
     'package.json': JSON.stringify({ name: 'shown-view', private: true, type: 'module' }),
-    'bake.config.ts': `export default { renderer: '${renderer}', targets: ['ios', 'android'], permissions: ${permissions} };\n`,
+    'bake.config.ts': `export default { renderer: '${renderer}', targets: ${targets}, permissions: ${permissions} };\n`,
     ...files,
   };
   for (const [file, text] of Object.entries(all)) {
@@ -80,6 +80,18 @@ test.each(['ios', 'android'])('%s: a build stops when a view on screen has no pe
   assert.match(missing!.out, new RegExp(`permission "camera" is required by the ${target} bundle`));
   assert.equal(refused!.code, 1, refused!.out);
   assert.match(refused!.out, /src\/App\.tsx:3 shows the view CameraView, .*`camera: false`/);
+});
+
+test('a permission that the config refuses for one target counts for the other one only', async () => {
+  const targets = `['ios', { target: 'android', permissions: { camera: false } }]`;
+  const [ios, android] = await Promise.all(
+    ['ios', 'android'].map(async (target) =>
+      bake('check', await app(SHOWN, `{ camera: 'Scan a receipt.' }`, targets), target),
+    ),
+  );
+  assert.equal(ios!.code, 0, ios!.out);
+  assert.equal(android!.code, 1, android!.out);
+  assert.match(android!.out, /src\/App\.tsx:3 shows the view CameraView, .*`camera: false`/);
 });
 
 test('the same holds for Octane', async () => {

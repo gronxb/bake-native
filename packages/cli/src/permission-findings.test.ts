@@ -2,10 +2,11 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { parseModuleSpec, resolvePermissions } from '@bake-native/codegen';
-import { test } from 'vitest';
+import { describe, test } from 'vitest';
 import { parseAst } from 'vite';
-import { specPermissions } from './installed-permissions.ts';
+import { declaredPermissions, specPermissions } from './installed-permissions.ts';
 import { nativeBundleUses } from './native-bundle.ts';
+import { packageManifest } from './package.ts';
 import { permissionFindings } from './permission-findings.ts';
 
 const repo = join(import.meta.dirname, '../../..');
@@ -35,6 +36,7 @@ function findings(
   shared: any = {},
   installed = true,
   modules = ['ActivityResult'],
+  config = resolvePermissions({ shared, targets: [target] }),
 ) {
   const specs = [...SPECS].filter(([name]) => modules.includes(name));
   const text = HEAD + code;
@@ -49,11 +51,18 @@ function findings(
     specs: new Map(specs),
     views: [],
     parts: installed ? specs.map(([name, s]) => ({ label: `native.${name}`, permissions: specPermissions(s) })) : [],
-    config: resolvePermissions({ shared, targets: [target] }),
+    config,
   });
 }
 
 const CAMERA = { camera: 'Scan a receipt.' };
+/** `provides.permissions` of a package for `target`, whose bundle needs none. */
+const packaged = (target: string, permissions: any): readonly string[] => {
+  const pkg = { name: 'Shop', id: 'shop', version: '1.0.0', runtime: '*', nativeBuild: 1, requires: [], schema: {} };
+  return (
+    (packageManifest(pkg as any, { requires: {} } as any, { target, permissions }).provides as any).permissions ?? []
+  );
+};
 test.each([
   ['a picker', PICK, {}, 'warns'],
   ['a picker', PICK, { camera: false }, 'passes'],
@@ -68,6 +77,87 @@ test.each([
 ])('an Android app with %s: %s %j %s', (_, code, config, result) => {
   const { errors, warnings } = findings('android', code, config);
   assert.equal(errors.length ? 'stops' : warnings.length ? 'warns' : 'passes', result);
+});
+
+// An app for both platforms. Only the settings of the target that is built count for it.
+const BOTH = ['ios', 'android'] as const;
+const other = { ios: 'android', android: 'ios' } as const;
+const two = (config: object) => resolvePermissions({ ...config, targets: BOTH });
+const REFUSED = { camera: false } as const;
+describe.each(BOTH)('an app for iOS and Android, built for %s', (target) => {
+  // Allowed for the other platform alone, in the three ways a config can say it.
+  const elsewhere = {
+    'a target that refuses the shared one': two({ shared: CAMERA, [target]: { permissions: REFUSED } }),
+    'one entry for both': two({ shared: { camera: { usage: 'Scan a receipt.', [target]: false } } }),
+    'only the other target declares it': two({ [other[target]]: { permissions: CAMERA } }),
+  };
+  const here = two({ shared: CAMERA, [other[target]]: { permissions: REFUSED } });
+  const run = (code: string, config: any) => findings(target, code, {}, true, ['ActivityResult'], config);
+  const show = (config: any) =>
+    permissionFindings(target, {
+      calls: [],
+      specs: new Map(),
+      views: [{ label: 'the view CameraView', permissions: ['camera'], file: 'src/App.tsx', line: 9 }],
+      parts: [],
+      config,
+    });
+
+  test.each(Object.entries(elsewhere))('%s: a direct call and a shown view stop', (_, config) => {
+    assert.deepEqual(
+      run('native.ActivityResult.captureMedia();', config).errors.map((error) => error.permission),
+      ['camera'],
+    );
+    assert.deepEqual(
+      show(config).errors.map((error) => error.permission),
+      ['camera'],
+    );
+  });
+
+  test('an unclear call is settled by `false` for this target, and not by the other target', () => {
+    const [refused, refusedInOne, silent] = Object.values(elsewhere).map((config) => run(PICK + HELPER, config));
+    for (const found of [refused!, refusedInOne!]) assert.deepEqual([found.errors, found.warnings], [[], []]);
+    assert.equal(target === 'ios' ? silent!.errors.length : silent!.warnings.length, 1);
+  });
+
+  test.each(Object.entries(elsewhere))('%s: the package does not state it', (_, permissions) => {
+    assert.ok(!declaredPermissions(target, permissions).includes('camera'));
+    assert.ok(!packaged(target, permissions).includes('camera'));
+  });
+
+  test('a permission of this target passes, and the package states it', () => {
+    assert.deepEqual(run('native.ActivityResult.captureMedia();', here).errors, []);
+    assert.deepEqual(show(here).errors, []);
+    assert.ok(packaged(target, here).includes('camera'));
+  });
+
+  test('an entry that the config adds by hand for this target counts', () => {
+    const byHand = two({
+      [target]: {
+        infoPlist: { NSCameraUsageDescription: 'Scan a receipt.' },
+        usesPermissions: ['android.permission.CAMERA'],
+      },
+    });
+    assert.deepEqual(show(byHand).errors, []);
+    assert.ok(packaged(target, byHand).includes('camera'));
+    assert.ok(!packaged(other[target], byHand).includes('camera'));
+  });
+});
+
+// The app needs no text and no entry for them on iOS, so an installed app can always ask for them there.
+test('notifications need nothing on iOS, only `false` refuses them', () => {
+  const view = { label: 'the view Inbox', permissions: ['notifications'], file: 'src/App.tsx', line: 9 };
+  const errors = (target: string, config: any) =>
+    permissionFindings(target, { calls: [], specs: new Map(), views: [view], parts: [], config }).errors.length;
+  const allow = { permissions: { notifications: true } };
+  for (const config of [two({}), two({ android: allow }), two({ shared: allow.permissions })]) {
+    assert.equal(errors('ios', config), 0);
+    assert.deepEqual(packaged('ios', config), ['notifications']);
+  }
+  const refused = two({ shared: allow.permissions, ios: { permissions: { notifications: false } } });
+  assert.equal(errors('ios', refused), 1);
+  assert.deepEqual(packaged('ios', refused), []);
+  assert.equal(errors('android', two({})), 1);
+  assert.deepEqual(packaged('android', two({ ios: allow })), []);
 });
 
 test('on iOS `false` settles an unclear call, and nothing at all stops as for every installed module', () => {

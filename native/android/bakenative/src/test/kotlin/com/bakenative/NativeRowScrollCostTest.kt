@@ -15,6 +15,7 @@ import java.time.Duration
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -108,6 +109,8 @@ private data class ScrollCost(
     instrumentedPackages = ["com.bakenative", "androidx.recyclerview"],
 )
 class NativeRowScrollCostTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val bean = ManagementFactory.getThreadMXBean() as ThreadMXBean
     private val looper = shadowOf(Looper.getMainLooper())
 

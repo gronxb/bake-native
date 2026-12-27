@@ -72,7 +72,12 @@ export async function writeAppPackages(
     const t0 = performance.now();
     const bundleDir = join(opts.out, target);
     const bundleManifest = JSON.parse(readFileSync(join(bundleDir, 'manifest.json'), 'utf8'));
-    const manifest = packageManifest(pkg, bundleManifest, opts.permissions?.declared, binaryViews(opts.root, target));
+    const manifest = packageManifest(
+      pkg,
+      bundleManifest,
+      { target, permissions: opts.permissions },
+      binaryViews(opts.root, target),
+    );
     const outDir = join(opts.out, `${target}-package`);
     rmSync(outDir, { recursive: true, force: true });
     mkdirSync(outDir, { recursive: true });

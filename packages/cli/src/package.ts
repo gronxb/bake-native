@@ -11,7 +11,8 @@ import {
 import { defaultAppId } from './app-id.ts';
 import { productName } from './xcframework.ts';
 import { readCoreJson } from './package-root.ts';
-import { appModuleSpecs, specsSchema, type NativeSchema } from '@bake-native/codegen';
+import { appModuleSpecs, specsSchema, type NativeSchema, type ResolvedPermissions } from '@bake-native/codegen';
+import { declaredPermissions } from './installed-permissions.ts';
 import {
   type AndroidPackageIdentity,
   type ThirdPartyDecl,
@@ -189,14 +190,15 @@ export function packageProvides(pkg: PackageConfig) {
 export function packageManifest(
   pkg: PackageConfig,
   bundleManifest: BundleABI,
-  declaredPermissions?: readonly string[],
+  /** What the config declares; the package gets the part of its own target. */
+  config?: { target: string; permissions?: ResolvedPermissions },
   /** Every view in the binary (binaryViews). */
   {
     linkedViews = {},
     registryViews = [],
   }: { linkedViews?: Readonly<Record<string, string>>; registryViews?: readonly string[] } = {},
 ) {
-  const perms = [...new Set([...(declaredPermissions ?? []), ...(bundleManifest.requires?.permissions ?? [])])].sort();
+  const perms = [...new Set([...declaredPermissions(config?.target, config?.permissions), ...(bundleManifest.requires?.permissions ?? [])])].sort();
   return {
     format: 2,
     name: pkg.name,
