@@ -636,10 +636,12 @@ export function defineCustomView(spec) {
   const resolvedTypeId =
     typeof spec.typeId === 'number' && Number.isFinite(spec.typeId) ? spec.typeId : customViewTypeId(spec.name);
   const bindings = customViewBindings(spec);
+  // A component of its own: Octane attaches a `ref` in what it returns to the block of a component.
+  const Drawn = ({ input }) => spec.renderWeb(input, input.ref);
   const DefinedCustomView = function DefinedCustomView(props) @{
     @if (WEB) {
       @if (typeof spec.renderWeb === 'function') {
-        <>{spec.renderWeb(props, props.ref)}</>
+        <Drawn input={props} />
       } @else {
         <CustomView
           ref={props.ref}
