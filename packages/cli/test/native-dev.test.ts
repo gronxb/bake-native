@@ -318,7 +318,10 @@ export function App() {
     const project = tempApp({ [file]: app }, { bake: true });
     await assert.rejects(
       () => project.round(),
-      (e: any) => e.message.endsWith(`\n${file}:${at}: could not evaluate the initial native bundle for the layout check: first render crash`),
+      (e: any) =>
+        e.message.endsWith(
+          `\n${file}:${at}: could not evaluate the initial native bundle for the layout check: first render crash`,
+        ),
     );
   });
 
@@ -356,6 +359,51 @@ export function App() @{
   assert.equal(result.kind, 'full');
   assert.ok(existsSync(join(result.dir, 'app.hbc')));
 });
+
+test.for(['ios', 'android'])(
+  '%s: a dev build of an Octane app has no browser module of Octane',
+  { skip },
+  async (target) => {
+    const project = tempApp({
+      'package.json': JSON.stringify({
+        name: 'octane-scroll-dev',
+        dependencies: { '@bake-native/core': '0.0.0', '@bake-native/octane': '0.0.0', octane: '0.0.0' },
+      }),
+      'src/App.tsrx': `import { List, ScrollView } from '@bake-native/octane';
+export function App() @{
+  <view>
+    <ScrollView><view>Hello</view></ScrollView>
+    <List style={{ height: 100 }} data={[1]} renderItem={() => null} />
+  </view>
+}`,
+    });
+    const out = join(project.root, '.bake/dev/1');
+    const built = buildNativeDev(
+      {
+        command: 'dev',
+        root: project.root,
+        out,
+        targets: [target],
+        hermesc,
+        hermescFlags: '-O0',
+        aotCheck: true,
+        bake: false,
+        viewport: '390x844',
+        json: true,
+        locales: [],
+      },
+      target,
+    );
+    const refused = await built.then(
+      () => [],
+      (e) => e.errors?.map((f: any) => `${f.rule} ${f.loc.file}`) ?? [e.message],
+    );
+    assert.deepEqual(refused, []);
+    const code = readFileSync(join((await built).dir, 'app.js'), 'utf8');
+    const browser = /[\w./~@+-]*\/octane\/(?:dist\/(?:node\/)?(?:runtime|dom[\w-]*)|src\/web-flush)\.js/g;
+    assert.deepEqual([...new Set(code.match(browser))], []);
+  },
+);
 
 test('DEV_ONLY_MODULE matches standalone (~node_modules/...) and monorepo (/node_modules/...) dev modules', () => {
   const shouldMatch = [
