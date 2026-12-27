@@ -188,7 +188,7 @@ class BakeViewHost(
 
     internal val moduleMembers = ModuleMemberLists(BUILTIN_MEMBERS) { mainHandler.post(it) }
 
-    fun registerModule(name: String, handler: (method: String, args: List<Any?>) -> Any?) = moduleMembers.change { members ->
+    fun registerModule(name: String, handler: (method: String, args: List<Any?>) -> Any?): Unit = moduleMembers.change { members ->
         customModules[name] = handler
         members.lists.remove(name)
         members.failed.remove(name)
@@ -197,12 +197,12 @@ class BakeViewHost(
     fun registerAsyncModule(
         name: String,
         handler: (method: String, args: List<Any?>, resolve: (Any?) -> Unit, reject: (String) -> Unit) -> Unit,
-    ) = moduleMembers.change { members ->
+    ): Unit = moduleMembers.change { members ->
         customAsyncModules[name] = handler
         members.lists.remove(name)
     }
 
-    fun unregisterModule(name: String) = moduleMembers.change { members ->
+    fun unregisterModule(name: String): Unit = moduleMembers.change { members ->
         customModules.remove(name)
         customAsyncModules.remove(name)
         members.constants.remove(name)
