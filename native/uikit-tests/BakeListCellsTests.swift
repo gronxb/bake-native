@@ -29,7 +29,6 @@ final class BakeListCellsTests: XCTestCase {
   private var told: [String] = []
 
   private func start(baked: Bool = false) {
-    cells.source = list
     cells.onBind = { [unowned self] slot, row in told.append("slot \(slot) has row \(row)") }
     cells.onUnbind = { [unowned self] slot in told.append("slot \(slot) has none") }
     if baked { cells.beginAdoption() }
@@ -44,7 +43,7 @@ final class BakeListCellsTests: XCTestCase {
   }
 
   private func show(_ row: Int, in cell: BakeListSlotCell) {
-    if let slot = cells.place(cell, row: row) { cells.tell(slot: slot, row: row) }
+    if let (slot, _) = cells.place(cell, row: row, of: list) { cells.tell(slot: slot, row: row) }
   }
 
   func testACellKeepsItsSlotAndTellsOnlyANewRow() {
@@ -75,10 +74,10 @@ final class BakeListCellsTests: XCTestCase {
     XCTAssertNil(third.hostedSlotView)
     XCTAssertFalse(cells.canFill, "every slot has a row")
     list.visibleCells.removeFirst()
-    cells.unbindHidden()
+    cells.unbindHidden(in: list)
     XCTAssertEqual(first.boundRow, -1)
     XCTAssertTrue(cells.canFill)
-    cells.fill { show(2, in: $0) }
+    cells.fill(in: list) { show(2, in: $0) }
     XCTAssertEqual(third.boundRow, 2)
     XCTAssertFalse(cells.canFill)
   }
@@ -100,7 +99,7 @@ final class BakeListCellsTests: XCTestCase {
     let new = UIView()
     XCTAssertTrue(cells.insert(new, at: 2))
     XCTAssertTrue(cells.canFill)
-    cells.fill { show(2, in: $0) }
+    cells.fill(in: list) { show(2, in: $0) }
     XCTAssertTrue(third.hostedSlotView === new)
     XCTAssertFalse(cells.isShort)
   }
@@ -113,7 +112,7 @@ final class BakeListCellsTests: XCTestCase {
     XCTAssertNil(far.hostedSlotView, "no slot was baked for it")
     XCTAssertEqual(told, [])
     cells.finishAdoption()
-    cells.fill { show(5, in: $0) }
+    cells.fill(in: list) { show(5, in: $0) }
     XCTAssertTrue(far.hostedSlotView === slots[0])
     XCTAssertEqual(told, ["slot 0 has row 5"])
   }
@@ -143,14 +142,14 @@ final class BakeListCellsTests: XCTestCase {
   func testAHeightCountsOnlyWhenJavaScriptDrewTheRow() {
     start()
     _ = cell(row: 3)
-    XCTAssertEqual(cells.measurableRow(of: slots[0]), 3)
-    XCTAssertNil(cells.measurableRow(of: slots[1]), "it has no row")
+    XCTAssertEqual(cells.measurableRow(of: slots[0], rowCount: list.rowCount), 3)
+    XCTAssertNil(cells.measurableRow(of: slots[1], rowCount: list.rowCount), "it has no row")
     let hears = cells.bindWaits(slot: 0, row: 3)
-    XCTAssertNil(cells.measurableRow(of: slots[0]))
+    XCTAssertNil(cells.measurableRow(of: slots[0], rowCount: list.rowCount))
     hears()
-    XCTAssertEqual(cells.measurableRow(of: slots[0]), 3)
+    XCTAssertEqual(cells.measurableRow(of: slots[0], rowCount: list.rowCount), 3)
     list.rowCount = 3
-    XCTAssertNil(cells.measurableRow(of: slots[0]), "the row is gone")
+    XCTAssertNil(cells.measurableRow(of: slots[0], rowCount: list.rowCount), "the row is gone")
   }
 
   func testANewRowIsReadOnce() {
@@ -169,7 +168,7 @@ final class BakeListCellsTests: XCTestCase {
     var places: [Int: CGPoint] = [:]
     cells.coreReports.onSlotLayout = { _, row, origin in places[row] = origin }
     _ = cell(row: 3)
-    cells.reportPlaces()
+    cells.reportPlaces(of: list)
     XCTAssertEqual(places, [3: CGPoint(x: 0, y: 150), -1: .zero])
   }
 }

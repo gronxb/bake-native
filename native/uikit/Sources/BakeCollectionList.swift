@@ -47,7 +47,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     self.listLayout = layout
     super.init(frame: .zero, collectionViewLayout: layout)
     layout.list = self
-    cells.source = self
     backgroundColor = .clear
     clipsToBounds = true
     showsVerticalScrollIndicator = false
@@ -156,12 +155,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   private func sweepOffscreenBoundCells() {
     guard hasPerformedInitialLoad, bounds.width > 0, bounds.height > 0 else { return }
-    cells.unbindHidden()
+    cells.unbindHidden(in: self)
     if cells.canFill { bindCellsWithoutSlot() }
   }
 
   private func bindCellsWithoutSlot() {
-    cells.fill { cell in
+    cells.fill(in: self) { cell in
       if let path = indexPath(for: cell) { bind(cell, row: path.item) }
     }
   }
@@ -299,7 +298,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
 
     syncContentSizeToCoreIfNeeded()
-    cells.reportPlaces()
+    cells.reportPlaces(of: self)
 
     // A scroll lays the list out again (UIScrollView moves its bounds).
     let offset = currentOffset
@@ -401,7 +400,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         }
       }
       syncContentSizeToCoreIfNeeded()
-      cells.reportPlaces()
+      cells.reportPlaces(of: self)
       return
     }
 
@@ -409,7 +408,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       pendingScrollOffset = nil
       appScroll.end()
       syncContentSizeToCoreIfNeeded()
-      cells.reportPlaces()
+      cells.reportPlaces(of: self)
       listLayout.invalidateLayout()
       scheduleReload()
       return
@@ -497,7 +496,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   /// Called by `BakeUIKitHost` when Taffy computes a slot child's frame in dynamic-height mode.
   func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize, mayChange: Bool = false) {
-    guard metrics.dynamicHeight, let row = cells.measurableRow(of: slotView) else { return }
+    guard metrics.dynamicHeight, let row = cells.measurableRow(of: slotView, rowCount: configuredItemCount) else { return }
     let measured = metrics.horizontal ? size.width : size.height
     // Without a size the slot was never laid out.
     guard measured.isFinite && measured >= 0 && size != .zero else { return }
@@ -513,7 +512,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     slotNeed.waitsForLayout = true
     listLayout.invalidateLayout()
     syncContentSizeToCoreIfNeeded()
-    cells.reportPlaces()
+    cells.reportPlaces(of: self)
 
     if appScroll.goal != nil && pendingScrollOffset == nil {
       moveContentOffset(by: result.nextScrollOffset - currentAlong)
@@ -647,9 +646,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     isInCellForItem = true
     defer { isInCellForItem = wasInCellForItem }
 
-    guard let slot = cells.place(cell, row: row) else { return }
+    guard let (slot, isMeasured) = cells.place(cell, row: row, of: self) else { return }
     // The height is read in the pass that runs, or else in the next one.
-    if metrics.dynamicHeight && !isInLayoutPass { setNeedsLayout() }
+    if isMeasured && !isInLayoutPass { setNeedsLayout() }
     cells.tell(slot: slot, row: row)
   }
 

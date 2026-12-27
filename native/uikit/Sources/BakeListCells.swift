@@ -2,7 +2,7 @@
 import UIKit
 
 /// What the cells read from their list. JavaScript can change it in each call that it gets, so it is read when it is
-/// needed and never kept.
+/// needed and never kept. The list gives itself to each call that needs it: a stored weak one costs a load each time.
 @MainActor
 protocol BakeListCellSource: AnyObject {
   var isDynamicHeight: Bool { get }
@@ -23,7 +23,6 @@ protocol BakeListCellSource: AnyObject {
 /// and JavaScript hear of each change from here.
 @MainActor
 final class BakeListCells {
-  weak var source: (any BakeListCellSource)?
   let coreReports = BakeListCoreReports()
   var onBind: (@MainActor (Int, Int) -> Void)?
   var onUnbind: (@MainActor (Int) -> Void)?
@@ -73,9 +72,8 @@ final class BakeListCells {
   // MARK: - Rows
 
   /// Shows `row` in `cell`, with the slot that the cell has or with one that it gets now. The result is the index of
-  /// that slot when it showed another row before, and `tell` is next.
-  func place(_ cell: BakeListSlotCell, row: Int) -> Int? {
-    guard let source else { return nil }
+  /// that slot when it showed another row before, and whether its height is to be read. `tell` is next.
+  func place(_ cell: BakeListSlotCell, row: Int, of source: some BakeListCellSource) -> (slot: Int, isMeasured: Bool)? {
     cell.isDynamicHeight = source.isDynamicHeight
     if slots.isBaked, let previous = cell.hostedSlotView, cell.boundRow != row { unbind(cell, slotView: previous) }
     guard let slotView = cell.hostedSlotView ?? giveSlot(to: cell, row: row, source),
@@ -91,11 +89,12 @@ final class BakeListCells {
     cell.boundRow = row
     coreReports.slot(slotView, row: row, origin: source.rowPlace(at: row))
     guard changed else { return nil }
-    if source.isDynamicHeight {
+    let isMeasured = source.isDynamicHeight
+    if isMeasured {
       cell.isNewlyBound = true
       hasNewRows = true
     }
-    return index
+    return (index, isMeasured)
   }
 
   /// JavaScript draws `row` in the slot. A first screen that waits for JavaScript has its rows already.
@@ -103,7 +102,7 @@ final class BakeListCells {
     if !slots.isBaked { onBind?(index, row) }
   }
 
-  private func giveSlot(to cell: BakeListSlotCell, row: Int, _ source: any BakeListCellSource) -> UIView? {
+  private func giveSlot(to cell: BakeListSlotCell, row: Int, _ source: some BakeListCellSource) -> UIView? {
     guard let slotView = slots.take(for: row, named: source.slotNamed(for: row)) ?? takeOver(for: row, source) else {
       isShort = true
       return nil
@@ -117,7 +116,7 @@ final class BakeListCells {
     return slotView
   }
 
-  private func takeOver(for row: Int, _ source: any BakeListCellSource) -> UIView? {
+  private func takeOver(for row: Int, _ source: some BakeListCellSource) -> UIView? {
     if slots.isBaked { return nil }
     let visible = Set(source.visibleCells.map { ObjectIdentifier($0) })
     guard let old = source.cellToTakeOver(for: row, from: owners, visible: visible), let slotView = old.hostedSlotView
@@ -151,8 +150,7 @@ final class BakeListCells {
     }
   }
 
-  func unbindHidden() {
-    guard let source else { return }
+  func unbindHidden(in source: some BakeListCellSource) {
     let visible = Set(source.visibleCells.map { ObjectIdentifier($0) })
     for cell in owners.values where cell.boundRow >= 0 && !visible.contains(ObjectIdentifier(cell)) {
       if let slotView = cell.hostedSlotView { unbind(cell, slotView: slotView) }
@@ -170,18 +168,17 @@ final class BakeListCells {
   }
 
   /// `bind` gets each cell on the screen without a slot. UIKit asks only once for the cell of such a row.
-  func fill(_ bind: (BakeListSlotCell) -> Void) {
+  func fill(in source: some BakeListCellSource, _ bind: (BakeListSlotCell) -> Void) {
     isShort = false
-    guard let source else { return }
     for case let cell as BakeListSlotCell in source.visibleCells where cell.hostedSlotView == nil { bind(cell) }
   }
 
   // MARK: - Heights and places
 
   /// The row of a slot whose height counts now. A slot that JavaScript did not hear of still shows another row.
-  func measurableRow(of slotView: UIView) -> Int? {
-    guard let source, !slots.isWaiting(slotView), let cell = owners[ObjectIdentifier(slotView)] else { return nil }
-    return (0..<source.rowCount).contains(cell.boundRow) ? cell.boundRow : nil
+  func measurableRow(of slotView: UIView, rowCount: Int) -> Int? {
+    guard !slots.isWaiting(slotView), let cell = owners[ObjectIdentifier(slotView)] else { return nil }
+    return (0..<rowCount).contains(cell.boundRow) ? cell.boundRow : nil
   }
 
   func forEachSlot(_ read: (UIView) -> Void) {
@@ -208,8 +205,7 @@ final class BakeListCells {
     }
   }
 
-  func reportPlaces() {
-    guard let source else { return }
+  func reportPlaces(of source: some BakeListCellSource) {
     for slotView in slots.views {
       if let cell = owners[ObjectIdentifier(slotView)], cell.boundRow >= 0 && cell.boundRow < source.rowCount {
         coreReports.slot(slotView, row: cell.boundRow, origin: source.rowPlace(at: cell.boundRow))
