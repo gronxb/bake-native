@@ -48,7 +48,7 @@ fn box_sizing_code(css: &CssComputed) -> u8 {
     }
 }
 
-fn flex_direction_code(css: &CssComputed) -> u8 {
+pub(crate) fn flex_direction_code(css: &CssComputed) -> u8 {
     match css.flex_direction {
         CssFlexDirection::Row => 0,
         CssFlexDirection::Column => 1,
