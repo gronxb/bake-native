@@ -456,7 +456,7 @@ fn a_list_with_new_rows_and_new_edges_scrolls_to_its_new_end() {
                 let got = ((*list).scroll_x, (*list).scroll_y);
                 if got != want || host_heard != [to] {
                     let what = format!("across {across}, {new_rows} rows, {new_edges}");
-                    wrong.push(format!("{what}: {got:?}, the host heard {host_heard:?}, not {want:?}"));
+                    wrong.push(format!("{what}: at {got:?}, not {want:?}; the host heard {host_heard:?}, not [{to:?}]"));
                 }
             }
         }
