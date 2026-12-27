@@ -24,6 +24,7 @@ mod font_cache;
 mod font_metrics;
 mod glass;
 pub use glass::MOTION_GLASS_REFRESH;
+mod hidden_box;
 mod host_apply;
 mod host_content;
 mod child_order;

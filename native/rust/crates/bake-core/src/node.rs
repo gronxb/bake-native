@@ -184,6 +184,9 @@ pub struct Node {
     /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
     pub(crate) applied_transform_origin: Option<(f32, f32)>,
     pub dirty: u16,
+    /// What the host has not heard yet of a node in a hidden box, in the bits of `dirty`. Not left there: the style pass
+    /// uses some of the same bits, and has done so already.
+    pub unheard: u16,
 
     /// Tree link (+1 if attached) + JS handle (+1 if held by JSI NativeState).
     /// Atomic so Hermes Hades GC finalizers can decrement safely from any thread.
@@ -291,6 +294,7 @@ impl Node {
             stack_key: None,
             applied_transform_origin: None,
             dirty: DIRTY_INITIAL,
+            unheard: 0,
             refs: AtomicU32::new(initial_refs),
             release_queue,
             attached_to_tree,

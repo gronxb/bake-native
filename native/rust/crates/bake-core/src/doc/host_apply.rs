@@ -42,35 +42,6 @@ impl DocCore {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    // CSS Display 3 §2.5. Clear retained geometry without creating views or
-    // consuming pending style/content updates needed when the subtree returns.
-    unsafe fn clear_hidden_frames(&mut self, node: *mut Node, stats: &mut CommitStats) {
-        let lifted = (*node).applied.lifted.is_some();
-        // A host puts native chrome outside the page, so it does not leave with the view over it either.
-        if lifted || (*node).is_chrome() {
-            stats.host_calls += self.detach_view(node);
-        }
-        self.end_overscroll(node);
-        (*node).applied.place = PagePlace::ORIGIN;
-        // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
-        // back empty is drawn again.
-        (*node).paint_ring.0 = f32::NAN;
-        self.sync_frame(node, Frame::default(), Frame::default(), lifted, stats);
-        self.clear_skipped_children(node, true, stats);
-    }
-
-    // Inline descendants are placed by their paragraph, outside the host walk.
-    // Its line boxes omit display:none spans, including nested ones.
-    unsafe fn clear_skipped_children(&mut self, node: *mut Node, hidden: bool, stats: &mut CommitStats) {
-        for &child in &(*node).children {
-            if hidden || (*child).computed.display == DISPLAY_NONE {
-                self.clear_hidden_frames(child, stats);
-            } else if (*child).paragraph.is_some() {
-                self.clear_skipped_children(child, false, stats);
-            }
-        }
-    }
-
     pub(super) unsafe fn apply_tree(
         &mut self,
         node: *mut Node,
@@ -114,12 +85,14 @@ impl<H: NativeHostConfig> Doc<H> {
         // Chrome stays mounted to deliver its hidden payload to the native bars.
         let hidden = !(*node).is_root && (*node).computed.display == DISPLAY_NONE;
         if hidden && !(*node).is_chrome() {
-            // The view leaves first. Android takes the focus from a view with an empty frame, and its keyboard
-            // would stay: only the view that leaves with the focus closes it.
-            stats.host_calls += self.detach_view(node);
-            self.clear_hidden_frames(node, stats);
-            (*node).dirty = 0;
+            self.hide_box(node, layout_ran, stats);
             return;
+        }
+        // The box, or one around it, was hidden until now.
+        let unheard = std::mem::take(&mut (*node).unheard);
+        if unheard != 0 {
+            (*node).dirty |= unheard;
+            dirty = (*node).dirty;
         }
 
         let vk = (*node).effective_view_kind();

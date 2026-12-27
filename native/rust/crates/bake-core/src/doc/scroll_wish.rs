@@ -75,8 +75,7 @@ impl DocCore {
         loop {
             let n = &*up;
             if n.dirty & STYLES != 0 {
-                // What is hidden further down stays hidden, unless the change reaches it. A hidden box itself keeps the
-                // marks from before it was hidden.
+                // What is hidden further down stays hidden, unless the change reaches it.
                 if has_box != Some(false) || n.dirty & DIRTY_RESTYLE_SUBTREE != 0 {
                     has_box = None;
                 }

@@ -180,7 +180,7 @@ impl GpuiNativeHost {
 
     /// The kept lines of the text field `node`. `None` while its value waits for the next commit.
     pub(crate) fn field_lines(&self, node: &bake_core::node::Node) -> Option<&Arc<[FieldLine]>> {
-        if node.dirty & bake_core::node::DIRTY_CONTROL != 0 {
+        if (node.dirty | node.unheard) & bake_core::node::DIRTY_CONTROL != 0 {
             return None;
         }
         self.retained(node)?.field_lines.as_ref()
