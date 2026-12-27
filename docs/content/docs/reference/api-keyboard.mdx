@@ -132,7 +132,7 @@ The phase events fire only when the host emits them. Use `'change'` to see every
 ```
 
 BakeNative no longer pans the page or adds an inset when the keyboard opens. Remove `KeyboardAvoidanceMode` and calls to `Keyboard.setAvoidanceMode`.
-If your app already handles the keyboard, keep that logic and remove the mode switch.
+Keep your app's own keyboard handling.
 
 Import [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) from `@bake-native/react` or `@bake-native/octane` for a bottom bar.
 For a short form, wrap it in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view).
@@ -142,8 +142,9 @@ On iOS and Android, a shrinking `ScrollView` keeps a visible focused field in vi
 Your layout or `KeyboardAvoidingView` with `'padding'` (default) or `'height'` can shrink it.
 Outside edge-to-edge mode, Android's `adjustResize` can shorten the view.
 
-A `ScrollView` scrolls automatically for the keyboard only when it shrinks.
-In split screen, Android 9 can move the lower window up without shrinking it.
+Without shrinking, a `ScrollView` does not automatically scroll.
+In split screen, Android 9 can raise the lower window without shrinking it.
+The page then ends above the keyboard, so nothing needs to scroll.
 
 Use `KeyboardAvoidingView` or `KeyboardAwareScrollView` when the keyboard covers the page without shrinking it:
 

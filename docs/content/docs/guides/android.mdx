@@ -148,9 +148,9 @@ Set the activity's [keyboard mode](/docs/guides/brownfield#android-keyboard) to 
 In split screen, Android 9 can move the lower window up without shrinking it.
 In that lower window, a card above the open keyboard gets `true` from [`Keyboard.isVisible()`](/docs/reference/api-keyboard#api) and `0` from `Keyboard.getHeight()`.
 
-The app starts only after layout gives the view a width.
+The app starts when layout gives the view a width.
 
-Check taps and images in Checkout. For missing images, verify the prefix and recopy the bundle.
+Check taps and images in Checkout. For missing images, verify the asset prefix (`bakenative/my-app`) and copy the entire bundle again.
 
 From the next release, a red panel over the screen shows [a JavaScript error that no code catches](/docs/guides/brownfield#javascript-errors). By default, only debug builds show it.
 
