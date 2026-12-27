@@ -89,8 +89,11 @@ class ListAndWindowAllocationTest {
     fun aPageWithAListInTheMiddleOfItsData() {
         val host = host(Robolectric.buildActivity(Activity::class.java).setup().get())
         val list = addList(host, measured = true)
-        list.scrollToDp(0f, 325f)
-        host.flushPendingListUpdates()
+        // The first time the rows there get their heights, and the one that the upper edge cuts moves the offset.
+        repeat(2) {
+            list.scrollToDp(0f, 325f)
+            host.flushPendingListUpdates()
+        }
         assertEquals("SETUP", 325f, list.currentScrollOffsetDp().second, 1f)
         check("a list in the middle of its data") { host.flushPendingListUpdates() }
     }
