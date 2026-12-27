@@ -245,3 +245,56 @@ fn a_moved_start_takes_no_place_in_the_order_of_the_events() {
     }
     assert!(wrong.is_empty(), "{} of 3:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// However small the way is, `scrollLeft` is another number after it. Only a start that moves is subtracted anew, and the
+/// last bits of that are no scroll.
+#[test]
+fn a_layout_that_moves_a_box_by_less_than_a_pixel_sends_an_event() {
+    let mut wrong = Vec::new();
+    for (what, direction, from, width, at, want) in [
+        ("left-to-right, and everything fits", "ltr", "1 / 2048", 150., 0., &["scroll 0 0"][..]),
+        ("right-to-left, and the start moves", "rtl", "-20.1", 733.7, 513.6, &[]),
+    ] {
+        let mut host = BakeDesktopHost::new(400., 600., 1.);
+        host.load_stylesheet("body { margin: 0 }");
+        let js = format!(
+            "var scroll = __bn.create({scroll}), row = __bn.create({view});
+            function width(px) {{ __bn.attr(row, 'style', 'height: 50px; flex-shrink: 0; width: ' + px + 'px'); }}
+            __bn.attr(scroll, 'style', 'margin: 40px 0 0 30px; width: 200px; height: 50px; flex: none; flex-direction: row; direction: {direction}');
+            width(600);
+            __bn.insert(scroll, row, null);
+            __bn.insert(__bn.root(), scroll, null);
+            __bn.handlers(scroll, {HANDLER_SCROLL});
+            __bnDispatch = function (key, type, n, extra) {{
+                if (type === 'scroll') console.log('scroll ' + extra.x + ' ' + extra.y);
+                return 1;
+            }};
+            __bn.commit();",
+            view = Tag::View as u32,
+            scroll = Tag::ScrollView as u32,
+        );
+        host.boot_hermes_and_eval(js.as_bytes(), "small.js").unwrap();
+        let eval = |host: &BakeDesktopHost, js: &str| {
+            host.runtime.as_ref().unwrap().eval_bundle(js.as_bytes(), "change.js").unwrap();
+        };
+        eval(&host, &format!("__bn.scrollTo(scroll, {from}, 0, false)"));
+        for _ in 0..2 {
+            frame(&mut host);
+        }
+        let sent = events(&host).len();
+        assert_eq!(sent, 1, "SETUP: {what}: {:?}", events(&host));
+        let scroll = unsafe { (&(*host.doc.root).children)[0] };
+        let left = |host: &BakeDesktopHost| unsafe { host.doc.scroll_left(scroll, (*scroll).scroll_x) };
+        let before = left(&host);
+        eval(&host, &format!("width({width}); __bn.commit()"));
+        for _ in 0..2 {
+            frame(&mut host);
+        }
+        assert_ne!(left(&host), before, "SETUP: {what}: another number, if only in its last bits");
+        let (told, place) = (events(&host)[sent..].to_vec(), unsafe { (*scroll).scroll_x });
+        if told != *want || (place - at).abs() > 0.5 {
+            wrong.push(format!("{what}: at {place}, told {told:?}, not {at}, {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 2:\n{}", wrong.len(), wrong.join("\n"));
+}
