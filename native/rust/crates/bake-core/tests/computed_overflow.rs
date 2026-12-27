@@ -58,8 +58,9 @@ fn the_value_of_a_stylesheet_is_kept_until_the_element_sets_its_own() {
     }
 }
 
-/// `overflow: auto` of the user agent, for the elements that scroll. An axis that the app leaves out scrolls, and `clip`
-/// beside it computes to `hidden` (CSS Overflow 3 §3.1).
+/// `overflow: auto` of the user agent, for the elements that scroll. An axis that the app leaves out scrolls. `clip` beside
+/// it is `hidden`, the answer that CSS text gets today (`normalize_overflow_pair`, CSS Overflow 3 §3.1). Chromium
+/// 159.0.8154.6 keeps `clip` there (`auto clip`, measured on Dec 27, #1160): both change together.
 #[test]
 fn an_element_that_scrolls_says_so_without_a_style_for_it() {
     let mut wrong = Vec::new();
@@ -81,6 +82,46 @@ fn an_element_that_scrolls_says_so_without_a_style_for_it() {
                 let read = doc.computed_style_prop(node, "overflow");
                 if read != both {
                     wrong.push(format!("{tag:?} {style}: {read}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The same with one axis from CSS and the other from the style object. An axis counts as left out only if neither says
+/// it, and `visible` beside an axis that scrolls is `auto`, whichever of the two said it (CSS Overflow 3 §3.1).
+#[test]
+fn css_and_the_style_object_say_one_axis_each() {
+    const VISIBLE: f64 = 0.;
+    const AUTO: f64 = 2.;
+    let mut wrong = Vec::new();
+    for tag in [Tag::ScrollView, Tag::List] {
+        for (css_axis, own_axis, own) in [("x", "y", StyleKey::OverflowY), ("y", "x", StyleKey::OverflowX)] {
+            for (css, value, want) in [
+                ("overflow-AXIS: visible", VISIBLE, ["visible", "visible"]),
+                ("overflow-AXIS: visible", AUTO, ["auto", "auto"]),
+                ("overflow-AXIS: auto", VISIBLE, ["auto", "auto"]),
+                ("overflow-AXIS: hidden", AUTO, ["hidden", "auto"]),
+                // Only the style object says something, without any CSS and with CSS for something else.
+                ("", VISIBLE, ["auto", "auto"]),
+                ("opacity: 1", VISIBLE, ["auto", "auto"]),
+            ] {
+                let mut doc = mock_doc();
+                unsafe {
+                    let node = doc.create_node(tag);
+                    let css = css.replace("AXIS", css_axis);
+                    if !css.is_empty() {
+                        doc.load_stylesheet(&format!(".box {{ {css} }}"));
+                        doc.set_attr(node, "class", Some("box"));
+                    }
+                    doc.set_style(node, own, value, UNIT_POINT);
+                    doc.insert_node(doc.root, node, null_mut());
+                    doc.commit(390.0, 844.0);
+                    let read = [css_axis, own_axis].map(|axis| doc.computed_style_prop(node, &format!("overflow-{axis}")));
+                    if read != want {
+                        wrong.push(format!("{tag:?} {css:?}, own overflow-{own_axis} {value}: {read:?}, not {want:?}"));
+                    }
                 }
             }
         }
