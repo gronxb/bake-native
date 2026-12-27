@@ -109,10 +109,7 @@ jobs:
       needs.plan.outputs.signal_engine_and_rust == 'true' &&
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
     runs-on: xcode-27
-    timeout-minutes: 60
-    env:
-      # picture_edges opens a window and reads the screen. On a person's computer it is skipped.
-      BAKE_CHECK_DESKTOP_TESTS: '1'
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.2
@@ -149,38 +146,68 @@ jobs:
           shared-key: ci-signal-rust
           cache-on-failure: true
           save-if: ${{ env.SAVE_CACHES == 'true' }}
-      - name: Restore Playwright Chromium (Bake Inspector)
-        id: playwright
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @bake-native/parity-tests exec playwright install chromium
-      - name: Save Playwright Chromium (Bake Inspector)
-        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/Library/Caches/ms-playwright
-          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: pnpm check (signal-engine + live conformance:hermes)
-        run: pnpm check --only signal-engine --no-cache
-      - name: Reclaim debug/tools targets before Rust workspace tests
+      # Only for one hosted run, not for main: the desktop host at the commits of several lanes.
+      - name: 'Desktop host at the field merge: the whole crate with its window tests'
+        if: ${{ !cancelled() }}
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
         run: |
-          rm -rf native/rust/target/debug native/rust/target/tools docs/dist
-          df -h .
-      - name: pnpm check (rust workspace via unit-perf)
-        run: pnpm check --only rust --no-cache
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job signal-engine-and-rust
+          set -o pipefail
+          git fetch -q --depth 1 origin c434144e80425b812697d3f9d53255bd7e259721
+          git checkout -q --force --detach c434144e80425b812697d3f9d53255bd7e259721
+          test "$(git rev-parse HEAD)" = c434144e80425b812697d3f9d53255bd7e259721
+          echo "RUN AT c434144e80425b812697d3f9d53255bd7e259721"
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/field.log"
+          ! grep '^SKIPPED' "$RUNNER_TEMP/field.log"
+      - name: 'Desktop host at the field merge: blurred_text'
+        if: ${{ !cancelled() }}
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
+        run: |
+          set -o pipefail
+          git fetch -q --depth 1 origin c434144e80425b812697d3f9d53255bd7e259721
+          git checkout -q --force --detach c434144e80425b812697d3f9d53255bd7e259721
+          test "$(git rev-parse HEAD)" = c434144e80425b812697d3f9d53255bd7e259721
+          echo "RUN AT c434144e80425b812697d3f9d53255bd7e259721"
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text
+      - name: 'Desktop host at the field merge: text_lines_paint'
+        if: ${{ !cancelled() }}
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
+        run: |
+          set -o pipefail
+          git fetch -q --depth 1 origin c434144e80425b812697d3f9d53255bd7e259721
+          git checkout -q --force --detach c434144e80425b812697d3f9d53255bd7e259721
+          test "$(git rev-parse HEAD)" = c434144e80425b812697d3f9d53255bd7e259721
+          echo "RUN AT c434144e80425b812697d3f9d53255bd7e259721"
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint 2>&1 | tee "$RUNNER_TEMP/field-lines.log"
+          test "$(grep -c '^ok   ' "$RUNNER_TEMP/field-lines.log")" = 2
+      - name: 'Drawn lines in a real window: text_lines_paint'
+        if: ${{ !cancelled() }}
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
+        run: |
+          set -o pipefail
+          git fetch -q --depth 1 origin f2770f4de47a1dea836378675da492c2a324703b
+          git checkout -q --force --detach f2770f4de47a1dea836378675da492c2a324703b
+          test "$(git rev-parse HEAD)" = f2770f4de47a1dea836378675da492c2a324703b
+          echo "RUN AT f2770f4de47a1dea836378675da492c2a324703b"
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint 2>&1 | tee "$RUNNER_TEMP/lines.log"
+          test "$(grep -c '^ok   ' "$RUNNER_TEMP/lines.log")" = 2
+      - name: 'Desktop host at the right-to-left scroll box: the whole crate'
+        if: ${{ !cancelled() }}
+        run: |
+          set -o pipefail
+          git fetch -q --depth 1 origin 6b6377b7851706630d66254116df8469750d9692
+          git checkout -q --force --detach 6b6377b7851706630d66254116df8469750d9692
+          test "$(git rev-parse HEAD)" = 6b6377b7851706630d66254116df8469750d9692
+          echo "RUN AT 6b6377b7851706630d66254116df8469750d9692"
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast
 
   apple-host:
     name: Apple Host & iOS Simulator (macOS)
     needs: [plan, hermes]
-    if: >-
-      always() && !cancelled() &&
-      needs.plan.result == 'success' &&
-      needs.plan.outputs.apple_host == 'true' &&
-      (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
+    if: false # Only for one hosted run, not for main: this job has nothing to do in it.
     runs-on: xcode-27
     timeout-minutes: 60
     env:
