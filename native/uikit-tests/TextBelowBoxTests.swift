@@ -276,6 +276,42 @@ final class TextBelowBoxTests: XCTestCase {
     XCTAssertGreaterThan(lines.countedTexts, before)
   }
 
+  /// Letters or an underline that need room below: the label counts the lines once, however often it takes the room.
+  func testLinesThatNeedRoomBelowAreCountedOnce() throws {
+    let lines = BakeTextLines.shared
+    func counts(_ text: String, _ css: String) throws -> Int {
+      let before = lines.countedTexts
+      try withText(text, css: css) { label in
+        let mounted = lines.countedTexts - before
+        for _ in 0..<2 { _ = label.computeTextOverflowPadding() }
+        XCTAssertEqual(lines.countedTexts - before, mounted, "\(css): a second read counts nothing")
+      }
+      return lines.countedTexts - before
+    }
+    let high = "font-size: 29.12px; line-height: 14px;"
+    XCTAssertEqual(try counts(terms, ""), 0, "ordinary text")
+    XCTAssertEqual(try counts("Big", high), 0, "one line")
+    XCTAssertEqual(try counts(terms, "height: 200px;"), 0, "a text that fits")
+    XCTAssertEqual(try counts("Big gap now", high), 1, "letters")
+    XCTAssertEqual(try counts("Big gap now", high + "height: 56px;"), 1, "letters in a high box")
+    XCTAssertEqual(try counts(terms, "text-decoration: underline; text-underline-offset: 12px;"), 1, "underline")
+  }
+
+  /// What the number of lines depends on changes: the label counts again.
+  func testAnotherTextOrWidthIsCountedAgain() throws {
+    try withText("Big gap now", css: "font-size: 29.12px; line-height: 14px;") { label in
+      let two = label.computeTextOverflowPadding().bottom
+      label.runsOutBelow = true
+      XCTAssertEqual(label.computeTextOverflowPadding().bottom, two, "SETUP: the box holds both lines")
+      label.bounds.size.width = 1
+      XCTAssertGreaterThan(label.computeTextOverflowPadding().bottom, two + 14, "narrower")
+      label.bounds.size.width = 120
+      XCTAssertEqual(label.computeTextOverflowPadding().bottom, two, "wide again")
+      label.rawText = "Big gap now Big gap now"
+      XCTAssertGreaterThan(label.computeTextOverflowPadding().bottom, two + 14, "longer")
+    }
+  }
+
   /// A padding below the text shows lines too, so only what is lower than it needs room.
   func testTheRoomBeginsBelowThePadding() throws {
     try withText(terms, css: "height: 60px; padding-top: 10px; padding-bottom: 30px;") { label in
