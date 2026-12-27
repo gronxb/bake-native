@@ -49,7 +49,6 @@ const UNUSED_PROPS = {
   ActivityIndicator: { hidesWhenStopped: 'a stopped indicator renders nothing' },
   ScrollView: { refreshing: NO_PULL_YET, onRefresh: NO_PULL_YET },
   List: { hidden: HIDDEN_IN_VIEW, refreshing: NO_PULL_YET, onRefresh: NO_PULL_YET },
-  Slider: { hidden: HIDDEN_IN_VIEW },
 };
 
 /** The refusal of a prop that has no effect on `component`, or undefined. */

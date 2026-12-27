@@ -1,5 +1,6 @@
+import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
-import { markupIssues, parseSync } from '../src/index.ts';
+import { UI_SCOPE, markupIssues, parseSync, uiIssues } from '../src/index.ts';
 
 const issues = (prop: string, name = 'Switch') => {
   const code = `
@@ -130,7 +131,6 @@ it('hidden is refused where Octane does not take it, on all five targets', () =>
       ['KeyboardAwareScrollView', '<View hidden>'],
       ['KeyboardToolbar', '<View hidden>'],
       ['List', '<View hidden>'],
-      ['Slider', '<View hidden>'],
     ]) {
       const found = hiddenOn(tag, 'true', target);
       expect(
@@ -139,4 +139,34 @@ it('hidden is refused where Octane does not take it, on all five targets', () =>
       ).toEqual(['prop-unused']);
       expect(found[0].message).toContain(instead);
     }
+});
+
+// The check of the source and the check of the bundle, as one build runs them. In a native bundle the Slider has
+// the name of the function that draws it, which is not `Slider` on every target.
+it('hidden on an Octane Slider is refused exactly once, however the app names it', () => {
+  const source = readFileSync(new URL('../../octane/src/ui/slider.tsrx', import.meta.url), 'utf8');
+  const drawnBy = [...source.matchAll(/^function (\w+)\(props\)/gm)].map((m) => m[1]);
+  expect(drawnBy).toEqual(['RangeSlider', 'TrackSlider']);
+  const attrs = `props([['set', 'hidden', true]])`;
+  const refusals: Record<string, string[]> = {};
+  for (const [line, tag] of [
+    [`import { Slider } from '@bake-native/octane';`, 'Slider'],
+    [`import { Slider as Range } from '@bake-native/octane';`, 'Range'],
+    [`import * as Bake from '@bake-native/octane';`, 'Bake.Slider'],
+  ])
+    for (const target of TARGETS)
+      for (const name of target === 'web' ? [tag] : ['Slider', ...drawnBy]) {
+        const code =
+          target === 'web'
+            ? `${line}\nfunction App() { render('native', ${tag}, ${attrs}); }`
+            : `const Unit = defineUniversalComponent('native', function ${name}(props) { return props; });
+               function App() { render('native', Unit, ${attrs}); }`;
+        const found = [
+          ...uiIssues(`${line} const s = <${tag} value={1} hidden />;`, UI_SCOPE, target),
+          ...markupIssues(parseSync('App.tsrx.ts', code).program, target, { code }).issues,
+        ];
+        refusals[`<${tag}>, drawn by ${name}, ${target}`] = found.map((i) => i.id);
+      }
+  expect(Object.keys(refusals)).toHaveLength(39);
+  expect(Object.entries(refusals).filter(([, ids]) => ids.join() !== 'ui-prop')).toEqual([]);
 });
