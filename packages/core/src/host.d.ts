@@ -301,6 +301,16 @@ export declare function encodeListFlags(props: {
   alignToEnd?: boolean;
   inverted?: boolean;
 }): number;
+/** Pull to refresh in a browser. `commit(run)` calls `run` and commits every update that it made before it returns. */
+export declare function attachWebRefresh(
+  box: HTMLElement,
+  commit: (run: () => void) => void,
+): { update(props: { refreshing?: boolean; onRefresh?: () => void }): void; disconnect(): void };
+/** The props of a native vertical scroller for `refreshing` and `onRefresh`. */
+export declare function refreshProps(props: { refreshing?: boolean; onRefresh?: () => void; horizontal?: boolean }): {
+  'data-bake-refreshing'?: boolean;
+  onRefresh?: () => void;
+};
 export declare function usesTimelineScrollport(props: Record<string, unknown>, options?: { hasRef?: boolean }): boolean;
 export declare function validateListProp(key: string, value: unknown, options?: { allowOctaneExtras?: boolean }): void;
 export declare function validateListProps(
@@ -352,8 +362,8 @@ export declare function createListSlotPool(
   waitWhile(inUse?: () => boolean): void;
   bind(slot: number, index: number, endPress?: () => void): void;
   onBind(event: { slot: number; position: number; endPress?: () => void }): void;
-  /** `data-bake-scroll-index` for a row of the data that the list shows now. */
-  scrollCommand(index: number, animated?: boolean): string;
+  /** `data-bake-scroll-index` for a row of the data that the list shows now, or for its end. */
+  scrollCommand(index: number | 'end', animated?: boolean): string;
   dispose(): void;
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;

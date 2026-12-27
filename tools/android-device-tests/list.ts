@@ -152,6 +152,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aLatinWordIsAsWideAsItsParts: 'all',
   },
   InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
+  KeyboardOffsetRootDeviceTest: {
+    theScrollViewOfABarGoesWithItToTheKeyboard: 'all',
+    theFieldOfAShorterScrollViewEndsAtTheKeyboard: 'all',
+  },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
   NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
   OwnWidthDeviceTest: {
@@ -230,9 +234,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListWithNewRowsReachesItsNewEnd: 'all',
     aNewListTakesASmoothScrollOfItsFirstEvent: 'all',
     theLastOfScrollToAndScrollToIndexWins: 'all',
+    aScrollToTheTopEndsTheRowOfAnEarlierCommit: 'all',
   },
   ScrollLimitDeviceTest: {
     aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',
+    aWiderBoxAndNarrowerContentMoveARowToItsNewEnd: 'all',
     anOffsetThatIsStillInsideStays: 'all',
     aPageInATallerRootAndAShorterPageEndAtTheNewEnd: 'all',
     aFlingAwayFromTheNewEndGoesOnAndOneIntoItStops: 'all',
