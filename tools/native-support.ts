@@ -425,15 +425,15 @@ export function supportMarkdown(css) {
       ],
     ),
     '',
-    'For a property or event name that is not in this list:',
+    'On native targets, for a property or event name that is not in this list:',
     '',
     table(
-      ['The name is', 'What happens'],
+      ['When', 'What happens'],
       [
-        ['written out in your code', 'Build error'],
+        ['The build can see the name and the element', 'Build error'],
         [
-          'in a variable',
-          'The build cannot check it. At runtime, a property can read as an empty string or as a value, and `addEventListener` can throw `E_UNSUPPORTED` or accept the name. Do not rely on it',
+          'The name is in a variable, or the element comes from somewhere the build cannot follow, such as a parameter of your own function',
+          'No build error. At runtime, a property can read as an empty string or as a value. `addEventListener` can throw `E_UNSUPPORTED`, or accept the name and never call you. Do not rely on it',
         ],
       ],
     ),
