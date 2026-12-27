@@ -1,5 +1,6 @@
 //! What the boxes of the page cost a commit: a few allocations each when a layout runs, the same however long the page
-//! is, and nothing when none runs. The first is the list of children that Taffy makes for a block.
+//! is, and nothing when none runs. The first is the list of children that Taffy makes for a block. What the boxes paint
+//! costs a commit nothing.
 #![allow(unsafe_op_in_unsafe_fn)]
 mod support;
 
@@ -87,5 +88,34 @@ fn what_a_box_of_the_page_costs_does_not_grow_with_the_page() {
                 assert_eq!([html_only[1], html_and_body[1], all[1]], [(0, 0); 3], "ViewRef, {at}");
             }
         }
+    }
+}
+
+unsafe fn words(doc: &mut MockDoc, text: *mut Node, even: bool) {
+    doc.set_text(text, if even { "one" } else { "two" });
+}
+
+/// A text, a `ViewRef` and a layout in a page whose three boxes all paint, beside the same page without paint.
+#[test]
+fn what_the_page_paints_adds_nothing_to_a_later_commit() {
+    unsafe {
+        let paint = "html { background: linear-gradient(#f00, #0f0) } body { background: #fd0 }
+            #root { background: #0ff; border-radius: 9px; box-shadow: 0 2px 4px #888; outline: 2px solid #00f }";
+        let [plain, painted] = ["", paint].map(|paint| {
+            let mut doc = mock_doc();
+            doc.load_stylesheet(&format!("body {{ margin: 0 }} {paint}"));
+            let [row, text] = [Tag::View, Tag::Text].map(|tag| {
+                let node = doc.create_node(tag);
+                doc.insert_node(doc.root, node, null_mut());
+                node
+            });
+            doc.set_attr(text, "style", Some("width: 80px; height: 20px"));
+            let costs = [cost(&mut doc, text, words), cost(&mut doc, row, view_ref), cost(&mut doc, row, height)];
+            (costs, (*doc.root).children.len())
+        });
+        assert_eq!((plain.1, painted.1), (2, 5), "SETUP: three boxes more");
+        assert_eq!(painted.0, plain.0);
+        assert_eq!(painted.0.map(|cost| cost.1), [0, 0, 1], "only the height runs a layout");
+        assert_eq!(painted.0[1].0, 0, "ViewRef");
     }
 }
