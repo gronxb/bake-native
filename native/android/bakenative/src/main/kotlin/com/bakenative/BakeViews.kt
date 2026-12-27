@@ -332,6 +332,9 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
     /** Only with [hasBackground]: a view without a background holds black here. */
     internal val backgroundArgb: Int get() = box.bgArgb
 
+    /** A pending image can cover the fill without another commit. */
+    internal val hasBackgroundImage: Boolean get() = bgImgDrawer?.hasSource == true
+
     internal fun copyCornerRadii(out: FloatArray): Boolean {
         if (!box.hasAnyRadius || out.size < 8) return false
         System.arraycopy(box.radii, 0, out, 0, 8)

@@ -75,7 +75,7 @@ Chromium never keeps the place of an empty row. The row that stays is the first 
 | E3 | the desktop list opens a row without a slot | in `native/rust`: `cargo test -p bake-host-gpui` | all tests pass | ⏳ |
 | E4 | Android gives each row in view a slot, and a visible row keeps its own | in `native/android`: `gradlew :bakenative:testDebugUnitTest --tests '*ListEmptyRowsTest' --tests '*ListGrowingSlotsTest' --tests '*ListSlot*Test'` | 0 failed | ⏳ |
 | E5 | iOS makes a cell for a row of height 0, and gives each row in view a slot | `xcodebuild test` with `-only-testing:BakeNativeKitTests/BakeListEmptyRowsTests -only-testing:BakeNativeKitTests/BakeListGrowingSlotsTests -only-testing:BakeNativeKitTests/BakeListSlotNeedTests` | 0 failures | ⏳ |
-| E6 | the slot pool grows when a host asks, React and Octane | `pnpm exec vitest run packages/core/src/list-slot-growth.test.ts packages/react/src/list-growth.test.ts packages/octane/src/list-growth.test.ts` | 27 passed | ⏳ |
+| E6 | the slot pool grows when a host asks, React and Octane | `pnpm exec vitest run packages/core/src/list-slot-growth.test.ts packages/react/src/list-growth.test.ts packages/octane/src/list-growth.test.ts` | 26 passed | ⏳ |
 | E7 | sections open and close on five targets | `pnpm e2e:<platform> scenarios/list-sections` | 6 passed | ⏳ |
 
 ## Not doing

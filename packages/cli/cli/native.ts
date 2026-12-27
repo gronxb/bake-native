@@ -26,6 +26,7 @@ import {
   generateSpecs,
   greenfieldHost,
   greenfieldModuleFiles,
+  installedViews,
   mergeNativeSchemas,
   nativeDeclarations,
   readViewSpec,
@@ -380,7 +381,7 @@ export async function nativeLink(
         `--bakenative is required for ${o.target}: pass the path to a BakeNative checkout (containing Package.swift and native/rust/Cargo.toml).`,
       );
   }
-  // The native views the bundles render, with their build units on this host family.
+  // The native views of the apps, rendered by a bundle or not, with their build units on this host family.
   const support = JSON.parse(readFileSync(join(packageRoot, 'native-support.json'), 'utf8'));
   // The root's views and each bundle's app's own (<app>/dist/<target>: native/views), as for app
   // modules, so a host showing several apps (a catalog of bundles) registers each one's views.
@@ -403,10 +404,13 @@ export async function nativeLink(
   const requiredViews: string[] = bundleViews(manifests);
   const issues = viewIssues(requiredViews, catalog, o.target);
   if (issues.length) throw new Error(issues.map((issue) => issue.message).join('\n'));
-  const views = requiredViews.map((name) => {
+  const linkedViews = catalog.filter((v) => installedViews(v.root, [v], o.target).length).map((v) => v.name);
+  const views = [...new Set([...requiredViews, ...linkedViews])].sort().flatMap((name) => {
     const spec = catalog.find((v) => v.name === name);
     const unit = spec && appViewUnit(spec.root, spec, o.target);
-    if (!spec || !unit)
+    // The host itself has the views of @bake-native/core.
+    const builtIn = spec?.source !== 'app' && spec?.targets.includes(o.target);
+    if (!spec || (!unit && !builtIn))
       throw new Error(
         `The bundle requires ${name}. Restore its view spec and ${o.target} implementation, or rebuild the bundle without this view.`,
       );
@@ -418,13 +422,13 @@ export async function nativeLink(
         );
       }
     }
-    return { name, signature: spec.signature, unit };
+    return unit ? [{ name, signature: spec.signature, unit }] : [];
   });
   const appModuleCalls = bundleAppModules(manifests);
   // The app modules (native/<name>): the root's and each bundle's app (<app>/dist/<target>), so one
   // host can show several apps (a catalog of bundles). Their specs give the generated contracts;
-  // the ones a bundle calls with sources here are copied into the registration.
-  const linked = new Set([
+  // every one with an implementation here is copied into the registration, called by a bundle or not.
+  const called = new Set([
     ...names,
     ...appModuleCalls.required,
     ...appModuleCalls.optional,
@@ -442,7 +446,7 @@ export async function nativeLink(
       specs.set(name, spec);
     }
     for (const m of appModuleSources(
-      appModules(dir).filter((m: any) => linked.has(m.module)),
+      appModules(dir).filter((m) => m.kind !== 'view' && (m.platforms.includes(o.target) || called.has(m.module))),
       dir,
       o.target,
     ))
@@ -500,7 +504,7 @@ export async function nativeLink(
   }
   const { written } = writeRegistration(
     out,
-    registrationFiles(o.target, names, {
+    registrationFiles(o.target, {
       desktopHost: host === 'desktop',
       customViews,
       intl: intl && (await intlSdk(root, o.target, intl)),
@@ -539,7 +543,7 @@ export async function nativeLink(
   }
   if (prebuilt) log(`✓ ${prebuilt}`);
   log(
-    `✓ ${relative(process.cwd(), out) || '.'}  ${o.target}: ${names.join(', ') || 'no first-party modules'}${app.length ? `; app modules ${app.map((m) => m.module).join(', ')}` : ''}${views.length ? `; views ${views.map((v) => v.name).join(', ')}` : ''}${written.length ? ` (${written.length} written)` : ' (unchanged)'}`,
+    `✓ ${relative(process.cwd(), out) || '.'}  ${o.target}: ${names.length ? `built-in ${names.join(', ')}` : 'no built-in modules called'}${app.length ? `; app modules ${app.map((m) => m.module).join(', ')}` : ''}${views.length ? `; views ${views.map((v) => v.name).join(', ')}` : ''}${written.length ? ` (${written.length} written)` : ' (unchanged)'}`,
   );
 }
 
