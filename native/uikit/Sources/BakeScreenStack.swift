@@ -203,9 +203,9 @@ final class BakePageController: UIViewController {
     let exit = pageExit(from: nav, to: front)
     if exit == .covered, front != nil, !(front is BakePageController) {
       // Over this page or in its place: only the end tells. A page that stays was covered, and the bar is the host's.
-      nav.transitionCoordinator?.animate(alongsideTransition: nil) { [self, weak nav] end in
-        guard !end.isCancelled, let nav, !nav.viewControllers.contains(self) else { return }
-        giveBarBackLate(in: nav)
+      nav.transitionCoordinator?.animate(alongsideTransition: nil) { [self, weak nav, weak front] end in
+        guard !end.isCancelled, let nav else { return }
+        giveBarBackLate(in: nav, to: front)
       }
     }
     guard exit != .covered else { return }
@@ -220,8 +220,9 @@ final class BakePageController: UIViewController {
   /// A new page of the host in the place of this one looks like a push over it, until this one leaves the list. By then
   /// the host has had its turn, so what it changed on the bar stays. A bar that shows stays too: the host may have shown
   /// it itself, and without it the user could have no way back.
-  private func giveBarBackLate(in nav: UINavigationController) {
-    guard let barWithoutHeader, let barBefore, let front = nav.topViewController, !(front is BakePageController) else { return }
+  func giveBarBackLate(in nav: UINavigationController, to front: UIViewController?) {
+    guard !nav.viewControllers.contains(self), let barWithoutHeader, let barBefore, !(nav.topViewController is BakePageController)
+    else { return }
     let host = root?.hostViewController().map(nav.viewControllers.contains) == true ? barBefore : barWithoutHeader
     let bar = nav.navigationBar
     if bar.tintColor == tintLeft { BakeHostBar.setTint(host.tint, on: bar) }

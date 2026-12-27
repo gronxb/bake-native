@@ -733,6 +733,30 @@ final class EmptyStackBarTests: XCTestCase {
     XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "the large titles; \(gone.said)")
   }
 
+  /// A page of the host slid in, and the host has set the next one before the end of that transition is told. The test
+  /// tells it, because UIKit promises no order. Only the tint of our page goes then.
+  @MainActor
+  func testTheEndOfAnOldTransitionLeavesTheBarOfTheNextPageAlone() throws {
+    for hides in [true, false] {
+      let what = hides ? "a hidden bar" : "large titles"
+      let (screen, nav, first, _) = try pageOverTheRoot(what, hostBarHidden: !hides)
+      defer { screen.end() }
+      let ours = try XCTUnwrap(nav.topViewController as? BakePageController), old = HostPage(), next = HostPage()
+      if hides { (old.hidesBar, next.hidesBar) = (false, true) } else { (old.largeTitles, next.largeTitles) = (false, true) }
+      nav.pushViewController(old, animated: true)
+      screen.settle(pages: 4)
+      let list = [first, screen.owner, next]
+      nav.setViewControllers(list, animated: false)
+      screen.settle(pages: 3) { nav.viewControllers == list }
+      let bar = nav.navigationBar
+      XCTAssertEqual(hides ? nav.isNavigationBarHidden : bar.prefersLargeTitles, true, "SETUP: \(what)")
+      XCTAssertEqual(try rgba(bar.tintColor), try rgba(hides ? .green : .red), "SETUP: \(what)")
+      ours.giveBarBackLate(in: nav, to: old)
+      XCTAssertEqual(hides ? nav.isNavigationBarHidden : bar.prefersLargeTitles, true, "\(what): the next page had set it")
+      XCTAssertEqual(try rgba(bar.tintColor), try rgba(.green), "\(what): the tint of our page stayed")
+    }
+  }
+
   /// Two ways to the same list: a page of the host over the root, or in the place of ours over the root.
   @MainActor
   func testAHostPageInThePlaceOfOursHasTheSameBarAsOneOverTheRoot() throws {
