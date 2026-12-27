@@ -91,24 +91,31 @@ mod tests {
         if text.is_ascii() { text.len() as f32 * 0.55 } else { 1.3 }
     }
 
+    /// A year beside emoji, and an emoji beside country codes. With eight others there is one piece too many.
     #[test]
-    fn a_year_is_measured_beside_eight_emoji_of_several_characters() {
-        let flags = "🇺🇸 🇫🇷 🇩🇪 🇵🇱 🇨🇦 🇰🇷 🇯🇵 🇮🇳";
-        let tones = "👍🏻 👍🏼 👍🏽 👍🏾 👍🏿 👋🏻 👋🏼 👋🏽";
-        let families = "👨‍👩‍👦 👨‍👩‍👧 👩‍👩‍👦 👩‍👩‍👧 👨‍👨‍👦 👨‍👨‍👧 👩‍👦‍👦 👩‍👧‍👧";
+    fn emoji_and_short_words_do_not_hide_each_other() {
+        let codes = "US FR DE PL CA KR JP SE";
         let mut wrong = Vec::new();
-        for (name, emoji) in [("flags", flags), ("tones", tones), ("families", families)] {
-            for count in [7, 8] {
-                let text = format!("2026 {}", emoji.split(' ').take(count).collect::<Vec<_>>().join(" "));
-                let pieces = min_content_tokens(&text, WordBreak::Normal);
-                assert_eq!(pieces.len(), count + 1, "SETUP: {pieces:?}");
-                for (font, width) in
-                    [("GPUI's estimate", in_the_estimate_of_gpui as fn(&str) -> f32), ("an emoji font", in_an_emoji_font)]
-                {
-                    let exact = pieces.iter().map(|piece| width(piece)).fold(0., f32::max);
-                    let found = widest(&pieces, width);
-                    if found != exact {
-                        wrong.push(format!("{count} {name} in {font}: {found}, not {exact}"));
+        for (name, emoji) in [
+            ("faces", "😀 😁 😂 😃 😄 😅 😆 😇"),
+            ("flags", "🇺🇸 🇫🇷 🇩🇪 🇵🇱 🇨🇦 🇰🇷 🇯🇵 🇮🇳"),
+            ("tones", "👍🏻 👍🏼 👍🏽 👍🏾 👍🏿 👋🏻 👋🏼 👋🏽"),
+            ("families", "👨‍👩‍👦 👨‍👩‍👧 👩‍👩‍👦 👩‍👩‍👧 👨‍👨‍👦 👨‍👨‍👧 👩‍👦‍👦 👩‍👧‍👧"),
+        ] {
+            let one = emoji.split(' ').next().unwrap();
+            for (piece, others) in [("2026", emoji), (one, codes)] {
+                for count in [7, 8] {
+                    let text = format!("{piece} {}", others.split(' ').take(count).collect::<Vec<_>>().join(" "));
+                    let pieces = min_content_tokens(&text, WordBreak::Normal);
+                    assert_eq!(pieces.len(), count + 1, "SETUP: {pieces:?}");
+                    for (font, width) in
+                        [("GPUI's estimate", in_the_estimate_of_gpui as fn(&str) -> f32), ("an emoji font", in_an_emoji_font)]
+                    {
+                        let exact = pieces.iter().map(|piece| width(piece)).fold(0., f32::max);
+                        let found = widest(&pieces, width);
+                        if found != exact {
+                            wrong.push(format!("{name}, {piece} beside {count} in {font}: {found}, not {exact}"));
+                        }
                     }
                 }
             }
