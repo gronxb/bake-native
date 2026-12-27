@@ -69,7 +69,7 @@ Once adoption finishes, queued events replay in FIFO order whenever each target'
 <DeltaOtaDiagram />
 
 - **Reproducible builds:** `hermesc` compiles with relative paths and canonical `sourceURL`s; `manifest.json` keeps deterministic key order with sorted `files` keys and `chunks` entries.
-- **Fail-closed compatibility:** `manifest.json` declares `requires.globals` (`lazy-chunks`, `resumable-qrl`), and `bake release check` refuses an update that the shipped binary cannot run. You run it before you publish, the phone does not ([OTA updates](/docs/guides/updates#zero-cascade-delta-ota)).
+- **Fail-closed compatibility:** `manifest.json` declares `requires.globals` (`lazy-chunks`, `resumable-qrl`), and `bake release check` refuses an update that the shipped binary cannot run. You run the check before you publish; the phone does not run it ([OTA updates](/docs/guides/updates#zero-cascade-delta-ota)).
 
 ## Measured 20-screen benchmark
 

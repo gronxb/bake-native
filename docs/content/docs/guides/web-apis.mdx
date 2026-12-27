@@ -168,7 +168,7 @@ The code stays on its fallback until `intl` names the API and you ship a new bin
 <Accordions type="single">
 <Accordion title="Android feature packages with these APIs">
 
-With `intl`, [`bake package android`](/docs/guides/binary-distribution) puts the APIs into the AAR. The host app builds nothing.
+[`bake package android`](/docs/guides/binary-distribution) puts the APIs into the AAR. The host app builds nothing.
 
 - The build then needs a compiler: `sdkmanager "ndk;28.2.13676358"`.
 - Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). An x86_64 emulator has none, and the APIs are `undefined` there.

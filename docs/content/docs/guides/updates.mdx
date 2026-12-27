@@ -61,6 +61,8 @@ The check counts [modules the host registers](/docs/guides/binary-distribution#r
 
 Check every update before you publish it. The installed app does not make this comparison.
 
+Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
+
 ### Updates with extra `Intl` APIs [#intl]
 
 From the next release, an app can name [extra `Intl` APIs](/docs/guides/web-apis#intl-list) in `intl`. They are part of the native app, so an update cannot bring them. Ship a new version of the app first when:
@@ -70,8 +72,6 @@ From the next release, an app can name [extra `Intl` APIs](/docs/guides/web-apis
 - you add a language to `locales` in an app with `intl`
 
 `bake release check` refuses such an update.
-
-Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
 
 ## Switch bundles at launch
 
