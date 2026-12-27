@@ -203,6 +203,30 @@ describe('the global object that is handed on', () => {
     expect(groups(code)).toEqual(expected);
   });
 
+  // `globalThis.window` is the object itself only when it may be stored there. Each way to store it must count.
+  test.each<[string, string, string[]]>([
+    ['by a write', 'globalThis.window = globalThis;', ['webFetch']],
+    ['by a write when it is missing', 'globalThis.window ??= globalThis;', ['webFetch']],
+    ['by a write of a variable', 'const g = globalThis; g.window = g;', ['webFetch']],
+    ['by a write of a result', 'function get() { return globalThis; } globalThis.window = get();', ['webFetch']],
+    ['by a write of a parameter', 'function set(g, w) { g.window = w; } set(globalThis, globalThis);', ['webFetch']],
+    ['by a default in a pattern', '({ w: globalThis.window = globalThis } = client);', ['webFetch']],
+    ['by a write to another object', 'const x = client; x.window = globalThis;', ALL],
+    ['by a write under a name in a list', "for (const name of ['app', 'window']) globalThis[name] = globalThis;", ALL],
+    ['in an object', 'const x = { window: globalThis }; use(x);', ALL],
+    ['in an object that is spread', 'const x = { ...{ window: globalThis } }; use(x);', ALL],
+    ['by `Object.assign`', 'Object.assign(globalThis, { window: globalThis });', ALL],
+    ['by `Object.defineProperty`', "Object.defineProperty(globalThis, 'window', { value: globalThis });", ALL],
+    ['by a getter', "Object.defineProperty(globalThis, 'window', { get: () => globalThis });", ALL],
+    ['by a list', '[globalThis.window] = [globalThis];', ALL],
+  ])('under the name `window` %s', (_, code, expected) => {
+    expect(groups(`${code} use(globalThis.window.fetch);`)).toEqual(expected);
+  });
+
+  test('a default in a pattern that is named `window`', () => {
+    expect(groups('const { window = globalThis } = client; use(window.fetch);')).toEqual(['webFetch']);
+  });
+
   // The build then asks the host app for binary `fetch()`, although nothing names `fetch`.
   test('says when it cannot follow the object', () => {
     expect(globalUsage([parseAst('use(globalThis);')]).everything).toBe(true);
