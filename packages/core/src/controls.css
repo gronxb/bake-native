@@ -204,7 +204,7 @@
   }
 
   /* A browser hides `[hidden]` with no more weight than its own sheet, and the `display` above wins over that. */
-  :where(input[data-bake-switch]):where([hidden]) {
+  :where(input[data-bake-switch]:not(.native)[hidden]) {
     display: none;
   }
 

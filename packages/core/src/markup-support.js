@@ -41,7 +41,6 @@ const HIDDEN_BY_VISIBLE = { why: 'it shows and hides with `visible`', instead: '
 const UNUSED_PROPS = {
   Modal: { hidden: HIDDEN_BY_VISIBLE },
   Overlay: { hidden: HIDDEN_BY_VISIBLE },
-  CustomView: { hidden: HIDDEN_IN_VIEW },
   Chart: { hidden: HIDDEN_IN_VIEW },
   WebView: { hidden: HIDDEN_IN_VIEW },
   KeyboardAwareScrollView: { hidden: HIDDEN_IN_VIEW },

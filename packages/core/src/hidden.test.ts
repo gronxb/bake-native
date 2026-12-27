@@ -24,7 +24,8 @@ test('any other value is refused and hides nothing', () => {
 
 test('a component without `hidden` says what to use instead', () => {
   for (const name of ['Modal', 'Overlay']) assert.match(unusedPropIssue(name, 'hidden')!.message, /visible/);
-  for (const name of ['CustomView', 'Chart', 'WebView', 'KeyboardAwareScrollView', 'KeyboardToolbar'])
+  for (const name of ['Chart', 'WebView', 'KeyboardAwareScrollView', 'KeyboardToolbar'])
     assert.match(unusedPropIssue(name, 'hidden')!.message, /<View hidden>/);
-  for (const name of ['View', 'Text', 'ScrollView', 'Switch']) assert.equal(unusedPropIssue(name, 'hidden'), undefined);
+  for (const name of ['View', 'Text', 'ScrollView', 'Switch', 'CustomView'])
+    assert.equal(unusedPropIssue(name, 'hidden'), undefined);
 });

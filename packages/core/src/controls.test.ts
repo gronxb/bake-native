@@ -247,7 +247,7 @@ test('Switch selectors scope strictly to a Switch, never by its role', () => {
   for (const rule of switchRules) {
     assert.match(
       rule.selector,
-      /^:where\(input\[data-bake-switch\]:not\(\.native\)(?::dir\(rtl\))?(?::(?:checked|disabled|focus-visible))?\)(?:::before)?$/,
+      /^:where\(input\[data-bake-switch\]:not\(\.native\)(?::dir\(rtl\))?(?:\[hidden\]|:(?:checked|disabled|focus-visible))?\)(?:::before)?$/,
       `unexpected switch selector shape: ${rule.selector}`,
     );
   }

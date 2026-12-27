@@ -153,7 +153,14 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
       ':where(bake-container, .bake-view, .bn-view)',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
       ':where(bake-textinput, .bake-textinput)',
+      ':where(.bake-image, .bake-pressable, bake-container, .bake-view, .bn-view, bake-text, .bake-text):where([hidden])',
     ],
+  );
+  assert.deepEqual(
+    rules.get(
+      ':where(.bake-image, .bake-pressable, bake-container, .bake-view, .bn-view, bake-text, .bake-text):where([hidden])',
+    ),
+    ['display:none'],
   );
   assert.deepEqual(rules.get(':where(.bake-modal)'), ['outline:none']);
   assert.deepEqual(rules.get(':where(.bake-pressable)'), [

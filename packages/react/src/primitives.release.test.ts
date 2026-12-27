@@ -82,7 +82,7 @@ test('a prop a view does not have is left out', () => {
     () =>
       h(
         View,
-        { className: 'screen', onPress() {}, onClick() {}, title: 'x', hidden: true },
+        { className: 'screen', onPress() {}, onClick() {}, title: 'x', contentEditable: true },
         h(Text, { onLayout() {}, ellipsizeMode: 'tail', className: 'title' }, 'Title'),
         h(Image, { source: 'cover.png', onPress() {}, ref, alt: 'Cover' }, h(Text, null, 'child')),
         h(Pressable, { onHoverIn() {}, onPress() {} }, 'Go'),

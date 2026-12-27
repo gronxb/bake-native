@@ -105,7 +105,18 @@ test('a component prop left out on the target, and the end events, are no error'
 test('hidden is taken by the primitives, until-found is refused, and a component without it says what to do', async () => {
   for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
     const found = async (jsx: string) => (await check(jsx, target)).map((e) => [e.id, e.subject, e.message]);
-    for (const tag of ['View', 'SafeAreaView', 'Text', 'Pressable', 'ScrollView', 'TextInput', 'ActivityIndicator', 'CustomView', 'KeyboardAvoidingView', 'KeyboardStickyView']) {
+    for (const tag of [
+      'View',
+      'SafeAreaView',
+      'Text',
+      'Pressable',
+      'ScrollView',
+      'TextInput',
+      'ActivityIndicator',
+      'CustomView',
+      'KeyboardAvoidingView',
+      'KeyboardStickyView',
+    ]) {
       for (const value of ['hidden', 'hidden={false}', 'hidden=""', 'hidden="hidden"', 'hidden={off}'])
         assert.deepEqual(await found(`<${tag} ${value} />`), [], `${tag} ${value}, ${target}`);
       const [refused, ...more] = await found(`<${tag} hidden="until-found" />`);

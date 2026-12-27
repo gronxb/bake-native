@@ -33,7 +33,7 @@ import {
   isPlatform,
   rootParams,
 } from './source-bindings.ts';
-import { unsentEventIssue, unusedPropIssue } from '@bake-native/core/host';
+import { hiddenValueError, unsentEventIssue, unusedPropIssue } from '@bake-native/core/host';
 import { modifierEntries, spreadProps } from './spread-props.ts';
 import { checkComponentStyle, checkReactStyle, literal } from './style-check.ts';
 import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
@@ -190,9 +190,10 @@ function checkSource(
     const primitive = isReactPkg && Object.hasOwn(contract.primitiveProps, name);
     // A primitive's own check says the same. The others would lose the prop without a word.
     if (isReactPkg && !primitive)
-      for (const { name: key, node: at } of attributes) {
-        const unused = key && unusedPropIssue(name, key);
-        if (unused) report(at, 'react-prop', unused.message, key);
+      for (const { name: key, value, node: at } of attributes) {
+        const refused =
+          key && (unusedPropIssue(name, key)?.message ?? (key === 'hidden' && hiddenValueError(literal(value))));
+        if (refused) report(at, 'react-prop', refused, key);
       }
     const view = binding && importedView?.(binding.module, binding.defaultImport ? 'default' : binding.name);
     // The root exports it too, with the same props. Its style and spreads are those of a primitive there.

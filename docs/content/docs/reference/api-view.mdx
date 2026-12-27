@@ -130,7 +130,7 @@ A `View` starts as a flex column with border-box sizing: `display: 'flex'`, `fle
   },
   hidden: {
     type: 'boolean',
-    description: 'From the next release: takes the view and its subtree off the screen, out of the layout and away from screen readers.',
+    description: 'From the next release: takes the view and its subtree off the screen and out of the layout. Screen readers and the Tab key do not reach it.',
   },
 }} />
 
@@ -150,7 +150,7 @@ To read window coordinates on demand (including scroll offsets and transforms, a
 
 ### Hide with `hidden` [#hidden]
 
-From the next release, `hidden` works on `View`, `SafeAreaView`, `Text`, `Image`, `Pressable`, `ScrollView`, `TextInput`, `Switch` and `ActivityIndicator`. Version 0.13.0 does not have it.
+From the next release, `hidden` takes a view and its children off the screen and out of the layout. Neither screen readers nor the Tab key reach them.
 
 ```tsx
 <View hidden={!open}>
@@ -158,17 +158,33 @@ From the next release, `hidden` works on `View`, `SafeAreaView`, `Text`, `Image`
 </View>
 ```
 
-As in HTML, a `display` of your own wins over `hidden`, from a class or from `style`. The [Tailwind starters](/docs/guides/shadcn) turn this around: there `hidden` wins over a class such as `flex`.
+| Component | How to hide it |
+|---|---|
+| `View`, `SafeAreaView`, `Text`, `Image`, `ImageBackground` | `hidden` |
+| `Pressable`, `TouchableOpacity`, `TouchableHighlight` | `hidden` |
+| `ScrollView`, `TextInput`, `Switch`, `ActivityIndicator` | `hidden` |
+| `KeyboardAvoidingView`, `KeyboardStickyView`, `CustomView` | `hidden` |
+| `Modal`, `Overlay` | `visible={false}` |
+| `List`, `Slider`, `Chart`, `WebView`, `KeyboardAwareScrollView`, `KeyboardToolbar` | Put it in a `<View hidden>` |
 
-In an app with Tailwind that you made before, add this rule to `src/styles.css`. Without it, `hidden` with the class `flex` hides the view on the web only.
+The build refuses `hidden` on `Modal`, `Overlay`, `Chart`, `WebView`, `KeyboardAwareScrollView` and `KeyboardToolbar`. It also refuses `hidden="until-found"`, because native targets have no find in page.
+
+A view from `defineCustomView` takes `hidden` too. If you wrote a `renderWeb` for it, put `hidden` on the element that you return. Put a view of a registry module in a `<View hidden>`.
+
+In version 0.13.0, the React build refuses `hidden`. The Octane build refuses it on `View`, `SafeAreaView`, `Text` and `Image` for native targets, and ignores it elsewhere. Until the next release, render the view only when it is open: `{open && <View>…</View>}` in React, `@if (open) { … }` in Octane.
+
+As in HTML, a `display` of your own wins over `hidden`, from a class or from `style`. [Tailwind starters](/docs/guides/shadcn) made with the next release turn this around: there `hidden` wins over a class such as `flex`.
+
+In a Tailwind app made with version 0.13.0 or earlier, add this rule when you update. Without it, `hidden` with the class `flex` hides the view on the web only. Add it inside the existing `@layer base` block:
 
 ```css title="src/styles.css"
 @layer base {
+  /* Keep the rules that are already here. */
   [hidden]:where(:not([hidden='until-found'])) { display: none !important; } /* [!code ++] */
 }
 ```
 
-`hidden="until-found"` stops the build, because native targets have no find in page. A `Modal` has `visible` instead. For `CustomView`, `Chart` and `WebView`, put the component in a `<View hidden>`.
+The same block holds the rule for [the color of a text field](/docs/guides/shadcn#color-a-text-field).
 
 <Cards>
   <Card title="Text" href="/docs/reference/api-text" description="Show a string inside a view." />
