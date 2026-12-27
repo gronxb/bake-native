@@ -125,7 +125,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeDispa
             while !parent.is_null() && parent != node && (*parent).kind.is_text_host() {
                 parent = (*parent).parent;
             }
-            if parent == node && (*node).kind.is_text_host() { hit } else { node }
+            // A relay needs the binding's ID at the shared click dispatch point.
+            if payload >= 0. && parent == node && (*node).kind.is_text_host() { hit } else { node }
         } else { node };
         let extra_val = if !extra_obj.is_null() {
             let Ok(extra) = jobject_to_jsi_value(&mut env, &extra_obj, 0) else {

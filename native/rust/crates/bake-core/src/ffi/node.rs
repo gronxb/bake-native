@@ -194,10 +194,14 @@ pub unsafe extern "C" fn bake_node_set_list_slot_row(node: *mut Node, row: i32) 
     (*(*node).doc.cast::<Doc>()).set_list_slot_row(node, u32::try_from(row).ok());
 }
 
-/// 0 for a click that no one may get, see `DocCore::takes_click`.
+/// Null for a click that no one may get. Only a relayed touch supplies a token.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_node_takes_click(node: *mut Node) -> i32 {
-    i32::from(node.is_null() || (*node).doc.is_null() || (*(*node).doc.cast::<Doc>()).takes_click(node))
+pub unsafe extern "C" fn bake_node_take_click_target(node: *mut Node, token: f64) -> *mut Node {
+    if node.is_null() || (*node).doc.is_null() { return node; }
+    let doc = (*node).doc.cast::<crate::doc::DocCore>();
+    if !(*doc).takes_click(node) { return std::ptr::null_mut(); }
+    if token == 0. { return node; }
+    (*doc).take_relay_target(node, token)
 }
 
 /// The row and exact content-space origin `(x, y)` a `<List>`'s slot occupies; a negative `row`

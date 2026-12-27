@@ -161,6 +161,47 @@ fn make_jsi_env(env: &mut TestEnv) -> JsiEnvC {
 }
 
 #[test]
+fn only_the_matching_touch_can_take_a_relay_click() {
+    let mut env = TestEnv::default();
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &jsi_env, 320., 480., 1.) };
+    rt.eval_bundle(br#"
+        var b = __bn, row = b.create(0), badge = b.create(0);
+        b.stylesheet("body { margin:0 }");
+        b.attr(row, "style", "width:120px;height:80px");
+        b.attr(badge, "style", "position:relative;width:40px;height:40px");
+        b.handlers(row, 1); b.insert(row, badge, null); b.insert(b.root(), row, null);
+        globalThis.__bnDispatch = function(key, type, value) {
+          if (type !== "press") return false;
+          console.log((key === b.key(row) ? "row" : key === b.key(badge) ? "badge" : "other") + ":" + value);
+          return true;
+        };
+        b.commit();
+    "#, "relay.js").unwrap();
+    unsafe {
+        let badge = doc.hit_test(39., 20.);
+        assert!(!badge.is_null() && (*badge).applied.lifted.is_some());
+        assert_eq!(doc.hit_test(41., 20.), (*badge).parent);
+        // A touch that ends without dispatching a click, then an accessibility action.
+        doc.touch_step(39., 20., 1, 0, 100);
+        doc.touch_step(41., 20., 4, 0, 110);
+        assert!(rt.dispatch_event(badge, "press", 0., None));
+        assert_eq!(env.logs, ["badge:0"]);
+        // A delayed earlier tap, a genuine crossing and a repeat. Only one click reaches the row.
+        doc.touch_step(39., 20., 1, 0, 200);
+        doc.touch_step(41., 20., 4, 0, 210);
+        assert!(!rt.dispatch_event(badge, "press", -101., None));
+        assert!(rt.dispatch_event(badge, "press", -201., None));
+        assert!(!rt.dispatch_event(badge, "press", -201., None));
+        doc.touch_step(39., 20., 1, 0, 300);
+        doc.touch_step(0., 0., 0, 0, 310);
+        assert!(!rt.dispatch_event(badge, "press", -301., None));
+        assert_eq!(env.logs, ["badge:0", "row:0"]);
+    }
+}
+
+#[test]
 fn hermes_baked_hydration_zero_views_created_and_event_dispatch() {
     assert_eq!(BakeRuntime::bytecode_version(), 100);
 

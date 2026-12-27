@@ -501,6 +501,9 @@ impl<H: NativeHostConfig> Doc<H> {
             if relay != 0 {
                 if relay & !eff_handlers & HANDLER_PRESS != 0 {
                     eff_handlers |= crate::style_keys::HOST_PRESS_RELAY;
+                    if (relay | eff_handlers) & crate::style_keys::HANDLER_POINTER == 0 {
+                        eff_handlers |= Self::relay_pointer(node);
+                    }
                 }
                 eff_handlers |= relay;
             }

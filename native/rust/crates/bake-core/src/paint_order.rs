@@ -254,15 +254,21 @@ pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &Ove
     (z, z == 0 && positioned)
 }
 
+/// Equal levels keep document order, so a later sibling wins a tie in hit testing.
+pub(crate) unsafe fn paint_cmp(
+    a: *mut Node, b: *mut Node, parent: *const Node, overlays: &OverlayStack, reordered: bool,
+) -> Ordering {
+    let level = stack_key(a, parent, overlays).cmp(&stack_key(b, parent, overlays));
+    if reordered { level.then_with(|| flex_order(a, b, parent)) } else { level }
+}
+
 pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node, usize)>) {
     items.clear();
     let reordered = visit_children(parent, overlays, |child| items.push((child, items.len())));
     // At stack level zero, positioned boxes and stacking contexts paint after
     // in-flow content. Ties use order-modified document order.
     items.sort_unstable_by(|&(a, at), &(b, bt)| {
-        let level = stack_key(a, parent, overlays).cmp(&stack_key(b, parent, overlays));
-        let level = if reordered { level.then_with(|| flex_order(a, b, parent)) } else { level };
-        level.then(at.cmp(&bt))
+        paint_cmp(a, b, parent, overlays, reordered).then(at.cmp(&bt))
     });
 }
 

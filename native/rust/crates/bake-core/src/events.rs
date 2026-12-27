@@ -54,8 +54,10 @@ pub struct InputState {
     /// The touch that may count as a press for `:focus-visible`.
     pub(crate) focus_press: Option<TouchPress>,
     pub pointer_capture: *mut Node,
-    /// The mouse press, until its click.
+    /// The mouse press or borrowed touch, until its click.
     pub press: crate::press::Press,
+    /// A borrowed touch's binding ID, surface and down time in milliseconds.
+    pub(crate) relay: Option<(u64, u8, u64)>,
     pub(crate) arena: crate::gesture::Arena<*mut Node>,
     /// The touch press: whose it is and when it shows.
     pub(crate) touch_press: crate::press_intent::PressIntent<*mut Node>,
@@ -332,11 +334,16 @@ unsafe fn hit_test_local<const ANY: bool>(
             });
             if !found.is_null() { return found; }
         } else {
-            for child in paint_children(node, overlays).into_iter().rev() {
+            // Both ends of a tap use this hit. Keep the frontmost hit in document order
+            // with the paint comparator, without allocating and sorting a list per parent.
+            let mut best: Option<(*mut Node, *mut Node)> = None;
+            #[cfg(test)]
+            let mut hits = Vec::new();
+            crate::paint_order::visit_children(node, overlays, |child| {
                 // The stack already tested every open layer in window coordinates.
                 // Never retry a miss through the scrolled or transformed DOM parent.
                 if overlays.is_open(child) {
-                    continue;
+                    return;
                 }
                 // Appendix E paints a stacking context's own box behind negative
                 // children. A plain wrapper that trapped them paints in front.
@@ -345,13 +352,24 @@ unsafe fn hit_test_local<const ANY: bool>(
                         == crate::paint_order::HitTestLayer::Negative
                     && !crate::paint_order::establishes_stacking_context(node, overlays)
                 {
-                    return node;
+                    return;
                 }
                 let hit = test_child(child);
                 if !hit.is_null() {
-                    return hit;
+                    #[cfg(test)]
+                    hits.push((child, hit));
+                    if best.is_none_or(|(front, _)| {
+                        !crate::paint_order::paint_cmp(child, front, node, overlays, true).is_lt()
+                    }) {
+                        best = Some((child, hit));
+                    }
                 }
-            }
+            });
+            // Cross-check every unit-test hit with the previous reverse paint-order walk.
+            #[cfg(test)]
+            assert_eq!(best, paint_children(node, overlays).into_iter().rev()
+                .find_map(|c| hits.iter().copied().find(|&(child, _)| child == c)));
+            if let Some((_, hit)) = best { return hit; }
         }
     }
     if self_matches { node } else { std::ptr::null_mut() }

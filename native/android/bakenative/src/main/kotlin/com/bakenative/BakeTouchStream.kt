@@ -118,6 +118,9 @@ internal class BakeTouchStream(
         release()
         this.container = container
         downTime = ev.downTime
+        // Use the same contact time carried by every subsequent MotionEvent,
+        // including a down delivered later than the start of the gesture.
+        now = downTime
         downX = ev.x
         downY = ev.y
         val mouse = ev.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE

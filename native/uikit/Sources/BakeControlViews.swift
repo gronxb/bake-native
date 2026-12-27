@@ -18,6 +18,10 @@ final class BakeControlContainer: UIView, BakeFramedView {
   }()
 
   private var activeKind: BakeControlKind = .toggle
+  /// These controls send their own cancellable press before input and change.
+  var sendsActivationPress: Bool {
+    activeKind == .toggle || activeKind == .checkbox || activeKind == .radio
+  }
   private var switchControl: UISwitch?
   private var checkButton: UIButton?
   private var radioButton: UIButton?

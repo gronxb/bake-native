@@ -235,11 +235,22 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                 }
             }
             val tap = tracksTap && trackTap(v, ev)
+            // A pointerup listener can make the view clickable. Decide who finishes
+            // this tap before the listener changes Android's choice.
+            val target = when {
+                !tap || v.isClickable -> null
+                relay -> v
+                consumesTouch -> findPressableAncestor(v)
+                else -> null
+            }
             if (wantsPointer) {
                 dispatchPointerTouchEvent(v, ev, nodePtr)
             }
-            if ((relay || consumesTouch) && tap && v.isAttachedToWindow && v.visibility == View.VISIBLE && !v.isClickable) {
-                finishTap(v, if (relay) v else findPressableAncestor(v), ev)
+            if (target != null && v.isAttachedToWindow && v.visibility == View.VISIBLE) {
+                if (target === v) {
+                    // The core owns both ends, including a lift just across the edge.
+                    if ((viewNodePtrs[v] ?: 0L) == nodePtr) relayTap(nodePtr, ev)
+                } else finishTap(v, target, ev)
             }
             if (v is BakeScroll) {
                 // Even when its content fits and Android would drop the down, the box
@@ -272,15 +283,25 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     bindViewSpecificHandlers(view, nodePtr, if (relay) mask and (HANDLER_PRESS or HOST_PRESS_RELAY).inv() else mask)
 }
 
-private fun BakeViewHost.finishTap(view: View, target: View?, event: MotionEvent) {
-    if (target == null || !isLiftInsideViewOrAncestor(view, target, event.x, event.y)) return
+/** Carry the touch identity to bake_jsi_dispatch_event without allocating an extra payload. */
+private fun BakeViewHost.relayTap(node: Long, event: MotionEvent) {
+    onDispatchEvent(node, "press", -1.0 - event.downTime.toDouble(), null)
+}
+
+private fun BakeViewHost.finishTap(view: View, target: View, event: MotionEvent) {
     if (target.isClickable) {
-        target.performClick()
+        if (isLiftInsideViewOrAncestor(view, target, event.x, event.y)) target.performClick()
         return
     }
     // A pointerup can remove the binding before the click.
-    val binding = viewNodePtrs[target]?.let { handlerBinding(it) } ?: return
-    if (binding.relaysPress) onDispatchEvent(binding.nodePtr, "press", 0.0, null)
+    val binding = relayOf(target) ?: return
+    relayTap(binding.nodePtr, event)
+}
+
+private fun BakeViewHost.relayOf(view: View): BakeViewHost.HandlerBinding? {
+    // Reuse the boxed ID from the view map when indexing the binding map.
+    val id = viewNodePtrs[view]
+    return if (id == null) null else handlerBindings[id]?.takeIf { it.relaysPress }
 }
 
 internal fun isLiftInsideViewOrAncestor(v: View, ancestor: View, localX: Float, localY: Float): Boolean {
@@ -304,7 +325,7 @@ internal fun BakeViewHost.findPressableAncestor(view: View): View? {
         }
         // A pointer-only descendant consumed the touch. Stop at the same binding that
         // would have received the tap had that descendant left it to this view.
-        if (cur.isEnabled && viewNodePtrs[cur]?.let { handlerBinding(it) }?.relaysPress == true) return cur
+        if (cur.isEnabled && relayOf(cur) != null) return cur
         // Stop at modal boundary (after allowing a clickable BakeModalView itself above)
         // or once we leave BakeNative-managed views (e.g. Dialog FrameLayout / brownfield host).
         if (cur is BakeModalView) return null

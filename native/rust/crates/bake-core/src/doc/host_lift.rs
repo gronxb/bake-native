@@ -3,6 +3,19 @@ use super::*;
 use super::child_order::{place, Slot};
 
 impl<H: NativeHostConfig> Doc<H> {
+    /// Android gives the whole touch to the view that takes the tap. A borrowed
+    /// press therefore also needs the pointer stream when a higher view listens.
+    /// The paint parent can itself be lifted. Follow the logical chain above it.
+    pub(super) unsafe fn relay_pointer(node: *mut Node) -> u32 {
+        use crate::style_keys::HANDLER_POINTER;
+        let Some((mut parent, _)) = (*node).applied.lifted else { return 0 };
+        while !parent.is_null() {
+            if (*parent).handlers & HANDLER_POINTER != 0 { return HANDLER_POINTER; }
+            parent = (*parent).parent;
+        }
+        0
+    }
+
     /// Views lifted out of a node that gets a new place move with it. `keep`: it stays under the same
     /// parent. Returns the removals, for parents that own the slots of their children.
     pub(super) unsafe fn reorder_lifted_descendants(&mut self, moved: *mut Node, keep: bool) -> u32 {

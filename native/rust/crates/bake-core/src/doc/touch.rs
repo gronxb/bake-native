@@ -93,6 +93,43 @@ impl DocCore {
         TouchReport { flags, wake_ms, node }
     }
 
+    /// Remember both the nearest list slot and the first press binding in one walk.
+    /// A label inside a lifted badge can be the hit even though the badge will take the tap.
+    unsafe fn remember_touch(&mut self, mut node: *mut Node, mut surface: u8, now: u64) {
+        self.input.pressed_row = None;
+        self.input.relay = None;
+        self.input.press = Default::default();
+        while let Some(n) = node.as_ref() {
+            let mask = n.applied.handlers.unwrap_or(0);
+            if surface != 0 && mask & HANDLER_PRESS != 0 {
+                if mask & crate::style_keys::HOST_PRESS_RELAY != 0 {
+                    let id = u64::from(n.layout_id);
+                    self.input.relay = Some((id, surface, now));
+                    self.input.press.down(Some(id));
+                }
+                surface = 0;
+            }
+            if self.input.pressed_row.is_none()
+                && let crate::node::ListSlotBinding::Bound { row, .. } = n.list_slot_binding
+            {
+                self.input.pressed_row = Some((node, row));
+            }
+            if surface == 0 && self.input.pressed_row.is_some() { break; }
+            node = n.parent;
+        }
+    }
+
+    /// Only the matching native tap may use the two ends of a borrowed press.
+    /// A keyboard or accessibility action has no down time and keeps its own target.
+    pub(crate) unsafe fn take_relay_target(&mut self, node: *mut Node, token: f64) -> *mut Node {
+        let none = std::ptr::null_mut();
+        let Some((id, _, down)) = self.input.relay else { return none };
+        if id != u64::from((*node).layout_id) || token != down as f64 + 1. { return none; }
+        self.input.relay = None;
+        let crate::press::Press::Up { pressed, released } = std::mem::take(&mut self.input.press) else { return none };
+        self.click_target(pressed, released)
+    }
+
     /// What the finger is on, also while its press still waits.
     pub fn touch_target(&self) -> *mut Node {
         self.input.touch_press.owner().unwrap_or_default()
@@ -109,7 +146,7 @@ impl DocCore {
         } else {
             Landing::Still
         };
-        let change = self.land(hit, now, landing);
+        let change = self.land(hit, now, landing, surface);
         let wanted = landing != Landing::StoppedScroll
             && (self.css.tests_active(hit) || !press_listener(hit).is_null());
         TouchChange { wanted, ..change }
@@ -117,6 +154,10 @@ impl DocCore {
 
     /// The finger left without a scroll or a drag.
     pub unsafe fn touch_lift(&mut self, x: f32, y: f32, now: u64) -> TouchChange {
+        if let Some((_, surface, _)) = self.input.relay {
+            let hit = self.touch_hit(x, y, surface);
+            self.input.press.up(hit.as_ref().map(|n| u64::from(n.layout_id)));
+        }
         let outside = self.overlays.take_outside().filter(|&blocker| {
             crate::events::outside_at(&self.overlays, blocker, x, y)
         });
@@ -132,6 +173,7 @@ impl DocCore {
 
     /// A scroll or drag started, a second finger joined, the system took the touch, or the root closed.
     pub unsafe fn touch_cancel(&mut self) -> TouchChange {
+        if self.input.relay.take().is_some() { self.input.press = Default::default(); }
         self.overlays.cancel_outside();
         self.cancel_touch_press();
         self.input.dead_slot = None;
@@ -167,7 +209,7 @@ impl DocCore {
             0 => self.touch_cancel().commit,
             1..=3 => {
                 let hit = self.touch_hit(x, y, surface);
-                self.land(hit, 0, Landing::Still).commit
+                self.land(hit, 0, Landing::Still, surface).commit
             }
             _ => false,
         }
@@ -191,7 +233,7 @@ impl DocCore {
         }
     }
 
-    unsafe fn land(&mut self, hit: *mut Node, now: u64, landing: Landing) -> TouchChange {
+    unsafe fn land(&mut self, hit: *mut Node, now: u64, landing: Landing, surface: u8) -> TouchChange {
         if landing == Landing::StoppedScroll {
             self.overlays.cancel_outside();
             self.cancel_touch_press();
@@ -201,7 +243,7 @@ impl DocCore {
             }
             self.begin_touch_press(hit);
         }
-        self.input.pressed_row = pressed_row(hit);
+        self.remember_touch(hit, if landing == Landing::StoppedScroll { 0 } else { surface }, now);
         self.input.dead_slot = None;
         let press = self.input.touch_press.down((!hit.is_null()).then_some(hit), now, landing);
         self.show(press)
@@ -306,15 +348,4 @@ unsafe fn is_inside(mut node: *mut Node, outer: *mut Node) -> bool {
         node = (*node).parent;
     }
     !node.is_null()
-}
-
-/// The nearest list slot around `node` and the row it shows.
-unsafe fn pressed_row(mut node: *mut Node) -> Option<(*mut Node, u32)> {
-    while !node.is_null() {
-        if let crate::node::ListSlotBinding::Bound { row, .. } = (*node).list_slot_binding {
-            return Some((node, row));
-        }
-        node = (*node).parent;
-    }
-    None
 }

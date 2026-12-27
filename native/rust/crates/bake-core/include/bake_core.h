@@ -413,8 +413,8 @@ void     bake_node_set_handlers(bake_node *node, uint32_t mask);
 void     bake_node_set_scroll_offset(bake_node *node, float x, float y);
 /* The row a <List>'s slot shows, as the host's recycler bound it; row < 0 marks the slot unbound. */
 void     bake_node_set_list_slot_row(bake_node *node, int32_t row);
-/* 0 for the click of a touch whose row left its <List> slot under the finger. */
-int32_t  bake_node_takes_click(bake_node *node);
+/* Consume a touch relay (down time in ms plus one). Pass zero for an ordinary click. Null drops the click. */
+bake_node *bake_node_take_click_target(bake_node *node, double token);
 /* The row and exact content-space origin (x, y) a <List>'s slot occupies; row < 0 marks it unbound. */
 void     bake_node_set_list_slot_layout(bake_node *node, int32_t row, float x, float y);
 /* Virtualized content extent (width, height) reported by a <List> host recycler. */
