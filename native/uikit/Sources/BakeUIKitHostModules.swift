@@ -138,7 +138,7 @@ extension BakeUIKitHost {
 
     case "Linking.canOpenURL":
       let urlStr = (args.first as? String) ?? ""
-      guard let url = URL(string: urlStr) else { return .sync(false) }
+      guard let url = URL(string: urlStr), !BakeNativeLinking.isRefused(url) else { return .sync(false) }
       let canOpen = UIApplication.shared.canOpenURL(url) || BakeFetchRequest.isHttpOrHttps(url)
       return .sync(canOpen)
 
@@ -147,6 +147,7 @@ extension BakeUIKitHost {
       guard let url = URL(string: urlStr) else {
         return .error("invalid URL: \(urlStr)")
       }
+      if BakeNativeLinking.isRefused(url) { return .error("refused URL scheme: \(urlStr)") }
       UIApplication.shared.open(url, options: [:]) { [weak self] ok in
         DispatchQueue.main.async {
           if ok {

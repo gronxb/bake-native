@@ -33,7 +33,8 @@ internal fun isForbiddenUrlScheme(url: String): Boolean {
     return lower.startsWith("javascript:") ||
         lower.startsWith("data:") ||
         lower.startsWith("blob:") ||
-        lower.startsWith("about:")
+        lower.startsWith("about:") ||
+        lower.startsWith("file:")
 }
 
 internal fun classifyCanOpenUrl(rawUrl: String): CanOpenUrlDecision {

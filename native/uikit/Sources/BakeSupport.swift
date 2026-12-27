@@ -248,6 +248,11 @@ public enum BakeNativeLinking {
 
   public static var initialURL: String? { initialURLString }
 
+  /// Script, inline content or a file: no link to another app.
+  static func isRefused(_ url: URL) -> Bool {
+    ["javascript", "data", "blob", "about", "file"].contains(url.scheme?.lowercased() ?? "")
+  }
+
   /// Records the URL that launched the app (call from `SceneDelegate.scene(_:willConnectTo:options:)`).
   public static func handleLaunch(options: UIScene.ConnectionOptions) {
     if let url = options.urlContexts.first?.url {
