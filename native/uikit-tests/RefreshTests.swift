@@ -121,6 +121,47 @@ final class RefreshTests: XCTestCase {
     }
   }
 
+  /// A hidden scroller leaves the window, and the core puts it back to its start: at 0 the content covers the spinner.
+  func testAScrollerThatWasHiddenWhileItLoadsHasRoomForTheSpinnerAgain() async throws {
+    let page = try XCTUnwrap(window.rootViewController).view!
+    // Shown again after a while, or in the same turn.
+    for waits in [true, false] {
+      for box in try boxes() {
+        let name = "\(box.name), waits \(waits)"
+        refreshing(box, true)
+        try await settle()
+        let control = try XCTUnwrap(box.view.refreshControl, name)
+        XCTAssertEqual(box.view.contentOffset.y, -control.frame.height, accuracy: 1, "SETUP \(name): room for the spinner")
+        box.view.removeFromSuperview()
+        box.view.contentOffset = .zero
+        if waits { try await settle() }
+        page.addSubview(box.view)
+        try await settle()
+        XCTAssertTrue(control.isRefreshing, "\(name): it still loads")
+        XCTAssertEqual(box.view.contentOffset.y, -control.frame.height, accuracy: 1, "\(name): room for the spinner again")
+        refreshing(box, false)
+        try await settle()
+        XCTAssertNil(box.view.refreshControl, "\(name): it is done")
+      }
+    }
+  }
+
+  /// Only a scroller at its start makes room.
+  func testAScrollerThatWasHiddenFurtherDownStaysThere() async throws {
+    let page = try XCTUnwrap(window.rootViewController).view!
+    for box in try boxes() {
+      refreshing(box, true)
+      try await settle()
+      box.view.contentOffset = CGPoint(x: 0, y: 100)
+      box.view.removeFromSuperview()
+      try await settle()
+      page.addSubview(box.view)
+      try await settle()
+      XCTAssertEqual(box.view.refreshControl?.isRefreshing, true, "\(box.name): it still loads")
+      XCTAssertEqual(box.view.contentOffset.y, 100, accuracy: 0.5, box.name)
+    }
+  }
+
   /// The core counts its own children only.
   func testAChildIsInsertedAndMovedToItsPlaceBesideTheControl() async throws {
     let box = try XCTUnwrap(try boxes().first)
