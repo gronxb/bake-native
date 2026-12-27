@@ -5,7 +5,8 @@
 // count like the object itself, as a text that they run can read every global.
 //
 // Not seen (the last rows of global-object-flow.test.ts show today's answers):
-// - `Function` that is taken from a function and kept: `const F = run.constructor; F('return fetch')`.
+// - `Function` that is taken from a function and kept: `const F = run.constructor; F('return fetch')`,
+//   or under a key that the text does not give whole: `run['construct' + rest]('return fetch')`.
 // - The global object that the platform hands over: `event.target` of a listener on it.
 // - `this` that a function outside of a class hands on whole. A bundle is not strict code, so `this` is the global object
 //   in a call without an object. A part that is read from it by name counts, whoever calls the function, but not

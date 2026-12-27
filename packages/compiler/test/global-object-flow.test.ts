@@ -419,6 +419,7 @@ describe('the global object that is handed on', () => {
       'const F = client.run.constructor; use(F("return fetch"), F);',
     ],
     ['a constructor that gets its text in a variable', 'use(client.run.constructor(text)());'],
+    ['a constructor under a key that is put together', 'use(client.run["construct" + rest]("return fetch")());'],
     ['the target of an event', 'globalThis.addEventListener("app", (event) => event.target.fetch("/"));'],
     [
       '`this` that a function hands on whole',
