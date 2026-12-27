@@ -1,245 +1,38 @@
-name: CI
-
-# The Linux half of the regression gate (`pnpm check`, tools/check.ts), split into isolated jobs so no single
-# runner holds the Android SDK, Playwright and several Rust target trees at once. The macOS half runs after
-# the merge, in macos.yml.
-#   - plan: decides if this run needs the heavy jobs (`tools/ci-linux-plan.ts`)
-#   - js-and-rules: rules, deps (fail-closed, SSOT sync, oracles), names, brownfield, react, swift-api,
-#     e2e-helpers, licenses. The only fast job here
-#   - heavy, android: JNI allocation, android-host, android-api, kotlin-api
-#   - heavy, unit-tests (sharded): every Vitest file that no other job names (`tools/ci-tests.ts`), so a new
-#     test file runs without being listed anywhere, and the files of its list ALSO_ON_LINUX
-#   - heavy, web-and-docs: web-virtual, docs (Playwright Chromium + WebKit, WASM)
-#   - heavy, catalog-bundles: four shards bundle the catalog, every other example and the
-#     benchmark apps for their native targets
-#   - ci-gate: one result for all of the above
-# The heavy jobs run once per merge train, not once per pull request. They run for the branches `train/<n>`
-# and `changeset-release/main`, once a day, by hand on any branch, and once for the label `ci: full`
-# (full-ci.yml). A push to main skips them when a train passed them on the same files.
+# Temporary diagnostic for #1390. Keep this commit off the PR and main.
+name: Android strip allocation verification
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_dispatch:
-  schedule:
-    # Every job on main once a day, also the ones that pushes skip.
-    - cron: '17 19 * * *'
-
-concurrency:
-  # The daily run has its own group: in main's, a push would replace it while it waits. A pull request and a
-  # run by hand of its branch share one: both write the gate of the same commit, and the newer one counts.
-  group: >-
-    ci-${{
-      github.event_name == 'schedule' && 'daily' ||
-      github.event_name == 'pull_request' && format('{0}:{1}', github.event.pull_request.head.repo.full_name, github.head_ref) ||
-      github.ref != 'refs/heads/main' && format('{0}:{1}', github.repository, github.ref_name) ||
-      'main'
-    }}
-  # main: let every push finish (its caches are the ones PRs restore); branches: newest wins.
-  cancel-in-progress: ${{ github.event_name != 'schedule' && github.ref != 'refs/heads/main' }}
 
 permissions:
   contents: read
-  actions: read
-
-env:
-  CARGO_INCREMENTAL: 0
-  CARGO_TERM_COLOR: never
-  # Only main saves caches. A pull request or another branch restores them and does not spend the
-  # repository's cache quota (`tools/ci-caches.test.ts`).
-  SAVE_CACHES: ${{ github.ref == 'refs/heads/main' }}
-  # Each Vitest run of a job adds its files here (`tools/vitest-counts.ts`); `counts` prints them.
-  BAKE_TEST_COUNTS: /tmp/bake-test-counts.jsonl
 
 jobs:
-  # Decides if this run needs the heavy jobs (`tools/ci-linux-plan.ts`, ~10s, no pnpm install).
-  plan:
-    # The merge queue still asks for this name.
-    name: Plan macOS Jobs (Linux)
+  android:
+    name: List and window allocations (Linux)
+    if: startsWith(github.ref, 'refs/heads/keep/1390-')
     runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      heavy: ${{ steps.plan.outputs.heavy }}
-      reason: ${{ steps.plan.outputs.reason }}
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
         with:
-          fetch-depth: 0
+          fetch-depth: 2
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 24
-      - name: Plan the heavy Linux jobs
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
-        run: node tools/ci-linux-plan.ts
-
-  js-and-rules:
-    name: JS, Rules, Fail-closed & Oracles (Linux)
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
-      - uses: ./.github/actions/node-and-pnpm
-      - name: Cache cargo (bake-css-lint)
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native/rust -> target/tools
-          shared-key: ci-js-rules-tools
-          cache-on-failure: true
-          save-if: ${{ env.SAVE_CACHES == 'true' }}
-      - name: pnpm check (JS, rules, deps, fail-closed, oracles, react, licenses)
-        run: pnpm check --only rules,deps,names,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job js-and-rules
-      - name: Every test file has a job, and the exceptions only shrink
-        run: node tools/ci-tests-cli.ts check
-      # For the reader, also when a check above is red. It fails nothing.
-      - name: Changed test files that no Linux job runs
-        if: ${{ !cancelled() }}
-        run: node tools/ci-tests-cli.ts not-on-linux
-
-  catalog-bundles:
-    name: Example bundles (Linux, ${{ matrix.shard }}/4)
-    needs: plan
-    if: needs.plan.outputs.heavy == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1, 2, 3, 4]
-    outputs:
-      shard_1: ${{ steps.complete.outputs.shard_1 }}
-      shard_2: ${{ steps.complete.outputs.shard_2 }}
-      shard_3: ${{ steps.complete.outputs.shard_3 }}
-      shard_4: ${{ steps.complete.outputs.shard_4 }}
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal && rustup default stable
-      - uses: ./.github/actions/node-and-pnpm
-      - run: pnpm build
-      - name: Restore cargo cache (bake-css-lint)
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native/rust -> target/tools
-          shared-key: ci-js-rules-tools
-          save-if: 'false'
-      - name: Bundle for Android, iOS, macOS, Windows and the web
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
-          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
-        run: node tools/check-catalog-bundles.ts ${{ matrix.shard }}
-      - id: complete
-        run: echo "shard_${{ matrix.shard }}=true" >> "$GITHUB_OUTPUT"
-
-  # Every Vitest file that no other job names. A failure listed in tools/ci-test-exceptions.json is
-  # accepted, and a listed test that passes fails the job.
-  unit-tests:
-    name: Unit Tests (Linux) ${{ matrix.shard }}
-    needs: plan
-    if: needs.plan.outputs.heavy == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
-      - uses: ./.github/actions/node-and-pnpm
-      - name: Cache cargo (bake-css-lint)
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native/rust -> target/tools
-          shared-key: ci-js-rules-tools
-          cache-on-failure: true
-          save-if: false
-      # The web-and-docs job saves the browsers and the packages.
-      - name: Restore Playwright browsers
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Restore browser packages (Ubuntu)
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/browser-packages
-          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: browser-packages-${{ runner.os }}-
-      - name: Install browser packages (Ubuntu)
-        run: node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
-      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
-      - name: ffmpeg and prebuilt hermesc
-        run: |
-          sudo apt-get install -y --no-install-recommends ffmpeg
-          dir="$RUNNER_TEMP/bake-toolchain"
-          toolchain="$(node tools/ci-toolchain.ts)"
-          npm --prefix "$dir" install --no-save --no-audit --no-fund "$toolchain"
-          hermesc="$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc"
-          test -x "$hermesc" || { echo "::error::missing hermesc in @bake-native/toolchain-linux-x64"; exit 1; }
-          # Outside its package, as in scaffold.yml: the version pull request raises @bake-native/core before the
-          # toolchain of that version is on npm. bake build still checks the bytecode version.
-          stage="$RUNNER_TEMP/bake-bin"
-          mkdir -p "$stage"
-          cp "$hermesc" "$stage/hermesc"
-          echo "BAKE_HERMESC=$stage/hermesc" >> "$GITHUB_ENV"
-      - name: Build the JS packages
-        run: pnpm check --only js-build --no-cache
-      - name: Build the CSS checker
-        env:
-          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
-        run: |
-          cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint
-          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/release/bake-css-lint" >> "$GITHUB_ENV"
-      - name: Unit tests
-        run: node tools/ci-tests-cli.ts run --shard ${{ matrix.shard }}
-
-  android:
-    name: Android Host & Kotlin API (Linux)
-    needs: plan
-    if: needs.plan.outputs.heavy == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - uses: ./.github/actions/node-and-pnpm
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
-      - name: Check real JNI commits against HotSpot (without Hermes)
-        shell: bash
-        run: |
-          set -euo pipefail
-          test_name=host_jni::jvm_test::live_document_commit_direct_writes_and_generational_event_round_trip
-          log="$RUNNER_TEMP/jni-commits.log"
-          cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-android --lib \
-            --no-default-features --features jvm-test -- "$test_name" --exact --show-output | tee "$log"
-          # A stale filter or a disabled test also exits zero.
-          grep -Fxq -- "---- $test_name stdout ----" "$log"
-          grep -Fxq 'JNI allocation: 0 bytes over 1000 commits' "$log"
-          grep -Fq 'test result: ok. 1 passed; 0 failed; 0 ignored;' "$log"
       - uses: android-actions/setup-android@v3
         with:
           packages: 'platforms;android-37.0 build-tools;37.0.0'
-      # The Robolectric version is in libs.versions.toml, the SDK levels are read from the tests.
       - name: Robolectric SDK levels
         id: robolectric
         run: |
           sdks=$(node tools/ci-robolectric-sdks.ts)
           echo "sdks=$sdks" >> "$GITHUB_OUTPUT"
-      # A new level starts from the last cache, so only its jar is downloaded.
       - name: Restore Gradle and Robolectric Maven jars
-        id: gradle
         uses: actions/cache/restore@v4
         with:
           path: |
@@ -249,100 +42,36 @@ jobs:
           key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
           restore-keys: |
             android-gradle-robolectric-${{ runner.os }}-
-      - name: pnpm check (android-host, android-api, kotlin-api)
-        run: pnpm check --only android-host,android-api,kotlin-api --no-cache
-      - name: Save Gradle and Robolectric Maven jars
-        if: env.SAVE_CACHES == 'true' && steps.gradle.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: |
-            ~/.gradle/caches
-            ~/.gradle/wrapper
-            ~/.m2/repository
-          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job android
-      # pnpm check keeps Gradle's output in its own log. A task that ran no test is red here.
-      - name: Gradle tests of this job
-        if: ${{ !cancelled() }}
-        run: node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation
-
-  web-and-docs:
-    name: Web Virtual & Docs (Linux)
-    needs: plan
-    if: needs.plan.outputs.heavy == 'true'
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown
-      - uses: ./.github/actions/node-and-pnpm
-      - name: Cache cargo (studio WASM)
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: native/rust -> target/tools
-          shared-key: ci-web-docs-wasm
-          cache-on-failure: true
-          save-if: ${{ env.SAVE_CACHES == 'true' }}
-      - name: Restore Playwright browsers
-        id: playwright
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Restore browser packages (Ubuntu)
-        id: browser-packages
-        uses: actions/cache/restore@v4
-        with:
-          path: ~/.cache/browser-packages
-          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-          restore-keys: browser-packages-${{ runner.os }}-
-      # Only the download has a time limit and is tried again.
-      - name: Install browser packages (Ubuntu)
-        run: node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
-      # An exact hit is not saved again: packages Ubuntu updates later are downloaded on every run until the lockfile changes.
-      - name: Save browser packages (Ubuntu)
-        if: env.SAVE_CACHES == 'true' && steps.browser-packages.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/browser-packages
-          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
-      - name: Save Playwright browsers
-        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - run: pnpm exec vitest run tools/ci-browser-packages.test.ts
-      - name: pnpm check (web-virtual, docs)
-        run: pnpm check --only web-virtual,docs --no-cache
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job web-and-docs
-
-  # One result for the whole workflow (`tools/ci-gate.ts`). It is a required check. It can pass for a merge
-  # train, the version pull request and main. On every other pull request it is always red, also after a run by
-  # hand of its branch in which every job passed: a merge train is the only way in.
-  ci-gate:
-    name: CI gate
-    if: always()
-    needs:
-      - js-and-rules
-      - catalog-bundles
-      - android
-      - web-and-docs
-      - unit-tests
-      - plan
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-      - name: Check every job result
+      - name: Run the allocation class in the dedicated Gradle task
+        working-directory: native/android
         env:
-          NEEDS: ${{ toJSON(needs) }}
-          EVENT: ${{ github.event_name }}
-          REF: ${{ github.ref }}
-        run: node tools/ci-gate.ts
+          JAVA_TOOL_OPTIONS: -Drobolectric.alwaysIncludeVariantMarkersInTestName=true
+        run: |
+          git log -1 --format='Workflow %H on source %P'
+          trap './gradlew --stop' EXIT
+          ./gradlew --no-daemon :bakenative:testDebugAllocation --tests com.bakenative.ListAndWindowAllocationTest
+      - name: Print JUnit results even if the tests failed
+        if: ${{ !cancelled() }}
+        shell: python
+        run: |
+          import xml.etree.ElementTree as ET
+          from pathlib import Path
+
+          directory = Path("native/android/bakenative/build/test-results/testDebugAllocation")
+          report = directory / "TEST-com.bakenative.ListAndWindowAllocationTest.xml"
+          suite = ET.parse(report).getroot()
+          tests, skipped, failures, errors = (
+              int(suite.attrib[k]) for k in ("tests", "skipped", "failures", "errors")
+          )
+          print(f"{report.name} tests={tests} skipped={skipped} failures={failures} errors={errors}")
+          cases = suite.findall("testcase")
+          strip = set()
+          for case in cases:
+              name = case.attrib["name"]
+              status = next((tag for tag in ("failure", "error", "skipped") if case.find(tag) is not None), "passed")
+              print(f"ListAndWindowAllocationTest.{name} {status}")
+              if name.startswith("aTabBarOverTheNavigationStrip[") and status == "passed":
+                  strip.add(name)
+          expected = {f"aTabBarOverTheNavigationStrip[{sdk}]" for sdk in (28, 34)}
+          if strip != expected or len(cases) != tests or skipped or failures or errors:
+              raise SystemExit("Incomplete or unsuccessful allocation results")
