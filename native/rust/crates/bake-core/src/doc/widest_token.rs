@@ -74,6 +74,15 @@ mod tests {
         widest_token(pieces.to_vec(), &mut |piece, _, _| (width(piece), 1.))
     }
 
+    /// The estimate of 0.13: a letter counts 1 and an ideograph 2, and the first eight are measured.
+    fn widest_before(pieces: &[&str], width: fn(&str) -> f32) -> f32 {
+        let count = |piece: &str| piece.chars().map(|c| 1 + usize::from(is_wide(c.into()) && c < '\u{1F000}')).sum::<usize>();
+        let mut pieces = pieces.to_vec();
+        pieces.sort_by(|a, b| count(b).cmp(&count(a)).then_with(|| b.cmp(a)));
+        pieces.dedup();
+        pieces.iter().take(8).map(|piece| width(piece)).fold(0., f32::max)
+    }
+
     #[test]
     fn a_wide_letter_is_measured_beside_eight_narrow_pairs() {
         let pieces = min_content_tokens("W i. i, i: l. l, l: I. I,", WordBreak::BreakAll);
@@ -161,21 +170,24 @@ mod tests {
         let mut wrong = Vec::new();
         for (font, width) in [("Helvetica", in_helvetica as fn(&str) -> f32), ("monospace", in_a_monospace_font)] {
             for word_break in [WordBreak::Normal, WordBreak::BreakAll] {
-                let (mut small, mut most) = (0, 0_f32);
+                let (mut small, mut most, mut below) = (0, 0_f32, 0);
                 for text in &texts {
                     let pieces = min_content_tokens(text, word_break);
                     let exact = pieces.iter().map(|piece| width(piece)).fold(0., f32::max);
-                    let missing = 1. - widest(&pieces, width) / exact;
+                    let found = widest(&pieces, width);
+                    below += u32::from(found < widest_before(&pieces, width) * 0.9999);
+                    let missing = 1. - found / exact;
                     small += u32::from(missing > 1e-4);
                     most = most.max(missing);
                 }
                 println!("{font}, {word_break:?}: {small} of {} too small, by {:.0} % at most", texts.len(), most * 100.);
-                if small * 100 > texts.len() as u32 {
-                    wrong.push(format!("{font}, {word_break:?}: {small}"));
+                println!("{font}, {word_break:?}: {below} smaller than before");
+                if small * 100 > texts.len() as u32 || below > 0 {
+                    wrong.push(format!("{font}, {word_break:?}: {small} too small, {below} smaller than before"));
                 }
             }
         }
-        assert!(wrong.is_empty(), "more than 1 %: {wrong:?}");
+        assert!(wrong.is_empty(), "more than 1 % too small, or one smaller than before: {wrong:?}");
     }
 
     #[test]
