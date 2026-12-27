@@ -50,8 +50,13 @@ test('the message names the target, the rule and an alternative', () => {
   assert.match(m, /^`Intl\.PluralRules` is not supported on ios: Hermes has no Intl\.PluralRules on any native target/);
   assert.match(m, /Instead: .+ \(intl-unsupported\)\.$/);
   assert.match(m, /Add `intl: \['PluralRules'\]` beside `locales` in bake\.config\.ts/);
+  // The whole list, so that pasting it over the old one keeps what the app has.
+  assert.match(
+    intlMessage('PluralRules', 'ios', { entry: ['PluralRules', 'ListFormat'], change: true }),
+    /Change `intl` in bake\.config\.ts to `intl: \['PluralRules', 'ListFormat'\]`/,
+  );
   // A worker never gets one of these APIs, so the message must not send anybody to the config.
-  assert.doesNotMatch(intlMessage('PluralRules', 'ios', true), /bake\.config/);
+  assert.doesNotMatch(intlMessage('PluralRules', 'ios', { entry: [] }), /bake\.config/);
   assert.match(intlMessage('DurationFormat', 'android'), /Instead: format each part with `Intl\.NumberFormat`/);
   assert.match(intlMessage('SomethingNew', 'windows'), /Instead: `Intl\.DateTimeFormat`, `Intl\.NumberFormat`/);
 });

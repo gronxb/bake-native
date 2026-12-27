@@ -34,18 +34,35 @@ test('only explicitly localized native bundles can extend the Hermes surface', (
   for (const named of [['PluralRules'], []]) {
     const program = parseAst('new Intl.PluralRules(); Intl.unknown();');
     const where = (offset: number) => ({ file: 'app.js', line: 1, column: offset + 1 });
-    const errors = intlLint({ program, where }, 'android', named);
+    const errors = intlLint([{ program, where }], 'android', named);
     assert.equal(errors.length, named.length ? 1 : 2);
     assert.match(errors.at(-1)!.message, /Intl.unknown/);
   }
   const read = (file: string) =>
-    intlLint({ program: parseAst('new Intl.ListFormat()'), where: () => ({ file, line: 1, column: 1 }) }, 'ios')[0]
+    intlLint([{ program: parseAst('new Intl.ListFormat()'), where: () => ({ file, line: 1, column: 1 }) }], 'ios')[0]
       .message;
   assert.match(
     read('node_modules/.pnpm/@acme+dates@1.0.0/node_modules/@acme/dates/a.js'),
     /^The package @acme\/dates uses it\. .*Add `intl: \['ListFormat'\]`/,
   );
   assert.match(read('src/App.tsx'), /^`Intl\.ListFormat` is not supported on ios/);
+});
+
+test('each error shows the whole list of the app, with the names it has and every missing one of the build', () => {
+  const chunk = (code: string, file: string) => ({
+    program: parseAst(code),
+    where: () => ({ file, line: 1, column: 1 }),
+  });
+  const chunks = [chunk('new Intl.Segmenter()', 'a.js'), chunk('new Intl.ListFormat(); Intl.unknown()', 'b.js')];
+  const messages = (named: string[]) => intlLint(chunks, 'ios', named).map((e) => e.message);
+  const [segmenter, list, unknown] = messages(['PluralRules']);
+  for (const message of [segmenter, list])
+    assert.match(
+      message,
+      /Change `intl` in bake\.config\.ts to `intl: \['PluralRules', 'ListFormat', 'Segmenter'\]`/,
+    );
+  assert.doesNotMatch(unknown, /bake\.config/);
+  assert.match(messages([])[0], /Add `intl: \['ListFormat', 'Segmenter'\]` beside `locales`/);
 });
 
 test('Intl diagnostics ignore unused exports but still check lazy code', async () => {
@@ -71,7 +88,7 @@ test('Intl diagnostics ignore unused exports but still check lazy code', async (
   const errors = (Array.isArray(result) ? result[0] : result).output.flatMap((chunk) => {
     if (chunk.type !== 'chunk') return [];
     const where = (offset: number) => ({ file: chunk.fileName, line: 1, column: offset + 1 });
-    return intlLint({ program: parseAst(chunk.code), where }, 'android');
+    return intlLint([{ program: parseAst(chunk.code), where }], 'android');
   });
   assert.equal(errors.length, 1);
   assert.match(errors[0].message, /Intl.PluralRules/);

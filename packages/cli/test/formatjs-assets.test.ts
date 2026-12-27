@@ -195,7 +195,9 @@ test('a package that is not on npm is named with its version, the APIs that need
   const error = await intlSdk(root, 'android', { ...plan, apis: ['PluralRules', 'ListFormat'] }).catch((e) => e);
   assert(error.message.includes(`@bake-native/formatjs-android@${version} is not on npm`), error.message);
   assert.match(error.message, /Intl\.PluralRules, Intl\.ListFormat/);
-  assert.match(error.message, /remove `locales` from bake\.config\.ts/);
+  assert.match(error.message, /take these names out of `intl` in bake\.config\.ts/);
+  assert.match(error.message, /Intl\.ListFormat: join the items/);
+  assert.doesNotMatch(error.message, /locales/);
   assert.doesNotMatch(error.message, /network/i);
   await assert.rejects(intlSdk(root, 'ios', plan), /@bake-native\/formatjs-apple@/);
 });
