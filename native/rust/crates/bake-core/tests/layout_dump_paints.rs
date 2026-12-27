@@ -287,6 +287,36 @@ fn the_focus_visible_ring_is_an_outline() {
     }
 }
 
+/// How far an outline goes: parity5 gives its room to the layer the box is in, and leaves the rest to the text below.
+#[test]
+fn an_outline_has_its_width_and_its_offset_in_the_dump() {
+    unsafe fn outline(doc: &mut Doc, path: &str) -> Option<[f64; 2]> {
+        let dump: serde_json::Value = serde_json::from_str(&dump(doc)).expect("valid layout_dump_json");
+        let node = dump["nodes"].as_array().unwrap().iter().find(|n| n["path"] == path).unwrap().clone();
+        assert_eq!(node["outline"].is_array(), node["paints"].as_array().unwrap().iter().any(|k| k == "outline"));
+        node["outline"].as_array().map(|v| [v[0].as_f64().unwrap(), v[1].as_f64().unwrap()])
+    }
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(
+            ".a { outline: 2px solid red; outline-offset: 4px } .b { outline: 1.5px dashed red; outline-offset: -3px }
+             .c { outline: 2px solid transparent } .d { outline: none } .e { outline-offset: 2px }",
+        );
+        let root = doc.root;
+        let nodes = ["a", "b", "c", "d", "e", ""].map(|class| add(&mut doc, root, Tag::View, class));
+        for (i, want) in [Some([2.0, 4.0]), Some([1.5, -3.0]), None, None, None, None].into_iter().enumerate() {
+            assert_eq!(outline(&mut doc, &i.to_string()), want, "{i}");
+        }
+        // The focus ring is 3 CSS px wide, and `outline-offset` moves it.
+        for (i, want) in [(4, [3.0, 2.0]), (5, [3.0, 0.0])] {
+            doc.set_attr(nodes[i], "tabindex", Some("0"));
+            doc.commit(390.0, 844.0);
+            doc.focus_node(nodes[i], true);
+            assert_eq!(outline(&mut doc, &i.to_string()), Some(want));
+        }
+    }
+}
+
 /// An explicit layer paints only its own background; behind any other modal the host puts a scrim.
 #[test]
 fn only_a_modal_that_is_not_an_explicit_layer_has_a_backdrop() {

@@ -7,7 +7,7 @@ extension BakeNativeRootView {
   // MARK: - Chrome Restoration
 
   func restoreSavedSystemChrome() {
-    unregisterWindowTraitObserver()
+    stopWatchingStyleAround()
     setDarkTraits(false)
     guard let saved = savedSystemChrome else { return }
     savedSystemChrome = nil
