@@ -38,9 +38,9 @@ mod scroll_model;
 mod support;
 
 use bake_core::{doc::Doc, layout::host_node_id, node::Node, style::Dim, style_keys::{HANDLER_PRESS, HOST_SCROLL_HELD}};
-use bake_host::{HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
+use bake_host::{HostCall, HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
 use screen_model::*;
-use scroll_model::{HIDDEN, Offsets, scrollers, settled, with_scrollers, with_scrolls};
+use scroll_model::{HIDDEN, Offsets, is_inside, scrollers, settled, with_scrollers, with_scrolls};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     panic::{AssertUnwindSafe, catch_unwind},
@@ -158,6 +158,16 @@ impl Screen {
         let node = self.nodes[&item];
         self.doc.host.views.get_mut(&MockViewId((*node).view as usize)).unwrap().scroll_to = Some((x, y, false));
         self.doc.set_scroll_offset(node, x, y);
+    }
+
+    /// The scroll commands that the host got since its call `heard`.
+    unsafe fn told(&self, page: &Page, heard: usize) -> Vec<(usize, (f32, f32))> {
+        let shown = self.nodes.iter().filter(|(i, _)| page.items[i].live).map(|(&item, &node)| (MockViewId((*node).view as usize), item));
+        let shown: BTreeMap<_, _> = shown.collect();
+        self.doc.host.calls[heard..].iter().filter_map(|call| match call {
+            HostCall::SetScrollTo { view, x, y, .. } => Some((*shown.get(view)?, (*x, *y))),
+            _ => None,
+        }).collect()
     }
 
     /// The scroll range of each scroller that the host shows.
@@ -398,6 +408,7 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
         let old = (fault == Some(Fault::OldPaint) && commits > 0)
             .then(|| (screen.doc.host.paint.clone(), screen.doc.host.paint_spans.clone()));
         let before = screen.nodes.contains_key(&2).then(|| screen.offset(2));
+        let heard = screen.doc.host.calls.len();
         screen.commit(&page);
         if let Some(old) = old {
             (screen.doc.host.paint, screen.doc.host.paint_spans) = old;
@@ -431,6 +442,12 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
         let may = offsets.may_hold(&page, &marked);
         let mut fresh = Screen::fresh(&with_scrollers(&page, &may));
         let ranges = fresh.ranges(&page);
+        for (item, to) in screen.told(&page, heard) {
+            // Each host makes another place of one that is past an end, so the document would not know where the box is.
+            if let Some(&range) = ranges.get(&item).filter(|&&range| !is_inside(to, range)) {
+                return Err(format!("after commit {commits}\n  shows    a command to {to:?}\n  expected one inside {range:?}"));
+            }
+        }
         offsets.commit(&page, &ranges, |item| screen.offset(item));
         let held = offsets.held(&may, &marked);
         if held != may { fresh = Screen::fresh(&with_scrollers(&page, &held)) }
