@@ -60,11 +60,14 @@ impl DocCore {
     }
 
     /// `scrollLeft` and `scrollTop` of a live `node` (CSSOM View §6), zero when it has no box or does not scroll. A scroll
-    /// that waits for the commit counts already, as the app asked for it: its limit is not known yet.
+    /// that waits for the commit counts already. It is never before the start, but its far end is not known yet.
     pub unsafe fn scroll_offset(&self, node: *const Node) -> (f32, f32) {
         let waits = self.scroll_wishes.iter().find(|wish| std::ptr::eq(wish.node, node));
         if let Some(ScrollWish { to: Target::Offset { x, y, .. }, .. }) = waits {
-            return (*x, *y);
+            let end = (*node).scroll_limit.0;
+            // Without a range, or before the first layout, nobody knows the side of the start.
+            let x = if end == 0. || !end.is_finite() { *x } else if end < 0. { x.min(0.) } else { x.max(0.) };
+            return (x, y.max(0.));
         }
         if !Self::has_box(node) || !((*node).is_root || (*node).is_scroll_container()) {
             return (0., 0.);
