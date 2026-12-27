@@ -479,8 +479,9 @@ final class EmptyStackBarTests: XCTestCase {
       guard let page = parent, let stack else { return }
       let coming = stack.transitionCoordinator?.viewController(forKey: .to)
       let place = coming.map { "\(stack.viewControllers.firstIndex(of: $0) ?? -1)" } ?? "nil"
+      let own = stack.viewControllers.firstIndex(of: page) ?? -1
       said = "when it goes: moving from parent \(page.isMovingFromParent), in its controller \(page.navigationController != nil), "
-        + "top is the page \(stack.topViewController === page), pages \(stack.viewControllers.count), place of the next page \(place)"
+        + "top is the page \(stack.topViewController === page), pages \(stack.viewControllers.count), place \(own), place of the next page \(place)"
     }
   }
 
@@ -520,6 +521,32 @@ final class EmptyStackBarTests: XCTestCase {
         XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "\(way) from \(page): the large titles of the root's Header stayed; \(gone.said)")
         XCTAssertTrue(nav.isNavigationBarHidden, "\(way) from \(page): the bar of the root's Header stayed; \(gone.said)")
       }
+    }
+  }
+
+  /// The host sets a list in which our page is gone. While the page slides out, UIKit's list looks like the one of a push.
+  @MainActor
+  func testTheNextPageHasTheHostsBarWhenTheHostSetsANewList() throws {
+    for (way, count) in [("the root's screen", 2), ("a new first page", 1)] {
+      let screen = Screen(stack: false, frame: nil, hostBarHidden: true)
+      defer { screen.end() }
+      let nav = try XCTUnwrap(screen.nav)
+      nav.navigationBar.tintColor = .green
+      let first = UIViewController()
+      nav.setViewControllers([first, screen.owner], animated: false)
+      screen.settle(pages: 2)
+      screen.send("open", "day red", pages: 3)
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.red), "SETUP: the page's Header, \(way)")
+      XCTAssertFalse(nav.isNavigationBarHidden, "SETUP: the page's Header, \(way)")
+      let gone = PageGone()
+      try gone.watch(XCTUnwrap(nav.topViewController))
+      let next = count == 2 ? screen.owner : UIViewController()
+      nav.setViewControllers(count == 2 ? [first, next] : [next], animated: true)
+      screen.settle(pages: count)
+      XCTAssertTrue(nav.topViewController === next, "SETUP: \(way)")
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.green), "\(way): the tint of the page stayed; \(gone.said)")
+      XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "\(way): the large titles of the page stayed; \(gone.said)")
+      XCTAssertTrue(nav.isNavigationBarHidden, "\(way): the bar of the page stayed; \(gone.said)")
     }
   }
 
