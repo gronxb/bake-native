@@ -13,7 +13,7 @@ use crate::types::{
 };
 
 pub use crate::mock_records::{
-    HostCall, MockViewId, MockViewState, OwnedA11y, OwnedControlPatch, OwnedCustomPayload,
+    HostCall, MockScrollRange, MockViewId, MockViewState, OwnedA11y, OwnedControlPatch, OwnedCustomPayload,
     OwnedHttpReq, OwnedImage, OwnedModuleCall, OwnedTextMeasureReq, OwnedTextRun, OwnedTextRuns,
 };
 
@@ -30,6 +30,8 @@ pub struct MockHostConfig {
     pub paint: BTreeMap<MockViewId, Vec<u32>>,
     /// Every page height, in order. Not one of `calls`, since most hosts read it themselves.
     pub page_heights: Vec<f32>,
+    /// Every range of a scroll view, in order. Not one of `calls` either.
+    pub scroll_ranges: Vec<MockScrollRange>,
     /// `set_on_refresh` and `set_refreshing`, in their order.
     pub refresh_calls: Vec<(MockViewId, &'static str, bool)>,
     /// The size of the last full paint, and the last `flat`, which a span without items sends too.
@@ -60,6 +62,7 @@ impl MockHostConfig {
             direct_gpu_calls: 0,
             paint: BTreeMap::new(),
             page_heights: Vec::new(),
+            scroll_ranges: Vec::new(),
             refresh_calls: Vec::new(),
             paint_spans: BTreeMap::new(),
             next_id: 2,
@@ -334,6 +337,10 @@ impl NativeHostConfig for MockHostConfig {
 
     fn set_page_height(&mut self, _view: Self::View, height: f32) {
         self.page_heights.push(height);
+    }
+
+    fn set_scroll_range(&mut self, view: Self::View, x: f32, y: f32) {
+        self.scroll_ranges.push(MockScrollRange { view, x, y, calls_before: self.calls.len() });
     }
 
     fn set_on_refresh(&mut self, view: Self::View, on: bool) {

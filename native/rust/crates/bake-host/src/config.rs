@@ -110,6 +110,10 @@ pub trait NativeHostConfig {
     /// The height of the page in the scroll view of the root, with the bottom padding of the root. Only when it changed,
     /// after the frames of the commit. A host that reads `content_height` itself ignores it.
     fn set_page_height(&mut self, _view: Self::View, _height: f32) {}
+    /// How far the content of a scroll view can scroll on each axis, in CSS px: once for a new view, then only when it is
+    /// another number of device pixels. After the frames of the commit, and before a `set_scroll_to` for that range. A host
+    /// that asks the core for the range when it needs it ignores this.
+    fn set_scroll_range(&mut self, _view: Self::View, _x: f32, _y: f32) {}
     /// Whether the scroller has an `onRefresh`, only when it changed. Before `set_refreshing` in one commit.
     fn set_on_refresh(&mut self, _view: Self::View, _on: bool) {}
     /// Every write of `refreshing`, also with the same value: that is the answer to a `refresh` event. Never in a

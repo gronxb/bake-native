@@ -190,6 +190,11 @@ final class BakeNativeUIKitHost {
         owner.services.scroll(v, x: x, y: y, animated: animated)
       }
     }
+    table.set_scroll_range = { ctx, ptr, x, y in
+      withMountedView(ctx, ptr) { _, v in
+        (v as? BakeScrollView)?.applyScrollRange(CGSize(width: CGFloat(x), height: CGFloat(y)))
+      }
+    }
     table.set_list_config = { ctx, ptr, config in
       guard let cfg = config?.pointee else { return }
       withMountedView(ctx, ptr) { owner, v in
