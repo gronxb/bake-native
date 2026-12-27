@@ -428,6 +428,25 @@ fn an_image_stays_in_a_box_that_clips_or_moves_it() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// A direct write. A real view has one opacity for it and for the one of a commit.
+unsafe fn write_opacity(doc: &mut MockDoc, node: *mut Node, opacity: f32) {
+    doc.set_opacity_direct(node, opacity);
+    let shown = doc.host.views.get_mut(&id(node)).unwrap();
+    if let Some(direct) = shown.opacity_direct.take() {
+        shown.visual.as_mut().unwrap().opacity = direct;
+    }
+}
+
+/// How much of `node` is seen: the opacity of its view times that of each view around it.
+unsafe fn seen(doc: &MockDoc, node: *mut Node) -> f32 {
+    let (mut at, mut opacity) = (id(node), 1.);
+    loop {
+        opacity *= doc.host.views[&at].visual.as_ref().map_or(1., |v| v.opacity);
+        let Some((&parent, _)) = doc.host.views.iter().find(|(_, v)| v.children.contains(&at)) else { return opacity };
+        at = parent;
+    }
+}
+
 /// What the host has of each node, with nodes by their index: the kind of its view, its frame, its words and the views in
 /// it. Then what a touch finds on a grid of points. A text that goes into a line keeps its view for later, outside of the
 /// host's tree: that is no view here.
@@ -462,12 +481,12 @@ unsafe fn screen(doc: &MockDoc, nodes: &[*mut Node]) -> Vec<String> {
 #[test]
 fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
     const OPACITIES: [f32; 3] = [0.5, 1., 0.7];
-    const STYLES: [&str; 6] = ["", "clip", "", "moved", "placed", "block"];
+    const STYLES: [&str; 7] = ["", "clip", "", "moved", "placed", "row", "block"];
     unsafe fn render(style: &str, deep: bool) -> (Box<MockDoc>, Vec<*mut Node>) {
         let mut doc = page(
-            ".chip { display:inline-block; padding:2px 6px } .wide { width:40px; height:20px }
+            ".chip { display:inline-block; padding:2px 6px; opacity:0.5 } .wide { width:40px; height:20px }
              .clip { width:30px; overflow:hidden } .moved { transform:translateX(50px) }
-             .placed { position:absolute; left:100px; top:30px } .block { display:block }",
+             .placed { position:absolute; left:100px; top:30px } .block { display:block } .row { display:flex }",
         );
         let root = doc.root;
         let line = put(&mut doc, root, Tag::Text, "line");
@@ -481,14 +500,6 @@ fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
         commit(&mut doc);
         (doc, vec![line, chip, icon, before, label, after, holder, beside])
     }
-    /// A direct write. A real view has one opacity for it and for the one of a commit.
-    unsafe fn write(doc: &mut MockDoc, icon: *mut Node, opacity: f32) {
-        doc.set_opacity_direct(icon, opacity);
-        let shown = doc.host.views.get_mut(&id(icon)).unwrap();
-        if let Some(direct) = shown.opacity_direct.take() {
-            shown.visual.as_mut().unwrap().opacity = direct;
-        }
-    }
     unsafe {
         for deep in [false, true] {
             // A limit: Chromium has the clipped chip in the line. Here it is a box beside the words, as before.
@@ -501,18 +512,90 @@ fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
             for (step, style) in STYLES.into_iter().chain(STYLES.into_iter().rev()).enumerate() {
                 let what = format!("step {step}: {style:?}, deep: {deep}");
                 let opacity = OPACITIES[step % OPACITIES.len()];
-                write(&mut doc, nodes[2], opacity);
+                write_opacity(&mut doc, nodes[2], opacity);
                 doc.set_class_list(nodes[1], &format!("chip {style}"));
                 commit(&mut doc);
                 let (mut fresh, own) = render(style, deep);
-                write(&mut fresh, own[2], opacity);
+                write_opacity(&mut fresh, own[2], opacity);
                 commit(&mut fresh);
                 assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "{what}");
-                assert_eq!(view(&doc, nodes[2]).visual.as_ref().unwrap().opacity, opacity, "{what}");
+                assert_eq!(seen(&doc, nodes[2]), 0.5 * opacity, "{what}: the chip fades its image once");
                 assert_eq!(commit(&mut doc), [], "{what}");
                 let live = doc.host.views_created - doc.host.views_released;
                 assert!(live as usize <= texts_and_image, "{what}: {live} views for {texts_and_image} nodes");
             }
+        }
+    }
+}
+
+/// A faded chip fades its image once, whoever draws the chip: the line, the chip's own view, or a box that is no text at
+/// all. Nothing else changes with the style, so the image itself has nothing new.
+#[test]
+fn a_faded_box_fades_its_image_once_in_each_form() {
+    unsafe {
+        for own in [1., 0.5] {
+            let mut doc = page(
+                ".chip { display:inline-block; width:80px; height:24px; opacity:0.5 } .clip { overflow:hidden } .row { display:flex }",
+            );
+            let root = doc.root;
+            let line = put(&mut doc, root, Tag::Text, "line");
+            text(&mut doc, line, "A ");
+            let chip = put(&mut doc, line, Tag::Text, "chip");
+            let icon = image(&mut doc, chip, "icon", "");
+            commit(&mut doc);
+            if own < 1. {
+                write_opacity(&mut doc, icon, own);
+            }
+            assert_eq!(seen(&doc, icon), 0.5 * own, "in the line");
+            for style in ["clip", "", "row", "clip row", "row", ""] {
+                doc.set_class_list(chip, &format!("chip {style}"));
+                commit(&mut doc);
+                assert_eq!(seen(&doc, icon), 0.5 * own, "{style:?}, the image has {own}");
+                assert_eq!(commit(&mut doc), [], "{style:?}, the image has {own}");
+            }
+        }
+    }
+}
+
+/// A chip that a direct write can move keeps its view, also while it is not moved. Each write goes to the host at once,
+/// and a touch finds the image where it is seen.
+#[test]
+fn a_box_that_direct_writes_move_keeps_its_own_view() {
+    let by = |tx: f32| Transform2D { tx, ..Transform2D::IDENTITY };
+    unsafe fn render(class: &str) -> (Box<MockDoc>, Vec<*mut Node>) {
+        let mut doc = page(
+            ".chip { display:inline-block; width:40px; height:24px } .clip { overflow:hidden }
+             .moved { transform:translateX(50px) } .icon { width:16px; height:16px }",
+        );
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line");
+        let before = text(&mut doc, line, "A ");
+        let chip = put(&mut doc, line, Tag::Text, class);
+        let icon = image(&mut doc, chip, "icon", "");
+        commit(&mut doc);
+        (doc, vec![line, chip, icon, before])
+    }
+    unsafe {
+        let (fresh, own) = render("chip moved");
+        // Whether the chip was in the line at the first write, or a clip had given it a view.
+        for class in ["chip", "chip clip"] {
+            let (mut doc, nodes) = render(class);
+            let chip = nodes[1];
+            doc.set_transform_direct(chip, Transform2D::IDENTITY);
+            doc.set_class_list(chip, "chip");
+            commit(&mut doc);
+            assert!((*chip).view_attached, "{class}: no view to move");
+            for tx in [10., 50.] {
+                let before = doc.host.calls.len();
+                assert!(doc.set_transform_direct(chip, by(tx)), "{class}: waits for a commit");
+                let calls = &doc.host.calls[before..];
+                assert!(
+                    matches!(calls, [HostCall::SetTransformDirect { view, .. }] if *view == id(chip)),
+                    "{class}: {calls:?}"
+                );
+            }
+            assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "{class}: before the next commit");
+            assert_eq!(commit(&mut doc), [], "{class}");
         }
     }
 }
