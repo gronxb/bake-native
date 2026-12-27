@@ -37,9 +37,9 @@ public final class LinkingModule: LinkingSpec {
       canOpen: { NSWorkspace.shared.urlForApplication(toOpen: $0) != nil })
   }
 
-  private static let blockedSchemes: Set<String> = ["javascript", "data", "blob", "about"]
+  private static let blockedSchemes: Set<String> = ["javascript", "data", "blob", "about", "file"]
 
-  /// Validates an absolute URL and refuses script/inline schemes (`javascript:`, `data:`, `blob:`, `about:`).
+  /// Validates an absolute URL and refuses script, inline and `file:` URLs.
   static func validatedURL(_ raw: String) throws -> URL {
     guard !raw.isEmpty,
           raw.first?.isWhitespace != true,

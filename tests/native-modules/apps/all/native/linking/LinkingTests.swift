@@ -70,6 +70,8 @@ final class LinkingTests: XCTestCase {
       "DATA:text/plain,hello",
       "blob:https://example.com/123",
       "about:blank",
+      "file:///a.txt",
+      "FILE:///a.txt",
       "ABOUT:srcdoc",
       "/relative/path",
       "example.com/no-scheme",

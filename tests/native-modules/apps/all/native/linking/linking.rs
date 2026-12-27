@@ -41,7 +41,7 @@ fn wide(s: &str) -> Vec<u16> {
     s.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-const BLOCKED_SCHEMES: &[&str] = &["javascript", "data", "blob", "about"];
+const BLOCKED_SCHEMES: &[&str] = &["javascript", "data", "blob", "about", "file"];
 
 fn scheme_of(url: &str) -> Option<String> {
     if url.bytes().any(|b| b <= 0x20 || b == 0x7f) {
@@ -193,6 +193,8 @@ mod tests {
             "DATA:text/html,<script>",
             "blob:https://example.com/1",
             "about:blank",
+            "file:///a.txt",
+            "FILE:///a.txt",
             "ABOUT:srcdoc",
             "/relative/path",
             "C:\\Windows\\System32\\cmd.exe",
@@ -210,7 +212,7 @@ mod tests {
     #[test]
     fn open_url_and_can_open_url_fail_closed_before_win32() {
         let m = LinkingModule;
-        for bad in ["javascript:alert(1)", "DATA:text/plain,x", "blob:x", "about:blank", "/relative", ""] {
+        for bad in ["javascript:alert(1)", "DATA:text/plain,x", "blob:x", "about:blank", "file:///a.txt", "/relative", ""] {
             assert_eq!(m.open_url(bad.into()).unwrap_err().code, "E_ARGUMENT", "{bad:?}");
             assert_eq!(m.can_open_url(bad.into()).unwrap(), false, "{bad:?}");
         }
