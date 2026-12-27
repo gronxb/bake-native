@@ -13,7 +13,7 @@ pub const SHEET: &str = "
 pub const CLASSES: [&str; 8] = ["", "card", "card tone pad", "turn card", "side pad", "clip card", "wide card", "open card"];
 pub const WORDS: [&str; 5] = ["a", "some words", "a longer text that has to wrap on a small screen", "한국어 text", "last"];
 pub const LABELS: [Option<&str>; 3] = [None, Some("Close"), Some("Open")];
-/// The height of every row, in px.
+/// The height of every row, in px. When the rows have heights of their own, what the app expects of them.
 pub const HEIGHTS: [f32; 3] = [40., 52., 33.5];
 /// The height of the list, in px.
 pub const PORTS: [f32; 3] = [200., 120., 333.];
@@ -32,6 +32,10 @@ impl Look {
         Self { class: n % CLASSES.len(), words: n % WORDS.len(), label: n % LABELS.len(), press: n % 2 == 0, more: n % 16 > 11 }
     }
 }
+
+/// One item of the app. The key stays with it, whatever it shows and wherever it goes.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Row { pub key: usize, pub look: Look }
 
 /// A step that does not fit the list does nothing, so each part of a history is a history too.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -53,6 +57,8 @@ pub enum Step {
     AppScroll(usize),
     /// `scrollToIndex`, and `scrollToEnd` for the last place.
     ToRow(usize),
+    /// The host does not read the heights of the rows in the next commit, but in a later one.
+    Late,
 }
 
 /// The kinds of step, as `kind` names them.
@@ -69,7 +75,11 @@ impl Step {
 /// What the app wants on the page.
 #[derive(Clone, Debug)]
 pub struct Page {
-    pub rows: Vec<Look>,
+    pub rows: Vec<Row>,
+    /// The content of a row gives its height, and the host reads it.
+    pub own_heights: bool,
+    /// The key of the next new row.
+    next: usize,
     pub height: usize,
     pub port: usize,
     pub window: (f32, f32),
@@ -78,8 +88,9 @@ pub struct Page {
 }
 
 impl Page {
-    pub fn new() -> Self {
-        Self { rows: (0..12).map(Look::of).collect(), height: 0, port: 0, window: WINDOWS[0], settings: SETTINGS[0], shown: true }
+    pub fn new(own_heights: bool) -> Self {
+        let rows = (0..12).map(|key| Row { key, look: Look::of(key) }).collect();
+        Self { rows, own_heights, next: 12, height: 0, port: 0, window: WINDOWS[0], settings: SETTINGS[0], shown: true }
     }
 
     pub fn row_height(&self) -> f32 {
@@ -90,27 +101,33 @@ impl Page {
         PORTS[self.port]
     }
 
-    /// The largest offset of the list.
-    pub fn end(&self) -> f32 {
-        (self.rows.len() as f32 * self.row_height() - self.list_height()).max(0.)
+    fn row(&mut self, look: Look) -> Row {
+        self.next += 1;
+        Row { key: self.next - 1, look }
     }
 
-    /// The offset that a scroll step asks for.
-    pub fn place(&self, place: usize) -> f32 {
-        if place + 1 == PLACES { self.end() + 500. } else { self.end() * place as f32 / 7. }
+    /// The largest offset of the list, as the app expects it.
+    pub fn end(&self) -> f32 {
+        (self.rows.len() as f32 * self.row_height() - self.list_height()).max(0.)
     }
 
     /// Changes the description. The scrolls belong to the host.
     pub fn change(&mut self, step: Step) {
         let count = self.rows.len();
         match step {
-            Step::Insert { at, look } => self.rows.insert(at.min(count), Look::of(look)),
+            Step::Insert { at, look } => {
+                let row = self.row(Look::of(look));
+                self.rows.insert(at.min(count), row);
+            }
             Step::Remove { at } if count > 0 => { self.rows.remove(at % count); }
             Step::Swap { a, b } if count > 0 => self.rows.swap(a % count, b % count),
-            Step::Look { at, look } if count > 0 => self.rows[at % count] = Look::of(look),
+            Step::Look { at, look } if count > 0 => self.rows[at % count].look = Look::of(look),
             Step::Count(n) => {
                 self.rows.truncate(COUNTS[n]);
-                self.rows.extend((self.rows.len()..COUNTS[n]).map(Look::of));
+                for at in self.rows.len()..COUNTS[n] {
+                    let row = self.row(Look::of(at));
+                    self.rows.push(row);
+                }
             }
             Step::RowHeight(n) => self.height = n,
             Step::ListHeight(n) => self.port = n,
@@ -122,8 +139,13 @@ impl Page {
     }
 }
 
-/// `commits` commits with one or two steps before each.
-pub fn random(seed: u64, commits: usize) -> Vec<Step> {
+/// The offset that a scroll step asks for in a list that ends at `end`.
+pub fn offset_at(place: usize, end: f32) -> f32 {
+    if place + 1 == PLACES { end + 500. } else { end * place as f32 / 7. }
+}
+
+/// `commits` commits with one or two steps before each. With `late` the host often reads the heights of the rows late.
+pub fn random(seed: u64, commits: usize, late: bool) -> Vec<Step> {
     let mut pick = picker(seed);
     let mut history = vec![Step::Commit];
     let mut shown = true;
@@ -151,6 +173,7 @@ pub fn random(seed: u64, commits: usize) -> Vec<Step> {
             if let Step::Show(now) = step { shown = now }
             history.push(step);
         }
+        if late && pick(3) == 0 { history.push(Step::Late) }
         history.push(Step::Commit);
     }
     history
