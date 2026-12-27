@@ -112,7 +112,8 @@ class BakeInlineTextOrderTest {
             PreparedInlineFragment(
                 text = one.text, paint = one.paint,
                 fontRuns = listOf(BakeFontRun(0, 3, Typeface.SANS_SERIF), BakeFontRun(3, 5, Typeface.SERIF)),
-                xPx = one.xPx, baselinePx = one.baselinePx, widthPx = one.widthPx, rtl = one.rtl, argb = one.argb,
+                xPx = one.xPx, baselinePx = one.baselinePx, ascentPx = one.ascentPx,
+                widthPx = one.widthPx, rtl = one.rtl, argb = one.argb,
                 hasUnderline = false, hasStrike = false,
             ),
         )

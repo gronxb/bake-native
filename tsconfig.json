@@ -20,6 +20,7 @@
     "packages/core/src/app-state.oracle.test.ts",
     "packages/core/src/alert.oracle.test.ts",
     "packages/core/src/alert-host.oracle.test.ts",
+    "packages/core/src/refresh-pull.oracle.test.ts",
     "packages/core/src/signal/*.oracle.test.ts",
     "packages/octane/*.ts",
     "packages/octane/compiler/*.ts",

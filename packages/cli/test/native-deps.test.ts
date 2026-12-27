@@ -219,9 +219,9 @@ test("native deps: a Maven coordinate may name a classifier and an artifact type
       ['com.example:native:arm64', '1.0.0', 'so'],
     ],
   );
-  const gradle = byPath(
-    registrationFiles('android', [], { app: [unit(d)], out: join(a.root, '.bake/native/android') }),
-  )['build.gradle.kts'];
+  const gradle = byPath(registrationFiles('android', { app: [unit(d)], out: join(a.root, '.bake/native/android') }))[
+    'build.gradle.kts'
+  ];
   assert.match(
     gradle,
     /\n    implementation\("net\.java\.dev\.jna:jna:5\.17\.0@aar"\)\n    implementation\("com\.example:native:1\.0\.0:arm64@so"\)\n\}/,
@@ -390,7 +390,7 @@ test('native deps: wired into the generated units of the modules the bundles use
   const a = app(t, FULL, { files: FULL_FILES });
   const deps = readNativeDeps(a.root, a.spec);
   const out = join(a.root, '.bake/native/ios');
-  const ios = byPath(registrationFiles('ios', [], { bakenative: '../..', app: [unit(deps)], out }))['Package.swift'];
+  const ios = byPath(registrationFiles('ios', { bakenative: '../..', app: [unit(deps)], out }))['Package.swift'];
   assert.match(
     ios,
     /dependencies: \[\.package\(name: "BakeNative", path: "\.\.\/\.\."\),\n {4}\.package\(url: "https:\/\/github\.com\/RevenueCat\/purchases-ios\.git", exact: "5\.3\.0"\),\n {4}\.package\(url: "https:\/\/github\.com\/apple\/swift-collections", from: "1\.1\.0"\)\]/,
@@ -409,9 +409,9 @@ test('native deps: wired into the generated units of the modules the bundles use
   );
   assert.doesNotMatch(ios, /\/private\/|\/var\/|\/tmp\//, 'no absolute paths');
 
-  const gradle = byPath(
-    registrationFiles('android', [], { app: [unit(deps)], out: join(a.root, '.bake/native/android') }),
-  )['build.gradle.kts'];
+  const gradle = byPath(registrationFiles('android', { app: [unit(deps)], out: join(a.root, '.bake/native/android') }))[
+    'build.gradle.kts'
+  ];
   assert.match(gradle, /    implementation\("com\.google\.android\.play:review:2\.0\.2"\)\n\}/);
   assert.match(
     gradle,
@@ -420,7 +420,7 @@ test('native deps: wired into the generated units of the modules the bundles use
   assert.doesNotMatch(gradle, /directories|Provider|layout\.buildDirectory/, "AGP's source set API takes paths");
 
   const cargo = byPath(
-    registrationFiles('windows', [], {
+    registrationFiles('windows', {
       bakenative: '../../..',
       app: [unit(deps)],
       out: join(a.root, '.bake/native/windows'),
@@ -439,11 +439,11 @@ test('native deps: wired into the generated units of the modules the bundles use
   // nothing; neither does an app without the module.
   const hostOnly = { ...unit(deps), files: [{ path: 'Core.kt', text: 'class CoreModule\n' }] };
   assert.doesNotMatch(
-    byPath(registrationFiles('ios', [], { bakenative: '../..', app: [hostOnly], out }))['Package.swift'],
+    byPath(registrationFiles('ios', { bakenative: '../..', app: [hostOnly], out }))['Package.swift'],
     /purchases-ios|CoreClient|AVFoundation/,
   );
   assert.doesNotMatch(
-    byPath(registrationFiles('ios', [], { bakenative: '../..', out }))['Package.swift'],
+    byPath(registrationFiles('ios', { bakenative: '../..', out }))['Package.swift'],
     /purchases-ios|CoreClient|AVFoundation/,
   );
 });
@@ -481,7 +481,7 @@ test("native deps: an app view's dependencies go on its own target", () => {
       deps,
     },
   };
-  const pkg = byPath(registrationFiles('ios', [], { bakenative: '../..', views: [view] }))['Package.swift'];
+  const pkg = byPath(registrationFiles('ios', { bakenative: '../..', views: [view] }))['Package.swift'];
   assert.match(pkg, /\.package\(url: "https:\/\/github\.com\/a\/charts\.git", exact: "5\.0\.0"\)/);
   assert.match(
     pkg,
@@ -726,21 +726,19 @@ test("bake build: a module's native dependencies reach the registration and the 
   );
 }, 180_000);
 
-test('bake build: a bundle that does not call the module links none of its native dependencies', (t) => {
+// An over-the-air update can bring the first call, but not the native part.
+test('bake build: a bundle that does not call the module links and names its native dependencies too', (t) => {
   const a = cliApp(t, CLI, { calls: false });
   const r = run(a.root, ['build', '--target', 'ios,android']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  for (const f of [
-    '.bake/native/ios/Package.swift',
-    '.bake/native/android/build.gradle.kts',
-    'dist/ios/THIRD_PARTY_NOTICES.txt',
-    'dist/android/THIRD_PARTY_NOTICES.txt',
-  ]) {
-    assert.doesNotMatch(
-      readFileSync(join(a.root, f), 'utf8'),
-      /purchases-ios|CoreClient|play:review|core-client-jni/,
-      f,
-    );
+  for (const [file, dependencies] of [
+    ['.bake/native/ios/Package.swift', ['purchases-ios', 'CoreClient']],
+    ['.bake/native/android/build.gradle.kts', ['play:review', 'native/core/jniLibs']],
+    ['dist/ios/THIRD_PARTY_NOTICES.txt', ['purchases-ios', 'CoreClient']],
+    ['dist/android/THIRD_PARTY_NOTICES.txt', ['play:review', 'core-client-jni']],
+  ] as const) {
+    const text = readFileSync(join(a.root, file), 'utf8');
+    for (const name of dependencies) assert.ok(text.includes(name), `${file}: ${name}`);
   }
 });
 
@@ -899,7 +897,7 @@ test("the generated crate carries the BakeNative workspace's patches (native/rus
     patches,
     'keep CARGO_PATCHES (@bake-native/codegen) equal to native/rust/Cargo.toml [patch.crates-io]',
   );
-  const cargo = byPath(registrationFiles('windows', [], { bakenative: '../../..' }))['Cargo.toml'];
+  const cargo = byPath(registrationFiles('windows', { bakenative: '../../..' }))['Cargo.toml'];
   for (const [name, path] of patches)
     assert.match(cargo, new RegExp(`\\n${name} = \\{ path = "\\.\\./\\.\\./\\.\\./native/rust/${path}" \\}`));
 });

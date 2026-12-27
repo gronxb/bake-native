@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
 import {
+  FIRST_PARTY_MODULES,
   RUNTIME_PROVIDES,
   defaultRuntimeRange,
   memberSignatures,
@@ -188,6 +189,7 @@ export function packageManifest(
   pkg: PackageConfig,
   bundleManifest: BundleABI,
   declaredPermissions?: readonly string[],
+  linkedViews: Readonly<Record<string, string>> = {},
 ) {
   const perms = [...new Set([...(declaredPermissions ?? []), ...(bundleManifest.requires?.permissions ?? [])])].sort();
   return {
@@ -202,11 +204,11 @@ export function packageManifest(
     provides: {
       ...packageProvides(pkg),
       hermesBytecode: bundleManifest.hermesBytecode,
-      // The first-party modules compiled into the package: the ones its bundle uses.
-      modules: [...(bundleManifest.requires?.modules ?? [])].sort(),
-      // The native views compiled into the package (name -> spec signature): its bundle's.
+      // The built-in modules: every host has all of them.
+      modules: [...FIRST_PARTY_MODULES],
+      // The native views the binary has (name -> spec signature), rendered by its bundle or not.
       views: Object.fromEntries(
-        Object.entries(bundleManifest.requires?.views ?? {}).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
+        Object.entries({ ...linkedViews, ...bundleManifest.requires?.views }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),
       ...(perms.length ? { permissions: perms } : {}),
       // The package's Intl library, for the updates that must run with it.

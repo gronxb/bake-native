@@ -9,10 +9,8 @@ import { sameNameIssues, sharedTypeIdIssues } from './view-names.ts';
 import { BUILTIN_VIEWS } from '@bake-native/core/host';
 import {
   FAMILY,
-  FIRST_PARTY,
   type AppModuleSource,
   type AppModuleUnit,
-  type ModuleUnit,
   type RegistrationView,
 } from './types.ts';
 
@@ -24,34 +22,6 @@ const LANG: Record<string, (p: string) => boolean> = {
   windows: (p) => /\.rs$/.test(p),
 };
 const TEST = /(Tests?\.swift|Test\.kt|_test\.rs)$/;
-
-/**
- * The build units of `names` on `target`, sorted by module name. Throws (naming each) for a name
- * that is not a first-party module or that has no build unit on the target.
- */
-export function moduleUnits(target: string, names: readonly string[]): ModuleUnit[] {
-  const family = FAMILY[target];
-  if (!family)
-    throw new Error(`no first-party module registration for target ${target} (${Object.keys(FAMILY).join(', ')})`);
-  const sorted = [...new Set(names)].sort();
-  const problems: string[] = [];
-  const units: ModuleUnit[] = [];
-  for (const name of sorted) {
-    const m = FIRST_PARTY[name];
-    if (!m) {
-      problems.push(`${name} is not a first-party module (${Object.keys(FIRST_PARTY).join(', ')})`);
-      continue;
-    }
-    const unit = m.build[family];
-    if (!unit || !m.targets.includes(target)) {
-      problems.push(`${name}: the ${target} host does not implement it`);
-      continue;
-    }
-    units.push({ name, unit });
-  }
-  if (problems.length) throw new Error(`first-party modules for ${target}: ${problems.join('; ')}`);
-  return units;
-}
 
 /** A module's implementation files on `target` (paths relative to its folder; no tests). */
 export function targetFiles<T extends { path: string }>(files: readonly T[], target: string): T[] {
@@ -78,6 +48,28 @@ export function targetNativeDeps(
     all: { [family]: all },
     libraries: nativeDepLibraries(all, family),
   };
+}
+
+/**
+ * The entries of `catalog` that a binary for `target` has: the host's own views and each view of the app with code
+ * for the target, rendered or not. A `rendered` view stays in the list without code, so its build fails.
+ */
+export function installedViews<
+  T extends { name: string; source: string; targets: readonly string[]; build?: Record<string, any> },
+>(root: string, catalog: readonly T[], target: string, rendered: readonly string[] = []): T[] {
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap((e) => (statSync(join(dir, e)).isDirectory() ? files(join(dir, e)) : [join(dir, e)]));
+  return catalog.filter((view) => {
+    if (!view.targets.includes(target)) return false;
+    if (view.source !== 'app' || rendered.includes(view.name)) return true;
+    const dir = join(root, view.build?.[FAMILY[target]!]?.path ?? '');
+    // A folder package.json names and that is not there is an error of its own (appViewUnit).
+    if (!existsSync(dir)) return true;
+    return targetFiles(
+      files(dir).map((path) => ({ path: relative(dir, path).replaceAll('\\', '/') })),
+      target,
+    ).length > 0;
+  });
 }
 
 /**

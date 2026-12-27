@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { test } from 'vitest';
+import { INNER_BUTTON } from '../../../packages/core/src/inner-button.js';
 import { caughtBy, paintTree } from './cell.ts';
 import {
   compareFlicker,
@@ -63,6 +64,19 @@ test.each([
 test('only a Pressable button matches a native container', () => {
   assert.equal(pair('bake-container', 'button', 'button.bake-pressable.link:nth-child(1)').ok, true);
   assert.equal(pair('bake-container', 'button', 'div.bake-pressable > button.bake-pressable-other').ok, false);
+});
+
+// On the web a Pressable inside another one is no <button> (packages/core/src/inner-button.js).
+test('a Pressable inside another one matches a native container and nothing else', () => {
+  const inner = 'button.bake-pressable > bakenative-button.bake-pressable.size-4:nth-child(1)';
+  assert.equal(pair('bake-container', INNER_BUTTON, inner).ok, true);
+  for (const [native, web, sel] of [
+    ['bake-text', INNER_BUTTON, inner],
+    ['bake-image', INNER_BUTTON, inner],
+    ['bake-container', INNER_BUTTON, 'button.bake-pressable > bakenative-button.other'],
+    ['bake-container', 'bakenative-other', 'button.bake-pressable > bakenative-other.bake-pressable'],
+  ])
+    assert.equal(pair(native, web, sel).shape[0].kind, 'different element', `${native} against ${web} at ${sel}`);
 });
 
 test.each([

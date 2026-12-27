@@ -79,6 +79,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },
+  DecorationLinesDeviceTest: { theLibraryGivesTheRowsChromiumDrew: 'all' },
   CommitAllocationDeviceTest: {
     aCommitOfJavaScriptAllocatesNothing: 'all',
     aFrameOfAnAnimationAllocatesNothing: 'all',
@@ -152,6 +153,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aLatinWordIsAsWideAsItsParts: 'all',
   },
   InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
+  KeyboardOffsetRootDeviceTest: {
+    theScrollViewOfABarGoesWithItToTheKeyboard: 'all',
+    theFieldOfAShorterScrollViewEndsAtTheKeyboard: 'all',
+  },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
   NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
   OwnWidthDeviceTest: {
@@ -181,6 +186,17 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aTapOnTheFieldOpensTheKeyboardAfterwards: 'all',
     aHardwareKeyboardGetsItsFieldBack: 'all',
   },
+  NavigationButtonsDeviceTest: {
+    theButtonsFollowAPageThatChangesBetweenLightAndDark: ANDROID_15_AND_LATER,
+    anAppThatStartsDarkHasWhiteButtons: ANDROID_15_AND_LATER,
+    soHasAPageWithAGradientInADarkBox: ANDROID_15_AND_LATER,
+    aPageThatFadesToDarkEndsWithWhiteButtons: ANDROID_15_AND_LATER,
+    aWindowThatFadesInKeepsItsAlphaAndHasWhiteButtons: ANDROID_15_AND_LATER,
+    aModalHasTheButtonsOfThePageBehindIt: ANDROID_15_AND_LATER,
+    anEmbeddedRootLeavesTheButtonsToTheHost: ANDROID_15_AND_LATER,
+    theHostGetsItsButtonsBack: ANDROID_15_AND_LATER,
+  },
+  NavigationStripDeviceTest: { inALightWindow: ANDROID_15_AND_LATER, inADarkWindow: ANDROID_15_AND_LATER },
   NestedStackBackDeviceTest: {
     theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
     anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
@@ -188,6 +204,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theOuterStackUnmountsWhileTheInnerOneIsOpen: 'all',
     aPageThatCoversTheInnerStackGoesFirst: 'all',
   },
+  OffsetCutoutDeviceTest: { onlyTheCutoutOverTheCardCounts: ANDROID_9 },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
     soDoesOneInARootThatIsSmallerThanTheWindow: 'all',
@@ -218,9 +235,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListWithNewRowsReachesItsNewEnd: 'all',
     aNewListTakesASmoothScrollOfItsFirstEvent: 'all',
     theLastOfScrollToAndScrollToIndexWins: 'all',
+    aScrollToTheTopEndsTheRowOfAnEarlierCommit: 'all',
   },
   ScrollLimitDeviceTest: {
     aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',
+    aWiderBoxAndNarrowerContentMoveARowToItsNewEnd: 'all',
     anOffsetThatIsStillInsideStays: 'all',
     aPageInATallerRootAndAShorterPageEndAtTheNewEnd: 'all',
     aFlingAwayFromTheNewEndGoesOnAndOneIntoItStops: 'all',
@@ -244,6 +263,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aColorAloneMovesNoLetter: 'all',
     aTextHasTheSameAdvancesWithANewPairAndWithAKnownOne: 'all',
   },
+  SplitKeyboardDeviceTest: { lowerCardReportsThePartTheKeyboardStillCovers: ANDROID_9 },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
   TextFieldFontDeviceTest: {
     theValueTakesTheFontsOfTheList: 'all',
