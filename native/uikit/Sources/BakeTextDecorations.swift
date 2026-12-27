@@ -21,11 +21,8 @@ extension BakeText {
     paddingBoxInsets = bakePaddingBoxInsets(visual)
     if paddingBoxInsets != nil { backgroundColor = .clear }
     setNeedsDisplay()
-    let newOverflowClip = visual.overflow_clip != 0
-    if newOverflowClip != lastOverflowClip {
-      lastOverflowClip = newOverflowClip
-      if !lastWasPlainText { lastMeta = nil }
-    }
+    // The text stays as it is: the core does not send it again for this.
+    lastOverflowClip = visual.overflow_clip != 0
 
     bakeSyncShapeBorder(
       on: self,
