@@ -9,6 +9,7 @@ import org.junit.rules.ExternalResource
  */
 class CoreListGoals : ExternalResource() {
     private val native = BakeListGoalRule.core
+    private val nativeSlotNeed = BakeListSlotNeedRule.core
 
     /** How often a list asked the core. */
     var questions = 0
@@ -20,6 +21,7 @@ class CoreListGoals : ExternalResource() {
     }
 
     override fun before() {
+        BakeListSlotNeedRule.core = coreSlotNeed
         BakeListGoalRule.core = object : BakeListGoalRule.Core {
             override fun start(request: Int, sticky: Boolean, target: Float, maxScroll: Float) = answer(
                 when {
@@ -42,6 +44,7 @@ class CoreListGoals : ExternalResource() {
     }
 
     override fun after() {
+        BakeListSlotNeedRule.core = nativeSlotNeed
         BakeListGoalRule.core = native
     }
 }
