@@ -78,6 +78,10 @@ final class MinContentLinesTests: XCTestCase {
       }
       let found = try lines(of: label)
       let measured = Int((label.bounds.height / 20).rounded())
+      print(
+        "MIN-CONTENT \(wordBreak) \(text): box \(label.bounds.width), Core Text \(found), drawn "
+          + "\(label.drawnLines.map(String.init) ?? "-"), measured \(measured), by the core \(label.inlinePaint != nil)"
+      )
       if found != want || measured != want.count || label.drawnLines != want.count || label.inlinePaint != nil {
         wrong.append(
           "\(wordBreak) \(text): \(found) in \(label.bounds.width), not \(want); \(measured) lines measured, "
