@@ -80,7 +80,7 @@ final class BakeListCommitTests: XCTestCase {
     var border = 0
     var list: BakeCollectionList!
 
-    init(at place: CGRect, flags: BakeListFlags, box: Int = 150, padding: String, border: Int = 0) throws {
+    init(at place: CGRect, flags: BakeListFlags, box: Int = 150, padding: String, border: Int = 0, item: Double = 50) throws {
       page = UIView(frame: place)
       host.rootView = page
       var table = host.nativeHost.makeVTable()
@@ -94,7 +94,7 @@ final class BakeListCommitTests: XCTestCase {
       self.border = border
       style(113, Double(flags.rawValue))
       style(110, 10)
-      style(111, 50)
+      style(111, item)
       for slot in slots {
         bake_native_node_set_style(slot, 4, 50, UInt8(BAKE_UNIT_POINT))
         bake_native_node_insert(node, slot, nil)
@@ -250,6 +250,31 @@ final class BakeListCommitTests: XCTestCase {
     page.padding = "0 0 0 5px"
     page.commit()
     XCTAssertEqual(page.list.contentOffset.y, 350, "a new padding is a new box")
+  }
+
+  /// The rows are 50 high and the app said 40. They are measured as a finger brings them in, without a commit. The core
+  /// limits a scroll of the app by the end it heard last, so it hears of each new one in the same layout.
+  @MainActor
+  func testAnEndThatAFingerFindsIsKnownBeforeTheNextScrollOfTheApp() throws {
+    let page = try Page(at: CGRect(x: 0, y: 0, width: 400, height: 500), flags: .dynamicHeight, padding: "0", item: 40)
+    defer { page.close() }
+    let list = try XCTUnwrap(page.list)
+    var core = list.metrics.maxScroll
+    XCTAssertLessThan(core, 350, "SETUP: rows that were not in view yet")
+    let onContentSize = list.coreReports.onContentSize
+    list.coreReports.onContentSize = { core = $0.height - 150; onContentSize?($0) }
+    for _ in 0..<15 {
+      list.setContentOffset(CGPoint(x: 0, y: min(list.metrics.maxScroll, list.contentOffset.y + 30)), animated: false)
+      list.layoutIfNeeded()
+      XCTAssertEqual(core, list.metrics.maxScroll, "at \(list.contentOffset.y)")
+    }
+    XCTAssertEqual(core, 350, "SETUP: every row was in view")
+    list.setContentOffset(.zero, animated: false)
+    list.layoutIfNeeded()
+    bake_native_node_list_scroll_to(page.doc, page.node, 9999, 0)
+    page.host.flushPendingListUpdates()
+    list.layoutIfNeeded()
+    XCTAssertEqual(list.contentOffset.y, 350)
   }
 
   /// The root is smaller than its window and away from its corner. What the list tells the core, what is on the screen and

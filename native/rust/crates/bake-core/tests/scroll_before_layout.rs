@@ -521,7 +521,9 @@ fn the_end_of_a_commit_is_the_one_that_the_host_will_have() {
                 let style = format!("width:200px;height:{size}px;flex-shrink:0;padding:{above}px 0 {below}px");
                 doc.set_attr(list, "style", Some(&style));
                 doc.set_style(list, StyleKey::ListItemCount, rows.into(), UNIT_POINT);
-                // A box is never smaller than its padding (CSS Sizing 3, `box-sizing`).
+                // A box is never smaller than its padding (CSS Sizing 3, `box-sizing`). Without this, content + padding -
+                // size was a wrong end in 3 of the 900. They passed as long as the core limited the request by the same
+                // wrong end.
                 (size.max(above + below), above + below)
             };
             let (_, padding) = take(&mut doc, rows);

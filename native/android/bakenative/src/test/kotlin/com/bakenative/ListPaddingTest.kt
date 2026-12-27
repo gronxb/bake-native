@@ -294,6 +294,35 @@ class ListPaddingTest {
         assertEquals("a new padding is a new box", 350f, list.currentScrollOffsetDp().second)
     }
 
+    /**
+     * The rows are 50 high and the app said 40. They are measured without a commit: as a finger brings them in, or because one
+     * grows. The core limits a scroll of the app by the end it heard last, so it hears of each new one before anything else runs.
+     */
+    @Test
+    fun anEndThatIsMeasuredWithoutACommitIsToldAtOnce() {
+        val context = RuntimeEnvironment.getApplication()
+        val list = BakeRecyclerList(context)
+        val slots = List(14) { BakeView(context) }
+        slots.forEachIndexed(list::registerSlot)
+        list.onContentSize = { w, h -> content = w to h }
+        list.setListFlags(LIST_FLAG_DYNAMIC_HEIGHT)
+        list.setListConfig(10, 40f, false)
+        list.applyFrame(40, 120, 240, 270)
+        for (slot in slots) list.recordSlotFrameDp(slot, 200f, 50f)
+        val first = content.second
+        repeat(15) {
+            list.scrollBy(0, 30)
+            assertEquals("step $it", list.metrics.maxScrollDp(), content.second - 150f)
+        }
+        assertTrue("SETUP: rows were measured: $first, $content", content.second > first)
+        val end = content.second
+        val slot = (checkNotNull(list.view(9)) { "SETUP: row 9 is in view" } as ViewGroup).getChildAt(0)
+        list.onSlotMeasured(slot, 200f, 90f)
+        assertEquals(end + 40f, content.second)
+        list.scrollToDp(0f, end + 40f - 150f)
+        assertEquals(end + 40f - 150f, list.currentScrollOffsetDp().second)
+    }
+
     /** One commit on ten rows of 50 with 100 px of padding below them, in a box of 150. The list is at 420 of 450. */
     private class Mix(val name: String, val want: Float, val flags: Int = 0, val parts: (BakeRecyclerList) -> Unit)
 

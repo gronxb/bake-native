@@ -114,6 +114,28 @@ fn rows_that_come_as_the_padding_goes_leave_the_offset_alone() {
     assert_eq!(unsafe { (*list).scroll_y }, 420.0);
 }
 
+/// The rows are 50 high and the app said 40. The host measures them as the wheel brings them in, without a commit of the
+/// app. The core limits a scroll of the app by the end it heard last, so it must have heard the one with these heights.
+#[test]
+fn an_end_that_the_wheel_finds_is_known_before_the_next_scroll_of_the_app() {
+    let mut host = host("width:200px;height:150px;margin:120px 0 0 40px");
+    let list = unsafe { (&(*host.document().root).children)[0] };
+    unsafe { host.document_mut().set_style(list, StyleKey::ListItemHeight, 40.0, UNIT_POINT) };
+    let _ = painted(&mut host);
+    let content = || unsafe { (*list).list_content_extent }.map(|size| size.1);
+    assert!(content().is_some_and(|height| height < 500.0), "SETUP: rows that were not in view yet, {:?}", content());
+    for _ in 0..15 {
+        host.handle_scroll(AT.0 + 100.0, AT.1 + 75.0, 0.0, 30.0);
+        let _ = painted(&mut host);
+    }
+    assert_eq!(content(), Some(500.0));
+    host.handle_scroll(AT.0 + 100.0, AT.1 + 75.0, 0.0, -9999.0);
+    let _ = painted(&mut host);
+    unsafe { host.document_mut().scroll_to(list, 0.0, 9999.0, false) };
+    let _ = painted(&mut host);
+    assert_eq!(unsafe { (*list).scroll_y }, 350.0);
+}
+
 /// The box becomes higher, rows come at the end and one in view grows, in one commit. With the old rows a box of 300 could
 /// scroll by 210. With the new ones it can scroll by 410, so 350 stays.
 #[test]
