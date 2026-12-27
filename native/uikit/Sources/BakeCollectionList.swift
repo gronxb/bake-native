@@ -234,10 +234,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     if changed { emitScrollEventIfNeeded(offset: offset) }
   }
 
-  private func applyContentOffsetProgrammatically(_ target: CGPoint) {
+  /// A correction by the list itself that keeps the reported position writes no offset, so a list over its start stays.
+  private func applyContentOffsetProgrammatically(_ target: CGPoint, ofTheApp: Bool = false) {
     let target = clamped(target)
     let raw = offsets.contentOffset(for: target)
-    if abs(contentOffset.x - raw.x) > 0.01 || abs(contentOffset.y - raw.y) > 0.01 {
+    let isThere = abs(contentOffset.x - raw.x) <= 0.01 && abs(contentOffset.y - raw.y) <= 0.01
+    if !isThere && (ofTheApp || currentOffset != target) {
       programmatically { setContentOffset(raw, animated: false) }
     }
     report(offset: target)
@@ -653,7 +655,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     if goal.isMoving {
       report(offset: end)
     } else if hasSize {
-      applyContentOffsetProgrammatically(end)
+      applyContentOffsetProgrammatically(end, ofTheApp: true)
     }
     return end
   }

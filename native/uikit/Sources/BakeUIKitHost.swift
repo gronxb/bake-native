@@ -88,6 +88,7 @@ final class BakeUIKitHost {
   lazy var nativeHost = BakeNativeUIKitHost(services: self)
   var docPtr: BakeDocument?
   var applyingPatch = false
+  var refreshControls: [ObjectIdentifier: BakeRefreshControl] = [:]
   var pendingBindings: [ObjectIdentifier: (WeakViewBox, UInt64, UInt32)] = [:]
   var pendingMotionEnds: [(HandlerBinding, String, Double, String)] = []
   var pendingCommands: [() -> Void] = []

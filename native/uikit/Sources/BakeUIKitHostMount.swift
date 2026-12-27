@@ -30,6 +30,7 @@ extension BakeUIKitHost {
     pendingIntrinsicSizes.removeValue(forKey: key)
     pendingPortalWidths.removeValue(forKey: key)
     slotToList.removeValue(forKey: key)
+    refreshControls.removeValue(forKey: key)
     pendingListConfigs.removeValue(forKey: key)
     pendingListScrollTos.removeValue(forKey: key)
     pendingSlotMeasurements.removeValue(forKey: key)
