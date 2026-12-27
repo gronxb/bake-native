@@ -76,19 +76,10 @@ class OffsetCutoutDeviceTest {
         assertTrue("cutout overlap: ${failures.joinToString()}", failures.isEmpty())
     }
 
-    @Test
-    fun onlyTheCutoutOverTheCardCounts() {
-        val w = Android9Windows(InstrumentationRegistry.getInstrumentation())
-        val original = overlays(w)
-        w.note("before: $original")
-        check("[ ] $tall" in original && original.none { it.startsWith("[x]") }) {
-            "SETUP: need the stock emulator with its tall cutout available and no cutout selected"
-        }
-        val activity = w.launch(ImeTestPlainActivity::class.java)
-        try {
+    private fun <T> portrait(w: Android9Windows, action: (ImeTestScreen) -> T): T =
+        w.withTask(ImeTestPlainActivity::class.java) { activity ->
             w.requirePortrait(activity)
             val screen = ImeTestScreen(LayoutParams.SOFT_INPUT_ADJUST_RESIZE, activity.javaClass, startedActivity = activity)
-            val previous = screen.read { activity.requestedOrientation }
             screen.main {
                 // Hide the status bar so its height cannot stand in for the cutout.
                 activity.window.addFlags(LayoutParams.FLAG_FULLSCREEN)
@@ -101,48 +92,88 @@ class OffsetCutoutDeviceTest {
             }
             screen.lookBeforeEachFrame()
             screen.waitFor("SETUP: edge-to-edge decor") {
-                screen.decor.rootWindowInsets.systemWindowInsetTop == 0 && screen.parent.frameOnScreen().top == screen.decor.frameOnScreen().top
+                screen.decor.rootWindowInsets?.systemWindowInsetTop == 0 &&
+                    screen.parent.frameOnScreen().top == screen.decor.frameOnScreen().top
             }
-            val initial = screen.read { window(screen.decor) }
-            w.note("before: $initial")
-            try {
-                w.shell("cmd overlay enable --user 0 $tall")
-                check("[x] $tall" in overlays(w)) { "SETUP: could not enable the tall display cutout" }
-                screen.waitFor("SETUP: a real cutout above the card") {
-                    val insets = screen.decor.rootWindowInsets
-                    (insets.displayCutout?.safeInsetTop ?: 0) > insets.systemWindowInsetTop
-                }
-                checkEdge(screen, Edge.TOP, screen.read { window(screen.decor).top })
-                screen.main { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
-                val sideVisible = screen.comes(10000) {
-                    val cutout = screen.decor.rootWindowInsets?.displayCutout
-                    screen.decor.width > screen.decor.height && cutout != null &&
-                        (cutout.safeInsetLeft > 0 || cutout.safeInsetRight > 0)
-                }
-                val sideways = screen.read { window(screen.decor) }
-                w.note("landscape: $sideways")
-                check(sideVisible && (sideways.left > 0 || sideways.right > 0)) {
-                    "SETUP: the tall cutout has to lie on a side in landscape: $sideways"
-                }
-                if (sideways.left > 0) checkEdge(screen, Edge.LEFT, sideways.left)
-                else checkEdge(screen, Edge.RIGHT, sideways.right)
-            } finally {
-                try {
-                    screen.main { activity.requestedOrientation = previous }
-                } finally {
-                    w.shell("cmd overlay disable --user 0 $tall")
-                }
-                val restored = overlays(w)
-                w.note("restored overlays: $restored")
-                assertEquals("RESTORE: cutout overlays", original, restored)
-                screen.waitFor("RESTORE: original rotation, window bounds and insets") {
-                    screen.decor.isAttachedToWindow && screen.decor.rootWindowInsets != null &&
-                        window(screen.decor) == initial && activity.requestedOrientation == previous && !activity.isInMultiWindowMode
-                }
-                w.note("restored window: ${screen.read { window(screen.decor) }}")
+            action(screen)
+        }
+
+    private fun verifyWindow(w: Android9Windows, screen: ImeTestScreen, expected: Window, orientation: Int) {
+        var last = ""
+        w.note("restore expected: $expected orientation=$orientation split=false")
+        screen.waitFor("RESTORE: original rotation, window bounds and insets") {
+            val decor = screen.decor
+            val activity = screen.activity
+            val actual = if (decor.isAttachedToWindow && decor.rootWindowInsets != null) window(decor) else null
+            val state = "$actual attached=${decor.isAttachedToWindow} orientation=${activity.requestedOrientation} " +
+                "split=${activity.isInMultiWindowMode}"
+            if (state != last) {
+                w.note("restore observed: $state")
+                last = state
             }
-        } finally {
-            w.close(activity)
+            actual == expected && activity.requestedOrientation == orientation && !activity.isInMultiWindowMode
+        }
+    }
+
+    private fun checkCutout(w: Android9Windows, screen: ImeTestScreen) {
+        screen.waitFor("SETUP: a real cutout above the card") {
+            val insets = screen.decor.rootWindowInsets ?: return@waitFor false
+            (insets.displayCutout?.safeInsetTop ?: 0) > insets.systemWindowInsetTop
+        }
+        val upright = screen.read { window(screen.decor) }
+        checkEdge(screen, Edge.TOP, upright.top)
+        val activity = screen.activity
+        val previous = screen.read { activity.requestedOrientation }
+        w.during(restore = {
+            screen.main { activity.requestedOrientation = previous }
+            verifyWindow(w, screen, upright, previous)
+        }) {
+            screen.main { activity.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE }
+            val sideVisible = screen.comes(10000) {
+                val cutout = screen.decor.rootWindowInsets?.displayCutout
+                screen.decor.width > screen.decor.height && cutout != null &&
+                    (cutout.safeInsetLeft > 0 || cutout.safeInsetRight > 0)
+            }
+            val sideways = screen.read { window(screen.decor) }
+            w.note("landscape: $sideways")
+            check(sideVisible && (sideways.left > 0 || sideways.right > 0)) {
+                "SETUP: the tall cutout has to lie on a side in landscape: $sideways"
+            }
+            if (sideways.left > 0) checkEdge(screen, Edge.LEFT, sideways.left)
+            else checkEdge(screen, Edge.RIGHT, sideways.right)
+        }
+    }
+
+    @Test
+    fun onlyTheCutoutOverTheCardCounts() {
+        val w = Android9Windows(InstrumentationRegistry.getInstrumentation())
+        w.observe { exerciseOverlay(w) }
+    }
+
+    private fun exerciseOverlay(w: Android9Windows) {
+        val original = overlays(w)
+        w.note("before: $original")
+        check("[ ] $tall" in original && original.none { it.startsWith("[x]") }) {
+            "SETUP: need the stock emulator with its tall cutout available and no cutout selected"
+        }
+        // An overlay changes system resources and can recreate the activity. Change it between
+        // tasks and compare like-for-like edge-to-edge windows, never a detached decor.
+        val (initial, orientation) = portrait(w) { screen ->
+            screen.read { window(screen.decor) to screen.activity.requestedOrientation }
+        }
+        w.note("before: $initial orientation=$orientation")
+        w.during(restore = {
+            w.shell("cmd overlay disable --user 0 $tall")
+            val restored = overlays(w)
+            w.note("restored overlays: $restored")
+            assertEquals("RESTORE: cutout overlays", original, restored)
+            portrait(w) { verifyWindow(w, it, initial, orientation) }
+        }) {
+            w.shell("cmd overlay enable --user 0 $tall")
+            val enabled = overlays(w)
+            w.note("enabled overlays: $enabled")
+            check("[x] $tall" in enabled) { "SETUP: could not enable the tall display cutout" }
+            portrait(w) { checkCutout(w, it) }
         }
     }
 }
