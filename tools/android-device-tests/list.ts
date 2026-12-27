@@ -101,6 +101,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   ComposeGrowsDeviceTest: { composeContentThatGrowsIsLaidOutAgain: 'all' },
   DefaultFontWeightDeviceTest: { defaultFamilyTakesTheFaceTheCssRulePicks: 'all' },
   DialogHostedAlertTest: { alertOpensAboveTheHostDialogAndClosesWithItsRoot: 'all' },
+  FieldGoesDuringClassificationDeviceTest: {
+    aFieldThatStaysOpensTheMenuOfTheSelection: 'all',
+    aFieldThatJavaScriptRemovesEndsNothing: 'all',
+    aRootThatTheAppTakesOutEndsNothing: 'all',
+  },
   FieldLetterPlaceDeviceTest: { theLettersOfAFieldStandWhereATextHasThem: 'all' },
   FlatPaintRedrawDeviceTest: {
     aViewThatOrdersNoRedrawKeepsItsOldPicture: 'all',
