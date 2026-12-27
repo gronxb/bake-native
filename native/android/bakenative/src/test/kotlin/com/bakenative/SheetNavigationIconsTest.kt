@@ -220,6 +220,38 @@ class SheetNavigationIconsTest {
     }
 
     @Test
+    fun theSheetCanFinishWhileADotOnThePageKeepsPulsing() {
+        views.commit {
+            views.createView(5L, HostNodeKind.View, 0)
+            views.insertChild(1L, 5L, 1)
+            views.setFrame(5L, 12f, 12f, 8f, 8f)
+        }
+        val dot = checkNotNull(views.lookup(5L))
+        val window = open(Color.BLACK, Color.WHITE, opacity = 0.25f)
+        // The sheet finishes at 100 ms. There is no frame with zero active motions.
+        root.devState.tickMotionForTest = { ms ->
+            root.withDeferredListSync {
+                views.commit {
+                    views.applyPaint(5L, DecodedPaint(propertiesOnly = true, opacity = if (ms == 100.0) 0.75f else 0.5f))
+                    if (ms <= 100.0) {
+                        views.applyPaint(3L, DecodedPaint(propertiesOnly = true, opacity = if (ms == 100.0) 1f else 0.5f))
+                    }
+                }
+            }
+            if (ms < 100.0) 2 else 1
+        }
+        root.motionFrameCallback.doFrame(50_000_000L)
+        assertEquals("mid-transition", "white", buttons(window))
+        root.motionFrameCallback.doFrame(100_000_000L)
+        assertEquals(1f, surface.alpha, 0f)
+        assertEquals(0.75f, dot.alpha, 0f)
+        assertEquals("sheet finished while dot still active", "dark", buttons(window))
+        root.motionFrameCallback.doFrame(150_000_000L)
+        assertEquals(0.5f, dot.alpha, 0f)
+        assertEquals("dot alone", "dark", buttons(window))
+    }
+
+    @Test
     fun paintAndInsetsCanChangeWithoutMovingTheSheet() {
         val window = open(Color.BLACK, Color.WHITE)
         inset(window, bottom = 0, side = bar)
