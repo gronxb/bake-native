@@ -347,7 +347,7 @@ export function checkAar(aar: Buffer, pkg: AarCheckPackage, runtime: AndroidRunt
   if (intl)
     errors.push({
       code: 'intl-library-missing',
-      message: `${intl.apis.map((api) => `Intl.${api}`).join(', ')} would throw at the first use on the phone: the package has no ${intl.library}`,
+      message: `${intl.apis.map((api) => `Intl.${api}`).join(', ')} would be missing on the phone: the package has no ${intl.library}`,
       fix: intlInstead(intl.apis),
     });
 

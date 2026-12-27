@@ -7,7 +7,13 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
-import { FIRST_PARTY_MODULES, RUNTIME_PROVIDES, defaultRuntimeRange } from '@bake-native/compiler';
+import {
+  FIRST_PARTY_MODULES,
+  RUNTIME_PROVIDES,
+  defaultRuntimeRange,
+  heldIntl,
+  type IntlPlan,
+} from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import type { DesktopTarget } from './desktop-host-plan.ts';
 import { RUNTIME_VERSION } from './package.js';
@@ -27,6 +33,7 @@ export interface DesktopBundleManifestInput {
   hostProtocol?: number;
   batchDigest?: string;
   hermesBytecode?: number;
+  intl?: IntlPlan;
   requires?: {
     modules?: string[];
     nativeModules?: string[];
@@ -54,6 +61,7 @@ export interface DesktopPackageManifest {
     views: Record<string, string>;
     registryViews: readonly string[];
     permissions?: string[];
+    intl: IntlPlan;
     runtime: typeof RUNTIME_PROVIDES;
   };
 }
@@ -115,6 +123,8 @@ export function buildDesktopPackageManifest({
       ),
       registryViews,
       ...(perms.length ? { permissions: perms } : {}),
+      // The Intl APIs and languages compiled into the app, also when there are none.
+      intl: heldIntl(bundleManifest?.intl),
       runtime: RUNTIME_PROVIDES,
     },
   };
