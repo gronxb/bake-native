@@ -941,3 +941,38 @@ fn a_scroll_left_of_javascript_reaches_the_host_as_its_offset() {
         assert_eq!(unsafe { (*(&(*doc.root).children)[0]).scroll_x }, offset, "scrollTo {to}");
     }
 }
+
+/// `pageX` is `clientX` plus `scrollX` (CSSOM View §7), and `scrollX` of a right-to-left page is 0 at its right end. A host
+/// adds its own offset, which counts from the left.
+#[test]
+fn page_x_counts_from_the_start_of_a_right_to_left_page() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, heard = [], wide = b.create(0);
+        b.stylesheet("body { margin: 0 }", "page");
+        b.attr(wide, "style", "width:1000px;height:50px;flex-shrink:0");
+        b.insert(b.root(), wide);
+        b.commit();
+        globalThis.__bnDispatch = function (key, type, payload, extra) { heard.push(extra.clientX + "/" + extra.pageX); return 1; };
+    "#,
+    );
+    let page = &raw mut *doc;
+    let tap = || {
+        let root = now(page).root;
+        let (node, offset) = unsafe { ((&(*root).children)[0], f64::from((*root).scroll_x)) };
+        let at = JsiValue::Object(vec![
+            ("clientX".into(), JsiValue::Number(20.)),
+            ("pageX".into(), JsiValue::Number(20. + offset)),
+        ]);
+        rt.dispatch_event(node, "pointerdown", 1., Some(&at));
+        offset
+    };
+    assert_eq!(tap(), 0.);
+    eval(&rt, r#"b.stylesheet("html { direction: rtl } body { margin: 0 }", "page"); b.commit();"#);
+    // 1000 px in 320.
+    assert_eq!(tap(), 680.);
+    eval(&rt, r#"if (heard.join(" ") !== "20/20 20/20") throw Error(heard.join(" "));"#);
+}
