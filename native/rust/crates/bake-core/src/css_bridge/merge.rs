@@ -500,6 +500,30 @@ pub fn merge_css_and_inline(
     out
 }
 
+/// `overflow: auto` of the user agent for an element that scrolls, on each axis that neither CSS nor the style object says.
+/// Then `visible` beside an axis that scrolls is `auto` (CSS Overflow 3 §3.1). It needs both sources, so it comes after them.
+pub(crate) fn settle_scroll_overflow(style: &mut StyleComputed, tag: Tag, css: Option<&CssComputed>, inline: &StyleSpecified) {
+    if !tag.is_scroll_or_list() {
+        return;
+    }
+    let said = |axis: StyleKey, name: &str| {
+        inline.get(StyleKey::Overflow).is_some()
+            || inline.get(axis).is_some()
+            || css.is_some_and(|css| css.declared.contains_key(name))
+    };
+    if style.overflow_x == 0 && !said(StyleKey::OverflowX, "overflow-x") {
+        style.overflow_x = 2;
+    }
+    if style.overflow_y == 0 && !said(StyleKey::OverflowY, "overflow-y") {
+        style.overflow_y = 2;
+    }
+    match (style.overflow_x, style.overflow_y) {
+        (2, 0) => style.overflow_y = 2,
+        (0, 2) => style.overflow_x = 2,
+        _ => {}
+    }
+}
+
 /// Top, right, bottom, left.
 fn edges<T>(e: &Edges<T>) -> [&T; 4] {
     [&e.top, &e.right, &e.bottom, &e.left]

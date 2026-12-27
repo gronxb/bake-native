@@ -165,6 +165,8 @@ export interface LoadedConfig {
   androidMinSdk: number;
   /** `locales` ([] when not set: one locale, `en`, and one first screen). */
   locales: string[];
+  /** `intl` ([] when not set). */
+  intl: string[];
   /** `screens` (undefined when not set: single-screen `frame.baked` behavior). */
   screens?: ResolvedScreens;
   /** `bake` (true when not set): whether `bake build --bake` bakes this app's first screen. */

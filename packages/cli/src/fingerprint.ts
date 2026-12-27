@@ -24,7 +24,7 @@ import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { RUNTIME_PROVIDES } from '@bake-native/compiler';
+import { heldIntl, RUNTIME_PROVIDES } from '@bake-native/compiler';
 import type { ModuleSpec, ModuleSpecField, ModuleSpecType } from '@bake-native/codegen';
 import { readCoreJson } from './package-root.ts';
 
@@ -184,7 +184,7 @@ export function interfaceFingerprint({
     sources.set(`contents:${id}`, { type: 'contents', id, contents: text, reasons, hash: sha256(text) });
 
   contents('target', target, ['target']);
-  if (surface.intl) contents('intl', JSON.stringify(surface.intl), ['native-intl']);
+  if (surface.intl) contents('intl', JSON.stringify(heldIntl(surface.intl)), ['native-intl']);
   contents('runtime', runtimeContract(provides, hermesBytecode), ['runtime-contract']);
   // A first-party module's interface is the runtime's: it changes with the runtime's version. One
   // the app has its own copy of (bake add clipboard: native/clipboard) is the app's, by its spec.

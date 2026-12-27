@@ -19,19 +19,19 @@
       }
     },
     "linking": {
-      "registry": "/private/tmp/bn-fix-050/registry/r",
+      "registry": "bakenative",
       "module": "Linking",
-      "version": "2.1.7",
-      "sha256": "8df91cb4a634bfc0e73d2440f2c580643fb2d4c66643bdea76b6dee2cffb0db0",
+      "version": "2.2.0",
+      "sha256": "dd91f746dc8b852baaa860163c8b3128e0fa950de70bfe34a0b968de030acef7",
       "files": {
-        "Linking.ios.swift": "e46e95ede17ee921c660fab7241aaa1868dfffe507e739fdac779131d01346d9",
-        "Linking.kt": "5400e2441274f7c4dd763fc4e15a665baeeb7f2abfd8bc06b33e229e97d1d962",
-        "Linking.mac.swift": "144a4250b704fc4b3655732b7ad5224a9a01a10d8cd8c4dd3beb9e3680a1da66",
-        "Linking.native.ts": "83470be55b1524449912bd4d23f86d6439cb3d9d82d40ca3f117ad8c4c1f3239",
-        "Linking.web.ts": "469866454a49d5d140f5e9f9d66191c6418cf3e84aa6d0a4fa45d8a72b6978fe",
-        "LinkingTest.kt": "e40ac690205e33776bedd8f5466e356459e6b67ea75f8fed690a3e1f55c1a8d7",
-        "LinkingTests.swift": "bb7f0ede4bc0ca3bef13d2ef1b959cca9cb42225273e1b4320ab1a9b8a3e76ef",
-        "linking.rs": "7d71238f1605030fae9d66828653f390f51294ce81a2dc1730684a9637ae4a77"
+        "Linking.ios.swift": "0738128d53be625c4e38c957d758693862fe51b96511bb91ac544b3eafed9981",
+        "Linking.kt": "d9ce231922b03021709327f84957a751241dc485da8ec48e47ab57ab7eb809af",
+        "Linking.mac.swift": "37fafd731f73d5af7c1c16108b8b0d07afbe297b615d5e918fd30332e3751101",
+        "Linking.native.ts": "89a3036cb7baa5cb50e79732c74b5d183642a36fbe5839c6917bcb8d8f088003",
+        "Linking.web.ts": "b90945a4a894531cab5ed520b2d5e05a70e10b73cc9c47ed8fad500b53c9d6bf",
+        "LinkingTest.kt": "b4ae11ed9034559d548251a9d13f767166f4f9768d1e219ca4efc2aa0b86acfb",
+        "LinkingTests.swift": "84b193e5ae26e391180e6dcef3242556902737629746f50d76bb3aef224ef776",
+        "linking.rs": "cc716610c674ee254c181fbcebad1d6c941c958e5c272de931701602e07e624b"
       }
     },
     "share": {

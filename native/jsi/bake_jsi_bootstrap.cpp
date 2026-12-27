@@ -401,6 +401,14 @@ void installWebBootstrap(jsi::Runtime &rt) {
       if (typeof g.fetch !== 'function') {
         g.fetch = function(url, init) {
           init = init || {};
+          // This fetch() hands the host a string. As text, each of these would arrive as other bytes, or without
+          // its Content-Type.
+          var type = Object.prototype.toString.call(init.body).slice(8, -1);
+          if (ArrayBuffer.isView(init.body) ||
+              /^(?:(?:Shared)?ArrayBuffer|Blob|File|FormData|URLSearchParams|ReadableStream)$/.test(type)) {
+            return Promise.reject(new TypeError('this fetch() sends text only, and the body is of type ' + type +
+              '. Call fetch by its name, so that the build includes the whole one.'));
+          }
           if (init.signal && init.signal.aborted) {
             return Promise.reject(init.signal.reason || new g.DOMException('The operation was aborted.', 'AbortError'));
           }

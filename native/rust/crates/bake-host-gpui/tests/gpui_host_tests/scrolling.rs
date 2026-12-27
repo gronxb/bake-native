@@ -403,6 +403,29 @@ fn gpui_wheel_reaches_the_nearest_listener_before_the_scroll_and_can_be_canceled
     assert!(scroll_y(&host) > before);
 }
 
+/// A right-to-left page that is wider than the window shows its right end. The wheel moves it down, and not to its left end.
+#[test]
+fn gpui_a_wheel_leaves_a_right_to_left_page_at_its_right_end() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet("html { direction: rtl; } body { margin: 0; } .wide { width: 1000px; height: 2000px; }");
+    let js = format!(
+        r#"
+        var wide = __bn.create({div});
+        __bn.className(wide, "wide");
+        __bn.insert(__bn.root(), wide, null);
+        globalThis.__bnDispatch = function() {{ return 0; }};
+        __bn.commit();
+        "#,
+        div = Tag::View as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "gpui_wheel_rtl.js").expect("eval");
+    host.build_scene(320.0, 480.0, 1.0);
+    let offset = |host: &BakeDesktopHost| unsafe { ((*host.document().root).scroll_x, (*host.document().root).scroll_y) };
+    assert_eq!(offset(&host), (680.0, 0.0));
+    assert!(host.handle_scroll(20.0, 20.0, 0.0, 40.0));
+    assert_eq!(offset(&host), (680.0, 40.0));
+}
+
 /// CSS Overflow 3 §3: a scroller that does not contain a box does not cut it, move it, or scroll
 /// under a wheel over it. The page around it does.
 #[test]
