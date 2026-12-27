@@ -405,3 +405,33 @@ fn an_inline_box_in_a_scroller_keeps_its_edges_while_it_scrolls() {
         }
     }
 }
+
+/// The screen gets another scale, and nothing else changes. The place in CSS px can stay the same, the pixels do not.
+#[test]
+fn an_inline_box_gets_the_device_pixels_of_a_new_scale() {
+    let mut wrong = Vec::new();
+    let mut tried = 0;
+    for from in SCALES {
+        for to in SCALES.into_iter().filter(|&to| to != from) {
+            for (left, top) in PLACES {
+                for (kind, width, boxed, _) in KINDS {
+                    unsafe {
+                        let mut doc = mock(from);
+                        let root = doc.root;
+                        let style = format!("position: absolute; left: {left}px; top: {top}px; width: {width}px");
+                        let (line, boxed) = paragraph_with(&mut doc, root, &style, boxed);
+                        commit(&mut doc);
+                        doc.set_environment(false, to, false, "en-US");
+                        commit(&mut doc);
+                        tried += 1;
+                        let (host, chromium) = edges(&doc, line, boxed);
+                        if !near(&host, &chromium) {
+                            wrong.push(format!("{kind}, {left}, {top}, {from} to {to}: drawn {host:.3?}, Chromium {chromium:?}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
+}
