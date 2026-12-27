@@ -669,7 +669,7 @@ fn too_rare(seen: &Seen, states: &[&str], histories: u64) -> Vec<String> {
 fn asked() -> (u64, u64) {
     let given = std::env::var("RANDOM_ROWS").ok();
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
-    if let [first, count] = numbers[..] { (first, count) } else { (1, 60) }
+    if let [first, count] = numbers[..] { (first, count) } else { (1, 1000) }
 }
 
 /// Runs the histories and prints what they did, and the shortest history of each class of failure. Returns what is wrong.
