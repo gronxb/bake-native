@@ -222,6 +222,31 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" --compile
+      # SwiftUI may tell its names only while an assistive app runs. These are settings of this runner's simulator.
+      - name: Switch the simulator's accessibility on, for the next step only
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          xcrun simctl spawn "$DEVICE_UDID" defaults read com.apple.Accessibility || echo 'no settings before'
+          for key in AccessibilityEnabled ApplicationAccessibilityEnabled AutomationEnabled; do xcrun simctl spawn "$DEVICE_UDID" defaults write com.apple.Accessibility "$key" -bool true; done
+          xcrun simctl spawn "$DEVICE_UDID" defaults read com.apple.Accessibility
+      - name: 'Expected green: SwiftUIMenuLabelTests and 5 other classes, 26 tests'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" menu-label
+      - name: Switch the simulator's accessibility off again, and a new boot
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        timeout-minutes: 8
+        run: |
+          for key in AccessibilityEnabled ApplicationAccessibilityEnabled AutomationEnabled; do xcrun simctl spawn "$DEVICE_UDID" defaults delete com.apple.Accessibility "$key" || true; done
+          xcrun simctl shutdown "$DEVICE_UDID"
+          xcrun simctl boot "$DEVICE_UDID"
+          xcrun simctl bootstatus "$DEVICE_UDID" -b
+          xcrun simctl spawn "$DEVICE_UDID" defaults read com.apple.Accessibility || echo 'no settings after'
       - name: 'Expected green: the whole iOS suite, 1083 tests, the placeholder that keeps its size (1529)'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:

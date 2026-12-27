@@ -1,4 +1,44 @@
 {
+  "menu-label": {
+    "commit": "f813134e24da67aae524ae91abd49e4a9c2bf207",
+    "rust": true,
+    "only": [
+      "SwiftUIMenuLabelTests",
+      "SwiftUIMenuSlotsTests",
+      "SwiftUIContextMenuTests",
+      "SwiftUIHostSizeTests",
+      "SwiftUIAccessibilityTests",
+      "SwiftUIPresentationTests"
+    ],
+    "expected": {
+      "SwiftUIMenuLabelTests/testATapOnTheViewOfTheAppReachesTheMenu": "passed",
+      "SwiftUIMenuLabelTests/testTheBoxHasTheSizeOfTheViewAndFollowsIt": "passed",
+      "SwiftUIMenuLabelTests/testTheMenuIsOneButtonWithTheNameOfLabel": "passed",
+      "SwiftUIMenuSlotsTests/testTheFirstLabelWithContentCountsAndTheRestAreItems": "passed",
+      "SwiftUIContextMenuTests/testContextMenuContainersGroupAccessibilityChildren": "passed",
+      "SwiftUIContextMenuTests/testExtractsExplicitTriggerItemsAndPreview": "passed",
+      "SwiftUIContextMenuTests/testFallsBackToDirectNonSlotChildrenWhenTriggerIsOmitted": "passed",
+      "SwiftUIContextMenuTests/testFlattensMultipleItemGroupsInOrder": "passed",
+      "SwiftUIContextMenuTests/testIgnoresEmptyPreviewAndHandlesMissingOrEmptyItems": "passed",
+      "SwiftUIContextMenuTests/testJsonRoundTripPreservesContextMenuTree": "passed",
+      "SwiftUIContextMenuTests/testMeasureOnlyMeasuresTriggerNotHiddenItemsOrPreview": "passed",
+      "SwiftUIContextMenuTests/testMeasureRendersDirectTextTriggerWithNonZeroSize": "passed",
+      "SwiftUIContextMenuTests/testMeasureUsesPortalProviderSizeWithoutTouchingLivePortalViews": "passed",
+      "SwiftUIContextMenuTests/testSkipsEmptyLeadingTriggerInFavorOfNonEmptyTriggerOrFallback": "passed",
+      "SwiftUIContextMenuTests/testSupportsDirectTextChildrenInTriggerPreviewAndRootFallback": "passed",
+      "SwiftUIHostSizeTests/testAFittedHostKeepsTheSizeSwiftUIMeasures": "passed",
+      "SwiftUIHostSizeTests/testAFittedHostSettlesWhenItsParentGrowsAndItsTextShrinks": "passed",
+      "SwiftUIHostSizeTests/testAFittedHostWhoseTextGrowsInAWideParentIsNeverReportedTallerThanItsText": "passed",
+      "SwiftUIHostSizeTests/testAHostWithoutHeightIsAsTallAsItsContent": "passed",
+      "SwiftUIHostSizeTests/testDynamicPortalMountOnExistingLeafHostDoesNotCollapseToZero": "passed",
+      "SwiftUIHostSizeTests/testExplicitWidthBakeViewWrapperMeasuresAtInnerChildWidthAndPreservesCssHostHeight": "passed",
+      "SwiftUIHostSizeTests/testSiblingHostsAndBakeViewPortalSettleWithoutOverlapOnFirstFrame": "passed",
+      "SwiftUIAccessibilityTests/testSheetLabelGroupsItsControlsWhileButtonLabelsDescribeOneControl": "passed",
+      "SwiftUIPresentationTests/testCSSComponentsAndSemanticColors": "passed",
+      "SwiftUIPresentationTests/testClosingSheetKeepsItsChildrenUntilDismissal": "passed",
+      "SwiftUIPresentationTests/testSheetSchemePrefersExplicitValueThenEnvironmentThenRoot": "passed"
+    }
+  },
   "whole-suite-placeholder": {
     "commit": "99415f52fe8909721b2f57ae78f7eadc98b905c7",
     "rust": true,
