@@ -16,7 +16,9 @@ if (!KIT) throw new Error('KIT is not set');
 const WINDOWS = process.platform === 'win32';
 const PAIRS = 8; // one marked pair is below 15 %, two are above
 const slash = (path) => path.replaceAll('\\', '/');
-const realPython = slash(execFileSync(PYTHON, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim());
+const realPython = slash(
+  execFileSync(PYTHON, ['-c', 'import sys; print(sys.executable)'], { encoding: 'utf8' }).trim(),
+);
 const sha = (file) => createHash('sha256').update(readFileSync(file)).digest('hex');
 
 // Loaded into each node of the scripts: ps answers from the scenario, and a wait moves the clock only.
@@ -27,18 +29,23 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 const { BOX, SCENARIO } = process.env;
 const day = 'Fri Dec 25 13:00:00 2026';
-const line = (pid, parent, full, args) => [pid, parent, 'me', ...(full ? [day, '0:01.00'] : []), args].join(' ');
+let elapsed = 0;
+os.cpus = () => [{times:{user:elapsed, nice:0, sys:0, irq:0}}];
+process.hrtime.bigint = () => BigInt(elapsed) * 1000000n;
+const line = (pid, parent, full, args, cpu='0:01.00') => [pid, parent, 'me', ...(full ? [day, cpu] : []), args].join(' ');
 child.execFileSync = (program, args) => {
   if (program !== 'ps') throw new Error('not made up: ' + program);
   const full = args.join(' ').includes('lstart');
   const count = BOX + '/looks';
-  const look = existsSync(count) ? Number(readFileSync(count, 'utf8')) : 0;
-  if (full) writeFileSync(count, String(look + 1));
+  const index = existsSync(count) ? Number(readFileSync(count, 'utf8')) : 0;
+  const look = Math.max(0,index-1); // two snapshots at the baseline
+  elapsed = index*10000;
+  if (full) writeFileSync(count, String(index + 1));
   const there = full ? JSON.parse(SCENARIO).filter(({ from, to }) => look >= from && look <= to) : [];
   return [
     line(process.pid, 1, full, 'node beside.mjs'),
     line(900001, 1, full, '/opt/sdk/emulator -avd made-up'),
-    ...there.map(({ from, args }) => line(900010 + from, 1, full, args)),
+    ...there.map(({ from, args, cpu }) => line(900010 + from, 1, full, args, cpu)),
   ].join('\\n');
 };
 os.userInfo = () => ({ username: 'me' });
@@ -83,10 +90,14 @@ function box(scenario) {
     chmodSync(at('bin', name), 0o755);
   };
   writeFileSync(at('fake.mjs'), FAKE);
-  stub('node', `#!/usr/bin/env bash\nexec "${slash(process.execPath)}" --import "${pathToFileURL(at('fake.mjs')).href}" "$@"\n`);
+  stub(
+    'node',
+    `#!/usr/bin/env bash\nexec "${slash(process.execPath)}" --import "${pathToFileURL(at('fake.mjs')).href}" "$@"\n`,
+  );
   stub('adb', ADB);
   // The one of Git for Windows writes a star before a name.
-  if (WINDOWS) stub('shasum', `#!/usr/bin/env bash\n/usr/bin/core_perl/shasum "$@" | sed 's/ [*]/  /'; exit \${PIPESTATUS[0]}\n`);
+  if (WINDOWS)
+    stub('shasum', `#!/usr/bin/env bash\n/usr/bin/core_perl/shasum "$@" | sed 's/ [*]/  /'; exit \${PIPESTATUS[0]}\n`);
   stub('ps', '#!/usr/bin/env bash\necho made-up\n');
   stub('python3', PYTHON_STUB);
   const list = 'home/bn-evidence/air-run-list';
@@ -100,7 +111,13 @@ function box(scenario) {
   writeFileSync(at(list, 'proof/foreign.sh'), '');
   const kits = { 'run-667': 'home/bn-evidence/i505-build/number-options/run4', 'run-1137': 'cost' };
   for (const [from, to] of Object.entries(kits)) {
-    const files = ['judge.py', 'twice.py', 'machine.py', 'beside.sha256', ...(to === 'cost' ? ['cost.sh', 'cost.py'] : ['d.sh', 'd.py'])];
+    const files = [
+      'judge.py',
+      'twice.py',
+      'machine.py',
+      'beside.sha256',
+      ...(to === 'cost' ? ['cost.sh', 'cost.py'] : ['d.sh', 'd.py']),
+    ];
     for (const file of files) copyFileSync(join(REPO, from, file), at(to, file));
     for (const [file, was, is] of [
       ['d.sh', 'PAIRS=160;;', `PAIRS=${PAIRS};;`],
@@ -112,6 +129,10 @@ function box(scenario) {
       writeFileSync(at(to, file), text.replace(was, is));
     }
     for (const apk of ['old.apk', 'new.apk', 'base.apk', 'head.apk']) writeFileSync(at(to, apk), apk);
+    writeFileSync(
+      at(to, 'beside.sha256'),
+      ['beside.mjs', 'host-processes.mjs'].map((file) => `${sha(at(list, 'host/beside', file))}  ${file}\n`).join(''),
+    );
     const sums = files.map((file) => `${sha(at(to, file))}  ${file}\n`).join('');
     writeFileSync(at(to, to === 'cost' ? 'on667.sha256' : 'd.sha256'), sums);
   }
@@ -127,7 +148,10 @@ function box(scenario) {
     new Promise((done) =>
       execFile(
         BASH_BIN,
-        ['-c', `box=$BOX; ! command -v cygpath > /dev/null || box=$(cygpath -u "$BOX"); export PATH="$box/bin:$PATH" HOME="$box/home"; cd "$box" && ${command}`],
+        [
+          '-c',
+          `box=$BOX; ! command -v cygpath > /dev/null || box=$(cygpath -u "$BOX"); export PATH="$box/bin:$PATH" HOME="$box/home"; cd "$box" && ${command}`,
+        ],
         { env: { ...env, ...more }, encoding: 'utf8', timeout: 240_000, maxBuffer: 1 << 26 },
         (error, out, err) => done({ code: error ? (error.code ?? error.signal) : 0, out: out + err }),
       ),
@@ -148,12 +172,16 @@ test('run5.sh with d.sh', options, async (t) => {
     t.test(name, async () => {
       const { run, read } = box(scenario);
       const { code, out } = await run(D, more);
-      check({ code, out, marks: read('home/bn-evidence/i505-build/number-options/run4/ad/d-control-marks.json') });
+      check({
+        code,
+        out,
+        marks: read('home/bn-evidence/i505-build/number-options/run4/ad/d-control-marks.json'),
+      });
     });
   const closed = ({ code, out }) => {
     assert.ok(code === 79 || code === 80, `${code}\n${out}`);
     assert.doesNotMatch(out, TABLE);
-    assert.doesNotMatch(out, / ms,|%/);
+    assert.doesNotMatch(out, / ms,|1,000 numbers|[+-]\d+\.\d+%/);
   };
   await Promise.all([
     part('clean: the table and 0', [], ({ code, out, marks }) => {
@@ -165,7 +193,7 @@ test('run5.sh with d.sh', options, async (t) => {
     part('one agent in one pair: the pair is marked, the verdict holds', [agent(3)], ({ code, out, marks }) => {
       assert.equal(code, 0, out);
       assert.deepEqual(JSON.parse(marks).pairs, [2]);
-      assert.match(out, /SOMETHING RAN BESIDE IT, 1 times: an agent since/);
+      assert.match(out, /SOMETHING RAN BESIDE IT, count=1/);
       assert.match(out, /the same verdict without the 1 marked of 8 pairs/);
       assert.match(out, TABLE);
     }),
@@ -178,11 +206,16 @@ test('run5.sh with d.sh', options, async (t) => {
       assert.match(out, /d-control: NOT STARTED: an agent still runs/);
       assert.doesNotMatch(out, TABLE);
     }),
-    part('a build that came during the wait: not started', [agent(0), program('/opt/bin/cargo build', 1)], ({ code, out }) => {
-      assert.equal(code, 78, out);
-      assert.match(out, /NOT STARTED: not on the list of programs: cargo/);
-      assert.doesNotMatch(out, TABLE);
-    }),
+    part(
+      'a build that came during the wait: not started',
+      [agent(0), program('/opt/bin/cargo build', 1)],
+      ({ code, out }) => {
+        assert.equal(code, 78, out);
+        assert.match(out, /NOT STARTED: CPU .*loads=[1-9]/);
+        assert.doesNotMatch(out, /cargo/);
+        assert.doesNotMatch(out, TABLE);
+      },
+    ),
     part(
       'a load that is high after the wait: not started',
       [],
@@ -192,7 +225,25 @@ test('run5.sh with d.sh', options, async (t) => {
       },
       { BUSY: '1' },
     ),
-    part('an unknown program: closed', [program('/opt/bin/stranger', 1)], closed),
+    part('quiet program at baseline and in every pair', [program('/opt/bin/stranger', 0)], ({ code, out, marks }) => {
+      assert.equal(code, 0, out);
+      assert.deepEqual(JSON.parse(marks).pairs, []);
+      assert.doesNotMatch(out, /stranger/);
+      assert.match(out, /CPU count=1 peak=0.000%/);
+      assert.match(out, TABLE);
+    }),
+    part('a CPU breach in just one pair is judged twice', [program('/opt/bin/stranger', 1)], ({ code, out, marks }) => {
+      assert.equal(code, 0, out);
+      assert.deepEqual(JSON.parse(marks).pairs, [1]);
+      assert.match(out, /the same verdict without the 1 marked of 8 pairs/);
+      assert.doesNotMatch(out, /stranger/);
+      assert.match(out, TABLE);
+    }),
+    part(
+      'CPU breaches in two separate pairs: closed',
+      [program('/opt/bin/other', 1, 1), program('/opt/bin/other', 3, 3)],
+      closed,
+    ),
     part('an unknown program beside an agent: closed', [agent(3), program('/opt/bin/stranger', 5)], closed),
     part('a build in one pair: closed', [program('/opt/bin/cargo build', 3, 3)], closed),
     part('agents in too many pairs: closed', [agent(3, 8)], closed),

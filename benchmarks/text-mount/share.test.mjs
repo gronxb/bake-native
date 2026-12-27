@@ -4,29 +4,89 @@ import { watcher, look, lanesOf, marksOf, besideLine } from './beside.mjs';
 import { patternsOf } from './host-processes.mjs';
 
 const line = (pid, command, ticks) =>
-  pid+' 1 test Mon Dec 21 01:02:03 2026 0:'+(ticks/100).toFixed(2).padStart(5,'0')+' '+command;
+  pid + ' 1 test Mon Dec 21 01:02:03 2026 0:' + (ticks / 100).toFixed(2).padStart(5, '0') + ' ' + command;
 function run(loads, agent = false, busy = 1800) {
   let at = 0;
-  const clock = { now: () => at, sleep: ms => { at += ms; } };
-  const state = () => look({
-    lanes: lanesOf('lane agent'), user: 'test', self: 12,
-    patterns: patternsOf('/sample/worker # agent: test'),
-    ps: () => [line(12,'node sampler',0), ...loads.map((n,i) =>
-      line(50+i,'/sample/private'+i+' hidden',500+(at ? n : 0))),
-      ...(agent ? [line(71,'/sample/worker',0)] : [])].join('\n'),
-    sample: () => ({ at: at ? 10000 : 0, busy: at ? busy : 0 }),
-  });
-  return watcher('',state,clock);
+  const clock = {
+    now: () => at,
+    sleep: (ms) => {
+      at += ms;
+    },
+  };
+  const state = () =>
+    look({
+      lanes: lanesOf('lane agent'),
+      user: 'test',
+      self: 12,
+      patterns: patternsOf('/sample/worker # agent: test'),
+      ps: () =>
+        [
+          line(12, 'node sampler', 0),
+          ...loads.map((n, i) => line(50 + i, '/sample/private' + i + ' hidden', 500 + (at ? n : 0))),
+          ...(agent ? [line(71, '/sample/worker', 0)] : []),
+        ].join('\n'),
+      sample: () => ({ at: at ? 10000 : 0, busy: at ? busy : 0 }),
+    });
+  return watcher('', state, clock);
 }
 test('quiet unlisted programs pass, including exactly 2% each and 10% total', () => {
-  assert.deepEqual(run([20,20,20,20,20])(),[]);
+  assert.deepEqual(run([20, 20, 20, 20, 20])(), []);
 });
 test('a single program over 2% blocks the baseline with only a numeric summary', () => {
   assert.throws(run([21]), /^Error: NOT STARTED: CPU count=1 peak=2.100% sum=2.100%/);
 });
 test('six individually quiet programs over 10% combined block the baseline', () => {
-  assert.throws(run([17,17,17,17,17,17]), /^Error: NOT STARTED: CPU count=6 peak=1.700% sum=10.200%/);
+  assert.throws(run([17, 17, 17, 17, 17, 17]), /^Error: NOT STARTED: CPU count=6 peak=1.700% sum=10.200%/);
 });
 test('a zero-CPU agent still blocks the baseline and its count is reported', () => {
-  assert.throws(run([],true), /^Error: NOT STARTED: an agent still runs.*count=1/);
+  assert.throws(run([], true), /^Error: NOT STARTED: an agent still runs.*count=1/);
+});
+
+function step(ticks, elapsed = 10000, command = '/sample/private', extra = {}) {
+  const rows = [line(12, 'node sampler', 0), line(52, command, ticks)];
+  return look({
+    lanes: lanesOf('lane agent'),
+    user: 'test',
+    self: 12,
+    patterns: patternsOf('/sample/worker # agent: test'),
+    ps: () => rows.join('\n'),
+    sample: () => ({ at: elapsed, busy: elapsed * 2 }),
+    ...extra,
+  });
+}
+
+test('deltas over unequal intervals and a large machine residual mark only the busy pair', () => {
+  const states = [step(400, 0), step(401, 1000), step(405, 2000), step(410, 12000)];
+  const next = watcher('', () => states.shift(), { now: () => 0, sleep: () => {} });
+  next();
+  const looks = [next(), next()];
+  assert.deepEqual(marksOf(looks).pairs, [1]);
+  assert.equal(looks[0][0].peak, 4);
+  assert.equal(looks[1][0].peak, 0.5);
+  assert.equal(looks[1][0].residual, 200);
+  assert.doesNotMatch(JSON.stringify(looks) + besideLine(looks.flat()), /private|sample|hidden/);
+});
+test('zero CPU build and foreign device block even at baseline', () => {
+  for (const cmd of ['cargo build', 'qemu-system-arm', 'launchd_sim']) {
+    const snapshots = [step(0, 0, cmd), step(0, 1000, cmd)];
+    assert.throws(
+      watcher('', () => snapshots.shift(), { now: () => 0, sleep: () => {} }),
+      /NOT STARTED: CPU .*loads=[1-9]/,
+    );
+  }
+});
+test('a new device or build during a pair is load even when its CPU is zero', () => {
+  for (const cmd of ['cargo build', 'qemu-system-arm']) {
+    const snapshots = [step(0, 0), step(0, 1000), step(0, 2000, cmd)];
+    const next = watcher('', () => snapshots.shift(), { now: () => 0, sleep: () => {} });
+    next();
+    assert.equal(marksOf([next()]).load, true);
+  }
+});
+test('only the explicit advisory ignores an ancestor agent', () => {
+  const input = {
+    ps: () => line(15, '/sample/worker', 0) + '\n' + line(12, 'node sampler', 0).replace('12 1 ', '12 15 '),
+  };
+  assert.equal(step(0, 0, '', input).agents, 1);
+  assert.equal(step(0, 0, '', { ...input, advisory: true }).agents, 0);
 });

@@ -16,7 +16,11 @@ HERE = Path(__file__).resolve().parent
 LOCK = HOME/'.disk-keeper/lock'
 GUARD = E/'timed-row'
 PARTS = ('d-control','cold','d-verdict','old','planted')
-END = dt.datetime(2026,12,27,7,tzinfo=dt.timezone(dt.timedelta(hours=9))).timestamp()
+def next_cutoff(now):
+    cutoff=now.replace(hour=7,minute=0,second=0,microsecond=0)
+    return (cutoff if now<cutoff else cutoff+dt.timedelta(days=1)).timestamp()
+
+END=next_cutoff(dt.datetime.now(dt.timezone(dt.timedelta(hours=9))))
 ROWS = ['unit','KRW','KRW name','decimal','sign always']
 OUT = None
 done = set()
@@ -255,24 +259,19 @@ def awake():
             if helper.poll() is None: helper.terminate()
 
 def initial_look():
-    js="""import {watcher} from './host/beside/beside.mjs';
-    try { watcher('./host/lanes.txt')(); }
-    catch(e) {process.exit(!e.message.startsWith('NOT STARTED:')?2:
-      e.message.includes('an agent still runs')?78:79)}"""
-    # Four boots, with 15 minutes of overhead each. The verdict is still
-    # estimated at 160 pairs here. room() uses the actual plan before its boot.
-    reserve=(50+48+44+12+4*15)*60
+    # Always binding. A separate --early call only advises the operator.
     until=time.monotonic()+3600
+    reserve=(50+48+44+12+4*15)*60
     rc=78
     while True:
         left=min(until-time.monotonic(), END-time.time()-reserve)
-        check(left>0,'agents-or-unknown-at-start',rc)
+        check(left>0,'agents-or-CPU-at-start',rc)
         check(space()>=31000,'disk-stop',76)
-        try: rc,_=invoke(['node','--input-type=module','-e',js],min(660,left))
+        try: rc,report=invoke(['node',B/'beside.mjs','baseline',H/'host/lanes.txt'],min(15,left))
         except Halt as err:
             if err.why!='timeout': raise
-            rc=78
-        with (OUT/'preflight').open('a') as log: print(stamp(),rc,file=log)
+            raise Halt('sampler-timeout',rc)
+        with (OUT/'preflight').open('a') as log: print(stamp(),rc,report,file=log)
         if rc==0: return
         check(rc in (78,79),'sampler-failed',rc)
         time.sleep(max(0,min(10,until-time.monotonic(),END-time.time()-reserve)))
@@ -343,7 +342,7 @@ def phase(part,api,minutes):
         status(part+'-cleanup' if part in done else part,start,stop.code,stop.why)
         raise stop
 
-def sequence():
+def sequence(numbers_only=False):
     verify()
     initial_look()
     pairs=phase('d-control',28,50)
@@ -352,6 +351,7 @@ def sequence():
         phase('d-verdict',28,math.ceil(pairs*48/160))
     else:
         status('d-verdict',stamp(),None,'needs-audit' if pairs else 'control-did-not-qualify')
+    if numbers_only: return
     phase('old',34,44)
     phase('planted',34,12)
 
@@ -364,7 +364,11 @@ def interrupt(*_):
 def main():
     global OUT
     os.umask(0o077)
-    check(len(sys.argv)==2 and sys.argv[1]=='--go' and os.getenv('GO')=='1','no-go')
+    if sys.argv[1:]==['--early']:
+        rc,report=invoke(['node',B/'beside.mjs','early',H/'host/lanes.txt'],15)
+        print(report)
+        return rc
+    check(sys.argv[1:] in (['--go'],['--go','--numbers-only']) and os.getenv('GO')=='1','no-go')
     check(digest(Path(__file__))==os.environ.get('NIGHT_SHA'),'not-reviewed-script')
     for key in ['BESIDE','LANES','OUT','START','LEAST','PAIRS','NO_KILL','AFTER','SIMLOCK_URL',
                 'ANDROID_SERIAL','ADB_SERVER_SOCKET','ANDROID_ADB_SERVER_PORT','ANDROID_ADB_SERVER_ADDRESS']:
@@ -378,7 +382,7 @@ def main():
     result=1
     try:
         with exclusive(LOCK,tag),exclusive(GUARD,tag+' '+str(os.getpid())+' '+stamp()),awake():
-            sequence()
+            sequence('--numbers-only' in sys.argv)
         result=0
         return result
     except Exception as e:

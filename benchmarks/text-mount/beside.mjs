@@ -1,30 +1,12 @@
-// Did something of ours run beside a timed row? It looks once before the first pair, after each pair and between the two sides of a pair: never while a side runs.
-//   beside.mjs look <state.json> <lanes> [inside]    for run.py and other scripts: one line, all that was seen since the first look with this state.
-//                                         `inside` for a look between the two sides: it counts for the pair that runs
-//   beside.mjs marks <state.json> <pairs>    for a script that looks once before the first pair and once after each: { "pairs": [the marked ones],
-//                                         "load", "unknown", "looks", "closed": why nobody may see a number, or null }. See marksOf and judgedTwice
-// It sees three things, and each one misses what the others see:
-//   - the agents of the list of programs. THE FIRST LOOK WAITS UNTIL NONE EXISTS, at most 10 minutes, and then the row does not start: `NOT STARTED`.
-//     Nor does it when a program of ours that is not on the list runs at the end of that wait.
-//     Later a pair is marked when an agent exists at one of its ends or between its sides, whether it works or not. Its processor time is only told.
-//     An agent that comes and goes between two looks is missed.
-//   - our own processes that started since the last look and still run. A command that starts and ends between two looks is not there.
-//   - the time of the last change of each lane's session file. An agent that wakes writes to it, also when its commands are over.
-//     Only the last entry shows, so the time is read after each pair and not once at the end.
-// <lanes> has a line for each lane on the machine: "<short name> <absolute path of its session file>". Each lane names its own file, and the lane that
-// times is on the list too: its own agent can wake beside its row. Nothing else is looked at: no folder is searched and no file is opened.
-// Of a program's path it only asks whether a file is there, since the path can have a space. The list stays on the machine that measures, like the filled host-processes.txt.
-// A lane without a file that it can name has the line "<short name> agent": then only the agents of the list of programs are watched for it. One of them can
-// serve several lanes, so it does not say which one woke. A line with a file that nobody writes to any more would see nothing: put none there.
-// THE AGENT THAT STARTS A ROW IS AN AGENT TOO: start the row detached and end the turn, or the first look waits for that agent in vain.
-// A LANE'S OWN WATCH CAN WAKE IT DURING A LEASE: a monitor, a timer, a watched pull request or a message. So before a lease the lane that times asks
-// every lane to end its watches and timers, and its start line names the lanes that answered.
+// Observe the two ends and the midpoint of a pair. The first sample is
+// taken before timing. All subsequent CPU alarms mark only their interval.
+import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
-import { userInfo } from 'node:os';
-import { basename, isAbsolute } from 'node:path';
+import { cpus, userInfo } from 'node:os';
+import { isAbsolute } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { isLoad, LIST, ours, patternsOf, processesOf, programOf } from './host-processes.mjs';
+import { isDevice, isLoad, LIST, ours, patternsOf, processesOf } from './host-processes.mjs';
 
 /** The lanes of the list. An empty list is an error: then nobody would be watched. */
 export function lanesOf(text) {
@@ -44,84 +26,159 @@ export function lanesOf(text) {
   return lanes;
 }
 
-/** The agents that exist now. Each one is told in each look: that it exists marks a pair. Its work since the last look is only for information. */
-const agentsNow = (before, now) =>
-  Object.entries(now).map(([key, worked]) => ({
-    process: 'an agent',
-    agent: true,
-    at: key.split(' ').at(-2),
-    worked: worked - (before[key] ?? 0),
-    listed: false,
-    load: false,
-  }));
+// State retained between looks contains anonymous counter keys. Reports
+// contain only counts and one-core shares. A PID reuse has a new start time.
+const machine = () => ({
+  at: Number(process.hrtime.bigint() / 1000n) / 1000,
+  busy: cpus().reduce((n, { times: t }) => n + t.user + t.nice + t.sys + t.irq, 0),
+});
+const keyOf = ({ pid, since }) =>
+  createHash('sha256')
+    .update(pid + ' ' + since)
+    .digest('hex');
 
-/** No row starts while an agent runs. It ends by itself some minutes after its last turn, so the start waits for that. */
-const START_WAIT = 600_000;
-const CLOCK = { now: Date.now, sleep: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms) };
-function withoutAgent(now, { now: time, sleep }) {
-  for (const began = time(); ; sleep(10_000)) {
-    const at = now();
-    if (!Object.keys(at.agents ?? {}).length) {
-      // What came during the wait would be taken as something that always ran.
-      const strange = at.processes.filter(({ listed }) => !listed).map(({ name }) => name);
-      if (strange.length) throw new Error(`NOT STARTED: not on the list of programs: ${strange.join(', ')}`);
-      return at;
+export function look({
+  lanes,
+  patterns,
+  ps,
+  time = (f) => statSync(f).mtimeMs,
+  user,
+  self,
+  sample = machine,
+  advisory = false,
+}) {
+  const files = {};
+  for (const [i, lane] of lanes.entries()) {
+    if (!lane.file) continue;
+    try {
+      files[i] = time(lane.file);
+    } catch {
+      throw new Error('lane clock unavailable');
     }
-    if (time() - began >= START_WAIT) throw new Error('NOT STARTED: an agent still runs after 10 minutes');
+  }
+  const all = processesOf(ps());
+  const { at, busy } = sample();
+  const observed = new Set(ours(all, { user, self }));
+  const ancestors = new Set();
+  for (let pid = self; pid > 1 && !ancestors.has(pid);) {
+    ancestors.add(pid);
+    pid = all.find((p) => p.pid === pid)?.parent ?? 0;
+  }
+  const processes = [];
+  let agents = 0;
+  for (const p of all) {
+    if (p.user !== user) continue;
+    const agent = patterns.some((q) => q.agent && q.test(p.command));
+    if (agent && !(advisory && ancestors.has(p.pid))) agents++;
+    if (!observed.has(p) && !ancestors.has(p.pid)) continue;
+    if (!p.since || !Number.isFinite(p.worked)) throw new Error('CPU counter unavailable');
+    const listed = agent || ancestors.has(p.pid) || patterns.some((q) => q.test(p.command));
+    const device = observed.has(p) && isDevice(p.command);
+    const load = observed.has(p) && !agent && !device && isLoad(p.command);
+    processes.push({ key: keyOf(p), ms: Math.round(p.worked * 1000), listed, device, load });
+  }
+  return { files, processes, agents, at, busy };
+}
+
+// Counters on macOS have centisecond resolution. Compare integer deltas
+// before rounding for display. A new process spent its lifetime in this
+// interval. Work gone before the next snapshot is visible in residual only.
+export function interval(before, now) {
+  const duration = now.at - before.at;
+  if (!(duration > 0)) throw new Error('invalid CPU interval');
+  const prior = new Map(before.processes.map((p) => [p.key, p]));
+  let count = 0,
+    sum = 0,
+    peak = 0,
+    own = 0,
+    loads = 0;
+  for (const p of now.processes) {
+    const prev = prior.get(p.key);
+    const used = p.ms - (prev?.ms ?? 0);
+    if (!Number.isFinite(used) || used < 0) throw new Error('invalid CPU delta');
+    if (p.load || (p.device && !prev?.device)) loads++;
+    if (p.listed) {
+      own += used;
+      continue;
+    }
+    count++;
+    sum += used;
+    peak = Math.max(peak, used);
+  }
+  const percent = (ms) => (100 * ms) / duration;
+  return {
+    count,
+    peak: percent(peak),
+    sum: percent(sum),
+    residual: percent(Math.max(0, now.busy - before.busy - own)),
+    breach: 100 * peak > 2 * duration || 100 * sum > 10 * duration,
+    loads,
+    agents: now.agents,
+  };
+}
+
+export function summary(s) {
+  return (
+    'CPU count=' +
+    s.count +
+    ' peak=' +
+    s.peak.toFixed(3) +
+    '% sum=' +
+    s.sum.toFixed(3) +
+    '% residual=' +
+    s.residual.toFixed(3) +
+    '% agents=' +
+    s.agents +
+    ' loads=' +
+    s.loads
+  );
+}
+
+const START_WAIT = 600_000;
+const CLOCK = {
+  now: Date.now,
+  sleep: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
+};
+const SAMPLE_MS = 3000;
+function baseline(before, now, leased) {
+  const s = interval(before, now);
+  const devices = before.processes.filter((p) => p.device);
+  s.loads += before.processes.filter((p) => p.load && !now.processes.some((q) => q.key === p.key && q.load)).length;
+  if (devices.length > (leased ? 1 : 0) || devices.some((p) => !p.listed)) s.loads++;
+  s.agents = Math.max(before.agents, now.agents);
+  return s;
+}
+
+function withoutAgent(now, { now: time, sleep }) {
+  const began = time();
+  for (;;) {
+    const first = now();
+    let agents = first.agents;
+    if (!agents) {
+      sleep(SAMPLE_MS);
+      const last = now();
+      const s = baseline(first, last, true);
+      agents = s.agents;
+      if (!agents) {
+        if (s.loads || s.breach) throw new Error('NOT STARTED: ' + summary(s));
+        return { ...last, baseline: s };
+      }
+    }
+    if (time() - began >= START_WAIT) throw new Error('NOT STARTED: an agent still runs count=' + agents);
+    sleep(10_000);
   }
 }
 
-const clock = (ms) => new Date(ms).toLocaleTimeString('en-GB', { hour12: false });
-
-/**
- * What is new between two looks. `before` and `now`: { at, files: { lane: ms }, processes: [{ key, name, listed }] }.
- * A process on the list of known programs is told apart, since a second one of them may be harmless.
- */
 export function newSince(before, now) {
-  const known = new Set(before.processes.map(({ key }) => key));
+  const s = interval(before, now);
   return [
-    ...Object.entries(now.files)
-      .filter(([lane, ms]) => ms !== before.files[lane])
-      .map(([lane, ms]) => ({ lane, at: clock(ms) })),
-    ...agentsNow(before.agents ?? {}, now.agents ?? {}),
-    ...now.processes
-      .filter(({ key }) => !known.has(key))
-      .map(({ name, listed, since, load }) => ({ process: name, at: since, listed, ...(load && { load }) })),
+    { cpu: true, listed: !s.breach, load: false, ...s },
+    ...(s.agents ? [{ process: true, agent: true, count: s.agents, listed: false, load: false }] : []),
+    ...(s.loads ? [{ process: true, count: s.loads, listed: false, load: true }] : []),
+    ...Object.keys(now.files)
+      .filter((k) => now.files[k] !== before.files[k])
+      .map(() => ({ lane: true })),
   ];
-}
-
-/** The state of the machine now. It names no path, no session and no argument of a command. */
-export function look({ lanes, patterns, ps, time = (file) => statSync(file).mtimeMs, user, self }) {
-  const files = {};
-  for (const { name, file } of lanes.filter((lane) => lane.file))
-    try {
-      files[name] = time(file);
-    } catch {
-      throw new Error(`the session file of ${name} cannot be read`); // without its path
-    }
-  const all = processesOf(ps());
-  const isAgent = ({ user: of, command }) =>
-    of === user && patterns.some((pattern) => pattern.agent && pattern.test(command));
-  // Also the agent that started this script, which `ours` leaves out.
-  const agents = Object.fromEntries(
-    all.filter(isAgent).map(({ pid, since, worked }) => {
-      if (worked === undefined) throw new Error('ps does not say how long an agent worked');
-      return [`${pid} ${since}`, worked];
-    }),
-  );
-  const others = ours(all, { user, self }).filter((one) => !isAgent(one));
-  const processes = others.map(({ pid, since, command }) => {
-    if (!since) throw new Error('ps does not say when a process started');
-    const listed = patterns.some((pattern) => pattern.test(command));
-    return {
-      key: `${pid} ${since}`,
-      since: since.slice(11, 19),
-      name: basename(programOf(command)[0]),
-      listed,
-      load: isLoad(command, listed),
-    };
-  });
-  return { files, processes, agents };
 }
 
 const ps = () =>
@@ -130,15 +187,30 @@ const ps = () =>
     env: { ...process.env, LC_ALL: 'C' },
     maxBuffer: 1 << 26,
   });
+function state(lanes, advisory = false) {
+  try {
+    return look({
+      lanes: lanesOf(readFileSync(lanes, 'utf8')),
+      patterns: patternsOf(readFileSync(LIST, 'utf8')),
+      ps,
+      user: userInfo().username,
+      self: process.pid,
+      advisory,
+    });
+  } catch {
+    throw new Error('invalid process sample');
+  }
+}
 
-const state = (lanes) =>
-  look({
-    lanes: lanesOf(readFileSync(lanes, 'utf8')),
-    patterns: patternsOf(readFileSync(LIST, 'utf8')),
-    ps,
-    user: userInfo().username,
-    self: process.pid,
-  });
+// Only the interactive advisory ignores the launching agent in its own
+// ancestry. No emulator is allowed before reserving the first lease.
+export function preflight(lanes, advisory = false) {
+  const first = state(lanes, advisory);
+  CLOCK.sleep(SAMPLE_MS);
+  const s = baseline(first, state(lanes, advisory), false);
+  console.log(summary(s));
+  return s.agents ? 78 : s.loads || s.breach ? 79 : 0;
+}
 
 /**
  * A function that gives what is new since its last call. The first call waits until no agent runs, and gives nothing. `inside`: a look between the
@@ -173,7 +245,7 @@ export function lastLook(beside) {
 }
 
 /** A look of before this rule did not write `load`: then the name of the program says it. */
-const heavy = (one) => one.load ?? (!!one.process && isLoad(one.process, one.listed));
+const heavy = (one) => one.load ?? (typeof one.process === 'string' && isLoad(one.process, one.listed));
 /** Something ran that is not on the list, or a device started, or nobody knows. A process of a known program alone is no alarm. */
 const alarm = (one) => !one.listed || heavy(one);
 export const alarmed = (found) => found.some(alarm);
@@ -225,30 +297,23 @@ export function judgedTwice(marks, total, judged) {
     return {
       closed: 'CANNOT ANSWER: with all pairs and without the marked ones the verdict is not the same. To the audit',
     };
-  return { all, without, said: `the same verdict without the ${marked.size} marked of ${total} pairs` };
+  return {
+    all,
+    without,
+    said: `the same verdict without the ${marked.size} marked of ${total} pairs`,
+  };
 }
 
-/** Known programs may start hundreds of times in a lease, so only their numbers are told. */
-const counted = (known) =>
-  Object.entries(Object.groupBy(known, (one) => one.process))
-    .map(([name, all]) => `${name} ${all.length}`)
-    .join(', ');
-
-/** The first line of a result. */
 export function besideLine(found) {
-  const said = (one) => {
-    if (one.agent) return `${one.process} since ${one.at}, ${one.worked.toFixed(2)} s of work`;
-    return one.lane ? `lane ${one.lane} at ${one.at}` : `${one.process} at ${one.at}`;
-  };
-  const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one));
-  const load = found.filter(heavy);
-  const known = found.filter((one) => !alarm(one));
+  const load = found.filter(heavy).length;
+  const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one)).length;
+  const samples = found.filter((one) => one.cpu);
   return [
-    ...(load.length ? [`LOAD OF OURS RAN BESIDE IT, ${load.length} times: ${load.map(said).join(', ')}`] : []),
-    ...(seen.length ? [`SOMETHING RAN BESIDE IT, ${seen.length} times: ${seen.map(said).join(', ')}`] : []),
+    ...(load ? ['LOAD OF OURS RAN BESIDE IT, count=' + load] : []),
+    ...(seen ? ['SOMETHING RAN BESIDE IT, count=' + seen] : []),
     ...(found.some((one) => one.unknown) ? ['NOT KNOWN what ran beside its end: the last look failed'] : []),
-    ...(alarmed(found) ? [] : ['nothing of ours was seen beside it']),
-    ...(known.length ? [`new processes of known programs: ${counted(known)}`] : []),
+    ...(!alarmed(found) ? ['nothing of ours was seen beside it'] : []),
+    ...(samples.length ? [summary(samples.at(-1))] : []),
   ].join('; ');
 }
 
@@ -260,10 +325,20 @@ export function printed({ line, alarm, decided, file, numbers }) {
 }
 
 export function main([action, kept, given, ...more], { now: from = state, clock = CLOCK, say = console.log } = {}) {
+  if (action === 'early' || action === 'baseline') {
+    process.exitCode = preflight(kept, action === 'early');
+    return;
+  }
   if (action === 'marks' && Number(given) > 0) {
     const { looks } = JSON.parse(readFileSync(kept, 'utf8'));
     const marks = marksOf(looks);
-    say(JSON.stringify({ ...marks, looks: looks.length, closed: closedBy(marks, Number(given)) ?? null }));
+    say(
+      JSON.stringify({
+        ...marks,
+        looks: looks.length,
+        closed: closedBy(marks, Number(given)) ?? null,
+      }),
+    );
     return;
   }
   if (action !== 'look' || !given) throw new Error('see the first lines of this file');
@@ -283,7 +358,7 @@ export function main([action, kept, given, ...more], { now: from = state, clock 
   const looks = [...(before?.looks ?? []), ...(before && !inside ? [[...between, ...fresh]] : [])];
   const found = [...looks.flat(), ...(inside ? between : [])];
   writeFileSync(kept, JSON.stringify({ ...now, looks, found, between: inside ? between : [] }));
-  say(besideLine(found));
+  say(besideLine(found) + (before ? '' : '; ' + summary(now.baseline)));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)
@@ -291,6 +366,6 @@ if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)
     main(process.argv.slice(2));
   } catch (error) {
     // Never a path of the list of lanes: this text can go into a log.
-    console.error(error.code ? `a file of the look cannot be read or written: ${error.code}` : error.message);
+    console.error(error.message.startsWith('NOT STARTED:') ? error.message : 'process check failed');
     process.exitCode = 1;
   }

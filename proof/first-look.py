@@ -1,5 +1,5 @@
 # first-look.py <beside.json> <pid of the part>: Audit's wish. Started before the first look. Its own line has to be on the list. An early check, as good as its 2 s allow: it waits until it sees the state change, and reads all that was found until then, mostly up to the middle or the end of the first pair.
-# An agent of the list only marks its pair. A process that is no lane and on no list: it stops the part and writes down why. It starts no program, prints no path, and opens nothing but the state of beside.mjs, so it reads no time of the row.
+# CPU and agent alarms only mark pairs. Builds and foreign devices void the part. It starts no program, prints no path, and opens nothing but the state of beside.mjs, so it reads no time of the row.
 import json, os, signal, sys, time
 state, pid = sys.argv[1], int(sys.argv[2]); first = None
 def alive():
@@ -11,8 +11,9 @@ while alive():
     if first is None: first = now
     if now == first: time.sleep(2); continue
     time.sleep(.2) # the file is written whole by then
-    strangers = [f"{x['process']} at {x['at']}" for x in json.load(open(state))['found'] if 'process' in x and not x.get('listed') and not x.get('agent')]
-    line = 'first look: ' + ('no program that is not on the list' if not strangers else 'the part is stopped, NOT ON THE LIST: ' + ', '.join(strangers))
+    found = json.load(open(state))['found']
+    loads = sum(x.get('count', 1) for x in found if x.get('load'))
+    line = 'first look: ' + ('LOAD DETECTED' if loads else 'no load') + f', count={loads}'
     open(state.replace('.json', '-first.txt'), 'w').write(line + '\n')
-    if strangers: os.kill(pid, signal.SIGTERM)
+    if loads: os.kill(pid, signal.SIGTERM)
     break

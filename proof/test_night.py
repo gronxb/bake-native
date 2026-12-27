@@ -110,6 +110,11 @@ class Test(unittest.TestCase):
         self.assertEqual(self.calls.count('close'),4)
         self.assertEqual(self.calls.count('disconnect'),8)
         self.assertEqual(self.owned,[])
+    def test_daylight_numbers_only(self):
+        n.sequence(numbers_only=True)
+        self.assertEqual(self.did,['d-control','cold','d-verdict'])
+        self.assertEqual(self.calls.count('release'),2)
+        self.assertEqual(self.owned,[])
     def test_weak_control(self):
         self.mode='bad'
         n.sequence()
