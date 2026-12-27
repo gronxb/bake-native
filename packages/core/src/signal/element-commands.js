@@ -164,6 +164,8 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
         if (arg.inline) inline = arg.inline;
         smooth = arg.behavior === 'smooth';
       }
+      // `inline` names an edge of the element, whose own direction says which one (CSSOM View §6.1).
+      if (this.getComputedStyle(id, 'direction') === 'rtl') inline = { start: 'end', end: 'start' }[inline] ?? inline;
       const parseLen = (val, basis) => {
         if (!val || val === 'auto' || val === 'none') return 0;
         const s = String(val).trim();
@@ -183,9 +185,9 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
         if (mode === 'center') return (tStart + tEnd) / 2 - (vStart + vEnd) / 2;
         if (tStart < vStart && tEnd > vEnd) return 0;
         if (tStart >= vStart && tEnd <= vEnd) return 0;
-        if (tStart < vStart) return tStart - vStart;
-        if (tEnd > vEnd) return tEnd - vEnd;
-        return 0;
+        // The edge that comes into view first, unless the whole target fits.
+        const fits = tEnd - tStart <= vEnd - vStart;
+        return tStart < vStart === fits ? tStart - vStart : tEnd - vEnd;
       };
       const tr = this.getRect(id);
       let tTop = tr.y - parseLen(this.getComputedStyle(id, 'scroll-margin-top'), 0);
@@ -201,18 +203,26 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
         const canX = ox === 'auto' || ox === 'scroll';
         if (canY || canX) {
           const ar = this.getRect(anc.id);
+          // The content shows inside the border, and the scroll size counts from there (CSSOM View §6).
+          const border = (side) => parseLen(this.getComputedStyle(anc.id, `border-${side}-width`), 0);
+          const left = ar.x + border('left');
+          const top = ar.y + border('top');
+          const clientWidth = ar.x + ar.width - border('right') - left;
+          const clientHeight = ar.y + ar.height - border('bottom') - top;
           const as = this.getScrollSize(anc.id);
-          const ao = this.getScrollOffset(anc.id);
-          const maxY = Math.max(0, as.height - ar.height);
-          const maxX = Math.max(0, as.width - ar.width);
-          const pt = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-top'), ar.height);
-          const pb = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-bottom'), ar.height);
-          const pl = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-left'), ar.width);
-          const pr = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-right'), ar.width);
-          const dy = canY && maxY > 0 ? alignAxis(tTop, tBottom, ar.y + pt, ar.y + ar.height - pb, block) : 0;
-          const dx = canX && maxX > 0 ? alignAxis(tLeft, tRight, ar.x + pl, ar.x + ar.width - pr, inline) : 0;
+          const ao = this.getScrollOffset(anc.id, as);
+          const maxY = Math.max(0, as.height - clientHeight);
+          const maxX = Math.max(0, as.width - clientWidth);
+          // The far end of `scrollLeft` when the content starts at its right end, from the core.
+          const minX = as.left ?? 0;
+          const pt = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-top'), clientHeight);
+          const pb = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-bottom'), clientHeight);
+          const pl = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-left'), clientWidth);
+          const pr = parseLen(this.getComputedStyle(anc.id, 'scroll-padding-right'), clientWidth);
+          const dy = canY && maxY > 0 ? alignAxis(tTop, tBottom, top + pt, top + clientHeight - pb, block) : 0;
+          const dx = canX && maxX > 0 ? alignAxis(tLeft, tRight, left + pl, left + clientWidth - pr, inline) : 0;
           const nextY = Math.max(0, Math.min(maxY, ao.y + dy));
-          const nextX = Math.max(0, Math.min(maxX, ao.x + dx));
+          const nextX = Math.max(minX, Math.min(minX < 0 ? 0 : maxX, ao.x + dx));
           const appliedDy = nextY - ao.y;
           const appliedDx = nextX - ao.x;
           if (appliedDy !== 0 || appliedDx !== 0) {

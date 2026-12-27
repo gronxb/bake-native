@@ -94,7 +94,12 @@ type FieldProps = Styled &
   };
 export const TextField: Component<FieldProps & { axis?: 'horizontal' | 'vertical' }>;
 export const SecureField: Component<FieldProps>;
-export const Menu: Component<Container & { label?: string; systemImage?: string }>;
+export const MenuLabel: Component<Container>;
+/**
+ * With a `Menu.Label`, `label` is what a screen reader reads and nothing shows it. The build requires it then, which
+ * the type cannot say.
+ */
+export const Menu: Component<Container & { label?: string; systemImage?: string }> & { Label: typeof MenuLabel };
 export const ContextMenuTrigger: Component<Container>;
 export const ContextMenuItems: Component<{ children?: ReactNode }>;
 export const ContextMenuPreview: Component<Container>;

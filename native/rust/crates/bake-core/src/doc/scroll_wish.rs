@@ -51,7 +51,12 @@ impl DocCore {
     /// Whether `node` takes a scroll that the app asks for (CSSOM View §6.1): it has a box, and that box scrolls. The
     /// styles have to be settled. A view with `overflow: auto` or `scroll` counts as a scroll view here. One with
     /// `hidden` does not, although a browser scrolls it for a call.
-    unsafe fn takes_scroll(&self, node: *mut Node) -> bool {
+    unsafe fn takes_scroll(&self, node: *const Node) -> bool {
+        (*node).is_root
+            || Self::has_box(node) && !(matches!((*node).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT) || (*node).holds_scroll())
+    }
+
+    unsafe fn has_box(node: *const Node) -> bool {
         let mut up = node;
         while !(*up).is_root {
             if (*up).computed.display == DISPLAY_NONE || (*up).parent.is_null() {
@@ -59,8 +64,53 @@ impl DocCore {
             }
             up = (*up).parent;
         }
-        (*node).is_root
-            || !(matches!((*node).effective_view_kind(), VIEW_KIND_VIEW | VIEW_KIND_TEXT) || (*node).holds_scroll())
+        true
+    }
+
+    /// Whether `node` has a box, for a read before the commit. `None` while its styles or those of what is around it wait
+    /// too: they can give or take the box, and turn the direction.
+    unsafe fn settled_box(node: *const Node) -> Option<bool> {
+        const STYLES: u16 = DIRTY_STYLE | DIRTY_INHERIT | DIRTY_RESTYLE_SUBTREE;
+        let (mut up, mut has_box) = (node, Some(true));
+        loop {
+            let n = &*up;
+            if n.dirty & STYLES != 0 {
+                // What is hidden further down stays hidden, unless the change reaches it. A hidden box itself keeps the
+                // marks from before it was hidden.
+                if has_box != Some(false) || n.dirty & DIRTY_RESTYLE_SUBTREE != 0 {
+                    has_box = None;
+                }
+            } else if !n.is_root && n.computed.display == DISPLAY_NONE {
+                has_box = Some(false);
+            }
+            if n.is_root {
+                return has_box;
+            }
+            if n.parent.is_null() {
+                return Some(false);
+            }
+            up = n.parent;
+        }
+    }
+
+    /// `scrollLeft` and `scrollTop` of a live `node` (CSSOM View §6), zero when it has no box or does not scroll. A scroll
+    /// that waits for the commit counts already. It is never before the start, but its far end is not known yet.
+    /// While styles wait too, nobody knows the side of the start, and the app reads the `scrollLeft` that it asked for.
+    pub unsafe fn scroll_offset(&self, node: *const Node) -> (f32, f32) {
+        let waits = self.scroll_wishes.iter().find(|wish| std::ptr::eq(wish.node, node));
+        if let Some(ScrollWish { to: Target::Offset { x, y, .. }, .. }) = waits {
+            if Self::settled_box(node).is_none() {
+                return (*x, y.max(0.));
+            }
+            if self.takes_scroll(node) {
+                return (if self.starts_right(node) { x.min(0.) } else { x.max(0.) }, y.max(0.));
+            }
+        }
+        // The way up last: most elements that are read do not scroll.
+        if !((*node).is_root || (*node).is_scroll_container()) || !Self::has_box(node) {
+            return (0., 0.);
+        }
+        (self.scroll_left(node, (*node).scroll_x), (*node).scroll_y)
     }
 
     /// The offset that `node` can show, after a layout. Only a scroll view, a list and the page have a limit.
@@ -72,7 +122,7 @@ impl DocCore {
         } else {
             return (x, y);
         };
-        (x.max(0.).min(max.0), y.max(0.).min(max.1))
+        (x.max(0.).min(max.0.abs()), y.max(0.).min(max.1))
     }
 
     /// The host of a list reports its content after the commit that changes the rows. Until then the rows count with
@@ -99,7 +149,8 @@ pub(super) unsafe fn visit_list(list: *mut Node) {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    /// A scroll that the app asks for. Returns whether it waits for the next commit, which the caller has to run.
+    /// A scroll that the app asks for, to a `scrollLeft` and a `scrollTop`. Returns whether it waits for the next
+    /// commit, which the caller has to run.
     ///
     /// # Safety
     /// A non-null node must be live and owned by this document.
@@ -108,14 +159,14 @@ impl<H: NativeHostConfig> Doc<H> {
             return false;
         }
         if !self.layout_dirty() && (*self.root).dirty == 0 && self.scroll_wishes.is_empty() {
-            self.scroll_now(node, x, y, animated);
+            self.scroll_now(node, (*node).offset_of(x), y, animated);
             return false;
         }
         self.wish(node, Target::Offset { x, y, animated });
         true
     }
 
-    /// Scrolls to an offset within the content that the last layout made.
+    /// Scrolls to an offset of the host within the content that the last layout made.
     pub(super) unsafe fn scroll_now(&mut self, node: *mut Node, x: f32, y: f32, animated: bool) {
         if node.is_null() || (*node).removed || !self.takes_scroll(node) {
             return;
@@ -147,10 +198,11 @@ impl<H: NativeHostConfig> Doc<H> {
                 continue;
             }
             self.end_scroll_index(node);
-            let wanted = (x, y);
-            let (x, y) = self.within_new_range(node, x, y);
+            // Only now the start of the content is known.
+            let wanted = ((*node).offset_of(x), y);
+            let (x, y) = self.within_new_range(node, wanted.0, y);
             if (x, y) == ((*node).scroll_x, (*node).scroll_y) {
-                if (*node).kind == Tag::List && !self.scroll_moves.contains(&node) {
+                if (*node).kind == Tag::List && !self.will_move_host(node) {
                     self.tell_list_wish(node, wanted);
                 }
                 continue;

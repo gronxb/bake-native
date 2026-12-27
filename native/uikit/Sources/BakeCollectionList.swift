@@ -330,6 +330,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
         measureNewlyBoundSlots()
         isInLayoutPass = false
       }
+      slotNeed.waitsForLayout = needsPostLayoutPass
       if needsPostLayoutPass { setNeedsLayout() }
       sweepOffscreenBoundCells()
       emptyCells.lookAgain(metrics, slotOwners.values, lacksSlots: lacksSlots) { [weak self] in self?.syncDynamicSlotMeasurements() }
@@ -580,7 +581,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       onItsWay: appScroll.isMoving
     )
     guard result.changed || metrics.emptyRowsChanged else { return }
-
+    slotNeed.waitsForLayout = true
     listLayout.invalidateLayout()
     syncContentSizeToCoreIfNeeded()
     syncBoundSlotLayoutsToCore()

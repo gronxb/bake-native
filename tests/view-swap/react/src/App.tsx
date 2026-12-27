@@ -23,6 +23,12 @@ export default function App() {
         {busy ? <Action name="Stop" look="stop" /> : null}
         {busy ? null : <Action name="Send" look="send" />}
       </View>
+      <Pressable className="btn" accessibilityLabel="Undo" hidden={busy}>
+        <Text>Undo</Text>
+      </Pressable>
+      <Pressable className="btn" accessibilityLabel="Help">
+        <Text>Help</Text>
+      </Pressable>
     </View>
   );
 }

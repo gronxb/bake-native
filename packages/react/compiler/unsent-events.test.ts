@@ -5,7 +5,7 @@ import { reactChecks } from './compiler.ts';
 async function check(jsx: string, target: string) {
   const checks = reactChecks(process.cwd(), target);
   // One line, every source column live, as in the identity transform before tree shaking.
-  const code = `import {View, Pressable, Switch, ActivityIndicator, ScrollView, List} from '@bake-native/react'; export function App() { return ${jsx}; }`;
+  const code = `import {View, SafeAreaView, Text, Image, Pressable, Switch, ActivityIndicator, ScrollView, List, TextInput, Modal, Overlay, KeyboardAvoidingView, KeyboardStickyView, CustomView, Chart, WebView, KeyboardAwareScrollView, KeyboardToolbar, Slider} from '@bake-native/react'; export function App() { return ${jsx}; }`;
   const map = {
     version: 3,
     sources: ['src/App.tsx'],
@@ -100,4 +100,51 @@ test('a component prop left out on the target, and the end events, are no error'
     ['event-target'],
   );
   assert.deepEqual(await check('<View onAnimationEnd={() => {}} onTransitionEnd={() => {}} />', 'ios'), []);
+});
+
+test('hidden is taken by the primitives, until-found is refused, and a component without it says what to do', async () => {
+  for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+    const found = async (jsx: string) => (await check(jsx, target)).map((e) => [e.id, e.subject, e.message]);
+    for (const tag of [
+      'View',
+      'SafeAreaView',
+      'Text',
+      'Pressable',
+      'ScrollView',
+      'TextInput',
+      'ActivityIndicator',
+      'CustomView',
+      'KeyboardAvoidingView',
+      'KeyboardStickyView',
+    ]) {
+      for (const value of ['hidden', 'hidden={false}', 'hidden=""', 'hidden="hidden"', 'hidden={off}'])
+        assert.deepEqual(await found(`<${tag} ${value} />`), [], `${tag} ${value}, ${target}`);
+      const [refused, ...more] = await found(`<${tag} hidden="until-found" />`);
+      assert.deepEqual([refused?.slice(0, 2), more], [['react-prop', 'hidden'], []], `${tag}, ${target}`);
+      assert.match(refused[2], /Use hidden=\{true\}/);
+    }
+    for (const [tag, instead] of [
+      ['Modal', /visible/],
+      ['Overlay', /visible/],
+      ['Chart', /<View hidden>/],
+      ['WebView', /<View hidden>/],
+      ['KeyboardAwareScrollView', /<View hidden>/],
+      ['KeyboardToolbar', /<View hidden>/],
+    ] as const) {
+      const [refused, ...more] = await found(`<${tag} hidden />`);
+      assert.deepEqual([refused?.slice(0, 2), more], [['react-prop', 'hidden'], []], `${tag}, ${target}`);
+      assert.match(refused[2], instead);
+    }
+    const list = await found('<List data={rows} itemHeight={20} renderItem={Row} hidden />');
+    // These two have a check of all their props.
+    const slider = await found('<Slider hidden />');
+    assert.deepEqual(
+      [...list, ...slider].map((e) => e.slice(0, 2)),
+      [
+        ['list-prop', 'hidden'],
+        ['ui-prop', 'hidden'],
+      ],
+      target,
+    );
+  }
 });
