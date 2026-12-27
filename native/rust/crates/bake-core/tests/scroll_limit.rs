@@ -539,3 +539,28 @@ fn a_turn_of_direction_goes_to_the_start() {
         assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
+
+/// A box that stops to scroll in the commit of the turn has no host view that scrolls any more. It stands at its start
+/// when it scrolls again.
+#[test]
+fn a_turn_tells_no_scroll_to_a_box_that_stopped_to_scroll() {
+    unsafe {
+        const BOX: &str = "width:200px;height:100px;flex-shrink:0";
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let scroll = node(&mut doc, root, Tag::View, &format!("{BOX};overflow:auto"));
+        node(&mut doc, scroll, Tag::View, "width:700px;height:900px;flex-shrink:0");
+        doc.commit(400., 300.);
+        doc.set_scroll_offset(scroll, 60., 40.);
+        doc.commit(400., 300.);
+        doc.host.calls.clear();
+        set_style(&mut doc, scroll, BOX);
+        doc.set_environment(false, 1., true, "en-US");
+        doc.commit(400., 300.);
+        assert_eq!(told(&mut doc, scroll).len(), 0, "it does not scroll");
+        set_style(&mut doc, scroll, &format!("{BOX};overflow:auto"));
+        doc.commit(400., 300.);
+        assert_eq!(((*scroll).scroll_x, (*scroll).scroll_y), (0., 40.), "it scrolls again");
+        assert_eq!(told(&mut doc, scroll), [(0., 40.)], "it scrolls again");
+    }
+}
