@@ -17,13 +17,24 @@
     "only": ["BuiltinLinkingTests"],
     "expected": {
       "BuiltinLinkingTests/testALinkWithoutASchemeIsAnArgumentError": {
-        "stops": [53, 55]
+        "stops": [53, 55, 55, 55]
       },
       "BuiltinLinkingTests/testRefusedLinksReachNoApp": {
         "must": [41, 41, 41, 41, 41, 41],
         "may": [41]
       },
       "BuiltinLinkingTests/testTheLaunchURLIsReadInTheSameCall": "passed"
+    }
+  },
+  "linking-before": {
+    "commit": "4d6494ba0a26e15447766f97c22f7497a716984b",
+    "rust": true,
+    "only": ["BuiltinLinkingTests/testRefusedLinksReachNoApp"],
+    "expected": {
+      "BuiltinLinkingTests/testRefusedLinksReachNoApp": {
+        "stops": [43, 43, 43, 43, 43, 43],
+        "may": [35]
+      }
     }
   }
 }

@@ -238,6 +238,11 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" linking-red
+      - name: 'EXPECTED RED: BuiltinLinkingTests, 1 of 1'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" linking-before
       # The desktop crate in the same job: one Mac instead of two.
       - name: 'Expected green: bake-host-gpui, all tests of the library'
         if: ${{ !cancelled() }}
