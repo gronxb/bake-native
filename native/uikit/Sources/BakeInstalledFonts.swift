@@ -14,6 +14,9 @@ struct BakeInstalledFonts {
   private var ofTheApp: [String: Bool] = [:]
   private static let mostNames = 64
 
+  /// The system's font in each style that was asked beside a default font of the app.
+  private var system: [UInt64: CTFont] = [:]
+
   /// How many names that were asked with `isOfTheApp` are kept.
   var knownNames: Int { ofTheApp.count }
 
@@ -35,6 +38,19 @@ struct BakeInstalledFonts {
     if ofTheApp.count >= Self.mostNames { ofTheApp.removeAll(keepingCapacity: true) }
     ofTheApp[family] = own
     return own
+  }
+
+  /// The system's font, also when the app has a default font. Without one it is the font of `bakeFont`.
+  mutating func systemFont(size: CGFloat, weight: UInt16, italic: Bool, fontVariantNumeric: UInt8) -> CTFont {
+    let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
+    if let known = system[key] { return known }
+    let font = bakeMakeSystemFont(
+      size: CGFloat(bakeFontSize(size)), weight: weight, italic: italic,
+      numericBits: fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+    ) as CTFont
+    if system.count >= 512 { system.removeAll(keepingCapacity: true) }
+    system[key] = font
+    return font
   }
 
   /// The font of `family` that CSS picks for the style, or nil when the family is not installed.

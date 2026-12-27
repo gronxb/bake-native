@@ -268,6 +268,11 @@ private func bakeMakeFont(size: CGFloat, weight: UInt16, italic: Bool, numericBi
     }
     return UIFont(descriptor: desc, size: size)
   }
+  return bakeMakeSystemFont(size: size, weight: weight, italic: italic, numericBits: numericBits)
+}
+
+@MainActor
+func bakeMakeSystemFont(size: CGFloat, weight: UInt16, italic: Bool, numericBits: UInt8) -> UIFont {
   let w = BakeViewFontWeightBucket(weight: weight).uiFontWeight
   let base = UIFont.systemFont(ofSize: size, weight: w)
   let resolved: UIFont

@@ -66,6 +66,10 @@ final class BakeBundleFonts {
     lower == "monospace" || lower == "ui-monospace" || lower == "serif" || lower == "ui-serif"
   }
 
+  private static func isSystemFamily(_ lower: String) -> Bool {
+    lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system"
+  }
+
   /// The installed face for a CSS generic family (Menlo / Times New Roman, present on iOS and
   /// macOS), with bold (CSS weight >= 600) and italic applied as symbolic traits. CoreText only, so
   /// the shared Apple sources build for both UIKit and AppKit.
@@ -107,11 +111,12 @@ final class BakeBundleFonts {
   /// True when `familiesCSV` resolves to a declared `@font-face` that differs from `defaultFamily`
   /// or to another installed or generic family (`monospace`, `serif`). A family after the default one or the system's
   /// counts only for text that is not ASCII, such as the Hebrew in `["Bake Parity Sans", "Bake Parity Hebrew"]`. After
-  /// the system's only a font of the app counts: `-apple-system, "Helvetica Neue"` is a usual list.
+  /// the system's only a font of the app counts: `-apple-system, "Helvetica Neue"` is a usual list. The system's font
+  /// counts itself when the app has another default font, which draws a text without a match.
   func hasCustomMatch(familiesCSV: String, defaultFamily: String?, text: String? = nil) -> Bool {
     guard !familiesCSV.isEmpty else { return false }
     let families = families(familiesCSV)
-    let defLower = defaultFamily?.lowercased()
+    let defLower = defaultFamily.flatMap { $0.isEmpty ? nil : $0.lowercased() }
     var sawDefault = false
     var sawSystem = false
     var hasMoreThanASCII: Bool?
@@ -135,7 +140,8 @@ final class BakeBundleFonts {
         if !sawSystem && isAsked() { return true }
       } else if let defLower, lower == defLower {
         sawDefault = true
-      } else if lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system" {
+      } else if Self.isSystemFamily(lower) {
+        if defLower != nil && !sawDefault { return true }
         sawSystem = true
       } else if isAsked(), sawSystem ? BakeInstalledFonts.shared.isOfTheApp(fam) : BakeInstalledFonts.shared.has(fam) {
         return true
@@ -231,7 +237,7 @@ final class BakeBundleFonts {
   /// The family of the app's default font. A macOS build of this package is only for its unit tests and has none.
   private static var defaultFamily: String? {
     #if canImport(UIKit)
-    return BakeFontRegistry.defaultFamily
+    return BakeFontRegistry.defaultFamily.flatMap { $0.isEmpty ? nil : $0 }
     #else
     return nil
     #endif
@@ -264,8 +270,8 @@ final class BakeBundleFonts {
     return chain
   }
 
-  /// The font for a family that the app does not declare: a generic one, the system's (`fallbackFont`), or an
-  /// installed one. Nil when there is none: the next family of the list is asked.
+  /// The font for a family that the app does not declare: a generic one, the app's default font (`fallbackFont`, which
+  /// is the system's when the app sets none), the system's, or an installed one. Nil when there is none: the next family of the list is asked.
   private static func platformFont(
     _ family: String,
     size: CGFloat,
@@ -280,7 +286,14 @@ final class BakeBundleFonts {
     ) {
       return generic
     }
-    if lower == "sans-serif" || lower == "system-ui" || lower == "-apple-system" || lower == defaultFamily?.lowercased() {
+    let defaultLower = defaultFamily?.lowercased()
+    if lower == defaultLower { return fallbackFont }
+    if isSystemFamily(lower) {
+      #if canImport(UIKit)
+      if defaultLower != nil {
+        return BakeInstalledFonts.shared.systemFont(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
+      }
+      #endif
       return fallbackFont
     }
     guard let font = BakeInstalledFonts.shared.font(family, size: size, weight: weight, italic: italic) else { return nil }
