@@ -144,9 +144,10 @@ export function attachWebRefresh(box, commit) {
     const swallow = (event) => {
       if (event.pointerId !== down.pointerId) return;
       event.stopPropagation();
-      if (event.type !== 'pointermove') for (const type of REST) box.removeEventListener(type, swallow, true);
+      if (event.type !== 'pointermove')
+        for (const type of REST) box.removeEventListener(type, swallow, { capture: true });
     };
-    for (const type of REST) box.addEventListener(type, swallow, true);
+    for (const type of REST) box.addEventListener(type, swallow, { capture: true });
   }
 
   const onDown = (event) => {

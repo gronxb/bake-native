@@ -218,6 +218,7 @@ for (const name of ['react', 'octane'] as const) {
       await show({ answer: 'true', style: { height: 400, color: 'rgb(1, 2, 3)' } });
       await drag('row', 0, 200);
       assert.equal(await color(), 'rgb(1, 2, 3)');
+      await letGo();
       await show({ answer: 'true' });
       await around('rgb(4, 5, 6)');
       await drag('row', 0, 200);
