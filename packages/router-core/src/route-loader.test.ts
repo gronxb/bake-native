@@ -747,6 +747,46 @@ test('a router whose waiting app has ended reports its loads itself', async () =
   assert.deepEqual(messages(await uncaught(async () => first.calls[0].reject(offline))), [named('/start')]);
 });
 
+// Found by route-loads.oracle.test.ts.
+test('a load that a failed navigation began still fills the empty screen of its route', async () => {
+  const [first, about] = [later('/'), later('/about')];
+  const router = createRouter([first.entry, about.entry]);
+  const drawn: boolean[] = [];
+  disconnects.push(
+    router.connect((screens: { entry: { component?: unknown } }[]) => drawn.push(!!screens[0].entry.component)),
+  );
+  await uncaught(async () => first.calls[0].reject(offline));
+  router.push('/about');
+  router.push('/');
+  await uncaught(async () => about.calls[0].reject(offline));
+  first.calls[1].resolve();
+  await settled();
+  assert.deepEqual([drawn.at(-1), router.read().length], [true, 1]);
+});
+
+test('two loads that fail before the mount are one error each', async () => {
+  const [first, about] = [later('/'), later('/about')];
+  const router = createRouter([first.entry, about.entry]);
+  const mount = firstMount(router);
+  router.push('/about');
+  const failures = await uncaught(async () => {
+    about.calls[0].reject(offline);
+    await settled();
+    first.calls[0].reject(offline);
+  });
+  assert.deepEqual(messages(failures), [named('/about'), named('/')]);
+  expect(mount).not.toHaveBeenCalled();
+});
+
+test('a mount that starts again reports its load once', async () => {
+  const first = later('/');
+  createRouter([first.entry]);
+  const mount = createFirstMount(() => {});
+  mount.start();
+  mount.start();
+  assert.deepEqual(messages(await uncaught(async () => first.calls[0].reject(offline))), [named('/')]);
+});
+
 test('a push before the mount does not hold the mount back', async () => {
   const about = later('/about');
   const router = createRouter([home, about.entry]);
