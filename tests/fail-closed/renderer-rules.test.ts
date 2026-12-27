@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'vitest';
+import { describe, test } from 'vitest';
 import { app, created, deviceRun, firstFrame, mainSource, repo, withEnv } from './renderer-app.ts';
 
 for (const renderer of ['octane', 'react']) {
@@ -333,18 +333,24 @@ export function App() {
 // Host elements the build cannot read (component libraries: shadcn/ui, Radix) are checked when
 // they are created, with the build's own support table. The first render is the bake, so a
 // failing site on the first screen is a build error at that site.
-test('React checks props spread onto a host when the element is created', (t) => {
-  const { build, source } = app(t, 'react');
-  const screen = (use) =>
+// Each use builds the app twice, so it is a test of its own with its own time limit.
+describe('React checks props spread onto a host when the element is created', () => {
+  const screen = (source, use) =>
     source(`function Row(props: any) { return <bake-container data-slot="row" {...props} />; }
 export function App() { return ${use}; }
 function wide() { return 'wide'; }`);
-  screen('<Row role="status" aria-label="State"><bake-text>Ready</bake-text></Row>');
-  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
-  screen(`<Row style={{ pointerEvents: 'none', marginTop: 8 }} onClick={() => {}}><bake-text>Ready</bake-text></Row>`);
-  assert.equal(build('android').ok, true);
+  test('props that native takes build', (t) => {
+    const { build, source } = app(t, 'react');
+    screen(source, '<Row role="status" aria-label="State"><bake-text>Ready</bake-text></Row>');
+    assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
+    screen(
+      source,
+      `<Row style={{ pointerEvents: 'none', marginTop: 8 }} onClick={() => {}}><bake-text>Ready</bake-text></Row>`,
+    );
+    assert.equal(build('android').ok, true);
+  });
   const created = [1, 71];
-  for (const [use, rule, place, alternative] of [
+  test.for([
     [
       '<Row title="tip"><bake-text>Ready</bake-text></Row>',
       'attribute-title',
@@ -377,8 +383,9 @@ function wide() { return 'wide'; }`);
       created,
       /Instead: write src on the element itself/,
     ],
-  ] as Array<[string, string, number[], RegExp]>) {
-    screen(use);
+  ] as Array<[string, string, number[], RegExp]>)('%s is an error', ([use, rule, place, alternative], t) => {
+    const { build, source } = app(t, 'react');
+    screen(source, use);
     for (const target of ['ios', 'android']) {
       const report = build(target);
       assert.equal(report.ok, false, use);
@@ -388,7 +395,7 @@ function wide() { return 'wide'; }`);
       assert.deepEqual(found, ['src/App.tsx', ...place], `the error for ${use} points to ${found.join(':')}`);
       assert.match(error.message, alternative);
     }
-  }
+  });
 });
 
 test('React checks an element type chosen at run time and cloneElement against the real host', (t) => {

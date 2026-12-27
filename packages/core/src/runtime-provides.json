@@ -444,6 +444,7 @@
     "custom-properties",
     "lazy-chunks",
     "worker",
-    "resumable-qrl"
+    "resumable-qrl",
+    "intl-apis"
   ]
 }

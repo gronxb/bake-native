@@ -9,7 +9,7 @@ function failure(code: string, message: string, cause?: unknown) {
   return Object.assign(new Error(message, cause === undefined ? undefined : { cause }), { code });
 }
 
-const BLOCKED = /^(javascript|data|blob|about):$/;
+const BLOCKED = /^(javascript|data|blob|about|file):$/;
 
 function parse(where: string, url: string): URL {
   let parsed: URL | null = null;
