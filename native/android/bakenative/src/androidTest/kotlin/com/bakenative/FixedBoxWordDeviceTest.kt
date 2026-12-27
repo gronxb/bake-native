@@ -74,8 +74,8 @@ class FixedBoxWordDeviceTest {
             (0 until group.childCount).firstNotNullOfOrNull { find(group.getChildAt(it), matches) }
         }
 
-    /** A page with the first of [texts]. Each press writes the next one. */
-    private fun show(texts: List<String>): BakeNativeRootView {
+    /** A page with the first of [texts], [size] dp large, in a box of [width] dp. Each press writes the next one. */
+    private fun show(texts: List<String>, width: Double = 40.0, size: Double = 16.0): BakeNativeRootView {
         val page = """
             var texts = [${texts.joinToString(",") { "\"$it\"" }}], at = 0;
             function node(parent, kind, style) {
@@ -88,8 +88,8 @@ class FixedBoxWordDeviceTest {
             __bn.handlers(button, 1);
             var place = "position: absolute; left: 30px; top: 20px; width: 200px; height: 40px; ";
             var scroll = node(__bn.root(), 3, place + "overflow: scroll");
-            var box = "flex-shrink: 0; width: 40px; height: 20px; ";
-            var text = node(scroll, 1, box + "font-size: 16px; line-height: 20px; color: #ff0000");
+            var box = "flex-shrink: 0; width: ${width}px; height: 20px; ";
+            var text = node(scroll, 1, box + "font-size: ${size}px; line-height: 20px; color: #ff0000");
             __bn.text(text, texts[0]);
             __bnDispatch = function (key, type) {
               if (type === "press") { __bn.text(text, texts[++at]); __bn.commit(); }
@@ -113,6 +113,15 @@ class FixedBoxWordDeviceTest {
         }
         settle()
         return made
+    }
+
+    /** Writes the next text of [root], as its button does. */
+    private fun writeNext(root: BakeNativeRootView) {
+        main {
+            val button = find(root) { view -> view.takeIf { it.hasOnClickListeners() } }
+            assertTrue("SETUP: the button", checkNotNull(button).performClick())
+        }
+        settle()
     }
 
     /** The place of the red letters in the window. */
@@ -179,13 +188,7 @@ class FixedBoxWordDeviceTest {
             at[0] + px(30) to at[1] + px(20)
         }
         val written = steps.mapIndexed { n, _ ->
-            if (n > 0) {
-                main {
-                    val button = find(root) { view -> view.takeIf { it.hasOnClickListeners() } }
-                    assertTrue("SETUP: the button", checkNotNull(button).performClick())
-                }
-                settle()
-            }
+            if (n > 0) writeNext(root)
             seen(root)
         }
         val fresh = steps.map { it.text }.distinct().associateWith { seen(show(listOf(it))) }
@@ -193,6 +196,35 @@ class FixedBoxWordDeviceTest {
             val new = checkNotNull(fresh[step.text])
             val other = if (seen == new) emptyList() else listOf("$seen, in a new page $new")
             (wrong(step, seen, corner) + other).map { "$n, ${step.text}: $it" }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /**
+     * A price in a box that is as wide as it is, and one step of 1/64 pixel more and less. After "1" the core adds up the
+     * characters, which Android measures one by one at another size than the whole price. It must not get another answer
+     * than a new page does. The second font size is nearly 1/64 pixel more than Android takes at the real size.
+     */
+    @Test
+    fun aPriceAsWideAsItsBoxLooksAsInANewPage() {
+        val measurer = BakeTextMeasurer(density, activity)
+        val prices = listOf("$64,231.50", "$11,111.17", "+17.71%", "$1,234,567.89")
+        val wrong = listOf(16.0, 16.0 + 15.0 / (1024.0 * density)).flatMap { size ->
+            prices.flatMap { price ->
+                val measured = main { measurer.measure(price, size.toFloat(), 400, 1, Float.POSITIVE_INFINITY) }
+                val whole = Float.fromBits((measured ushr 32).toInt()).toDouble()
+                // A line that is one step too wide stays with Android, as in Chromium.
+                listOf(-3 to true, -1 to false, 0 to false, 1 to false).mapNotNull { (steps, byCore) ->
+                    val width = whole + steps / (64.0 * density)
+                    val page = show(listOf("1", price), width, size)
+                    writeNext(page)
+                    val written = seen(page)
+                    val new = seen(show(listOf(price), width, size))
+                    val placed = new.pieces.isNotEmpty()
+                    if (written == new && placed == byCore) null
+                    else "$price at $size dp, $steps steps, placed by the core $placed: $written, in a new page $new"
+                }
+            }
         }
         assertEquals(emptyList<String>(), wrong)
     }

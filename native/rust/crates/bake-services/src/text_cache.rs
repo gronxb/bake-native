@@ -290,10 +290,15 @@ impl TextMeasureCache {
             return size;
         }
         let size = measure();
+        self.insert_ref(key, size);
+        size
+    }
+
+    /// The same as `insert`. A cache without room copies no string.
+    pub fn insert_ref(&mut self, key: TextMeasureKeyRef<'_>, size: MeasuredSize) {
         if self.capacity != 0 {
             self.insert(key.into_owned(), size);
         }
-        size
     }
 
     /// Clears all cached entries while preserving cumulative `hits`, `misses`, and `evictions`

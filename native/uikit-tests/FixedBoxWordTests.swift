@@ -61,7 +61,7 @@ final class FixedBoxWordTests: XCTestCase {
       let css = """
         body { margin: 0 }
         .scroll { position: absolute; left: 30px; top: 20px; width: 200px; height: 40px; overflow: scroll }
-        .box { flex-shrink: 0; width: 40px; height: 20px; font-size: 16px; line-height: 20px; color: #ff0000 }
+        .box { flex-shrink: 0; width: 40px; height: 20px; font-family: system-ui; font-size: 16px; line-height: 20px; color: #ff0000 }
         """
       XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
       bake_native_node_set_attr(scroll, "class", 5, "scroll", 6)
@@ -72,9 +72,10 @@ final class FixedBoxWordTests: XCTestCase {
       write(words)
     }
 
+    /// Writes the text and commits it. The label gets the font that the core measures with, as in the app.
     func write(_ words: String) {
       bake_native_node_set_text(text, words, words.utf8.count)
-      _ = bake_native_doc_commit(doc, 260, 200)
+      root.commitForTesting(width: 260, height: 200)
     }
 
     func close() {

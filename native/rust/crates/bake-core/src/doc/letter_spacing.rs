@@ -1,9 +1,15 @@
 //! The size of a text with `letter-spacing`, from a host that measures the letters without it.
 use super::text_breaks::split_hard_breaks;
 
+/// The spacing that counts: a tiny one is none.
+pub(super) fn counted(spacing: f32) -> f32 {
+    if spacing.abs() <= 0.001 { 0.0 } else { spacing }
+}
+
 /// The width that `spacing` adds to the line with the most letters.
 fn added(text: &str, spacing: f32) -> f32 {
-    if spacing.abs() <= 0.001 {
+    let spacing = counted(spacing);
+    if spacing == 0.0 {
         return 0.0;
     }
     let letters = split_hard_breaks(text).map(|line| line.chars().count()).max().unwrap_or(0);

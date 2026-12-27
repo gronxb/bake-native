@@ -139,7 +139,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     directTransformsLeaveTheOwnerAlone: 'all',
     directOpacityRecordsTheOwnerOnceAFrameAtMost: 'all',
   },
-  FixedBoxWordDeviceTest: { aNewWordThatIsTooWideSticksOutInARootThatIsNotTheWindow: 'all' },
+  FixedBoxWordDeviceTest: {
+    aNewWordThatIsTooWideSticksOutInARootThatIsNotTheWindow: 'all',
+    aPriceAsWideAsItsBoxLooksAsInANewPage: 'all',
+  },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
   HostEventInCommitDeviceTest: {

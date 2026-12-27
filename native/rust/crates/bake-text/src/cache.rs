@@ -55,7 +55,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use crate::backend::{LineBox, PaintTarget, Paragraph, ShapeRun, TextBackend};
 use crate::counters::{self, PAINT_SHAPES, SHAPE_CALLS, TEXT_CACHE_EVICTIONS, TEXT_CACHE_HITS, TEXT_CACHE_MISSES};
 use crate::layout::{Line, TextLayout, ellipsis};
-use crate::style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
+use crate::style::{BlockStyle, LineHeight, OverflowWrap, TabSize, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
 
 /// Extra paint paragraphs kept per cached layout (beyond the one it was shaped with).
 pub const MAX_PAINT_VARIANTS: usize = 4;
@@ -141,6 +141,7 @@ pub struct BlockKey {
     font: TextStyleKey,
     line_height: (u8, u64),
     white_space: WhiteSpace,
+    tab_size: TabSize,
     word_break: WordBreak,
     overflow_wrap: OverflowWrap,
     /// The block font's metrics and line heights round at this scale ([`TextStyle::scale`]).
@@ -160,6 +161,7 @@ impl From<&BlockStyle> for BlockKey {
             font: (&b.text).into(),
             line_height,
             white_space: b.white_space,
+            tab_size: b.tab_size,
             word_break: b.word_break,
             overflow_wrap: b.overflow_wrap,
             scale: b.text.scale.to_bits(),

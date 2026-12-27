@@ -144,8 +144,8 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             i.word_break,
             numeric,
         )?;
-        self.cache.insert(
-            key.into_owned(),
+        self.cache.insert_ref(
+            key,
             MeasuredSize {
                 width: w,
                 height: h,
@@ -165,7 +165,7 @@ impl<H: NativeHostConfig> Measurement<'_, H> {
             return Some(size.width);
         }
         let width = callback(self.hooks.ctx, families, sign, i.font_size, i.font_weight, italic, numeric)?;
-        self.cache.insert(key.into_owned(), MeasuredSize { width, height: 0. });
+        self.cache.insert_ref(key, MeasuredSize { width, height: 0. });
         Some(width)
     }
 }

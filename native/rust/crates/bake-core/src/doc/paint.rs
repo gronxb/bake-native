@@ -194,6 +194,7 @@ pub(super) fn text_metrics_differ(
         || ni.letter_spacing.to_bits() != oi.letter_spacing.to_bits()
         || ni.text_transform != oi.text_transform
         || ni.white_space != oi.white_space
+        || ni.tab_size != oi.tab_size
         || ni.word_break != oi.word_break
         || ni.overflow_wrap != oi.overflow_wrap
         || ni.font_variant_numeric != oi.font_variant_numeric

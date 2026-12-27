@@ -136,6 +136,7 @@ fn layout(backend: Arc<DirectWriteBackend>, font: &str, sample: &Sample) -> Text
                 _ => OverflowWrap::Normal,
             },
             rtl: false,
+            ..Default::default()
         },
     )
 }

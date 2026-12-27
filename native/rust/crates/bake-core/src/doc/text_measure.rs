@@ -51,6 +51,128 @@ pub(super) unsafe fn single_line_height(
     (font.font_size * 1.25).ceil()
 }
 
+/// What the host needs to measure text in the font of `n`. A layout and an update without one ask through it, so both get
+/// the same width for a word.
+struct HostText<'a> {
+    n: &'a Node,
+    families: &'a [String],
+    numeric: u8,
+    styled_measure: Option<StyledMeasureFn>,
+    styled_font_metrics: Option<StyledFontMetricsFn>,
+}
+
+impl<'a> HostText<'a> {
+    unsafe fn new(
+        n: &'a Node, styled_measure: Option<StyledMeasureFn>, styled_font_metrics: Option<StyledFontMetricsFn>,
+    ) -> Self {
+        let numeric = crate::text_extras::inherited_font_variant_numeric(n);
+        Self { n, families: node_font_families(n), numeric, styled_measure, styled_font_metrics }
+    }
+
+    /// The size of `s` in a room of `eff_max_w`, on `ml` lines at most, with the letter spacing. Without a `line-height`
+    /// (`line_h_override` is 0) no line is counted, so the host is not asked for the font.
+    unsafe fn measure<H: NativeHostConfig>(
+        &self, metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8, line_h_override: f32,
+    ) -> (f32, f32) {
+        let (n, dpr) = (self.n, metrics.dpr);
+        let font = &n.computed.inherited;
+        let (font_size, weight, letter_spacing) = (font.font_size, font.font_weight, font.letter_spacing);
+        if let Some(sm) = self.styled_measure {
+            if !self.families.is_empty()
+                || self.numeric != 0
+                || n.computed.inherited.word_break != 0
+            {
+                let styled = spaced_size(s, letter_spacing, ml, eff_max_w, dpr, |room| {
+                    metrics.styled(sm, n, s, ml, room, self.numeric)
+                });
+                if let Some((mut out_w, mut out_h)) = styled {
+                    if line_h_override > 0.0 && out_h > 0.0 {
+                        let single_line_h = metrics
+                            .font_metrics(self.styled_font_metrics, n)
+                            .map(|m| m.normal_line_height.max(1.0))
+                            .unwrap_or(out_h.max(1.0));
+                        let mut lines = (out_h / single_line_h).round().max(1.0);
+                        if ml > 0 {
+                            lines = lines.min(ml as f32);
+                        }
+                        out_h = lines * line_h_override;
+                    }
+                    if out_w < eff_max_w {
+                        out_w = (bake_text::snapped_width(out_w.into(), dpr.into()) as f32).min(eff_max_w);
+                    }
+                    return (out_w, out_h);
+                }
+            }
+        }
+        if metrics.available() {
+            let (mut out_w, mut out_h) = spaced_size(s, letter_spacing, ml, eff_max_w, dpr, |room| {
+                Some(metrics.measure(Some(n), s, font_size, weight, ml, room))
+            })
+            .unwrap_or_default();
+            if line_h_override > 0.0 && out_h > 0.0 {
+                let single_line_h = metrics.measure(Some(n), "Ag", font_size, weight, 1, f32::INFINITY).1.max(1.0);
+                let mut lines = (out_h / single_line_h).round().max(1.0);
+                if ml > 0 {
+                    lines = lines.min(ml as f32);
+                }
+                out_h = lines * line_h_override;
+            }
+            // Blink rounds each shaped advance up to 1/64 of a device pixel
+            // before the next flex or inline item starts. Keep constrained
+            // widths intact when the host has filled the entire line.
+            if out_w < eff_max_w {
+                out_w = (bake_text::snapped_width(out_w.into(), dpr.into()) as f32).min(eff_max_w);
+            }
+            (out_w, out_h)
+        } else {
+            // Deterministic fallback matching bake-text FixedBackend metrics
+            let char_w = font_size * 0.6;
+            let line_h = if line_h_override > 0.0 {
+                line_h_override
+            } else {
+                (font_size * 1.25).ceil()
+            };
+            let mut total_lines = 0.0f32;
+            let mut max_line_w = 0.0f32;
+            for para in split_hard_breaks(s) {
+                let pc = para.chars().count();
+                let p_extra = if letter_spacing.abs() > 0.001 && pc > 0 {
+                    (pc as f32) * letter_spacing
+                } else {
+                    0.0
+                };
+                let pw = ((pc as f32) * char_w + p_extra).max(0.0);
+                if eff_max_w.is_finite() && pw > eff_max_w {
+                    total_lines += (pw / eff_max_w).ceil().clamp(1.0, pc as f32);
+                    max_line_w = max_line_w.max(eff_max_w);
+                } else {
+                    total_lines += 1.0;
+                    max_line_w = max_line_w.max(pw);
+                }
+            }
+            let lines = if ml > 0 {
+                total_lines.max(1.0).min(ml as f32)
+            } else {
+                total_lines.max(1.0)
+            };
+            (max_line_w, lines * line_h)
+        }
+    }
+}
+
+/// Whether a word of the text that `n` has now is wider than `width`, for a text that got no layout. It is the rule of a
+/// layout, and asks only for the words that could be too wide.
+pub(super) unsafe fn has_wide_word<H: NativeHostConfig>(
+    n: &Node, width: f32, metrics: &mut Measurement<'_, H>, styled_measure: Option<StyledMeasureFn>,
+    styled_font_metrics: Option<StyledFontMetricsFn>,
+) -> bool {
+    let host_text = HostText::new(n, styled_measure, styled_font_metrics);
+    let measure = |metrics: &mut Measurement<'_, H>, word: &str, room: f32, lines: u8| {
+        host_text.measure(metrics, word, room, lines, 0.0)
+    };
+    narrow_text::settle(n, &text::laid_out_text(n), width, metrics, styled_measure, &measure)
+}
+
 pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
     metrics: &'a mut Measurement<'_, H>,
     styled_measure: Option<StyledMeasureFn>,
@@ -160,10 +282,6 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         if text.is_empty() {
             return (0.0, 0.0);
         }
-        let font_size = n.computed.inherited.font_size;
-        let weight = n.computed.inherited.font_weight;
-        let families = node_font_families(n);
-        let font_variant_numeric = crate::text_extras::inherited_font_variant_numeric(node_ptr);
         let ws = n.computed.inherited.white_space;
         let nowrap = ws == 1;
         let pre = ws == 2;
@@ -183,92 +301,17 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
         let keep_all = n.computed.inherited.word_break == 2;
         let letter_spacing = n.computed.inherited.letter_spacing;
 
-        // Without a `line-height` (0) no line is counted, so the host is not asked for the font.
-        let measure_lines = |metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8, line_h_override: f32| -> (f32, f32) {
-            if let Some(sm) = styled_measure {
-                if !families.is_empty()
-                    || font_variant_numeric != 0
-                    || n.computed.inherited.word_break != 0
-                {
-                    let styled = spaced_size(s, letter_spacing, ml, eff_max_w, dpr, |room| {
-                        metrics.styled(sm, n, s, ml, room, font_variant_numeric)
-                    });
-                    if let Some((mut out_w, mut out_h)) = styled {
-                        if line_h_override > 0.0 && out_h > 0.0 {
-                            let single_line_h = metrics
-                                .font_metrics(styled_font_metrics, n)
-                                .map(|m| m.normal_line_height.max(1.0))
-                                .unwrap_or(out_h.max(1.0));
-                            let mut lines = (out_h / single_line_h).round().max(1.0);
-                            if ml > 0 {
-                                lines = lines.min(ml as f32);
-                            }
-                            out_h = lines * line_h_override;
-                        }
-                        if out_w < eff_max_w {
-                            out_w = (bake_text::snapped_width(out_w.into(), dpr.into()) as f32).min(eff_max_w);
-                        }
-                        return (out_w, out_h);
-                    }
-                }
-            }
-            if metrics.available() {
-                let (mut out_w, mut out_h) = spaced_size(s, letter_spacing, ml, eff_max_w, dpr, |room| {
-                    Some(metrics.measure(Some(n), s, font_size, weight, ml, room))
-                })
-                .unwrap_or_default();
-                if line_h_override > 0.0 && out_h > 0.0 {
-                    let single_line_h = metrics.measure(Some(n), "Ag", font_size, weight, 1, f32::INFINITY).1.max(1.0);
-                    let mut lines = (out_h / single_line_h).round().max(1.0);
-                    if ml > 0 {
-                        lines = lines.min(ml as f32);
-                    }
-                    out_h = lines * line_h_override;
-                }
-                // Blink rounds each shaped advance up to 1/64 of a device pixel
-                // before the next flex or inline item starts. Keep constrained
-                // widths intact when the host has filled the entire line.
-                if out_w < eff_max_w {
-                    out_w = (bake_text::snapped_width(out_w.into(), dpr.into()) as f32).min(eff_max_w);
-                }
-                (out_w, out_h)
-            } else {
-                // Deterministic fallback matching bake-text FixedBackend metrics
-                let char_w = font_size * 0.6;
-                let line_h = if line_h_override > 0.0 {
-                    line_h_override
-                } else {
-                    (font_size * 1.25).ceil()
-                };
-                let mut total_lines = 0.0f32;
-                let mut max_line_w = 0.0f32;
-                for para in split_hard_breaks(s) {
-                    let pc = para.chars().count();
-                    let p_extra = if letter_spacing.abs() > 0.001 && pc > 0 {
-                        (pc as f32) * letter_spacing
-                    } else {
-                        0.0
-                    };
-                    let pw = ((pc as f32) * char_w + p_extra).max(0.0);
-                    if eff_max_w.is_finite() && pw > eff_max_w {
-                        total_lines += (pw / eff_max_w).ceil().clamp(1.0, pc as f32);
-                        max_line_w = max_line_w.max(eff_max_w);
-                    } else {
-                        total_lines += 1.0;
-                        max_line_w = max_line_w.max(pw);
-                    }
-                }
-                let lines = if ml > 0 {
-                    total_lines.max(1.0).min(ml as f32)
-                } else {
-                    total_lines.max(1.0)
-                };
-                (max_line_w, lines * line_h)
-            }
+        let host_text = HostText::new(n, styled_measure, styled_font_metrics);
+        let measure_lines = |metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8, line_h_override: f32| {
+            host_text.measure(metrics, s, eff_max_w, ml, line_h_override)
         };
         let line_height = n.computed.inherited.line_height;
         let measure_slice = |metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8| {
             measure_lines(metrics, s, eff_max_w, ml, line_height)
+        };
+        // Only its width counts, so no line is counted.
+        let measure_word = |metrics: &mut Measurement<'_, H>, s: &str, eff_max_w: f32, ml: u8| {
+            measure_lines(metrics, s, eff_max_w, ml, 0.0)
         };
 
         let mut narrow = false;
@@ -294,7 +337,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     // host may first break the line where Chromium does not, as Core Text does after a slash.
                     let (whole, line_h) = measure_slice(metrics, text, f32::INFINITY, 1);
                     if narrow_text::is_narrow(v, whole, dpr) {
-                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
+                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_word);
                     } else {
                         narrow_text::fits(n, v);
                     }
@@ -308,7 +351,7 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
                     };
                     // One line that is not cut holds the whole text, so every word fits.
                     if size.1 > one_line * 1.5 {
-                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_slice);
+                        narrow = narrow_text::settle(n, text, v, metrics, styled_measure, &measure_word);
                     } else {
                         narrow_text::fits(n, v);
                     }
@@ -354,7 +397,8 @@ pub(super) unsafe fn measurer<'a, H: NativeHostConfig + 'a>(
     }
 }
 
-/// The width of the widest token. Measures up to the 8 longest ones by approximate width weight, so min-content stays
+/// The width of the widest token, for `min-content` only: an estimate. Whether a word sticks out of its box is not one, see
+/// `narrow_text::settle`. Measures up to the 8 longest ones by approximate width weight, so min-content stays
 /// O(1) even for large paragraphs. `measure` takes a text, a width and a line limit.
 pub(super) fn widest_token(mut tokens: Vec<&str>, measure: &mut impl FnMut(&str, f32, u8) -> (f32, f32)) -> f32 {
     tokens.sort_unstable_by(|a, b| {

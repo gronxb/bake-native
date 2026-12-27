@@ -343,6 +343,7 @@ pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
         LineHeight::Normal
     };
     s.rtl = i.direction == 1;
+    s.tab_size = bake_text::TabSize(i.tab_size);
     s.text_align = match i.text_align {
         1 => TextAlign::Center,
         2 => TextAlign::Right,

@@ -157,6 +157,31 @@ fn a_new_text_is_drawn_as_the_first_one() {
     assert!(wrong.is_empty(), "{} of {}:\n{}", wrong.len(), 3 * CASES.len(), wrong.join("\n"));
 }
 
+/// Tabs are as wide as `tab-size` says, also when a word makes the core break the lines. "a", the tab and "b" are 3 characters
+/// of 6px with a stop at each second one, and with a stop at each eighth one "b" has no room beside them.
+#[test]
+fn a_tab_keeps_its_size_when_the_core_breaks_the_lines() {
+    unsafe {
+        let words = "a\tb\nextraordinary";
+        let style = |of_box: &str, tab: u8| format!("{of_box}; white-space: pre-wrap; tab-size: {tab}");
+        let end = |page: &Page| {
+            let pieces = (*page.text).text_fragments().iter();
+            pieces.filter(|piece| piece.line == 0).map(|piece| piece.frame.x + piece.frame.w).fold(0., f32::max)
+        };
+        for of_box in ["width: 40px; height: 36px", "width: 40px"] {
+            let two = Page::new(&style(of_box, 2), words);
+            assert_eq!((end(&two), two.lines().len()), (18., 2), "{of_box}: {:?}", two.lines());
+            // Only the size of the tab changes.
+            let mut page = Page::new(&style(of_box, 8), words);
+            assert_ne!(page.lines(), two.lines(), "SETUP: {of_box}");
+            let new = format!("display: block; flex-shrink: 0; font-size: 10px; line-height: 12px; {}", style(of_box, 2));
+            page.doc.set_attr(page.text, "style", Some(&new));
+            page.doc.commit(300., 100.);
+            assert_eq!(page.lines(), two.lines(), "{of_box}");
+        }
+    }
+}
+
 /// The control: it is green before the repair too.
 #[test]
 fn a_text_whose_words_fit_or_may_break_stays_with_the_host() {

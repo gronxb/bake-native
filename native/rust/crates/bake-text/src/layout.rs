@@ -10,7 +10,7 @@ use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, Tex
 use crate::counters::{LAYOUTS_CREATED, SHAPE_CALLS};
 use crate::line_cache::{Broken, LineCache};
 use crate::line_fit::{ceil_px, past_the_box};
-use crate::style::{BlockStyle, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
+use crate::style::{BlockStyle, OverflowWrap, TabSize, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
 
 /// A laid-out paragraph: inline runs in a block. Sizes are CSS px. Cheap to measure repeatedly
 /// (shaping is done once, at creation; break opportunities once, when a line first has to be
@@ -64,9 +64,6 @@ pub struct TruncPiece {
     pub newline: bool,
 }
 
-/// CSS `tab-size` default (in spaces).
-pub const TAB_SIZE: f64 = 8.0;
-
 impl TextLayout {
     pub fn new(backend: Arc<dyn TextBackend>, runs: Vec<TextRun>, block: BlockStyle) -> Self {
         let mut string = String::new();
@@ -84,7 +81,7 @@ impl TextLayout {
         for (run, range) in runs.iter().zip(&ranges) {
             let mut offsets = range.clone().filter(|&i| text[i] == 0x09).peekable();
             if offsets.peek().is_some() {
-                let stop = TabStop::new(backend.font_metrics(&run.style).space_advance, run.style.letter_spacing);
+                let stop = TabStop::new(backend.font_metrics(&run.style).space_advance, run.style.letter_spacing, block.tab_size);
                 tabs.extend(offsets.map(|i| (i, stop)));
             }
         }
@@ -597,7 +594,7 @@ pub fn single_line_width(backend: &dyn TextBackend, text: &str, style: &TextStyl
     let mut x = 0.0;
     let mut tabs = utf16.iter().enumerate().filter(|&(_, c)| *c == 0x09).peekable();
     if tabs.peek().is_some() {
-        let stop = TabStop::new(backend.font_metrics(&style).space_advance, 0.0);
+        let stop = TabStop::new(backend.font_metrics(&style).space_advance, 0.0, TabSize::default());
         for (tab, _) in tabs {
             x = stop.advance(x + width(from, tab));
             from = tab + 1;
@@ -621,8 +618,8 @@ struct TabStop {
 }
 
 impl TabStop {
-    fn new(space: f64, letter_spacing: f64) -> Self {
-        Self { interval: TAB_SIZE * (space + letter_spacing), minimum: space / 2.0, letter_spacing }
+    fn new(space: f64, letter_spacing: f64, size: TabSize) -> Self {
+        Self { interval: f64::from(size.0) * (space + letter_spacing), minimum: space / 2.0, letter_spacing }
     }
 
     fn advance(self, x: f64) -> f64 {
