@@ -136,7 +136,7 @@ extension BakeText {
     )
     padding = BakeTextOverflowPadding(
       left: padding.left, top: max(padding.top, rows.top),
-      right: padding.right, bottom: max(padding.bottom, rows.bottom),
+      right: padding.right, bottom: max(padding.bottom, rows.bottom, 1),
       forceOverlay: padding.forceOverlay
     )
     guard let underline else { return padding }
