@@ -652,6 +652,52 @@ fn a_text_gets_the_shadow_of_its_own_style() {
     });
 }
 
+/// A hidden text casts no shadow (Chromium 159). It keeps the one of a visible child, and a transparent text has one.
+#[test]
+fn a_hidden_text_gets_no_shadow() {
+    use crate::native_host::*;
+    use bake_core::tags::Tag;
+    unsafe extern "C" fn typography(ctx: Ptr, _: Ptr, _: Str, _: usize, _: u8, _: Str, count: usize, _: u8, _: f32) {
+        (*ctx.cast::<Vec<bool>>()).push(count > 0);
+    }
+    let mut host = bake_host::MockHostConfig::new();
+    let root = host.root_view().0 as Ptr;
+    host.with_c_vtable(|table| unsafe {
+        let mut seen = Vec::<bool>::new();
+        let ctx = std::ptr::from_mut(&mut seen).cast();
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+        (*doc).load_stylesheet(
+            ".label { font-family: Latin; text-shadow: 1px 1px red } .hidden { visibility: hidden }
+             .clear { color: transparent } .shown { visibility: visible }",
+        );
+        let label = (*doc).create_node(Tag::Text);
+        (*doc).set_text(label, "Label");
+        (*doc).insert_node((*doc).core.root, label, std::ptr::null_mut());
+        let mut told = |class: &str| {
+            (*doc).set_class_list(label, class);
+            bake_native_doc_commit(doc, 390., 844.);
+            bake_native_doc_apply_effects(doc, state, 1., None, None, Some(typography));
+            std::mem::take(&mut *ctx.cast::<Vec<bool>>())
+        };
+        assert_eq!(told("label"), [true]);
+        assert_eq!(told("label hidden"), [false]);
+        assert_eq!(told("label"), [true]);
+        assert_eq!(told("label clear"), [], "the same shadow");
+        assert_eq!(told("label hidden"), [false]);
+        let child = (*doc).create_node(Tag::Text);
+        (*doc).set_text(child, "shown");
+        (*doc).set_class_list(child, "shown");
+        (*doc).insert_node(label, child, std::ptr::null_mut());
+        assert_eq!(told("label hidden"), [true], "a visible child");
+        (*doc).set_class_list(child, "");
+        assert_eq!(told("label hidden"), [false], "a hidden child");
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}
+
 /// A text field draws its value and its placeholder with the fonts of `font-family`, as a text does (#458). As in a
 /// browser it does not take the fonts of the box around it by itself. The core's user agent style gives it `system-ui`.
 #[test]

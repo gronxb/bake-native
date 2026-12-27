@@ -172,6 +172,25 @@ final class TextBelowBoxTests: XCTestCase {
     }
   }
 
+  /// A clamp cuts the lines after its last one. A visible `overflow` shows those before it, however low the box is.
+  func testAClampedTextShowsItsLinesBelowALowBox() throws {
+    for more in ["", "text-decoration: underline;"] {
+      var whole: [Int] = []
+      try withText(terms, css: "height: 40px; -webkit-line-clamp: 2;" + more) { label in
+        XCTAssertNotNil(label.clampedPrefix, "SETUP: the text is cut, \(more)")
+        whole = try ink(label)
+        XCTAssertEqual(whole.map { $0 > 50 }, [true, true] + Array(repeating: false, count: 10), "SETUP: \(more)")
+      }
+      try withText(terms, css: "height: 20px; -webkit-line-clamp: 2;" + more) { label in
+        XCTAssertNotNil(label.clampedPrefix, more)
+        XCTAssertEqual(try ink(label), whole, "two lines and the ellipsis, \(more)")
+      }
+    }
+    try withText(terms, css: "height: 20px; -webkit-line-clamp: 1;") { label in
+      XCTAssertNil(label.overflowTextView, "the box holds the one line")
+    }
+  }
+
   /// A box that holds its lines makes no second view, whether its height is its own or that of the text.
   func testABoxThatHoldsItsLinesMakesNoSecondView() throws {
     for css in ["", "height: 200px;", "min-height: 30px;"] {
@@ -185,7 +204,7 @@ final class TextBelowBoxTests: XCTestCase {
   /// end of the box, so it needs no room there. The padding holds what is above the first line. A box that ends with
   /// the last line is the control.
   func testAHighBoxMakesNoRoomBelowALineThatIsNotThere() throws {
-    let heading = "font-size: 29.12px; line-height: 14px; font-weight: 600; padding-top: 20px;"
+    let heading = "font-size: 29.12px; line-height: 14px; font-weight: 600; padding-top: 20px; box-sizing: content-box;"
     for more in ["", "text-decoration: underline;"] {
       try withText("Big gap now", css: heading + "height: 56px;" + more) { label in
         XCTAssertEqual(label.bounds.height, 76, "SETUP")
@@ -314,7 +333,7 @@ final class TextBelowBoxTests: XCTestCase {
 
   /// A padding below the text shows lines too, so only what is lower than it needs room.
   func testTheRoomBeginsBelowThePadding() throws {
-    try withText(terms, css: "height: 60px; padding-top: 10px; padding-bottom: 30px;") { label in
+    try withText(terms, css: "box-sizing: border-box; height: 60px; padding-top: 10px; padding-bottom: 30px;") { label in
       let lines = try XCTUnwrap(wholeLines())
       let below = label.computeTextOverflowPadding().bottom
       XCTAssertGreaterThanOrEqual(below, CGFloat(10 + lines * line - 60))

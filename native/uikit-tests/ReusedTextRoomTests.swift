@@ -56,7 +56,9 @@ final class ReusedTextRoomTests: XCTestCase {
 
   /// The rows with ink, in points from the top of `label`'s box. The label and its second view draw inside their own
   /// bounds only, as in their layers.
-  private func ink(_ label: BakeText) throws -> [CGFloat] {
+  private func ink(_ label: BakeText) throws -> [CGFloat] { try XCTUnwrap(inkIfAny(label), "no ink") }
+
+  private func inkIfAny(_ label: BakeText) throws -> [CGFloat]? {
     let format = UIGraphicsImageRendererFormat()
     format.scale = CGFloat(label.textScale)
     format.opaque = false
@@ -81,8 +83,9 @@ final class ReusedTextRoomTests: XCTestCase {
       ))
       ctx.draw(picture, in: CGRect(x: 0, y: 0, width: width, height: height))
     }
-    let first = try XCTUnwrap(alpha.firstIndex { $0 > 127 }, "no ink")
-    let last = try XCTUnwrap(alpha.lastIndex { $0 > 127 })
+    guard let first = alpha.firstIndex(where: { $0 > 127 }), let last = alpha.lastIndex(where: { $0 > 127 }) else {
+      return nil
+    }
     return [CGFloat(first / width) / format.scale - above, CGFloat(last / width + 1) / format.scale - above]
   }
 
@@ -124,6 +127,27 @@ final class ReusedTextRoomTests: XCTestCase {
       try withLabel(["visibility: hidden;"], css: css) { _, _ in counted = BakeTextLines.shared.countedTexts }
       try withLabel(["visibility: hidden;"], css: css) { _, _ in
         XCTAssertEqual(BakeTextLines.shared.countedTexts, counted, "no line is counted, \(css)")
+      }
+    }
+  }
+
+  /// A hidden text has no shadow either. One with a transparent color has.
+  func testAHiddenTextHasNoShadow() throws {
+    let shadow = "text-shadow: 0 2px 0 black;"
+    for css in [shadow, shadow + "height: 14px;", shadow + "width: 200px;"] {
+      var shown: [CGFloat] = []
+      let styles = ["", "visibility: hidden;", "", "color: transparent;"]
+      try withLabel(styles, css: css) { index, label in
+        let name = "\(css) step \(index): \(styles[index])"
+        let rows = try inkIfAny(label)
+        switch index {
+        case 0: shown = try XCTUnwrap(rows, name)
+        case 1:
+          XCTAssertNil(rows, name)
+          XCTAssertNil(label.overflowTextView, name)
+        case 2: XCTAssertEqual(rows, shown, name)
+        default: XCTAssertNotNil(rows, name)
+        }
       }
     }
   }
