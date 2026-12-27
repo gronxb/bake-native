@@ -484,7 +484,15 @@ Read [element handles](/docs/guides/styling-and-controls#element-apis) synchrono
   ]}
 />
 
-The build rejects unsupported literal property and event names. At runtime, such events throw `E_UNSUPPORTED`; such properties read as empty.
+For a property or event name that is not in this list:
+
+<SupportTable
+  columns={["The name is","What happens"]}
+  rows={[
+    ["written out in your code","Build error"],
+    ["in a variable","The build cannot check it. At runtime, a property can read as an empty string or as a value, and `addEventListener` can throw `E_UNSUPPORTED` or accept the name. Do not rely on it"],
+  ]}
+/>
 
 A built-in `View` gives you a `ViewRef` with `setTransform(transform)` and `setOpacity(0…1)`. See [Move a view without a render](/docs/concepts/one-engine#move-a-view-without-a-render).
 
