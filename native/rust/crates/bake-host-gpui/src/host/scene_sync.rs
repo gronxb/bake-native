@@ -25,6 +25,15 @@ impl BakeDesktopHost {
             || (self.doc.dpr - dpr).abs() > 0.01
     }
 
+    /// Gives the page another size, if it is one. The caller commits.
+    pub(super) fn resize_page(&mut self, w: f32, h: f32, dpr: f32) -> bool {
+        let changed = self.viewport_changed(w, h, dpr);
+        if changed {
+            self.set_viewport(w, h, dpr);
+        }
+        changed
+    }
+
     pub fn set_viewport(&mut self, w: f32, h: f32, dpr: f32) {
         let changed = self.viewport_changed(w, h, dpr);
         self.doc.viewport_w = w;
@@ -317,9 +326,7 @@ impl BakeDesktopHost {
         dpr: f32,
         include_modal_overlays: bool,
     ) -> SceneFrame {
-        if self.viewport_changed(w, h, dpr) {
-            self.set_viewport(w, h, dpr);
-        }
+        self.resize_page(w, h, dpr);
         self.commit_current();
         unsafe {
             build_scene_frame_split(

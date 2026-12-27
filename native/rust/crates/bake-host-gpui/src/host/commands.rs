@@ -12,6 +12,8 @@ use std::sync::atomic::Ordering;
 use bake_jsi::JsiValue;
 use gpui::{SharedString, WindowTextSystem};
 
+use crate::TITLEBAR_HEIGHT;
+
 use super::BakeDesktopHost;
 use super::handle::{DesktopHostHandle, DesktopModuleHandler, HostCommand};
 use super::test_bridge::find_live_node;
@@ -64,14 +66,14 @@ impl BakeDesktopHost {
         self.separate_modal_layer
     }
 
-    /// Update the separate modal layer state and viewport from the current document and window size,
-    /// committing when the modal layer or its viewport changed so accessibility trees read before
-    /// paint observe the full-window modal layout. Ordinary non-modal frames and steady modal
-    /// frames do not commit. Returns whether a modal overlay is currently open.
+    /// Give the page and an open modal the size of the window, before anything reads the layout for
+    /// this frame: the accessibility tree is built before the elements are painted, and a page that
+    /// stays still gets no later frame. Commits once if a size or the modal layer changed, else not at
+    /// all. Returns whether a modal overlay is currently open.
     pub(crate) fn sync_window_size(&mut self, win_w: f32, win_h: f32, show_titlebar: bool) -> bool {
         let was_separate = self.separate_modal_layer;
         let modal_open = self.doc.has_modal();
-        let viewport_changed = if show_titlebar && modal_open {
+        let modal_changed = if show_titlebar && modal_open {
             self.set_separate_modal_layer(true);
             let [top, right, bottom, left] = self.modal_insets();
             self.doc.set_modal_viewport(win_w, win_h, top, right, bottom, left)
@@ -79,7 +81,10 @@ impl BakeDesktopHost {
             self.set_separate_modal_layer(false);
             self.doc.clear_modal_viewport()
         };
-        if viewport_changed || was_separate != self.separate_modal_layer {
+        let page_top = if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 };
+        // Last, because it tells JS, which may commit: the modal has its size by then.
+        let page_changed = self.resize_page(win_w, (win_h - page_top).max(0.0), self.doc.dpr);
+        if page_changed || modal_changed || was_separate != self.separate_modal_layer {
             self.commit_current();
         }
         modal_open
