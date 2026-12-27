@@ -107,6 +107,25 @@ mod tests {
     }
 
     #[test]
+    fn a_joined_condition_has_an_answer_when_every_part_has_one() {
+        check(&[
+            // Tailwind writes this pair in production, with and without the outer brackets.
+            ("(-webkit-backdrop-filter: blur(4px)) or (backdrop-filter: blur(4px))", Some(true)),
+            ("((-webkit-backdrop-filter:var(--tw)) or (backdrop-filter:var(--tw)))", Some(true)),
+            ("(backdrop-filter: url(#f)) or (backdrop-filter: blur(1px))", Some(true)),
+            ("(backdrop-filter: blur(1px)) or (backdrop-filter: url(#f))", Some(true)),
+            ("(backdrop-filter: url(#f)) or (-webkit-backdrop-filter: url(#f))", Some(false)),
+            ("(-bake-native: true) and (backdrop-filter: blur(1px))", Some(true)),
+            ("(-bake-native: true)\nAND\n(backdrop-filter: url(#f))", Some(false)),
+            ("(not (-bake-native: true)) and (backdrop-filter: blur(1px))", Some(false)),
+            ("(not (-bake-native: true)) or (backdrop-filter: blur(1px))", Some(true)),
+            ("not ((-bake-native: true) and (backdrop-filter: blur(1px)))", Some(false)),
+            ("(backdrop-filter: none) and (-bake-native: true) and (backdrop-filter: url(#f))", Some(false)),
+            ("((backdrop-filter: url(#f)) or (-bake-native: true)) and (backdrop-filter: none)", Some(true)),
+        ]);
+    }
+
+    #[test]
     fn any_other_condition_has_no_answer() {
         let others = [
             "",
@@ -124,7 +143,14 @@ mod tests {
             "not (-bake-native: true) and (display: grid)",
             "((-bake-native: true) or (display: flex))",
             "(backdrop-filter: blur(1px)) and (display: grid)",
-            "(backdrop-filter: blur(1px)) or (backdrop-filter: url(#f))",
+            "(-bake-native: true) and (backdrop-filter: blur(1px)) or (backdrop-filter: none)",
+            "(-bake-native: true) and not (backdrop-filter: blur(1px))",
+            "not (-bake-native: true) or (-bake-native: true)",
+            "(-bake-native: true) and",
+            "(-bake-native: true) and()",
+            "(-bake-native: true) or(-bake-native: true)",
+            "(-bake-native: true) (-bake-native: true)",
+            "and (-bake-native: true)",
             "(-bake-native: true",
             "((-bake-native: true)",
             "(-bake-native: true))",
