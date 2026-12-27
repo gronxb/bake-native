@@ -341,11 +341,15 @@ fn a_box_without_a_glass_appears_without_a_commit() {
 fn a_box_is_unseen_in_a_transparent_one() {
     unsafe {
         let (mut doc, [_, around, glass, inside, _]) = page("");
+        let layer = doc.create_node(Tag::Modal);
+        doc.insert_node(around, layer, std::ptr::null_mut());
+        let in_layer = add(&mut doc, layer, "glass");
+        doc.show_modal(layer);
         for (opacity, unseen) in [(1., false), (0.02, false), (0.01, true), (0., true)] {
             doc.set_attr(around, "style", Some(&format!("opacity: {opacity}")));
             doc.commit(200., 200.);
-            let is = |node| bake_core::doc::in_unseen_box(node);
-            assert_eq!((is(around), is(glass), is(inside)), (false, unseen, unseen), "{opacity}");
+            assert_eq!([around, glass, inside].map(|node| doc.in_unseen_box(node)), [false, unseen, unseen], "{opacity}");
+            assert_eq!([layer, in_layer].map(|node| doc.in_unseen_box(node)), [false; 2], "{opacity}, a layer");
         }
     }
 }

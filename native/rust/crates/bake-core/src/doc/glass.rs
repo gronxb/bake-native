@@ -39,10 +39,11 @@ impl Glasses {
     }
 
     /// Whether a glass can show the change of `node`.
-    unsafe fn any_shows(&self, node: *const Node) -> bool {
-        // A new size inside a glass can change the glass itself.
+    unsafe fn any_shows(&self, node: *const Node, overlays: &OverlayStack) -> bool {
+        // A new size can move and resize other boxes, also the glass around it.
         let resized = (*node).dirty & DIRTY_LAYOUT != 0;
-        self.boxes.iter().any(|&glass| unsafe { (resized || !is_in(node, glass)) && has_picture(glass) })
+        (resized || !in_unseen_box(node, overlays))
+            && self.boxes.iter().any(|&glass| unsafe { (resized || !is_in(node, glass)) && has_picture(glass, overlays) })
     }
 }
 
@@ -55,17 +56,21 @@ unsafe fn is_in(node: *const Node, outer: *const Node) -> bool {
     ancestors(node).any(|p| p == outer)
 }
 
-unsafe fn has_picture(glass: *const Node) -> bool {
+unsafe fn has_picture(glass: *const Node, overlays: &OverlayStack) -> bool {
     let style = &(*glass).computed;
     !style.is_hidden()
         && style.opacity > UNSEEN_OPACITY
-        && !in_unseen_box(glass)
+        && !in_unseen_box(glass, overlays)
         && !ancestors(glass).any(|p| unsafe { (*p).computed.display == DISPLAY_NONE && !(*p).is_root })
 }
 
-/// Whether `node` lies in a box that is transparent: a closed menu that stays mounted. A glass there needs no picture.
-pub unsafe fn in_unseen_box(node: *const Node) -> bool {
-    ancestors(node).any(|p| unsafe { (*p).computed.opacity <= UNSEEN_OPACITY })
+/// An open layer lies over the page: the opacity of the boxes around it is not its own.
+unsafe fn in_unseen_box(node: *const Node, overlays: &OverlayStack) -> bool {
+    let is_layer = |n: *const Node| unsafe { (*n).kind == Tag::Modal } || overlays.is_open(n);
+    !is_layer(node)
+        && ancestors(node)
+            .find(|&p| unsafe { (*p).computed.opacity <= UNSEEN_OPACITY } || is_layer(p))
+            .is_some_and(|p| unsafe { (*p).computed.opacity <= UNSEEN_OPACITY })
 }
 
 impl DocCore {
@@ -76,15 +81,22 @@ impl DocCore {
             || (!self.root.is_null() && (*self.root).dirty != 0)
     }
 
+    /// Whether `node` lies in a box that is transparent: a closed menu that stays mounted. A glass there needs no picture.
+    /// # Safety
+    /// `node` must be a live node of this document.
+    pub unsafe fn in_unseen_box(&self, node: *const Node) -> bool {
+        in_unseen_box(node, &self.overlays)
+    }
+
     /// After a tick and before its changes are applied. `pending`: [`DocCore::has_pending_changes`] before the tick.
     pub(super) unsafe fn note_motion(&mut self, mut moved: impl Iterator<Item = *mut Node>, pending: bool) {
-        let glasses = &mut self.glasses;
+        let (glasses, overlays) = (&mut self.glasses, &self.overlays);
         glasses.pending |= pending;
         if pending || glasses.refresh || glasses.boxes.is_empty() {
             return;
         }
         glasses.refresh = moved.any(|node| unsafe {
-            !node.is_null() && !(*node).removed && (*node).dirty != 0 && glasses.any_shows(node)
+            !node.is_null() && !(*node).removed && (*node).dirty != 0 && glasses.any_shows(node, overlays)
         });
     }
 

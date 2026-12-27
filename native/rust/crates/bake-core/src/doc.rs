@@ -21,7 +21,7 @@ mod fixed_text;
 mod font_cache;
 mod font_metrics;
 mod glass;
-pub use glass::{MOTION_GLASS_REFRESH, in_unseen_box};
+pub use glass::MOTION_GLASS_REFRESH;
 mod host_apply;
 mod host_content;
 mod child_order;

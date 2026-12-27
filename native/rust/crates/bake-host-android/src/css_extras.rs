@@ -10,6 +10,7 @@
 
 use std::ffi::c_void;
 
+use bake_core::doc::DocCore;
 use bake_core::node::Node;
 use bake_core::tags::{
     DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_LIST, VIEW_KIND_TEXT,
@@ -150,7 +151,7 @@ unsafe fn walk_node(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: *mut N
 }
 
 /// The radius of the glass in dp. 0: the box has none, or it needs no picture.
-unsafe fn glass_radius(n: &Node) -> f32 {
+unsafe fn glass_radius(doc: &DocCore, n: &Node) -> f32 {
     if n.computed.inherited.visibility == 1 || n.computed.clip_path_empty {
         return 0.0;
     }
@@ -165,7 +166,7 @@ unsafe fn glass_radius(n: &Node) -> f32 {
             }
         }
     }
-    if radius_dp > 0. && bake_core::doc::in_unseen_box(n) { 0.0 } else { radius_dp }
+    if radius_dp > 0. && doc.in_unseen_box(n) { 0.0 } else { radius_dp }
 }
 
 unsafe fn sync_backdrop_blur(
@@ -178,7 +179,7 @@ unsafe fn sync_backdrop_blur(
         return;
     }
     let view_key = n.view as usize;
-    let radius_dp = glass_radius(n);
+    let radius_dp = glass_radius(&inst.doc.core, n);
     let bits = radius_dp.to_bits();
     {
         let cache = inst.backdrop_blur_cache.borrow();
@@ -545,9 +546,9 @@ mod tests {
             ] {
                 doc.set_attr(node, "style", Some(style));
                 doc.commit(320., 480.);
-                assert_eq!(glass_radius(&*glass), radius, "{row}");
+                assert_eq!(glass_radius(&doc.core, &*glass), radius, "{row}");
             }
-            assert_eq!(glass_radius(&*inner), 0., "a box without a glass");
+            assert_eq!(glass_radius(&doc.core, &*inner), 0., "a box without a glass");
         }
     }
 
