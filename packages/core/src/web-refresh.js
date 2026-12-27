@@ -16,6 +16,7 @@ import {
 } from './refresh-pull.js';
 
 const SIDE = 24;
+const REST = ['pointermove', 'pointerup', 'pointercancel'];
 const states = new WeakMap();
 
 const styleOf = (element) => element.ownerDocument.defaultView.getComputedStyle(element);
@@ -75,7 +76,6 @@ function createSpinner(box) {
     width: `${SIDE}px`,
     height: `${SIDE}px`,
     margin: '0 auto',
-    color: '#6b7280',
   });
   let stop = null;
   return {
@@ -135,11 +135,18 @@ export function attachWebRefresh(box, commit) {
     spinner.draw(now);
   }
 
-  /** A pull tells what is under the finger the same as a scroll of the browser: no press, no long press. */
+  /** What is under the finger hears the same as when the browser scrolls: a `pointercancel`, then nothing more of it. */
   function endPress(target) {
     const down = pointer;
     pointer = null;
-    if (down) target.dispatchEvent(new box.ownerDocument.defaultView.PointerEvent('pointercancel', down));
+    if (!down) return;
+    target.dispatchEvent(new box.ownerDocument.defaultView.PointerEvent('pointercancel', down));
+    const swallow = (event) => {
+      if (event.pointerId !== down.pointerId) return;
+      event.stopPropagation();
+      if (event.type !== 'pointermove') for (const type of REST) box.removeEventListener(type, swallow, true);
+    };
+    for (const type of REST) box.addEventListener(type, swallow, true);
   }
 
   const onDown = (event) => {
