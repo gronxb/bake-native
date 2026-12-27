@@ -77,14 +77,17 @@ The native package must supply the capabilities used by this bundle. Adding unre
 | `permissions` | Required [permissions](/docs/reference/config#permissions) | Native package |
 | `runtimeCalls` | Members called on modules without a spec | App host |
 | `modules` | Modules linked by the host ([System modules](/docs/modules/system)) | Package `provides.modules` |
-| `moduleMembers` | From the next release: methods of system modules that the code calls, by module | Package `provides.moduleMembers` |
-| `unclearMembers` | From the next release: `module`, `file` and `line` of calls that do not name their method. `moduleMembers` then lists every method of the module | |
+| `moduleMembers` | From the next release: methods of [built-in APIs](/docs/reference/built-in-apis) that the code calls, by module. Methods of a module copied into `native/<name>` are in `native` | Package `provides.moduleMembers` |
+| `unclearMembers` | From the next release: `module`, `file` and `line` of calls that do not name their method. `moduleMembers` then lists every method that the call could mean | |
 | `globals` | Runtime features such as `lazy-chunks`, `resumable-qrl`, [`worker`](/docs/guides/web-workers#rules) or [`intl-apis`](#intl) | Runtime |
 
 BakeNative omits optional modules that don’t support the build target. If none remain, the manifest omits `optionalNativeModules` entirely.
 
 A used [no-op binding](/docs/modules/system#unsupported) remains required on targets with an implementation.
 For example, calling `Haptics.impact` through its spec requires Haptics on iOS and adds no Haptics requirement on Windows.
+
+`BakeNativePackage.json` of a desktop app names its target in `platform`. From the next release, iOS and Android packages do too.
+A package from 0.13.0 has no `provides.moduleMembers`, so it counts as having the methods of 0.13.0.
 
 ## Languages and snapshots [#locales-and-frames]
 
@@ -107,8 +110,6 @@ From the next release, a bundle of an app with [`intl`](/docs/reference/config-s
 | `library` | File name of the `Intl` library in an Android feature package |
 
 Such a bundle also has `intl-apis` in `requires.globals`. Apps built with 0.13.0 lack it, so they cannot take the bundle as an update.
-
-From the next release, `BakeNativePackage.json` names its target in `platform`. A package from 0.13.0 has no `provides.moduleMembers`, so it counts as having the methods of 0.13.0.
 
 `BakeNativePackage.json` always lists the APIs of the package under `provides.intl`, also when there are none.
 
