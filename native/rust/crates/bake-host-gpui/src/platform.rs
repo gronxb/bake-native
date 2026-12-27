@@ -379,6 +379,28 @@ mod tests {
     }
 
     #[test]
+    fn can_open_url_knows_a_scheme_in_any_case() {
+        for (link, can) in [
+            ("https://example.com", true),
+            ("HTTPS://example.com", true),
+            ("MailTo:hi@example.com", true),
+            ("SHOP://cart/7", false),
+            ("JavaScript:void(0)", false),
+            ("example.com", false),
+        ] {
+            let args = [JsiValue::String(link.to_owned())];
+            let out = invoke_builtin_module(
+                "Linking",
+                "canOpenURL",
+                &args,
+                &mut Default::default(),
+                &mut Clipboard::in_memory(),
+            );
+            assert!(matches!(out, Ok(JsiValue::Bool(answer)) if answer == can), "{link}");
+        }
+    }
+
+    #[test]
     fn share_with_text_or_url_resolves_shared() {
         for args in [content(&[("text", "hi")]), content(&[("url", "https://a.b/")])] {
             let out = call_share(&[args]).expect("shared");

@@ -232,6 +232,14 @@ mod tests {
         }
     }
 
+    /// In the URL Standard a scheme has no case.
+    #[test]
+    fn the_case_of_a_scheme_does_not_matter() {
+        for link in ["HTTPS://example.com", "Http://example.com/A?b=C", "MailTo:hi@example.com", "TEL:+15550100"] {
+            assert_eq!(may_open(link), Ok(()));
+        }
+    }
+
     #[test]
     fn a_link_that_windows_did_not_open_is_an_error() {
         for code in [2, 3, 27, 31] {
