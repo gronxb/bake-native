@@ -19,8 +19,6 @@ fn focused(radius: f32, border: f32, offset: f32) -> BoxEffectSpec {
         background_clip: 0,
         css_background: Rare::new(),
         css_effects,
-        children: Vec::new(),
-        clip_children: false,
         ua_focus_ring: true,
     }
 }

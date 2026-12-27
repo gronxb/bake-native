@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_box_shadows_and_filter_chains() {
+    fn keeps_box_shadows_and_the_blur_of_a_glass() {
         unsafe {
             let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
             doc.set_stylesheet("test", ".box { box-shadow: 0 2px 3px red; filter: blur(5px); backdrop-filter: blur(4px); }");
@@ -387,7 +387,7 @@ mod tests {
             doc.commit(320., 480.);
             let fx = paint_effects(&*node, &PaintContent::Box);
             assert_eq!(fx.box_shadow.len(), 1);
-            assert_eq!(fx.filter, [bake_css::CssFilterOp::Blur(5.0)]);
+            assert!(fx.filter.is_empty(), "a filter that would draw is no declaration");
             assert_eq!(fx.backdrop_filter, [bake_css::CssFilterOp::Blur(4.0)]);
         }
     }

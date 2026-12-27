@@ -2,7 +2,7 @@
 // Validates primitive styles via `validateStyleProperty` (names of `StyleSheet`, values of the shared contract) and non-SVG intrinsic styles via
 // `@bake-native/compiler`'s `inlineStyleIssues` (the single source of truth shared with runtime).
 
-import { inlineStyleIssues, styleCss } from 'bake-native/compiler';
+import { componentStyleMessage, inlineStyleIssues, referencedStyles, styleCss } from 'bake-native/compiler';
 import { alternatives, isReactModule, nameOf, propName, reference } from './source-bindings.ts';
 
 export function literal(node: any): any {
@@ -36,7 +36,7 @@ export interface ReactStyleCheckContext {
   loc: (file: string, source: string, start: number) => { file: string; line: number; column: number };
   report: (node: any, id: string, message: string, subject?: string) => void;
   validateStyleProperty: (name: string, value: any) => void;
-  styles: { file: string; line: number; column: number; css: string }[];
+  styles: { file: string; line: number; column: number; css: string; component?: true }[];
 }
 
 export function checkReactStyle(
@@ -113,6 +113,26 @@ export function checkReactStyle(
           report({ start: err.start || val.start }, err.id, err.message, err.subject);
         }
       }
+    }
+  }
+}
+
+/**
+ * The `style` prop of a component. Its elements get the object as a value the build cannot follow, so
+ * the object is checked where it is written. Any other value of the prop is left to the component.
+ */
+export function checkComponentStyle(ctx: ReactStyleCheckContext, node: any): void {
+  const { scope, file, source, loc, report, styles } = ctx;
+  const reading = { resolve: (expr: any) => alternatives(expr, scope, new Set(), false), sides: scope.sides };
+  for (const val of alternatives(node, scope)) {
+    if (val?.type !== 'ObjectExpression') continue;
+    // The object itself, and each one it spreads by name.
+    for (const part of [val, ...referencedStyles(val, reading.resolve, scope.sides)]) {
+      const css = styleCss(part, reading, true);
+      if (css) styles.push({ ...loc(file, source, part.start), css, component: true });
+    }
+    for (const err of inlineStyleIssues(val, reading)) {
+      report({ start: err.start || val.start }, err.id, componentStyleMessage(err.message), err.subject);
     }
   }
 }
