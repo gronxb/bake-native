@@ -147,7 +147,9 @@ impl World {
         parents.extend(self.nodes.iter().copied().filter(|&n| !Self::inside(node, n)));
         // The last nodes too: deep trees reach the wrappers inside a page.
         let parent = if self.rng.below(2) == 0 { parents[parents.len() - 1] } else { self.rng.pick(&parents) };
-        let siblings: Vec<_> = (*parent).children.iter().copied().filter(|&c| c != node).collect();
+        // An app has no name for the boxes that the page paints itself.
+        let siblings: Vec<_> =
+            (*parent).children.iter().copied().filter(|&c| c != node && (*c).page_box().is_none()).collect();
         let before = if siblings.is_empty() || self.rng.below(2) == 0 { null_mut() } else { self.rng.pick(&siblings) };
         self.doc.insert_node(parent, node, before);
     }

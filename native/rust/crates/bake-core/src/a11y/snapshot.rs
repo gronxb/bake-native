@@ -246,7 +246,7 @@ pub unsafe fn build_a11y_snapshot(
         return None;
     }
     let n = &*node;
-    if n.computed.is_hidden() || n.a11y.hidden || crate::node::is_list_slot_unbound(node) {
+    if n.computed.is_hidden() || n.a11y.hidden || n.page_box().is_some() || crate::node::is_list_slot_unbound(node) {
         return None;
     }
     let f = n.applied.frame.unwrap_or_default();

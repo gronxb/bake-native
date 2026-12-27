@@ -441,3 +441,17 @@ content lets the row shrink to its parent's 90px width and squeezes the label to
 
 Drop this change when upstream sizing preserves the 100px row and 60px label without it.
 Verify both the WPT layout suite and the Chromium layout differential before removal.
+
+## 21. The item lists of blocks are used again
+
+A `TaffyTree` keeps the emptied `Vec<BlockItem>`s of the blocks it has laid out (`BlockItemLists` in
+[`src/compute/block.rs`](src/compute/block.rs)). `generate_item_list` fills one of them, and `compute_inner`
+gives it back on every way out. `LayoutBlockContainer::block_item_lists` hands them out; a tree without them
+allocates as before. A tree keeps at most 16 lists with room for 16 items each. Neither function is inlined:
+`compute_inner` is recursive, so what it holds counts for each nested block.
+
+**Why.** The page of an app is a chain of blocks: the window, `html` and `body`. Each took one heap
+allocation in every layout, so three in every commit that runs one. An item inside the recursive function
+(`SmallVec<[BlockItem; 1]>`) takes 576 bytes more stack for each nested block.
+
+**Verification.** `bake-core` `tests/page_root_allocations.rs`.
