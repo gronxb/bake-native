@@ -1,29 +1,29 @@
 // Run only, never for `main`. Reads the TEXTBENCH lines of `TextViewsBenchTests` and judges them.
 // The rule was written before any number existed. A change to it gets a new SHA-256 and a reason.
 //
-// ROW 1, FAMILY: one build, the arms in turns. "Ratio" is the median ratio to the first arm, "app-font", round by round.
-// 1. Noise first: the ratio of the repeated first arm is between 0.99 and 1.01. Outside of that the row has no result,
-//    whatever its other arms say. It runs again with 120 rounds, and then with 240. After that a device decides.
-// 2. The ratio of "own-family" decides.
-// 3. Up to 1.02 is within the limit of 3 %, and from 1.04 on it is above. Between them a device decides.
-// 4. Memory has a clear step when "own-family" differs from "app-font" by more than five times what "app-font-again"
-//    does, and by more than 5 %.
-// 5. All raw times are kept, no round is left out, and a row that has a result does not run again for a better one.
-// A text without a family is a count of views and has no time.
+// ALL ROWS
+// - The value of a pair is (second / first - 1) in percent, from times of one arm. The result is the median of all
+//   pairs with its 95 % range: the two sorted values that hold the median with at least 95 % (binomial, no assumption
+//   about the shape of the times). The half width is half the length of that range.
+// - No time and no pair is left out. A missing or cut off launch, or one that says "SETUP", stops the reading: the whole
+//   set runs again under a new name, and the old set is kept and named in the report.
 //
-// ROW 2 has two pages, FIXED and LOW, and compares two builds.
-// The value of a pair is (second / first - 1) in percent, from times of one arm. The result is the median of all pairs
-// with its 95 % range: the two sorted values that hold the median with at least 95 % (binomial, no assumption about the
-// shape of the times). The half width is half the length of that range. No time and no pair is left out. A missing or
-// cut off launch, or one that says "SETUP", stops the reading: the whole set runs again under a new name, and the old
-// set is kept and named in the report.
-// A pair is one launch of the base and one of the change, straight after each other, and the order changes from pair to
-// pair. The time of a launch is the median of its 20 rounds.
+// FAMILY: one build, the arms in turns, a pair is one round.
+// 1. Control: "app-font-again" against "app-font". Its half width is at most 1.5 points and its median is
+//    between -1 % and +1 %. If not, the row has no result and runs again with 120 rounds, then with 240. After that the answer is "cannot answer".
+// 2. "own-family" against "app-font": the whole range above +3 % means that the repair goes before the gate. Else it
+//    stays after the gate, and a range that crosses +3 % is reported as crossing.
+// 3. Memory has a clear step, and the repair goes before the gate too, when the median of "own-family" differs from
+//    "app-font" by more than 5 % and by more than five times what "app-font-again" does.
+// 4. A text without a family is a count of views and has no time.
+//
+// FIXED and LOW: two builds, base and change. A pair is one launch of each, straight after each other, and the order
+// changes from pair to pair. The time of a launch is the median of its 20 rounds.
 // 1. Base against base comes first, with 20 pairs. The needed number of pairs is 20 * (half width / 1.5)^2 * 1.2,
-//    rounded up to an even number and never below 20, the largest of both pages and both arms. It is fixed before the
+//    rounded up to an even number and never below 20, the largest of both rows and both arms. It is fixed before the
 //    change build runs. Above 100 the answer is "cannot answer".
 // 2. If more than 20 are needed, base against base runs again as a new set with that number.
-// 3. The last base against base has a half width of at most 1.5 points and a median between -1 % and +1 %, in both pages
+// 3. The last base against base has a half width of at most 1.5 points and a median between -1 % and +1 %, in both rows
 //    and both arms. If not, the answer is "cannot answer" and the change build does not run.
 // 4. Base against change runs with exactly that number of pairs. "visible" decides: its whole range at or below +3 % is
 //    a pass, its whole range above is a fail, a range that crosses +3 % is "cannot answer". A half width above 1.5
@@ -106,18 +106,16 @@ const show = (r) => `median ${r.median.toFixed(2)} %, 95 % range ${r.low.toFixed
 export function family(text) {
   const rounds = Number(/^TEXTBENCH FAMILY rounds (\d+)$/m.exec(text)?.[1])
   const times = read(text, rounds)
-  const first = times('FAMILY', 'app-font')
-  const ratio = (arm) => median(times('FAMILY', arm).map((time, index) => time / first[index]))
+  const compare = (arm, kind) => percent(times('FAMILY', 'app-font', kind), times('FAMILY', arm, kind))
+  const control = range(compare('app-font-again'))
+  const own = range(compare('own-family'))
   const memory = (arm) => (median(times('FAMILY', arm, 'KB')) / median(times('FAMILY', 'app-font', 'KB')) - 1) * 100
-  const [own, again] = [ratio('own-family'), ratio('app-font-again')]
   const [step, noise] = [memory('own-family'), memory('app-font-again')]
   const clear = Math.abs(step) > 5 && Math.abs(step) > 5 * Math.abs(noise)
-  const quiet = again >= 0.99 && again <= 1.01
-  const next = rounds < 120 ? 'again with 120 rounds' : rounds < 240 ? 'again with 240 rounds' : 'a device decides'
-  const time = !quiet ? `no result, ${next}` : own <= 1.02 ? 'within the limit' : own >= 1.04 ? 'above the limit' : 'a device decides'
+  const time = !steady(control) ? 'no result' : own.low > LIMIT ? 'before the gate' : own.high > LIMIT ? 'after the gate, crossing' : 'after the gate'
   return [
-    `FAMILY ${rounds} rounds`, `app-font-again: ratio ${again.toFixed(4)}`, `own-family: ratio ${own.toFixed(4)}`, `time: ${time}`,
-    `memory: own-family ${step.toFixed(1)} %, app-font-again ${noise.toFixed(1)} %: ${clear ? 'clear step' : 'no clear step'}`,
+    `FAMILY ${rounds} rounds`, `control: ${show(control)}`, `own-family: ${show(own)}`, `time: ${time}`,
+    `memory: own-family ${step.toFixed(1)} %, control ${noise.toFixed(1)} %: ${clear ? 'clear step, before the gate' : 'no clear step'}`,
   ]
 }
 
