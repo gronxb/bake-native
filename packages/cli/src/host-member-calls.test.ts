@@ -32,11 +32,20 @@ test('a call that hides its member needs all, and one that hides its module need
   expect(open.unclearMembers).toHaveLength(Object.keys(hostMembers('ios')).length);
 });
 
-test('`hasNative` on the member counts where the host names its members', () => {
-  const guarded = { member: 'openURL', guarded: true };
+test('`hasNative` on a member that a host has needs nothing', () => {
+  for (const target of ['ios', 'android', 'mac', 'windows'])
+    expect(find(target, { member: 'openURL', guarded: true }), target).toEqual(NOTHING);
+});
+
+// An app from 0.13.0 on a phone does not name its members, so `hasNative` is true there for a name nobody knows.
+test('`hasNative` on a name that no host ever had is no guard on a phone', () => {
+  const guarded = { member: 'opneURL', guarded: true };
+  for (const [target, os] of [
+    ['ios', 'iOS'],
+    ['android', 'Android'],
+  ] as const)
+    expect(find(target, guarded).warnings).toEqual([expect.stringContaining(`\`Linking.opneURL\` throws on ${os}`)]);
   for (const target of ['mac', 'windows']) expect(find(target, guarded)).toEqual(NOTHING);
-  for (const target of ['ios', 'android'])
-    expect(find(target, guarded).moduleMembers).toEqual({ Linking: ['openURL'] });
 });
 
 test('a question, an unused lookup and a module of the app need nothing', () => {

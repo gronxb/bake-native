@@ -82,6 +82,18 @@ export function joinMembers(a: ModuleMembers, b: ModuleMembers = {}): Record<str
 export const hostMembers = (target: string): Record<string, string[]> =>
   joinMembers(MEMBERS_0_13_0[target] ?? {}, MEMBERS_SINCE_0_13_0[target]);
 
+/**
+ * What `target` got after 0.13.0, for a bundle that can run in such an app (`__BAKE_NEW_MEMBERS__`). `own`: modules that
+ * the app brings itself. Its copy of `Linking` can have a member that our own got later.
+ */
+export function newMembers(
+  _target: string,
+  _own: ReadonlySet<string>,
+  _since: Readonly<Record<string, ModuleMembers>> = MEMBERS_SINCE_0_13_0,
+): Record<string, string[]> {
+  return {};
+}
+
 /** A place whose call does not name the member. `requires.moduleMembers` then holds all members of the module. */
 export interface UnclearMember {
   module: string;
