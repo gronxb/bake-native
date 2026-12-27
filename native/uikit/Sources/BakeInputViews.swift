@@ -204,8 +204,8 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   override func editingRect(forBounds bounds: CGRect) -> CGRect { bounds.inset(by: contentInsets) }
   override func placeholderRect(forBounds bounds: CGRect) -> CGRect { bounds.inset(by: contentInsets) }
 
-  /// UIKit draws a placeholder that is too wide smaller (seen in an app on iOS 26.4) or ends it with "…" (in the
-  /// tests). CSS keeps its size and cuts it: the label that draws here ends at the content box.
+  /// UIKit ends a placeholder that is too wide with "…", or draws it smaller when the system has an accessibility text
+  /// size. CSS keeps its size and cuts it: the label that draws here ends at the content box.
   override func drawPlaceholder(in rect: CGRect) {
     guard let text = attributedPlaceholder,
           let origin = BakeTextLayoutLogic.tooWidePlaceholderOrigin(

@@ -8,8 +8,8 @@ import XCTest
 /// `font-size: 31.0588px` a text 251.9px wide in a box 234.9px wide is drawn at 31.0588px. The part that a narrow field
 /// shows is therefore the start of what a wide field shows, pixel by pixel.
 ///
-/// In these fields UIKit itself keeps the size too, but ends the text with "…": seen in pictures of iOS 26.4.1, and the
-/// ink is in the same columns on iOS 27.2. An app on iOS 26.4 drew all of the text smaller; no test here shows that.
+/// UIKit itself ends the text with "…" (seen in pictures of iOS 26.4.1 and 27.2). With an accessibility text size it
+/// draws all of the text smaller instead (seen on iOS 26.4.1, `AccessibilityL`).
 /// The label in which UIKit draws had, on iOS 27.2, `adjustsFontSizeToFitWidth` false and a `minimumScaleFactor` of 1.0
 /// at 14 points, 0.875 at 16 and 0.4507579 at 31.0588, in boxes 174 and 374 points wide. No other size was measured.
 @MainActor
@@ -26,6 +26,8 @@ final class PlaceholderFitTests: XCTestCase {
     var rtl = false
     /// `text-align`: 0 start, 1 center, 2 right.
     var align: UInt8 = 0
+    /// The text size setting of the system, one of the accessibility sizes. The font size stays as it is.
+    var accessibilitySize = false
   }
 
   private struct Picture: Equatable, CustomStringConvertible {
@@ -60,8 +62,12 @@ final class PlaceholderFitTests: XCTestCase {
   }
 
   /// The pixels of a field in a window, over white.
-  private func picture(_ field: UIView) throws -> Picture {
+  private func picture(_ field: UIView, accessibilitySize: Bool = false) throws -> Picture {
     let window = UIWindow(frame: field.bounds)
+    if accessibilitySize {
+      guard #available(iOS 17.0, *) else { throw XCTSkip("the text size of one window needs iOS 17") }
+      window.traitOverrides.preferredContentSizeCategory = .accessibilityLarge
+    }
     window.backgroundColor = .white
     window.addSubview(field)
     window.isHidden = false
@@ -98,10 +104,10 @@ final class PlaceholderFitTests: XCTestCase {
   /// from its start.
   private func assertCut(_ look: Look, part: CGFloat, line: UInt = #line) throws {
     let box = (textWidth(look) * part).rounded(.down)
-    let narrow = try picture(field(look, width: box + 2 * Self.inset))
+    let narrow = try picture(field(look, width: box + 2 * Self.inset), accessibilitySize: look.accessibilitySize)
     var start = look
     start.align = 0
-    let whole = try picture(field(start, width: Self.wide))
+    let whole = try picture(field(start, width: Self.wide), accessibilitySize: look.accessibilitySize)
     let inset = Int(Self.inset) * Self.scale, shown = Int(box) * Self.scale
     let first = look.rtl ? whole.columns.count - inset - shown : inset
     let what = "\(look.text) at \(look.size), align \(look.align), in \(part) of its width, \(narrow) and \(whole)"
@@ -127,6 +133,13 @@ final class PlaceholderFitTests: XCTestCase {
       try assertCut(Look(align: align), part: 0.93)
       try assertCut(Look(text: Self.hebrew, rtl: true, align: align), part: 0.93)
     }
+  }
+
+  /// With such a setting UIKit makes the text smaller to fit all of it.
+  func testAnAccessibilityTextSizeDoesNotMakeThePlaceholderSmaller() throws {
+    for part in [0.93, 0.5] { try assertCut(Look(accessibilitySize: true), part: part) }
+    try assertCut(Look(text: Self.hebrew, rtl: true, accessibilitySize: true), part: 0.93)
+    try assertCut(Look(accessibilitySize: true), part: 1.1)
   }
 
   /// The control: a text that fits is the same in both fields.
