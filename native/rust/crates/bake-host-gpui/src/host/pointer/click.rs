@@ -7,7 +7,7 @@ impl ClickRoute {
     pub(super) fn backdrop(&self) -> Option<u64> {
         match self {
             Self::Node { .. } => None,
-            Self::DismissSheet(sheet) => Some(unsafe { u64::from((**sheet).layout_id) }),
+            Self::DismissSheet(sheet) => Some(*sheet as usize as u64),
         }
     }
 }
