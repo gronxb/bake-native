@@ -116,6 +116,34 @@ final class SwiftUIRefusedValueTests: XCTestCase {
     XCTAssertEqual(try shown(host, "textfield", "text"), .string("app"))
   }
 
+  func testAValueThatTheAppDoesNotGiveBelongsToTheControl() throws {
+    func tree(_ toggle: String, _ picker: String, note: String, answered: Int?) -> String {
+      """
+      {"id": 1, "kind": "host", "props": {}, "text": "", "children": [
+        {"id": 2, "kind": "toggle", "props": {\(toggle)}, "text": "", "children": []},
+        {"id": 3, "kind": "picker", "props": {\(picker)}, "text": "", "children": []},
+        {"id": 5, "kind": "text", "props": {}, "text": "\(note)", "children": []}
+      ]\(answered.map { ", \"answered\": \($0)" } ?? "")}
+      """
+    }
+    let host = open()
+    host.applyPayload(tree("", "", note: "", answered: nil))
+    try change(host, "toggle", "isOn", .bool(true))
+    try change(host, "picker", "selection", .string("date"))
+    for answered in [nil, 2] {
+      host.applyPayload(tree("", "", note: "later \(answered ?? 0)", answered: answered))
+      XCTAssertEqual(try shown(host, "toggle", "isOn"), .bool(true), "another prop changed")
+      XCTAssertEqual(try shown(host, "picker", "selection"), .string("date"), "another prop changed")
+    }
+    host.applyPayload(tree(#""isOn": false"#, #""selection": null"#, note: "", answered: 2))
+    XCTAssertEqual(try shown(host, "toggle", "isOn"), .bool(false), "the app gives a value now")
+    XCTAssertEqual(try shown(host, "picker", "selection"), .null, "no choice is a value of the app too")
+    host.applyPayload(tree("", "", note: "", answered: 2))
+    try change(host, "toggle", "isOn", .bool(true))
+    host.applyPayload(#"{"id": 1, "kind": "host", "props": {}, "text": "", "children": [], "answered": 3}"#)
+    XCTAssertEqual(host.model.pending.count, 0, "a control that is gone leaves nothing")
+  }
+
   func testTheSwitchOnTheScreenGoesBack() throws {
     let host = open()
     func find(_ view: UIView) -> UISwitch? { (view as? UISwitch) ?? view.subviews.lazy.compactMap(find).first }
