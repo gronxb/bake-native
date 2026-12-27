@@ -8,7 +8,7 @@ final class BakeListSlotNeedTests: XCTestCase {
   private func ask(
     _ need: inout BakeListSlotNeed, _ rows: [Int], run: Set<Int> = [], closed: [Int] = [], short: Int = 0
   ) -> [[Int]] {
-    let laidOut = rows.flatMap { [UInt32($0), run.contains($0) ? 2 : 0] }
+    let laidOut = rows.flatMap { row -> [UInt32] in [UInt32(row), run.contains(row) ? 2 : 0] }
     return need.ask(laidOut, closed: closed, short: short, slots: 3).map { [$0.slot, $0.row] }
   }
 
