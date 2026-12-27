@@ -13,6 +13,7 @@ final class NamedFontsOnlyTests: XCTestCase {
   private static let latin = repository.appendingPathComponent("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf")
   private static let hebrew = repository.appendingPathComponent("tests/e2e/parity5/fonts/BakeParityHebrew-Regular.ttf")
   private static let hebrewFamily = "Bake Parity Hebrew"
+  private static let icon = "\u{E001}"
   private static let word = "\u{05D0}\u{05D7}\u{05D3}"
   /// A font of the system without a Hebrew letter.
   private static let systemFamily = "Menlo"
@@ -26,7 +27,23 @@ final class NamedFontsOnlyTests: XCTestCase {
     let folder = bundle.appendingPathComponent("fonts")
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     try FileManager.default.copyItem(at: Self.hebrew, to: folder.appendingPathComponent("hebrew.ttf"))
+    try Self.iconFont().write(to: bundle.appendingPathComponent("icons.ttf"))
     BakeResourceLoader.registerBundleFonts(in: bundle)
+  }
+
+  /// A copy of the Latin font whose only character is U+E001, drawn with the glyph 5 of the file.
+  private static func iconFont() throws -> Data {
+    var bytes = [UInt8](try Data(contentsOf: latin))
+    func number(_ at: Int) -> Int { bytes[at..<(at + 4)].reduce(0) { $0 << 8 | Int($1) } }
+    let tables = Int(bytes[4]) << 8 | Int(bytes[5])
+    let cmap = try XCTUnwrap((0..<tables).map { 12 + 16 * $0 }.first { bytes[$0..<($0 + 4)].elementsEqual("cmap".utf8) })
+    let table = number(cmap + 8)
+    // One subtable of format 12 with one group.
+    let short = [0, 1, 3, 10, 0, 12, 12, 0].flatMap { [UInt8($0 >> 8), UInt8($0 & 255)] }
+    let long = [28, 0, 1, 0xE001, 0xE001, 5].flatMap { value in [24, 16, 8, 0].map { UInt8(value >> $0 & 255) } }
+    bytes.replaceSubrange(table..<(table + 40), with: short + long)
+    bytes.replaceSubrange((cmap + 12)..<(cmap + 16), with: [0, 0, 0, 40])
+    return Data(bytes)
   }
 
   override func tearDown() async throws {
@@ -39,6 +56,10 @@ final class NamedFontsOnlyTests: XCTestCase {
       BakeFontFaceRule(
         family: "Latin", familyLower: "latin", weightMin: 400, weightMax: 400, italic: false, unicodeRanges: [],
         fileURL: Self.latin, isVariable: false, order: 0
+      ),
+      BakeFontFaceRule(
+        family: "Icons", familyLower: "icons", weightMin: 400, weightMax: 400, italic: false, unicodeRanges: [],
+        fileURL: bundle.appendingPathComponent("icons.ttf"), isVariable: false, order: 1
       ),
     ])
   }
@@ -105,6 +126,56 @@ final class NamedFontsOnlyTests: XCTestCase {
       XCTAssertEqual(drawn(Self.word, families, default: Self.hebrewFamily), [Self.hebrewFamily], families)
     }
     XCTAssertFalse(drawn("AV", "Latin", default: Self.hebrewFamily).contains(Self.hebrewFamily))
+  }
+
+  /// `system-ui` is a font like the others: an app font behind it draws what it lacks. The usual lists stay as they are.
+  func testAFontNamedAfterTheSystemsFontIsUsed() {
+    XCTAssertNotEqual(drawn(Self.icon, "Icons", default: nil), drawn(Self.icon, "system-ui", default: nil), "SETUP: one look")
+    for first in ["system-ui", "sans-serif", "-apple-system", "\(Self.systemFamily), system-ui"] {
+      for defaultFamily in [nil, Self.systemFamily] {
+        XCTAssertEqual(
+          drawn(Self.icon, "\(first), Icons", default: defaultFamily), drawn(Self.icon, "Icons", default: nil),
+          "\(first), \(defaultFamily ?? "none")"
+        )
+        XCTAssertEqual(drawn("AV", "\(first), Icons", default: defaultFamily), drawn("AV", first, default: defaultFamily), first)
+      }
+    }
+    XCTAssertFalse(fonts().hasCustomMatch(familiesCSV: "system-ui, Icons", defaultFamily: nil, text: "AV"), "ASCII asks nothing")
+    for list in ["-apple-system, \"Segoe UI\", \"Helvetica Neue\"", "system-ui, sans-serif", "system-ui, monospace"] {
+      XCTAssertFalse(fonts().hasCustomMatch(familiesCSV: list, defaultFamily: nil, text: "\u{AD6D}"), list)
+    }
+  }
+
+  /// A font that the app registered counts after the system's font, too.
+  func testARegisteredFontNamedAfterTheSystemsFontIsUsed() {
+    XCTAssertTrue(
+      fonts().hasCustomMatch(familiesCSV: "system-ui, \(Self.hebrewFamily)", defaultFamily: nil, text: Self.word)
+    )
+  }
+
+  /// Behind a bold font of the app the system's Korean is bold too, and it is the one of a text in the system font.
+  func testTheSystemsFontHasTheWeightOfTheText() throws {
+    BakeFontRegistry.setDefaultFamily(nil)
+    let bold = BakeBundleFonts(rules: [
+      BakeFontFaceRule(
+        family: "Bold", familyLower: "bold", weightMin: 700, weightMax: 700, italic: false, unicodeRanges: [],
+        fileURL: Self.latin, isVariable: false, order: 0
+      ),
+    ])
+    func drawn(_ line: NSAttributedString) throws -> String {
+      let runs = CTLineGetGlyphRuns(CTLineCreateWithAttributedString(line)) as! [CTRun]
+      let attributes = CTRunGetAttributes(try XCTUnwrap(runs.first)) as NSDictionary
+      return CTFontCopyPostScriptName(attributes[kCTFontAttributeName as String] as! CTFont) as String
+    }
+    func system(_ weight: UInt16) throws -> String {
+      try drawn(NSAttributedString(string: "\u{AD6D}", attributes: [.font: bakeFont(size: 16, weight: weight)]))
+    }
+    XCTAssertNotEqual(try system(400), try system(700), "SETUP: the system has one weight")
+    let built = try XCTUnwrap(bold.buildAttributedString(
+      text: "\u{AD6D}", familiesCSV: "Bold", size: 16, weight: 700, italic: false, synthesis: bakeFontSynthesisAll,
+      fallbackFont: bakeFont(size: 16, weight: 700) as CTFont
+    ))
+    XCTAssertEqual(try drawn(built.attributed), try system(700))
   }
 
   /// Joiners and variation signs stay with the character before them.

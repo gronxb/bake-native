@@ -23,6 +23,7 @@ import org.robolectric.annotation.GraphicsMode
 
 private const val HEBREW = "\u05d0\u05d7\u05d3"
 private const val ARABIC = "\u0628"
+private const val KOREAN = "\uad6d"
 private const val ICON = "\ue001"
 private const val SIZE = 40f
 
@@ -64,11 +65,11 @@ class NamedFontsOnlyTest {
         "$kind ${number.incrementAndGet()}".also { BakeTypefaceCache.registerFont(it, file) }
 
     /** The bundle declares one family, "Brand". */
-    private fun declareBrand(file: File = sans, weight: Int = 400) = BakeFontRegistry.replaceManifestFontFaces(
+    private fun declareBrand(file: File = sans, weight: Int = 400, italic: Boolean = false, variable: Boolean = false) = BakeFontRegistry.replaceManifestFontFaces(
         listOf(
             BakeFontFaceRule(
-                family = "Brand", familyLower = "brand", weightMin = weight, weightMax = weight, italic = false,
-                unicodeRanges = emptyList(), file = file, assetPath = null, assets = null, isVariable = false,
+                family = "Brand", familyLower = "brand", weightMin = weight, weightMax = weight, italic = italic,
+                unicodeRanges = emptyList(), file = file, assetPath = null, assets = null, isVariable = variable,
             ),
         ),
     )
@@ -93,11 +94,11 @@ class NamedFontsOnlyTest {
 
     /** [text], which is in one font, as a text with this list draws it. */
     private fun drawn(
-        families: List<String>, text: String, weight: Int = 400, synthesis: Int = FONT_SYNTHESIS_ALL,
+        families: List<String>, text: String, weight: Int = 400, synthesis: Int = FONT_SYNTHESIS_ALL, italic: Boolean = false,
     ): List<Int> {
-        val font = BakeFontRegistry.resolve(families, weight, false, synthesis, text)
+        val font = BakeFontRegistry.resolve(families, weight, italic, synthesis, text)
         assertTrue("SETUP: one font", (font?.runs?.size ?: 1) == 1)
-        return inTypeface(font?.runs?.single()?.typeface ?: font?.primaryTypeface ?: BakeTypefaceCache.get(weight, false, synthesis), text)
+        return inTypeface(font?.runs?.single()?.typeface ?: font?.primaryTypeface ?: BakeTypefaceCache.get(weight, italic, synthesis), text)
     }
 
     private fun measured(families: List<String>, text: String): Float =
@@ -223,6 +224,65 @@ class NamedFontsOnlyTest {
         assertTrue("allowed", ink(drawn(listOf("Brand"), HEBREW, 700, FONT_SYNTHESIS_ALL)) > ink(file) * 1.05)
         assertEquals("the first font stays as it is", inFile(repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf"), "HI"),
             drawn(listOf("Brand"), "HI", 700, FONT_SYNTHESIS_ALL))
+    }
+
+    /** A bold Latin file needs no synthetic bold, but the Korean behind it is the bold one of the system, as in a browser. */
+    @Config(sdk = [29, 34])
+    @Test
+    fun theSystemsFontHasTheStyleOfTheText() {
+        fun system(weight: Int, italic: Boolean) = inTypeface(Typeface.create(Typeface.DEFAULT, weight, italic), KOREAN)
+        val plain = system(400, false)
+        for ((weight, italic) in listOf(700 to false, 400 to true)) {
+            assertNotEquals("SETUP: the system has one look, $weight $italic", plain, system(weight, italic))
+        }
+        val bold = repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf")
+        val variable = repositoryFile("packages/core/fonts/Geist-Variable.ttf")
+        val wrong = ArrayList<String>()
+        fun check(name: String, weight: Int, italic: Boolean) {
+            if (drawn(listOf("Brand"), KOREAN, weight, italic = italic) != system(weight, italic)) wrong.add("$name $weight $italic")
+        }
+        for (weight in listOf(300, 400, 500, 600, 700, 900)) {
+            for (italic in listOf(false, true)) {
+                declareBrand(if (weight < 600) sans else bold, weight, italic)
+                check("own file", weight, italic)
+                declareBrand(variable, weight, italic, variable = true)
+                check("variable file", weight, italic)
+                declareBrand()
+                check("only a regular file", weight, italic)
+            }
+        }
+        assertEquals(emptyList<String>(), wrong)
+    }
+
+    /** What the first font draws does not change with the style that the system's font gets. */
+    @Test
+    fun theFirstFontStaysAsItsFileIs() {
+        val bold = repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf")
+        for (italic in listOf(false, true)) {
+            for ((file, weight) in listOf(sans to 400, sans to 500, bold to 600, bold to 700, bold to 900)) {
+                declareBrand(file, weight, italic)
+                assertEquals("$weight $italic", inFile(file, "HI"), drawn(listOf("Brand"), "HI", weight, italic = italic))
+            }
+        }
+    }
+
+    /** `system-ui` is a font like the others: what it has it draws, and an app font behind it draws only the rest. */
+    @Test
+    fun theSystemsFontInFrontDrawsWhatItHas() {
+        val named = register("Hebrew", hebrew)
+        declareBrand()
+        for (default in listOf(null, named)) {
+            BakeTypefaceCache.setDefaultFamily(default)
+            for (first in listOf("system-ui", "sans-serif")) {
+                assertEquals("$first $default", inTypeface(Typeface.DEFAULT, "HI"), drawn(listOf(first, "Brand"), "HI"))
+            }
+        }
+        BakeTypefaceCache.setDefaultFamily(null)
+        val icons = register("Icons", iconFont(repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf"), folder.newFile("icons.ttf")))
+        for (first in listOf("system-ui", "sans-serif")) {
+            assertEquals("$first, an icon", measured(listOf(icons), ICON), measured(listOf(first, icons), ICON), 0.01f)
+        }
+        assertNull("only the system's font: nothing is looked at", BakeFontRegistry.resolve(listOf("system-ui", "sans-serif"), 400, false, FONT_SYNTHESIS_ALL, "HI $KOREAN"))
     }
 
     /** A field is drawn with spans, so it needs no font behind another one. */
