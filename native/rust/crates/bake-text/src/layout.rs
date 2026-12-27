@@ -674,10 +674,14 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
         WordBreak::Normal => {}
         WordBreak::BreakAll => {
             for i in 1..text.len() {
+                // First: inside a letter with many marks each look back would read them all again.
+                if !cluster_boundary(text, advances, i) {
+                    continue;
+                }
                 let (prev, cur) = (base_before(text, i), char_at(text, i));
                 // A hyphen may also start the next line after a letter (Chromium's break-all).
                 let hyphen = cur == 0x2D && letter(prev);
-                if cluster_boundary(text, advances, i) && (letter(cur) && breaks_before_letter(prev) || hyphen) {
+                if letter(cur) && breaks_before_letter(prev) || hyphen {
                     breaks.push(i);
                 }
             }
