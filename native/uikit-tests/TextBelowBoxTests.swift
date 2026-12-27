@@ -18,6 +18,35 @@ final class TextBelowBoxTests: XCTestCase {
     check: (BakeText) throws -> Void,
     then: ((BakeText) throws -> Void)? = nil
   ) throws {
+    try withBox(css: css, font: font) { root, _, node in
+      for value in [first, text].compactMap({ $0 }) {
+        bake_native_node_set_text(node, value, value.utf8.count)
+        commit(root)
+      }
+      let label = try self.label(of: node)
+      XCTAssertEqual(label.rawText, text)
+      try check(label)
+      guard let then else { return }
+      bake_native_node_set_attr(node, "class", 5, "box then", 8)
+      commit(root)
+      try then(label)
+    }
+  }
+
+  private func commit(_ root: BakeNativeRootView) {
+    root.commitForTesting(width: 240, height: 220)
+    root.layoutIfNeeded()
+  }
+
+  private func label(of node: OpaquePointer) throws -> BakeText {
+    try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
+  }
+
+  /// The empty box itself, for `body` to fill.
+  private func withBox(
+    css: String, font: String = "font-family: system-ui;",
+    body: (_ root: BakeNativeRootView, _ doc: OpaquePointer, _ node: OpaquePointer) throws -> Void
+  ) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
     window.rootViewController = owner
@@ -41,22 +70,10 @@ final class TextBelowBoxTests: XCTestCase {
         font-size: 15px; line-height: \(line)px; \(font) \(css)
       }
       .then { height: 20px }
+      .part { color: red }
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
-    for value in [first, text].compactMap({ $0 }) {
-      bake_native_node_set_text(node, value, value.utf8.count)
-      root.commitForTesting(width: 240, height: 220)
-      root.layoutIfNeeded()
-    }
-    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
-    XCTAssertEqual(label.rawText, text)
-    try check(label)
-    if let then {
-      bake_native_node_set_attr(node, "class", 5, "box then", 8)
-      root.commitForTesting(width: 240, height: 220)
-      root.layoutIfNeeded()
-      try then(label)
-    }
+    try body(root, doc, node)
     let word = try XCTUnwrap(root.wordWidthsForTesting(like: "box", width: 240, height: 220))
     XCTAssertEqual(word.core, word.label, accuracy: word.pixel, "SETUP: the core and the label have one font, \(font) \(css)")
   }
@@ -172,6 +189,56 @@ final class TextBelowBoxTests: XCTestCase {
     } then: { label in
       XCTAssertEqual(label.bounds.height, 20)
       XCTAssertEqual(try self.ink(label), whole)
+    }
+  }
+
+  /// The core says "no" for a text of several runs. The same label must not keep the "yes" of the text before.
+  func testAParagraphForgetsTheLinesOfTheTextBefore() throws {
+    func fill(_ doc: OpaquePointer, _ node: OpaquePointer) throws -> [OpaquePointer] {
+      try [("Terms ", "plain"), ("apply", "part")].map { text, name in
+        let child = try XCTUnwrap(bake_native_node_create(doc, 1))
+        bake_native_node_set_attr(child, "class", 5, name, name.utf8.count)
+        bake_native_node_set_text(child, text, text.utf8.count)
+        bake_native_node_insert(node, child, nil)
+        return child
+      }
+    }
+    let whole = try wholeInk()
+    var fresh: (ink: [Int], room: CGRect?) = ([], nil)
+    try withBox(css: "") { root, doc, node in
+      bake_native_node_set_attr(node, "class", 5, "box then", 8)
+      _ = try fill(doc, node)
+      commit(root)
+      let label = try self.label(of: node)
+      XCTAssertEqual(label.rawText, "Terms apply", "SETUP: one label for both runs")
+      fresh = (try ink(label), label.overflowTextView?.frame)
+      XCTAssertEqual(fresh.ink.map { $0 > 0 }, [true] + Array(repeating: false, count: 11), "SETUP")
+    }
+    try withBox(css: "") { root, doc, node in
+      bake_native_node_set_attr(node, "class", 5, "box then", 8)
+      bake_native_node_set_text(node, terms, terms.utf8.count)
+      commit(root)
+      let label = try self.label(of: node)
+      XCTAssertTrue(label.runsOutBelow)
+      XCTAssertEqual(try ink(label), whole)
+
+      bake_native_node_set_text(node, "", 0)
+      let children = try fill(doc, node)
+      commit(root)
+      XCTAssertIdentical(try self.label(of: node), label, "SETUP: the same label")
+      XCTAssertEqual(label.rawText, "Terms apply", "SETUP")
+      XCTAssertFalse(label.runsOutBelow)
+      XCTAssertEqual(try ink(label), fresh.ink)
+      XCTAssertEqual(label.overflowTextView?.frame, fresh.room)
+
+      for child in children { bake_native_node_remove(node, child) }
+      bake_native_node_set_attr(node, "class", 5, "box", 3)
+      bake_native_node_set_text(node, terms, terms.utf8.count)
+      commit(root)
+      XCTAssertIdentical(try self.label(of: node), label, "SETUP: the same label")
+      XCTAssertFalse(label.runsOutBelow)
+      XCTAssertNil(label.overflowTextView)
+      XCTAssertEqual(try ink(label), whole)
     }
   }
 
