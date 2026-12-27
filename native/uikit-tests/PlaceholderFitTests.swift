@@ -1,0 +1,123 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import CBakeNativeRust
+import UIKit
+import XCTest
+
+/// A placeholder that is wider than its field keeps its font size and is cut at the content box, as in Chromium 159: at
+/// `font-size: 31.0588px` a text 251.9px wide in a box 234.9px wide is drawn at 31.0588px. The part that a narrow field
+/// shows is therefore the start of what a wide field shows, pixel by pixel.
+@MainActor
+final class PlaceholderFitTests: XCTestCase {
+  private static let height: CGFloat = 60, inset: CGFloat = 13, wide: CGFloat = 400, scale = 2
+  private static let latin = "name@acme.dev", hebrew = "שלום עולם שלום"
+
+  private struct Look: Equatable {
+    var text = PlaceholderFitTests.latin
+    var size: Float = 31.0588
+    var argb: UInt32 = 0xFF00_0000
+    var rtl = false
+  }
+
+  private struct Picture: Equatable {
+    /// One array of pixels for each column.
+    var columns: [[UInt32]]
+
+    var ink: [Int] { columns.indices.filter { columns[$0].contains { $0 != 0xFFFF_FFFF } } }
+  }
+
+  private func show(_ look: Look, on field: BakeTextInput) {
+    var meta = bake_text_meta()
+    meta.argb = 0xFF00_00FF
+    meta.font_size = look.size
+    meta.weight = 400
+    meta.max_lines = 1
+    meta.direction = look.rtl ? 1 : 0
+    meta.inset_left = Float(Self.inset)
+    meta.inset_right = Float(Self.inset)
+    field.applyTextStyle(meta)
+    field.applyPlaceholderColor(look.argb)
+    field.applyControl(value: "", disabled: false, placeholderText: look.text)
+  }
+
+  private func field(_ look: Look, width: CGFloat) -> BakeTextInput {
+    let field = BakeTextInput(frame: CGRect(x: 0, y: 0, width: width, height: Self.height))
+    show(look, on: field)
+    return field
+  }
+
+  /// The pixels of a field in a window, over white.
+  private func picture(_ field: UIView) throws -> Picture {
+    let window = UIWindow(frame: field.bounds)
+    window.backgroundColor = .white
+    window.addSubview(field)
+    window.isHidden = false
+    window.layoutIfNeeded()
+    defer {
+      field.removeFromSuperview()
+      window.isHidden = true
+    }
+    let width = Int(field.bounds.width) * Self.scale, height = Int(field.bounds.height) * Self.scale
+    var pixels = [UInt32](repeating: 0, count: width * height)
+    try pixels.withUnsafeMutableBytes { bytes in
+      let context = try XCTUnwrap(CGContext(
+        data: bytes.baseAddress, width: width, height: height, bitsPerComponent: 8, bytesPerRow: width * 4,
+        space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+      ))
+      context.translateBy(x: 0, y: CGFloat(height))
+      context.scaleBy(x: CGFloat(Self.scale), y: -CGFloat(Self.scale))
+      window.layer.render(in: context)
+    }
+    return Picture(columns: (0..<width).map { x in (0..<height).map { pixels[$0 * width + x] } })
+  }
+
+  /// The width of the text by itself, whole points.
+  private func textWidth(_ look: Look) -> CGFloat {
+    let font = bakeFont(size: CGFloat(look.size), weight: 400, italic: false)
+    return NSAttributedString(string: look.text, attributes: [.font: font]).size().width.rounded(.up)
+  }
+
+  /// Compares a field whose content box has `part` of the width of the text with the wide one.
+  private func assertCut(_ look: Look, part: CGFloat, line: UInt = #line) throws {
+    let box = (textWidth(look) * part).rounded(.down)
+    let narrow = try picture(field(look, width: box + 2 * Self.inset))
+    let whole = try picture(field(look, width: Self.wide))
+    let inset = Int(Self.inset) * Self.scale, shown = Int(box) * Self.scale
+    let start = look.rtl ? whole.columns.count - inset - shown : inset
+    let what = "\(look.text) at \(look.size) in \(part) of its width"
+    XCTAssertFalse(whole.ink.isEmpty, "SETUP: \(what)", line: line)
+    let same = (0..<shown).filter { narrow.columns[inset + $0] == whole.columns[start + $0] }.count
+    XCTAssertEqual(same, shown, "\(what): columns as in the wide field", line: line)
+    let outside = narrow.ink.filter { $0 < inset || $0 >= inset + shown }
+    XCTAssertEqual(outside, [], "\(what): ink beside the content box", line: line)
+  }
+
+  func testAPlaceholderThatIsTooWideKeepsItsSizeAndIsCut() throws {
+    // 0.93 is the field of the measured cell.
+    for part in [0.93, 0.5] { try assertCut(Look(), part: part) }
+  }
+
+  func testARightToLeftPlaceholderIsCutAtItsLeft() throws {
+    for part in [0.93, 0.5] { try assertCut(Look(text: Self.hebrew, rtl: true), part: part) }
+  }
+
+  /// The control: a text that fits is the same in both fields.
+  func testAPlaceholderThatFitsIsDrawnAsBefore() throws {
+    for look in [Look(), Look(size: 16), Look(text: Self.hebrew, rtl: true)] { try assertCut(look, part: 1.1) }
+  }
+
+  /// Another size, color or text draws the placeholder again, and VoiceOver still names the field by it.
+  func testAChangedPlaceholderIsDrawnAgain() throws {
+    let changed = field(Look(), width: Self.wide)
+    var last = try picture(changed)
+    for look in [Look(size: 20), Look(size: 20, argb: 0xFFFF_0000), Look(text: "other", size: 20, argb: 0xFFFF_0000)] {
+      show(look, on: changed)
+      let now = try picture(changed)
+      XCTAssertNotEqual(now, last, "\(look): drawn again")
+      XCTAssertEqual(now, try picture(field(look, width: Self.wide)), "\(look): as in a new field")
+      XCTAssertEqual(changed.accessibilityLabel, look.text)
+      last = now
+    }
+  }
+}
+#endif
