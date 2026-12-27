@@ -219,9 +219,9 @@ test("native deps: a Maven coordinate may name a classifier and an artifact type
       ['com.example:native:arm64', '1.0.0', 'so'],
     ],
   );
-  const gradle = byPath(
-    registrationFiles('android', { app: [unit(d)], out: join(a.root, '.bake/native/android') }),
-  )['build.gradle.kts'];
+  const gradle = byPath(registrationFiles('android', { app: [unit(d)], out: join(a.root, '.bake/native/android') }))[
+    'build.gradle.kts'
+  ];
   assert.match(
     gradle,
     /\n    implementation\("net\.java\.dev\.jna:jna:5\.17\.0@aar"\)\n    implementation\("com\.example:native:1\.0\.0:arm64@so"\)\n\}/,
@@ -409,9 +409,9 @@ test('native deps: wired into the generated units of the modules the bundles use
   );
   assert.doesNotMatch(ios, /\/private\/|\/var\/|\/tmp\//, 'no absolute paths');
 
-  const gradle = byPath(
-    registrationFiles('android', { app: [unit(deps)], out: join(a.root, '.bake/native/android') }),
-  )['build.gradle.kts'];
+  const gradle = byPath(registrationFiles('android', { app: [unit(deps)], out: join(a.root, '.bake/native/android') }))[
+    'build.gradle.kts'
+  ];
   assert.match(gradle, /    implementation\("com\.google\.android\.play:review:2\.0\.2"\)\n\}/);
   assert.match(
     gradle,
@@ -726,21 +726,19 @@ test("bake build: a module's native dependencies reach the registration and the 
   );
 }, 180_000);
 
-test('bake build: a bundle that does not call the module links none of its native dependencies', (t) => {
+// An over-the-air update can bring the first call, but not the native part.
+test('bake build: a bundle that does not call the module links and names its native dependencies too', (t) => {
   const a = cliApp(t, CLI, { calls: false });
   const r = run(a.root, ['build', '--target', 'ios,android']);
   assert.equal(r.status, 0, r.stdout + r.stderr);
-  for (const f of [
-    '.bake/native/ios/Package.swift',
-    '.bake/native/android/build.gradle.kts',
-    'dist/ios/THIRD_PARTY_NOTICES.txt',
-    'dist/android/THIRD_PARTY_NOTICES.txt',
-  ]) {
-    assert.doesNotMatch(
-      readFileSync(join(a.root, f), 'utf8'),
-      /purchases-ios|CoreClient|play:review|core-client-jni/,
-      f,
-    );
+  for (const [file, dependencies] of [
+    ['.bake/native/ios/Package.swift', ['purchases-ios', 'CoreClient']],
+    ['.bake/native/android/build.gradle.kts', ['play:review', 'native/core/jniLibs']],
+    ['dist/ios/THIRD_PARTY_NOTICES.txt', ['purchases-ios', 'CoreClient']],
+    ['dist/android/THIRD_PARTY_NOTICES.txt', ['play:review', 'core-client-jni']],
+  ] as const) {
+    const text = readFileSync(join(a.root, file), 'utf8');
+    for (const name of dependencies) assert.ok(text.includes(name), `${file}: ${name}`);
   }
 });
 
