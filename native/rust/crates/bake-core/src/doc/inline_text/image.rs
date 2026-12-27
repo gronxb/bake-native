@@ -36,7 +36,7 @@ pub(super) fn fits(n: &Node, child: &Node) -> bool {
 }
 
 /// A text in a text has no view, and its images are in the view of the outer one. This one keeps its view and its images,
-/// for it is no box of a line, or it clips, hides or transforms what is in it, or a direct write can.
+/// for it is no box of a line, or it clips, hides or transforms what is in it, or a direct write or an animation can.
 pub(super) unsafe fn needs_own_view(n: &Node) -> bool {
     unsafe fn holds_image(n: &Node) -> bool {
         n.children.iter().any(|&c| (*c).computed.display != DISPLAY_NONE && ((*c).kind == Tag::Image || holds_image(&*c)))
@@ -48,7 +48,9 @@ pub(super) unsafe fn needs_own_view(n: &Node) -> bool {
         DISPLAY_BLOCK | DISPLAY_FLEX | DISPLAY_GRID => has_own_display(n),
         _ => false,
     };
-    (has_own_box || c.clip_path_empty || !matches!(c.position, POSITION_STATIC | POSITION_RELATIVE)) && holds_image(n)
+    // As long as the style names it, also after its end: the first frame needs the view, and the end moves nothing.
+    let is_animated = n.css_computed.as_ref().is_some_and(|s| s.motion.animations.iter().any(|a| !a.frames.is_empty()));
+    (has_own_box || c.clip_path_empty || is_animated || !matches!(c.position, POSITION_STATIC | POSITION_RELATIVE)) && holds_image(n)
 }
 
 /// The text whose view holds the view of `node`: the outermost paragraph around an image in a line.
