@@ -47,6 +47,9 @@ pub struct InputState {
     /// Last focus delivered to a mounted view. Cleared before the node is freed.
     pub(crate) host_focused: *mut Node,
     pub focus_visible: bool,
+    /// A layer gave `focused` the focus back and had opened without the keyboard. The host has not heard of it yet.
+    /// Any later focus call ends it, so `ref.focus()` still opens the keyboard.
+    pub(crate) keyboard_stays_closed: bool,
     pub(crate) cause: FocusCause,
     /// The touch that may count as a press for `:focus-visible`.
     pub(crate) focus_press: Option<TouchPress>,
@@ -105,6 +108,7 @@ impl InputState {
         if !target.is_null() && (*target).removed {
             return (prev, prev);
         }
+        self.keyboard_stays_closed = false;
         // A text field always shows the focus. A host report repeats what is so already, and a style
         // must not become dirty for that.
         let effective_visible = visible || is_text_entry(target);
