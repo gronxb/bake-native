@@ -442,13 +442,21 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
         let may = offsets.may_hold(&page, &marked);
         let mut fresh = Screen::fresh(&with_scrollers(&page, &may));
         let ranges = fresh.ranges(&page);
-        for (item, to) in screen.told(&page, heard) {
+        let told = screen.told(&page, heard);
+        for &(item, to) in &told {
             // Each host makes another place of one that is past an end, so the document would not know where the box is.
             if let Some(&range) = ranges.get(&item).filter(|&&range| !is_inside(to, range)) {
                 return Err(format!("after commit {commits}\n  shows    a command to {to:?}\n  expected one inside {range:?}"));
             }
         }
         offsets.commit(&page, &ranges, |item| screen.offset(item));
+        // An offset that was outside before the commit and still is one belongs to the host, which ends it by itself.
+        for (item, to) in told {
+            let at = offsets.get(item);
+            if ranges.get(&item).is_some_and(|&range| !is_inside(at, range)) {
+                return Err(format!("after commit {commits}\n  shows    a command to {to:?}\n  expected none, for the host holds {at:?}"));
+            }
+        }
         let held = offsets.held(&may, &marked);
         if held != may { fresh = Screen::fresh(&with_scrollers(&page, &held)) }
         let on_screen: BTreeSet<_> = held.into_iter().filter(|item| ranges.contains_key(item)).collect();
