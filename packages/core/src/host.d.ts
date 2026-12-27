@@ -370,6 +370,10 @@ export declare function createListSlotPool(
   waitWhile(inUse?: () => boolean): void;
   /** True when the native host needs more slots than the list has: render again. */
   bind(slot: number, index: number, endPress?: () => void): boolean;
+  /**
+   * For the `bind` event of a native list. A page with its own slots has to know: a `slot` at or past its slot count
+   * asks for `slot + 1` slots, the new one for row `position`. Slot 65535 is news about empty rows, not a slot.
+   */
   onBind(event: { slot: number; position: number; endPress?: () => void }): boolean;
   /** `data-bake-scroll-index` for a row of the data that the list shows now, or for its end. */
   scrollCommand(index: number | 'end', animated?: boolean): string;
