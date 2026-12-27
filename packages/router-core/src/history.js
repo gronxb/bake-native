@@ -1,6 +1,7 @@
 import { subscribeScreenGroup } from '@bake-native/core';
 import {
   NOT_FOUND_SCREEN,
+  beforeFirstMount,
   buildRouteParams,
   buildRouteSearch,
   normalizeScreensConfig,
@@ -50,6 +51,9 @@ const mapVisits = (history, change) =>
     return next.some((screen, i) => screen !== stack[i]) ? next : stack;
   });
 
+const notLoaded = ({ path }, cause) =>
+  new Error(`The route "${path}" did not load: ${cause?.message ?? cause}`, { cause });
+
 export function createRouter(entries, options = {}) {
   const { routes, groups } = tabConfiguration(entries);
   const config = normalizeScreensConfig(routes, options);
@@ -62,6 +66,8 @@ export function createRouter(entries, options = {}) {
   // The new group's first screen while a loader holds a group change back. Nothing goes back behind it.
   let ground;
   let publish;
+  // Made before the first read, for the native host that mounts the app when it can be drawn.
+  let prepared;
 
   function launch() {
     const active = resolveActiveScreen(config);
@@ -88,9 +94,31 @@ export function createRouter(entries, options = {}) {
     return visit(String(sequence++), entry, params, search, undefined, hidesTabBar(entry));
   }
 
+  // Before the first read, the app can still choose another group.
+  function prepare() {
+    if (prepared?.group !== resolveActiveScreen(config).group) prepared = launch();
+    return prepared;
+  }
+
+  beforeFirstMount(() => {
+    for (const { entry } of stacksOf(current ?? prepare()).flat()) {
+      const what = `The route "${entry.path}"`;
+      const named = (cause) => {
+        throw notLoaded(entry, cause);
+      };
+      let component;
+      try {
+        component = resolveRouteComponent(entry);
+      } catch (cause) {
+        named(cause);
+      }
+      if (typeof component?.then === 'function') return { what, ready: component.catch(named) };
+    }
+  });
+
   // The first screen has none before it to keep, so its visit is there at once and empty until its loader answers.
   function now() {
-    if (!current) show(launch());
+    if (!current) show(prepare());
     return current;
   }
   const read = () => now().screens;
@@ -135,10 +163,10 @@ export function createRouter(entries, options = {}) {
     waiting = held;
     Promise.resolve().then(() => (held.open = false));
     // A load that failed is an uncaught error. After another navigation nobody waits for it.
-    const all = Array.from(loads, ([{ path }, { load, needed }]) =>
+    const all = Array.from(loads, ([entry, { load, needed }]) =>
       load.catch((cause) => {
         if (waiting !== held) return;
-        const error = new Error(`The route "${path}" did not load: ${cause?.message ?? cause}`, { cause });
+        const error = notLoaded(entry, cause);
         if (!needed || first) return void Promise.reject(error);
         // The navigation is dropped, and a group change that waits below it is not.
         waiting = undefined;

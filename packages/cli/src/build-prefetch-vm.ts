@@ -298,9 +298,10 @@ export async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOu
   process.on('unhandledRejection', onUnhandled);
   try {
     runInContext(input.code, context, { timeout: 3000, filename: 'app.js' });
-    // Interleave microtask ticks and bounded delay<=0 macrotasks (React passive useEffect flush).
+    // All microtasks, however long their chain is, between bounded delay<=0 macrotasks (React passive useEffect flush).
+    const microtasks = () => new Promise((done) => setImmediate(done));
     for (let turn = 0; turn < 32; turn++) {
-      for (let m = 0; m < 4; m++) await Promise.resolve();
+      await microtasks();
       const next = macrotasks.shift();
       if (!next) break;
       try {
@@ -310,7 +311,7 @@ export async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOu
           error = { name: String(e?.name ?? 'Error'), message: String(e?.message ?? e), stack: String(e?.stack ?? '') };
       }
     }
-    for (let m = 0; m < 4; m++) await Promise.resolve();
+    await microtasks();
   } catch (e: any) {
     error = { name: String(e?.name ?? 'Error'), message: String(e?.message ?? e), stack: String(e?.stack ?? '') };
   } finally {

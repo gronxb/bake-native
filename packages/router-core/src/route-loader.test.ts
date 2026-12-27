@@ -2,6 +2,7 @@
 import assert from 'node:assert/strict';
 import { afterEach, expect, test, vi } from 'vitest';
 import { route, setScreenGroup } from '@bake-native/core';
+import { createFirstMount } from '../../core/src/first-mount.js';
 import { createRouter, group, tab, tabs } from './history.js';
 
 const component = () => null;
@@ -491,4 +492,83 @@ test('a first route that does not load is an error, and a navigation to one that
     first.calls[1].reject(offline);
   });
   assert.deepEqual([commits, again.length], [[['/', '/now']], 1]);
+});
+
+// What a native host asks before it mounts the app (first-mount.js in core).
+function firstMount(router: unknown) {
+  assert.ok(router);
+  const mount = vi.fn();
+  createFirstMount(mount).start();
+  return mount;
+}
+
+test('a native app is mounted when the component of its first route is there', async () => {
+  const first = later('/');
+  const router = createRouter([first.entry]);
+  const mount = firstMount(router);
+  await settled();
+  expect(mount).not.toHaveBeenCalled();
+  first.calls[0].resolve();
+  await settled();
+  expect(mount).toHaveBeenCalledTimes(1);
+  assert.equal(router.read()[0].entry.component, first.Component);
+  assert.equal(first.lazy.mock.calls.length, 1);
+});
+
+test('a native app whose first route is there is mounted at once, and no other route is loaded', () => {
+  const about = later('/about');
+  expect(firstMount(createRouter([home, about.entry]))).toHaveBeenCalledTimes(1);
+  expect(about.lazy).not.toHaveBeenCalled();
+});
+
+test('a group that is chosen before the mount is the one whose first route is waited for', async () => {
+  const [inbox, login] = [later('/inbox'), later('/login')];
+  const router = createRouter([group('member', [inbox.entry]), group('guest', [login.entry])]);
+  setScreenGroup('member');
+  const mount = firstMount(router);
+  setScreenGroup('guest');
+  inbox.calls[0].resolve();
+  await settled();
+  expect(mount).not.toHaveBeenCalled();
+  login.calls[0].resolve();
+  await settled();
+  expect(mount).toHaveBeenCalledTimes(1);
+  assert.equal(router.read()[0].route.path, '/login');
+});
+
+test('a push before the mount does not hold the mount back', async () => {
+  const about = later('/about');
+  const router = createRouter([home, about.entry]);
+  router.push('/about');
+  const mount = firstMount(router);
+  expect(mount).toHaveBeenCalledTimes(1);
+  about.calls[0].resolve();
+  await settled();
+  assert.equal(router.read().length, 2);
+});
+
+test('a first route that does not load is one error with its name, and the app is not mounted', async () => {
+  for (const lazy of [
+    () => Promise.reject(offline),
+    () => {
+      throw offline;
+    },
+  ]) {
+    const router = createRouter([route('/start', { lazy })]);
+    let mount;
+    let thrown;
+    const failures = await uncaught(async () => {
+      try {
+        mount = firstMount(router);
+      } catch (error) {
+        thrown = error;
+      }
+    });
+    const errors = thrown ? [thrown as Error, ...failures] : failures;
+    assert.deepEqual(
+      errors.map(({ message, cause }) => [message, cause]),
+      [[named('/start'), offline]],
+    );
+    if (mount) expect(mount).not.toHaveBeenCalled();
+  }
 });

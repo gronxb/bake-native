@@ -7,6 +7,7 @@
 //   __bakeInitialProps (root component props), __bakeEmit(name, payload) (JS -> host events),
 //   __bakeReportError({kind, message, stack, code}) (debug cores only: the red error overlay)
 import { createElementMethods } from './element-methods.js';
+import { createFirstMount } from './first-mount.js';
 import { createSignalViewRefs } from './signal/view-ref.js';
 import { createSignalSession } from './signal/signal-driver.js';
 import { installDOMException } from './dom-exception.js';
@@ -561,55 +562,73 @@ export function mountNative(App, adapter) {
     lastProps = next;
     root.render(Component, next);
   };
-  root.rerender = (Component) => render(Component, lastProps);
+  root.rerender = (Component) => {
+    if (first.mounted) return render(Component, lastProps);
+    App = Component;
+    first.start();
+  };
   if (__BAKE_PHASE_TIMINGS__ && wallNow) timeEntries();
-  // The first render is the baked one (docs/design/first-screen-locales.md): no props (the root
-  // component's parameter defaults), and while baking, a read of time, randomness, Intl, props
-  // or a native member throws (first-screen.js). The host's props follow right after the first
-  // commit, as an update.
-  const props = globalThis.__bakeInitialProps ?? {};
-  const prefetchProbe = globalThis.__bakePrefetchProbe === true;
-  const restore = !prefetchProbe && globalThis.__bakeBaking ? installBakeTraps() : null;
-  // bake-frame, and bake build's layout preview of an app it bakes (`__bakeBakePreview`, without the
-  // traps): the render is recorded before its refs and effects are committed, which need the
-  // live host. Nothing after the first render runs in a bake.
-  const prepared = !prefetchProbe && (!!restore || globalThis.__bakeBakePreview === true);
-  // An app bake.config.ts leaves unbaked (bake: false) has no first screen to match: its first
-  // render gets the host's props.
-  const excluded = typeof __BAKE_FRAME_EXCLUDED__ !== 'undefined' && __BAKE_FRAME_EXCLUDED__;
-  try {
-    const first = prefetchProbe
-      ? (globalThis.__bakeProbeProps ?? {})
-      : excluded
-        ? props
-        : restore
-          ? bakeProps(adapter.reservedRootProps)
-          : {};
-    if (prepared) {
-      const attempt = root.prepare(App, first);
-      if (attempt.status === 'prepared') {
-        if (signalSession) signalSession.applyBatch(attempt.batch, root, element);
-        else post('batch', JSON.stringify(attempt.batch));
-      }
-    } else {
-      render(App, first);
-    }
-    // While baking: the props the root read (bake build checks them against its parameter
-    // defaults), then every value the first render read that a baked first screen cannot know,
-    // at once (first-screen.js).
-    if (restore) {
-      post('firstScreenProps', JSON.stringify(takePropReads()));
-      throwIfRead();
-    }
-  } catch (e) {
-    // A render that broke on a stand-in value fails with the reads that caused it, and the error it
-    // threw as their cause: a dev build's own reads are not the app's (bake dev reports the error).
-    if (restore && e?.name !== 'FirstScreenReads') throwIfRead(e);
-    // The first render throws out of the bundle's evaluation; reported as a render error first.
-    report?.('render', e);
-    throw e;
-  } finally {
-    restore?.();
+  const first = createFirstMount(() => mountFirst());
+  for (const name of ['dispose', 'unmount', 'unmountAsync']) {
+    const end = root[name];
+    if (!end) continue;
+    root[name] = () => {
+      // Never mounted: the first batch takes over the baked screen, and an empty one takes it away.
+      if (first.cancel()) signalSession?.applyBatch({ commands: [] }, root, element);
+      return end();
+    };
   }
-  if (!prefetchProbe && !excluded && !prepared && Object.keys(props).length) setTimeout(() => render(App, props), 0);
+  first.start();
+
+  function mountFirst() {
+    // The first render is the baked one (docs/design/first-screen-locales.md): no props (the root
+    // component's parameter defaults), and while baking, a read of time, randomness, Intl, props
+    // or a native member throws (first-screen.js). The host's props follow right after the first
+    // commit, as an update.
+    const props = globalThis.__bakeInitialProps ?? {};
+    const prefetchProbe = globalThis.__bakePrefetchProbe === true;
+    const restore = !prefetchProbe && globalThis.__bakeBaking ? installBakeTraps() : null;
+    // bake-frame, and bake build's layout preview of an app it bakes (`__bakeBakePreview`, without the
+    // traps): the render is recorded before its refs and effects are committed, which need the
+    // live host. Nothing after the first render runs in a bake.
+    const prepared = !prefetchProbe && (!!restore || globalThis.__bakeBakePreview === true);
+    // An app bake.config.ts leaves unbaked (bake: false) has no first screen to match: its first
+    // render gets the host's props.
+    const excluded = typeof __BAKE_FRAME_EXCLUDED__ !== 'undefined' && __BAKE_FRAME_EXCLUDED__;
+    try {
+      const initial = prefetchProbe
+        ? (globalThis.__bakeProbeProps ?? {})
+        : excluded
+          ? props
+          : restore
+            ? bakeProps(adapter.reservedRootProps)
+            : {};
+      if (prepared) {
+        const attempt = root.prepare(App, initial);
+        if (attempt.status === 'prepared') {
+          if (signalSession) signalSession.applyBatch(attempt.batch, root, element);
+          else post('batch', JSON.stringify(attempt.batch));
+        }
+      } else {
+        render(App, initial);
+      }
+      // While baking: the props the root read (bake build checks them against its parameter
+      // defaults), then every value the first render read that a baked first screen cannot know,
+      // at once (first-screen.js).
+      if (restore) {
+        post('firstScreenProps', JSON.stringify(takePropReads()));
+        throwIfRead();
+      }
+    } catch (e) {
+      // A render that broke on a stand-in value fails with the reads that caused it, and the error it
+      // threw as their cause: a dev build's own reads are not the app's (bake dev reports the error).
+      if (restore && e?.name !== 'FirstScreenReads') throwIfRead(e);
+      // The first render throws out of the bundle's evaluation; reported as a render error first.
+      report?.('render', e);
+      throw e;
+    } finally {
+      restore?.();
+    }
+    if (!prefetchProbe && !excluded && !prepared && Object.keys(props).length) setTimeout(() => render(App, props), 0);
+  }
 }

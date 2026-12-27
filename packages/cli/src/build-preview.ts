@@ -64,6 +64,8 @@ export function previewCommit(
     context.__bnViewport = { width: viewport[0], height: viewport[1] };
     context.__bakeAppCss = css || '';
     if (captureCaughtErrors) context.__bakeCaptureCaughtErrors = true;
+    // The app can mount after its evaluation, in a microtask (first-mount.js).
+    const firstMount: { waitsFor?: string; error?: unknown } = (context.__bakeFirstMount = {});
     if (screenName !== undefined) context.__bnScreen = screenName;
     if (baking) {
       context.__bakeBakePreview = true;
@@ -101,6 +103,8 @@ export function previewCommit(
     let cause: ReturnType<typeof evaluationError> | undefined;
     try {
       runInContext(code, context, { timeout: 5000, filename: 'app.js' });
+      if ('error' in firstMount) throw firstMount.error;
+      if (firstMount.waitsFor) loadError = `${firstMount.waitsFor} ${notReady}`;
     } catch (error: any) {
       ({ loadError, stack } = evaluationError(error));
       try {
@@ -154,6 +158,10 @@ export function previewCommit(
     };
   }
 }
+
+const notReady =
+  'waits for a timer or a request before its component is there, and a bake has neither. ' +
+  'Load the component with `import()` alone, or set `bake: false` on the route.';
 
 /** An error the bundle's evaluation threw (from the VM's realm: read defensively). */
 function evaluationError(error: any) {

@@ -119,6 +119,7 @@ export {
   decodeBaked,
   extractBakedParams,
 } from './signal/baked-decode.js';
+export { beforeFirstMount } from './first-mount.js';
 export { NativeListenerList } from './native-listeners.js';
 export { createMockHost } from './signal/mock-host.js';
 export { composeBakeTransformMatrix, createSignalSession } from './signal/signal-driver.js';

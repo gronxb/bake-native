@@ -372,6 +372,17 @@ describe('probeScreenPrefetches (6-step VM differential probe)', () => {
     ]);
   });
 
+  it('captures the fetch of a screen that is mounted many microtasks after the evaluation (a lazy first route)', async () => {
+    const code = makeMiniBundle(`
+      let mounted = Promise.resolve();
+      for (let i = 0; i < 20; i++) mounted = mounted.then(() => {});
+      mounted.then(() => setTimeout(() => fetch('https://api.example.com/v1/late'), 0));
+    `);
+    const res = await probeScreenPrefetches({ code, css: '', target: 'ios' });
+    expect(res.errors).toEqual([]);
+    expect(res.specs).toEqual([{ method: 'GET', url: 'https://api.example.com/v1/late' }]);
+  });
+
   it('captures jointly-required props + auto-upgrades origin slot + verifies with Run J', async () => {
     const code = makeMiniBundle(`
       setTimeout(() => {

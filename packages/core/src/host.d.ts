@@ -417,6 +417,7 @@ export declare const BAKED_PARAM_END: string;
 export declare function isBakePreview(): boolean;
 export declare function parseRoutePath(rawPath: string, contextLabel?: string): any;
 export declare function resolveRouteComponent(entry: unknown): any;
+export declare function beforeFirstMount(load: () => { what: string; ready: Promise<unknown> } | undefined): void;
 export declare function __configureScreenRouter(options: unknown): void;
 export declare function normalizeScreensConfig(entriesArg: unknown, optionsArg?: unknown): any;
 export declare function parseWebQuery(): any;
