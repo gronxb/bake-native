@@ -107,6 +107,15 @@ final class SwiftUIRefusedValueTests: XCTestCase {
     XCTAssertEqual(host.model.pending.count, 0, "a new tree is the truth for the text, as before")
   }
 
+  func testATreeThatLeftBeforeTheFirstTapWasHeardKeepsIt() throws {
+    let host = open()
+    try change(host, "toggle", "isOn", .bool(false))
+    host.applyPayload(tree(note: "on its way", answered: 0))
+    XCTAssertEqual(try shown(host, "toggle", "isOn"), .bool(false))
+    host.applyPayload(tree(note: "on its way", answered: 1))
+    XCTAssertEqual(try shown(host, "toggle", "isOn"), .bool(true))
+  }
+
   func testATreeOfAnOlderBundleIsTheTruthForAll() throws {
     let host = open()
     try change(host, "toggle", "isOn", .bool(false))
@@ -127,11 +136,11 @@ final class SwiftUIRefusedValueTests: XCTestCase {
       """
     }
     let host = open()
-    host.applyPayload(tree("", "", note: "", answered: nil))
+    host.applyPayload(tree("", "", note: "", answered: 0))
     try change(host, "toggle", "isOn", .bool(true))
     try change(host, "picker", "selection", .string("date"))
-    for answered in [nil, 2] {
-      host.applyPayload(tree("", "", note: "later \(answered ?? 0)", answered: answered))
+    for answered in [0, 2] {
+      host.applyPayload(tree("", "", note: "later \(answered)", answered: answered))
       XCTAssertEqual(try shown(host, "toggle", "isOn"), .bool(true), "another prop changed")
       XCTAssertEqual(try shown(host, "picker", "selection"), .string("date"), "another prop changed")
     }
@@ -142,6 +151,11 @@ final class SwiftUIRefusedValueTests: XCTestCase {
     try change(host, "toggle", "isOn", .bool(true))
     host.applyPayload(#"{"id": 1, "kind": "host", "props": {}, "text": "", "children": [], "answered": 3}"#)
     XCTAssertEqual(host.model.pending.count, 0, "a control that is gone leaves nothing")
+
+    let older = open()
+    try change(older, "picker", "selection", .string("date"))
+    older.applyPayload(tree(#""isOn": true"#, "", note: "", answered: nil))
+    XCTAssertNil(try shown(older, "picker", "selection"), "an older bundle leaves the key out for no choice")
   }
 
   func testTheSwitchOnTheScreenGoesBack() throws {
