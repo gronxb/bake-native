@@ -35,9 +35,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private let emptyCells = BakeListEmptyCells()
   var slotNeed = BakeListSlotNeed()
   private var hasBorder = false
-  /// Those of the commit that runs. They come before its box, so that both limit the offset together, and without a
-  /// new box `setEdges` takes them after the commit.
-  var nextEdges: BakeListEdges?
 
   /// The number of a slot that is not there yet and the row that lacks one.
   private(set) var onAskForSlot: (@MainActor (Int, Int) -> Void)?
@@ -125,21 +122,18 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   internal func syncMetricsViewportIfNeeded() {
-    takeBox(edges: metrics.edges, from: effectiveAlongAxisOffset)
-  }
-
-  /// The box is another one, and maybe the edges too. `along` is the offset before: UIKit may have limited it already.
-  private func takeBox(edges: BakeListEdges, from along: CGFloat) {
-    let port = edges.scrollport(of: bounds.size)
+    let port = metrics.edges.scrollport(of: bounds.size)
     let (w, h) = (port.width, port.height)
-    guard abs(w - metrics.viewportWidth) > 0.01 || abs(h - metrics.viewportHeight) > 0.01 || edges != metrics.edges
-    else { return }
-    let target = metrics.setEdges(edges, box: bounds.size, currentScrollOffset: along)
+    guard abs(w - metrics.viewportWidth) > 0.01 || abs(h - metrics.viewportHeight) > 0.01 else {
+      return
+    }
+    let currentAlong = effectiveAlongAxisOffset
+    let targetAlong = metrics.setViewport(size: port, currentScrollOffset: currentAlong)
     guard w > 0, h > 0, configuredItemCount > 0 else { return }
     if appScroll.goal != nil && pendingScrollOffset == nil {
       moveContentOffset(by: 0)
-    } else if abs(target - effectiveAlongAxisOffset) > 0.25 {
-      pendingScrollOffset = pointForAlongAxis(target)
+    } else if abs(targetAlong - currentAlong) > 0.25 {
+      pendingScrollOffset = pointForAlongAxis(targetAlong)
     }
   }
 
@@ -476,7 +470,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   /// The padding or the border changed. The rows go to their new places with the next layout, in the same frame.
   internal func setEdges(_ edges: BakeListEdges) {
-    nextEdges = nil
     guard edges != metrics.edges else { return }
     endAppScrollIfMoved()
     let current = effectiveAlongAxisOffset
@@ -491,8 +484,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     } else if appScroll.goal != nil || abs(target - current) > 0.01 {
       moveContentOffset(by: target - current)
     }
-    // Until then the cells are those of the old edges, which can be more than there is room for.
-    slotNeed.waitsForLayout = true
     setNeedsLayout()
   }
 
@@ -624,15 +615,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   func applyFrame(_ rect: CGRect) {
     let sizeChanged = frame.size != rect.size
-    let along = effectiveAlongAxisOffset
     if frame != rect {
       frame = rect
       if hasBorder { bakeLayoutClipBackdrop(of: self) }
     }
     if sizeChanged {
-      takeBox(edges: nextEdges ?? metrics.edges, from: along)
-      // As in `setEdges`: the cells are still those of the old box.
-      slotNeed.waitsForLayout = true
+      syncMetricsViewportIfNeeded()
       // UICollectionView can reposition surviving cells. reloadData would recycle
       // them in UIKit's reuse order even though their data has not changed.
       listLayout.invalidateLayout()

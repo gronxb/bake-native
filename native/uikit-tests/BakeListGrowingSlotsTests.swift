@@ -256,29 +256,6 @@ final class BakeListGrowingSlotsTests: XCTestCase {
     XCTAssertEqual([page.asks, page.named[3] ?? -1], [1, 3], "one row lacks a slot")
   }
 
-  /// The first heights are those of the estimate, so they move no row. The padding or the box of the same commit does: 5
-  /// rows are in view after it, and the 10 cells of before stand until the next layout.
-  @MainActor
-  func testACommitThatChangesThePaddingOrTheBoxAsksForTheRowsOfTheNextLayout() {
-    for (what, top, height) in [("padding", 100, 200), ("box and padding", 40, 140), ("box", 0, 100)] as [(String, CGFloat, CGFloat)] {
-      let page = Page(flags: .dynamicHeight, estimate: 20, high: 20, answers: false)
-      defer { page.window.isHidden = true }
-      for slot in page.slots { slot.frame.size = .zero }
-      page.list.layoutIfNeeded()
-      XCTAssertEqual([page.list.visibleCells.count, page.asks], [10, 0], "SETUP: \(what): no slot has a height yet")
-      for slot in page.slots { slot.frame.size = CGSize(width: 300, height: 20) }
-      // The order of a commit of the host: the edges are named, the box comes, then the edges and the heights.
-      let edges = BakeListEdges(padding: .init(top: top))
-      page.list.nextEdges = edges
-      page.list.applyFrame(CGRect(x: 40, y: 120, width: 300, height: height))
-      page.list.setEdges(edges)
-      page.list.syncDynamicSlotMeasurements()
-      page.frames(10)
-      XCTAssertEqual(page.list.visibleCells.count, 5, "SETUP: \(what)")
-      XCTAssertEqual(page.named, [3: 3, 4: 4], "\(what): two rows lack a slot")
-    }
-  }
-
   /// By the estimate more rows are in view than there are slots. The ones that have a slot say that 2 are.
   @MainActor
   func testAnEstimateThatIsTooLowAsksForNothing() {
