@@ -9,7 +9,11 @@ import android.os.ParcelFileDescriptor
 import android.os.SystemClock
 import android.util.Log
 import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager.LayoutParams
+import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
+import androidx.test.runner.lifecycle.Stage
+import java.io.Closeable
 import org.junit.Assume.assumeTrue
 
 /** Two tests that temporarily change the window arrangement of an Android 9 test emulator. */
@@ -36,16 +40,63 @@ internal class Android9Windows(val instrumentation: Instrumentation) {
         throw AssertionError(what)
     }
 
-    fun launch(type: Class<out Activity>, flags: Int = 0): Activity =
-        instrumentation.startActivitySync(
+    private val tasks = mutableListOf<Activity>()
+    private val reported = mutableSetOf<Throwable>()
+
+    // Closeable.use attaches a cleanup exception to the original failure with addSuppressed.
+    fun <T> during(restore: () -> Unit, action: () -> T): T =
+        Closeable { observe(restore) }.use { observe(action) }
+
+    fun <T> withTask(type: Class<out Activity>, action: (Activity) -> T): T {
+        val activity = instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, type)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK or flags)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
                 .putExtra(ImeTestActivity.MODE, LayoutParams.SOFT_INPUT_ADJUST_RESIZE or LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN),
         )
+        tasks += activity
+        return during(restore = {
+            main { if (!activity.isDestroyed) activity.finishAndRemoveTask() }
+            waitFor("RESTORE: test activity still present") { activity.isDestroyed }
+            tasks.remove(activity)
+        }) { action(activity) }
+    }
 
-    fun close(activity: Activity) {
-        main { if (!activity.isDestroyed) activity.finishAndRemoveTask() }
-        waitFor("RESTORE: test activity still present") { activity.isDestroyed }
+    fun resumed(activity: Activity) =
+        ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(activity) == Stage.RESUMED
+
+    // Capture the failing setup while its windows still exist, before any cleanup changes focus.
+    fun <T> observe(action: () -> T): T = try {
+        action()
+    } catch (failure: Throwable) {
+        if (reported.add(failure)) {
+            note("failure: $failure")
+            runCatching {
+                main {
+                    for (task in tasks) {
+                        val decor = task.window.decorView
+                        val stage = ActivityLifecycleMonitorRegistry.getInstance().getLifecycleStageOf(task)
+                        val mode = Regex("mWindowingMode=[^ }]+").find(task.resources.configuration.toString())?.value
+                        note("${task.javaClass.simpleName} task=${task.taskId} state=$stage split=${task.isInMultiWindowMode} " +
+                            "mode=$mode focus=${decor.hasWindowFocus()} rotation=${decor.display?.rotation} " +
+                            "orientation=${task.requestedOrientation} insets=${decor.rootWindowInsets}")
+                        describe(decor, 0)
+                    }
+                }
+                val target = shell("dumpsys window windows").lineSequence()
+                    .firstOrNull { "mInputMethodTarget=" in it }
+                note("imeTarget=${target?.trim()} shown=${"mInputShown=true" in shell("dumpsys input_method")}")
+                shell("dumpsys activity activities").lineSequence()
+                    .filter { "Stack #" in it && "mode=" in it }.forEach { note(it.trim()) }
+            }.onFailure { failure.addSuppressed(it) }
+        }
+        throw failure
+    }
+
+    private fun describe(view: View, depth: Int) {
+        note("${"  ".repeat(depth)}${view.javaClass.simpleName} ${view.frameOnScreen()} " +
+            "size=${view.width}x${view.height} attached=${view.isAttachedToWindow} laidOut=${view.isLaidOut} " +
+            "pending=${view.isLayoutRequested} visible=${view.isShown} focused=${view.isFocused}")
+        if (view is ViewGroup) for (i in 0 until view.childCount) describe(view.getChildAt(i), depth + 1)
     }
 
     fun requirePortrait(activity: Activity) {
