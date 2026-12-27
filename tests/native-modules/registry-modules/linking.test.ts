@@ -90,6 +90,8 @@ describe('Linking web module', () => {
       'DATA:text/plain,hello',
       'blob:https://example.com/1',
       'about:blank',
+      'file:///a.txt',
+      'FILE:///a.txt',
       'ABOUT:srcdoc',
       '/relative/path',
       'example.com',
