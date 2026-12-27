@@ -175,6 +175,9 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aNewNameAfterTheStartStaysUnknown: 'all',
     aModuleRegisteredByACallOfTheStartingPageIsInItsListWhenTheCallReturns: 'all',
     aModuleRegisteredOnAnotherThreadIsInTheListAfterTheNextTurn: 'all',
+    aModuleRegisteredAgainReplacesConstantsAndMethodsForTheRegistry: 'all',
+    constantsRegisteredAgainReplaceTheOldOnesForTheRegistry: 'all',
+    aConstantCanWaitForAThreadThatRegistersAModule: 'all',
   },
   NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
   OwnWidthDeviceTest: {

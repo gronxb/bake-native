@@ -80,7 +80,10 @@ final class ModuleMemberListTests: XCTestCase {
   }
 
   @MainActor
-  func testConstantsAloneKeepTheListOfTheBuiltinModule() {
+  func testConstantsAloneNameTheirKeysAndKeepTheListOfABuiltinModule() {
+    XCTAssertEqual(
+      log(members("Shop")) { $0.registerModuleConstants("Shop", constants: ["currency": "USD", "limit": 3]) },
+      "currency,limit")
     let builtin = log(members("Linking")) { _ in }
     XCTAssertTrue(builtin.contains("openURL"), builtin)
     XCTAssertEqual(
@@ -127,6 +130,88 @@ final class ModuleMemberListTests: XCTestCase {
     logs = []
     second.sendEvent("Linking")
     XCTAssertEqual(logs, ["canOpenURL,getInitialURL,openSettings,openURL"])
+  }
+
+  private final class Typed: BakeNativeModule {
+    static let name = "Shop"
+    let bakeNativeMembers: [BakeNativeMember]
+    init(_ members: BakeNativeMember...) { bakeNativeMembers = members }
+  }
+
+  /// Core's own registry, as `@bake-native/core` has it. `tell(member)` logs what an app gets for a member of Shop.
+  private static let registry: String = {
+    let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent().appendingPathComponent("packages/core/src/native.js")
+    let lines = (try? String(contentsOf: file, encoding: .utf8))?.components(separatedBy: "\n") ?? []
+    let source = lines.filter { !$0.hasPrefix("import ") && !$0.hasPrefix("export {") }
+      .map { $0.hasPrefix("export ") ? String($0.dropFirst(7)) : $0 }.joined(separator: "\n")
+    return """
+      (function () {
+      var recordRead = function () { return false; };
+      \(source)
+      globalThis.tell = function (member) {
+        var shop = NativeModuleRegistry.get("Shop"), got;
+        try { got = shop[member]; got = typeof got === "function" ? "calls " + got() : "is " + got; } catch (e) { got = e.code; }
+        console.log(member + " " + hasNative("Shop." + member) + " " + got);
+      };
+      globalThis.__bnHostEvent = globalThis.tell;
+      })();
+      """
+  }()
+
+  /// Asks for `currency` and `open` at the start, then again after each later registration.
+  @MainActor
+  private func answers(_ first: Typed, then changes: ((BakeNativeRootView) -> Void)...) -> [[String]] {
+    let root = BakeNativeRootView(frame: CGRect(x: 10, y: 40, width: 100, height: 100))
+    defer { root.destroy() }
+    root.registerModule(first)
+    var logs: [String] = []
+    var all = [load(Self.registry + "tell('currency'); tell('open');", in: root).components(separatedBy: "|")]
+    root.onJsLog = { _, message in logs.append(message) }
+    for change in changes {
+      logs = []
+      change(root)
+      for member in ["currency", "open"] { root.sendEvent(member) }
+      all.append(logs)
+    }
+    return all
+  }
+
+  private func constant(_ name: String, _ value: String) -> BakeNativeMember {
+    BakeNativeGenerated.constant(name, returns: "string") { value }
+  }
+
+  private func function(_ name: String) -> BakeNativeMember {
+    BakeNativeGenerated.function(name, [], returns: "string") { _ in name }
+  }
+
+  @MainActor
+  func testAModuleRegisteredAgainReplacesConstantsAndMethodsForTheRegistry() {
+    let got = answers(
+      Typed(constant("currency", "USD")),
+      then: { $0.registerModule(Typed(self.function("open"))) },
+      { $0.registerModule(Typed(self.function("currency"), self.constant("open", "always"))) },
+      { $0.registerModule(Typed(self.constant("currency", "EUR"))) })
+    XCTAssertEqual(got, [
+      ["currency true is USD", "open false E_UNKNOWN_FUNCTION"],
+      ["currency false E_UNKNOWN_FUNCTION", "open true calls open"],
+      ["currency true calls currency", "open true is always"],
+      ["currency true is EUR", "open false E_UNKNOWN_FUNCTION"],
+    ])
+  }
+
+  @MainActor
+  func testConstantsRegisteredAgainReplaceTheOldOnesForTheRegistry() {
+    let root = BakeNativeRootView(frame: CGRect(x: 10, y: 40, width: 100, height: 100))
+    defer { root.destroy() }
+    root.registerModuleConstants("Shop", constants: ["currency": "USD"])
+    let js = Self.registry + "tell('currency'); tell('open');"
+    XCTAssertEqual(load(js, in: root), "currency true is USD|open false E_UNKNOWN_FUNCTION")
+    var logs: [String] = []
+    root.onJsLog = { _, message in logs.append(message) }
+    root.registerModuleConstants("Shop", constants: ["open": "always"])
+    for member in ["currency", "open"] { root.sendEvent(member) }
+    XCTAssertEqual(logs, ["currency false E_UNKNOWN_FUNCTION", "open true is always"])
   }
 
   /// A root runs one page. A name that is new after its start stays unknown there: JavaScript asks

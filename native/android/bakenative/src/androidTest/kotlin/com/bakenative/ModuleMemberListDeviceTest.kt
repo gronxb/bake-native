@@ -6,6 +6,7 @@ import android.os.SystemClock
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
 import com.bakenative.modules.BakeNativeGenerated
+import com.bakenative.modules.BakeNativeMember
 import com.bakenative.modules.BakeNativeSpecModule
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -168,7 +169,110 @@ class ModuleMemberListDeviceTest {
         assertEquals(listOf("Linking no list"), main { heard.toList() })
     }
 
+    private class Typed(private vararg val members: BakeNativeMember) : BakeNativeSpecModule("Shop") {
+        override fun members() = members.toList()
+    }
+
+    private fun constant(name: String, value: () -> Any) = BakeNativeGenerated.constant(name, "string", value)
+
+    private fun function(name: String) = BakeNativeGenerated.function(name, emptyList(), "string") { name }
+
+    /** What core's own registry gives an app for `currency` and `open` of Shop: at the start, then after each change. */
+    private fun answers(setUp: (BakeNativeRootView) -> Unit, vararg changes: (BakeNativeRootView) -> Unit): List<List<String>> {
+        val ask = "answer('currency'); answer('open');"
+        val heard = load(topDp = 120, page = REGISTRY + ask + "__bn.commit();", setUp = setUp)
+        rest()
+        val all = arrayListOf(main { heard.toList() })
+        for (change in changes) {
+            main {
+                heard.clear()
+                change(roots.last())
+                roots.last().evalScript(ask)
+            }
+            rest()
+            all += main { heard.toList() }
+        }
+        return all
+    }
+
+    @Test
+    fun aModuleRegisteredAgainReplacesConstantsAndMethodsForTheRegistry() {
+        val got = answers(
+            { it.registerModule(Typed(constant("currency") { "USD" })) },
+            { it.registerModule(Typed(function("open"))) },
+            { it.registerModule(Typed(function("currency"), constant("open") { "always" })) },
+            { it.registerModule(Typed(constant("currency") { error("no currency") })) },
+            { it.registerModule(Typed(constant("currency") { "EUR" })) },
+        )
+        assertEquals(
+            listOf(
+                listOf("currency true is USD", "open false E_UNKNOWN_FUNCTION"),
+                listOf("currency false E_UNKNOWN_FUNCTION", "open true calls open"),
+                listOf("currency true calls currency", "open true is always"),
+                listOf("currency true throws", "open false E_UNKNOWN_FUNCTION"),
+                listOf("currency true is EUR", "open false E_UNKNOWN_FUNCTION"),
+            ),
+            got,
+        )
+    }
+
+    @Test
+    fun constantsRegisteredAgainReplaceTheOldOnesForTheRegistry() {
+        val got = answers(
+            { it.registerModuleConstants("Shop", mapOf("currency" to "USD")) },
+            { it.registerModuleConstants("Shop", mapOf("open" to "always")) },
+        )
+        assertEquals(
+            listOf(
+                listOf("currency true is USD", "open false E_UNKNOWN_FUNCTION"),
+                listOf("currency false E_UNKNOWN_FUNCTION", "open true is always"),
+            ),
+            got,
+        )
+    }
+
+    /** Like a synchronized list of the app, whose lock a thread holds while it registers a module. */
+    @Test
+    fun aConstantCanWaitForAThreadThatRegistersAModule() {
+        val waited = ArrayList<Boolean>()
+        load(topDp = 120) { root ->
+            val sizes = object : AbstractList<String>() {
+                override val size: Int get() {
+                    val other = Thread { root.registerModule("Linking") { _, _ -> null } }.apply { start() }
+                    other.join(2_000)
+                    waited += other.isAlive
+                    return 0
+                }
+
+                override fun get(index: Int) = ""
+            }
+            root.registerModuleConstants("Shop", mapOf("sizes" to sizes))
+        }
+        rest()
+        val got = main { waited.toList() }
+        assertEquals("the page read the constant", true, got.isNotEmpty())
+        assertEquals("the other thread waited for the page", false, true in got)
+    }
+
     private companion object {
+        /** Core's own registry, as `@bake-native/core` has it. `answer` tells what an app gets for a member of Shop. */
+        val REGISTRY: String by lazy {
+            val source = InstrumentationRegistry.getInstrumentation().context.assets.open("native.js").bufferedReader().useLines { lines ->
+                lines.filterNot { it.startsWith("import ") || it.startsWith("export {") }.joinToString("\n") { it.removePrefix("export ") }
+            }
+            """
+            (function () {
+            var recordRead = function () { return false; };
+            $source
+            globalThis.answer = function (member) {
+              var shop = NativeModuleRegistry.get("Shop"), got;
+              try { got = shop[member]; got = typeof got === "function" ? "calls " + got() : "is " + got; } catch (e) { got = e.code === "E_UNKNOWN_FUNCTION" ? e.code : "throws"; }
+              __bn.invokeModule("Notes", "tell", [member + " " + hasNative("Shop." + member) + " " + got]);
+            };
+            })();
+            """
+        }
+
         val PAGE = """
             globalThis.tell = function (name) {
               var lists = globalThis.__bnAllowedMethods || {};
