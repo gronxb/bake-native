@@ -121,27 +121,37 @@ final class RefreshTests: XCTestCase {
     }
   }
 
-  /// A hidden scroller leaves the window, and the core puts it back to its start: at 0 the content covers the spinner.
+  /// A hidden scroller leaves the window. The core may leave its offset alone or send it to its start, and UIKit may count
+  /// the room of the spinner in that scroll or not. The spinner has its room again in every case.
   func testAScrollerThatWasHiddenWhileItLoadsHasRoomForTheSpinnerAgain() async throws {
     let page = try XCTUnwrap(window.rootViewController).view!
+    let meanwhile: [(String, (Box) -> Void)] = [
+      ("the offset stays", { _ in }),
+      ("the content at 0", { $0.view.contentOffset = .zero }),
+      ("a scroll to 0", { self.table.set_scroll_to?(self.table.ctx, $0.pointer, 0, 0, 0) }),
+    ]
     // Shown again after a while, or in the same turn.
     for waits in [true, false] {
-      for box in try boxes() {
-        let name = "\(box.name), waits \(waits)"
-        refreshing(box, true)
-        try await settle()
-        let control = try XCTUnwrap(box.view.refreshControl, name)
-        XCTAssertEqual(box.view.contentOffset.y, -control.frame.height, accuracy: 1, "SETUP \(name): room for the spinner")
-        box.view.removeFromSuperview()
-        box.view.contentOffset = .zero
-        if waits { try await settle() }
-        page.addSubview(box.view)
-        try await settle()
-        XCTAssertTrue(control.isRefreshing, "\(name): it still loads")
-        XCTAssertEqual(box.view.contentOffset.y, -control.frame.height, accuracy: 1, "\(name): room for the spinner again")
-        refreshing(box, false)
-        try await settle()
-        XCTAssertNil(box.view.refreshControl, "\(name): it is done")
+      for (what, act) in meanwhile {
+        for box in try boxes() {
+          let name = "\(box.name), \(what), waits \(waits)"
+          refreshing(box, true)
+          try await settle()
+          let control = try XCTUnwrap(box.view.refreshControl, name)
+          let room = -control.frame.height
+          XCTAssertEqual(box.view.contentOffset.y, room, accuracy: 1, "SETUP \(name): room for the spinner")
+          box.view.removeFromSuperview()
+          act(box)
+          if waits { try await settle() }
+          page.addSubview(box.view)
+          try await settle()
+          XCTAssertTrue(control.isRefreshing, "\(name): it still loads")
+          XCTAssertEqual(box.view.contentOffset.y, room, accuracy: 1, "\(name): room for the spinner again")
+          refreshing(box, false)
+          try await settle()
+          XCTAssertNil(box.view.refreshControl, "\(name): it is done")
+          box.view.removeFromSuperview()
+        }
       }
     }
   }
