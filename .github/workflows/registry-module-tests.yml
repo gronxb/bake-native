@@ -4,9 +4,9 @@
 # picture_edges and blurred_text open a window. They have no "test result:" line, so the last step reads their own
 # lines, and they count from here (Audit, 26 Dec). Name them alone, with --features layout-dump:
 #   -f run="-p bake-host-gpui --features layout-dump --test picture_edges --test blurred_text --no-fail-fast"
-# To run one test of bake-host-gpui many times in a row, each time in a new process, name it in full:
-#   -f repeat=host::pointer::click::tests::a_name -f times=200
-# The step "Repeat" then follows the usual tests, also after a red one, and its last line is "REPEAT <sha> <n> of <times> passed".
+# To run one test many times in a row, each time in a new process, name it in full:
+#   -f run="-p bake-core --test focus_visible" -f repeat=a_test_name -f times=200
+# Package, target and features are those of "run". The step "Repeat" then follows the usual tests, also after a red one, and its last line is "REPEAT <sha> <n> of <times> passed".
 # Limits: a virtual display (Hyper-V) at window scale 1. A real graphics card and other scales are not tried here;
 # they stay the one run per release on a PC.
 # Nothing secret, nothing uploaded. The one cache is the built Hermes for Windows, which only runs of this branch can
@@ -30,7 +30,7 @@ on:
         options: [ubuntu-latest, windows-2022]
         default: ubuntu-latest
       repeat:
-        description: The full name of one test of bake-host-gpui --lib that runs many times after the others. Empty for none
+        description: The full name of one test of "run" that runs many times after the others. Empty for none
         type: string
         default: ''
       times:
@@ -241,26 +241,24 @@ jobs:
           REPEAT: ${{ inputs.repeat }}
           TIMES: ${{ inputs.times }}
         run: |
-          # The features and the profile of "run", up to its "--".
+          # Everything of "run" up to its "--": package, target, features, profile.
+          one=(cargo test --locked -q)
           read -ra args <<< "$RUN"
-          same=()
-          for ((i = 0; i < ${#args[@]}; i++)); do
-            case ${args[i]} in
-              --) break ;;
-              --features | -F | --profile) same+=("${args[i]}" "${args[i + 1]}"); i=$((i + 1)) ;;
-              --features=* | --profile=* | --all-features | --no-default-features | --release | -r) same+=("${args[i]}") ;;
-            esac
+          for arg in "${args[@]}"; do
+            [[ $arg != -- ]] || break
+            one+=("$arg")
           done
-          one=(cargo test --locked -q -p bake-host-gpui --lib ${same[@]+"${same[@]}"})
           echo "${one[*]} -- --exact $REPEAT, $TIMES times"
           "${one[@]}" --no-run
           log="$RUNNER_TEMP/repeat.log" passed=0 start=$SECONDS
           while (( passed < TIMES )); do
             code=0
             timeout 120 "${one[@]}" -- --exact "$REPEAT" > "$log" 2>&1 || code=$?
-            # Exit code 0 is not enough: a wrong name runs no test and is green.
-            if (( code )) || ! grep -qE '^test result: ok\. 1 passed; 0 failed;' "$log"; then
-              echo "pass $((passed + 1)) of $TIMES is red, exit code $code. Its log:"
+            # Exit code 0 is not enough: a wrong name runs no test and is green. All programs together ran exactly one.
+            ran=$(awk '/^test result: / { for (i = 2; i <= NF; i++) if ($i ~ /^(passed|failed);$/) n[$i] += $(i - 1) }
+              END { printf "%d passed, %d failed", n["passed;"], n["failed;"] }' "$log")
+            if (( code )) || [[ $ran != "1 passed, 0 failed" ]]; then
+              echo "pass $((passed + 1)) of $TIMES is red: $ran, exit code $code. Its log:"
               cat "$log"
               echo "REPEAT $COMMIT $passed of $TIMES passed"
               exit 1
