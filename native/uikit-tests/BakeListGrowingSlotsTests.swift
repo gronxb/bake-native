@@ -23,14 +23,16 @@ final class BakeListGrowingSlotsTests: XCTestCase {
     /// Off: a render waits for `render()`.
     private let answers: Bool
     private let high: CGFloat
+    private let rows: Int
 
-    init(slots: Int = 3, flags: BakeListFlags, estimate: CGFloat, high: CGFloat, answers: Bool = true) {
+    init(rows: Int = 400, slots: Int = 3, flags: BakeListFlags, estimate: CGFloat, high: CGFloat, answers: Bool = true) {
       capacity = slots
       self.answers = answers
       self.high = high
+      self.rows = rows
       list.setBindHandlers(onBind: { [weak self] slot, row in self?.bind(slot, row) }, onUnbind: nil)
       render()
-      list.setListConfig(itemCount: 400, itemHeight: estimate, flags: flags)
+      list.setListConfig(itemCount: rows, itemHeight: estimate, flags: flags)
       list.applyFrame(CGRect(x: 40, y: 120, width: 300, height: 200))
       window.addSubview(list)
       window.isHidden = false
@@ -64,7 +66,7 @@ final class BakeListGrowingSlotsTests: XCTestCase {
 
     func render() {
       renders += 1
-      while slots.count < capacity {
+      while slots.count < min(capacity, rows) {
         let slot = UIView()
         slots.append(slot)
         draw(slots.count - 1, named[slots.count - 1] ?? slots.count - 1)
@@ -98,6 +100,7 @@ final class BakeListGrowingSlotsTests: XCTestCase {
       ("one height", [], 20, 20),
       ("as high as the estimate", .dynamicHeight, 20, 20),
       ("lower than the estimate", .dynamicHeight, 40, 15),
+      ("stickyToBottom", [.dynamicHeight, .stickyToBottom], 20, 20),
       ("from the last row to the first", [.dynamicHeight, .inverted], 20, 20),
     ]
     for (what, flags, estimate, high) in cases {
@@ -113,6 +116,17 @@ final class BakeListGrowingSlotsTests: XCTestCase {
       }
       XCTAssertLessThanOrEqual(page.renders, before + 1, "\(what): a scroll finds the slots")
     }
+  }
+
+  @MainActor
+  func testRowsThatStandAtTheEndOfTheListHaveTheirSlots() {
+    let page = Page(rows: 8, flags: [.dynamicHeight, .alignToEnd], estimate: 20, high: 20)
+    defer { page.window.isHidden = true }
+    page.frames(20)
+    let end = page.list.visibleCells.map { $0.frame.maxY - page.list.bounds.minY }.max()
+    XCTAssertEqual(end ?? 0, 200, accuracy: 0.5, "the last of 8 rows is at the end of the 200")
+    XCTAssertEqual(page.blank, [], "rows without a slot")
+    XCTAssertEqual(page.slots.count, 8, "slots")
   }
 
   @MainActor

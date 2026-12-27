@@ -3,7 +3,10 @@
 
 use super::*;
 use bake_core::node::{ListSlotBinding, Node};
-use bake_core::style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, HANDLER_SCROLL, StyleKey};
+use bake_core::style_keys::{
+    BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM,
+    HANDLER_SCROLL, StyleKey,
+};
 use bake_core::tags::{DISPLAY_FLEX, DISPLAY_NONE, Tag};
 
 const VIEW: f32 = 600.;
@@ -145,6 +148,38 @@ fn each_row_in_view_has_a_slot_whatever_the_first_number_is() {
         }
         assert!(page.number("renders") <= renders + 1, "{what}: a scroll finds the slots");
     }
+}
+
+#[test]
+fn each_row_in_view_has_a_slot_in_a_list_that_is_laid_out_from_its_end() {
+    for (what, flag) in [("stickyToBottom", BAKE_LIST_FLAG_STICKY_BOTTOM), ("inverted", BAKE_LIST_FLAG_INVERTED)] {
+        let mut page = open(400, 3, 50., BAKE_LIST_FLAG_DYNAMIC_HEIGHT | flag, "50", true);
+        let blank: Vec<f32> = (0..5).map(|_| page.frame()).collect();
+        assert!(blank[4] <= 0., "{what}: blank px per frame: {blank:?}");
+        for by in [-900., -5000., 400.] {
+            assert!(page.host.handle_scroll(100., 300., 0., by), "SETUP: {what}");
+            let blank: Vec<f32> = (0..3).map(|_| page.frame()).collect();
+            assert!(blank[2] <= 0., "{what}: scrolled by {by}: {blank:?}");
+        }
+    }
+    // 8 rows are lower than the view, and stand at its end.
+    let mut page = open(8, 3, 50., BAKE_LIST_FLAG_DYNAMIC_HEIGHT | BAKE_LIST_FLAG_ALIGN_END, "50", true);
+    let blank: Vec<f32> = (0..5).map(|_| page.frame()).collect();
+    assert_eq!((blank[4], page.slots()), (VIEW - 8. * 50., 8), "alignToEnd: blank px per frame: {blank:?}");
+}
+
+/// The 3 rows with a slot fill half of the view. The other half has 30 rows by their estimate, and two rows more on each
+/// side. Only 6 rows are in view when all have their height, but nobody knows that at the ask.
+#[test]
+fn rows_that_are_not_measured_count_by_their_estimate() {
+    let mut page = open(400, 3, 10., BAKE_LIST_FLAG_DYNAMIC_HEIGHT, "100", true);
+    for _ in 0..5 {
+        page.frame();
+    }
+    assert!(page.blank() <= 0.);
+    assert_eq!(page.number("renders"), 2, "one ask");
+    let most = 3 + 30 + 4;
+    assert!((6..=most + most / 4 + 1).contains(&page.slots()), "{} slots", page.slots());
 }
 
 #[test]
