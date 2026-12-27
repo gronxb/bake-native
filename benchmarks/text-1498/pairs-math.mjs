@@ -56,18 +56,21 @@ export function verdict(changes, limit) {
   return low > limit ? `ABOVE ${limit} %` : `CANNOT ANSWER (the range crosses ${limit} %)`;
 }
 
-/** Minutes. No part is longer than the lease has for it. Fixed before the trial. */
+/** The most minutes of a part, without the turns of the merge queue. Fixed before the trial. */
 export const TRIAL_MINUTES = 15;
-export const LEASE_MINUTES = 90;
+export const RUN_MINUTES = 90;
+/** With the turns: 10 minutes at most after each 20, see hold.mjs. run-android.sh counts them the same way. */
+export const withTurns = (minutes) => minutes + 10 * Math.floor(minutes / 20);
 
-/** What the trial says about a run. `seconds`: its slowest observation, and a pair has two. A quarter more is for the starts and the merge queue. */
+/** What the trial says about a run. `seconds`: its slowest observation, and a pair has two. A quarter more is for slow starts. */
 export function timeFor(seconds) {
   const minutes = (pairs) => Math.ceil((pairs * 2 * seconds * 1.25) / 60);
   const fewest = CONTROL + PLANTED + FEWEST;
   if (!(seconds > 0)) throw new Error('the trial has no time');
+  const limit = Math.min(RUN_MINUTES, minutes(CONTROL + PLANTED + MOST));
   return {
-    ok: minutes(fewest) <= LEASE_MINUTES,
-    limit: Math.min(LEASE_MINUTES, minutes(CONTROL + PLANTED + MOST)),
-    line: `${fewest} pairs, the fewest, need ${minutes(fewest)} minutes, ${CONTROL + PLANTED + MOST}, the most, ${minutes(CONTROL + PLANTED + MOST)}. A lease has ${LEASE_MINUTES}`,
+    ok: minutes(fewest) <= RUN_MINUTES,
+    limit,
+    line: `${fewest} pairs, the fewest, need ${minutes(fewest)} minutes, ${CONTROL + PLANTED + MOST}, the most, ${minutes(CONTROL + PLANTED + MOST)}. The limit is ${limit}, and with the turns of the merge queue ${withTurns(limit)}`,
   };
 }

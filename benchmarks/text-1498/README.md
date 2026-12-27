@@ -37,9 +37,10 @@ Nothing is dropped, and no run is repeated in its folder.
   - **A word is about the whole time since the word before it** (the CPU used in between), not about one instant. When that time reaches back into the pair before, it marks that one too.
   - `ours`: a build, a test or a lease of ours ran there, but not the lease of this run, which ends at least a minute after the last pair. Inside a pair it makes the whole run void: `judge` prints no number.
   - The lines come as plain text in a message, and the lane that starts the run writes the file: one message with a new `quiet` for the start, one with all lines after the end. No names of programs.
+  - The words carry the clock of that machine and the pairs the one of the starting machine. So both look at their clock before each start (`sntp time.apple.com`), and nothing starts when one is 1 s or more off.
   - A start needs a `quiet` that is at most 5 minutes old. It waits 10 minutes for it.
   - The answer needs a word for each pair. One pair without a word, and nobody answers. A `not quiet` marks its pair: the verdict is made with all pairs and without the marked ones and has to be the same, and more than 15 % marked pairs of a step close the row.
-- **The time limit comes from the trial:** its slowest side, for 60 pairs, and a quarter more, but 90 minutes at most. When 30 pairs do not fit into 90 minutes, no run starts: then nobody lowers the pairs or the starts, and it goes to the audit. When the pairs that the control asks for do not fit any more, the row is "CANNOT ANSWER" before the planted side runs.
+- **The time limit comes from the trial:** its slowest side, for 60 pairs, and a quarter more, but 90 minutes at most. The turns of the merge queue are not in it: 10 minutes at most after each 20 come on top, so a limit of 90 holds the device for up to 130. When 30 pairs do not fit into 90 minutes, no run starts: then nobody lowers the pairs or the starts, and it goes to the audit. When the pairs that the control asks for do not fit any more, the row is "CANNOT ANSWER" before the planted side runs.
 - **A run that breaks off is void**, also when the way to the device drops, or hangs for 5 minutes. So is one with a word `ours`. It has printed no number, and nobody opens its files. It may start once more, in a new folder, and only once.
 
 ## Commands
