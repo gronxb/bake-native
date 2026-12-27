@@ -145,6 +145,10 @@ impl DocCore {
             }
             "visibility" => if c.inherited.visibility == 1 { "hidden" } else { "visible" }.to_owned(),
             "z-index" => c.z_index.to_string(),
+            "border-top-width" => format_px(c.border_width_top),
+            "border-right-width" => format_px(c.border_width_right),
+            "border-bottom-width" => format_px(c.border_width_bottom),
+            "border-left-width" => format_px(c.border_width_left),
             "border-radius" => format_px(c.border_radius_tl),
             "overflow-x" => match c.overflow_x {
                 1 => "hidden",

@@ -206,9 +206,11 @@ export function createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirec
         if (canY || canX) {
           const ar = this.getRect(anc.id);
           // The content shows inside the border, and the scroll size counts from there (CSSOM View §6).
-          const { clientLeft, clientTop, clientWidth, clientHeight } = this.getOffsetMetrics(anc.id);
-          const left = ar.x + clientLeft;
-          const top = ar.y + clientTop;
+          const border = (side) => parseLen(this.getComputedStyle(anc.id, `border-${side}-width`), 0);
+          const left = ar.x + border('left');
+          const top = ar.y + border('top');
+          const clientWidth = ar.x + ar.width - border('right') - left;
+          const clientHeight = ar.y + ar.height - border('bottom') - top;
           const as = this.getScrollSize(anc.id);
           const ao = this.getScrollOffset(anc.id, as);
           const maxY = Math.max(0, as.height - clientHeight);
