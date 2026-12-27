@@ -44,10 +44,9 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
         win.decorView.background = saved.decorBackground
     }
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT < 35) {
-        win.statusBarColor = saved.statusBarColor
-        win.navigationBarColor = saved.navigationBarColor
-    }
+    if (Build.VERSION.SDK_INT < 35) win.statusBarColor = saved.statusBarColor
+    @Suppress("DEPRECATION")
+    win.navigationBarColor = saved.navigationBarColor
     BakeBarIcons.set(win, saved.barIcons)
     syncModalBarIcons()
 }
@@ -79,14 +78,15 @@ internal fun BakeNativeRootView.syncWindowColors(bg: Int) {
     val win = act.window ?: return
     if (savedWindowChrome == null) {
         val existingBg = win.decorView.background
+        val existingColor = (existingBg as? ColorDrawable)?.color
         @Suppress("DEPRECATION")
         savedWindowChrome = SavedWindowChromeState(
             window = WeakReference(win),
             decorBackground = existingBg,
-            decorBackgroundColor = (existingBg as? ColorDrawable)?.color,
+            decorBackgroundColor = existingColor,
             statusBarColor = win.statusBarColor,
-            navigationBarColor = win.navigationBarColor,
-            barIcons = BakeBarIcons.of(win),
+            navigationBarColor = navigationBarColorOf(win, existingColor),
+            barIcons = BakeBarIcons.shown(win),
         )
     }
     lastSyncedWindowChromeBg = bg
@@ -108,10 +108,8 @@ internal fun BakeNativeRootView.syncWindowColors(bg: Int) {
         }
     }
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT < 35) {
-        win.statusBarColor = barColor
-        win.navigationBarColor = navigation
-    }
+    if (Build.VERSION.SDK_INT < 35) win.statusBarColor = barColor
+    setNavigationBarColor(win, page = bg, bar = navigation)
     BakeBarIcons.set(win, BakeBarIcons.forColors(bg, if (ignoresSafeArea) bg else navigation))
     syncModalBarIcons()
 }
@@ -136,7 +134,12 @@ internal fun extractSafeAreaInsetsPx(insets: WindowInsets?, window: WindowInsets
 
 internal fun BakeNativeRootView.onFitsContentChanged(value: Boolean) {
     val h = nativeHandle
-    if (h != 0L) jniSetExternalChrome(h, !value, !value)
+    if (h != 0L) {
+        jniSetExternalChrome(h, !value, !value)
+        jniSetWrapsContent(h, value)
+        // The size of the root may stay the same, and no layout would follow.
+        scheduleIntrinsicCommit()
+    }
     if (!value) syncAutoSafeAreaInsets()
     screenStack?.syncPageHeaders()
     syncHeaderChrome()

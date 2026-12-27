@@ -47,6 +47,12 @@ internal struct BakeHeightIndex: Sendable {
   /// Whether a row was measured. Its height may be equal to the estimate.
   private var measured: [Bool]
   private var bit: [Double]
+  /// How many rows are 0 high.
+  private(set) var emptyRows = 0
+  /// How many of them are to be measured again.
+  private(set) var markedRows = 0
+  /// The rows that are 0 high are others than before, or are to be measured again.
+  var emptyRowsChanged = false
 
   init(count: Int = 0, defaultExtent: CGFloat = 64.0, dynamic: Bool = false) {
     let n = max(0, count)
@@ -69,7 +75,46 @@ internal struct BakeHeightIndex: Sendable {
     guard dynamic, row >= 0, row < count else {
       return CGFloat(defaultExtent)
     }
-    return CGFloat(max(1.0, defaultExtent + deltas[row]))
+    return CGFloat(height(row))
+  }
+
+  #if DEBUG
+  /// How many rows were looked at, for the tests.
+  nonisolated(unsafe) static var looks = 0
+  #endif
+
+  private func height(_ row: Int) -> Double {
+    #if DEBUG
+    Self.looks += 1
+    #endif
+    let height = defaultExtent + deltas[row]
+    return height <= 0 ? 0 : max(1.0, height)
+  }
+
+  func isEmpty(_ row: Int) -> Bool { emptyRows > 0 && (0..<count).contains(row) && height(row) == 0 }
+
+  /// These rows may have another height now. One that is 0 high may have no cell to say so: it is measured again.
+  mutating func measureAgain(_ rows: Range<Int>) {
+    guard emptyRows > 0 else { return }
+    for row in rows.clamped(to: 0..<count) where measured[row] && height(row) == 0 {
+      measured[row] = false
+      markedRows += 1
+      emptyRowsChanged = true
+    }
+  }
+
+  private mutating func countEmptyRows() {
+    guard emptyRows > 0 else { return }
+    emptyRowsChanged = true
+    let empty = (0..<count).filter { height($0) == 0 }
+    emptyRows = empty.count
+    markedRows = empty.filter { !measured[$0] }.count
+  }
+
+  private mutating func forgetEmptyRows() {
+    emptyRowsChanged = emptyRowsChanged || emptyRows > 0
+    emptyRows = 0
+    markedRows = 0
   }
 
   func prefixSum(_ end: Int) -> CGFloat {
@@ -94,19 +139,39 @@ internal struct BakeHeightIndex: Sendable {
   /// With `mayChange` the row does not count as measured yet.
   @discardableResult
   mutating func setMeasured(row: Int, extent: CGFloat, mayChange: Bool = false) -> CGFloat? {
-    guard dynamic, row >= 0, row < count, extent.isFinite, extent > 0 else {
+    guard dynamic, row >= 0, row < count, extent.isFinite, extent >= 0 else {
       return nil
     }
+    let nextH = extent == 0 ? 0 : max(1.0, Double(extent))
+    let curH = height(row)
+    let wasMarked = curH == 0 && !measured[row]
     if !mayChange { measured[row] = true }
-    let nextH = max(1.0, Double(extent))
-    let curH = max(1.0, defaultExtent + deltas[row])
+    let isMarked = nextH == 0 && !measured[row]
+    if (curH == 0) != (nextH == 0) || wasMarked != isMarked {
+      emptyRows += (nextH == 0 ? 1 : 0) - (curH == 0 ? 1 : 0)
+      markedRows += (isMarked ? 1 : 0) - (wasMarked ? 1 : 0)
+      emptyRowsChanged = true
+    }
     let diff = nextH - curH
     guard abs(diff) > 0.5 else {
       return nil
     }
     deltas[row] = nextH - defaultExtent
     bitAdd(row + 1, diff)
+    if curH == 0 {
+      // The empty rows next to it may have grown with it.
+      measureAgain(widened(row..<(row + 1)))
+    }
     return CGFloat(diff)
+  }
+
+  /// `rows` with the empty rows next to them.
+  func widened(_ rows: Range<Int>) -> Range<Int> {
+    guard emptyRows > 0 else { return rows }
+    var (from, until) = (rows.lowerBound, rows.upperBound)
+    while isEmpty(from - 1) { from -= 1 }
+    while isEmpty(until) { until += 1 }
+    return from..<until
   }
 
   func isMeasured(_ row: Int) -> Bool {
@@ -120,6 +185,7 @@ internal struct BakeHeightIndex: Sendable {
     deltas = rows.move(deltas, fill: 0.0, count: nextCount)
     measured = rows.move(measured, fill: false, count: nextCount)
     rebuildBit()
+    countEmptyRows()
   }
 
   /// Resizes item count / default extent, preserving existing measured extents when `dynamic`
@@ -131,6 +197,7 @@ internal struct BakeHeightIndex: Sendable {
       self.count = n
       self.defaultExtent = dh
       self.dynamic = false
+      forgetEmptyRows()
       if !deltas.isEmpty { deltas.removeAll(keepingCapacity: false) }
       if !measured.isEmpty { measured.removeAll(keepingCapacity: false) }
       if !bit.isEmpty { bit.removeAll(keepingCapacity: false) }
@@ -140,6 +207,7 @@ internal struct BakeHeightIndex: Sendable {
       self.count = n
       self.defaultExtent = dh
       self.dynamic = true
+      forgetEmptyRows()
       self.deltas = Array(repeating: 0.0, count: n)
       self.measured = Array(repeating: false, count: n)
       self.bit = Array(repeating: 0.0, count: n + 1)
@@ -154,6 +222,7 @@ internal struct BakeHeightIndex: Sendable {
       measured.removeLast(oldCount - n)
       bit.removeLast(oldCount - n)
       self.count = n
+      countEmptyRows()
       return
     }
     // Growing in dynamic mode: preserve existing measured rows and extend BIT.
@@ -254,6 +323,30 @@ internal struct BakeListMetrics: Sendable {
   private var holdsTop = false
 
   private var heights = BakeHeightIndex(count: 0, defaultExtent: 64.0, dynamic: false)
+  /// The rows that are 0 high and have a cell, in order. UICollectionView would make one for each of them.
+  var shownEmptyRows: [Int] = []
+  /// More of them, in order, for a run on the screen or one that is to be measured again.
+  var extraEmptyRows: [Int] = []
+  /// What the core was asked last. It keeps its memory for the next choice.
+  var emptyRuns = BakeListEmptyRuns()
+
+  var emptyRows: Int { heights.emptyRows }
+  var markedRows: Int { heights.markedRows }
+  var emptyRowsChanged: Bool {
+    get { heights.emptyRowsChanged }
+    set { heights.emptyRowsChanged = newValue }
+  }
+
+  func isEmpty(_ row: Int) -> Bool { heights.isEmpty(row) }
+
+  func isMeasured(_ row: Int) -> Bool { heights.isMeasured(row) }
+
+  func isMarked(_ row: Int) -> Bool { heights.isEmpty(row) && !heights.isMeasured(row) }
+
+  mutating func measureAgain(_ rows: Range<Int>) { heights.measureAgain(rows) }
+
+  /// The offset goes along with what grows below the viewport's upper edge, so that its lower edge stays.
+  var holdsLowerEdge: Bool { inverted || (stickyToBottom && !holdsTop) }
 
   var dynamicHeight: Bool { flags.contains(.dynamicHeight) }
   var stickyToBottom: Bool { flags.contains(.stickyToBottom) }
@@ -315,15 +408,6 @@ internal struct BakeListMetrics: Sendable {
     return horizontal ? CGPoint(x: origin, y: 0) : CGPoint(x: 0, y: origin)
   }
 
-  func rowSize(at row: Int) -> CGSize {
-    let extent = rowExtent(at: row)
-    if horizontal {
-      return CGSize(width: extent, height: max(1, viewportHeight))
-    } else {
-      return CGSize(width: max(1, viewportWidth), height: extent)
-    }
-  }
-
   func rowFrame(at row: Int) -> CGRect {
     let origin = rowOrigin(at: row)
     let extent = rowExtent(at: row)
@@ -377,13 +461,23 @@ internal struct BakeListMetrics: Sendable {
 
   /// Whether every row in view has its own height, so that nothing there moves the goal of a scroll any more.
   func hasItsHeights(at offset: CGFloat) -> Bool {
-    let origin = horizontal ? CGPoint(x: offset, y: 0) : CGPoint(x: 0, y: offset)
-    let size = CGSize(width: viewportWidth, height: viewportHeight)
-    return !dynamicHeight || visibleRowRange(in: CGRect(origin: origin, size: size)).allSatisfy(heights.isMeasured)
+    guard dynamicHeight else { return true }
+    let rect = viewport(at: offset)
+    if markedRows > 0 { return visibleRowRange(in: rect).allSatisfy(heights.isMeasured) }
+    var known = true
+    forEachRowWithHeight(in: rowsWithHeight(in: rect)) { if !heights.isMeasured($0) { known = false } }
+    return known
   }
 
-  /// Contiguous range of row indices intersecting `rect` in content space.
+  /// Contiguous range of row indices intersecting `rect` in content space, with the empty rows at its edges.
   func visibleRowRange(in rect: CGRect) -> Range<Int> {
+    if heights.emptyRows == itemCount { return 0..<itemCount }
+    let rows = rowsWithHeight(in: rect)
+    return rows.isEmpty ? rows : heights.widened(rows)
+  }
+
+  /// The same without those at its edges. There may be some between the rows.
+  func rowsWithHeight(in rect: CGRect) -> Range<Int> {
     guard itemCount > 0 else { return 0..<0 }
     let minCoord = horizontal ? rect.minX : rect.minY
     let maxCoord = horizontal ? rect.maxX : rect.maxY
@@ -398,11 +492,11 @@ internal struct BakeListMetrics: Sendable {
       if distEnd <= 0 || distStart >= total { return 0..<0 }
       var start = heights.rowAtOffset(distStart)
       while start < itemCount && heights.prefixSum(start + 1) <= distStart {
-        start += 1
+        start = isEmpty(start) ? run(of: start).upperBound : start + 1
       }
       var end = min(itemCount, heights.rowAtOffset(distEnd) + 1)
       while end > start && heights.prefixSum(end - 1) >= distEnd {
-        end -= 1
+        end = isEmpty(end - 1) ? run(of: end - 1).lowerBound : end - 1
       }
       return start..<max(start, end)
     }
@@ -413,11 +507,11 @@ internal struct BakeListMetrics: Sendable {
     if relEnd <= 0 || relStart >= total { return 0..<0 }
     var start = heights.rowAtOffset(relStart)
     while start < itemCount && heights.prefixSum(start + 1) <= relStart {
-      start += 1
+      start = isEmpty(start) ? run(of: start).upperBound : start + 1
     }
     var end = min(itemCount, heights.rowAtOffset(relEnd) + 1)
     while end > start && heights.prefixSum(end - 1) >= relEnd {
-      end -= 1
+      end = isEmpty(end - 1) ? run(of: end - 1).lowerBound : end - 1
     }
     return start..<max(start, end)
   }
@@ -512,7 +606,7 @@ internal struct BakeListMetrics: Sendable {
     onItsWay: Bool = false
   ) -> (changed: Bool, nextScrollOffset: CGFloat, delta: CGFloat) {
     scrollOffset = max(0, currentScrollOffset)
-    guard dynamicHeight, row >= 0, row < itemCount, extent.isFinite, extent > 0 else {
+    guard dynamicHeight, row >= 0, row < itemCount, extent.isFinite, extent >= 0 else {
       return (false, scrollOffset, 0)
     }
     let pushes = pushesContent(row)
@@ -534,8 +628,13 @@ internal struct BakeListMetrics: Sendable {
   private func pushesContent(_ row: Int) -> Bool {
     let top = rowOrigin(at: row)
     let bottom = top + rowExtent(at: row)
+    // A row without a height at the edge where the list starts is not in view, unless the list is at its start.
+    if heights.isEmpty(row) {
+      if !holdsLowerEdge { return scrollOffset > 0 && top <= scrollOffset + 0.5 }
+      return maxScroll - scrollOffset <= 0.5 || bottom < scrollOffset + viewportExtent - 0.5
+    }
     // From its end a list holds lower edges. A row that the lower edge cuts grows below the reader.
-    if inverted || (stickyToBottom && !holdsTop) { return bottom <= scrollOffset + viewportExtent + 0.5 }
+    if holdsLowerEdge { return bottom <= scrollOffset + viewportExtent + 0.5 }
     // The estimate of a row was never on the screen, so its first height moves nothing below it.
     // A row that grows later keeps its own top, where it is the first one in view.
     return top < scrollOffset && !(heights.isMeasured(row) && bottom > scrollOffset)
@@ -601,6 +700,7 @@ internal final class BakeListCollectionLayout: UICollectionViewLayout {
   override func prepare() {
     super.prepare()
     list?.syncMetricsViewportIfNeeded()
+    list?.chooseEmptyRows()
   }
 
   override func invalidateLayout(with context: UICollectionViewLayoutInvalidationContext) {
@@ -620,26 +720,23 @@ internal final class BakeListCollectionLayout: UICollectionViewLayout {
 
   override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
     guard let list else { return [] }
-    let range = list.visibleRowRange(in: rect)
-    if range.isEmpty { return [] }
     var attrs: [UICollectionViewLayoutAttributes] = []
-    attrs.reserveCapacity(range.count)
-    for row in range {
-      let indexPath = IndexPath(item: row, section: 0)
-      let attr = UICollectionViewLayoutAttributes(forCellWith: indexPath)
-      attr.frame = list.itemFrame(at: row)
-      attrs.append(attr)
-    }
+    list.forEachCell(in: rect) { attrs.append(attributes(of: $0, in: list)) }
     return attrs
+  }
+
+  private func attributes(of row: Int, in list: BakeCollectionList) -> UICollectionViewLayoutAttributes {
+    let attr = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: row, section: 0))
+    attr.frame = list.metrics.cellFrame(at: row)
+    attr.zIndex = list.metrics.cellIndex(at: row)
+    return attr
   }
 
   override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
     guard let list, indexPath.section == 0 else { return nil }
     let count = list.collectionView(list, numberOfItemsInSection: 0)
     guard indexPath.item >= 0 && indexPath.item < count else { return nil }
-    let attr = UICollectionViewLayoutAttributes(forCellWith: indexPath)
-    attr.frame = list.itemFrame(at: indexPath.item)
-    return attr
+    return attributes(of: indexPath.item, in: list)
   }
 
   override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
