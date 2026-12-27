@@ -169,9 +169,11 @@ A press goes to the inner button, then to the one around it. `event.stopPropagat
 
 The outer button still gets `onPressIn` and its pressed style. After a long press with `onLongPress`, neither button gets `onPress`.
 
-If either button is disabled, a press on the inner one runs neither. If it must work while the outer one is disabled, put them side by side in a `View`. On the web, the inner one [is no `<button>`](#layout-and-display).
+If either button is disabled, a press on the inner one runs neither. If it must work then, put them side by side in a `View`.
 
-On iOS, VoiceOver takes both as one element and cannot reach the inner button. Offer its action elsewhere, put them side by side or, from the next release, set `accessible={false}` on the outer one.
+On iOS, VoiceOver takes both as one element and cannot reach the inner button. Offer its action elsewhere or put them side by side.
+
+From the next release, you can set `accessible={false}` on the outer one, but only if something inside also does what it does. Screen readers and the Tab key then skip it.
 
 ## Presses and scrolling [#presses-and-scrolling]
 
@@ -193,7 +195,7 @@ Do not read in `onPress` what `onPressOut` stores:
 - Use `onPress` alone for the action.
 - Use `onPointerUp` for the moment the finger or the mouse button lifts.
 
-`onPointerDown` and `onPointerUp` do not wait for the pressed style. If the touch becomes a scroll, `onPointerCancel` runs instead of `onPointerUp`, as in a browser.
+`onPointerDown` and `onPointerUp` do not wait for the pressed style. If the touch becomes a scroll, `onPointerCancel` runs instead of `onPointerUp`.
 
 To keep a text field focused while its toolbar button is pressed, cancel `onPointerDown` on iOS, Android and the web. On macOS and Windows the button takes focus anyway. `preventDefault()` in `onPressIn` does nothing on a native target:
 
@@ -216,16 +218,16 @@ On the web, a `Pressable` takes `:disabled` styles as an HTML button does. Its r
 | `Pressable` | Element on the web | Focus, Enter, Space |
 | --- | --- | --- |
 | Alone, or around another one | `<button>` | Yes |
-| Inside another one, where HTML allows no `<button>` | `<bakenative-button role="button">` | Yes |
-| With `accessible={false}` or `role="none"` | `<bakenative-button role="none">` | No, only a click or a touch presses it |
+| From the next release, inside a `<button>`, where HTML allows no other `<button>` | `<bakenative-button role="button">` | Yes |
+| From the next release, with `accessible={false}` or `role="none"` | `<bakenative-button role="none">` | No, only a click or a touch presses it |
 
-The selector `button` finds only the first one. In CSS use the class, in tests the `testID` or the role and name.
+The selector `button` finds only a real `<button>`. In CSS use the class, in tests the `testID` or the role and name.
 
-The default is `display: flex` with `flex-direction: column`.
+The default is a flex column.
 
 With `block`, `inline-block` or `flow-root`, browsers center `<button>` contents vertically, native targets do not.
 
-Use one of six supported values, in CSS and in a React `style`: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`.
+Use one of these, in CSS and in `style`: `flex`, `inline-flex`, `grid`, `inline-grid`, `none`, or `contents`.
 
 Another static `display` in the `style` of a `Pressable` gives a build warning. For classes or computed values, only the web warns: once, in development.
 
