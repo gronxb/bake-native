@@ -58,10 +58,10 @@ class TextCutAtLetterTest {
             drawBakeText(Canvas(it))
         }
 
-    /** The text that is drawn. */
+    /** The text that is drawn. A text that fits is drawn without a layout, and the view can still have one from before. */
     private fun BakeText.shown(): String {
         picture()
-        return (staticLayout?.text ?: textValue).toString()
+        return if (canUseDirectSingleLine) textValue else checkNotNull(staticLayout).text.toString()
     }
 
     /** The first and the last column with ink. */
@@ -112,7 +112,9 @@ class TextCutAtLetterTest {
             BakeTypefaceCache.setDefaultFamily(second)
             val after = view.shown()
             assertTrue("SETUP: cut in one font only, \"$before\" and \"$after\"", (before == LIST) != (after == LIST))
-            assertEquals("from $first to $second", view(LIST, box).shown(), after)
+            val anew = view(LIST, box)
+            assertEquals("from $first to $second", anew.shown(), after)
+            assertTrue("from $first to $second: the same picture", view.picture().sameAs(anew.picture()))
         }
     }
 
