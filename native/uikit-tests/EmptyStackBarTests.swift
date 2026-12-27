@@ -5,7 +5,7 @@ import XCTest
 
 /// A page has a navigation bar only when it renders a `<Header>`.
 final class EmptyStackBarTests: XCTestCase {
-  /// `open <page> [header|red|dark] [template]` pushes a page, `replace` puts it in the place of the top one, `reset` leaves all pages, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
+  /// `open <page> [header|red|dark|light] [template]` pushes a page, `replace` puts it in the place of the top one, `reset` leaves all pages, `header <page> [red]` gives a page a `<Header>`; `red` has a tint and
   /// a large title.
   private static let script = """
     const pages = {};
@@ -18,7 +18,7 @@ final class EmptyStackBarTests: XCTestCase {
     };
     const header = (key, look) => {
       const view = __bn.createCustom(8);
-      __bn.customPayload(view, JSON.stringify({ title: key, ...(look === "red" ? { tintColor: "#ff0000", largeTitle: true } : look === "dark" ? { backgroundColor: "#112233" } : {}) }));
+      __bn.customPayload(view, JSON.stringify({ title: key, ...(look === "red" ? { tintColor: "#ff0000", largeTitle: true } : look === "dark" ? { backgroundColor: "#112233" } : look === "light" ? { backgroundColor: "#ffffff" } : {}) }));
       __bn.insert(pages[key], view, null);
     };
     globalThis.__bakeHostEvent = (name, payload) => {
@@ -424,6 +424,37 @@ final class EmptyStackBarTests: XCTestCase {
       XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.red), "\(what): the page lost its tint")
       screen.back(to: 1)
       XCTAssertEqual(try rgba(nav.navigationBar.tintColor), before, "\(what): the root's page did not get its tint back")
+    }
+  }
+
+  /// White buttons of a dark root belong to the root's page: not to a light page over it, and not to the host's page
+  /// under it, also when the root and a page over it leave at once.
+  @MainActor
+  func testTheWhiteButtonsOfADarkRootStayWithIt() throws {
+    let ways: [(String, (UINavigationController, UIViewController) -> Void)] = [
+      ("pop to the first page", { nav, _ in nav.popToRootViewController(animated: true) }),
+      ("a new list of pages", { nav, first in nav.setViewControllers([first], animated: true) }),
+    ]
+    for (way, leave) in ways {
+      let screen = Screen(stack: false, frame: nil, hostBarHidden: false)
+      defer { screen.end() }
+      screen.window.overrideUserInterfaceStyle = .light
+      let nav = try XCTUnwrap(screen.nav)
+      nav.navigationBar.tintColor = .green
+      let first = UIViewController()
+      nav.setViewControllers([first, screen.owner], animated: false)
+      screen.settle(pages: 2)
+      screen.root.syncsHostSystemChrome = true
+      screen.root.backgroundColor = .black
+      screen.root.syncSystemBarsToPageBackground()
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.white), "SETUP: the root is dark, \(way)")
+      screen.send("open", "day light", pages: 3)
+      screen.settle(pages: 3) { screen.root.window == nil }
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.green), "\(way): a light page has the white buttons")
+      leave(nav, first)
+      screen.settle(pages: 1)
+      XCTAssertTrue(nav.topViewController === first, "SETUP: \(way)")
+      XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.green), "\(way): the host's page has the white buttons")
     }
   }
 
