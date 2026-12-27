@@ -7,24 +7,38 @@ import UIKit
 extension BakeNativeRootView {
   // MARK: - Pinned Bottom TabBar
 
-  private func findTabBar(in container: UIView, depth: Int = 0) -> BakeTabBarView? {
-    if depth > 4 { return nil }
-    for sub in container.subviews {
-      if let tb = sub as? BakeTabBarView { return tb }
-      if let nested = findTabBar(in: sub, depth: depth + 1) { return nested }
+  /// The bar that shows in the root, or in a `page` that the host's navigation controller shows: the ones under `content`
+  /// and the ones that were pinned there. A hidden one keeps its place at the bottom until another one shows.
+  func activeTabBar(_ current: BakeTabBarView?, in content: UIView, page: BakePageController? = nil) -> BakeTabBarView? {
+    let bars = host.tabBars.lazy.filter {
+      $0.superview != nil && ($0.bakeIsPinnedChrome ? $0.page === page : $0.isDescendant(of: content))
     }
-    return nil
+    let current = bars.first { $0 === current }
+    if let current, !current.isHidden { return current }
+    return bars.first { !$0.isHidden } ?? current
   }
 
   private func resolveActiveTabBar() -> BakeTabBarView? {
-    if let existing = pinnedTabBar,
-       host.tabBarViewCount > 0,
-       existing.superview != nil {
-      return existing
+    let bar = activeTabBar(pinnedTabBar, in: pageContentView)
+    if bar == nil { pinnedTabBar = nil }
+    return bar
+  }
+
+  /// Puts a bar at the bottom of `place`, over everything in it. Returns its height.
+  @discardableResult
+  func pin(_ tabBar: BakeTabBarView, in place: UIView, page: BakePageController? = nil, safeBottom: CGFloat) -> CGFloat {
+    tabBar.page = page
+    tabBar.bakeIsPinnedChrome = true
+    if tabBar.superview !== place {
+      tabBar.removeFromSuperview()
+      place.addSubview(tabBar)
     }
-    pinnedTabBar = nil
-    pinnedTabBarOriginalParent = nil
-    return findTabBar(in: pageContentView)
+    place.bringSubviewToFront(tabBar)
+    let height: CGFloat = 50.0 + safeBottom
+    guard place.bounds.width > 0, place.bounds.height > 0 else { return height }
+    let frame = CGRect(x: 0, y: max(0, place.bounds.height - height), width: place.bounds.width, height: height)
+    if tabBar.frame != frame { tabBar.applyFrame(frame) }
+    return height
   }
 
   func isActiveTabNavigation(_ nav: UINavigationController?) -> Bool {
@@ -59,38 +73,20 @@ extension BakeNativeRootView {
 
   func layoutHostedTabBar(in hostView: UIView) {
     guard !fitsContent, tabBarHostView === hostView else { return }
+    // A page with a bar of its own shows that one.
+    guard !host.tabBars.contains(where: { $0.superview === hostView && $0.page != nil && !$0.isHidden }) else { return }
     guard let tabBar = resolveActiveTabBar(), !tabBar.isHidden else { return }
     pinnedTabBar = tabBar
-    tabBar.bakeIsPinnedChrome = true
     tabBar.isUserInteractionEnabled = false
     tabBar.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
-    if tabBar.superview !== hostView {
-      if pinnedTabBarOriginalParent == nil {
-        pinnedTabBarOriginalParent = tabBar.superview
-        pinnedTabBarOriginalIndex = tabBar.superview?.subviews.firstIndex(of: tabBar) ?? 0
-      }
-      tabBar.removeFromSuperview()
-      hostView.addSubview(tabBar)
-    }
-    hostView.bringSubviewToFront(tabBar)
-    guard hostView.bounds.width > 0, hostView.bounds.height > 0 else { return }
-    let barH: CGFloat = 50.0 + safeAreaInsets.bottom
-    let targetFrame = CGRect(
-      x: 0,
-      y: max(0, hostView.bounds.height - barH),
-      width: hostView.bounds.width,
-      height: barH
-    )
-    if tabBar.frame != targetFrame {
-      tabBar.applyFrame(targetFrame)
-    }
+    pin(tabBar, in: hostView, safeBottom: safeAreaInsets.bottom)
   }
 
   func layoutPinnedTabBarIfNeeded() {
     guard !fitsContent else { return }
     let prevTabBar = pinnedTabBar
     let prevInset = tabBarBottomInset
-    if host.tabBarViewCount == 0 && pinnedTabBar == nil {
+    if host.tabBars.isEmpty && pinnedTabBar == nil {
       if tabBarBottomInset != 0 {
         tabBarBottomInset = 0
         syncPageScrollBottomInset()
@@ -128,29 +124,8 @@ extension BakeNativeRootView {
 
     tabBar.autoresizingMask = []
     tabBar.isUserInteractionEnabled = true
-    if tabBar.superview !== self {
-      if pinnedTabBarOriginalParent == nil {
-        pinnedTabBarOriginalParent = tabBar.superview
-        pinnedTabBarOriginalIndex = tabBar.superview?.subviews.firstIndex(of: tabBar) ?? 0
-      }
-      tabBar.bakeIsPinnedChrome = true
-      tabBar.removeFromSuperview()
-      addSubview(tabBar)
-    }
     pinnedTabBar = tabBar
-    bringSubviewToFront(tabBar)
-
-    let bottomSafe = safeAreaInsets.bottom
-    let barH: CGFloat = 50.0 + bottomSafe
-    let targetFrame = CGRect(
-      x: 0,
-      y: max(0, bounds.height - barH),
-      width: bounds.width,
-      height: barH
-    )
-    if tabBar.frame != targetFrame {
-      tabBar.applyFrame(targetFrame)
-    }
+    let barH = pin(tabBar, in: self, safeBottom: safeAreaInsets.bottom)
     let bottomInset = ignoresSafeArea ? 0 : barH
     if abs(tabBarBottomInset - bottomInset) > 0.5 {
       tabBarBottomInset = bottomInset

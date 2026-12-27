@@ -66,12 +66,12 @@ final class CheckoutViewController: UIViewController {
     }
   }
 
-  override func didReceiveMemoryWarning() {
-    super.didReceiveMemoryWarning()
-    root.trimMemory()
-  }
-
   func close() { root.destroy() }
+
+  override func viewWillDisappear(_ animated: Bool) {
+    super.viewWillDisappear(animated)
+    if isMovingFromParent { root.restoreNavigationChrome(animated: animated) }
+  }
 
   override func viewDidDisappear(_ animated: Bool) {
     super.viewDidDisappear(animated)
@@ -92,7 +92,7 @@ navigationController?.pushViewController(CheckoutViewController(), animated: tru
 </Tab>
 <Tab value="SwiftUI">
 
-Use `CheckoutScreen()` as a navigation destination or the content of a sheet.
+Use `CheckoutScreen()` as a navigation destination or the content of a sheet. A page that styles the bar itself needs [its own navigation controller](/docs/reference/swift-api#swiftui-bars).
 
 ```swift title="CheckoutScreen.swift"
 import SwiftUI
@@ -120,6 +120,19 @@ A count of zero means hydration created no extra views.
 
 You can also call `root.destroy()` from a native module method. It empties the root; pop or dismiss the controller yourself. See [what JavaScript can still do](/docs/guides/native-modules#release).
 
+### When memory is short [#memory-warnings]
+
+From the next release, each open root listens for the system's memory warnings itself. On a warning, and when the app goes to the background, it frees the memory of the views your page has removed. You add no code.
+
+With version 0.13.0, forward the warning from your controller. That call frees only the views that JavaScript has already let go of. After the update you can remove it; keeping it is safe.
+
+```swift title="CheckoutViewController.swift"
+override func didReceiveMemoryWarning() {
+  super.didReceiveMemoryWarning()
+  root.trimMemory() // [!code ++]
+}
+```
+
 ## Give the screen a navigation stack [#native-stack]
 
 For a full-screen gallery, let the first route's `Header` control the existing navigation bar. Replace the UIKit example's `viewDidLoad` and add `loadView`.
@@ -138,7 +151,21 @@ override func viewDidLoad() {
 }
 ```
 
-Push the controller onto a `UINavigationController`. Reserve `root.mount` for embedded content where the host owns the bar and headers render inside the content.
+Push the controller onto a `UINavigationController`. In SwiftUI, do not put this controller directly in a `NavigationStack`: [give it its own navigation controller](/docs/reference/swift-api#swiftui-bars).
+
+Reserve `root.mount` for embedded content where the host owns the bar and headers render inside the content.
+
+The bar then follows the page. For the status bar, return the page's style, and pass UIKit's question on to your screen.
+
+```swift
+// In CheckoutViewController
+override var preferredStatusBarStyle: UIStatusBarStyle { root.preferredStatusBarStyle }
+
+// In your UINavigationController subclass
+override var childForStatusBarStyle: UIViewController? { topViewController }
+```
+
+See [the status bar when the page changes](/docs/reference/swift-api#system-bars), and [what happens to a bar you styled](/docs/reference/swift-api#host-bar).
 
 Follow [native transitions](/docs/guides/transitions) for built-in presets and zoom, or [custom native transitions](/docs/guides/custom-transitions#ios) to register custom Swift animations.
 

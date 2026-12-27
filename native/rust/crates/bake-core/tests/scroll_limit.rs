@@ -254,6 +254,25 @@ fn the_other_axis_has_its_own_limit() {
     }
 }
 
+/// A row of 600 px in a box of 200 px, at its end. The content gets narrower, then the box wider than the content.
+#[test]
+fn narrower_content_moves_a_row_to_its_new_end() {
+    unsafe {
+        let Page { mut doc, scroll, lines } = page("flex-direction:row;width:200px;height:50px;flex-shrink:0", 6, "width:100px;height:50px;flex-shrink:0");
+        doc.set_scroll_offset(scroll, 400., 0.);
+        for &line in &lines[3..] {
+            doc.remove_node(scroll, line);
+        }
+        doc.commit(W, H);
+        assert_eq!((*scroll).scroll_x, limited(400., 300., 200.));
+        assert_eq!(told(&mut doc, scroll), [(100., 0.)]);
+        set_style(&mut doc, scroll, "flex-direction:row;width:350px;height:50px;flex-shrink:0");
+        doc.commit(W, H);
+        assert_eq!((*scroll).scroll_x, limited(100., 300., 350.));
+        assert_eq!(told(&mut doc, scroll), [(0., 0.)]);
+    }
+}
+
 /// A shorter window makes the box shorter and moves nothing; the taller one moves it.
 #[test]
 fn a_window_change_limits_the_offset_too() {
@@ -363,6 +382,35 @@ fn only_the_scroll_view_that_changed_is_told() {
     }
 }
 
+/// A host tells the app of scrolls in the order in which it hears of them (CSSOM View §13.2).
+#[test]
+fn the_host_hears_of_scrolls_in_the_order_in_which_the_app_made_them() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let scrolls = [(); 3].map(|()| {
+            let scroll = node(&mut doc, root, Tag::ScrollView, "height:150px;flex-shrink:0");
+            (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, LINE); });
+            scroll
+        });
+        let other = node(&mut doc, root, Tag::View, "height:10px");
+        doc.commit(W, H);
+        doc.host.calls.clear();
+        // The commit settles them, and has this to do first.
+        set_style(&mut doc, other, "height:20px");
+        let order = [1, 0, 2].map(|i| scrolls[i]);
+        for scroll in order {
+            assert!(doc.scroll_to(scroll, 0., 40., false), "SETUP: it waits for the commit");
+        }
+        doc.commit(W, H);
+        let told: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
+            HostCall::SetScrollTo { view, .. } => Some(*view),
+            _ => None,
+        }).collect();
+        assert_eq!(told, order.map(|scroll| MockHostConfig::view_from_raw((*scroll).view)));
+    }
+}
+
 /// A box with `display: none` has no layout, and no limit: Chromium shows it again where it was.
 #[test]
 fn a_hidden_scroll_view_keeps_its_offset() {
@@ -427,5 +475,50 @@ fn a_closed_keyboard_leaves_no_empty_space() {
             assert_eq!((*scroll).scroll_y, limited(500., 1000., 800.), "{name}");
             assert_eq!(told(&mut doc, scroll), [(0., 200.)], "{name}");
         }
+    }
+}
+
+/// The host rounded the end of the box, 150.6, to the pixel 151 of the old scale. At a finer scale that is more than a
+/// pixel past the end, but it is still the end and no overscroll.
+#[test]
+fn the_end_of_a_box_stays_its_end_at_a_finer_scale() {
+    unsafe {
+        const HIDDEN: &str = "a hidden box, then less content";
+        let (mut wrong, mut tried) = (Vec::new(), 0);
+        for scale in [3., 4.] {
+            for alone in [false, true] {
+                // `(what happens, the lines in the end, whether they come or go only in a later commit)`
+                for (what, count, later) in [
+                    ("the same content", 6, false), ("less content", 4, false), ("less content, later", 4, true),
+                    (HIDDEN, 4, true), ("more content", 7, false),
+                ] {
+                    let Page { mut doc, scroll, lines } = page("height:149.4px;flex-shrink:0", 6, LINE);
+                    doc.set_scroll_offset(scroll, 0., 151.);
+                    if what == HIDDEN {
+                        set_style(&mut doc, scroll, "height:149.4px;flex-shrink:0;display:none");
+                        doc.commit(W, H);
+                    }
+                    if alone { doc.dpr = scale } else { doc.set_environment(false, scale, false, "en-US") }
+                    if later {
+                        doc.commit(W, H);
+                    }
+                    lines.iter().skip(count).for_each(|&line| doc.remove_node(scroll, line));
+                    if count > lines.len() {
+                        node(&mut doc, scroll, Tag::View, LINE);
+                    }
+                    if what == HIDDEN {
+                        set_style(&mut doc, scroll, "height:149.4px;flex-shrink:0");
+                    }
+                    doc.commit(W, H);
+                    tried += 1;
+                    let (is, expected) = ((*scroll).scroll_y, 151f32.min(50. * count as f32 - 149.4));
+                    // Layout units are 1/64 px.
+                    if (is - expected).abs() >= 0.02 {
+                        wrong.push(format!("{what}, 1 to {scale}, alone: {alone}: at {is}, the end is {expected}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
