@@ -132,6 +132,14 @@ A `View` starts as a flex column with border-box sizing: `display: 'flex'`, `fle
 
 `View` also takes the rest of the accessibility props: `accessible`, `accessibilityHint`, `accessibilityElementsHidden`, `accessibilityState`, `accessibilityValue`, `accessibilityLiveRegion`, `importantForAccessibility` and the `aria-*` attributes.
 
+Screen readers reach what is in a `View` or a `ScrollView` without any prop. On iOS, Android, macOS and Windows, a `View` with `onClick` is a button for them. On the web it is not: use `Pressable`.
+
+From the next release, `accessible={false}` makes such a `View` no button, unless you set a role. Screen readers still reach what is in it, and a press still works. Version 0.13.0 ignores it.
+
+For a row around a text field, see [Pressable](/docs/reference/api-pressable#props).
+
+`TextInput`, `Switch` and `Slider` ignore `accessible={false}`. To hide one from screen readers, put it in a `View` with `aria-hidden`. The Tab key still reaches it.
+
 To move a view every frame, keep a `ViewRef` and call `ref.current.setTransform(transform().translate(x, y))`. See [transform](/docs/reference/api-transform).
 
 To read window coordinates on demand (including scroll offsets and transforms, aligned with `<Modal>`), call `ref.current?.measureInWindow((x, y, width, height) => ...)`. Detached or unmounted refs call the callback with `(0, 0, 0, 0)`; a ref that was never attached does not call it.

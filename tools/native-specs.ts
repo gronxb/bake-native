@@ -13,8 +13,6 @@ import { generateSpecs, parseModuleSpec, specsSchema } from '../packages/codegen
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const check = process.argv.includes('--check');
 const spec = (name, file) => join(repo, 'registry/modules', name, file);
-// Swift that compiles in a module's own SwiftPM target, an app framework or a package.
-const moduleImports = ['BakeNativeApple', 'BakeNativeKit'];
 
 /** [spec, { out, langs, swiftImports?, kotlinPackage?, rustCrate? }] */
 export const TARGETS: [string, Record<string, any>][] = [
@@ -49,24 +47,6 @@ export const TARGETS: [string, Record<string, any>][] = [
     },
   ],
   [spec('haptics', 'Haptics.native.ts'), { out: 'native/apple/Runtime/generated', langs: ['swift'], swiftImports: [] }],
-  // First-party modules, each a SwiftPM product of its own.
-  [
-    spec('clipboard', 'Clipboard.native.ts'),
-    { out: 'native/modules/clipboard', langs: ['swift'], swiftImports: moduleImports },
-  ],
-  [
-    spec('linking', 'Linking.native.ts'),
-    { out: 'native/modules/linking', langs: ['swift'], swiftImports: moduleImports },
-  ],
-  [spec('share', 'Share.native.ts'), { out: 'native/modules/share', langs: ['swift'], swiftImports: moduleImports }],
-  [
-    spec('share', 'Share.native.ts'),
-    {
-      out: 'native/android/modules-share/src/main/kotlin/com/bakenative/modules/share',
-      langs: ['kotlin'],
-      kotlinPackage: 'com.bakenative.modules.share',
-    },
-  ],
   // Registry modules with Kotlin tests: their contracts for native/android/registry-modules, which
   // compiles registry/modules/<name>/*.kt as an app does (Swift and Rust: tools/registry-module-tests.ts).
   ...[

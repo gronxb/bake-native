@@ -222,9 +222,9 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       });
     }
   }
-  // The app's modules the bundle calls: each needs an implementation on this target (module-<name>).
+  // A module the bundle calls needs an implementation on this target (module-<name>).
   const support = moduleSupport(appCatalog, calls, target, readLock(opts.root).modules);
-  const ownModules = support.available;
+  const ownModules = support.installed;
   for (const m of ownModules) {
     if (m.platforms.includes(target)) {
       // The implementation against the spec, before the platform compiler (module-spec-<name>).
@@ -241,13 +241,16 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
             text: readFileSync(join(m.dir, f.path), 'utf8'),
           }))
         : [];
+      const uncalled = support.available.includes(m)
+        ? ''
+        : ` ${m.module} is installed and not called yet; it is in the app all the same, so that an update can call it.`;
       for (const issue of spec ? implementationIssues(spec, files, target) : []) {
         errors.push({
           file: `native/${m.name}/${issue.file}`,
           line: issue.line,
           column: 1,
           id: `module-spec-${m.name}`,
-          message: `${issue.message}. The implementation must match native/${m.name}/${specFile.path} (module-spec-${m.name}).`,
+          message: `${issue.message}. The implementation must match native/${m.name}/${specFile.path}.${uncalled} (module-spec-${m.name}).`,
         });
       }
     }
@@ -273,7 +276,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const hasVendorFinding = errors.some((e) => e.file && (isVendorPath(e.file) || e.file.startsWith('..')));
   const annotated = hasVendorFinding ? annotateVendorFindings(errors, bundle.getImportersOf?.()) : errors;
   throwErrors([...support.errors, ...failClosed(annotated, opts.root)], target);
-  // The native dependencies of the app modules and views the bundle uses (<Name>.native.json): a
+  // The native dependencies of the app's modules and views (<Name>.native.json), used or not: a
   // problem fails the build at its key (native-deps), bake check included.
   const { linkedViews, nativeDeps } = withDepsFindings(target, () => {
     const linked = viewUnits(opts.root, viewList, views, target);

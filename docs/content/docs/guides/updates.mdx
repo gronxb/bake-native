@@ -57,6 +57,8 @@ The check compares native requirements with the package's capabilities.
 Passing the whole bundle directory also checks file hashes and snapshot pairing.
 A nonzero exit code means you should stop and resolve the reported mismatch.
 
+The check counts [modules the host registers](/docs/guides/binary-distribution#register-modules) as present, without looking at the host.
+
 Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
 
 ## Switch bundles at launch
