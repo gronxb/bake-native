@@ -1,5 +1,6 @@
 package com.bakenative
 
+import android.graphics.text.MeasuredText
 import android.annotation.SuppressLint
 import android.graphics.Canvas
 import android.graphics.Paint
@@ -10,7 +11,6 @@ import android.text.TextDirectionHeuristics
 import android.text.TextPaint
 import android.text.TextUtils
 import com.bakenative.batch.ensureStyledText
-import com.bakenative.newer.Text29
 import kotlin.math.ceil
 import kotlin.math.max
 import kotlin.math.min
@@ -246,8 +246,8 @@ private fun BakeText.drawDirectSingleLine(
             c.scale(1f / BakeTextLineBreaker.LAYOUT_SCALE, 1f / BakeTextLineBreaker.LAYOUT_SCALE)
             BakeTextLineBreaker.atLayoutSize(p) {
                 BakeBenchCounts.text++
-                if (Build.VERSION.SDK_INT >= 29 && line != null) {
-                    Text29.draw(c, line, end, 0f, 0f, p)
+                if (line != null) {
+                    c.drawTextRun(line as MeasuredText, 0, end, 0, end, 0f, 0f, false, p)
                 } else {
                     c.drawText(textValue, 0f, 0f, p)
                 }
