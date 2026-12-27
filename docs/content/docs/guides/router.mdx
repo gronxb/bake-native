@@ -301,6 +301,19 @@ Append `?screen=/thread/42&tab=files` to the web preview URL or [pass the link t
 
 History lives in memory. On web, navigating inside the app leaves the browser URL unchanged. Reloading opens the route in the URL again.
 
+## Load a screen when it opens [#lazy-routes]
+
+```tsx
+const appRouter = createRouter([
+  route('/', { component: Home }),
+  route('/about', { lazy: () => import('./About') }), // [!code ++]
+]);
+```
+
+From the next release, the current screen stays until the new one has loaded. If it does not load, the current screen still stays, the error names the route, and the next navigation tries again.
+
+In version 0.13.0, a web app shows an empty screen while a route with `lazy` loads.
+
 ## What gets baked?
 
 ```npm

@@ -118,6 +118,7 @@ export const NOT_RUN: { page: string; first: string; reason: string }[] = [
     reason: 'an import to replace, which the build refuses',
   },
   { page: 'guides/react-native.mdx', first: 'const nativeDefaults', reason: 'lines to change in the example' },
+  { page: 'guides/router.mdx', first: 'const appRouter', reason: 'a route list, no component' },
   { page: 'guides/screens.mdx', first: '[', reason: 'a route list, no component' },
   { page: 'guides/shadcn.mdx', first: '<Button', reason: 'needs the installed shadcn button' },
   { page: 'guides/styling-and-controls.mdx', first: 'useEffect(', reason: 'lines of a component body' },

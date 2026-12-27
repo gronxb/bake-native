@@ -54,3 +54,31 @@ for (const renderer of RENDERERS)
       assert.equal(seen.includes(''), false, `the texts on the screen: ${JSON.stringify(seen)}`);
       assert.match(seen.at(-1)!, /About ready/);
     });
+
+for (const renderer of RENDERERS)
+  test(
+    `${renderer}: a route that does not load leaves the app running, and opens later`,
+    { timeout: 120_000 },
+    async () => {
+      const files = source(renderer, LOADERS['the default export']);
+      const extension = renderer === 'react' ? 'tsx' : 'tsrx';
+      const root = app(renderer, { [`src/About.${extension}`]: files.About }, files.App);
+      await build(root, renderer, 'production', ['web']);
+      const page = await open(root);
+      const errors: string[] = [];
+      page.on('pageerror', (error: Error) => errors.push(error.message));
+      const text = () => page.evaluate(() => document.body.innerText.trim());
+      await page.getByTestId('go').waitFor();
+      await page.route('**/*.js', (request: { abort(): Promise<void> }) => request.abort());
+      const failed = page.waitForEvent('pageerror');
+      await page.getByTestId('go').click();
+      await failed;
+      assert.equal(await text(), 'Home');
+      assert.equal(errors.length, 1);
+      assert.match(errors[0], /^The route "\/about" did not load: ./);
+      await page.unroute('**/*.js');
+      await page.getByTestId('go').click();
+      await page.getByText('About ready').waitFor({ timeout: 5000 });
+      assert.equal(errors.length, 1);
+    },
+  );
