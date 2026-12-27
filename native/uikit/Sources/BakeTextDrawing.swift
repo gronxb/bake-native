@@ -167,7 +167,8 @@ extension BakeText {
     let box = bounds.height - contentInsets.top - contentInsets.bottom
     let filled = room(contentHeight: box)
     guard lineH > 0, runsOutBelow || filled.bottom > padding.bottom else { return filled }
-    let lines = countLines(meta: meta, font: f, width: availW, lineHeight: lineH, scale: scale)
+    let families = hasCustomFace ? customFontFamilyCSV : ""
+    let lines = countLines(meta: meta, font: f, families: families, width: availW, lineHeight: lineH, scale: scale)
     let counted = CGFloat(Double(lines) * lineH)
     // Only the core says that lines go below the box.
     return room(contentHeight: runsOutBelow ? counted : min(counted, box))
@@ -175,10 +176,14 @@ extension BakeText {
 
   /// How many lines `drawCoreText` draws, but no more than a view can show. The room is calculated before the text is
   /// drawn, so the label has no lines yet and breaks the text for it. It keeps the number for the next calculation.
-  private func countLines(meta: bake_text_meta, font: UIFont, width: CGFloat, lineHeight: Double, scale: Double) -> Int {
+  /// `families` is empty when none of them has a font for the text: a mount sets the text before the name of the family,
+  /// and the name alone changes no line.
+  private func countLines(
+    meta: bake_text_meta, font: UIFont, families: String, width: CGFloat, lineHeight: Double, scale: Double
+  ) -> Int {
     let shown = Int((Double(BakeTextOverflowPadding.highestView) / scale / lineHeight).rounded(.up))
     let most = lastMaxLines > 0 ? min(shown, Int(lastMaxLines)) : shown
-    let inputs = textInputs(meta: meta, font: font)
+    let inputs = textInputs(meta: meta, font: font, families: families)
     let place = BakeCountedLines.Place(inputs: inputs, width: width, scale: scale, most: most)
     if let countedLines, countedLines.place == place { return countedLines.count }
     BakeTextLines.shared.countedTexts &+= 1
@@ -192,10 +197,10 @@ extension BakeText {
     return lines
   }
 
-  private func textInputs(meta: bake_text_meta, font: UIFont) -> BakeTextInputs {
+  private func textInputs(meta: bake_text_meta, font: UIFont, families: String? = nil) -> BakeTextInputs {
     BakeTextInputs(
       font: font, size: meta.font_size, weight: meta.weight, italic: meta.italic != 0,
-      letterSpacing: meta.letter_spacing, isRightToLeft: meta.direction == 1, families: customFontFamilyCSV,
+      letterSpacing: meta.letter_spacing, isRightToLeft: meta.direction == 1, families: families ?? customFontFamilyCSV,
       synthesis: fontSynthesis, numeric: fontVariantNumeric, fontChanges: BakeTextLines.shared.fontChanges
     )
   }
