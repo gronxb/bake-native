@@ -27,6 +27,8 @@ class ListEmptyRowsAllocationTest {
     private val firstOfEachRun = BakeEmptyRowChoice { runs, _, runCount, _, _, _, _, _, _, _, _, out ->
         choices++
         for (i in 0 until runCount) out[i] = runs[2 * i]
+        // No run is near.
+        out.fill(0, runCount, runCount + 2)
         runCount
     }
 

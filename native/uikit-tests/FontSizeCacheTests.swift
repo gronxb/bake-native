@@ -15,6 +15,8 @@ final class FontSizeCacheTests: XCTestCase {
   private static let sizes = [13.2, 13.3]
   private static let orders = [sizes, sizes.reversed()]
   private static let system = "font-family: system-ui"
+  /// No font has this name, so the text is in the app's default font, and in the system's when the app sets none.
+  private static let missing = "font-family: No Such Font"
 
   override func setUp() async throws { BakeFontRegistry.setDefaultFamily(nil) }
   override func tearDown() async throws { BakeFontRegistry.setDefaultFamily(nil) }
@@ -171,7 +173,7 @@ final class FontSizeCacheTests: XCTestCase {
   func testTheOrderOfTwoSizesDoesNotChangeATextInTheSystemFont() throws { try checkOrders(Self.system) }
 
   func testTheOrderOfTwoSizesDoesNotChangeATextInTheDefaultFontOfAnApp() throws {
-    try checkOrders(Self.system, defaultFamily: "Helvetica Neue")
+    try checkOrders(Self.missing, defaultFamily: "Helvetica Neue")
   }
 
   /// Control: a font that the page names has its exact size.
@@ -179,10 +181,10 @@ final class FontSizeCacheTests: XCTestCase {
 
   // MARK: The drawing cache empties itself, the one for measuring does not
 
-  private func checkSplit(defaultFamily: String? = nil, line: UInt = #line) throws {
+  private func checkSplit(_ family: String = FontSizeCacheTests.system, defaultFamily: String? = nil, line: UInt = #line) throws {
     for order in Self.orders {
-      let expected = try alone(order[1], Self.system, defaultFamily)
-      let root = try page(Self.system)
+      let expected = try alone(order[1], family, defaultFamily)
+      let root = try page(family)
       defer { root.destroy() }
       _ = try add(order[0], to: root)
       // Fonts that are only drawn, or only asked for as the fallback of a named one, come into this cache alone.
@@ -196,15 +198,15 @@ final class FontSizeCacheTests: XCTestCase {
   func testATextIsDrawnInTheFontItWasMeasuredWithInTheSystemFont() throws { try checkSplit() }
 
   func testATextIsDrawnInTheFontItWasMeasuredWithInTheDefaultFontOfAnApp() throws {
-    try checkSplit(defaultFamily: "Helvetica Neue")
+    try checkSplit(Self.missing, defaultFamily: "Helvetica Neue")
   }
 
   // MARK: Both caches are emptied, the widths in the core are not
 
-  private func checkCleared(defaultFamily: String? = nil, line: UInt = #line) throws {
+  private func checkCleared(_ family: String = FontSizeCacheTests.system, defaultFamily: String? = nil, line: UInt = #line) throws {
     for order in Self.orders {
-      let expected = try alone(order[1], Self.system, defaultFamily)
-      let root = try page(Self.system)
+      let expected = try alone(order[1], family, defaultFamily)
+      let root = try page(family)
       defer { root.destroy() }
       for size in order { _ = try add(size, to: root) }
       clear(defaultFamily)
@@ -215,7 +217,7 @@ final class FontSizeCacheTests: XCTestCase {
   func testAWidthMeasuredBeforeTheCachesWereEmptiedFitsInTheSystemFont() throws { try checkCleared() }
 
   func testAWidthMeasuredBeforeTheCachesWereEmptiedFitsInTheDefaultFontOfAnApp() throws {
-    try checkCleared(defaultFamily: "Helvetica Neue")
+    try checkCleared(Self.missing, defaultFamily: "Helvetica Neue")
   }
 
   // MARK: The number of cached fonts
@@ -326,9 +328,9 @@ final class FontSizeCacheTests: XCTestCase {
   private func checkFamilyChange(width: String, _ change: (BakeNativeRootView) -> Void) throws {
     let other = "Helvetica Neue"
     clear(other)
-    let expected = try { let root = try page(Self.system, width: width); defer { root.destroy() }; return try add(13.2, to: root).look }()
+    let expected = try { let root = try page(Self.missing, width: width); defer { root.destroy() }; return try add(13.2, to: root).look }()
     clear(nil)
-    let root = try page(Self.system, width: width)
+    let root = try page(Self.missing, width: width)
     defer { root.destroy(); clear(nil) }
     root.viewportSize = CGSize(width: 1000, height: 800)
     let (before, label) = try add(13.2, to: root)
@@ -365,6 +367,7 @@ final class FontSizeCacheTests: XCTestCase {
     let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, 5))
     bake_native_node_set_attr(node, "placeholder", 11, "Name", 4)
+    bake_native_node_set_attr(node, "style", 5, Self.missing, Self.missing.utf8.count)
     bake_native_node_insert(try XCTUnwrap(bake_native_node_first_child(bake_native_doc_root(doc))), node, nil)
     try commit(root)
     let field = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeTextInput)
@@ -385,6 +388,7 @@ final class FontSizeCacheTests: XCTestCase {
       defer { root.destroy(); clear(nil); window.isHidden = true }
       let doc = try XCTUnwrap(root.core), node = try XCTUnwrap(bake_native_node_create(doc, 5))
       if multiline { bake_native_node_set_attr(node, "multiline", 9, "true", 4) }
+      bake_native_node_set_attr(node, "style", 5, Self.missing, Self.missing.utf8.count)
       bake_native_node_insert(bake_native_doc_root(doc), node, nil)
       root.viewportSize = bounds.size
       root.simulateCommitForTesting()

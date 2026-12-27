@@ -30,6 +30,46 @@ test('both adapters report invalid SafeAreaView edges where the array is written
   }
 });
 
+// The author of an app cannot rename the prop of a package's component, so a wrapper has to be a way out.
+for (const [adapter, extension, at, wrap] of [
+  ['react', 'tsx', '', (markup) => `return ${markup};`],
+  ['octane', 'tsrx', '@', (markup) => markup],
+] as const) {
+  test(`a ${adapter} component of a package that takes no CSS as its style gets it through a wrapper`, (t) => {
+    const { root, run } = buildApp(t);
+    const kit = join(root, 'node_modules/card-kit');
+    mkdirSync(kit, { recursive: true });
+    writeFileSync(
+      join(kit, 'package.json'),
+      JSON.stringify({ name: 'card-kit', version: '1.0.0', type: 'module', exports: `./index.${extension}` }),
+    );
+    writeFileSync(
+      join(kit, `index.${extension}`),
+      `import { Text } from '@bake-native/${adapter}';
+export function Card(props) ${at}{ ${wrap('<Text>{props.style.cornerRadius}</Text>')} }
+`,
+    );
+    writeFileSync(
+      join(root, 'src', `App.${extension}`),
+      `import { Card } from 'card-kit';
+function LookCard(props) ${at}{ ${wrap('<Card style={props.look} />')} }
+function Direct() ${at}{ ${wrap('<Card style={{ cornerRadius: 8 }} />')} }
+function Wrapped() ${at}{ ${wrap('<LookCard look={{ cornerRadius: 8 }} />')} }
+export ${adapter === 'react' ? 'default ' : ''}function App() ${at}{ ${wrap('<><Direct /><Wrapped /></>')} }
+`,
+    );
+    const { mac } = run('check', 'mac').targets;
+    assert.deepEqual(
+      mac.errors?.map((e) => [e.id, e.line]),
+      [
+        ['inline-style-property', 3],
+        ['css-property', 3],
+      ],
+      JSON.stringify(mac),
+    );
+  });
+}
+
 for (const [renderer, file, component] of [
   ['octane', 'App.tsrx', 'export function App() @{ <text>{dir()}</text> }'],
   ['react', 'App.tsx', 'export function App() { return <bake-text>{dir()}</bake-text>; }'],

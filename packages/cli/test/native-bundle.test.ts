@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { parseAst } from 'vite';
 import { nativeSpecModules } from '../src/build-bundle.ts';
-import { linkNativeImports, nativeApiBindings, nativeBundleUses } from '../src/native-bundle.ts';
+import { callsOf, linkNativeImports, nativeApiBindings, nativeBundleUses } from '../src/native-bundle.ts';
 
 test('passing invoke as a value conservatively links installed modules without mistaking a shadow for the API', () => {
   const uses = (body: string) => {
@@ -182,4 +182,43 @@ test('nativeSpecModules keeps real getEnforcing with pure/side-effect-free metad
   assert.match(devLoaded?.code ?? '', /from "@bake-native\/core"/);
   assert.match(devLoaded?.code ?? '', /NativeModuleRegistry\.getEnforcing\("Haptics"\)/);
   assert.equal(devPlugin.transform.handler('export const Haptics = null;', specFile), null);
+});
+
+test("a call through core's own object names its method, also when it is taken out of the object", () => {
+  const core = 'const Linking = { openURL() {} }; function hasNative(path) {}\n';
+  const calls = (body: string) =>
+    callsOf(
+      parseAst(core + body),
+      (offset) => ({ file: offset < core.length ? `core:${offset < 20 ? 'Linking' : 'hasNative'}` : 'app' }),
+      ({ file }) => ({ 'core:Linking': 'object:Linking', 'core:hasNative': 'hasNative' })[file as string],
+      [],
+    )
+      .filter((use) => use.object)
+      .map((use) => [use.member, use.guarded === true]);
+  assert.deepEqual(calls("Linking.openURL('a'); const { canOpenURL, openURL: open } = Linking;"), [
+    ['openURL', false],
+    ['canOpenURL', false],
+    ['openURL', false],
+  ]);
+  assert.deepEqual(calls('const { openURL, ...rest } = Linking; keep(Linking); Linking[name]();'), [
+    ['openURL', false],
+    [null, false],
+    [null, false],
+    [null, false],
+  ]);
+  // A question about another member, or about the module alone, proves nothing.
+  assert.deepEqual(
+    calls(
+      "if (hasNative('Linking.a')) Linking.a(); if (hasNative('Linking.a')) Linking.b(); if (hasNative('Linking')) Linking.c();" +
+        "function f() { if (!hasNative('Linking.d')) return; Linking.d(); } hasNative('Linking.e') ? 0 : Linking.e();",
+    ),
+    [
+      ['a', true],
+      ['b', false],
+      ['c', false],
+      ['d', true],
+      ['e', false],
+    ],
+  );
+  assert.deepEqual(calls('function f(Linking) { Linking.openURL(); }'), []);
 });

@@ -59,6 +59,7 @@ export const AROUND: {
     names: { names: `['Ada']`, messages: `[{ id: '1', text: 'Hello' }]` },
   },
   { page: 'guides/native-modules.mdx', first: '<Pressable', names: { showGreeting: '() => {}' } },
+  { page: 'reference/api-view.mdx', first: '<View hidden', names: { open: 'true' } },
   {
     page: 'guides/styling-and-controls.mdx',
     first: '<modal',
@@ -130,6 +131,7 @@ export const NOT_RUN: { page: string; first: string; reason: string }[] = [
   { page: 'reference/ui-picker.mdx', first: 'const [size', reason: 'lines to change in the example' },
   { page: 'reference/ui-tab-bar.mdx', first: '{', reason: 'one entry of a list' },
   { page: 'testing.mdx', first: 'import { afterEach', reason: 'a test file' },
+  { page: 'reference/api-style-sheet.mdx', first: "import { Card } from 'some-package'", reason: 'needs a package' },
 ];
 
 const isAt = (example: DocExample) => (entry: { page: string; first: string }) =>

@@ -73,7 +73,10 @@ export interface BakePermissionSpec {
 }
 
 export interface ResolvedPermissions {
+  /** The permissions that at least one platform declares. Compare a bundle with `declaredOn`. */
   declared: BakePermissionName[];
+  /** Per platform: a target can set a shared permission to `false`, or declare one alone. */
+  declaredOn: { ios: BakePermissionName[]; android: BakePermissionName[] };
   iosInfoPlist: Record<string, BakeIosInfoPlistValue>;
   androidUsesPermissions: string[];
   androidUsesFeatures: ResolvedAndroidFeature[];
@@ -232,6 +235,7 @@ export function resolvePermissions(input: {
   }
 
   const declared = new Set<BakePermissionName>();
+  const declaredOn: ResolvedPermissions['declaredOn'] = { ios: [], android: [] };
   const rawIosPlist: Record<string, BakeIosInfoPlistValue> = {};
   const androidPerms = new Set<string>();
   const androidFeatureMap = new Map<string, boolean>();
@@ -250,6 +254,7 @@ export function resolvePermissions(input: {
 
     if (hasIos && isEnabledOnPlatform(iosVal, 'ios') && iosVal !== undefined) {
       enabled = true;
+      declaredOn.ios.push(name);
       if (spec.iosInfoPlistKey) {
         const usage = resolveIosUsage(name, iosVal);
         if (!usage) {
@@ -263,6 +268,7 @@ export function resolvePermissions(input: {
 
     if (hasAndroid && isEnabledOnPlatform(androidVal, 'android') && androidVal !== undefined) {
       enabled = true;
+      declaredOn.android.push(name);
       for (const perm of resolveAndroidPermissionsList(spec, androidVal)) {
         androidPerms.add(perm);
       }
@@ -306,6 +312,7 @@ export function resolvePermissions(input: {
 
   return {
     declared: [...declared].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)),
+    declaredOn,
     iosInfoPlist,
     androidUsesPermissions: sortStrings(androidPerms),
     androidUsesFeatures,

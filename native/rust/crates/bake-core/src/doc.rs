@@ -14,12 +14,15 @@ mod refresh;
 mod restyle;
 mod scale_change;
 mod scroll_limit;
+mod scroll_start;
 mod scroll_wish;
 mod computed_style;
 mod dump_paints;
 mod fixed_text;
 mod font_cache;
 mod font_metrics;
+mod glass;
+pub use glass::MOTION_GLASS_REFRESH;
 mod host_apply;
 mod host_content;
 mod child_order;
@@ -215,6 +218,7 @@ pub struct DocCore {
     pub layout: TaffyLayout,
     pub root: *mut Node,
     child_changes: child_positions::ChildChanges,
+    glasses: glass::Glasses,
     // Generated leaves removed during cascade. The host releases them before painting.
     retired_pseudos: Vec<*mut Node>,
     pub viewport_w: f32,
@@ -225,12 +229,14 @@ pub struct DocCore {
     layout_reported: u32,
     /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
     media_watch: Option<u32>,
-    scroll_moves: Vec<*mut Node>,
+    scroll_moves: Vec<scroll_limit::ScrollMove>,
     /// What the host has. `NAN` before the first layout, so every document sends its own once.
     page_height: f32,
     scroll_wishes: Vec<scroll_wish::ScrollWish>,
+    /// Whether the content of a box or of the page ever started at its right end here. Until then an offset of the host is
+    /// the `scrollLeft`, and an event asks for nothing.
+    pub starts_at_the_right: bool,
     refresh_writes: Vec<refresh::RefreshWrite>,
-    unreported_scrolls: Vec<u64>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
     /// See `set_wraps_content`.
@@ -239,10 +245,6 @@ pub struct DocCore {
     pub dark_mode: bool,
     pub locale: String,
     pub rtl: bool,
-    /// Horizontal offset applied to non-fixed root children when a `direction: rtl` root
-    /// overflows to the left, shifting document coordinates to start at `x = 0` while `root.scroll_x`
-    /// starts at `root_rtl_shift` so the viewport initially shows the right edge (matching Chromium).
-    pub root_rtl_shift: f32,
     pub font_scale: f32,
     pub root_font_size: f32,
     pub safe_insets: [f32; 4], // top, right, bottom, left
@@ -309,6 +311,7 @@ impl DocCore {
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
             child_changes: Default::default(),
+            glasses: Default::default(),
             retired_pseudos: Vec::new(),
             viewport_w: 0.0,
             viewport_h: 0.0,
@@ -319,8 +322,8 @@ impl DocCore {
             scroll_moves: Vec::new(),
             page_height: f32::NAN,
             scroll_wishes: Vec::new(),
+            starts_at_the_right: false,
             refresh_writes: Vec::new(),
-            unreported_scrolls: Vec::new(),
             page_background: Default::default(),
             page_style: None,
             wraps_content: false,
@@ -328,7 +331,6 @@ impl DocCore {
             dark_mode: false,
             locale: "en".to_owned(),
             rtl: false,
-            root_rtl_shift: 0.0,
             font_scale: 1.0,
             root_font_size: 16.0,
             safe_insets: [0.0; 4],

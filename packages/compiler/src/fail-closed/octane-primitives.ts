@@ -1,5 +1,6 @@
 // Octane primitive syntax checks (View, Text, Image, SafeAreaView) and shared syntax validators.
 import {
+  hiddenValueError,
   imageFit,
   imageSource,
   isSafeAreaEdge,
@@ -62,6 +63,7 @@ const OCTANE_EVENT_PROPS = [
   'onClick',
 ];
 const OCTANE_PRIMITIVE_PROPS = new Set([
+  'hidden',
   'children',
   'class',
   'className',
@@ -176,8 +178,10 @@ export function octanePrimitiveIssues(
   program: any,
   dead: Set<any>,
   bakeTarget: string,
-  addStyle: (slot: any) => void,
+  addStyle: (slot: any, tag: string) => void,
   addInlineStyle?: (slot: any, tag: string) => void,
+  /** The style of any other component. */
+  addComponentStyle?: (slot: any) => void,
 ): any[] {
   const components = new Map<string, string>();
   const styleOnlyComponents = new Map<string, string>();
@@ -216,22 +220,26 @@ export function octanePrimitiveIssues(
     if (found && !isNullishNode(value)) out.push({ ...found, start, tag, nth: 0 });
     return Boolean(found);
   };
-  const reportUnused = (tag: string, name: unknown, start: number) => {
+  // Whether the component refuses the prop, or this written value of `hidden`.
+  const reportUnused = (tag: string, name: unknown, value: any, start: number): boolean => {
     const found = unusedPropIssue(tag, String(name));
     if (found) out.push({ ...found, start, tag, nth: 0 });
+    if (found || name !== 'hidden') return Boolean(found);
+    const message = hiddenValueError(lit(value));
+    if (message) out.push({ id: 'hidden-value', subject: 'hidden', message, start, tag, nth: 0 });
+    return Boolean(message);
   };
-  if (components.size === 0 && styleOnlyComponents.size === 0 && imported.size === 0) return out;
   walkLive(
     program,
     (node) => {
       if (node.type !== 'CallExpression' || node.arguments.length !== 3) return;
       const [target, component, props] = node.arguments;
-      if (lit(target) !== 'native' || component.type !== 'Identifier' || !isPropsCall(props)) return;
+      if (lit(target) !== 'native' || !isPropsCall(props)) return;
       const importedTag = imported.get(component.name);
       if (importedTag) {
         for (const entry of props.arguments[0].elements) {
-          const [op, key] = entry.elements;
-          if (lit(op) !== 'spread') reportUnused(importedTag, lit(key), entry.start);
+          const [op, key, value] = entry.elements;
+          if (lit(op) !== 'spread') reportUnused(importedTag, lit(key), value, entry.start);
         }
         return;
       }
@@ -242,16 +250,22 @@ export function octanePrimitiveIssues(
           if (lit(op) === 'spread') continue;
           const name = lit(key);
           if (reportUnsentEvent(styleOnlyTag, name, value, entry.start)) continue;
-          reportUnused(styleOnlyTag, name, entry.start);
+          reportUnused(styleOnlyTag, name, value, entry.start);
           if (typeof name === 'string' && STYLE_PROP_NAMES.has(name)) {
-            addStyle(value);
+            addStyle(value, styleOnlyTag);
             addInlineStyle?.(value, styleOnlyTag);
           }
         }
         return;
       }
       const tag = components.get(component.name);
-      if (!tag) return;
+      if (!tag) {
+        for (const entry of props.arguments[0].elements) {
+          const [op, key, value] = entry.elements;
+          if (lit(op) !== 'spread' && lit(key) === 'style') addComponentStyle?.(value);
+        }
+        return;
+      }
       const allowed =
         tag === 'Image'
           ? OCTANE_IMAGE_PROPS
@@ -264,6 +278,7 @@ export function octanePrimitiveIssues(
         const [op, key, value] = entry.elements;
         const name = lit(key);
         if (lit(op) !== 'spread' && reportUnsentEvent(tag, name, value, entry.start)) continue;
+        if (name === 'hidden' && reportUnused(tag, name, value, entry.start)) continue;
         if (lit(op) === 'spread') {
           out.push({
             ...issue(
@@ -301,7 +316,7 @@ export function octanePrimitiveIssues(
             out.push({ id: 'safe-area-edges', subject: name, message: e.message, start: entry.start, tag, nth: 0 });
           }
         } else if (name === 'style') {
-          addStyle(value);
+          addStyle(value, tag);
           addInlineStyle?.(value, tag);
         } else if (tag === 'Image') {
           try {

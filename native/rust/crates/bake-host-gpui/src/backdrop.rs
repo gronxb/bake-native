@@ -7,6 +7,8 @@
 
 mod box_composite;
 mod canvas;
+#[cfg(test)]
+mod default_font_tests;
 mod text_composite;
 
 use std::cell::RefCell;
