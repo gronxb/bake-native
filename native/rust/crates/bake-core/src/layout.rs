@@ -19,6 +19,7 @@ pub(crate) use device_grid::DeviceGrid;
 pub(crate) use fixed_box::{Room, Shrunk};
 pub(crate) use flex_text::flex_text_offset;
 use measure::{apply_leaf_baselines, measure_leaf_node};
+pub(crate) use style_map::is_min_content_wide;
 use style_map::{justify_self_to_taffy, set_math_grid, to_taffy_style};
 
 use crate::node::Node;
