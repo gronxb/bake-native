@@ -2,6 +2,18 @@
 use super::*;
 use super::child_order::{place, Slot};
 
+#[cfg(test)]
+thread_local! {
+    static POINTER_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+#[inline]
+pub(super) fn pointer_bit(node: &Node) -> u32 {
+    #[cfg(test)]
+    POINTER_VISITS.set(POINTER_VISITS.get() + 1);
+    node.handlers & crate::style_keys::HANDLER_POINTER
+}
+
 impl<H: NativeHostConfig> Doc<H> {
     /// Android gives the whole touch to the view that takes the tap. A borrowed
     /// press therefore also needs the pointer stream when a higher view listens.
@@ -10,7 +22,7 @@ impl<H: NativeHostConfig> Doc<H> {
         use crate::style_keys::HANDLER_POINTER;
         let Some((mut parent, _)) = (*node).applied.lifted else { return 0 };
         while !parent.is_null() {
-            if (*parent).handlers & HANDLER_POINTER != 0 { return HANDLER_POINTER; }
+            if pointer_bit(&*parent) != 0 { return HANDLER_POINTER; }
             parent = (*parent).parent;
         }
         0
@@ -219,5 +231,53 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         scratch.clear();
         self.core.paint_scratch = scratch;
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_deep_card_checks_for_pointer_listeners_at_most_once_per_node() {
+    use bake_host::MockHostConfig;
+    use crate::style_keys::{HANDLER_POINTER, HOST_PRESS_RELAY};
+    use std::ptr::null_mut;
+
+    const DEPTH: usize = 40;
+    const BADGES: usize = 64;
+    let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
+    unsafe {
+        let mut parent = doc.root;
+        for _ in 0..DEPTH {
+            let next = doc.create_node(Tag::View);
+            doc.insert_node(parent, next, null_mut());
+            parent = next;
+        }
+        let top = (&(*doc.root).children)[0];
+        let card = doc.create_node(Tag::View);
+        doc.set_attr(card, "style", Some("position:relative;width:200px;height:200px"));
+        doc.insert_node(parent, card, null_mut());
+        let row = doc.create_node(Tag::View);
+        doc.set_handlers(row, HANDLER_PRESS);
+        doc.insert_node(card, row, null_mut());
+        for _ in 0..BADGES {
+            let badge = doc.create_node(Tag::View);
+            doc.set_attr(badge, "style", Some("position:relative;width:8px;height:2px"));
+            doc.insert_node(row, badge, null_mut());
+        }
+        doc.commit(320., 480.);
+        let mut counts = Vec::new();
+        for pointer in [HANDLER_POINTER, 0] {
+            doc.set_handlers(top, pointer);
+            POINTER_VISITS.set(0);
+            doc.commit(320., 480.);
+            counts.push(POINTER_VISITS.get());
+            for &badge in &(*row).children {
+                assert_eq!((*badge).applied.handlers, Some(HANDLER_PRESS | HOST_PRESS_RELAY | pointer));
+            }
+            POINTER_VISITS.set(0);
+            assert_eq!(doc.commit(320., 480.).host_calls, 0);
+            assert_eq!(POINTER_VISITS.get(), 0);
+        }
+        let nodes = 1 + DEPTH + 2 + BADGES; // Root, chain, card, row and badges.
+        assert!(counts.iter().all(|&n| n > 0 && n <= nodes), "{counts:?} inspections for {nodes} nodes");
     }
 }

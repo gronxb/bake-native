@@ -22,9 +22,11 @@ class LiftedPointerTest {
     private val row = BakeView(activity)
     private val badge = BakeView(activity)
     private val events = mutableListOf<String>()
+    private val presses = mutableListOf<Double>()
     private var onUp: () -> Unit = {}
-    private val host = createPointerTestHost(activity) { node, type, _, _ ->
+    private val host = createPointerTestHost(activity) { node, type, payload, _ ->
         events += "$node $type"
+        if (type == "press") presses += payload
         if (type == "pointerup") onUp()
     }
     private val relay = HANDLER_PRESS or HOST_PRESS_RELAY
@@ -63,6 +65,39 @@ class LiftedPointerTest {
         send(MotionEvent.ACTION_UP)
         assertTrue(badge.isClickable)
         assertEquals(listOf("3 pointerdown", "3 pointerup", "3 press"), events)
+    }
+
+    private fun mountPointerChild() {
+        mount(relay)
+        val child = BakeView(activity)
+        badge.addView(child)
+        child.applyFrame(0, 0, badge.width, badge.height)
+        host.setHandlers(child, 4L, HANDLER_POINTER)
+        onUp = { host.setHandlers(badge, 3L, HANDLER_PRESS) }
+    }
+
+    private fun checkChildTap(endX: Float) {
+        mountPointerChild()
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_UP, endX)
+        assertTrue("SETUP: pointerup added the badge's own click", badge.isClickable)
+        assertEquals(listOf("4 pointerdown", "4 pointerup", "3 press"), events)
+        assertEquals("the core needs the original down time", listOf(-101.0), presses)
+    }
+
+    @Test fun aPointerChildKeepsTheBorrowedTapAcrossTheBadgeEdge() = checkChildTap(61f)
+
+    @Test fun aPointerChildKeepsTheBorrowedTapInsideTheBadge() = checkChildTap(59f)
+
+    @Test fun aPointerChildCannotGiveTheTapToAReplacementBinding() {
+        mountPointerChild()
+        onUp = {
+            host.setHandlers(badge, 3L, 0)
+            host.setHandlers(badge, 3L, HANDLER_PRESS)
+        }
+        send(MotionEvent.ACTION_DOWN)
+        send(MotionEvent.ACTION_UP)
+        assertEquals(listOf("4 pointerdown", "4 pointerup"), events)
     }
 
     @Test fun theMixedMaskFromTheCoreSendsOneStreamAndOneClick() {

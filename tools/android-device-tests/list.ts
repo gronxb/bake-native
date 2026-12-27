@@ -149,6 +149,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aNestedLiftSendsOneStreamToTheCardAndOneClickThroughTheRow: 'all',
   },
   PointerAllocationDeviceTest: {
+    aPointerChildAddsNoBytesToThePointerAndPressCallbacks: 'all',
     anOrdinaryTapAddsNoBytesToThePressCallback: 'all',
     aRelayedTapAddsNoBytesToThePressCallback: 'all',
   },

@@ -30,9 +30,11 @@ class PointerAllocationDeviceTest {
 
     @Test fun anOrdinaryTapAddsNoBytesToThePressCallback() = measure(HANDLER_PRESS)
     @Test fun aRelayedTapAddsNoBytesToThePressCallback() = measure(HANDLER_PRESS or HOST_PRESS_RELAY)
+    @Test fun aPointerChildAddsNoBytesToThePointerAndPressCallbacks() =
+        measure(HANDLER_PRESS or HOST_PRESS_RELAY, pointerChild = true)
 
     @Suppress("DEPRECATION")
-    private fun measure(mask: Int) {
+    private fun measure(mask: Int, pointerChild: Boolean = false) {
         val inst = InstrumentationRegistry.getInstrumentation()
         val activity = inst.startActivitySync(
             Intent(inst.targetContext, ImeTestPlainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
@@ -53,15 +55,28 @@ class PointerAllocationDeviceTest {
                 activity.setContentView(box)
                 box.applyFrame(0, 0, 100, 100)
                 host.setHandlers(box, id, mask)
-                val listener = checkNotNull(box.touch)
+                val childId = id + 1
+                val target = if (pointerChild) Box(activity).also {
+                    box.addView(it)
+                    it.applyFrame(0, 0, 100, 100)
+                    host.setHandlers(it, childId, HANDLER_POINTER)
+                } else box
+                val listener = checkNotNull(target.touch)
                 fun block(tap: Boolean): Int {
                     Debug.resetThreadAllocSize()
                     repeat(200) {
                         if (tap) {
-                            listener.onTouch(box, down)
-                            listener.onTouch(box, move)
-                            if (!listener.onTouch(box, up)) checkNotNull(box.click).onClick(box)
-                        } else host.onDispatchEvent(id, "press", 0.0, null)
+                            listener.onTouch(target, down)
+                            listener.onTouch(target, move)
+                            if (!listener.onTouch(target, up)) checkNotNull(target.click).onClick(target)
+                        } else {
+                            if (pointerChild) {
+                                host.dispatchPointerTouchEvent(target, down, childId)
+                                host.dispatchPointerTouchEvent(target, move, childId)
+                                host.dispatchPointerTouchEvent(target, up, childId)
+                            }
+                            host.onDispatchEvent(id, "press", 0.0, null)
+                        }
                     }
                     return Debug.getThreadAllocSize()
                 }
