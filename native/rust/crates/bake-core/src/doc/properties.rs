@@ -325,9 +325,9 @@ impl<H: NativeHostConfig> Doc<H> {
         let svg = n.effective_view_kind() == VIEW_KIND_SVG;
         let first_override = n.direct_opacity.is_none();
         let crosses_boundary = (n.computed.opacity < 1.0) != (clamped < 1.0);
-        let spans = inline_text::opacity_of_spans(n);
         n.direct_opacity = Some(clamped);
         n.computed.opacity = clamped;
+        let shown = paint::host_opacity(n);
 
         // A stacking change may reparent lifted descendants. Never bypass
         // an earlier pending reconciliation with a second animation tick.
@@ -340,7 +340,6 @@ impl<H: NativeHostConfig> Doc<H> {
             && let Some(vis) = n.applied.visual.as_mut()
         {
             n.paint_span.flat = false;
-            let shown = clamped * spans;
             self.host.set_opacity_direct(H::view_from_raw(n.view), shown);
             vis.opacity = shown;
             let bg_argb = vis.bg_argb;
