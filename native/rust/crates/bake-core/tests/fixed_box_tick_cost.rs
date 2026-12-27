@@ -110,6 +110,8 @@ fn a_new_text_asks_and_allocates_nothing_more_when_its_words_surely_fit() {
             assert_eq!(seen, control, "{name}");
         }
         assert_eq!((long.0.asks, long.0.layouts), (UPDATES, 0), "a word in doubt is measured once");
+        // The text and the family and the key of its size, but no list for one word.
+        assert_eq!(long.0.allocations, 10 * UPDATES, "a word in doubt");
     }
 }
 
