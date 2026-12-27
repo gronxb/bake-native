@@ -77,6 +77,8 @@ export interface ResolvedPermissions {
   iosInfoPlist: Record<string, BakeIosInfoPlistValue>;
   androidUsesPermissions: string[];
   androidUsesFeatures: ResolvedAndroidFeature[];
+  /** Permissions the config sets to `false`, per platform. Absent when there are none. */
+  refused?: { ios?: BakePermissionName[]; android?: BakePermissionName[] };
 }
 
 export const BAKE_PERMISSION_NAMES = [
@@ -135,6 +137,16 @@ export const BAKE_PERMISSIONS: Readonly<Record<BakePermissionName, BakePermissio
   },
 };
 
+/** Android permissions without a prompt that a registry module's code needs, by module name. */
+const MODULE_ANDROID_PERMISSIONS: Readonly<Record<string, readonly string[]>> = {
+  Network: ['android.permission.ACCESS_NETWORK_STATE'],
+};
+
+/** The app's Android permissions with the ones its installed modules bring themselves. */
+export function androidPermissionsWith(modules: Iterable<string>, declared: readonly string[] = []): string[] {
+  return sortStrings([...declared, ...[...modules].flatMap((name) => MODULE_ANDROID_PERMISSIONS[name] ?? [])]);
+}
+
 export function isBakePermissionName(name: string): name is BakePermissionName {
   return Object.hasOwn(BAKE_PERMISSIONS, name);
 }
@@ -147,6 +159,10 @@ function isEnabledOnPlatform(value: BakePermissionValue | undefined, platform: '
   if (value === undefined || value === false) return false;
   if (value === true || typeof value === 'string') return true;
   return platform === 'ios' ? value.ios !== false : value.android !== false;
+}
+
+function isRefusedOnPlatform(value: BakePermissionValue | undefined, platform: 'ios' | 'android'): boolean {
+  return value === false || (typeof value === 'object' && value !== null && value[platform] === false);
 }
 
 function resolveIosUsage(name: BakePermissionName, value: BakePermissionValue): string | undefined {
@@ -219,6 +235,7 @@ export function resolvePermissions(input: {
   const rawIosPlist: Record<string, BakeIosInfoPlistValue> = {};
   const androidPerms = new Set<string>();
   const androidFeatureMap = new Map<string, boolean>();
+  const refused: NonNullable<ResolvedPermissions['refused']> = {};
 
   for (const name of [...names].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))) {
     const spec = BAKE_PERMISSIONS[name];
@@ -228,6 +245,8 @@ export function resolvePermissions(input: {
       android?.permissions && Object.hasOwn(android.permissions, name) ? android.permissions[name] : sharedVal;
 
     let enabled = false;
+    if (hasIos && isRefusedOnPlatform(iosVal, 'ios')) (refused.ios ??= []).push(name);
+    if (hasAndroid && isRefusedOnPlatform(androidVal, 'android')) (refused.android ??= []).push(name);
 
     if (hasIos && isEnabledOnPlatform(iosVal, 'ios') && iosVal !== undefined) {
       enabled = true;
@@ -290,6 +309,7 @@ export function resolvePermissions(input: {
     iosInfoPlist,
     androidUsesPermissions: sortStrings(androidPerms),
     androidUsesFeatures,
+    ...(refused.ios || refused.android ? { refused } : {}),
   };
 }
 

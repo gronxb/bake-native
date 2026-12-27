@@ -149,7 +149,7 @@ function error(message, code) {
 
 const inert = (key) => typeof key === 'symbol' || key === 'then' || key === 'toJSON' || key === '$$typeof';
 
-/** First-party modules (compat.ts FIRST_PARTY_MODULES): linked only when an app's bundles use them. */
+/** First-party modules (compat.ts FIRST_PARTY_MODULES): every host has them. */
 const FIRST_PARTY = ['Clipboard', 'Linking', 'Share'];
 
 // bake build defines __BAKE_TARGET__; a plain bundler or node is the web. A native bundle drops
