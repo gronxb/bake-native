@@ -10,8 +10,8 @@ pub(super) struct ScrollMove {
     node: *mut Node,
     /// Its host has to go to another offset.
     moves_host: bool,
-    /// `scrollLeft` or `scrollTop` is another one. Content that starts at its right end can move the host and leave
-    /// `scrollLeft`, or the other way round.
+    /// `scrollLeft` or `scrollTop` is another one. Content that starts at its right or lower end can move the host and
+    /// leave these, or the other way round.
     app_reads_another: bool,
 }
 
@@ -35,8 +35,7 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Call when the children of the scroll view have the boxes of the layout that ran. `new_view`: its host view is one
     /// of this commit.
     pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, new_view: bool) {
-        let (_, mut new) = self.node_scroll_metrics(node);
-        new.0 = self.scroll_left_end(node, new.0);
+        let mut new = self.scroll_end(node, self.node_scroll_metrics(node).1);
         if (*node).is_root {
             // The hosts scroll the page by this height.
             let height = self.content_height();
@@ -46,35 +45,36 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             new.1 = (height - self.viewport_h).max(0.);
         }
-        self.starts_at_the_right |= new.0 < 0.;
+        self.starts_at_an_end |= new.0 < 0. || new.1 < 0.;
         let from = ((*node).scroll_x, (*node).scroll_y);
-        let read = self.scroll_left(node, from.0);
+        let read = self.scroll_from_start(node, from);
         let old = std::mem::replace(&mut (*node).scroll_limit, new);
         self.tell_scroll_range(node, (!new_view).then_some(old));
         if new == old {
             return;
         }
-        let start_moved = start_of(new.0) != start_of(old.0);
-        if start_moved {
+        let start_moved = (start_of(new.0) != start_of(old.0), start_of(new.1) != start_of(old.1));
+        if start_moved.0 || start_moved.1 {
             self.note_moved_start();
         }
         let pixel = 1.0 / self.dpr;
         let mut to = (limited(from.0, old.0, new.0, pixel), limited(from.1, old.1, new.1, pixel));
         if to != from {
             // A command names both axes, and each host makes another place of one that is past an end.
-            to = (to.0.clamp(0., new.0.abs()), to.1.clamp(0., new.1));
+            to = (to.0.clamp(0., new.0.abs()), to.1.clamp(0., new.1.abs()));
             self.set_scroll_offset(node, to.0, to.1);
         }
         // The tolerance is for the subtraction of another start.
-        let tolerance = if start_moved { 1e-3 } else { 0. };
-        let app_reads_another = to.1 != from.1 || (self.scroll_left(node, to.0) - read).abs() > tolerance;
+        let another = |to: f32, read: f32, start_moved| (to - read).abs() > if start_moved { 1e-3 } else { 0. };
+        let reads = self.scroll_from_start(node, to);
+        let app_reads_another = another(reads.0, read.0, start_moved.0) || another(reads.1, read.1, start_moved.1);
         self.note_scroll_move(node, to != from, app_reads_another);
     }
 
     /// Call when the scroll view of `node` leaves the screen or the host releases it: nothing ends its overscroll then.
     pub(super) unsafe fn end_overscroll(&mut self, node: *mut Node) {
         let n = &*node;
-        let to = (n.scroll_x.clamp(0., n.scroll_limit.0.abs()), n.scroll_y.clamp(0., n.scroll_limit.1));
+        let to = (n.scroll_x.clamp(0., n.scroll_limit.0.abs()), n.scroll_y.clamp(0., n.scroll_limit.1.abs()));
         if to == (n.scroll_x, n.scroll_y) || n.effective_view_kind() == VIEW_KIND_LIST {
             return;
         }
@@ -88,11 +88,11 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Tells the host the range of a scroll view inside the page, unless it is as many device pixels as `known`.
     pub(super) unsafe fn tell_scroll_range(&mut self, node: *mut Node, known: Option<(f32, f32)>) {
         let range = (*node).scroll_limit;
-        let pixels = |(x, y): (f32, f32)| ((x.abs() * self.dpr).round(), (y * self.dpr).round());
+        let pixels = |(x, y): (f32, f32)| ((x.abs() * self.dpr).round(), (y.abs() * self.dpr).round());
         // Before its first layout nobody knows the range.
         let changed = range.1.is_finite() && known.is_none_or(|known| pixels(known) != pixels(range));
         if changed && !(*node).is_root && !(*node).view.is_null() {
-            self.host.set_scroll_range(H::view_from_raw((*node).view), range.0.abs(), range.1);
+            self.host.set_scroll_range(H::view_from_raw((*node).view), range.0.abs(), range.1.abs());
         }
     }
 

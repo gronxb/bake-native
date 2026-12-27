@@ -15,10 +15,8 @@ impl DocCore {
             if n.paragraph.as_ref().is_some_and(|p| !p.box_paint.is_empty()) {
                 n.applied.visual = None;
             }
-            n.scroll_limit = (
-                accepted(n.scroll_x, n.scroll_limit.0.abs(), pixel).copysign(n.scroll_limit.0),
-                accepted(n.scroll_y, n.scroll_limit.1, pixel),
-            );
+            let end = |offset, limit: f32| accepted(offset, limit.abs(), pixel).copysign(limit);
+            n.scroll_limit = (end(n.scroll_x, n.scroll_limit.0), end(n.scroll_y, n.scroll_limit.1));
             nodes.extend(n.children.iter().copied().filter(|child| !child.is_null()));
         }
     }

@@ -527,13 +527,13 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
     out.cast::<[f32; 4]>().write(values);
 }
 
-/// `scrollWidth`, `scrollHeight`, `scrollLeft`, `scrollTop`, and `scrollLeft` at the far end.
+/// `scrollWidth`, `scrollHeight`, `scrollLeft`, `scrollTop`, and `scrollLeft` and `scrollTop` at the far end.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_scroll_state(ctx: Ctx, node: *mut Node, out: *mut f32) {
     let Some(doc) = core_owner(ctx, node) else { return };
-    let ((w, h), (range, _)) = doc.node_scroll_metrics(node);
-    let (left, top) = doc.scroll_offset(node);
-    out.cast::<[f32; 5]>().write([w, h, left, top, doc.scroll_left_end(node, range)]);
+    let ((w, h), range) = doc.node_scroll_metrics(node);
+    let ((left, top), end) = (doc.scroll_offset(node), doc.scroll_end(node, range));
+    out.cast::<[f32; 6]>().write([w, h, left, top, end.0, end.1]);
 }
 
 #[unsafe(no_mangle)]
@@ -701,24 +701,27 @@ pub unsafe extern "C" fn bake_jsi_core_note_key_down(ctx: Ctx, shortcut: u8) {
     }
 }
 
-/// Where C++ reads whether `bake_jsi_core_scroll_left` can change a number. The place stays as long as the document.
+/// Where C++ reads whether `bake_jsi_core_scroll_from_start` can change a number. The place stays as long as the document.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_jsi_core_starts_at_the_right(ctx: Ctx) -> *const bool {
-    if ctx.is_null() { std::ptr::null() } else { &raw const (*ctx.cast::<DocCore>()).starts_at_the_right }
+pub unsafe extern "C" fn bake_jsi_core_starts_at_an_end(ctx: Ctx) -> *const bool {
+    if ctx.is_null() { std::ptr::null() } else { &raw const (*ctx.cast::<DocCore>()).starts_at_an_end }
 }
 
 #[cfg(debug_assertions)]
 thread_local! {
-    /// How often C++ asked for `scrollLeft`. An event of what starts at its left end asks nothing.
-    pub static SCROLL_LEFT_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// How often C++ asked for the way from the start. An event of what starts at its upper left corner asks nothing.
+    pub static SCROLL_START_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
-/// `scrollLeft` for an offset that a host reports.
+/// Makes `scrollLeft` and `scrollTop` of an offset that a host reports.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_jsi_core_scroll_left(ctx: Ctx, node: *mut Node, x: f64) -> f64 {
+pub unsafe extern "C" fn bake_jsi_core_scroll_from_start(ctx: Ctx, node: *mut Node, offset: *mut f64) {
     #[cfg(debug_assertions)]
-    SCROLL_LEFT_CALLS.set(SCROLL_LEFT_CALLS.get() + 1);
-    core_owner(ctx, node).map_or(x, |doc| f64::from(doc.scroll_left(node, x as f32)))
+    SCROLL_START_CALLS.set(SCROLL_START_CALLS.get() + 1);
+    let Some(doc) = core_owner(ctx, node) else { return };
+    let offset = &mut *offset.cast::<[f64; 2]>();
+    let (left, top) = doc.scroll_from_start(node, (offset[0] as f32, offset[1] as f32));
+    *offset = [left.into(), top.into()];
 }
 
 unsafe extern "C" fn bind_keyboard<H: NativeHostConfig>(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {

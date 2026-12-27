@@ -232,9 +232,9 @@ pub struct DocCore {
     /// What the host has. `NAN` before the first layout, so every document sends its own once.
     page_height: f32,
     scroll_wishes: Vec<scroll_wish::ScrollWish>,
-    /// Whether the content of a box or of the page ever started at its right end here. Until then an offset of the host is
-    /// the `scrollLeft`, and an event asks for nothing.
-    pub starts_at_the_right: bool,
+    /// Whether the content of a box or of the page ever started at its right or lower end here. Until then an offset of the
+    /// host is what the app reads, and an event asks for nothing.
+    pub starts_at_an_end: bool,
     refresh_writes: Vec<refresh::RefreshWrite>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
@@ -321,7 +321,7 @@ impl DocCore {
             scroll_moves: Vec::new(),
             page_height: f32::NAN,
             scroll_wishes: Vec::new(),
-            starts_at_the_right: false,
+            starts_at_an_end: false,
             refresh_writes: Vec::new(),
             page_background: Default::default(),
             page_style: None,

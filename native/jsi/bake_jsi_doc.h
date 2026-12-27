@@ -41,9 +41,10 @@ typedef struct JsiDocHandle {
 void bake_jsi_core_check_entry(void *);
 #endif
 void bake_jsi_core_note_key_down(void *, uint8_t shortcut);
-double bake_jsi_core_scroll_left(void *, bake_node *, double x);
-// False as long as `bake_jsi_core_scroll_left` gives each number back. Read it before the call.
-const bool *bake_jsi_core_starts_at_the_right(void *);
+// An offset of the host, x and y, becomes `scrollLeft` and `scrollTop`.
+void bake_jsi_core_scroll_from_start(void *, bake_node *, double offset[2]);
+// False as long as `bake_jsi_core_scroll_from_start` leaves each number. Read it before the call.
+const bool *bake_jsi_core_starts_at_an_end(void *);
 void bake_jsi_core_observe_keyboard(void *, uint8_t, uint8_t);
 uint8_t bake_jsi_core_read_keyboard(void *, double out[7]);
 void bake_jsi_core_init_viewport(void *, float, float);
@@ -68,8 +69,8 @@ uint8_t bake_jsi_core_insert(JsiDocHandle, bake_node *, bake_node *, bake_node *
 void bake_jsi_core_remove(JsiDocHandle, bake_node *, bake_node *);
 void bake_jsi_core_clear(JsiDocHandle, bake_node *);
 void bake_jsi_core_geometry(void *, bake_node *, uint8_t, float *);
-// scrollWidth, scrollHeight, scrollLeft, scrollTop, and scrollLeft at the far end.
-void bake_jsi_core_scroll_state(void *, bake_node *, float out[5]);
+// scrollWidth, scrollHeight, scrollLeft, scrollTop, and scrollLeft and scrollTop at the far end.
+void bake_jsi_core_scroll_state(void *, bake_node *, float out[6]);
 uint32_t bake_jsi_core_layout_changes(void *);
 void bake_jsi_core_measure_in_window(void *, bake_node *, float, float, float *);
 size_t bake_jsi_core_computed_style(void *, bake_node *, const uint8_t *, size_t, uint8_t *, size_t);

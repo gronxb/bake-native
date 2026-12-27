@@ -21,7 +21,7 @@ unsafe fn add(doc: &mut MockDoc, parent: *mut Node, tag: Tag, style: &str) -> *m
 
 /// `scrollLeft` at the end of the content.
 unsafe fn left_end(doc: &MockDoc, node: *const Node) -> f32 {
-    doc.scroll_left_end(node, doc.node_scroll_metrics(node).1.0)
+    doc.scroll_end(node, doc.node_scroll_metrics(node).1).0
 }
 
 const SIZE: &str = "width:200px;height:100px;flex-shrink:0";
@@ -565,7 +565,7 @@ fn a_turn_without_a_range_leaves_the_bounce_to_the_host() {
             }
             if released {
                 doc.set_scroll_offset(scroll, 0., 0.);
-                assert_eq!(doc.scroll_left(scroll, (*scroll).scroll_x), 0.);
+                assert_eq!(doc.scroll_from_start(scroll, ((*scroll).scroll_x, 0.)).0, 0.);
             }
             doc.set_attr(wide, "style", Some(WIDE));
             doc.commit(400., 800.);
@@ -977,7 +977,7 @@ fn a_turn_goes_to_the_start_and_keeps_the_height() {
                     doc.set_scroll_offset(scroll, start(from_rtl) + left, 40.);
                     set(&mut doc, from_rtl, scrolls);
                     doc.commit(400., 300.);
-                    let at = (doc.scroll_left(scroll, (*scroll).scroll_x), (*scroll).scroll_y);
+                    let at = (doc.scroll_from_start(scroll, ((*scroll).scroll_x, 0.)).0, (*scroll).scroll_y);
                     assert_eq!(at, (left, 40.), "{what}, {how:?}: before the test");
                     let to = !from_rtl;
                     let turns: Vec<(bool, &str)> = match how {
@@ -1002,7 +1002,7 @@ fn a_turn_goes_to_the_start_and_keeps_the_height() {
                     tried += 1;
                     let stays = matches!(how, ThereAndBackInOneEvent | ThereAndBackWhileGone);
                     let want = if stays { (left, 40.) } else { (0., 40.) };
-                    let is = (doc.scroll_left(scroll, (*scroll).scroll_x), (*scroll).scroll_y);
+                    let is = (doc.scroll_from_start(scroll, ((*scroll).scroll_x, 0.)).0, (*scroll).scroll_y);
                     let view = MockViewId((*scroll).view as usize);
                     let told: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
                         HostCall::SetScrollTo { view: of, x, y, animated } if *of == view => Some((*x, *y, *animated)),
@@ -1065,7 +1065,7 @@ fn only_a_start_on_the_other_side_moves_a_box_that_turns() {
                     tried += 1;
                     let turned = from_right != to_right;
                     let view = MockViewId((*scroll).view as usize);
-                    let is = (doc.scroll_left(scroll, (*scroll).scroll_x), (*scroll).scroll_y);
+                    let is = (doc.scroll_from_start(scroll, ((*scroll).scroll_x, 0.)).0, (*scroll).scroll_y);
                     let told: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
                         HostCall::SetScrollTo { view: of, x, y, .. } if *of == view => Some((*x, *y)),
                         _ => None,
