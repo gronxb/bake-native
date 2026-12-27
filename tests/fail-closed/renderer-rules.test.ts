@@ -209,6 +209,40 @@ export function App() { return <><bake-text>Palette</bake-text><Swatch /></>; }`
   );
 });
 
+for (const renderer of ['react', 'octane']) {
+  test(`the style of a generated view is checked as CSS where the app uses it: ${renderer}`, (t) => {
+    const { root, source, run } = app(t, renderer);
+    writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['ios'] };");
+    const views = join(root, 'native/views');
+    mkdirSync(views, { recursive: true });
+    for (const file of ['Swatch.native.ts', 'Swatch.web.js', 'apple'])
+      cpSync(join(repo, 'examples/native-view/native/views', file), join(views, file), { recursive: true });
+    const manifest = join(root, 'package.json');
+    const pkg = JSON.parse(readFileSync(manifest, 'utf8'));
+    pkg.bakenative = { views: { Swatch: { apple: 'native/views/apple' } } };
+    writeFileSync(manifest, JSON.stringify(pkg));
+    const extension = renderer === 'react' ? 'js' : 'tsrx';
+    writeFileSync(
+      join(root, 'src/views.ts'),
+      `export { Swatch as Paint } from '../native/views/generated/Swatch.${extension}';`,
+    );
+    const use = `<Paint color="#fff" side={48} style={{ filter: 'blur(3px)', userSelect: 'none' }} />`;
+    source(
+      `import { Paint } from './views';\nexport function App() ${renderer === 'react' ? `{ return ${use}; }` : `@{ ${use} }`}`,
+    );
+    // The generator writes for the renderer that the app uses.
+    const generated = run('native', 'view', 'gen', 'native/views/Swatch.native.ts');
+    assert.equal(generated.status, 0, generated.stderr);
+    const { stdout, stderr } = run('check', '--target', 'ios', '--json');
+    const { errors } = JSON.parse(stdout || JSON.stringify({ stderr })).targets.ios;
+    for (const id of ['css-filter-function', 'inline-style-property'])
+      assert.ok(
+        errors?.some((e) => e.id === id && e.line === 2 && e.file.startsWith('src/App.')),
+        `${id}: ${stdout}`,
+      );
+  });
+}
+
 test('React SwiftUI bakes on iOS and reports the universal alternative at its use site elsewhere', (t) => {
   const { root, build, source } = app(t, 'react');
   writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['ios', 'android', 'mac'] };");
