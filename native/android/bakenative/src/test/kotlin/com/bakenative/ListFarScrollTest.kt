@@ -24,6 +24,7 @@ import org.robolectric.shadows.ShadowChoreographer
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34], qualifiers = "w800dp-h1200dp-mdpi")
 class ListFarScrollTest {
+    @get:Rule val coreListGoals = CoreListGoals()
     @get:Rule val shownActivity = ShownActivity()
 
     private val activity = shownActivity.activity
@@ -100,7 +101,7 @@ class ListFarScrollTest {
     fun toTheEndOverRowsAsHighAsTheEstimate() {
         val list = list { 50f }
         startCount()
-        list.scrollToDp(0f, ROWS * 50f, animated = true)
+        list.scrollToEnd(animated = true)
         play(list)
         assertCost("to the end, 50")
         assertAtEnd(list)
@@ -110,7 +111,7 @@ class ListFarScrollTest {
     fun toTheEndOverRowsThatWereNeverMeasured() {
         val list = list { 70f }
         startCount()
-        list.scrollToDp(0f, ROWS * 50f, animated = true)
+        list.scrollToEnd(animated = true)
         play(list)
         assertCost("to the end, 70, new")
         assertAtEnd(list)
@@ -121,7 +122,7 @@ class ListFarScrollTest {
         val height = { row: Int -> if (row % 2 == 0) 50f else 90f }
         val list = list(known = true, height = height)
         startCount()
-        list.scrollToDp(0f, list.metrics.maxScrollDp(), animated = true)
+        list.scrollToEnd(animated = true)
         play(list)
         assertCost("to the end, 50 and 90, known")
         assertAtEnd(list)
@@ -132,7 +133,7 @@ class ListFarScrollTest {
         val list = list(LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_STICKY_BOTTOM, known = true) { 60f }
         list.scrollToDp(0f, 0f, animated = false)
         startCount()
-        list.scrollToDp(0f, list.metrics.maxScrollDp(), animated = true)
+        list.scrollToEnd(animated = true)
         play(list) {
             assertTrue("it is still on its way", list.metrics.maxScrollDp() - list.currentScrollOffsetDp().second > 20f)
         }
@@ -153,7 +154,7 @@ class ListFarScrollTest {
     @Test
     fun backToTheFirstRow() {
         val list = list { 50f }
-        list.scrollToDp(0f, ROWS * 50f, animated = false)
+        list.scrollToEnd(animated = false)
         startCount()
         list.applyScrollToIndex(1, 0, animated = true)
         play(list)
@@ -166,7 +167,7 @@ class ListFarScrollTest {
         val list = list(LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_STICKY_BOTTOM) { 70f }
         list.scrollToDp(0f, 0f, animated = false)
         startCount()
-        list.scrollToDp(0f, list.metrics.maxScrollDp(), animated = true)
+        list.scrollToEnd(animated = true)
         play(list) { assertAtEnd(list) }
         assertCost("to the end, stickyToBottom, new")
         assertAtEnd(list)
@@ -218,7 +219,7 @@ class ListFarScrollTest {
             offsets.add(y)
             if (y == list.metrics.maxScrollDp()) ends++
         }
-        list.scrollToDp(0f, ROWS * 50f, animated = true)
+        list.scrollToEnd(animated = true)
         play(list)
         assertEquals("two viewports before the end", ROWS * 50f - 600f, offsets.first(), 1f)
         assertEquals("it never goes back", offsets.sorted(), offsets)

@@ -281,7 +281,9 @@ Set `adjustResize` on every activity that shows a BakeNative screen:
     android:windowSoftInputMode="adjustResize" />
 ```
 
-In a window that is not edge-to-edge, Android then ends the page above the keyboard. With `adjustPan` it moves the whole window up instead.
+Outside edge-to-edge mode, `adjustResize` usually shortens the page to end above the keyboard.
+In split screen on Android 9, it can move the lower window up without shrinking it.
+With `adjustPan`, Android moves the window to keep the field visible.
 
 You can also set `adjustResize` in the activity's `onCreate`. Do not set it later: Android 9 can forget it then and use `adjustPan`.
 

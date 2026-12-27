@@ -19,6 +19,7 @@ import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -85,6 +86,8 @@ internal class ComposeWidget(context: Context) : FrameLayout(context) {
     instrumentedPackages = ["com.bakenative"],
 )
 class ComposeChildTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private var controller: ActivityController<out Activity> =
         Robolectric.buildActivity(ComponentActivity::class.java).setup()
     private val activity: Activity get() = controller.get()

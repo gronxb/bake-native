@@ -1,10 +1,13 @@
 package com.bakenative
 
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
 
 /** What a list tells the core, without a view: 10 rows of 40 in a box of 300 by 120. */
 class BakeListReportsTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val metrics = BakeListMetrics()
     private val box = object : BakeListBox {
         override var horizontal = false
