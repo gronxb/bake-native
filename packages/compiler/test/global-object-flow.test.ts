@@ -455,6 +455,26 @@ describe('the global object that is handed on', () => {
       `${find('return globalThis;')} const g = get(); g.fetch = function () { use(this); }; use(g.fetch.bind(g));`,
       ALL,
     ],
+    [
+      '`window` of a new prototype',
+      'globalThis.__proto__ = { window: x }; const g = pick ? window : globalThis; use(g.fetch.bind(globalThis));',
+      ALL,
+    ],
+    [
+      '`window` of a prototype that a function sets',
+      'Object.setPrototypeOf(globalThis, { window: x }); const g = pick ? window : globalThis; use(g.fetch.bind(globalThis));',
+      ALL,
+    ],
+    [
+      'an unknown object under a key that is put together',
+      'globalThis[pre + "dow"] = client; const g = pick ? window : globalThis; use(g.fetch.bind(globalThis));',
+      ALL,
+    ],
+    [
+      'an object that keeps its `this`, under a key that is put together',
+      'const client = { fetch() { use(this); } }; globalThis[pre + "dow"] = client; const g = pick ? window : globalThis; use(g.fetch.bind(globalThis));',
+      ALL,
+    ],
   ])('a function that is bound to the global object from %s', (_, code, expected) => {
     expect(groups(code)).toEqual(expected);
   });
