@@ -152,6 +152,17 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         let n = &*node;
+        // PLANTED for the timed pairs of #1498, never merge: one more question to the host for each text that is placed.
+        // Without the kept sizes, and in a width that no layout asks for, so nothing answers it from memory.
+        if let Some(text) = n.text.as_deref().filter(|text| vk == VIEW_KIND_TEXT && !text.is_empty()) {
+            let kept = std::mem::replace(&mut self.core.text_cache, bake_services::TextMeasureCache::new(0));
+            let (size, weight) = (n.computed.inherited.font_size, n.computed.inherited.font_weight);
+            let mut metrics = self.measurement();
+            if metrics.available() {
+                metrics.measure(Some(n), text, size, weight, 0, frame.w + 1.);
+            }
+            self.core.text_cache = kept;
+        }
         let narrow = vk == VIEW_KIND_TEXT
             && n.text.as_deref().is_some_and(|t| !t.is_empty())
             && n.shared_line_limit != Some(0)
