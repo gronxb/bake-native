@@ -54,8 +54,9 @@ fn page(titlebar: bool, modal_open: bool) -> BakeDesktopHost {
 }
 
 /// What a frame does before its elements are laid out: the tree is read right after it.
-fn before_paint(host: &mut BakeDesktopHost, window_height: f32, titlebar: bool) {
-    host.sync_window_size(W, window_height, 1., titlebar);
+/// Returns whether the frame gets an element for a modal.
+fn before_paint(host: &mut BakeDesktopHost, window_height: f32, titlebar: bool) -> bool {
+    host.sync_window_size(W, window_height, 1., titlebar)
 }
 
 /// What painting does with the size that the page's element got.
@@ -164,6 +165,89 @@ fn the_page_gets_the_size_of_its_element_and_the_scale_of_the_window() {
         host.build_scene_split(element.0, element.1, scale, true);
         assert_eq!(host.doc.layout_runs, layouts, "{window:?} at {scale}, title bar {titlebar}");
     }
+}
+
+/// The page may be a little higher than its element, by less than what counts as another size.
+#[test]
+fn painting_with_less_than_half_a_pixel_of_difference_is_no_new_size() {
+    let mut host = page(true, false);
+    before_paint(&mut host, 674., true);
+    let (layouts, events) = (host.doc.layout_runs, resizes(&host));
+    host.build_scene_split(W, 674. - TITLEBAR_HEIGHT - 0.4, 1., true);
+    assert_eq!(host.doc.viewport_h, 674. - TITLEBAR_HEIGHT);
+    assert_eq!((host.doc.layout_runs, resizes(&host)), (layouts, events));
+}
+
+/// The app's code runs during the change of the size and can open or close a modal there.
+#[test]
+fn a_modal_that_the_new_size_opens_or_closes_is_right_in_the_same_frame() {
+    let on_resize = "__bnHostEvent = function (name) { if (name === 'resize') { console.log(name); change(); __bn.commit(); } };";
+    let on_layout = format!(
+        "__bn.handlers(page, {HANDLER_LAYOUT}); __bn.commit();
+        var armed = false;
+        __bnDispatch = function (key, type) {{
+            if (type !== 'layout' || key !== 0 || !armed) return 0;
+            armed = false;
+            change();
+            __bn.commit();
+            return 1;
+        }};"
+    );
+    for opens in [true, false] {
+        for (from, listener) in [("resize", on_resize), ("onLayout", on_layout.as_str())] {
+            let case = format!("{from}, opens: {opens}");
+            let mut host = page(true, !opens);
+            let change = if opens { "__bn.showModal(modal)" } else { "__bn.hideOverlay(modal)" };
+            let js = format!("function change() {{ {change}; }} {listener}");
+            host.runtime.as_ref().unwrap().eval_bundle(js.as_bytes(), "listener.js").unwrap();
+            frame(&mut host, ASKED + TITLEBAR_HEIGHT, true);
+            assert_eq!(host.doc.has_modal(), !opens, "SETUP: {case}");
+            host.runtime.as_ref().unwrap().eval_bundle(b"var armed = true;", "arm.js").unwrap();
+            let events = resizes(&host);
+
+            assert_eq!(before_paint(&mut host, 674., true), opens, "{case}");
+            assert_eq!(host.doc.has_modal(), opens, "{case}");
+            assert_eq!(host.separate_modal_layer(), opens, "{case}");
+            assert_eq!(host.doc.modal_viewport().is_some(), opens, "{case}");
+            let button = if opens { "confirm" } else { "footer" };
+            assert_eq!(end_of(&host, button, true), (674., false), "{case}");
+            let layouts = host.doc.layout_runs;
+            paint(&mut host, 674., true);
+            assert_eq!(host.doc.layout_runs, layouts, "{case}");
+            assert_eq!(resizes(&host), events + 1, "{case}");
+        }
+    }
+}
+
+/// It opens or closes the modal and changes its own box each time it is told.
+#[test]
+fn a_listener_that_never_settles_ends_with_the_layer_of_the_modals_that_are_open() {
+    let mut host = page(true, false);
+    let js = format!(
+        "var calls = 0, open = false, armed = false;
+        __bn.handlers(page, {HANDLER_LAYOUT});
+        __bn.commit();
+        __bnDispatch = function (key, type) {{
+            if (type !== 'layout' || key !== 0 || !armed) return 0;
+            console.log('call');
+            calls++;
+            open = !open;
+            if (open) __bn.showModal(modal); else __bn.hideOverlay(modal);
+            __bn.attr(page, 'style', 'width: ' + (300 + calls) + 'px');
+            return 1;
+        }};"
+    );
+    host.runtime.as_ref().unwrap().eval_bundle(js.as_bytes(), "listener.js").unwrap();
+    frame(&mut host, ASKED + TITLEBAR_HEIGHT, true);
+    host.runtime.as_ref().unwrap().eval_bundle(b"armed = true;", "arm.js").unwrap();
+    let events = resizes(&host);
+    let shown = before_paint(&mut host, 674., true);
+    let calls = host.logs().iter().filter(|(_, line)| line == "call").count();
+    assert!((1..=3).contains(&calls), "{calls} calls");
+    assert_eq!(shown, host.doc.has_modal());
+    assert_eq!(host.separate_modal_layer(), shown);
+    assert_eq!(host.doc.modal_viewport().is_some(), shown);
+    assert_eq!(resizes(&host), events + 1);
 }
 
 /// The same order as before the size moved to the start of the frame.
