@@ -336,7 +336,10 @@ export function moduleSupport(modules: any[], uses: any[], target: string, locke
       available.push(m);
     } else {
       const noopSpec = specs.get(m.module)?.unsupported === 'noop';
-      const call = uses.find((u) => u.module === m.module && !u.optional && !(noopSpec && (u.viaSpec || u.noop)));
+      // An `open` use is a call that does not name its module, so it is no call of this one.
+      const call = uses.find(
+        (u) => u.module === m.module && !u.open && !u.optional && !(noopSpec && (u.viaSpec || u.noop)),
+      );
       if (!call) {
         required.delete(m.module);
         continue;
