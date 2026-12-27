@@ -21,10 +21,15 @@ unsafe fn page(style: &str, text: &str, change: impl FnOnce(&mut Doc<MockHostCon
     (doc, node)
 }
 
-/// The size of a text whose characters add up to `whole`.
-fn size(whole: f32, limit: u8, room: f32) -> (f32, f32) {
-    let lines = if whole > room { (whole / room).ceil() } else { 1. };
-    (whole.min(room), 20. * if limit > 0 { lines.min(f32::from(limit)) } else { lines })
+/// The size of a text, as a host tells it: each "\n" ends a line, and the text is as wide as its widest line.
+fn size(text: &str, advance: impl Fn(char) -> f32, limit: u8, room: f32) -> (f32, f32) {
+    let (mut widest, mut lines) = (0_f32, 0.);
+    for line in text.split('\n') {
+        let whole: f32 = line.chars().map(&advance).sum();
+        widest = widest.max(whole.min(room));
+        lines += if whole > room { (whole / room).ceil() } else { 1. };
+    }
+    (widest, 20. * if limit > 0 { lines.min(f32::from(limit)) } else { lines })
 }
 
 /// The default font: each character is 3.5px wide.
@@ -32,7 +37,7 @@ unsafe extern "C" fn narrow_font(
     _: *mut std::ffi::c_void, text: *const u8, len: usize, _: f32, _: u16, limit: u8, room: f32, w: *mut f32, h: *mut f32,
 ) {
     let text = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap();
-    (*w, *h) = size(text.chars().count() as f32 * 3.5, limit, room);
+    (*w, *h) = size(text, |_| 3.5, limit, room);
 }
 
 /// The font that the page names: each character is 9px wide. Its face for Thai did not load, so there is no answer for a
@@ -41,7 +46,7 @@ unsafe fn wide_font_without_thai(
     _: *mut std::ffi::c_void, _: &[String], text: &str, _: f32, _: u16, _: bool, limit: u8, room: f32, _: u8, _: u8,
 ) -> Option<(f32, f32)> {
     let thai = text.chars().any(|c| ('\u{E00}'..='\u{E7F}').contains(&c));
-    (!thai).then(|| size(text.chars().count() as f32 * 9., limit, room))
+    (!thai).then(|| size(text, |_| 9., limit, room))
 }
 
 #[test]
@@ -73,7 +78,7 @@ unsafe extern "C" fn letters(
     _: *mut std::ffi::c_void, text: *const u8, len: usize, _: f32, _: u16, limit: u8, room: f32, w: *mut f32, h: *mut f32,
 ) {
     let text = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap();
-    (*w, *h) = size(text.chars().map(advance).sum(), limit, room);
+    (*w, *h) = size(text, advance, limit, room);
 }
 
 /// The Arabic word has no bound and is 80px wide. The page knows the characters of the price, 68px in all. "WWWWWW" can be
