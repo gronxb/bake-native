@@ -534,3 +534,38 @@ fn a_turn_ends_the_bounce_of_a_plain_scroll_view() {
         assert_eq!(((*scroll).scroll_x, doc.node_rect(wide).x), (100., -100.));
     }
 }
+
+/// Prints only.
+#[test]
+fn probe_an_overflowing_margin() {
+    unsafe {
+        for (name, outer, style, kid) in [
+            ("seed 1138", "position:fixed;left:2px;top:2px", "flex-shrink:0;width:60%", "padding:6px;margin:3px 5px"),
+            ("no margin", "position:fixed;left:2px;top:2px", "flex-shrink:0;width:60%", "padding:11px"),
+            ("margin, 20 wide", "", "flex-shrink:0;width:20px", "width:30px;height:10px;flex-shrink:0;margin:3px 5px"),
+            ("only the margin", "", "flex-shrink:0;width:20px", "width:18px;height:10px;flex-shrink:0;margin:0 5px"),
+            ("stretched", "", "flex-shrink:0;width:13px", "padding:6px;margin:3px 5px"),
+        ] {
+            for (first, then) in [((1., false), None), ((1., true), None), ((1.5, true), None), ((1., false), Some((1.5, true))), ((1., false), Some((1., true)))] {
+                let mut doc = mock_doc();
+                doc.set_environment(false, first.0, first.1, "ar");
+                let root = doc.root;
+                let around = add(&mut doc, root, Tag::View, outer);
+                let scroll = add(&mut doc, around, Tag::ScrollView, style);
+                let inner = add(&mut doc, scroll, Tag::View, kid);
+                doc.commit(400., 800.);
+                if let Some((scale, rtl)) = then {
+                    let end = (*scroll).scroll_limit.0;
+                    doc.set_scroll_offset(scroll, end + 30., 0.);
+                    doc.set_environment(false, scale, rtl, "ar");
+                    doc.commit(400., 800.);
+                }
+                println!(
+                    "PROBE {name}, {first:?} then {then:?}: around {:?} box {:?} kid {:?} metrics {:?} far end {} limit {:?} offset {} kind {}",
+                    doc.node_rect(around), doc.node_rect(scroll), doc.node_rect(inner), doc.node_scroll_metrics(scroll),
+                    doc.scroll_left_end(scroll), (*scroll).scroll_limit, (*scroll).scroll_x, (*scroll).effective_view_kind(),
+                );
+            }
+        }
+    }
+}

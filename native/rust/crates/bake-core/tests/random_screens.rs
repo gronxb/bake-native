@@ -881,3 +881,19 @@ fn wrong_answers_are_rejected() {
         assert!(error.contains(expected), "{fault:?}: {error}");
     }
 }
+
+/// Prints only.
+#[test]
+fn probe_what_stays() {
+    for (what, history) in [
+        ("pages with scrollers 647", scrollers(647, 30)),
+        ("pages with scrollers 1755", scrollers(1755, 30)),
+        ("random pages that scroll 1138", with_scrolls(1138, random(1138, 30))),
+    ] {
+        let Err(first) = check(&history, None) else { println!("PROBE {what}: green"); continue };
+        let short = shrink(history, &class(&first));
+        println!("PROBE {what}, whole: {first}\nPROBE {what}, as short as it gets:");
+        short.iter().for_each(|step| println!("PROBE     {step:?}"));
+        println!("PROBE {}", check(&short, None).unwrap_err());
+    }
+}
