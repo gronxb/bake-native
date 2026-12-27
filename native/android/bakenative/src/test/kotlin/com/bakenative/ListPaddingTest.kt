@@ -252,6 +252,49 @@ class ListPaddingTest {
         assertEquals(emptyList<String>(), wrong)
     }
 
+    /** The padding of the commit makes the end that the scroll goes to. The scroll starts from where the commit left the list. */
+    @Test
+    fun anAnimatedScrollInACommitStartsWhenTheCommitIsOver() {
+        for ((asked, want) in listOf(380f to 380f, 9999f to 390f)) {
+            val list = list(named("padding"))
+            list.setListEdges(BakeListEdges())
+            list.scrollToDp(0f, 350f)
+            val heard = Heard(list)
+            list.queueListEdges(BakeListEdges(paddingBottom = 40f))
+            list.queueListConfig(10, 50f, false)
+            list.queueScrollTo(0f, asked, true)
+            list.flushPendingUpdates()
+            assertTrue("to $asked: $heard", list.isProgrammaticSmoothScrollForTest)
+            assertEquals("to $asked", 0 to (want - 350f).toInt(), list.lastSmoothScrollDeltaPxForTest)
+            assertEquals("to $asked", 350f, list.currentScrollOffsetDp().second)
+            assertEquals("to $asked", emptyList<String>(), heard.early)
+        }
+    }
+
+    /** The list is where the scroll ends: nothing is animated, no goal stays, and the core hears the place. */
+    @Test
+    fun aScrollThatMovesNothingAtTheEndOfTheCommitLeavesNoGoal() {
+        for (animated in listOf(true, false)) for (asked in listOf(390f, 9999f)) {
+            val list = list(named("padding"))
+            list.setListEdges(BakeListEdges(paddingBottom = 40f))
+            list.scrollToDp(0f, 390f)
+            val heard = Heard(list)
+            list.applyFrameDeferred(40, 120, 240, 272)
+            list.queueListEdges(BakeListEdges(paddingBottom = 42f))
+            list.queueScrollTo(0f, asked, animated)
+            list.flushPendingUpdates()
+            val what = "to $asked, animated $animated: $heard"
+            assertFalse(what, list.isProgrammaticSmoothScrollForTest)
+            assertEquals(what, null, list.lastSmoothScrollDeltaPxForTest)
+            assertEquals(what, 390f, list.currentScrollOffsetDp().second)
+            assertEquals(what, setOf(390f), heard.offsets.toSet())
+            assertEquals(what, emptyList<String>(), heard.early)
+            // A goal would take the list to its new end.
+            list.setListConfig(12, 50f, false)
+            assertEquals(what, 390f, list.currentScrollOffsetDp().second)
+        }
+    }
+
     /** A row and the end are where the rows and the heights of the whole commit put them, and only the last wish counts. */
     @Test
     fun aScrollToARowInACommitCountsWithTheRowsOfThatCommit() {

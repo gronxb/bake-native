@@ -110,11 +110,11 @@ final class BakeListCommitTests: XCTestCase {
     }
 
     /// `scroll`: the core tells it at the end of its commit.
-    func commit(scroll offset: CGFloat? = nil) {
+    func commit(scroll offset: CGFloat? = nil, animated: Bool = false) {
       let style = "width:200px;height:\(box)px;margin:120px 0 0 \(left)px;border:\(border)px solid;padding:\(padding)"
       bake_native_node_set_attr(node, "style", 5, style, style.utf8.count)
       _ = bake_native_doc_commit(doc, 400, 500)
-      if let offset { host.scroll(list, x: 0, y: Float(offset), animated: 0) }
+      if let offset { host.scroll(list, x: 0, y: Float(offset), animated: animated ? 1 : 0) }
       host.flushPendingListUpdates()
       list?.layoutIfNeeded()
     }
@@ -136,8 +136,7 @@ final class BakeListCommitTests: XCTestCase {
     func close() { host.docPtr = nil }
   }
 
-  /// Everything in the order in which the list says it. The core hears an offset again when the layout confirms it, so an
-  /// offset counts when it is another one than the last.
+  /// Everything in the order in which the list says it, and as often.
   @MainActor
   private final class Heard {
     var offsets: [CGFloat] = []
@@ -150,7 +149,7 @@ final class BakeListCommitTests: XCTestCase {
       let onScrollOffset = list.onScrollOffset
       list.onScrollOffset = { [unowned self, unowned list] view, offset in
         if list.metrics.inCommit { early.append("offset \(offset.y)") }
-        if offsets.last != offset.y { offsets.append(offset.y) }
+        offsets.append(offset.y)
         onScrollOffset?(view, offset)
       }
       list.setBindHandlers(
@@ -275,6 +274,67 @@ final class BakeListCommitTests: XCTestCase {
     page.host.flushPendingListUpdates()
     list.layoutIfNeeded()
     XCTAssertEqual(list.contentOffset.y, 350)
+  }
+
+  /// Ten rows of 50 that the app said are 40, all of them measured, in a list that stands at `offset`.
+  @MainActor
+  private func measuredPage(at offset: CGFloat, below: Int = 0) throws -> Page {
+    let page = try Page(
+      at: CGRect(x: 0, y: 0, width: 400, height: 500), flags: .dynamicHeight, padding: "0 0 \(below)px", item: 40
+    )
+    for _ in 0..<15 {
+      let next = min(page.list.metrics.maxScroll, page.list.contentOffset.y + 30)
+      page.list.setContentOffset(CGPoint(x: 0, y: next), animated: false)
+      page.list.layoutIfNeeded()
+    }
+    XCTAssertEqual(page.list.metrics.maxScroll, 350 + CGFloat(below), "SETUP: every row was in view")
+    page.list.setContentOffset(CGPoint(x: 0, y: offset), animated: false)
+    page.list.layoutIfNeeded()
+    return page
+  }
+
+  /// The padding of the commit makes the end that the scroll goes to. The scroll starts from where the commit left the list.
+  @MainActor
+  func testAnAnimatedScrollInACommitStartsWhenTheCommitIsOver() throws {
+    for (asked, want) in [(380, 380), (9999, 390)] as [(CGFloat, CGFloat)] {
+      let page = try measuredPage(at: 350)
+      defer { page.close() }
+      let list = try XCTUnwrap(page.list)
+      let heard = Heard(list)
+      page.padding = "0 0 40px"
+      page.commit(scroll: asked, animated: true)
+      XCTAssertTrue(list.appScroll.isMoving, "to \(asked): \(heard.description)")
+      XCTAssertEqual(list.programmaticScrollTarget?.y, want, "to \(asked)")
+      XCTAssertEqual(list.contentOffset.y, 350, "to \(asked)")
+      XCTAssertEqual(heard.early, [], "to \(asked)")
+      list.appScroll.move(to: 0.3)
+      list.standAtAppScroll(isTouched: false)
+      list.layoutIfNeeded()
+      XCTAssertEqual(list.contentOffset.y, want, "to \(asked)")
+      XCTAssertEqual(heard.offsets.last, want, "to \(asked): \(heard.description)")
+    }
+  }
+
+  /// The list is where the scroll ends. The core counted with its own guess, so it hears the place once.
+  @MainActor
+  func testAScrollThatMovesNothingAtTheEndOfTheCommitLeavesNoGoal() throws {
+    for animated in [true, false] {
+      for asked in [390, 9999] as [CGFloat] {
+        let page = try measuredPage(at: 390, below: 40)
+        defer { page.close() }
+        let list = try XCTUnwrap(page.list)
+        let heard = Heard(list)
+        page.box = 152
+        page.padding = "0 0 42px"
+        page.commit(scroll: asked, animated: animated)
+        let what = "to \(asked), animated \(animated): \(heard.description)"
+        XCTAssertFalse(list.appScroll.isMoving, what)
+        XCTAssertNil(list.programmaticScrollTarget, what)
+        XCTAssertEqual(list.contentOffset.y, 390, what)
+        XCTAssertEqual(heard.offsets, [390], what)
+        XCTAssertEqual(heard.early, [], what)
+      }
+    }
   }
 
   /// The root is smaller than its window and away from its corner. What the list tells the core, what is on the screen and

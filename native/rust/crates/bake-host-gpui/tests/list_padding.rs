@@ -136,6 +136,29 @@ fn an_end_that_the_wheel_finds_is_known_before_the_next_scroll_of_the_app() {
     assert_eq!(unsafe { (*list).scroll_y }, 350.0);
 }
 
+/// The desktop list has no animation: a smooth scroll in a commit goes to the end that this commit makes, in one step.
+#[test]
+fn a_smooth_scroll_in_a_commit_goes_to_the_end_of_that_commit() {
+    for (asked, want) in [(380.0, 380.0), (9999.0, 390.0)] {
+        let mut host = host("width:200px;height:150px;margin:120px 0 0 40px");
+        let list = unsafe { (&(*host.document().root).children)[0] };
+        unsafe { host.document_mut().set_style(list, StyleKey::ListItemHeight, 40.0, UNIT_POINT) };
+        let _ = painted(&mut host);
+        for _ in 0..15 {
+            host.handle_scroll(AT.0 + 100.0, AT.1 + 75.0, 0.0, 30.0);
+            let _ = painted(&mut host);
+        }
+        assert_eq!(unsafe { (*list).scroll_y }, 350.0, "SETUP: every row was in view");
+        unsafe {
+            let doc = host.document_mut();
+            doc.set_attr(list, "style", Some("width:200px;height:150px;margin:120px 0 0 40px;padding-bottom:40px"));
+            doc.scroll_to(list, 0.0, asked, true);
+        }
+        let _ = painted(&mut host);
+        assert_eq!(unsafe { (*list).scroll_y }, want, "to {asked}");
+    }
+}
+
 /// The box becomes higher, rows come at the end and one in view grows, in one commit. With the old rows a box of 300 could
 /// scroll by 210. With the new ones it can scroll by 410, so 350 stays.
 #[test]

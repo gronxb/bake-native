@@ -405,6 +405,28 @@ fn a_list_with_new_rows_scrolls_to_its_new_end() {
     }
 }
 
+/// Ten rows of 50 that the app said are 40, and the host has reported 500. The list is at 350, its end. 40 px of padding
+/// make another end, which only the host knows: with the rows of 40 the document finds nothing to move.
+#[test]
+fn a_smooth_scroll_of_a_list_is_smooth_also_when_the_document_sees_nothing_to_move() {
+    unsafe {
+        for (asked, smooth) in [(380., SMOOTH), (9999., SMOOTH), (380., AT_ONCE)] {
+            let mut doc = mock_doc();
+            let list = list(&mut doc, 10);
+            doc.set_attr(list, "style", Some("width:200px;height:150px;flex-shrink:0"));
+            doc.set_style(list, StyleKey::ListItemHeight, 40., UNIT_POINT);
+            doc.commit(W, H);
+            doc.set_list_content_size(list, 200., 500.);
+            doc.set_scroll_offset(list, 0., 350.);
+            doc.host.calls.clear();
+            doc.set_attr(list, "style", Some("width:200px;height:150px;flex-shrink:0;padding-bottom:40px"));
+            doc.scroll_to(list, 0., asked, smooth);
+            doc.commit(W, H);
+            assert_eq!(told(&mut doc, list), [(asked, smooth)]);
+        }
+    }
+}
+
 /// The end has the padding and the border of the same commit too, down and across, and the heights that only the host
 /// knows. So the host hears the number of the app, and the document takes what it reports.
 #[test]
