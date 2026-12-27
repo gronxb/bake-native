@@ -64,6 +64,30 @@ class FileSystemTest {
         assertTrue(tmp.endsWith("/"))
     }
 
+    @Test fun aNameWithSignsOfAUrlStaysOneFile() {
+        val name = "a#b?c%d é 한.txt"
+        val written = "a%23b%3Fc%25d%20%C3%A9%20%ED%95%9C.txt"
+        m.invokeAsync("writeAsString", subUri(written), "text")
+        assertEquals("text", File(testSubdir, name).readText())
+        for (given in listOf(subUri(written), File(testSubdir, name).path)) {
+            @Suppress("UNCHECKED_CAST")
+            val info = m.invokeAsync("getInfo", given) as Map<String, Any?>
+            assertEquals("file://$testSubdir/$written", info["uri"])
+        }
+        // Raw spaces and letters are taken, a raw # is not: the URL standard ends the path there.
+        m.invokeAsync("writeAsString", subUri("b é.txt"), "text")
+        assertTrue(File(testSubdir, "b é.txt").exists())
+        assertEquals("E_ARGUMENT", code { m.invokeAsync("delete", subUri("a#b")) })
+        assertEquals(listOf(name, "b é.txt"), m.invokeAsync("readDirectory", subUri("")))
+    }
+
+    @Test fun aPathWithoutAnAddressIsGivenBackAsItIs() {
+        val path = "$testSubdir/../${testSubdir.name}/a.txt"
+        @Suppress("UNCHECKED_CAST")
+        val info = m.invokeAsync("getInfo", path) as Map<String, Any?>
+        assertEquals(path, info["uri"])
+    }
+
     @Test fun writeReadBase64InfoAndTempHandoff() {
         val file = subUri("nested/notes.txt")
         @Suppress("UNCHECKED_CAST")
@@ -343,6 +367,10 @@ class FileSystemTest {
         for (call in listOf("copy", "move")) {
             assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a/b"), subUri("a")) })
             assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a/b/b/deep.txt"), subUri("a")) })
+            assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a/b"), subUri("%61/")) })
+            assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("a"), subUri("%61/b/c")) })
+            assertEquals("E_ARGUMENT", code { m.invokeAsync(call, subUri("missing"), subUri("a?b")) })
+            m.invokeAsync(call, subUri("a"), subUri("%61/"))
         }
         assertEquals("deep", m.invokeAsync("readAsString", subUri("a/b/b/deep.txt")))
     }

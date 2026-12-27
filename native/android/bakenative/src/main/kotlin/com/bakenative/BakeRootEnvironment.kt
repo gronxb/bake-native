@@ -1,7 +1,6 @@
 package com.bakenative
 
 import android.content.res.Configuration
-import android.graphics.Color
 
 /**
  * What the core heard last of the color scheme and the text size. Both come from the context of the root, not from the
@@ -33,7 +32,6 @@ internal fun BakeNativeRootView.syncEnvironmentFromContext(): Boolean {
 
 /** The activity changed. */
 internal fun BakeNativeRootView.followConfiguration() {
-    if (lastSyncedPageBg == 0) setBackgroundColor(if (isNight()) Color.BLACK else Color.WHITE)
     syncEnvironmentFromContext()
     commitOpenDocument()
 }

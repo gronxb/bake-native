@@ -30,7 +30,8 @@ enum BakeHostText {
     let text = BakeHostPayloads.string(req.text_ptr, req.text_len)
     let face = font(req.font_family_ptr, req.font_family_len, req.font_size, req.weight, req.italic)
     let attrs = attributes(face, req.letter_spacing, req.line_height)
-    let width = req.max_width.isFinite ? max(0, CGFloat(req.max_width)) : CGFloat.greatestFiniteMagnitude
+    // `boundingRect` takes 0 for "no limit". Only an infinite width means that.
+    let width = req.max_width.isFinite ? max(0.001, CGFloat(req.max_width)) : CGFloat.greatestFiniteMagnitude
     let line = req.line_height > 0 ? CGFloat(req.line_height) : face.lineHeight
     if text.isEmpty { return BakeHostSize(width: 0, height: Float(line)) }
     let limit = req.max_lines == 0 ? CGFloat.greatestFiniteMagnitude : CGFloat(req.max_lines) * line

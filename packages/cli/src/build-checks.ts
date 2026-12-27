@@ -434,7 +434,10 @@ export function prepareBundleCheck(
   const where = (offset: number) => inChunk(Math.max(0, offset - head.length));
   const errors: BuildFinding[] = [];
   const freeRefs: any[] = [];
-  for (const i of globalIssues(program, renderer, predeclared, freeRefs)) errors.push({ ...where(i.start), ...i });
+  for (const i of globalIssues(program, renderer, predeclared, freeRefs)) {
+    const readAt = i.readStart === undefined ? undefined : where(i.readStart);
+    errors.push({ ...where(i.start), ...i, ...(readAt && { readAt }) });
+  }
   if (HERMES_TARGETS.has(target) && chunk.code.includes('import')) {
     for (const i of unresolvedImportIssues(program)) errors.push({ ...where(i.start), ...i });
   }
@@ -556,7 +559,8 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   for (const d of errors) {
     if (d.firstCommit) continue;
     subjects.add(`${d.id}:${d.subject}`.toLowerCase());
-    if (d.id && allowed(text(d.file), d.line, d.id)) continue;
+    // A comment allows a global where it is read too, when the finding stands at a use in another place.
+    if (d.id && [d, d.readAt].some((at) => at && allowed(text(at.file), at.line, d.id!))) continue;
     const k = `${d.file}:${d.line}:${d.id}:${d.message}`;
     if (!seen.has(k)) {
       seen.add(k);

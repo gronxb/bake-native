@@ -12,12 +12,14 @@
 //                                                     (native/rust/crates/bake-css/src/support.rs)
 // Outputs:  docs/content/docs/reference/support.mdx    the whole page (do not edit it by hand)
 //           packages/core/src/native-globals.d.ts
+//           packages/core/src/engine-style.d.ts, src/signal/bake-css-props.js   the names a style object takes
 //           native/android/.../HeaderIcons.kt              header-icons.json for the Android host
 //           native/uikit/Sources/SwiftUI/SUIKind.swift             the SwiftUI registry (`swiftui-*` kinds) of the Apple hosts
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HEADER_ICONS, SUPPORT, nativeGlobalsDts, runtimeGlobals } from '../packages/compiler/src/index.ts';
+import { engineStyleDts, stylePropertiesJs } from './style-properties.ts';
 import { TAG_NAMES } from '../packages/core/src/signal/schema.js';
 import * as bakeModule from '../packages/cli/dist/internal.js';
 const { execTool, nativeTool } = bakeModule as Record<string, any>;
@@ -25,6 +27,9 @@ const { execTool, nativeTool } = bakeModule as Record<string, any>;
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DOC = join(repo, 'docs/content/docs/reference/support.mdx');
 const DTS = join(repo, 'packages/core/src/native-globals.d.ts');
+const STYLE_DTS = join(repo, 'packages/core/src/style.d.ts');
+const ENGINE_STYLE_DTS = join(repo, 'packages/core/src/engine-style.d.ts');
+const STYLE_PROPS_JS = join(repo, 'packages/core/src/signal/bake-css-props.js');
 const HEADER_ICONS_KT = join(repo, 'native/android/bakenative/src/main/kotlin/com/bakenative/HeaderIcons.kt');
 const SUI_KIND_SWIFT = join(repo, 'native/uikit/Sources/SwiftUI/SUIKind.swift');
 export const FIX = 'pnpm support-list (node tools/native-support.ts)';
@@ -546,12 +551,65 @@ export function supportMarkdown(css) {
     ),
     '',
   );
+  out.push('### Boxes that cut their children [#clipping-boxes]', '');
+  out.push(
+    table(
+      ['Box', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A `List` with a border',
+          'Cuts the rows inside the border',
+          'Android, macOS and Windows can draw the rows over the border',
+          'Set the border on a `View` around the `List`',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, with `border-radius`',
+          'Cuts the children along the round corners',
+          'macOS and Windows round a child only if its edges meet the corner. Android does not round the rows of a `List`',
+          'Set the radius on a `View` around it, with enough `padding` to keep the children out of the corners',
+        ],
+        [
+          'A `ScrollView` or a `List` whose corners have different radii',
+          'Cuts the children along each corner',
+          'iOS cuts every corner with the largest radius',
+          'Set the radii on a `View` with `overflow: hidden` around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, with a see-through border and `opacity` below 1',
+          'Cuts the children inside the border',
+          'iOS also draws them in the border',
+          'Set `opacity` on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a see-through border and `background-image: url(…)`',
+          'Cuts the children inside the border',
+          'iOS also draws them in the border',
+          'Set the image on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, if a `transform` on it or on a box around it rotates, skews or flips it',
+          'Cuts the children inside the border',
+          'macOS and Windows cut them at the upright rectangle around the box',
+          'Keep the children inside the box. Do not rotate, skew or flip a `ScrollView` or a `List`',
+        ],
+        [
+          'A box with `overflow-x: clip` or `overflow-y: clip`, and the other axis `visible`',
+          'Shows the children on the other axis',
+          'Cuts the children on both axes',
+          'Move the children that should show out of the box',
+        ],
+      ],
+    ),
+    '',
+  );
   return out.join('\n').trimEnd() + '\n';
 }
 
 export function cssFeatures() {
   return JSON.parse(execTool(nativeTool('bake-css-lint'), ['--supported-features']));
 }
+
+const lintCss = (input: string) => execTool(nativeTool('bake-css-lint'), [], { input });
 
 /** The Android side of header-icons.json (the host has no JSON of the package). */
 function headerIconsKotlin() {
@@ -590,6 +648,8 @@ export function generated(css = cssFeatures()) {
   return [
     [DOC, supportMarkdown(css)],
     [DTS, nativeGlobalsDts()],
+    [STYLE_PROPS_JS, stylePropertiesJs(css)],
+    [ENGINE_STYLE_DTS, engineStyleDts(css, readFileSync(STYLE_DTS, 'utf8'), lintCss)],
     [HEADER_ICONS_KT, headerIconsKotlin()],
     [SUI_KIND_SWIFT, suiKindSwift()],
   ];

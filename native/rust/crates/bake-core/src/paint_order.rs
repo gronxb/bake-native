@@ -213,8 +213,9 @@ pub unsafe fn passed_scroll(node: *const Node) -> (f32, f32) {
     let Some((host, _)) = (*node).applied.lifted else { return (x, y) };
     let mut at = (*node).parent;
     while !at.is_null() && at != host {
-        x += (*at).scroll_x;
-        y += (*at).scroll_y;
+        let scroll = (*at).shown_scroll();
+        x += scroll.0;
+        y += scroll.1;
         // What a skipped box was lifted out of itself does not move it either. This never jumps over
         // `host`: only a positioned box is lifted, and from there up it stops wherever `node` stops.
         at = host_parent(at);
