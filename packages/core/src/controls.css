@@ -82,6 +82,12 @@
     flex-direction: column;
     box-sizing: border-box;
   }
+  /* An open <Modal> or <Overlay> is a popover. This undoes the look that the browser gives one. */
+  :where(.bake-modal[popover]) {
+    border: 0;
+    color: inherit;
+    overflow: visible;
+  }
   /* A Pressable in another one (inner-button.js) starts with what a browser gives each <button>. */
   :where(bakenative-button) {
     cursor: default;

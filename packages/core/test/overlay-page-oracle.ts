@@ -1,6 +1,8 @@
 // The page the focus laws of overlay.oracle.test.ts run on: layers as the renderers make them on the web,
 // and the parts of a browser that web-overlay.js uses. The focus rules of HTML are here and in no law: an
 // inert, disabled or removed control takes no focus, and removing the focused element leaves it on the body.
+// So are the rules of its popovers: the last one shown is the highest, it gives the focus to an `autofocus`
+// element in it, and one that is removed or moved is closed without an event.
 import { syncOverlay } from '../src/web-overlay.js';
 
 type Listener = { type: string; fn: (event: object) => void };
@@ -23,6 +25,8 @@ export class El {
   private readonly attributes = new Set<string>();
   disabled = false;
   tabIndex = -1;
+  autofocus = false;
+  popover: string | null = null;
   readonly page: Page;
   readonly id: string;
   constructor(page: Page, id: string) {
@@ -51,14 +55,18 @@ export class El {
   }
   append(...els: El[]) {
     for (const el of els) {
+      el.remove();
       el.parentElement = this;
       this.children.push(el);
     }
+    this.page.changed(this);
   }
   remove() {
     if (!this.parentElement) return;
     // Chromium sends `focusout` before the removal, WebKit and Firefox send nothing.
     if (this.contains(this.page.activeElement)) this.page.activeElement.blur();
+    this.page.changed(this.parentElement);
+    this.page.top = this.page.top.filter((el) => !this.contains(el));
     this.parentElement.children = this.parentElement.children.filter((el) => el !== this);
     this.parentElement = null;
   }
@@ -75,6 +83,7 @@ export class El {
   }
   /** Every control here is a button, so none is a link without an address. The page answers nothing else. */
   matches(selector: string) {
+    if (selector === ':popover-open') return this.page.top.includes(this);
     if (selector !== 'a:not([*|href], [tabindex])') throw new Error(`the page cannot answer matches('${selector}')`);
     return false;
   }
@@ -84,8 +93,25 @@ export class El {
   checkVisibility({ visibilityProperty = false } = {}) {
     return this.isConnected && !this.up((el) => el.hidden === 'display' || (visibilityProperty && el.hidden != null));
   }
-  querySelectorAll(): El[] {
-    return this.children.flatMap((el) => [...(el.tabIndex >= 0 ? [el] : []), ...el.querySelectorAll()]);
+  querySelectorAll(selector = ''): El[] {
+    const found = (el: El) => (selector === '[autofocus]' ? el.autofocus : el.tabIndex >= 0);
+    return this.children.flatMap((el) => [...(found(el) ? [el] : []), ...el.querySelectorAll(selector)]);
+  }
+  get showPopover() {
+    return this.page.popovers ? () => this.show() : undefined;
+  }
+  private show() {
+    if (this.popover !== 'manual' || !this.isConnected) throw new Error('NotSupportedError or InvalidStateError');
+    if (this.page.top.includes(this)) return;
+    this.page.top.push(this);
+    const control = this.querySelectorAll('[autofocus]').find((el) => !el.closest(':disabled'));
+    if (!control) return;
+    this.page.stolen.push(this.page.activeElement.id + ' -> ' + control.id);
+    control.focus();
+  }
+  hidePopover() {
+    if (this.popover !== 'manual' || !this.isConnected) throw new Error('NotSupportedError or InvalidStateError');
+    this.page.top = this.page.top.filter((el) => el !== this);
   }
   toggleAttribute(name: string, on: boolean) {
     if (this.attributes.has(name) !== on) this.page.records++;
@@ -125,7 +151,15 @@ export class Page {
   /** What a MutationObserver of the page would have been told about attributes. */
   records = 0;
   private tasks: (() => void)[] = [];
-  readonly defaultView = { queueMicrotask: (task: () => void) => void this.tasks.push(task) };
+  popovers = true;
+  /** The open popovers, lowest first, and each move of the focus because one was shown. */
+  top: El[] = [];
+  stolen: string[] = [];
+  private readonly observers: { targets: Set<El>; due: boolean; run: () => void }[] = [];
+  readonly defaultView = {
+    queueMicrotask: (task: () => void) => void this.tasks.push(task),
+    MutationObserver: this.observer(),
+  };
   private readonly spec: Layer[];
 
   constructor(spec: Layer[]) {
@@ -133,9 +167,37 @@ export class Page {
     this.body.append(this.root);
     this.fill(this.root, 0);
   }
-  /** The script has ended: its microtasks run. */
+  private observer() {
+    const page = this;
+    return class {
+      readonly own: Page['observers'][number];
+      constructor(run: () => void) {
+        this.own = { targets: new Set(), due: false, run };
+        page.observers.push(this.own);
+      }
+      observe(el: El, options: { childList: boolean }) {
+        if (options.childList) this.own.targets.add(el);
+      }
+      disconnect() {
+        this.own.targets.clear();
+        this.own.due = false;
+      }
+    };
+  }
+  /** Children were added to or removed from `el`. The observers hear of it when the script has ended. */
+  changed(el: El) {
+    for (const x of this.observers) x.due ||= x.targets.has(el);
+  }
+  /** The script has ended: its microtasks run, and the observers hear of what they and it changed. */
   ended() {
-    for (const task of this.tasks.splice(0)) task();
+    for (let i = 0; this.tasks.length || this.observers.some((x) => x.due); i++) {
+      if (i > 10) throw new Error('the page never comes to rest');
+      for (const task of this.tasks.splice(0)) task();
+      for (const x of this.observers.filter((x) => x.due)) {
+        x.due = false;
+        x.run();
+      }
+    }
   }
   createElement() {
     return new El(this, 'style');
