@@ -62,6 +62,7 @@ impl MockHostConfig {
             paint: BTreeMap::new(),
             page_heights: Vec::new(),
             refresh_calls: Vec::new(),
+            refresh_colors: Vec::new(),
             paint_spans: BTreeMap::new(),
             next_id: 2,
         }
