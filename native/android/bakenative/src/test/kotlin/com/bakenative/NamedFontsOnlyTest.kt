@@ -64,10 +64,10 @@ class NamedFontsOnlyTest {
         "$kind ${number.incrementAndGet()}".also { BakeTypefaceCache.registerFont(it, file) }
 
     /** The bundle declares one family, "Brand". */
-    private fun declareBrand(file: File = sans) = BakeFontRegistry.replaceManifestFontFaces(
+    private fun declareBrand(file: File = sans, weight: Int = 400) = BakeFontRegistry.replaceManifestFontFaces(
         listOf(
             BakeFontFaceRule(
-                family = "Brand", familyLower = "brand", weightMin = 400, weightMax = 400, italic = false,
+                family = "Brand", familyLower = "brand", weightMin = weight, weightMax = weight, italic = false,
                 unicodeRanges = emptyList(), file = file, assetPath = null, assets = null, isVariable = false,
             ),
         ),
@@ -92,10 +92,12 @@ class NamedFontsOnlyTest {
         pixels { canvas, paint -> canvas.drawText(text, 20f, 55f, paint.apply { this.typeface = typeface }) }
 
     /** [text], which is in one font, as a text with this list draws it. */
-    private fun drawn(families: List<String>, text: String): List<Int> {
-        val font = BakeFontRegistry.resolve(families, 400, false, FONT_SYNTHESIS_ALL, text)
+    private fun drawn(
+        families: List<String>, text: String, weight: Int = 400, synthesis: Int = FONT_SYNTHESIS_ALL,
+    ): List<Int> {
+        val font = BakeFontRegistry.resolve(families, weight, false, synthesis, text)
         assertTrue("SETUP: one font", (font?.runs?.size ?: 1) == 1)
-        return inTypeface(font?.runs?.single()?.typeface ?: font?.primaryTypeface ?: BakeTypefaceCache.get(400), text)
+        return inTypeface(font?.runs?.single()?.typeface ?: font?.primaryTypeface ?: BakeTypefaceCache.get(weight, false, synthesis), text)
     }
 
     private fun measured(families: List<String>, text: String): Float =
@@ -192,6 +194,35 @@ class NamedFontsOnlyTest {
         val own = Paint(Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
             .apply { textSize = SIZE; typeface = Typeface.createFromFile(hebrew) }.getRunAdvance(HEBREW, 0, 1, 0, 1, true, 1)
         assertEquals(own, measured(listOf("Brand"), HEBREW), 0.01f)
+    }
+
+    /** `font-weight` picks the file of each family by itself: a bold text takes the bold file of the default font, too. */
+    @Test
+    fun theDefaultFontHasTheWeightOfTheText() {
+        val bold = repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf")
+        val family = register("Default", sans)
+        BakeTypefaceCache.registerFont(family, bold)
+        BakeTypefaceCache.setDefaultFamily(family)
+        for (first in listOf(400, 700)) {
+            declareBrand(hebrew, first)
+            for (synthesis in listOf(0, FONT_SYNTHESIS_ALL)) {
+                assertEquals("bold, $first $synthesis", inFile(bold, "HI"), drawn(listOf("Brand"), "HI", 700, synthesis))
+                assertEquals("regular, $first $synthesis", inFile(sans, "HI"), drawn(listOf("Brand"), "HI", 400, synthesis))
+            }
+        }
+    }
+
+    /** The first font has a bold file and the default one has none: `font-synthesis` decides about that one alone. */
+    @Test
+    fun theDefaultFontIsMadeBoldWhenTheFirstOneIsNot() {
+        BakeTypefaceCache.setDefaultFamily(register("Hebrew", hebrew))
+        declareBrand(repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf"), 700)
+        fun ink(pixels: List<Int>) = pixels.sumOf { it ushr 24 }
+        val file = inFile(hebrew, HEBREW)
+        assertEquals("forbidden", file, drawn(listOf("Brand"), HEBREW, 700, 0))
+        assertTrue("allowed", ink(drawn(listOf("Brand"), HEBREW, 700, FONT_SYNTHESIS_ALL)) > ink(file) * 1.05)
+        assertEquals("the first font stays as it is", inFile(repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf"), "HI"),
+            drawn(listOf("Brand"), "HI", 700, FONT_SYNTHESIS_ALL))
     }
 
     /** A field is drawn with spans, so it needs no font behind another one. */
