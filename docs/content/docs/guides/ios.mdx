@@ -171,7 +171,9 @@ Follow [native transitions](/docs/guides/transitions) for built-in presets and z
 
 ## Add more `Intl` APIs [#intl]
 
-From the next release, [`intl`](/docs/guides/web-apis#intl-list) can name more APIs. Then link one more package. It needs a [BakeNative checkout](/docs/installation#build-from-source): without `--bakenative`, a `bake` from npm stops here.
+From the next release, [`intl`](/docs/guides/web-apis#intl-list) can name more APIs. The FormatJS packages they come from are not on npm yet. Until they are, `bake build` stops when `intl` names an API.
+
+After that, link one more package. It needs a [BakeNative checkout with Hermes and the Rust runtime built](/docs/installation#build-from-source): without `--bakenative`, a `bake` from npm stops at the second command.
 
 ```npm
 npx bake build --target ios
