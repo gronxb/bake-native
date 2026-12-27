@@ -82,9 +82,9 @@ def free_mib():
 CLEAN = "nothing of ours was seen beside it"
 
 
-def beside(state, lanes):
-    """The line of beside.mjs: what of ours was seen since the first look with this state."""
-    look = subprocess.run(["node", f"{HERE}/beside.mjs", "look", state, lanes], capture_output=True, text=True)
+def beside(state, lanes, *inside):
+    """The line of beside.mjs: what of ours was seen since the first look with this state. "inside" is for a look between the two sides of a pair."""
+    look = subprocess.run(["node", f"{HERE}/beside.mjs", "look", state, lanes, *inside], capture_output=True, text=True)
     if look.returncode:
         sys.exit(f"STOPPED, no result: {look.stderr[-500:]}")
     return look.stdout.strip()
@@ -105,18 +105,21 @@ def printed(line, numbers, file, decided):
     return "\n".join(text for text in (line, numbers) if text)
 
 
-def between_pairs(command, note, limit, free=free_mib, load=os.getloadavg, ours=lambda: ""):
-    """The command, with a look at load, free space and our own programs before each pair. It never looks between the two sides of a pair."""
+def between_pairs(command, note, limit, free=free_mib, load=os.getloadavg, ours=lambda *inside: ""):
+    """The command, with a look at load, free space and our own programs before each pair. Between its two sides it looks at our programs only."""
     calls = 0
 
     def looked(kind, out):
         nonlocal calls
         if calls % 2 == 0:
-            now = free()
-            busy, seen = load()[0], ours()  # the load first: the look at our programs starts two programs itself
+            seen = ours() if calls == 0 else None  # the first look can wait, so load and space are read after it
+            now, busy = free(), load()[0]  # later the load comes first: the look at our programs starts two programs itself
+            seen = ours() if seen is None else seen
             note("; ".join(part for part in (f"pair {calls // 2} load {busy:.2f} free {now} MiB", seen) if part))
             if now < limit:
                 sys.exit(f"STOPPED before pair {calls // 2}: {now} MiB free, the limit is {limit}. No result.")
+        else:
+            ours("inside")
         calls += 1
         return command(kind, out)
 
@@ -179,9 +182,9 @@ if __name__ == "__main__":
             sys.exit(f"{file} is there: a run is not repeated in its folder")
     seen = [""]
 
-    def ours():
+    def ours(*inside):
         if a[0].startswith("android"):
-            seen[0] = beside(state, os.environ["LANES"])
+            seen[0] = beside(state, os.environ["LANES"], *inside)
         return seen[0]
 
     gate.command, gate.parse = between_pairs(command, note, int(os.environ.get("MIN_FREE_MIB", "0")), ours=ours), parse

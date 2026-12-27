@@ -49,12 +49,24 @@ class Parse(unittest.TestCase):
             looked("android-mount", "old")
         self.assertEqual(notes[2], "pair 2 load 1.50 free 30999 MiB")
 
-    def test_our_own_programs_are_looked_at_before_each_pair(self):
-        notes, looks = [], iter(["nothing", "SOMETHING at 14:23:10"])
-        looked = run.between_pairs(lambda kind, out: [kind, out], notes.append, 0, lambda: 1, lambda: (1.5, 2, 3), lambda: next(looks))
+    def test_our_own_programs_are_looked_at_before_each_pair_and_between_its_sides(self):
+        notes, looks, asked = [], iter(["nothing", "", "SOMETHING at 14:23:10", ""]), []
+
+        def ours(*inside):
+            asked.append(inside)
+            return next(looks)
+
+        looked = run.between_pairs(lambda kind, out: [kind, out], notes.append, 0, lambda: 1, lambda: (1.5, 2, 3), ours)
         for side in ("old", "new", "new", "old"):
             looked("android-mount", side)
         self.assertEqual(notes, ["pair 0 load 1.50 free 1 MiB; nothing", "pair 1 load 1.50 free 1 MiB; SOMETHING at 14:23:10"])
+        self.assertEqual(asked, [(), ("inside",)] * 2)
+
+    def test_the_space_is_read_after_the_first_look_which_can_wait(self):
+        free = [40000]
+        looked = run.between_pairs(lambda kind, out: [], lambda line: None, 31000, lambda: free[0], lambda: (1.5, 2, 3), lambda *inside: free.__setitem__(0, 30999) or "")
+        with self.assertRaisesRegex(SystemExit, "STOPPED before pair 0: 30999 MiB free"):
+            looked("android-mount", "old")
 
     def test_the_last_look_never_hides_what_broke_a_row_off(self):
         def fails():
@@ -68,7 +80,7 @@ class Parse(unittest.TestCase):
         clean, rows = run.CLEAN + "; new processes of known programs: helper at 14:00:00", "+1.25 %"
         self.assertEqual(run.printed(clean, rows, "f.txt", False), f"{clean}\n{rows}")
         self.assertEqual(run.printed("", rows, "f.txt", False), rows)
-        for alarm in ("SOMETHING OF OURS RAN BESIDE IT", "NOT KNOWN what ran beside its end"):
+        for alarm in ("SOMETHING RAN BESIDE IT", "LOAD OF OURS RAN BESIDE IT", "NOT KNOWN what ran beside its end"):
             said = run.printed(alarm, rows, "f.txt", False)
             self.assertTrue(said.startswith(alarm) and "f.txt" in said and "1.25" not in said, said)
             self.assertIn(rows, run.printed(alarm, rows, "f.txt", True))

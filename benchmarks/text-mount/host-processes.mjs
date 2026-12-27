@@ -1,14 +1,63 @@
 // Before the first run of a timed row: which of our own programs run on this machine, and is each one on the written list?
 //   host-processes.mjs [<list>]    prints the ones that are not on it. Exit status 1 when there is one
 // The list is host-processes.txt: one pattern in a line, for the whole beginning of a command line, and a reason after " # ".
+// A reason that begins with "agent:" is for the program of a lane, which stands there all the time: it may run, and beside.mjs asks after each pair how long it worked.
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { readFileSync, statSync } from 'node:fs';
 import { userInfo } from 'node:os';
+import { basename } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 export const LIST = fileURLToPath(new URL('./host-processes.txt', import.meta.url));
 /** Programs of macOS itself. They run for every user and are not ours. */
 const SYSTEM = /^\(|^\/(System|usr\/libexec|usr\/sbin|sbin|Library\/Apple)\//;
+
+/** Builds, tests, installs and farm sessions, by the name of the program. */
+const LOAD =
+  /^(java|gradlew?|kotlinc?|cargo|rustc|rustdoc|sccache|clang(\+\+)?|cc1?|ld|ld64\.lld|lld|ninja|cmake|make|swiftc?|swift-(build|frontend|test)|xcodebuild|ibtoold|actool|pnpm|npm|npx|yarn|vitest|tsc|tsgo|esbuild|hermesc|wasm-pack|apksim|simlock|agent-device)$/;
+/** The same for a script that node or python runs: the name of its file, or of a folder of its path. */
+const SCRIPT =
+  /(^|\/)(vitest|gradle|pnpm|npm|nx|typescript|tsc|tsgo|oxlint|oracle-gaps|playwright|vite|rolldown|simlock|agent-device|bake|make|prepare|check|check-[\w-]+)(\.[cm]?[jt]s)?(\/|$)/;
+/** One more device on this machine. It is load also when the list lets the row's own device through, since that one runs before the first look. */
+const DEVICE = /^(qemu-system-.*|launchd_sim)$/;
+
+const LONGEST_PATH = 1024; // of macOS, in bytes
+/** Never an error: a look that throws would void a row. A name that is too long or a closed folder has no file for us. */
+function isFile(path) {
+  try {
+    return !!statSync(path, { throwIfNoEntry: false })?.isFile();
+  } catch {
+    return false;
+  }
+}
+/**
+ * The program at the beginning of a command line, and the rest. `ps` puts no quotes around a path with a space, as
+ * `/Applications/Android Studio.app/.../java -version`, so a whole path goes up to the first space where a file ends. No file is opened.
+ * When there is no such file, for example since the program was deleted, it goes up to the first space.
+ */
+export function programOf(command) {
+  if (command.startsWith('/'))
+    for (let end = 0; end < command.length && end < LONGEST_PATH; end++) {
+      end = command.indexOf(' ', end);
+      if (end < 0) end = command.length;
+      if (isFile(command.slice(0, end))) return [command.slice(0, end), command.slice(end + 1)];
+    }
+  const [program, ...words] = command.split(' ');
+  return [program, words.join(' ')];
+}
+
+/** Is this command a build, a test, an install or a device? `listed`: the list lets it through, so only a device counts. */
+export function isLoad(command, listed = false) {
+  const [program, rest] = programOf(command);
+  const words = rest.split(' ');
+  const name = basename(program);
+  if (DEVICE.test(name)) return true;
+  if (listed) return false;
+  if (name === 'adb') return words.some((word) => /^(install|install-multiple|push)$/.test(word));
+  if (/^(node|bun|deno|python[\d.]*|Python)$/.test(name))
+    return SCRIPT.test(programOf(rest.replace(/^(-\S* +)*/, ''))[0]);
+  return LOAD.test(name);
+}
 
 /** The patterns of a list. A line without a reason is an error, and so is a pattern that lets everything through. */
 export function patternsOf(text) {
@@ -21,22 +70,27 @@ export function patternsOf(text) {
       if (!reason?.trim()) throw new Error(`no reason on the list: ${line}`);
       const starts = new RegExp(`^(?:${pattern.trim()})`);
       if (starts.test('') || starts.test('/some/other program')) throw new Error(`a pattern for everything: ${line}`);
-      return starts;
+      return Object.assign(starts, { agent: reason.trim().startsWith('agent:') });
     });
 }
 
-/** The lines of `ps -axo pid=,ppid=,user=,args=`, or with `lstart=` before `args=`: then each one has the time of its start. */
+/**
+ * The lines of `ps -axo pid=,ppid=,user=,args=`, or with `lstart=` before `args=`: then each one has the time of its start. With `time=` after
+ * `lstart=` it also has `worked`: its seconds of processor time.
+ */
 export function processesOf(said) {
   return said
     .split('\n')
     .filter((line) => line.trim())
     .map((line) => {
       const found =
-        /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(?:([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4})\s+)?(.*)$/.exec(
+        /^\s*(\d+)\s+(\d+)\s+(\S+)\s+(?:([A-Z][a-z]{2} [A-Z][a-z]{2} [ \d]\d \d\d:\d\d:\d\d \d{4})\s+(?:(\d+):(\d\d\.\d\d)\s+)?)?(.*)$/.exec(
           line,
         );
       if (!found) throw new Error(`not a line of ps: ${line}`);
-      return { pid: Number(found[1]), parent: Number(found[2]), user: found[3], since: found[4], command: found[5] };
+      const [, pid, parent, user, since, minutes, seconds, command] = found;
+      const worked = minutes && { worked: Number(minutes) * 60 + Number(seconds) };
+      return { pid: Number(pid), parent: Number(parent), user, since, ...worked, command };
     });
 }
 

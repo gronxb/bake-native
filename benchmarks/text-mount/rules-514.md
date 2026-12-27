@@ -160,13 +160,21 @@ its conditions. No run of the new side has started.
   - The SHA-256 of the filled list stands beside the result of the trial and of each lease. After a change of the list, both hashes and the reason stand there.
 - **Before each lease, the lane that times asks every lane on the machine to end its watches and timers.** Its start line names the lanes that answered.
   A lane's own watch can wake it during a lease: a monitor, a timer, a watched pull request or a message.
-- **What starts during a lease is written down too.** `beside.mjs` looks between two rounds, or two pairs of `run.py`, and never inside one. It sees our processes that are new,
+- **What starts during a lease is written down too.** `beside.mjs` looks between two rounds, or two pairs of `run.py`, and between the sides of one, never while a side runs. It sees our processes that are new,
   and the time of the last change of each lane's session file. A process that starts and ends inside a pair is only seen through that file.
   - `LANES` names a list with a line for each lane: a short name and the path of its session file. Each lane names its own, and the lane that
     times is on the list too, because its own agent can wake beside its row. No folder is searched and no file is opened.
     The list stays on the machine that measures.
-  - **If something of ours ran, the first line of the result says so,** with the time and the lane's short name or the program's name. The numbers are not printed then,
-    only the name of their file. The line is sent alone, and the audit decides. After that, a second call with `--decided` prints them.
+  - **Changed on 2026-12-26, the audit: agents.** A row starts only when no agent exists on the machine. The start waits for that, at most 10 minutes. Else it does not
+    start and says so. A pair or round is marked when an agent exists at one of its ends or between two of its sides, whether it works or not. Its processor time is printed for
+    information. An agent that comes and goes between two looks can be missed. The agents are the lines of the list whose reason starts with `agent:`.
+  - At the end of that wait, a program of ours that is not on the list stops the start too. A second device whose program is on the list does not: the rule that a lease has
+    one device at a time covers that (the audit, 2026-12-26).
+  - **If something ran, the first line of the result says so,** with the time and the lane's short name or the program's name.
+  - **The script makes the verdict twice before anybody sees a number** (the audit, 2026-12-26, as in the other kits): with all rounds or starts and without the marked ones.
+    If both are the same, it holds and the numbers are printed. A build, a test, an install or one more device makes the row void. If the two verdicts differ, if more than
+    15 % are marked, or if a look failed, no number is printed and the audit decides. After that, a second call with `--decided` prints them.
+    `rounds.mjs` and `trial-pieces.mjs` do this. `run.py` does not judge twice: each alarm closes its numbers until the audit has decided.
   - **A row that breaks off is looked at once more,** since the disturbed round has no line of its own. If that look fails, the line says "not known", which counts as an alarm.
 - **A lease that stopped before its first run is not started,** so it may start again. This holds only when its file has no line of a round, says `"finished":0`, and the
   reason is the process check or the free space at the start. The file is kept as `lease-<n>.not-started-<k>.jsonl`. If the same lease is stopped three times, it does not
