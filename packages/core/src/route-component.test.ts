@@ -50,3 +50,12 @@ test('a module without a component is an error, which tells an earlier failure',
   assert.throws(() => resolveRouteComponent(entry), offline);
   assert.throws(() => resolveRouteComponent(entry), /did not export a component\. An earlier load failed: offline$/);
 });
+
+test('an earlier failure without a text does not hide the error', async () => {
+  for (const cause of [Object.create(null), Symbol('offline')]) {
+    const answers = [Promise.reject(cause), {}];
+    const entry = { path: '/page', lazy: () => answers.shift() };
+    await assert.rejects(resolveRouteComponent(entry), (error) => error === cause);
+    assert.throws(() => resolveRouteComponent(entry), /did not export a component\. An earlier load failed: /);
+  }
+});

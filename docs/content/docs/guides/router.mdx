@@ -303,6 +303,10 @@ History lives in memory. On web, navigating inside the app leaves the browser UR
 
 ## Load a screen when it opens [#lazy-routes]
 
+Native builds already [load imported screens when they open](/docs/guides/screens#automatic-per-route-lazy-hbc-splitting), also with `component`. Use `lazy` to split a web app.
+
+Use `lazy` from the next release. In version 0.13.0, use `component`: there, the code below stops a native build. A React web app shows an empty screen while the route loads, and an Octane web app does not open it.
+
 ```tsx
 const appRouter = createRouter([
   route('/', { component: Home }),
@@ -312,26 +316,27 @@ const appRouter = createRouter([
 
 `./About` needs a default export. For a named one, write `import('./About').then((file) => file.About)`.
 
-In version 0.13.0, a React web app shows an empty screen while the route loads. An Octane web app does not open such a route at all.
-
 From the next release, the current screen stays until the new one has loaded:
 
-- **Several calls together**, such as `push` and then `replace`, are shown together. Code after an `await` counts as a later call.
-- **A later call** replaces a navigation that still loads. Going back drops it.
-- **If a route does not load**, the current screen stays. The app gets an uncaught error with the name of the route, which an error boundary does not catch.
-- **To try again**, navigate again. On native, a file that threw while loading does not run again until the app restarts.
+| What happens | What the app shows |
+|---|---|
+| Several calls together, such as `push` and then `replace` | All of them at once |
+| A later call, or code after an `await` | It replaces a navigation that still loads. Going back drops it |
+| A route does not load | The current screen stays, and the app gets an uncaught error with the name of the route |
+
+An error boundary does not catch this error. To try again, navigate again. On native, a file that threw while loading does not run again until the app restarts.
 
 ### The first route [#lazy-first-route]
 
-Use `component` for the first route, and for the first route of each [screen group](/docs/guides/screens#remember-the-signed-in-screen). With `lazy`, it has no earlier screen to keep:
+Use `component` for the first route, and for the first route of each [screen group](/docs/guides/screens#remember-the-signed-in-screen). With `lazy`, there is no earlier screen to keep. From the next release:
 
 - **On the web**, the first route is empty until it has loaded.
 - **After `setScreenGroup`**, the app switches at once. The new first route is empty until it has loaded.
 - **On native**, the whole app waits for the first route at launch, behind the baked frame. If it does not load, the app has to be restarted.
 
-The build stops if a baked route waits for a timer or a request, or does not load. Set `bake: false` on such a route. If it still waits at launch, taps before it is ready are lost.
+The build stops if a baked route does not load: fix the error it names. It also stops if the route waits for a timer or a request: load it with `import()` alone, or set `bake: false`. If such a route still waits at launch, taps before it is ready are lost.
 
-Version 0.13.0 bakes a React route with `import().then(...)` empty. From the next release, it has its content.
+Version 0.13.0 does not stop for a React route that waits. It bakes the route empty.
 
 ## What gets baked?
 

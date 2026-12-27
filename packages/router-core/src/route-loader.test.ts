@@ -1046,3 +1046,123 @@ describe.each(['on the display', 'before the mount'])(
     });
   },
 );
+
+test('a loader that navigates after an await makes a later call', async () => {
+  let router: Router;
+  const never = new Promise<never>(() => {});
+  const lazy = async () => {
+    await Promise.resolve();
+    router.push('/b');
+    return never;
+  };
+  router = createRouter([home, route('/a', { lazy }), route('/b', { component })]);
+  const { pages } = watch(router);
+  router.push('/a');
+  await settled();
+  assert.deepEqual(pages(), [['/'], ['/', '/b']]);
+});
+
+test('an empty screen whose loader navigates after an await makes a later call', async () => {
+  let router: Router;
+  let times = 0;
+  const lazy = async () => {
+    if (times++ === 0) throw offline;
+    await Promise.resolve();
+    router.push('/b');
+    return { default: component };
+  };
+  const never = { lazy: () => new Promise<never>(() => {}) };
+  router = createRouter([route('/', { lazy }), route('/a', never), route('/b', { component })]);
+  const { pages } = watch(router);
+  await uncaught(async () => {});
+  router.push('/a');
+  await settled();
+  assert.deepEqual(pages().at(-1), ['/', '/b']);
+});
+
+test('a loader that is called by the first read and navigates after an await makes a later call', async () => {
+  let router: Router;
+  const lazy = async () => {
+    await Promise.resolve();
+    router.push('/b');
+    return { default: component };
+  };
+  const never = { lazy: () => new Promise<never>(() => {}) };
+  router = createRouter([route('/', { lazy }), route('/a', never), route('/b', { component })]);
+  router.push('/a');
+  await settled();
+  assert.deepEqual(
+    router.read().map((screen: Drawn) => screen.route.path),
+    ['/', '/b'],
+  );
+});
+
+test.each([
+  ['a symbol', () => Symbol('offline'), 'Symbol(offline)'],
+  ['an object without a text', () => Object.create(null), 'an error without a text'],
+  [
+    'an error whose message throws',
+    () => ({
+      get message() {
+        throw offline;
+      },
+    }),
+    'an error without a text',
+  ],
+])(
+  'a load that fails with %s is one error with the name of the route, and is asked for again',
+  async (_, make, text) => {
+    for (const how of ['throws', 'rejects']) {
+      const cause = make();
+      let broken = true;
+      const lazy = vi.fn((): unknown => {
+        if (!broken) return { default: component };
+        if (how === 'throws') throw cause;
+        return Promise.reject(cause);
+      });
+      const { router, paths } = start([home, route('/page', { lazy: lazy as never })]);
+      const failures = await uncaught(async () => router.push('/page'));
+      assert.deepEqual(messages(failures), [`The route "/page" did not load: ${text}`]);
+      assert.equal((failures[0] as Error).cause, cause);
+      broken = false;
+      router.push('/page');
+      assert.deepEqual([paths(), lazy.mock.calls.length], [['/', '/page'], 2]);
+    }
+  },
+);
+
+test('a retry that navigates and then has its component draws the empty screen in that call', async () => {
+  let router: Router;
+  let calls = 0;
+  const lazy = () => {
+    if (!calls++) throw offline;
+    router.push('/b');
+    return { default: component };
+  };
+  router = createRouter([route('/', { lazy }), route('/a', { component }), route('/b', { component })]);
+  const { pages } = watch(router);
+  await uncaught(async () => {});
+  router.push('/a');
+  assert.deepEqual([pages().at(-1), calls], [['/', '/a', '/b'], 2]);
+});
+
+test('two loaders that go on after an await in one turn open their routes together', async () => {
+  let router: Router;
+  const opens = (path: '/c' | '/d') => async () => {
+    await Promise.resolve();
+    router.push(path);
+    return new Promise<never>(() => {});
+  };
+  router = createRouter([
+    route('/', { lazy: opens('/c') }),
+    route('/a', { lazy: opens('/d') }),
+    route('/c', { component }),
+    route('/d', { component }),
+  ]);
+  router.push('/a');
+  await settled();
+  assert.deepEqual(
+    router.read().map((screen: Drawn) => screen.route.path),
+    ['/', '/c', '/d'],
+  );
+});

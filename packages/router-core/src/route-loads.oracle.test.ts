@@ -25,12 +25,17 @@ load ends in the turn that the plan says. The driver runs the real router and th
 each call and after each turn, and at each array of screens that the router gives. The histories mix the calls of an app
 with answers in any order, also in one turn, answers for a group that was left, native back gestures, guards that end
 each other, a router component that goes away, and a second root. The loaders open their own route or each other, choose
-a group, end guards, and end or start the root, and one can be slow at first and at once later.
+a group, end guards, and end or start the root, some only when they are called again or after an `await`. One can be
+slow at first and at once later. The errors include values that have no text.
 
 When an empty screen fails in the turn in which another one takes its place, or two loads of one navigation fail in one
 turn, no rule says which comes first. The history is compared as always, but only one of the errors is owed, and the
 others may come once. If the app waited for that empty screen, it can be mounted or not, and the comparison ends there.
-A router that is created while another one waits is not covered.
+Only the bound of one mount is still checked, to the end of every history.
+
+What a loader does after an `await` is a later turn. Two loaders of one turn that go on after one `await` do that in one
+turn, as JavaScript gives no sign between them. Other code that was queued before the first call of a turn is not
+covered. A router that is created while another one waits is not covered.
 */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
 import fc from 'fast-check';
@@ -84,6 +89,9 @@ const loader = fc.oneof(
       'starts',
       'starts at once',
       'opens',
+      'opens later',
+      'mends, opens',
+      'mends, opens later',
       'frees',
       'mends',
       'wavers',
@@ -174,6 +182,31 @@ const constructed = [
     name: 'two loaders open each other',
     enters: ['a loader opens what opens another'],
     build: before(['opens', 'goes', 'there'], there, [loaded(1), [['back']]]),
+  },
+  {
+    name: 'a loader goes on after an await while a navigation waits',
+    enters: ['a loader goes on while a navigation waits', 'opens later'],
+    build: before(['there', 'opens later', 'slow'], there, [push(1), loaded(1), push(2), loaded(2)]),
+  },
+  {
+    name: 'two loaders go on together',
+    enters: ['two loaders go on together', 'a loader goes on while a navigation waits'],
+    build: before(['mends, opens later', 'there', 'opens later'], there, [push(2), loaded(2), loaded(0)]),
+  },
+  {
+    name: 'a loader goes on and chooses the group of another',
+    enters: ['a loader leaves', 'mounts later'],
+    build: before(['opens later', 'leaves', 'there'], empty, [loaded(0)], { native: true }),
+  },
+  {
+    name: 'the retry of an empty screen opens another route',
+    enters: ['a loader acts when it is called again', 'filled at once'],
+    build: before(['mends, opens', 'there', 'there'], there, [push(2), [['back']]]),
+  },
+  {
+    name: 'the retry of an empty screen goes on while the navigation waits',
+    enters: ['a loader acts when it is called again', 'a loader goes on while a navigation waits'],
+    build: before(['mends, opens later', 'there', 'slow'], there, [push(2), loaded(2), loaded(0)]),
   },
   {
     name: 'two loaders choose each other',
@@ -369,6 +402,24 @@ const constructed = [
     build: before(empty, there, [[['reset', 1]], fails(0)], { native: true }),
   },
   {
+    name: 'the empty first screen fails when another one takes its place before the mount',
+    enters: ['a mount that no rule decides'],
+    build: before(
+      ['slow', 'slow', 'there'],
+      there,
+      [
+        [['reset', 1]],
+        [
+          ['answers', 0, false],
+          ['answers', 1, true],
+        ],
+        ['start again'],
+        ['start again'],
+      ],
+      { native: true },
+    ),
+  },
+  {
     name: 'the first route fails before the mount',
     enters: ['error', 'never mounts'],
     build: before(['slow', 'slow', 'slow'], there, [push(1), fails(1), fails(0), choose('guest')], { native: true }),
@@ -431,6 +482,7 @@ function* reached({ native, tabbed, begins, turns, loaders }: Plan, _: unknown, 
     if (isCalls(turn) && turn.every(([name]) => name === 'answers') && moved) yield 'opens later';
     if (is.errors.length) yield 'error';
     if (is.either) yield 'either error';
+    if (is.either?.mount) yield 'a mount that no rule decides';
     if (did('push') && loaders.includes('goes') && is.shown.stacks[0].length < was.shown.stacks[0].length) yield 'goes';
     const hole = front(is.shown, tabbed).at(-1)!.empty;
     if (hole && did('back', 'swipe') && moved && !left) yield 'back to an empty screen';
@@ -731,13 +783,26 @@ oracleProperty<Plan, Seen[]>({
     authority,
     limits: 'One router. A root that another router waits for is not covered.',
   },
-  check: turnsOf('one mount', (turn, at, _, owed) => (owed[at].either?.mount ? null : turn.mounts)),
+  check: (plan, trace, owed) => {
+    const mounts = turnsOf('one mount', (turn, at, _, all) => (all[at].either?.mount ? null : turn.mounts));
+    const compared = mounts(plan, trace, owed);
+    if (compared !== pass) return compared;
+    // In every turn, also where no rule says whether the app is mounted, and after it.
+    const most = Math.max(...seen(trace).map((turn) => turn.mounts?.[0] ?? 0));
+    return differs('turn', 'never two', most > 1, false) ?? pass;
+  },
   calibrations: [
     {
       name: 'it mounts twice',
       law: 'one mount',
       history: { constructed: 'the app mounts when its first route is there' },
       corrupt: change((turn) => (turn.mounts[0] ? { ...turn, mounts: [2, 0] } : turn)),
+    },
+    {
+      name: 'it mounts twice after a turn that no rule decides',
+      law: 'never two',
+      history: { constructed: 'the empty first screen fails when another one takes its place before the mount' },
+      corrupt: change((turn, at, all) => (at === all.length - 1 ? { ...turn, mounts: [2, 0] } : turn)),
     },
     {
       name: 'a start after the mount mounts again',

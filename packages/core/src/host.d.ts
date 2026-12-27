@@ -428,6 +428,8 @@ export declare const BAKED_PARAM_END: string;
 export declare function isBakePreview(): boolean;
 export declare function parseRoutePath(rawPath: string, contextLabel?: string): any;
 export declare function resolveRouteComponent(entry: unknown): any;
+/** What a load that failed says, also when the value that was thrown has no text. */
+export declare function reasonText(cause: unknown): string;
 /** How often `setScreenGroup` was called. */
 export declare function screenGroupChanges(): number;
 export declare function beforeFirstMount(

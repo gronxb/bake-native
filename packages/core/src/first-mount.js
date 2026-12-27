@@ -42,7 +42,11 @@ export function createFirstMount(mount) {
     const next = load?.();
     // `load` calls code of the app, which can start this root again or end it.
     if (own !== turn) {
-      if (next !== wait) next?.end?.();
+      if (next && next !== wait) {
+        next.end?.();
+        // Nobody waits for it, so its error is nobody's.
+        next.ready.catch(() => {});
+      }
       return;
     }
     wait = next;

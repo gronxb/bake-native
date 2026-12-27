@@ -277,6 +277,22 @@ export function firstMountCases(load: () => Promise<Renderer>, First: unknown, S
     }
   });
 
+  test('a root that ends or is updated while it asks takes the error of what it asked for', async () => {
+    for (const end of [undefined, () => {}])
+      for (const ends of [true, false]) {
+        const host = await start();
+        let asked = 0;
+        host.beforeFirstMount(() => {
+          if (++asked > 1) return undefined;
+          if (ends) host.root().dispose();
+          else host.root().rerender(Second);
+          return { what: 'It', ready: Promise.reject(new Error('offline')), ...(end && { end }) };
+        });
+        expect(await uncaught(() => host.mount(First))).toEqual([]);
+        expect(host.texts()).toEqual(ends ? [] : ['Second app']);
+      }
+  });
+
   test('a start after the mount does nothing', async () => {
     const mount = vi.fn();
     const { createFirstMount } = await import('../src/first-mount.js');

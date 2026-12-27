@@ -6,10 +6,12 @@ import { createRouter, group, tab, tabs } from '../src/history.js';
 export type Group = 'member' | 'guest';
 /**
  * What the loader of a route does. It is code of the app, so the first time that it is called it can do more:
- * - with a component that comes later: `leaves` chooses the other group, each time that it is called, `goes` resets to the first route, `ends` ends
- *   the root that waits and `starts` starts it again.
+ * - with a component that comes later: `leaves` chooses the other group, each time that it is called, `goes` resets to
+ *   the first route, `ends` ends the root that waits and `starts` starts it again.
  * - with its component at once: `opens` pushes the second route, which can be its own, `frees` ends all guards, and
  *   `starts at once` starts the root that waits again.
+ * `opens later` pushes the second route after one `await`, and its component comes later.
+ * `mends, opens` and `mends, opens later` throw the first time, and do that when they are called again.
  * `mends` throws and `wavers` is slow the first time, and both have their component at once after that.
  */
 export type Loader =
@@ -23,6 +25,9 @@ export type Loader =
   | 'starts'
   | 'starts at once'
   | 'opens'
+  | 'opens later'
+  | 'mends, opens'
+  | 'mends, opens later'
   | 'frees'
   | 'mends'
   | 'wavers';
@@ -102,10 +107,20 @@ function loaderOf({ loaders }: Plan, path: string): Loader {
 }
 /** How the call number `times` of a loader answers. */
 function answerOf(loader: Loader, times: number): 'at once' | 'throws' | 'later' {
-  if (loader === 'throws' || (loader === 'mends' && times === 0)) return 'throws';
-  if (['at once', 'opens', 'frees', 'mends', 'starts at once'].includes(loader) || (loader === 'wavers' && times > 0))
+  if (loader === 'throws' || (loader.startsWith('mends') && times === 0)) return 'throws';
+  if (
+    ['at once', 'opens', 'frees', 'mends', 'mends, opens', 'starts at once'].includes(loader) ||
+    (loader === 'wavers' && times > 0)
+  )
     return 'at once';
   return 'later';
+}
+
+/** What the call number `times` of a loader does before it answers. */
+function deedOf(loader: Loader, times: number): Loader | null {
+  if (loader === 'leaves') return loader;
+  if (!loader.startsWith('mends')) return times === 0 ? loader : null;
+  return times === 1 ? (loader.split(', ')[1] as Loader) : null;
 }
 
 type Screen = { path: string; guards: Guard[] };
@@ -127,6 +142,8 @@ export function expected(plan: Plan): Seen[] {
   let inLoader = 0;
   /** The loads that run, also of a group that was left. */
   let running: Load[] = [];
+  /** What loaders do after one `await`: each is a turn of its own, before anybody hears of a load. */
+  let later: (() => void)[] = [];
   /** The loads that ended in this turn. Everybody hears of them when its calls are over. */
   let ended: { load: Load; well: boolean }[] = [];
   let view: View;
@@ -165,7 +182,9 @@ export function expected(plan: Plan): Seen[] {
     const load: Load = { path, how: answerOf(loader, times) };
     running.push(load);
     inLoader++;
-    if (times === 0 || loader === 'leaves') act(loader);
+    const deed = deedOf(loader, times);
+    if (deed) act(deed);
+    if (deed && times) notes.push('a loader acts when it is called again');
     inLoader--;
     if (load.how === 'at once') {
       if (times && all(view).some((screen) => screen.path === path)) notes.push('filled at once');
@@ -177,6 +196,7 @@ export function expected(plan: Plan): Seen[] {
   }
   function act(loader: Loader) {
     if (loader === 'opens') call(['push', 1]);
+    if (loader === 'opens later') later.push(() => call(['push', 1]));
     if (loader === 'goes') call(['reset', 0]);
     if (loader === 'leaves') choose(other(active));
     if (loader === 'frees') {
@@ -343,6 +363,18 @@ export function expected(plan: Plan): Seen[] {
     turnNow++;
     if (view) pass();
     const calls = run();
+    // Loaders of one turn go on together, so what they do then is one turn again.
+    while (later.length) {
+      const together = later;
+      later = [];
+      turnNow++;
+      for (const next of together) {
+        if (last) notes.push('a loader goes on while a navigation waits');
+        next();
+        shown();
+      }
+      if (together.length > 1) notes.push('two loaders go on together');
+    }
     // No rule says which comes first when a screen gets its component and a navigation opens in one turn.
     const filled = new Set(ended.flatMap(({ load, well }) => (well ? [load.path] : [])));
     passed.push(
@@ -406,6 +438,10 @@ export function expected(plan: Plan): Seen[] {
   return owed;
 }
 
+const reasons = {
+  member: [new Error('offline'), undefined, 'offline'],
+  guest: [Symbol('offline'), Object.create(null), { message: Symbol('offline') }],
+};
 const macrotask = () => new Promise((done) => setImmediate(done));
 
 /** Runs the plan on the router and the first mount, and gives what was seen in each turn. */
@@ -431,11 +467,19 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
       const how = answerOf(loader, times);
       const load = { path, end: (_: boolean) => {} };
       const answer = new Promise<{ default: typeof Page }>((resolve, reject) => {
-        load.end = (well) =>
-          well ? resolve({ default: Page }) : reject([new Error('offline'), undefined, 'offline'][at]);
+        load.end = (well) => (well ? resolve({ default: Page }) : reject(reasons[name][at]));
       });
       if (how === 'later') loads.push(load);
-      if (times === 0 || loader === 'leaves') act(loader, name);
+      const deed = deedOf(loader, times);
+      if (deed === 'opens later')
+        return (async () => {
+          await Promise.resolve();
+          call(['push', 1]);
+          // Read as after each call: before the mount, nothing else reads the group that the loader of it chose.
+          shown();
+          return answer;
+        })();
+      if (deed) act(deed, name);
       if (how === 'throws') throw new Error('broken file');
       return how === 'at once' ? { default: Page } : answer;
     };
@@ -458,8 +502,9 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
   const failures: string[] = [];
   const listen = (error: unknown) =>
     failures.push(
-      /^The route "(\S+)" did not load: (offline|broken file|undefined)$/.exec((error as Error)?.message)?.[1] ??
-        String(error),
+      /^The route "(\S+)" did not load: (offline|broken file|undefined|Symbol\(offline\)|an error without a text)$/.exec(
+        (error as Error)?.message,
+      )?.[1] ?? String(error),
     );
   const listeners = process.listeners('unhandledRejection');
   process.removeAllListeners('unhandledRejection');

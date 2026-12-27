@@ -6,6 +6,7 @@ import {
   buildRouteSearch,
   normalizeScreensConfig,
   resolveActiveScreen,
+  reasonText,
   resolveRouteComponent,
   screenGroupChanges,
 } from '@bake-native/core/host';
@@ -52,8 +53,7 @@ const mapVisits = (history, change) =>
     return next.some((screen, i) => screen !== stack[i]) ? next : stack;
   });
 
-const notLoaded = ({ path }, cause) =>
-  new Error(`The route "${path}" did not load: ${cause?.message ?? cause}`, { cause });
+const notLoaded = ({ path }, cause) => new Error(`The route "${path}" did not load: ${reasonText(cause)}`, { cause });
 
 export function createRouter(entries, options = {}) {
   const { routes, groups } = tabConfiguration(entries);
@@ -64,8 +64,10 @@ export function createRouter(entries, options = {}) {
   let current;
   // What the screens and the hooks have been told last.
   let shown;
-  // The navigation that a loader holds back. While `open`, the same turn of JavaScript can still add to it.
+  // The navigation that a loader holds back. When its loaders have been called, it is `open`: calls of the same turn
+  // of JavaScript add to it.
   let waiting;
+  let turn;
   // How many navigations there were, see `owner`.
   let moves = 0;
   // The loads that run, also for a group that was left: its loader is not called again when the group comes back, so
@@ -227,6 +229,8 @@ export function createRouter(entries, options = {}) {
     });
     // Before the call: a loader that opens its own route waits for this load too.
     loads.set(entry, load);
+    beginTurn();
+    const empty = !entry.component;
     let answer;
     try {
       answer = resolveRouteComponent(entry);
@@ -236,6 +240,8 @@ export function createRouter(entries, options = {}) {
     if (typeof answer?.then !== 'function') {
       loads.delete(entry);
       give();
+      // It can be on the display without it, also when the loader has navigated since.
+      if (empty && entry.component) refresh(entry);
       return;
     }
     answer.then(
@@ -268,11 +274,8 @@ export function createRouter(entries, options = {}) {
   function fill() {
     const owns = owner();
     for (const { entry } of visitsOf(current)) {
-      const empty = !entry.component;
-      const load = loading(entry);
+      loading(entry);
       if (regrouped()) return;
-      // There at once, but it can have been drawn empty before.
-      if (empty && !load && entry.component) refresh(entry);
       // Another navigation has asked for its own screens.
       if (!owns()) return;
     }
@@ -284,7 +287,7 @@ export function createRouter(entries, options = {}) {
   /** Shows `next` in this call, or once, when the component of every screen that it opens is there. */
   function show(next) {
     // A loader can change `held.next`, so nothing below uses `next` again.
-    const held = { next, open: false };
+    const held = { next, turn, open: false };
     waiting = held;
     moves++;
     const owns = owner();
@@ -300,7 +303,6 @@ export function createRouter(entries, options = {}) {
     fill();
     if (!needed.size) return draw();
     held.open = true;
-    Promise.resolve().then(() => (held.open = false));
     const all = Array.from(needed, (load) =>
       load.catch((error) => {
         if (!owns()) return;
@@ -316,13 +318,21 @@ export function createRouter(entries, options = {}) {
     });
   }
 
+  /** Before a loader is called: what one does after an `await` is a later turn, so its end has to be queued first. */
+  function beginTurn() {
+    if (turn) return;
+    turn = {};
+    Promise.resolve().then(() => (turn = undefined));
+  }
+
   /**
    * The one way of a navigation to another history. Calls of the same turn build on each other and are shown together.
    * A later one starts from what is on the screen, so it drops what else waits.
    */
   function change(edit) {
+    beginTurn();
     now();
-    const base = waiting?.open ? waiting.next : current;
+    const base = waiting?.open && waiting.turn === turn ? waiting.next : current;
     const next = edit(base);
     if (next !== base || base === current) show(next);
   }
