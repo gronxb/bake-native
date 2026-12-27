@@ -211,6 +211,24 @@ for (const name of ['react', 'octane'] as const) {
       assert.equal(await log(), 'refresh');
     });
 
+    test('a capture handler above the scroller hears no more of it either, and the finger leaves once', async () => {
+      await show({ answer: 'true' });
+      await page.evaluate(() => {
+        const { log } = globalThis as any;
+        // React has its own capture listeners here, above every scroller.
+        for (const type of ['pointermove', 'pointerup', 'pointercancel'])
+          document.getElementById('box')!.addEventListener(type, () => log.push(`root ${type}`), true);
+        document
+          .querySelector('[data-testid=rest]')!
+          .addEventListener('pointerleave', () => log.push('leave'));
+      });
+      await page.getByTestId('rest').tap({ position: { x: 20, y: 20 } });
+      assert.match(await log(), /root pointerup, leave$/, 'a tap is heard');
+      await drag('rest', 0, 200);
+      await letGo();
+      assert.match(await log(), /^(root pointermove, )*root pointercancel, (refresh, leave|leave, refresh)$/);
+    });
+
     test('the spinner has the color of its scroller', async () => {
       const color = async () => (await spinner()).color;
       const around = (value: string) =>

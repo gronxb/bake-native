@@ -16,6 +16,24 @@ const { cases, farEnough } = JSON.parse(
   readFileSync(new URL('../../../docs/design/pull-to-refresh/cases.json', import.meta.url), 'utf8'),
 ) as { cases: Case[]; farEnough: number };
 
+/** The window of every box. */
+const view = Object.assign(new EventTarget(), {
+  PointerEvent: class extends Event {
+    pointerId: number;
+    constructor(type: string, init: { pointerId: number; bubbles: boolean }) {
+      super(type, init);
+      this.pointerId = init.pointerId;
+    }
+  },
+  getComputedStyle: (box: Box) => ({
+    display: 'flex',
+    flexDirection: 'column',
+    rowGap: 'normal',
+    ...box.style,
+    overscrollBehaviorY: box.style.overscrollBehaviorY || 'auto',
+  }),
+});
+
 class Box extends EventTarget {
   scrollTop = 0;
   scrollHeight = 100;
@@ -34,25 +52,7 @@ class Box extends EventTarget {
     return this.children[0] ?? null;
   }
   get ownerDocument() {
-    return {
-      createElement: () => new Box(),
-      defaultView: {
-        PointerEvent: class extends Event {
-          pointerId: number;
-          constructor(type: string, init: { pointerId: number; bubbles: boolean }) {
-            super(type, init);
-            this.pointerId = init.pointerId;
-          }
-        },
-        getComputedStyle: (box: Box) => ({
-          display: 'flex',
-          flexDirection: 'column',
-          rowGap: 'normal',
-          ...box.style,
-          overscrollBehaviorY: box.style.overscrollBehaviorY || 'auto',
-        }),
-      },
-    };
+    return { createElement: () => new Box(), defaultView: view };
   }
   getBoundingClientRect = () => ({ top: 0 });
   getAttribute = (name: string) => this.attributes.get(name) ?? null;
@@ -240,6 +240,7 @@ test('a pull ends the press under the finger once, any other touch leaves it', (
     send(row, 'touchstart', [at(0, 0)]);
     for (const [x, y] of moves) send(row, 'touchmove', [at(x, y)]);
     send(row, 'touchend');
+    view.dispatchEvent(Object.assign(new Event('pointerup'), { pointerId: 7 }));
     return heard;
   };
   expect(cancels([0, 20], [0, 40], [0, 200])).toEqual([[7, true]]);
@@ -248,14 +249,14 @@ test('a pull ends the press under the finger once, any other touch leaves it', (
   expect(cancels([0, -10], [0, 200])).toEqual([]);
 });
 
-test('the rest of the pointer that pulled does not reach the row, another pointer does', () => {
+test('the rest of the pointer that pulled reaches nothing in the page, another pointer does', () => {
   const box = inside(null);
   const row = inside(box);
   attach(box, { onRefresh() {} });
-  /** Whether the row would hear it: the box is above it and hears it first. */
+  /** Whether anything in the page would hear it: the window hears it first. */
   const reaches = (type: string, pointerId: number) => {
     const event = Object.assign(new Event(type), { pointerId, stopPropagation: vi.fn() });
-    box.dispatchEvent(event);
+    view.dispatchEvent(event);
     return event.stopPropagation.mock.calls.length === 0;
   };
   const pull = (pointerId: number) => {
