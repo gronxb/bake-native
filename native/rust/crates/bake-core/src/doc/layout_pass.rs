@@ -229,7 +229,7 @@ impl DocCore {
                 (*node).is_root,
                 is_top_layer,
                 eff_w,
-                eff_h,
+                if (*node).is_root { eff_h - self.keyboard.frame.height as f32 } else { eff_h },
             );
         }
     }
