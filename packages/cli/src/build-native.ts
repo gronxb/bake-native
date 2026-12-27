@@ -48,6 +48,7 @@ import { writeBundleNotices } from './build-notices.ts';
 import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';
 import { prebuiltHostWarning } from './desktop-installed.ts';
+import { calledPermissions } from './called-permissions.ts';
 import { installedPermissionProblems, specPermissions } from './installed-permissions.ts';
 import { hermescCompile, compileNative } from './build-hermes.ts';
 import {
@@ -254,20 +255,9 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     optional: moduleRequirements.optionalNativeModules.filter((name) => specs.has(name)),
   };
   // Collect permissions required by rendered native views (@permission) and called module specs (@permission).
-  const requiredPerms = new Set<string>();
+  const requiredPerms = new Set<string>(calledPermissions(activeCalls, specs));
   for (const v of linkedViews.filter((v) => views.includes(v.name))) {
     for (const p of v.permissions) requiredPerms.add(p);
-  }
-  for (const call of activeCalls) {
-    const spec = specs.get(call.module);
-    if (!spec) continue;
-    for (const p of spec.permissions ?? []) requiredPerms.add(p);
-    if (call.member) {
-      const m = spec.members.find((x) => x.name === call.member);
-      for (const p of m?.permissions ?? []) requiredPerms.add(p);
-    } else {
-      for (const m of spec.members) for (const p of m.permissions ?? []) requiredPerms.add(p);
-    }
   }
   const requiredPermissions = [...requiredPerms].sort();
   if ((target === 'ios' || target === 'android') && requiredPermissions.length) {
