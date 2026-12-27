@@ -394,20 +394,25 @@ export function BakeList(props) @{
       }
       setTimelineTick((t) => t + 1);
     };
+    const layoutOfNow = () => {
+      const tl = timelineRef.current;
+      if (tl && el.current) tl.readBox(el.current);
+      return tl;
+    };
     const handle = useTimelineWeb
       ? {
           scrollToOffset(options) {
-            const tl = timelineRef.current;
+            const tl = layoutOfNow();
             if (!tl) return;
             applyWebTarget(tl.scrollToOffset(options?.offset ?? 0), Boolean(options?.animated));
           },
           scrollToEnd(options) {
-            const tl = timelineRef.current;
+            const tl = layoutOfNow();
             if (!tl) return;
             applyWebTarget(tl.scrollToEnd(), Boolean(options?.animated));
           },
           scrollToIndex(options) {
-            const tl = timelineRef.current;
+            const tl = layoutOfNow();
             if (!tl) return;
             applyWebTarget(tl.scrollToIndex(options?.index ?? 0), Boolean(options?.animated));
           },
@@ -462,8 +467,16 @@ export function BakeList(props) @{
       tl.onUserScroll(node.scrollTop || 0);
       setTimelineTick((t) => t + 1);
     });
-    const onScroll = () => {
+    const onScroll = (event) => {
       const curTop = node.scrollTop || 0;
+      const prog = programmaticScrollRef.current;
+      const isOwnEcho = prog !== null && Date.now() - prog.time < 120 && Math.abs(curTop - prog.target) <= 2;
+      programmaticScrollRef.current = null;
+      // Another padding can move a scroll of the app. The reader's own offset stays as it is.
+      if (tl.scrollStarts(node, event) && (isOwnEcho || smoothTargetRef.current !== null)) {
+        syncDomScroll(tl.scrollY);
+        setTimelineTick((t) => t + 1);
+      }
       const smoothTarget = smoothTargetRef.current;
       if (smoothTarget !== null) {
         if (Math.abs(curTop - smoothTarget) <= 2) smoothTargetRef.current = null;
@@ -477,18 +490,14 @@ export function BakeList(props) @{
         }
         return;
       }
-      const prog = programmaticScrollRef.current;
-      if (prog && Date.now() - prog.time < 120 && Math.abs(curTop - prog.target) <= 2) {
-        programmaticScrollRef.current = null;
+      if (isOwnEcho) {
         if (typeof onScrollRef.current === 'function') onScrollRef.current(tl.scrollEvent());
         return;
       }
-      programmaticScrollRef.current = null;
       const ev = tl.onUserScroll(curTop);
       if (typeof onScrollRef.current === 'function') onScrollRef.current(ev);
       setTimelineTick((t) => t + 1);
     };
-    // Before the listener of the scroll, which needs the padding.
     const stopWatching = tl.watchBox(node, () => {
       syncDomScroll(tl.scrollY);
       setTimelineTick((t) => t + 1);

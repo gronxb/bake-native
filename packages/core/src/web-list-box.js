@@ -26,9 +26,9 @@ function sameStyle(a, b) {
 
 /**
  * Keeps `height`, `above` and `below` of a List, in px. The padding costs a `getComputedStyle`, so no render and no
- * scroll event reads it by itself: only a new class or style, a new size of the box, a new size of the window, and the
- * first event of a scroll do. Padding that a style sheet moves from the top to the bottom changes no size. It is
- * right again at the next scroll.
+ * scroll event reads it by itself: only a new class or style, a new size of the box, a new size of the window, the
+ * first event of a scroll, and a scroll that the app asks for do. Padding that a style sheet moves from the top to the
+ * bottom changes no size. It is right again at the next scroll.
  */
 export function createListBox() {
   // The class and the style that the padding was read with. Nobody said them yet: the next render has them.
@@ -36,6 +36,7 @@ export function createListBox() {
   let named = false;
   let lastClass;
   let lastStyle;
+  let lastScroll = -Infinity;
   const box = {
     height: 0,
     above: 0,
@@ -68,14 +69,15 @@ export function createListBox() {
         clientHeight === box.height && Math.abs(top - box.above) < 0.1 && Math.abs(free - box.above - box.below) < 1
       );
     },
-    /** Calls `run` whenever something other than a render may have changed the box. Returns how to stop. */
+    /** Whether this scroll event is the first one of a scroll, before which the padding may have moved. */
+    startsScroll({ timeStamp }) {
+      const isFirst = timeStamp - lastScroll > REST;
+      lastScroll = timeStamp;
+      return isFirst;
+    },
+    /** Calls `run` whenever something other than a render or a scroll may have changed the box. Returns how to stop. */
     watch(node, run) {
       const win = node.ownerDocument.defaultView;
-      let last = -Infinity;
-      const onScroll = ({ timeStamp }) => {
-        if (timeStamp - last > REST) run();
-        last = timeStamp;
-      };
       // Padding changes the content box, or with a fixed height and `box-sizing: content-box` the border box. An
       // observer has one box for each element.
       const observers = win.ResizeObserver
@@ -91,10 +93,8 @@ export function createListBox() {
             return observer;
           })
         : [];
-      node.addEventListener('scroll', onScroll, { passive: true });
       win.addEventListener('resize', run);
       return () => {
-        node.removeEventListener('scroll', onScroll);
         win.removeEventListener('resize', run);
         for (const observer of observers) observer.disconnect();
       };

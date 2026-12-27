@@ -613,7 +613,11 @@ export function createTimelineLayout({
     onReaderInput,
     /** The element was rendered with this class and this style. Whether the viewport or the padding changed. */
     renderedBox: (node, className, style) => takeBox(box.rendered(node, className, style)),
-    /** Calls `run` when something other than a render changed the viewport or the padding. Returns how to stop. */
+    /** Reads the box before a scroll of the app, which goes by the padding of now. */
+    readBox: (node) => takeBox(box.read(node)),
+    /** Reads the box at the first event of a scroll, before the offset is taken. Whether it changed. */
+    scrollStarts: (node, event) => box.startsScroll(event) && takeBox(box.read(node)),
+    /** Calls `run` when something other than a render or a scroll changed the viewport or the padding. Returns how to stop. */
     watchBox: (node, run) => box.watch(node, () => takeBox(box.read(node)) && run()),
     /** The rows that get an element, in their order: those near the viewport, but at most `initialCount` empty ones. */
     slotRows(initialCount) {

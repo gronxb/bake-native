@@ -66,7 +66,7 @@ test('a render reads the padding when the class or a declaration is another one,
   assert.deepEqual(render('b', undefined), [false, 0]);
 });
 
-test('both boxes, the window and the first event of each scroll say that the padding may have changed', () => {
+test('both boxes and the window say that the padding may have changed', () => {
   const { node, observers, listeners } = fakeList();
   const entry = [{ contentRect: { top: 10, height: 110 } }];
   let heard = 0;
@@ -78,15 +78,15 @@ test('both boxes, the window and the first event of each scroll say that the pad
   for (const observer of observers) observer.run(entry);
   listeners.win.get('resize')();
   assert.equal(heard, 3);
-  const scroll = (timeStamp: number) => {
-    heard = 0;
-    listeners.node.get('scroll')({ timeStamp });
-    return heard;
-  };
-  assert.deepEqual([5, 21, 37, 187, 338, 354].map(scroll), [1, 0, 0, 0, 1, 0]);
   stop();
   assert.ok(observers.every(({ stopped }) => stopped));
   assert.deepEqual([listeners.node.size, listeners.win.size], [0, 0]);
+});
+
+test('events that are at most 150 ms apart belong to one scroll', () => {
+  const box = createListBox();
+  const starts = [5, 21, 37, 187, 338, 354].map((timeStamp) => box.startsScroll({ timeStamp }));
+  assert.deepEqual(starts, [true, false, false, false, true, false]);
 });
 
 test('the first call of an observer is heard only when the box is another one than the one that was read', () => {

@@ -395,8 +395,16 @@ function TimelineWebList({
       layout.onUserScroll(node.scrollTop || 0);
       rerender();
     });
-    const onNativeScroll = () => {
+    const onNativeScroll = (event) => {
       const top = node.scrollTop || 0;
+      const prog = programmaticScrollRef.current;
+      const isOwnEcho = prog !== null && Date.now() - prog.time < 120 && Math.abs(top - prog.target) <= 2;
+      programmaticScrollRef.current = null;
+      // Another padding can move a scroll of the app. The reader's own offset stays as it is.
+      if (layout.scrollStarts(node, event) && (isOwnEcho || smoothTargetRef.current !== null)) {
+        syncDomScroll(layout.scrollY);
+        rerender();
+      }
       const smoothTarget = smoothTargetRef.current;
       if (smoothTarget !== null) {
         if (Math.abs(top - smoothTarget) <= 2) {
@@ -412,18 +420,14 @@ function TimelineWebList({
       }
       // H4: Suppress stale async scroll echoes from our own programmatic `node.scrollTop = ...`
       // so rapid streaming appends cannot falsely unpin `stickyToBottom`.
-      const prog = programmaticScrollRef.current;
-      if (prog && Date.now() - prog.time < 120 && Math.abs(top - prog.target) <= 2) {
-        programmaticScrollRef.current = null;
+      if (isOwnEcho) {
         onScrollRef.current?.(layout.scrollEvent());
         return;
       }
-      programmaticScrollRef.current = null;
       const ev = layout.onUserScroll(top);
       onScrollRef.current?.(ev);
       rerender();
     };
-    // Before the listener of the scroll, which needs the padding.
     const stopWatching = layout.watchBox(node, () => {
       syncDomScroll(layout.scrollY);
       rerender();
@@ -448,14 +452,18 @@ function TimelineWebList({
       }
       rerender();
     };
+    const readBox = () => el.current && layout.readBox(el.current);
     return {
       scrollToOffset(options) {
+        readBox();
         applyTarget(layout.scrollToOffset(options?.offset ?? 0), Boolean(options?.animated));
       },
       scrollToEnd(options) {
+        readBox();
         applyTarget(layout.scrollToEnd(), Boolean(options?.animated));
       },
       scrollToIndex(options) {
+        readBox();
         applyTarget(layout.scrollToIndex(options?.index ?? 0), Boolean(options?.animated));
       },
     };

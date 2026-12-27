@@ -179,10 +179,14 @@ export function createWebListViewportObserver(node, scrollInside, onChange, pool
       box.read(node);
       read();
     };
+    const onScroll = (event) => (box.startsScroll(event) ? reread() : read());
     currentScroller = node;
-    // Before the listener of the rows, which needs the padding.
-    release = box.watch(node, reread);
-    node.addEventListener('scroll', read, { passive: true });
+    const stopWatching = box.watch(node, reread);
+    node.addEventListener('scroll', onScroll, { passive: true });
+    release = () => {
+      node.removeEventListener('scroll', onScroll);
+      stopWatching();
+    };
     reread();
   } else {
     if (typeof win.ResizeObserver === 'function') ro = new win.ResizeObserver(sync);
