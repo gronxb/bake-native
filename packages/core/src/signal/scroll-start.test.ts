@@ -113,3 +113,31 @@ test('scrollLeftAt goes to the side where the content is, also where only the co
     vi.unstubAllGlobals();
   }
 });
+
+// Chromium 159.0.8154.6, the same numbers on both axes: an item at 400 px in a box of 200 px.
+test.each([
+  [0, { 100: 300, 200: 400, 300: 400 }],
+  [250, { 100: 300, 200: 400, 300: 400 }],
+  [400, { 100: 400, 200: 400, 300: 400 }],
+  [900, { 100: 400, 200: 400, 300: 500 }],
+])('scrollIntoView goes to the nearest edge, also of an item larger than the box, from %i', (at, wants) => {
+  for (const [size, want] of Object.entries(wants)) {
+    const host: any = createMockHost();
+    let to = [at, at];
+    host.scrollTo = (_: unknown, x: number, y: number) => void (to = [x, y]);
+    const item = { x: 400 - at, y: 400 - at, width: Number(size), height: Number(size) };
+    host.rect = (handle: unknown) =>
+      handle === session.nodes.get(1)!.handle ? { x: 0, y: 0, width: WIDTH, height: WIDTH } : item;
+    host.scrollSize = () => ({ width: 1200, height: 1200, x: at, y: at });
+    host.computedStyle = (_: unknown, property: string) => (property.startsWith('overflow-') ? 'scroll' : '');
+    const session: any = createSignalSession(host);
+    const commands: any[] = [1, 2].flatMap((id) => [
+      { op: 'create', id, type: 'View', props: {} },
+      { op: 'insert', id, parent: id === 1 ? null : 1 },
+    ]);
+    session.applyBatch({ commands }, { dispatchEvent() {} }, (id: number) => ({ id }));
+    Object.assign(session.nodes.get(1), { scrollLeft: at, scrollTop: at });
+    session.scrollIntoView(2, { block: 'nearest', inline: 'nearest' });
+    expect([size, ...to]).toEqual([size, want, want]);
+  }
+});

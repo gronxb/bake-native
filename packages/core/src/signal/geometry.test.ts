@@ -104,3 +104,19 @@ test('getOffsetMetrics falls back cleanly when host omits bn.offsetMetrics', () 
   );
   assert.equal(Number.isNaN(m.parentId), true);
 });
+
+test('the offset of an element is the one of the core, in the same call as its scroll size', () => {
+  const handle = {};
+  const rec = { id: 5, handle, destroyed: false, scrollLeft: 25, scrollTop: -25 };
+  let calls = 0;
+  const size = { width: 600, height: 400, x: -400, y: 60 };
+  const bn = { rect: () => ({ x: 0, y: 0, width: 200, height: 100 }), scrollSize: () => (calls++, size) };
+  const geo = createGeometryReader({ bn, nodes: new Map([[5, rec]]), byKey: new Map() });
+  assert.deepEqual(geo.readElementGeometry(5).slice(12, 16), [-400, 60, 600, 400]);
+  assert.equal(calls, 1);
+  assert.deepEqual(geo.getScrollOffset(5), { x: -400, y: 60 });
+  // An installed app from before this has only the copy of the last event.
+  const { x: _x, y: _y, ...old } = size;
+  bn.scrollSize = () => old as typeof size;
+  assert.deepEqual(geo.getScrollOffset(5), { x: 25, y: -25 });
+});

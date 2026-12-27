@@ -1036,3 +1036,63 @@ fn an_event_of_a_left_to_right_page_asks_for_no_scroll_left() {
     });
     assert_eq!(calls, [0; 3]);
 }
+
+/// The offset that the document has, whoever moved the box, and zero for what has no box or does not scroll (CSSOM View §6).
+/// Chromium 159.0.8154.6, a box of 200 by 100 px with 600 by 400 px of content.
+#[test]
+fn an_element_tells_the_offset_of_the_document() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, wrong = [];
+        var BOX = "width:200px;height:100px;flex-shrink:0;overflow:auto;";
+        var BIG = "width:600px;height:400px;flex-shrink:0";
+        var last;
+        function read(node) { var s = b.scrollSize(node); return s.x + "/" + s.y; }
+        function row(what, change, ltr, rtl) {
+            [["ltr", 1, ltr], ["rtl", -1, rtl]].forEach(function (c) {
+                var around = b.create(0), box = b.create(0), big = b.create(0), dir = "direction:" + c[0] + ";";
+                b.attr(box, "style", BOX + dir);
+                b.attr(big, "style", BIG);
+                b.insert(box, big); b.insert(around, box); b.insert(b.root(), around);
+                b.commit();
+                change({ to: function (x, y) { b.scrollTo(box, x * c[1], y, false); b.commit(); },
+                    box: function (style) { b.attr(box, "style", BOX + dir + style); b.commit(); },
+                    around: function (style) { b.attr(around, "style", style); b.commit(); },
+                    big: function (style) { b.attr(big, "style", style); b.commit(); },
+                    turn: function () { b.attr(box, "style", BOX + "direction:" + (c[1] > 0 ? "rtl" : "ltr")); b.commit(); } });
+                if (read(box) !== c[2]) wrong.push(what + ", " + c[0] + ": " + read(box) + ", Chromium " + c[2]);
+                last = box;
+            });
+        }
+        row("past the end", function (s) { s.to(9999, 9999); }, "400/300", "-400/300");
+        row("before the start", function (s) { s.to(-25, -25); }, "0/0", "0/0");
+        row("visible", function (s) { s.to(50, 60); s.box("overflow:visible"); }, "0/0", "0/0");
+        row("hidden", function (s) { s.to(50, 60); s.box("overflow:hidden"); }, "50/60", "-50/60");
+        row("visible and back", function (s) { s.to(50, 60); s.box("overflow:visible"); s.box(""); }, "50/60", "-50/60");
+        row("display none", function (s) { s.to(50, 60); s.box("display:none"); }, "0/0", "0/0");
+        row("none around it", function (s) { s.to(50, 60); s.around("display:none"); }, "0/0", "0/0");
+        row("none and back", function (s) { s.to(50, 60); s.box("display:none"); s.box(""); }, "50/60", "-50/60");
+        row("less content", function (s) { s.to(50, 60); s.big("width:220px;height:110px;flex-shrink:0"); }, "20/10", "-20/10");
+        row("a turn", function (s) { s.to(9999, 60); s.turn(); }, "0/60", "0/60");
+        if (wrong.length) throw Error(wrong.length + " of 20:\n" + wrong.join("\n"));
+        // A scroll that waits for the commit of another change is told at once.
+        b.scrollTo(last, 0, 0, false);
+        var more = b.create(0);
+        b.insert(b.root(), more);
+        b.scrollTo(last, 30, 40, false);
+        if (read(last) !== "30/40") throw Error("a scroll that waits: " + read(last));
+        b.commit();
+        if (read(last) !== "30/40") throw Error("after its commit: " + read(last));
+    "#,
+    );
+    // The finger, on a host that sends no event because nobody listens.
+    unsafe {
+        let around = *(&(*doc.root).children).iter().rev().nth(1).unwrap();
+        let node = (&(*around).children)[0];
+        doc.set_scroll_offset(node, 70., 80.);
+    }
+    eval(&rt, r#"if (read(last) !== "70/80") throw Error("the finger: " + read(last));"#);
+}
