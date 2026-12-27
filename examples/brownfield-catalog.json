@@ -1558,11 +1558,33 @@
       "bundle": "list-sections"
     },
     {
+      "id": "keyboard-chat",
+      "renderer": "octane",
+      "category": "input",
+      "section": "screen",
+      "order": 126,
+      "title": "Chat with a keyboard",
+      "description": "A KeyboardAwareScrollView with column-reverse goes back to its place when the keyboard closes (tests/e2e/scenarios/keyboard-chat)",
+      "example": "tests/keyboard-chat/octane",
+      "bundle": "keyboard-chat"
+    },
+    {
+      "id": "keyboard-chat",
+      "renderer": "react",
+      "category": "input",
+      "section": "screen",
+      "order": 127,
+      "title": "Chat with a keyboard",
+      "description": "A KeyboardAwareScrollView with column-reverse goes back to its place when the keyboard closes (tests/e2e/scenarios/keyboard-chat)",
+      "example": "tests/keyboard-chat/react",
+      "bundle": "keyboard-chat"
+    },
+    {
       "id": "padded",
       "renderer": "octane",
       "category": "apps",
       "section": "screen",
-      "order": 126,
+      "order": 128,
       "title": "Padded showcase (10 MB app.hbc)",
       "description": "The showcase with app.hbc padded to about 10 MB by code that never runs (e2e builds only)",
       "example": "examples/showcase",
