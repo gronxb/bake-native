@@ -56,6 +56,7 @@ private open class BakeInputDialog(
 
 internal class ModalOverlayState {
     var dialog: Dialog? = null
+    var stripWatch: ModalStripWatch? = null
     var container: ViewGroup? = null
     var backdropView: View? = null
     val hoistedModals = ArrayList<HoistedOverlayRecord>(4)
@@ -419,6 +420,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
     var dlg = modalState.dialog
     var container = modalState.container
     var backdrop = modalState.backdropView
+    syncModalBarIcons()
     if (dlg != null &&
         dlg.isShowing &&
         container != null &&
@@ -436,8 +438,6 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             AndroidOverlayHostOps,
         )
     ) {
-        // A new paint need not move a layer.
-        syncModalBarIcons()
         return
     }
     val act = hostActivity()
@@ -468,7 +468,6 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
                 val hPx = if (v.height > 0) v.height else act.window?.decorView?.height ?: this@presentOrUpdateModalDialog.height
                 updateModalViewport(wPx, hPx, insets, v.rootWindowInsets)
                 applyImeWindowInsets(insets)
-                syncModalBarIcons()
                 insets
             }
             if (Build.VERSION.SDK_INT >= 30) {
@@ -480,10 +479,14 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             addOnLayoutChangeListener { v, _, _, _, _, _, _, _, _ ->
                 val window = v.rootWindowInsets
                 updateModalViewport(v.width, v.height, window ?: lastModalInsets, window)
-                syncModalBarIcons()
             }
         }
         val newDialog = object : BakeInputDialog(act, android.R.style.Theme_Translucent_NoTitleBar, this) {
+            override fun onStop() {
+                if (modalState.dialog === this) modalState.stopStripWatch()
+                super.onStop()
+            }
+
             @Suppress("DEPRECATION")
             override fun onBackPressed() {
                 handleBackPress()
@@ -552,12 +555,12 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         dlg = newDialog
         container = newContainer
         backdrop = newBackdrop
-        syncModalBarIcons()
         if (Build.VERSION.SDK_INT < 35) {
-            host.onModalViewAtRest = { view ->
-                if (view.rootView === newContainer.rootView) syncModalBarIcons()
+            newDialog.window?.let { window ->
+                modalState.stripWatch = ModalStripWatch(modalState, density) { BakeBarIcons.set(window, it) }
             }
         }
+        syncModalBarIcons()
         val decor = act.window?.decorView
         val seedW = if (decor != null && decor.width > 0) decor.width else width
         val seedH = if (decor != null && decor.height > 0) decor.height else height
@@ -571,6 +574,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             if (entries === modalState.activeScratch) collectActiveOverlaysIntoScratch(h)
         }
         newDialog.show()
+        modalState.stripWatch?.observe(newContainer)
         newContainer.requestApplyInsets()
     }
     if (!modalState.hasBackdropArgb || modalState.lastBackdropArgb != backdropArgb) {
@@ -589,7 +593,6 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         density = density,
         ops = AndroidOverlayHostOps,
     )
-    syncModalBarIcons()
 }
 
 internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean) {
@@ -600,8 +603,8 @@ internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean)
         modalState.retainedScratch.clear()
     }
     val dlg = modalState.dialog
+    modalState.stopStripWatch()
     modalState.dialog = null
-    host.onModalViewAtRest = null
     modalState.container = null
     modalState.backdropView = null
     modalState.hasBackdropArgb = false

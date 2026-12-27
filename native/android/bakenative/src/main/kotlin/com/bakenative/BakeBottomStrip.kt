@@ -2,45 +2,133 @@ package com.bakenative
 
 import android.view.View
 import android.view.ViewGroup
+import android.view.ViewTreeObserver
 import kotlin.math.roundToInt
 
 /** Android can set only one button contrast across the width of the navigation bar. */
-internal fun View.coversBottomStrip(page: ViewGroup, inset: Int): Boolean =
-    inset > 0 && parent === page && visibility == View.VISIBLE && left == 0 && right == page.width &&
-        bottom == page.height && height >= inset
+private fun View.coversStrip(x: Float, y: Float, width: Int, height: Int, inset: Int): Boolean =
+    x <= 0f && x + this.width >= width && y <= height - inset && y + this.height >= height
 
-// Reading View.matrix would materialize a Matrix in the commit path.
-private fun BakeView.isAtRest(): Boolean =
-    alpha == 1f && groupAlpha == 255 && translationX == 0f && translationY == 0f &&
-        scaleX == 1f && scaleY == 1f && rotation == 0f && rotationX == 0f && rotationY == 0f &&
+internal fun View.coversBottomStrip(page: ViewGroup, inset: Int): Boolean =
+    inset > 0 && parent === page && visibility == View.VISIBLE &&
+        coversStrip(left.toFloat(), top.toFloat(), page.width, page.height, inset)
+
+// Reading View.matrix materializes a Matrix in Robolectric. Only translations are supported here.
+private fun View.onlyTranslated(): Boolean =
+    scaleX == 1f && scaleY == 1f && rotation == 0f && rotationX == 0f && rotationY == 0f &&
         BakeStickyHelper.activeAnimationMatrix(this) == null
 
-/** Follow the frontmost box at the bottom, through clear wrappers only. Zero keeps the host's icons. */
-internal fun ModalOverlayState.bottomStripColor(density: Float): Int {
+/** Only the top modal owns these buttons. A transparent result keeps its page's icons. */
+internal fun ModalOverlayState.bottomStripColor(density: Float, visit: ((View) -> Unit)? = null): Int {
     val window = container ?: return 0
     val layer = hoistedModals.lastOrNull() ?: return 0
-    if (!layer.isModal) return 0
+    if (!layer.isModal || lastInsetBottom <= 0f || window.width <= 0 || window.height <= 0) return 0
     val modal = layer.view as? BakeModalView ?: return 0
-    val inset = (lastInsetBottom * density).roundToInt()
-    if (!modal.coversBottomStrip(window, inset) || !modal.isAtRest()) return 0
-    return modal.bottomSurfaceColor(inset)
+    if (modal.parent !== window) return 0
+    return modal.stripColor(0f, 0f, window.width, window.height, (lastInsetBottom * density).roundToInt(), visit)
 }
 
-private fun BakeModalView.bottomSurfaceColor(inset: Int): Int {
-    var page: BakeView = this
-    while (true) {
-        var front: View? = null
-        // Android draws higher Z in front. At equal Z the later child wins, so visit it first.
-        for (i in page.childCount - 1 downTo 0) {
-            val child = page.getChildAt(i)
-            if (child.visibility != View.VISIBLE || child.bottom <= page.height - inset || child.alpha == 0f) continue
-            if (front == null || child.z > front.z) front = child
+/** The frontmost covering child takes precedence over its parent's paint. Stop at scroll viewports:
+ * moving rows must not decide the button contrast. Overflow auto/scroll also reaches us as BakeScroll.
+ */
+private fun View.stripColor(
+    parentX: Float, parentY: Float, w: Int, h: Int, inset: Int, visit: ((View) -> Unit)?,
+): Int {
+    visit?.invoke(this)
+    if (visibility != View.VISIBLE || alpha != 1f) return 0
+    val y = parentY + top + translationY
+    if (y >= h || y + height <= h - inset) return 0
+    val x = parentX + left + translationX
+    if (!coversStrip(x, y, w, h, inset) || !onlyTranslated()) return 0
+    if (this is BakeView) {
+        if (groupAlpha != 255) return 0
+        if (this !is BakeScroll) {
+            var color = 0
+            var frontZ = Float.NEGATIVE_INFINITY
+            // Android draws higher Z in front. At equal Z the later child wins, so visit it first.
+            for (i in childCount - 1 downTo 0) {
+                val child = getChildAt(i)
+                if (color != 0 && child.z <= frontZ) continue
+                val paint = child.stripColor(x, y, w, h, inset, visit)
+                if (paint != 0) {
+                    color = paint
+                    frontZ = child.z
+                }
+            }
+            if (color != 0) return color
         }
-        val surface = front as? BakeView ?: return 0
-        if (!surface.coversBottomStrip(page, inset) || !surface.isAtRest() || surface.hasBackgroundImage ||
-            surface.box.gradStopCount >= 2 || surface.box.radii[4] > 0f || surface.box.radii[6] > 0f
-        ) return 0
-        if (surface.hasBackground) return if (surface.backgroundArgb ushr 24 == 255) surface.backgroundArgb else 0
-        page = surface
+        if (this is BakeModalView || hasBackgroundImage) return 0
+        return box.solidStripColor()
     }
+    // Other native widgets, including a List, draw their own box behind their contents.
+    return (background as? BakeBoxDrawable)?.box?.solidStripColor() ?: 0
+}
+
+private fun BakeBoxVisual.solidStripColor(): Int =
+    if (hasBg && bgArgb ushr 24 == 255 && gradStopCount < 2 && radii[4] == 0f && radii[6] == 0f) bgArgb else 0
+
+internal fun interface ModalIconWriter {
+    fun set(icons: Int)
+}
+
+/** Direct ViewRef writes need no commit. Sample the modal only when Android is about to draw its window. */
+internal class ModalStripWatch(
+    private val state: ModalOverlayState,
+    private val density: Float,
+    private val writer: ModalIconWriter,
+) : ViewTreeObserver.OnPreDrawListener, View.OnAttachStateChangeListener {
+    private var observer: ViewTreeObserver? = null
+    private var page = BakeBarIcons.WHITE
+    private var strip = 0
+    private var written = -1
+
+    fun observe(container: View) {
+        // show() can return before attachment. Android replaces the floating observer at attachment.
+        container.addOnAttachStateChangeListener(this)
+        if (container.isAttachedToWindow) onViewAttachedToWindow(container)
+    }
+
+    override fun onViewAttachedToWindow(v: View) = start(v.viewTreeObserver)
+
+    override fun onViewDetachedFromWindow(v: View) = stop()
+
+    fun start(tree: ViewTreeObserver) {
+        if (observer === tree) return
+        observer = tree
+        tree.addOnPreDrawListener(this)
+    }
+
+    fun stop() {
+        state.container?.removeOnAttachStateChangeListener(this)
+        val tree = observer ?: return
+        observer = null
+        if (tree.isAlive) tree.removeOnPreDrawListener(this)
+    }
+
+    fun pageIcons(icons: Int) {
+        if (page == icons && written != -1) return
+        page = icons
+        applyIcons()
+    }
+
+    override fun onPreDraw(): Boolean {
+        val color = state.bottomStripColor(density)
+        if (color != strip || written == -1) {
+            strip = color
+            applyIcons()
+        }
+        return true
+    }
+
+    private fun applyIcons() {
+        val icons = if (strip == 0) page else BakeBarIcons.withNavigation(page, strip)
+        if (icons == written) return
+        written = icons
+        writer.set(icons)
+    }
+}
+
+internal fun ModalOverlayState.stopStripWatch() {
+    stripWatch?.stop()
+    stripWatch = null
 }

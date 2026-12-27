@@ -84,6 +84,6 @@ internal fun BakeNativeRootView.syncModalBarIcons() {
     } else {
         BakeBarIcons.shown(hostActivity()?.window ?: return)
     }
-    val strip = if (Build.VERSION.SDK_INT < 35) modalState.bottomStripColor(density) else 0
-    BakeBarIcons.set(modal, if (strip == 0) icons else BakeBarIcons.withNavigation(icons, strip))
+    val watch = modalState.stripWatch
+    if (watch == null) BakeBarIcons.set(modal, icons) else watch.pageIcons(icons)
 }

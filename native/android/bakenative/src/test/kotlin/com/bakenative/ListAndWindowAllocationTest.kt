@@ -128,11 +128,22 @@ class ListAndWindowAllocationTest {
             lastInsetBottom = 48f
             hoistedModals.add(HoistedOverlayRecord(modal, null, -1, 0, 0f, 0f, 400f, 800f, true, true, true))
         }
-        check("sheet contrast on every commit") {
+        check("sheet contrast on every draw") {
             val color = state.bottomStripColor(1f)
             check(color == Color.WHITE)
             check(BakeBarIcons.withNavigation(BakeBarIcons.WHITE, color) == android.view.View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR)
         }
+        var writes = 0
+        val watch = ModalStripWatch(state, 1f) { writes++ }
+        val observer = window.viewTreeObserver
+        watch.start(observer)
+        repeat(2_000) { observer.dispatchOnPreDraw() }
+        val before = bean.currentThreadAllocatedBytes
+        repeat(200) { observer.dispatchOnPreDraw() }
+        val allocated = bean.currentThreadAllocatedBytes - before
+        watch.stop()
+        assertEquals("bytes for 200 drawn frames", 0L, allocated)
+        assertEquals("the first frame alone changes the icons", 1, writes)
     }
 
     private fun checkActionBar(name: String, activity: Activity, shows: Boolean) {

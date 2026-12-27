@@ -6,6 +6,7 @@ import android.graphics.Rect
 import android.os.Build
 import android.os.Looper
 import android.view.View
+import android.view.ViewTreeObserver
 import android.view.Window
 import android.view.WindowInsets
 import android.widget.FrameLayout
@@ -24,6 +25,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 
 /** BottomSheet is an explicit Modal with a bottom-aligned surface. The host card stops above the system bar. */
 @Suppress("DEPRECATION")
@@ -72,6 +74,7 @@ class SheetNavigationIconsTest {
     @After
     fun close() {
         ShadowRootWithLayers.layers = emptyList()
+        if (activity.isDestroyed) return
         root.syncOverlayAndScrollLock()
         root.nativeHandle = 0L
         root.destroy()
@@ -168,6 +171,10 @@ class SheetNavigationIconsTest {
         other.applyVisual(Color.BLACK, 0f, 0f, 0f, 0f, 0f, 0, 1f, true, 0f)
         root.onAfterNativeMutation()
         assertEquals("black surface in front", "white", buttons(window))
+        surface.translationZ = 2f
+        assertEquals("higher white surface", "dark", buttons(window))
+        surface.translationZ = 0f
+        assertEquals("equal Z leaves the last child in front", "white", buttons(window))
         other.visibility = View.GONE
         root.onAfterNativeMutation()
         assertEquals("white again", "dark", buttons(window))
@@ -224,20 +231,80 @@ class SheetNavigationIconsTest {
     @Test
     fun twentyDragFramesKeepContrastUntilTheEdgeCrossesTheStrip() {
         val window = open(Color.BLACK, Color.WHITE)
-        var previous = buttons(window)
+        val observer = window.decorView.viewTreeObserver
         var changes = 0
+        val watch = ModalStripWatch(root.modalState, root.density) { changes++ }
+        watch.start(observer)
+        assertEquals("white sheet", "dark", buttons(window))
+        assertEquals("initial write", 1, changes)
+        changes = 0
         fun frame(y: Float) {
             slide(y)
-            val current = buttons(window)
-            if (previous != current) changes++
-            previous = current
+            observer.dispatchOnPreDraw()
         }
+        observer.dispatchOnPreDraw()
+        assertEquals("no repeat write on the next frame", 0, changes)
         repeat(20) { frame((it + 1) * 6f) }
         assertEquals("still covering", 0, changes)
+        assertEquals("dark", buttons(window))
         frame(133f)
         assertEquals("47 pixels remain", 1, changes)
+        assertEquals("white", buttons(window))
         frame(140f)
         assertEquals("still short", 1, changes)
+        watch.stop()
+    }
+
+    @Test
+    fun fiveHundredRowsStayBehindTheScrollViewport() {
+        val window = open(Color.BLACK, Color.WHITE)
+        val scroll = views.lookup(4L) as BakeScroll
+        scroll.applyFrame(0, 0, surface.width, surface.height)
+        repeat(500) { i ->
+            val row = BakeView(activity)
+            scroll.addView(row)
+            row.applyFrame(0, i * 60, scroll.width, i * 60 + 60)
+            row.applyVisual(Color.BLACK, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        }
+        val seen = mutableListOf<View>()
+        val color = root.modalState.bottomStripColor(root.density) { seen.add(it) }
+        assertEquals(listOf(modal, surface, scroll), seen)
+        assertEquals(Color.WHITE, color)
+        assertEquals("transparent viewport", "dark", buttons(window))
+        scroll.applyVisual(Color.BLACK, 0f, 0f, 0f, 0f, 0f, 0, 1f, true, 0f)
+        assertEquals("opaque viewport", "white", buttons(window))
+    }
+
+    private fun watches(observer: ViewTreeObserver): Int {
+        if (!observer.isAlive) return 0
+        val listeners: Any = ReflectionHelpers.getField(observer, "mOnPreDrawListeners") ?: return 0
+        val data: List<*> = ReflectionHelpers.getField(listeners, "mData")
+        return data.count { it is ModalStripWatch }
+    }
+
+    @Test
+    fun dismissingAtRestOrMidSlideRemovesTheListener() {
+        for (dy in listOf(0f, 100f)) {
+            val window = open(Color.BLACK, Color.WHITE)
+            val observer = window.decorView.viewTreeObserver
+            assertEquals(1, watches(observer))
+            slide(dy)
+            ShadowRootWithLayers.layers = emptyList()
+            root.syncOverlayAndScrollLock()
+            assertEquals(0, watches(observer))
+            assertNull(root.modalState.stripWatch)
+            rest()
+        }
+    }
+
+    @Test
+    fun destroyingTheActivityRemovesTheListener() {
+        val observer = open(Color.BLACK, Color.WHITE).decorView.viewTreeObserver
+        assertEquals(1, watches(observer))
+        root.nativeHandle = 0L
+        controller.pause().stop().destroy()
+        assertEquals(0, watches(observer))
+        assertNull(root.modalState.stripWatch)
     }
 
     private fun footer(color: Int): BakeView {
@@ -274,6 +341,14 @@ class SheetNavigationIconsTest {
         assertEquals("full width", "dark", buttons(window))
         root.host.setTransformDirect(3L, 0.5f, 0f, 0f, 1f, 0f, 0f, 50f, 50f)
         assertEquals("scaled", "white", buttons(window))
+    }
+
+    @Test
+    fun aRotatedSheetDoesNotSupplyTheStrip() {
+        val window = open(Color.BLACK, Color.WHITE)
+        assertEquals("full width", "dark", buttons(window))
+        root.host.setTransformDirect(3L, 0f, 1f, -1f, 0f, 0f, 0f, 50f, 50f)
+        assertEquals("rotated", "white", buttons(window))
     }
 
     @Test
