@@ -28,7 +28,7 @@ Every rule is a row of [cases.json](pull-to-refresh/cases.json). The browser's t
 | Far enough | Android and web: 128 px of finger, which moves the spinner 64 px. iOS: the system decides |
 | Moment | Android and web: the finger lets go. iOS: the moment the system chooses |
 | Scrollers inside one another | the innermost one with `onRefresh` gets the pull, if it and all inside it are at their top |
-| Second finger | Android and web: ends a pull that has not sent its event. iOS: the system decides; after the event it changes nothing |
+| Second finger on the same scroller | Android and web: ends a pull that has not sent its event. iOS: the system decides; after the event it changes nothing |
 
 **The answer.** Core reads `refreshing` after the updates that the handler makes before it returns, and tells the host.
 If it is false, the spinner leaves.
