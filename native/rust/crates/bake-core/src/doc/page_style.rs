@@ -85,7 +85,7 @@ impl DocCore {
                 self.layout_state.invalidate();
                 (*self.root).dirty |= DIRTY_LAYOUT;
             }
-            let looks = css.map_or([None, None, None], page_looks);
+            let looks: PageLooks = css.map_or([None, None, None], page_looks).map(|_| None);
             self.sync_page_boxes(&looks);
             self.page_style = Some(PageStyle { from, styles, looks });
         } else if page_boxes(&*self.root) == 0
