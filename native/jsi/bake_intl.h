@@ -107,11 +107,11 @@ inline void defer(jsi::Runtime &rt, const std::shared_ptr<const Plan> &plan, con
             }
             missing = "Rebuild the host for Intl." + api;
           }
+          throw jsi::JSError(rt, missing);
         } catch (...) {
           defer(rt, plan, api);
           throw;
         }
-        return absent(rt, intl, api, missing);
       }));
   rt.global().getPropertyAsObject(rt, "Object").getPropertyAsFunction(rt, "defineProperty")
       .call(rt, rt.global().getPropertyAsObject(rt, "Intl"), jsi::String::createFromUtf8(rt, api), desc);
