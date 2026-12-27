@@ -107,6 +107,31 @@ final class NamedFontsOnlyTests: XCTestCase {
     XCTAssertFalse(drawn("AV", "Latin", default: Self.hebrewFamily).contains(Self.hebrewFamily))
   }
 
+  /// Behind a bold font of the app the system's Korean is bold too, and it is the one of a text in the system font.
+  func testTheSystemsFontHasTheWeightOfTheText() throws {
+    BakeFontRegistry.setDefaultFamily(nil)
+    let bold = BakeBundleFonts(rules: [
+      BakeFontFaceRule(
+        family: "Bold", familyLower: "bold", weightMin: 700, weightMax: 700, italic: false, unicodeRanges: [],
+        fileURL: Self.latin, isVariable: false, order: 0
+      ),
+    ])
+    func drawn(_ line: NSAttributedString) throws -> String {
+      let runs = CTLineGetGlyphRuns(CTLineCreateWithAttributedString(line)) as! [CTRun]
+      let attributes = CTRunGetAttributes(try XCTUnwrap(runs.first)) as NSDictionary
+      return CTFontCopyPostScriptName(attributes[kCTFontAttributeName as String] as! CTFont) as String
+    }
+    func system(_ weight: UInt16) throws -> String {
+      try drawn(NSAttributedString(string: "\u{AD6D}", attributes: [.font: bakeFont(size: 16, weight: weight)]))
+    }
+    XCTAssertNotEqual(try system(400), try system(700), "SETUP: the system has one weight")
+    let built = try XCTUnwrap(bold.buildAttributedString(
+      text: "\u{AD6D}", familiesCSV: "Bold", size: 16, weight: 700, italic: false, synthesis: bakeFontSynthesisAll,
+      fallbackFont: bakeFont(size: 16, weight: 700) as CTFont
+    ))
+    XCTAssertEqual(try drawn(built.attributed), try system(700))
+  }
+
   /// Joiners and variation signs stay with the character before them.
   func testASequenceOfEmojiIsNotSplit() {
     let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
