@@ -12,6 +12,7 @@ struct BakeInstalledFonts {
 
   /// The names that were asked with `isOfTheApp`, also those of no font.
   private var ofTheApp: [String: Bool] = [:]
+  private static let mostNames = 64
 
   /// How many names that were asked with `isOfTheApp` are kept.
   var knownNames: Int { ofTheApp.count }
@@ -30,6 +31,8 @@ struct BakeInstalledFonts {
       let file = CTFontCopyAttribute(font, kCTFontURLAttribute) as? URL
       own = file?.path.contains("/System/Library/") != true
     }
+    // An app can make names as it runs.
+    if ofTheApp.count >= Self.mostNames { ofTheApp.removeAll(keepingCapacity: true) }
     ofTheApp[family] = own
     return own
   }

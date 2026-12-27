@@ -114,8 +114,15 @@ final class BakeBundleFonts {
     let defLower = defaultFamily?.lowercased()
     var sawDefault = false
     var sawSystem = false
+    var hasMoreThanASCII: Bool?
     // Behind such a font a family draws only what that one lacks.
-    func isAsked() -> Bool { !(sawDefault || sawSystem) || text?.unicodeScalars.contains(where: { $0.value > 0x7F }) != false }
+    func isAsked() -> Bool {
+      guard sawDefault || sawSystem else { return true }
+      if let hasMoreThanASCII { return hasMoreThanASCII }
+      let known = text?.unicodeScalars.contains(where: { $0.value > 0x7F }) != false
+      hasMoreThanASCII = known
+      return known
+    }
     for fam in families {
       let lower = fam.lowercased()
       if let rules = rulesByFamily[lower], !rules.isEmpty {
