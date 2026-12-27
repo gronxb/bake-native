@@ -664,6 +664,75 @@ final class EmptyStackBarTests: XCTestCase {
     }
   }
 
+  /// Runs once, as soon as UIKit says that a page is shown.
+  private final class DidShow: NSObject, UINavigationControllerDelegate {
+    var next: (() -> Void)?
+
+    func navigationController(_ nav: UINavigationController, didShow page: UIViewController, animated: Bool) {
+      next?()
+      next = nil
+    }
+  }
+
+  /// The host takes our page out in the very call that says its own page is shown. That page was pushed, so the bar is its.
+  @MainActor
+  func testAHostThatTakesOurPageOutWhenItsOwnIsShownKeepsItsBar() throws {
+    let (screen, nav, first, _) = try pageOverTheRoot("didShow", hostBarHidden: false)
+    defer { screen.end() }
+    let page = HostPage(), shown = DidShow(), delegate = nav.delegate
+    page.hidesBar = false
+    let list = [first, screen.owner, page]
+    shown.next = {
+      nav.setNavigationBarHidden(true, animated: false)
+      nav.setViewControllers(list, animated: false)
+    }
+    nav.delegate = shown
+    nav.pushViewController(page, animated: true)
+    screen.settle(pages: 3) { shown.next == nil }
+    nav.delegate = delegate
+    XCTAssertNil(shown.next, "SETUP: didShow did not come")
+    XCTAssertEqual(nav.viewControllers, list, "SETUP: our page is still there")
+    _ = screen.rest()
+    XCTAssertTrue(nav.isNavigationBarHidden, "our page showed the bar that the host had hidden")
+  }
+
+  /// The host sets its tint while its page slides in over the place of ours.
+  @MainActor
+  func testATintThatTheHostSetsDuringTheTransitionStays() throws {
+    let (screen, nav, first, gone) = try pageOverTheRoot("a tint in between")
+    defer { screen.end() }
+    let list = [first, screen.owner, HostPage()]
+    nav.setViewControllers(list, animated: true)
+    RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+    XCTAssertNotNil(nav.transitionCoordinator, "SETUP: the transition is over")
+    nav.navigationBar.tintColor = .blue
+    screen.settle(pages: 3) { nav.viewControllers == list }
+    _ = screen.rest()
+    XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.blue), gone.said)
+  }
+
+  /// A page of the host comes and goes, and the next one takes the place of ours, each as soon as UIKit says so.
+  @MainActor
+  func testAnEarlierPageOfTheHostDoesNotChangeWhatTheNextOneGets() throws {
+    let (screen, nav, first, gone) = try pageOverTheRoot("two pages")
+    defer { screen.end() }
+    let shown = DidShow(), delegate = nav.delegate, list = [first, screen.owner, HostPage()]
+    nav.delegate = shown
+    shown.next = { [weak shown] in
+      DispatchQueue.main.async {
+        shown?.next = { DispatchQueue.main.async { nav.setViewControllers(list, animated: true) } }
+        nav.popViewController(animated: true)
+      }
+    }
+    nav.pushViewController(HostPage(), animated: true)
+    screen.settle(pages: 3) { nav.viewControllers == list }
+    nav.delegate = delegate
+    XCTAssertEqual(nav.viewControllers, list, "SETUP: the second page did not come")
+    _ = screen.rest()
+    XCTAssertEqual(try rgba(nav.navigationBar.tintColor), try rgba(.green), "the tint; \(gone.said)")
+    XCTAssertFalse(nav.navigationBar.prefersLargeTitles, "the large titles; \(gone.said)")
+  }
+
   /// Two ways to the same list: a page of the host over the root, or in the place of ours over the root.
   @MainActor
   func testAHostPageInThePlaceOfOursHasTheSameBarAsOneOverTheRoot() throws {
