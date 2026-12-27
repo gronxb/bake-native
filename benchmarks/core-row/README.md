@@ -1,9 +1,9 @@
 # A core row: one commit of `main` against one or two others, on the Mac mini, without a phone
 
-Measuring branch only, never merged. The three programs of `1176/` compile on the Mac mini at `f0cdf0c16`; the pages as they are now, and the three programs that count, have not been compiled. The programs of `1276/` compiled there, those of `1297/` have not been compiled.
+Measuring branch only, never merged. The three programs of `1176/` compile on the Mac mini at `f0cdf0c16`; the pages as they are now, and the three programs that count, have not been compiled. The programs of `1276/` compiled there, those of `1297/` and `column-reverse/` have not been compiled.
 
 ```sh
-pnpm exec vitest run benchmarks/core-row     # 17 tests, green
+pnpm exec vitest run benchmarks/core-row     # 21 tests, green
 LANES=<list> bash benchmarks/core-row/row.sh benchmarks/core-row/1176 <new folder>
 ```
 
@@ -23,7 +23,7 @@ A folder beside `1176/` with three files:
 
 | File | What is in it |
 | --- | --- |
-| `row.mjs` | the title, `main` and one or two other commits with their full SHAs, and the pages that decide. `limitUs: { <page>: <number> }` is optional: for that page the limit is so many us more for one item, in place of 3 %. Without a number nothing starts. `elseCounted: [<page>]` is optional too: when the trial needs more than 168 rounds only because of these pages, the others decide by time, and for these a count decides that may not be above the one of `main`. It needs `countPatch: { <file>: [[from, to, places]] }`, which puts the counter into each side. `countNote` says in the answer what the count leaves out, and `countExpected: { <page>: <number> }` what `main` should have: another number is said before the trial and stops nothing |
+| `row.mjs` | the title, `main` and one or two other commits with their full SHAs, and the pages that decide. `limitUs: { <page>: <number> }` is optional: for that page the limit is so many us more for one item, in place of 3 %. Without a number nothing starts. `elseCounted: [<page>]` is optional too: when the trial needs more than 168 rounds only because of these pages, the others decide by time, and for these a count decides that may not be above the one of `main`. It needs `countPatch: { <file>: [[from, to, places]] }`, which puts the counter into each side. `noMore: [<name>]` names counts `<page>/<name>` that no side may have more of than `main`; one above ends the row after the builds, with exit 1 and without a time. `countNote` says in the answer what the count leaves out, and `countExpected: { <page>: <number> }` what `main` should have: another number is said before the trial and stops nothing |
 | `pages.rs` | `PAGES`: for each page its name, its number of items and one function that returns times in ms. `once()`: runs one time on `main` alone, each line `SAY <text>` goes into the report. It may be empty. `count()`: with the counter in, `COUNT <page> <most> <fewest>` of its changes for each page in `elseCounted`. It may be empty as well when there is none |
 | `rules.md` | what is timed and which limit holds, written before any number |
 

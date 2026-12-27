@@ -134,11 +134,28 @@ export const countLines = (counts, expected = {}) => [
     .map(([page, steps]) => `NOT AS EXPECTED: main ${page} has ${counts.main[page].steps} steps, by the code ${steps}. The row goes on`),
 ];
 
+/**
+ * What each side may not have more of than `main`, for each page in `elseCounted`: { line, above } for each count `<page>/<name>` of `noMore`.
+ * One that is missing throws. This needs no time, and one above ends the row before the first.
+ */
+export const noMoreOf = (counts, { elseCounted = [], noMore = [], sides }) =>
+  elseCounted.flatMap((page) =>
+    noMore.flatMap((name) =>
+      sidesOf({ sides }).map((side) => {
+        const [found, base] = [counts[side], counts.main].map((all) => all[`${page}/${name}`]?.steps);
+        if (found === undefined || base === undefined) throw new Error(`no count of ${page}/${name}`);
+        const above = found > base;
+        return { above, line: `no more than main: ${side} ${page}/${name} ${above ? 'ABOVE main' : 'ok'} (${found}, main ${base})` };
+      }),
+    ),
+  );
+
 /** Throws when a page of `limitUs` or `elseCounted` does not decide, when nothing counts it, or when a limit has no number yet. */
-export function checkLimits({ decides, limitUs = {}, elseCounted = [], countPatch, limitPercent = LIMIT }) {
+export function checkLimits({ decides, limitUs = {}, elseCounted = [], noMore = [], countPatch, limitPercent = LIMIT }) {
   if (!(limitPercent > 0 && limitPercent <= LIMIT)) throw new Error(`limitPercent is above 0 and at most ${LIMIT}`);
   for (const page of elseCounted)
     if (!decides.includes(page)) throw new Error(`elseCounted has ${page}, which does not decide`);
+  if (noMore.length && !elseCounted.length) throw new Error('noMore needs the pages in elseCounted');
   if (elseCounted.length && !countPatch) throw new Error('elseCounted needs a countPatch');
   for (const [page, us] of Object.entries(limitUs)) {
     if (!decides.includes(page)) throw new Error(`limitUs has ${page}, which does not decide`);
@@ -329,13 +346,16 @@ function patch({ countPatch }, checkout) {
   }
 }
 
-/** Runs the programs that count, after the builds and outside the timed part. */
+/** Runs the programs that count, after the builds and outside the timed part. The exit status: 1 when a side has more than `noMore` lets it. */
 function count(row, out) {
   const counts = Object.fromEntries(
     Object.keys(row.sides).map((side) => [side, countsOf(start(join(out, 'counted', side), { PROBE: 'count' }), row.elseCounted)]),
   );
   writeFileSync(join(out, 'counts.json'), JSON.stringify(counts));
   countLines(counts, row.countExpected).forEach((line) => console.log(line));
+  const held = noMoreOf(counts, row);
+  held.forEach(({ line }) => console.log(line));
+  return held.some(({ above }) => above) ? 1 : 0;
 }
 const countsIn = (row, out) => (row.elseCounted?.length ? JSON.parse(readFileSync(join(out, 'counts.json'), 'utf8')) : {});
 /** For the pages that decide no more by their time. */
@@ -355,7 +375,7 @@ function timed(row, out, end) {
   listsUsed().forEach(say);
   say(`watched lanes: ${lanesNow().map(({ name }) => name).join(', ')}`);
   const counts = countsIn(row, out);
-  if (row.elseCounted?.length) countLines(counts, row.countExpected).forEach(say);
+  if (row.elseCounted?.length) [...countLines(counts, row.countExpected), ...noMoreOf(counts, row).map(({ line }) => line)].forEach(say);
   for (const [, line] of run('main', { PROBE: 'once' }).matchAll(/^SAY (.*)$/gm)) say(line);
 
   // The trial: how far two starts of main are apart, and how long a start takes.
@@ -441,7 +461,7 @@ async function main([action, given, out, end]) {
   else if (action === 'sides') for (const side of ['main', ...sidesOf(row)]) console.log(`${side} ${row.sides[side]}`);
   else if (action === 'counts') console.log(row.elseCounted?.length ? 'yes' : 'no');
   else if (action === 'patch' && out) patch(row, out);
-  else if (action === 'count' && out) count(row, out);
+  else if (action === 'count' && out) return count(row, out);
   else if (action === 'timed' && end) return timed(row, out, Number(end));
   else if (action === 'decided' && out) return decided(row, out);
   else throw new Error('see the first lines of this file');

@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { expect, test } from 'vitest';
-import { checkLimits, countAnswer, countLines, countsOf, exitOf, foreign, lanesNow, listsUsed, notOurs, orderOf, parentsOf, patched, planFor, result, STEP, timesOf, verdict } from './rows.mjs';
+import { checkLimits, countAnswer, countLines, countsOf, exitOf, foreign, lanesNow, listsUsed, noMoreOf, notOurs, orderOf, parentsOf, patched, planFor, result, STEP, timesOf, verdict } from './rows.mjs';
 
 test.each([[['a']], [['a', 'b']]])('each run has each place, and follows each other run, equally often: %s', (sides) => {
   const orders = Array.from({ length: STEP }, (_, round) => orderOf(round, sides));
@@ -119,6 +119,34 @@ test('then its count decides: no side takes more steps than main', () => {
   for (const wrong of ['COUNT small 0 0\n', 'COUNT small 3 0\n', 'COUNT small 3\n', 'COUNT big 3 3\n', '']) expect(() => countsOf(wrong, ['small'])).toThrow('no counts of small');
 });
 
+test('what no side may have more of than main', () => {
+  const row = { sides: { main: '', a: '', b: '' }, elseCounted: ['small'], noMore: ['bytes'] };
+  const bytes = (steps: number) => ({ 'small/bytes': { steps, least: 0 } });
+  const held = noMoreOf({ main: bytes(8), a: bytes(8), b: bytes(9) }, row);
+  expect(held.map(({ line }) => line)).toEqual([
+    'no more than main: a small/bytes ok (8, main 8)',
+    'no more than main: b small/bytes ABOVE main (9, main 8)',
+  ]);
+  expect(held.map(({ above }) => above)).toEqual([false, true]);
+  // Nothing at all is a count too, and a missing one is no pass.
+  expect(noMoreOf({ main: bytes(0), a: bytes(0), b: bytes(0) }, row).some(({ above }) => above)).toBe(false);
+  expect(() => noMoreOf({ main: bytes(0), a: {}, b: bytes(0) }, row)).toThrow('no count of small/bytes');
+  expect(noMoreOf({}, { ...row, noMore: undefined })).toEqual([]);
+  expect(() => checkLimits({ decides: ['small'], noMore: ['bytes'] })).toThrow('noMore needs');
+});
+
+test('the counters of the scroll boxes are in the program that counts, and none in the timed one', async () => {
+  const row = (await import('./column-reverse/row.mjs')).default;
+  const pages = readFileSync(new URL('column-reverse/pages.rs', import.meta.url), 'utf8');
+  const [, changes] = Object.entries(row.countPatch).find(([file]) => file.endsWith('pages.rs')) ?? [];
+  const counting = patched(pages, changes);
+  for (const part of ['bench_count', 'global_allocator']) {
+    expect(pages).not.toContain(part);
+    expect(counting).toContain(part);
+  }
+  for (const name of row.noMore) expect(pages).toContain(`"${name}"`);
+});
+
 test.each(['1176', '1297'])('the counter goes to every place or nowhere, and the pages of #%s have theirs', async (name) => {
   expect(patched('a b a', [['a', 'c', 2], ['b', 'd']])).toBe('c d c');
   for (const text of ['a', 'a a a', '']) expect(() => patched(text, [['a', 'c', 2]])).toThrow('in place of 2');
@@ -179,7 +207,7 @@ test('what own.py does not know: a build is load, another program is not, a fail
   expect(foreign({ status: 1, stdout: '' }, never)).toEqual([{ unknown: true }]);
 });
 
-test.each(['1176', '1276', '1297'])('the row %s: full commits, limits, and each page that decides is a page', async (name) => {
+test.each(['1176', '1276', '1297', 'column-reverse'])('the row %s: full commits, limits, and each page that decides is a page', async (name) => {
   const row = (await import(`./${name}/row.mjs`)).default;
   const pages = readFileSync(new URL(`${name}/pages.rs`, import.meta.url), 'utf8');
   expect(() => checkLimits(row)).not.toThrow();
