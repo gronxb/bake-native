@@ -33,13 +33,17 @@
 //! `RANDOM_SCREENS=<first seed>,<histories>` runs others, for example `RANDOM_SCREENS=5000,1000`.
 #![allow(unsafe_op_in_unsafe_fn)]
 
+#[path = "support/hidden_model.rs"]
+mod hidden_model;
+#[path = "support/marks.rs"]
+mod marks;
 #[path = "support/screen_model.rs"]
 mod screen_model;
 #[path = "support/scroll_model.rs"]
 mod scroll_model;
 mod support;
 
-use bake_core::{doc::Doc, layout::host_node_id, node::Node, style::Dim, style_keys::{HANDLER_PRESS, HOST_SCROLL_HELD}};
+use bake_core::{doc::Doc, layout::host_node_id, node::{DIRTY_SUBTREE, Node}, style::Dim, style_keys::{HANDLER_PRESS, HOST_SCROLL_HELD}};
 use bake_host::{HostCall, HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
 use screen_model::*;
 use scroll_model::{HIDDEN, OVERSCROLL_ENDS, Offsets, is_inside, reversed, scrollers, settled, with_scrollers, with_scrolls};
@@ -327,7 +331,7 @@ unsafe fn shown(doc: &MockDoc) -> Vec<MockViewId> {
 
 /// A wrong answer that the check must reject.
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Fault { Frame, Order, Color, OldPaint, OldLines, Text, Handlers, PageHeight, StaysAfterRemoval, Leak, SkippedStep, PastTheEnd, OverscrollEnds, OldOffsetInHost, OffsetLost, CommandPastTheEnd, CommandInAnOverscroll, FreeToScroll }
+enum Fault { Frame, Order, Color, OldPaint, OldLines, Text, Handlers, PageHeight, StaysAfterRemoval, Leak, SkippedStep, PastTheEnd, OverscrollEnds, OldOffsetInHost, OffsetLost, CommandPastTheEnd, CommandInAnOverscroll, FreeToScroll, LostMark }
 
 /// Changes what the host was told, or false when the screen has nothing to change.
 unsafe fn plant(screen: &mut Screen, fault: Fault) -> bool {
@@ -422,6 +426,14 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
             (screen.doc.host.paint, screen.doc.host.paint_spans) = old;
         }
         commits += 1;
+        if fault == Some(Fault::LostMark) {
+            let item = *screen.nodes.keys().last().unwrap();
+            (*screen.nodes[&item]).dirty |= DIRTY_SUBTREE;
+        }
+        let lost = marks::unreachable_marks(screen.doc.root);
+        if !lost.is_empty() {
+            return Err(format!("after commit {commits}\n  shows    marks: {lost:?}\n  expected marks: none that the next commit cannot reach"));
+        }
         if let Some(fault) = fault.filter(|_| !planted) {
             planted = plant(&mut screen, fault);
         }
@@ -721,6 +733,20 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
     assert_eq!(problems(&seen, &failed, count), [""; 0]);
 }
 
+/// The same law for what changes in a hidden box. It must show nothing until the box comes back, and then all of it.
+#[test]
+fn a_screen_with_boxes_that_hide_and_show_shows_what_a_new_one_shows() {
+    let (first, count) = asked();
+    let (seen, failed) = try_all(first, count, |seed| hidden_model::hidden(seed, 8));
+    let mut red = Vec::new();
+    if !failed.is_empty() { red.push(format!("see above: {failed:?}")) }
+    for wanted in ["class", "style"] {
+        let changed: u32 = seen.iter().filter(|(name, _)| name.starts_with(wanted)).map(|(_, n)| n.1).sum();
+        if count >= 60 && changed < 60 { red.push(format!("{wanted}: only {changed} times")) }
+    }
+    assert_eq!(red, [""; 0]);
+}
+
 /// The law with scrolling, on pages made for it and on the random ones.
 #[test]
 fn a_scrolled_screen_shows_what_a_new_one_shows_at_the_offsets_of_the_model() {
@@ -895,7 +921,7 @@ fn wrong_answers_are_rejected() {
         (SkippedStep, " frame: "), (PageHeight, "page height: "), (OldLines, PIECE),
         (PastTheEnd, SCROLL), (OverscrollEnds, SCROLL), (OldOffsetInHost, SCROLL), (OffsetLost, SCROLL),
         (CommandPastTheEnd, "expected one inside "), (CommandInAnOverscroll, "expected none, for the host holds "),
-        (FreeToScroll, "held boxes: {}"),
+        (FreeToScroll, "held boxes: {}"), (LostMark, "expected marks: "),
     ] {
         let page = [
             Step::Create { id: 1, kind: Kind::View, parent: 0, at: 0, class: 0, text: 0 },

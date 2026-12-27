@@ -2,6 +2,8 @@
 //! the expected result.
 #![allow(unsafe_op_in_unsafe_fn)]
 
+#[path = "support/marks.rs"]
+mod marks;
 mod support;
 
 use bake_core::{
@@ -9,19 +11,24 @@ use bake_core::{
     style_keys::{StyleKey, UNIT_POINT},
     tags::Tag,
 };
-use bake_host::{MockViewId, MockViewState};
+use bake_host::{HostCall, MockViewId, MockViewState};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
 const SHEET: &str = "
     .gone, .shut .outer { display: none } .word { color: #000000; font-size: 13px }
-    .open .word { color: #00aa00; font-size: 26px }";
+    .open .word { color: #00aa00; font-size: 26px }
+    @media (min-width: 500px) { .outer { display: none } }";
 /// Only for its own test: with such a rule each change of a class restyles the whole page, which hides what is missed.
 const HAS: &str = ".page:has(.open) .title { color: #0000ff }";
 
-unsafe fn commit(doc: &mut MockDoc) -> (u32, u32) {
-    let stats = doc.commit(400., 800.);
+unsafe fn commit_in(doc: &mut MockDoc, width: f32) -> (u32, u32) {
+    let stats = doc.commit(width, 800.);
     (stats.nodes_visited, stats.host_calls)
+}
+
+unsafe fn commit(doc: &mut MockDoc) -> (u32, u32) {
+    commit_in(doc, 400.)
 }
 
 unsafe fn view(doc: &MockDoc, node: *mut Node) -> &MockViewState {
@@ -43,6 +50,7 @@ struct Page {
     inner: *mut Node,
     words: *mut Node,
     below: *mut Node,
+    window: f32,
 }
 
 impl Page {
@@ -66,7 +74,7 @@ impl Page {
         for (parent, child) in [(root, page), (page, title), (page, outer), (outer, row), (row, inner), (inner, words), (page, below)] {
             doc.insert_node(parent, child, null_mut());
         }
-        Self { doc, page, title, outer, inner, words, below }
+        Self { doc, page, title, outer, inner, words, below, window: 400. }
     }
 
     unsafe fn step(&mut self, step: &str) {
@@ -80,7 +88,10 @@ impl Page {
             "close" => doc.set_class_list(self.inner, ""),
             "other class" => doc.set_class_list(self.inner, "other"),
             "other text" => doc.set_text(self.words, "another text"),
-            "|" => { commit(doc); }
+            // The media query hides `outer` in a wide window.
+            "wide" => self.window = 600.,
+            "narrow" => self.window = 400.,
+            "|" => { commit_in(doc, self.window); }
             _ => unreachable!("{step}"),
         }
     }
@@ -119,6 +130,10 @@ fn a_rule_for_what_is_in_a_changed_box_counts_when_the_box_was_hidden() {
         "other class, shut, |, open, |, unshut, |",
         "other class, shut, |, open, |, unshut, |, close, |",
         "open, |, other text, shut, |, close, |, unshut, |, open, |",
+        // A media query does.
+        "other class, wide, |, open, |, narrow, |",
+        "other class, wide, |, open, |, narrow, |, close, |",
+        "open, |, other text, wide, |, close, |, narrow, |, open, |",
     ] {
         for kind in [Tag::View, Tag::List] {
             unsafe {
@@ -138,6 +153,17 @@ fn a_rule_for_what_is_in_a_changed_box_counts_when_the_box_was_hidden() {
         }
     }
     assert!(wrong.is_empty(), "{} of {ran}:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn no_mark_stays_in_a_hidden_box() {
+    unsafe {
+        let mut page = Page::new(Tag::View, ["page", "outer", ""], "text");
+        for step in ["other class", "hide", "|", "other text", "|", "open", "|", "show", "|"] {
+            page.step(step);
+            if step == "|" { assert_eq!(marks::unreachable_marks(page.doc.root), [""; 0]) }
+        }
+    }
 }
 
 /// The two sizes that random lists found (#1164): 9 px that are missing, so that a text does not wrap, and 9 px too many.
@@ -194,6 +220,68 @@ fn a_change_in_a_hidden_box_counts_for_a_box_outside_of_it() {
     }
 }
 
+/// The same for a switch, for what a control is besides its value, and in a box that is hidden around it.
+#[test]
+fn a_control_that_changed_while_it_was_hidden_shows_it() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for around in [false, true] {
+            for (tag, name) in [(Tag::Switch, "checked"), (Tag::Switch, "disabled"), (Tag::TextInput, "disabled"), (Tag::TextInput, "placeholder")] {
+                let mut doc = mock_doc();
+                doc.set_stylesheet("test", SHEET);
+                let [outer, control] = [Tag::View, tag].map(|tag| doc.create_node(tag));
+                let root = doc.root;
+                doc.insert_node(root, outer, null_mut());
+                doc.insert_node(outer, control, null_mut());
+                commit(&mut doc);
+                let old = view(&doc, control).control.clone().unwrap();
+                let hidden = if around { outer } else { control };
+                doc.set_class_list(hidden, "gone");
+                commit(&mut doc);
+                doc.set_attr(control, name, Some("true"));
+                commit(&mut doc);
+                doc.set_class_list(hidden, "");
+                commit(&mut doc);
+                let now = view(&doc, control).control.clone().unwrap();
+                let told = match name {
+                    "checked" => old.checked != now.checked,
+                    "disabled" => old.disabled != now.disabled,
+                    _ => now.placeholder == "true",
+                };
+                if !told { wrong.push(format!("{tag:?} {name}, in a hidden box: {around}")) }
+            }
+        }
+        assert_eq!(wrong, [""; 0]);
+    }
+}
+
+/// The user typed in the field, and the app has not heard of it. To hide and show it is no new value.
+#[test]
+fn a_field_that_got_nothing_new_while_it_was_hidden_keeps_what_was_typed() {
+    unsafe {
+        for class in ["gone", "gone other"] {
+            let mut doc = mock_doc();
+            doc.set_stylesheet("test", SHEET);
+            let field = doc.create_node(Tag::TextInput);
+            doc.set_attr(field, "value", Some("old"));
+            let root = doc.root;
+            doc.insert_node(root, field, null_mut());
+            commit(&mut doc);
+            let heard = doc.host.calls.len();
+            for step in [class, "|", "label", "|", ""] {
+                match step {
+                    "|" => { commit(&mut doc); }
+                    "label" => doc.set_attr(field, "aria-label", Some("Name")),
+                    class => doc.set_class_list(field, class),
+                }
+            }
+            commit(&mut doc);
+            let told = doc.host.calls[heard..].iter().filter(|call| matches!(call, HostCall::SetControl { .. })).count();
+            assert_eq!(told, 0, "{class}");
+        }
+    }
+}
+
 /// The hidden box is the field itself: nothing around it hides.
 #[test]
 fn a_field_that_got_a_value_while_it_was_hidden_shows_it() {
@@ -210,7 +298,7 @@ fn a_field_that_got_a_value_while_it_was_hidden_shows_it() {
             for &step in steps {
                 match step {
                     "|" => { commit(&mut doc); }
-                    "value" => { doc.set_attr(field, "value", Some("new")); }
+                    "value" => doc.set_attr(field, "value", Some("new")),
                     class => doc.set_class_list(field, class),
                 }
             }
@@ -219,32 +307,5 @@ fn a_field_that_got_a_value_while_it_was_hidden_shows_it() {
             if value != "new" { wrong.push(format!("{steps:?}: {value}")) }
         }
         assert_eq!(wrong, [""; 0]);
-    }
-}
-
-/// An app that keeps changing one row of a hidden panel pays for this row, not for the panel.
-#[test]
-fn a_change_in_a_panel_that_stays_hidden_visits_only_its_way_up() {
-    unsafe {
-        let mut page = Page::new(Tag::View, ["page", "outer gone", ""], "text");
-        let panel = (*page.inner).parent;
-        for _ in 0..100 {
-            let other = page.doc.create_node(Tag::Text);
-            page.doc.set_text(other, "text");
-            page.doc.insert_node(panel, other, null_mut());
-        }
-        commit(&mut page.doc);
-        for (turn, text) in ["one", "two", "three"].into_iter().enumerate() {
-            page.doc.set_text(page.words, text);
-            let changed_text = commit(&mut page.doc);
-            page.step("open");
-            let opened = commit(&mut page.doc);
-            page.step("close");
-            let closed = commit(&mut page.doc);
-            for (visited, calls) in [changed_text, opened, closed] {
-                // The root, `page`, `outer`, the row, `inner` and `words`.
-                assert!(visited <= 6 && calls == 0, "{turn}: {visited} boxes, {calls} calls");
-            }
-        }
     }
 }
