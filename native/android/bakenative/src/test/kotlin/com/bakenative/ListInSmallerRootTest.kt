@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.SystemClock
 import android.view.MotionEvent
 import android.view.View
+import android.view.Window
 import android.widget.FrameLayout
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -33,6 +34,8 @@ class ListInSmallerRootTest {
         val root = try { BakeNativeRootView(activity) } finally { BakeNativeRootView.skipNativeInitForTest = false }
         val window = FrameLayout(activity)
         window.addView(root, FrameLayout.LayoutParams(300, 400).apply { leftMargin = 60; topMargin = 200 })
+        // Without the title bar of the activity, which would move every place in the window.
+        activity.requestWindowFeature(Window.FEATURE_NO_TITLE)
         activity.setContentView(window)
         window.measure(exactly(800), exactly(1200))
         window.layout(0, 0, 800, 1200)
