@@ -68,8 +68,9 @@ export function createRouter(entries, options = {}) {
   let waiting;
   // The loads of the current group. Another group starts with none, so that nothing of the old one answers for it.
   let loads;
-  const filling = new WeakSet();
-  let reported;
+  const reported = new WeakSet();
+  // The load whose error the mount reports.
+  let awaited;
   // Asks again what a mount that waits still needs.
   let watch;
   let publish;
@@ -122,34 +123,34 @@ export function createRouter(entries, options = {}) {
     const empty = () => visitsOf(now()).find(({ entry }) => loads.get(entry))?.entry;
     const first = empty();
     if (!first) return;
-    let load;
+    let unsubscribe;
     const end = () => {
       unsubscribe();
       watch = undefined;
-      // The mount does not report it any more.
-      if (reported === load) reported = undefined;
-      load = undefined;
+      awaited = undefined;
     };
-    let unsubscribe;
     const ready = new Promise((resolve, reject) => {
-      watch = () => {
+      const look = () => {
         const entry = empty();
         const next = entry && loads.get(entry);
-        if (entry && next === load) return;
-        load = reported = next;
+        if (entry && next === awaited) return;
+        awaited = next;
         if (!next) return resolve(end());
+        // The mount can have asked again since then.
+        const waits = () => watch === look && next === awaited;
         next.then(
-          () => next === load && watch(),
+          () => waits() && look(),
           (error) => {
-            if (next !== load) return;
-            load = undefined;
+            if (!waits()) return;
+            reported.add(next);
             reject(error);
             end();
           },
         );
       };
-      unsubscribe = subscribeScreenGroup(watch);
-      watch();
+      watch = look;
+      unsubscribe = subscribeScreenGroup(look);
+      look();
     });
     return { what: `The route "${first.path}"`, ready, end };
   });
@@ -210,8 +211,13 @@ export function createRouter(entries, options = {}) {
       },
     );
     own.set(entry, load);
-    // Who still waits for it reports it.
-    load.catch(() => {});
+    // Whoever asked for it, an empty screen of this route on the display gets it too.
+    load.then(
+      () => isLive(own) && refresh(entry),
+      (error) => {
+        if (isLive(own) && visitsOf(current).some((screen) => screen.entry === entry)) fail(load, error);
+      },
+    );
     return load;
   }
 
@@ -219,8 +225,8 @@ export function createRouter(entries, options = {}) {
 
   // An uncaught error, and one for each load, also when a screen and a navigation wait for the same.
   function fail(load, error) {
-    if (reported === load) return;
-    reported = load;
+    if (load === awaited || reported.has(load)) return;
+    reported.add(load);
     throw error;
   }
 
@@ -231,18 +237,8 @@ export function createRouter(entries, options = {}) {
       const before = shown;
       const load = loading(entry);
       if (!isLive(own)) return;
-      if (!load) {
-        // The loader has navigated, which showed this screen empty.
-        if (shown !== before) refresh(entry);
-      } else if (!filling.has(load)) {
-        filling.add(load);
-        load.then(
-          () => isLive(own) && refresh(entry),
-          (error) => {
-            if (isLive(own) && visitsOf(current).some((screen) => screen.entry === entry)) fail(load, error);
-          },
-        );
-      }
+      // The loader has navigated, which showed this screen empty.
+      if (!load && shown !== before) refresh(entry);
     }
   }
 
