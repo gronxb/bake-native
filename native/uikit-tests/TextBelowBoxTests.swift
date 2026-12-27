@@ -181,6 +181,25 @@ final class TextBelowBoxTests: XCTestCase {
     }
   }
 
+  /// A heading whose letters are higher than its line, at the top of a much higher box: its last line is far from the
+  /// end of the box, so it needs no room there. The padding holds what is above the first line. A box that ends with
+  /// the last line is the control.
+  func testAHighBoxMakesNoRoomBelowALineThatIsNotThere() throws {
+    let heading = "font-size: 29.12px; line-height: 14px; font-weight: 600; padding-top: 20px;"
+    for more in ["", "text-decoration: underline;"] {
+      try withText("Big gap now", css: heading + "height: 56px;" + more) { label in
+        XCTAssertEqual(label.bounds.height, 76, "SETUP")
+        XCTAssertEqual(try ink(label).map { $0 > 0 }, [true, true, true] + Array(repeating: false, count: 9), "SETUP")
+        XCTAssertNil(label.overflowTextView, more)
+      }
+      try withText("Big gap now", css: heading + more) { label in
+        XCTAssertEqual(label.bounds.height, 48, "SETUP: two lines")
+        XCTAssertGreaterThan(label.computeTextOverflowPadding().bottom, 0, more)
+        XCTAssertNotNil(label.overflowTextView, more)
+      }
+    }
+  }
+
   /// The text is the same, so only the word of the core changes.
   func testABoxThatBecomesLowDrawsTheLinesBelowIt() throws {
     let whole = try wholeInk()
