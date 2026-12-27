@@ -355,6 +355,9 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     let box = width("Cache the pro") + sign + 1
     XCTAssertEqual(kept(text, box, atLetter: true), "Cache the pro")
     XCTAssertEqual(kept(text, box, atLetter: false)?.trimmingCharacters(in: .whitespaces), "Cache the")
+    let exact = width("Cache the pro") + sign
+    XCTAssertEqual(kept(text, exact, atLetter: true), "Cache the pro", "the box is as wide as the letters and the sign")
+    XCTAssertEqual(kept(text, exact - 2 / 64, atLetter: true), "Cache the pr", "2/64 px too wide; the desktop keeps the letter")
     XCTAssertNil(kept(text, width(text) + 1, atLetter: true), "it fits")
     XCTAssertEqual(kept(text, 2, atLetter: true), "C", "the first letter stays without room")
     let letter = "e\u{301}"

@@ -76,6 +76,7 @@ class TextCutAtLetterDeviceTest {
         file.outputStream().use { sheet.compress(Bitmap.CompressFormat.PNG, 100, it) }
         device.say("the picture: $file")
         for ((width, text) in widths.zip(shown)) {
+            assertTrue("$width px: no sign in \"$text\"", text.endsWith("\u2026"))
             val kept = text.removeSuffix("\u2026")
             assertTrue("$width px: ${kept.length} characters", kept.isNotEmpty() && kept.length % family.length == 0)
         }
