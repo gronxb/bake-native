@@ -1,15 +1,17 @@
 //! Viewport, scroll and RecyclerView geometry reported by the UI thread.
 use super::instance::{hold_mut, try_hold};
 use jni::JNIEnv;
-use jni::objects::{JClass, JString};
+use jni::objects::{JClass, JFloatArray, JIntArray, JString};
 use jni::sys::{JNI_TRUE, jboolean, jfloat, jint, jlong};
 
 use super::encode::{is_valid_intrinsic_size, rasterize_svg_image, rasterize_svg_viewport};
 use super::instance::AndroidHost;
 use super::node_ops::{live_node, scroll_limit, set_list_slot_row, set_scroll_offset};
 use crate::batch::AndroidViewId;
+use bake_core::list_empty_rows::{EmptyRows, ListPlace};
 use bake_core::node::Node;
 use bake_host::NativeHostConfig;
+use std::cell::RefCell;
 
 unsafe fn find_node_by_view(node: *mut Node, id: AndroidViewId) -> *mut Node {
     if node.is_null() || (*node).removed {
@@ -198,6 +200,61 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetLi
         inst.doc
             .set_list_slot_layout(child, u32::try_from(row).ok(), x_dp, y_dp);
     }
+}
+
+/// Which of the rows that are 0 high are items of the RecyclerView (`EmptyRows::choose_in_list`). `run_array` has
+/// `from, to` for each run and `top_array` its place. `marked_array` has the rows to measure again, in order.
+/// Writes the rows in order to `out` and returns how many, or -1 without room. The answer is `!count` when a run near
+/// the screen has none of the `limit` slots. It needs no document, and only a list with empty rows asks.
+#[unsafe(no_mangle)]
+pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows<
+    'local,
+>(
+    env: JNIEnv<'local>,
+    _thiz: JClass<'local>,
+    run_array: JIntArray<'local>,
+    top_array: JFloatArray<'local>,
+    run_count: jint,
+    marked_array: JIntArray<'local>,
+    marked_count: jint,
+    offset: jfloat,
+    viewport: jfloat,
+    max_scroll: jfloat,
+    inverted: jboolean,
+    limit: jint,
+    out: JIntArray<'local>,
+) -> jint {
+    #[derive(Default)]
+    struct Kept {
+        runs: Vec<jint>,
+        tops: Vec<jfloat>,
+        marked: Vec<jint>,
+        empty: EmptyRows,
+        rows: Vec<jint>,
+    }
+    thread_local!(static KEPT: RefCell<Kept> = RefCell::default());
+    KEPT.with_borrow_mut(|Kept { runs, tops, marked, empty, rows }| {
+        runs.resize(2 * run_count.max(0) as usize, 0);
+        tops.resize(run_count.max(0) as usize, 0.0);
+        marked.resize(marked_count.max(0) as usize, 0);
+        let read = env
+            .get_int_array_region(&run_array, 0, runs)
+            .and_then(|()| env.get_float_array_region(&top_array, 0, tops))
+            .and_then(|()| env.get_int_array_region(&marked_array, 0, marked));
+        if read.is_err() {
+            return -1;
+        }
+        let place = ListPlace { offset, viewport, max_scroll, inverted: inverted == JNI_TRUE };
+        empty.runs.clear();
+        let places = runs.chunks_exact(2).zip(tops.iter());
+        empty.runs.extend(places.map(|(run, top)| place.run(run[0] as u32, run[1] as u32, *top)));
+        let is_marked = |row: u32| marked.binary_search(&(row as jint)).is_ok();
+        empty.choose_in_list(viewport, is_marked, limit.max(0) as usize);
+        rows.clear();
+        rows.extend(empty.rows.iter().map(|&row| row as jint));
+        let count = rows.len() as jint;
+        if env.set_int_array_region(&out, 0, rows).is_err() { -1 } else if empty.short { !count } else { count }
+    })
 }
 
 /// The RecyclerView reported the virtualized content extent `(width_dp, height_dp)` of a `<List>`.

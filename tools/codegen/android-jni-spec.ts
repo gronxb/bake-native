@@ -14,6 +14,7 @@ export const callbacks = {
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
     ['appliedListRows', '(Landroid/view/View;)I'],
     ['applyListRows', '(Landroid/view/View;I[III)V'],
+    ['applyListItems', '(Landroid/view/View;[I)V'],
     ['applyListScrollToIndex', '(Landroid/view/View;IIZ)V'],
     ['setBackgroundImage', '(Landroid/view/View;Ljava/lang/String;IIZZFFFFFFFF)V'],
     ['onMotionEnd', '(JZLjava/lang/String;D)V'],
@@ -254,7 +255,7 @@ export const operations: Operation[] = [
       { strings: ['a.label_str', 'a.value_str', 'a.test_id_str', 'a.hint_str'] },
     ],
   },
-  { code: 18, name: 'set_focus', inline: true, args: 'focused: bool', writes: [{ ints: [small('focused')] }] },
+  { code: 18, name: 'set_focus', inline: true, args: 'change: FocusChange', writes: [{ ints: [small('(change as u8)')] }] },
   {
     code: 19,
     name: 'set_text_insets',
