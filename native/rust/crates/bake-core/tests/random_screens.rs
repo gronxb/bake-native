@@ -25,8 +25,8 @@
 //! A scrolled box that gets `overflow: hidden` looks like a scroller at its offset, marked for the host as held.
 //! Limits: no scroll of the app moves a hidden box (Chromium does that), and none comes in the event that hides or shows it.
 //! Limits: no animated scroll, and nothing changes after an app scroll in the same event. The shift of a sticky box is
-//! not seen: the hosts compute it, the core only sends its limits. Undecided, so not tried: a scrolled page whose
-//! direction turns between left-to-right and right-to-left. It waits for a measurement in Chromium.
+//! not seen: the hosts compute it, the core only sends its limits. A box that turns its direction and back while it is
+//! not shown goes to its start, and in Chromium it keeps its offset.
 //! `NEVER_SENT` lists the values that a host has before it is told any.
 //!
 //! `RANDOM_SCREENS=<first seed>,<histories>` runs others, for example `RANDOM_SCREENS=5000,1000`.
@@ -648,10 +648,10 @@ fn a_changed_screen_shows_what_a_new_one_shows() {
 /// The law with scrolling, on pages made for it and on the random ones.
 #[test]
 fn a_scrolled_screen_shows_what_a_new_one_shows_at_the_offsets_of_the_model() {
-    const WANTED: [&str; 10] = [
+    const WANTED: [&str; 11] = [
         "scroll by the app", "scroll by the user", "Move", "class", "style", "Window",
         "an offset limited", "an offset kept away from the screen", "an offset back on the screen",
-        "a hidden box at its offset",
+        "a hidden box at its offset", "a turn of a scrolled one",
     ];
     let (first, count) = asked();
     println!("\npages with scrollers:");

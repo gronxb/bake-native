@@ -474,3 +474,68 @@ fn the_end_of_a_box_stays_its_end_at_a_finer_scale() {
         assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
+
+/// `direction` turns: a page or box stands at its start then, and keeps its vertical offset. All from Chromium
+/// 159.0.8154.6. Two turns before one commit are none.
+#[test]
+fn a_turn_of_direction_goes_to_the_start() {
+    unsafe {
+        let (mut wrong, mut tried) = (Vec::new(), 0);
+        for what in ["the page", "a scroll view", "a hidden box", "a scroll view that turns itself"] {
+            for rtl in [false, true] {
+                for twice in [false, true] {
+                    let mut doc = mock_doc();
+                    doc.load_stylesheet("body { margin: 0 } .app { width: 100% }");
+                    let turn = |doc: &mut Doc, scroll: *mut Node, rtl: bool| {
+                        if what == "a scroll view that turns itself" {
+                            let direction = if rtl { "rtl" } else { "ltr" };
+                            set_style(doc, scroll, &format!("width:200px;height:100px;flex-shrink:0;direction:{direction}"));
+                        } else {
+                            doc.set_environment(false, 1., rtl, "en-US");
+                        }
+                    };
+                    let root = doc.root;
+                    let app = node(&mut doc, root, Tag::View, "");
+                    doc.set_class_list(app, "app");
+                    let (scroll, parent) = match what {
+                        "the page" => (root, app),
+                        "a hidden box" => {
+                            let n = node(&mut doc, app, Tag::View, "width:200px;height:100px;flex-shrink:0;overflow:auto");
+                            (n, n)
+                        }
+                        _ => {
+                            let n = node(&mut doc, app, Tag::ScrollView, "width:200px;height:100px;flex-shrink:0");
+                            (n, n)
+                        }
+                    };
+                    node(&mut doc, parent, Tag::View, "width:700px;height:900px;flex-shrink:0");
+                    turn(&mut doc, scroll, rtl);
+                    doc.commit(400., 300.);
+                    // The page is 300 px wider than the window. From right to left it starts at its right end.
+                    let start = |rtl: bool| if scroll == root && rtl { 300. } else { 0. };
+                    let from = if scroll == root && rtl { 240. } else { 60. };
+                    assert_eq!((*scroll).scroll_x, start(rtl), "{what}, right to left: {rtl}: before the test");
+                    doc.set_scroll_offset(scroll, from, 40.);
+                    if what == "a hidden box" {
+                        set_style(&mut doc, scroll, "width:200px;height:100px;flex-shrink:0;overflow:hidden");
+                    }
+                    doc.commit(400., 300.);
+                    assert_eq!(((*scroll).scroll_x, (*scroll).scroll_y), (from, 40.), "{what}: before the test");
+                    doc.host.calls.clear();
+                    turn(&mut doc, scroll, !rtl);
+                    if twice {
+                        turn(&mut doc, scroll, rtl);
+                    }
+                    doc.commit(400., 300.);
+                    tried += 1;
+                    let is = (((*scroll).scroll_x, (*scroll).scroll_y), told(&mut doc, scroll));
+                    let expected = if twice { ((from, 40.), vec![]) } else { ((start(!rtl), 40.), vec![(start(!rtl), 40.)]) };
+                    if is != expected {
+                        wrong.push(format!("{what}, right to left: {rtl}, twice: {twice}: {is:?}, expected {expected:?}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
