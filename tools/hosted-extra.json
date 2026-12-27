@@ -1,0 +1,21 @@
+{
+  "keyboard-offset-red": {
+    "commit": "a4d68f66f73725474d3a300f6d5d44fda4ec23f2",
+    "rust": true,
+    "only": ["KeyboardOffsetRootTests/testTheScrollViewOfABarGoesWithItToTheKeyboard"],
+    "expected": {
+      "KeyboardOffsetRootTests/testTheScrollViewOfABarGoesWithItToTheKeyboard": {
+        "must": [129, 129, 129, 133, 133, 133]
+      }
+    }
+  },
+  "keyboard-offset": {
+    "commit": "f6f07596967d3b609a5f31b30d22d5a951664d69",
+    "rust": true,
+    "only": ["KeyboardOffsetRootTests"],
+    "expected": {
+      "KeyboardOffsetRootTests/testTheScrollViewOfABarGoesWithItToTheKeyboard": "passed",
+      "KeyboardOffsetRootTests/testTheFieldOfAShorterScrollViewEndsAtTheKeyboard": "passed"
+    }
+  }
+}
