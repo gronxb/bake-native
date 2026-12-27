@@ -502,6 +502,8 @@ mod hermes;
 #[cfg(test)]
 mod layout_report_tests;
 #[cfg(test)]
+mod list_slot_tests;
+#[cfg(test)]
 mod regressions;
 #[cfg(test)]
 mod scroll_limit_tests;
