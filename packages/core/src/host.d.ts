@@ -150,8 +150,13 @@ export interface PressEvent {
 export declare const INNER_BUTTON: 'bakenative-button';
 /** Defines that element, once per page. */
 export declare function defineInnerButton(): void;
-/** Whether a disabled button inside the one that hears this pointer event takes the press, on the web. */
-export declare function pressIsTaken(event: unknown): boolean;
+/** Whether this `pointerdown` begins a press of the button that hears it, on the web. */
+export declare function beginsPress(event: unknown): boolean;
+/**
+ * Follows the press that began with the `pointerdown` `start` on the web, and calls `end` once when it is over,
+ * wherever that is. The result drops the press without an end: call it when the button goes.
+ */
+export declare function holdWebPress(start: unknown, end: (event: unknown) => void): () => void;
 /** The ARIA name of a role the app wrote. */
 export declare function mapRole(role: unknown): string | undefined;
 /** The role of a View, a Text or a Pressable: the written one, or `none` with `accessible={false}`. */
@@ -370,6 +375,17 @@ export declare function createListSlotPool(
 export declare function scrollLeftAt(node: unknown, distance: number): number;
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
+/** Work that waits for the end of the running commit: call `enter` and `leave` around each commit. */
+export declare function createLater(): {
+  enter(): void;
+  leave(): void;
+  readonly busy: boolean;
+  readonly waits: boolean;
+  run(): void;
+  push(work: () => void): void;
+  idle(work: () => void): void;
+  dispose(): void;
+};
 export declare function createMeasureRounds(list: {
   apply(row: number, key: string, height: number): boolean;
   hasRow(row: number, key: string): boolean;

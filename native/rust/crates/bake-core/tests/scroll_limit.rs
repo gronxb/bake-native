@@ -383,6 +383,48 @@ fn only_the_scroll_view_that_changed_is_told() {
     }
 }
 
+/// Three scroll views, scrolled in the order 1, 0, 2 while a commit waits. Gives what the host heard of each.
+unsafe fn told_of_three(animated: [bool; 3]) -> Vec<(usize, bool)> {
+    let mut doc = mock_doc();
+    let root = doc.root;
+    let scrolls = [(); 3].map(|()| {
+        let scroll = node(&mut doc, root, Tag::ScrollView, "height:150px;flex-shrink:0");
+        (0..6).for_each(|_| { node(&mut doc, scroll, Tag::View, LINE); });
+        scroll
+    });
+    let other = node(&mut doc, root, Tag::View, "height:10px");
+    doc.commit(W, H);
+    doc.host.calls.clear();
+    // The commit settles them, and has this to do first.
+    set_style(&mut doc, other, "height:20px");
+    for (i, animated) in [1, 0, 2].into_iter().zip(animated) {
+        assert!(doc.scroll_to(scrolls[i], 0., 40., animated), "SETUP: it waits for the commit");
+    }
+    doc.commit(W, H);
+    doc.host.calls.iter().filter_map(|call| match call {
+        HostCall::SetScrollTo { view, animated, .. } => {
+            let scroll = scrolls.iter().position(|&scroll| MockHostConfig::view_from_raw((*scroll).view) == *view);
+            Some((scroll.unwrap(), *animated))
+        }
+        _ => None,
+    }).collect()
+}
+
+/// A host tells the app of scrolls in the order in which it hears of them (CSSOM View §13.2).
+#[test]
+fn the_host_hears_of_scrolls_in_the_order_in_which_the_app_made_them() {
+    assert_eq!(unsafe { told_of_three([false; 3]) }, [(1, false), (0, false), (2, false)]);
+}
+
+#[test]
+fn an_animated_scroll_does_not_overtake_the_scrolls_before_it() {
+    for bits in 1..8 {
+        let animated = [0, 1, 2].map(|i| (bits >> i) & 1 == 1);
+        let expected = [(1, animated[0]), (0, animated[1]), (2, animated[2])];
+        assert_eq!(unsafe { told_of_three(animated) }, expected, "{animated:?}");
+    }
+}
+
 /// A box with `display: none` has no layout, and no limit: Chromium shows it again where it was.
 #[test]
 fn a_hidden_scroll_view_keeps_its_offset() {

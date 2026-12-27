@@ -4,6 +4,17 @@
 use super::*;
 use crate::node::start_of;
 
+/// A scroll view that a commit moved, until the host hears of it.
+#[derive(Clone, Copy)]
+pub(super) struct ScrollMove {
+    node: *mut Node,
+    /// Its host has to go to another offset.
+    moves_host: bool,
+    /// `scrollLeft` or `scrollTop` is another one. Content that starts at its right end can move the host and leave
+    /// `scrollLeft`, or the other way round.
+    app_reads_another: bool,
+}
+
 /// The offset after the limit of one axis went from `old` to `new`, see `Node::scroll_limit`. The way from the start of
 /// the content stays. A host rounds its offset to device pixels, so up to `pixel` past the old end still counts as it.
 fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
@@ -51,13 +62,11 @@ impl<H: NativeHostConfig> Doc<H> {
         if to != from {
             // A command names both axes, and each host makes another place of one that is past an end.
             to = (to.0.clamp(0., new.0.abs()), to.1.clamp(0., new.1));
-            self.place_scroll(node, to.0, to.1);
+            self.set_scroll_offset(node, to.0, to.1);
         }
-        // Content that starts at its right end can move the host and leave `scrollLeft`, or the other way round. The
-        // tolerance is for the subtraction of the start.
-        if to.1 != from.1 || (self.scroll_left(node, to.0) - read).abs() > 1e-3 {
-            self.note_unreported_scroll(node);
-        }
+        // The tolerance is for the subtraction of the start.
+        let app_reads_another = to.1 != from.1 || (self.scroll_left(node, to.0) - read).abs() > 1e-3;
+        self.note_scroll_move(node, to != from, app_reads_another);
     }
 
     /// Call when the scroll view of `node` leaves the screen or the host releases it: nothing ends its overscroll then.
@@ -85,40 +94,48 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
-    /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset.
+    /// Call at the end of a commit, and before an animated scroll in it. The host gets each scroll view that moved since the
+    /// last call once, at its offset of now, in the order in which they moved. An app hears of them in this order.
     pub(super) unsafe fn tell_scroll_moves(&mut self) {
-        while let Some(node) = self.scroll_moves.pop() {
-            self.tell_scroll(node, false);
+        for i in 0..self.scroll_moves.len() {
+            let ScrollMove { node, moves_host, app_reads_another } = self.scroll_moves[i];
+            if (*node).view.is_null() {
+                continue;
+            }
+            let view = H::view_from_raw((*node).view);
+            if moves_host && app_reads_another {
+                self.tell_scroll(node, false);
+            } else if moves_host {
+                self.host.restore_scroll(view, (*node).scroll_x, (*node).scroll_y);
+            }
+            // The host of a list limits its offset by the rows, and knows by itself whether it moved.
+            if app_reads_another && (*node).effective_view_kind() != VIEW_KIND_LIST {
+                self.host.scroll_offset_changed(view);
+            }
         }
-    }
-
-    /// Moves a scroll view inside a commit, to another place for the app too.
-    pub(super) unsafe fn move_scroll(&mut self, node: *mut Node, x: f32, y: f32) {
-        self.place_scroll(node, x, y);
-        self.note_unreported_scroll(node);
-    }
-
-    pub(super) unsafe fn note_unreported_scroll(&mut self, node: *mut Node) {
-        let id = u64::from((*node).layout_id);
-        if !H::REPORTS_SET_SCROLL && !self.unreported_scrolls.contains(&id) {
-            self.unreported_scrolls.push(id);
-        }
+        self.scroll_moves.clear();
     }
 }
 
 impl DocCore {
-    /// Moves the host of a scroll view inside a commit. `tell_scroll_moves` tells it.
-    unsafe fn place_scroll(&mut self, node: *mut Node, x: f32, y: f32) {
+    /// Moves a scroll view inside a commit, to another place for the app too. `tell_scroll_moves` tells the host.
+    pub(super) unsafe fn move_scroll(&mut self, node: *mut Node, x: f32, y: f32) {
         self.set_scroll_offset(node, x, y);
-        if !self.scroll_moves.contains(&node) {
-            self.scroll_moves.push(node);
+        self.note_scroll_move(node, true, true);
+    }
+
+    fn note_scroll_move(&mut self, node: *mut Node, moves_host: bool, app_reads_another: bool) {
+        if let Some(known) = self.scroll_moves.iter_mut().find(|known| known.node == node) {
+            known.moves_host |= moves_host;
+            known.app_reads_another |= app_reads_another;
+        } else if moves_host || app_reads_another {
+            self.scroll_moves.push(ScrollMove { node, moves_host, app_reads_another });
         }
     }
 
-    /// The scroll views whose `scrollLeft` or `scrollTop` commits changed since the last call. Only a host without
-    /// `REPORTS_SET_SCROLL` gets any, and sends their `scroll` events.
-    pub fn take_unreported_scrolls(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.unreported_scrolls)
+    /// Whether the host of `node` gets its offset from `tell_scroll_moves`.
+    pub(super) fn will_move_host(&self, node: *mut Node) -> bool {
+        self.scroll_moves.iter().any(|known| known.node == node && known.moves_host)
     }
 }
 

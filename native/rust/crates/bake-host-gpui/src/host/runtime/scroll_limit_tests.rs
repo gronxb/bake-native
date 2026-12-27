@@ -46,13 +46,20 @@ fn events(host: &BakeDesktopHost) -> Vec<String> {
     host.logs().iter().map(|(_, line)| line.clone()).collect()
 }
 
+/// What the window does for one frame.
+fn frame(host: &mut BakeDesktopHost) {
+    host.flush_rafs();
+    host.build_scene(400., 600., 1.);
+}
+
 /// The wheel to the end, then `js` and the frame after it: the offset, and the events since the wheel.
 fn after(host: &mut BakeDesktopHost, js: &str) -> (f32, Vec<String>) {
     assert!(host.handle_scroll(100., 100., 0., 1000.));
+    frame(host);
     let before = events(host);
     assert_eq!(before.last().map(String::as_str), Some("scroll 0 150"));
     host.runtime.as_ref().unwrap().eval_bundle(format!("{js}; __bn.commit();").as_bytes(), "change.js").unwrap();
-    host.commit_current();
+    frame(host);
     let offset = unsafe { (*scroll_view(host)).scroll_y };
     (offset, events(host)[before.len()..].to_vec())
 }
@@ -68,7 +75,7 @@ fn a_taller_box_and_shorter_content_send_one_event_with_the_new_end() {
         assert_eq!(after(&mut host, js), (end, vec![format!("scroll 0 {end}")]), "{js}");
         // A steady frame.
         let sent = events(&host).len();
-        host.commit_current();
+        frame(&mut host);
         assert_eq!(events(&host).len(), sent, "{js}");
     }
 }
@@ -106,11 +113,12 @@ fn a_shorter_page_sends_one_event_with_its_new_end() {
     );
     host.boot_hermes_and_eval(js.as_bytes(), "page.js").unwrap();
     assert!(host.scroll_page_by(5000.));
+    frame(&mut host);
     assert_eq!(events(&host), ["page 600"]);
     let js = "__bn.remove(root, lines[4]); __bn.remove(root, lines[5]); __bn.commit();";
     host.runtime.as_ref().unwrap().eval_bundle(js.as_bytes(), "change.js").unwrap();
     for _ in 0..2 {
-        host.commit_current();
+        frame(&mut host);
         assert_eq!(unsafe { (*host.doc.root).scroll_y }, 200.);
         assert_eq!(events(&host), ["page 600", "page 200"]);
     }
@@ -146,7 +154,10 @@ fn a_right_to_left_box_sends_an_event_only_when_scroll_left_changes() {
     let mut wrong = Vec::new();
     let mut sent = 0;
     let mut check = |host: &mut BakeDesktopHost, what: &str, at: f32, want: &[&str]| {
-        host.commit_current();
+        // One event, and not another one a frame later.
+        for _ in 0..2 {
+            frame(host);
+        }
         let all = events(host);
         if place(host) != at || all[sent..] != *want {
             wrong.push(format!("{what}: at {}, told {:?}, not {at}, {want:?}", place(host), &all[sent..]));
@@ -167,5 +178,12 @@ fn a_right_to_left_box_sends_an_event_only_when_scroll_left_changes() {
     check(&mut host, "more content away from the start", 100., &[]);
     eval(&host, "turn('ltr')");
     check(&mut host, "a turn", 0., &["scroll 0 0"]);
-    assert!(wrong.is_empty(), "{} of 6:\n{}", wrong.len(), wrong.join("\n"));
+    eval(&host, "turn('rtl')");
+    check(&mut host, "a turn back, from start to start", 400., &[]);
+    assert!(host.handle_scroll(100., 60., -100., 0.));
+    eval(&host, "turn('rtl; display: none')");
+    check(&mut host, "the wheel, and then no box", 300., &["scroll 0 0"]);
+    eval(&host, "turn('rtl')");
+    check(&mut host, "the box is back", 300., &[]);
+    assert!(wrong.is_empty(), "{} of 9:\n{}", wrong.len(), wrong.join("\n"));
 }

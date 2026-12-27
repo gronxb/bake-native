@@ -133,6 +133,7 @@ pub(crate) fn property_rule(name: &str) -> Option<&'static str> {
         "list-style" => "css-list-style",
         n if n.starts_with("list-style-") => "css-list-style",
         "vertical-align" => "css-vertical-align",
+        "container" | "container-type" | "container-name" => "css-container",
         _ => return None,
     };
     Some(id)
@@ -348,7 +349,7 @@ pub const KEYWORD_CORPUS: &[&str] = &[
     "square", "decimal", "decimal-leading-zero", "lower-roman", "upper-roman", "lower-greek", "lower-alpha", "lower-latin",
     "upper-alpha", "upper-latin", "armenian", "georgian", "disclosure-open", "disclosure-closed", "hebrew", "cjk-ideographic",
     "hiragana", "katakana", "hiragana-iroha", "katakana-iroha", "default", "pointer", "text", "move", "grab", "grabbing", "not-allowed",
-    "crosshair", "col-resize", "row-resize", "ew-resize", "ns-resize", "copy", "alias", "context-menu", "wait", "help", "button", "textfield", "menulist", "menulist-button", "checkbox", "radio", "searchfield", "fixed", "inline-size", "size",
+    "crosshair", "col-resize", "row-resize", "ew-resize", "ns-resize", "copy", "alias", "context-menu", "wait", "help", "button", "textfield", "menulist", "menulist-button", "checkbox", "radio", "searchfield", "inline-size", "size",
     "textarea", "push-button", "square-button", "listbox", "meter", "progress-bar", "slider-horizontal", "light", "dark",
     "light dark", "only light", "antialiased", "subpixel-antialiased", "currentcolor", "transparent", "context-fill", "context-stroke", "min-content", "max-content",
     "fit-content", "-webkit-fill-available", "content", "span 2", "span name", "name", "1", "0", "-1", "2", "thin", "medium",
@@ -369,7 +370,7 @@ pub fn keyword_properties() -> Vec<&'static str> {
         P::AlignItems, P::AlignSelf, P::AlignContent, P::JustifyItems, P::JustifySelf, P::ListStyleType, P::Cursor, P::Appearance,
         P::ColorScheme, P::FontSynthesisWeight, P::FontSynthesisStyle, P::WebkitFontSmoothing, P::VerticalAlign, P::GridAutoFlow,
         P::TextOverflow, P::WordBreak, P::OverflowWrap, P::PointerEvents, P::UserSelect, P::TouchAction, P::Isolation, P::WebkitBoxOrient,
-        P::OutlineStyle, P::BackgroundClip, P::MaskMode, P::BorderCollapse, P::CaptionSide, P::FieldSizing, P::ContainerType,
+        P::OutlineStyle, P::BackgroundClip, P::MaskMode, P::BorderCollapse, P::CaptionSide, P::FieldSizing,
         P::FontVariantNumeric,
     ]
     .iter()

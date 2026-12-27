@@ -116,8 +116,7 @@ test('inspectDesktopCustomRequirements runs local custom/registry modules as dyn
   assert.equal(withDynamicIntl.needsSourceBuild, false);
   assert.equal(withDynamicIntl.dynamicIntl, true);
 
-  // Calling a member of a built-in module not covered by GPUI's built-in subset (e.g. Linking.openSettings)
-  // promotes that module to a dynamic plugin when available locally.
+  // The app's own copy of a built-in module is in the plugin, and wins over the host's.
   const extendedLinking = inspectDesktopCustomRequirements({
     target: 'mac',
     manifest: {
@@ -130,6 +129,15 @@ test('inspectDesktopCustomRequirements runs local custom/registry modules as dyn
   });
   assert.equal(extendedLinking.needsSourceBuild, false);
   assert.deepEqual(extendedLinking.pluginModules, ['Linking']);
+  // Without a copy, a call of a member that the host lacks is an error; one it has is not.
+  const linking = (member: string) =>
+    inspectDesktopCustomRequirements({
+      target: 'mac',
+      manifest: { requires: { nativeModules: ['Linking'], native: { [`Linking.${member}`]: 'sig1' } } },
+      availablePluginModules: [],
+    }).missingPluginModules;
+  assert.deepEqual(linking('notInThisHost'), ['Linking']);
+  assert.deepEqual(linking('openURL'), []);
 
   // Unsupported plugin modules (e.g. macOS SwiftPM packages) surface their exact reason without a misleading "Add a macOS implementation" hint.
   const spmMod = inspectDesktopCustomRequirements({

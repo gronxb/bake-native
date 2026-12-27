@@ -490,8 +490,13 @@ impl GpuiVirtualListState {
     }
 
     pub fn is_at_bottom(&self, viewport_len: f32) -> bool {
+        self.is_bottom(self.scroll_offset, viewport_len)
+    }
+
+    /// Whether `offset` is the end of the content, or near enough to it.
+    pub(crate) fn is_bottom(&self, offset: f32, viewport_len: f32) -> bool {
         let ms = self.max_scroll(viewport_len);
-        ms <= 0.5 || (ms - self.scroll_offset) <= STICKY_BOTTOM_THRESHOLD
+        ms <= 0.5 || (ms - offset) <= STICKY_BOTTOM_THRESHOLD
     }
 
     #[inline]

@@ -41,6 +41,21 @@ class OpacityOverflowTest {
     }
 
     @Test
+    fun aSoftwareCaptureStillOmitsZeroOpacityAndSuppressedContent() {
+        val box = Swatch(0f)
+        val pixels = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(pixels)
+        pixels.eraseColor(Color.WHITE)
+        box.draw(canvas)
+        assertEquals("hidden by opacity", Color.WHITE, pixels.getPixel(20, 20))
+        box.alpha = 1f
+        BackdropCaptureSuppression.withHidden(setOf(box)) { box.draw(canvas) }
+        assertEquals("hidden only during capture", Color.WHITE, pixels.getPixel(20, 20))
+        box.draw(canvas)
+        assertEquals("visible after capture", Color.RED, pixels.getPixel(20, 20))
+    }
+
+    @Test
     fun displayListRedrawKeepsStaticHalfOpacity() {
         Swatch(0.5f).assertRedraw(127)
     }
