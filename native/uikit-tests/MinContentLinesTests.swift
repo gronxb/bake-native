@@ -30,10 +30,12 @@ final class MinContentLinesTests: XCTestCase {
       label.rawText, meta: try XCTUnwrap(label.lastMeta), fallbackFont: font, baseAttrs: [.font: font]
     )
     let typesetter = CTTypesetterCreateWithAttributedString(built.attr)
+    // The frame ends on whole device pixels. The insets hold what the text's own width has more or less.
+    let width = label.bounds.width - label.contentInsets.left - label.contentInsets.right
     var (lines, start): ([String], Int) = ([], 0)
     while start < text.length {
       let count = BakeTextLayoutLogic.lineLength(
-        typesetter, of: text, from: start, width: Double(label.bounds.width) + 0.05
+        typesetter, of: text, from: start, width: Double(width) + 0.05
       )
       lines.append(text.substring(with: NSRange(location: start, length: count)).replacingOccurrences(of: "\u{200B}", with: ""))
       start += count
