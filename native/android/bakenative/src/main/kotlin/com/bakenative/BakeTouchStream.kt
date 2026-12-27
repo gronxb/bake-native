@@ -49,6 +49,10 @@ internal class BakeTouchStream(
     private var coaster: BakeCoaster? = null
     private var pointerNode = 0L
 
+    /** A finger is down in this root, on its page or in one of its dialogs. */
+    var touching = false
+        private set
+
     private var wakeSet = false
     private val wake = Runnable {
         wakeSet = false
@@ -132,10 +136,11 @@ internal class BakeTouchStream(
         }
     }
 
-    /** After the views saw [ev]. */
-    fun after(container: ViewGroup, ev: MotionEvent) {
-        val coaster = coaster ?: return
+    /** After the views saw [ev]. Without a taker Android sends nothing after the first event. */
+    fun after(container: ViewGroup, ev: MotionEvent, taken: Boolean) {
         val ends = ev.actionMasked == MotionEvent.ACTION_UP || ev.actionMasked == MotionEvent.ACTION_CANCEL
+        if (ends) touching = false else if (ev.actionMasked == MotionEvent.ACTION_DOWN) touching = taken
+        val coaster = coaster ?: return
         if (pointerNode != 0L) {
             if (ev.actionMasked == MotionEvent.ACTION_MOVE && coaster.dragsTouch) {
                 val cancel = MotionEvent.obtain(ev)
@@ -160,6 +165,7 @@ internal class BakeTouchStream(
         handler.removeCallbacks(wake)
         wakeSet = false
         flags = 0
+        touching = false
         release()
         container = null
     }

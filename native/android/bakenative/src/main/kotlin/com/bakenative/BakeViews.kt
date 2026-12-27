@@ -584,7 +584,8 @@ open class BakeView(context: Context) : ViewGroup(context), BakeFramedView {
 
     override fun dispatchDraw(canvas: Canvas) {
         if (BackdropCaptureSuppression.isHidden(this)) return
-        val clip = box.overflowClip && width > 0 && height > 0
+        val clip = box.overflowClip
+        if (clip && (width <= 0 || height <= 0)) return
         val save = if (clip) canvas.save() else 0
         if (clip) box.clipChildren(canvas, scrollX.toFloat(), scrollY.toFloat(), width.toFloat(), height.toFloat())
         val children = BackdropCaptureSuppression.childrenForCapture(this)

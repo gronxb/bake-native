@@ -1032,8 +1032,8 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
               --safe-bottom: env(safe-area-inset-bottom);
             }
             body { background: #0f172a; color: #e2e8f0; }
-            .chat { font-size: 15px; line-height: 20px; width: 90px; }
-            .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; -webkit-line-clamp: 2; }
+            .chat { font-size: 15px; line-height: 20px; width: 90px; overflow-wrap: anywhere; }
+            .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; overflow-wrap: anywhere; -webkit-line-clamp: 2; }
             bake-modal.styled { background-color: rgba(10, 20, 30, 0.5); }
             .strip { display: flex; flex-direction:row; gap: 8px; overflow-x: auto; height: 72px; width: 358px; }
             .strip-label { position: sticky; left: 0; flex: 0 0 72px; height: 64px; }

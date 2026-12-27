@@ -92,6 +92,61 @@ fn character_advances_reach_the_document_until_its_hooks_are_replaced() {
 }
 
 thread_local! {
+    static WORD: std::cell::RefCell<Vec<String>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+unsafe extern "C" fn fake_word_advances(
+    ctx: *mut c_void,
+    fam: *const c_char,
+    fam_len: usize,
+    text: *const c_char,
+    text_len: usize,
+    font_size: f32,
+    weight: u16,
+    italic: u8,
+    font_variant_numeric: u8,
+    out: *mut f32,
+    units: usize,
+) -> bool {
+    MEASURE_CTX.set(ctx as usize);
+    let string = |at: *const c_char, len| String::from_utf8_lossy(std::slice::from_raw_parts(at.cast::<u8>(), len)).into_owned();
+    let (families, text) = (string(fam, fam_len), string(text, text_len));
+    let known = !text.starts_with('?');
+    WORD.with_borrow_mut(|asked| asked.push(format!("{families}|{text}|{font_size}|{weight}|{italic}|{font_variant_numeric}")));
+    for (i, advance) in std::slice::from_raw_parts_mut(out, units).iter_mut().enumerate() {
+        *advance = i as f32 + 1.;
+    }
+    known
+}
+
+#[test]
+fn word_advances_reach_the_document_until_its_hooks_are_replaced() {
+    use crate::native_host::*;
+    let mut mock = bake_host::MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    let mut sentinel = 0u8;
+    let ctx = std::ptr::from_mut(&mut sentinel).cast();
+    mock.with_c_vtable(|table| unsafe {
+        let doc = bake_native_doc_new(table, root);
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+        assert!((&(*doc)).word_advances.is_none());
+        bake_native_doc_set_word_advances_hook(doc, state, Some(fake_word_advances));
+        let hook = (&(*doc)).word_advances.unwrap();
+        let families = ["Probe".to_owned(), "Other".to_owned()];
+        // One number for each UTF-16 unit, and the emoji has two.
+        assert_eq!(hook(state.cast(), &families, "aé😀", 10., 700, true, 8), Some(vec![1., 2., 3., 4.]));
+        assert_eq!(MEASURE_CTX.get(), ctx as usize);
+        assert_eq!(hook(state.cast(), &[], "?", 11., 400, false, 0), None);
+        assert_eq!(WORD.take(), ["Probe,Other|aé😀|10|700|1|8", "|?|11|400|0|0"]);
+        bake_native_doc_set_hooks(doc, ctx, None, None, None);
+        assert!((&(*doc)).word_advances.is_none());
+        bake_native_doc_free(doc);
+        bake_native_style_free(state);
+    });
+}
+
+thread_local! {
     static SWITCH_ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
