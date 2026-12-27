@@ -144,6 +144,8 @@ fn the_hit_test_finds_the_button_where_the_tree_of_the_frame_says() {
 }
 
 /// GPUI ends the title bar and the window at whole device pixels: 34 px are 42.5 of them at 125 %.
+/// The sizes are calculated by hand from the rounding in GPUI 0.2.2 (`TaffyLayoutEngine`, `round_layout`). They are
+/// not read from GPUI: its test window has the fixed scale 2, a real one the scale of the screen.
 #[test]
 fn the_page_gets_the_size_of_its_element_and_the_scale_of_the_window() {
     for (window, scale, titlebar, element) in [
