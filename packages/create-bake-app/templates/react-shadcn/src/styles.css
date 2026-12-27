@@ -90,10 +90,6 @@
   * {
     @apply border-border outline-ring/50;
   }
-  /* `hidden` wins over a class such as `flex`. The preflight says the same, but native does not load it. */
-  [hidden]:where(:not([hidden="until-found"])) {
-    display: none !important;
-  }
   /* Text fields. The preflight, which only the web loads, sets the same for `input` and `textarea`. */
   .bake-textinput {
     color: inherit;

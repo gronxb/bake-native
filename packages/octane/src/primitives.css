@@ -24,10 +24,6 @@
     flex-direction: column;
     box-sizing: border-box;
   }
-  /* The `[hidden]` of the browser loses to the `display` of the rules above. This one loses to a class of the app. */
-  :where([data-bn-image], .bake-pressable, [data-bn-view]):where([hidden]) {
-    display: none;
-  }
 
   :where(bake-container) {
     flex-shrink: 1;

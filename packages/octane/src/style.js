@@ -17,7 +17,7 @@ import {
   webSourceOrder,
 } from '@bake-native/core/host';
 
-export const checked =
+const checked =
   typeof __BAKE_DEV__ === 'undefined' ||
   __BAKE_DEV__ ||
   globalThis.__bakeBaking === true ||

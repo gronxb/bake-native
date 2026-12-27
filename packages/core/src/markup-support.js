@@ -36,16 +36,7 @@ export function unsentEventIssue(h, target) {
 const OWN_COLORS = 'each platform draws the switch in its own colors';
 // The renderers and core have the two props. They stay refused until every host has them.
 const NO_PULL_YET = 'not every platform has pull to refresh yet';
-const HIDDEN_IN_VIEW = { why: 'it does not pass the attribute on', instead: 'put it in a <View hidden>' };
-const HIDDEN_BY_VISIBLE = { why: 'it shows and hides with `visible`', instead: 'set visible to false' };
 const UNUSED_PROPS = {
-  Modal: { hidden: HIDDEN_BY_VISIBLE },
-  Overlay: { hidden: HIDDEN_BY_VISIBLE },
-  CustomView: { hidden: HIDDEN_IN_VIEW },
-  Chart: { hidden: HIDDEN_IN_VIEW },
-  WebView: { hidden: HIDDEN_IN_VIEW },
-  KeyboardAwareScrollView: { hidden: HIDDEN_IN_VIEW },
-  KeyboardToolbar: { hidden: HIDDEN_IN_VIEW },
   Switch: { trackColor: OWN_COLORS, thumbColor: OWN_COLORS, ios_backgroundColor: OWN_COLORS },
   ActivityIndicator: { hidesWhenStopped: 'a stopped indicator renders nothing' },
   ScrollView: { refreshing: NO_PULL_YET, onRefresh: NO_PULL_YET },
@@ -55,10 +46,12 @@ const UNUSED_PROPS = {
 /** The refusal of a prop that has no effect on `component`, or undefined. */
 export function unusedPropIssue(component, prop) {
   const props = Object.hasOwn(UNUSED_PROPS, component) ? UNUSED_PROPS[component] : undefined;
-  if (!props || !Object.hasOwn(props, prop)) return undefined;
-  const entry = props[prop];
-  const { why, instead } = typeof entry === 'string' ? { why: entry, instead: `remove ${prop}` } : entry;
-  return issue('prop-unused', prop, `the prop \`${prop}\` on <${component}>`, { everyTarget: true, why, instead });
+  if (props && Object.hasOwn(props, prop))
+    return issue('prop-unused', prop, `the prop \`${prop}\` on <${component}>`, {
+      everyTarget: true,
+      why: props[prop],
+      instead: `remove ${prop}`,
+    });
 }
 
 const SVG_TEXT = SUPPORT.elements.unsupported.text;

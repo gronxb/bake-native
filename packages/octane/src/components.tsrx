@@ -8,7 +8,6 @@ import {
   IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
   defineInnerButton,
   hasNoRole,
-  hiddenAttribute,
   spinWebElement,
   startLongPress,
   beginsPress,
@@ -25,7 +24,6 @@ import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import {
   ariaHidden,
   extraHostAttrs,
-  hideableAttrs,
   hostAttributes,
   NATIVE_BOX_EXPLICIT_ATTRS,
   NATIVE_CHART_EXPLICIT_ATTRS,
@@ -257,7 +255,7 @@ export function ScrollView(props) @{
       data-testid={props.testID}
       aria-hidden={ariaHidden(props)}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...hideableAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      {...extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       onScroll={props.onScroll}
     >
       @if (hasContentStyle) {
@@ -274,7 +272,7 @@ export function ScrollView(props) @{
       data-testid={props.testID}
       aria-hidden={ariaHidden(props)}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      data-bake-attrs={hideableAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       data-bake-refreshing={refresh['data-bake-refreshing']}
       onRefresh={refresh.onRefresh}
       onScroll={props.onScroll}
@@ -324,7 +322,7 @@ export function TextInput(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -349,7 +347,7 @@ export function TextInput(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -374,7 +372,7 @@ export function TextInput(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={props.value}
       defaultValue={props.defaultValue}
@@ -421,7 +419,7 @@ export function Switch(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role) ?? 'switch'}
-      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       checked={value}
       disabled={disabled ? true : undefined}
       onChange={onChange}
@@ -433,7 +431,7 @@ export function Switch(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={value}
       checked={value}
@@ -458,11 +456,11 @@ export function ActivityIndicator(props) @{
       <span
         ref={ring}
         class={cls}
-        style={withDefaults(webSpinnerStyle(dim, hiddenAttribute(props.hidden)), style)}
+        style={withDefaults(webSpinnerStyle(dim), style)}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props['aria-label'] ?? props.accessibilityLabel}
-        {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+        {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     } @else {
@@ -472,7 +470,7 @@ export function ActivityIndicator(props) @{
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props['aria-label'] ?? props.accessibilityLabel}
-        data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+        data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     }

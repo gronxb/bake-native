@@ -1,7 +1,6 @@
 import {
   ariaHidden,
   extraHostAttrs,
-  hideableAttrs,
   hostAttributes,
   NATIVE_BOX_EXPLICIT_ATTRS,
   NATIVE_IMAGE_EXPLICIT_ATTRS,
@@ -223,7 +222,7 @@ function BakeNativeImageNative(props) @{
     data-testid={props.testID}
     aria-label={props['aria-label'] ?? props.accessibilityLabel}
     aria-description={props['aria-description'] ?? props.accessibilityHint}
-    data-bake-attrs={hideableAttrs(props, NATIVE_IMAGE_EXPLICIT_ATTRS)}
+    data-bake-attrs={extraHostAttrs(props, NATIVE_IMAGE_EXPLICIT_ATTRS)}
     role={boxRole(props)}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}

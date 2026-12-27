@@ -129,7 +129,7 @@ export interface ActivityIndicatorProps extends Omit<ViewProps, 'children' | 're
   color?: string;
 }
 
-export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'hidden'> {
+export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden'> {
   level?: number;
   passThrough?: boolean;
   trapFocus?: boolean;
@@ -142,7 +142,7 @@ export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'hid
   onKeyDown?: (event: KeyboardEventLike) => void;
 }
 
-export interface ChartProps extends Omit<ViewProps, 'hidden'> {
+export interface ChartProps extends ViewProps {
   points?: Float32Array | readonly number[];
   lineColor?: string;
 }
@@ -153,7 +153,7 @@ export interface CustomViewEvent<Detail = unknown> {
   readonly nativeEvent: unknown;
 }
 
-export interface CustomViewProps extends Omit<ViewProps, 'hidden'> {
+export interface CustomViewProps extends ViewProps {
   customTypeId?: number | string;
   customPayload?: unknown;
   onCustomEvent?: (event: CustomViewEvent) => void;

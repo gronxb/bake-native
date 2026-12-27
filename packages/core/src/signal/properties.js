@@ -146,9 +146,6 @@ function isDataOrAriaAttr(k) {
   return (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
 }
 
-/** What `data-bake-attrs` carries: the attributes that a template has no binding for. */
-const isBagAttr = (k) => k === 'hidden' || isDataOrAriaAttr(k);
-
 function writeSingleAttr(bn, h, rec, prevAttrs, attrName, rawVal) {
   const s =
     attrName === 'open' && rec.isSheet && rawVal === true
@@ -193,7 +190,7 @@ function removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot) {
           dataOrAria;
       keep = eligible && v !== undefined && v !== null && (dataOrAria || v !== false);
     }
-    if (!keep && hasBag && isBagAttr(k) && Object.hasOwn(bag, k)) {
+    if (!keep && hasBag && dataOrAria && Object.hasOwn(bag, k)) {
       const bv = bag[k];
       keep = bv !== undefined && bv !== null;
     }
@@ -670,7 +667,7 @@ export function createPropertyWriter(bn, subtrees, onModalOpen = null, activeHan
           if (typeof v === 'object') {
             for (const bk in v) {
               const bv = v[bk];
-              if (bv === undefined || bv === null || Object.hasOwn(props, bk) || !isBagAttr(bk)) continue;
+              if (bv === undefined || bv === null || Object.hasOwn(props, bk) || !isDataOrAriaAttr(bk)) continue;
               seenExisting += writeSingleAttr(bn, h, rec, prevAttrs, bk, bv);
             }
           }

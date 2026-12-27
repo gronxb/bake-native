@@ -203,11 +203,6 @@
     }
   }
 
-  /* A browser hides `[hidden]` with no more weight than its own sheet, and the `display` above wins over that. */
-  :where(input[data-bake-switch]):where([hidden]) {
-    display: none;
-  }
-
   swiftui-host {
     display: block;
   }

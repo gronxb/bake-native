@@ -1,5 +1,5 @@
-import { boxRole, hiddenAttribute, hiddenValueError } from '@bake-native/core/host';
-import { checked, mapAriaFlag, mapAriaHidden, wrapPressHandler } from './style.js';
+import { boxRole } from '@bake-native/core/host';
+import { mapAriaFlag, mapAriaHidden, wrapPressHandler } from './style.js';
 
 const hostEvents = new Set([
   'onPointerDown',
@@ -125,17 +125,10 @@ const hides = (props) => props.accessibilityElementsHidden || props.importantFor
 /** The `aria-hidden` of a template that writes this attribute itself. */
 export const ariaHidden = (props) => (hides(props) ? 'true' : mapAriaHidden(props['aria-hidden']));
 
-/** The `hidden` attribute, checked where the renderer checks styles: in development and while a build bakes. */
-function hiddenOf(props) {
-  const refused = checked ? hiddenValueError(props.hidden) : undefined;
-  if (refused) throw new Error(refused);
-  return hiddenAttribute(props.hidden);
-}
-
 // Only standard host props cross the template spread. Component props such as
 // style, ref, onLayout and onPress have their own conversions.
 // When `explicit` is supplied (native templates), `data-*`/`aria-*` props not forwarded
-// directly by the template, and `hidden`, are folded into `host['data-bake-attrs']` in this single pass
+// directly by the template are folded into `host['data-bake-attrs']` in this single pass
 // (zero extra loop and zero allocation when no extra attributes are present).
 export function hostAttributes(props, explicit) {
   const host = {};
@@ -164,10 +157,6 @@ export function hostAttributes(props, explicit) {
       host[key] = props[key];
     }
   }
-  if (hiddenOf(props)) {
-    if (explicit === undefined) host.hidden = true;
-    else (extra ??= {}).hidden = true;
-  }
   if (extra !== undefined) host['data-bake-attrs'] = extra;
   if (hides(props)) host['aria-hidden'] = 'true';
   if ((props.nativeID ?? props.id) != null) host.id = props.nativeID ?? props.id;
@@ -192,10 +181,6 @@ export function extraHostAttrs(source, explicit) {
   }
   return hides(source) ? put(extra, explicit, 'aria-hidden', 'true') : extra;
 }
-
-/** `extraHostAttrs` of a component that takes `hidden`. The sheet of the target hides the element. */
-export const hideableAttrs = (source, explicit) =>
-  put(extraHostAttrs(source, explicit), undefined, 'hidden', hiddenOf(source));
 
 export function textAttributes(props, explicit) {
   const host = hostAttributes(props, explicit);
