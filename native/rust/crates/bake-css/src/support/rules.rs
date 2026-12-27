@@ -50,7 +50,7 @@ rules! {
         "opacity, box-shadow, a prepared image or backdrop-filter: blur(), or wrap the rule in @supports not (-bake-native: true)";
     "css-pseudo-never" => "pseudo-classes that never match on native (:visited, :lang(), :empty, :invalid, :has() on html / body / :root, ...)",
         "the engine treats them as never matching", "a class you set from state";
-    "css-at-rule" => "at-rules other than @media, @container, @layer, @property, @keyframes and @supports", "the engine skips them",
+    "css-at-rule" => "at-rules other than @media, @layer, @property, @keyframes and @supports", "the engine skips them",
         "wrap web-only rules in @supports not (-bake-native: true)";
     "css-font-face-remote" => "@font-face src: url() of a remote font (http:, https:, //)", "native hosts load fonts only from the app bundle, before the first frame",
         "the font file in the app (url(./fonts/brand.woff2)): bake build bundles it";
@@ -124,9 +124,15 @@ rules! {
         "a generated box has no interaction state of its own (the core matches these on elements)", "the pseudo-class on the element: .a:hover::before";
     "css-forgiving-selector" => ":is() / :where() with an entry the engine cannot parse",
         "the unparsable entry would be dropped silently", "remove or fix the entry";
-    "css-container-feature" => "@container queries other than size features (width / inline-size / height / block-size / aspect-ratio / orientation)",
-        "style() / scroll-state() and unknown container features evaluate to false silently",
-        "width / inline-size / height / block-size / aspect-ratio / orientation";
+    "css-container" => "@container, container, container-type and container-name",
+        "a native style does not follow the size of a box around the element",
+        "@media for the size of the window, or onLayout for the size of a box";
+    "css-page-effect" => "opacity below 1, transforms, backdrop-filter, clip-path, transitions and animations on html, body, :root and #root",
+        "the page is not a view, so nothing can fade, move, clip or animate it",
+        "the declaration on a View in #root that holds the page, or @supports not (-bake-native: true)";
+    "css-page-overflow" => "overflow other than visible on #root",
+        "the page scrolls as a whole, and #root neither clips nor scrolls",
+        "a View in #root with this overflow, or overflow: hidden on html or body for a page that does not scroll";
     "css-appearance" => "appearance values other than none / auto / button", "they would be approximated by auto", "appearance: none or auto";
     "css-cursor" => "cursor values other than auto / default / pointer / text / not-allowed / grab / grabbing / crosshair / col-resize / row-resize / ew-resize / ns-resize / none / copy / alias / context-menu",
         "native desktop hosts map only that cursor set (touch screens have no hover pointer)",

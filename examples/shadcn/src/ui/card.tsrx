@@ -5,7 +5,7 @@ import { cn } from '@octanejs/shadcn/cn';
 // (ring is a box-shadow, which Android does not draw yet: css-effects-host); Card takes `footer`
 // (pb-0, which upstream applies with has-data-[slot=card-footer]:) and CardHeader takes
 // `action` instead of detecting a CardAction child with :has() (native never matches :has), and
-// drops `@container/card-header` (container queries are web-only).
+// drops the class that makes the header a query container (container queries are web-only).
 export function Card(props) @{
   <View
     data-slot="card"

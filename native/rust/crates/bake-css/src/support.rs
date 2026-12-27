@@ -133,6 +133,7 @@ pub(crate) fn property_rule(name: &str) -> Option<&'static str> {
         "list-style" => "css-list-style",
         n if n.starts_with("list-style-") => "css-list-style",
         "vertical-align" => "css-vertical-align",
+        "container" | "container-type" | "container-name" => "css-container",
         _ => return None,
     };
     Some(id)
@@ -369,7 +370,7 @@ pub fn keyword_properties() -> Vec<&'static str> {
         P::AlignItems, P::AlignSelf, P::AlignContent, P::JustifyItems, P::JustifySelf, P::ListStyleType, P::Cursor, P::Appearance,
         P::ColorScheme, P::FontSynthesisWeight, P::FontSynthesisStyle, P::WebkitFontSmoothing, P::VerticalAlign, P::GridAutoFlow,
         P::TextOverflow, P::WordBreak, P::OverflowWrap, P::PointerEvents, P::UserSelect, P::TouchAction, P::Isolation, P::WebkitBoxOrient,
-        P::OutlineStyle, P::BackgroundClip, P::MaskMode, P::BorderCollapse, P::CaptionSide, P::FieldSizing, P::ContainerType,
+        P::OutlineStyle, P::BackgroundClip, P::MaskMode, P::BorderCollapse, P::CaptionSide, P::FieldSizing,
         P::FontVariantNumeric,
     ]
     .iter()
