@@ -1,7 +1,8 @@
 //! Walk the ordered slot links, borrowing each box span exactly during
 //! its visit. Keep fractional document geometry for text and transforms.
 use super::{Node, VisitEnv, VisitState, lifted_parent_offset};
-use bake_core::paint_effects::replay::{BorderPaint, clip_box};
+use bake_core::node::GeneratedKind;
+use bake_core::paint_effects::replay::{BorderPaint, PaintBackdrop, clip_box};
 use bake_host::paint::{DRAW_VIEW, IMAGE, TEXT};
 use crate::drawn_text::NotDrawn;
 use crate::native_host::{GpuiRetainedView, GpuiViewId};
@@ -13,7 +14,7 @@ use crate::scene::retained::translated;
 use crate::scene::{BgImagePaint, PaintRecord};
 
 /// Lifted descendants keep their layout frame relative to the skipped parents.
-pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, state: VisitState) {
+pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, mut state: VisitState) {
     let Some(parent) = env.doc.host.retained(&*node) else { return };
     for &id in &parent.children {
         let Some(slot) = env.doc.host.view(id) else { continue };
@@ -23,7 +24,10 @@ pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, sta
         }
         let [lo, hi] = link.node_id;
         let key = u64::from(lo) | (u64::from(hi) << 32);
-        let Some(child) = env.doc.layout.node_context(key.into()) else { continue };
+        let Some(child) = env.doc.painted_node(key) else {
+            debug_assert!(false, "the painted layout id {key:#x} has no node");
+            continue;
+        };
         if (*child).view.addr() != id.0 || env.doc.overlays.is_open(child) {
             continue;
         }
@@ -32,7 +36,11 @@ pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, sta
             let (x, y) = lifted_parent_offset(child, node);
             next.geometry.world = translated(state.geometry.world, x, y);
         }
-        visit_slot(env, child, slot, next);
+        let backdrop = visit_slot(env, child, slot, next);
+        // A box of the page is painted as a sibling of the views that lie in it, so what comes later has it behind.
+        if let (Some(GeneratedKind::Page(_)), Some(backdrop)) = ((*child).generated, backdrop) {
+            state.backdrop = backdrop;
+        }
     }
 }
 
@@ -42,11 +50,14 @@ pub(super) unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: Vis
     }
 }
 
-unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetainedView, st: VisitState) {
+/// Returns what lies behind a child of the view, if the view is painted.
+unsafe fn visit_slot(
+    env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetainedView, st: VisitState,
+) -> Option<PaintBackdrop> {
     let n = &*node;
     if n.removed || n.computed.is_hidden() || node == st.skip_node {
         env.left_out.left_out(node as usize, NotDrawn::Hidden);
-        return;
+        return None;
     }
 
     let doc = env.doc;
@@ -56,27 +67,27 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
     let opacity = placed.world_opacity.clamp(0.0, 1.0);
     if opacity <= 0.0 {
         env.left_out.left_out(node as usize, NotDrawn::Transparent);
-        return;
+        return None;
     }
 
     let vk = match view.paint_link().tag {
         TEXT => VIEW_KIND_TEXT,
         IMAGE => VIEW_KIND_IMAGE,
         DRAW_VIEW => n.effective_view_kind(),
-        _ => return,
+        _ => return None,
     };
 
     let world_box = placed.bounds;
     let effective_clip = placed.clip;
     let layer = &view.layer;
     let Some(paint) = view.paint_list().and_then(|list| list.box_paint()) else {
-        return;
+        return None;
     };
     if layer.overflow_clip && let Some(c) = effective_clip {
         let visible = intersect(world_box, c);
         if visible.w <= 0.0 || visible.h <= 0.0 {
             env.left_out.left_out(node as usize, NotDrawn::Clipped);
-            return;
+            return None;
         }
     }
     let (record_bounds, record_transform, scale_x, scale_y) =
@@ -153,7 +164,7 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
         .or(effective_clip);
     env.out.push(record);
     if view.children.is_empty() {
-        return;
+        return Some(backdrop);
     }
 
     let scrollport = matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST).then_some((raw_f.w, raw_f.h));
@@ -178,4 +189,5 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
     } else {
         visit_children(env, node, child);
     }
+    Some(backdrop)
 }

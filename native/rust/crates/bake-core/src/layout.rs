@@ -130,9 +130,9 @@ impl TaffyLayout {
         (frame, (l.location.x.into(), l.location.y.into()))
     }
 
-    /// Resolve a retained paint link using the layout tree's generational key.
-    /// Synthetic layout wrappers have no document node.
-    pub fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
+    /// The node of a box, by the layout tree's generational key. Synthetic boxes have none, and neither do the
+    /// boxes of the page. A host asks [`DocCore::painted_node`](crate::doc::DocCore::painted_node).
+    pub(crate) fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
         self.tree.get_node_context(id).copied().filter(|ptr| !ptr.is_null())
     }
 
