@@ -14,7 +14,7 @@ struct BakeListSlotNeed {
   /// How often the list asked the core.
   private(set) var questions = 0
 
-  /// The row and its facts for each cell, then the closed runs, and how many of them are short of how many slots.
+  /// The row and its facts for each cell, then the closed runs and the other numbers.
   private var facts: [UInt32] = []
   /// The facts of the last question. The two take turns, so a layout needs no new memory for them.
   private var answered: [UInt32] = []
@@ -50,6 +50,7 @@ struct BakeListSlotNeed {
     let cells = facts.count / 2
     for row in closed where !bound.contains(row) { facts.append(UInt32(row)) }
     let runs = facts.count - 2 * cells
+    facts.append(UInt32(cells))
     facts.append(UInt32(short))
     facts.append(UInt32(slots))
     if facts == answered { return [] }
