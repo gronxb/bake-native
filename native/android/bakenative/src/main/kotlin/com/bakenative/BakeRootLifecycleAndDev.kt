@@ -166,6 +166,7 @@ internal fun BakeNativeRootView.sendHostEventValueImpl(name: String, payload: An
         devState.pendingHostEvents.enqueue(name, payload)
         return
     }
+    if (heldUntilTheBatchEnds { sendHostEventValueImpl(name, payload) }) return
     jniDispatchHostEvent(h, name, payload)
     onAfterNativeMutation()
 }
@@ -174,6 +175,8 @@ internal fun BakeNativeRootView.updateVisibilityImpl(state: String) {
     val visible = state == "visible" && !devState.activityStopped
     devState.visibilityTracker.transition(if (visible) "visible" else "hidden") { next ->
         sendHostEventValue("__bakeVisibility", next)
+        val memory = BakeNativeRootView.memoryTrim
+        if (visible) memory.shown(this) else memory.hidden(this)
     }
 }
 
@@ -436,7 +439,7 @@ private fun BakeNativeRootView.applyDevFrame(frame: BakeDevFrame) {
  * instance, which is emptied in place (the JS runtime first, then the document and its views), and
  * the observers of the window this root stays in.
  */
-private fun BakeNativeRootView.resetForReload(h: Long) {
+internal fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
     if (nativeHandle != h) return // a subscription of the app closed the root
     jniReset(h)
@@ -455,6 +458,7 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     // The new document starts with what this root told the old one.
     syncEnvironmentFromContext()
     jniSetExternalChrome(h, !fitsContent, !fitsContent)
+    jniSetWrapsContent(h, fitsContent)
     jniSetInsets(h, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp)
 }
 
@@ -565,6 +569,7 @@ private fun BakeNativeRootView.endDocumentAndObservers() {
         nativeHandle = 0L
         freed = jniDestroy(h)
     }
+    BakeNativeRootView.closed(this)
     installedModules.releaseAll()
     if (!freed) {
         // Called from inside the document: the page leaves the screen now, the rest follows.

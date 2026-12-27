@@ -144,13 +144,14 @@ private fun BakeText.plainLayout(widthUnits: Int): StaticLayout {
 internal fun BakeText.drawBakeText(canvas: Canvas) {
     val w = width.toFloat()
     val h = height.toFloat()
-    if (w <= 0f || h <= 0f) return
+    // A box without width still shows its text: only `overflow` cuts it off.
+    if (h <= 0f) return
     val activeOv = effectsOverlay?.takeIf { it.isActive }
     val opacityLayer = if (activeOv != null && visualOpacity > 0f && visualOpacity < 1f) {
         canvas.saveLayerAlpha(
-            -activeOv.outsetLeftPx,
+            min(-activeOv.outsetLeftPx, inlineTextLeftPx()),
             -activeOv.outsetTopPx,
-            w + activeOv.outsetRightPx,
+            max(w + activeOv.outsetRightPx, inlineTextRightPx()),
             h + activeOv.outsetBottomPx,
             (visualOpacity * 255f).roundToInt().coerceIn(0, 255),
         )
@@ -253,7 +254,7 @@ private fun BakeText.drawDirectSingleLine(
             c.restoreToCount(scaled)
         }
     }
-    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY)
+    drawTextDecorations(canvas, drawX, measuredDirectW, baselineY, ascentPx)
     if (save >= 0) canvas.restoreToCount(save)
 }
 
@@ -315,7 +316,7 @@ private fun BakeText.drawMultiLineLayout(
                 }
             }
             if (hasDecoration) {
-                drawTextDecorations(canvas, lineX, advance, baselineY)
+                drawTextDecorations(canvas, lineX, advance, baselineY, ascentPx)
             }
         }
     } else {
@@ -355,6 +356,7 @@ private fun BakeText.drawMultiLineLayout(
                     lineX = lineX,
                     lineWidth = lineW,
                     baselineY = targetBaseline,
+                    ascentPx = ascentPx,
                     decorationMask = 1,
                     applyOriginOffset = false,
                 )
@@ -425,6 +427,7 @@ private fun BakeText.drawTextDecorations(
     lineX: Float,
     lineWidth: Float,
     baselineY: Float,
+    ascentPx: Float,
     decorationMask: Int = lastTextDecoration,
     applyOriginOffset: Boolean = true,
 ) {
@@ -436,23 +439,15 @@ private fun BakeText.drawTextDecorations(
         lineX
     }
     decorationPaint.color = lastArgb
+    val lines = BakeDecorationLines.rule.lines(baselineY, paint.textSize, ascentPx, underlineOffsetDp, density)
+    val thickness = BakeDecorationLines.thickness(lines)
     if ((active and 1) != 0) {
-        val ul = computeUnderlineRectPx(
-            baselinePx = baselineY,
-            fontSizePx = paint.textSize,
-            explicitOffsetCssPx = underlineOffsetDp.takeIf { it.isFinite() },
-            density = density,
-        )
-        canvas.drawRect(x, ul.topPx, x + lineWidth, ul.topPx + ul.heightPx, decorationPaint)
+        val top = BakeDecorationLines.underlineTop(lines)
+        canvas.drawRect(x, top, x + lineWidth, top + thickness, decorationPaint)
     }
     if ((active and 2) != 0) {
-        val metrics = BakeTextLayoutMath.computeDecorationMetrics(
-            baselineY = baselineY,
-            textSizePx = paint.textSize,
-            strikePosPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikePosition(paint) else 0f,
-            strikeThickPx = if (Build.VERSION.SDK_INT >= 29) Text29.strikeThickness(paint) else 0f,
-        )
-        canvas.drawRect(x, metrics.strikeTop, x + lineWidth, metrics.strikeTop + metrics.strikeThickness, decorationPaint)
+        val top = BakeDecorationLines.lineThroughTop(lines)
+        canvas.drawRect(x, top, x + lineWidth, top + thickness, decorationPaint)
     }
 }
 

@@ -3,7 +3,7 @@
 use super::{AndroidDirectInstance, instance::create_instance};
 use crate::batch::{PackedCommitBatch, decode_packed_batch};
 use bake_core::{style::Transform2D, style_keys::HANDLER_PRESS, tags::Tag};
-use bake_host::{HostCall, NativeHostConfig};
+use bake_host::{FocusChange, HostCall, NativeHostConfig};
 use jni::{
     JNIEnv, JavaVM,
     objects::{JByteArray, JFloatArray, JIntArray, JLongArray, JObject, JObjectArray, JString},
@@ -318,12 +318,12 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         doc.focus_node(input, true);
         assert!(matches!(
             &last(&mut env)[..],
-            [HostCall::SetFocus { focused: true, .. }]
+            [HostCall::SetFocus { focused: FocusChange::Focus, .. }]
         ));
         doc.focus_node(null_mut(), false);
         assert!(matches!(
             &last(&mut env)[..],
-            [HostCall::SetFocus { focused: false, .. }]
+            [HostCall::SetFocus { focused: FocusChange::Blur, .. }]
         ));
         doc.list_scroll_to(list, 44., false);
         assert!(matches!(
@@ -417,11 +417,30 @@ fn check_holds(env: &mut JNIEnv, host: &JObject) {
     use super::{
         Java_com_bakenative_BakeNativeRootView_nativeDestroy as destroy,
         Java_com_bakenative_BakeNativeRootView_nativeReset as reset,
+        Java_com_bakenative_BakeNativeRootView_nativeTrimMemory as trim,
     };
     let freed = |env: &mut JNIEnv| env.get_field(host, "freed", "I").unwrap().i().unwrap();
     let end = |env: &mut JNIEnv, handle| unsafe {
         destroy(env.unsafe_clone(), JObject::null().into(), handle) != 0
     };
+
+    // A trim frees nodes that a function further out can still use, so it waits. The other root does not.
+    let (used, other) = (create_instance(env, host), create_instance(env, host));
+    unsafe {
+        let trimmed = |handle| trim(env.unsafe_clone(), JObject::null().into(), handle, 0) != 0;
+        let (outer, instance) = hold_mut(used);
+        let node = instance.doc.create_node(Tag::View);
+        bake_core::doc::Doc::release_node_async(node);
+        let nodes = instance.doc.live_nodes;
+        assert!(!trimmed(used));
+        assert_eq!(instance.doc.live_nodes, nodes);
+        assert!(trimmed(other));
+        drop(outer);
+        assert!(trimmed(used));
+        assert_eq!(hold_mut(used).1.doc.live_nodes, nodes - 1);
+        assert!(trimmed(0), "a closed root has nothing to wait for");
+    }
+    assert!(end(env, used) && end(env, other));
 
     let alone = create_instance(env, host);
     assert!(end(env, alone), "nothing uses it");

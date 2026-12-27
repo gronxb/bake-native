@@ -90,6 +90,20 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             post = { Handler(Looper.getMainLooper()).post(it) },
             tell = { synchronized(roots) { roots.keys.toList() }.forEach { it.layOutWithNewFonts() } },
         )
+        internal val memoryTrim = BakeMemoryTrim<BakeNativeRootView>(
+            soon = { Handler(Looper.getMainLooper()).post(it) },
+            nextFrame = { step -> Choreographer.getInstance().postFrameCallback { step.run() } },
+            trim = { it.trimNow() },
+        )
+        private val memoryWarnings = BakeMemoryWarnings(
+            roots = { roots.isNotEmpty() },
+            warn = { hidden -> synchronized(roots) { roots.keys.toList() }.forEach { memoryTrim.want(it, hidden) } },
+        )
+
+        internal fun closed(root: BakeNativeRootView) {
+            roots.remove(root)
+            memoryWarnings.stopIfUnused()
+        }
 
         internal fun ensureLibsLoaded() {
             if (libsLoaded) return
@@ -323,6 +337,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         if (!skipNativeInitForTest) ensureLibsLoaded()
         bindViewHost()
         roots[this] = Unit
+        memoryWarnings.start(context)
         syncLayoutDirection()
         activePress.stream = touchStream
         if (!skipNativeInitForTest) {
@@ -330,6 +345,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             if (nativeHandle != 0L) {
                 syncEnvironmentFromContext()
                 nativeSetExternalChrome(nativeHandle, !fitsContent, !fitsContent)
+                nativeSetWrapsContent(nativeHandle, fitsContent)
             }
         }
     }
@@ -394,12 +410,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Send a host event from native Android code to JS listeners (`host.on(name, cb)`). */
     fun sendEvent(name: String, payload: Any? = null) { sendHostEventValue(name, payload) }
 
-    /** Settle a pending JS promise created by an async native module call. */
+    /**
+     * Settle a pending JS promise created by an async native module call. Called while an update of the page is applied, as
+     * from the prop setter of a native view, it settles right after that update.
+     */
     fun settlePromise(promiseId: Long, ok: Boolean, value: Any?) {
         if (Looper.myLooper() != Looper.getMainLooper()) {
             mainHandler.post { settlePromise(promiseId, ok, value) }
             return
         }
+        if (heldUntilTheBatchEnds { settlePromise(promiseId, ok, value) }) return
         val h = nativeHandle
         if (h != 0L) {
             withDeferredListSync { nativeSettlePromise(h, promiseId, ok, value) }
@@ -407,12 +427,16 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         }
     }
 
-    /** Evaluate an inline JS snippet in this root's Hermes runtime (queued if Hermes has not started yet). */
+    /**
+     * Evaluate an inline JS snippet in this root's Hermes runtime (queued if Hermes has not started yet). It gives nothing
+     * back. Called while an update of the page is applied, it runs right after that update, so not before this returns.
+     */
     fun evalScript(code: String, url: String = "eval.js") {
         pendingFirstLoad?.let {
             it.calls.add { evalScript(code, url) }
             return
         }
+        if (heldUntilTheBatchEnds { evalScript(code, url) }) return
         nativeHandle.takeIf { it != 0L }?.let { withDeferredListSync { nativeEvalScript(it, code, url) } }
     }
 
@@ -462,7 +486,15 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         loadBundleBytesImpl(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
     }
 
-    fun onTrimMemory() { nativeHandle.takeIf { it != 0L }?.let { nativeTrimMemory(it) } }
+    /** Frees the memory of removed views soon. The root does it by itself when the system warns the app. */
+    fun onTrimMemory() { memoryTrim.want(this, onlyWhileHidden = false) }
+
+    private fun trimNow(): Boolean {
+        val h = nativeHandle
+        val visible = devState.visibilityTracker.currentState == "visible" && isAttachedToWindow
+        return h == 0L || nativeTrimMemory(h, trimScreen(visible, touchStream.touching, BakeCoasting.any))
+    }
+
     fun destroy() { destroyImpl() }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
@@ -564,7 +596,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeFireTimer(handle: Long, timerId: Int)
     @PublishedApi internal external fun nativeFireRaf(handle: Long, rafId: Int, nowMs: Double)
     @PublishedApi internal external fun nativeResolveFetch(handle: Long, reqId: Int, status: Int, headers: Any?, body: ByteArray, err: String?)
-    private external fun nativeTrimMemory(handle: Long)
+    private external fun nativeTrimMemory(handle: Long, screen: Int): Boolean
     @PublishedApi internal external fun nativeClose(handle: Long)
     @PublishedApi internal external fun nativeDestroy(handle: Long): Boolean
     @PublishedApi internal external fun nativeTickMotion(handle: Long, nowMs: Double): Int
@@ -600,6 +632,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     private external fun nativeViewById(handle: Long, id: String): View?
     private external fun nativeViewByIdWithin(handle: Long, scope: String, id: String): View?
     @PublishedApi internal external fun nativeSetExternalChrome(handle: Long, externalHeader: Boolean, externalTabBar: Boolean)
+    @PublishedApi internal external fun nativeSetWrapsContent(handle: Long, wraps: Boolean)
     @PublishedApi internal external fun nativeSetRootScrollOffset(handle: Long, xDp: Float, yDp: Float)
     @PublishedApi internal external fun nativeSetScreen(handle: Long, screen: String?)
     @PublishedApi internal external fun nativeSetScreenGroup(handle: Long, group: String?)

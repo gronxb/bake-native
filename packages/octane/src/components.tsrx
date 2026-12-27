@@ -300,6 +300,7 @@ export function TextInput(props) @{
     : props.onKeyDown;
   @if (WEB && multiline) {
     <textarea
+      ref={props.ref}
       class={inputCls}
       style={style}
       id={props.nativeID}
@@ -323,6 +324,7 @@ export function TextInput(props) @{
     />
   } @else if (WEB) {
     <input
+      ref={props.ref}
       type={inputType}
       class={inputCls}
       style={style}
@@ -348,6 +350,7 @@ export function TextInput(props) @{
     />
   } @else {
     <bake-textinput
+      ref={props.ref}
       multiline={multiline}
       class={inputCls}
       style={style}

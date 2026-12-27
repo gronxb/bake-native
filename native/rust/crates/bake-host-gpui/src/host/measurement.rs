@@ -186,7 +186,8 @@ fn gpui_measure_wrapped_with_text_system(
                 .width,
         )
     };
-    let measured = measure_lines(text, max_w, max_lines, word_break, |s| Some(measure_run(s)));
+    let scale = bake_text::TextSystem::device_scale();
+    let measured = measure_lines(text, max_w, max_lines, word_break, scale, |s| Some(measure_run(s)));
     let (width, lines) = measured.unwrap_or_default();
     (width, lines as f32 * line_h)
 }
