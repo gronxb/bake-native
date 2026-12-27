@@ -145,7 +145,18 @@ fn a_text_without_an_image_costs_the_host_calls_it_did() {
             let mut expected = std::mem::take(&mut model.host.calls);
             expected.retain(|op| !matches!(op, HostCall::MeasureText { .. } | HostCall::OnCommitEnd));
             assert!(!expected.is_empty(), "{change}: nothing to compare");
-            assert_eq!(sent(android), expected, "{change}");
+            let mut calls = sent(android);
+            // The reference host keeps the heights of the page in a list of their own.
+            let mut heights = Vec::new();
+            calls.retain(|op| match op {
+                HostCall::SetPageHeight { height, .. } => {
+                    heights.push(*height);
+                    false
+                }
+                _ => true,
+            });
+            assert_eq!(calls, expected, "{change}");
+            assert_eq!(heights, std::mem::take(&mut model.host.page_heights), "{change}: the height of the page");
         };
         let a = line(&mut android, false);
         let m = line(&mut model, false);
