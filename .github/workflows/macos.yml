@@ -255,12 +255,14 @@ jobs:
           node tools/apple-host-tests.ts "$DEVICE_UDID" "$result" \
             -derivedDataPath "$RUNNER_TEMP/drawn-lines" \
             -only-testing:BakeNativeKitTests/BakeTextDrawnLinesTests \
+            -only-testing:BakeNativeKitTests/MinContentLinesTests \
             'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES'
-          # At least the six tests of the parity half: a lost test fails. Without the flag the class has
-          # one other test, which would pass here too.
+          # At least the six tests of the parity half, and the one of MinContentLinesTests: a lost test fails. Without
+          # the flag the first class has one other test, which would pass here too.
           xcrun xcresulttool get test-results tests --path "$result" |
             jq -e '[.. | objects | select(.nodeType == "Test Case" and .result == "Passed") | .name] |
-              (unique | length) >= 6 and (any(startswith("testANormalBuild")) | not)'
+              (unique | length) >= 7 and any(startswith("testABoxOfTheMinContentWidth")) and
+              (any(startswith("testANormalBuild")) | not)'
       # Swift's optimizer dropped borders and gradients that a Debug build draws (#1093). DEBUG stays defined, because
       # other test files need the host's Debug-only members to compile. Release builds x86_64 too, which the Rust
       # library of this job does not have.
