@@ -363,17 +363,19 @@ internal object BakeFontRegistry {
             val base = BakeStyledFonts.Base(source, typefaces.stamp(source), variation)
             return BakeStyledFonts.of(base, if (fakeBold) 700 else fileWeight, fakeItalic, direct) { typefaceBelow29(rule, variation) }
         }
-        return direct?.let { runCatching { it(400, false) }.getOrNull() } ?: typefaceBelow29(rule, variation)
+        return direct?.let { runCatching { it(400, false) }.getOrNull() } ?:
+            typefaceBelow29(rule, variation, if (rule.isVariable) textWeight else null)
     }
 
-    /** The font as Android 9 reads it. Null when the file cannot be read. */
-    private fun typefaceBelow29(rule: BakeFontFaceRule, variation: String?): Typeface? = runCatching {
+    /** The font as Android 9 reads it, or as one of [weight], which the system's fonts then take too. Null when it cannot be read. */
+    private fun typefaceBelow29(rule: BakeFontFaceRule, variation: String?, weight: Int? = null): Typeface? = runCatching {
         val builder = when {
             rule.file != null -> Typeface.Builder(rule.file)
             rule.assets != null && rule.assetPath != null -> Typeface.Builder(rule.assets, rule.assetPath)
             else -> return null
         }
         if (variation != null) builder.setFontVariationSettings(variation)
+        if (weight != null) builder.setWeight(weight)
         builder.build()
     }.getOrNull()
 
