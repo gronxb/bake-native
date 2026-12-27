@@ -28,8 +28,23 @@ function commits(component, ...renders) {
 const found = (commands, op) => commands.find((c) => c.op === op && c.type !== '#text' && c.props);
 
 const { View, SafeAreaView, Text, Pressable } = primitives;
-const { ScrollView, TextInput, Switch, ActivityIndicator } = components;
-const all = { View, SafeAreaView, Text, Pressable, ScrollView, TextInput, Switch, ActivityIndicator };
+const { ScrollView, TextInput, Switch, ActivityIndicator, KeyboardAvoidingView, KeyboardStickyView, CustomView } =
+  components;
+const all = {
+  View,
+  SafeAreaView,
+  Text,
+  Pressable,
+  ScrollView,
+  TextInput,
+  Switch,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  KeyboardStickyView,
+  CustomView,
+  // A view of the app. Its own web renderer gets the prop.
+  Defined: components.defineCustomView({ name: 'Box' }),
+};
 
 test.each(Object.entries(all))('%s passes `hidden` to its element', (_, component) => {
   for (const value of [true, '', 'hidden'])

@@ -9,8 +9,24 @@ import { createTestRoot } from '../test/host-commands.js';
 import { loadPrimitives } from '../test/native-templates.ts';
 
 const { View, SafeAreaView, Text } = await loadPrimitives('ios', 'view');
-const { Pressable, ScrollView, TextInput, Switch, ActivityIndicator } = await loadPrimitives('ios', 'components');
-const all = { View, SafeAreaView, Text, Pressable, ScrollView, TextInput, Switch, ActivityIndicator };
+const components = await loadPrimitives('ios', 'components');
+const { Pressable, ScrollView, TextInput, Switch, ActivityIndicator } = components;
+const { KeyboardAvoidingView, KeyboardStickyView, CustomView } = components;
+const all = {
+  View,
+  SafeAreaView,
+  Text,
+  Pressable,
+  ScrollView,
+  TextInput,
+  Switch,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  KeyboardStickyView,
+  CustomView,
+  // A view of the app. Its own web renderer gets the prop.
+  Defined: components.defineCustomView({ name: 'Box' }),
+};
 
 /** The commands for the component's element, per render. */
 function commandsOf(component: unknown, ...renders: Record<string, unknown>[]): any[][] {

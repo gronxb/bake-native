@@ -19,14 +19,19 @@ const PRIMITIVES: Record<string, [jsx: (props: string) => string, native: string
   notes: [(props) => `<TextInput multiline ${props} />`, 'bake-textinput'],
   toggle: [(props) => `<Switch value={false} ${props} />`, 'bake-switch'],
   spinner: [(props) => `<ActivityIndicator ${props} />`, 'bake-spinner'],
+  avoiding: [(props) => `<KeyboardAvoidingView ${props} />`, 'bake-container'],
+  sticky: [(props) => `<KeyboardStickyView ${props} />`, 'bake-container'],
+  custom: [(props) => `<CustomView ${props} />`, 'bake-custom'],
+  defined: [(props) => `<Box ${props} />`, 'bake-custom'],
 };
 const names = Object.keys(PRIMITIVES);
 const IMPORTS =
-  'View, SafeAreaView, Text, Image, ImageBackground, Pressable, TouchableOpacity, TouchableHighlight, ScrollView, TextInput, Switch, ActivityIndicator';
+  'View, SafeAreaView, Text, Image, ImageBackground, Pressable, TouchableOpacity, TouchableHighlight, ScrollView, TextInput, Switch, ActivityIndicator, KeyboardAvoidingView, KeyboardStickyView, CustomView, defineCustomView';
 
 const source = (renderer: Renderer, body: string, state = '') =>
   `import { ${IMPORTS} } from '@bake-native/${renderer}';
 import { useState } from '${renderer}';
+const Box = defineCustomView({ name: 'Box' });
 export default function App() ${renderer === 'react' ? `{ ${state} return (<View testID="page">${body}</View>); }` : `@{ ${state} <View testID="page">${body}</View> }`}
 `;
 const native = (id: string, name = id, attrs = '') =>
@@ -79,6 +84,38 @@ for (const renderer of RENDERERS) {
       },
       { web: expected, native: expected },
     );
+  });
+
+  test(`${renderer}: a hidden Text with a limit of lines is hidden, and it toggles`, { timeout: 120_000 }, async () => {
+    const long = 'one two three four five six seven eight';
+    const body = [
+      '<Pressable testID="press" onPress={() => setOff(!off)}><Text>toggle</Text></Pressable>',
+      ...[1, 2].map((n) => `<Text hidden={off} numberOfLines={${n}} testID="lines-${n}">${long}</Text>`),
+      `<Text hidden numberOfLines={2} style={{ display: 'flex' }} testID="own">${long}</Text>`,
+    ].join('\n');
+    const root = app(
+      renderer,
+      { 'src/styles.css': '.app { color: red; }\n' },
+      source(renderer, body, 'const [off, setOff] = useState(true);'),
+    );
+    await build(root, renderer, 'production', ['web']);
+    const page = await open(root);
+    const lines = ['lines-1', 'lines-2'];
+    const shown = { ...(await read(page, wanted(['own']))) };
+    assert.notEqual(shown.own, 'none', 'a `display` of the app wins');
+    for (const off of [true, false, true]) {
+      const seen = await read(page, wanted(lines));
+      for (const id of lines) assert.equal(seen[id] === 'none', off, `${id}: ${seen[id]}, hidden ${off}`);
+      if (!off) {
+        const clamp = await read(page, { 'lines-1': ['-webkit-line-clamp'], 'lines-2': ['-webkit-line-clamp'] });
+        assert.deepEqual(clamp, { 'lines-1': '1', 'lines-2': '2' });
+      }
+      await page.getByTestId('press').click();
+      await page.waitForFunction(
+        (before: string) => getComputedStyle(document.querySelector('[data-testid="lines-2"]')!).display !== before,
+        seen['lines-2'],
+      );
+    }
   });
 
   test(`${renderer}: only true, "" and "hidden" hide on the web, and it toggles`, { timeout: 120_000 }, async () => {

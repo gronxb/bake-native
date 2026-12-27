@@ -5,7 +5,7 @@ import { reactChecks } from './compiler.ts';
 async function check(jsx: string, target: string) {
   const checks = reactChecks(process.cwd(), target);
   // One line, every source column live, as in the identity transform before tree shaking.
-  const code = `import {View, SafeAreaView, Text, Image, Pressable, Switch, ActivityIndicator, ScrollView, List, TextInput, Modal, CustomView, Chart, WebView, KeyboardAwareScrollView, KeyboardToolbar} from '@bake-native/react'; export function App() { return ${jsx}; }`;
+  const code = `import {View, SafeAreaView, Text, Image, Pressable, Switch, ActivityIndicator, ScrollView, List, TextInput, Modal, Overlay, KeyboardAvoidingView, KeyboardStickyView, CustomView, Chart, WebView, KeyboardAwareScrollView, KeyboardToolbar} from '@bake-native/react'; export function App() { return ${jsx}; }`;
   const map = {
     version: 3,
     sources: ['src/App.tsx'],
@@ -105,7 +105,7 @@ test('a component prop left out on the target, and the end events, are no error'
 test('hidden is taken by the primitives, until-found is refused, and a component without it says what to do', async () => {
   for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
     const found = async (jsx: string) => (await check(jsx, target)).map((e) => [e.id, e.subject, e.message]);
-    for (const tag of ['View', 'SafeAreaView', 'Text', 'Pressable', 'ScrollView', 'TextInput', 'ActivityIndicator']) {
+    for (const tag of ['View', 'SafeAreaView', 'Text', 'Pressable', 'ScrollView', 'TextInput', 'ActivityIndicator', 'CustomView', 'KeyboardAvoidingView', 'KeyboardStickyView']) {
       for (const value of ['hidden', 'hidden={false}', 'hidden=""', 'hidden="hidden"', 'hidden={off}'])
         assert.deepEqual(await found(`<${tag} ${value} />`), [], `${tag} ${value}, ${target}`);
       const [refused, ...more] = await found(`<${tag} hidden="until-found" />`);
@@ -114,7 +114,7 @@ test('hidden is taken by the primitives, until-found is refused, and a component
     }
     for (const [tag, instead] of [
       ['Modal', /visible/],
-      ['CustomView', /<View hidden>/],
+      ['Overlay', /visible/],
       ['Chart', /<View hidden>/],
       ['WebView', /<View hidden>/],
       ['KeyboardAwareScrollView', /<View hidden>/],

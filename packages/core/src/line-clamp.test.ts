@@ -52,3 +52,13 @@ test('no limit returns the same style, and a style is never changed in place', (
   for (const lines of [undefined, null, 0, -1, 1.5, '2']) expect(lineClampStyle(style, lines as any)).toBe(style);
   expect(lineClampStyle(style, 1)).not.toBe(style);
 });
+
+test('a hidden text gets no display, which would show it, unless the app wrote one', () => {
+  for (const style of [undefined, { color: 'red' }, { display: undefined }, { display: 'none' }])
+    expect(lineClampStyle(style, 2, false, true).display).not.toBe('-webkit-box');
+  expect(lineClampStyle({ display: 'flex' }, 2, false, true).display).toBe('-webkit-box');
+  for (const style of ['color:red', '--display:flex', 'display:none'])
+    expect(lineClampStyle(style, 2, false, true)).not.toContain('display:-webkit-box');
+  expect(lineClampStyle('display:flex', 2, false, true)).toContain(';display:-webkit-box;');
+  expect(lineClampStyle(undefined, 2, false, false).display).toBe('-webkit-box');
+});

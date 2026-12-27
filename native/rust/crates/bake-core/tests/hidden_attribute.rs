@@ -199,3 +199,75 @@ fn a_hidden_view_takes_no_room_with_and_without_a_stylesheet() {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 }
+
+/// Three views, 20 px high each through the style alone, so the height does not go with a stylesheet.
+unsafe fn plain_page() -> (Box<MockDoc>, [*mut Node; 3]) {
+    let mut doc = mock_doc();
+    let nodes = [(); 3].map(|()| {
+        let node = doc.create_node(Tag::View);
+        doc.set_style(node, StyleKey::Height, 20., UNIT_POINT);
+        let root = doc.root;
+        doc.insert_node(root, node, null_mut());
+        node
+    });
+    (doc, nodes)
+}
+
+/// The room of the first two views after a commit: 40, or 20 when the second one is hidden.
+unsafe fn room(doc: &mut MockDoc, [first, _, third]: [*mut Node; 3]) -> f32 {
+    doc.commit(320., 400.);
+    y(third) - y(first)
+}
+
+#[test]
+fn a_hidden_view_stays_hidden_when_the_last_stylesheet_goes() {
+    unsafe {
+        // Hidden while a sheet is there, which says nothing about this view.
+        let (mut doc, nodes) = plain_page();
+        doc.set_stylesheet("one", "body { margin: 0 }");
+        doc.set_attr(nodes[1], "hidden", Some("true"));
+        assert_eq!(room(&mut doc, nodes), 20., "with the sheet");
+        doc.set_stylesheet("one", "");
+        assert_eq!(room(&mut doc, nodes), 20., "without a sheet");
+        doc.set_attr(nodes[1], "hidden", None);
+        assert_eq!(room(&mut doc, nodes), 40., "shown again");
+
+        // The only sheet shows the view. Without it, `hidden` counts.
+        let (mut doc, nodes) = plain_page();
+        doc.set_stylesheet("one", ".shown { display: flex }");
+        doc.set_class_list(nodes[1], "shown");
+        doc.set_attr(nodes[1], "hidden", Some("true"));
+        assert_eq!(room(&mut doc, nodes), 40., "the class wins");
+        doc.set_stylesheet("one", "");
+        assert_eq!(room(&mut doc, nodes), 20., "the class is gone");
+    }
+}
+
+#[test]
+fn an_inline_display_wins_over_hidden_while_it_is_there() {
+    unsafe {
+        for sheet in SHEETS {
+            let (mut doc, nodes) = plain_page();
+            doc.set_stylesheet("one", sheet.unwrap_or(""));
+            doc.set_attr(nodes[1], "hidden", Some("true"));
+            for (style, expected) in [(None, 20.), (Some("display: flex"), 40.), (None, 20.)] {
+                doc.set_attr(nodes[1], "style", style);
+                assert_eq!(room(&mut doc, nodes), expected, "sheet {sheet:?}, style {style:?}");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_media_rule_wins_over_hidden_while_it_matches() {
+    unsafe {
+        let (mut doc, nodes) = plain_page();
+        doc.set_stylesheet("one", "@media (min-width: 600px) { .wide { display: flex } }");
+        doc.set_class_list(nodes[1], "wide");
+        doc.set_attr(nodes[1], "hidden", Some("true"));
+        for (width, expected) in [(320., 20.), (700., 40.), (320., 20.)] {
+            doc.commit(width, 400.);
+            assert_eq!(y(nodes[2]) - y(nodes[0]), expected, "{width} px wide");
+        }
+    }
+}

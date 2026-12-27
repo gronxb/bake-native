@@ -98,7 +98,7 @@ const TARGETS = ['ios', 'android', 'mac', 'windows', 'web'];
 
 it('hidden is taken by the primitives of Octane, and until-found is refused, on all five targets', () => {
   for (const target of TARGETS)
-    for (const tag of ['View', 'SafeAreaView', 'Text', 'Image', 'Pressable', 'ScrollView', 'TextInput', 'Switch']) {
+    for (const tag of ['View', 'SafeAreaView', 'Text', 'Image', 'Pressable', 'ScrollView', 'TextInput', 'Switch', 'CustomView']) {
       for (const value of ['true', 'false', `''`, `'hidden'`, 'undefined', 'off'])
         expect(hiddenOn(tag, value, target), `${tag} hidden={${value}}, ${target}`).toEqual([]);
       const found = hiddenOn(tag, `'until-found'`, target);
@@ -114,7 +114,6 @@ it('hidden is refused where Octane does not take it, on all five targets', () =>
   for (const target of TARGETS)
     for (const [tag, instead] of [
       ['Modal', 'visible'],
-      ['CustomView', '<View hidden>'],
       ['Chart', '<View hidden>'],
       ['WebView', '<View hidden>'],
       ['KeyboardAwareScrollView', '<View hidden>'],
