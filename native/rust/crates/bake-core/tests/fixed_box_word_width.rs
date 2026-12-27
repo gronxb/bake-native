@@ -4,6 +4,7 @@
 
 mod support;
 use bake_core::{doc::HostFontMetrics, node::Node, tags::Tag};
+use bake_host::HostCall;
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
 use std::ptr::null_mut;
@@ -140,6 +141,23 @@ fn a_word_that_is_too_wide_is_drawn_as_in_a_new_page() {
                 assert_eq!(pieces(text), pieces(new_text), "{words:?} {{ {more} }} after {old:?}");
             }
         }
+    }
+}
+
+/// The control: the core broke the old text, and the host draws the new one.
+#[test]
+fn a_word_that_fits_goes_back_to_the_host_without_a_measure_of_the_whole_text() {
+    unsafe {
+        let (mut doc, text) = page(1., BOX, LONG);
+        assert!(!pieces(text).is_empty(), "SETUP: the core has pieces");
+        asked();
+        doc.host.calls.clear();
+        doc.set_text(text, WORD);
+        commit(&mut doc);
+        assert!(pieces(text).is_empty());
+        assert_eq!(asked(), (0, 1));
+        let sent = doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetText { .. })).count();
+        assert_eq!(sent, 1, "the host gets the text once");
     }
 }
 

@@ -122,9 +122,9 @@ fn a_text_takes_few_asks_when_it_mounts_and_when_a_row_is_bound() {
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
 
-/// In a narrow column most words could be too wide. Then at most 8 of them are asked for, however many there are.
+/// In a narrow column most words could be too wide. Then each of them is asked for, once.
 #[test]
-fn a_narrow_column_asks_for_eight_words_at_most() {
+fn a_narrow_column_asks_for_each_word_once() {
     let words: Vec<String> = (0..40).map(|n| format!("bana{}{}na", char::from(b'a' + n % 26), n)).collect();
     for advances in [false, true] {
         // Each word is about 70px wide and could be 135px. At 90px all fit; at 50px none does, and the core breaks the lines.
@@ -137,9 +137,11 @@ fn a_narrow_column_asks_for_eight_words_at_most() {
                 doc.commit(390., 844.);
                 let asked = own_asks();
                 assert_eq!(!(*node).text_fragments().is_empty(), core, "at {width}px");
-                // The text itself and 8 words. The lines of the core need the width of each word too: one ask, or two for
+                let each = words.iter().all(|word| asked.contains(word));
+                assert!(core || each, "at {width}px, advances {advances}: not each word was asked for: {asked:?}");
+                // The text itself and each word. The lines of the core need the width of each word too: one ask, or two for
                 // each word and its space.
-                let limit = 9 + if !core { 0 } else if advances { 1 } else { 2 * words.len() };
+                let limit = 1 + words.len() + if !core { 0 } else if advances { 1 } else { 2 * words.len() };
                 println!("ASKS column {width}px advances={advances}: {}", asked.len());
                 assert!(asked.len() <= limit, "at {width}px, advances {advances}: {} asks, not {limit}: {asked:?}", asked.len());
             }
