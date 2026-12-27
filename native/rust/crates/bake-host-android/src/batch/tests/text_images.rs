@@ -155,6 +155,14 @@ fn a_text_without_an_image_costs_the_host_calls_it_did() {
                 }
                 _ => true,
             });
+            let names = |ops: &[HostCall]| -> Vec<String> {
+                ops.iter().map(|op| format!("{op:?}").split([' ', '{', '(']).next().unwrap().to_owned()).collect()
+            };
+            println!("{change}: Android sends {:?}, the reference host records {:?}", names(&calls), names(&expected));
+            if change == "opacity" {
+                // The calls of `main` before a text could hold images (a89eb4aba, measured with this test).
+                assert_eq!(names(&calls), ["RemoveChild", "SetVisual", "SetText", "InsertChild"], "{change}");
+            }
             // It records less in two more places. It moves a child without taking it out first, as the sink of a device
             // does (`JniSink`). And it takes a new opacity alone into the view, for which Android sends the visual.
             let all = calls.clone();
