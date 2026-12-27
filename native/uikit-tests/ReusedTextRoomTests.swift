@@ -114,7 +114,8 @@ final class ReusedTextRoomTests: XCTestCase {
       ("", true), ("visibility: hidden;", false), ("", true), ("color: transparent;", false),
       ("color: transparent; text-shadow: 0 2px 0 black;", true), ("color: transparent;", false), ("", true),
     ]
-    for css in ["", spaced, "height: 14px;"] {
+    // The last two are one line, and a font of its own, which gets a second view for any ink.
+    for css in ["", spaced, "height: 14px;", "width: 200px;", "font-family: 'Helvetica Neue';"] {
       try withLabel(steps.map(\.0), css: css) { index, label in
         let name = "\(css) step \(index): \(steps[index].0)"
         XCTAssertEqual(label.overflowTextView != nil, steps[index].1, name)
