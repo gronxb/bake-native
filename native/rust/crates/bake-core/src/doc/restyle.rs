@@ -58,7 +58,11 @@ impl DocCore {
             .get_attr("dir")
             .is_some_and(|s| !s.trim().is_empty());
         let use_css = !(*node).is_root
-            && (has_css || parent_css.is_some() || node_has_style_attr || node_has_dir_attr);
+            && (has_css
+                || parent_css.is_some()
+                || node_has_style_attr
+                || node_has_dir_attr
+                || (*node).get_attr("hidden").is_some());
 
         if force_inherit || (dirty & (DIRTY_STYLE | DIRTY_INHERIT)) != 0 {
             let old_computed = (*node).computed;
@@ -131,6 +135,9 @@ impl DocCore {
                     )
                 }
             };
+
+            let css = (*node).css_computed.as_deref();
+            crate::css_bridge::settle_scroll_overflow(&mut new_computed, (*node).kind, css, &(*node).style);
 
             // Propagate non-inherited clipping, line-clamp, and text-decoration onto inline descendants.
             line_clamp::apply_node_parent_clamp(&*node, &mut new_computed, parent_clamp);

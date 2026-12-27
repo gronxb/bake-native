@@ -85,13 +85,13 @@ class ListGrowingSlotsTest {
         }
     }
 
-    private fun open(flags: Int, estimate: Float, high: Float): BakeRecyclerList {
+    private fun open(flags: Int, estimate: Float, high: Float, rows: Int = 400): BakeRecyclerList {
         slots.clear()
         for (map in listOf(shown, named, drawn)) map.clear()
         capacity = 3
         asks = 0
         renders = 0
-        count = 400
+        count = rows
         this.high = high
         activity.setContentView(root, ViewGroup.LayoutParams(600, 800))
         main.idle()
@@ -133,6 +133,7 @@ class ListGrowingSlotsTest {
             Case("one height", 0, 20f, 20f),
             Case("as high as the estimate", LIST_FLAG_DYNAMIC_HEIGHT, 20f, 20f),
             Case("lower than the estimate", LIST_FLAG_DYNAMIC_HEIGHT, 40f, 15f),
+            Case("stickyToBottom", LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_STICKY_BOTTOM, 20f, 20f),
             Case("from the last row to the first", LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_INVERTED, 20f, 20f),
         )) {
             val list = open(flags, estimate, high)
@@ -147,6 +148,15 @@ class ListGrowingSlotsTest {
             }
             assertTrue("$what: a scroll finds the slots, $renders renders after $before", renders <= before + 1)
         }
+    }
+
+    @Test
+    fun rowsThatStandAtTheEndOfTheListHaveTheirSlots() {
+        val list = open(LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_ALIGN_END, 20f, 20f, rows = 8)
+        settle()
+        assertEquals("the last of 8 rows is at the end of the 200", 200, list.getChildAt(list.childCount - 1).bottom)
+        assertEquals("rows without a slot", emptyList<Int>(), blank(list))
+        assertEquals("slots", 8, slots.size)
     }
 
     @Test

@@ -17,7 +17,7 @@ import {
   viewRefCallback,
 } from '@bake-native/core/host';
 import { checked } from './checked.js';
-import { applyA11yProps, applyHostProps } from './host-attributes.js';
+import { applyA11yProps, applyHidden, applyHostProps } from './host-attributes.js';
 import { validatePrimitiveProp } from './primitives.contract.js';
 import { nativeLayout, useHostLayout } from './layout-event.js';
 import { hostStyle, styleKind } from './style.js';
@@ -60,8 +60,10 @@ function attributes(kind, props, marker) {
   let value;
   if (typeof (value = props.className) === 'string') host.className = marker ? marker + ' ' + value : value;
   else if (marker) host.className = marker;
-  if (kind.name === 'Image') applyA11yProps(host, props, false, true);
-  else applyHostProps(host, props);
+  if (kind.name === 'Image') {
+    applyA11yProps(host, props, false, true);
+    applyHidden(host, props);
+  } else applyHostProps(host, props);
   return host;
 }
 
@@ -343,7 +345,7 @@ function useTextElement(props, writer) {
   if (host.role == null && /^[1-6]$/.test(host['aria-level'])) host.role = 'heading';
   if (written) host.ref = viewRefCallback(ref);
   applyPress(host, props.onPress);
-  host.style = lineClampStyle(host.style, props.numberOfLines);
+  host.style = lineClampStyle(host.style, props.numberOfLines, false, host.hidden);
   const child = props.children;
   return createElement(
     textTag,

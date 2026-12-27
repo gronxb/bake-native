@@ -47,6 +47,8 @@ import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';
 import { prebuiltHostWarning } from './desktop-installed.ts';
 import { permissionFindings } from './permission-findings.ts';
+import { coreObjects, coreSource } from './core-objects.ts';
+import { memberFindings } from './host-member-calls.ts';
 import { specPermissions } from './installed-permissions.ts';
 import { hermescCompile, compileNative } from './build-hermes.ts';
 import {
@@ -179,6 +181,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     events,
     support,
     calls,
+    objectCalls,
     linkedViews,
     shownViews,
     views,
@@ -244,6 +247,14 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         [...new Set(activeCalls.filter((u) => u.module === name).map((u) => u.member ?? '*'))].sort(),
       ]),
   );
+  // Core's own calls stand behind its objects, which `objectCalls` holds.
+  const members = memberFindings(
+    target,
+    [...calls.filter((u: any) => !u.abs || !coreSource(u.abs)), ...objectCalls],
+    new Set([...ownModuleNames, ...provided]),
+    coreObjects().methods,
+  );
+  if (!dev) sourceWarnings.push(...members.warnings);
   const moduleRequirements = {
     nativeModules: appNames.filter((m) => support.required.has(m)),
     optionalNativeModules: appNames.filter((m) => !support.required.has(m)),
@@ -581,6 +592,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(intlPrefix ? ['intl-apis'] : []),
     ],
     modules: runtimeModules,
+    moduleMembers: members.moduleMembers,
+    unclearMembers: members.unclearMembers,
     ...moduleRequirements,
     views: viewRequires(views, viewList),
     ...(requiredPermissions.length ? { permissions: requiredPermissions } : {}),
