@@ -66,7 +66,8 @@ export function createHeightIndex(count, defaultHeight) {
   function resize(newCount, newDefaultHeight, dynamic, keyHeightsForIndex) {
     const nextN = Math.max(0, newCount | 0);
     const nextDh = Math.max(1, Number(newDefaultHeight) || 1);
-    if (!dynamic || Math.abs(nextDh - dh) > 0.01) {
+    // Another estimate changes nothing for a row that was measured. Only its key says which one that is.
+    if (!dynamic || (Math.abs(nextDh - dh) > 0.01 && !keyHeightsForIndex)) {
       dh = nextDh;
       n = nextN;
       emptyRows = 0;
@@ -76,7 +77,8 @@ export function createHeightIndex(count, defaultHeight) {
     }
     const nextDeltas = new Float64Array(nextN);
     let nextEmpty = 0;
-    if (typeof keyHeightsForIndex === 'function') {
+    if (keyHeightsForIndex) {
+      dh = nextDh;
       for (let i = 0; i < nextN; i++) {
         const cached = keyHeightsForIndex(i);
         if (cached === undefined) continue;

@@ -24,9 +24,20 @@ type Commit = {
   offset: number;
 };
 
-const cases: Commit[] = JSON.parse(
+type Measured = {
+  name: string;
+  estimate: number;
+  heights: number[];
+  at: number;
+  set: Part;
+  end: number;
+  offset: number;
+};
+
+const table: { cases: Commit[]; heights: Measured[] } = JSON.parse(
   readFileSync(new URL('../../../docs/design/list-place/commits.json', import.meta.url), 'utf8'),
-).cases;
+);
+const cases = table.cases;
 
 test('the table has every part of a commit alone and in pairs, and its numbers are right', () => {
   const parts = ['box', 'below', 'count', 'row', 'measured', 'follows', 'to'];
@@ -99,6 +110,25 @@ test('the web engine does every commit of the table', () => {
     return [`${one.name}: ${layout.scrollY} of ${end}, not ${one.offset} of ${one.end}`];
   });
   assert.deepEqual(wrong, []);
+});
+
+test('measured rows count with their own heights, whatever height the app says', () => {
+  assert.equal(table.heights.length, 5);
+  for (const { name, estimate, heights, at, set, end, offset } of table.heights) {
+    const data = items(heights.length);
+    const layout = createTimelineLayout({ estimatedHeight: estimate, dynamic: true });
+    const render = (rows: number[], estimatedHeight: number, below: number) => {
+      layout.syncConfig({ data: rows, keyExtractor, estimatedHeight, dynamic: true });
+      Object.assign(page, { box: 150, below });
+      layout.renderedBox(node, `${below}`, null);
+    };
+    render(data, estimate, 0);
+    heights.forEach((height, row) => layout.measureRow(row, String(row), height));
+    layout.onUserScroll(at);
+    render(set.count === undefined ? data : items(set.count), set.row ?? estimate, set.below ?? 0);
+    if (set.to !== undefined) layout.scrollToOffset(set.to);
+    assert.deepEqual([layout.contentHeight() - layout.viewportHeight, layout.scrollY], [end, offset], name);
+  }
 });
 
 test('a row that measures itself after the render limits the offset at once', () => {
