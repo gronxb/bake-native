@@ -10,14 +10,13 @@ fn windows_file(url: &str) -> Result<String, String> {
     Ok(url.replace(' ', "%20").replace('"', "%22"))
 }
 
-/// Why Windows did not open `url`, from the `hInstApp` of the call (above 32: it did).
+/// Why Windows did not open `url`, from the `hInstApp` of the failed call.
 #[cfg(any(test, target_os = "windows"))]
-fn windows_result(code: isize, url: &str) -> Result<(), String> {
+fn windows_error(code: isize, url: &str) -> String {
     match code {
-        33.. => Ok(()),
         // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, SE_ERR_ASSOCINCOMPLETE and SE_ERR_NOASSOC.
-        2 | 3 | 27 | 31 => Err(format!("E_UNAVAILABLE: no app opens {url}")),
-        _ => Err(format!("E_FAILED: Windows did not open {url} ({code})")),
+        2 | 3 | 27 | 31 => format!("E_UNAVAILABLE: no app opens {url}"),
+        _ => format!("E_FAILED: Windows did not open {url} ({code})"),
     }
 }
 
@@ -34,30 +33,33 @@ fn open_on_windows(url: &str) -> Result<(), String> {
     use windows::core::{HSTRING, PCWSTR, w};
 
     let file = HSTRING::from(windows_file(url)?);
-    let code = std::thread::spawn(move || {
-        let mut info = SHELLEXECUTEINFOW {
-            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
-            // The thread ends after the call, so the call must be complete when it returns.
-            // A failure is our error, not a message box.
-            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
-            lpVerb: w!("open"),
-            lpFile: PCWSTR(file.as_ptr()),
-            nShow: SW_SHOWNORMAL.0,
-            ..Default::default()
-        };
-        unsafe {
-            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
-            // The code in `hInstApp` tells more than the result.
-            let _ = ShellExecuteExW(&mut info);
-            if com.is_ok() {
+    let failed = |why: String| format!("E_FAILED: Windows did not open {url} ({why})");
+    // `thread::spawn` would panic when the system has no thread left.
+    let shell = std::thread::Builder::new()
+        .name("bake-open-link".to_owned())
+        .spawn(move || -> Result<Result<(), isize>, String> {
+            let mut info = SHELLEXECUTEINFOW {
+                cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+                // The thread ends after the call, so the call must not go on in the background.
+                // A failure is our error, not a message box.
+                fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+                lpVerb: w!("open"),
+                lpFile: PCWSTR(file.as_ptr()),
+                nShow: SW_SHOWNORMAL.0,
+                ..Default::default()
+            };
+            unsafe {
+                CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE)
+                    .ok()
+                    .map_err(|e| e.to_string())?;
+                let opened = ShellExecuteExW(&mut info);
                 CoUninitialize();
+                Ok(opened.map_err(|_| info.hInstApp.0 as isize))
             }
-        }
-        info.hInstApp.0 as isize
-    })
-    .join()
-    .map_err(|_| format!("E_FAILED: Windows did not open {url}"))?;
-    windows_result(code, url)
+        })
+        .map_err(|e| failed(e.to_string()))?;
+    let opened = shell.join().map_err(|_| failed("the shell stopped".to_owned()))?;
+    opened.map_err(failed)?.map_err(|code| windows_error(code, url))
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {
@@ -147,14 +149,11 @@ mod tests {
 
     #[test]
     fn a_link_that_windows_did_not_open_is_an_error() {
-        for code in [33, 42] {
-            assert_eq!(windows_result(code, "tel:1"), Ok(()));
-        }
         for code in [2, 3, 27, 31] {
-            assert_eq!(windows_result(code, "tel:1"), Err("E_UNAVAILABLE: no app opens tel:1".to_owned()));
+            assert_eq!(windows_error(code, "tel:1"), "E_UNAVAILABLE: no app opens tel:1");
         }
         for code in [0, 5, 8, 32] {
-            let err = windows_result(code, "tel:1").expect_err("an error");
+            let err = windows_error(code, "tel:1");
             assert!(err.starts_with("E_FAILED: "), "{err}");
         }
     }
