@@ -47,6 +47,8 @@ pub struct Offsets {
     pub seen: BTreeMap<&'static str, u32>,
 }
 
+pub const OVERSCROLL_ENDS: &str = "an overscroll that a command ends";
+
 /// The offset of one axis after its range went from `old` to `new`. An offset outside is the overscroll of the host.
 /// A host rounds the end to device pixels, so up to `pixel` past it counts as the end. As long as the range stays, the
 /// offset past it may stay too, or be the end: the only place where the document has a choice.
@@ -197,7 +199,7 @@ impl Offsets {
                 seen.push("an offset limited");
                 // The host hears of it, and a command is a place of the content on both axes. So the overscroll is over.
                 let ends = (ended(offset.at.0, new.0), ended(offset.at.1, new.1));
-                if ends != offset.at { seen.push("an overscroll that a command ends") }
+                if ends != offset.at { seen.push(OVERSCROLL_ENDS) }
                 offset.at = ends;
             }
             if bounces { seen.push("an overscroll left to the host in a turn") }

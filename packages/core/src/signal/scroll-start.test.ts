@@ -114,6 +114,17 @@ test('scrollLeftAt goes to the side where the content is, also where only the co
   }
 });
 
+test('scrollLeftAt takes the direction alone when an older app cannot tell the flex-direction', () => {
+  for (const [direction, want] of [
+    ['ltr', 50],
+    ['rtl', -50],
+  ] as const) {
+    vi.stubGlobal('__bakeElement', (_: number, __: number, name: string) => (name === 'direction' ? direction : ''));
+    expect(scrollLeftAt({ id: 7 }, 50)).toBe(want);
+    vi.unstubAllGlobals();
+  }
+});
+
 // Chromium 159.0.8154.6, the same numbers on both axes: an item at 400 px in a box of 200 px.
 test.each([
   [0, { 100: 300, 200: 400, 300: 400 }],
