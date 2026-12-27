@@ -129,7 +129,8 @@ test.each([
     host.rect = (handle: unknown) =>
       handle === session.nodes.get(1)!.handle ? { x: 0, y: 0, width: WIDTH, height: WIDTH } : item;
     host.scrollSize = () => ({ width: 1200, height: 1200, x: at, y: at });
-    host.computedStyle = (_: unknown, property: string) => (property.startsWith('overflow-') ? 'scroll' : '');
+    host.computedStyle = (handle: unknown, property: string) =>
+      property.startsWith('overflow-') && handle === session.nodes.get(1)!.handle ? 'scroll' : '';
     const session: any = createSignalSession(host);
     const commands: any[] = [1, 2].flatMap((id) => [
       { op: 'create', id, type: 'View', props: {} },
