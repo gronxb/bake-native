@@ -17,6 +17,7 @@ final class LiftedPointerTests: XCTestCase {
   private var window: UIWindow!
   private var root: BakeNativeRootView!
   private var events: [String] = []
+  private var nativePressPayloads: [Double] = []
 
   override func tearDown() async throws {
     root?.destroy()
@@ -25,12 +26,16 @@ final class LiftedPointerTests: XCTestCase {
     window = nil
   }
 
-  private func mount(toggle: Bool = false, pointer: Bool = false) throws -> (UIView, UIView, UIView) {
+  private func mount(toggle: Bool = false, pointer: Bool = false, throughJS: Bool = false) throws -> (UIView, UIView, UIView) {
     window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     window.rootViewController = UIViewController()
     window.makeKeyAndVisible()
     root = BakeNativeRootView(frame: CGRect(x: 30, y: 120, width: 250, height: 300))
     try XCTUnwrap(window.rootViewController).view.addSubview(root)
+    root.registerModule("Heard") { [weak self] _, args in
+      if let result = args.first as? String { self?.events.append(result) }
+      return ""
+    }
     let page = """
       var b = __bn, card = b.create(0), row = b.create(0), badge = b.create(\(toggle ? 6 : 0));
       b.attr(card, "id", "card"); b.attr(row, "id", "row"); b.attr(badge, "id", "badge");
@@ -39,6 +44,19 @@ final class LiftedPointerTests: XCTestCase {
       b.handlers(row, \(BAKE_HANDLER_PRESS));
       if (\(pointer)) b.handlers(card, \(BAKE_HANDLER_POINTER));
       b.insert(row, badge, null); b.insert(card, row, null); b.insert(b.root(), card, null);
+      globalThis.__bnHostEvent = function(name, ownPress) {
+        if (name !== "changeListeners") return;
+        b.handlers(row, \(BAKE_HANDLER_PRESS | BAKE_HANDLER_POINTER));
+        if (ownPress) b.handlers(badge, \(BAKE_HANDLER_PRESS));
+        b.commit();
+      };
+      globalThis.__bnDispatch = function(key, type, value) {
+        if (type === "press") {
+          var who = key === b.key(badge) ? "badge" : key === b.key(row) ? "row" : "other";
+          b.invokeModule("Heard", "record", [who + ":" + value]);
+        }
+        return 0;
+      };
       b.commit();
       """
     root.loadBundle(baked: nil, bundle: Data(page.utf8), initialSize: root.bounds.size, deferHermes: false)
@@ -49,6 +67,14 @@ final class LiftedPointerTests: XCTestCase {
     }
     let badge = try view("badge"), row = try view("row"), card = try view("card")
     XCTAssertTrue(badge.superview === card && row.superview === card, "SETUP: badge lifted over row")
+    if throughJS {
+      let forward = root.host.onDispatchEvent
+      root.host.onDispatchEvent = { [weak self] node, type, payload, extra in
+        if type == "press" { self?.nativePressPayloads.append(payload) }
+        forward?(node, type, payload, extra)
+      }
+      return (card, row, badge)
+    }
     root.host.onDispatchEvent = { [weak self] _, type, _, _ in self?.events.append(type) }
     root.host.onDispatchEventFlags = { [weak self] _, type, _, _ in
       self?.events.append(type)
@@ -62,21 +88,43 @@ final class LiftedPointerTests: XCTestCase {
   }
 
   func testAddingAPointerHandlerDuringATouchKeepsThePress() throws {
-    let (_, row, badge) = try mount()
-    let tap = try XCTUnwrap(taps(badge).first)
-    let finger = Touch(badge)
+    try changeListenersDuringTouch(ownPress: false)
+  }
+
+  func testAddingAnOwnClickDuringATouchFinishesTheBorrowedPress() throws {
+    try changeListenersDuringTouch(ownPress: true)
+  }
+
+  private func changeListenersDuringTouch(ownPress: Bool) throws {
+    let (_, _, badge) = try mount(throughJS: true)
+    root.touchStream.clock = { 1000 }
+    let tap = try XCTUnwrap(taps(badge).first), finger = Touch(badge)
+    let observer = try XCTUnwrap(BakeActivePressGesture.nearest(to: badge))
+    XCTAssertTrue(observer.gestureRecognizer(observer, shouldReceive: finger))
+    observer.touchesBegan([finger], with: UIEvent())
+    XCTAssertEqual(root.touchStream.relayPayload, -1001)
     tap.touchesBegan([finger], with: UIEvent())
-    let node = try XCTUnwrap(root.host.findNode(for: row))
-    bake_native_node_set_handlers(node, UInt32(BAKE_HANDLER_PRESS | BAKE_HANDLER_POINTER))
-    bake_native_doc_commit_current(try XCTUnwrap(root.core), nil)
+    root.sendEvent("changeListeners", payload: ownPress)
     XCTAssertTrue(badge.bakeHasPointerHandler, "SETUP: the new mask reached the badge")
     let active = try XCTUnwrap(taps(badge).first)
+    root.touchStream.clock = { 1040 }
     active.touchesEnded([finger], with: UIEvent())
+    observer.touchesEnded([finger], with: UIEvent())
+    XCTAssertFalse(root.touchStream.touching)
     XCTAssertTrue(active === tap, "only the recognizer that saw the down can finish the tap")
     XCTAssertEqual(taps(badge).count, 1)
     // UIKit does not run target actions for synthetic touches. Drive the surviving action once.
     if active === tap { active.invoke() }
-    XCTAssertEqual(events, ["press"])
+    active.reset()
+    observer.reset()
+    XCTAssertEqual(nativePressPayloads, [-1001])
+    XCTAssertEqual(events, ["badge:0"], "JS receives a single ordinary press through JSI")
+    XCTAssertEqual(taps(badge).count, 1)
+    XCTAssertEqual(badge.accessibilityActivate(), ownPress)
+    if ownPress {
+      XCTAssertEqual(nativePressPayloads, [-1001, 0])
+      XCTAssertEqual(events, ["badge:0", "badge:0"])
+    }
   }
 
   func testOnePointerStreamForTheCardAndOnePressForTheRow() throws {

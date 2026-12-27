@@ -29,6 +29,8 @@ final class BakeTouchStream {
   private var place: BakePointerPlace?
   private var facts: Facts = []
   private var downMs: UInt64 = 0
+  /// Only a touch relay carries this value to bake_jsi_dispatch_event.
+  var relayPayload: Double { touching ? -1 - Double(downMs) : 0 }
   /// Milliseconds since the start of the device, as `UITouch.timestamp`. Replaceable for tests.
   var clock: @MainActor () -> UInt64 = { UInt64(ProcessInfo.processInfo.systemUptime * 1000) }
   var waits: Bool { wake != nil }
