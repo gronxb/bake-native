@@ -223,6 +223,75 @@ describe('fail-closed/ui-issues and ui-scope', () => {
       );
   });
 
+  test('a systemImage beside a Menu.Label is an error, for the menu that has both', () => {
+    const symbols = (jsx: string, names = '{ Menu, MenuLabel, Button }') =>
+      swiftUiIssues(`import ${names} from '@bake-native/octane/ui/swift-ui';\n${jsx}`, UI_SCOPE).issues;
+    const both = '<Menu label="More" systemImage="ellipsis"><Menu.Label><Button label=">" /></Menu.Label></Menu>';
+    const [issue, ...rest] = symbols(both);
+    assert.deepEqual([issue.id, issue.subject, rest.length], ['ui-swift-ui-prop', 'systemImage', 0]);
+    assert.match(issue.message, /shows only that label.*Image with systemName/);
+    assert.equal(symbols(both.replaceAll('Menu.Label', 'MenuLabel')).length, 1);
+    assert.equal(symbols(both.replaceAll('Menu', 'S.Menu'), '* as S').length, 1);
+    assert.equal(symbols(both.replaceAll('Menu', 'M'), '{ Menu as M, Button }').length, 1);
+    for (const fine of [
+      '<Menu systemImage="ellipsis"><Button label="Mute" /></Menu>',
+      '<Menu label="More"><Menu.Label><Button label="a" /></Menu.Label></Menu>',
+      '<Menu label="a"><Menu.Label>a</Menu.Label><Menu systemImage="bell"><Button label="b" /></Menu></Menu>',
+      '<Menu systemImage="bell" /><Menu label="a"><Menu.Label>a</Menu.Label></Menu>',
+    ])
+      assert.deepEqual(symbols(fine), [], fine);
+    assert.deepEqual(
+      swiftUiIssues(`import { Menu } from './mine';\n${both}`, UI_SCOPE).issues,
+      [],
+      'a component of the app',
+    );
+  });
+
+  test('a Menu with a Menu.Label needs a label that is not empty', () => {
+    const missing = (jsx: string, names = '{ Menu, MenuLabel, Button }') =>
+      swiftUiIssues(`import ${names} from '@bake-native/octane/ui/swift-ui';\n${jsx}`, UI_SCOPE).issues;
+    const menu = (props: string, label = 'Menu.Label') =>
+      `<Menu ${props}><${label}><Button label="a" /></${label}></Menu>`;
+    for (const label of ['Menu.Label', 'MenuLabel'])
+      for (const props of [
+        '',
+        'label=""',
+        "label=' '",
+        "label={''}",
+        'label={``}',
+        'label={undefined}',
+        'modifiers={[name({ label: "a" }, on && label == "b")]}',
+        'title="a label=b"',
+      ]) {
+        const source = menu(props, label);
+        assert.deepEqual(
+          missing(source).map((i) => [i.id, i.subject]),
+          [['ui-swift-ui-prop', 'label']],
+          source,
+        );
+      }
+    assert.match(missing(menu(''))[0].message, /screen reader reads it as the name.*<Menu label="Chat options">/);
+    assert.equal(missing(menu('').replaceAll('Menu', 'S.Menu'), '* as S').length, 1);
+    assert.deepEqual(
+      missing(menu('systemImage="bell"')).map((i) => i.subject),
+      ['systemImage', 'label'],
+    );
+    for (const props of [
+      'label="More"',
+      'label={name}',
+      "label={on ? 'a' : 'b'}",
+      '{label}',
+      '{...rest}',
+      'disabled label="a"',
+    ])
+      assert.deepEqual(missing(menu(props)), [], props);
+    assert.deepEqual(
+      missing('<Menu systemImage="ellipsis"><Button label="Mute" /></Menu>'),
+      [],
+      'without a Menu.Label',
+    );
+  });
+
   test('the targets of SwiftUI are those of its elements in the support table', () => {
     assert.deepEqual(SWIFT_UI_TARGETS, SUPPORT.elements.supported['swiftui-*'].targets);
   });

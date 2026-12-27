@@ -18,6 +18,7 @@ import {
   SUPPORT,
   targetSides,
   SWIFT_UI_TARGETS,
+  MENU_WITH_LABEL,
   swiftClassMessage,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
@@ -40,6 +41,7 @@ import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
+import { menuLabelIssues } from './swift-menu.ts';
 import { jsxAttributes, inputIssue, intrinsicBinding, lowerViews, intrinsicComponent } from './intrinsics.ts';
 import { jsxRuntime } from './host-calls.ts';
 export { hostCalls } from './host-calls.ts';
@@ -217,6 +219,11 @@ function checkSource(
         name,
       );
       return;
+    }
+    if (swift && name === 'Menu') {
+      const written = attributes.flatMap((a) => spreadProps(a, scope));
+      for (const { subject, node } of menuLabelIssues(written, (tag) => reference(tag, scope)?.name))
+        report(node ?? tagNode, 'ui-prop', `${MENU_WITH_LABEL[subject]}.`, subject);
     }
     const props = [],
       handlers = [];
