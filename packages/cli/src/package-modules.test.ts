@@ -115,6 +115,15 @@ test('only bake package ios has the modules of the `modules` folder in the packa
   assert.deepEqual(natives('bake package android').requires, ['Greeter', 'Cart']);
 });
 
+test('examples/norrow names who brings its share module for all three commands', () => {
+  const root = join(import.meta.dirname, '../../../examples/norrow');
+  const requires = (command: 'ios' | 'android' | 'spm') =>
+    packageNatives(`bake package ${command}`, root, resolveAppPackageConfig(root)).requires;
+  assert.deepEqual(requires('ios'), [], 'the iOS package has the module itself');
+  assert.deepEqual(requires('android'), ['NorrowShare']);
+  assert.deepEqual(requires('spm'), ['NorrowShare']);
+});
+
 test('a class that the package cannot create stops `bake package ios` and says who can', async () => {
   const swift = {
     'native/greeter/Greeter.swift': 'final class GreeterModule: GreeterSpec { init(client: Client) {} }\n',
