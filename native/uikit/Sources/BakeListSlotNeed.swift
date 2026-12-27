@@ -1,61 +1,50 @@
+import CBakeNativeRust
 import CoreGraphics
 
-/// Each row in view has a slot. A list that has too few asks JavaScript for more: it names the slots that are not
-/// there yet for the rows that lack one, the last slot first, which says how many there have to be. One need is asked
-/// for once, however long the render takes.
+/// Each row in view has a slot. A list that has too few names the slots that are not there yet: that asks JavaScript for
+/// them. The core says which ones (`list_slot_need.rs`), and is asked only while a row lacks a slot.
 struct BakeListSlotNeed {
-  /// The next number has its own meaning.
-  static let mostSlots = BakeEventFlagDecoder.listAsksForItems - 1
-
   /// The number of slots of the last ask.
   private var asked = 0
   /// The slot that each row of it was named for.
   private var named: [Int: Int] = [:]
+  /// A height changed, and the cells are still those of before it. The next layout says how many rows are in view.
+  var waitsForLayout = false
 
   /// The slot that JavaScript makes for `row`, or made.
   func slot(for row: Int) -> Int? { named[row] }
 
-  /// The rows without a slot in `cells`, which are in the order of their rows: each one with a height, and one of each
-  /// closed run that has none at all. `runs` is how many of them are closed.
-  static func lacking(
-    _ cells: [(row: Int, hasSlot: Bool)], in list: BakeListMetrics
-  ) -> (rows: [Int], runs: Int) {
-    var (rows, runs) = ([Int](), 0)
-    var next = 0
-    while next < cells.count {
-      let cell = cells[next]
-      next += 1
-      guard list.isEmpty(cell.row) else {
-        if !cell.hasSlot { rows.append(cell.row) }
-        continue
+  /// What the core is told of the cells, which are in the order of their rows: the row and its facts for each one.
+  static func laidOut(_ cells: [(row: Int, hasSlot: Bool)], in list: BakeListMetrics) -> [UInt32] {
+    var laidOut: [UInt32] = []
+    laidOut.reserveCapacity(2 * cells.count)
+    var run = 0..<0
+    for cell in cells {
+      var facts = cell.hasSlot ? BAKE_LIST_ROW_HAS_SLOT : 0
+      if list.isEmpty(cell.row) {
+        facts |= BAKE_LIST_ROW_CLOSED
+        if !run.contains(cell.row) {
+          run = list.run(of: cell.row)
+          facts |= BAKE_LIST_ROW_OTHER_RUN
+        }
       }
-      let run = list.run(of: cell.row)
-      var hasSlot = cell.hasSlot
-      while next < cells.count, run.contains(cells[next].row) {
-        hasSlot = hasSlot || cells[next].hasSlot
-        next += 1
-      }
-      if !hasSlot {
-        rows.append(cell.row)
-        runs += 1
-      }
+      laidOut += [UInt32(cell.row), facts]
     }
-    return (rows, runs)
+    return laidOut
   }
 
   /// The slots to ask for and their rows, the last slot first. `closed` has a row of each closed run near the screen
   /// that has no slot, and `short` is how many of these runs get none of the `slots`.
-  mutating func ask(
-    _ lacking: (rows: [Int], runs: Int), closed: [Int], short: Int, slots: Int
-  ) -> [(slot: Int, row: Int)] {
-    let offScreen = max(0, short - lacking.runs)
-    let total = min(slots + lacking.rows.count + offScreen, Self.mostSlots)
-    guard total > max(slots, asked) else { return [] }
-    asked = total
-    let rows = lacking.rows + closed.filter { !lacking.rows.contains($0) }.prefix(offScreen)
-    let asks = zip(slots..<total, rows).map { (slot: $0, row: $1) }
+  mutating func ask(_ laidOut: [UInt32], closed: [Int], short: Int, slots: Int) -> [(slot: Int, row: Int)] {
+    var numbers = [UInt32](repeating: 0, count: laidOut.count + 2 * closed.count)
+    let count = bake_native_list_slot_need(
+      laidOut, laidOut.count / 2, closed.map(UInt32.init(clamping:)), closed.count, short, slots, asked, &numbers
+    )
+    if count == 0 { return [] }
+    let asks = (0..<count).map { (slot: Int(numbers[2 * $0]), row: Int(numbers[2 * $0 + 1])) }
+    asked = asks[0].slot + 1
     named = Dictionary(asks.map { ($0.row, $0.slot) }, uniquingKeysWith: { first, _ in first })
-    return asks.reversed()
+    return asks
   }
 }
 
@@ -80,7 +69,7 @@ extension BakeCollectionList {
   /// It asks when the rows that have a slot have their heights: before that nobody knows how many rows are in view, and
   /// rows that turn out 0 high need none.
   func askForSlots() {
-    guard lacksSlots, let onAskForSlot, !slots.isBaked else { return }
+    guard lacksSlots, !slotNeed.waitsForLayout, let onAskForSlot, !slots.isBaked else { return }
     // The next layout gives the new slots to the cells that wait.
     if cellsWait && slots.hasFree { return }
     guard hasPerformedInitialLoad, !needsReload, !metrics.emptyRowsChanged else { return }
@@ -91,7 +80,7 @@ extension BakeCollectionList {
       return (row, bound.contains(row))
     }
     let asks = slotNeed.ask(
-      BakeListSlotNeed.lacking(cells.sorted { $0.row < $1.row }, in: metrics),
+      BakeListSlotNeed.laidOut(cells.sorted { $0.row < $1.row }, in: metrics),
       closed: metrics.emptyRuns.shortRows.filter { !bound.contains($0) }, short: metrics.emptyRuns.short,
       slots: slots.count
     )

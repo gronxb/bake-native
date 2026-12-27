@@ -4,8 +4,12 @@ import XCTest
 
 /// Which slots a list asks JavaScript for. It has 3.
 final class BakeListSlotNeedTests: XCTestCase {
-  private func ask(_ need: inout BakeListSlotNeed, _ rows: [Int], runs: Int = 0, closed: [Int] = [], short: Int = 0) -> [[Int]] {
-    need.ask((rows, runs), closed: closed, short: short, slots: 3).map { [$0.slot, $0.row] }
+  /// `run` is the closed rows, one run.
+  private func ask(
+    _ need: inout BakeListSlotNeed, _ rows: [Int], run: Set<Int> = [], closed: [Int] = [], short: Int = 0
+  ) -> [[Int]] {
+    let laidOut = rows.flatMap { [UInt32($0), run.contains($0) ? 2 : 0] }
+    return need.ask(laidOut, closed: closed, short: short, slots: 3).map { [$0.slot, $0.row] }
   }
 
   func testTheLastSlotComesFirstAndOneNeedIsAskedForOnce() {
@@ -23,7 +27,7 @@ final class BakeListSlotNeedTests: XCTestCase {
     var need = BakeListSlotNeed()
     XCTAssertEqual(ask(&need, [3], closed: [40, 60], short: 2), [[5, 60], [4, 40], [3, 3]])
     need = BakeListSlotNeed()
-    XCTAssertEqual(ask(&need, [3, 40], runs: 1, closed: [40, 60], short: 2), [[5, 60], [4, 40], [3, 3]], "row 40 counts once")
+    XCTAssertEqual(ask(&need, [3, 40], run: [40], closed: [40, 60], short: 2), [[5, 60], [4, 40], [3, 3]], "row 40 counts once")
   }
 
   func testAListHasNoMoreSlotsThanNumbers() {
@@ -44,12 +48,13 @@ final class BakeListSlotNeedTests: XCTestCase {
     runs.find(in: list)
     list.emptyRuns = runs
     list.emptyRowsChanged = false
-    func lacking(_ cells: [Int], without: Set<Int>) -> ([Int], Int) {
-      let found = BakeListSlotNeed.lacking(cells.map { (row: $0, hasSlot: !without.contains($0)) }, in: list)
-      return (found.rows, found.runs)
+    func lacking(_ cells: [Int], without: Set<Int>) -> [Int] {
+      var need = BakeListSlotNeed()
+      let laidOut = BakeListSlotNeed.laidOut(cells.map { (row: $0, hasSlot: !without.contains($0)) }, in: list)
+      return need.ask(laidOut, closed: [], short: 0, slots: 3).map(\.row).reversed()
     }
-    XCTAssertTrue(lacking([0, 1, 2, 4, 6, 7], without: [1, 4]) == ([1], 0), "row 2 has one")
-    XCTAssertTrue(lacking([0, 1, 2, 4, 6, 7], without: [1, 2, 4, 7]) == ([1, 2, 7], 2))
-    XCTAssertTrue(lacking([2, 7], without: [2, 7]) == ([2, 7], 2), "the row between them has no cell")
+    XCTAssertEqual(lacking([0, 1, 2, 4, 6, 7], without: [1, 4]), [1], "row 2 has one")
+    XCTAssertEqual(lacking([0, 1, 2, 4, 6, 7], without: [1, 2, 4, 7]), [1, 2, 7])
+    XCTAssertEqual(lacking([2, 7], without: [2, 7]), [2, 7], "the row between them has no cell")
   }
 }

@@ -36,7 +36,6 @@ class BakeListSlotNeedTest {
     private fun look(vararg bare: Int) {
         need.startLook()
         bare.forEach { need.visit(it, hasSlot = false) }
-        need.endRun()
         need.ask()
     }
 
@@ -77,7 +76,6 @@ class BakeListSlotNeedTest {
         need.startLook()
         need.visit(5, hasSlot = false)
         need.visit(6, hasSlot = true)
-        need.endRun()
         need.ask()
         assertEquals("one row of the run has a slot", emptyList<Pair<Int, Int>>(), news())
         look(4, 5, 6, 7, 21)

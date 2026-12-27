@@ -537,6 +537,28 @@ size_t bake_native_list_empty_rows(
     uint32_t *out_rows,
     uint32_t *out_near);
 
+/// Facts of a row that is laid out, for `bake_native_list_slot_need`. `OTHER_RUN`: it is closed and in another run than the
+/// closed row before it, though no row between them is laid out. `BESIDE`: it is outside the view.
+#define BAKE_LIST_ROW_HAS_SLOT 1u
+#define BAKE_LIST_ROW_CLOSED 2u
+#define BAKE_LIST_ROW_OTHER_RUN 4u
+#define BAKE_LIST_ROW_BESIDE 8u
+
+/// The slots that a list asks for, as `[slot, row]` for each, the last slot first. `laid_out` has `[row, facts]` for each
+/// of its `count` rows, in order. `closed` has a row of each closed run near the screen that has no slot, and
+/// `short_runs` of these runs get none of the `slots`. `asked` is the number of slots of the last ask. Returns how many
+/// slots it wrote, 0 when the need is no larger than the last one: never more than `count + closed_count`, which
+/// `out_asks` has room for. A list asks only while it lacks a slot and each row with one has its height.
+size_t bake_native_list_slot_need(
+    const uint32_t *laid_out,
+    size_t count,
+    const uint32_t *closed,
+    size_t closed_count,
+    size_t short_runs,
+    size_t slots,
+    size_t asked,
+    uint32_t *out_asks);
+
 /// What a scroll of the app goes on to while the rows on the way get their heights. `request` is a row,
 /// `BAKE_LIST_GOAL_END` or `BAKE_LIST_GOAL_OFFSET`. The answer is a row, `BAKE_LIST_GOAL_NONE`, `BAKE_LIST_GOAL_END`
 /// or `BAKE_LIST_GOAL_PINNED`.

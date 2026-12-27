@@ -87,7 +87,6 @@ internal class BakeListEmptyRows(
     private fun tryAgain() {
         need.startLook()
         waits = bindAgain()
-        need.endRun()
     }
 
     /** JavaScript took over a first screen that was there before it, and heard nothing until now. */
@@ -143,9 +142,9 @@ internal class BakeListEmptyRows(
         metrics.awaitedRow = -1
         val old = metrics.shownRows
         short = false
-        need.noClosedRuns()
         hasMore = false
         val size = if (metrics.emptyRows > 0) findShownRows(slots.items.size, offset) else -1
+        if (!short) need.noClosedRuns()
         val same = if (size < 0) old == null else old != null && isShown(old, size)
         val next = if (same) old else if (size < 0) null else shown.copyOf(size)
         metrics.shownRows = next
