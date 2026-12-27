@@ -419,6 +419,72 @@ fn an_image_stays_in_a_box_that_clips_or_moves_it() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// What the host has of each node, with nodes by their index: the kind of its view, its frame, its words and the views in
+/// it. Then how many views live, and what a touch finds on a grid of points.
+unsafe fn screen(doc: &MockDoc, nodes: &[*mut Node]) -> Vec<String> {
+    let index = |view: MockViewId| nodes.iter().position(|&n| !(*n).view.is_null() && id(n) == view);
+    let mut lines = Vec::new();
+    for &node in nodes {
+        let at = (*node).applied.frame;
+        if (*node).view.is_null() {
+            lines.push(format!("no view, {at:?}"));
+            continue;
+        }
+        let v = view(doc, node);
+        let children: Vec<_> = v.children.iter().map(|&c| index(c)).collect();
+        let words: Option<String> = v.text_runs.as_ref().map(|t| t.runs.iter().map(|r| r.text.as_str()).collect());
+        lines.push(format!("{:?} {:?} {words:?} {children:?}, {at:?}", v.kind, v.frame));
+    }
+    lines.push(format!("{} views", doc.host.views_created - doc.host.views_released));
+    for y in [4., 16., 28., 40., 60.] {
+        let mut row = Vec::new();
+        for x in (2..180u16).step_by(6) {
+            let found = doc.hit_test(f32::from(x), y);
+            row.push(nodes.iter().position(|&n| n == found));
+        }
+        lines.push(format!("y {y}: {row:?}"));
+    }
+    lines
+}
+
+/// A chip with an image goes between the line and a view of its own as its style changes. Each time the screen is the one
+/// of a first render with that style.
+#[test]
+fn a_box_that_changes_between_the_line_and_its_own_view_looks_as_new() {
+    const STYLES: [&str; 6] = ["", "clip", "", "moved", "placed", "block"];
+    unsafe fn render(style: &str) -> (Box<MockDoc>, Vec<*mut Node>) {
+        let mut doc = page(
+            ".chip { display:inline-block; padding:2px 6px } .wide { width:40px; height:20px }
+             .clip { width:30px; overflow:hidden } .moved { transform:translateX(50px) }
+             .placed { position:absolute; left:100px; top:30px } .block { display:block }",
+        );
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line");
+        let before = text(&mut doc, line, "A ");
+        let chip = put(&mut doc, line, Tag::Text, &format!("chip {style}"));
+        let icon = image(&mut doc, chip, "wide", "Visa");
+        let label = text(&mut doc, chip, "x");
+        let after = text(&mut doc, line, " B");
+        commit(&mut doc);
+        (doc, vec![line, chip, icon, before, label, after])
+    }
+    unsafe {
+        // A limit: Chromium has the clipped chip in the line. Here it is a box beside the words, as before.
+        for (style, kind) in [("", HostNodeKind::Text), ("clip", HostNodeKind::View)] {
+            let (fresh, own) = render(style);
+            assert_eq!(view(&fresh, own[0]).kind, kind, "{style:?}");
+        }
+        let (mut doc, nodes) = render(STYLES[0]);
+        for (step, style) in STYLES.into_iter().chain(STYLES.into_iter().rev()).enumerate() {
+            doc.set_class_list(nodes[1], &format!("chip {style}"));
+            commit(&mut doc);
+            let (fresh, own) = render(style);
+            assert_eq!(screen(&doc, &nodes), screen(&fresh, &own), "step {step}: {style:?}");
+            assert_eq!(commit(&mut doc), [], "step {step}: {style:?}");
+        }
+    }
+}
+
 /// A direct write moves no view between the others, and the next commit does: opacity below 1 and a transform paint above
 /// the flow (CSS 2.2 Appendix E). A touch has the order of the host at each step.
 #[test]
