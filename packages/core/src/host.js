@@ -5,6 +5,7 @@ export { overlayOptions, syncOverlay } from './web-overlay.js';
 export { BATCH_DIGEST, createBatchWriter } from './batch-wire.js';
 export { browserFrame } from './browser-layout.js';
 export { createWebListViewportObserver, observeWebScreenStackHeight } from './web-container.js';
+export { webListRowsStyle } from './web-list-box.js';
 export { isRtl, resolveLocale, resolveWithSaved } from './locale.js';
 export { NO_DIRECT, getStyleOverlay, setStyleOverlay } from './direct-style.js';
 export {

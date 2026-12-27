@@ -146,14 +146,11 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   assert.deepEqual(
     [...rules.keys()],
     [
-      '@property --bake-virtual-height',
       ':where(.bake-image)',
       ':where(.bake-modal)',
       ':where(.bake-pressable)',
       ':where(bake-container, .bake-view, .bn-view)',
       ':where(.bake-view[data-bake-virtual])',
-      ':where(.bake-view[data-bake-virtual])::after',
-      ':where(.bake-view[data-bake-virtual] > [data-bake-slot])',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
       ':where(bake-textinput, .bake-textinput)',
     ],
@@ -185,17 +182,6 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   assert.match(html, /aria-controls="menu"/);
   assert.match(html, /data-state="closed"/);
   assert.doesNotMatch(html, /style=/);
-  // A web scrollport List reserves its full virtual scroll range via ::after rather than a
-  // spacer child <div>, keeping child indices 1:1 with native <bake-list>.
-  assert.deepEqual(rules.get(':where(.bake-view[data-bake-virtual])::after'), [
-    '--bake-virtual-height:inherit',
-    'content:""',
-    'display:block',
-    'flex-shrink:0',
-    'grid-area:1 / 1',
-    'height:var(--bake-virtual-height, 0px)',
-    'width:1px',
-  ]);
   // A TextInput's box is its border box with no margin, padding or border of its own (React
   // Native: `height: 36` is 36 tall), not a browser input's.
   assert.deepEqual(rules.get(':where(bake-textinput, .bake-textinput)'), [

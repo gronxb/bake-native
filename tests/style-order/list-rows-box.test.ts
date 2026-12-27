@@ -114,20 +114,29 @@ const CASES: [string, { style?: object; className?: string; count: number; heigh
     { style: { display }, count: 9, steps: [{ to: 1e6 }] },
   ]),
   ['a class with display: flex', { className: 'flex', count: 9, steps: [{ to: 1e6 }] }],
+  ['a class that centers in a column', { className: 'flex column center', count: 9, steps: [{ to: 1e6 }] }],
   ['a class that centers', { className: 'flex center', count: 9, steps: [{ to: 1e6 }] }],
   ['a class that centers rows that are lower than the box', { className: 'flex center', count: 1 }],
 ];
+
+const sheet = (name: string) =>
+  readFileSync(join(import.meta.dirname, `../../packages/${name}/src/primitives.css`), 'utf8');
+
+test('both renderers have the same rule for the List', () => {
+  const rule = (name: string) => sheet(name).match(/:where\(\.bake-view\[data-bake-virtual\]\) \{[^}]*\}/g);
+  assert.equal(rule('react')?.length, 1);
+  assert.deepEqual(rule('react'), rule('octane'));
+});
 
 for (const name of ['react', 'octane'] as const)
   describe(name, () => {
     let browser: any;
     let page: any;
     beforeAll(async () => {
-      const css = readFileSync(join(import.meta.dirname, `../../packages/${name}/src/primitives.css`), 'utf8');
       browser = await chromium.launch();
       page = await browser.newPage();
       await page.setContent(
-        `<style>${css} body { margin: 0; width: 400px } .flex { display: flex } .center { align-items: center; justify-content: center; align-content: center }</style><body></body>`,
+        `<style>${sheet(name)} body { margin: 0; width: 400px } .flex { display: flex } .column { flex-direction: column } .center { align-items: center; justify-content: center; align-content: center }</style><body></body>`,
       );
       await page.addScriptTag({ type: 'module', content: await bundle(name, APPS[name], {}) });
       await page.waitForFunction(() => (globalThis as any).show, null, { timeout: 10_000 });

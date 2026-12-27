@@ -24,9 +24,9 @@
     flex-direction: column;
     box-sizing: border-box;
   }
-  /* A web List that scrolls inside itself. */
+  /* A web List that scrolls inside itself. Rows that are centered would start above the scroll range. */
   :where(.bake-view[data-bake-virtual]) {
-    display: block; box-sizing: border-box;
+    display: block; place-content: normal !important; box-sizing: border-box;
   }
 
   :where(bake-container) {

@@ -170,7 +170,9 @@ From the next release, the `padding` of a list with its own height scrolls with 
 | `scrollToOffset({ offset: 0 })` | below the padding |
 | `scrollToIndex({ index: 0 })` | at the edge, with the padding out of view |
 
-In version 0.13.0, the rows ignore the padding. On the web with React, they still do if the list's `style` has a `display`.
+In version 0.13.0, the rows ignore the padding.
+
+On the web, one element inside the list then holds all rows. Write `.list .row` in CSS, not `.list > .row`.
 
 `scrollToEnd` does nothing in a list without rows. Use `stickyToBottom` when the first rows load later.
 

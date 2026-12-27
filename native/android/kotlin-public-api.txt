@@ -286,6 +286,7 @@ override fun com.bakenative.BakeNativeRootView.onSizeChanged(w: Int, h: Int, old
 override fun com.bakenative.BakeNativeRootView.onVisibilityAggregated(isVisible: Boolean): Unit
 override fun com.bakenative.BakeRecyclerList.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 override fun com.bakenative.BakeRecyclerList.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
+override fun com.bakenative.BakeRecyclerList.dispatchDraw(canvas: Canvas): Unit
 override fun com.bakenative.BakeRecyclerList.draw(canvas: Canvas): Unit
 override fun com.bakenative.BakeRecyclerList.onAttachedToWindow(): Unit
 override fun com.bakenative.BakeRecyclerList.onGenericMotionEvent(event: MotionEvent): Boolean

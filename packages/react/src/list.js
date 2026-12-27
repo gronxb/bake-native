@@ -24,6 +24,7 @@ import {
   listPageTop,
   usesTimelineScrollport,
   validateListProps,
+  webListRowsStyle,
   mergeStyle,
   refreshProps,
 } from '@bake-native/core/host';
@@ -482,13 +483,10 @@ function TimelineWebList({
       ref: el,
       role: 'list',
       className: className ? 'bake-view ' + className : 'bake-view',
-      style: mergeStyle(
-        { position: 'relative', overflowY: 'auto', '--bake-virtual-height': layout.heightInside() + 'px' },
-        ownStyle,
-      ),
+      style: mergeStyle({ position: 'relative', overflowY: 'auto' }, ownStyle),
       'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, rows.length)} ${overscan}`,
     },
-    children,
+    h('div', { style: webListRowsStyle(layout.heightInside()) }, children),
   );
 }
 
@@ -586,14 +584,11 @@ function VirtualDivList({
       onLayout: web ? undefined : onLayout,
       className: port ? (className ? 'bake-view ' + className : 'bake-view') : className,
       style: port
-        ? mergeStyle(
-            { position: 'relative', overflowY: 'auto', '--bake-virtual-height': count * itemHeight + 'px' },
-            ownStyle,
-          )
+        ? mergeStyle({ position: 'relative', overflowY: 'auto' }, ownStyle)
         : { position: 'relative', height: count * itemHeight + 'px' },
       'data-bake-virtual': `${itemHeight} ${count} ${view.capacity} ${overscan}`,
     },
-    slots,
+    port ? h('div', { style: webListRowsStyle(count * itemHeight) }, slots) : slots,
   );
 }
 

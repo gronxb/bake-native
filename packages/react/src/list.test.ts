@@ -674,7 +674,11 @@ test('on the web a List with a style is its own scrollport with that style, as o
     }),
   );
   assert.match(html, /^<div[^>]*class="bake-view box"/, html);
-  assert.match(html, /^<div[^>]*style="[^"]*overflow-y:auto[^"]*--bake-virtual-height:360000px[^"]*height:108px/, html);
+  assert.match(
+    html,
+    /^<div[^>]*style="[^"]*overflow-y:auto[^"]*height:108px[^>]*><div style="[^"]*height:360000px"/,
+    html,
+  );
   assert.doesNotMatch(html.split('>')[0], /(?<!-)height:360000px/, html);
   assert.doesNotMatch(html, /aria-hidden="true"/, html);
   assert.match(html, /top:72px;height:36px/, html);
@@ -796,7 +800,7 @@ test('web dynamic & inverted List renders natural-height rows with unified top-d
     }),
   );
   assert.match(html, /^<div[^>]*role="list"[^>]*class="bake-view"/, html);
-  assert.match(html, /--bake-virtual-height:120px/, html);
+  assert.match(html, /^<div[^>]*><div style="[^"]*;height:120px"/, html);
   assert.match(html, /top:60px/, html);
   assert.match(html, /top:0px/, html);
   // Dynamic rows must not lock height:60px inline

@@ -1,5 +1,19 @@
 // The box of a web List that scrolls inside itself: the height of its viewport and the padding around its rows.
 
+/**
+ * The style of the one element around the rows, in the padding of the List. It is as high as all the rows, which are
+ * placed in it, and an alignment of the app does not move it. The height is not a value on the List itself: the
+ * browser would style the List again at each change.
+ */
+export const webListRowsStyle = (height) => ({
+  position: 'relative',
+  alignSelf: 'flex-start',
+  flexShrink: 0,
+  width: '100%',
+  minHeight: '100%',
+  height: height + 'px',
+});
+
 /** Two scroll events further apart than this, in ms, belong to two scrolls. */
 const REST = 150;
 

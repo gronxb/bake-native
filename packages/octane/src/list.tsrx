@@ -16,6 +16,7 @@ import {
   refreshProps,
   usesTimelineScrollport,
   validateListProps,
+  webListRowsStyle,
 } from '@bake-native/core/host';
 
 // Virtual list: 1:1 symmetric with @bake-native/react's <List>.
@@ -46,17 +47,11 @@ function NativeListBox(p) @{
 }
 const ListBox = WEB ? WebListBox : NativeListBox;
 
-// The box inside the padding of a web List that scrolls inside itself. It is as high as all the rows, which are placed
-// in it. React has no such child, because the children of its List are counted as those of a native one, and lays its
-// rows in a grid cell (primitives.css). Here the grid made an update 3 to 5 % slower. The height is not a value on the
-// List itself: the browser would style the List again at each change.
+// The element around the rows of a web List that scrolls inside itself (`webListRowsStyle`).
 function NativeListRows(p) @{
   <bake-container style={p.style}>{p.children}</bake-container>
 }
 const ListRows = WEB ? WebListRows : NativeListRows;
-const rowsStyle = (height) => ({
-  position: 'relative', flexShrink: 0, width: '100%', minHeight: '100%', height: height + 'px',
-});
 
 function scrollAreaStyle(style) {
   if (typeof style === 'string') return 'position:relative;overflow-y:auto;' + style;
@@ -606,7 +601,7 @@ export function BakeList(props) @{
       style={scrollAreaStyle(style)}
       data-bake-virtual={h + ' ' + n + ' ' + Math.max(initialPool, timelineRows.length) + ' ' + overscan}
     >
-      <ListRows style={rowsStyle(rowsHeight)}>
+      <ListRows style={webListRowsStyle(rowsHeight)}>
         @for (const row of timelineRows; key row.key) {
           <TimelineWebRow
             index={row.index}
@@ -635,7 +630,7 @@ export function BakeList(props) @{
       }}
     >
       @if (scrollInside) {
-        <ListRows style={rowsStyle(rowsHeight)}>
+        <ListRows style={webListRowsStyle(rowsHeight)}>
           <VirtualSlots data={props.data} itemHeight={h} view={slotWindow} recycleViews={recycleViews} renderItem={props.renderItem} />
         </ListRows>
       } @else {
