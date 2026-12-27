@@ -18,6 +18,10 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeDecorationLines_nativeLines();
     fn Java_com_bakenative_BakeFontMatch_nativeChain();
     fn Java_com_bakenative_BakeFontMatch_nativeMatch();
+    fn Java_com_bakenative_BakeListGoalRule_nativeAfterRows();
+    fn Java_com_bakenative_BakeListGoalRule_nativeIsOver();
+    fn Java_com_bakenative_BakeListGoalRule_nativeStart();
+    fn Java_com_bakenative_BakeListGoalRule_nativeViewEdge();
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeClose();
@@ -36,6 +40,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
+    fn Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown();
@@ -100,6 +105,15 @@ pub(crate) static CLASSES: &[Class] = &[
         ],
     },
     Class {
+        name: c"com/bakenative/BakeListGoalRule",
+        methods: &[
+            (c"nativeAfterRows", c"(I[IIZ)I", Java_com_bakenative_BakeListGoalRule_nativeAfterRows),
+            (c"nativeIsOver", c"(IZFZ)Z", Java_com_bakenative_BakeListGoalRule_nativeIsOver),
+            (c"nativeStart", c"(IZFF)I", Java_com_bakenative_BakeListGoalRule_nativeStart),
+            (c"nativeViewEdge", c"(F)F", Java_com_bakenative_BakeListGoalRule_nativeViewEdge),
+        ],
+    },
+    Class {
         name: c"com/bakenative/BakeNativeRootView",
         methods: &[
             (c"nativeBlurBackdropMirror", c"(Ljava/nio/ByteBuffer;IIF)V", Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror),
@@ -120,6 +134,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
             (c"nativeKeyboardFrame", c"(JDDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
+            (c"nativeListEmptyRows", c"([I[FI[IIFFFZFI[I)I", Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
             (c"nativeNoteKeyDown", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown),

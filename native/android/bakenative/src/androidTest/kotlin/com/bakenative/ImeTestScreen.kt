@@ -73,6 +73,8 @@ internal class ImeTestScreen(
     private var softInputMode: Int,
     private val activityClass: Class<out Activity> = ImeTestActivity::class.java,
     private val late: Boolean = false,
+    // Window tests already launched the activity in the required task and prepared the emulator.
+    startedActivity: Activity? = null,
 ) {
     val instrumentation = InstrumentationRegistry.getInstrumentation()
     val events = mutableListOf<Pair<String, Int>>()
@@ -90,9 +92,9 @@ internal class ImeTestScreen(
     val decor: View get() = activity.window.decorView
 
     init {
-        shell("settings put secure show_ime_with_hard_keyboard 1")
+        if (startedActivity == null) shell("settings put secure show_ime_with_hard_keyboard 1")
         Log.i(TAG, START)
-        activity = instrumentation.startActivitySync(
+        activity = startedActivity ?: instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, activityClass).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 .putExtra(ImeTestActivity.MODE, if (late) -1 else softInputMode or LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN),
         )

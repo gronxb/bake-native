@@ -227,6 +227,9 @@ typedef struct BakeCHostVTable {
                       uint32_t count, size_t bytes, uint32_t index);
   /* New insets, in points, for the text of the last set_text. NULL gets set_text instead. */
   void (*set_text_insets)(void *, void *, float top, float right, float bottom, float left);
+  /* How far a scroll view can scroll, in points: once for a new view, then when it changed. After the frames of a
+   * commit and before a set_scroll_to for that range. Not for the root. */
+  void (*set_scroll_range)(void *, void *, float x, float y);
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed
@@ -479,7 +482,6 @@ void    *bake_native_doc_open_sheet_view(const BakeNativeDoc *doc);
 float    bake_native_node_content_height(const BakeNativeDoc *doc);
 uint32_t bake_native_node_list_flags(const bake_node *node);
 void     bake_native_node_get_rect(const bake_node *node, bake_frame *out);
-void     bake_native_node_get_scroll_size(const bake_node *node, bake_frame *out);
 char       *bake_native_doc_layout_dump_json(BakeNativeDoc *doc);
 char       *bake_native_doc_a11y_json(const BakeNativeDoc *doc);
 char       *bake_native_node_a11y_error_message(const bake_node *node);
@@ -506,11 +508,61 @@ int32_t bake_native_node_list_rows(
     uint32_t *out_edits,
     size_t capacity);
 
-/// Reads the optional `<bake-list>` scroll-to-index command.
+/// The rows of a `<bake-list>` that got another item since the change `last_seq`, as `[from, until]` for each
+/// run. They count in the rows of now. Writes the number of the newest change, which is where a new view starts
+/// (it asks with `UINT32_MAX`). Returns how many numbers the runs have. With too little room none is written.
+size_t bake_native_node_list_items(
+    const bake_node *list,
+    uint32_t last_seq,
+    uint32_t *out_seq,
+    uint32_t *out_rows,
+    size_t capacity);
+
+/// Which of the rows that are 0 high have a cell, in order. `runs` has `[from, until]` for each run of them and
+/// `tops` its place. `marked` has the rows that are to be measured again, in order. Returns how many rows it
+/// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_short` says that a run near the
+/// screen has none of the `limit` slots. `edge` is the answer of `bake_native_list_view_edge`.
+size_t bake_native_list_empty_rows(
+    const uint32_t *runs,
+    const float *tops,
+    size_t run_count,
+    const uint32_t *marked,
+    size_t marked_count,
+    float offset,
+    float viewport,
+    float max_scroll,
+    bool inverted,
+    float edge,
+    size_t limit,
+    uint32_t *out_rows,
+    bool *out_short);
+
+/// What a scroll of the app goes on to while the rows on the way get their heights. `request` is a row,
+/// `BAKE_LIST_GOAL_END` or `BAKE_LIST_GOAL_OFFSET`. The answer is a row, `BAKE_LIST_GOAL_NONE`, `BAKE_LIST_GOAL_END`
+/// or `BAKE_LIST_GOAL_PINNED`.
+int32_t bake_native_list_goal_start(int32_t request, bool sticky, float target, float max_scroll);
+
+/// The goal after rows came or went, or after their number changed. `edits` has `[at, removed, added]` for each run,
+/// `numbers` in all.
+int32_t bake_native_list_goal_after_rows(
+    int32_t goal,
+    const uint32_t *edits,
+    size_t numbers,
+    uint32_t count,
+    bool stays_at_start);
+
+/// Whether the list is at its goal for good. `measured`: each row in view has its own height.
+bool bake_native_list_goal_is_over(int32_t goal, bool moving, float viewport, bool measured);
+
+/// A row is in view with more than this much of it. `pixel` is the size of a device pixel for a host that loses one
+/// when it rounds an offset, and 0 for the others.
+float bake_native_list_view_edge(float pixel);
+
+/// Reads the optional `<bake-list>` command of `scrollToIndex` and `scrollToEnd`: a row, or `BAKE_LIST_GOAL_END`.
 void bake_native_node_list_commands(
     const bake_node *list,
     uint32_t *out_scroll_seq,
-    uint32_t *out_scroll_index,
+    int32_t *out_scroll_goal,
     uint8_t *out_scroll_animated);
 
 /* The store copies all inputs. Callbacks are synchronous, non-reentrant, and

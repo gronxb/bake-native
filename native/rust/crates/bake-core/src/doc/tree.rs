@@ -59,6 +59,7 @@ impl DocCore {
         }
         self.keyboard.remove(node);
         self.forget_scroll_wish(node);
+        self.forget_refresh(node);
         self.child_changes.forget(node);
     }
 
@@ -248,7 +249,9 @@ impl<H: NativeHostConfig> Doc<H> {
             self.detach_subtree(child);
         }
         self.layout_state.invalidate();
-        mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
+        // The styles of the root bring back what the page paints itself.
+        let own = if (*parent).is_root { DIRTY_STYLE } else { 0 };
+        mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT | own);
     }
 
     pub(super) unsafe fn detach_subtree(&mut self, node: *mut Node) {
@@ -358,7 +361,9 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).view = std::ptr::null_mut();
         }
         self.nodes.remove(&node);
-        self.layout.remove((*node).layout_id);
+        if (*node).page_box().is_none() {
+            self.layout.remove((*node).layout_id);
+        }
         self.live_nodes = self.live_nodes.saturating_sub(1);
         drop(Box::from_raw(node));
     }
