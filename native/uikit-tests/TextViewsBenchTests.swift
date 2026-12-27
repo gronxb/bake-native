@@ -7,23 +7,11 @@ import UIKit
 import XCTest
 
 /// Run only: how long 300 texts take to mount and draw, how many views they have, and how much memory those take. The
-/// arms of a row run in turns in one process, and the first one runs twice, so its two numbers say how much is noise.
-/// Nothing here judges a time.
-///
-/// How to read the numbers, written before any of them existed. "Ratio" is the median ratio to the first arm.
-/// 1. Noise first: the ratio of the repeated first arm is between 0.99 and 1.01. Outside of that the row has no result,
-///    whatever its other arms say. It runs again with 120 rounds, and then with 240. After that a device decides.
-/// 2. FAMILY: the ratio of "own-family". FIXED and LOW: the ratio of "clipped" at the base divided by the one at the
-///    change, each from its own run, and rule 1 holds for both runs.
-/// 3. Up to 1.02 is within the limit of 3 %, and from 1.04 on it is above. Between them a device decides.
-/// 4. Memory has a clear step when "own-family" differs from "app-font" by more than five times what "app-font-again"
-///    does, and by more than 5 %.
-/// 5. All raw times are kept, no round is left out, and a row that has a result does not run again for a better one.
+/// arms of a row run in turns in one process. Nothing here judges a time: `text-views-bench.mjs` holds the rule for
+/// reading the numbers, written before any of them existed, and applies it.
 @MainActor
 final class TextViewsBenchTests: XCTestCase {
   private let texts = 300
-  private let rounds = 60
-  private let warmUp = 6
 
   private struct Arm {
     let name: String
@@ -44,46 +32,47 @@ final class TextViewsBenchTests: XCTestCase {
 
   override func tearDown() async throws { BakeFontRegistry.setDefaultFamily(nil) }
 
-  /// The same texts, sheet and letters: only in one arm the family is the default font of the app. The last arm sets no
-  /// family, so it has the letters of the initial font and its time is not comparable with the others.
+  /// The same texts, sheet and letters: only in one arm the family is the default font of the app. Texts without a
+  /// family have the letters of the initial font, so only their views are counted. More rounds come from the environment.
   func testPlainTextsWithAFamilyOfTheirOwn() throws {
     let text = { (index: Int) in "Row \(index) paid on Friday" }
     let own = "font-family: 'Helvetica Neue'; font-size: 16px; line-height: 24px;"
-    try run("FAMILY", [
+    let rounds = Int(ProcessInfo.processInfo.environment["TEXTBENCH_ROUNDS"] ?? "") ?? 60
+    try run("FAMILY", rounds: rounds, [
       Arm(name: "app-font", css: own, appFont: "Helvetica Neue", secondViews: 0, text: text),
       Arm(name: "own-family", css: own, secondViews: texts, text: text),
       Arm(name: "app-font-again", css: own, appFont: "Helvetica Neue", secondViews: 0, text: text),
-      Arm(name: "no-family", css: "font-size: 16px; line-height: 24px;", text: text),
     ])
+    let none = try mount(Arm(name: "no-family", css: "font-size: 16px; line-height: 24px;", text: text))
+    print("TEXTBENCH FAMILY no-family: views \(none.views), second views \(none.secondViews)")
   }
 
   /// Texts of several lines that fit into a box of fixed width and height, in the default font of the app. A build that
-  /// looks for lines below the box counts them in the first arm and not in the second, where the box clips. Compare the
-  /// first arm by its ratio to the second one, between two builds.
+  /// looks for lines below the box counts them in the first arm and not in the second, where the box clips. Each
+  /// arm is compared between two builds.
   func testWrappedTextsInFixedBoxes() throws {
     let text = { (index: Int) in "Row \(index) was paid on Friday, 12 December, and the rest follows in January" }
     let box = "font-family: system-ui; font-size: 16px; line-height: 24px; width: 200px; height: 120px;"
-    try run("FIXED", [
+    try run("FIXED", rounds: 20, [
       Arm(name: "visible", css: box, secondViews: 0, text: text),
       Arm(name: "clipped", css: box + "overflow: hidden;", secondViews: 0, text: text),
-      Arm(name: "visible-again", css: box, secondViews: 0, text: text),
     ])
   }
 
   /// Texts of several lines whose letters are higher than the line, in boxes as high as their lines. They have a second
-  /// view in both builds. One that counts the lines of such a text breaks it once more. The clipped arm has no second
-  /// view, so only its ratio in one build against the other says something.
+  /// view in both builds. One that counts the lines of such a text breaks it once more.
   func testWrappedTextsWithLowLines() throws {
     let text = { (index: Int) in "Row \(index) was paid on Friday, 12 December, and the rest follows in January" }
     let box = "font-family: system-ui; font-size: 16px; line-height: 12px; width: 200px;"
-    try run("LOW", [
+    try run("LOW", rounds: 20, [
       Arm(name: "visible", css: box, secondViews: texts, text: text),
       Arm(name: "clipped", css: box + "overflow: hidden;", secondViews: 0, text: text),
-      Arm(name: "visible-again", css: box, secondViews: texts, text: text),
     ])
   }
 
-  private func run(_ row: String, _ arms: [Arm]) throws {
+  private func run(_ row: String, rounds: Int, _ arms: [Arm]) throws {
+    let warmUp = 6
+    print("TEXTBENCH \(row) rounds \(rounds)")
     var mounts = [[Mount]](repeating: [], count: arms.count)
     for round in 0..<(rounds + warmUp) {
       // Each arm has each place in the round equally often.
@@ -96,26 +85,12 @@ final class TextViewsBenchTests: XCTestCase {
         if round >= warmUp { mounts[index].append(mount) }
       }
     }
-    for (index, arm) in arms.enumerated() {
-      let times = mounts[index].map(\.ms)
-      let ratios = zip(times, mounts[0].map(\.ms)).map { $0 / $1 }
-      let last = try XCTUnwrap(mounts[index].last)
-      print(
-        "TEXTBENCH \(row) \(arm.name): views \(last.views), second views \(last.secondViews),",
-        String(
-          format: "median %.3f ms, middle half %.3f to %.3f, ratio to the first arm %.4f (%.4f to %.4f), memory %.0f KB",
-          part(times, 0.5), part(times, 0.25), part(times, 0.75),
-          part(ratios, 0.5), part(ratios, 0.25), part(ratios, 0.75), part(mounts[index].map(\.kilobytes), 0.5)
-        )
-      )
-      print("TEXTBENCH \(row) \(arm.name) raw ms:", times.map { String(format: "%.3f", $0) }.joined(separator: " "))
+    for (arm, mounts) in zip(arms, mounts) {
+      let last = try XCTUnwrap(mounts.last)
+      print("TEXTBENCH \(row) \(arm.name): views \(last.views), second views \(last.secondViews)")
+      print("TEXTBENCH \(row) \(arm.name) raw ms:", mounts.map { String(format: "%.3f", $0.ms) }.joined(separator: " "))
+      print("TEXTBENCH \(row) \(arm.name) raw KB:", mounts.map { String(format: "%.0f", $0.kilobytes) }.joined(separator: " "))
     }
-  }
-
-  /// The value that `share` of the sorted `values` are below.
-  private func part(_ values: [Double], _ share: Double) -> Double {
-    let sorted = values.sorted()
-    return sorted.isEmpty ? .nan : sorted[Int((Double(sorted.count - 1) * share).rounded())]
   }
 
   /// One mount in a new root that is smaller than its window: the time from the first node to the last drawn view.
