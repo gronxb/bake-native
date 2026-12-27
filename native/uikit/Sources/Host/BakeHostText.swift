@@ -70,10 +70,10 @@ enum BakeHostText {
       else if let field = view as? BakeTextInput { field.applyTextStyle(meta) }
       else if let area = view as? BakeTextArea { area.applyTextStyle(meta) }
       else if let label = (view as? BakeControlContainer)?.authorLabel ?? view as? BakeText {
+        let runsOutBelow = runs.runs_out_below != 0
+        let changed = label.runsOutBelow != runsOutBelow
+        label.runsOutBelow = runsOutBelow
         if buffer.count == 1 {
-          let runsOutBelow = runs.runs_out_below != 0
-          let changed = label.runsOutBelow != runsOutBelow
-          label.runsOutBelow = runsOutBelow
           label.applyText(BakeHostPayloads.string(run.text_ptr, run.text_len), meta: meta)
           // The same text in a box that became too low: `applyText` had nothing to do.
           if changed { label.updateOverflowTextLayer() }
