@@ -935,8 +935,8 @@ enum How {
 use How::*;
 
 /// `direction` turns while a page or box of 200 px stands 60 px from its start and 40 px down. All from Chromium
-/// 159.0.8154.6: the other direction has no such `scrollLeft`, so it goes to 0, and `scrollTop` stays. A turn and one back
-/// that no layout of the box sees are none. A host counts from the left end.
+/// 159.0.8154.6: the other direction has no such `scrollLeft`, so it goes to 0 with one `scroll` event, and `scrollTop`
+/// stays. A turn and one back that no layout of the box sees are none, without an event. A host counts from the left end.
 #[test]
 fn a_turn_goes_to_the_start_and_keeps_the_height() {
     unsafe {
@@ -992,6 +992,7 @@ fn a_turn_goes_to_the_start_and_keeps_the_height() {
                     if how == ThereAndBackInOneEvent {
                         set(&mut doc, to, scrolls);
                     }
+                    doc.host.scroll_events.clear();
                     for (rtl, more) in turns {
                         set(&mut doc, rtl, more);
                         doc.host.calls.clear();
@@ -1012,13 +1013,76 @@ fn a_turn_goes_to_the_start_and_keeps_the_height() {
                         ThereAndBackInOneEvent | ThereAndBackWhileGone => vec![],
                         _ => vec![(start(to), 40., false)],
                     };
-                    if (is, &told) != (want, &host) {
-                        wrong.push(format!("{what}, from right to left {from_rtl}, {how:?}: {is:?} {told:?}, not {want:?} {host:?}"));
+                    let (events, one) = (doc.host.scroll_events.clone(), if stays { vec![] } else { vec![view] });
+                    if (is, &told, &events) != (want, &host, &one) {
+                        wrong.push(format!(
+                            "{what}, from right to left {from_rtl}, {how:?}: {is:?} {told:?} {events:?}, not {want:?} {host:?} {one:?}"
+                        ));
                     }
                 }
             }
         }
         assert_eq!(tried, 34);
+        assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The start changes its side with `direction` and with `row-reverse`, so both together leave it where it is. All from
+/// Chromium 159.0.8154.6: only a start on the other side brings `scrollLeft` to 0, with one `scroll` event. That a box
+/// does not scroll in the event of the change, and scrolls again later, is no difference.
+#[test]
+fn only_a_start_on_the_other_side_moves_a_box_that_turns() {
+    const ALL: [(&str, bool); 4] = [
+        ("direction:ltr;flex-direction:row", false),
+        ("direction:ltr;flex-direction:row-reverse", true),
+        ("direction:rtl;flex-direction:row", true),
+        ("direction:rtl;flex-direction:row-reverse", false),
+    ];
+    unsafe {
+        let (mut wrong, mut tried) = (Vec::new(), 0);
+        for (from, from_right) in ALL {
+            for (to, to_right) in ALL.into_iter().filter(|(to, _)| *to != from) {
+                for scrolls_in_the_event in [true, false] {
+                    let mut doc = mock_doc();
+                    let root = doc.root;
+                    let scroll = add(&mut doc, root, Tag::View, &format!("{SIZE};{from};overflow:auto"));
+                    add(&mut doc, scroll, Tag::View, "width:700px;height:900px;flex-shrink:0");
+                    doc.commit(400., 300.);
+                    let start = |right: bool| if right { 500. } else { 0. };
+                    assert_eq!((*scroll).scroll_x, start(from_right), "{from}: before the test");
+                    let left = if from_right { -60. } else { 60. };
+                    doc.set_scroll_offset(scroll, start(from_right) + left, 40.);
+                    doc.commit(400., 300.);
+                    doc.host.scroll_events.clear();
+                    if !scrolls_in_the_event {
+                        doc.set_attr(scroll, "style", Some(&format!("{SIZE};{to};overflow:visible")));
+                        doc.commit(400., 300.);
+                    }
+                    doc.set_attr(scroll, "style", Some(&format!("{SIZE};{to};overflow:auto")));
+                    doc.host.calls.clear();
+                    doc.commit(400., 300.);
+
+                    tried += 1;
+                    let turned = from_right != to_right;
+                    let view = MockViewId((*scroll).view as usize);
+                    let is = (doc.scroll_left(scroll, (*scroll).scroll_x), (*scroll).scroll_y);
+                    let told: Vec<_> = doc.host.calls.iter().filter_map(|call| match call {
+                        HostCall::SetScrollTo { view: of, x, y, .. } if *of == view => Some((*x, *y)),
+                        _ => None,
+                    }).collect();
+                    let want = if turned { (0., 40.) } else { (left, 40.) };
+                    // A box that scrolls again has a new view, which stands at 0 until it hears of its place.
+                    let host = if turned || !scrolls_in_the_event { vec![(start(to_right) + want.0, 40.)] } else { vec![] };
+                    let (events, one) = (doc.host.scroll_events.clone(), if turned { vec![view] } else { vec![] });
+                    if (is, &told, &events) != (want, &host, &one) {
+                        wrong.push(format!(
+                            "{from} to {to}, scrolls in the event {scrolls_in_the_event}: {is:?} {told:?} {events:?}, not {want:?} {host:?} {one:?}"
+                        ));
+                    }
+                }
+            }
+        }
+        assert_eq!(tried, 24);
         assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
