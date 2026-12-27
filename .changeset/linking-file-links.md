@@ -1,7 +1,7 @@
 ---
-"@bake-native/core": patch
+"@bake-native/core": minor
 ---
 
-Upgrade your copy of the `linking` module: run `bake module upgrade linking`. The app owns its copy, so a new BakeNative version alone does not change it.
+**Breaking change.** `Linking.openURL` of the `linking` module refuses `file:` links with `E_ARGUMENT`, and `Linking.canOpenURL` answers `false` for them. An app that opens `file:` links gets a rejection after the upgrade.
 
-`Linking.openURL` refuses `file:` links with `E_ARGUMENT`, and `Linking.canOpenURL` answers `false` for them.
+Upgrade your copy of the module: run `bake module upgrade linking`. The app owns its copy, so a new BakeNative version alone does not change it.
