@@ -735,19 +735,13 @@ fn other_words_in_a_box_of_fixed_size_show_what_a_new_screen_shows() {
 }
 
 const LAST_BIT: &str = "item  frame, x";
-const BORDER: &str = "item  paint item , ";
-const OLD_SCALE: &str = "item  scroll, focus, direct opacity, opacity";
 
 /// Histories out of the first 2,000 of each kind that fail for a known reason (#1160), by class. Remove a line when its
 /// repair lands: a listed seed that no longer fails in this way is red, so the list cannot outlive the fault.
-const KNOWN: [(u64, &str); 5] = [
+const KNOWN: [(u64, &str); 4] = [
     // The place of a box differs in the last bit of its number.
     (77, LAST_BIT), (404, LAST_BIT), (1668, LAST_BIT), (1839, LAST_BIT),
-    // After another scale of the screen a box is painted 40 px wide, and in a new document 40.5.
-    (1005, BORDER),
 ];
-/// On the pages with scrollers: after another scale the end of a box is still in pixels of the old one.
-const KNOWN_WITH_SCROLLERS: [(u64, &str); 1] = [(705, OLD_SCALE)];
 
 /// A seed names one history on every target. The sum (FNV-1a) was calculated outside Rust, by the same generator written in
 /// JavaScript with 64-bit numbers.
@@ -769,9 +763,18 @@ fn repaired(known: &[(u64, &'static str)], history: impl Fn(u64) -> Vec<Step>) -
 fn the_known_failures_still_fail() {
     assert_eq!(repaired(&KNOWN, |seed| random(seed, 30)), [""; 0], "random pages");
     assert_eq!(repaired(&KNOWN, |seed| with_scrolls(seed, random(seed, 30))), [""; 0], "random pages that scroll");
-    assert_eq!(repaired(&KNOWN_WITH_SCROLLERS, |seed| scrollers(seed, 30)), [""; 0], "pages with scrollers");
     // The first history fails nowhere, so a line for it has to be told.
     assert_eq!(repaired(&[(1, LAST_BIT)], |seed| random(seed, 30)).len(), 1, "a seed that does not fail");
+}
+
+/// The two histories that found what another scale of the screen left behind: an inline box and the end of a scroll box.
+#[test]
+fn nothing_of_an_old_scale_stays() {
+    for (what, history) in [("random page 1005", random(1005, 30)), ("page with scrollers 705", scrollers(705, 30))] {
+        if let Err(error) = check(&history, None) {
+            panic!("{what}: {error}");
+        }
+    }
 }
 
 /// The same law for a paragraph whose room changes, most often only in its height. Always the same 60 seeds.

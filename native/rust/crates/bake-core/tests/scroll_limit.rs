@@ -429,3 +429,48 @@ fn a_closed_keyboard_leaves_no_empty_space() {
         }
     }
 }
+
+/// The host rounded the end of the box, 150.6, to the pixel 151 of the old scale. At a finer scale that is more than a
+/// pixel past the end, but it is still the end and no overscroll.
+#[test]
+fn the_end_of_a_box_stays_its_end_at_a_finer_scale() {
+    unsafe {
+        const HIDDEN: &str = "a hidden box, then less content";
+        let (mut wrong, mut tried) = (Vec::new(), 0);
+        for scale in [3., 4.] {
+            for alone in [false, true] {
+                // `(what happens, the lines in the end, whether they come or go only in a later commit)`
+                for (what, count, later) in [
+                    ("the same content", 6, false), ("less content", 4, false), ("less content, later", 4, true),
+                    (HIDDEN, 4, true), ("more content", 7, false),
+                ] {
+                    let Page { mut doc, scroll, lines } = page("height:149.4px;flex-shrink:0", 6, LINE);
+                    doc.set_scroll_offset(scroll, 0., 151.);
+                    if what == HIDDEN {
+                        set_style(&mut doc, scroll, "height:149.4px;flex-shrink:0;display:none");
+                        doc.commit(W, H);
+                    }
+                    if alone { doc.dpr = scale } else { doc.set_environment(false, scale, false, "en-US") }
+                    if later {
+                        doc.commit(W, H);
+                    }
+                    lines.iter().skip(count).for_each(|&line| doc.remove_node(scroll, line));
+                    if count > lines.len() {
+                        node(&mut doc, scroll, Tag::View, LINE);
+                    }
+                    if what == HIDDEN {
+                        set_style(&mut doc, scroll, "height:149.4px;flex-shrink:0");
+                    }
+                    doc.commit(W, H);
+                    tried += 1;
+                    let (is, expected) = ((*scroll).scroll_y, 151f32.min(50. * count as f32 - 149.4));
+                    // Layout units are 1/64 px.
+                    if (is - expected).abs() >= 0.02 {
+                        wrong.push(format!("{what}, 1 to {scale}, alone: {alone}: at {is}, the end is {expected}"));
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} of {tried}:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
