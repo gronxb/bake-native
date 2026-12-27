@@ -465,20 +465,31 @@ impl BakeDesktopHost {
             if depth >= 3 {
                 return None;
             }
-            // The boxes of the page come first, the outermost before the others.
-            let mut page = None;
             for &c in &(*node).children {
-                if !c.is_null() && !(*c).removed && !(*c).computed.is_hidden() {
-                    let found = find_bg(c, depth + 1);
-                    if !matches!((*c).generated, Some(GeneratedKind::Page(_))) {
-                        return page.or(found);
-                    }
-                    page = found.or(page);
+                if !c.is_null() && !(*c).removed && !(*c).computed.is_hidden() && !is_page_box(&*c) {
+                    return find_bg(c, depth + 1);
                 }
             }
-            page
+            None
         }
-        unsafe { find_bg(self.doc.root, 0) }.unwrap_or(if self.doc.dark_mode {
+        /// The color of the innermost box of the page that covers the top edge of the root: at the top of the page, not
+        /// of what is scrolled into view, so the title bar does not change while the page scrolls.
+        unsafe fn page_bg(root: *const Node, width: f32) -> Option<u32> {
+            let boxes = (&(*root).children).iter().take_while(|&&c| is_page_box(&*c));
+            let at_top = |c: &Node| c.applied.frame.is_some_and(|f| f.y <= 0.5 && f.y + f.h > 0.5);
+            let full_width = |c: &Node| c.applied.frame.is_some_and(|f| f.x <= 0.5 && f.x + f.w >= width - 0.5);
+            boxes
+                .filter(|&&c| !(*c).computed.is_hidden() && at_top(&*c) && full_width(&*c))
+                .map(|&c| (*c).computed.background_color)
+                .filter(|bg| bg >> 24 >= 0xE0)
+                .last()
+        }
+        fn is_page_box(node: &Node) -> bool {
+            matches!(node.generated, Some(GeneratedKind::Page(_)))
+        }
+        let root = self.doc.root;
+        let page = if root.is_null() { None } else { unsafe { page_bg(root, self.doc.viewport_w) } };
+        page.or_else(|| unsafe { find_bg(root, 0) }).unwrap_or(if self.doc.dark_mode {
             0xFF09090B
         } else {
             0xFFFFFFFF

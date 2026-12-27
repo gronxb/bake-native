@@ -170,21 +170,58 @@ fn a_faded_child_is_mixed_with_the_background_of_the_page() {
         assert_eq!(behind(&mut wrapped), expected, "a view with {background}");
         assert_eq!(behind(&mut own), expected, "#root with {background}");
     }
+    // Something between the background and the child does not count, around a view as in `#root`.
+    let isolated = "background: #123456; isolation: isolate; height: 120px";
+    let mut own = page(&format!("body {{ margin: 0 }} #root {{ {isolated} }}"), &[BEHIND, card]);
+    let mut wrapped = page("body { margin: 0 }", &[]);
+    let wrapper = add(&mut wrapped, None, isolated);
+    for style in [BEHIND, card] {
+        add(&mut wrapped, Some(wrapper), style);
+    }
+    assert_eq!([behind(&mut own), behind(&mut wrapped)], [Some(0xff12_3456); 2]);
 }
 
-/// The title bar has the color at the top of the page. A box without a color leaves it to the app's own view.
+/// The title bar has the color of the page at the top edge: of the innermost box that is as wide as the root and starts
+/// there, else of the window. A page without a color leaves it to the app's own view.
 #[test]
-fn the_title_bar_takes_the_color_of_the_box_on_top() {
+fn the_title_bar_takes_the_color_at_the_top_edge() {
     let dark = "height: 120px; background: #123456";
-    for (css, kids, expected) in [
-        ("#root { background: #fd0 }", BLUE, 0xffff_dd00_u32),
-        ("html { background: linear-gradient(#f00, #0f0) } body { background: #0a0 }", BLUE, 0xff00_aa00),
-        ("html { background: linear-gradient(#f00, #0f0) } body { background: #0a0 } #root { background: #fd0 }", BLUE, 0xffff_dd00),
+    let gradient = "html { background: linear-gradient(#f00, #0f0) }";
+    let (green, yellow) = (0xff00_aa00_u32, 0xffff_dd00);
+    let mut wrong = Vec::new();
+    for (rule, kid, expected) in [
+        ("#root { background: #fd0 }", BLUE, yellow),
+        // The window has the color of `body`, and `#root` lies over it.
+        ("body { background: #0a0 } #root { background: #fd0; height: 120px }", BLUE, yellow),
+        ("body { background: #0a0 } #root { background: #fd0; margin-top: 10px }", BLUE, green),
+        ("body { background: #0a0; padding: 10px } #root { background: #fd0 }", BLUE, green),
+        // A box that ends at the edge or above it has no color there.
+        ("body { background: #0a0 } #root { background: #fd0; height: 0 }", BLUE, green),
+        ("body { background: #0a0 } #root { background: #fd0; height: 20px; margin-top: -20px }", BLUE, green),
+        ("body { background: #0a0 } #root { background: #fd0; height: 60px; margin-top: -20px }", BLUE, yellow),
+        // A column in the middle of the window.
+        ("body { background: #0a0 } #root { background: #fd0; width: 100px; margin: 0 auto }", BLUE, green),
+        ("html { background: #0a0 } body { background: #fd0 }", BLUE, yellow),
+        (format!("{gradient} body {{ background: #0a0 }}").as_str(), BLUE, green),
+        (format!("{gradient} body {{ background: #0a0 }} #root {{ background: #fd0 }}").as_str(), BLUE, yellow),
         ("html { border-top: 2px solid #333 }", dark, 0xff12_3456),
         ("#root { border-top: 2px solid #333 }", dark, 0xff12_3456),
+        ("body { background: #0a0 } #root { background: #fd0; visibility: hidden }", BLUE, green),
     ] {
-        let mut host = page(css, &[kids]);
+        let mut host = page(&format!("body {{ margin: 0 }} {rule}"), &[kid]);
         host.commit_current();
-        assert_eq!(host.detect_page_background_argb(), expected, "{css}");
+        let color = host.detect_page_background_argb();
+        if color != expected {
+            wrong.push(format!("{rule}: {color:x}, not {expected:x}"));
+        }
     }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+    // The page scrolls under the title bar, and the color stays.
+    let css = "body { margin: 0; height: 300px; background: #0a0 }
+               #root { margin-top: 10px; height: 40px; background: #fd0 }";
+    let mut host = page(css, &[BLUE]);
+    host.commit_current();
+    assert_eq!(host.detect_page_background_argb(), green);
+    assert!(host.handle_scroll(150.0, 100.0, 0.0, 20.0), "the page scrolls");
+    assert_eq!(host.detect_page_background_argb(), green, "with #root scrolled to the top edge");
 }
