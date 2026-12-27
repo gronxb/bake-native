@@ -13,10 +13,10 @@ final class ReusedTextRoomTests: XCTestCase {
   // UIKit keeps an attributed text for a label with it.
   private let spaced = "letter-spacing: 1px;"
 
-  /// One label of "Big gap" with each of `styles` in turn, in a root away from the window's corner. The text is
-  /// written once, so the core sends it again only when it has a reason to.
-  private func withLabel(
-    _ styles: [String], css: String = "", check: (_ index: Int, _ label: BakeText) throws -> Void
+  /// A box with the text "Big gap", in a root away from the window's corner. The text is written once, so the core
+  /// sends it again only when it has a reason to. `pressed` is its style while a finger is on it.
+  private func withBox(
+    css: String, pressed: String = "", body: (_ root: BakeNativeRootView, _ node: OpaquePointer) throws -> Void
   ) throws {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
@@ -40,17 +40,32 @@ final class ReusedTextRoomTests: XCTestCase {
       .box {
         position: absolute; left: 100px; top: 40px; width: 80px; color: black; font-family: system-ui; \(heading) \(css)
       }
+      .box:active { \(pressed) }
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
-    var first: BakeText?
-    for (index, style) in styles.enumerated() {
-      bake_native_node_set_attr(node, "style", 5, style, style.utf8.count)
-      root.commitForTesting(width: 240, height: 200)
-      let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
-      XCTAssertTrue(first == nil || first === label, "SETUP: the same label")
-      XCTAssertNil(label.inlinePaint, "SETUP: the host breaks this text")
-      first = label
-      try check(index, label)
+    try body(root, node)
+  }
+
+  private func label(of node: OpaquePointer) throws -> BakeText {
+    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText)
+    XCTAssertNil(label.inlinePaint, "SETUP: the host breaks this text")
+    return label
+  }
+
+  /// One label with each of `styles` in turn. A new `style` attribute makes the core send the text again.
+  private func withLabel(
+    _ styles: [String], css: String = "", check: (_ index: Int, _ label: BakeText) throws -> Void
+  ) throws {
+    try withBox(css: css) { root, node in
+      var first: BakeText?
+      for (index, style) in styles.enumerated() {
+        bake_native_node_set_attr(node, "style", 5, style, style.utf8.count)
+        root.commitForTesting(width: 240, height: 200)
+        let label = try self.label(of: node)
+        XCTAssertTrue(first == nil || first === label, "SETUP: the same label")
+        first = label
+        try check(index, label)
+      }
     }
   }
 
@@ -89,9 +104,38 @@ final class ReusedTextRoomTests: XCTestCase {
     return [CGFloat(first / width) / format.scale - above, CGFloat(last / width + 1) / format.scale - above]
   }
 
-  /// Only `overflow` changes, so the core does not send the text again.
+  /// A press changes only the style, so the core does not send the text again, unless its lines run out of the box.
+  func testTheLettersShowAgainAfterAPressThatClips() throws {
+    for css in ["", spaced, "height: 20px;", "height: 20px; \(spaced)"] {
+      try withBox(css: css, pressed: "overflow: hidden;") { root, node in
+        bake_native_node_set_handlers(node, UInt32(BAKE_HANDLER_PRESS | BAKE_HANDLER_PRESS_STATE))
+        root.commitForTesting(width: 240, height: 200)
+        let label = try self.label(of: node)
+        let whole = try ink(label)
+        XCTAssertLessThan(whole[0], -1, "SETUP: the letters begin above the box, \(css)")
+        XCTAssertGreaterThan(whole[1], 31, "SETUP: the letters end below the box, \(css)")
+
+        var now: UInt64 = 1000
+        root.touchStream.clock = { now }
+        root.touchStream.down(at: CGPoint(x: 110, y: 50), surface: .page, facts: [], place: nil)
+        now = 1100
+        root.touchStream.wakeUp()
+        XCTAssertTrue(label.lastOverflowClip, "SETUP: pressed, \(css)")
+        XCTAssertNil(label.overflowTextView, css)
+        now = 1200
+        root.touchStream.lift(at: CGPoint(x: 110, y: 50))
+        now = 1400
+        root.touchStream.wakeUp()
+        XCTAssertFalse(label.lastOverflowClip, "SETUP: let go, \(css)")
+        XCTAssertTrue(try self.label(of: node) === label, "SETUP: the same label")
+        XCTAssertEqual(try ink(label), whole, css)
+      }
+    }
+  }
+
+  /// The same with a new `style` attribute, which sends the text again.
   func testTheLettersShowAgainWhenTheBoxStopsClipping() throws {
-    for css in ["", spaced] {
+    for css in ["", spaced, "height: 20px;"] {
       var whole: [CGFloat] = []
       try withLabel(["overflow: visible;", "overflow: hidden;", "overflow: visible;"], css: css) { index, label in
         let rows = try ink(label)
