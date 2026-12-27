@@ -2,6 +2,14 @@
 // that are 0 high. The tests of every List engine read both. Usage: node docs/design/list-place/measure.mjs
 // A list that starts at its top is a column. A list that starts at its end is a `column-reverse`:
 // `inverted` has its first row at the bottom, `end` (stickyToBottom) its last.
+//
+// The histories with `pixels` in goals.json, measured by hand in Chromium 159.0.8154.6 in the same boxes. All 20
+// at 1, 1.5, 2, 2.625 and 3 device pixels for each px: the screen changes none of them. An offset becomes a whole
+// px, and half a px goes up. A closed row at 240 at the lower edge of a `column-reverse` opens to 30:
+//   asked 240.3333: 240, and it stays    asked 240.5, 240.6667 or 241: 241, then 271
+// A host that can stand at 240.5 stays there, which goals.json keeps: the one place where it is not as Chromium.
+// A row that the lower edge cuts by 1 px (asked 279) and that grows by 20 has its lower edge held when it is an
+// empty box (299), and its upper one when it is full of text (279). goals.json has 279 for an exact offset.
 import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';

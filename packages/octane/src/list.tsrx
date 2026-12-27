@@ -402,11 +402,10 @@ export function BakeList(props) @{
             node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
           },
           scrollToEnd(options) {
-            const node = el.current;
-            if (!node || typeof node.scrollTo !== 'function') return;
-            const target = Math.max(Number(node.scrollHeight) || 0, n * h);
-            dropWaitingIndex();
-            node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
+            if (n === 0) return;
+            // Not as an offset: the end moves when rows get their heights, and only the host knows where it is.
+            indexWaits.current = true;
+            setScrollIndexAttr(win.scrollCommand('end', options?.animated));
           },
           scrollToIndex(options) {
             if (n === 0) return;
@@ -417,7 +416,7 @@ export function BakeList(props) @{
         };
     assignRef(props.ref, handle);
     return () => assignRef(props.ref, null);
-  }, [props.ref, useTimelineWeb, n, h]);
+  }, [props.ref, useTimelineWeb, n]);
 
   useLayoutEffect(() => {
     if (!useTimelineWeb) return;
