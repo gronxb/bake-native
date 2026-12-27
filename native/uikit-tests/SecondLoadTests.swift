@@ -96,11 +96,12 @@ final class SecondLoadTests: XCTestCase {
         // Also a third call.
         for _ in 0..<2 {
           load(root)
+          // At once: the next layout sets the viewport to the size of the root again.
+          XCTAssertEqual(root.viewportSize, viewport, "the viewport, \(name)")
           rest()
         }
         XCTAssertEqual(boxes(root), screen, "the screen, \(name)")
         XCTAssertEqual(root.host.viewsCreated, made, "the views, \(name)")
-        XCTAssertEqual(root.viewportSize, viewport, "the viewport, \(name)")
         XCTAssertTrue(BakeBundleFonts.current === fonts, "the fonts, \(name)")
         XCTAssertFalse(root.cssAutoLoaded, "the sheet, \(name)")
         XCTAssertNil(root.bundleDirectory, "the folder, \(name)")
@@ -108,6 +109,22 @@ final class SecondLoadTests: XCTestCase {
         XCTAssertEqual(pressEach(root), 1, "the boxes that take a press, \(name)")
         XCTAssertEqual(logs(), ["press 1", "press 2"], "the press, \(name)")
       }
+    }
+  }
+
+  /// Without a first screen nothing of the second bundle ever came into the page: right before the rule, and after it.
+  func testASecondLoadWithoutAFirstScreenLeavesThePageAlone() {
+    withRoot { root, logs in
+      root.loadBundle(baked: nil, bundle: Self.app, initialSize: root.bounds.size, deferHermes: false)
+      let (screen, viewport, made) = (boxes(root), root.viewportSize, root.host.viewsCreated)
+      XCTAssertEqual(screen.count, 1, "SETUP")
+      root.loadBundle(baked: nil, bundle: Self.other, initialSize: CGSize(width: 200, height: 100), deferHermes: false)
+      rest()
+      XCTAssertEqual(boxes(root), screen)
+      XCTAssertEqual(root.host.viewsCreated, made)
+      XCTAssertEqual(root.viewportSize, viewport)
+      XCTAssertEqual(pressEach(root), 1)
+      XCTAssertEqual(logs(), ["press 1"])
     }
   }
 
