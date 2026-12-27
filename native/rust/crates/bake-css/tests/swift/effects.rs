@@ -73,6 +73,9 @@ fn a_filter_that_draws_computes_to_none() {
         assert_eq!(filter(same).len(), 1, "{same}");
     }
     assert!(filter("none").is_empty());
+    // The limit: CSS drops an invalid declaration and keeps the valid one before it. Here the last one counts.
+    assert!(filter("blur(0); filter: blur(4px)").is_empty());
+    assert_eq!(filter("blur(4px); filter: blur(0)").len(), 1);
     // `backdrop-filter` is another property.
     let glass = style("div { filter: blur(3px); backdrop-filter: blur(3px) }", n("div"));
     assert_eq!((glass.fx.filter.len(), glass.fx.backdrop_filter.as_slice()), (0, [CssFilterOp::Blur(3.0)].as_slice()));

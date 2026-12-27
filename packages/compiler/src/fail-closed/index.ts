@@ -23,7 +23,7 @@ export {
   VIEW_REF_MEMBERS,
 } from './globals.ts';
 export { HEADER_ICONS, headerIconIssues } from './header-icons.ts';
-export { inlineStyleIssues, type InlineStyleFinding } from './inline-styles.ts';
+export { componentStyleMessage, inlineStyleIssues, type InlineStyleFinding } from './inline-styles.ts';
 export { targetSides } from './target-sides.ts';
 export { alternatives, type AlternativesOptions, bindings, type CallRules, propName } from './source-bindings.ts';
 export {

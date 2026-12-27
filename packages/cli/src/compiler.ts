@@ -7,6 +7,7 @@ export {
   authoringIssue,
   checkImageSourceSyntax,
   checkSafeAreaEdgesSyntax,
+  componentStyleMessage,
   constNumber,
   decodeMappings,
   elementRefIssues,

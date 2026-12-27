@@ -38,6 +38,28 @@ for (const [extension, source] of [
   }, 90_000);
 }
 
+test('a finding in the style of a component says what is checked and the way out', () => {
+  const css = 'x { filter: blur(3px) }';
+  const found = lintCSS({
+    sources: [
+      { file: 'App.tsx', line: 4, css },
+      { file: 'App.tsx', line: 9, css, component: true },
+    ],
+    target: 'android',
+  });
+  assert.deepEqual(
+    found.map((d) => [
+      d.id,
+      d.line,
+      d.message.endsWith('If this one is not CSS, give the prop another name (css-filter-function).'),
+    ]),
+    [
+      ['css-filter-function', 4, false],
+      ['css-filter-function', 9, true],
+    ],
+  );
+}, 90_000);
+
 test('web accepts portable backdrop blur and still rejects unsupported filters', () => {
   const sources = [
     { file: 'glass.css', css: '.glass { backdrop-filter: blur(8px) }' },

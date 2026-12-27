@@ -15,7 +15,7 @@ import {
 import { deadBranches, walkLive } from './dead-branches.ts';
 import type { HostProp, HostProps } from './host-handler-props.ts';
 import { hostStyleChecks } from './host-styles.ts';
-import { inlineStyleIssues } from './inline-styles.ts';
+import { componentStyleMessage, inlineStyleIssues } from './inline-styles.ts';
 import { alternatives, bindings, type CallRules, referencedStyles } from './source-bindings.ts';
 import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
@@ -234,6 +234,9 @@ const isBundledPlatform = (node: any, scope: any): boolean =>
     .values.get(node.name)
     ?.properties?.some((p: any) => p.kind === 'get' && p.key.name === 'OS');
 
+/** The CSS of a style object, and whether a component has it as its `style`. */
+type InlineCss = { css: string; start: number; component?: true };
+
 /**
  * Markup findings of a native bundle: every host plan the bundle still references, with the
  * slot values of its uses. Returns { issues: [{..., start}], styles: [{ css, start }], events: Set, views: Set }.
@@ -242,7 +245,7 @@ export function markupIssues(
   program: any,
   target: string,
   opts?: { code?: string; renderer?: string; postcss?: PostcssLoader },
-): { issues: any[]; styles: { css: string; start: number }[]; events: Set<string>; views: Set<string> } {
+): { issues: any[]; styles: InlineCss[]; events: Set<string>; views: Set<string> } {
   const code = opts?.code;
   const hasBakeList = !code || code.includes('bake-list');
   const views = new Set<string>();
@@ -264,7 +267,7 @@ export function markupIssues(
   const uses = new Map<string, any[]>();
   const refs = new Map<string, number>();
   const out: any[] = [],
-    styles: { css: string; start: number }[] = [],
+    styles: InlineCss[] = [],
     events = new Set<string>();
   const viewPlans: [string, string][] = [];
   const sheets: string[] = [];
@@ -287,13 +290,13 @@ export function markupIssues(
   const cssOf = new Map<any, string | null>();
   const reported = new Set<string>();
   const once = (key: string): boolean => !reported.has(key) && !!reported.add(key);
-  const addStyle = (slot: any): void => {
+  const addStyle = (slot: any, component?: true): void => {
     const values = rowMembers.get(slot) ?? [slot];
     // The value itself, and each style it reaches by name: a finding then points to that object.
     for (const val of values.flatMap((v) => [v, ...referencedStyles(v, follow, names.sides)])) {
       if (!cssOf.has(val)) cssOf.set(val, styleCss(val, reading));
       const css = cssOf.get(val);
-      if (css) styles.push({ css, start: val.start });
+      if (css) styles.push({ css, start: val.start, ...(component && { component }) });
     }
   };
   const checkInlineStyle = (slot: any, tag: string, nth = 0, inSvg = false): void => {
@@ -315,9 +318,10 @@ export function markupIssues(
     if (target === 'web') return;
     for (const val of follow(slot)) {
       if (val?.type !== 'ObjectExpression') continue;
-      addStyle(val);
+      addStyle(val, true);
       for (const finding of inlineStyleIssues(val, reading))
-        if (once(`${finding.start}:${finding.id}:${finding.subject}`)) out.push(finding);
+        if (once(`${finding.start}:${finding.id}:${finding.subject}`))
+          out.push({ ...finding, message: componentStyleMessage(finding.message) });
     }
   };
   const inits = new Map<string, any>();

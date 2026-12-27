@@ -15,7 +15,9 @@ unsafe fn view(doc: &mut MockDoc) -> *mut Node {
     node
 }
 
-/// A box in a stacking context is painted after the box that follows it in the document.
+/// A box in a stacking context is painted after the box that follows it in the document. Measured in
+/// Chromium 159 with `elementFromPoint` where the two overlap: `blur(0)`, `brightness(1)`, `opacity` and
+/// `backdrop-filter` lie above, `none` below. A filter that draws lies above there; here it is no declaration.
 #[test]
 fn only_a_filter_that_changes_no_pixel_makes_a_stacking_context() {
     let mut doc = mock_doc();
@@ -37,6 +39,35 @@ fn only_a_filter_that_changes_no_pixel_makes_a_stacking_context() {
             doc.commit(240., 240.);
             let order = if context { [second, first] } else { [first, second] };
             assert_eq!(paint_children(doc.root, &doc.overlays), order, "{css}");
+        }
+    }
+}
+
+/// The build refuses these too. Neither the frames on the way nor the last one bring a filter to the host.
+#[test]
+fn a_filter_in_a_movement_draws_nothing() {
+    for (before, after) in [("", "animated"), ("still", "still moved")] {
+        let mut doc = mock_doc();
+        unsafe {
+            doc.load_stylesheet(
+                "@keyframes soften { from { opacity: 0.2; filter: blur(0) } to { opacity: 0.8; filter: blur(8px) } }
+                 .animated { animation: soften 100ms linear forwards }
+                 .still { opacity: 0.2; filter: blur(0); transition: opacity 100ms linear, filter 100ms linear }
+                 .moved { opacity: 0.8; filter: blur(8px) }",
+            );
+            let node = view(&mut doc);
+            doc.set_class_list(node, before);
+            doc.commit(240., 240.);
+            doc.set_class_list(node, after);
+            doc.commit(240., 240.);
+            let mut seen = Vec::new();
+            for now in [0., 50., 100., 150.] {
+                doc.tick_motion_and_flush(now);
+                let visual = (*node).applied.visual.expect("an opacity is sent");
+                assert_eq!(visual.filter_blur, 0., "{after} at {now}");
+                seen.push(visual.opacity);
+            }
+            assert!((seen[1] - 0.5).abs() < 0.01 && (seen[3] - 0.8).abs() < 0.01, "{after} moves: {seen:?}");
         }
     }
 }

@@ -2,7 +2,7 @@
 // Validates primitive styles via `validateStyleProperty` (names of `StyleSheet`, values of the shared contract) and non-SVG intrinsic styles via
 // `@bake-native/compiler`'s `inlineStyleIssues` (the single source of truth shared with runtime).
 
-import { inlineStyleIssues, styleCss } from 'bake-native/compiler';
+import { componentStyleMessage, inlineStyleIssues, styleCss } from 'bake-native/compiler';
 import { alternatives, isReactModule, nameOf, propName, reference } from './source-bindings.ts';
 
 export function literal(node: any): any {
@@ -36,7 +36,7 @@ export interface ReactStyleCheckContext {
   loc: (file: string, source: string, start: number) => { file: string; line: number; column: number };
   report: (node: any, id: string, message: string, subject?: string) => void;
   validateStyleProperty: (name: string, value: any) => void;
-  styles: { file: string; line: number; column: number; css: string }[];
+  styles: { file: string; line: number; column: number; css: string; component?: true }[];
 }
 
 export function checkReactStyle(
@@ -127,9 +127,9 @@ export function checkComponentStyle(ctx: ReactStyleCheckContext, node: any): voi
   for (const val of alternatives(node, scope)) {
     if (val?.type !== 'ObjectExpression') continue;
     const css = styleCss(val, reading);
-    if (css) styles.push({ ...loc(file, source, val.start), css });
+    if (css) styles.push({ ...loc(file, source, val.start), css, component: true });
     for (const err of inlineStyleIssues(val, reading)) {
-      report({ start: err.start || val.start }, err.id, err.message, err.subject);
+      report({ start: err.start || val.start }, err.id, componentStyleMessage(err.message), err.subject);
     }
   }
 }

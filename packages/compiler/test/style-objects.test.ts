@@ -272,16 +272,38 @@ App();`;
 
 /** The `style` prop of a component of the app: its elements get it as a value the build cannot follow. */
 describe('the style of an Octane component', () => {
-  const check = (style: string, target = 'ios') => {
+  const check = (style: string, target = 'ios', component = 'Card', prop = 'style') => {
     const code = `${CONSTANTS}const Card = defineUniversalComponent('native', function Card(props) { return props; });
-const App = (props, on, size) => universalValue(plan, [universalComponent('native', Card, universalProps([['set', 'style', ${style}]]))]);
+const App = (props, on, size) => universalValue(plan, [universalComponent('native', ${component}, universalProps([['set', '${prop}', ${style}]]))]);
 App();`;
     const { issues, styles } = markupIssues(parseAst(code), target, { code });
     return {
       issues: issues.map((i: any) => [i.id, code.slice(i.start).split(/[,}]/)[0]!.trim()]),
       css: styles.map((s: any) => s.css),
+      notes: [
+        ...issues.map((i: any) =>
+          i.message.endsWith('If this one is not CSS, give the prop another name (inline-style-property).'),
+        ),
+        ...styles.map((s) => s.component),
+      ],
     };
   };
+
+  test('a component of another file or package is no exception', () => {
+    for (const component of ['Imported', 'pkg.Card', 'pkg.Card.Root'])
+      assert.deepEqual(check("{ userSelect: 'none' }", 'ios', component).issues, [['inline-style-property', REFUSED]]);
+  });
+
+  test('a finding says that the object is read as CSS, and another prop name leaves it to the component', () => {
+    const { issues, notes } = check('{ cornerRadius: 4, width: 1 }');
+    assert.deepEqual([issues.length, notes], [1, [true, true]]);
+    assert.deepEqual(check('{ cornerRadius: 4, width: 1 }', 'ios', 'Card', 'look'), { issues: [], css: [], notes: [] });
+  });
+
+  test('a variable is read where the object uses it', () => {
+    const { issues, css } = check("{ '--soft': 'blur(3px)', filter: 'var(--soft)' }");
+    assert.deepEqual([issues, css], [[], ['x { --soft: blur(3px); filter: var(--soft) }']]);
+  });
 
   test('an object is checked as on an element', () => {
     for (const style of [
@@ -302,16 +324,17 @@ App();`;
   });
 
   test('a value the build cannot know is passed on as unknown', () => {
-    assert.deepEqual(check('{ filter: size }'), { issues: [], css: ['x { filter: var(--bake-computed) }'] });
+    assert.deepEqual(check('{ filter: size }').issues, []);
+    assert.deepEqual(check('{ filter: size }').css, ['x { filter: var(--bake-computed) }']);
     assert.deepEqual(check("{ filter: 'blur(3px)' }").css, ['x { filter: blur(3px) }']);
   });
 
   test('a style the component gets from elsewhere is left to it', () => {
     for (const style of ['props.style', 'size', 'read()', "'width: 1px'", 'undefined'])
-      assert.deepEqual(check(style), { issues: [], css: [] }, style);
+      assert.deepEqual(check(style), { issues: [], css: [], notes: [] }, style);
   });
 
   test('the web keeps its own styles', () => {
-    assert.deepEqual(check("{ userSelect: 'none', filter: 'blur(3px)' }", 'web'), { issues: [], css: [] });
+    assert.deepEqual(check("{ userSelect: 'none', filter: 'blur(3px)' }", 'web'), { issues: [], css: [], notes: [] });
   });
 });

@@ -1034,6 +1034,8 @@ describe('the style of a React component', () => {
     const { errors, styles } = await checkJsx(
       `import { createElement, memo } from 'react';
 import { Other } from './other';
+import { Sheet } from 'some-package';
+import * as pkg from 'some-package';
 const base = { userSelect: 'none' };
 function Card({ style }) { return <view style={style} />; }
 const Fast = memo(Card);
@@ -1049,6 +1051,9 @@ export default function App({ on, size, style }) { return ${body}; }`,
       "<Card style={{ width: 1, userSelect: 'none' }} />",
       "<Fast style={{ userSelect: 'none' }} />",
       "<Other style={{ userSelect: 'none' }} />",
+      "<Sheet style={{ userSelect: 'none' }} />",
+      "<pkg.Sheet style={{ userSelect: 'none' }} />",
+      "<Card style={[{ width: 1 }, on && { userSelect: 'none' }]} />",
       '<Card style={base} />',
       "<Card style={on ? { userSelect: 'none' } : {}} />",
       '<Card style={{ ...style, ...base }} />',
@@ -1062,6 +1067,27 @@ export default function App({ on, size, style }) { return ${body}; }`,
       errors.map((e: any) => [e.id, e.line]),
       [['inline-style-property', 5]],
     );
+  });
+
+  test('a finding says that the object is read as CSS, and another prop name leaves it to the component', async () => {
+    const { errors, styles } = await checkJsx(`function Card() { return null; }
+export default () => <><Card style={{ cornerRadius: 4, width: 1 }} /><Card look={{ cornerRadius: 4 }} /></>;`);
+    assert.deepEqual(
+      errors.map((e: any) => [
+        e.subject,
+        e.message.endsWith('If this one is not CSS, give the prop another name (inline-style-property).'),
+      ]),
+      [['cornerRadius', true]],
+    );
+    assert.deepEqual(
+      styles.map((s: any) => s.component),
+      [true],
+    );
+  });
+
+  test('a variable is read where the object uses it', async () => {
+    const { errors, css } = await check("<Card style={{ '--soft': 'blur(3px)', filter: 'var(--soft)' }} />");
+    assert.deepEqual([errors, css], [[], ['x { --soft: blur(3px); filter: var(--soft) }']]);
   });
 
   test('a value the build cannot know is passed on as unknown', async () => {

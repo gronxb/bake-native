@@ -17,6 +17,13 @@ export interface InlineStyleFinding {
   start: number;
 }
 
+/** A finding in the `style` of a component: its author may not expect that prop to be read as CSS. The rule stays last. */
+export const componentStyleMessage = (message: string): string =>
+  message.replace(
+    / (\([\w-]+\)\.)$/,
+    '. An object in the `style` of a component is checked as CSS, like the style of an element. If this one is not CSS, give the prop another name $1',
+  );
+
 const CSS_FN_PREFIX_RE =
   /(?:^|[\s,/(+\-*])(?:env|var|calc|max|min|clamp|anchor|anchor-size|color-mix|light-dark|fit-content|minmax|repeat|linear-gradient|radial-gradient|conic-gradient|repeating-linear-gradient|repeating-radial-gradient|url)\s*\(/i;
 

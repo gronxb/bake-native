@@ -227,7 +227,7 @@ export function octanePrimitiveIssues(
     (node) => {
       if (node.type !== 'CallExpression' || node.arguments.length !== 3) return;
       const [target, component, props] = node.arguments;
-      if (lit(target) !== 'native' || component.type !== 'Identifier' || !isPropsCall(props)) return;
+      if (lit(target) !== 'native' || !isPropsCall(props)) return;
       const importedTag = imported.get(component.name);
       if (importedTag) {
         for (const entry of props.arguments[0].elements) {

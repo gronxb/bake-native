@@ -450,10 +450,24 @@ fn a_filter_makes_no_picture() {
             bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
             assert_eq!((events.bitmaps.len(), events.clears), (0, 0), "{filter}");
         }
+        (*doc).set_stylesheet("test", "@keyframes soften {from {filter:blur(0)} to {filter:blur(8px)}} \
+            bake-container {width:32px;height:32px;background-color:red} \
+            .panel {opacity:0.99;filter:blur(0);transition:filter 100ms linear} .panel.moved {filter:blur(8px)} \
+            .panel.animated {animation:soften 100ms linear forwards}");
+        bake_native_doc_commit(doc, 100., 100.);
+        for (start, class) in [(0., "panel moved"), (1000., "panel animated")] {
+            (*doc).set_class_list(panel, class);
+            bake_native_doc_commit(doc, 100., 100.);
+            for step in [0., 50., 100., 150.] {
+                bake_native_doc_tick_motion(doc, start + step);
+                bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
+                assert_eq!((events.bitmaps.len(), events.clears), (0, 0), "{class} at {step}");
+            }
+        }
         bake_native_doc_free(doc);
         bake_native_style_free(state);
     });
-    assert!(host.calls.iter().all(|c| !matches!(c, HostCall::SetVisual { visual, .. } if visual.opacity != 1. || visual.filter_blur != 0.)));
+    assert!(host.calls.iter().all(|c| !matches!(c, HostCall::SetVisual { visual, .. } if visual.filter_blur != 0.)));
 }
 
 #[test]
