@@ -272,3 +272,64 @@ fn a_click_goes_to_the_nearest_common_ancestor_of_the_press_and_the_release() {
         assert!(doc.click_target(None, id(y)).is_null());
     }
 }
+
+thread_local! {
+    pub(super) static HIT_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Count entries into hit_test_local, including the root and rejected boxes. A pointer
+/// move must never descend into more nodes than the front-to-back sorted walk.
+#[test]
+fn how_many_boxes_a_pointer_hit_visits() {
+    fn check(root: &mut Node, name: &str, x: f32, y: f32, expected: *mut Node, sorted: usize) {
+        HIT_VISITS.set(0);
+        let hit = unsafe { hit_test(root, &OverlayStack::default(), x, y) };
+        let visits = HIT_VISITS.get();
+        assert_eq!(hit, expected, "{name} at ({x}, {y})");
+        println!("hit visits {name} ({x},{y}) sorted={sorted} current={visits}");
+        assert!(visits <= sorted, "{name} at ({x}, {y}) visited {visits} boxes, limit {sorted}");
+    }
+
+    // 100 rows of 19 tiles. Keep the storage fixed for the lifetime of the tree.
+    let mut root = test_node(true);
+    root.applied.frame = Some(Frame { x: 0., y: 0., w: 380., h: 2000. });
+    let mut nodes: Vec<_> = (0..2000).map(|_| test_node(false)).collect();
+    for (i, group) in nodes.chunks_exact_mut(20).enumerate() {
+        let (row, tiles) = group.split_first_mut().unwrap();
+        row.parent = &mut root;
+        row.applied.frame = Some(Frame { x: 0., y: 20. * i as f32, w: 380., h: 20. });
+        root.children.push(row);
+        for (j, tile) in tiles.iter_mut().enumerate() {
+            tile.parent = row;
+            tile.applied.frame = Some(Frame { x: 20. * j as f32, y: 0., w: 20., h: 20. });
+            row.children.push(tile);
+        }
+    }
+    for (name, clip) in [("page", 0), ("clipped rows", 1)] {
+        for row in nodes.iter_mut().step_by(20) {
+            row.computed.overflow_y = clip;
+        }
+        for (i, j) in [(0, 0), (50, 9), (99, 18)] {
+            // Root, rows in front, the hit row, then tiles from the last through the hit.
+            // A miss on an unclipped row must also check for overflowing tiles.
+            let missed = if clip == 0 { 20 } else { 1 };
+            let sorted = 1 + (99 - i) * missed + 1 + (19 - j);
+            let target = &mut nodes[20 * i + j + 1];
+            check(&mut root, name, 20. * j as f32 + 10., 20. * i as f32 + 10., target, sorted);
+        }
+    }
+
+    // The front layer fills the whole page. Only it and the root need a hit test.
+    root.children.clear();
+    let mut layers: Vec<_> = (0..200).map(|_| test_node(false)).collect();
+    for layer in &mut layers {
+        layer.parent = &mut root;
+        layer.applied.frame = root.applied.frame;
+        root.children.push(layer);
+    }
+    check(&mut root, "layers in tree order", 190., 1000., &mut layers[199], 2);
+    for (i, layer) in layers.iter_mut().enumerate() {
+        layer.computed.z_index = 200 - i as i32;
+    }
+    check(&mut root, "layers in reverse z order", 190., 1000., &mut layers[0], 2);
+}

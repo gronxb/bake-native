@@ -283,6 +283,8 @@ unsafe fn hit_test_local<const ANY: bool>(
     acc_sy: f32,
     overlays: &OverlayStack,
 ) -> *mut Node {
+    #[cfg(test)]
+    pre_hermes_tests::HIT_VISITS.set(pre_hermes_tests::HIT_VISITS.get() + 1);
     let n = &*node;
     if n.removed || n.computed.is_hidden() || n.computed.clip_path_empty || crate::node::is_list_slot_unbound(node) {
         return std::ptr::null_mut();
@@ -334,16 +336,11 @@ unsafe fn hit_test_local<const ANY: bool>(
             });
             if !found.is_null() { return found; }
         } else {
-            // Both ends of a tap use this hit. Keep the frontmost hit in document order
-            // with the paint comparator, without allocating and sorting a list per parent.
-            let mut best: Option<(*mut Node, *mut Node)> = None;
-            #[cfg(test)]
-            let mut hits = Vec::new();
-            crate::paint_order::visit_children(node, overlays, |child| {
+            for child in paint_children(node, overlays).into_iter().rev() {
                 // The stack already tested every open layer in window coordinates.
                 // Never retry a miss through the scrolled or transformed DOM parent.
                 if overlays.is_open(child) {
-                    return;
+                    continue;
                 }
                 // Appendix E paints a stacking context's own box behind negative
                 // children. A plain wrapper that trapped them paints in front.
@@ -352,24 +349,13 @@ unsafe fn hit_test_local<const ANY: bool>(
                         == crate::paint_order::HitTestLayer::Negative
                     && !crate::paint_order::establishes_stacking_context(node, overlays)
                 {
-                    return;
+                    return node;
                 }
                 let hit = test_child(child);
                 if !hit.is_null() {
-                    #[cfg(test)]
-                    hits.push((child, hit));
-                    if best.is_none_or(|(front, _)| {
-                        !crate::paint_order::paint_cmp(child, front, node, overlays, true).is_lt()
-                    }) {
-                        best = Some((child, hit));
-                    }
+                    return hit;
                 }
-            });
-            // Cross-check every unit-test hit with the previous reverse paint-order walk.
-            #[cfg(test)]
-            assert_eq!(best, paint_children(node, overlays).into_iter().rev()
-                .find_map(|c| hits.iter().copied().find(|&(child, _)| child == c)));
-            if let Some((_, hit)) = best { return hit; }
+            }
         }
     }
     if self_matches { node } else { std::ptr::null_mut() }
