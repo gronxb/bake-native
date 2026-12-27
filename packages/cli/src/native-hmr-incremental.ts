@@ -1242,7 +1242,7 @@ export async function tryIncrementalNativeHmr(
     .map((chunk) => prepareBundleCheck(chunk, opts.root, target, parseAst, opts.renderer, true));
   linkNativeImports(prepared);
 
-  const checkErrors: BuildFinding[] = [...styles.errors];
+  const checkErrors: BuildFinding[] = [...styles.errors, ...intlLint(prepared, target, graph.intl)];
   const sourceWarnings: string[] = [];
   const inlineStyles: CssSource[] = [...(jsx?.styles ?? []), ...styles.sources.filter((s) => /\.tsrx$/.test(s.file))];
   const patchViews = new Set<string>(jsx?.views);
@@ -1263,7 +1263,6 @@ export async function tryIncrementalNativeHmr(
 
   for (const p of prepared) {
     const r = finishBundleCheck(p, moduleNames);
-    checkErrors.push(...intlLint(p, target, graph.intl));
     sourceWarnings.push(...r.warnings);
     checkErrors.push(...swiftUiTarget(r.errors, r.swiftUses, ui.swiftImports, target));
     inlineStyles.push(...r.styles);

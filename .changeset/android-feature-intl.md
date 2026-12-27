@@ -10,4 +10,4 @@
 - `bake build --target android` with `intl` stops when `package.json` declares the package (`bakenative.package`), and warns in any other project: its bundle does not name the library, so the APIs would be missing in the feature.
 - `bake package check` refuses an Intl library that needs `libc++_shared.so`.
 
-As long as the FormatJS packages are not on npm, a build with `intl` stops earlier. A feature that names none of these APIs gets the same AAR as before.
+As long as the FormatJS packages are not on npm, a build with `intl` stops earlier. A feature that names none of these APIs gets no Intl library and needs no NDK.

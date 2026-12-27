@@ -58,7 +58,9 @@ export default defineConfig({
 
 The names are `supportedValuesOf`, `Locale`, `PluralRules`, `ListFormat`, `DisplayNames`, `Segmenter`, `RelativeTimeFormat` and `DurationFormat`. `intl` needs `locales`.
 
-The binary holds what you name, also when no code calls it yet. An over-the-air update can use these APIs, but cannot bring new ones.
+The binary holds what you name, also when no code calls it yet. An over-the-air update can use these APIs, but it cannot bring new ones, nor their data for a new language. With `intl`, ship a new version of the app when you add a tag to `locales`: [`bake release check`](/docs/guides/updates#intl) refuses such an update.
+
+A standalone Android app cannot hold these APIs yet: `bake run android` stops when `intl` names one, also when no code calls it. Android feature packages can. `intl` is one list for all native targets and has no form per platform.
 
 The web build ignores `intl`. [See when to add one](/docs/guides/web-apis#intl-list).
 

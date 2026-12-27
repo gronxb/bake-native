@@ -423,7 +423,7 @@ export function checkWorkerChunkGlobals(
       column: pos.column,
       id: 'intl-unsupported',
       subject: `Intl.${u.name}`,
-      message: intlMessage(u.name, target, true),
+      message: intlMessage(u.name, target, { entry: [] }),
     });
   }
   return errors;

@@ -117,7 +117,7 @@ export interface CachedChunkStaticCheck {
   views: string[];
   swiftUses: any[];
   styles: CssSource[];
-  intlErrors: BuildFinding[];
+  missingIntl: IntlUse[];
   intlUses: IntlUse[];
   /** True when the chunk cannot participate in native-module binding/usage linking. */
   noNativeRefs: boolean;

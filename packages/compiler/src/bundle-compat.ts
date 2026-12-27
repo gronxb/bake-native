@@ -432,10 +432,13 @@ function checkPackage(wantPkg: string | undefined, native: any, build: any, pkg:
 /**
  * An update takes these `Intl` APIs from the binary it runs in. `want.uses`: those its code calls; an older bake did
  * not write it, so every named one counts. So it does for a package that does not say what it has.
+ * Version and languages must fit even when nothing is called: the binary compares them at the first read of a named
+ * API, also of one that it does not have, and throws. A `typeof` check is such a read.
  */
 function checkIntl(want: any, have: any, reasons: string[]) {
   const called = have ? strings(want.uses ?? want.apis) : strings(want.apis);
-  if (!called.length) return;
+  const asks = strings(want.apis).length > 0 && have?.apis.length > 0 && want.library === have.library;
+  if (!called.length && !asks) return;
   const apis = called.map((api) => `Intl.${api}`).join(', ');
   if (!have?.apis.length) {
     reasons.push(
@@ -450,10 +453,13 @@ function checkIntl(want: any, have: any, reasons: string[]) {
       `${apis}: the bundle ${want.library ? `loads ${want.library}` : 'does not name its library'}, the package has ${have.library}. Build the update with \`bake package android\` and the package's name, and ship dist/android`,
     );
   if (want.version !== have.version)
-    reasons.push(`Intl: the bundle needs FormatJS ${want.version}, the package has ${have.version}`);
+    reasons.push(
+      `Intl: the bundle needs FormatJS ${want.version}, the package has ${have.version}. Ship a new version of the app`,
+    );
   for (const api of called) if (!have.apis.includes(api)) reasons.push(`Intl.${api}: the package does not have it`);
   for (const tag of want.locales)
-    if (!have.locales.includes(tag)) reasons.push(`Intl: the package has no data for ${tag}`);
+    if (!have.locales.includes(tag))
+      reasons.push(`Intl: the package has no data for ${tag}. Ship a new version of the app`);
 }
 
 /**

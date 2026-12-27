@@ -75,7 +75,7 @@ The native package must supply the capabilities used by this bundle. Adding unre
 | `permissions` | Required [permissions](/docs/reference/config#permissions) | Native package |
 | `runtimeCalls` | Members called on modules without a spec | App host |
 | `modules` | Modules linked by the host ([System modules](/docs/modules/system)) | Package `provides.modules` |
-| `globals` | Runtime features such as `lazy-chunks`, `resumable-qrl`, [`worker`](/docs/guides/web-workers#rules) or `intl-apis` | Runtime |
+| `globals` | Runtime features such as `lazy-chunks`, `resumable-qrl`, [`worker`](/docs/guides/web-workers#rules) or [`intl-apis`](#intl) | Runtime |
 
 BakeNative omits optional modules that don’t support the build target. If none remain, the manifest omits `optionalNativeModules` entirely.
 
@@ -99,8 +99,10 @@ From the next release, a bundle of an app with [`intl`](/docs/reference/config-s
 | `version` | FormatJS version of the APIs |
 | `locales` | Languages that the binary has data for |
 | `apis` | APIs that `intl` names. The binary is built with them. |
-| `uses` | APIs that the code calls. An update runs only in a binary that has them. |
+| `uses` | Named APIs that the code calls without a `typeof` check. An update runs only in a binary that has them. |
 | `library` | File name of the `Intl` library in an Android feature package |
+
+Such a bundle also has `intl-apis` in `requires.globals`. Apps built with 0.13.0 lack it, so they cannot take the bundle as an update.
 
 `BakeNativePackage.json` always lists the APIs of the package under `provides.intl`, also when there are none.
 

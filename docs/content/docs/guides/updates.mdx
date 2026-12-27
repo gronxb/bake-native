@@ -59,7 +59,17 @@ A nonzero exit code means you should stop and resolve the reported mismatch.
 
 The check counts [modules the host registers](/docs/guides/binary-distribution#register-modules) as present, without looking at the host.
 
-Check every update before you publish it. The phone does not compare it with the app.
+Check every update before you publish it. The installed app does not make this comparison.
+
+### Updates with extra `Intl` APIs [#intl]
+
+From the next release, an app can name [extra `Intl` APIs](/docs/guides/web-apis#intl-list) in `intl`. They are part of the native app, so an update cannot bring them. Ship a new version of the app first when:
+
+- the installed app was built with 0.13.0, and the update has `intl`
+- the update calls an API that the installed app does not have
+- you add a language to `locales` in an app with `intl`
+
+`bake release check` refuses such an update.
 
 Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
 

@@ -24,7 +24,8 @@ import {
   type CssSource,
   swiftUiTarget,
   intlExtensionUses,
-  intlLint,
+  intlFindings,
+  missingIntlUses,
   type IntlUse,
   moduleSupport,
   nativeRegistryChunks,
@@ -124,6 +125,8 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     return true;
   };
   const intlUses: IntlUse[] = [];
+  /** Reads of APIs that `intl` does not name. The errors show one list for the whole build. */
+  const missingIntl: IntlUse[] = [];
   const uncachedChunks: { chunk: any; cacheKey?: string; pureVendor: boolean }[] = [];
   for (const chunk of checkableChunks) {
     const pureVendor = isPureVendorChunk(chunk);
@@ -142,7 +145,8 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
       });
       const hit = chunkCheckCache.get(cacheKey);
       if (hit && hit.noNativeRefs) {
-        errors.push(...hit.errors, ...hit.intlErrors);
+        errors.push(...hit.errors);
+        missingIntl.push(...hit.missingIntl);
         intlUses.push(...hit.intlUses);
         sourceWarnings.push(...hit.warnings);
         inline.push(...hit.styles);
@@ -189,11 +193,12 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     const p = prepared[i];
     const meta = uncachedChunks[i];
     const r = finishBundleCheck(p, moduleNames);
-    const intlErrors = intlLint(p, target, bundle.intl?.apis);
+    const chunkMissingIntl = missingIntlUses(p, target, bundle.intl?.apis);
+    missingIntl.push(...chunkMissingIntl);
     const chunkIntlUses = bundle.intl ? intlExtensionUses(p) : [];
     intlUses.push(...chunkIntlUses);
     const swiftErrors = swiftUiTarget(r.errors, r.swiftUses, swiftImports, target);
-    errors.push(...intlErrors, ...swiftErrors);
+    errors.push(...swiftErrors);
     calls.push(...r.nativeUses);
     sourceWarnings.push(...r.warnings);
     inline.push(...r.styles);
@@ -216,12 +221,13 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
         views: [...(r.views as Iterable<string>)],
         swiftUses: [],
         styles: r.styles,
-        intlErrors,
+        missingIntl: chunkMissingIntl,
         intlUses: chunkIntlUses,
         noNativeRefs: true,
       });
     }
   }
+  errors.push(...intlFindings(missingIntl, target, bundle.intl?.apis));
   // A module the bundle calls needs an implementation on this target (module-<name>).
   const support = moduleSupport(appCatalog, calls, target, readLock(opts.root).modules);
   const ownModules = support.installed;

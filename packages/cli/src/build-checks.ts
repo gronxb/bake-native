@@ -23,7 +23,7 @@ import { UI_SCOPE } from '@bake-native/compiler';
 import { nativeTool } from './toolchain.js';
 import { execTool } from './tool-run.js';
 import { HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
-import { isExtension } from '@bake-native/compiler';
+import { INTL_EXTENSIONS, isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import { createFileLookup } from './file-lookup.ts';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
@@ -76,27 +76,43 @@ export function intlExtensionUses({ program, where }: Pick<PreparedBundleCheck, 
     .map(({ name, start }) => ({ ...where(start), api: name }));
 }
 
-/**
- * Check the emitted chunks, including lazy modules, at the same positions as global checks. `named`: the APIs that
- * `intl` in bake.config.ts names. A package cannot add one to the app's binary, so its use needs the app's entry too.
- */
-export function intlLint(
+/** The reads of `Intl` members that neither the engine has nor `named` holds, at the positions of the global checks. */
+export function missingIntlUses(
   { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
   target: string,
   named: readonly string[] = [],
-): BuildFinding[] {
+): IntlUse[] {
   if (!HERMES_TARGETS.has(target)) return [];
   return intlUses(program)
     .filter(({ name }) => !named.includes(name))
-    .map(({ name, start }) => {
-      const at = where(start);
-      const by = packageOf(at.file);
-      return {
-        ...at,
-        id: 'intl-unsupported',
-        message: `${by ? `The package ${by} uses it. ` : ''}${intlMessage(name, target)}`,
-      };
-    });
+    .map(({ name, start }) => ({ ...where(start), api: name }));
+}
+
+/**
+ * The errors for these reads of a whole build. `named`: the APIs that `intl` in bake.config.ts names. Each error shows
+ * the list with every API that the app needs, to replace the old one. A package cannot add an API to the app's
+ * binary, so its use needs the app's entry too.
+ */
+export function intlFindings(missing: IntlUse[], target: string, named: readonly string[] = []): BuildFinding[] {
+  const entry = INTL_EXTENSIONS.filter((name) => named.includes(name) || missing.some(({ api }) => api === name));
+  return missing.map(({ api, ...at }) => {
+    const by = packageOf(at.file);
+    const message = intlMessage(api, target, { entry, change: named.length > 0 });
+    return { ...at, id: 'intl-unsupported', message: `${by ? `The package ${by} uses it. ` : ''}${message}` };
+  });
+}
+
+/** Checks the emitted chunks, including lazy modules. */
+export function intlLint(
+  checks: Pick<PreparedBundleCheck, 'program' | 'where'>[],
+  target: string,
+  named: readonly string[] = [],
+): BuildFinding[] {
+  return intlFindings(
+    checks.flatMap((check) => missingIntlUses(check, target, named)),
+    target,
+    named,
+  );
 }
 
 /**

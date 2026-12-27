@@ -125,7 +125,12 @@ On iOS and macOS, compact notation is written in English in every language. Ther
 
 ### Add an API to the native app [#intl-list]
 
-From the next release, [`intl`](/docs/reference/config-startup#intl) names the APIs that the binary gets. They need FormatJS packages that are not published yet: use the table or a fallback until then.
+From the next release, [`intl`](/docs/reference/config-startup#intl) names the APIs that the binary gets. They need FormatJS packages that are not published yet: use the table above or a fallback until then.
+
+| In 0.13.0 | What to do |
+|---|---|
+| The config stops with `unknown key "intl"` | Leave `intl` out |
+| An error says to add or remove `locales` | Neither makes these APIs work. Keep `locales`: it is also the list of your app's languages |
 
 ```ts title="bake.config.ts"
 import { defineConfig } from 'bake-native';
@@ -136,7 +141,16 @@ export default defineConfig({
 });
 ```
 
-The list is yours to write, because an over-the-air update cannot bring a native part. A build that finds an API missing from it stops and shows the line to add.
+You write the list, because an over-the-air update cannot bring a native part. A build that finds an API missing from it stops, names the API and shows the complete list for your app.
+
+`intl` is one list for all native targets, but some cannot hold the APIs:
+
+| Where | With `intl` |
+|---|---|
+| iOS, macOS and Windows apps | Has the APIs |
+| Android [feature package](/docs/guides/binary-distribution) | Has the APIs |
+| Standalone Android app | Not yet: `bake run android` stops when `intl` names one, also when no code calls it |
+| [Web Worker](/docs/guides/web-workers#rules) | Never: format the text on the main thread |
 
 ### Keep a fallback for a missing API
 
@@ -149,16 +163,16 @@ export function plural(count: number) {
 
 With a `typeof` check, the build goes on without the API. With `try` and `catch`, it stops.
 
-The code stays on its fallback until you name the API in `intl` and ship a new binary. Do not ask with `'PluralRules' in Intl`: it can be `true` for an API that the binary lacks.
+The code stays on its fallback until `intl` names the API and you ship a new binary. Do not ask with `'PluralRules' in Intl`: it can be `true` for an API that the binary lacks.
 
 <Accordions type="single">
 <Accordion title="Android feature packages with these APIs">
 
-With `intl`, [`bake package android`](/docs/guides/binary-distribution) puts the APIs into the AAR. The host app builds nothing. A standalone Android app cannot include them yet.
+With `intl`, [`bake package android`](/docs/guides/binary-distribution) puts the APIs into the AAR. The host app builds nothing.
 
 - The build then needs a compiler: `sdkmanager "ndk;28.2.13676358"`.
 - Each feature carries its own copy for `arm64-v8a` and `armeabi-v7a` ([experimental](/docs/guides/binary-distribution#choose-the-architectures)). An x86_64 emulator has none, and the APIs are `undefined` there.
-- Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` has `bakenative.package`. `bake release check` refuses an update that does not fit.
+- Build an [update](/docs/guides/updates) for such a feature with `bake package android` and the same `--name`, and ship `dist/android`. `bake build` warns about such a bundle, or stops when `package.json` has `bakenative.package`.
 
 </Accordion>
 </Accordions>

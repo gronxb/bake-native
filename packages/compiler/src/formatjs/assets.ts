@@ -13,6 +13,7 @@ import {
 } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
+import { INTL_INSTEAD } from '../intl.ts';
 import { localeCandidates, sdkVersion, version, type IntlLink, type IntlPlan } from './plan.ts';
 import { packKinds } from './registration.ts';
 
@@ -75,8 +76,9 @@ async function npm(part: Family | 'data', apis: string[]) {
     if (!(error instanceof NotFoundError)) throw error;
     throw new Error(
       `${name}@${version} is not on npm, and this app needs it for ${apis.map((api) => `Intl.${api}`).join(', ')}. ` +
-        'Use a bake-native version whose FormatJS packages are published, or remove `locales` from bake.config.ts: ' +
-        'the build then names a replacement for each of these APIs.',
+        'Use a bake-native version whose FormatJS packages are published, or take these names out of `intl` in ' +
+        'bake.config.ts and write a replacement, or a fallback after a `typeof` check. ' +
+        apis.map((api) => `Intl.${api}: ${INTL_INSTEAD[api]}`).join('. '),
       { cause: error },
     );
   }
