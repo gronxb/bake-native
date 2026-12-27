@@ -42,6 +42,12 @@ for 180 frames then moves half a row per frame for 300 frames (150 rows). The ex
 movement check allows at most two half-steps of offset error. Only the plant spends an
 additional 2,000,000 ns of thread CPU inside each measured animation callback. Against
 a planning budget of 16.67 ms per frame this is 12%, or 6% at 33.33 ms. No sleep.
+For the actual calibration, divide the fixed 2000 microseconds by the median measured
+A frame work in the base/plant pairs and multiply by 100. Use the nominal charge so
+clock overshoot cannot rescue an undersized plant. Report the median and share separately
+for all pairs and for unmarked pairs. If either unrounded share is below 6%, retain
+calibration.json locally, return "cannot answer" and never launch the comparison.
+On success both shares go into result.json alongside the two sensitivity intervals.
 The measured frame work is the sum of FrameMetrics.ANIMATION_DURATION,
 LAYOUT_MEASURE_DURATION and DRAW_DURATION. INTENDED_VSYNC_TIMESTAMP selects frames only.
 Main-thread CPU is the difference of Debug.threadCpuTimeNanos at the two boundaries,

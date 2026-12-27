@@ -47,8 +47,20 @@ export function controlPasses(block) {
   }));
 }
 
-export function plantPasses(block) {
-  return Object.values(subsets(block)).every((pairs) => deciding.every((key) => row(pairs, key).decision === 'over'));
+export function plantCalibration(block) {
+  const chargeUs = 2000;
+  const { all, unmarked } = subsets(block);
+  function evaluate(pairs) {
+    if (pairs.length < 34) return { n: pairs.length, passes: false };
+    const medianBaseFrameUs = bounds(pairs.map((p) => p.base.frame)).median;
+    if (!(medianBaseFrameUs > 0)) throw new Error('invalid measured A frame work');
+    const sharePercent = 100 * chargeUs / medianBaseFrameUs;
+    const intervalsOver = deciding.every((key) => row(pairs, key).decision === 'over');
+    return { n: pairs.length, medianBaseFrameUs, sharePercent, intervalsOver, passes: sharePercent >= 6 && intervalsOver };
+  }
+  const full = evaluate(all);
+  const filtered = evaluate(unmarked);
+  return { chargeUs, all: full, unmarked: filtered, passes: full.passes && filtered.passes };
 }
 
 export function assessment(control, change) {

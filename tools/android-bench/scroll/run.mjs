@@ -4,7 +4,7 @@ import { createHash } from 'node:crypto';
 import { appendFileSync, existsSync, mkdirSync, readFileSync, readdirSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { assessment, controlPasses, plantPasses } from './compare.mjs';
+import { assessment, controlPasses, plantCalibration } from './compare.mjs';
 import { assignMarks, checkBaseline, checkWork, excess, MarkedRun, read, recordShort, ShortLaunch } from './sample.mjs';
 
 process.umask(0o077);
@@ -184,13 +184,17 @@ async function run() {
   const control = await block('control');
   if (!controlPasses(control)) throw new MarkedRun('unstable or uncovered control');
   const plant = await block('plant');
-  if (!plantPasses(plant)) throw new MarkedRun('plant did not clear the limit');
+  const calibration = plantCalibration(plant);
+  if (!calibration.passes) {
+    save(file('calibration.json'), calibration);
+    throw new MarkedRun('plant share below 6% or interval not wholly above 3%');
+  }
   const head = await block('head');
   if (excess(short)) throw new MarkedRun('excess short head launches');
   const report = assessment(control, head);
   if (report.disagreement) throw new MarkedRun('verdict changes without marked pairs');
   const sensitivity = assessment(control, plant).rows;
-  save(file('result.json'), { report, sensitivity: { frame: sensitivity.frame, 'main thread': sensitivity['main thread'] } });
+  save(file('result.json'), { report, calibration, sensitivity: { frame: sensitivity.frame, 'main thread': sensitivity['main thread'] } });
   return report.decision;
 }
 

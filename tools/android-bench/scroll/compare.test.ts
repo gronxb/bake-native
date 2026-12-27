@@ -1,5 +1,5 @@
 import { expect, test } from 'vitest';
-import { assessment, bounds, classify, controlPasses, plantPasses, rows } from './compare.mjs';
+import { assessment, bounds, classify, controlPasses, plantCalibration, rows } from './compare.mjs';
 
 function block(delta: number, marks = 0) {
   const sample = (value: number) => ({
@@ -34,9 +34,34 @@ test('controls reject drift, spread, missing coverage and an insensitive plant',
   const missing = block(0);
   missing[0].base.ran.frame = 0;
   expect(controlPasses(missing)).toBe(false);
-  expect(plantPasses(block(3))).toBe(false);
-  expect(plantPasses(block(12))).toBe(true);
-  expect(plantPasses(block(12, 7))).toBe(false);
+  expect(plantCalibration(block(3)).passes).toBe(false);
+  expect(plantCalibration(block(12)).passes).toBe(true);
+  expect(plantCalibration(block(12, 7)).passes).toBe(false);
+});
+
+function measuredPlant(frameUs: number[], marks = 0) {
+  return block(12, marks).map((p, i) => ({
+    ...p,
+    base: { ...p.base, frame: frameUs[i] },
+    other: { ...p.other, frame: frameUs[i] + 2000 },
+  }));
+}
+
+test('the fixed charge must be at least 6% of measured A frame work, even with a clear interval', () => {
+  const boundary = plantCalibration(measuredPlant(Array(40).fill(200000 / 6)));
+  expect(boundary.passes).toBe(true);
+  expect(boundary.all.sharePercent).toBeCloseTo(6, 10);
+  const small = plantCalibration(measuredPlant(Array(40).fill(40000)));
+  expect(small.all).toMatchObject({ medianBaseFrameUs: 40000, sharePercent: 5 });
+  expect(small.passes).toBe(false);
+});
+
+test('the unmarked A frames must independently clear the calibration floor', () => {
+  const plant = measuredPlant([...Array(22).fill(20000), ...Array(18).fill(40000)], 6);
+  const result = plantCalibration(plant);
+  expect(result.all).toMatchObject({ n: 40, sharePercent: 10 });
+  expect(result.unmarked).toMatchObject({ n: 34, sharePercent: 5 });
+  expect(result.passes).toBe(false);
 });
 
 test('six marks are allowed, seven are not, and missing or duplicated pairs cannot count', () => {
