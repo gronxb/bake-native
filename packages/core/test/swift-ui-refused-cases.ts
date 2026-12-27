@@ -1,0 +1,237 @@
+import { afterEach, expect, test, vi } from 'vitest';
+import { createMockHost } from '../src/signal/mock-host.js';
+import { createSignalSession } from '../src/signal/signal-driver.js';
+
+// A SwiftUI control shows what the app says, also when the app did not take the value of a tap. The host keeps the
+// tapped value until a tree answers it. Each renderer runs these cases with the same page of its own: two `Host`s,
+// the first with a `Toggle`, a `Picker`, a `TextField` and a `Text`, the second with a `Toggle`.
+
+export interface PageState {
+  isOn?: boolean;
+  onIsOnChange?: (isOn: boolean) => void;
+  selection?: string | null;
+  onSelectionChange?: (selection: string) => void;
+  note?: string;
+  gone?: boolean;
+}
+
+export interface PageProps {
+  first: PageState;
+  /** Gives the test the setter of the page's state. */
+  ready(set: (next: (state: PageState) => PageState) => void): void;
+}
+
+interface Tree {
+  id: number;
+  kind: string;
+  props: Record<string, unknown>;
+  text: string;
+  children: Tree[];
+  answered?: number;
+}
+
+const all = (tree: Tree): Tree[] => [tree, ...tree.children.flatMap(all)];
+const find = (tree: Tree, kind: string) => all(tree).find((node) => node.kind === kind);
+
+export function refusedValueCases(renderer: any, App: unknown) {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const settle = () => new Promise((done) => setTimeout(done, 5));
+
+  const mount = async (first: PageState) => {
+    const bn: any = createMockHost({ platform: 'ios' });
+    const sent: { host: any; json: string }[] = [];
+    const hosts: any[] = [];
+    const { customPayload } = bn;
+    bn.customPayload = (node: any, json: string) => {
+      if (json.startsWith('{') && JSON.parse(json).kind === 'host') {
+        if (!hosts.includes(node)) hosts.push(node);
+        sent.push({ host: node, json });
+      }
+      customPayload(node, json);
+    };
+    vi.stubGlobal('__bn', bn);
+    vi.stubGlobal('requestAnimationFrame', () => 0);
+    const signal: any = createSignalSession(bn);
+    const element = (id: number) => ({ id });
+    const root = renderer.createRoot(
+      {
+        id: 'native',
+        signal,
+        updates: { classify: () => 'update' },
+        hasPublicInstance: () => true,
+        events: {
+          classify: (name: string) =>
+            /^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null,
+        },
+        getPublicInstance: (_: unknown, id: number) => element(id),
+        prepareBatch: (_: unknown, batch: object) => ({
+          apply: () => signal.applyBatch(batch, root, element),
+          abort() {},
+        }),
+      },
+      { scheduleMicrotask: signal.scheduleAfterCommit },
+    );
+    signal.setHostContext(root, element);
+    let setState: (next: (state: PageState) => PageState) => void = () => {};
+    root.render(App, { first, ready: (set) => void (setState = set) } satisfies PageProps);
+    await settle();
+    const firstTrees = sent.splice(0).map((s) => JSON.parse(s.json) as Tree);
+    const page = {
+      firstTrees,
+      set: (next: PageState) => setState((state) => ({ ...state, ...next })),
+      /** The trees that the hosts got since the last look: which host, and the tree. */
+      trees: () => sent.splice(0).map((s) => ({ host: hosts.indexOf(s.host), tree: JSON.parse(s.json) as Tree })),
+      raw: () => sent.splice(0).map((s) => s.json),
+      /** What the host sends for a tap. `change` is its number; a host of version 0.13.0 has none. */
+      tap(kind: string, key: string, value: unknown, change?: number, host = 0) {
+        const target = find(firstTrees[host], kind)!;
+        const envelope = { event: `${key}change`.toLowerCase(), payload: { [key]: value }, change };
+        signal.dispatchFromNative(root, element, null, bn.key(hosts[host]), 'swiftui', target.id, envelope);
+      },
+      close() {
+        root.dispose?.();
+        root.unmount?.();
+        signal.dispose();
+      },
+    };
+    return page;
+  };
+
+  test.each([
+    ['toggle', 'isOn', true, false],
+    ['toggle', 'isOn', false, true],
+    ['picker', 'selection', 'name', 'date'],
+    ['picker', 'selection', null, 'date'],
+  ])('%s: a refused %s goes back to %s, with one tree', async (kind, key, said, tapped) => {
+    const heard: unknown[] = [];
+    const page = await mount({
+      isOn: false,
+      selection: 'name',
+      [key]: said,
+      onIsOnChange: (v) => heard.push(v),
+      onSelectionChange: (v) => heard.push(v),
+    });
+    page.tap(kind, key, tapped, 1);
+    await settle();
+    expect(heard).toEqual([tapped]);
+    const trees = page.trees();
+    expect(trees.map((t) => [t.host, t.tree.answered])).toEqual([[0, 1]]);
+    expect(find(trees[0].tree, kind)!.props[key] ?? null).toBe(said);
+    page.close();
+  });
+
+  test.each([
+    ['toggle', 'isOn', true],
+    ['picker', 'selection', 'date'],
+  ])('%s: a taken %s sends one tree, with the number of the tap', async (kind, key, tapped) => {
+    const page = await mount({
+      isOn: false,
+      selection: 'name',
+      onIsOnChange: (isOn) => page.set({ isOn }),
+      onSelectionChange: (selection) => page.set({ selection }),
+    });
+    page.tap(kind, key, tapped, 1);
+    await settle();
+    const trees = page.trees();
+    expect(trees.map((t) => [t.host, t.tree.answered])).toEqual([[0, 1]]);
+    expect(find(trees[0].tree, kind)!.props[key]).toBe(tapped);
+    page.close();
+  });
+
+  test('a listener that refuses the value and changes something else sends one tree', async () => {
+    const page = await mount({ isOn: true, onIsOnChange: () => page.set({ note: 'kept' }) });
+    page.tap('toggle', 'isOn', false, 1);
+    await settle();
+    const trees = page.trees();
+    expect(trees.map((t) => t.tree.answered)).toEqual([1]);
+    expect(find(trees[0].tree, 'toggle')!.props.isOn).toBe(true);
+    expect(find(trees[0].tree, 'text')!.text).toBe('kept');
+    page.close();
+  });
+
+  test('two quick taps: each tree answers its own tap', async () => {
+    let refuse = true;
+    const page = await mount({ isOn: true, onIsOnChange: (isOn) => void (refuse || page.set({ isOn })) });
+    page.tap('toggle', 'isOn', false, 1);
+    refuse = false;
+    page.tap('toggle', 'isOn', false, 2);
+    await settle();
+    const seen = page.trees().map((t) => [t.tree.answered, find(t.tree, 'toggle')!.props.isOn]);
+    expect(seen).toEqual([
+      [1, true],
+      [2, false],
+    ]);
+    page.close();
+  });
+
+  test('a listener that answers later: the control goes back first and then takes the value', async () => {
+    const page = await mount({
+      isOn: false,
+      onIsOnChange: async (isOn) => {
+        await settle();
+        page.set({ isOn });
+      },
+    });
+    page.tap('toggle', 'isOn', true, 1);
+    expect(page.trees().map((t) => find(t.tree, 'toggle')!.props.isOn)).toEqual([false]);
+    await settle();
+    await settle();
+    expect(page.trees().map((t) => find(t.tree, 'toggle')!.props.isOn)).toEqual([true]);
+    page.close();
+  });
+
+  test('a control that its own listener removes gets no answer of its own', async () => {
+    const page = await mount({ isOn: false, onIsOnChange: () => page.set({ gone: true }) });
+    page.tap('toggle', 'isOn', true, 1);
+    await settle();
+    const trees = page.trees();
+    expect(trees.length).toBe(1);
+    expect(find(trees[0].tree, 'toggle')).toBeUndefined();
+    page.close();
+  });
+
+  test('a control without a listener goes back', async () => {
+    const page = await mount({ isOn: true });
+    page.tap('toggle', 'isOn', false, 1);
+    await settle();
+    expect(page.trees().map((t) => [t.tree.answered, find(t.tree, 'toggle')!.props.isOn])).toEqual([[1, true]]);
+    page.close();
+  });
+
+  test('two Hosts and two roots: only the Host of the tap gets an answer', async () => {
+    const page = await mount({ isOn: true });
+    const other = await mount({ isOn: true });
+    page.tap('toggle', 'isOn', false, 7, 1);
+    await settle();
+    expect(page.trees().map((t) => [t.host, t.tree.answered])).toEqual([[1, 7]]);
+    expect(other.trees()).toEqual([]);
+    page.set({ note: 'later' });
+    await settle();
+    expect(page.trees().map((t) => [t.host, t.tree.answered])).toEqual([[0, undefined]]);
+    page.close();
+    other.close();
+  });
+
+  test('a host of version 0.13.0 sends no number: it gets the same tree with another ending each time', async () => {
+    const page = await mount({ isOn: true, onIsOnChange() {} });
+    expect(page.firstTrees.every((tree) => !('answered' in tree))).toBe(true);
+    page.tap('toggle', 'isOn', false);
+    await settle();
+    page.tap('toggle', 'isOn', false);
+    await settle();
+    const raw = page.raw();
+    expect(new Set(raw).size).toBe(2);
+    const { answered: _, ...tree } = JSON.parse(raw[0]);
+    expect(tree).toEqual(page.firstTrees[0]);
+    page.close();
+  });
+
+  test('a TextField is not changed: a refused text sends no tree', async () => {
+    const page = await mount({ isOn: true });
+    page.tap('textfield', 'text', 'typed', 1);
+    await settle();
+    expect(page.trees()).toEqual([]);
+    page.close();
+  });
+}
