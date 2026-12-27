@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, posix, relative } from 'node:path';
 import { chunkManifest } from '@bake-native/compiler';
+import { lowerRouteLoaders } from './route-loaders.ts';
 
 export { chunkManifest };
 
@@ -244,28 +245,6 @@ export function lazyRouteScreensPlugin(parseAst: (code: string) => any) {
       return { code: out, map: null };
     },
   };
-}
-
-// Each form names its own closing brackets: an optional one here takes the bracket of `.then(` or
-// the brace of the route's options.
-const CHUNK_REQUIRE = String.raw`require\(["'][^"']+["']\)`;
-const LOADED_CHUNK = String.raw`((?:/\*[^*]*\*/\s*)?(?:__toESM\(${CHUNK_REQUIRE}\)|${CHUNK_REQUIRE}))`;
-const ROUTE_LOADER = new RegExp(
-  String.raw`(\b(?:__bnLoad|lazy)\s*:\s*\(\)\s*=>\s*)Promise\.resolve\(\)\.then\(\s*` +
-    String.raw`(?:\(\)\s*=>\s*${LOADED_CHUNK}|function\s*\(\)\s*\{\s*return\s+${LOADED_CHUNK}\s*;?\s*\})\s*\)`,
-  'g',
-);
-
-/**
- * Lowers route lazy loaders (`__bnLoad` / `lazy`) to direct synchronous `require(...)` on native,
- * because `__bn.evalChunk` evaluates local `.hbc` chunks synchronously with zero Suspense flash.
- * Keeps the newline count, so later lines keep their place in the source map.
- */
-function lowerRouteLoaders(code: string): string {
-  return code.replace(ROUTE_LOADER, (match: string, key: string, arrow?: string, body?: string) => {
-    const newlines = match.split('\n').length - 1;
-    return key + (arrow ?? body) + '\n'.repeat(newlines);
-  });
 }
 
 /**
