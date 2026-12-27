@@ -358,6 +358,25 @@ final class BakeListScrollGoalTests: XCTestCase {
     }
   }
 
+  /// A probe, not for a merge: prints where UIKit has the list after each step of the 20 histories about pixels.
+  @MainActor
+  func testProbeThePlacesOnThisScreen() throws {
+    print("PLACES screen \(UIScreen.main.scale)")
+    for history in try goals().histories where history.pixels != nil {
+      var flags: BakeListFlags = .dynamicHeight
+      if history.inverted == true { flags.insert(.inverted) }
+      let (window, list) = makeList(flags: flags, rows: history.count, estimate: history.estimate, viewport: 0)
+      defer { window.isHidden = true }
+      var places: [String] = []
+      for step in history.steps {
+        take(step, flags, history.estimate, in: list)
+        places.append("\(list.contentOffset.y) row1 at \(list.metrics.rowOrigin(at: 1))")
+      }
+      let asked = history.steps.compactMap(\.offset).first ?? -1
+      print("PLACES \(history.name) | asked \(asked) | \(places.joined(separator: " > "))")
+    }
+  }
+
   /// The histories for a screen with 1 to 3 pixels for each point, all of them on any device: no UIKit rounds here.
   func testARowWithLessThanAPixelInViewIsNotInView() throws {
     let histories = try goals().histories.filter { $0.pixels != nil }
