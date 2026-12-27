@@ -22,10 +22,10 @@ function run(loads, agent = false, busy = 1800) {
       ps: () =>
         [
           line(12, 'node sampler', 0),
-          ...loads.map((n, i) => line(50 + i, '/sample/private' + i + ' hidden', 500 + (at ? n : 0))),
+          ...loads.map((n, i) => line(50 + i, '/sample/private' + i + ' hidden', 500 + (at / 10000) * n)),
           ...(agent ? [line(71, '/sample/worker', 0)] : []),
         ].join('\n'),
-      sample: () => ({ at: at ? 10000 : 0, busy: at ? busy : 0 }),
+      sample: () => ({ at, busy: at ? busy : 0 }),
     });
   return watcher('', state, clock);
 }
@@ -61,9 +61,9 @@ test('deltas over unequal intervals and a large machine residual mark only the b
   next();
   const looks = [next(), next()];
   assert.deepEqual(marksOf(looks).pairs, [1]);
-  assert.equal(looks[0][0].peak, 4);
-  assert.equal(looks[1][0].peak, 0.5);
-  assert.equal(looks[1][0].residual, 200);
+  assert.equal(looks[0].find((x) => x.cpu).peak, 4);
+  assert.equal(looks[1].find((x) => x.cpu).peak, 0.5);
+  assert.equal(looks[1].find((x) => x.cpu).residual, 200);
   assert.doesNotMatch(JSON.stringify(looks) + besideLine(looks.flat()), /private|sample|hidden/);
 });
 test('zero CPU build and foreign device block even at baseline', () => {
@@ -71,7 +71,7 @@ test('zero CPU build and foreign device block even at baseline', () => {
     const snapshots = [step(0, 0, cmd), step(0, 1000, cmd)];
     assert.throws(
       watcher('', () => snapshots.shift(), { now: () => 0, sleep: () => {} }),
-      /NOT STARTED: CPU .*loads=[1-9]/,
+      /NOT STARTED: loads=[1-9]/,
     );
   }
 });
@@ -130,7 +130,7 @@ test('a build in the parent chain at zero CPU blocks even the advisory', () => {
     const states = [step(0, 0, '', input), step(0, 1000, '', input)];
     assert.throws(
       watcher('', () => states.shift(), { now: () => 0, sleep: () => {} }),
-      /NOT STARTED: CPU .*loads=1/,
+      /NOT STARTED: loads=1/,
     );
   }
 });
@@ -147,4 +147,58 @@ test('imported checker does not expose paths or argv on a failed read', () => {
   assert.notEqual(result.status, 0);
   assert.match(result.stderr, /invalid process sample/);
   assert.doesNotMatch(result.stderr + result.stdout, /synthetic-secret|file:|host-processes[.]mjs|ENOENT/);
+});
+
+import { main } from './beside.mjs';
+import { readFileSync } from 'node:fs';
+function sampleRun(changes, buildAt = Infinity) {
+  const dir = mkdtempSync(join(tmpdir(), 'check-look-')),
+    file = join(dir, 'state.json');
+  let at = 0,
+    ticks = 0,
+    samples = 0,
+    output = '',
+    reason = '';
+  const clock = {
+    now: () => at,
+    sleep: (ms) => {
+      at += ms;
+      ticks += changes[samples++] ?? changes.at(-1);
+    },
+  };
+  const now = () => step(ticks, at, samples === buildAt ? 'cargo build' : '/sample/private');
+  try {
+    try {
+      main(['look', file, 'fake'], { now, clock, say: (line) => (output = line) });
+    } catch (err) {
+      reason = err.message;
+    }
+    const { baseline } = JSON.parse(readFileSync(file, 'utf8'));
+    return { baseline, at, reason, output };
+  } finally {
+    unlinkSync(file);
+    rmdirSync(dir);
+  }
+}
+test('two noisy 30-second samples then a quiet one persist all three before timing', () => {
+  const { baseline, at, output, reason } = sampleRun([90, 120, 60]);
+  assert.equal(reason, '');
+  assert.equal(at, 90000);
+  assert.deepEqual(
+    baseline.map((x) => x.peak),
+    [3, 4, 2],
+  );
+  assert.match(output, /intervals=3/);
+});
+test('continuous noise refuses at the ten minute boundary', () => {
+  const { baseline, at, reason } = sampleRun([90]);
+  assert.match(reason, /NOT STARTED.*intervals=20/);
+  assert.equal(at, 600000);
+  assert.equal(baseline.length, 20);
+});
+test('a build seen in the second interval refuses without a third sample', () => {
+  const { baseline, at, reason } = sampleRun([90, 0, 0], 2);
+  assert.match(reason, /NOT STARTED.*loads=1/);
+  assert.equal(at, 60000);
+  assert.equal(baseline.length, 2);
 });

@@ -140,36 +140,45 @@ const CLOCK = {
   now: Date.now,
   sleep: (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms),
 };
-const SAMPLE_MS = 3000;
-function baseline(before, now, leased) {
-  const s = interval(before, now);
-  const devices = before.processes.filter((p) => p.device);
-  s.loads += before.processes.filter((p) => p.load && !now.processes.some((q) => q.key === p.key && q.load)).length;
-  if (devices.length > (leased ? 1 : 0) || devices.some((p) => !p.listed)) s.loads++;
-  s.agents = Math.max(before.agents, now.agents);
-  return s;
-}
+const SAMPLE_MS = 30_000;
+const history = (samples) => 'intervals=' + samples.length + ' ' + samples.map(summary).join('; ');
 
-function withoutAgent(now, { now: time, sleep }) {
-  const began = time();
+// One clock for the whole baseline. Never extend the window, start a
+// partial interval, or retry a look after timing has begun.
+function withoutAgent(now, { now: time, sleep }, leased = true) {
+  const end = time() + START_WAIT;
+  const samples = [];
+  function refuse(reason, code = 79) {
+    const error = safeError('NOT STARTED: ' + reason + ' ' + history(samples));
+    error.baseline = samples;
+    error.exit = code;
+    throw error;
+  }
+  let first = now();
   for (;;) {
-    const first = now();
-    let agents = first.agents;
-    if (!agents) {
-      sleep(SAMPLE_MS);
-      const last = now();
-      const s = baseline(first, last, true);
-      agents = s.agents;
-      if (!agents) {
-        if (s.loads || s.breach) throw safeError('NOT STARTED: ' + summary(s));
-        return { ...last, baseline: s };
-      }
+    const devices = first.processes.filter((p) => p.device);
+    const loads = first.processes.filter((p) => p.load).length;
+    const extra = devices.length > (leased ? 1 : 0) || devices.some((p) => !p.listed);
+    if (loads || extra) refuse('loads=' + (loads + Number(extra)));
+    if (first.agents) {
+      if (time() + 10_000 > end) refuse('an agent still runs count=' + first.agents, 78);
+      sleep(10_000);
+      first = now();
+      continue;
     }
-    if (time() - began >= START_WAIT) throw safeError('NOT STARTED: an agent still runs count=' + agents);
-    sleep(10_000);
+    if (time() + SAMPLE_MS > end) {
+      if (samples.length) refuse(summary(samples.at(-1)));
+      refuse('no full interval left', 78);
+    }
+    sleep(SAMPLE_MS);
+    const last = now();
+    const s = interval(first, last);
+    samples.push(s);
+    if (s.loads) refuse(summary(s));
+    if (!s.agents && !s.breach) return { ...last, baseline: samples };
+    first = last;
   }
 }
-
 export function newSince(before, now) {
   const s = interval(before, now);
   return [
@@ -206,12 +215,22 @@ function state(lanes, advisory = false) {
 
 // Only the interactive advisory ignores the launching agent in its own
 // ancestry. No emulator is allowed before reserving the first lease.
-export function preflight(lanes, advisory = false) {
-  const first = state(lanes, advisory);
-  CLOCK.sleep(SAMPLE_MS);
-  const s = baseline(first, state(lanes, advisory), false);
-  console.log(summary(s));
-  return s.agents ? 78 : s.loads || s.breach ? 79 : 0;
+export function preflight(
+  lanes,
+  advisory = false,
+  now = () => state(lanes, advisory),
+  clock = CLOCK,
+  say = console.log,
+) {
+  try {
+    const s = withoutAgent(now, clock, false);
+    say(history(s.baseline));
+    return 0;
+  } catch (error) {
+    if (!error.exit) throw error;
+    say(error.message);
+    return error.exit;
+  }
 }
 
 /**
@@ -224,6 +243,7 @@ export function watcher(lanes, now = () => state(lanes), clock = CLOCK) {
   return (inside = false) => {
     const at = before ? now() : withoutAgent(now, clock);
     const found = before ? newSince(before, at) : [];
+    if (before?.baseline) found.unshift({ listed: true, baseline: before.baseline });
     before = at;
     if (inside) {
       between.push(...found.map(seenInside));
@@ -310,12 +330,14 @@ export function besideLine(found) {
   const load = found.filter(heavy).length;
   const seen = found.filter((one) => alarm(one) && !one.unknown && !heavy(one)).length;
   const samples = found.filter((one) => one.cpu);
+  const baseline = found.find((one) => one.baseline)?.baseline;
   return [
     ...(load ? ['LOAD OF OURS RAN BESIDE IT, count=' + load] : []),
     ...(seen ? ['SOMETHING RAN BESIDE IT, count=' + seen] : []),
     ...(found.some((one) => one.unknown) ? ['NOT KNOWN what ran beside its end: the last look failed'] : []),
     ...(!alarmed(found) ? ['nothing of ours was seen beside it'] : []),
     ...(samples.length ? [summary(samples.at(-1))] : []),
+    ...(baseline ? [history(baseline)] : []),
   ].join('; ');
 }
 
@@ -351,7 +373,8 @@ export function main([action, kept, given, ...more], { now: from = state, clock 
     now = before ? from(given) : withoutAgent(() => from(given), clock);
   } catch (error) {
     // A script that looks once more at its end must not wait again.
-    if (!before && !error.code) writeFileSync(kept, JSON.stringify({ notStarted: error.message }));
+    if (!before && !error.code)
+      writeFileSync(kept, JSON.stringify({ notStarted: error.message, baseline: error.baseline }));
     throw error;
   }
   const fresh = before ? newSince(before, now) : [];
@@ -359,8 +382,9 @@ export function main([action, kept, given, ...more], { now: from = state, clock 
   const between = [...(before?.between ?? []), ...(inside ? fresh.map(seenInside) : [])];
   const looks = [...(before?.looks ?? []), ...(before && !inside ? [[...between, ...fresh]] : [])];
   const found = [...looks.flat(), ...(inside ? between : [])];
-  writeFileSync(kept, JSON.stringify({ ...now, looks, found, between: inside ? between : [] }));
-  say(besideLine(found) + (before ? '' : '; ' + summary(now.baseline)));
+  const baseline = before?.baseline ?? now.baseline;
+  writeFileSync(kept, JSON.stringify({ ...now, baseline, looks, found, between: inside ? between : [] }));
+  say(besideLine(found) + '; ' + history(baseline));
 }
 
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url)

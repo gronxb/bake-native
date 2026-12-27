@@ -259,22 +259,12 @@ def awake():
             if helper.poll() is None: helper.terminate()
 
 def initial_look():
-    # Always binding. A separate --early call only advises the operator.
-    until=time.monotonic()+3600
-    reserve=(50+48+44+12+4*15)*60
-    rc=78
-    while True:
-        left=min(until-time.monotonic(), END-time.time()-reserve)
-        check(left>0,'agents-or-CPU-at-start',rc)
-        check(space()>=31000,'disk-stop',76)
-        try: rc,report=invoke(['node',B/'beside.mjs','baseline',H/'host/lanes.txt'],min(15,left))
-        except Halt as err:
-            if err.why!='timeout': raise
-            raise Halt('sampler-timeout',rc)
-        with (OUT/'preflight').open('a') as log: print(stamp(),rc,report,file=log)
-        if rc==0: return
-        check(rc in (78,79),'sampler-failed',rc)
-        time.sleep(max(0,min(10,until-time.monotonic(),END-time.time()-reserve)))
+    # The sampler owns the single ten-minute window. Never resample its refusal.
+    check(time.time()+(50+48+44+12+4*15+11)*60 < END,'night-deadline',75)
+    check(space()>=31000,'disk-stop',76)
+    rc,report=invoke(['node',B/'beside.mjs','baseline',H/'host/lanes.txt'],660)
+    with (OUT/'preflight').open('x') as log: print(stamp(),rc,report,file=log)
+    check(rc==0,'agents-or-CPU-at-start' if rc in (78,79) else 'sampler-failed',rc)
 
 def gate(part,env,serial,minutes):
     log=OUT/(part+'.private')
@@ -365,7 +355,7 @@ def main():
     global OUT
     os.umask(0o077)
     if sys.argv[1:]==['--early']:
-        rc,report=invoke(['node',B/'beside.mjs','early',H/'host/lanes.txt'],15)
+        rc,report=invoke(['node',B/'beside.mjs','early',H/'host/lanes.txt'],660)
         print(report)
         return rc
     check(sys.argv[1:] in (['--go'],['--go','--numbers-only']) and os.getenv('GO')=='1','no-go')

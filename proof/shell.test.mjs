@@ -211,7 +211,7 @@ test('run5.sh with d.sh', options, async (t) => {
       [agent(0), program('/opt/bin/cargo build', 1)],
       ({ code, out }) => {
         assert.equal(code, 78, out);
-        assert.match(out, /NOT STARTED: CPU .*loads=[1-9]/);
+        assert.match(out, /NOT STARTED: loads=[1-9]/);
         assert.doesNotMatch(out, /cargo/);
         assert.doesNotMatch(out, TABLE);
       },

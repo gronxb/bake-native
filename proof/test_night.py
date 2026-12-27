@@ -5,28 +5,24 @@ from unittest.mock import patch
 import night as n
 
 class Readiness(unittest.TestCase):
-    def test_only_preflight_repeats(self):
-        with tempfile.TemporaryDirectory() as folder:
-            log=Path(folder)/'preflight'
-            with patch.multiple(n,OUT=Path(folder),END=10**11,space=lambda:48000), \
-                 patch.object(n,'invoke',side_effect=[(78,''),(79,''),(0,'')]) as invoke, \
-                 patch.object(n.time,'sleep'):
-                n.initial_look()
-            self.assertEqual(invoke.call_count,3)
-            self.assertEqual([line.split()[1:] for line in log.read_text().splitlines()],[['78'],['79'],['0']])
-    def test_cutoff_keeps_last_reason(self):
-        now=[0]
-        def advance(*args):
-            now[0]+=30
-            return 79,''
-        with tempfile.TemporaryDirectory() as folder, \
-             patch.multiple(n,OUT=Path(folder),END=10**11,space=lambda:48000,invoke=advance), \
-             patch.object(n.time,'monotonic',side_effect=lambda:now[0]), \
-             patch.object(n.time,'sleep',side_effect=lambda t:now.__setitem__(0,now[0]+t)):
+    def test_preflight_has_one_window_and_records_its_result(self):
+        for code in (0,78,79):
+            with tempfile.TemporaryDirectory() as folder:
+                log=Path(folder)/'preflight'
+                with patch.multiple(n,OUT=Path(folder),END=10**11,space=lambda:48000), \
+                     patch.object(n,'invoke',return_value=(code,'intervals=3')) as invoke:
+                    if code:
+                        with self.assertRaises(n.Halt) as raised:n.initial_look()
+                        self.assertEqual(raised.exception.code,code)
+                    else:n.initial_look()
+                invoke.assert_called_once()
+                self.assertEqual(invoke.call_args.args[1],660)
+                self.assertEqual(log.read_text().split()[1:],[str(code),'intervals=3'])
+    def test_cutoff_still_reserves_the_other_parts(self):
+        with patch.multiple(n,END=100,space=lambda:48000),patch.object(n,'invoke') as invoke:
             with self.assertRaises(n.Halt) as raised:n.initial_look()
-            self.assertEqual(raised.exception.code,79)
-            self.assertGreaterEqual(now[0],3570)
-            self.assertLessEqual(now[0],3600)
+            self.assertEqual(raised.exception.code,75)
+            invoke.assert_not_called()
 
 class Test(unittest.TestCase):
     def setUp(self):
