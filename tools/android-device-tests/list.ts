@@ -173,6 +173,13 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aViewThatIsMadeAgainTakesNoOldChange: 'all',
     theFirstLookAtRowsAsHighAsTheEstimateAllocatesNothing: 'all',
   },
+  ModalFocusKeyboardDeviceTest: {
+    aClosedKeyboardStaysClosed: 'all',
+    anOpenKeyboardComesBack: 'all',
+    theAppsOwnFocusCallOpensTheKeyboardAfterwards: 'all',
+    aTapOnTheFieldOpensTheKeyboardAfterwards: 'all',
+    aHardwareKeyboardGetsItsFieldBack: 'all',
+  },
   NavigationButtonsDeviceTest: {
     theButtonsFollowAPageThatChangesBetweenLightAndDark: ANDROID_15_AND_LATER,
     anAppThatStartsDarkHasWhiteButtons: ANDROID_15_AND_LATER,

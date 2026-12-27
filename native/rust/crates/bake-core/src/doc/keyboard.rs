@@ -31,6 +31,11 @@ impl KeyboardSignal {
         Some((old.layout, old.origin))
     }
 
+    /// Whether the user has the keyboard. One that is on its way out counts as closed.
+    pub(super) fn is_open(&self) -> bool {
+        self.frame.visible && !self.hiding
+    }
+
     fn active(&self, node: *mut Node) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.node == node && !b.suspended)
     }
