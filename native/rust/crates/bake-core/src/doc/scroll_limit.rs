@@ -47,6 +47,7 @@ impl<H: NativeHostConfig> Doc<H> {
             new.1 = (height - self.viewport_h).max(0.);
         }
         self.starts_at_the_right |= new.0 < 0.;
+        crate::planted(1);
         let from = ((*node).scroll_x, (*node).scroll_y);
         let read = self.scroll_left(node, from.0);
         let old = std::mem::replace(&mut (*node).scroll_limit, new);

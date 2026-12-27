@@ -162,6 +162,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if !layout_ran && let Some(width) = text_width {
                 raw.w = width;
             }
+            crate::planted(0);
             let mut offset = offset_in_parent(node, from_block, self.page_offset_of(node, is_top_layer), is_top_layer, grid);
             offset.0 += match (*node).computed.position {
                 _ if is_top_layer => 0.,

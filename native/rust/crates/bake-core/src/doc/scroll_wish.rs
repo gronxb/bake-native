@@ -106,6 +106,9 @@ impl DocCore {
                 return (if self.starts_right(node) { x.min(0.) } else { x.max(0.) }, y.max(0.));
             }
         }
+        if (*node).scroll_y == 50. {
+            crate::planted(2);
+        }
         // The way up last: most elements that are read do not scroll.
         if !((*node).is_root || (*node).is_scroll_container()) || !Self::has_box(node) {
             return (0., 0.);
