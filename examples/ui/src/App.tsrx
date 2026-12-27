@@ -12,6 +12,7 @@ import {
   Menu,
   padding,
 } from '@bake-native/octane/ui/swift-ui';
+import { MenuRows } from './MenuRows.tsrx';
 
 // One source for every target, written against @bake-native/octane/ui only (the Universal components,
 // after @expo/ui). State lives here: each control shows the value it is given and reports a
@@ -41,6 +42,7 @@ export function App() @{
   const [notes, setNotes] = useState('');
   const [presses, setPresses] = useState(0);
   const [contextAction, setContextAction] = useState('idle');
+  const [showMenuRows, setShowMenuRows] = useState(false);
   const [showSliderDemo, setShowSliderDemo] = useState(false);
   const [iconsOnly, setIconsOnly] = useState(false);
   const [controlsOff, setControlsOff] = useState(false);
@@ -104,6 +106,8 @@ export function App() @{
           </SheetBody>
         </BottomSheet>
       </Host>
+    } @else if (showMenuRows) {
+      <MenuRows />
     } @else {
       <>
         <Host style={{ padding: '16px' }}>
@@ -225,6 +229,10 @@ export function App() @{
               <SwiftText>{'Context menu: ' + contextAction}</SwiftText>
             </VStack>
           </SwiftHost>
+        }
+        {/* Last on the page, so that nothing above it moves. */}
+        @if (import.meta.env.BAKE_TARGET === 'ios') {
+          <Button label="Rows with a menu" variant="text" onPress={() => setShowMenuRows(true)} />
         }
       </>
     }

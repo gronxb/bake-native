@@ -33,6 +33,7 @@ import {
   Menu,
   padding,
 } from '@bake-native/react/ui/swift-ui';
+import { MenuRows } from './MenuRows';
 import '../../src/styles.css';
 
 // The React version of examples/ui (src/App.tsrx), on the same stylesheet: one source for every
@@ -61,6 +62,7 @@ export default function App() {
   const [notes, setNotes] = useState('');
   const [presses, setPresses] = useState(0);
   const [contextAction, setContextAction] = useState('idle');
+  const [showMenuRows, setShowMenuRows] = useState(false);
   const [showSliderDemo, setShowSliderDemo] = useState(false);
   const [iconsOnly, setIconsOnly] = useState(false);
   const [controlsOff, setControlsOff] = useState(false);
@@ -144,6 +146,8 @@ export default function App() {
             </SheetBody>
           </BottomSheet>
         </Host>
+      ) : showMenuRows ? (
+        <MenuRows />
       ) : (
         <>
           <Host style={{ padding: '16px' }}>
@@ -333,6 +337,10 @@ export default function App() {
                 <SwiftText>{'Context menu: ' + contextAction}</SwiftText>
               </VStack>
             </SwiftHost>
+          ) : null}
+          {/* Last on the page, so that nothing above it moves. */}
+          {import.meta.env.BAKE_TARGET === 'ios' ? (
+            <Button label="Rows with a menu" variant="text" onPress={() => setShowMenuRows(true)} />
           ) : null}
         </>
       )}
