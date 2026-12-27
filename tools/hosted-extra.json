@@ -1092,7 +1092,7 @@
     }
   },
   "glass-green": {
-    "commit": "b6a3378178bdf3848fcbb4091f44d601eb347f36",
+    "commit": "8508c82ff744b2d469810201863ffc71553bf93e",
     "rust": true,
     "only": ["BakeNativePaintTests", "BackdropSnapshotTests"],
     "expected": {

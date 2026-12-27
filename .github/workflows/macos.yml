@@ -156,8 +156,8 @@ jobs:
           BAKE_CHECK_DESKTOP_TESTS: '1'
         run: |
           set -o pipefail
-          git fetch -q --depth 1 origin b6a3378178bdf3848fcbb4091f44d601eb347f36
-          git checkout -q --force --detach b6a3378178bdf3848fcbb4091f44d601eb347f36
+          git fetch -q --depth 1 origin 8508c82ff744b2d469810201863ffc71553bf93e
+          git checkout -q --force --detach 8508c82ff744b2d469810201863ffc71553bf93e
           echo "RUN AT $(git rev-parse HEAD)"
           cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/whole-0.log"
           ! grep '^SKIPPED' "$RUNNER_TEMP/whole-0.log"
