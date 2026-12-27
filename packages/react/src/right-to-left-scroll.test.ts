@@ -72,7 +72,7 @@ for (const [direction, wrapped, lefts, wants] of [
   test(`scrollToLocation goes to a measured row, ${direction}${wrapped ? ', in a content container' : ''}`, () => {
     const { root, commands, scrollTo } = mount(direction);
     const ref = createRef<SectionListHandle>();
-    const renderItem = ({ item }: { item: number }) => h('span', null, item);
+    const renderItem = () => h('span');
     const contentContainerStyle = wrapped ? { paddingTop: 1 } : undefined;
     root.render(
       () =>
