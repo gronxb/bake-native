@@ -61,12 +61,16 @@ final class PlaceholderFitTests: XCTestCase {
     window.backgroundColor = .white
     window.addSubview(field)
     window.isHidden = false
-    window.layoutIfNeeded()
     defer {
       field.removeFromSuperview()
       window.isHidden = true
     }
-    let width = Int(field.bounds.width) * Self.scale, height = Int(field.bounds.height) * Self.scale
+    return try picture(in: window)
+  }
+
+  private func picture(in window: UIWindow) throws -> Picture {
+    window.layoutIfNeeded()
+    let width = Int(window.bounds.width) * Self.scale, height = Int(window.bounds.height) * Self.scale
     var pixels = [UInt32](repeating: 0, count: width * height)
     try pixels.withUnsafeMutableBytes { bytes in
       let context = try XCTUnwrap(CGContext(
@@ -139,6 +143,24 @@ final class PlaceholderFitTests: XCTestCase {
       XCTAssertEqual(changed.accessibilityLabel, look.text)
       last = now
     }
+  }
+
+  /// With `text-align: right` written out, UIKit hears nothing of another `direction`. The field stays in its window:
+  /// a move to another one could draw it again by itself.
+  func testAChangedDirectionAloneMovesTheCut() throws {
+    let before = Look(align: 2), after = Look(rtl: true, align: 2)
+    let width = (textWidth(before) * 0.5).rounded(.down) + 2 * Self.inset
+    let changed = field(before, width: width)
+    let window = UIWindow(frame: changed.bounds)
+    window.backgroundColor = .white
+    window.addSubview(changed)
+    window.isHidden = false
+    defer { window.isHidden = true }
+    let first = try picture(in: window)
+    show(after, on: changed)
+    let now = try picture(in: window)
+    XCTAssertNotEqual(now, first, "drawn again")
+    XCTAssertEqual(now, try picture(field(after, width: width)), "as in a new field")
   }
 }
 #endif
