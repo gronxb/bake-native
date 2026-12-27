@@ -312,11 +312,35 @@ fn a_reversed_box_in_a_right_to_left_page_starts_at_both_ends() {
     }
 }
 
+/// A page never starts at its lower end: its `scrollTop` is 0 at the top, also when the content is reversed.
+#[test]
+fn a_reversed_page_starts_at_its_top() {
+    unsafe {
+        for (height, range, start, end) in [
+            ("auto", 300., [400., 200., 0.], [100., -100., -300.]),
+            ("100%", 0., [100., -100., -300.], [100., -100., -300.]),
+        ] {
+            let mut doc = mock_doc();
+            doc.load_stylesheet(&format!("html, body {{ height: {height}; margin: 0 }} body {{ display: flex; flex-direction: column-reverse }}"));
+            let root = doc.root;
+            let lines = [0; 3].map(|_| add(&mut doc, root, Tag::View, "width:100px;height:200px;flex-shrink:0"));
+            let tops = |doc: &MockDoc| lines.map(|line| doc.node_rect(line).y);
+            doc.commit(400., 300.);
+            assert_eq!((doc.node_scroll_metrics(root).1.1, tops(&doc)), (range, start), "height {height}");
+            for (to, places) in [(-9999., start), (9999., end)] {
+                doc.scroll_to(root, 0., to, false);
+                doc.commit(400., 300.);
+                assert_eq!(tops(&doc), places, "height {height}, scrollTo {to}");
+            }
+        }
+    }
+}
+
 /// The keyboard takes room: what stands at the lower edge stays there, and a focused field that would leave comes into view.
 #[test]
 fn the_focused_field_stays_in_view_when_the_keyboard_opens() {
     unsafe {
-        for (top, stays) in [(1900., true), (1240., false)] {
+        for (scrolled, top, stays) in [(0., 1900., true), (-200., 1700., true), (0., 1240., false)] {
             let mut doc = mock_doc();
             let root = doc.root;
             let around = add(&mut doc, root, Tag::View, "height:800px;flex-shrink:0");
@@ -327,8 +351,9 @@ fn the_focused_field_stays_in_view_when_the_keyboard_opens() {
                 &format!("position:absolute;box-sizing:border-box;height:40px;width:100px;top:{top}px;left:0"));
             doc.commit(400., 800.);
             doc.focus_node(field, true);
+            doc.scroll_to(scroll, 0., scrolled, false);
             let place = |doc: &MockDoc, node| doc.node_rect(node).y - doc.node_rect(scroll).y;
-            assert_eq!((place(&doc, content), place(&doc, field)), (-1200., top - 1200.), "before, a field at {top}");
+            assert_eq!((place(&doc, content), place(&doc, field)), (-1200. - scrolled, top - 1200. - scrolled), "before, a field at {top}");
             // 2 will show, 4 moves, 1 is shown.
             for (phase, height) in [(2, 0.), (4, 150.), (1, 300.)] {
                 let progress = height / 300.;
@@ -338,7 +363,7 @@ fn the_focused_field_stays_in_view_when_the_keyboard_opens() {
             doc.commit(400., 800.);
             let (field, content) = (place(&doc, field), place(&doc, content));
             assert!(field >= 0. && field + 40. <= 500., "a field at {top} is at {field}");
-            if stays { assert_eq!(content, -1500., "the lower end") }
+            if stays { assert_eq!(content, -1500. - scrolled, "scrolled {scrolled}: the lower edge stands still") }
         }
     }
 }
