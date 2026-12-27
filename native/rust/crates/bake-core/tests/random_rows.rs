@@ -8,22 +8,24 @@
 //!
 //! This law does not say that a result is right, only that the past does not matter.
 //!
-//! The test plays the host. Its recycler is a simple one of its own, not a copy of ours: from the offset, the height of
+//! The test plays the host. Its recycler is a simple one of its own, not a copy of ours: from the offset, the heights of
 //! the rows and the height of the list it binds slots, and it reports the size of the content, the offset and the place of each
-//! slot. The app hears which row a slot has and draws it in the next commit, as the JavaScript of a list does. So a slot can
+//! slot. When the rows have heights of their own, it reads the height of a row after the commit that drew it, or later,
+//! and counts with the height that the app expects until then. The app hears which row a slot has and draws it in the next commit, as the JavaScript of a list does. So a slot can
 //! show the content of its last row for one commit, and the new document gets the content that the app gave last.
 //!
 //! Compared by the name of the row: every field that the mock host keeps of each shown view and its paint, what a grid of
 //! points hits, the layout dump, the accessibility tree, and the boxes and the scroll range that JavaScript reads. The new
 //! document has its slots in the order of the rows and no free ones.
 //!
-//! Limits, which only Audit may add to: all rows have one height; the list runs down, without padding; no animated scroll;
+//! Limits, which only Audit may add to: the list runs down, without padding; no animated scroll;
 //! which row keeps its place when others come or go, and where a scroll to a row stops; rules that count slots.
 //! The lines "order" and "scroll" of the list's own view are left out. The offset and the scroll range are compared, as the
 //! core tells them.
 //!
-//! Not looked at here, an open question: which of two rows that overlap lies on top. Every slot clips, so no row reaches
-//! another one. On the web the later row lies on top.
+//! Not looked at here, an open question: which of two rows that overlap lies on top. Every slot clips, and a point
+//! that lies in two slots is left out: a row that grew reaches the next one until the host has read its height. On the web
+//! the later row lies on top.
 //!
 //! `RANDOM_ROWS=<first seed>,<histories>` runs others, for example `RANDOM_ROWS=5000,1000`.
 #![allow(unsafe_op_in_unsafe_fn)]
@@ -43,7 +45,7 @@ use bake_core::{
     layout::host_node_id,
     list_goal::Request,
     node::{Node, parse_list_scroll_index_attr},
-    style_keys::{HANDLER_PRESS, StyleKey, UNIT_POINT},
+    style_keys::{BAKE_LIST_FLAG_DYNAMIC_HEIGHT, HANDLER_PRESS, StyleKey, UNIT_POINT},
     tags::Tag,
 };
 use bake_host::{HostCall, MockViewId};
@@ -118,7 +120,9 @@ impl Screen {
         self.doc.set_style(self.list, StyleKey::Height, page.list_height().into(), UNIT_POINT);
         self.doc.set_style(self.list, StyleKey::ListItemCount, page.rows.len() as f64, UNIT_POINT);
         self.doc.set_style(self.list, StyleKey::ListItemHeight, page.row_height().into(), UNIT_POINT);
-        for slot in &self.slots {
+        let flags = if page.own_heights { BAKE_LIST_FLAG_DYNAMIC_HEIGHT } else { 0 };
+        self.doc.set_style(self.list, StyleKey::ListFlags, flags.into(), UNIT_POINT);
+        for slot in self.slots.iter().filter(|_| !page.own_heights) {
             self.doc.set_style(slot.node, StyleKey::Height, page.row_height().into(), UNIT_POINT);
         }
     }
@@ -127,7 +131,7 @@ impl Screen {
         let doc = &mut self.doc;
         let (node, inner, words) = (doc.create_node(Tag::View), doc.create_node(Tag::View), doc.create_node(Tag::Text));
         doc.set_class_list(node, "slot");
-        doc.set_style(node, StyleKey::Height, page.row_height().into(), UNIT_POINT);
+        if !page.own_heights { doc.set_style(node, StyleKey::Height, page.row_height().into(), UNIT_POINT) }
         doc.set_class_list(words, "word");
         doc.set_class_list(inner, CLASSES[look.class]);
         doc.set_text(words, WORDS[look.words]);
@@ -238,8 +242,11 @@ impl Screen {
         lines.extend(out.into_iter().map(|line| (VIEWS, line)));
 
         let (width, height) = page.window;
+        let bound = self.slots.iter().filter(|slot| page.shown && slot.row.is_some());
+        let boxes: Vec<_> = bound.map(|slot| self.doc.node_rect(slot.node)).collect();
         for x in [3., width / 2., width - 3.] {
             for y in (0_u16..).map(|n| 2.5 + f32::from(n) * 7.).take_while(|y| *y < height) {
+                if boxes.iter().filter(|slot| y >= slot.y && y < slot.y + slot.h).count() > 1 { continue }
                 lines.push((HITS, format!("({x}, {y}): {}", who(self.doc.hit_test(x, y)))));
             }
         }
@@ -323,6 +330,10 @@ const GREW: &str = "the list got more slots";
 const LIMITED: &str = "a shorter content moved the offset";
 const APP_MOVED: &str = "a scroll of the app moved the list";
 const STATES: [&str; 5] = [REUSED, LEFT, GREW, LIMITED, APP_MOVED];
+const MEASURED: &str = "a row had another height than the list counted with";
+const LATE: &str = "the host read a new height in a later commit";
+/// Only when the rows have heights of their own.
+const OWN_STATES: [&str; 2] = [MEASURED, LATE];
 
 /// An app with a list, and the host that shows it.
 struct Run {
@@ -333,6 +344,11 @@ struct Run {
     offset: f32,
     /// The size of the content and the offset of the last report.
     reported: Option<((f32, f32), f32)>,
+    /// The heights that the host has read, by the key of the row.
+    heights: HashMap<usize, f32>,
+    /// The next commit reads no heights. Then the rows whose new height was not read.
+    late: bool,
+    unread: Vec<usize>,
     /// How many slots the host still needs.
     missing: usize,
     layouts: usize,
@@ -348,14 +364,56 @@ struct Run {
 }
 
 impl Run {
-    unsafe fn new(by_row: bool, fault: Option<Fault>) -> Self {
-        let page = Page::new();
+    unsafe fn new(host: Host, fault: Option<Fault>) -> Self {
+        let page = Page::new(host == Host::OwnHeights);
         let screen = Screen::new(&page);
         let missing = ((page.list_height() + AROUND) / page.row_height()).ceil() as usize;
         Self {
-            host: page.clone(), page, screen, offset: 0., reported: None, missing, layouts: 0, heard: 0, asked: 0, done: 0,
-            by_row, fault, seen: Seen::new(),
+            host: page.clone(), page, screen, offset: 0., reported: None, heights: HashMap::new(), late: false,
+            unread: Vec::new(), missing, layouts: 0, heard: 0, asked: 0, done: 0,
+            by_row: host == Host::ByRow, fault, seen: Seen::new(),
         }
+    }
+
+    /// The top of each row of the host, and the end of the last one.
+    fn tops(&self) -> Vec<f32> {
+        let expected = self.host.row_height();
+        if !self.host.own_heights {
+            return (0..=self.host.rows.len()).map(|row| row as f32 * expected).collect();
+        }
+        let mut tops = vec![0.];
+        for row in &self.host.rows {
+            tops.push(tops[tops.len() - 1] + self.heights.get(&row.key).copied().unwrap_or(expected));
+        }
+        tops
+    }
+
+    /// The largest offset of the list, as the host knows it.
+    fn end_of_list(&self) -> f32 {
+        (self.tops()[self.host.rows.len()] - self.host.list_height()).max(0.)
+    }
+
+    /// The host reads the heights of the rows that the last commit drew.
+    unsafe fn measure(&mut self) {
+        let late = std::mem::take(&mut self.late);
+        for at in 0..self.screen.slots.len() {
+            let slot = &self.screen.slots[at];
+            let Some(row) = slot.row.and_then(|(row, _)| self.host.rows.get(row)).copied() else { continue };
+            // A slot that was bound after the last commit still shows another row.
+            if slot.look != row.look { continue }
+            let height = self.screen.doc.node_layout_frame(slot.node).h;
+            let known = self.heights.get(&row.key).copied().unwrap_or(self.host.row_height());
+            if late {
+                if height != known { self.unread.push(row.key) }
+                continue;
+            }
+            self.heights.insert(row.key, height);
+            if height != known {
+                self.saw(MEASURED);
+                if self.unread.contains(&row.key) { self.saw(LATE) }
+            }
+        }
+        if !late { self.unread.clear() }
     }
 
     fn saw(&mut self, what: &str) {
@@ -368,12 +426,13 @@ impl Run {
             Step::UserScroll(place) => {
                 // Nobody scrolls a list before it is on the screen.
                 if self.reported.is_some() && self.host.shown {
-                    self.offset = self.host.place(place).min(self.host.end());
+                    let end = self.end_of_list();
+                    self.offset = offset_at(place, end).min(end);
                     self.layout();
                 }
             }
             Step::AppScroll(place) => {
-                self.screen.doc.scroll_to(self.screen.list, 0., self.page.place(place), false);
+                self.screen.doc.scroll_to(self.screen.list, 0., offset_at(place, self.page.end()), false);
                 // With nothing to commit the list moves at once.
                 if self.reported.is_some() && self.host.shown && self.hear() {
                     self.layout();
@@ -384,6 +443,7 @@ impl Run {
                 let row = if place + 1 == PLACES { "end".to_owned() } else { (self.page.rows.len() * place / 7).to_string() };
                 self.screen.doc.set_attr(self.screen.list, "data-bake-scroll-index", Some(&format!("{}:{row}:0", self.asked)));
             }
+            Step::Late => self.late = true,
             _ => self.screen.settle(&self.page),
         }
     }
@@ -392,7 +452,7 @@ impl Run {
     unsafe fn commit(&mut self) -> Result<Lines, String> {
         let first = self.reported.is_none() && self.screen.slots.is_empty();
         for at in 0..self.screen.slots.len() {
-            let Some(&look) = self.screen.slots[at].row.and_then(|(row, _)| self.page.rows.get(row)) else { continue };
+            let Some(&Row { look, .. }) = self.screen.slots[at].row.and_then(|(row, _)| self.page.rows.get(row)) else { continue };
             if self.fault == Some(Fault::OldContent) && self.screen.slots[at].look != look {
                 self.fault = None;
                 self.screen.slots[at].look = look;
@@ -403,7 +463,7 @@ impl Run {
         for _ in 0..std::mem::take(&mut self.missing) {
             let at = self.screen.slots.len();
             // Before the host tells a row, slot `i` shows row `i`.
-            let Some(&look) = self.page.rows.get(at).or(self.page.rows.first()) else { break };
+            let Some(&Row { look, .. }) = self.page.rows.get(at).or(self.page.rows.first()) else { break };
             let row = (first && at < self.page.rows.len()).then_some((at, at as f32 * self.page.row_height()));
             if first && row.is_none() { break }
             self.screen.add_slot(&self.page, look, row);
@@ -415,12 +475,13 @@ impl Run {
         }
         self.host = self.page.clone();
         if self.host.shown {
+            if self.host.own_heights { self.measure() }
             self.hear();
             if let Some((seq, to, _)) = parse_list_scroll_index_attr(self.screen.list).filter(|to| to.0 > self.done) {
                 self.done = seq;
                 let to = match to {
-                    Request::Row(row) => row as f32 * self.host.row_height(),
-                    Request::End | Request::Offset => self.host.end(),
+                    Request::Row(row) => self.tops().get(row as usize).copied().unwrap_or(f32::MAX),
+                    Request::End | Request::Offset => f32::MAX,
                 };
                 self.app_moves(to);
             }
@@ -443,24 +504,25 @@ impl Run {
     }
 
     fn app_moves(&mut self, to: f32) {
-        let to = to.clamp(0., self.host.end());
+        let to = to.clamp(0., self.end_of_list());
         if to != self.offset { self.saw(APP_MOVED) }
         self.offset = to;
     }
 
     /// The host binds the rows in view to slots, and reports everything in one go.
     unsafe fn layout(&mut self) {
-        let (height, port, count) = (self.host.row_height(), self.host.list_height(), self.host.rows.len());
-        if self.offset > self.host.end() {
-            self.offset = self.host.end();
+        let (tops, port, count) = (self.tops(), self.host.list_height(), self.host.rows.len());
+        if self.offset > self.end_of_list() {
+            self.offset = self.end_of_list();
             self.saw(LIMITED);
         }
         let (top, bottom) = (self.offset, self.offset + port);
-        let near = |&row: &usize| (row as f32) * height < bottom + AROUND && (row + 1) as f32 * height > top - AROUND;
+        let near = |&row: &usize| tops[row] < bottom + AROUND && tops[row + 1] > top - AROUND;
         let wanted: Vec<_> = (0..count).filter(near).collect();
         let old: Vec<_> = self.screen.slots.iter().map(|slot| slot.row).collect();
+        let boxes: Vec<_> = self.screen.slots.iter().map(|slot| self.screen.doc.node_layout_frame(slot.node).h).collect();
         for slot in &mut self.screen.slots {
-            slot.row = slot.row.filter(|(row, _)| wanted.contains(row)).map(|(row, _)| (row, row as f32 * height));
+            slot.row = slot.row.filter(|(row, _)| wanted.contains(row)).map(|(row, _)| (row, tops[row]));
         }
         let mut free: Vec<_> = (0..old.len()).filter(|&at| self.screen.slots[at].row.is_none()).collect();
         // Each time another slot comes first.
@@ -476,16 +538,16 @@ impl Run {
                 self.missing += 1;
                 continue;
             };
-            self.screen.slots[at].row = Some((row, row as f32 * height));
+            self.screen.slots[at].row = Some((row, tops[row]));
             if old[at].is_some() { self.saw(REUSED) }
         }
-        let content = (self.host.window.0, (count as f32 * height).max(port));
+        let content = (self.host.window.0, tops[count].max(port));
         self.reported = Some((content, self.offset));
         self.screen.report(content, self.offset);
         for (at, old) in old.into_iter().enumerate() {
             let (node, row) = (self.screen.slots[at].node, self.screen.slots[at].row);
             let Some((row, y)) = row else {
-                if old.is_some_and(|(_, y)| y < bottom && y + height > top) {
+                if old.is_some_and(|(_, y)| y < bottom && y + boxes[at] > top) {
                     self.saw(LEFT);
                     if self.fault == Some(Fault::StaysBound) {
                         self.fault = None;
@@ -529,14 +591,25 @@ impl Run {
     }
 }
 
+/// The heights of the rows, and what the host tells of a slot.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Host {
+    /// One height. It tells the row and its place.
+    ByPlace,
+    /// One height. It tells only the row.
+    ByRow,
+    /// Each row has the height of its content.
+    OwnHeights,
+}
+
 /// The first difference after some commit, or what the history did.
-unsafe fn run(history: &[Step], by_row: bool, fault: Option<Fault>) -> Result<Seen, String> {
-    let mut run = Run::new(by_row, fault);
+unsafe fn run(history: &[Step], host: Host, fault: Option<Fault>) -> Result<Seen, String> {
+    let mut run = Run::new(host, fault);
     let (mut steps, mut last, mut commits) = (Vec::new(), Lines::new(), 0);
     for &step in history {
         if step != Step::Commit {
             run.step(step);
-            steps.push(step);
+            if step != Step::Late { steps.push(step) }
             continue;
         }
         commits += 1;
@@ -551,8 +624,8 @@ unsafe fn run(history: &[Step], by_row: bool, fault: Option<Fault>) -> Result<Se
 }
 
 /// A panic in the core is a failure like any other.
-fn check(history: &[Step], by_row: bool, fault: Option<Fault>) -> Result<Seen, String> {
-    catch_unwind(AssertUnwindSafe(|| unsafe { run(history, by_row, fault) })).unwrap_or_else(|panic| {
+fn check(history: &[Step], host: Host, fault: Option<Fault>) -> Result<Seen, String> {
+    catch_unwind(AssertUnwindSafe(|| unsafe { run(history, host, fault) })).unwrap_or_else(|panic| {
         let text = panic.downcast_ref::<String>().cloned();
         Err(format!("[panic]\n  shows    {}", text.or(panic.downcast_ref::<&str>().map(|s| (*s).into())).unwrap_or_default()))
     })
@@ -567,7 +640,7 @@ fn class(error: &str) -> String {
 }
 
 /// Takes out halves, then smaller parts, then single steps, as long as it fails in the same way.
-fn shrink(mut history: Vec<Step>, by_row: bool, kind: &str) -> Vec<Step> {
+fn shrink(mut history: Vec<Step>, host: Host, kind: &str) -> Vec<Step> {
     let mut part = history.len();
     loop {
         let before = history.len();
@@ -576,7 +649,7 @@ fn shrink(mut history: Vec<Step>, by_row: bool, kind: &str) -> Vec<Step> {
         while at < history.len() {
             let mut shorter = history.clone();
             shorter.drain(at..(at + part).min(shorter.len()));
-            if check(&shorter, by_row, None).is_err_and(|error| class(&error) == kind) { history = shorter } else { at += part }
+            if check(&shorter, host, None).is_err_and(|error| class(&error) == kind) { history = shorter } else { at += part }
         }
         if part <= 1 && history.len() == before {
             return history;
@@ -586,15 +659,10 @@ fn shrink(mut history: Vec<Step>, by_row: bool, kind: &str) -> Vec<Step> {
 
 /// What was tried too rarely to prove anything: in 60 histories each kind of step has to change the screen 5 times, and each
 /// state has to come up 5 times.
-fn too_rare(seen: &Seen, histories: u64) -> Vec<String> {
+fn too_rare(seen: &Seen, states: &[&str], histories: u64) -> Vec<String> {
     let times = |what: &str| seen.get(what).copied().unwrap_or(0);
-    let rare = KINDS.into_iter().chain(STATES).filter(|what| histories >= 60 && times(what) < 5);
+    let rare = KINDS.iter().chain(states).filter(|what| histories >= 60 && times(what) < 5);
     rare.map(|what| format!("{what}: only {} times", times(what))).collect()
-}
-
-/// Every fourth history has a host that tells only the rows.
-fn by_row(seed: u64) -> bool {
-    seed % 4 == 0
 }
 
 /// The first seed and the number of histories.
@@ -604,14 +672,15 @@ fn asked() -> (u64, u64) {
     if let [first, count] = numbers[..] { (first, count) } else { (1, 60) }
 }
 
-#[test]
-fn the_rows_of_a_changed_list_show_what_they_show_in_a_new_one() {
+/// Runs the histories and prints what they did, and the shortest history of each class of failure. Returns what is wrong.
+fn try_all(states: &[&str], host: impl Fn(u64) -> Host + Sync) -> Vec<String> {
     let (first, count) = asked();
+    let history = |seed: u64| random(seed, 30, host(seed) == Host::OwnHeights);
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get().min(8)) as u64;
-    let one = |thread| (first + thread..first + count).step_by(threads as usize).map(|seed| (seed, check(&random(seed, 30), by_row(seed), None)));
+    let one = |thread: u64| (first + thread..first + count).step_by(threads as usize).map(|seed| (seed, check(&history(seed), host(seed), None))).collect::<Vec<_>>();
     let one = &one;
     let results: Vec<_> = std::thread::scope(|scope| {
-        let all: Vec<_> = (0..threads).map(|thread| scope.spawn(move || one(thread).collect::<Vec<_>>())).collect();
+        let all: Vec<_> = (0..threads).map(|thread| scope.spawn(move || one(thread))).collect();
         all.into_iter().flat_map(|thread| thread.join().unwrap()).collect()
     });
     assert_eq!(results.len() as u64, count, "every seed ran");
@@ -624,29 +693,42 @@ fn the_rows_of_a_changed_list_show_what_they_show_in_a_new_one() {
     }
     println!("{count} histories ran, from seed {first}");
     seen.iter().for_each(|(what, n)| println!("{n:5} times: {what}"));
-    let mut red = too_rare(&seen, count);
+    let mut red = too_rare(&seen, states, count);
     for (class, seeds) in &mut failed {
         seeds.sort();
         let seed = seeds[0];
-        let short = shrink(random(seed, 30), by_row(seed), class);
+        let short = shrink(history(seed), host(seed), class);
         println!("\n{} of {count} histories: {class}, in {seeds:?}\nseed {seed}, as short as it gets:", seeds.len());
         short.iter().for_each(|step| println!("    {step:?}"));
-        println!("{}", check(&short, by_row(seed), None).unwrap_err());
+        println!("{}", check(&short, host(seed), None).unwrap_err());
         red.push(format!("{class}: seeds {seeds:?}, see above"));
     }
-    assert_eq!(red, [""; 0]);
+    red
+}
+
+/// Every fourth history has a host that tells only the rows.
+#[test]
+fn the_rows_of_a_changed_list_show_what_they_show_in_a_new_one() {
+    assert_eq!(try_all(&STATES, |seed| if seed % 4 == 0 { Host::ByRow } else { Host::ByPlace }), [""; 0]);
+}
+
+/// The same law for rows as high as their content, whose heights the host reads in the commit that draws them or later.
+#[test]
+fn rows_with_heights_of_their_own_show_what_they_show_in_a_new_list() {
+    assert_eq!(try_all(&[&STATES[..], &OWN_STATES].concat(), |_| Host::OwnHeights), [""; 0]);
 }
 
 #[test]
 fn a_run_that_tries_too_little_is_rejected() {
-    let full: Seen = KINDS.into_iter().chain(STATES).map(|what| (what.to_owned(), 5)).collect();
-    assert_eq!(too_rare(&full, 60), [""; 0]);
-    for what in KINDS.into_iter().chain(STATES) {
+    let states = [&STATES[..], &OWN_STATES].concat();
+    let full: Seen = KINDS.iter().chain(&states).map(|what| ((*what).to_owned(), 5)).collect();
+    assert_eq!(too_rare(&full, &states, 60), [""; 0]);
+    for &what in KINDS.iter().chain(&states) {
         let (mut less, mut never) = (full.clone(), full.clone());
         less.insert(what.into(), 4);
         never.remove(what);
-        assert_eq!(too_rare(&less, 60), [format!("{what}: only 4 times")]);
-        assert_eq!(too_rare(&never, 60), [format!("{what}: only 0 times")]);
+        assert_eq!(too_rare(&less, &states, 60), [format!("{what}: only 4 times")]);
+        assert_eq!(too_rare(&never, &states, 60), [format!("{what}: only 0 times")]);
     }
 }
 
@@ -661,12 +743,15 @@ fn wrong_answers_are_rejected() {
         (Fault::StaysBound, vec![Commit, Count(1), Commit], vec![HITS, DUMP, A11Y]),
         (Fault::Shifted, vec![Commit], vec![DUMP, A11Y, RECTS]),
     ] {
-        assert_eq!(check(&history, false, None).err(), None, "{fault:?}: right without the fault");
-        let error = check(&history, false, Some(fault)).expect_err(&format!("{fault:?} was accepted"));
-        println!("{fault:?}: {error}");
-        let differ = error.lines().next().unwrap();
-        for surface in surfaces {
-            assert!(differ.contains(surface), "{fault:?} does not show in {surface}: {error}");
+        for host in [Host::ByPlace, Host::OwnHeights] {
+            let what = format!("{fault:?}, {host:?}");
+            assert_eq!(check(&history, host, None).err(), None, "{what}: right without the fault");
+            let error = check(&history, host, Some(fault)).expect_err(&format!("{what} was accepted"));
+            println!("{what}: {error}");
+            let differ = error.lines().next().unwrap();
+            for surface in &surfaces {
+                assert!(differ.contains(surface), "{what} does not show in {surface}: {error}");
+            }
         }
     }
 }
