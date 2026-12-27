@@ -105,6 +105,9 @@ const NO_METHOD = /^(?:(?:Template)?Literal|(?:Unary|Binary|Object|Array|Class)E
 /** Expressions that no call can run, such as `void 0`. */
 const NO_CALL = /^(?:Literal|UnaryExpression)$/;
 
+/** Expressions whose value has no properties of its own. */
+const PRIMITIVE = /^(?:Literal|TemplateLiteral|UnaryExpression|BinaryExpression)$/;
+
 /** Classes of the platform whose instances are no functions. */
 const INSTANCES = /^(?:Map|Set|WeakMap|WeakSet|Date|Error|Promise)$/;
 
@@ -120,6 +123,8 @@ export class GlobalObjectFlow {
   private readonly scopes = new Map<any, Scope>();
   /** By name: what is stored in a property of this name, in any object of the bundle. */
   private readonly stored = new Map<string, Set<any>>();
+  /** The same without the keys of an object in the text, which is a new object and never the global one. */
+  private readonly written = new Map<string, Set<any>>();
   /** What each function returns. */
   private readonly returns = new Map<any, any[]>();
   private readonly usesThis = new Set<any>();
@@ -396,9 +401,24 @@ export class GlobalObjectFlow {
     return this.allOf(expr, leaf, seen);
   }
 
-  /** Whether an expression is the global object and can be nothing else. */
+  /** Whether an expression is the global object and can be nothing else. Without a value, a read or a write throws. */
   private isGlobal(expr: any): boolean {
-    return this.allOf(expr, (n) => (this.namesGlobal(n) ? [n] : undefined)).all;
+    const seen = new Set<any>();
+    const every = (values: Iterable<any> | undefined): any[] | undefined =>
+      [...(values ?? [])].every((value) => this.allOf(value, leaf, seen).all) ? [] : undefined;
+    const leaf = (n: any): any[] | undefined => {
+      if (this.namesGlobal(n)) return [n];
+      // `self` that nobody declares is what the bundle writes to this name, or no name at all.
+      if (n.type === 'Identifier' && ITSELF.test(n.name) && !this.binding(n)) return every(this.written.get(n.name));
+      if (PRIMITIVE.test(n.type) && !n.regex) return [];
+      if (n.type !== 'CallExpression') return undefined;
+      const text = unwrapExpr(n.callee);
+      if (isFunctionText(text) && !this.binding(text.callee)) return [n];
+      const { found, all } = this.functionsOf(n.callee);
+      if (!all || found.some((fn) => fn.async || fn.generator)) return undefined;
+      return every(found.flatMap((fn) => this.returns.get(fn) ?? []));
+    };
+    return this.allOf(expr, leaf, seen).all;
   }
 
   private namesGlobal(n: any): boolean {
@@ -414,8 +434,9 @@ export class GlobalObjectFlow {
         for (const { object, key, value } of late)
           if (this.mayBeGlobal(object))
             for (const name of this.namesOf(key).found) {
-              if (this.stored.get(name)?.has(value)) continue;
+              if (this.written.get(name)?.has(value)) continue;
               this.store(name, value);
+              this.store(name, value, this.written);
               grown = true;
             }
       for (const { calls } of this.programs)
@@ -477,10 +498,10 @@ export class GlobalObjectFlow {
     return args.some((arg: any) => isText(unwrapExpr(arg))) || this.functionsOf(n.object).found.length > 0;
   }
 
-  private store(name: string, value: any): void {
-    const values = this.stored.get(name);
+  private store(name: string, value: any, to = this.stored): void {
+    const values = to.get(name);
     if (values) values.add(value);
-    else this.stored.set(name, new Set([value]));
+    else to.set(name, new Set([value]));
   }
 
   private read(program: any): Program {
@@ -498,6 +519,7 @@ export class GlobalObjectFlow {
       const name = staticPropName(key, computed);
       if (/^(?:Object|Reflect)$/.test(object?.name)) this.patched.add(name);
       if (name !== undefined) this.store(name, value);
+      if (name !== undefined && object) this.store(name, value, this.written);
       if (!object || (name !== undefined && name !== '__proto__')) return;
       out.late.push(name ? { object, key: UNKNOWN, value: UNKNOWN } : { object, key, value });
     };

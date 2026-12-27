@@ -97,7 +97,8 @@ export function definedValues(call: any): Defined {
       out.values.push({ key: second, computed: true, value: third });
       break;
     case 'assign':
-      for (const from of call.arguments.slice(1)) properties(from);
+      for (const from of call.arguments.slice(1))
+        for (const p of properties(from)) out.values.push({ key: p.key, computed: p.computed, value: p.value });
   }
   return out;
 }

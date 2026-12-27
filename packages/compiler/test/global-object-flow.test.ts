@@ -412,6 +412,53 @@ describe('the global object that is handed on', () => {
     expect(groups(code)).toEqual(expected);
   });
 
+  // node-fetch and others find the global object with questions, and bind a function of it to it.
+  const find = (last: string): string =>
+    `function get() { if (typeof self !== "undefined") return self; if (typeof window !== "undefined") return window; ${last} }`;
+  test.each<[string, string, string[]]>([
+    ['a function that finds it', `${find('return globalThis;')} const g = get(); use(g.fetch.bind(g));`, ['webFetch']],
+    ['a function that may find nothing', `${find('')} const g = get(); use(g.fetch.bind(g));`, []],
+    [
+      'a chain of questions',
+      'const g = (typeof self === "object" && self) || (typeof window === "object" && window) || globalThis; use(g.fetch.bind(g));',
+      ['webFetch'],
+    ],
+    ["`Function('return this')()`", 'const g = Function("return this")(); use(g.fetch.bind(g));', ['webFetch']],
+    [
+      'a function that may give another object',
+      `${find('return pick ? client : globalThis;')} const g = get(); use(g.fetch.bind(g));`,
+      ALL,
+    ],
+    [
+      '`self` that may be another object',
+      'globalThis.self = client; const g = pick ? self : globalThis; use(g.fetch.bind(g));',
+      ALL,
+    ],
+    [
+      'a function that finds it, beside an object with the key `window`',
+      `const metrics = { window: client }; ${find('return globalThis;')} const g = get(); use(metrics, g.fetch.bind(g));`,
+      ['webFetch'],
+    ],
+    [
+      '`window` that is copied from an object',
+      'Object.assign(globalThis, { window: client }); const g = pick ? window : globalThis; use(g.fetch.bind(g));',
+      ALL,
+    ],
+    [
+      '`window` under a key in a variable',
+      'for (const key of ["window", "a"]) globalThis[key] = client; const g = pick ? window : globalThis; use(g.fetch.bind(g));',
+      ALL,
+    ],
+    ['an async function', `async ${find('return globalThis;')} const g = get(); use(g.fetch.bind(globalThis));`, ALL],
+    [
+      'a function of the bundle that keeps it',
+      `${find('return globalThis;')} const g = get(); g.fetch = function () { use(this); }; use(g.fetch.bind(g));`,
+      ALL,
+    ],
+  ])('a function that is bound to the global object from %s', (_, code, expected) => {
+    expect(groups(code)).toEqual(expected);
+  });
+
   // The limits that global-object-flow.ts names. A build with one of these lacks `fetch`.
   test.each([
     [
