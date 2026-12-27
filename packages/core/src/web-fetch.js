@@ -40,6 +40,7 @@ import { installDOMException } from './dom-exception.js';
 import { installWebEvents } from './web-events.js';
 import { installWebAbort } from './web-abort.js';
 import { installWebUrl } from './web-url.js';
+import { defineMissing } from './web-fetch-globals.js';
 
 const S = Symbol('bake.internal');
 const FETCH_HELPERS = Symbol('bake.fetch.helpers');
@@ -342,9 +343,7 @@ export function blobBytes(blob) {
 }
 
 export function installWebFetch(g, post) {
-  const define = (name, value) => {
-    if (!(name in g)) Object.defineProperty(g, name, { value, writable: true, configurable: true, enumerable: false });
-  };
+  const define = defineMissing(g);
   define('TextEncoder', TextEncoderPolyfill);
   define('TextDecoder', TextDecoderPolyfill);
   installDOMException(g, { force: !g.DOMException?.INDEX_SIZE_ERR });
