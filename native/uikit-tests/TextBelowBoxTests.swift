@@ -296,6 +296,8 @@ final class TextBelowBoxTests: XCTestCase {
   }
 
   /// Letters or an underline that need room below: the label counts the lines once, however often it takes the room.
+  /// A box of fixed width and height costs one count for each text and width, also when the text fits: the core measures
+  /// nothing there, and says that lines may be below when the box has no line for each byte.
   func testLinesThatNeedRoomBelowAreCountedOnce() throws {
     let lines = BakeTextLines.shared
     func counts(_ text: String, _ css: String) throws -> Int {
@@ -304,13 +306,19 @@ final class TextBelowBoxTests: XCTestCase {
         let mounted = lines.countedTexts - before
         for _ in 0..<2 { _ = label.computeTextOverflowPadding() }
         XCTAssertEqual(lines.countedTexts - before, mounted, "\(css): a second read counts nothing")
+        let frame = label.frame
+        for height in [frame.height + 1, frame.height] {
+          label.applyFrame(CGRect(x: frame.minX, y: frame.minY, width: frame.width, height: height))
+        }
+        XCTAssertEqual(lines.countedTexts - before, mounted, "\(css): a second layout counts nothing")
       }
       return lines.countedTexts - before
     }
     let high = "font-size: 29.12px; line-height: 14px;"
     XCTAssertEqual(try counts(terms, ""), 0, "ordinary text")
     XCTAssertEqual(try counts("Big", high), 0, "one line")
-    XCTAssertEqual(try counts(terms, "height: 200px;"), 0, "a text that fits")
+    XCTAssertEqual(try counts(terms, "min-height: 200px;"), 0, "a text that fits")
+    XCTAssertEqual(try counts(terms, "height: 200px;"), 1, "a text that fits a box of fixed height")
     XCTAssertEqual(try counts("Big gap now", high), 1, "letters")
     XCTAssertEqual(try counts("Big gap now", high + "height: 56px;"), 1, "letters in a high box")
     XCTAssertEqual(try counts(terms, "text-decoration: underline; text-underline-offset: 12px;"), 1, "underline")
@@ -326,7 +334,8 @@ final class TextBelowBoxTests: XCTestCase {
       XCTAssertGreaterThan(label.computeTextOverflowPadding().bottom, two + 14, "narrower")
       label.bounds.size.width = 120
       XCTAssertEqual(label.computeTextOverflowPadding().bottom, two, "wide again")
-      label.rawText = "Big gap now Big gap now"
+      // Two times "Big gap now" is only one line more, "Big gap / now Big / gap now", so exactly `two + 14`.
+      label.rawText = "Big gap now Big gap now Big gap now"
       XCTAssertGreaterThan(label.computeTextOverflowPadding().bottom, two + 14, "longer")
     }
   }
