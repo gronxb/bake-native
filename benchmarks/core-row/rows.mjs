@@ -1,7 +1,9 @@
 // The numbers of a core row: the trial, the number of rounds, the rounds and the answer. row.sh calls it. See README.md.
 //   rows.mjs timed <row> <out> <end, s since 1970>    the timed part
 //   rows.mjs decided <row> <out>    the answer again, after the audit decided that load beside the rounds was not ours. It runs no program
-//   rows.mjs ready|sides|title|counts <row>, patch <row> <checkout>, count <row> <out>, program <messages of cargo>    for row.sh
+//   rows.mjs calibrate <row> <out> <end>    how far two runs of main are apart, and the length of the planted loop. See night-math.mjs
+//   rows.mjs part <row> <out> <number> <end>    one part of a night. The last one judges all
+//   rows.mjs ready|sides|title|counts <row>, ready-calibrate|loop-sides <row>, parts <row>, patch <row> <checkout>, count <row> <out>, program <messages of cargo>    for row.sh
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { appendFileSync, readFileSync, statSync, writeFileSync } from 'node:fs';
@@ -12,6 +14,7 @@ import { besideLine, closedBy, judgedTwice, lanesOf, marksOf } from '../text-mou
 import { isLoad } from '../text-mount/host-processes.mjs';
 import { chanceAfter, LIMIT, median, steady, summary } from '../text-mount/round-math.mjs';
 import { spreadOf } from '../text-mount/trial.mjs';
+import { corrected, costs, inRange, nightLines, pairSpread, partOf, planNight, SEEN, stepsFrom } from './night-math.mjs';
 
 export const STARTS = 24; // of the trial
 export const LEAST = 24; // rounds
@@ -330,6 +333,10 @@ function watcher() {
   };
 }
 
+/** What the planted program gets beside the others: the steps of its loop. Before the calibration those of the probes, so that it can count. */
+const envOf = (row, side) =>
+  side === 'planted' && row.loop ? { PLANTED: (row.calibrated?.steps ?? row.loop.places.map((_, i) => row.loop.probes[i ? 1 : 0][i])).join(',') } : {};
+
 /** One start of a program of row.sh: what it said. */
 function start(program, env = {}) {
   const found = spawnSync(program, ['--nocapture'], { encoding: 'utf8', env: { ...process.env, ...env }, timeout: 120_000 });
@@ -349,7 +356,7 @@ function patch({ countPatch }, checkout) {
 /** Runs the programs that count, after the builds and outside the timed part. The exit status: 1 when a side has more than `noMore` lets it. */
 function count(row, out) {
   const counts = Object.fromEntries(
-    Object.keys(row.sides).map((side) => [side, countsOf(start(join(out, 'counted', side), { PROBE: 'count' }), row.elseCounted)]),
+    Object.keys(row.sides).map((side) => [side, countsOf(start(join(out, 'counted', side), { PROBE: 'count', ...envOf(row, side) }), row.elseCounted)]),
   );
   writeFileSync(join(out, 'counts.json'), JSON.stringify(counts));
   countLines(counts, row.countExpected).forEach((line) => console.log(line));
@@ -426,6 +433,131 @@ function timed(row, out, end) {
   return exit;
 }
 
+export const CALIBRATING = 48; // rounds of each look
+export const LOOKS = 3; // at the loop, at most
+/**
+ * The calibration of a night: only main and main with the loop. `run(program, steps)` gives the times of one start, `look()` what ran beside,
+ * `now()` the seconds. Two probes give the steps, then looks at all of them together until each page is in SEEN.
+ */
+export function calibration(row, { run, look, now, end }) {
+  const { decides: pages, loop } = row;
+  const looks = [];
+  const good = [];
+  let [starts, busy] = [0, 0];
+  const phase = (steps) => {
+    const names = steps.map((_, i) => `loop${i + 1}`);
+    const rounds = [];
+    for (let round = 0; round < CALIBRATING; round++) {
+      if (now() > end) throw new Error('the time of the calibration is over: no result');
+      const times = {};
+      const began = now();
+      for (const name of orderOf(round, names)) times[name] = run(name.startsWith('main') ? 'main' : 'loop', steps[names.indexOf(name)]);
+      starts += names.length + 2;
+      busy += now() - began;
+      rounds.push(times);
+      looks.push(look());
+    }
+    good.push(...rounds);
+    return names.map((name) => costs(rounds, name, pages));
+  };
+  const seen = phase(loop.probes);
+  let steps = stepsFrom(loop, seen);
+  let found;
+  for (let i = 0; i < LOOKS; i++) {
+    if (i) steps = corrected(loop, seen, steps, found);
+    [found] = phase([steps]);
+    if (inRange(found)) break;
+  }
+  const spreads = Object.fromEntries(pages.map((page) => [page, pairSpread(good.map((r) => (r.main2[page].ms / r.main1[page].ms - 1) * 100))]));
+  return { steps, found, set: inRange(found), spreads, pairs: good.length, seconds: busy / starts, looks };
+}
+
+function calibrate(row, out, end) {
+  const say = (line) => {
+    console.log(line);
+    appendFileSync(join(out, 'report.txt'), `${line}\n`);
+  };
+  writeFileSync(join(out, 'report.txt'), `calibration of ${row.title}\n${readFileSync(join(out, 'built'), 'utf8')}`, { flag: 'wx' });
+  listsUsed().forEach(say);
+  const look = watcher();
+  look();
+  const { looks, ...found } = calibration(row, {
+    run: (program, steps) => {
+      const times = timesOf(start(join(out, 'bin', program), steps && { PLANTED: steps.join(',') }), row.decides);
+      appendFileSync(join(out, 'calibration.jsonl'), `${JSON.stringify({ program, steps, times })}\n`);
+      return times;
+    },
+    look,
+    now: () => Date.now() / 1000,
+    end,
+  });
+  say(besideLine(looks.flat()));
+  const shut = closedBy(marksOf(looks), looks.length);
+  if (shut) {
+    say(`ANSWER: ${shut}. No number of the calibration counts`);
+    return exitOfClosed(shut);
+  }
+  const plan = planNight({ spreads: found.spreads, limit: row.limitPercent, pairs: found.pairs, seconds: found.seconds, runs: sidesOf(row).length + 2 });
+  say(`the loop, ${found.steps.join(',')} steps: ${row.decides.map((page) => `${page} +${found.found[page].toFixed(2)} %`).join(', ')}`);
+  nightLines(plan, row.limitPercent).forEach(say);
+  if (!found.set) say(`NO TIMED ROW: the loop is not between +${SEEN[0]} and +${SEEN[1]} % on each page`);
+  if (!found.set || !plan.rounds) return 2;
+  say(`for row.mjs: calibrated: { steps: [${found.steps.join(', ')}], rounds: ${plan.rounds}, seconds: ${found.seconds.toFixed(3)} }`);
+  return 0;
+}
+
+/** Throws unless the row is calibrated, its night holds the rounds, and rules.md is the one that was frozen. */
+export function checkNight(row, rules) {
+  if (!row.calibrated) throw new Error('this row has no calibration yet');
+  partOf({ ...row.calibrated, runs: sidesOf(row).length + 2 }, 1);
+  if (createHash('sha256').update(rules).digest('hex') !== row.rulesSha256) throw new Error('rules.md is not the one with rulesSha256');
+}
+const planOf = (row) => ({ ...row.calibrated, runs: sidesOf(row).length + 2 });
+export const partsOf = (row) => {
+  let parts = 0;
+  while (partOf(planOf(row), parts + 1)) parts++;
+  return parts;
+};
+
+function part(row, out, number, end) {
+  const { from, to } = partOf(planOf(row), number);
+  const say = (line) => {
+    console.log(line);
+    appendFileSync(join(out, 'report.txt'), `${line}\n`);
+  };
+  if (number === 1) {
+    writeFileSync(join(out, 'report.txt'), `${row.title}\n${readFileSync(join(out, 'built'), 'utf8')}rules.md: SHA-256 ${row.rulesSha256}\n`, { flag: 'wx' });
+    listsUsed().forEach(say);
+    const counts = countsIn(row, out);
+    [...countLines(counts, row.countExpected), ...noMoreOf(counts, row).map(({ line }) => line)].forEach(say);
+    say(`${row.calibrated.rounds} rounds in ${partsOf(row)} parts`);
+  }
+  const file = join(out, 'rounds.jsonl');
+  const read = () => readFileSync(file, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
+  if ((number === 1 ? 0 : read().length) !== from) throw new Error('a part is missing or was run twice: no result');
+  const look = watcher();
+  look();
+  for (let round = from; round < to; round++) {
+    if (Date.now() / 1000 > end) throw new Error(`the time of part ${number} is over after round ${round}: no result`);
+    const times = {};
+    for (const name of orderOf(round, sidesOf(row)))
+      times[name] = timesOf(start(join(out, 'bin', name.startsWith('main') ? 'main' : name), envOf(row, name)), row.decides);
+    appendFileSync(file, `${JSON.stringify({ times, beside: look() })}\n`);
+  }
+  say(`part ${number}: rounds ${from + 1} to ${to}`); // no time before the end
+  if (to < row.calibrated.rounds) return 0;
+  const rounds = read();
+  writeFileSync(join(out, 'finished'), JSON.stringify({ rounds: rounds.length, decides: row.decides }));
+  say(`rounds: ${besideLine(rounds.flatMap(({ beside }) => beside))}`);
+  const { lines, exit } = result(
+    rounds.map(({ times }) => times),
+    rounds.map(({ beside }) => beside),
+    row,
+  );
+  lines.forEach(say);
+  return exit;
+}
+
 function decided(row, out) {
   const { rounds: planned, decides } = JSON.parse(readFileSync(join(out, 'finished'), 'utf8'));
   const lines = readFileSync(join(out, 'rounds.jsonl'), 'utf8').trim().split('\n').map((line) => JSON.parse(line));
@@ -442,26 +574,32 @@ function decided(row, out) {
   return found.exit;
 }
 
-async function main([action, given, out, end]) {
+async function main([action, given, out, end, last]) {
   if (action === 'program') {
     const messages = readFileSync(given, 'utf8').trim().split('\n').map((line) => JSON.parse(line));
     console.log(messages.findLast((one) => one.executable && one.target.name === 'core_row').executable);
     return 0;
   }
   const row = (await import(pathToFileURL(resolve(given, 'row.mjs')).href)).default;
-  if (action === 'ready')
+  if (action === 'ready' || action === 'ready-calibrate')
     try {
       checkLimits(row);
+      if (action === 'ready' && row.loop) checkNight(row, readFileSync(resolve(given, 'rules.md')));
+      if (action === 'ready-calibrate' && !row.loop) throw new Error('this row has no loop to calibrate');
       lanesNow();
     } catch (error) {
       console.error(`NOT STARTED: ${error.message}`);
       return 6;
     }
   else if (action === 'title') console.log(row.title);
+  else if (action === 'loop-sides') for (const [side, sha] of Object.entries(row.loop.sides)) console.log(`${side} ${sha}`);
+  else if (action === 'parts') console.log(row.loop ? partsOf(row) : 0);
   else if (action === 'sides') for (const side of ['main', ...sidesOf(row)]) console.log(`${side} ${row.sides[side]}`);
   else if (action === 'counts') console.log(row.elseCounted?.length ? 'yes' : 'no');
   else if (action === 'patch' && out) patch(row, out);
   else if (action === 'count' && out) return count(row, out);
+  else if (action === 'calibrate' && end) return calibrate(row, out, Number(end));
+  else if (action === 'part' && last) return part(row, out, Number(end), Number(last));
   else if (action === 'timed' && end) return timed(row, out, Number(end));
   else if (action === 'decided' && out) return decided(row, out);
   else throw new Error('see the first lines of this file');

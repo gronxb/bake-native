@@ -30,14 +30,29 @@ Not in this row: a box with `column-reverse` itself, which `main` draws at the w
 
 ## The planted slowdown
 
-`planted` is `reversed` with one more commit that never lands: a small loop for each placed box (30 steps), for each new limit of a scroll box (100 steps) and for each read of an offset (2 steps). A step is guessed at 1 to 2 ns. How much that is in % is not known before the row runs; for `scrolls`, whose items are short, it is likely well above 1 %.
+`planted` is `reversed` with one more commit that never lands: a loop for each placed box, for each new limit of a scroll box, and for one of 100 reads of an offset. `PLANTED` gives the steps of the loop at each of these three places when the program starts, so the calibration sets them without another build.
 
+- The loop has to cost 2 to 3 % on each page, measured on `main`. Then the row sees it as surely as it says "ok" to a side without a difference.
 - It has to be ABOVE 1 % on each page. A page where it is not could not have seen a real slowdown of that size: this page has no answer then, whatever `reversed` says.
 - So the good end of the row has exit 1, from `planted` alone. Read the answer line by line: `reversed` has to be "ok" four times and `planted` ABOVE four times.
 - The count proves that a change reaches the measured code. Each side is built once more with a counter in the same three places: the placed box, the new limit, the read. These programs are never timed. A change of `frames-1000` and `rtl-1000` has to place at least 1,000 boxes, one of `boxes-300` to set at least 300 limits, one of `scrolls` to read 10,000 times. With a smaller count the program stops with "NOT REACHED" and the timed part does not start. All three sides must have the same counts there.
 
+## The calibration
+
+Before the timed row, once, on a quiet machine: `main` against `main`, and `main` against `main` with the loop. The program of `reversed` is not built and not started, so nobody sees a part of the answer. After the builds it takes 19 minutes at most.
+
+- **The loop:** 48 rounds with two trial lengths give the cost of a step. Then 48 rounds look at the three lengths together, at most three times, until each page is between 2 and 3 %.
+- **The rounds:** the spread of all pairs of `main` gives the number of rounds for a limit of 1 %, so that each page has a chance of 90 % of a good control and of an "ok" without a difference. The page with the widest spread decides. How it is calculated: `night-math.mjs`.
+- **A night** is two hours at most: up to four parts of 19 minutes. Between two parts the merge queue looks.
+- **When a night is not enough, or the loop does not get into its range, no timed row runs.** The calibration prints the smallest difference that a night could prove. That goes to the audit.
+
 ## The order
 
 1. Compile and count, without a time (`build`, see [README.md](../README.md)). Nothing of it is used later.
-2. The SHA-256 of this file goes to the audit. After that the file does not change.
-3. The timed row, once. When its trial says that a control within 1 % needs more than 168 rounds or more than the 19 minutes, the answer is "CANNOT ANSWER" and no round runs.
+2. The calibration.
+3. Its line goes into `row.mjs` as `calibrated`, this file gets its numbers, and its SHA-256 goes into `row.mjs` and to the audit. From then on it does not change: with another text nothing starts.
+4. The timed row, once. It has no trial of its own. When its control is not within 1 %, the answer is "CANNOT ANSWER".
+
+## What the calibration found
+
+Not run yet.

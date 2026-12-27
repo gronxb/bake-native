@@ -1,9 +1,9 @@
 # A core row: one commit of `main` against one or two others, on the Mac mini, without a phone
 
-Measuring branch only, never merged. The three programs of `1176/` compile on the Mac mini at `f0cdf0c16`; the pages as they are now, and the three programs that count, have not been compiled. The programs of `1276/` compiled there, those of `1297/` and `column-reverse/` have not been compiled.
+Measuring branch only, never merged. The three programs of `1176/` compile on the Mac mini at `f0cdf0c16`; the pages as they are now, and the three programs that count, have not been compiled. The programs of `1276/` compiled there, those of `1297/` have not been compiled. The six of `column-reverse/` compiled and counted there on 28 December; its two programs with the loop have not been compiled.
 
 ```sh
-pnpm exec vitest run benchmarks/core-row     # 21 tests, green
+pnpm exec vitest run benchmarks/core-row     # 29 tests, green
 LANES=<list> bash benchmarks/core-row/row.sh benchmarks/core-row/1176 <new folder>
 ```
 
@@ -28,6 +28,20 @@ A folder beside `1176/` with three files:
 | `rules.md` | what is timed and which limit holds, written before any number |
 
 Each `.rs` file of the folder goes to `bake-core/tests/core_row/`. `crate::support` is `tests/support` of the side that is built. A page makes its own document and its own host, warms up, and checks what it drew: a wrong result has to stop the program.
+
+## A row that takes a night
+
+A row with a `loop` in its `row.mjs` needs a calibration first, and says for how many rounds. `column-reverse/` is one.
+
+```sh
+LANES=<list> bash benchmarks/core-row/row.sh benchmarks/core-row/column-reverse <new folder> calibrate
+LANES=<list> bash benchmarks/core-row/row.sh benchmarks/core-row/column-reverse <another new folder>    # the night
+```
+
+- `loop`: `sides` has `main` and `main` with the planted loop, the only two that the calibration builds and starts. `places` are the pages of each place of the loop, `probes` the trial lengths.
+- `calibrate` prints the line for `calibrated` (exit 0). Or it says that a night is not enough, with the smallest difference that one could prove, or that the loop is not in its range (exit 2). A load beside it is VOID (3).
+- Without `calibrated`, or when `rules.md` does not have the SHA-256 in `rulesSha256`, the night does not start (6).
+- The night has up to four parts of 19 minutes within two hours. Between two parts the merge queue is free until it has looked once, 10 minutes at most. Then come the wait for the cleaning job and the look at a quiet machine again. A part says only which rounds ran, no time. When a part breaks off there is no result.
 
 ## What happens
 

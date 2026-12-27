@@ -8,8 +8,20 @@ export default {
   sides: {
     main: 'ae57282f930fd8de33713a1da5cee102a2196c4e', // the commit of main that is merged into the other side
     reversed: '1fe4fcff9309277635ba755b3d02263b90516fac',
-    planted: 'f5fba37ecba836bd6f26fcbbcd0b6ff692829fce', // reversed with a small known cost, never to land: it has to be ABOVE on each page
+    planted: '133573a3950cc89b2a17f70edf329bb6f2a6aa30', // reversed with a loop of a known cost, never to land: it has to be ABOVE on each page
   },
+  // The calibration builds and starts these two only, never `reversed`.
+  loop: {
+    sides: { main: 'ae57282f930fd8de33713a1da5cee102a2196c4e', loop: 'd4e9304178f6d8a92d9d0cb95f517207dd269d7d' },
+    // The loop stands at three places: a placed box, a new limit, one of 100 reads. These pages set its length there.
+    places: [['frames-1000', 'rtl-1000'], ['boxes-300'], ['scrolls']],
+    probes: [
+      [30, 0, 0],
+      [0, 100, 40],
+    ],
+  },
+  calibrated: undefined, // the line that the calibration prints. Without it nothing timed starts
+  rulesSha256: undefined, // of rules.md, set together with `calibrated`
   decides: pages,
   limitPercent: 1, // agreed with the audit, see rules.md
   // All pages are here so that each one is counted. Then no page is left to decide in their place: only the time answers.
