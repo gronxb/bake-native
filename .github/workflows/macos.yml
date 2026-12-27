@@ -198,10 +198,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: |
           set -o pipefail
-          git fetch -q --depth 1 origin 1437c12d2d74a93786712d014a50a8eeb2806edf
-          git checkout -q --force --detach 1437c12d2d74a93786712d014a50a8eeb2806edf
-          test "$(git rev-parse HEAD)" = 1437c12d2d74a93786712d014a50a8eeb2806edf
-          echo "RUN AT 1437c12d2d74a93786712d014a50a8eeb2806edf"
+          git fetch -q --depth 1 origin f4c093da1d14d2d33b9548bf1d7e0f8cf6e25b99
+          git checkout -q --force --detach f4c093da1d14d2d33b9548bf1d7e0f8cf6e25b99
+          test "$(git rev-parse HEAD)" = f4c093da1d14d2d33b9548bf1d7e0f8cf6e25b99
+          echo "RUN AT f4c093da1d14d2d33b9548bf1d7e0f8cf6e25b99"
           cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast
       - name: 'Desktop host at the list scroll events: the whole crate'
         if: ${{ !cancelled() }}
