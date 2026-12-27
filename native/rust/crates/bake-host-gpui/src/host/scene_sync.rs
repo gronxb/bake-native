@@ -442,8 +442,10 @@ impl BakeDesktopHost {
     /// The tick of the window: the timers that are due, then a frame unless a scroll waits for the window to draw. Returns
     /// how much there was to do, and whether a scroll waits.
     pub(crate) fn tick_timers_and_frame(&mut self) -> (usize, bool) {
+        // First, because a timer can scroll.
+        let timers = self.flush_due_timers();
         let scroll_waits = self.scroll_waits_for_drawing();
-        (self.flush_due_timers() + if scroll_waits { 0 } else { self.flush_rafs() }, scroll_waits)
+        (timers + if scroll_waits { 0 } else { self.flush_rafs() }, scroll_waits)
     }
 
     /// Advance CSS transitions and `@keyframes` animations to the host's monotonic clock,

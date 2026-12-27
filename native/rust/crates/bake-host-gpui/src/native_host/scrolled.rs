@@ -2,6 +2,7 @@
 //! `GpuiNativeHost::record_scroll`, so nothing here knows who scrolled.
 
 /// How long the tick of the window leaves a scroll to the next drawn frame. A window that is covered draws none.
+/// The number is a choice, not a measurement: some frames of a slow window, and short for a person.
 const DRAWS_WITHIN_MS: f64 = 100.;
 
 #[derive(Default)]
