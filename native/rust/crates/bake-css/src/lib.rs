@@ -74,6 +74,7 @@ mod shorthands;
 mod shorthands_font;
 mod stylesheet;
 mod support;
+mod supports;
 mod svg;
 mod syntax;
 mod text;
