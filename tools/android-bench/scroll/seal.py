@@ -63,7 +63,7 @@ def seal(folder, base, head, main):
             reference = files
         require(files == reference, 'different native libraries or assets')
     beside = Path(os.environ['BESIDE'])
-    files = [root / name for name in ('run.mjs', 'sample.mjs', 'compare.mjs', 'protocol.txt', 'seal.py', 'supervise.py', 'evidence.mjs')]
+    files = [root / name for name in ('run.mjs', 'sample.mjs', 'compare.mjs', 'protocol.txt', 'seal.py', 'supervise.py', 'evidence.mjs', 'watchdog.mjs')]
     files += [beside, beside.with_name('host-processes.mjs'), beside.with_name('host-processes.txt'),
               Path(os.environ['MACHINE']), Path(os.environ['LANES'])]
     for path in files:

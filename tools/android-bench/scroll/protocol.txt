@@ -25,6 +25,8 @@ observed at least once in each deciding row. A missed minimum excludes the row f
 both analyses, even when the miss was marked. Missing frame or CPU coverage closes
 the block before timing analysis. A sticky mismatch stops the job. Also verify every
 alternating sticky position once in a separate untimed pass after the timed blocks.
+On both pages the 250 actual positions must alternate between stepPx and stepPx / 2
+using integer division. A positive but clamped offset is a setup failure.
 
 Build before taking a lease. Use the same arm64-v8a release toolchain, minSdk and R8 settings
 for all four APKs. Build the scroll-bench catalog assets once and keep those same assets,
@@ -51,16 +53,30 @@ Use Node 24.22.1. With APPROVED_SEAL set to the reviewed hash and the same three
 paths, invoke the supervisor once, only on the coordinator's word:
   python3 -I tools/android-bench/scroll/supervise.py --approved-slot FOLDER
 It takes the lock, pins the home lease to this worker, checks the local ADB socket,
-AC power, battery saver, light theme and 60 Hz, and starts run.mjs. The driver reads
+AC power, battery saver, light theme and 60 Hz, and starts watchdog.mjs in its own
+process group. The supervisor records driver-group.json before permitting the watchdog
+to start run.mjs. The driver checks both parents before a launch and before each command.
+Loss of the supervisor closes a dedicated pipe. The watchdog then stops its entire
+group even if the driver is inside a blocking command or CANCEL cannot be written.
+The driver reads
 all three animation scales. The supervisor checks time, the lock, cancellation and
 free space once per second while the driver runs. On interruption it records CANCEL,
 requests termination and stops its own process group if necessary. It verifies app
 removal and attempts both close and disconnect, then releases only its own run.
+Only the supervisor uninstalls. After confirming that the group has stopped it verifies
+each package independently against its successful installation receipt, session, worker,
+APK path and sealed digest. Leave a foreign or unverified package untouched and withhold
+the result. Continue checking the other packages, then verify release even if a call failed.
+Each package gets at most 17 seconds. All package work stops 150 seconds before the
+deadline. Reserve the last 130 seconds for close, disconnect, scoped release, local
+verification and finalization. Timeouts leave the recovery marker in place.
 Only observations/result.json signals a completed comparison. The driver leaves
 result.pending. Only after cleanup, release, an intact receipt, hash verification
 and no CANCEL may the supervisor atomically rename it to result.json as its last step.
 If the supervisor itself dies, a missing final marker closes the job. No numbers
-or restart. Tell the coordinator. Use the saved session to verify device ownership,
+or restart. Tell the coordinator. Record cancellation first. Use driver-group.json
+to identify and confirm the original driver group has stopped before touching the
+session. Never signal an unverified or reused group ID. Use the saved session to verify device ownership,
 remove only matching installed APKs, close and disconnect, release that run alone,
 and confirm its lease is absent locally before handing off. Leave any other lock alone.
 The observations directory must not exist. Never restart a measured job, even with a new folder.
@@ -72,7 +88,12 @@ and release checks above. Never treat released.json or the partial logs as a ver
 Record the attempt ID and side before launch. Only accept a log with that nonce and package,
 one BEGIN, one terminal record and the same live process at completion. Read logcat only
 from the device timestamp taken for this attempt. Persist partial
-output before force-stop. The raw intended-vsync stamps must increase within [from, until).
+output before force-stop. Keep any conflicting capture separately. The raw intended-vsync
+stamps must increase within [from, until). Retain the original digests of completed and
+rejected attempts and the pair and loss records. Recheck them before freezing hashes.json
+and check the full inventory again before publication.
+Until coverage is frozen, successful SAMPLE records supply only loss counts. Check the
+CPU field's decimal syntax, then decode its numeric value only after the coverage decision.
 Do not read comparison times before the controls and machine checks clear the run.
 
 Before any timed block, launch base, control, plant and head once each in counters-only

@@ -76,7 +76,7 @@ const keys = ['text', 'matrix', 'opacity'];
 const phases = ['bind', 'measure', 'draw'];
 const sticky = ['sticky slanted', 'sticky ordinary'];
 
-function record(log, title, fields) {
+function record(log, title, fields, decode = fields) {
   const lines = log.split('\n').filter((l) => l.startsWith(title + ' '));
   if (lines.length !== 1) throw new Error('missing or duplicate ' + title);
   const values = lines[0].slice(title.length + 1).split(' ');
@@ -84,8 +84,11 @@ function record(log, title, fields) {
   const result = {};
   for (const [i, key] of fields.entries()) {
     const m = /^(\w+)=(\d+)$/.exec(values[i]);
-    if (!m || m[1] !== key || !Number.isSafeInteger(+m[2])) throw new Error('invalid ' + key);
-    result[key] = +m[2];
+    if (!m || m[1] !== key) throw new Error('invalid ' + key);
+    if (decode.includes(key)) {
+      if (!Number.isSafeInteger(+m[2])) throw new Error('invalid ' + key);
+      result[key] = +m[2];
+    }
   }
   return result;
 }
@@ -134,8 +137,26 @@ function header(log, side) {
 }
 
 export function lossRecord(log) {
-  const { frames, dropped, outside } = record(log, 'SAMPLE', ['frames', 'dropped', 'outside', 'distance', 'step', 'cpuNs']);
+  // Only the count fields are numeric before coverage is frozen. Duration stays in the raw file.
+  const { frames, dropped, outside } = record(log, 'SAMPLE',
+    ['frames', 'dropped', 'outside', 'distance', 'step', 'cpuNs'], ['frames', 'dropped', 'outside']);
+  if (frames > 300) throw new Error('excess frames');
   return { missing: 300 - frames, dropped, outside };
+}
+
+function checkPositions(log, probe) {
+  const positions = log.split('\n').filter((line) => line.startsWith('POSITIONS '));
+  if (positions.length !== 2) throw new Error('missing sticky positions');
+  let step = probe ? null : record(log, 'SAMPLE',
+    ['frames', 'dropped', 'outside', 'distance', 'step', 'cpuNs'], ['step']).step;
+  for (const [i, key] of sticky.entries()) {
+    const line = /^POSITIONS (sticky slanted|sticky ordinary) step=(\d+) y=(\d+(?:,\d+)*)$/.exec(positions[i]);
+    if (!line || line[1] !== key) throw new Error('wrong sticky page');
+    step ??= Number(line[2]);
+    const values = line[3].split(',').map(Number);
+    if (!Number.isSafeInteger(step) || step < 2 || Number(line[2]) !== step || values.length !== 250 ||
+        values.some((actual, j) => actual !== (j % 2 ? Math.floor(step / 2) : step))) throw new Error('clamped sticky position');
+  }
 }
 
 function counterRows(log, calls) {
@@ -151,7 +172,7 @@ function counterRows(log, calls) {
 export function readCounters(log, side = 'base', probe = false) {
   if (probe) {
     const lines = log.split('\n');
-    if (lines.length !== 7 || lines.at(-1) !== 'CHECK done' || lines.slice(0, -1).some((l) => !/^(CALLS|HITS) /.test(l))) {
+    if (lines.length !== 9 || lines.at(-1) !== 'CHECK done' || lines.slice(0, -1).some((l) => !/^(CALLS|HITS|POSITIONS) /.test(l))) {
       throw new Error('counter probe must contain counts only');
     }
     log = [...lines.slice(0, -1), 'BENCH done'].join('\n');
@@ -162,7 +183,7 @@ export function readCounters(log, side = 'base', probe = false) {
   if (!failures.length && !done.length) return undefined;
   if (failures.length + done.length !== 1 || !log.endsWith(failures[0] ?? 'BENCH done')) throw new Error('ambiguous completion');
   for (const line of log.split('\n')) {
-    if (!/^(?:CALLS|HITS (?:bind|draw|measure|sticky slanted|sticky ordinary)|BENCH|RAN|GAP|WINDOW|PLANT|SAMPLE|FAILED|WORK|STAMPS) .+/.test(line)) {
+    if (!/^(?:CALLS|HITS (?:bind|draw|measure|sticky slanted|sticky ordinary)|BENCH|RAN|GAP|WINDOW|PLANT|SAMPLE|FAILED|WORK|STAMPS|POSITIONS) .+/.test(line)) {
       throw new Error('malformed extra record');
     }
     if (line.startsWith('HITS ') && !/^HITS (?:bind|draw|measure|sticky slanted|sticky ordinary) text=/.test(line)) {
@@ -179,12 +200,13 @@ export function readCounters(log, side = 'base', probe = false) {
       return line.slice(7).split(',').map(Number);
     });
     checkStamps(stamps, { window, sample });
-    if (sample.frames !== +short[1] || sample.dropped !== +short[2] || /^(BENCH|RAN|WORK|HITS sticky)/m.test(log)) {
+    if (sample.frames !== +short[1] || sample.dropped !== +short[2] || /^(BENCH|RAN|WORK|HITS sticky|POSITIONS)/m.test(log)) {
       throw new Error('invalid frame rejection');
     }
     throw new ShortLaunch(failures[0]);
   }
   if (/^STAMPS /m.test(log)) throw new Error('failure stamps on a successful launch');
+  checkPositions(log, probe);
   for (const [i, key] of sticky.entries()) {
     const values = Object.values(record(log, 'HITS ' + key, keys));
     if (values[0] || values[2] || values[1] !== (i === 0 ? 10250 : 0)) throw new Error('wrong sticky path');

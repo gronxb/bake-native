@@ -1,11 +1,22 @@
 import { createHash } from 'node:crypto';
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { claim, lookSequence, publish } from './evidence.mjs';
+import { captureHistory, claim, evidenceLog, lookSequence, publish } from './evidence.mjs';
+import { orphaned, parentsAlive } from './watchdog.mjs';
 import { expect, test } from 'vitest';
 import { missedMinima, rows } from './compare.mjs';
-import { appendedReading, attemptLog, dropReport, read, readCounters, MarkedRun, ShortLaunch, assignMarks, recordShort, excess, checkWork, checkBaseline } from './sample.mjs';
+import { appendedReading, attemptLog, dropReport, lossRecord, read, readCounters, MarkedRun, ShortLaunch, assignMarks, recordShort, excess, checkWork, checkBaseline } from './sample.mjs';
+
+test('parent death stops work even when cancellation cannot be written', () => {
+  const absent = () => { throw new Error('gone'); };
+  expect(parentsAlive(123, 456, 456, () => true)).toBe(true);
+  expect(parentsAlive(123, 456, 456, absent)).toBe(false);
+  expect(parentsAlive(123, 456, 1, () => true)).toBe(false);
+  let stops = 0;
+  orphaned(() => { throw new Error('disk full'); }, () => { stops++; });
+  expect(stops).toBe(1);
+});
 
 test('baseline checks the latest machine reading after the wait and rejects missing data', () => {
   const ok = '12:00:00 8.0 7.5 6.8 38100\n';
@@ -29,6 +40,7 @@ const log = [
   'HITS draw text=300 matrix=0 opacity=600',
   'HITS sticky slanted text=0 matrix=10250 opacity=0',
   'HITS sticky ordinary text=0 matrix=0 opacity=0',
+  ...['slanted', 'ordinary'].map((key) => `POSITIONS sticky ${key} step=32 y=${Array(125).fill('32,16').join(',')}`),
   'PLANT frames=0 cpuNs=0',
   'WINDOW from=0 until=300',
   'SAMPLE frames=300 dropped=0 outside=0 distance=9600 step=32 cpuNs=600000000',
@@ -39,13 +51,28 @@ const log = [
   'BENCH done',
 ].join('\n');
 
-test('the preflight has only counters and all required paths', () => {
-  const probe = log.split('\n').filter((l) => /^(HITS|CALLS) /.test(l)).join('\n') + '\nCHECK done';
+test('the preflight has only counters, positions and all required paths', () => {
+  const probe = log.split('\n').filter((l) => /^(HITS|CALLS|POSITIONS) /.test(l)).join('\n') + '\nCHECK done';
   expect(missedMinima(readCounters(probe, 'plant', true))).toEqual([]);
   expect(missedMinima(readCounters(probe.replace('bind text=300 matrix=300', 'bind text=300 matrix=149'), 'base', true)))
     .toContain('bind');
   expect(() => readCounters(log, 'base', true)).toThrow();
   expect(() => readCounters('BENCH frame = 1\n' + probe, 'base', true)).toThrow();
+});
+
+test('a positive but clamped sticky position fails on either page', () => {
+  for (const name of ['ordinary', 'slanted']) {
+    const prefix = `POSITIONS sticky ${name} step=32 y=`;
+    expect(() => readCounters(log.replace(prefix + '32,16', prefix + '16,16'))).toThrow('clamped');
+    expect(() => readCounters(log.replace(prefix + '32,16', prefix + '32,32'))).toThrow('clamped');
+  }
+});
+
+test('loss accounting validates syntax but does not decode the CPU time before coverage', () => {
+  const large = log.replace('cpuNs=600000000', 'cpuNs=9007199254740993');
+  expect(lossRecord(large)).toEqual({ missing: 0, dropped: 0, outside: 0 });
+  expect(() => lossRecord(log.replace('cpuNs=600000000', 'cpuNs=bad'))).toThrow('cpuNs');
+  expect(() => read(large, 'base')).toThrow('cpuNs');
 });
 
 test('only drops bracketed outside the sample can accompany a full launch', () => {
@@ -97,6 +124,7 @@ test('a short launch is distinct from a crash, a missing row or too many frames'
     return `${header}\n${gap}STAMPS ${stamps}\nFAILED ${count} frames instead of 300, ${lost} lost`;
   };
   const short = failed(296);
+  expect(() => read(short.replace('cpuNs=600000000', 'cpuNs=9007199254740993'), 'base')).toThrow('cpuNs');
   expect(() => read(short, 'base')).toThrow(ShortLaunch);
   expect(() => read(failed(299), 'base')).toThrow(ShortLaunch);
   expect(() => read(failed(300, 1), 'base')).toThrow(ShortLaunch);
@@ -196,6 +224,20 @@ test('an interrupted baseline summary still gets a final look', () => {
   expect(calls).toEqual(['baseline', 'interrupted']);
 });
 
+test('a failed initial sampler gets a closing look only if it created baseline state', () => {
+  for (const changed of [false, true]) {
+    const calls: string[] = [];
+    const looks = lookSequence((phase: string) => {
+      calls.push(phase);
+      if (phase === 'baseline') throw new Error('baseline interrupted');
+      return 'ok';
+    }, () => {}, () => {}, () => changed);
+    expect(() => looks.baseline()).toThrow('baseline interrupted');
+    looks.finish();
+    expect(calls).toEqual(changed ? ['baseline', 'interrupted'] : ['baseline']);
+  }
+});
+
 function fixture(check: (ledger: string, folder: string, seal: string, session: string) => void) {
   const root = mkdtempSync(join(tmpdir(), 'scroll-evidence-'));
   const folder = join(root, 'first');
@@ -210,6 +252,19 @@ function fixture(check: (ledger: string, folder: string, seal: string, session: 
   }
 }
 
+test('a shorter capture and a subsequent empty one cannot erase the original prefix', () => {
+  fixture((_, folder) => {
+    const record = captureHistory(folder);
+    record('start');
+    record('start\nmore');
+    expect(() => record('more')).toThrow('truncated');
+    expect(() => record('')).toThrow('truncated');
+    expect(readFileSync(join(folder, 'partial.log'), 'utf8')).toBe('start\nmore');
+    expect(readFileSync(join(folder, 'conflict-1.log'), 'utf8')).toBe('more');
+    expect(readFileSync(join(folder, 'conflict-2.log'), 'utf8')).toBe('');
+  });
+});
+
 test('a used seal cannot start in a fresh folder, and a killed job blocks even a different seal', () => {
   fixture((ledger, folder, seal, session) => {
     const other = join(folder, '..', 'other');
@@ -219,6 +274,26 @@ test('a used seal cannot start in a fresh folder, and a killed job blocks even a
     unlinkSync(join(ledger, 'recovery-required'));
     expect(() => claim(ledger, other, seal, 'other')).toThrow('consumed');
     expect(existsSync(join(ledger, 'recovery-required'))).toBe(false);
+  });
+});
+
+test('deleting or changing an accepted or rejected log before inventory fails closed', () => {
+  fixture((_, folder) => {
+    const evidence = evidenceLog(folder);
+    for (const name of ['1-base-1', '1-base-2', '1-control-1']) {
+      const dir = join(folder, 'control', name);
+      mkdirSync(dir, { recursive: true });
+      const path = join(dir, 'complete.log');
+      const original = name === '1-base-1' ? 'FAILED short' : 'BENCH done';
+      const hash = evidence.pin(path, original);
+      writeFileSync(path, original);
+      expect(evidence.inventory()[join('control', name, 'complete.log')]).toBe(hash);
+      writeFileSync(path, 'changed before hashing');
+      expect(() => evidence.inventory()).toThrow('original evidence');
+      unlinkSync(path);
+      expect(() => evidence.inventory()).toThrow('original evidence');
+      writeFileSync(path, original);
+    }
   });
 });
 
@@ -253,6 +328,26 @@ test('only an atomic rename after cleanup, receipt and verified raw hashes makes
     publish(ledger, folder, seal, session);
     expect(existsSync(join(evidence, 'result.json'))).toBe(true);
     expect(existsSync(join(evidence, 'result.pending'))).toBe(false);
+  });
+});
+
+test('the supervised verifier cannot make the final marker before the supervisor returns', () => {
+  fixture((ledger, folder, seal, session) => {
+    const evidence = join(folder, 'observations');
+    mkdirSync(evidence);
+    const digest = (s: string) => createHash('sha256').update(s).digest('hex');
+    const pending = JSON.stringify({ report: { decision: 'over' } });
+    const hashes = JSON.stringify({ 'result.json': digest(pending) });
+    claim(ledger, folder, seal, session);
+    writeFileSync(join(ledger, seal + '.started'), session);
+    writeFileSync(join(folder, 'session'), session);
+    writeFileSync(join(folder, 'released.json'), JSON.stringify({ seal, hashes: digest(hashes), code: 1 }));
+    writeFileSync(join(evidence, 'result.pending'), pending);
+    writeFileSync(join(evidence, 'hashes.json'), hashes);
+    publish(ledger, folder, seal, session, true);
+    expect(existsSync(join(evidence, 'result.verified'))).toBe(true);
+    expect(existsSync(join(evidence, 'result.json'))).toBe(false);
+    expect(existsSync(join(ledger, 'recovery-required'))).toBe(true);
   });
 });
 

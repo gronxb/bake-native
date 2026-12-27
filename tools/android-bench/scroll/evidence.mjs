@@ -1,7 +1,7 @@
 // Single-use campaign storage. This module has no device or sampler dependency.
 import { createHash } from 'node:crypto';
-import { closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
-import { join, resolve, sep } from 'node:path';
+import { appendFileSync, closeSync, existsSync, fsyncSync, mkdirSync, openSync, readFileSync, readdirSync, renameSync, statSync, writeFileSync } from 'node:fs';
+import { join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 function writeOnce(path, value) {
@@ -26,9 +26,51 @@ export function claim(ledger, folder, seal, session) {
 
 const sha = (path) => createHash('sha256').update(readFileSync(path)).digest('hex');
 
+export function captureHistory(dir) {
+  let last = '', conflicts = 0;
+  return (filtered) => {
+    if (!filtered.startsWith(last)) {
+      writeFileSync(join(dir, 'conflict-' + (++conflicts) + '.log'), filtered, { flag: 'wx' });
+      throw new Error('attempt history truncated');
+    }
+    if (filtered !== last) appendFileSync(join(dir, 'partial.log'), filtered.slice(last.length));
+    last = filtered;
+    return last;
+  };
+}
+
+// Hold the original identities in memory. A later directory walk cannot bless a changed or lost attempt.
+export function evidenceLog(out) {
+  const expected = new Map();
+  function pin(path, contents) {
+    const key = relative(out, path);
+    if (key.startsWith('..') || expected.has(key)) throw new Error('duplicate or foreign evidence');
+    const digest = createHash('sha256').update(contents).digest('hex');
+    expected.set(key, digest);
+    return digest;
+  }
+  function inventory() {
+    const files = readdirSync(out, { recursive: true }).filter((key) => statSync(join(out, key)).isFile());
+    if (files.includes('result.json') || files.includes('hashes.json')) throw new Error('unexpected prior result');
+    const hashes = Object.fromEntries(files.map((key) => [key, sha(join(out, key))]));
+    for (const [key, digest] of expected) {
+      if (hashes[key] !== digest) throw new Error('missing or changed original evidence');
+    }
+    for (const key of files) {
+      if (key.endsWith('/complete.log') && !expected.has(key)) throw new Error('unexpected attempt');
+    }
+    if (hashes['result.pending']) {
+      hashes['result.json'] = hashes['result.pending'];
+      delete hashes['result.pending'];
+    }
+    return hashes;
+  }
+  return { pin, inventory };
+}
+
 // The supervisor calls this only after device release, lock removal and successful cleanup.
 // Only the final rename creates the public completion marker. Never publish an interrupted job.
-export function publish(ledger, folder, seal, session) {
+export function publish(ledger, folder, seal, session, stageOnly = false) {
   const path = (key) => join(folder, 'observations', key);
   const receipt = JSON.parse(readFileSync(join(folder, 'released.json'), 'utf8'));
   const source = path('result.pending');
@@ -43,14 +85,17 @@ export function publish(ledger, folder, seal, session) {
   for (const [name, digest] of Object.entries(entries)) {
     if (name !== 'result.json' && sha(path(name)) !== digest) throw new Error('raw input changed');
   }
-  if (existsSync(join(ledger, 'recovery-required')) || existsSync(path('result.json')) ||
+  const marker = join(ledger, 'recovery-required');
+  const unsafe = stageOnly ? readFileSync(marker, 'utf8') !== session : existsSync(marker);
+  if (unsafe || existsSync(path('result.json')) || existsSync(path('result.verified')) ||
       existsSync(path('stop.json')) || existsSync(join(folder, 'CANCEL'))) throw new Error('unsafe or duplicate completion');
-  renameSync(source, path('result.json'));
+  // With an external watchdog only the supervisor may commit, after this helper has exited on time.
+  renameSync(source, path(stageOnly ? 'result.verified' : 'result.json'));
 }
 
 // The end look may already have advanced the installed sampler before throwing.
 // A summary-write failure on the first look still needs a final observation.
-export function lookSequence(sample, summary, diagnostic) {
+export function lookSequence(sample, summary, diagnostic, baselineWritten = () => false) {
   let finalNeeded = false;
   let index = 0;
   function look(phase) {
@@ -63,6 +108,7 @@ export function lookSequence(sample, summary, diagnostic) {
       step = 'summary';
       summary(report);
     } catch (error) {
+      if (phase === 'baseline' && !finalNeeded) finalNeeded = baselineWritten();
       diagnostic({ phase, index, step, exit: error.status ?? null });
       throw error;
     }
@@ -79,6 +125,6 @@ export function lookSequence(sample, summary, diagnostic) {
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const [action, ledger, folder, seal, session] = process.argv.slice(2);
   if (action === 'claim') claim(ledger, folder, seal, session);
-  else if (action === 'publish') publish(ledger, folder, seal, session);
+  else if (action === 'verify') publish(ledger, folder, seal, session, true);
   else throw new Error('unknown supervisor action');
 }

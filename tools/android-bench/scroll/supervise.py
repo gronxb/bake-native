@@ -1,5 +1,5 @@
 """One authorized, unattended API 34 job. This is a watchdog, never a process sampler."""
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 import hashlib
 import json
 import os
@@ -28,6 +28,18 @@ TOTAL_SECONDS = 70 * 60
 CLEANUP_SECONDS = 4 * 60
 STARTED_MS = int(time.time() * 1000)
 END = time.monotonic() + TOTAL_SECONDS
+COMMAND_END = END - CLEANUP_SECONDS
+
+
+@contextmanager
+def budget(until):
+    global COMMAND_END
+    previous = COMMAND_END
+    COMMAND_END = min(END, until)
+    try:
+        yield
+    finally:
+        COMMAND_END = previous
 
 
 def require(ok, reason):
@@ -45,7 +57,7 @@ def free():
 
 
 def run(*args, timeout=12, env=None):
-    left = END - time.monotonic()
+    left = COMMAND_END - time.monotonic()
     require(left > 0, 'time budget exhausted')
     return sp.check_output(args, timeout=min(timeout, left), env=env, stderr=sp.PIPE, text=True).strip()
 
@@ -64,6 +76,7 @@ class Job:
         self.connected = False
         self.owns_folder = False
         self.device_ready = False
+        self.group_stopped = True
         self.cancelled = False
         self.failures = []
         self.resources = ExitStack()
@@ -84,10 +97,16 @@ class Job:
         require(time.monotonic() < END - CLEANUP_SECONDS, 'deadline')
         require(free() > STOP, 'low disk')
 
-    def interrupt(self, *_):
+    def mark_cancelled(self):
         self.cancelled = True
         if self.owns_folder:
-            self.cancel.touch()
+            try:
+                self.cancel.touch(exist_ok=True)
+            except OSError:
+                pass  # Cancellation and group termination must not depend on a writable disk.
+
+    def interrupt(self, *_):
+        self.mark_cancelled()
 
     def verify_worker(self):
         lease, = [row for row in local('leases') if row['id'] == self.id]
@@ -143,45 +162,121 @@ class Job:
         period = int(run('adb', 'shell', 'dumpsys', 'SurfaceFlinger', '--latency').splitlines()[0])
         require(abs(period - 16666667) < 100000, 'expected 60 Hz')
 
+    @staticmethod
+    def group_exists(pid):
+        try:
+            os.killpg(pid, 0)
+            return True
+        except ProcessLookupError:
+            return False
+
+    def stop_driver(self, proc):
+        # The handshake only permits a launch once the group record exists. The whole group,
+        # including any synchronous sampler or adb, must be gone before we touch the session.
+        if proc.poll() is None or self.group_exists(proc.pid):
+            try:
+                self.mark_cancelled()
+            finally:
+                try:
+                    os.killpg(proc.pid, signal.SIGTERM)
+                except ProcessLookupError:
+                    pass
+                try:
+                    proc.wait(timeout=8)
+                except sp.TimeoutExpired:
+                    pass
+                if self.group_exists(proc.pid):
+                    try:
+                        os.killpg(proc.pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                proc.wait(timeout=3)
+        until = time.monotonic() + 3
+        while self.group_exists(proc.pid) and time.monotonic() < until:
+            time.sleep(0.1)
+        self.group_stopped = not self.group_exists(proc.pid)
+        require(self.group_stopped, 'driver group remains')
+
     def measure(self):
         self.check()
         with (self.folder / 'driver.log').open('x') as log:
-            proc = sp.Popen(['node', KIT / 'run.mjs', self.folder], stdout=log, stderr=sp.STDOUT,
-                            stdin=sp.DEVNULL, start_new_session=True)
+            # Only this supervisor holds the write end. EOF wakes the separate watchdog
+            # even if the driver is blocked in a synchronous command.
+            proc = sp.Popen(['node', KIT / 'watchdog.mjs', self.folder], stdout=log, stderr=sp.STDOUT,
+                            env=dict(os.environ, BENCH_SUPERVISOR_PID=str(os.getpid())),
+                            stdin=sp.PIPE, start_new_session=True)
+            self.group_stopped = False
             try:
+                require(os.getpgid(proc.pid) == proc.pid, 'driver group mismatch')
+                with (self.folder / 'driver-group.json').open('x') as stream:
+                    json.dump(dict(supervisor=os.getpid(), group=proc.pid, session=self.session), stream)
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                self.check()
+                proc.stdin.write(b'G')
+                proc.stdin.flush()
                 while proc.poll() is None:
                     self.check()
                     time.sleep(1)
                 self.check()
                 return proc.returncode
             finally:
-                if proc.poll() is None:
-                    self.cancel.touch()
-                    try:
-                        os.killpg(proc.pid, signal.SIGTERM)
-                        proc.wait(timeout=35)
-                    except sp.TimeoutExpired:
-                        os.killpg(proc.pid, signal.SIGKILL)
-                        proc.wait(timeout=5)
+                try:
+                    self.stop_driver(proc)
+                finally:
+                    proc.stdin.close()
 
     def present(self):
         packages = set(run('adb', 'shell', 'pm', 'list', 'packages').splitlines())
         return {name for name in APPS if 'package:com.bakenative.examples.brownfield.' + name in packages}
 
-    def clean_apps(self):
+    def clean_app(self, side):
+        # A verified receipt is created only after a successful install and digest check.
         self.verify_worker()
-        for side in self.present():
-            name = 'com.bakenative.examples.brownfield.' + side
-            path = run('adb', 'shell', 'pm', 'path', name).removeprefix('package:')
-            require(re.fullmatch(r'/data/app/[A-Za-z0-9~+_=/.-]+/base.apk', path), 'ambiguous APK')
-            require(run('adb', 'shell', 'sha256sum', path).split()[0] == self.seal['hashes'][side], 'changed APK')
-            require('Success' in run('adb', 'uninstall', name, timeout=25), 'uninstall')
-        require(not self.present(), 'test package remains')
+        name = 'com.bakenative.examples.brownfield.' + side
+        receipt = self.folder / 'observations' / (side + '-installed.json')
+        if side not in self.present():
+            require(not receipt.exists(), 'installed package disappeared')
+            return
+        path = run('adb', 'shell', 'pm', 'path', name, timeout=3).removeprefix('package:')
+        require(re.fullmatch(r'/data/app/[A-Za-z0-9~+_=/.-]+/base.apk', path), 'ambiguous APK')
+        digest = self.seal['hashes'][side]
+        require(json.loads(receipt.read_text()) == dict(id=name, side=side, path=path, digest=digest,
+                                                         session=self.session, lease=self.id), 'unowned package')
+        require(run('adb', 'shell', 'sha256sum', path, timeout=4).split()[0] == digest, 'changed APK')
+        require('Success' in run('adb', 'uninstall', name, timeout=8), 'uninstall')
+        require(side not in self.present(), 'package remains')
 
     def release(self):
-        released = self.request('release', '--run', self.session)
+        released = self.request('release', '--run', self.session, timeout=21)
         require(all(x == self.id for x in released['leaseIds']), 'wrong release')
+
+    def verify_release(self):
         require(not any(x.get('id') == self.id or x.get('runId') == self.session for x in local('leases')), 'lease remains')
+
+    def cleanup(self):
+        if not self.group_stopped:
+            self.failures.append('driver group not confirmed stopped; manual recovery required')
+            return
+        # Deadlines are absolute. One invalid package cannot consume the next side's
+        # allowance, or the time set aside for each independent release operation.
+        if self.device_ready:
+            for side in APPS:
+                with budget(min(time.monotonic() + 17, END - 150)):
+                    self.finish('package ' + side, lambda: self.clean_app(side))
+            with budget(END - 130):
+                self.finish('power and display', self.environment)
+        if self.connected:
+            with budget(END - 85):
+                self.finish('close', lambda: self.agent('close', timeout=40))
+            with budget(END - 60):
+                self.finish('disconnect', lambda: self.agent('disconnect', timeout=20))
+        self.finish('temporary config', self.resources.close)
+        if self.lease_requested:
+            with budget(END - 32):
+                self.finish('release', self.release)
+            with budget(END - 16):
+                self.finish('verify release', self.verify_release)
 
     def finish(self, name, action):
         try:
@@ -203,6 +298,8 @@ class Job:
         require(not (LEDGER / seal_id).exists(), 'this seal has already been used')
         self.seal = json.loads(sealed)
         require(hashlib.sha256(Path(__file__).read_bytes()).hexdigest() == self.seal['hashes']['supervise.py'], 'wrapper changed')
+        for name in ('watchdog.mjs', 'run.mjs', 'sample.mjs', 'compare.mjs'):
+            require(digest_file(KIT / name) == self.seal['hashes'][name], 'driver input changed')
         helper = KIT / 'evidence.mjs'
         require(digest_file(helper) == self.seal['hashes']['evidence.mjs'], 'evidence code changed')
         with LOCK.open('x') as stream:
@@ -216,21 +313,15 @@ class Job:
             self.owns_folder = True
             code = self.reserve()
         except Exception as error:
-            self.cancel.touch()
+            self.mark_cancelled()
             print('Job stopped:', type(error).__name__)
             code = 79
         finally:
-            if self.device_ready:
-                self.finish('packages', self.clean_apps)
-                self.finish('power and display', self.environment)
-            if self.connected:
-                self.finish('close', lambda: self.agent('close', timeout=45))
-                self.finish('disconnect', lambda: self.agent('disconnect', timeout=30))
-            self.finish('temporary config', self.resources.close)
-            if self.lease_requested:
-                self.finish('release', self.release)
-            if LOCK.exists() and LOCK.read_text() == self.session:
-                LOCK.unlink()
+            try:
+                self.cleanup()
+            finally:
+                if LOCK.exists() and LOCK.read_text() == self.session:
+                    LOCK.unlink()
         if time.monotonic() >= END:
             self.failures.append('cleanup deadline')
         if code == 78 and not self.failures and not self.cancelled and not self.cancel.exists():
@@ -238,7 +329,7 @@ class Job:
             print('Not started. Release verified.')
             return 78
         if self.failures or self.cancelled or self.cancel.exists() or code not in (0, 1, 2):
-            self.cancel.touch()
+            self.mark_cancelled()
             print('No table. Verify handoff:', ', '.join(self.failures) or 'interrupted or incomplete')
             return 79
         evidence = self.folder / 'observations'
@@ -249,9 +340,12 @@ class Job:
             json.dump(dict(code=code, freeMiB=free(), seal=os.environ['APPROVED_SEAL'],
                            hashes=digest_file(evidence / 'hashes.json')), ready)
 
+        if pending:
+            with budget(END):
+                run('node', helper, 'verify', LEDGER, self.folder, seal_id, self.session)
         self.clear_recovery()
         if pending:
-            run('node', helper, 'publish', LEDGER, self.folder, seal_id, self.session)
+            os.replace(evidence / 'result.verified', evidence / 'result.json')
         return code
 
     def clear_recovery(self):

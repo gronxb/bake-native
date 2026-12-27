@@ -242,13 +242,16 @@ class ScrollBench(private val activity: Activity) :
             val view = named.second
             val want = if (i == 0) 1 else 0
             val check = Hits()
+            val positions = IntArray(CALLS)
             for (call in 0 until CALLS) {
+                val requested = if (call % 2 == 0) stepPx else stepPx / 2
                 before.mark()
-                view.scrollTo(0, if (call % 2 == 0) stepPx else stepPx / 2)
+                view.scrollTo(0, requested)
                 check.clear()
                 check.addSince(before)
-                if (check.matrix != want || check.total != want || view.scrollY == 0) {
-                    note("FAILED ${named.first} call=$call $check y=${view.scrollY}")
+                positions[call] = view.scrollY
+                if (check.matrix != want || check.total != want || positions[call] != requested) {
+                    note("FAILED ${named.first} call=$call $check requested=$requested y=${positions[call]}")
                     return false
                 }
             }
@@ -256,6 +259,7 @@ class ScrollBench(private val activity: Activity) :
                 note("FAILED ${named.first} ${ran[i]}")
                 return false
             }
+            note("POSITIONS ${named.first} step=$stepPx y=${positions.joinToString(",")}")
         }
         return true
     }
