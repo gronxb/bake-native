@@ -1,54 +1,44 @@
-import { useEffect } from 'react';
-import { List } from '@bake-native/react';
-import { makeCoins } from '../../showcase/src/data.js';
-import { LiveRow } from './LiveRow';
-import { makeQuotes, type Coin } from './quotes';
+// SCRATCH, never merge: what a List shows of a card that reaches over the lower edge of its row (#1161).
+import { List, Text, View } from '@bake-native/react';
 import './styles.css';
 
-// React 5,000-coin virtualized list: View and Text rows with SVG sparklines in a recycled List.
+type Item = { id: string; name: string };
+const cards: Item[] = Array.from({ length: 200 }, (_, i) => ({ id: 'card-' + i, name: 'Card ' + i }));
+const colors = ['#ffffff', '#fde68a', '#bfdbfe'];
+const keyExtractor = (item: Item) => item.id;
 
-/** The showcase's icon colour, hsl(hue, 60%, 45%), as hex (a native style takes hex, rgb() or rgba()). */
-function iconColor(hue: number) {
-  const s = 0.6,
-    l = 0.45;
-  const a = s * Math.min(l, 1 - l);
-  const channel = (n: number) => {
-    const k = (n + hue / 30) % 12;
-    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1))))
-      .toString(16)
-      .padStart(2, '0');
-  };
-  return '#' + channel(0) + channel(8) + channel(4);
-}
-
-const coins: Coin[] = makeCoins(5000).map(
-  (c: { id: number; name: string; ticker: string; price: number; change: number; series: number[]; hue: number }) => ({
-    id: 'c' + c.id,
-    name: c.name,
-    ticker: c.ticker,
-    price: c.price,
-    change24h: c.change,
-    series: c.series,
-    color: iconColor(c.hue),
-    flash: 0,
-  }),
+const renderItem = ({ item, index }: { item: Item; index: number }) => (
+  <View className="look-card" style={{ backgroundColor: colors[index % 3] }}>
+    <Text style={{ fontSize: 16 }}>{item.name}</Text>
+    <View className="look-badge">
+      <Text style={{ fontSize: 11, color: '#ffffff' }}>{String(index)}</Text>
+    </View>
+  </View>
 );
-const quotes = makeQuotes(coins);
-
-const keyExtractor = (coin: Coin) => coin.id;
-const renderItem = ({ item }: { item: Coin }) => <LiveRow id={item.id} quotes={quotes} />;
 
 export default function App() {
-  // Quotes start after the first screen is up: the baked first frame is the generated data.
-  useEffect(() => quotes.start(), []);
   return (
-    <List
-      data={coins}
-      recycleItems
-      itemHeight={64}
-      initialCount={24}
-      keyExtractor={keyExtractor}
-      renderItem={renderItem}
-    />
+    <View>
+      <Text testID="flush-edge" className="look-title">
+        0 px between the cards
+      </Text>
+      <List
+        data={cards}
+        itemHeight={64}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        style={{ height: 300, backgroundColor: '#f3f4f6' }}
+      />
+      <Text testID="gap-edge" className="look-title">
+        12 px between the cards, inside the row
+      </Text>
+      <List
+        data={cards}
+        itemHeight={76}
+        keyExtractor={keyExtractor}
+        renderItem={renderItem}
+        style={{ height: 300, backgroundColor: '#f3f4f6' }}
+      />
+    </View>
   );
 }

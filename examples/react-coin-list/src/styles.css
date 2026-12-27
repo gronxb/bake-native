@@ -23,3 +23,7 @@ body { background: #fff; color: #000; font-family: system-ui; }
 bake-container.row { flex-direction: row; }
 
 .live-quote-bar { position: sticky; top: 0; z-index: 2; }
+.look-card { position: relative; height: 64px; padding: 8px 16px; box-shadow: 0 8px 16px rgba(0, 0, 0, 0.5); }
+.look-badge { position: absolute; right: 24px; bottom: -10px; width: 40px; height: 20px; border-radius: 10px;
+  background-color: #dc2626; align-items: center; justify-content: center; }
+.look-title { height: 24px; font-size: 14px; flex-shrink: 0; }
