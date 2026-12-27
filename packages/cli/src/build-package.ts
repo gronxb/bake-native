@@ -23,7 +23,7 @@ import { linkedViewSignatures, ownViewNames } from './build-modules.ts';
 import { appViews } from './build-plugins.ts';
 import { COMPAT } from './compat.js';
 import { materializeAppleRuntime } from './apple-runtime.ts';
-import { warnModulesLeftToHost, type PackageCommand } from './package-modules.ts';
+import { packagedModules, warnModulesLeftToHost, type PackageCommand } from './package-modules.ts';
 import type { PackageConfig } from './package.js';
 
 export interface AppPackageOutput {
@@ -112,6 +112,7 @@ export async function writeAppPackages(
       continue;
     }
     refuseOwnViews('bake package ios', opts.root, target);
+    const modules = packagedModules(pkg).map(({ className }) => className);
     const runtime = await applePackageRuntime(opts);
     const xcf = await buildPackageXCFramework({
       product: pkg.name,
@@ -121,6 +122,7 @@ export async function writeAppPackages(
       manifest,
       modulesDir: pkg.modulesDir,
       specs: pkg.specs,
+      modules,
       assetsDir: existsSync(join(opts.root, 'assets')) ? join(opts.root, 'assets') : null,
       work: join(opts.root, '.bake/package', target),
       outDir,

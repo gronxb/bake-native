@@ -75,6 +75,23 @@ test('a module in the `modules` folder is in the iOS package, and nothing is sai
   assert.equal((await warnings('android', root)).length, 1, 'the folder is for iOS alone');
 });
 
+test('a class that the package cannot create stops `bake package ios` and says who can', async () => {
+  const build = (config: object) => {
+    const root = app({ bakenative: { package: { name: 'Shop', modules: 'native', ...config } } });
+    writeFileSync(
+      join(root, 'native/greeter/Greeter.swift'),
+      'final class GreeterModule: GreeterSpec { init(client: Client) {} }\n',
+    );
+    return warnings('ios', root);
+  };
+  await assert.rejects(build({}), (error: Error) => {
+    assert.match(error.message, /greeter\/Greeter\.swift: GreeterModule: no `init` of it works without arguments/);
+    assert.match(error.message, /"Greeter" in `bakenative\.package\.requires`.*`registerModule` in `configure`/);
+    return true;
+  });
+  assert.deepEqual(await build({ requires: ['Greeter'] }), []);
+});
+
 test('a test file in the `modules` folder is not packaged, so it does not count', () => {
   const root = app();
   mkdirSync(join(root, 'swift'));
