@@ -116,8 +116,10 @@ internal class BakeListPendingState {
         next.index(seq, target, animated)
     }
 
+    fun isNewRows(seq: Int): Boolean = seq > 0 && seq != lastRows
+
     fun acceptRows(seq: Int): Boolean {
-        if (seq <= 0 || seq == lastRows) return false
+        if (!isNewRows(seq)) return false
         lastRows = seq
         return true
     }

@@ -38,6 +38,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// Those of the commit that runs. They come before its box, so that both limit the offset together, and without a
   /// new box `setEdges` takes them after the commit.
   var nextEdges: BakeListEdges?
+  /// The commit that runs also changes how many rows there are, or their height. They limit the offset, after its box.
+  private var rowsFollow = false
 
   /// The number of a slot that is not there yet and the row that lacks one.
   private(set) var onAskForSlot: (@MainActor (Int, Int) -> Void)?
@@ -133,10 +135,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let (w, h) = (port.width, port.height)
     guard abs(w - metrics.viewportWidth) > 0.01 || abs(h - metrics.viewportHeight) > 0.01 || edges != metrics.edges
     else { return }
-    let target = metrics.setEdges(edges, box: bounds.size, currentScrollOffset: along)
+    let target = metrics.setEdges(edges, box: bounds.size, currentScrollOffset: along, rowsFollow: rowsFollow)
     guard w > 0, h > 0, configuredItemCount > 0 else { return }
     if appScroll.goal != nil && pendingScrollOffset == nil {
-      moveContentOffset(by: 0)
+      if !metrics.waitsForRows { moveContentOffset(by: 0) }
     } else if abs(target - effectiveAlongAxisOffset) > 0.25 {
       pendingScrollOffset = pointForAlongAxis(target)
     }
@@ -473,26 +475,37 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     if pendingScrollOffset == nil && !needsPostLayoutPass { appScroll.endIfMoved(to: currentAlongAxisOffset) }
   }
 
+  /// The config of the commit that runs, before its box.
+  internal func expect(edges: BakeListEdges, itemCount: Int, itemHeight: CGFloat) {
+    nextEdges = edges
+    rowsFollow = max(0, itemCount) != configuredItemCount || abs(max(1, itemHeight) - metrics.estimatedItemExtent) > 0.01
+  }
+
   /// The padding or the border changed. The rows go to their new places with the next layout, in the same frame.
-  internal func setEdges(_ edges: BakeListEdges) {
+  /// `hasNewRows`: the host gives rows of the same commit next.
+  internal func setEdges(_ edges: BakeListEdges, hasNewRows: Bool = false) {
+    let waits = rowsFollow || hasNewRows
+    rowsFollow = false
     nextEdges = nil
     guard edges != metrics.edges else { return }
     endAppScrollIfMoved()
     let current = effectiveAlongAxisOffset
     let target = metrics.setEdges(
-      edges, box: bounds.size, currentScrollOffset: current, onItsWay: appScroll.isMoving
+      edges, box: bounds.size, currentScrollOffset: current, onItsWay: appScroll.isMoving, rowsFollow: waits
     )
     listLayout.invalidateLayout()
     guard configuredItemCount > 0 else { return }
+    // Until then the cells are those of the old edges, which can be more than there is room for.
+    slotNeed.waitsForLayout = true
+    setNeedsLayout()
+    // The rows that come next say how long the content is, and move the list.
+    if metrics.waitsForRows { return }
     syncContentSizeToCoreIfNeeded()
     if pendingScrollOffset != nil || !hasPerformedInitialLoad || bounds.width <= 0 || bounds.height <= 0 {
       pendingScrollOffset = pointForAlongAxis(target)
     } else if appScroll.goal != nil || abs(target - current) > 0.01 {
       moveContentOffset(by: target - current)
     }
-    // Until then the cells are those of the old edges, which can be more than there is room for.
-    slotNeed.waitsForLayout = true
-    setNeedsLayout()
   }
 
   /// Rows came or went, and there are `count` now. The cells get their new rows with the next layout,

@@ -61,11 +61,11 @@ extension BakeUIKitHost {
       didWork = true
     }
 
-    // First: the offset stays for the new padding, and heights and rows of the same commit count with it.
-    for entry in pendingListConfigs.values { entry.box.list?.setEdges(entry.edges) }
-
     let liveLists = trackedLists.allObjects
     let forLists = listCommands(of: liveLists)
+
+    // First: the offset stays for the new padding, and heights and rows of the same commit count with it.
+    for (id, entry) in pendingListConfigs { entry.box.list?.setEdges(entry.edges, hasNewRows: forLists[id]?.rows != nil) }
 
     // The slots of a list with new rows have the heights of these, but still their old rows.
     if !pendingSlotMeasurements.isEmpty {

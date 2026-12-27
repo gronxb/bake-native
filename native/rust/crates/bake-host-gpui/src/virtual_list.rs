@@ -53,6 +53,8 @@ pub struct GpuiVirtualListState {
     pub align_to_end: bool,
     pub inverted: bool,
     edges: ListEdges,
+    /// The edges are new, and the rows of the same commit still come.
+    edges_wait_for_rows: bool,
     pub is_pinned_to_bottom: bool,
     pub overscan: usize,
     /// Maps slot_index -> currently bound row index (`None` if unbound/recycled).
@@ -133,6 +135,7 @@ impl GpuiVirtualListState {
             align_to_end: cfg.align_to_end,
             inverted: cfg.inverted,
             edges: cfg.edges,
+            edges_wait_for_rows: false,
             is_pinned_to_bottom: cfg.sticky_to_bottom,
             overscan: 2,
             slot_to_row,
@@ -180,12 +183,14 @@ impl GpuiVirtualListState {
         viewport_len: f32,
     ) -> Vec<SlotEvent> {
         let mut events = Vec::new();
-        self.set_edges(cfg.edges, viewport_len);
+        self.set_edges(cfg.edges, viewport_len, self.has_other_rows(&cfg));
         let old_count = self.item_count;
         let old_content_len = self.content_len(viewport_len);
         let was_sticky = self.sticky_to_bottom;
         let was_inverted = self.inverted;
-        let new_view = std::mem::replace(&mut self.last_viewport_len, viewport_len) != viewport_len;
+        let new_view =
+            std::mem::replace(&mut self.last_viewport_len, viewport_len) != viewport_len || self.edges_wait_for_rows;
+        self.edges_wait_for_rows = false;
 
         self.item_count = cfg.item_count;
         self.item_height = cfg.item_height.max(1.0);
@@ -273,13 +278,20 @@ impl GpuiVirtualListState {
         events
     }
 
+    /// Whether `cfg` has other rows than the list, so that the content will have another end.
+    pub(crate) fn has_other_rows(&self, cfg: &GpuiListConfig) -> bool {
+        cfg.item_count != self.item_count || cfg.item_height.max(1.0) != self.item_height
+    }
+
     /// The offset stays when the padding changes, so the rows move (CSSOM View). A list that follows its end goes with it.
-    pub fn set_edges(&mut self, edges: ListEdges, viewport_len: f32) {
+    /// The end of the content limits the offset once in a commit: with `rows_follow` that is when they are here.
+    pub fn set_edges(&mut self, edges: ListEdges, viewport_len: f32, rows_follow: bool) {
         if self.edges == edges {
             return;
         }
         self.edges = edges;
-        if viewport_len > 0.0 && self.item_count > 0 {
+        self.edges_wait_for_rows = rows_follow;
+        if !rows_follow && viewport_len > 0.0 && self.item_count > 0 {
             let end = self.max_scroll(viewport_len);
             let follows = self.sticky_to_bottom && self.is_pinned_to_bottom;
             self.scroll_offset = if follows { end } else { self.scroll_offset.clamp(0.0, end) };
@@ -291,7 +303,8 @@ impl GpuiVirtualListState {
     /// sees no change of that.
     pub fn apply_rows(&mut self, rows: &RowsCommand, cfg: GpuiListConfig, viewport_len: f32) -> Vec<SlotEvent> {
         self.is_pinned_to_bottom &= cfg.sticky_to_bottom;
-        self.set_edges(cfg.edges, viewport_len);
+        self.set_edges(cfg.edges, viewport_len, true);
+        self.edges_wait_for_rows = false;
         let distance = match rows.keep {
             Keep::Row { old, .. } => self.row_content_offset(old as usize, viewport_len) - self.scroll_offset,
             _ => 0.0,
@@ -414,6 +427,7 @@ impl GpuiVirtualListState {
         }
         if let Some(delta) = delta {
             let new_max = self.max_scroll(viewport_len);
+            let limit = if self.edges_wait_for_rows { f32::INFINITY } else { new_max };
             let offset = if self.sticky_to_bottom && self.is_pinned_to_bottom {
                 new_max
             } else if let Some((_, target)) = self.target_of_goal(viewport_len) {
@@ -423,7 +437,7 @@ impl GpuiVirtualListState {
             } else {
                 self.scroll_offset
             };
-            self.scroll_offset = offset.clamp(0.0, new_max);
+            self.scroll_offset = offset.clamp(0.0, limit);
         }
         // Also a height equal to the estimate may be the last one that the goal waits for.
         self.end_goal_when_there(viewport_len);

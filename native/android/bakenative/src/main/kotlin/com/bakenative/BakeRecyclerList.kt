@@ -224,9 +224,11 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             frame.horizontal = isHorizontal
             linearLayoutManager.orientation = if (horizontal) HORIZONTAL else VERTICAL
         }
+        val hasNewPort = metrics.waitsForRows
         updateViewportMetrics()
         metrics.setConfig(count, extent)
         if (before != count) glide.countChanged()
+        if (hasNewPort) glide.resized()
         if (glide.hasGoal) postSettle()
         position.pad()
 
@@ -262,14 +264,16 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 }
                 else -> error("Unexpected list change: $change")
             }
-            change.anchor(metrics, wasPinned, previous, target)?.let { scrollToOffsetInternal(it) }
+            // RecyclerView would keep a row at its place, and not the offset.
+            if (hasNewPort) scrollToOffsetInternal(target)
+            else change.anchor(metrics, wasPinned, previous, target)?.let { scrollToOffsetInternal(it) }
             layoutSelfNow()
             if (change.correctAfterLayout(wasPinned, metrics) { position.laidOutOr(0f) }) {
                 scrollToOffsetInternal(metrics.maxScrollDp())
                 layoutSelfNow()
             }
         }
-        syncCoreGeometry(emitJsScroll = (wasPinned || metrics.inverted) && abs(liveOffset() - previous) > 0.5f)
+        syncCoreGeometry(emitJsScroll = (wasPinned || metrics.inverted || hasNewPort) && abs(liveOffset() - previous) > 0.5f)
     }
 
     fun setBindHandlers(
@@ -458,18 +462,20 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         var resized = false
         var initialized = false
         val hasNewEdges = batch.hasEdges && batch.edges != frame.edges
-        val before = if (hasNewEdges) liveOffset() else 0f
-        if (hasNewEdges) takeEdges(batch.edges, before)
+        val rowsFollow = bringsRows(batch)
+        val before = if (hasNewEdges || rowsFollow) liveOffset() else 0f
+        if (hasNewEdges) takeEdges(batch.edges, before) else if (rowsFollow) metrics.currentScrollOffsetDp = before
         if (batch.hasFrame) {
-            updateFrame(batch.left, batch.top, batch.right, batch.bottom) { moved, sizeChanged, bottom ->
+            updateFrame(batch.left, batch.top, batch.right, batch.bottom, rowsFollow) { moved, sizeChanged, bottom ->
                 changed = moved
                 resized = sizeChanged
                 initialized = bottom
             }
         }
         if (hasNewEdges) {
-            if (!batch.hasFrame) updateViewportMetrics()
-            layOutInEdges(before)
+            if (!batch.hasFrame) updateViewportMetrics(rowsFollow)
+            // The rows that come next lay the list out, once.
+            if (metrics.waitsForRows) position.pad() else layOutInEdges(before)
         }
         if (batch.hasFlags) setListFlags(batch.flags)
         batch.rows?.let { applyRows(it, if (batch.hasConfig) max(0, batch.count) else it.countAfter(configuredItemCount)) }
@@ -486,6 +492,12 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 syncCoreGeometry(emitJsScroll = false)
             }
         }
+    }
+
+    /** Whether [batch] gives the content another end after its box and its padding: [applyRows] or [setListConfig] will. */
+    private fun bringsRows(batch: BakeListUpdates): Boolean {
+        val hasRows = batch.rows.let { it != null && pending.isNewRows(it.seq) }
+        return hasRows || batch.hasConfig && (max(0, batch.count) != configuredItemCount || batch.horizontal != horizontal)
     }
 
     internal fun recordSlotFrameDp(slotView: View, wDp: Float, hDp: Float) = pool.recordFrame(slotView, wDp, hDp)
@@ -571,17 +583,19 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         slotOwners[slotIndex]?.takeIf { it.isBound }?.boundRow ?: -1
 
     override fun applyFrame(l: Int, t: Int, r: Int, b: Int) {
-        updateFrame(l, t, r, b, ::applyFrameLayoutAfterMetrics)
+        updateFrame(l, t, r, b, rowsFollow = false, ::applyFrameLayoutAfterMetrics)
     }
 
-    private inline fun updateFrame(l: Int, t: Int, r: Int, b: Int, after: (Boolean, Boolean, Boolean) -> Unit) {
+    private inline fun updateFrame(
+        l: Int, t: Int, r: Int, b: Int, rowsFollow: Boolean, after: (Boolean, Boolean, Boolean) -> Unit,
+    ) {
         val sizeChanged = frame.width != r - l || frame.height != b - t
         val moved = frame.set(l, t, r, b)
         val changed = moved || width != frame.width || height != frame.height
         hasViewport = frame.hasSize
-        val initializedBottom = updateViewportMetrics()
+        val initializedBottom = updateViewportMetrics(rowsFollow)
         position.pad()
-        if (sizeChanged && glide.hasGoal) {
+        if (sizeChanged && glide.hasGoal && !metrics.waitsForRows) {
             glide.resized()
             postSettle()
         }
@@ -695,8 +709,9 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = false)
     }
 
-    private fun updateViewportMetrics(): Boolean =
-        metrics.setScrollport(frame.alongDp, frame.edges.paddingStart(horizontal), frame.edges.paddingEnd(horizontal))
+    private fun updateViewportMetrics(rowsFollow: Boolean = false): Boolean = metrics.setScrollport(
+        frame.alongDp, frame.edges.paddingStart(horizontal), frame.edges.paddingEnd(horizontal), rowsFollow,
+    )
 
     private fun scrollToOffsetInternal(targetScrollDp: Float) {
         metrics.currentScrollOffsetDp = targetScrollDp.coerceIn(0f, metrics.maxScrollDp())

@@ -57,6 +57,10 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     private var startPadDp = 0f
     private var endPadDp = 0f
 
+    /** The box or the padding is new, and the rows of the same commit still come. Only then the end of the content is known. */
+    var waitsForRows = false
+        private set
+
     var flags: Int = 0
         private set
 
@@ -160,6 +164,8 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         val oldExtent = defaultItemExtentDp
         val oldCount = itemCount
         val oldContent = contentExtentDp()
+        val hasNewPort = waitsForRows
+        waitsForRows = false
         itemCount = safeCount
         defaultItemExtentDp = safeExtent
 
@@ -193,7 +199,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         if (consumeInitialBottomScroll() != null) {
             return
         }
-        if (stickyToBottom && isPinnedToBottom && safeCount > oldCount) {
+        if (stickyToBottom && isPinnedToBottom && (safeCount > oldCount || hasNewPort)) {
             currentScrollOffsetDp = maxS
         } else if (inverted && !isPinnedToBottom && safeCount != oldCount && viewportExtentDp > 0f) {
             // Older rows came or went above the screen: an inverted list counts from its end.
@@ -207,12 +213,17 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     /**
      * The box and the padding of one commit limit the offset once, together: the offset stays when they change, so the
      * rows move (CSSOM View), and the end of the content limits it. A list that follows its end goes with it when the
-     * padding changes. Returns what [setViewportExtent] does.
+     * padding changes. With [rowsFollow] the rows of the same commit limit it, once. Returns what [setViewportExtent] does.
      */
-    fun setScrollport(viewportDp: Float, startPadDp: Float, endPadDp: Float): Boolean {
+    fun setScrollport(viewportDp: Float, startPadDp: Float, endPadDp: Float, rowsFollow: Boolean = false): Boolean {
         val padded = this.startPadDp != startPadDp || this.endPadDp != endPadDp
         this.startPadDp = startPadDp
         this.endPadDp = endPadDp
+        if ((rowsFollow || waitsForRows) && (initializedSticky || !(stickyToBottom || inverted))) {
+            waitsForRows = true
+            viewportExtentDp = if (viewportDp.isFinite() && viewportDp > 0f) viewportDp else 0f
+            return false
+        }
         if (setViewportExtent(viewportDp)) return true
         if (padded && stickyToBottom && isPinnedToBottom && viewportExtentDp > 0f && itemCount > 0) {
             currentScrollOffsetDp = maxScrollDp()
@@ -443,6 +454,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
             holdsTop = rows.keepsRow && !rows.changeBetween(upper, rows.oldRow)
         }
         itemCount = count
+        waitsForRows = false
         emptyRowsChanged = emptyRowsChanged || shownRows != null
         shownRows = null
         if (measured.isNotEmpty()) {

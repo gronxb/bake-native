@@ -191,8 +191,6 @@ impl BakeDesktopHost {
                 let is_new = slot.list.is_none();
                 let mut vl = slot.list.take().unwrap_or_else(|| Box::new(GpuiVirtualListState::new_with_config(cfg, pool)));
 
-                vl.set_edges(cfg.edges, vp_len);
-
                 let mut events = Vec::new();
 
                 // C2: Measure currently bound slots BEFORE applying any scroll/config rebinding so
@@ -201,6 +199,8 @@ impl BakeDesktopHost {
                 // Not when rows came or went: a slot has the height of its new row, but still its old index.
                 let last_seq = vl.last_rows_seq.replace(bake_core::list_place::newest_rows_seq(node));
                 let rows = last_seq.and_then(|seq| bake_core::list_place::list_rows_command(node, seq));
+                // The heights and rows of this commit count with its edges.
+                vl.set_edges(cfg.edges, vp_len, rows.is_some() || vl.has_other_rows(&cfg));
                 if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
                     let mut any_resized = false;
                     for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
