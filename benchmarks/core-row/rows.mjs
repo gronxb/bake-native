@@ -77,8 +77,10 @@ function search(spread) {
  * The pages that decide, and the rounds for the widest of their `spreads` ({ <page>: % }). When they need more than MOST rounds, and without the
  * pages in `elseCounted` they do not, then the count of those decides, and their time is only reported. `plan` is undefined when the others are too wide as well.
  */
-export function planFor(spreads, { decides, elseCounted = [] }) {
-  const rounds = (pages) => (pages.length ? roundsFor(Math.max(...pages.map((page) => spreads[page]))) : undefined);
+export function planFor(spreads, { decides, elseCounted = [], limitPercent = LIMIT }) {
+  // The chance is reckoned for 3 %. For a limit of 1 % a spread counts three times as much.
+  const rounds = (pages) =>
+    pages.length ? roundsFor((Math.max(...pages.map((page) => spreads[page])) * LIMIT) / limitPercent) : undefined;
   const plan = rounds(decides);
   if (plan) return { decides, plan };
   const rest = decides.filter((page) => !elseCounted.includes(page));
@@ -133,7 +135,8 @@ export const countLines = (counts, expected = {}) => [
 ];
 
 /** Throws when a page of `limitUs` or `elseCounted` does not decide, when nothing counts it, or when a limit has no number yet. */
-export function checkLimits({ decides, limitUs = {}, elseCounted = [], countPatch }) {
+export function checkLimits({ decides, limitUs = {}, elseCounted = [], countPatch, limitPercent = LIMIT }) {
+  if (!(limitPercent > 0 && limitPercent <= LIMIT)) throw new Error(`limitPercent is above 0 and at most ${LIMIT}`);
   for (const page of elseCounted)
     if (!decides.includes(page)) throw new Error(`elseCounted has ${page}, which does not decide`);
   if (elseCounted.length && !countPatch) throw new Error('elseCounted needs a countPatch');
@@ -147,11 +150,13 @@ const base = (round, page) => (round.main1[page].ms + round.main2[page].ms) / 2;
 
 /**
  * `rounds`: [{ main1, main2, <side>, ... }], each with the pages of timesOf. Only the pages in `decides` make the answer. The limit is 3 %, or
+ * `limitPercent` when the row has a lower one, and then the control has to be as good. Or
  * for a page in `limitUs` so many us more for one item. The control is judged in % for both.
  */
-export function verdict(rounds, { sides, decides, limitUs = {} }) {
+export function verdict(rounds, { sides, decides, limitUs = {}, limitPercent = LIMIT }) {
+  const scale = LIMIT / limitPercent;
   const pages = Object.keys(rounds[0].main1).map((page) => {
-    const limit = limitUs[page] ?? LIMIT;
+    const limit = limitUs[page] ?? limitPercent;
     const unit = page in limitUs ? 'us' : '%';
     const control = summary(rounds.map((r) => (r.main2[page].ms / r.main1[page].ms - 1) * 100));
     const each = sides.map((side) => {
@@ -159,7 +164,7 @@ export function verdict(rounds, { sides, decides, limitUs = {} }) {
       const { items } = rounds[0].main1[page];
       const us = summary(rounds.map((r) => ((r[side][page].ms - base(r, page)) * 1000) / items));
       const judged = page in limitUs ? us : change;
-      const word = !steady(control)
+      const word = !steady({ low: control.low * scale, high: control.high * scale })
         ? 'CANNOT ANSWER (control)'
         : judged.high <= limit
           ? 'ok'

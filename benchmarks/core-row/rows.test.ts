@@ -46,6 +46,18 @@ test('the answer for each side', () => {
   expect(verdict(rounds(106, 100), plan).pages[0].each[0].us.change).toBeCloseTo(6, 1);
 });
 
+test('a row can have a lower limit, and then its control has to be as good', () => {
+  const at = (limitPercent: number, b: number, wave = 0.2) => verdict(rounds(b, 100, wave), { ...plan, limitPercent }).answer;
+  expect(at(3, 102)).toBe('a big: ok, b big: ok');
+  expect(at(1, 102)).toBe('a big: ABOVE 1 %, b big: ok');
+  expect(at(1, 100.3)).toBe('a big: ok, b big: ok');
+  expect(at(3, 100, 1)).toBe('a big: ok, b big: ok');
+  expect(at(1, 100, 1)).toContain('CANNOT ANSWER (control)');
+  // A spread of 1 % for a limit of 1 % is one of 3 % for a limit of 3 %.
+  expect(planFor({ big: 1 }, { decides: ['big'], limitPercent: 1 })).toEqual(planFor({ big: 3 }, { decides: ['big'] }));
+  expect(() => checkLimits({ decides: ['big'], limitPercent: 4 })).toThrow('at most 3');
+});
+
 test('a limit in us for one item takes the place of the 3 %', () => {
   // 6 ms for 1,000 items are 6 us for one.
   const withLimit = (us: number) => verdict(rounds(106, 100), { ...plan, limitUs: { big: us } }).answer;
