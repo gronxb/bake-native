@@ -23,15 +23,18 @@ For every plain style, own fields win without mutation, except inline, block,
 inline-block and table displays must fail with a display diagnostic.
 For every selector, the UA rule contains exactly those three declarations,
 using .bn-view when omitted. React ships them at zero specificity.
-For every native and web View selector, only those declarations and an
-optional border reset of `none` apply. For every outer Text selector,
-the sheet leaves shrink, minimum width and positioning at their CSS defaults.
+For every React View selector without the `hidden` attribute only the three UA
+declarations and optional border reset apply, with it one more applies,
+`display: none`, and every outer Text leaves shrink, minimum width and position
+unset. Approved by maintainer 2026-12-27, from HTML, Rendering, "Hidden elements".
 For every child tree, nonempty strings and finite numbers supply text in
 slot order. Arrays expose slots recursively and elements remain opaque.
 
 The model combines CSS initial values with the three UA declarations and
 looks up each author field by ownership. The driver records the complete
-records, emitted CSS, shipped declarations and classified slots. Flattening
+records, emitted CSS, shipped declarations and classified slots. For a hidden
+element it records what wins in the order of the sheet, so a rule in the wrong
+place shows. Flattening
 before classification predicts slot order independently of traversal.
 
 Styles sample scalar fields. Trees have bounded depth and width. Layout,
@@ -210,17 +213,22 @@ oracleProperty<Style, ReturnType<typeof box>>({
 // Read every matching rule in the flat primitive sheet, including grouped
 // selectors. The virtual list's ::after has its own box and must stay separate.
 const sheet = readFileSync(new URL('../../react/src/primitives.css', import.meta.url), 'utf8');
-function shipped(css: string, selector: string) {
-  const pairs: string[][] = [];
-  let found = false;
-  for (const [, head, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)) {
-    const group = /^:where\((.*)\)$/s.exec(head.trim());
+type Pairs = string[][];
+interface Rule {
+  onlyHidden: boolean;
+  specific: boolean;
+  pairs: Pairs;
+}
+function rulesFor(css: string, selector: string): Rule[] {
+  const rules: Rule[] = [];
+  for (const [, prelude, body] of css.replace(/\/\*[\s\S]*?\*\//g, '').matchAll(/([^{}]+)\{([^}]*)\}/g)) {
+    const [, head, condition = ''] = /^(.*?)(\[hidden\]|:where\(\[hidden\]\))?$/s.exec(prelude.trim())!;
+    const group = /^:where\((.*)\)$/s.exec(head);
     const names = (group?.[1] ?? head)
       .split(',')
       .map((part) => part.trim().replace(/:not\(bake-text bake-text\)$/, ''));
     if (!names.includes(selector)) continue;
-    found = true;
-    if (!group) pairs.push(['specificity', head.trim()]);
+    const pairs: Pairs = [];
     for (const part of body.split(';')) {
       if (!part.trim()) continue;
       const [name, value] = part
@@ -230,52 +238,107 @@ function shipped(css: string, selector: string) {
       if (name === 'border' && value === 'none') continue;
       pairs.push([name, value]);
     }
+    rules.push({ onlyHidden: condition !== '', specific: !group || condition === '[hidden]', pairs });
   }
-  return found ? pairs : undefined;
+  return rules;
+}
+
+/** Each declaration of the rules, after a mark for a rule that a class of the app could not override. */
+const declared = (rules: Rule[]): Pairs =>
+  rules.flatMap(({ specific, pairs }) => (specific ? [['specificity', 'more than zero'], ...pairs] : pairs));
+
+function shipped(css: string, selector: string) {
+  const rules = rulesFor(css, selector).filter((rule) => !rule.onlyHidden);
+  return rules.length ? declared(rules) : undefined;
 }
 
 const selectors = ['bake-container', '.bake-view', '.bn-view', 'bake-text', '.bake-text'];
+const HIDDEN = '[hidden]';
+const elements = selectors.flatMap((selector) => [selector, selector + HIDDEN]);
+const isText = (element: string) => element.replace(HIDDEN, '').endsWith('text');
+const textLayout = ['flex-shrink', 'min-width', 'position'];
 const sheetLaw = 'react-primitive-defaults';
-function layout(css: string, selector: string) {
-  const pairs = shipped(css, selector);
-  return selector.endsWith('text')
-    ? pairs?.filter(([name]) => ['flex-shrink', 'min-width', 'position'].includes(name))
-    : pairs?.sort();
+
+/** What the sheet gives an element. With `hidden` also what is left after a later rule of the same weight wins. */
+function layout(css: string, element: string) {
+  const selector = element.replace(HIDDEN, '');
+  const seen = (pairs: Pairs | undefined, also: string[] = []) =>
+    isText(element) ? pairs?.filter(([name]) => [...textLayout, ...also].includes(name)) : pairs?.sort();
+  if (!element.endsWith(HIDDEN)) return seen(shipped(css, selector));
+  const rules = rulesFor(css, selector);
+  const byWeight = [...rules.filter((rule) => !rule.specific), ...rules.filter((rule) => rule.specific)];
+  const wins = [...new Map(byWeight.flatMap(({ pairs }) => pairs) as [string, string][])];
+  return { hiddenRule: declared(rules.filter((rule) => rule.onlyHidden)), wins: seen(wins, ['display']) };
 }
-oracleProperty<string, { layout: readonly (readonly string[])[] }>({
+function expectedLayout(element: string) {
+  const plain = isText(element) ? [] : declarations.map(([name, value]) => [name, value]);
+  if (!element.endsWith(HIDDEN)) return plain.sort();
+  const none = ['display', 'none'];
+  return { hiddenRule: [none], wins: [...plain.filter(([name]) => name !== 'display'), none].sort() };
+}
+
+// Wrong sheets for the calibrations: the shipped one without its `hidden` rule, and a rule of ours in its place.
+const withoutHidden = sheet.replace(/[^{}]*\[hidden\]\)?\s*\{[^}]*\}/g, '');
+const hiddenRule = (names: string[], body = 'display: none', condition = ':where([hidden])') =>
+  ':where(' + names.join(', ') + ')' + condition + ' { ' + body + ' }\n';
+const wrongHidden: Record<string, (selector: string) => string> = {
+  'no rule': () => withoutHidden,
+  'the rule before the defaults': () => hiddenRule(selectors) + withoutHidden,
+  'a second declaration': () => withoutHidden + hiddenRule(selectors, 'display: none; box-sizing: border-box'),
+  'a rule that beats a class': () => withoutHidden + hiddenRule(selectors, 'display: none', HIDDEN),
+  'a list without this selector': (selector) =>
+    withoutHidden + hiddenRule(selectors.filter((name) => name !== selector)),
+};
+
+oracleProperty<string, { layout: ReturnType<typeof expectedLayout> }>({
   id: sheetLaw,
   owns: ['packages/core/src/view-defaults.js#VIEW_UA_DECLARATIONS'],
   law: {
     statement:
-      'For every React View selector only the three UA declarations and optional border reset apply, and every outer Text leaves shrink, minimum width and position unset.',
-    authority: 'AGENTS.md, Single UA layout rule, and the React primitive defaults task (2026-12-19)',
-    limits: 'Flat primitive rules before author styles. Text typography and nested inline runs are outside this check.',
+      'For every React View selector without the `hidden` attribute only the three UA declarations and optional border reset apply, with it one more applies, `display: none`, and every outer Text leaves shrink, minimum width and position unset.',
+    authority:
+      'AGENTS.md, Single UA layout rule, and the React primitive defaults task (2026-12-19). HTML, Rendering, "Hidden elements" ([hidden] { display: none }), approved by maintainer 2026-12-27',
+    limits:
+      'Flat primitive rules before author styles. Text typography and nested inline runs are outside this check. `.bake-image` and `.bake-pressable` are no View selectors: packages/react/src/primitives.test.ts checks their rules and the order.',
   },
-  histories: { enumerated: selectors, states: selectors },
-  label: (selector) => selector,
-  reached: (selector) => [selector],
-  model: (selector) => ({ layout: selector.endsWith('text') ? [] : [...declarations].sort() }),
-  driver(selector, observe) {
-    observe(selector, layout(sheet, selector));
-    if (!selector.endsWith('text')) observe('ua', VIEW_UA_DECLARATIONS);
+  histories: { enumerated: elements, states: elements },
+  label: (element) => element,
+  reached: (element) => [element],
+  model: (element) => ({ layout: expectedLayout(element) }),
+  driver(element, observe) {
+    observe(element, layout(sheet, element));
+    if (!isText(element)) observe('ua', VIEW_UA_DECLARATIONS);
   },
-  check(selector, trace, expected) {
-    const failure = differs(selector, sheetLaw, trace[0]?.value, expected.layout);
-    return failure ?? (selector.endsWith('text') ? pass : (differs('ua', sheetLaw, trace[1]?.value, ua) ?? pass));
+  check(element, trace, expected) {
+    const failure = differs(element, sheetLaw, trace[0]?.value, expected.layout);
+    return failure ?? (isText(element) ? pass : (differs('ua', sheetLaw, trace[1]?.value, ua) ?? pass));
   },
-  calibrations: selectors.flatMap((selector) =>
-    [
-      'flex-shrink: 0',
-      'min-width: 0',
-      'position: relative',
-      ...(selector.endsWith('text') ? [] : ['align-content: flex-start', 'min-height: 0', 'border-style: solid']),
-    ].map((declaration) => ({
-      name: selector + ' sets ' + declaration,
-      law: sheetLaw,
-      history: { enumerated: selector },
-      corrupt: corruptAt(selector, layout(sheet + '\n:where(' + selector + ') { ' + declaration + '; }', selector)),
-    })),
-  ),
+  calibrations: [
+    ...elements.flatMap((element) =>
+      [
+        'flex-shrink: 0',
+        'min-width: 0',
+        'position: relative',
+        ...(isText(element) ? [] : ['align-content: flex-start', 'min-height: 0', 'border-style: solid']),
+      ].map((declaration) => ({
+        name: element + ' sets ' + declaration,
+        law: sheetLaw,
+        history: { enumerated: element },
+        corrupt: corruptAt(
+          element,
+          layout(sheet + '\n:where(' + element.replace(HIDDEN, '') + ') { ' + declaration + '; }', element),
+        ),
+      })),
+    ),
+    ...selectors.flatMap((selector) =>
+      Object.entries(wrongHidden).map(([name, css]) => ({
+        name: selector + ' with ' + name,
+        law: sheetLaw,
+        history: { enumerated: selector + HIDDEN },
+        corrupt: corruptAt(selector + HIDDEN, layout(css(selector), selector + HIDDEN)),
+      })),
+    ),
+  ],
 });
 
 const cssLaw = 'view-ua-css';
