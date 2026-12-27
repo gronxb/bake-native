@@ -7,7 +7,7 @@
 
 - The refusal names the method: `` `Linking.openSettings`: the package does not have it ``. A package from 0.13.0 counts as having the methods of 0.13.0.
 - When the build cannot tell which method a call means (`Linking[name]`, or the whole object handed on), the update needs every method that the call could mean. If the app lacks one, the refusal names the file and line.
-- A `typeof` check of `Linking.openSettings` does not count: that object is JavaScript and comes with the update. `hasNative('Linking.openSettings')` counts on macOS and Windows. On iOS and Android it answers `true` for a missing method too, so there the update is refused if the app lacks the method.
+- A `typeof` check of `Linking.openSettings` does not count: that object is JavaScript and comes with the update. `hasNative('Linking.openSettings')` counts: a call behind it does not need the method.
 - Calls of the app's built-in native modules through `NativeModuleRegistry` are compared in the same way.
 - A module copied into `native/<name>` is compared by its own method signatures, as before. `hasNative` does not count for it on any target. With such a copy of `Linking`, a call through the object from `@bake-native/react` still needs every method of the copy.
 - For the built-in objects and modules only names are compared, not the arguments of a method.

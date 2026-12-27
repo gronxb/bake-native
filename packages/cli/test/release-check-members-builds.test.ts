@@ -46,11 +46,11 @@ const CALLS: [string, string, string, Record<NativeTarget, Verdict>][] = [
     { ios: 'throws', android: 'refused', mac: 'throws', windows: 'throws' },
   ],
   [
-    // The phone hosts do not say which members they have, so `hasNative` is true for a missing one.
+    // No iOS app has `Storage.keys`, and one from 0.13.0 cannot say so: `hasNative` is true there.
     'a member behind `hasNative`',
     'Storage.keys',
     "if (hasNative('Storage.keys')) console.log(NativeModuleRegistry.getEnforcing<any>('Storage').keys());",
-    { ios: 'throws', android: 'refused', mac: 'fits', windows: 'fits' },
+    { ios: 'throws', android: 'fits', mac: 'fits', windows: 'fits' },
   ],
 ];
 

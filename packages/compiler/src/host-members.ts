@@ -82,6 +82,21 @@ export function joinMembers(a: ModuleMembers, b: ModuleMembers = {}): Record<str
 export const hostMembers = (target: string): Record<string, string[]> =>
   joinMembers(MEMBERS_0_13_0[target] ?? {}, MEMBERS_SINCE_0_13_0[target]);
 
+/**
+ * What `target` got after 0.13.0, for a bundle that can run in such an app (`__BAKE_NEW_MEMBERS__`). `brings`: whether
+ * the app has the member of its own. Its copy of `Linking` can have one that ours got later.
+ */
+export function newMembers(
+  target: string,
+  brings: (module: string, member: string) => boolean,
+  since: Readonly<Record<string, ModuleMembers>> = MEMBERS_SINCE_0_13_0,
+): ModuleMembers {
+  const later = Object.entries(since[target] ?? {}).map(([module, members]) => {
+    return [module, members.filter((member) => !brings(module, member))] as const;
+  });
+  return Object.fromEntries(later.filter(([, members]) => members.length));
+}
+
 /** A place whose call does not name the member. `requires.moduleMembers` then holds all members of the module. */
 export interface UnclearMember {
   module: string;

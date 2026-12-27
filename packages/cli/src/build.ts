@@ -34,13 +34,12 @@ import {
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { loadBuildTools, selectRenderer } from './build-tools.js';
-import { appModules, readLock } from '@bake-native/codegen';
 import { coreSource as here, NATIVE_RENDERER } from './toolchain.js';
 import { packageConfig, resolveAppPackageConfig, RUNTIME_VERSION } from './package.js';
 import { COMPAT, assertCompatible, hermescBytecode, hermescPackage } from './compat.js';
 import { sha256 } from './native-chunks.ts';
 import { packageXCFramework, writeAppPackages, applePackageRuntime } from './build-package.ts';
-import { unavailableModules } from './build-checks.ts';
+import { absentModules } from './module-owners.ts';
 import { octaneRenderer, type BuildTools } from './build-bundle.ts';
 import { reporter, terminalColor } from './terminal.ts';
 import { printReport } from './build-report.ts';
@@ -329,11 +328,7 @@ export async function packageCommand(opts: Record<string, any>): Promise<void> {
       target,
       resolveAppPackageConfig(
         opts.root,
-        unavailableModules(
-          appModules(opts.root).filter((m) => m.kind !== 'view'),
-          target,
-          readLock(opts.root).modules,
-        ),
+        absentModules(opts.root, target),
         { appId: opts.appIds?.(target) ?? opts.defaultAppId, name: opts.name },
       ),
     ]),

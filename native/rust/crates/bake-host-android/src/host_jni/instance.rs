@@ -259,9 +259,17 @@ impl AndroidDirectInstance {
     /// Nothing enters JavaScript any more.
     pub(super) fn close(&self) {
         #[cfg(feature = "hermes")]
-        for runtime in [&self.starting, &self.runtime].into_iter().flatten() {
-            runtime.close();
+        {
+            if let Some(runtime) = self.live() {
+                runtime.close();
+            }
         }
+    }
+
+    /// The page that runs, also while its bundle still starts. There is one at most.
+    #[cfg(feature = "hermes")]
+    pub(super) fn live(&self) -> Option<&BakeRuntime> {
+        self.starting.as_ref().or(self.runtime.as_ref())
     }
 
     pub(super) unsafe fn commit(&mut self, w: f32, h: f32) -> CommitStats {

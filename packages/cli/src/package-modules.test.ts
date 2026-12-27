@@ -170,12 +170,10 @@ test('a test file in the `modules` folder is not packaged, so it does not count'
 test('both hosts have Haptics built in', () => {
   const native = join(import.meta.dirname, '../../../native');
   for (const file of [
-    'uikit/Sources/BakeUIKitHost.swift',
-    'android/bakenative/src/main/kotlin/com/bakenative/BakeRootBundleLogic.kt',
+    'uikit/Sources/BakeBuiltinModules.swift',
+    'android/bakenative/src/main/kotlin/com/bakenative/BuiltinModules.kt',
   ]) {
-    const list = readFileSync(join(native, file), 'utf8').match(
-      /(?:builtinModuleNames|BUILTIN_MODULES)[^=]*=([^\])]*)/,
-    )![1];
+    const list = readFileSync(join(native, file), 'utf8');
     for (const name of ['Clipboard', 'Linking', 'Share', 'Haptics']) assert.ok(list.includes(`"${name}"`), file);
   }
 });
