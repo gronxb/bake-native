@@ -47,7 +47,7 @@ pub use shaping::RunDirection;
 /// `images`: the host draws an image in a line of text (`NativeHostConfig::INLINE_IMAGES`).
 pub(super) unsafe fn is_paragraph(n: &Node, images: bool) -> bool {
     // A leaf keeps its plain state until the next layout, also when it has children by then.
-    let is_span = |c: *mut Node| (*c).paragraph.as_ref().is_some_and(|p| !p.plain);
+    let is_span = |c: *mut Node| (*c).paragraph.as_ref().is_some();
     n.kind == Tag::Text
         && !n.children.is_empty()
         && n.children
