@@ -88,11 +88,11 @@ pub(in crate::doc) unsafe fn opacity_of_spans(node: &Node) -> f32 {
     paragraph_of_image(node).map_or(1., |p| boxes::effective_span_opacity(node.parent, p))
 }
 
-/// Whether the host has `node`, an image, with an opacity of the spans that is no longer theirs: a span has a new one, or
-/// another text draws the image now, or none.
+/// Whether the host has `node`, an image, with another opacity than it must have: a span has a new one, or another text
+/// draws the image now, or none.
 pub(in crate::doc) unsafe fn has_new_opacity(node: &Node) -> bool {
     node.kind == Tag::Image
-        && node.applied.visual.as_ref().is_some_and(|v| v.opacity != node.computed.opacity * opacity_of_spans(node))
+        && node.applied.visual.as_ref().is_some_and(|v| v.opacity != super::super::paint::host_opacity(node))
 }
 
 /// The padding and the border of an image in a line. The layout tree has no box for it.

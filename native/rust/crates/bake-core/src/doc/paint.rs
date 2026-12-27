@@ -30,7 +30,31 @@ pub(super) fn painted_background(node: &Node) -> u32 {
     }
 }
 
-pub(super) fn build_applied_visual(node: &Node) -> AppliedVisual {
+/// Whether the host draws nothing of the view of `node`, and nothing in it.
+fn hides_view(node: &Node) -> bool {
+    // Empty `clip-path` (e.g. Tailwind `.sr-only` `clip-path: inset(50%)`): neither the box nor its descendants paint,
+    // while layout and accessibility stay intact. With `visibility: hidden` a view the platform draws (an image, a field,
+    // a control) has no descendants that could be visible.
+    node.computed.clip_path_empty
+        || node.computed.inherited.visibility == 1
+            && matches!(
+                node.effective_view_kind(),
+                VIEW_KIND_IMAGE
+                    | VIEW_KIND_SVG
+                    | VIEW_KIND_INPUT
+                    | VIEW_KIND_TEXTAREA
+                    | VIEW_KIND_CONTROL
+                    | VIEW_KIND_CUSTOM
+                    | VIEW_KIND_VIDEO
+            )
+}
+
+/// The opacity that the host must have for `node`. For an image in a line it has the one of the spans in it.
+pub(super) unsafe fn host_opacity(node: &Node) -> f32 {
+    if hides_view(node) { 0. } else { node.computed.opacity * super::inline_text::opacity_of_spans(node) }
+}
+
+pub(super) unsafe fn build_applied_visual(node: &Node) -> AppliedVisual {
     let paints = paints_background(node);
     let visual = AppliedVisual {
         bg_argb: if paints { node.computed.background_color } else { 0 },
@@ -46,7 +70,7 @@ pub(super) fn build_applied_visual(node: &Node) -> AppliedVisual {
             | if matches!(node.computed.inherited.pointer_events, 1 | 2) { 0x08 } else { 0 },
         border_width: node.computed.uniform_border_width(),
         border_argb: node.computed.active_border_color(),
-        opacity: node.computed.opacity,
+        opacity: host_opacity(node),
         shadow: node.computed.shadow,
         overflow_clip: node.computed.overflow_x != 0 || node.computed.overflow_y != 0,
         z_index: node.computed.z_index,
@@ -65,39 +89,11 @@ pub(super) fn build_applied_visual(node: &Node) -> AppliedVisual {
             node.computed.border_width_left,
         ],
     };
-    // Empty `clip-path` (e.g. Tailwind `.sr-only` `clip-path: inset(50%)`): neither the box nor
-    // its descendants paint, while layout and accessibility stay intact.
-    if node.computed.clip_path_empty {
-        return AppliedVisual {
-            opacity: 0.0,
-            bg_argb: 0,
-            border_width: 0.0,
-            border_argb: 0,
-            shadow: crate::style::ShadowSpec::default(),
-            gradient: GradientSpec::default(),
-            border_style: 0,
-            border_widths: [0.0; 4],
-            ..visual
-        };
-    }
     // `visibility: hidden`: the box paints nothing of its own (Chromium), keeping its place,
     // opacity and clip; a descendant with `visibility: visible` still paints. Its text is
     // transparent (build_applied_text_meta).
-    if node.computed.inherited.visibility == 1 {
-        // A view the platform draws (an image, a field, a control) has no descendants that
-        // could be visible: the whole view is not drawn.
-        let platform_drawn = matches!(
-            node.effective_view_kind(),
-            VIEW_KIND_IMAGE
-                | VIEW_KIND_SVG
-                | VIEW_KIND_INPUT
-                | VIEW_KIND_TEXTAREA
-                | VIEW_KIND_CONTROL
-                | VIEW_KIND_CUSTOM
-                | VIEW_KIND_VIDEO
-        );
+    if node.computed.clip_path_empty || node.computed.inherited.visibility == 1 {
         return AppliedVisual {
-            opacity: if platform_drawn { 0.0 } else { visual.opacity },
             bg_argb: 0,
             border_width: 0.0,
             border_argb: 0,
