@@ -104,6 +104,8 @@ export function serveCommands(host: FakeHost, conversations: Conversations): Com
         });
       case 'thread.user-input.dismiss':
         return settle(command.threadId, command.requestId, { status: 'cancelled' });
+      case 'queued-run.cancel':
+        return conversations.timeline(command.threadId).dequeue(command.runId) ? null : 'This message is not queued.';
       case 'thread.model-selection.set':
         conversations.setThread(command.threadId, { modelSelection: command.modelSelection });
         return null;

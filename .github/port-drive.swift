@@ -146,6 +146,19 @@ func answer(_ ask: [String: Any]) -> [String: Any] {
   case "click":
     click(number("x"), number("y"), ask["right"] as? Bool ?? false, max(40, number("hold")))
     return ["ok": true]
+  case "drag":
+    let (from, to, y) = (number("x"), number("tx"), number("y"))
+    func at(_ part: Double) -> CGPoint { CGPoint(x: from + (to - from) * part, y: y) }
+    post(CGEvent(mouseEventSource: nil, mouseType: .mouseMoved, mouseCursorPosition: at(0), mouseButton: .left))
+    post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDown, mouseCursorPosition: at(0), mouseButton: .left))
+    usleep(60_000)
+    for step in 1...20 {
+      post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseDragged, mouseCursorPosition: at(Double(step) / 20), mouseButton: .left))
+      usleep(16_000)
+    }
+    usleep(150_000)
+    post(CGEvent(mouseEventSource: nil, mouseType: .leftMouseUp, mouseCursorPosition: at(1), mouseButton: .left))
+    return ["ok": true]
   case "type":
     for character in ask["text"] as? String ?? "" { key(0, [], String(character)) }
     return ["ok": true]

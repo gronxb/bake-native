@@ -123,6 +123,12 @@ public static class PortDrive
                 Send(Button(1, 0));
                 Send(Button(yes("right") ? 8u : 2u, 0)); Thread.Sleep(ask.ContainsKey("hold") ? number("hold") : 40); Send(Button(yes("right") ? 16u : 4u, 0));
                 return Say("ok", true);
+            case "drag":
+                // The left button down at x, y, then sideways to tx in small steps, as a hand moves.
+                SetCursorPos(number("x"), number("y")); Send(Button(1, 0)); Send(Button(2, 0)); Thread.Sleep(60);
+                for (int step = 1; step <= 20; step++) { SetCursorPos(number("x") + (number("tx") - number("x")) * step / 20, number("y")); Send(Button(1, 0)); Thread.Sleep(16); }
+                Thread.Sleep(150); Send(Button(4, 0));
+                return Say("ok", true);
             case "type":
                 foreach (var c in (string)ask["text"]) Send(Stroke(0, c, 4), Stroke(0, c, 6));
                 return Say("ok", true);

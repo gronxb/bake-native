@@ -2,7 +2,7 @@
 # Never merged. The engine of this commit + the example app at APP_COMMIT -> $RUNNER_TEMP/port/out. Prints its SHA-256.
 [ "$RUNNER_ENVIRONMENT" = github-hosted ] || { echo "only on a hosted runner"; exit 9; }
 set -euo pipefail
-APP_REPO=https://github.com/gronxb/t3code-bake APP_COMMIT=0c70788e598dfff64dfea56c6489721d34d3280c
+APP_REPO=https://github.com/gronxb/t3code-bake APP_COMMIT=4e78c97eae21e2a4f7c703e96303bcb90fd195c7
 case "$(uname)" in Darwin) TARGET=mac EXE= ;; MINGW*) TARGET=windows EXE=.exe ;; *) exit 9 ;; esac
 E=$PWD; T=$RUNNER_TEMP; [ $TARGET = windows ] && { T=$(cygpath -m "$T"); E=$(cygpath -m "$E"); }
 # In a bash step Git's /usr/bin stands before the Visual Studio of msvc-dev-cmd, and Rust, which finds that environment,

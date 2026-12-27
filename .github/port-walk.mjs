@@ -425,6 +425,7 @@ async function walk() {
     const after = await names();
     await chats();
     await see('Cache the*', inList, 15_000);
+    await see('B3Code, Threads');
     await look('list');
     return `after: ${after}`;
   });
@@ -682,6 +683,51 @@ async function walk() {
     await thread('Upgrade the');
     check((await field('Ask anything')).value === 'A draft to keep', 'the draft is lost');
     await type('Ask anything', '');
+  });
+  await part(37, 'a queued message, swiped', async () => {
+    await thread('Upgrade the');
+    const [first, second] = ['Then update the notes', 'And check the build'];
+    for (const text of [first, second]) await call(`queue?id=failed&text=${encodeURIComponent(text)}`);
+    await click('Open queue, 2 messages');
+    // The row's own text: the button around it has the same name.
+    const words = async (text) => see(text, (node) => node.role === (mac ? 'AXStaticText' : 'Text'));
+    const remove = 'Remove queued message';
+    const label = (node) => node.role === (mac ? 'AXStaticText' : 'Text');
+    await words(second);
+    await sleep(800);
+    const rest = await words(first);
+    // A row at rest covers its action, which stands behind its right end: a reader sees "Remove" only when the text moved.
+    const swipe = async () => {
+      const { x, y, h } = await words(first);
+      await ask({ do: 'drag', x: x + 300, y: y + h / 2, tx: x + 60 });
+      await sleep(1200);
+      return words(first);
+    };
+    const open = await swipe();
+    check(Math.abs(rest.x - open.x - 76) <= 2, `the row moved by ${Math.round(rest.x - open.x)}, its action is 76 wide`);
+    check(await has(remove, (node) => node.button), 'its button is not there');
+    await words(second);
+    await look('a queued message, open');
+    // A press on the open row closes it, and neither removes it nor takes it into the composer.
+    await ask({ do: 'click', x: open.x + 80, y: open.y + open.h / 2 });
+    await sleep(1200);
+    const closed = await words(first);
+    check(Math.abs(closed.x - rest.x) <= 1, `the pressed row stands ${Math.round(rest.x - closed.x)} beside its place`);
+    await words(second);
+    await swipe();
+    // Of the two buttons the one in the line of the open row.
+    const line = await words(first);
+    await click(remove, (node) => node.button && node.y <= line.y && node.y + node.h >= line.y + line.h);
+    await gone(first, label);
+    await words(second);
+    // With the last one gone the page closes by itself.
+    const last = await words(second);
+    await ask({ do: 'drag', x: last.x + 300, y: last.y + last.h / 2, tx: last.x + 60 });
+    await sleep(1200);
+    await click(remove, (node) => node.button);
+    await gone(second, label);
+    await field('Ask anything');
+    check(!(await has('Open queue*')), 'the button of the queue is still there');
   });
   await part(21, 'Allow once', async () => {
     await thread('Upgrade the');

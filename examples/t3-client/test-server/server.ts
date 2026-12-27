@@ -71,6 +71,7 @@ export async function startTestServer(port = 0, address = '127.0.0.1', label = '
     rename: (query) => conversations.setThread(query.get('id')!, { title: query.get('title')! }),
     write: (query) => commands.write(query.get('id')!, Number(query.get('ms') ?? 40)),
     ask: (query) => void commands.ask(query.get('id')!, (query.get('kind') ?? 'command') as AskKind),
+    queue: (query) => void conversations.timeline(query.get('id')!).enqueue(query.get('text')!),
     keep: (query) => void (conversations.timeline(query.get('id')!).keepBack = true),
     long: () => git.addLongChange(),
     remove: (query) => conversations.removeThread(query.get('id')!),
