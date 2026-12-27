@@ -157,6 +157,36 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
   );
 });
 
+test('Octane Slider passes aria-hidden on to its host element on every target, also through a spread', async () => {
+  for (const [target, more, tag] of [
+    ['web', {}, 'div'],
+    ['web', { appearance: 'native' }, 'input'],
+    ['windows', {}, 'bake-container'],
+    ['mac', {}, 'bake-container'],
+    ['android', {}, 'bake-slider'],
+  ] as const) {
+    const { Slider } = await loadUi(target, 'slider.tsrx');
+    for (const [value, written] of [
+      [true, 'true'],
+      ['true', 'true'],
+      [false, 'false'],
+      ['false', 'false'],
+      [undefined, undefined],
+    ] as const) {
+      const { root, commands } = createTestRoot();
+      try {
+        root.render(Slider, { value: 0.5, accessibilityLabel: 'Volume', ...more, 'aria-hidden': value });
+        const host = commands.find((c) => c.op === 'create');
+        assert.equal(host.type, tag);
+        assert.equal(host.props['aria-hidden'], written, `${target} ${tag} ${value}`);
+        assert.equal(host.props['aria-label'], 'Volume');
+      } finally {
+        root.unmount();
+      }
+    }
+  }
+});
+
 test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via getBoundingClientRect at press', async () => {
   for (const target of ['windows', 'mac', 'web'] as const) {
     const { Slider: TargetSlider } = await loadUi(target, 'slider.tsrx');

@@ -3,6 +3,7 @@
 // no AppKit NSSlider). iOS and Android (no raw pointer input to the core yet): the platform's
 // Slider primitive. Web can opt into the browser control with appearance="native".
 import { CssSlider } from './slider-css.tsrx';
+import { ariaBoolean } from './slider-values.js';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 const DESKTOP = import.meta.env.BAKE_TARGET === 'windows' || import.meta.env.BAKE_TARGET === 'mac';
@@ -13,6 +14,7 @@ function RangeSlider(props) @{
     class={cls('bake-ui-range', props.class, props.className)}
     style={props.style}
     aria-label={props.accessibilityLabel}
+    aria-hidden={ariaBoolean(props['aria-hidden'])}
     min={String(props.min ?? 0)}
     max={String(props.max ?? 1)}
     step={props.step == null ? 'any' : String(props.step)}
@@ -30,6 +32,7 @@ function TrackSlider(props) @{
       class={cls(props.class, props.className) || undefined}
       style={props.style}
       aria-label={props.accessibilityLabel}
+      aria-hidden={ariaBoolean(props['aria-hidden'])}
       min={props.min ?? 0}
       max={props.max ?? 1}
       step={props.step ?? 'any'}

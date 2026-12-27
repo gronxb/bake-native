@@ -86,6 +86,8 @@ export declare function Checkbox(props: ToggleProps): ReactNode;
 
 export interface SliderProps {
   accessibilityLabel?: string;
+  /** Hides the slider from screen readers. The Tab key still reaches it. */
+  'aria-hidden'?: boolean | 'true' | 'false';
   value?: number;
   onValueChange?: (value: number) => void;
   min?: number;

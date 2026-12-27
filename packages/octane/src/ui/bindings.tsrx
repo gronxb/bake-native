@@ -141,6 +141,7 @@ export function SliderTrack(p) @{
       style={p.style}
       role={p.role}
       aria-label={p['aria-label']}
+      aria-hidden={p['aria-hidden']}
       aria-valuemin={p['aria-valuemin']}
       aria-valuemax={p['aria-valuemax']}
       aria-valuenow={p['aria-valuenow']}
@@ -158,6 +159,7 @@ export function SliderTrack(p) @{
       style={p.style}
       role={p.role}
       aria-label={p['aria-label']}
+      aria-hidden={p['aria-hidden']}
       aria-valuemin={p['aria-valuemin']}
       aria-valuemax={p['aria-valuemax']}
       aria-valuenow={p['aria-valuenow']}

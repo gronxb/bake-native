@@ -146,6 +146,7 @@ function RangeSlider(p) {
     className: cls('bake-ui-range', p.className, p.class),
     style: p.style,
     'aria-label': p.accessibilityLabel,
+    'aria-hidden': p['aria-hidden'],
     min: String(p.min ?? 0),
     max: String(p.max ?? 1),
     step: p.step == null ? 'any' : String(p.step),
@@ -183,6 +184,7 @@ function CssSlider(p) {
       style: p.style,
       role: 'slider',
       'aria-label': p.accessibilityLabel,
+      'aria-hidden': p['aria-hidden'],
       // The value a range input has of its own: read by assistive technology, moved by its keys.
       'aria-valuemin': min,
       'aria-valuemax': max,
