@@ -10,10 +10,12 @@
 //!   at the bottom (`scroll_offset == max_scroll`), older rows stack upward, and scroll anchor
 //!   preservation uses the exact same invariant (`oldRowTop < scroll_offset => scroll_offset += delta`).
 
+mod commit;
 mod config;
 mod edges;
 mod height_index;
 mod slot_need;
+use commit::OpenCommit;
 pub use config::GpuiListConfig;
 pub use edges::ListEdges;
 pub use height_index::HeightIndex;
@@ -32,19 +34,6 @@ const EDGE: f32 = list_goal::view_edge(0.0);
 pub enum SlotEvent {
     Bind { slot_index: usize, row_pos: usize },
     Unbind { slot_index: usize },
-}
-
-/// A commit that comes in, from [`GpuiVirtualListState::begin_commit`] on. Its box, edges, heights, rows and flags come one
-/// after the other, and only all of them say where the content ends. Until `sync_config_with_viewport` has the last ones,
-/// nothing limits the offset, no scroll goes on and no slot gets a row.
-#[derive(Debug, Clone, Copy)]
-struct OpenCommit {
-    /// Where the content ended before it.
-    end: f32,
-    /// The box or the edges are new.
-    new_view: bool,
-    /// The rows of the commit put the list at its end.
-    to_end: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -255,52 +244,20 @@ impl GpuiVirtualListState {
 
         if self.item_count == 0 {
             self.scroll_offset = 0.0;
+            if let Some((Request::Offset, offset)) = commit.and_then(|commit| commit.wish) {
+                self.place(Request::Offset, offset, viewport_len);
+            }
             return events;
         }
 
-        let new_content_len = self.content_len(viewport_len);
-        let new_max = self.max_scroll(viewport_len);
-        let new_view = commit.is_some_and(|commit| commit.new_view || commit.end != new_max);
-        let to_end = commit.is_some_and(|commit| commit.to_end);
-
-        // Initial bottom-pin for stickyToBottom or inverted lists once viewport is known.
-        if (self.sticky_to_bottom || self.inverted) && !self.initialized_sticky && viewport_len > 0.0 {
-            self.scroll_offset = new_max;
-            if self.sticky_to_bottom {
-                self.is_pinned_to_bottom = true;
-            }
-            self.initialized_sticky = true;
-        } else if to_end || (self.sticky_to_bottom && self.is_pinned_to_bottom && new_view) {
-            // Another end or another view while pinned: go there at once.
-            self.scroll_offset = new_max;
-        } else if viewport_len > 0.0
-            && let Some((request, target)) = self.target_of_goal(viewport_len)
-        {
-            events.extend(self.go(request, target, viewport_len));
-        } else if self.inverted && self.item_count != old_count && !self.is_pinned_to_bottom && viewport_len > 0.0 {
-            // Older rows came or went above the screen: an inverted list counts from its end.
-            let added = new_content_len - old_content_len;
-            self.scroll_offset = (self.scroll_offset + added).clamp(0.0, new_max);
-        } else {
-            self.scroll_offset = self.scroll_offset.clamp(0.0, new_max);
-        }
+        let rows_added =
+            if self.item_count == old_count { 0.0 } else { self.content_len(viewport_len) - old_content_len };
+        self.settle(commit.unwrap_or_default(), rows_added, viewport_len);
 
         if viewport_len > 0.0 {
             events.extend(self.rebind_window(viewport_len));
         }
         events
-    }
-
-    /// Call with the edges and the view of a commit, before its heights and its rows. `sync_config_with_viewport` has to
-    /// follow. The offset stays when the padding changes, so the rows move (CSSOM View).
-    pub fn begin_commit(&mut self, edges: ListEdges, viewport_len: f32) {
-        if self.commit.is_some() {
-            return;
-        }
-        let end = self.max_scroll(self.last_viewport_len);
-        let new_view = self.edges != edges || self.last_viewport_len != viewport_len;
-        self.commit = Some(OpenCommit { end, new_view, to_end: false });
-        self.edges = edges;
     }
 
     /// Rows came or went. The heights go with their rows, and the row that the core chose keeps its
@@ -376,8 +333,14 @@ impl GpuiVirtualListState {
         }
     }
 
-    /// Scrolls to `target`, as near as the ends of the content let it, and binds the slots again.
+    /// Scrolls to `target` and binds the slots again.
     fn go(&mut self, request: Request, target: f32, viewport_len: f32) -> Vec<SlotEvent> {
+        self.place(request, target, viewport_len);
+        self.rebind_window(viewport_len)
+    }
+
+    /// Puts the list at `target`, as near as the ends of the content let it.
+    fn place(&mut self, request: Request, target: f32, viewport_len: f32) {
         let end = self.max_scroll(viewport_len);
         let started = list_goal::start(request, self.sticky_to_bottom, target, end);
         self.goal = started.goal;
@@ -386,7 +349,6 @@ impl GpuiVirtualListState {
         self.is_pinned_to_bottom = started.pins;
         self.initialized_sticky |= self.sticky_to_bottom || self.inverted;
         self.end_goal_when_there(viewport_len);
-        self.rebind_window(viewport_len)
     }
 
     fn end_goal_when_there(&mut self, viewport_len: f32) {

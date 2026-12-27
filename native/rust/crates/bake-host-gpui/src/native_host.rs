@@ -14,6 +14,7 @@ use std::sync::Arc;
 use self::scrolled::Scrolled;
 use crate::text_field::{FieldLine, kept_lines};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
+use bake_core::list_goal::Request;
 
 use bake_host::{
     ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
@@ -286,16 +287,14 @@ impl GpuiNativeHost {
             let config = GpuiListConfig::from(cfg);
             let len = config.viewport_len(view.frame.w, view.frame.h);
             let pool = view.children.len();
-            let fresh = view.list.is_none();
             let list = view
                 .list
                 .get_or_insert_with(|| Box::new(GpuiVirtualListState::new_with_config(config, pool)));
-            list.sync_config_with_viewport(config, pool, len);
-            if fresh {
-                if let Some((offset, _)) = view.list_scroll_to {
-                    list.scroll_to(offset, len);
-                }
+            list.begin_commit(config.edges, len);
+            if let Some((offset, _)) = view.list_scroll_to.take() {
+                list.wish(Request::Offset, offset);
             }
+            list.sync_config_with_viewport(config, pool, len);
             view.scroll_offset = list.scroll_xy();
         }
     }
@@ -551,11 +550,17 @@ impl NativeHostConfig for GpuiNativeHost {
 
     fn list_scroll_to(&mut self, view: Self::View, offset: f32, animated: bool) {
         let desktop = self.desktop.is_some();
+        // The rest of a commit is applied at its end, and only then the end of the content is known.
+        let waits = self.dirty_lists.contains(&view);
         let state = self.view_mut(view);
         state.list_scroll_to = Some((offset, animated));
         let Some(list) = &mut state.list else { return };
         let len = list.viewport_len(state.frame.w, state.frame.h);
         if !desktop {
+            if waits {
+                return;
+            }
+            state.list_scroll_to = None;
             list.scroll_to(offset, len);
             state.scroll_offset = list.scroll_xy();
             return;

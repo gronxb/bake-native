@@ -230,31 +230,20 @@ impl BakeDesktopHost {
                 } else {
                     (node_scroll - vl.last_synced_scroll).abs() > 1e-3
                 };
-                let moves = requested.is_none() && scroll_changed;
-                // A new list was made with the whole commit, so its end is known already.
-                if moves && is_new {
-                    events.extend(vl.scroll_to(node_scroll, vp_len));
-                }
-
-                events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
-                if moves && !is_new {
-                    events.extend(vl.scroll_to(node_scroll, vp_len));
-                }
-
                 if let Some((offset, _)) = requested {
-                    events.extend(vl.scroll_to(offset, vp_len));
+                    vl.wish(Request::Offset, offset);
+                } else if scroll_changed {
+                    vl.wish(Request::Offset, node_scroll);
                 }
 
-                // C4: Apply the dynamic `scrollToIndex` and `scrollToEnd` using exact measured heights.
+                // C4: The dynamic `scrollToIndex` and `scrollToEnd`.
                 if let Some((seq, request, _animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
                     if seq != vl.last_scroll_index_seq {
                         vl.last_scroll_index_seq = seq;
-                        events.extend(match request {
-                            Request::Row(row) => vl.scroll_to_index(row as usize, vp_len),
-                            _ => vl.scroll_to_end(vp_len),
-                        });
+                        vl.wish(request, 0.);
                     }
                 }
+                events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
 
                 if self.runtime.is_some() {
                     for news in vl.news_of_empty_rows() {

@@ -140,11 +140,6 @@ impl DocCore {
             None => {}
         }
     }
-
-    /// Whether the host of `node` gets its offset from `tell_scroll_moves`.
-    pub(super) fn will_move_host(&self, node: *mut Node) -> bool {
-        self.scroll_moves.iter().any(|known| known.node == node && known.moves_host)
-    }
 }
 
 #[cfg(test)]

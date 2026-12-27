@@ -158,8 +158,6 @@ pub struct Node {
     pub list_slot_binding: ListSlotBinding,
     /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
     pub list_content_extent: Option<(f32, f32)>,
-    /// How many rows the `<List>` had at that report, and how many times higher they were than the app said.
-    pub(crate) list_rows_scale: (u32, f32),
 
     // Events & layout
     pub handlers: u32,
@@ -276,7 +274,6 @@ impl Node {
             scroll_limit: (f32::INFINITY, f32::INFINITY),
             list_slot_binding: ListSlotBinding::Default,
             list_content_extent: None,
-            list_rows_scale: (0, 1.0),
             handlers: 0,
             layout_id,
             applied: Applied::default(),
@@ -607,34 +604,13 @@ pub fn list_edges(list: &Node) -> ([f32; 4], [f32; 4]) {
     list.applied.list_config.map_or(([0.0; 4], [0.0; 4]), |cfg| (cfg.padding, cfg.border))
 }
 
-/// How long the content of a list is along its axis, before its host has said it: the rows of its last report as high as
-/// they were there, new rows with the height that the app gave, and the padding and the border around them.
+/// How long the content of a list is along its axis, before its host has said it: every row with the height that the app
+/// gave, and the padding and the border around them.
 pub fn list_estimate(list: &Node) -> f32 {
-    let (reported, scale) = list.list_rows_scale;
-    let count = list.computed.list_item_count;
-    let known = reported.min(count);
-    let rows = known as f32 * scale + (count - known) as f32;
-    rows * list.computed.list_item_height.max(0.0) + list_edges_along(list)
-}
-
-/// The padding and the border at both ends of the axis that the list scrolls in.
-fn list_edges_along(list: &Node) -> f32 {
     let (padding, border) = list_edges(list);
     let (start, end) = if list.computed.list_horizontal { (3, 1) } else { (0, 2) };
-    padding[start] + padding[end] + border[start] + border[end]
-}
-
-/// The host of `list` reported its content. The heights that it knows count in [`list_estimate`] from now on. Content that
-/// is not longer than the box can be the box itself, so that says nothing about the rows.
-pub(crate) fn note_list_content(list: &mut Node, (width, height): (f32, f32)) {
-    list.list_content_extent = Some((width, height));
-    let frame = list.applied.frame.unwrap_or_default();
-    let (content, port) = if list.computed.list_horizontal { (width, frame.w) } else { (height, frame.h) };
-    let count = list.computed.list_item_count;
-    let said = count as f32 * list.computed.list_item_height;
-    let is_known = said > 0.0 && content > port + 0.5;
-    list.list_rows_scale =
-        if is_known { (count, (content - list_edges_along(list)).max(0.0) / said) } else { (0, 1.0) };
+    let rows = list.computed.list_item_count as f32 * list.computed.list_item_height.max(0.0);
+    rows + padding[start] + padding[end] + border[start] + border[end]
 }
 
 /// Where a virtualized `<List>`'s slot sits, from the outer corner of the list at offset 0: either the exact

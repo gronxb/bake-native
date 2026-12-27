@@ -6,11 +6,8 @@ const POOL: usize = 14;
 /// The width that percent of a padding count from (CSS Box 4 §4).
 const PARENT: f32 = 400.0;
 /// The two with a sticky row test the sticky row, not the list. The host lays a row of rows out from left to right alone.
-const LEFT_OUT: [&str; 3] = [
-    "a sticky row",
-    "a sticky row in the middle",
-    "a row of rows, right to left, padding at the inline start",
-];
+const LEFT_OUT: [&str; 3] =
+    ["a sticky row", "a sticky row in the middle", "a row of rows, right to left, padding at the inline start"];
 /// `stickyToBottom` that is not at its end is `flex-direction: column-reverse` in Chromium, which counts from the end.
 /// Ours keeps the offset as every other list does.
 const OURS: (&str, &str) = (
@@ -352,10 +349,10 @@ fn every_commit_of_the_table_ends_where_it_says() {
         cfg.item_count = part("count", 10.0) as usize;
         cfg.item_height = part("row", 50.0);
         cfg.sticky_to_bottom = at_end || set["follows"] == true;
-        let _ = list.sync_config_with_viewport(cfg, 40, port);
         if !set["to"].is_null() {
-            let _ = list.scroll_to(part("to", 0.0), port);
+            list.wish(Request::Offset, part("to", 0.0));
         }
+        let _ = list.sync_config_with_viewport(cfg, 40, port);
         let got = [from, between, list.max_scroll(port), list.scroll_offset];
         let from = if at_end { 410.0 } else { 400.0 };
         // A row above the lower edge moves a list that holds that edge.
@@ -366,6 +363,93 @@ fn every_commit_of_the_table_ends_where_it_says() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// The rows of these lists have been measured, and the app says another height or takes one of them away.
+#[test]
+fn measured_rows_count_with_their_own_heights() {
+    let table: Value =
+        serde_json::from_str(include_str!("../../../../../../docs/design/list-place/commits.json")).unwrap();
+    for case in table["heights"].as_array().unwrap() {
+        let set = &case["set"];
+        let mut cfg = GpuiListConfig {
+            item_count: 10,
+            item_height: number(&case["estimate"]),
+            dynamic_height: true,
+            ..Default::default()
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, POOL);
+        let _ = list.sync_config_with_viewport(cfg, POOL, 150.0);
+        for (row, height) in case["heights"].as_array().unwrap().iter().enumerate() {
+            list.update_measured_size(row, number(height), 150.0);
+        }
+        list.scroll_to(number(&case["at"]), 150.0);
+        assert_eq!(list.scroll_offset, number(&case["at"]), "SETUP: {}", case["name"]);
+        cfg.item_count = set["count"].as_u64().unwrap_or(10) as usize;
+        cfg.item_height = set["row"].as_f64().map_or(cfg.item_height, |height| height as f32);
+        cfg.edges.padding[2] = set["below"].as_f64().unwrap_or(0.0) as f32;
+        list.begin_commit(cfg.edges, 150.0);
+        if !set["to"].is_null() {
+            list.wish(Request::Offset, number(&set["to"]));
+        }
+        let _ = list.sync_config_with_viewport(cfg, POOL, 150.0);
+        let want = (number(&case["end"]), number(&case["offset"]));
+        assert_eq!((list.max_scroll(150.0), list.scroll_offset), want, "{}", case["name"]);
+    }
+}
+
+/// The app scrolls in a commit. The list goes there from where it was, without a stop at the place that the other parts
+/// alone leave it: a row that shows only there gets no slot. The last wish wins, also a row or the end.
+#[test]
+fn a_scroll_in_a_commit_binds_only_the_rows_where_it_ends() {
+    let edges = |below| ListEdges { padding: [0.0, 0.0, below, 0.0], border: [0.0; 4] };
+    let cfg = GpuiListConfig { item_count: 40, item_height: 50.0, edges: edges(60.0), ..Default::default() };
+    for (wishes, offset) in [
+        (vec![(Request::Offset, 100.0)], 100.0),
+        (vec![(Request::End, 0.0), (Request::Row(3), 0.0)], 150.0),
+        (vec![(Request::Row(3), 0.0), (Request::Offset, 9999.0)], 1350.0),
+        (vec![(Request::Offset, 100.0), (Request::End, 0.0)], 1350.0),
+    ] {
+        let mut list = GpuiVirtualListState::new_with_config(cfg, POOL);
+        list.overscan = 0;
+        let _ = list.sync_config_with_viewport(cfg, POOL, 150.0);
+        list.scroll_to(1000.0, 150.0);
+        let next = GpuiListConfig { item_count: 30, edges: edges(0.0), ..cfg };
+        list.begin_commit(next.edges, 150.0);
+        for &(request, to) in &wishes {
+            list.wish(request, to);
+        }
+        let events = list.sync_config_with_viewport(next, POOL, 150.0);
+        let first = (offset / 50.0) as usize;
+        let elsewhere = |event: &&SlotEvent| matches!(event, SlotEvent::Bind { row_pos, .. } if !(first..first + 4).contains(row_pos));
+        assert_eq!(list.scroll_offset, offset, "{wishes:?}");
+        assert_eq!(events.iter().filter(elsewhere).count(), 0, "{wishes:?}: {events:?}");
+    }
+}
+
+/// Within 24 px of its end a list follows it, and only a new end or a new box takes it there. A commit without them, as one
+/// that moves the list on its page, leaves the reader where they are.
+#[test]
+fn a_commit_without_a_new_end_leaves_a_list_near_its_end_alone() {
+    let mut cfg = GpuiListConfig {
+        item_count: 10,
+        item_height: 50.0,
+        dynamic_height: true,
+        sticky_to_bottom: true,
+        ..Default::default()
+    };
+    let mut list = GpuiVirtualListState::new_with_config(cfg, POOL);
+    let _ = list.sync_config_with_viewport(cfg, POOL, 150.0);
+    (0..10).for_each(|row| _ = list.update_measured_size(row, 50.0, 150.0));
+    list.scroll_by(-10.0, 150.0);
+    assert_eq!((list.scroll_offset, list.is_pinned_to_bottom), (340.0, true), "SETUP");
+    list.begin_commit(cfg.edges, 150.0);
+    list.update_measured_size(8, 50.0, 150.0);
+    let _ = list.sync_config_with_viewport(cfg, POOL, 150.0);
+    assert_eq!(list.scroll_offset, 340.0);
+    cfg.edges.padding[2] = 20.0;
+    let _ = list.sync_config_with_viewport(cfg, POOL, 150.0);
+    assert_eq!(list.scroll_offset, 370.0);
 }
 
 /// Also a commit that brings nothing, or no rows, is over: a higher box limits the offset at once after it.

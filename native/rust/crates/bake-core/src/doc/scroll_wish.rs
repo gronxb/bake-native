@@ -127,18 +127,20 @@ impl DocCore {
         (x.max(0.).min(max.0.abs()), y.max(0.).min(max.1.abs()))
     }
 
-    /// The host of a list reports its content after the commit that changes the rows or the edges. Until then the rows
-    /// count with the heights of its last report, and new ones with the height that the app gave.
+    /// The host of a list reports its content after the commit that changes the rows. Until then the rows count with
+    /// the height that the app gave. Only what the app reads before that report comes from here: the host gets the wish.
     unsafe fn within_new_range(&self, node: *mut Node, x: f32, y: f32) -> (f32, f32) {
-        if (*node).effective_view_kind() != VIEW_KIND_LIST {
-            return self.within_scroll_range(node, x, y);
+        let mut to = self.within_scroll_range(node, x, y);
+        if (*node).effective_view_kind() == VIEW_KIND_LIST {
+            let content = crate::node::list_estimate(&*node);
+            let port = (*node).applied.frame.unwrap_or_default();
+            if (*node).computed.list_horizontal {
+                to.0 = to.0.max(x.min(content - port.w));
+            } else {
+                to.1 = to.1.max(y.min(content - port.h));
+            }
         }
-        let (content, port) = (crate::node::list_estimate(&*node), (*node).applied.frame.unwrap_or_default());
-        if (*node).computed.list_horizontal {
-            (x.max(0.).min((content - port.w).max(0.)), 0.)
-        } else {
-            (0., y.max(0.).min((content - port.h).max(0.)))
-        }
+        to
     }
 }
 
@@ -187,8 +189,8 @@ impl<H: NativeHostConfig> Doc<H> {
         self.tell_scroll(node, animated);
     }
 
-    /// Call at the end of a commit, before `tell_scroll_moves`. A wish that changes nothing tells the host nothing,
-    /// but a list may be on the way to a row, and that ends.
+    /// Call at the end of a commit, before `tell_scroll_moves`. A wish that changes nothing tells the host nothing.
+    /// Only a list always hears of it: it may be on the way to a row, and that ends.
     pub(super) unsafe fn settle_scroll_wishes(&mut self) {
         for i in 0..self.scroll_wishes.len() {
             let ScrollWish { node, to } = self.scroll_wishes[i];
@@ -206,10 +208,16 @@ impl<H: NativeHostConfig> Doc<H> {
             // Only now the start of the content is known.
             let wanted = (*node).offset_of((x, y));
             let (x, y) = self.within_new_range(node, wanted.0, wanted.1);
-            if (x, y) == ((*node).scroll_x, (*node).scroll_y) {
-                if (*node).kind == Tag::List && !self.will_move_host(node) {
-                    self.tell_list_wish(node, wanted);
+            let moves = (x, y) != ((*node).scroll_x, (*node).scroll_y);
+            if (*node).effective_view_kind() == VIEW_KIND_LIST {
+                self.tell_scroll_moves();
+                if moves {
+                    self.set_scroll_offset(node, x, y);
                 }
+                self.tell_list_wish(node, wanted, animated && moves);
+                continue;
+            }
+            if !moves {
                 continue;
             }
             if !animated {
@@ -225,16 +233,15 @@ impl<H: NativeHostConfig> Doc<H> {
         self.scroll_wishes.clear();
     }
 
-    /// The rows of a new list count with their estimates, which can be lower than its box while the rows are not. So the
-    /// host hears of the wish as it is, and limits it by the heights that it knows. The offset of the document stays
-    /// within the range until the host reports another one.
-    unsafe fn tell_list_wish(&mut self, node: *mut Node, (x, y): (f32, f32)) {
+    /// Only the host knows how high the rows of a list are. So it hears of the wish as it is, and limits it once, when it
+    /// has every part of the commit. The offset of the document is a guess until the host reports the real one.
+    unsafe fn tell_list_wish(&mut self, node: *mut Node, (x, y): (f32, f32), animated: bool) {
         if (*node).view.is_null() {
             return;
         }
         let known = |wanted: f32, now: f32| if wanted.is_finite() { wanted.max(0.) } else { now };
         let (x, y) = (known(x, (*node).scroll_x), known(y, (*node).scroll_y));
-        self.host.set_scroll_to(H::view_from_raw((*node).view), x, y, false);
+        self.host.set_scroll_to(H::view_from_raw((*node).view), x, y, animated);
     }
 
     pub(super) unsafe fn tell_scroll(&mut self, node: *mut Node, animated: bool) {

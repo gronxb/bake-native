@@ -121,15 +121,22 @@ impl HeightIndex {
         self.rebuild_bit();
     }
 
-    /// Resize item count / default height. Preserves existing measured heights when `dynamic`
-    /// and `default_height` are unchanged.
+    /// Resize item count / default height. In a `dynamic` list a measured row keeps its height.
     pub fn resize(&mut self, new_count: usize, new_default_height: f32, dynamic: bool) {
         let dh = new_default_height.max(1.0);
-        if !dynamic || new_count == 0 || (dh - self.default_height).abs() > 0.01 {
+        let old = self.default_height;
+        if !dynamic || new_count == 0 {
             *self = Self::new(new_count, dh);
-        } else if self.count != new_count {
+        } else if self.count != new_count || (dh - old).abs() > 0.01 {
             self.count = new_count;
+            self.default_height = dh;
             if !self.deltas.is_empty() {
+                // An empty row that is to be measured again is still empty.
+                for (delta, known) in self.deltas.iter_mut().zip(&self.measured) {
+                    if *known || *delta != 0.0 {
+                        *delta = old + *delta - dh;
+                    }
+                }
                 self.deltas.resize(new_count, 0.0);
                 self.measured.resize(new_count, false);
                 self.rebuild_bit();
@@ -285,6 +292,20 @@ mod tests {
         assert_eq!((heights.empty_rows(), heights.waiting_rows(), heights.waits(3)), (2, 1, true));
         heights.apply_edits(&[RowEdit { at: 3, removed: 1, added: 0 }], 4);
         assert_eq!((heights.empty_rows(), heights.waiting_rows()), (1, 0));
+    }
+
+    #[test]
+    fn measured_rows_keep_their_heights_when_the_app_says_another_one() {
+        let mut heights = HeightIndex::new(5, 40.0);
+        for (row, height) in [(0, 40.0), (1, 60.0), (2, 0.0), (3, 0.0)] {
+            heights.set_measured(row, height);
+        }
+        heights.measure_again(3);
+        heights.resize(6, 30.0, true);
+        assert_eq!((0..6).map(|row| heights.row_height(row)).collect::<Vec<_>>(), [40.0, 60.0, 0.0, 0.0, 30.0, 30.0]);
+        assert_eq!((heights.total_height(), heights.empty_rows(), heights.waiting_rows()), (160.0, 2, 1));
+        heights.resize(6, 20.0, false);
+        assert_eq!(heights.total_height(), 120.0, "a list of fixed rows has the height that the app says");
     }
 
     #[test]
