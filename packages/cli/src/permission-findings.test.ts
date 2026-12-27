@@ -92,7 +92,11 @@ test('no code of our own packages leaves the module of a native call open', () =
       if (entry.isDirectory()) entry.name === 'test-harness' || read(path);
       else if (/\.(js|ts|tsx|tsrx)$/.test(entry.name) && !/\.test\.|\.d\.ts$/.test(entry.name))
         for (const [i, line] of readFileSync(path, 'utf8').split('\n').entries())
-          if (/(?<!function )\b(?:invoke|NativeModuleRegistry\.get(?:Enforcing)?(?:<[^>]*>)?)\((?!['"])|\bnative\[/.test(line))
+          if (
+            /(?<!function )\b(?:invoke|NativeModuleRegistry\.get(?:Enforcing)?(?:<[^>]*>)?)\((?!['"])|\bnative\[/.test(
+              line,
+            )
+          )
             open.push(`${relative(repo, path).replaceAll('\\', '/')}:${i + 1}`);
     }
   };

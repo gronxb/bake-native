@@ -14,26 +14,48 @@ export interface NativeCall {
 type Member = { name: string; permissions?: readonly string[] };
 export type CalledSpec = { permissions?: readonly string[]; members: readonly Member[] };
 
-/** The permissions a bundle needs for its calls. */
-export function calledPermissions(calls: readonly NativeCall[], specs: ReadonlyMap<string, CalledSpec>): string[] {
-  const needed = new Set<string>();
+interface CalledPermissions {
+  /** By permission, the first call that names a member with it: `src/App.tsx:4 calls native.Audio.startRecording`. */
+  clear: Map<string, string>;
+  /** By permission, the first call that does not say which member it means, but can reach one with it. */
+  unclear: Map<string, string>;
+}
+
+function calledPermissions(calls: readonly NativeCall[], specs: ReadonlyMap<string, CalledSpec>): CalledPermissions {
+  const clear = new Map<string, string>();
+  const unclear = new Map<string, string>();
   for (const call of calls) {
     const spec = call.module === null ? undefined : specs.get(call.module);
     if (!spec) continue;
-    for (const p of spec.permissions ?? []) needed.add(p);
-    for (const m of spec.members)
-      if (!call.member || m.name === call.member) for (const p of m.permissions ?? []) needed.add(p);
+    const place = `${call.file}:${call.line}`;
+    for (const member of spec.members) {
+      if (call.member && member.name !== call.member) continue;
+      const name = `native.${call.module}.${member.name}`;
+      for (const permission of [...(spec.permissions ?? []), ...(member.permissions ?? [])]) {
+        const [found, text] = call.member
+          ? [clear, `${place} calls ${name}`]
+          : [unclear, `${place} does not name the native member it calls, so it can be ${name}`];
+        if (!found.has(permission)) found.set(permission, text);
+      }
+    }
   }
-  return [...needed].sort();
+  for (const permission of clear.keys()) unclear.delete(permission);
+  return { clear, unclear };
 }
 
 export interface PermissionFindings {
   /** Permissions of the parts in use: `requires.permissions` of the manifest. */
   required: string[];
+  /** Permissions that a call may need, but the bundle does not say so. */
+  unclear: string[];
   errors: { permission: string; message: string }[];
   warnings: string[];
 }
 
+/**
+ * A call that names its member needs the permission: without it the build stops. A call that does not name it
+ * stops nothing, because it can be any member. The app then gets what it gets for an unused part (installed-permissions.ts).
+ */
 export function permissionFindings(
   target: string,
   {
@@ -52,17 +74,43 @@ export function permissionFindings(
     config?: ResolvedPermissions;
   },
 ): PermissionFindings {
-  const required = [...new Set([...calledPermissions(calls, specs), ...views])].sort();
-  if (target !== 'ios' && target !== 'android') return { required, errors: [], warnings: [] };
-  const errors = missingPermissions(required, config?.declared ?? []).map((permission) => ({
-    permission,
-    message:
-      `permission "${permission}" is required by the ${target} bundle, but bake.config.ts does not declare it. ` +
-      `Add \`permissions: { ${permission}: 'Explain why the app needs ${permission}.' }\` to bake.config.ts (or inside targets for ${target}).`,
-  }));
-  if (errors.length) return { required, errors, warnings: [] };
-  const open = installedPermissionProblems(target, parts, required, config);
+  const called = calledPermissions(calls, specs);
+  const required = [...new Set([...called.clear.keys(), ...views])].sort();
+  const unclear = [...called.unclear.keys()].filter((p) => !views.includes(p)).sort();
+  const found = { required, unclear, errors: [], warnings: [] };
+  if (target !== 'ios' && target !== 'android') return found;
+  const line = (permission: string) => `\`permissions: { ${permission}: 'Explain why the app needs ${permission}.' }\``;
+  const errors = missingPermissions(required, config?.declared ?? []).map((permission) => {
+    const call = called.clear.get(permission);
+    const refused = config?.refused?.[target]?.some((name) => name === permission);
+    return {
+      permission,
+      message:
+        call && refused
+          ? `${call}, which needs the permission "${permission}", but bake.config.ts sets \`${permission}: false\`. ` +
+            `Replace \`false\` with the reason, as in ${line(permission)}, or remove the call.`
+          : `permission "${permission}" is required by the ${target} bundle, but bake.config.ts does not declare it. ` +
+            `Add ${line(permission)} to bake.config.ts (or inside targets for ${target}).`,
+    };
+  });
+  if (errors.length) return { ...found, errors };
+  const open = installedPermissionProblems(target, parts, required, config).map(({ permission, message }) => {
+    const call = called.unclear.get(permission);
+    return { permission, message: call ? `${message} ${call}.` : message };
+  });
+  // A module that only the host app has is not among the parts.
+  const byHost = unclear
+    .filter((permission) => !parts.some((part) => part.permissions.includes(permission)))
+    .filter(
+      (permission) =>
+        installedPermissionProblems(target, [{ label: '', permissions: [permission] }], [], config).length,
+    )
+    .map(
+      (permission) =>
+        `${called.unclear.get(permission)}, which needs the permission "${permission}". bake.config.ts does not declare it. ` +
+        `Add ${line(permission)}, or \`permissions: { ${permission}: false }\` to end this warning.`,
+    );
   return target === 'ios'
-    ? { required, errors: open, warnings: [] }
-    : { required, errors: [], warnings: open.map((problem) => problem.message) };
+    ? { ...found, errors: open, warnings: byHost }
+    : { ...found, warnings: [...open.map((problem) => problem.message), ...byHost] };
 }
