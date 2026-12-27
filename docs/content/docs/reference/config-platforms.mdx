@@ -130,9 +130,16 @@ Android names below omit the `android.permission.` prefix. Use the full name in 
 
 ### Check the prompt
 
-Request access at runtime where required. In every version, a direct call to a protected method without its permission is the build error `permission-missing`.
+Request access at runtime where required. A permission that is missing or `false` for the target you build gives:
 
-From the next release, showing a protected view without its permission is the same error. The build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
+| Your code | Build |
+| --- | --- |
+| Calls a method that needs it: `native.ActivityResult.captureMedia()` | Error `permission-missing` |
+| Calls a module that needs it for every method: `native.Location[name]()` | Error `permission-missing` |
+| Shows a view that needs it, such as `CameraView` | Error `permission-missing` |
+| Computes the method name: `native.ActivityResult[name]()` | As for a part your code does not call |
+
+From the next release, the build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
 
 | `permissions.microphone` | iOS build | Android build |
 | --- | --- | --- |
@@ -140,7 +147,12 @@ From the next release, showing a protected view without its permission is the sa
 | A reason, or `false` if your app never uses that part | Passes | Passes |
 
 For a part that your code does not call, a permission without an iOS usage text, such as `notifications`, does not stop the iOS build.
-Version 0.13.0 does not check unused parts, or a view you add with `bake add`.
+
+Version 0.13.0 differs:
+
+- It does not check unused parts, or a view you add with `bake add`.
+- A computed name, also inside `StatusBar` or `Linking`, asks for the permissions of every installed module. `false` does not settle that.
+- A permission that you declare for one platform also counts for the other.
 
 For example, [add a scanner](/docs/modules/views#camera-view) with `requestPermission={true}` and rebuild.
 On an iPhone that hasn't granted or denied access, open the scanner and look for **Scan a receipt.** in the prompt.

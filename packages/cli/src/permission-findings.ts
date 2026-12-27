@@ -1,6 +1,6 @@
 // Which permissions a bundle needs, and which ones the app still has to decide in bake.config.ts.
 import { missingPermissions, type ResolvedPermissions } from '@bake-native/codegen';
-import { type InstalledNativePart, installedPermissionProblems } from './installed-permissions.ts';
+import { declaredPermissions, type InstalledNativePart, installedPermissionProblems } from './installed-permissions.ts';
 
 /** One call the bundle makes to a native module (nativeBundleUses). */
 export interface NativeCall {
@@ -102,7 +102,7 @@ export function permissionFindings(
   const found = { required, unclear, errors: [], warnings: [] };
   if (target !== 'ios' && target !== 'android') return found;
   const line = (permission: string) => `\`permissions: { ${permission}: 'Explain why the app needs ${permission}.' }\``;
-  const errors = missingPermissions(required, config?.declared ?? []).map((permission) => {
+  const errors = missingPermissions(required, declaredPermissions(target, config)).map((permission) => {
     const call = called.clear.get(permission);
     const refused = config?.refused?.[target]?.some((name) => name === permission);
     return {

@@ -1,6 +1,11 @@
 // The permissions of the native modules and views in the binary, used by the bundle or not. An over-the-air
 // update can call them, but it cannot add the text iOS shows or an Android permission.
-import { BAKE_PERMISSIONS, isBakePermissionName, type ResolvedPermissions } from '@bake-native/codegen';
+import {
+  BAKE_PERMISSIONS,
+  BAKE_PERMISSION_NAMES,
+  isBakePermissionName,
+  type ResolvedPermissions,
+} from '@bake-native/codegen';
 
 /** A module or view of the app with the `@permission` names of its spec. */
 export interface InstalledNativePart {
@@ -25,6 +30,22 @@ export function specPermissions(spec: PermissionSpec): string[] {
 }
 
 const list = (labels: readonly string[]) => labels.join(', ');
+
+/**
+ * The permissions that the app has on `target`: declared for it, or added by hand with `infoPlist` or
+ * `usesPermissions`. One that only another target declares is none of them.
+ */
+export function declaredPermissions(target?: string, resolved?: ResolvedPermissions): string[] {
+  if (!resolved || (target !== 'ios' && target !== 'android')) return [];
+  const granted = new Set(resolved.androidUsesPermissions);
+  return BAKE_PERMISSION_NAMES.filter((name) => {
+    if (resolved.refused?.[target]?.includes(name)) return false;
+    if (resolved.declaredOn[target].includes(name)) return true;
+    const { iosInfoPlistKey: key, androidPermissions } = BAKE_PERMISSIONS[name];
+    if (target === 'ios') return key !== undefined && Object.hasOwn(resolved.iosInfoPlist, key);
+    return androidPermissions.every((permission) => granted.has(permission));
+  });
+}
 
 /**
  * What the app has to decide for its installed native parts. On iOS a missing usage text is an error,
@@ -64,7 +85,8 @@ export function installedPermissionProblems(
       });
     } else {
       const granted = new Set(resolved?.androidUsesPermissions ?? []);
-      if (resolved?.declared.includes(permission) || spec.androidPermissions.some((p) => granted.has(p))) continue;
+      if (resolved?.declaredOn.android.includes(permission) || spec.androidPermissions.some((p) => granted.has(p)))
+        continue;
       problems.push({
         permission,
         message:
