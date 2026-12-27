@@ -5,9 +5,19 @@ import UIKit
 
 /// The root observes the down before UIKit delivers it to the recognizers. Remember
 /// that contact here, so a later touch or accessibility action cannot take its click.
-private final class BakeRelayTapGesture: BakeNativeTapGesture, UIGestureRecognizerDelegate {
+final class BakeRelayTapGesture: BakeNativeTapGesture, UIGestureRecognizerDelegate {
   weak var stream: BakeTouchStream?
-  private(set) var payload: Double = 0
+  private var payload: Double = 0
+
+  func arm() { payload = stream?.relayPayload ?? 0 }
+  func disarm() { payload = 0 }
+
+  func takePayload() -> Double? {
+    guard payload < 0 else { return nil }
+    defer { disarm() }
+    return payload
+  }
+
   private(set) var trackingTouch = false
   var afterTouch: (@MainActor () -> Void)?
 
@@ -19,7 +29,6 @@ private final class BakeRelayTapGesture: BakeNativeTapGesture, UIGestureRecogniz
 
   override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
     trackingTouch = true
-    payload = stream?.relayPayload ?? 0
     super.touchesBegan(touches, with: event)
   }
 
@@ -27,6 +36,7 @@ private final class BakeRelayTapGesture: BakeNativeTapGesture, UIGestureRecogniz
   override func reset() {
     super.reset()
     trackingTouch = false
+    disarm()
     let finish = afterTouch
     afterTouch = nil
     finish?()
@@ -243,7 +253,7 @@ extension BakeUIKitHost {
       if let binding = handlerBindings[node], binding.pressRelay == nil {
         let relay = BakeRelayTapGesture { [weak self, weak binding] gesture in
           guard let self, let binding, self.handlerBindings[node] === binding else { return }
-          let payload = (gesture as? BakeRelayTapGesture)?.payload ?? 0
+          guard let payload = (gesture as? BakeRelayTapGesture)?.takePayload() else { return }
           self.onDispatchEvent?(node, "press", payload, nil)
         }
         relay.stream = (rootView as? BakeNativeRootView)?.touchStream

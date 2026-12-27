@@ -307,13 +307,9 @@ private fun BakeViewHost.finishBorrowedTap(binding: BakeViewHost.HandlerBinding,
 
 private fun BakeViewHost.forwardTap(view: View, event: MotionEvent) {
     val target = findPressableAncestor(view) ?: return
-    if (!isLiftInsideViewOrAncestor(view, target, event.x, event.y)) return
-    if (target.isClickable) {
+    // Only a relay present at down can forward a press, through finishBorrowedTap.
+    if (target.isClickable && isLiftInsideViewOrAncestor(view, target, event.x, event.y)) {
         target.performClick()
-    } else {
-        // A relay added during the touch has no stored down in the core.
-        val binding = bindingOf(target) ?: return
-        if (binding.relaysPress) onDispatchEvent(binding.nodePtr, "press", 0.0, null)
     }
 }
 

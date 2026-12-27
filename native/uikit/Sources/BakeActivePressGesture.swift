@@ -11,6 +11,8 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
 
   private let update: @MainActor (Change, UITouch?) -> Void
   private var primary: ObjectIdentifier?
+  private weak var borrowedTap: BakeRelayTapGesture?
+  private var cancelledBySecondFinger = false
   private var press = BakePressTracker()
   /// The touch that stopped a coasting scroll, and the pointer handler under it that UIKit skipped.
   private var stopper: ObjectIdentifier?
@@ -30,10 +32,14 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
 
   /// A UIKit presentation is outside the page hierarchy. A popover may in turn be hosted
   /// above a modal, so only the innermost observer should own this contact.
-  static func nearest(to view: UIView?) -> BakeActivePressGesture? {
+  static func nearest(
+    to view: UIView?, inspect: (UIView, [UIGestureRecognizer]) -> Void = { _, _ in }
+  ) -> BakeActivePressGesture? {
     var current = view
     while let v = current {
-      if let observer = v.gestureRecognizers?.first(where: { $0 is BakeActivePressGesture }) {
+      let recognizers = v.gestureRecognizers ?? []
+      inspect(v, recognizers)
+      if let observer = recognizers.first(where: { $0 is BakeActivePressGesture }) {
         return observer as? BakeActivePressGesture
       }
       current = v.superview
@@ -54,13 +60,36 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
   }
 
   func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-    guard primary == nil, stopper == nil, Self.nearest(to: touch.view) === self else { return false }
+    guard stopper == nil, !cancelledBySecondFinger else { return false }
+    if let primary {
+      // Ordinary buttons track their own fingers. Two lifted badges share the
+      // root's single borrowed press, even when their recognizers are siblings.
+      if primary != ObjectIdentifier(touch), borrowedTap != nil {
+        cancelledBySecondFinger = true
+        clear()
+      }
+      return false
+    }
+
+    // Find the innermost tap on the same walk that identifies this surface.
+    // A recognizer installed later by pointerdown never receives this contact.
+    var tap: BakeNativeTapGesture?
+    let observer = Self.nearest(to: touch.view) { _, recognizers in
+      guard tap == nil else { return }
+      for case let candidate as BakeNativeTapGesture in recognizers where !(candidate is BakeDismissKeyboardTapGesture) {
+        tap = candidate
+        break
+      }
+    }
+    guard observer === self else { return false }
     // Update before descendant pointerdown callbacks can synchronously read the layout.
     primary = ObjectIdentifier(touch)
     press.began(at: touch.location(in: nil), fingers: 1)
     let stops = touch.type != .indirectPointer && BakeCoasting.stops(at: touch.view, time: touch.timestamp)
     if stops { takeOver(touch) }
+    borrowedTap = stops ? nil : tap as? BakeRelayTapGesture
     update(.down(touch.location(in: view), stoppedScroll: stops), touch)
+    borrowedTap?.arm()
     return true
   }
 
@@ -111,6 +140,8 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
     guard primary == ObjectIdentifier(touch) else { return }
     primary = nil
     let tap = !cancelled && press.ended(at: touch.location(in: nil))
+    if !tap { borrowedTap?.disarm() }
+    borrowedTap = nil
     update(tap ? .lift(touch.location(in: view)) : .cancel, touch)
   }
 
@@ -122,6 +153,8 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
   private func clear() {
     guard primary != nil else { return }
     primary = nil
+    borrowedTap?.disarm()
+    borrowedTap = nil
     update(.cancel, nil)
   }
 
@@ -129,6 +162,7 @@ final class BakeActivePressGesture: UIGestureRecognizer, UIGestureRecognizerDele
     clear()
     if stopper != nil { BakeCoasting.forget() }
     stopper = nil
+    cancelledBySecondFinger = false
     relay = nil
     press = BakePressTracker()
     super.reset()
