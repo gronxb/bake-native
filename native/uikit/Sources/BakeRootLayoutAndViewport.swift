@@ -170,6 +170,22 @@ extension BakeNativeRootView {
   /// `BakeViewportCommitGate` alone decides whether, and when, that commits. `scrollSettled` says
   /// the page's scroll just ended, which UIKit's own flags may not show yet inside the callback.
   func commitViewportIfNeeded(scrollSettled: Bool = false, notifySafeAreaChange: Bool = true) {
+    // A view of the app can force a layout from its setter, and the core still holds the document then.
+    if host.applyingPatch {
+      let earlier = viewportCommitAfterPatch
+      viewportCommitAfterPatch = (
+        scrollSettled: scrollSettled || earlier?.scrollSettled == true,
+        notifySafeAreaChange: notifySafeAreaChange || earlier?.notifySafeAreaChange == true
+      )
+      host.enqueueCommand { [weak self] in
+        guard let self, let wanted = self.viewportCommitAfterPatch else { return }
+        self.viewportCommitAfterPatch = nil
+        self.commitViewportIfNeeded(
+          scrollSettled: wanted.scrollSettled, notifySafeAreaChange: wanted.notifySafeAreaChange
+        )
+      }
+      return
+    }
     let layoutInsets = effectiveLayoutSafeInsets()
     let safeFrame = effectiveSafeFrame(insets: layoutInsets)
     guard safeFrame.width > 0, let doc else { return }
@@ -310,53 +326,48 @@ extension BakeNativeRootView {
 
   // MARK: - Environment & Pointer Hover
 
-  /// The host's actual interface style (ignoring our own per-VC `.dark` chrome override so
-  /// CSS `prefers-color-scheme` never flips on a light-mode device, and adaptive pages still
-  /// observe system dark -> light transitions).
-  private func environmentUserInterfaceStyle() -> UIUserInterfaceStyle {
-    if let saved = savedSystemChrome, saved.didMutateOverrideUserInterfaceStyle {
-      if saved.overrideUserInterfaceStyle != .unspecified {
-        return saved.overrideUserInterfaceStyle
-      }
-      if let parentStyle = saved.viewController?.parent?.traitCollection.userInterfaceStyle,
-         parentStyle != .unspecified
-      {
-        return parentStyle
-      }
-      if let windowStyle = (window ?? saved.viewController?.viewIfLoaded?.window)?.traitCollection.userInterfaceStyle,
-         windowStyle != .unspecified
-      {
-        return windowStyle
-      }
-    }
+  /// The host's actual interface style: the one it gave this view, else what stands around it
+  /// (`bakeStyleAround`). Our own dark style is neither, so a dark page never flips its own
+  /// `prefers-color-scheme` and still sees the system switch.
+  func environmentUserInterfaceStyle() -> UIUserInterfaceStyle {
+    var own = overrideUserInterfaceStyle
+    if let before = styleBeforeDarkPage, own == .dark { own = before }
+    if own != .unspecified { return own }
+    if let around = bakeStyleAround(self) { return around }
+    // In no window: this view's traits, unless they are ours.
+    if styleBeforeDarkPage != nil, let lastEnvDark { return lastEnvDark == 1 ? .dark : .light }
     return traitCollection.userInterfaceStyle
   }
 
-  func registerWindowTraitObserverIfNeeded() {
+  /// A dark page makes this view dark, so its own traits say nothing of the style around it. The window tells of
+  /// a system switch, and the view above of a style that a controller or a view around the page gets.
+  func watchStyleAround() {
     guard #available(iOS 17.0, *) else { return }
-    guard let win = window ?? savedSystemChrome?.viewController?.viewIfLoaded?.window else { return }
-    if observedTraitWindow === win && windowTraitObservation != nil { return }
-    unregisterWindowTraitObserver()
-    observedTraitWindow = win
-    windowTraitObservation = win.registerForTraitChanges(
-      [UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]
-    ) { [weak self] (_: UIWindow, _) in
-      MainActor.assumeIsolated {
+    if let window = window ?? savedSystemChrome?.viewController?.viewIfLoaded?.window {
+      windowWatch.watch(window, [UITraitUserInterfaceStyle.self, UITraitPreferredContentSizeCategory.self]) {
+        [weak self] in
         self?.handleEnvironmentColorAppearanceChange()
         self?.handleEnvironmentFontScaleChange()
       }
     }
+    if let superview {
+      aboveWatch.watch(superview, [UITraitUserInterfaceStyle.self]) { [weak self] in
+        self?.handleEnvironmentColorAppearanceChange()
+      }
+    }
   }
 
-  func unregisterWindowTraitObserver() {
-    if #available(iOS 17.0, *),
-       let win = observedTraitWindow,
-       let token = windowTraitObservation as? UITraitChangeRegistration
-    {
-      win.unregisterForTraitChanges(token)
-    }
-    windowTraitObservation = nil
-    observedTraitWindow = nil
+  /// This view is at another place, or back in a window, and UIKit told it nothing of the style there. A dark page
+  /// watches the view above it from now on, also when nothing else makes the bars sync.
+  func askStyleAroundAgain() {
+    guard doc != nil else { return }
+    if styleBeforeDarkPage != nil { watchStyleAround() }
+    handleEnvironmentColorAppearanceChange()
+  }
+
+  func stopWatchingStyleAround() {
+    windowWatch.stop()
+    aboveWatch.stop()
   }
 
   func handleEnvironmentColorAppearanceChange() {
@@ -369,6 +380,9 @@ extension BakeNativeRootView {
       _ = settlePendingLayoutUpdates(doc: doc)
       syncPostCommitChrome()
     }
+    // The host's bar resolves its colors with its own traits, which UIKit may not have updated yet.
+    readHostBarAgain()
+    schedulePostCommitChromeSync()
   }
 
   private func environmentFontScale() -> Float {
@@ -415,6 +429,7 @@ extension BakeNativeRootView {
       Self.cachedLocaleIdentifier.withCString { locPtr in
         doc.use { core in bake_native_doc_set_environment(core, dark, scale, rtl, locPtr, strlen(locPtr)) }
       }
+      environmentCalls += 1
     }
     if fontChanged {
       lastEnvFontScale = fontScale
@@ -558,7 +573,7 @@ extension BakeNativeRootView {
       let isPageScroll = (anc === pageScrollView || anc === self) && usesPageScrollView
       ancestors.append(
         BakeLayoutDumpAncestorClip(
-          frameInWindow: anc.convert(anc.bounds, to: viewWindow),
+          clipInWindow: anc.convert(anc.bounds.inset(by: bakeClipInsets(of: anc)), to: viewWindow),
           clipsToBounds: anc.clipsToBounds,
           isHidden: anc.isHidden,
           alpha: anc.alpha,

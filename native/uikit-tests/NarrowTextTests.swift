@@ -53,6 +53,8 @@ final class NarrowTextTests: XCTestCase {
       """
     XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, sheet, sheet.utf8.count), 0)
     _ = bake_native_doc_commit(doc, 240, 200)
+    // As a root does after each commit. The label gets its font family and its underline offset here.
+    root.host.applyEffects(doc: try XCTUnwrap(root.doc))
     try check(try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(node))) as? BakeText))
   }
 

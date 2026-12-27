@@ -382,9 +382,9 @@
                "console"],
     "hermesInternal": ["HermesInternal", "print", "eval", "gc", "$SHBuiltin", "HermesAsyncIteratorsInternal", "TimeoutError", "QuitError"],
     "console": ["log", "debug", "info", "warn", "error", "assert", "count", "countReset", "group", "groupCollapsed", "groupEnd", "table", "time", "timeEnd", "timeLog", "trace", "dir", "clear"],
-    "runtime": ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "Performance", "PerformanceEntry", "PerformanceMark", "PerformanceMeasure", "PerformanceObserver", "PerformanceObserverEntryList", "Event", "CustomEvent", "EventTarget", "structuredClone", "getComputedStyle", "Worker"],
+    "runtime": ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "Performance", "PerformanceEntry", "PerformanceMark", "PerformanceMeasure", "PerformanceObserver", "PerformanceObserverEntryList", "Event", "CustomEvent", "EventTarget", "structuredClone", "getComputedStyle", "Worker", "DOMException", "AbortController", "AbortSignal", "URL", "URLSearchParams"],
     "bundles": {
-      "webFetch": ["fetch", "Request", "Response", "Headers", "AbortController", "AbortSignal", "DOMException", "URL", "URLSearchParams", "Blob", "File", "FileReader", "FormData"],
+      "webFetch": ["fetch", "Request", "Response", "Headers", "Blob", "File", "FileReader", "FormData"],
       "webSocket": ["WebSocket"],
       "webCrypto": ["crypto"],
       "dialogs": ["alert", "confirm", "prompt"],

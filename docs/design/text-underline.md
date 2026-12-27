@@ -87,7 +87,7 @@ BAKE_HERMES_ARTIFACTS=<dir> sh native/android/bakenative/build-rust.sh
 | E3 | macOS and Windows paint them | `cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint` | exit 0 and two `ok` lines, on a display of 1x, 2x, 2.625x or 3x. A window shows 40 px text in a system font and an app font: line-through, `auto` underline, and that underline half a device px lower | ✅ 2026-12-26 on Windows at 1x · ⏳ macOS |
 | E4 | Android paints them | `sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest --tests '*TextLinesPlaceTest'` | 16 passed: 8 tests on API 28 and 34. The numbers come from `text-lines.tsv` instead of the core; only E6 proves the JNI call | ✅ 2026-12-26: whole Kotlin module, 2,401 tests, 0 failed, 1 skipped (`TextLinesPlaceTest` is part of it) |
 | E5 | iOS paints them | `RUNNER_TEMP=<dir> node tools/apple-host-tests.ts <simulator udid> <new .xcresult path> -only-testing:BakeNativeKitTests/BakeTextLinesPlaceTests` | 4 passed, at the simulator's own scale (`label.textScale`) | ✅ 2026-12-26 at 3x (iPhone 18 Pro) |
-| E6 | Android's library gives these numbers | `sh native/android/gradlew --project-dir native/android :bakenative:assembleDebugAndroidTest`, then `node tools/android-device-tests/run.ts --serial <adb serial>` | `DecorationLinesDeviceTest` passed | ⏳ not run yet on a device, API 28 and 34 |
+| E6 | Android's library gives these numbers | `sh native/android/gradlew --project-dir native/android :bakenative:assembleDebugAndroidTest`, then `node tools/android-device-tests/run.ts --serial <adb serial>` | `DecorationLinesDeviceTest` passed | ✅ 2026-12-27 on API 34: 1 passed. ⏳ API 28 |
 
 ## Not doing
 
@@ -96,6 +96,7 @@ BAKE_HERMES_ARTIFACTS=<dir> sh native/android/bakenative/build-rust.sh
 | Android: line-through of right-to-left and justified text; both lines of text with several styles and no inline paint | the rule above | the system's line; the next pull request changes it |
 | iOS: justified text without an ellipsis, `text-underline-offset` or a numeric font variant; labels with several styles | the rule above | the system's line; the next pull request changes it |
 | A glyph crosses the underline (`text-decoration-skip-ink: auto`) | a gap in the line | the line goes through the glyph, and the CSS check refuses the property (`css-property`). The probe turned it off for 116 of the 340 lines: Ahem's underlines and given offsets |
+| The "…" of an underlined text that is cut | the line ends before the "…" (159.0.8154.6: 16px, own and parent line, `nowrap` and clamps of 1 and 2 lines) | since #980 the core places many cut plain texts, and those have no line under the "…". Where the host cuts the text itself, the line still goes under it |
 | A line that a parent sets | the parent's font and colour | each piece of text uses its own (#976). The 340 lines include such parents: the rule fits with the parent's font, but the hosts draw another line |
 | An underline and an emoji (`PaintExceptLineThrough` runs before the glyphs) | the emoji covers the line | the line covers the emoji, except in macOS's painter for system fonts |
 | `overline` | a line above the text | the CSS check refuses it (`css-text-decoration`) |

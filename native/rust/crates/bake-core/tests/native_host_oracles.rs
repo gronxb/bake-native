@@ -17,7 +17,7 @@ use bake_core::{
     style_keys::{HANDLER_PRESS, StyleKey, UNIT_POINT},
     tags::Tag,
 };
-use bake_host::{HostCall, HostNodeKind, MockHostConfig, NativeHostConfig};
+use bake_host::{FocusChange, HostCall, HostNodeKind, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
 
 macro_rules! saw {
@@ -145,7 +145,7 @@ fn identical_commits_and_tree_mutations() {
         saw!(a.host, HostCall::SetScrollTo { x: 0., y: 20., animated: true, .. });
         saw!(a.host, HostCall::SetHandlers { mask: HANDLER_PRESS, .. });
         saw!(a.host, HostCall::SetA11y { a11y, .. } if a11y.label == "Actions");
-        saw!(a.host, HostCall::SetFocus { focused: true, .. });
+        saw!(a.host, HostCall::SetFocus { focused: FocusChange::Focus, .. });
         saw!(a.host, HostCall::SetImage { image, .. } if image.src == "local.png");
         saw!(a.host, HostCall::SetControl { patch, .. } if patch.value == "Hello");
         saw!(a.host, HostCall::SetControl { patch, .. } if patch.checked == 1);
@@ -176,7 +176,8 @@ fn direct_gpu_and_fixed_text_never_relayout() {
         // Static leaves can cross full opacity without reordering descendants.
         doc.set_style(n, StyleKey::Position, 4., UNIT_POINT);
         doc.set_text(n, "initial");
-        doc.commit(320., 480.);
+        // The window holds each of the texts below, also with one letter in a line, so the page keeps its end.
+        doc.commit(320., 1200.);
         let before = doc.layout_runs;
         let paint_before = doc.paint_records;
         assert!(paint_before > 0);
@@ -190,9 +191,9 @@ fn direct_gpu_and_fixed_text_never_relayout() {
                 matches!(&doc.host.calls[..], [HostCall::SetTransformDirect{transform,..}, HostCall::SetOpacityDirect{opacity: o,..}] if *o == opacity && transform.tx == opacity + 1.)
             );
             assert_eq!(doc.layout_runs, before);
-            assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
+            assert_eq!(doc.commit(320., 1200.).layout_ms, 0.);
             assert_eq!(doc.layout_runs, before);
-            doc.commit(320.,480.);
+            doc.commit(320., 1200.);
             assert_eq!(doc.paint_records, paint_before);
             assert_eq!(doc.layout_runs, before);
             assert_eq!(doc.host.calls.len(), 2, "commit overwrote a direct write");
@@ -204,7 +205,7 @@ fn direct_gpu_and_fixed_text_never_relayout() {
         }
         for text in ["short", "a much longer line than this box can hold", ""] {
             doc.set_text(n, text);
-            assert_eq!(doc.commit(320., 480.).layout_ms, 0.);
+            assert_eq!(doc.commit(320., 1200.).layout_ms, 0.);
             assert_eq!(doc.layout_runs, before);
             saw!(doc.host, HostCall::SetText { runs, .. } if runs.runs[0].text == text);
             doc.host.calls.clear();
@@ -625,6 +626,41 @@ fn a_box_without_rounded_corners_resolves_its_border_without_an_allocation() {
     assert!(matches!(allocations(12.), (Some(1..), Some(1..))), "setup failed: nothing was counted");
 }
 
+/// A scrolled box that is `overflow: hidden` now keeps its scroll view and a mark for the host. To know that costs no
+/// allocation, and a commit of it allocates no more than one of the same box while it scrolls.
+#[test]
+fn a_commit_of_a_held_box_allocates_no_more_than_one_of_a_scroller() {
+    unsafe {
+        let mut doc = direct();
+        let root = doc.root;
+        let (scroll, content) = (doc.create_node(Tag::View), doc.create_node(Tag::View));
+        doc.insert_node(root, scroll, std::ptr::null_mut());
+        doc.insert_node(scroll, content, std::ptr::null_mut());
+        doc.set_attr(content, "style", Some("width:200px;height:400px;flex-shrink:0"));
+        let mut commits = |overflow: &str| {
+            let mut counted = None;
+            for round in 0..6 {
+                let opacity = if round % 2 == 0 { 0.5 } else { 0.75 };
+                let style = format!("width:200px;height:100px;flex-shrink:0;opacity:{opacity};overflow:{overflow}");
+                doc.set_attr(scroll, "style", Some(&style));
+                doc.host.calls.clear();
+                ALLOCATIONS.set(Some(0));
+                doc.commit(390., 844.);
+                counted = ALLOCATIONS.replace(None);
+                assert!(!doc.host.calls.is_empty(), "SETUP: the commit visits the box");
+                doc.set_scroll_offset(scroll, 0., 150.);
+            }
+            ALLOCATIONS.set(Some(0));
+            let held = (*scroll).holds_scroll();
+            assert_eq!((held, ALLOCATIONS.replace(None)), (overflow == "hidden", Some(0)), "{overflow}");
+            counted.unwrap()
+        };
+        let scrolls = commits("auto");
+        let held = commits("hidden");
+        assert!(held <= scrolls, "held {held}, scrolls {scrolls}");
+    }
+}
+
 #[test]
 fn layout_resize_preserves_absolute_pivot_in_pixels() {
     unsafe {
@@ -817,7 +853,7 @@ fn e2_slot_links_and_e4_retained_properties() {
         fn list_scroll_to(&mut self, _: usize, _: f32, _: bool) {}
         fn set_handlers(&mut self, _: usize, _: NodeId, _: u32) {}
         fn set_a11y(&mut self, _: usize, _: &ResolvedA11y) {}
-        fn set_focus(&mut self, _: usize, _: bool) {}
+        fn set_focus(&mut self, _: usize, _: FocusChange) {}
         fn on_commit_end(&mut self) {}
         fn measure_text(&mut self, _: &TextMeasureReq) -> Size { Size::new(30., 12.) }
         fn request_frame(&mut self) {}

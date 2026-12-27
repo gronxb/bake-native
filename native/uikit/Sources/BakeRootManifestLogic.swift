@@ -108,7 +108,8 @@ enum BakeManifestLogic {
 
 /// One ancestor in a view's superview chain, captured in window coordinates for pure visibility math.
 struct BakeLayoutDumpAncestorClip: Equatable, Sendable {
-  let frameInWindow: CGRect
+  /// What the ancestor shows of its children when it clips: its box inside the border.
+  let clipInWindow: CGRect
   let clipsToBounds: Bool
   let isHidden: Bool
   let alpha: CGFloat
@@ -194,9 +195,9 @@ enum BakeLayoutDumpLogic {
       let ancAlpha = anc.alpha.isFinite ? min(max(anc.alpha, 0), 1) : 0
       effectiveAlpha *= ancAlpha
       if anc.clipsToBounds {
-        clippedWindow = safeIntersect(clippedWindow, anc.frameInWindow)
+        clippedWindow = safeIntersect(clippedWindow, anc.clipInWindow)
         if !anc.isPageScrollContainer {
-          innerClippedWindow = safeIntersect(innerClippedWindow, anc.frameInWindow)
+          innerClippedWindow = safeIntersect(innerClippedWindow, anc.clipInWindow)
         }
       }
     }

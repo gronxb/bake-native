@@ -15,6 +15,8 @@ pub struct TopLayerEntry {
     pub sequence: u64,
     pub last_focus: *mut Node,
     pub prev_focus: *mut Node,
+    /// The keyboard was open when the layer opened, so it comes back with the focus of [`Self::prev_focus`].
+    pub keyboard_was_open: bool,
 }
 
 /// Modal geometry always comes from one window. Use either both overrides or neither.
@@ -34,6 +36,8 @@ pub struct OverlayStack {
     /// The pending focus comes from an overlay that closed. If its opener cannot take it, the page
     /// gets no focus: a message that closes must not focus a field and open the keyboard.
     pub(crate) pending_from_overlay: bool,
+    /// The pending focus comes from a layer that opened while the keyboard was closed.
+    pub(crate) pending_without_keyboard: bool,
 }
 
 impl OverlayStack {
@@ -57,7 +61,7 @@ impl OverlayStack {
         changed
     }
 
-    pub fn show_modal(&mut self, node: *mut Node, prev_focus: *mut Node) {
+    pub fn show_modal(&mut self, node: *mut Node, prev_focus: *mut Node, keyboard_was_open: bool) {
         if node.is_null() {
             return;
         }
@@ -66,12 +70,14 @@ impl OverlayStack {
             self.entries.push(TopLayerEntry {
                 node,
                 is_modal: true,
-                in_window: true,
+                // `place_layers` moves it there, and tells.
+                in_window: false,
                 explicit: false,
                 trap: true,
                 sequence: self.sequence,
                 last_focus: std::ptr::null_mut(),
                 prev_focus,
+                keyboard_was_open,
             });
         }
     }

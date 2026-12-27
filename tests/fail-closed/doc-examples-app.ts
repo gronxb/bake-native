@@ -81,6 +81,7 @@ export const AROUND: {
     imports: (framework) =>
       `import { ArrangementView, Primary, Secondary } from '../native/arrangement-view'; import { Text } from '@bake-native/${framework}';`,
   },
+  { page: 'reference/api-modal.mdx', first: '<Overlay', names: { saved: 'true' } },
   { page: 'guides/ui.mdx', first: '<Header', from: 'ui', names: { setEnabled: '(_on: boolean) => {}' } },
   { page: 'guides/ui.mdx', first: '<TabBar', from: 'ui', names: { tab: `'home'`, setTab: '(_id: string) => {}' } },
   { page: 'modules/registry.mdx', first: '<Pressable', names: { showConnection: '() => {}' } },

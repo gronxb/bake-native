@@ -190,6 +190,7 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     if (view is BakeScroll) {
         view.boxPassesTouches = hasHandlerFlag(mask, HANDLER_SCROLL_BOX_NONE)
         view.scrollsForKeyboard = hasHandlerFlag(mask, HANDLER_KEYBOARD_SCROLL)
+        view.scrollLocked = hasHandlerFlag(mask, HOST_SCROLL_HELD)
     }
     val hasPress = hasHandlerFlag(mask, HANDLER_PRESS)
     if (view !is BakeHeaderView && view !is BakeTabBarView && view !is BakeControlView) {
@@ -232,6 +233,14 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
                 if (ancestor != null && isLiftInsideViewOrAncestor(v, ancestor, ev.x, ev.y)) {
                     ancestor.performClick()
                 }
+            }
+            if (v is BakeScroll) {
+                // It ends its drag and coasts with the lift, so it does not click by itself. Posted, as Android does, and
+                // dropped as there when a commit came first that took the box or its press away.
+                if (hasPress && tap) {
+                    v.post { if (v.isAttachedToWindow && v.isClickable && viewNodePtrs[v] == nodePtr) v.performClick() }
+                }
+                return@setOnTouchListener consumesTouch
             }
             // With no scrolling ancestor to intercept, Android clicks even a
             // screen-length drag inside a large Pressable (e.g. a modal scrim).
