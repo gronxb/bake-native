@@ -245,14 +245,20 @@ pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &Ove
     (z, z == 0 && positioned)
 }
 
+/// The level of an image in a text since the last commit that painted it. The host's order and a touch both take it from
+/// here: a direct write changes the style, but moves no view between the others.
+pub(crate) fn committed_level(image: &Node) -> (i32, bool) {
+    image.stack_key.map_or((0, false), |(level, _)| level)
+}
+
 pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack, items: &mut Vec<(*mut Node, usize)>) {
     items.clear();
-    let reordered = if let Some(paragraph) = (*parent).paragraph.as_deref() {
+    if let Some(paragraph) = (*parent).paragraph.as_deref() {
         items.extend(paragraph.drawn_images().enumerate().map(|(at, image)| (image, at)));
-        false
-    } else {
-        visit_children(parent, overlays, |child| items.push((child, items.len())))
-    };
+        items.sort_unstable_by_key(|&(image, at)| (committed_level(&*image), at));
+        return;
+    }
+    let reordered = visit_children(parent, overlays, |child| items.push((child, items.len())));
     // At stack level zero, positioned boxes and stacking contexts paint after
     // in-flow content. Ties use order-modified document order.
     items.sort_unstable_by(|&(a, at), &(b, bt)| {

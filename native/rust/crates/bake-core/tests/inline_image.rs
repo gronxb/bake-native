@@ -203,7 +203,7 @@ fn the_text_stays_one_view_and_holds_the_view_of_the_image() {
         unsafe {
             let mut doc = page(
                 ".card { position:absolute; left:33px; top:57px; width:200px } .link { color:#0a84ff }
-                 .chip { display:inline-block; padding:2px 6px; overflow:hidden; opacity:0.5 }
+                 .chip { display:inline-block; padding:2px 6px; opacity:0.5 }
                  .moved { position:relative; left:5px; top:3px }",
             );
             let root = doc.root;
@@ -342,6 +342,76 @@ fn a_touch_finds_an_image_where_it_is_painted() {
     }
 }
 
+/// Until the next commit the host has the views of the last one, and an image that moves loses its place in them.
+#[test]
+fn a_touch_before_the_commit_does_not_find_an_image_that_moved() {
+    unsafe {
+        let mut doc = page(".over { margin-left:-16px }");
+        let root = doc.root;
+        let line = put(&mut doc, root, Tag::Text, "line");
+        let [lower, upper] = ["icon", "icon over"].map(|class| image(&mut doc, line, class, ""));
+        let other = put(&mut doc, root, Tag::Text, "line");
+        text(&mut doc, other, "AAAA");
+        let far = image(&mut doc, other, "icon", "");
+        commit(&mut doc);
+        assert_eq!((doc.hit_test(8., 10.), doc.hit_test(46., 34.)), (upper, far), "SETUP");
+        doc.insert_node(line, lower, null_mut());
+        assert_eq!(view(&doc, line).children, [id(upper)], "SETUP: the host took the moved image away");
+        assert_eq!(doc.hit_test(8., 10.), upper, "moved to the end of its text");
+        doc.insert_node(line, far, null_mut());
+        assert_eq!(doc.hit_test(46., 10.), line, "moved here from another text");
+        // The same for an image that moves with the span around it.
+        let link = put(&mut doc, line, Tag::Text, "");
+        doc.insert_node(link, lower, null_mut());
+        commit(&mut doc);
+        let last = image(&mut doc, line, "icon over", "");
+        commit(&mut doc);
+        let [x, y, ..] = in_line(last, line);
+        assert_eq!(doc.hit_test(x + 8., y + 8.), last, "SETUP");
+        doc.insert_node(line, link, null_mut());
+        assert_eq!(doc.hit_test(x + 8., y + 8.), last, "moved with its span");
+    }
+}
+
+/// A text in a text that clips or transforms its content, or is no box of a line, keeps its own view with its images.
+#[test]
+fn an_image_stays_in_a_box_that_clips_or_moves_it() {
+    const CLIP: &str = "width:10px; overflow:hidden";
+    const MOVE: &str = "transform:translateX(50px)";
+    unsafe {
+        for (place, rest) in [
+            ("position:absolute; left:100px; top:0", CLIP),
+            ("position:absolute; left:100px; top:0", MOVE),
+            ("display:inline-block", CLIP),
+            ("display:inline-block", MOVE),
+            ("display:block", CLIP),
+            ("display:block", ""),
+        ] {
+            let mut doc = page(&format!(".wide {{ width:40px; height:20px }} .box {{ {place}; {rest} }}"));
+            let root = doc.root;
+            let line = put(&mut doc, root, Tag::Text, "line");
+            text(&mut doc, line, "A");
+            let around = put(&mut doc, line, Tag::Text, "box");
+            let span = put(&mut doc, around, Tag::Text, "");
+            let icon = image(&mut doc, span, "wide", "");
+            commit(&mut doc);
+            let [x, y, ..] = in_line(icon, line);
+            let moved = if rest == MOVE { 50. } else { 0. };
+            assert_eq!(doc.hit_test(x + moved + 4., y + 4.), icon, "{place}; {rest}: the part that is drawn");
+            let outside = match rest {
+                CLIP => Some(30.),
+                MOVE => Some(4.),
+                _ => None,
+            };
+            if let Some(outside) = outside {
+                assert_eq!(doc.hit_test(x + outside, y + 4.), line, "{place}; {rest}: the part that is not drawn");
+            }
+            assert_eq!(view(&doc, line).kind, HostNodeKind::View, "{place}; {rest}");
+            assert_eq!(view(&doc, around).children, [id(icon)], "{place}; {rest}");
+        }
+    }
+}
+
 /// Such a write moves no view between the others: the upper image stays the upper one until the next commit.
 #[test]
 fn a_touch_after_a_direct_write_finds_the_image_that_the_host_has_on_top() {
@@ -359,10 +429,15 @@ fn a_touch_after_a_direct_write_finds_the_image_that_the_host_has_on_top() {
             }
             assert_eq!(view(&doc, line).children, [id(lower), id(upper)], "opacity: {opacity}");
             assert_eq!(doc.hit_test(8., 10.), upper, "opacity: {opacity}");
+            // Another image comes, and still nothing paints this one.
+            let third = image(&mut doc, line, "icon over", "");
+            commit(&mut doc);
+            assert_eq!(view(&doc, line).children, [id(lower), id(upper), id(third)], "opacity: {opacity}, a new image");
+            assert_eq!(doc.hit_test(8., 10.), third, "opacity: {opacity}, a new image");
             // The next commit that paints the image gives it its new place in both.
             doc.set_class_list(lower, "icon red");
             commit(&mut doc);
-            assert_eq!(view(&doc, line).children, [id(upper), id(lower)], "opacity: {opacity}, after a commit");
+            assert_eq!(view(&doc, line).children, [id(upper), id(third), id(lower)], "opacity: {opacity}, after a commit");
             assert_eq!(doc.hit_test(8., 10.), lower, "opacity: {opacity}, after a commit");
         }
     }

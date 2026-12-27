@@ -91,7 +91,6 @@ fn a_host_without_images_in_its_texts_gets_none_from_a_text_that_was_a_narrow_le
                 doc.commit(300., 200.);
                 assert!((*word).paragraph.as_ref().is_some_and(|p| p.plain), "SETUP");
             }
-            doc.remove_node(card, word);
             let line = doc.create_node(Tag::Text);
             doc.set_attr(line, "style", Some("display:block;width:200px"));
             doc.insert_node(card, line, null_mut());
@@ -100,6 +99,7 @@ fn a_host_without_images_in_its_texts_gets_none_from_a_text_that_was_a_narrow_le
             let icon = doc.create_node(Tag::Image);
             doc.set_attr(icon, "style", Some("width:16px;height:16px"));
             doc.insert_node(word, icon, null_mut());
+            assert!((*word).parent == line && (*icon).parent == word, "SETUP");
             doc.commit(300., 200.);
             assert!(!is_paragraph(&*line, false), "was narrow: {was_narrow}");
             assert!((*line).paragraph.is_none(), "was narrow: {was_narrow}");

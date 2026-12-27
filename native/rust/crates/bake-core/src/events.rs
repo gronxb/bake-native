@@ -307,11 +307,11 @@ unsafe fn hit_test_local<const ANY: bool>(
     };
     if pe != 3 && shows_content && let Some(p) = &n.paragraph {
         if p.has_images() {
-            // The images have views above the words, each with its own transform. Their order is the one of the last
-            // commit, as the host has it: a direct write moves no view between the others.
+            // The images have views above the words, each with its own transform. Their order is the one
+            // that the host has.
             let mut top: Option<((i32, bool), *mut Node)> = None;
-            crate::doc::inline_text::visit_images(n, &mut |image| {
-                let level = (*image).stack_key.map_or((0, false), |key| key.0);
+            crate::doc::inline_text::visit_images(node, &mut |image| {
+                let level = crate::paint_order::committed_level(&*image);
                 if top.is_some_and(|(highest, _)| highest > level) {
                     return;
                 }

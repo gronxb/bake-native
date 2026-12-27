@@ -55,15 +55,16 @@ pub(super) unsafe fn is_paragraph(n: &Node, images: bool) -> bool {
             .any(|&c| (*c).text.is_some() || is_span(c) || images && image::is_inline(&*c))
         && n.computed.display != DISPLAY_GRID
         && (n.computed.display != DISPLAY_INLINE_FLEX || (!n.parent.is_null() && (*n.parent).kind == Tag::Text))
-        && !(n.computed.display == DISPLAY_FLEX
-            && (n.style.get(StyleKey::Display).is_some()
-                || n.css_computed
-                    .as_ref()
-                    .is_some_and(|s| s.declared.contains_key("display"))))
+        && !(n.computed.display == DISPLAY_FLEX && has_own_display(n))
         && n.children
             .iter()
-            .all(|&c| (*c).kind == Tag::Text && ((*c).children.is_empty() || is_span(c))
+            .all(|&c| (*c).kind == Tag::Text && ((*c).children.is_empty() || is_span(c) && !(images && image::needs_own_view(&*c)))
                 || images && image::fits(n, &*c))
+}
+
+/// Whether the app sets the `display` of `n`.
+fn has_own_display(n: &Node) -> bool {
+    n.style.get(StyleKey::Display).is_some() || n.css_computed.as_ref().is_some_and(|s| s.declared.contains_key("display"))
 }
 
 #[derive(Default)]

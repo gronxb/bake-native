@@ -35,6 +35,22 @@ pub(super) fn fits(n: &Node, child: &Node) -> bool {
         && (child.computed.display == DISPLAY_NONE || is_inline(child))
 }
 
+/// A text in a text has no view, and its images are in the view of the outer one. This one keeps its view and its images,
+/// for it is no box of a line, or it clips or transforms what is in it.
+pub(super) unsafe fn needs_own_view(n: &Node) -> bool {
+    unsafe fn holds_image(n: &Node) -> bool {
+        n.children.iter().any(|&c| (*c).computed.display != DISPLAY_NONE && ((*c).kind == Tag::Image || holds_image(&*c)))
+    }
+    let c = &n.computed;
+    let changes_content = c.overflow_x != 0 || c.overflow_y != 0 || c.establishes_fixed_cb();
+    let has_own_box = match c.display {
+        DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX => changes_content,
+        DISPLAY_BLOCK | DISPLAY_FLEX | DISPLAY_GRID => has_own_display(n),
+        _ => false,
+    };
+    (has_own_box || !matches!(c.position, POSITION_STATIC | POSITION_RELATIVE)) && holds_image(n)
+}
+
 /// The text whose view holds the view of `node`: the outermost paragraph around an image in a line.
 pub(crate) unsafe fn paragraph_of_image(node: &Node) -> Option<*mut Node> {
     if node.kind != Tag::Image {
@@ -48,18 +64,23 @@ pub(crate) unsafe fn paragraph_of_image(node: &Node) -> Option<*mut Node> {
     found
 }
 
-/// Calls `visit` for the images on the screen, in the order of the text. They come from the live tree, not from the
-/// paragraph: a removal can precede the next commit.
-pub(crate) unsafe fn visit_images(node: &Node, visit: &mut impl FnMut(*mut Node)) {
-    for &child in &node.children {
-        match (*child).kind {
-            _ if (*child).computed.display == DISPLAY_NONE => {}
-            // An image that no line shows has no place.
-            Tag::Image if (*child).applied.place.is_some() => visit(child),
-            Tag::Image => {}
-            _ => visit_images(&*child, visit),
+/// Calls `visit` for the images in the view of the paragraph `text`, in the order of the text. They come from the live
+/// tree, not from the paragraph: an image can be removed or moved before the next commit.
+pub(crate) unsafe fn visit_images(text: *const Node, visit: &mut impl FnMut(*mut Node)) {
+    unsafe fn walk(text: *const Node, node: &Node, visit: &mut impl FnMut(*mut Node)) {
+        for &child in &node.children {
+            let c = &*child;
+            if c.computed.display == DISPLAY_NONE {
+                continue;
+            }
+            if c.kind != Tag::Image {
+                walk(text, c, visit);
+            } else if c.view_attached && std::ptr::eq(crate::paint_order::host_parent(child), text) {
+                visit(child);
+            }
         }
     }
+    walk(text, &*text, visit);
 }
 
 /// The spans around an image have no view that could fade it: their opacity goes into its own.
