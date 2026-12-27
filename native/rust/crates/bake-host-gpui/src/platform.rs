@@ -9,7 +9,7 @@ use std::process::{Command, Stdio};
 use bake_jsi::JsiValue;
 
 mod open_link;
-use open_link::open_settings;
+use open_link::{may_open, open_settings};
 pub use open_link::open_url;
 
 pub fn platform_os_name() -> &'static str {
@@ -287,14 +287,7 @@ pub fn invoke_builtin_module(
         ("Clipboard", "readText") | ("Clipboard", "getString") => {
             Ok(JsiValue::String(clipboard.read()))
         }
-        ("Linking", "canOpenURL") => {
-            let url = first_string_arg(args);
-            let ok = url.starts_with("http://")
-                || url.starts_with("https://")
-                || url.starts_with("mailto:")
-                || url.starts_with("tel:");
-            Ok(JsiValue::Bool(ok))
-        }
+        ("Linking", "canOpenURL") => Ok(JsiValue::Bool(may_open(&first_string_arg(args)).is_ok())),
         ("Linking", "getInitialURL") | ("Linking", "getInitialURLSync") => Ok(JsiValue::Null),
         ("Linking", "openURL") => {
             let url = first_string_arg(args);

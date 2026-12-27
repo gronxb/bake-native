@@ -62,32 +62,33 @@ fn open_on_windows(url: &str) -> Result<(), String> {
     opened.map_err(failed)?.map_err(|code| windows_error(code, url))
 }
 
-/// Why the built-in `Linking` does not hand `url` to the system.
-fn not_opened(url: &str) -> String {
+/// Whether the built-in `Linking` hands `url` to the system. It asks no app.
+pub fn may_open(url: &str) -> Result<(), String> {
+    if url.starts_with("http://")
+        || url.starts_with("https://")
+        || url.starts_with("mailto:")
+        || url.starts_with("tel:")
+    {
+        return Ok(());
+    }
     let scheme = url.split_once(':').map(|(scheme, _)| scheme.to_ascii_lowercase()).filter(|scheme| {
         scheme.starts_with(|c: char| c.is_ascii_lowercase())
             && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'))
     });
-    match scheme.as_deref() {
+    Err(match scheme.as_deref() {
         None => format!("E_ARGUMENT: invalid URL: {url}"),
         Some("javascript" | "data" | "blob" | "about" | "file") => format!("E_ARGUMENT: refused URL scheme: {url}"),
         Some(_) => format!("E_UNAVAILABLE: the built-in Linking opens http, https, mailto and tel links, not {url}"),
-    }
+    })
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {
-    if !(url.starts_with("http://")
-        || url.starts_with("https://")
-        || url.starts_with("mailto:")
-        || url.starts_with("tel:"))
-    {
-        return Err(not_opened(url));
-    }
+    may_open(url)?;
     #[cfg(target_os = "windows")]
     {
         open_on_windows(url)
     }
-    // One argument, and never an option: it starts with one of the schemes above.
+    // One argument, and never an option: `may_open` lets only links with a scheme through.
     #[cfg(not(target_os = "windows"))]
     {
         let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
@@ -226,7 +227,7 @@ mod tests {
             ("shop://cart/7", "E_UNAVAILABLE: "),
             ("ms-settings:privacy", "E_UNAVAILABLE: "),
         ] {
-            let err = open_url(link).expect_err(link);
+            let err = may_open(link).expect_err(link);
             assert!(err.starts_with(code), "{link}: {err}");
         }
     }
