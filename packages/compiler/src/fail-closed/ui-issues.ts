@@ -351,7 +351,7 @@ export function swiftUiIssues(
       if (spec) named.set(spec[2] ?? spec[1], spec[1]);
     }
   }
-  if (imports.length) issues.push(...menuSymbolIssues(code, named, spaces));
+  if (imports.length) issues.push(...menuLabelIssues(code, named, spaces));
   const later = scope.SWIFT_UI_PROPS_LATER ?? {};
   if (!imports.length || !Object.keys(later).length) return { imports, issues };
   for (const m of code.matchAll(/<([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)(?=[\s/>])/g)) {
@@ -376,31 +376,84 @@ export function swiftUiIssues(
   return { imports, issues };
 }
 
-/** Why a SwiftUI `Menu` takes no `systemImage` beside a `<Menu.Label>`, in every renderer. */
-export const MENU_SYMBOL =
-  'A <Menu> with a <Menu.Label> shows only that label, so its systemImage would not be seen. Put an Image with systemName in the <Menu.Label>, or remove one of the two';
+/** What a SwiftUI `Menu` with a `<Menu.Label>` must keep to, in every renderer: a message for each prop. */
+export const MENU_WITH_LABEL = {
+  label:
+    'A <Menu> with a <Menu.Label> needs a label that is not empty: a screen reader reads it as the name of the menu, and SwiftUI takes no name from the views in the <Menu.Label>. Write what the menu is for, such as <Menu label="Chat options">',
+  systemImage:
+    'A <Menu> with a <Menu.Label> shows only that label, so its systemImage would not be seen. Put an Image with systemName in the <Menu.Label>, or remove one of the two',
+};
 
-/** `systemImage` on a `<Menu>` that has a `<Menu.Label>`. A label belongs to the innermost open menu. */
-function menuSymbolIssues(code: string, named: Map<string, string>, spaces: Set<string>) {
+/** `<Menu>`s that have a `<Menu.Label>` and break `MENU_WITH_LABEL`. A label belongs to the innermost open menu. */
+function menuLabelIssues(code: string, named: Map<string, string>, spaces: Set<string>) {
   const issues: { id: string; subject: string; message: string; index: number }[] = [];
-  const open: (number | undefined)[] = [];
+  const id = 'ui-swift-ui-prop';
+  const open: { subject: keyof typeof MENU_WITH_LABEL; index: number }[][] = [];
   for (const m of code.matchAll(/<(\/?)([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){0,2})(?=[\s/>])/g)) {
     const [first, ...rest] = m[2].split('.');
     const component = (spaces.has(first) ? rest : [named.get(first), ...rest]).join('.');
     if (component === 'Menu' && m[1]) open.pop();
     else if (component === 'Menu') {
-      const end = tagEnd(code, m.index + m[0].length);
-      const symbol = /\ssystemImage(?=[\s=/>]|$)/.exec(code.slice(m.index, end));
-      if (code[end - 1] !== '/') open.push(symbol ? m.index + symbol.index + 1 : undefined);
+      const from = m.index + m[0].length;
+      if (code[tagEnd(code, from) - 1] === '/') continue;
+      const props = tagProps(code, from);
+      const wrong: (typeof open)[number] = [];
+      const symbol = props.get('systemImage');
+      if (symbol) wrong.push({ subject: 'systemImage', index: symbol.index });
+      // The build cannot see what a spread brings.
+      const name = props.get('label');
+      if (name ? isEmptyText(name.value) : !props.has('...')) {
+        wrong.push({ subject: 'label', index: name?.index ?? m.index });
+      }
+      open.push(wrong);
     } else if (!m[1] && (component === 'Menu.Label' || component === 'MenuLabel')) {
-      const index = open.at(-1);
-      if (index === undefined) continue;
-      const id = 'ui-swift-ui-prop';
-      issues.push({ id, subject: 'systemImage', index, message: `${MENU_SYMBOL} (${id}).` });
-      open[open.length - 1] = undefined;
+      for (const { subject, index } of open.at(-1)?.splice(0) ?? []) {
+        issues.push({ id, subject, index, message: `${MENU_WITH_LABEL[subject]} (${id}).` });
+      }
     }
   }
   return issues;
+}
+
+/** Whether the source of a prop's value, without its outer braces, is written as no text at all. */
+function isEmptyText(value: string): boolean {
+  return /^(?:(["'`])\s*\1|undefined|null|true|false|)$/.test(value.trim());
+}
+
+/** The props of an opening tag by name, with the source of each value. A spread is named `...`. */
+function tagProps(code: string, from: number): Map<string, { index: number; value: string }> {
+  const props = new Map<string, { index: number; value: string }>();
+  const end = tagEnd(code, from);
+  const name = /[A-Za-z_$][\w$:-]*/y;
+  for (let at = from; at < end; at++) {
+    if (code[at] === '{') {
+      // `{...rest}`, or `{label}` for `label={label}`.
+      const stop = braceEnd(code, at);
+      const value = code.slice(at + 1, stop - 1).trim();
+      props.set(value.startsWith('...') ? '...' : value, { index: at, value });
+      at = stop - 1;
+      continue;
+    }
+    name.lastIndex = at;
+    const found = name.exec(code)?.[0];
+    if (!found) continue;
+    const index = at;
+    at += found.length;
+    const equals = /\s*=\s*/y;
+    equals.lastIndex = at;
+    const sign = equals.exec(code);
+    if (!sign) {
+      props.set(found, { index, value: 'true' });
+      at--;
+      continue;
+    }
+    at += sign[0].length;
+    const braced = code[at] === '{';
+    const stop = braced ? braceEnd(code, at) : stringEnd(code, at);
+    props.set(found, { index, value: braced ? code.slice(at + 1, stop - 1) : code.slice(at, stop) });
+    at = stop - 1;
+  }
+  return props;
 }
 
 /** The index of the `>` that ends the opening tag, from a place behind its name. */

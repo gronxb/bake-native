@@ -378,7 +378,7 @@ export function Menu(props) @{
 
 /**
  * A view as the label of the enclosing `Menu`, in place of its `label` and `systemImage`. It opens the menu, so nothing
- * in it takes a touch. The `label` of the `Menu` is then the accessible name.
+ * in it takes a touch. The `label` of the `Menu` is then what a screen reader reads, and the build requires it.
  */
 export function MenuLabel(props) @{
   @if (WEB) {

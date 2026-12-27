@@ -8,11 +8,10 @@ import XCTest
 final class SwiftUIMenuLabelTests: XCTestCase {
   private let portalSize = CGSize(width: 120, height: 44)
 
-  private func payload(name: String? = "More", children: String) -> String {
-    let label = name.map { #""label": "\#($0)""# } ?? ""
-    return """
+  private func payload(children: String) -> String {
+    """
     {"id": 1, "kind": "host", "props": {"matchContents": true}, "text": "", "children": [
-      {"id": 2, "kind": "menu", "props": {\(label)}, "text": "", "children": [
+      {"id": 2, "kind": "menu", "props": {"label": "More"}, "text": "", "children": [
         \(children)
         {"id": 9, "kind": "button", "props": {"label": "Mute"}, "text": "", "children": []}
       ]}
@@ -120,13 +119,6 @@ final class SwiftUIMenuLabelTests: XCTestCase {
     let (window, _) = open(payload(children: appLabel), portal: app.portal)
     let seen = readable(window)
     XCTAssertEqual(seen.map { $0["label"] as? String }, ["More"], "\(seen)")
-  }
-
-  func testWithoutLabelTheNameComesFromTheContent() throws {
-    let app = appView()
-    let (window, _) = open(payload(name: nil, children: appLabel), portal: app.portal)
-    let seen = readable(window)
-    XCTAssertEqual(seen.map { $0["label"] as? String }, ["Chat"], "\(seen)")
   }
 }
 #endif

@@ -88,7 +88,7 @@ export {
 } from './support.ts';
 export {
   hostEmitIssues,
-  MENU_SYMBOL,
+  MENU_WITH_LABEL,
   swiftClassMessage,
   swiftUiIssues,
   swiftUiTargetMessage,

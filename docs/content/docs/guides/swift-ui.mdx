@@ -174,7 +174,7 @@ const row = {
 
 Tap the row to open the menu, then tap **Mute**. The text in the row changes to **Muted**.
 
-- **Name:** VoiceOver reads the `label` of the `Menu` in place of the text in your view. Without a `label`, it reads the text in your view. A view without text, such as an icon, needs a `label`: the build does not report a missing one.
+- **Name:** `Menu.Label` is what people see, and `label` is what VoiceOver reads. Keep both the same in meaning. A missing or empty `label` is a build error. The build cannot see a value that is empty only at run time: then the menu has no name.
 - **Touches:** the whole view opens the menu. A button inside it gets no touch of its own.
 - **Icon:** draw it in your view. A `systemImage` on a `Menu` with a `Menu.Label` is a build error.
 

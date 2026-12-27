@@ -482,9 +482,31 @@ export const App = ({ on }) => (
       label,
     );
     assert.deepEqual(await runCheck('ios', `Label${i}.tsx`, menu('label="More"', label)), [], label);
+    const nameless = await runCheck('ios', `NoName${i}.tsx`, menu('', label));
+    assert.deepEqual(
+      nameless.map((e) => [e.id, e.subject]),
+      [['ui-prop', 'label']],
+      label,
+    );
   }
   const inner = '<Menu.Label><Text>a</Text></Menu.Label><Menu label="b" systemImage="bell"><Text>c</Text></Menu>';
-  assert.deepEqual(await runCheck('ios', 'Inner.tsx', menu('', inner)), [], 'the symbol of the menu inside');
+  assert.deepEqual(await runCheck('ios', 'Inner.tsx', menu('label="a"', inner)), [], 'the symbol of the menu inside');
+  const own = '<Menu.Label><Text>a</Text></Menu.Label>';
+  for (const [i, empty] of [
+    'label=""',
+    "label={' '}",
+    'label={``}',
+    'label={undefined}',
+    "{...{ label: '' }}",
+  ].entries())
+    assert.deepEqual(
+      (await runCheck('ios', `Empty${i}.tsx`, menu(empty, own))).map((e) => e.subject),
+      ['label'],
+      empty,
+    );
+  for (const [i, given] of ["label={on ? 'a' : 'b'}", 'label={on}', "{...{ label: 'a' }}"].entries())
+    assert.deepEqual(await runCheck('ios', `Given${i}.tsx`, menu(given, own)), [], given);
+  assert.deepEqual(await runCheck('ios', 'Plain.tsx', menu('', '<Text>Mute</Text>')), [], 'without a Menu.Label');
 
   const badSource = `import { Host, ContextMenu } from '@bake-native/react/ui/swift-ui';
 export function Bad() {

@@ -232,14 +232,59 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     for (const fine of [
       '<Menu systemImage="ellipsis"><Button label="Mute" /></Menu>',
       '<Menu label="More"><Menu.Label><Button label="a" /></Menu.Label></Menu>',
-      '<Menu><Menu.Label>a</Menu.Label><Menu systemImage="bell"><Button label="b" /></Menu></Menu>',
-      '<Menu systemImage="bell" /><Menu><Menu.Label>a</Menu.Label></Menu>',
+      '<Menu label="a"><Menu.Label>a</Menu.Label><Menu systemImage="bell"><Button label="b" /></Menu></Menu>',
+      '<Menu systemImage="bell" /><Menu label="a"><Menu.Label>a</Menu.Label></Menu>',
     ])
       assert.deepEqual(symbols(fine), [], fine);
     assert.deepEqual(
       swiftUiIssues(`import { Menu } from './mine';\n${both}`, UI_SCOPE).issues,
       [],
       'a component of the app',
+    );
+  });
+
+  test('a Menu with a Menu.Label needs a label that is not empty', () => {
+    const missing = (jsx: string, names = '{ Menu, MenuLabel, Button }') =>
+      swiftUiIssues(`import ${names} from '@bake-native/octane/ui/swift-ui';\n${jsx}`, UI_SCOPE).issues;
+    const menu = (props: string, label = 'Menu.Label') =>
+      `<Menu ${props}><${label}><Button label="a" /></${label}></Menu>`;
+    for (const label of ['Menu.Label', 'MenuLabel'])
+      for (const props of [
+        '',
+        'label=""',
+        "label=' '",
+        "label={''}",
+        'label={``}',
+        'label={undefined}',
+        'modifiers={[name({ label: "a" }, on && label == "b")]}',
+        'title="a label=b"',
+      ]) {
+        const source = menu(props, label);
+        assert.deepEqual(
+          missing(source).map((i) => [i.id, i.subject]),
+          [['ui-swift-ui-prop', 'label']],
+          source,
+        );
+      }
+    assert.match(missing(menu(''))[0].message, /screen reader reads it as the name.*<Menu label="Chat options">/);
+    assert.equal(missing(menu('').replaceAll('Menu', 'S.Menu'), '* as S').length, 1);
+    assert.deepEqual(
+      missing(menu('systemImage="bell"')).map((i) => i.subject),
+      ['systemImage', 'label'],
+    );
+    for (const props of [
+      'label="More"',
+      'label={name}',
+      "label={on ? 'a' : 'b'}",
+      '{label}',
+      '{...rest}',
+      'disabled label="a"',
+    ])
+      assert.deepEqual(missing(menu(props)), [], props);
+    assert.deepEqual(
+      missing('<Menu systemImage="ellipsis"><Button label="Mute" /></Menu>'),
+      [],
+      'without a Menu.Label',
     );
   });
 

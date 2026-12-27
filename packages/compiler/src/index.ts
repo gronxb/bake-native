@@ -128,7 +128,7 @@ export {
   targetSides,
   SUPPORT,
   svgCssIssues,
-  MENU_SYMBOL,
+  MENU_WITH_LABEL,
   swiftUiIssues,
   swiftClassMessage,
   swiftUiTargetMessage,
