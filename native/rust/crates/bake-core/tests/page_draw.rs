@@ -3,6 +3,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
+use bake_core::doc::KeyboardFrame;
 use bake_core::events::paint_children;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
@@ -75,7 +76,8 @@ fn the_boxes_of_the_page_paint_what_chromium_paints() {
     let mut wrong = vec![];
     let mut pages = 0;
     for line in include_str!("fixtures/page-draw-chromium.txt").lines().filter(|line| !line.starts_with("//")) {
-        let [name, css, kids, chromium @ ..] = &line.split(" | ").collect::<Vec<_>>()[..] else { panic!("{line}") };
+        let parts: Vec<&str> = line.split(" | ").collect();
+        let [name, css, kids, chromium @ ..] = &parts[..] else { panic!("{line}") };
         pages += 1;
         let picture = unsafe {
             let doc = page(css, kids);
@@ -105,5 +107,62 @@ fn a_page_that_paints_nothing_of_its_own_has_no_box_more() {
         let doc = page("#root { background: #fd0 }", kid);
         assert_eq!((*doc.root).children.len(), 2);
         assert_eq!((*doc.root).children.iter().filter(|&&child| !(*child).is_generated()).count(), 1);
+    }
+}
+
+/// The boxes that the core made for the page: place in the window, and colour.
+unsafe fn boxes(doc: &MockDoc) -> Vec<([f32; 4], u32)> {
+    let generated = (*doc.root).children.iter().copied().filter(|&child| (*child).is_generated());
+    let shown = |child: *mut Node| {
+        let rect = doc.node_rect(child);
+        ([rect.x, rect.y, rect.w, rect.h], (*child).computed.background_color)
+    };
+    generated.map(shown).collect()
+}
+
+/// The system's dark look and the width of the window both change which rules count.
+#[test]
+fn a_box_comes_and_goes_with_its_rule_and_leaves_no_view() {
+    unsafe {
+        let css = "body { margin: 10px } #root { height: 50px }
+            @media (prefers-color-scheme: dark) { #root { background: #123456 } }
+            @media (min-width: 300px) { #root { background: #654321 } }";
+        let mut doc = page(css, "width: 60px; height: 30px");
+        let views = |doc: &MockDoc| doc.host.views_created - doc.host.views_released;
+        let (without, nodes) = (views(&doc), doc.live_nodes);
+        for (dark, width, colour) in [
+            (true, 200., Some(0xff12_3456)),
+            (false, 200., None),
+            (false, 300., Some(0xff65_4321)),
+            (true, 300., Some(0xff65_4321)),
+            (false, 200., None),
+        ] {
+            doc.set_environment(dark, 1., false, "en");
+            doc.commit(width, WINDOW.1 as f32);
+            let expected: Vec<_> = colour.map(|colour| ([10., 10., width - 20., 50.], colour)).into_iter().collect();
+            assert_eq!(boxes(&doc), expected, "dark {dark}, width {width}");
+            let more = expected.len() as i64;
+            assert_eq!((views(&doc) as i64, doc.live_nodes as i64), (without as i64 + more, nodes as i64 + more));
+        }
+    }
+}
+
+/// The keyboard changes no box of the page. A safe area moves what the stylesheet places by it.
+#[test]
+fn a_box_as_high_as_the_window_follows_the_safe_area_and_not_the_keyboard() {
+    unsafe {
+        let css = "html, body, #root { height: 100%; margin: 0 }
+            #root { background: #fd0; margin-top: env(safe-area-inset-top) }";
+        let mut doc = page(css, "flex: 1");
+        let around = (&(*doc.root).children).iter().copied().find(|&child| !(*child).is_generated()).unwrap();
+        doc.bind_keyboard(around, 1, 0., 0.);
+        for (inset, keyboard) in [(0., 0.), (20., 0.), (20., 60.), (20., 0.), (0., 0.)] {
+            doc.set_root_insets(inset, 0., 0., 0.);
+            let visible = keyboard > 0.;
+            let phase = visible.into();
+            doc.keyboard_frame(KeyboardFrame { height: keyboard, target: keyboard, phase, visible, ..Default::default() });
+            doc.commit(WINDOW.0 as f32, WINDOW.1 as f32);
+            assert_eq!(boxes(&doc), [([0., inset, 200., 120.], 0xffff_dd00)], "inset {inset}, keyboard {keyboard}");
+        }
     }
 }
