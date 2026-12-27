@@ -161,6 +161,17 @@ jobs:
           echo "RUN AT $(git rev-parse HEAD)"
           cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/whole-0.log"
           ! grep '^SKIPPED' "$RUNNER_TEMP/whole-0.log"
+      - name: 'Desktop host at the right-to-left scroll box (#1160) merged with main: the whole crate with its window tests'
+        if: ${{ !cancelled() }}
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
+        run: |
+          set -o pipefail
+          git fetch -q --depth 1 origin 515348ff6484e4f5d8a2d3d4c5dfa43c80e5a950
+          git checkout -q --force --detach 515348ff6484e4f5d8a2d3d4c5dfa43c80e5a950
+          echo "RUN AT $(git rev-parse HEAD)"
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/whole-1.log"
+          ! grep '^SKIPPED' "$RUNNER_TEMP/whole-1.log"
 
   apple-host:
     name: Apple Host & iOS Simulator (macOS)
