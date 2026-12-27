@@ -100,7 +100,9 @@ extension BakeUIKitHost {
           itemCount: entry.itemCount,
           itemHeight: entry.itemHeight,
           horizontal: entry.horizontal,
-          flags: BakeListFlags(rawValue: entry.flags)
+          flags: BakeListFlags(rawValue: entry.flags),
+          columnGap: entry.columnGap,
+          rowGap: entry.rowGap
         )
       }
       didWork = true

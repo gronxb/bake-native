@@ -288,11 +288,15 @@ impl<H: NativeHostConfig> Doc<H> {
 
         // Native virtualized List config
         if vk == VIEW_KIND_LIST {
+            let col_gap = (*node).computed.column_gap.unwrap_or(0.0).max(0.0);
+            let row_gap = (*node).computed.row_gap.unwrap_or(0.0).max(0.0);
             let cfg = (
                 (*node).computed.list_item_count,
                 (*node).computed.list_item_height,
                 (*node).computed.list_horizontal,
                 (*node).computed.list_flags,
+                col_gap,
+                row_gap,
             );
             if (*node).applied.list_config != Some(cfg) && cfg.1 > 0.0 {
                 if self.host.supports(|h| h.set_list_config.is_some()) {
@@ -303,6 +307,8 @@ impl<H: NativeHostConfig> Doc<H> {
                             item_height: cfg.1,
                             horizontal: cfg.2.into(),
                             flags: cfg.3,
+                            column_gap: cfg.4,
+                            row_gap: cfg.5,
                         },
                     );
                     stats.host_calls += 1;

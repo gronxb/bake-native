@@ -116,6 +116,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private val shownChanges = AdapterListUpdateCallback(slotAdapter)
     private val owedShift = BakeListOwedShift()
     private val linearLayoutManager = BakeListLayoutManager(context, metrics, emptyRows)
+    private val masonryLayoutManager = BakeMasonryLayoutManager(density, metrics)
 
     init {
         layoutManager = linearLayoutManager
@@ -173,46 +174,45 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         if (previous == flags) return
         glide.stop()
         val wasInverted = metrics.inverted
+        val wasMasonry = metrics.masonry
+        val wasColumns = metrics.numColumns
         metrics.setFlags(flags)
         setHasFixedSize(!metrics.dynamicHeight)
+        if (wasMasonry != metrics.masonry) layoutManager = if (metrics.masonry) masonryLayoutManager else linearLayoutManager
         updateShortListPadding()
-        val hasFrame = hasViewport
         val initialized = metrics.consumeInitialBottomScroll() != null
-        if (!adapterPrimed || slots.isEmpty() || configuredItemCount <= 0) {
-            reports.contentSize()
-            return
-        }
+        if (!adapterPrimed || slots.isEmpty() || configuredItemCount <= 0) return reports.contentSize()
         withSuppressedPinUpdate {
-            val reset = wasInverted != metrics.inverted
-            if (reset) {
-                binder.unbindAll()
-                slotAdapter.notifyDataSetChanged()
-            }
+            val reset = metrics.flagsNeedReset(wasInverted, wasMasonry, wasColumns)
+            if (reset) { binder.unbindAll(); slotAdapter.notifyDataSetChanged() }
             metrics.flagAnchor(reset, initialized)?.let { scrollToOffsetInternal(it) }
-            if (metrics.flagsNeedLayout(previous, initialized) && hasFrame && !isComputingLayout) layoutSelfNow()
+            if (metrics.flagsNeedLayout(previous, initialized) && hasViewport && !isComputingLayout) layoutSelfNow()
         }
         syncCoreGeometry(emitJsScroll = false)
     }
 
     fun setListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean = false) {
+        setListConfigInternal(itemCount, itemHeightDp, isHorizontal, metrics.columnGapDp, metrics.rowGapDp)
+    }
+
+    internal fun setListConfigInternal(
+        itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean = false, columnGapDp: Float = 0f, rowGapDp: Float = 0f,
+    ) {
         val count = max(0, itemCount)
         val extent = if (itemHeightDp.isFinite() && itemHeightDp > 0f) itemHeightDp else 64f
         val px = max(1, (extent * density).roundToInt())
         val before = configuredItemCount
         val shownBefore = metrics.adapterCount
         val rotate = horizontal != isHorizontal
-        val resize = itemHeightPx != px || abs(metrics.defaultItemExtentDp - extent) > 0.01f
+        val resize = itemHeightPx != px || abs(metrics.defaultItemExtentDp - extent) > 0.01f || metrics.gapsChanged(columnGapDp, rowGapDp)
         val wasPinned = metrics.pinned
         val previous = liveOffset()
         metrics.currentScrollOffsetDp = previous
         configuredItemCount = count
         itemHeightPx = px
-        if (rotate) {
-            horizontal = isHorizontal
-            linearLayoutManager.orientation = if (horizontal) HORIZONTAL else VERTICAL
-        }
+        if (rotate) { horizontal = isHorizontal; linearLayoutManager.orientation = if (horizontal) HORIZONTAL else VERTICAL }
         updateViewportMetrics()
-        metrics.setConfig(count, extent)
+        metrics.setConfig(count, extent, columnGapDp, rowGapDp)
         if (before != count) glide.countChanged()
         if (glide.hasGoal) postSettle()
         updateShortListPadding()
@@ -429,8 +429,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     internal fun queueListFlags(flags: Int) = pending.next.flags(flags)
-    internal fun queueListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean) =
-        pending.next.config(itemCount, itemHeightDp, isHorizontal)
+    internal fun queueListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean, columnGapDp: Float = 0f, rowGapDp: Float = 0f) =
+        pending.next.config(itemCount, itemHeightDp, isHorizontal, columnGapDp, rowGapDp)
     internal fun queueScrollTo(xDp: Float, yDp: Float, animated: Boolean) = pending.queueOffset(xDp, yDp, animated)
     // The core joins a change with the ones that are still in the queue, so the last one has them all.
     internal fun queueRows(rows: BakeListRows) { pending.next.rows = rows }
@@ -452,7 +452,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         }
         if (batch.hasFlags) setListFlags(batch.flags)
         batch.rows?.let { applyRows(it, if (batch.hasConfig) max(0, batch.count) else it.countAfter(configuredItemCount)) }
-        if (batch.hasConfig) setListConfig(batch.count, batch.extent, batch.horizontal)
+        if (batch.hasConfig) setListConfigInternal(batch.count, batch.extent, batch.horizontal, batch.columnGap, batch.rowGap)
         batch.items?.let(::applyItems)
         if (batch.hasFrame && !batch.laidOut) applyFrameLayoutAfterMetrics(changed, resized, initialized)
         if (batch.hasOffset) scrollToDp(batch.x, batch.y, batch.animateOffset)
@@ -706,6 +706,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private fun scrollToOffsetInternal(targetScrollDp: Float) {
         metrics.currentScrollOffsetDp = targetScrollDp.coerceIn(0f, metrics.maxScrollDp())
+        if (metrics.masonry) {
+            masonryLayoutManager.scrollToOffsetDp(metrics.currentScrollOffsetDp)
+            return
+        }
         syncShownRows(metrics.currentScrollOffsetDp)
         val target = metrics.positionForScrollOffset(targetScrollDp) ?: return
         val offsetPx = (target.offsetFromPaddingDp * density).roundToInt()
@@ -717,6 +721,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     /** `NaN` when no row is laid out. A `Float?` would be an object for each question. */
     private fun computeCurrentScrollOffsetDp(): Float {
         if (configuredItemCount <= 0) return 0f
+        if (metrics.masonry) return masonryLayoutManager.scrollOffsetDp()
         val first = linearLayoutManager.firstInView() ?: return Float.NaN
         val adapterPos = getChildAdapterPosition(first)
         if (adapterPos == NO_POSITION) return Float.NaN

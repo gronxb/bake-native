@@ -296,8 +296,14 @@ impl DocCore {
                     (*node).dirty |= DIRTY_LAYOUT;
                     self.layout_state.invalidate();
                 }
-                if parent_align_changed || new_computed.display != old_computed.display {
+                let list_columns_changed = (*node).effective_view_kind() == VIEW_KIND_LIST
+                    && (new_computed.list_flags != old_computed.list_flags
+                        || new_computed.column_gap != old_computed.column_gap);
+                if parent_align_changed || new_computed.display != old_computed.display || list_columns_changed {
                     mark_layout_children_dirty(node);
+                    if list_columns_changed {
+                        self.layout_state.invalidate();
+                    }
                 }
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;

@@ -15,6 +15,7 @@ import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
+  createMasonryLayout,
   createMeasureRounds,
   createTimelineLayout,
   createWebListViewportObserver,
@@ -22,6 +23,8 @@ import {
   listRowKey,
   encodeListFlags,
   listPageTop,
+  resolveListColumns,
+  resolveListGaps,
   usesTimelineScrollport,
   validateListProps,
   mergeStyle,
@@ -245,6 +248,8 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
   index,
   item,
   top,
+  left,
+  width,
   itemHeight,
   dynamic,
   keyExtractor,
@@ -270,18 +275,29 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
 
   let content = renderItem({ item, index });
   if (!recycleItems) content = h(Fragment, { key: itemKey }, content);
+  const posStyle =
+    width !== undefined
+      ? { position: 'absolute', left, top: top + 'px', width }
+      : { position: 'absolute', left: '0px', right: '0px', top: top + 'px' };
+  if (!dynamic) posStyle.height = itemHeight + 'px';
   return h(
     'div',
     {
       ref: rowEl,
       'data-bake-slot': index,
-      style: dynamic
-        ? { position: 'absolute', left: '0px', right: '0px', top: top + 'px' }
-        : { position: 'absolute', left: '0px', right: '0px', top: top + 'px', height: itemHeight + 'px' },
+      style: posStyle,
     },
     content,
   );
 });
+
+function masonryFallbackRect(col, numColumns, columnGap) {
+  if (numColumns <= 1) return { left: '0px', width: '100%' };
+  const totalGap = (numColumns - 1) * columnGap;
+  const width = `calc((100% - ${totalGap}px) / ${numColumns})`;
+  const left = col === 0 ? '0px' : `calc(${col} * ((100% - ${totalGap}px) / ${numColumns} + ${columnGap}px))`;
+  return { left, width };
+}
 
 function TimelineWebList({
   data,
@@ -290,6 +306,10 @@ function TimelineWebList({
   stickyToBottom,
   alignToEnd,
   inverted,
+  masonry,
+  numColumns,
+  columnGap,
+  rowGap,
   overscan,
   initialCount,
   renderItem,
@@ -310,20 +330,32 @@ function TimelineWebList({
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
   const layoutRef = useRef(null);
-  if (!layoutRef.current) {
-    layoutRef.current = createTimelineLayout({
-      count: data.length,
-      estimatedHeight: resolvedHeight,
-      dynamic,
-      stickyToBottom,
-      alignToEnd,
-      inverted,
-      overscan,
-    });
+  const layoutModeRef = useRef(masonry);
+  if (!layoutRef.current || layoutModeRef.current !== masonry) {
+    layoutModeRef.current = masonry;
+    layoutRef.current = masonry
+      ? createMasonryLayout({
+          count: data.length,
+          estimatedHeight: resolvedHeight,
+          dynamic,
+          numColumns,
+          columnGap,
+          rowGap,
+          overscan,
+        })
+      : createTimelineLayout({
+          count: data.length,
+          estimatedHeight: resolvedHeight,
+          dynamic,
+          stickyToBottom,
+          alignToEnd,
+          inverted,
+          overscan,
+        });
   }
   const layout = layoutRef.current;
 
-  // Idempotent sync (guarded by data reference & config signature in createTimelineLayout).
+  // Idempotent sync (guarded by data reference & config signature in layout engine).
   layout.syncConfig({
     data,
     keyExtractor,
@@ -332,6 +364,9 @@ function TimelineWebList({
     stickyToBottom,
     alignToEnd,
     inverted,
+    numColumns,
+    columnGap,
+    rowGap,
     overscan,
   });
 
@@ -369,8 +404,10 @@ function TimelineWebList({
     const node = el.current;
     if (!node) return;
     const vh = node.clientHeight || 0;
-    if (vh !== layout.viewportHeight) {
-      layout.setViewport(vh);
+    const vw = node.clientWidth || 0;
+    const widthChanged = masonry && Math.abs(vw - (layout.viewportWidth || 0)) > 0.5;
+    if (vh !== layout.viewportHeight || widthChanged) {
+      layout.setViewport(vh, vw);
       syncDomScroll(layout.scrollY);
       rerender();
     } else {
@@ -418,19 +455,25 @@ function TimelineWebList({
       rerender();
     };
     const onResize = () => {
-      layout.setViewport(node.clientHeight || 0);
+      layout.setViewport(node.clientHeight || 0, node.clientWidth || 0);
       syncDomScroll(layout.scrollY);
       rerender();
     };
     onResize();
     node.addEventListener('scroll', onNativeScroll, { passive: true });
     window.addEventListener('resize', onResize);
+    let ro = null;
+    if (masonry && typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(onResize);
+      ro.observe(node);
+    }
     return () => {
       node.removeEventListener('scroll', onNativeScroll);
       stopReaderInput();
       window.removeEventListener('resize', onResize);
+      ro?.disconnect();
     };
-  }, [layout, syncDomScroll]);
+  }, [layout, masonry, syncDomScroll]);
 
   useImperativeHandle(forwardedRef, () => {
     const applyTarget = (y, animated) => {
@@ -459,20 +502,35 @@ function TimelineWebList({
 
   const rows = layout.slotRows(initialCount);
   const keys = layout.slotKeys(rows, keyExtractor, recycleItems);
-  const children = rows.map((i, place) =>
-    h(TimelineRow, {
+  const colW = masonry ? layout.columnWidth() : 0;
+  const children = rows.map((i, place) => {
+    let left;
+    let width;
+    if (masonry) {
+      if (colW > 0) {
+        left = layout.itemLeft(i) + 'px';
+        width = colW + 'px';
+      } else {
+        const fb = masonryFallbackRect(layout.itemColumn(i), numColumns, columnGap);
+        left = fb.left;
+        width = fb.width;
+      }
+    }
+    return h(TimelineRow, {
       key: keys[place],
       index: i,
       item: data[i],
       top: layout.rowTop(i),
+      left,
+      width,
       itemHeight: resolvedHeight,
       dynamic,
       keyExtractor,
       recycleItems,
       renderItem,
       onMeasure: rounds.measure,
-    }),
-  );
+    });
+  });
   const contentH = layout.contentHeight();
   return h(
     'div',
@@ -605,16 +663,29 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     stickyToBottom = false,
     alignToEnd = false,
     inverted = false,
+    masonry = false,
     onScroll,
     className,
     style,
   } = props;
   const dynamic = estimatedItemHeight !== undefined;
   const resolvedHeight = dynamic ? estimatedItemHeight : itemHeight;
-  const listFlags = encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted });
+  const numColumns = resolveListColumns(props);
+  const { columnGap, rowGap } = resolveListGaps(props);
+  const listFlags = encodeListFlags({
+    estimatedItemHeight,
+    stickyToBottom,
+    alignToEnd,
+    inverted,
+    masonry,
+    numColumns,
+  });
   // Native only: React DOM owns the nodes on the web.
   const recycleViews = web || props.recycleViews !== false;
   if (!web && style != null) {
+    const nativeInitialCount = masonry ? Math.min(65534, Math.max(initialCount, numColumns * 16)) : initialCount;
+    const nativeStyle =
+      masonry && (columnGap > 0 || rowGap > 0) ? mergeStyle(style, { columnGap, rowGap }) : style;
     return h(NativeList, {
       data,
       resolvedHeight,
@@ -624,11 +695,11 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       keyExtractor,
       recycleItems,
       recycleViews,
-      initialCount,
+      initialCount: nativeInitialCount,
       onScroll,
       refresh: refreshProps(props),
       className,
-      style,
+      style: nativeStyle,
       forwardedRef,
     });
   }
@@ -640,6 +711,10 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       stickyToBottom,
       alignToEnd,
       inverted,
+      masonry,
+      numColumns,
+      columnGap,
+      rowGap,
       overscan,
       initialCount,
       renderItem,
@@ -666,5 +741,14 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     onRefresh: props.onRefresh,
     className,
     style,
+  });
+});
+
+export const MasonryList = /* @__PURE__ */ forwardRef(function MasonryList(props, forwardedRef) {
+  return h(List, {
+    ...props,
+    masonry: true,
+    numColumns: props.numColumns ?? 2,
+    ref: forwardedRef,
   });
 });

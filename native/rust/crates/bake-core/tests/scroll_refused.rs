@@ -167,7 +167,7 @@ unsafe fn list_page() -> Page {
     let root = doc.root;
     let wrap = add(&mut doc, root, Tag::View, "");
     let scroll = add(&mut doc, wrap, Tag::List, BOX);
-    doc.set_list_config(scroll, &ListConfig { item_count: 45, item_height: 48., horizontal: 0, flags: 1 });
+    doc.set_list_config(scroll, &ListConfig { item_count: 45, item_height: 48., horizontal: 0, flags: 1, column_gap: 0., row_gap: 0. });
     let other = add(&mut doc, root, Tag::View, "height:10px");
     let mut page = Page { doc, wrap, scroll, other };
     page.commit();

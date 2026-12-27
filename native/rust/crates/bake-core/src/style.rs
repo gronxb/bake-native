@@ -764,7 +764,7 @@ pub struct Applied {
     pub custom_payload_applied: bool,
     pub chart_color: Option<u32>,
     pub payload_arg: Option<u32>,
-    pub list_config: Option<(u32, f32, bool, u32)>,
+    pub list_config: Option<(u32, f32, bool, u32, f32, f32)>,
     pub handlers: Option<u32>,
     pub sticky: Option<crate::sticky::StickyConstraint>,
     pub has_lift_candidate: bool,

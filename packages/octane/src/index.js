@@ -9,7 +9,7 @@ export {
 } from './keyboard.tsrx';
 export { StyleSheet } from './style.js';
 export { useAlert, useAppState, useKeyboardState, useWindowDimensions } from './hooks.tsrx';
-export { BakeList as List } from './list.tsrx';
+export { BakeList as List, BakeMasonryList as MasonryList } from './list.tsrx';
 export { Image, SafeAreaView, Text, View } from './view.tsrx';
 export {
   ActivityIndicator,

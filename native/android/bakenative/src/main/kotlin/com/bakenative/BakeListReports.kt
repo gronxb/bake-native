@@ -38,6 +38,11 @@ internal class BakeListReports(private val metrics: BakeListMetrics, private val
     private val contentHeightDp get() = if (box.horizontal) box.heightDp else metrics.contentExtentDp()
 
     fun bound(slotIndex: Int, row: Int) {
+        val masonry = metrics.masonryLayout
+        if (masonry != null) {
+            slot(slotIndex, row, masonry.itemLeftDp(row, box.widthDp), masonry.itemTopDp(row))
+            return
+        }
         val along = metrics.rowTopDp(row)
         slot(slotIndex, row, if (box.horizontal) along else 0f, if (box.horizontal) 0f else along)
     }

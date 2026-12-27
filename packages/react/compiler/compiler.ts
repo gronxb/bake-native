@@ -183,8 +183,8 @@ function checkSource(
     const name =
       binding?.module === '@bake-native/react/ui' && publicName === 'PickerItem' ? 'Picker.Item' : publicName;
     const isReactPkg = isReactModule(binding?.module);
-    if (isReactPkg && name === 'List') {
-      checkReactList(tagNode, attributes, scope, literal, report);
+    if (isReactPkg && (name === 'List' || name === 'MasonryList')) {
+      checkReactList(tagNode, attributes, scope, literal, report, { masonryDefault: name === 'MasonryList' });
       result.events.add('layout');
       return;
     }

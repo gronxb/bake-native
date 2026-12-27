@@ -216,10 +216,21 @@ impl DocCore {
             // Recycled slots of a `<List>` are positioned independently by the host recycler;
             // Taffy must lay out each slot at its natural (or declared) main-axis size without
             // flex-shrinking sibling slots to fit inside the list's finite viewport height.
+            // In masonry mode with multiple columns, each slot receives the exact column width
+            // `calc((100% - (cols - 1) * columnGap) / cols)` so images and wrapped text measure
+            // at the true column width on the first pass.
             if !(*node).parent.is_null()
                 && (*(*node).parent).effective_view_kind() == VIEW_KIND_LIST
             {
                 computed_for_layout.flex_shrink = Some(0.0);
+                let parent_flags = (*(*node).parent).computed.list_flags;
+                let cols = crate::style_keys::list_flags_columns(parent_flags);
+                if crate::style_keys::list_flags_is_masonry(parent_flags) && cols > 1 {
+                    let col_gap = (*(*node).parent).computed.column_gap.unwrap_or(0.0).max(0.0);
+                    let pct = 100.0 / cols as f32;
+                    let px = -((cols - 1) as f32 * col_gap) / cols as f32;
+                    computed_for_layout.width = crate::style::Dim::Calc(px, pct);
+                }
             }
             let is_top_layer = self.overlays.is_open(node);
             self.layout.set_style(

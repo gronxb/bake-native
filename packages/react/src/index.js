@@ -28,7 +28,7 @@ export {
   useWindowDimensions,
 } from './components.js';
 export { StyleSheet } from './style.js';
-export { List } from './list.js';
+export { List, MasonryList } from './list.js';
 export { Animated } from './animated.js';
 export { SectionList } from './rn-lists.js';
 export { Appearance, useColorScheme, StatusBar } from './rn-env.js';

@@ -9,21 +9,24 @@
 //!   at the bottom (`scroll_offset == max_scroll`), older rows stack upward, and scroll anchor
 //!   preservation uses the exact same invariant (`oldRowTop < scroll_offset => scroll_offset += delta`).
 
+mod empty_rows;
 mod height_index;
 pub use height_index::HeightIndex;
+mod masonry;
+pub use masonry::MasonryLayout;
 
 use std::collections::HashMap;
 
-use bake_core::list_empty_rows::{EmptyRows, EmptyRun, ListPlace};
+use bake_core::list_empty_rows::EmptyRows;
 use bake_core::list_goal::{self, Goal, Request, STICKY_BOTTOM_THRESHOLD};
 use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
-    BAKE_LIST_FLAG_STICKY_BOTTOM, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT, LIST_NEWS_STOP,
+    BAKE_LIST_FLAG_STICKY_BOTTOM, list_flags_columns, list_flags_is_masonry,
 };
 
 /// The offsets of a desktop list are not rounded to pixels.
-const EDGE: f32 = list_goal::view_edge(0.0);
+pub(super) const EDGE: f32 = list_goal::view_edge(0.0);
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SlotEvent {
@@ -31,7 +34,7 @@ pub enum SlotEvent {
     Unbind { slot_index: usize },
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct GpuiListConfig {
     pub item_count: usize,
     pub item_height: f32,
@@ -40,16 +43,29 @@ pub struct GpuiListConfig {
     pub sticky_to_bottom: bool,
     pub align_to_end: bool,
     pub inverted: bool,
+    pub masonry: bool,
+    pub num_columns: usize,
+    pub column_gap: f32,
+    pub row_gap: f32,
 }
 
 impl From<bake_host::ListConfig> for GpuiListConfig {
     fn from(cfg: bake_host::ListConfig) -> Self {
-        Self::from_node_fields(cfg.item_count as usize, cfg.item_height, cfg.horizontal != 0, cfg.flags)
+        let mut out = Self::from_node_fields(
+            cfg.item_count as usize,
+            cfg.item_height,
+            cfg.horizontal != 0,
+            cfg.flags,
+        );
+        out.column_gap = cfg.column_gap.max(0.0);
+        out.row_gap = cfg.row_gap.max(0.0);
+        out
     }
 }
 
 impl GpuiListConfig {
     pub fn from_node_fields(count: usize, item_height: f32, horizontal: bool, flags: u32) -> Self {
+        let masonry = list_flags_is_masonry(flags);
         Self {
             item_count: count,
             item_height: item_height.max(1.0),
@@ -58,6 +74,10 @@ impl GpuiListConfig {
             sticky_to_bottom: (flags & BAKE_LIST_FLAG_STICKY_BOTTOM) != 0,
             align_to_end: (flags & BAKE_LIST_FLAG_ALIGN_END) != 0,
             inverted: (flags & BAKE_LIST_FLAG_INVERTED) != 0,
+            masonry,
+            num_columns: if masonry { list_flags_columns(flags) } else { 1 },
+            column_gap: 0.0,
+            row_gap: 0.0,
         }
     }
 }
@@ -68,6 +88,8 @@ pub struct GpuiVirtualListState {
     pub last_synced_scroll: f32,
     /// The length of the view in the last sync, 0 before the list had one.
     last_viewport_len: f32,
+    /// Cross-axis viewport width (for masonry column placement).
+    pub viewport_width: f32,
     /// The last change of the rows that this list has, `None` before it looked.
     pub last_rows_seq: Option<u32>,
     /// The last change of the items that this list has, `None` before it looked.
@@ -86,18 +108,19 @@ pub struct GpuiVirtualListState {
     pub slot_to_row: Vec<Option<usize>>,
     /// Maps row index -> slot_index currently displaying it.
     pub row_to_slot: HashMap<usize, usize>,
-    heights: HeightIndex,
+    pub(super) heights: HeightIndex,
+    masonry: Option<MasonryLayout>,
     /// The empty rows that get a slot. It keeps its memory for the next frame.
-    empty: EmptyRows,
+    pub(super) empty: EmptyRows,
     /// An empty row that is to be measured again has no slot.
-    empty_row_waits: bool,
+    pub(super) empty_row_waits: bool,
     /// An empty row has no slot, so JavaScript has to say when it gets another item.
     pub(crate) asks_for_items: bool,
     /// JavaScript heard that.
-    asked_for_items: bool,
+    pub(super) asked_for_items: bool,
     /// A run near the screen has no slot, and whether JavaScript heard that.
-    short: bool,
-    told_short: bool,
+    pub(super) short: bool,
+    pub(super) told_short: bool,
     initialized_sticky: bool,
     /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
@@ -124,6 +147,10 @@ impl GpuiVirtualListState {
                 sticky_to_bottom: false,
                 align_to_end: false,
                 inverted: false,
+                masonry: false,
+                num_columns: 1,
+                column_gap: 0.0,
+                row_gap: 0.0,
             },
             pool_size,
         )
@@ -142,10 +169,21 @@ impl GpuiVirtualListState {
                 slot_to_row.push(None);
             }
         }
+        let masonry = cfg.masonry.then(|| {
+            MasonryLayout::new(
+                cfg.item_count,
+                item_height,
+                cfg.dynamic_height,
+                cfg.num_columns.max(1),
+                cfg.column_gap,
+                cfg.row_gap,
+            )
+        });
         Self {
             scroll_offset: 0.0,
             last_synced_scroll: 0.0,
             last_viewport_len: 0.0,
+            viewport_width: 0.0,
             last_rows_seq: None,
             last_items_seq: None,
             last_scroll_index_seq: 0,
@@ -161,6 +199,7 @@ impl GpuiVirtualListState {
             slot_to_row,
             row_to_slot,
             heights: HeightIndex::new(cfg.item_count, item_height),
+            masonry,
             empty: EmptyRows::default(),
             empty_row_waits: false,
             asks_for_items: false,
@@ -220,7 +259,35 @@ impl GpuiVirtualListState {
             self.slot_to_row.resize(pool_size, None);
         }
 
-        // Update height index while preserving measured heights in dynamic mode.
+        // Update height index / masonry layout while preserving measured heights in dynamic mode.
+        let mut masonry_next_scroll: Option<f32> = None;
+        if cfg.masonry {
+            let cols = cfg.num_columns.max(1);
+            if let Some(m) = &mut self.masonry {
+                masonry_next_scroll = Some(m.sync_config(
+                    self.item_count,
+                    self.item_height,
+                    self.dynamic_height,
+                    cols,
+                    cfg.column_gap,
+                    cfg.row_gap,
+                    self.scroll_offset,
+                    viewport_len,
+                    EDGE,
+                ));
+            } else {
+                self.masonry = Some(MasonryLayout::new(
+                    self.item_count,
+                    self.item_height,
+                    self.dynamic_height,
+                    cols,
+                    cfg.column_gap,
+                    cfg.row_gap,
+                ));
+            }
+        } else {
+            self.masonry = None;
+        }
         self.heights.resize(self.item_count, self.item_height, self.dynamic_height);
 
         if self.item_count != old_count {
@@ -264,6 +331,8 @@ impl GpuiVirtualListState {
             // Older rows came or went above the screen: an inverted list counts from its end.
             let added = new_content_len - old_content_len;
             self.scroll_offset = (self.scroll_offset + added).clamp(0.0, new_max);
+        } else if let Some(next_scroll) = masonry_next_scroll {
+            self.scroll_offset = next_scroll.clamp(0.0, new_max);
         } else {
             self.scroll_offset = self.scroll_offset.clamp(0.0, new_max);
         }
@@ -291,6 +360,22 @@ impl GpuiVirtualListState {
                 _ => false,
             };
         }
+        if let Some(m) = &mut self.masonry {
+            self.scroll_offset = m.apply_edits(&rows.edits, cfg.item_count, self.scroll_offset, viewport_len, rows.keep);
+            self.item_count = cfg.item_count;
+            let mut events = Vec::new();
+            for (slot_index, row) in self.slot_to_row.iter_mut().enumerate() {
+                if row.take().is_some() {
+                    events.push(SlotEvent::Unbind { slot_index });
+                }
+            }
+            self.row_to_slot.clear();
+            if viewport_len > 0.0 {
+                events.extend(self.rebind_window(viewport_len));
+            }
+            return events;
+        }
+
         // `sync_config_with_viewport` scrolls to the new place of the goal.
         let stays_at_start = rows.keep == Keep::Start && viewport_len > 0.0;
         self.goal = list_goal::after_rows(self.goal, &rows.edits, cfg.item_count as u32, stays_at_start);
@@ -379,6 +464,12 @@ impl GpuiVirtualListState {
         if !self.dynamic_height {
             return true;
         }
+        if let Some(m) = &self.masonry {
+            return m
+                .items_in_band(self.scroll_offset, self.scroll_offset + viewport_len.max(0.0))
+                .into_iter()
+                .all(|row| m.is_measured(row));
+        }
         let (start, end) = self.window(viewport_len, 0);
         // The window has the empty rows at one edge alone.
         let start = (0..start).rev().take_while(|&row| self.row_height(row) == 0.0).last().unwrap_or(start);
@@ -391,6 +482,16 @@ impl GpuiVirtualListState {
     pub fn update_measured_size(&mut self, row: usize, measured: f32, viewport_len: f32) -> bool {
         if !self.dynamic_height || row >= self.item_count || !measured.is_finite() || measured < 0.0 {
             return false;
+        }
+        if let Some(m) = &mut self.masonry {
+            let (changed, next_scroll) = m.set_measured(row, measured, self.scroll_offset, viewport_len, EDGE);
+            if let Some((_, target)) = self.target_of_goal(viewport_len) {
+                self.scroll_offset = target.clamp(0.0, self.max_scroll(viewport_len));
+            } else {
+                self.scroll_offset = next_scroll;
+            }
+            self.end_goal_when_there(viewport_len);
+            return changed;
         }
         let pushes = self.pushes_content(row, viewport_len);
         let was_empty = self.row_height(row) == 0.0;
@@ -464,6 +565,9 @@ impl GpuiVirtualListState {
 
     #[inline]
     pub fn total_content_len(&self) -> f32 {
+        if let Some(m) = &self.masonry {
+            return m.total_height();
+        }
         self.heights.total_height()
     }
 
@@ -496,11 +600,23 @@ impl GpuiVirtualListState {
 
     #[inline]
     pub fn row_height(&self, row: usize) -> f32 {
+        if let Some(m) = &self.masonry {
+            return m.item_height(row);
+        }
         self.heights.row_height(row)
+    }
+
+    #[inline]
+    pub fn masonry_item_x_width(&self, row: usize, viewport_w: f32) -> Option<(f32, f32)> {
+        let m = self.masonry.as_ref()?;
+        Some((m.item_left(row, viewport_w), m.column_width(viewport_w)))
     }
 
     /// Top-down content-space main-axis origin of `row` (before subtracting `scroll_offset`).
     pub fn row_content_offset(&self, row: usize, viewport_len: f32) -> f32 {
+        if let Some(m) = &self.masonry {
+            return m.item_top(row);
+        }
         if self.inverted {
             let content = self.content_len(viewport_len);
             (content - self.heights.prefix_sum(row + 1)).max(0.0)
@@ -578,6 +694,17 @@ impl GpuiVirtualListState {
             }
             return events;
         }
+        if let Some(m) = &self.masonry {
+            return masonry::rebind_masonry_slots(
+                m,
+                &mut self.slot_to_row,
+                &mut self.row_to_slot,
+                self.scroll_offset,
+                viewport_len,
+                self.overscan,
+                self.item_height,
+            );
+        }
         let (start, end) = self.visible_range(viewport_len);
         self.choose_empty_rows(start, end, viewport_len);
         let empty = &self.empty.rows;
@@ -621,84 +748,6 @@ impl GpuiVirtualListState {
         events
     }
 
-    /// The `LIST_NEWS_*` to bind `LIST_ASKS_FOR_ITEMS` to, each one once.
-    pub(crate) fn news_of_empty_rows(&mut self) -> impl Iterator<Item = u32> + use<> {
-        let asks = if self.asks_for_items { LIST_NEWS_ASK } else { LIST_NEWS_STOP };
-        let asks = (self.asks_for_items != self.asked_for_items).then_some(asks);
-        let short = (self.short && !self.told_short).then_some(LIST_NEWS_NO_SLOT);
-        self.asked_for_items = self.asks_for_items;
-        self.told_short |= self.short;
-        asks.into_iter().chain(short)
-    }
-
-    /// Finds the empty rows that get one of the slots which the rows with a height in `start..end` leave.
-    fn choose_empty_rows(&mut self, start: usize, end: usize, viewport_len: f32) {
-        self.empty_row_waits = false;
-        if self.heights.empty_rows() == 0 {
-            (self.asks_for_items, self.short) = (false, false);
-            self.empty.rows.clear();
-            return;
-        }
-        let place = ListPlace {
-            offset: self.scroll_offset,
-            viewport: viewport_len.max(0.0),
-            max_scroll: self.max_scroll(viewport_len),
-            inverted: self.inverted,
-            edge: EDGE,
-        };
-        let (mut empty, mut from) = (std::mem::take(&mut self.empty), start);
-        empty.runs.clear();
-        let (mut with_height, mut knows_heights) = (0, true);
-        while from < end {
-            if self.row_height(from) > 0.0 {
-                knows_heights &= self.heights.is_measured(from);
-                (from, with_height) = (from + 1, with_height + 1);
-                continue;
-            }
-            let to = (from..end).find(|&row| self.row_height(row) > 0.0).unwrap_or(end);
-            empty.runs.push(place.run(from as u32, to as u32, self.row_content_offset(from, viewport_len)));
-            from = to;
-        }
-        let limit = self.slot_to_row.len().saturating_sub(with_height);
-        let is_short = empty.runs.len() > limit;
-        if self.heights.waiting_rows() > 0 {
-            self.add_waiting_runs(place, start, end, &mut empty.runs);
-        }
-        let again = |row: u32| self.heights.waits(row as usize);
-        empty.choose(again, limit);
-        // The slots are what there is: a run too many has none.
-        self.empty_row_waits = empty.waits || empty.rows.iter().skip(limit).any(|&row| again(row));
-        empty.rows.truncate(limit);
-        self.asks_for_items |= self.heights.empty_rows() > empty.rows.len();
-        self.short = is_short && knows_heights;
-        self.empty = empty;
-    }
-
-    /// The runs outside `start..end` with a row to measure again, up to a viewport away. They may have a height
-    /// before the reader is there: a scroll that goes over them in one frame would never show their rows.
-    fn add_waiting_runs(&self, place: ListPlace, start: usize, end: usize, runs: &mut Vec<EmptyRun>) {
-        let empty = |row: &usize| self.row_height(*row) == 0.0;
-        let mut add = |from: usize, to: usize| {
-            if (from..to).any(|row| self.heights.waits(row)) {
-                runs.push(place.run(from as u32, to as u32, self.row_content_offset(from, place.viewport)));
-            }
-        };
-        let (mut to, mut left) = (start, place.viewport);
-        while to > 0 && left > 0.0 {
-            let from = (0..to).rev().take_while(empty).last().unwrap_or(to);
-            add(from, to);
-            to = from.saturating_sub(1);
-            left -= self.row_height(to);
-        }
-        let (mut from, mut left) = (end, place.viewport);
-        while from < self.item_count && left > 0.0 {
-            let to = (from..self.item_count).find(|row| !empty(row)).unwrap_or(self.item_count);
-            add(from, to);
-            from = to + 1;
-            left -= self.row_height(to);
-        }
-    }
-
     pub(crate) fn viewport_len(&self, w: f32, h: f32) -> f32 {
         if self.horizontal { w } else { h }
     }
@@ -715,6 +764,9 @@ impl GpuiVirtualListState {
 
     pub(crate) fn slot_placement(&self, slot: usize, viewport_len: f32) -> Option<(usize, (f32, f32))> {
         let row = self.slot_to_row.get(slot).copied().flatten()?;
+        if let Some(m) = &self.masonry {
+            return Some((row, (m.item_left(row, self.viewport_width), m.item_top(row))));
+        }
         let pos = self.row_content_offset(row, viewport_len);
         Some((row, if self.horizontal { (pos, 0.) } else { (0., pos) }))
     }

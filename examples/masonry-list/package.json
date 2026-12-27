@@ -1,0 +1,17 @@
+{
+  "name": "@bake-native/example-masonry-list",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Responsive variable-height MasonryList photo feed on BakeNative (Web, iOS, Android, macOS, Windows)",
+  "scripts": {
+    "build": "bake build --target web"
+  },
+  "dependencies": {
+    "octane": "catalog:octane"
+  },
+  "devDependencies": {
+    "@bake-native/octane": "workspace:*",
+    "vite": "8.3.8"
+  }
+}

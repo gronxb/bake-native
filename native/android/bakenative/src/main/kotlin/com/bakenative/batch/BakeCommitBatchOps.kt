@@ -132,6 +132,8 @@ internal data class DecodedListConfig(
     var horizontal: Int = 0,
     var flags: Int = 0,
     var itemHeight: Float = 0f,
+    var columnGap: Float = 0f,
+    var rowGap: Float = 0f,
 )
 
 internal data class DecodedA11y(

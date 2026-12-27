@@ -291,15 +291,30 @@ export declare const LIST_FLAG_DYNAMIC_HEIGHT: number;
 export declare const LIST_FLAG_STICKY_BOTTOM: number;
 export declare const LIST_FLAG_ALIGN_END: number;
 export declare const LIST_FLAG_INVERTED: number;
+export declare const LIST_FLAG_MASONRY: number;
+export declare const LIST_COLUMNS_SHIFT: number;
+export declare const LIST_COLUMNS_MASK: number;
+export declare const LIST_MAX_COLUMNS: number;
 export declare const STICKY_BOTTOM_THRESHOLD: number;
 export declare const SHARED_LIST_PROPS: readonly string[];
 export declare const OCTANE_EXTRA_LIST_PROPS: readonly string[];
 export declare const requiredListProps: readonly string[];
+export declare function resolveListColumns(props: { masonry?: boolean; numColumns?: number }): number;
+export declare function resolveListGaps(props: {
+  gap?: number;
+  columnGap?: number;
+  rowGap?: number;
+  columnWrapperStyle?: { gap?: number; columnGap?: number; rowGap?: number };
+}): { columnGap: number; rowGap: number };
+export declare function decodeListColumns(flags: number): number;
+export declare function isMasonryListFlags(flags: number): boolean;
 export declare function encodeListFlags(props: {
   estimatedItemHeight?: number;
   stickyToBottom?: boolean;
   alignToEnd?: boolean;
   inverted?: boolean;
+  masonry?: boolean;
+  numColumns?: number;
 }): number;
 /** Pull to refresh in a browser. `commit(run)` calls `run` and commits every update that it made before it returns. */
 export declare function attachWebRefresh(
@@ -368,6 +383,7 @@ export declare function createListSlotPool(
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
+export declare function createMasonryLayout(options?: Record<string, unknown>): any;
 export declare function createMeasureRounds(list: {
   apply(row: number, key: string, height: number): boolean;
   hasRow(row: number, key: string): boolean;

@@ -12,6 +12,17 @@ internal struct BakeListFlags: OptionSet, Hashable, Sendable {
   static let stickyToBottom = BakeListFlags(rawValue: 1 << 1)
   static let alignToEnd = BakeListFlags(rawValue: 1 << 2)
   static let inverted = BakeListFlags(rawValue: 1 << 3)
+  static let masonry = BakeListFlags(rawValue: 1 << 4)
+
+  var isMasonry: Bool { contains(.masonry) }
+  var numColumns: Int { Int(((rawValue >> 5) & 0x3f) + 1) }
+
+  static func masonryFlags(columns: Int, dynamicHeight: Bool = true) -> BakeListFlags {
+    let cols = UInt32(max(1, min(64, columns)) - 1)
+    var raw = BakeListFlags.masonry.rawValue | (cols << 5)
+    if dynamicHeight { raw |= BakeListFlags.dynamicHeight.rawValue }
+    return BakeListFlags(rawValue: raw)
+  }
 }
 
 /// Scroll event payload emitted by `BakeCollectionList` to JS (`events.js`).
@@ -313,6 +324,8 @@ internal struct BakeListMetrics: Sendable {
   private(set) var estimatedItemExtent: CGFloat = 64.0
   private(set) var horizontal: Bool = false
   private(set) var flags: BakeListFlags = []
+  private(set) var columnGap: CGFloat = 0
+  private(set) var rowGap: CGFloat = 0
   private(set) var viewportWidth: CGFloat = 0
   private(set) var viewportHeight: CGFloat = 0
   private(set) var scrollOffset: CGFloat = 0
@@ -323,6 +336,7 @@ internal struct BakeListMetrics: Sendable {
   private var holdsTop = false
 
   private var heights = BakeHeightIndex(count: 0, defaultExtent: 64.0, dynamic: false)
+  internal var masonryLayout: BakeMasonryLayout?
   /// The rows that are 0 high and have a cell, in order. UICollectionView would make one for each of them.
   var shownEmptyRows: [Int] = []
   /// More of them, in order, for a run on the screen or one that is to be measured again.
@@ -339,7 +353,10 @@ internal struct BakeListMetrics: Sendable {
 
   func isEmpty(_ row: Int) -> Bool { heights.isEmpty(row) }
 
-  func isMeasured(_ row: Int) -> Bool { heights.isMeasured(row) }
+  func isMeasured(_ row: Int) -> Bool {
+    if let masonryLayout { return masonryLayout.isMeasured(row) }
+    return heights.isMeasured(row)
+  }
 
   func isMarked(_ row: Int) -> Bool { heights.isEmpty(row) && !heights.isMeasured(row) }
 
@@ -352,10 +369,14 @@ internal struct BakeListMetrics: Sendable {
   var stickyToBottom: Bool { flags.contains(.stickyToBottom) }
   var alignToEnd: Bool { flags.contains(.alignToEnd) }
   var inverted: Bool { flags.contains(.inverted) }
+  var isMasonry: Bool { flags.isMasonry }
 
   var viewportExtent: CGFloat { horizontal ? viewportWidth : viewportHeight }
 
-  var totalExtent: CGFloat { heights.totalExtent }
+  var totalExtent: CGFloat {
+    if let masonryLayout { return masonryLayout.totalExtent }
+    return heights.totalExtent
+  }
 
   var contentExtent: CGFloat {
     let total = totalExtent
@@ -386,7 +407,8 @@ internal struct BakeListMetrics: Sendable {
   }
 
   func rowExtent(at row: Int) -> CGFloat {
-    heights.rowExtent(row)
+    if let masonryLayout { return masonryLayout.itemExtent(at: row) }
+    return heights.rowExtent(row)
   }
 
   func prefixSum(_ end: Int) -> CGFloat {
@@ -395,6 +417,7 @@ internal struct BakeListMetrics: Sendable {
 
   /// Main-axis content-space origin of `row` (`rowTop(row)` for vertical, `rowLeft(row)` for horizontal).
   func rowOrigin(at row: Int) -> CGFloat {
+    if let masonryLayout { return masonryLayout.itemTop(at: row) }
     if inverted {
       return max(0, contentExtent - heights.prefixSum(row + 1))
     }
@@ -404,11 +427,13 @@ internal struct BakeListMetrics: Sendable {
   }
 
   func rowContentOriginPoint(at row: Int) -> CGPoint {
+    if let masonryLayout { return masonryLayout.itemOrigin(at: row, viewportWidth: viewportWidth) }
     let origin = rowOrigin(at: row)
     return horizontal ? CGPoint(x: origin, y: 0) : CGPoint(x: 0, y: origin)
   }
 
   func rowFrame(at row: Int) -> CGRect {
+    if let masonryLayout { return masonryLayout.itemFrame(at: row, viewportWidth: viewportWidth) }
     let origin = rowOrigin(at: row)
     let extent = rowExtent(at: row)
     if horizontal {
@@ -440,6 +465,13 @@ internal struct BakeListMetrics: Sendable {
     _ rows: BakeListRows, count: Int, currentScrollOffset: CGFloat, onItsWay: Bool = false,
     flags next: BakeListFlags? = nil
   ) -> CGFloat {
+    if masonryLayout != nil {
+      scrollOffset = masonryLayout!.apply(
+        rows, count: count, scrollY: currentScrollOffset, viewportHeight: viewportExtent
+      )
+      itemCount = count
+      return scrollOffset
+    }
     let next = next ?? flags
     if !next.contains(.stickyToBottom) { isPinnedToBottom = false }
     let distance = rows.keepsRow ? rowOrigin(at: rows.oldRow) - currentScrollOffset : 0
@@ -466,6 +498,9 @@ internal struct BakeListMetrics: Sendable {
   /// Whether every row in view has its own height, so that nothing there moves the goal of a scroll any more.
   func hasItsHeights(at offset: CGFloat) -> Bool {
     guard dynamicHeight else { return true }
+    if let masonryLayout {
+      return masonryLayout.items(in: offset, maxY: offset + viewportExtent).allSatisfy(masonryLayout.isMeasured)
+    }
     let rect = viewport(at: offset)
     if markedRows > 0 { return visibleRowRange(in: rect).allSatisfy(heights.isMeasured) }
     var known = true
@@ -520,7 +555,7 @@ internal struct BakeListMetrics: Sendable {
     return start..<max(start, end)
   }
 
-  /// Updates configuration (`itemCount`, `itemHeight`, `horizontal`, `flags`) and returns
+  /// Updates configuration (`itemCount`, `itemHeight`, `horizontal`, `flags`, `columnGap`, `rowGap`) and returns
   /// the desired scroll offset along the main axis.
   @discardableResult
   mutating func syncConfig(
@@ -528,7 +563,9 @@ internal struct BakeListMetrics: Sendable {
     itemHeight nextHeight: CGFloat,
     horizontal nextHorizontal: Bool,
     flags nextFlags: BakeListFlags,
-    currentScrollOffset: CGFloat
+    currentScrollOffset: CGFloat,
+    columnGap nextColGap: CGFloat = 0,
+    rowGap nextRowGap: CGFloat = 0
   ) -> CGFloat {
     let clampedCount = max(0, nextCount)
     let clampedHeight = max(1, nextHeight)
@@ -541,7 +578,38 @@ internal struct BakeListMetrics: Sendable {
     estimatedItemExtent = clampedHeight
     horizontal = nextHorizontal
     flags = nextFlags
+    columnGap = max(0, nextColGap)
+    rowGap = max(0, nextRowGap)
     scrollOffset = max(0, currentScrollOffset)
+
+    if nextFlags.isMasonry {
+      isPinnedToBottom = false
+      if masonryLayout != nil {
+        scrollOffset = masonryLayout!.syncConfig(
+          count: clampedCount,
+          defaultExtent: clampedHeight,
+          dynamic: dynamicHeight,
+          numColumns: nextFlags.numColumns,
+          columnGap: columnGap,
+          rowGap: rowGap,
+          scrollY: scrollOffset,
+          viewportHeight: viewportExtent,
+          edge: Self.viewEdge
+        )
+      } else {
+        masonryLayout = BakeMasonryLayout(
+          count: clampedCount,
+          defaultExtent: clampedHeight,
+          dynamic: dynamicHeight,
+          numColumns: nextFlags.numColumns,
+          columnGap: columnGap,
+          rowGap: rowGap
+        )
+        scrollOffset = min(maxScroll, max(0, scrollOffset))
+      }
+      return scrollOffset
+    }
+    masonryLayout = nil
 
     if stickyToBottom && !wasSticky {
       isPinnedToBottom = true
@@ -612,6 +680,14 @@ internal struct BakeListMetrics: Sendable {
     scrollOffset = max(0, currentScrollOffset)
     guard dynamicHeight, row >= 0, row < itemCount, extent.isFinite, extent >= 0 else {
       return (false, scrollOffset, 0)
+    }
+    if masonryLayout != nil {
+      let result = masonryLayout!.setMeasured(
+        row: row, extent: extent, scrollY: scrollOffset, viewportHeight: viewportExtent,
+        edge: Self.viewEdge, mayChange: mayChange
+      )
+      scrollOffset = result.nextScrollOffset
+      return result
     }
     let pushes = pushesContent(row)
     guard let delta = heights.setMeasured(row: row, extent: extent, mayChange: mayChange) else {
@@ -688,64 +764,3 @@ internal struct BakeListMetrics: Sendable {
     )
   }
 }
-
-#if canImport(UIKit)
-@MainActor
-internal final class BakeListCollectionLayout: UICollectionViewLayout {
-  weak var list: BakeCollectionList?
-  var pendingContentOffsetAdjustment: CGPoint = .zero
-  var pendingTargetContentOffset: CGPoint?
-
-  override var collectionViewContentSize: CGSize {
-    guard let list else { return .zero }
-    return list.computedContentSize()
-  }
-
-  override func prepare() {
-    super.prepare()
-    list?.syncMetricsViewportIfNeeded()
-    list?.chooseEmptyRows()
-  }
-
-  override func invalidateLayout(with context: UICollectionViewLayoutInvalidationContext) {
-    if pendingContentOffsetAdjustment != .zero {
-      context.contentOffsetAdjustment = pendingContentOffsetAdjustment
-      pendingContentOffsetAdjustment = .zero
-    }
-    super.invalidateLayout(with: context)
-  }
-
-  override func targetContentOffset(forProposedContentOffset proposedContentOffset: CGPoint) -> CGPoint {
-    if let target = pendingTargetContentOffset {
-      return target
-    }
-    return super.targetContentOffset(forProposedContentOffset: proposedContentOffset)
-  }
-
-  override func layoutAttributesForElements(in rect: CGRect) -> [UICollectionViewLayoutAttributes]? {
-    guard let list else { return [] }
-    var attrs: [UICollectionViewLayoutAttributes] = []
-    list.forEachCell(in: rect) { attrs.append(attributes(of: $0, in: list)) }
-    return attrs
-  }
-
-  private func attributes(of row: Int, in list: BakeCollectionList) -> UICollectionViewLayoutAttributes {
-    let attr = UICollectionViewLayoutAttributes(forCellWith: IndexPath(item: row, section: 0))
-    attr.frame = list.metrics.cellFrame(at: row)
-    attr.zIndex = list.metrics.cellIndex(at: row)
-    return attr
-  }
-
-  override func layoutAttributesForItem(at indexPath: IndexPath) -> UICollectionViewLayoutAttributes? {
-    guard let list, indexPath.section == 0 else { return nil }
-    let count = list.collectionView(list, numberOfItemsInSection: 0)
-    guard indexPath.item >= 0 && indexPath.item < count else { return nil }
-    return attributes(of: indexPath.item, in: list)
-  }
-
-  override func shouldInvalidateLayout(forBoundsChange newBounds: CGRect) -> Bool {
-    guard let cv = collectionView else { return false }
-    return cv.bounds.size != newBounds.size
-  }
-}
-#endif

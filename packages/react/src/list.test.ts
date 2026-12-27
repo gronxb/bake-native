@@ -3,7 +3,8 @@ import { onTestFinished, test, vi } from 'vitest';
 import { createElement as h, StrictMode, useLayoutEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { host } from '@bake-native/core';
-import { List } from './index.js';
+import { List, MasonryList } from './index.js';
+import { LIST_FLAG_DYNAMIC_HEIGHT, LIST_FLAG_MASONRY, decodeListColumns, isMasonryListFlags } from '@bake-native/core/host';
 import { reactRenderer } from './native-reconciler.js';
 import {
   appLayoutPlacement,
@@ -1149,4 +1150,43 @@ test('a React onLayout handler under an offset root receives only the documented
   sendLayout(appLayoutPlacement, layoutListener, (id, e) => root.dispatchEvent(id, e));
   assert.equal(events.length, 1);
   checkAppLayoutEvent(events[0]);
+});
+
+test('React MasonryList encodes masonry flags, column count, and gaps on native and web', (t) => {
+  const sample = Array.from({ length: 6 }, (_, i) => ({ id: 'card-' + i }));
+  const html = renderToStaticMarkup(
+    h(MasonryList, {
+      data: sample,
+      estimatedItemHeight: 160,
+      numColumns: 3,
+      columnWrapperStyle: { gap: 10 },
+      style: { height: 480 },
+      renderItem({ item }) {
+        return h('span', null, item.id);
+      },
+    }),
+  );
+  assert.match(html, /listFlags="81"/);
+  assert.match(html, /column-gap:10px;row-gap:10px/);
+  assert.match(html, /card-0/);
+  assert.match(html, /card-5/);
+
+  const { root, commands } = mountList(t);
+  root.render(MasonryList, {
+    data: sample,
+    estimatedItemHeight: 160,
+    numColumns: 3,
+    columnWrapperStyle: { columnGap: 8, rowGap: 12 },
+    style: { flex: 1 },
+    renderItem({ item }) {
+      return h('span', null, item.id);
+    },
+  });
+  const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+  assert.ok(list, 'expected native bake-list element');
+  assert.equal(isMasonryListFlags(list.props.listFlags), true);
+  assert.equal(decodeListColumns(list.props.listFlags), 3);
+  assert.ok((list.props.listFlags & (LIST_FLAG_DYNAMIC_HEIGHT | LIST_FLAG_MASONRY)) !== 0);
+  assert.equal(list.props.style.columnGap, 8);
+  assert.equal(list.props.style.rowGap, 12);
 });

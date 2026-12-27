@@ -39,6 +39,8 @@ final class BakeUIKitHost {
     let itemHeight: CGFloat
     let horizontal: Bool
     let flags: UInt32
+    let columnGap: CGFloat
+    let rowGap: CGFloat
   }
 
   struct PendingSlotMeasurement {

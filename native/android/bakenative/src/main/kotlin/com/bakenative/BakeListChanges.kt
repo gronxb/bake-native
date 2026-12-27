@@ -41,14 +41,24 @@ internal fun BakeListMetrics.initialAnchor(target: Float = currentScrollOffsetDp
     if (pinned) maxScrollDp() else target.takeIf { it > 0f }
 
 internal fun BakeListMetrics.flagAnchor(inversionChanged: Boolean, initialized: Boolean): Float? = when {
+    masonry -> currentScrollOffsetDp
     pinned -> maxScrollDp()
     initialized || (inversionChanged && currentScrollOffsetDp > 0f) -> currentScrollOffsetDp
     else -> null
 }
 
+internal fun BakeListMetrics.gapsChanged(columnGapDp: Float, rowGapDp: Float): Boolean =
+    abs(this.columnGapDp - columnGapDp.coerceAtLeast(0f)) > 0.01f ||
+        abs(this.rowGapDp - rowGapDp.coerceAtLeast(0f)) > 0.01f
+
+internal fun BakeListMetrics.flagsNeedReset(wasInverted: Boolean, wasMasonry: Boolean, wasColumns: Int): Boolean =
+    wasInverted != inverted || wasMasonry != masonry || (masonry && wasColumns != numColumns)
+
 internal fun BakeListMetrics.flagsNeedLayout(previous: Int, initialized: Boolean): Boolean {
     val changed = previous xor flags
-    return initialized || pinned || changed and (LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_INVERTED) != 0 ||
+    return initialized || pinned ||
+        changed and (LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_INVERTED or LIST_FLAG_MASONRY) != 0 ||
+        (masonry && changed and (LIST_COLUMNS_MASK shl LIST_COLUMNS_SHIFT) != 0) ||
         (!inverted && changed and LIST_FLAG_ALIGN_END != 0)
 }
 

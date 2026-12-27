@@ -80,11 +80,11 @@ test('React and Octane share the primitive surface with only the React Tier 1 ad
 
   assert.deepEqual(
     octaneRuntime.filter((name) => name.endsWith('List')),
-    ['List'],
+    ['List', 'MasonryList'],
   );
   assert.deepEqual(
     reactRuntime.filter((name) => name.endsWith('List')),
-    ['List', 'SectionList'],
+    ['List', 'MasonryList', 'SectionList'],
   );
 
   for (const name of [

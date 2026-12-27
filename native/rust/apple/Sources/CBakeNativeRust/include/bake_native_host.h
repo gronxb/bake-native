@@ -135,6 +135,8 @@ typedef struct BakeListConfig {
   float item_height;
   uint8_t horizontal;
   uint32_t flags;
+  float column_gap;
+  float row_gap;
 } BakeListConfig;
 
 typedef struct BakeResolvedA11y {

@@ -356,26 +356,19 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     itemCount: Int,
     itemHeight: CGFloat,
     horizontal: Bool = false,
-    flags: BakeListFlags = []
+    flags: BakeListFlags = [],
+    columnGap: CGFloat = 0,
+    rowGap: CGFloat = 0
   ) {
-    let nextCount = max(0, itemCount)
-    let nextH = max(1, itemHeight)
-    let oldCount = configuredItemCount
-    let oldH = metrics.estimatedItemExtent
-    let oldHorizontal = metrics.horizontal
-    let oldFlags = metrics.flags
-
-    let changed = oldCount != nextCount
-      || abs(oldH - nextH) > 0.01
-      || oldHorizontal != horizontal
-      || oldFlags != flags
-
-    guard changed else { return }
+    let nextCount = max(0, itemCount), nextH = max(1, itemHeight)
+    let nextColGap = max(0, columnGap), nextRowGap = max(0, rowGap)
+    let oldCount = configuredItemCount, oldFlags = metrics.flags
+    let orientationOrModeChanged = metrics.horizontal != horizontal || oldFlags != flags
+      || abs(metrics.estimatedItemExtent - nextH) > 0.01
+      || abs(metrics.columnGap - nextColGap) > 0.01
+      || abs(metrics.rowGap - nextRowGap) > 0.01
+    guard oldCount != nextCount || orientationOrModeChanged else { return }
     if nextCount != oldCount { appScroll.rowsChanged(nil, count: nextCount, in: metrics) }
-
-    let orientationOrModeChanged = oldHorizontal != horizontal
-      || oldFlags != flags
-      || abs(oldH - nextH) > 0.01
 
     if oldFlags.contains(.dynamicHeight) != flags.contains(.dynamicHeight) {
       let dyn = flags.contains(.dynamicHeight)
@@ -385,29 +378,16 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       }
     }
 
-    // Check incremental append eligibility BEFORE mutating configuredItemCount, because
-    // `numberOfItems(inSection: 0)` reflects UICollectionView's cached item count.
-    let canIncrementalAppend = hasPerformedInitialLoad
-      && !needsReload
-      && !isInLayoutPass
-      && !slots.isEmpty
-      && bounds.width > 0
-      && bounds.height > 0
-      && oldCount > 0
-      && nextCount > oldCount
-      && (nextCount - oldCount) <= 256
-      && !orientationOrModeChanged
-      && loadedItemCount == oldCount
-      && numberOfItems(inSection: 0) == oldCount
+    let canIncrementalAppend = hasPerformedInitialLoad && !needsReload && !isInLayoutPass
+      && !slots.isEmpty && bounds.width > 0 && bounds.height > 0 && oldCount > 0
+      && nextCount > oldCount && (nextCount - oldCount) <= 256 && !orientationOrModeChanged
+      && loadedItemCount == oldCount && numberOfItems(inSection: 0) == oldCount
 
     syncMetricsViewportIfNeeded()
     let currentAlong = effectiveAlongAxisOffset
     let targetAlong = metrics.syncConfig(
-      itemCount: nextCount,
-      itemHeight: nextH,
-      horizontal: horizontal,
-      flags: flags,
-      currentScrollOffset: currentAlong
+      itemCount: nextCount, itemHeight: nextH, horizontal: horizontal, flags: flags,
+      currentScrollOffset: currentAlong, columnGap: nextColGap, rowGap: nextRowGap
     )
 
     configuredItemCount = nextCount

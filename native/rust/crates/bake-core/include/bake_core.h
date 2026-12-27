@@ -98,6 +98,9 @@ typedef struct bake_node bake_node;
 #define BAKE_LIST_FLAG_STICKY_BOTTOM   (1u << 1)
 #define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
 #define BAKE_LIST_FLAG_INVERTED        (1u << 3)
+#define BAKE_LIST_FLAG_MASONRY         (1u << 4)
+#define BAKE_LIST_COLUMNS_SHIFT        5u
+#define BAKE_LIST_COLUMNS_MASK         0x3fu
 
 /* The slot that a host binds to say something of the empty rows of a list. No list has it. */
 #define BAKE_LIST_ASKS_FOR_ITEMS 0xffffu

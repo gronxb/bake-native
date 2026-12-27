@@ -7,6 +7,10 @@ export const LIST_FLAG_DYNAMIC_HEIGHT = 1 << 0;
 export const LIST_FLAG_STICKY_BOTTOM = 1 << 1;
 export const LIST_FLAG_ALIGN_END = 1 << 2;
 export const LIST_FLAG_INVERTED = 1 << 3;
+export const LIST_FLAG_MASONRY = 1 << 4;
+export const LIST_COLUMNS_SHIFT = 5;
+export const LIST_COLUMNS_MASK = 0x3f;
+export const LIST_MAX_COLUMNS = 64;
 
 export const STICKY_BOTTOM_THRESHOLD = 24;
 
@@ -23,6 +27,12 @@ export const SHARED_LIST_PROPS = [
   'stickyToBottom',
   'alignToEnd',
   'inverted',
+  'masonry',
+  'numColumns',
+  'gap',
+  'columnGap',
+  'rowGap',
+  'columnWrapperStyle',
   'onScroll',
   'className',
   'style',
@@ -32,12 +42,43 @@ export const OCTANE_EXTRA_LIST_PROPS = ['class', 'poolSize', 'renderSlot', 'ref'
 
 export const requiredListProps = ['data', 'renderItem'];
 
-export function encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted }) {
+export function resolveListColumns(props) {
+  if (props.numColumns !== undefined) {
+    return Math.max(1, Math.min(LIST_MAX_COLUMNS, Math.floor(Number(props.numColumns))));
+  }
+  return props.masonry === true ? 2 : 1;
+}
+
+export function resolveListGaps(props) {
+  const wrapper = props.columnWrapperStyle && typeof props.columnWrapperStyle === 'object' ? props.columnWrapperStyle : null;
+  const baseGap = props.gap ?? wrapper?.gap ?? 0;
+  const columnGap = props.columnGap ?? wrapper?.columnGap ?? baseGap;
+  const rowGap = props.rowGap ?? wrapper?.rowGap ?? baseGap;
+  return {
+    columnGap: Number.isFinite(columnGap) && columnGap > 0 ? columnGap : 0,
+    rowGap: Number.isFinite(rowGap) && rowGap > 0 ? rowGap : 0,
+  };
+}
+
+export function decodeListColumns(flags) {
+  return (((flags >>> LIST_COLUMNS_SHIFT) & LIST_COLUMNS_MASK) + 1) | 0;
+}
+
+export function isMasonryListFlags(flags) {
+  return (flags & LIST_FLAG_MASONRY) !== 0;
+}
+
+export function encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted, masonry, numColumns }) {
   let flags = 0;
   if (estimatedItemHeight !== undefined) flags |= LIST_FLAG_DYNAMIC_HEIGHT;
   if (stickyToBottom === true) flags |= LIST_FLAG_STICKY_BOTTOM;
   if (alignToEnd === true) flags |= LIST_FLAG_ALIGN_END;
   if (inverted === true) flags |= LIST_FLAG_INVERTED;
+  if (masonry === true) {
+    flags |= LIST_FLAG_MASONRY;
+    const cols = resolveListColumns({ masonry, numColumns });
+    flags |= ((cols - 1) & LIST_COLUMNS_MASK) << LIST_COLUMNS_SHIFT;
+  }
   return flags;
 }
 
@@ -47,10 +88,17 @@ export function usesTimelineScrollport(props, { hasRef = false } = {}) {
     props.stickyToBottom === true ||
     props.alignToEnd === true ||
     props.inverted === true ||
+    props.masonry === true ||
     props.onScroll !== undefined ||
     props.ref != null ||
     hasRef
   );
+}
+
+function validateNonnegativeGap(label, value) {
+  if (!(typeof value === 'number' && Number.isFinite(value) && value >= 0)) {
+    throw new Error(`List ${label} must be a finite nonnegative number in px.`);
+  }
 }
 
 export function validateListProp(key, value, { allowOctaneExtras = false } = {}) {
@@ -63,7 +111,7 @@ export function validateListProp(key, value, { allowOctaneExtras = false } = {})
           ? 'Read the current props or state in your renderItem callback.'
           : key === 'initialNumToRender'
             ? 'Set initialCount to the number of rows to bake.'
-            : `Use one fixed-height column (or a bounded dynamic-height scrollport with estimatedItemHeight) with ${SHARED_LIST_PROPS.join(', ')}.`;
+            : `Use one fixed-height column (or a bounded dynamic-height / masonry scrollport) with ${SHARED_LIST_PROPS.join(', ')}.`;
     throw new Error(`Unsupported List prop "${key}". ${rewrite}`);
   }
   if (value === undefined) return;
@@ -87,6 +135,25 @@ export function validateListProp(key, value, { allowOctaneExtras = false } = {})
       `List ${key} must be a positive integer below ${LIST_ASKS_FOR_ITEMS}. Use a deterministic row count for the first frame.`,
     );
   }
+  if (key === 'numColumns') {
+    if (!(Number.isSafeInteger(value) && value >= 1 && value <= LIST_MAX_COLUMNS)) {
+      throw new Error(`List numColumns must be an integer between 1 and ${LIST_MAX_COLUMNS}.`);
+    }
+  }
+  if (key === 'gap' || key === 'columnGap' || key === 'rowGap') {
+    validateNonnegativeGap(key, value);
+  }
+  if (key === 'columnWrapperStyle') {
+    if (value === null || typeof value !== 'object' || Array.isArray(value)) {
+      throw new Error('List columnWrapperStyle must be an object with optional gap, columnGap, or rowGap.');
+    }
+    for (const [k, v] of Object.entries(value)) {
+      if (k !== 'gap' && k !== 'columnGap' && k !== 'rowGap') {
+        throw new Error(`Unsupported List columnWrapperStyle property "${k}". Use gap, columnGap, or rowGap.`);
+      }
+      if (v !== undefined) validateNonnegativeGap(`columnWrapperStyle.${k}`, v);
+    }
+  }
   if (
     (key === 'renderItem' || key === 'keyExtractor' || key === 'onScroll' || key === 'renderSlot') &&
     typeof value !== 'function'
@@ -101,7 +168,8 @@ export function validateListProp(key, value, { allowOctaneExtras = false } = {})
       key === 'recycleViews' ||
       key === 'stickyToBottom' ||
       key === 'alignToEnd' ||
-      key === 'inverted') &&
+      key === 'inverted' ||
+      key === 'masonry') &&
     typeof value !== 'boolean'
   ) {
     throw new Error(`List ${key} must be true or false.`);
@@ -137,9 +205,17 @@ export function validateListProps(props, options = {}) {
   for (const [key, value] of Object.entries(props)) {
     validateListProp(key, value, options);
   }
+  if (props.masonry !== true && props.numColumns !== undefined && props.numColumns > 1) {
+    throw new Error(
+      'List numColumns > 1 requires masonry={true} (or use MasonryList) with a bounded style scrollport.',
+    );
+  }
+  if (props.masonry === true && (props.stickyToBottom === true || props.alignToEnd === true || props.inverted === true)) {
+    throw new Error('Masonry List does not support stickyToBottom, alignToEnd, or inverted.');
+  }
   if (usesTimelineScrollport(props, { hasRef }) && props.style == null) {
     throw new Error(
-      'List with estimatedItemHeight, stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.',
+      'List with estimatedItemHeight, masonry, stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.',
     );
   }
 }

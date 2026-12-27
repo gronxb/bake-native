@@ -177,6 +177,7 @@ impl BakeDesktopHost {
                 // Temporarily move the retained controller out while updating Doc geometry.
                 let is_new = slot.list.is_none();
                 let mut vl = slot.list.take().unwrap_or_else(|| Box::new(GpuiVirtualListState::new_with_config(cfg, pool)));
+                vl.viewport_width = frame.w;
 
                 let mut events = Vec::new();
 
@@ -274,6 +275,7 @@ impl BakeDesktopHost {
         list: &mut GpuiVirtualListState,
         frame: bake_core::style::Frame,
     ) -> (f32, f32) {
+        list.viewport_width = frame.w;
         let viewport = list.viewport_len(frame.w, frame.h);
         let (w, h) = list.content_extent(frame.w, frame.h);
         self.doc.set_list_content_size(node, w, h);

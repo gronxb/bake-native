@@ -42,15 +42,23 @@ export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle
 export { createLayoutEvent, listPageTop } from './layout-event.js';
 export { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
 export {
+  LIST_COLUMNS_MASK,
+  LIST_COLUMNS_SHIFT,
   LIST_FLAG_ALIGN_END,
   LIST_FLAG_DYNAMIC_HEIGHT,
   LIST_FLAG_INVERTED,
+  LIST_FLAG_MASONRY,
   LIST_FLAG_STICKY_BOTTOM,
+  LIST_MAX_COLUMNS,
   OCTANE_EXTRA_LIST_PROPS,
   SHARED_LIST_PROPS,
   STICKY_BOTTOM_THRESHOLD,
+  decodeListColumns,
   encodeListFlags,
+  isMasonryListFlags,
   requiredListProps,
+  resolveListColumns,
+  resolveListGaps,
   usesTimelineScrollport,
   validateListProp,
   validateListProps,
@@ -60,6 +68,7 @@ export { attachWebRefresh } from './web-refresh.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
 export { createMeasureRounds } from './list-measure-rounds.js';
 export { createHeightIndex, createTimelineLayout } from './virtual-list-engine.js';
+export { createMasonryLayout } from './masonry-layout.js';
 export {
   checkElement,
   issue,

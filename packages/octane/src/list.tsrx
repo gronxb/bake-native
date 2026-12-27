@@ -6,6 +6,7 @@ import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
+  createMasonryLayout,
   createMeasureRounds,
   createTimelineLayout,
   createWebListViewportObserver,
@@ -13,7 +14,10 @@ import {
   listRowKey,
   encodeListFlags,
   listPageTop,
+  mergeStyle,
   refreshProps,
+  resolveListColumns,
+  resolveListGaps,
   usesTimelineScrollport,
   validateListProps,
 } from '@bake-native/core/host';
@@ -112,6 +116,14 @@ function VirtualSlot(props) @{
   }
 }
 
+function masonryFallbackRect(col, numColumns, columnGap) {
+  if (numColumns <= 1) return { left: '0px', width: '100%' };
+  const totalGap = (numColumns - 1) * columnGap;
+  const width = `calc((100% - ${totalGap}px) / ${numColumns})`;
+  const left = col === 0 ? '0px' : `calc(${col} * ((100% - ${totalGap}px) / ${numColumns} + ${columnGap}px))`;
+  return { left, width };
+}
+
 function TimelineWebRow(props) @{
   const rowEl = useRef(null);
   const index = props.index;
@@ -130,9 +142,13 @@ function TimelineWebRow(props) @{
       return () => ro.disconnect();
     }
   }, [dynamic, index, itemKey, item]);
-  const style = dynamic
-    ? { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px' }
-    : { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px', height: props.itemHeight + 'px' };
+  const style = props.width !== undefined
+    ? dynamic
+      ? { position: 'absolute', left: props.left, top: props.top + 'px', width: props.width }
+      : { position: 'absolute', left: props.left, top: props.top + 'px', width: props.width, height: props.itemHeight + 'px' }
+    : dynamic
+      ? { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px' }
+      : { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px', height: props.itemHeight + 'px' };
   const keyedList = !props.recycleItems ? [itemKey] : null;
   <SlotBox ref={rowEl} data-bake-slot={index} style={style}>
     @if (keyedList) {
@@ -256,6 +272,9 @@ export function BakeList(props) @{
   const stickyToBottom = props.stickyToBottom === true;
   const alignToEnd = props.alignToEnd === true;
   const inverted = props.inverted === true;
+  const masonry = props.masonry === true;
+  const numColumns = resolveListColumns(props);
+  const { columnGap, rowGap } = resolveListGaps(props);
   const keyExtractor = props.keyExtractor ?? defaultListKey;
   const recycleItems = props.recycleItems === true;
   const recycleViews = WEB || props.recycleViews !== false;
@@ -264,8 +283,11 @@ export function BakeList(props) @{
     stickyToBottom,
     alignToEnd,
     inverted,
+    masonry,
+    numColumns,
   });
-  const initialPool = props.initialCount ?? props.poolSize ?? 24;
+  const baseInitialPool = props.initialCount ?? props.poolSize ?? 24;
+  const initialPool = !WEB && masonry ? Math.min(65534, Math.max(baseInitialPool, numColumns * 16)) : baseInitialPool;
   const [, renderWindow] = useState(0);
   const [, setTimelineTick] = useState(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
@@ -280,6 +302,10 @@ export function BakeList(props) @{
     setScrollIndexAttr(undefined);
   };
   const style = octaneStyle(props.style);
+  const nativeStyle =
+    !WEB && masonry && style != null && (columnGap > 0 || rowGap > 0)
+      ? mergeStyle(style, { columnGap, rowGap })
+      : style;
   const useNativeList = !WEB && style != null;
   const refresh = useNativeList ? refreshProps(props) : null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
@@ -293,7 +319,7 @@ export function BakeList(props) @{
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);
-  const slotWindow = useTimelineWeb ? null : win.prepare(props.data, win.capacity, keyExtractor, recycleItems);
+  const slotWindow = useTimelineWeb ? null : win.prepare(props.data, Math.max(win.capacity, initialPool), keyExtractor, recycleItems);
   useLayoutEffect(() => {
     if (slotWindow) win.commit(slotWindow);
   }, [win, slotWindow]);
@@ -301,17 +327,29 @@ export function BakeList(props) @{
   const className = props.class ?? props.className;
 
   const timelineRef = useRef(null);
+  const timelineModeRef = useRef(masonry);
   if (useTimelineWeb) {
-    if (!timelineRef.current) {
-      timelineRef.current = createTimelineLayout({
-        count: n,
-        estimatedHeight: h,
-        dynamic,
-        stickyToBottom,
-        alignToEnd,
-        inverted,
-        overscan,
-      });
+    if (!timelineRef.current || timelineModeRef.current !== masonry) {
+      timelineModeRef.current = masonry;
+      timelineRef.current = masonry
+        ? createMasonryLayout({
+            count: n,
+            estimatedHeight: h,
+            dynamic,
+            numColumns,
+            columnGap,
+            rowGap,
+            overscan,
+          })
+        : createTimelineLayout({
+            count: n,
+            estimatedHeight: h,
+            dynamic,
+            stickyToBottom,
+            alignToEnd,
+            inverted,
+            overscan,
+          });
     }
     timelineRef.current.syncConfig({
       data: props.data,
@@ -321,6 +359,9 @@ export function BakeList(props) @{
       stickyToBottom,
       alignToEnd,
       inverted,
+      numColumns,
+      columnGap,
+      rowGap,
       overscan,
     });
   }
@@ -424,8 +465,10 @@ export function BakeList(props) @{
     const tl = timelineRef.current;
     if (!node || !tl) return;
     const vh = node.clientHeight || 0;
-    if (vh !== tl.viewportHeight) {
-      tl.setViewport(vh);
+    const vw = node.clientWidth || 0;
+    const widthChanged = masonry && Math.abs(vw - (tl.viewportWidth || 0)) > 0.5;
+    if (vh !== tl.viewportHeight || widthChanged) {
+      tl.setViewport(vh, vw);
       syncDomScroll(tl.scrollY);
       setTimelineTick((t) => t + 1);
     } else {
@@ -475,19 +518,25 @@ export function BakeList(props) @{
       setTimelineTick((t) => t + 1);
     };
     const onResize = () => {
-      tl.setViewport(node.clientHeight || 0);
+      tl.setViewport(node.clientHeight || 0, node.clientWidth || 0);
       syncDomScroll(tl.scrollY);
       setTimelineTick((t) => t + 1);
     };
     onResize();
     node.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize);
+    let ro = null;
+    if (masonry && typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(onResize);
+      ro.observe(node);
+    }
     return () => {
       node.removeEventListener('scroll', onScroll);
       stopReaderInput();
       window.removeEventListener('resize', onResize);
+      ro?.disconnect();
     };
-  }, [useTimelineWeb]);
+  }, [useTimelineWeb, masonry]);
 
   const updateRef = useRef(null);
   updateRef.current = update;
@@ -535,7 +584,22 @@ export function BakeList(props) @{
     timelineContentH = tl.contentHeight();
     const rows = tl.slotRows(initialPool);
     const keys = tl.slotKeys(rows, keyExtractor, recycleItems);
-    rows.forEach((index, place) => timelineRows.push({ index, top: tl.rowTop(index), key: keys[place] }));
+    const colW = masonry ? tl.columnWidth() : 0;
+    rows.forEach((index, place) => {
+      let left;
+      let width;
+      if (masonry) {
+        if (colW > 0) {
+          left = tl.itemLeft(index) + 'px';
+          width = colW + 'px';
+        } else {
+          const fb = masonryFallbackRect(tl.itemColumn(index), numColumns, columnGap);
+          left = fb.left;
+          width = fb.width;
+        }
+      }
+      timelineRows.push({ index, top: tl.rowTop(index), left, width, key: keys[place] });
+    });
   }
 
   @if (useNativeList) {
@@ -547,7 +611,7 @@ export function BakeList(props) @{
       data-bake-list-rows={slotWindow.rows}
       data-bake-list-changed={slotWindow.items}
       data-bake-scroll-index={scrollIndexAttr}
-      style={style}
+      style={nativeStyle}
       class={className}
       onBind={win.onBind}
       onScroll={onNativeScroll}
@@ -590,6 +654,8 @@ export function BakeList(props) @{
           index={row.index}
           item={props.data[row.index]}
           top={row.top}
+          left={row.left}
+          width={row.width}
           itemHeight={h}
           dynamic={dynamic}
           keyExtractor={keyExtractor}
@@ -626,4 +692,31 @@ export function BakeList(props) @{
       }
     </ListBox>
   }
+}
+
+export function BakeMasonryList(props) @{
+  <BakeList
+    data={props.data}
+    itemHeight={props.itemHeight}
+    estimatedItemHeight={props.estimatedItemHeight}
+    renderItem={props.renderItem}
+    renderSlot={props.renderSlot}
+    keyExtractor={props.keyExtractor}
+    recycleItems={props.recycleItems}
+    recycleViews={props.recycleViews}
+    overscan={props.overscan}
+    initialCount={props.initialCount}
+    poolSize={props.poolSize}
+    masonry={true}
+    numColumns={props.numColumns ?? 2}
+    gap={props.gap}
+    columnGap={props.columnGap}
+    rowGap={props.rowGap}
+    columnWrapperStyle={props.columnWrapperStyle}
+    onScroll={props.onScroll}
+    class={props.class}
+    className={props.className}
+    style={props.style}
+    ref={props.ref}
+  />
 }

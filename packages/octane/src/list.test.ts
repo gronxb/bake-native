@@ -469,3 +469,27 @@ test('the last scroll call of an event wins in a native Octane List, and an offs
     root.unmount();
   }
 });
+
+test('a native Octane List with masonry encodes masonry flags, column count, and gaps', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  try {
+    root.render(List, {
+      data: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+      estimatedItemHeight: 160,
+      masonry: true,
+      numColumns: 3,
+      columnWrapperStyle: { columnGap: 8, rowGap: 12 },
+      style: { flex: 1 },
+      renderItem: ({ item }) => item.id,
+    });
+    const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+    assert.ok(list, 'expected native bake-list element');
+    assert.equal((list.props.listFlags & (1 << 4)) !== 0, true);
+    assert.equal((((list.props.listFlags >>> 5) & 0x3f) + 1), 3);
+    assert.equal(list.props.style.columnGap, 8);
+    assert.equal(list.props.style.rowGap, 12);
+  } finally {
+    root.unmount();
+  }
+});

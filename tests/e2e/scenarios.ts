@@ -95,6 +95,8 @@ export const SCENARIOS = {
   'list-place-react': scenario('react/list-place'),
   'list-sections': scenario('octane/list-sections'),
   'list-sections-react': scenario('react/list-sections'),
+  'masonry-list': scenario('octane/masonry-list'),
+  'masonry-list-react': scenario('react/masonry-list'),
   'view-swap': scenario('octane/view-swap'),
   'view-swap-react': scenario('react/view-swap'),
   'keyed-move': scenario('octane/keyed-move'),

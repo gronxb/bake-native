@@ -8,6 +8,14 @@ internal const val LIST_FLAG_DYNAMIC_HEIGHT: Int = 1 shl 0
 internal const val LIST_FLAG_STICKY_BOTTOM: Int = 1 shl 1
 internal const val LIST_FLAG_ALIGN_END: Int = 1 shl 2
 internal const val LIST_FLAG_INVERTED: Int = 1 shl 3
+internal const val LIST_FLAG_MASONRY: Int = 1 shl 4
+internal const val LIST_COLUMNS_SHIFT: Int = 5
+internal const val LIST_COLUMNS_MASK: Int = 0x3f
+
+internal fun masonryListFlags(columns: Int, dynamicHeight: Boolean = true): Int {
+    val cols = (columns.coerceIn(1, 64) - 1) shl LIST_COLUMNS_SHIFT
+    return LIST_FLAG_MASONRY or cols or (if (dynamicHeight) LIST_FLAG_DYNAMIC_HEIGHT else 0)
+}
 
 internal const val STICKY_BOTTOM_THRESHOLD_DP: Float = 24f
 internal const val HEIGHT_EPSILON_DP: Float = 0.5f
@@ -55,6 +63,14 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
 
     var flags: Int = 0
         private set
+
+    var columnGapDp: Float = 0f
+        private set
+
+    var rowGapDp: Float = 0f
+        private set
+
+    internal var masonryLayout: BakeMasonryLayout? = null
 
     var isPinnedToBottom: Boolean = false
         private set
@@ -109,11 +125,36 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     val inverted: Boolean
         get() = (flags and LIST_FLAG_INVERTED) != 0
 
+    val masonry: Boolean
+        get() = (flags and LIST_FLAG_MASONRY) != 0
+
+    val numColumns: Int
+        get() = ((flags ushr LIST_COLUMNS_SHIFT) and LIST_COLUMNS_MASK) + 1
+
     fun setFlags(nextFlags: Int) {
         val wasSticky = stickyToBottom
         val wasInverted = inverted
         val wasDynamic = dynamicHeight
+        val wasMasonry = masonry
         flags = nextFlags
+        if (masonry) {
+            isPinnedToBottom = false
+            val existing = masonryLayout
+            if (existing != null) {
+                currentScrollOffsetDp = existing.syncConfig(
+                    itemCount, defaultItemExtentDp, dynamicHeight, numColumns,
+                    columnGapDp, rowGapDp, currentScrollOffsetDp, viewportExtentDp, edgeDp,
+                )
+            } else {
+                masonryLayout = BakeMasonryLayout(
+                    itemCount, defaultItemExtentDp, dynamicHeight, numColumns, columnGapDp, rowGapDp,
+                )
+            }
+            return
+        }
+        if (wasMasonry) {
+            masonryLayout = null
+        }
         if (!wasSticky && stickyToBottom) {
             isPinnedToBottom = true
             initializedSticky = false
@@ -146,12 +187,38 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         return null
     }
 
-    fun setConfig(nextItemCount: Int, nextDefaultExtentDp: Float) {
+    fun setConfig(
+        nextItemCount: Int,
+        nextDefaultExtentDp: Float,
+        nextColumnGapDp: Float = columnGapDp,
+        nextRowGapDp: Float = rowGapDp,
+    ) {
         val safeCount = max(0, nextItemCount)
         val safeExtent = if (nextDefaultExtentDp.isFinite() && nextDefaultExtentDp > 0f) {
             nextDefaultExtentDp
         } else {
             64f
+        }
+        val safeColGap = if (nextColumnGapDp.isFinite() && nextColumnGapDp > 0f) nextColumnGapDp else 0f
+        val safeRowGap = if (nextRowGapDp.isFinite() && nextRowGapDp > 0f) nextRowGapDp else 0f
+        columnGapDp = safeColGap
+        rowGapDp = safeRowGap
+        if (masonry) {
+            itemCount = safeCount
+            defaultItemExtentDp = safeExtent
+            val existing = masonryLayout
+            if (existing != null) {
+                currentScrollOffsetDp = existing.syncConfig(
+                    safeCount, safeExtent, dynamicHeight, numColumns,
+                    safeColGap, safeRowGap, currentScrollOffsetDp, viewportExtentDp, edgeDp,
+                )
+            } else {
+                masonryLayout = BakeMasonryLayout(
+                    safeCount, safeExtent, dynamicHeight, numColumns, safeColGap, safeRowGap,
+                )
+                currentScrollOffsetDp = currentScrollOffsetDp.coerceIn(0f, maxScrollDp())
+            }
+            return
         }
         val oldExtent = defaultItemExtentDp
         val oldCount = itemCount
@@ -227,7 +294,10 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     fun isEmpty(dataRow: Int): Boolean = emptyRows > 0 && dataRow in 0 until itemCount && rowExtentDp(dataRow) <= 0f
 
     /** Whether [dataRow] has shown its own height already, which can be equal to the estimate. */
-    fun isMeasured(dataRow: Int): Boolean = hasOwnExtent(dataRow) && measured[dataRow] != MARKED
+    fun isMeasured(dataRow: Int): Boolean {
+        masonryLayout?.let { return it.isMeasured(dataRow) }
+        return hasOwnExtent(dataRow) && measured[dataRow] != MARKED
+    }
 
     private fun hasOwnExtent(dataRow: Int) = dataRow < measured.size && measured[dataRow] != 0f
 
@@ -280,6 +350,11 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     /** Whether each row in view at [offsetDp] was measured. */
     fun hasHeightsAt(offsetDp: Float): Boolean {
         if (!dynamicHeight || itemCount == 0) return true
+        masonryLayout?.let { m ->
+            val visible = m.itemsInBand(offsetDp, offsetDp + viewportExtentDp)
+            for (row in visible) if (!m.isMeasured(row)) return false
+            return true
+        }
         val first = adapterPosToDataRow(positionForScrollOffset(offsetDp)?.adapterPosition ?: return true)
         val step = if (inverted) -1 else 1
         // By rows and not by items: an empty row can be no item. Those at the edges count too.
@@ -298,6 +373,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     }
 
     fun rowExtentDp(dataRow: Int): Float {
+        masonryLayout?.let { return it.itemExtentDp(dataRow) }
         if (dataRow !in 0 until itemCount) return defaultItemExtentDp
         if (!dynamicHeight) return defaultItemExtentDp
         return if (hasOwnExtent(dataRow)) max(0f, measured[dataRow]) else defaultItemExtentDp
@@ -315,7 +391,10 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         return max(0.0, base + deltaSum).toFloat()
     }
 
-    fun totalExtentDp(): Float = prefixSumDp(itemCount)
+    fun totalExtentDp(): Float {
+        masonryLayout?.let { return it.totalExtentDp }
+        return prefixSumDp(itemCount)
+    }
 
     fun contentExtentDp(): Float {
         val total = totalExtentDp()
@@ -338,6 +417,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
 
     /** Top (or left when horizontal) content coordinate (dp) of [dataRow] in unified top-down space. */
     fun rowTopDp(dataRow: Int): Float {
+        masonryLayout?.let { return it.itemTopDp(dataRow) }
         if (itemCount <= 0) return 0f
         val clamped = dataRow.coerceIn(0, itemCount - 1)
         return if (inverted) {
@@ -413,6 +493,11 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
      * row that the core chose keeps its place. Returns the new scroll offset.
      */
     fun applyRows(rows: BakeListRows, count: Int): Float {
+        masonryLayout?.let { m ->
+            itemCount = count
+            currentScrollOffsetDp = m.applyRows(rows, count, currentScrollOffsetDp, viewportExtentDp)
+            return currentScrollOffsetDp
+        }
         val distance = if (rows.keepsRow) rowTopDp(rows.oldRow) - currentScrollOffsetDp else 0f
         if (holdsTop) {
             val upper = adapterPosToDataRow(positionForScrollOffset(currentScrollOffsetDp + 0.5f)?.adapterPosition ?: 0)
@@ -492,6 +577,11 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
         measuredExtentDp: Float,
         currentScrollDp: Float = currentScrollOffsetDp,
     ): RowMeasureUpdate {
+        masonryLayout?.let { m ->
+            val update = m.setMeasured(dataRow, measuredExtentDp, currentScrollDp, viewportExtentDp, edgeDp)
+            currentScrollOffsetDp = update.newScrollOffsetDp
+            return update
+        }
         if (!dynamicHeight || dataRow !in 0 until itemCount || !measuredExtentDp.isFinite() || measuredExtentDp < 0f) {
             val existing = rowExtentDp(dataRow)
             return RowMeasureUpdate(

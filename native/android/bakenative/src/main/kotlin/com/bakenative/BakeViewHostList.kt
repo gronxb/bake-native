@@ -18,14 +18,16 @@ internal fun BakeViewHost.setListConfigImpl(
     itemCount: Int,
     itemHeightDp: Float,
     horizontal: Boolean,
+    columnGapDp: Float = 0f,
+    rowGapDp: Float = 0f,
 ) {
     val list = view as? BakeRecyclerList ?: return
     activeLists.add(list)
     if (deferListSync) {
-        list.queueListConfig(itemCount, itemHeightDp, horizontal)
+        list.queueListConfig(itemCount, itemHeightDp, horizontal, columnGapDp, rowGapDp)
         pendingListSyncs.add(list)
     } else {
-        list.setListConfig(itemCount, itemHeightDp, horizontal)
+        list.setListConfigInternal(itemCount, itemHeightDp, horizontal, columnGapDp, rowGapDp)
     }
 }
 

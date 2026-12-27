@@ -16,6 +16,12 @@ export interface ListHandle {
   scrollToIndex(options: { index: number; animated?: boolean }): void;
 }
 
+export interface ListColumnWrapperStyle {
+  gap?: number;
+  columnGap?: number;
+  rowGap?: number;
+}
+
 export interface ListProps<Item> {
   data: readonly Item[];
   /** Fixed row height in px (mutually exclusive with `estimatedItemHeight`). */
@@ -35,6 +41,18 @@ export interface ListProps<Item> {
   alignToEnd?: boolean;
   /** Place row 0 at the bottom, where the list starts, and later rows above it (requires `style`). */
   inverted?: boolean;
+  /** Place variable-height cards into the shortest column (requires `style`; defaults to 2 columns). */
+  masonry?: boolean;
+  /** Number of equal-width columns for masonry layout (1–64, defaults to 2 when `masonry` is true). */
+  numColumns?: number;
+  /** Spacing in px between cards both horizontally and vertically in masonry layout. */
+  gap?: number;
+  /** Horizontal spacing in px between masonry columns (overrides `gap`). */
+  columnGap?: number;
+  /** Vertical spacing in px between cards in the same masonry column (overrides `gap`). */
+  rowGap?: number;
+  /** Spacing shorthand compatible with Legend List (`{ gap, columnGap, rowGap }`). */
+  columnWrapperStyle?: ListColumnWrapperStyle;
   /** Scroll progress callback for bounded `<List>` scrollports (requires `style`). */
   onScroll?: (event: ListScrollEvent) => void;
   class?: string;
@@ -45,4 +63,7 @@ export interface ListProps<Item> {
   renderSlot?(initialIndex: number, registerBinder: (fn: (index: number) => void) => () => void, slot: number): unknown;
 }
 
+export type MasonryListProps<Item> = Omit<ListProps<Item>, 'masonry' | 'stickyToBottom' | 'alignToEnd' | 'inverted'>;
+
 export function List<Item>(props: ListProps<Item>): JSX.Element;
+export function MasonryList<Item>(props: MasonryListProps<Item>): JSX.Element;

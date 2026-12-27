@@ -11,6 +11,12 @@ impl DocCore {
         self.update_style(list, StyleKey::ListItemHeight, cfg.item_height.into(), UNIT_POINT);
         self.update_style(list, StyleKey::ListHorizontal, cfg.horizontal.into(), UNIT_POINT);
         self.update_style(list, StyleKey::ListFlags, cfg.flags.into(), UNIT_POINT);
+        if cfg.column_gap > 0.0 {
+            self.update_style(list, StyleKey::ColumnGap, cfg.column_gap.into(), UNIT_POINT);
+        }
+        if cfg.row_gap > 0.0 {
+            self.update_style(list, StyleKey::RowGap, cfg.row_gap.into(), UNIT_POINT);
+        }
     }
 
     /// The row a virtualized `<List>`'s slot shows, as the host's recycler bound it (`None` marks

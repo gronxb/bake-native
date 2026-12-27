@@ -229,7 +229,7 @@ export const operations: Operation[] = [
     args: 'cfg: &ListConfig',
     writes: [
       { ints: [word('cfg.item_count'), small('cfg.horizontal'), word('cfg.flags')] },
-      { floats: ['cfg.item_height'] },
+      { floats: ['cfg.item_height', 'cfg.column_gap', 'cfg.row_gap'] },
     ],
   },
   {

@@ -7,11 +7,12 @@ const TIMELINE_SCROLLPORT_PROPS = new Set([
   'stickyToBottom',
   'alignToEnd',
   'inverted',
+  'masonry',
   'onScroll',
   'ref',
 ]);
 
-export function checkReactList(tag, attrs, scope, literal, report) {
+export function checkReactList(tag, attrs, scope, literal, report, { masonryDefault = false } = {}) {
   const initializer = (id) => scope.at(id).values.get(id.name);
   for (const key of requiredListProps) {
     if (!attrs.some((a) => a.name === key))
@@ -35,8 +36,10 @@ export function checkReactList(tag, attrs, scope, literal, report) {
     );
   }
 
-  let needsStyle = false;
+  let needsStyle = masonryDefault;
   let hasStyle = false;
+  let hasMasonry = masonryDefault;
+  let numColumnsCheck: { node: any; value: number | undefined } | null = null;
   for (const { name: key, node, value } of attrs) {
     if (!key) {
       report(node, 'markup-spread', `Pass props to <List> explicitly so the build can check their names.`);
@@ -75,8 +78,25 @@ export function checkReactList(tag, attrs, scope, literal, report) {
     if (declared?.type === 'ArrowFunctionExpression' || declared?.type === 'FunctionExpression') {
       input = () => {};
     }
+    if (key === 'masonry' && input !== false) {
+      hasMasonry = true;
+    }
     if (TIMELINE_SCROLLPORT_PROPS.has(key) && input !== false) {
       needsStyle = true;
+    }
+    if (key === 'numColumns') {
+      const v = constNumber(value, initializer);
+      numColumnsCheck = { node, value: v };
+      if (v === undefined) continue; // Runtime responsive numColumns is valid when masonry is enabled.
+      input = v;
+    }
+    if (key === 'gap' || key === 'columnGap' || key === 'rowGap') {
+      const v = constNumber(value, initializer);
+      if (v === undefined) continue;
+      input = v;
+    }
+    if (key === 'columnWrapperStyle' && input === undefined) {
+      continue;
     }
     if (['itemHeight', 'estimatedItemHeight', 'overscan', 'initialCount'].includes(key)) {
       input = constNumber(value, initializer);
@@ -101,11 +121,19 @@ export function checkReactList(tag, attrs, scope, literal, report) {
       );
     }
   }
+  if (numColumnsCheck && !hasMasonry && (numColumnsCheck.value === undefined || numColumnsCheck.value > 1)) {
+    report(
+      numColumnsCheck.node,
+      'list-grid',
+      `List numColumns > 1 requires masonry={true} (or use MasonryList) with a bounded style scrollport.`,
+      'numColumns',
+    );
+  }
   if (needsStyle && !hasStyle) {
     report(
       tag,
       'list-nested-scroll',
-      `List with estimatedItemHeight, stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.`,
+      `List with estimatedItemHeight, masonry, stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.`,
       'style',
     );
   }

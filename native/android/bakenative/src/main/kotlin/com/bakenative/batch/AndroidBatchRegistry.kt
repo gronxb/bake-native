@@ -3,6 +3,7 @@ package com.bakenative.batch
 import android.util.LongSparseArray
 import android.view.View
 import com.bakenative.BakeView
+import com.bakenative.setListConfigImpl
 import com.bakenative.setVisualImpl
 import com.bakenative.BakeBoxDrawable
 import com.bakenative.BakeImageView
@@ -189,7 +190,14 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         override fun setListConfig(view: Long, config: DecodedListConfig) {
             val target = list(view)
             host.setListFlags(target, config.flags)
-            host.setListConfig(target, config.itemCount, config.itemHeight, config.horizontal != 0)
+            host.setListConfigImpl(
+                target,
+                config.itemCount,
+                config.itemHeight,
+                config.horizontal != 0,
+                config.columnGap,
+                config.rowGap,
+            )
         }
 
         override fun listScrollTo(view: Long, offset: Float, animated: Boolean) {

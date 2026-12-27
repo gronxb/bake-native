@@ -162,6 +162,8 @@ fn single_flush_reconstructs_all_mutations_in_order() {
                 item_height: 23.5,
                 horizontal,
                 flags: 1,
+                column_gap: 0.0,
+                row_gap: 0.0,
             };
             a.host.begin_commit();
             let live = populate(&mut a, list, cfg, title);
