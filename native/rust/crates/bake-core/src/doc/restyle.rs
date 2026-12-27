@@ -132,6 +132,9 @@ impl DocCore {
                 }
             };
 
+            let css = (*node).css_computed.as_deref();
+            crate::css_bridge::settle_scroll_overflow(&mut new_computed, (*node).kind, css, &(*node).style);
+
             // Propagate non-inherited clipping, line-clamp, and text-decoration onto inline descendants.
             line_clamp::apply_node_parent_clamp(&*node, &mut new_computed, parent_clamp);
             if is_text_run(&*node) {

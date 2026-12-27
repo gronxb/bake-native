@@ -108,13 +108,6 @@ pub fn merge_css_and_inline(
         flex_direction_code(css)
     };
 
-    // `overflow: auto` of the user agent. With it, `visible` on one axis alone is `auto` too (CSS Overflow 3 §3.1).
-    let scrolls = tag.is_scroll_or_list() && !(css_declared("overflow-x") && css_declared("overflow-y"));
-    let overflow = |value| match overflow_to_u8(value) {
-        0 if scrolls => 2,
-        value => value,
-    };
-
     let flex_wrap = match css.flex_wrap {
         CssFlexWrap::Nowrap => 0,
         CssFlexWrap::Wrap => 1,
@@ -391,8 +384,8 @@ pub fn merge_css_and_inline(
         bottom: len_to_dim(css.bottom, Dim::Auto),
         left: len_to_dim(css.left, Dim::Auto),
         z_index: css.z_index.unwrap_or(0) as i32,
-        overflow_x: overflow(css.overflow_x),
-        overflow_y: overflow(css.overflow_y),
+        overflow_x: overflow_to_u8(css.overflow_x),
+        overflow_y: overflow_to_u8(css.overflow_y),
         grid_columns,
         grid_rows,
         grid_col_start: 0,
@@ -505,6 +498,30 @@ pub fn merge_css_and_inline(
     }
 
     out
+}
+
+/// `overflow: auto` of the user agent for an element that scrolls, on each axis that neither CSS nor the style object says.
+/// Then `visible` beside an axis that scrolls is `auto` (CSS Overflow 3 §3.1). It needs both sources, so it comes after them.
+pub(crate) fn settle_scroll_overflow(style: &mut StyleComputed, tag: Tag, css: Option<&CssComputed>, inline: &StyleSpecified) {
+    if !tag.is_scroll_or_list() {
+        return;
+    }
+    let said = |axis: StyleKey, name: &str| {
+        inline.get(StyleKey::Overflow).is_some()
+            || inline.get(axis).is_some()
+            || css.is_some_and(|css| css.declared.contains_key(name))
+    };
+    if style.overflow_x == 0 && !said(StyleKey::OverflowX, "overflow-x") {
+        style.overflow_x = 2;
+    }
+    if style.overflow_y == 0 && !said(StyleKey::OverflowY, "overflow-y") {
+        style.overflow_y = 2;
+    }
+    match (style.overflow_x, style.overflow_y) {
+        (2, 0) => style.overflow_y = 2,
+        (0, 2) => style.overflow_x = 2,
+        _ => {}
+    }
 }
 
 /// Top, right, bottom, left.
