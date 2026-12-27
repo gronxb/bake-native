@@ -321,7 +321,7 @@ enum BakeTextLayoutLogic {
   static func rowOverflow(
     firstBaseline: CGFloat, ascent: Double, descent: Double, lineHeight: Double, contentHeight: CGFloat, height: CGFloat
   ) -> (top: CGFloat, bottom: CGFloat) {
-    let lines = lineHeight > 0 ? max(1, ((Double(contentHeight) + 0.5) / lineHeight).rounded(.down)) : 1
+    let lines = lineHeight > 0 ? max(1, (Double(contentHeight) / lineHeight).rounded()) : 1
     let lastBaseline = firstBaseline + CGFloat((lines - 1) * lineHeight)
     return (rowRoom(CGFloat(ascent) - firstBaseline), rowRoom(lastBaseline + CGFloat(descent) - height))
   }
