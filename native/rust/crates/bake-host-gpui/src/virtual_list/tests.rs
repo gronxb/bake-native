@@ -663,13 +663,16 @@ fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
     settle(&mut list, 600.0, &height);
     let headers: Vec<_> = (0..15).map(|section| (section * 101, section as f32 * 40.0)).collect();
     assert_eq!(on_screen(&list, 600.0), headers);
-    let asked = |list: &mut GpuiVirtualListState| -> Vec<usize> {
-        let events = list.ask_for_slots(600.0);
-        events.iter().map(|e| if let SlotEvent::Bind { slot_index, .. } = e { *slot_index } else { 0 }).collect()
+    let asked = |list: &mut GpuiVirtualListState| -> Vec<(usize, usize)> {
+        let bind = |event| match event {
+            SlotEvent::Bind { slot_index, row_pos } => (slot_index, row_pos),
+            SlotEvent::Unbind { slot_index } => panic!("slot {slot_index} loses its row"),
+        };
+        list.ask_for_slots(600.0).into_iter().map(bind).collect()
     };
-    assert_eq!(asked(&mut list), [29, 28, 27, 26, 25, 24], "the last slot first");
+    let named = asked(&mut list);
+    assert!(named.iter().map(|&(slot, _)| slot).eq((24..30).rev()), "the last slot first: {named:?}");
     assert!(asked(&mut list).is_empty(), "once");
-    let named = list.slot_ask.rows.clone();
     assert!(named.iter().all(|&(_, row)| row % 101 == 1), "a row of a closed section: {named:?}");
     let _ = list.sync_config_with_viewport(GpuiListConfig::from_node_fields(15 * 101, 177.0, false, BAKE_LIST_FLAG_DYNAMIC_HEIGHT), 38, 600.0);
     assert!(named.iter().all(|&(slot, row)| list.slot_to_row[slot] == Some(row)), "each new slot shows its row");
