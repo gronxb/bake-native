@@ -9,6 +9,7 @@ import { onTestFinished, test } from 'vitest';
 import {
   androidIntlClangArgs,
   androidNdk,
+  intlTools,
   buildAndroidIntlLibraries,
   featureIntl,
   intlNotices,
@@ -132,6 +133,23 @@ test('without the pinned NDK the build stops, with the place in the source and b
     ),
     join(sdk, 'ndk', NDK),
   );
+});
+
+test('the build asks for the FormatJS package first, and for the NDK only when the package is there', async () => {
+  const feature = { ...plan, library: 'libpay_intl.so' };
+  const env = { ANDROID_HOME: tempDir() };
+  const missing = async () => Promise.reject(new Error('@bake-native/formatjs-android is not on npm'));
+  await assert.rejects(
+    intlTools({ root: tempDir(), target: 'android', plan: feature, uses, env }, missing),
+    /not on npm/,
+  );
+  const { link } = tools(['aarch64-linux-android']);
+  await assert.rejects(
+    intlTools({ root: tempDir(), target: 'android', plan: feature, uses, env }, link),
+    /needs a C\+\+ library/,
+  );
+  // An app's library is compiled with the app, not here.
+  await intlTools({ root: tempDir(), target: 'android', plan, uses, env }, link);
 });
 
 test("the compiler is found beside other entries of the NDK's folder, and the build stops without one", () => {

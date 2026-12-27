@@ -53,7 +53,7 @@ async function errorOf(command: string, root: string, intlUses?: IntlUse[]): Pro
   const target = command === 'android' ? 'android' : 'ios';
   const opts = { root, out: join(root, 'dist'), targets: [target], runtime: join(root, 'BakeNative.xcframework') };
   try {
-    if (command === 'spm') await packageXCFramework(opts, target, opts.runtime);
+    if (command === 'spm') await packageXCFramework(opts, target, opts.runtime, intlUses);
     else
       await writeAppPackages(
         opts,
@@ -103,23 +103,29 @@ for (const command of ['spm', 'ios', 'android']) {
   });
 }
 
-test('bake package ios stops for an app whose `intl` names an API, because the package cannot hold it', async () => {
-  const root = app();
-  const old = join(root, 'dist/ios-package/old.txt');
-  mkdirSync(dirname(old), { recursive: true });
-  writeFileSync(old, '');
-  const manifest = { hermesBytecode: 96, requires: { modules: [], views: {} } };
-  const intl = { version: '2.3.3-bake.1', locales: ['ko'], apis: ['PluralRules', 'ListFormat'], uses: ['PluralRules'] };
-  writeFileSync(join(root, 'dist/ios/manifest.json'), JSON.stringify({ ...manifest, intl }));
-  const error = await errorOf('ios', root, [{ api: 'PluralRules', file: 'src/App.tsx', line: 12, column: 5 }]);
-  assert.match(error, /^bake package ios: .*`intl` in bake\.config\.ts/);
-  assert.match(error, /Intl\.PluralRules \(src\/App\.tsx:12:5\)/);
-  assert.match(error, /Intl\.PluralRules: choose the plural form/);
-  assert.match(error, /Intl\.ListFormat: join the items/);
-  assert.ok(existsSync(old), 'the package of the last build is still there');
-  writeFileSync(join(root, 'dist/ios/manifest.json'), JSON.stringify(manifest));
-  assert.match(await errorOf('ios', root), PASSED);
-});
+for (const command of ['ios', 'spm'])
+  test(`bake package ${command} stops for an app whose \`intl\` names an API, because the package cannot hold it`, async () => {
+    const root = app();
+    const old = join(root, 'dist', command === 'spm' ? 'ios-spm' : 'ios-package', 'old.txt');
+    mkdirSync(dirname(old), { recursive: true });
+    writeFileSync(old, '');
+    const manifest = { hermesBytecode: 96, requires: { modules: [], views: {} } };
+    const intl = {
+      version: '2.3.3-bake.1',
+      locales: ['ko'],
+      apis: ['PluralRules', 'ListFormat'],
+      uses: ['PluralRules'],
+    };
+    writeFileSync(join(root, 'dist/ios/manifest.json'), JSON.stringify({ ...manifest, intl }));
+    const error = await errorOf(command, root, [{ api: 'PluralRules', file: 'src/App.tsx', line: 12, column: 5 }]);
+    assert.ok(error.startsWith(`bake package ${command}: \`intl\` in bake.config.ts names`), error);
+    assert.match(error, /Intl\.PluralRules \(src\/App\.tsx:12:5\)/);
+    assert.match(error, /Intl\.PluralRules: choose the plural form/);
+    assert.match(error, /Intl\.ListFormat: join the items/);
+    assert.ok(existsSync(old), 'the package of the last build is still there');
+    writeFileSync(join(root, 'dist/ios/manifest.json'), JSON.stringify(manifest));
+    assert.match(await errorOf(command, root), PASSED);
+  });
 
 test('only bake package ios has the modules of the `modules` folder in the package', async () => {
   const root = app(GREETER, packaged({ modules: ['native/greeter'] }));
