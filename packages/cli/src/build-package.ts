@@ -23,7 +23,7 @@ import { linkedViewSignatures, ownViewNames } from './build-modules.ts';
 import { appViews } from './build-plugins.ts';
 import { COMPAT } from './compat.js';
 import { materializeAppleRuntime } from './apple-runtime.ts';
-import { packageNatives, type PackageCommand } from './package-modules.ts';
+import { packageNatives, type PackageCommand, type PackageNatives } from './package-modules.ts';
 import type { PackageConfig } from './package.js';
 
 export interface AppPackageOutput {
@@ -59,7 +59,7 @@ export async function writeAppPackages(
 ): Promise<Record<string, AppPackageOutput>> {
   const outputs: Record<string, AppPackageOutput> = {};
   // Before the first package replaces an older one.
-  const natives = new Map(
+  const natives = new Map<string, PackageNatives>(
     opts.targets.map((target: string) => {
       const command = `bake package ${target}` as PackageCommand;
       refuseOwnViews(command, opts.root, target);

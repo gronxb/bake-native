@@ -58,7 +58,7 @@ function appNatives(root: string, target: 'ios' | 'android', pkg: PackageConfig)
   // A spec without any code counts: the app was written for a host that has the module.
   const own = installed.filter((m) => !absent.has(m.module) && !BUILT_IN.has(m.module));
   const names = (kind: 'module' | 'view') => own.filter((m) => m.kind === kind).map((m) => m.module);
-  const written = pkg.schema.modules
+  const written = (pkg.schema.modules ?? [])
     .map((m: { name: string }) => m.name)
     .filter((name: string) => !BUILT_IN.has(name) && !absent.has(name));
   return { modules: [...new Set([...names('module'), ...written])].sort(), views: names('view').sort() };
