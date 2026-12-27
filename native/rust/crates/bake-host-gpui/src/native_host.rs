@@ -322,9 +322,6 @@ impl NativeHostConfig for GpuiNativeHost {
     const DRAWS_IN_SNAPPED_FRAMES: bool = false;
     const SYSTEM_DRAWS_SWITCH: bool = false;
 
-    // The scene visits the children of every retained view, also those of a text.
-    const INLINE_IMAGES: bool = true;
-
     fn view_to_raw(view: Self::View) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
     }
