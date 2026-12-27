@@ -16,6 +16,10 @@ internal class BakeListBinder<S : Any, H : BakeSlotOwner>(
     var onBind: ((slotIndex: Int, row: Int) -> Unit)? = null
     var onUnbind: ((slotIndex: Int) -> Unit)? = null
 
+    init {
+        emptyRows.need.listener = { onBind }
+    }
+
     /** False when the row finds no slot. */
     fun bind(view: H, row: Int): Boolean {
         val slot = slotOf(view, row)
@@ -31,7 +35,8 @@ internal class BakeListBinder<S : Any, H : BakeSlotOwner>(
 
     private fun slotOf(view: H, row: Int): Int {
         if (view.slotIndex in 0 until pool.items.size) return view.slotIndex
-        val slot = pool.slotFor(row, view, metrics::isEmpty, isOffscreen)
+        val named = emptyRows.need.slotFor(row)
+        val slot = if (named >= 0) named else pool.slotFor(row, view, metrics::isEmpty, isOffscreen)
         if (slot >= 0) give(slot, view)
         return slot
     }

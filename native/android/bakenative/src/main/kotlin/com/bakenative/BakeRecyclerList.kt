@@ -279,6 +279,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             return
         }
         if (shifted) binder.report()
+        emptyRows.slotsCame()
         if (configuredItemCount > 0 && !adapterPrimed && hasViewport) scheduleRelayout()
     }
 
@@ -457,6 +458,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         if (batch.hasFrame && !batch.laidOut) applyFrameLayoutAfterMetrics(changed, resized, initialized)
         if (batch.hasOffset) scrollToDp(batch.x, batch.y, batch.animateOffset)
         if (batch.indexSeq > 0) applyScrollToIndex(batch.indexSeq, batch.index, batch.animateIndex)
+        if (batch.geometry && emptyRows.slotsCame() && hasViewport && !isComputingLayout) layoutSelfNow()
         if (batch.geometry && !batch.synced) {
             if (configuredItemCount > 0 && slots.isNotEmpty() && !adapterPrimed && hasViewport && !isComputingLayout) {
                 layoutSelfNow()
@@ -751,9 +753,11 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         var waits = false
         for (i in 0 until childCount) {
             // A row that says its height at once lays the list out: the next look goes on.
-            val holder = getChildViewHolder(getChildAt(i) ?: return true) as SlotViewHolder
+            val holder = getChildViewHolder(getChildAt(i) ?: return true.also { emptyRows.need.startLook() }) as SlotViewHolder
             val row = metrics.adapterPosToDataRow(holder.bindingAdapterPosition)
-            if (!holder.isBound && row >= 0 && !binder.bind(holder, row)) waits = true
+            if (holder.isBound || row < 0 || binder.bind(holder, row)) continue
+            waits = true
+            emptyRows.need.lacks(row)
         }
         return waits
     }
@@ -768,12 +772,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
                 LayoutParams(LayoutParams.MATCH_PARENT, itemHeightPx)
             }
             val container = BakeSlotContainer(parent.context) { passOf?.invoke(it) }.apply { layoutParams = lp }
-            val holder = SlotViewHolder(container, slotIndex = -1, boundRow = -1, isBound = false)
-            val freeIdx = pool.free()
-            if (freeIdx >= 0) {
-                binder.give(freeIdx, holder)
-            }
-            return holder
+            return SlotViewHolder(container, slotIndex = -1, boundRow = -1, isBound = false)
         }
 
         override fun onBindViewHolder(holder: SlotViewHolder, position: Int) {

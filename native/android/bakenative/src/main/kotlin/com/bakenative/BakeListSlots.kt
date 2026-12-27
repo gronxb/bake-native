@@ -91,6 +91,17 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
         for (i in at until items.size) shift(i + 1, i)
     }
 
+    fun shows(row: Int): Boolean {
+        for (owner in owners.values) if (owner.isBound && owner.boundRow == row) return true
+        return false
+    }
+
+    fun boundRowsAreMeasured(metrics: BakeListMetrics): Boolean {
+        if (!metrics.dynamicHeight) return true
+        for (owner in owners.values) if (owner.isBound && !metrics.isMeasured(owner.boundRow)) return false
+        return true
+    }
+
     /** A slot that no view has, or -1. */
     fun free(): Int {
         for (i in items.indices) if (i !in owners) return i
