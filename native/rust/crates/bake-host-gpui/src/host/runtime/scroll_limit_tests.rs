@@ -187,3 +187,61 @@ fn a_right_to_left_box_sends_an_event_only_when_scroll_left_changes() {
     check(&mut host, "the box is back", 300., &[]);
     assert!(wrong.is_empty(), "{} of 9:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// The app hears of two boxes in the order in which they were scrolled (CSSOM View §13.2). Content that grows at the start
+/// of the right-to-left box `a` moves its host, and is no scroll. The steps are those of `bake-core/tests/rtl_scroll_box.rs`.
+#[test]
+fn a_moved_start_takes_no_place_in_the_order_of_the_events() {
+    let mut wrong = Vec::new();
+    for (what, before, js, want) in [
+        ("the start moves, then b and a", "", "width(700); to_b(); to_a()", ["b 0 10", "a -20 0"]),
+        ("the start moves, then a and b", "", "width(700); to_a(); to_b()", ["a -20 0", "b 0 10"]),
+        ("the layout scrolls a, then b and a", "__bn.scrollTo(a, -400, 0, false)", "width(500); to_b(); to_a()", ["a -20 0", "b 0 10"]),
+    ] {
+        let mut host = BakeDesktopHost::new(400., 600., 1.);
+        host.load_stylesheet("body { margin: 0 }");
+        let js_of_the_page = format!(
+            "var names = {{}};
+            function box(name, css, content) {{
+                var scroll = __bn.create({scroll}), row = __bn.create({view});
+                __bn.attr(scroll, 'style', 'margin: 20px 0 0 30px; width: 200px; height: 100px; flex: none; ' + css);
+                __bn.attr(row, 'style', 'flex-shrink: 0; ' + content);
+                __bn.insert(scroll, row, null);
+                __bn.insert(__bn.root(), scroll, null);
+                __bn.handlers(scroll, {HANDLER_SCROLL});
+                names[__bn.key(scroll)] = name;
+                return [scroll, row];
+            }}
+            var [a, row] = box('a', 'flex-direction: row; direction: rtl', 'width: 600px; height: 50px');
+            var [b] = box('b', '', 'width: 200px; height: 400px');
+            function width(px) {{ __bn.attr(row, 'style', 'flex-shrink: 0; height: 50px; width: ' + px + 'px'); }}
+            function to_a() {{ __bn.scrollTo(a, -20, 0, false); }}
+            function to_b() {{ __bn.scrollTo(b, 0, 10, false); }}
+            __bnDispatch = function (key, type, n, extra) {{
+                if (type === 'scroll') console.log(names[key] + ' ' + extra.x + ' ' + extra.y);
+                return 1;
+            }};
+            __bn.commit();",
+            view = Tag::View as u32,
+            scroll = Tag::ScrollView as u32,
+        );
+        host.boot_hermes_and_eval(js_of_the_page.as_bytes(), "order.js").unwrap();
+        let eval = |host: &BakeDesktopHost, js: &str| {
+            host.runtime.as_ref().unwrap().eval_bundle(format!("{js}; __bn.commit();").as_bytes(), "change.js").unwrap();
+        };
+        eval(&host, before);
+        for _ in 0..3 {
+            frame(&mut host);
+        }
+        let sent = events(&host).len();
+        eval(&host, js);
+        for _ in 0..2 {
+            frame(&mut host);
+        }
+        let told = events(&host)[sent..].to_vec();
+        if told != want {
+            wrong.push(format!("{what}: {told:?}, not {want:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 3:\n{}", wrong.len(), wrong.join("\n"));
+}

@@ -881,3 +881,44 @@ fn only_an_empty_row_reverse_box_is_read_from_the_wrong_side_and_only_until_the_
         assert!(wrong.is_empty(), "{} of 8:\n{}", wrong.len(), wrong.join("\n"));
     }
 }
+
+/// An app hears of scrolls in the order in which they were made (CSSOM View §13.2). Content that grows at the start moves
+/// the host, and is no scroll. So it takes no place in this order.
+#[test]
+fn a_moved_start_takes_no_place_in_the_order_of_the_scrolls() {
+    unsafe {
+        const GROWS: (f32, f32) = (0., 700.);
+        // From its far end, which comes nearer: that is a scroll.
+        const SHRINKS: (f32, f32) = (-400., 500.);
+        let mut wrong = Vec::new();
+        for (what, (from, width), the_box_is_first, want) in [
+            ("the start moves, then the other box and this one", GROWS, false, ["other", "box"]),
+            ("the start moves, then this box and the other one", GROWS, true, ["box", "other"]),
+            ("the layout scrolls it, then the other box and this one", SHRINKS, false, ["box", "other"]),
+        ] {
+            let mut page = Page::new(true, None, Tag::ScrollView, "overflow:scroll", &[ROW]);
+            let root = page.doc.root;
+            let other = add(&mut page.doc, root, Tag::ScrollView, &format!("{SIZE};overflow:scroll"));
+            add(&mut page.doc, other, Tag::View, "width:200px;height:400px;flex-shrink:0");
+            page.commit();
+            page.user_scrolls(from);
+            page.doc.set_attr(page.items[0], "style", Some(&format!("width:{width}px;height:50px;flex-shrink:0")));
+            let mut scrolls = [(other, 0., 10.), (page.scroll, -20., 0.)];
+            if the_box_is_first { scrolls.reverse() }
+            for (node, left, top) in scrolls {
+                assert!(page.doc.scroll_to(node, left, top, false), "{what}: it waits");
+            }
+            page.commit();
+            let name = |id: MockViewId| if id == MockViewId((*other).view as usize) { "other" } else { "box" };
+            let told: Vec<_> = page.doc.host.calls.iter().filter_map(|call| match call {
+                HostCall::SetScrollTo { view, .. } => Some(name(*view)),
+                _ => None,
+            }).collect();
+            let at = (page.doc.scroll_offset(page.scroll), page.doc.scroll_offset(other));
+            if told != want || at != ((-20., 0.), (0., 10.)) {
+                wrong.push(format!("{what}: told {told:?} at {at:?}, not {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 3:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
