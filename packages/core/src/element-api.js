@@ -192,9 +192,10 @@ export function installElementApi(global, element) {
   };
   global.__bakeActiveElement = () => nativeDocument.activeElement;
   // getComputedStyle(element): a live view (each read asks the core). A property
-  // outside the supported list is a build error where the build can follow the name and the element. Nothing
-  // checks it here: it reads as an empty string or as a value. getPropertyValue takes kebab-case names, and custom
-  // properties (`--name`, case-sensitive, with env() substituted) as written.
+  // outside the supported list is a build error where its name is written in the code and it is read from the
+  // call or from a `const` that holds its result. Nothing checks it here: it reads as an empty string or as a
+  // value. getPropertyValue takes kebab-case names, and custom properties (`--name`, case-sensitive, with env()
+  // substituted) as written.
   const camel = (name) => name.replace(/-([a-z])/g, (_, c) => c.toUpperCase());
   global.getComputedStyle = function getComputedStyle(el) {
     if (el == null || typeof el.id !== 'number')

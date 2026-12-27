@@ -425,14 +425,21 @@ export function supportMarkdown(css) {
       ],
     ),
     '',
-    'On native targets, for a property or event name that is not in this list:',
+    'On native targets, for a `getComputedStyle` property or an `addEventListener` event name that is not in this list:',
     '',
     table(
       ['When', 'What happens'],
       [
-        ['The build can see the name and the element', 'Build error'],
         [
-          'The name is in a variable, or the element comes from somewhere the build cannot follow, such as a parameter of your own function',
+          '`getComputedStyle`: the name is written in the code, and you read the property from the call or from a `const` that holds its result',
+          'Build error',
+        ],
+        [
+          '`addEventListener`: the name is written in the code, and the build can follow the element back to a ref, an event or `document.activeElement`',
+          'Build error',
+        ],
+        [
+          'Anything else, such as a name in a variable, a computed style that you pass to a function, or, for `addEventListener`, an element that is a parameter of a helper function',
           'No build error. At runtime, a property can read as an empty string or as a value. `addEventListener` can throw `E_UNSUPPORTED`, or accept the name and never call you. Do not rely on it',
         ],
       ],
