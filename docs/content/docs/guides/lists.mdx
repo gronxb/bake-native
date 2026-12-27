@@ -163,7 +163,14 @@ useLayoutEffect(() => {
 return <List ref={list} data={messages} {...listProps} />;
 ```
 
-`scrollToIndex({ index: 0 })` puts the first row at the edge, with the list's `padding` out of view. `scrollToOffset({ offset: 0 })` shows it.
+From the next release, the `padding` of a list with its own height scrolls with the rows:
+
+| Call | Where the first row stands |
+| --- | --- |
+| `scrollToOffset({ offset: 0 })` | below the padding |
+| `scrollToIndex({ index: 0 })` | at the edge, with the padding out of view |
+
+In version 0.13.0, the rows ignore the padding. On the web with React, they still do if the list's `style` has a `display`.
 
 `scrollToEnd` does nothing in a list without rows. Use `stickyToBottom` when the first rows load later.
 
@@ -288,9 +295,9 @@ Larger `overscan` values can keep more rows in memory.
 
   renderItem: { type: '({ item, index }) => JSX', required: true, description: 'Render a single row using its value and zero-based index.' },
 
-  style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling. Its padding scrolls with the rows.' },
+  style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling. From the next release, its padding scrolls with the rows.' },
 
-  onScroll: { type: '({ scrollOffset, contentHeight, viewportHeight, isAtEnd }) => void', description: 'contentHeight includes the padding. isAtEnd is true in its last 24 pixels. Needs a style.' },
+  onScroll: { type: '({ scrollOffset, contentHeight, viewportHeight, isAtEnd }) => void', description: 'From the next release, contentHeight includes the padding. isAtEnd is true in its last 24 pixels. Needs a style.' },
 
   initialCount: { type: 'number', default: '24', description: 'How many rows the first screen has, before the list knows its size.' },
 
