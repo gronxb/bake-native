@@ -358,6 +358,8 @@ extension BakeNativeRootView {
   /// Registers a synchronous per-root native module callable as `native.<name>.<method>(...args)`.
   /// Returning `nil` falls through to an async handler registered under the same module name (if any),
   /// or returns `null` otherwise. Throwing raises a synchronous JS Error.
+  /// A page that already runs knows a new `name` from the next root on. A new handler for a name that it knows
+  /// counts at once.
   public func registerModule(_ name: String, handler: @escaping @MainActor (String, [Any]) throws -> Any?) {
     host.registerModule(name, handler: handler)
   }
@@ -414,16 +416,24 @@ extension BakeNativeRootView {
       rt.use { js in bake_jsi_set_global(js, namePtr, rawModNames) }
     }
 
-    let rawMembers = BakeJsiValueCodec.toRaw(host.moduleMembers)
-    defer { bake_jsi_value_free(rawMembers) }
-    "__bnAllowedMethods".withCString { namePtr in
-      rt.use { js in bake_jsi_set_global(js, namePtr, rawMembers) }
+    sendModuleMembers(to: rt)
+    host.onModuleMembersChange = { [weak self] in
+      guard let self, let rt = runtime else { return }
+      sendModuleMembers(to: rt)
     }
 
     let rawConsts = BakeJsiValueCodec.toRaw(host.allModuleConstants)
     defer { bake_jsi_value_free(rawConsts) }
     "__bnModuleConstants".withCString { namePtr in
       rt.use { js in bake_jsi_set_global(js, namePtr, rawConsts) }
+    }
+  }
+
+  private func sendModuleMembers(to rt: BakeRuntime) {
+    let rawMembers = BakeJsiValueCodec.toRaw(host.moduleMembers)
+    defer { bake_jsi_value_free(rawMembers) }
+    "__bnAllowedMethods".withCString { namePtr in
+      rt.use { js in bake_jsi_set_global(js, namePtr, rawMembers) }
     }
   }
 

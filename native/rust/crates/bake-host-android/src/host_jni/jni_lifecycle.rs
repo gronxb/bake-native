@@ -460,7 +460,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetGl
         let Ok(val) = jobject_to_jsi_value(&mut env, &value_obj, 0) else {
             return;
         };
-        if let Some(rt) = &inst.runtime {
+        // A call of a starting bundle can come here while `nativeStartHermesAndHydrate` holds the instance. It only
+        // reads `starting` then, as `close` does for a bundle that closes its own root.
+        if let Some(rt) = inst.live() {
             rt.set_global(&name, &val);
         } else {
             inst.pre_eval_globals.push((name, val));

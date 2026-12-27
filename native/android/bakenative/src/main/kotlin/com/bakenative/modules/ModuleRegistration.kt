@@ -41,27 +41,29 @@ internal fun BakeNativeRootView.installGeneratedModule(
             failures[key] = BakeNativeModuleError.from(error)
         }
     }
-    registerModuleConstants(module.name, constants)
-    registerFailedConstants(module.name, failures.keys)
-    registerModule(module.name) { method, args ->
-        failures[method]?.let { throw it }
-        val member = members[method] ?: throw BakeNativeModuleError("E_UNKNOWN_FUNCTION", method)
-        installedModules.use(module)
-        when {
-            member.call != null -> member.call.invoke(args) ?: Unit
-            member.subscribe != null -> {
-                val path = module.name + "." + method
-                subscriptions.remove(path)?.cancel()
-                if (args.firstOrNull() == true && nativeHandle != 0L) {
-                    subscriptions[path] = member.subscribe.invoke { value -> post { sendEvent(path, value) } }
+    host.moduleMembers.change { lists ->
+        registerModuleConstants(module.name, constants)
+        registerFailedConstants(module.name, failures.keys)
+        registerModule(module.name) { method, args ->
+            failures[method]?.let { throw it }
+            val member = members[method] ?: throw BakeNativeModuleError("E_UNKNOWN_FUNCTION", method)
+            installedModules.use(module)
+            when {
+                member.call != null -> member.call.invoke(args) ?: Unit
+                member.subscribe != null -> {
+                    val path = module.name + "." + method
+                    subscriptions.remove(path)?.cancel()
+                    if (args.firstOrNull() == true && nativeHandle != 0L) {
+                        subscriptions[path] = member.subscribe.invoke { value -> post { sendEvent(path, value) } }
+                    }
+                    Unit
                 }
-                Unit
+                else -> null
             }
-            else -> null
         }
+        registerAsyncModule(module.name) { method, args, resolve, reject ->
+            checkNotNull(members.getValue(method).callAsync)(args, installedModules.promise(module, resolve, reject))
+        }
+        lists[module.name] = members.keys.toList()
     }
-    registerAsyncModule(module.name) { method, args, resolve, reject ->
-        checkNotNull(members.getValue(method).callAsync)(args, installedModules.promise(module, resolve, reject))
-    }
-    host.moduleMembers[module.name] = members.keys.toList()
 }

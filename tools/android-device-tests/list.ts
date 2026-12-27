@@ -171,6 +171,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   ModuleMemberListDeviceTest: {
     javaScriptReadsTheMembersOfTheBuiltinModules: 'all',
     javaScriptOfEachRootReadsTheMembersOfItsOwnModules: 'all',
+    aModuleRegisteredAfterTheStartChangesTheListOfItsRootAtOnce: 'all',
+    aNewNameAfterTheStartStaysUnknown: 'all',
+    aModuleRegisteredByACallOfTheStartingPageIsInItsListWhenTheCallReturns: 'all',
+    aModuleRegisteredOnAnotherThreadIsInTheListAfterTheNextTurn: 'all',
   },
   NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
   OwnWidthDeviceTest: {

@@ -397,7 +397,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Register a host-defined or generated module before loading the bundle. */
     fun registerModule(module: BakeNativeModule) { installGeneratedModule(module, moduleSubscriptions) }
 
-    /** Registers synchronous methods of [name]. Returning null falls through to async; Unit answers null. */
+    /**
+     * Registers synchronous methods of [name]. Returning null falls through to async; Unit answers null. A page that
+     * already runs knows a new [name] from the next load on. A new handler for a name that it knows counts at once, or
+     * soon after when you register it on another thread than the main one.
+     */
     fun registerModule(name: String, handler: (method: String, args: List<Any?>) -> Any?) { host.registerModule(name, handler) }
 
     /** Register a per-root async native module callable from JS via `await native.<name>.<method>(...)`. */
@@ -407,12 +411,12 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     ) { host.registerAsyncModule(name, handler) }
 
     /** Register read-only constant properties exposed on `native.<name>.<key>` (e.g. `GalleryScreen.route`). */
-    fun registerModuleConstants(name: String, constants: Map<String, Any?>) {
+    fun registerModuleConstants(name: String, constants: Map<String, Any?>) = host.moduleMembers.change { lists ->
         failedConstants.remove(name)
         moduleConstants[name] = constants
         host.registerModule(name) { method, _ -> if (constants.containsKey(method)) constants[method] else null }
         // A handler for promises stays, and only it knows its methods.
-        if (!host.customAsyncModules.containsKey(name)) host.moduleMembers[name] = constants.keys.toList()
+        if (!host.customAsyncModules.containsKey(name)) lists[name] = constants.keys.toList()
     }
 
     /** Send a host event from native Android code to JS listeners (`host.on(name, cb)`). */
