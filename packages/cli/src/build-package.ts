@@ -66,7 +66,7 @@ export async function writeAppPackages(
     const manifest = packageManifest(
       pkg,
       bundleManifest,
-      opts.permissions?.declared,
+      { target, permissions: opts.permissions },
       linkedViewSignatures(opts.root, target),
     );
     warnModulesLeftToHost(

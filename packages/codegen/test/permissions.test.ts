@@ -56,6 +56,17 @@ describe('permissions', () => {
     });
   });
 
+  test('resolvePermissions says per platform which permissions the config declares', () => {
+    const { declared, declaredOn } = resolvePermissions({
+      shared: { camera: 'Scan a receipt', microphone: 'Record a note', photos: { usage: 'Attach', ios: false } },
+      ios: { permissions: { contacts: 'Find a friend' } },
+      android: { permissions: { camera: false } },
+      targets: ['ios', 'android'],
+    });
+    assert.deepEqual(declared, ['camera', 'contacts', 'microphone', 'photos']);
+    assert.deepEqual(declaredOn, { ios: ['camera', 'contacts', 'microphone'], android: ['microphone', 'photos'] });
+  });
+
   test('resolvePermissions fails closed on missing iOS usage string and unknown names', () => {
     assert.throws(
       () => resolvePermissions({ shared: { camera: true }, targets: ['ios'] }),
