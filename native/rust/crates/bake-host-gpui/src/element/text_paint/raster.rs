@@ -69,12 +69,10 @@ pub(super) fn paint_custom_face_text(
             line.as_str()
         };
         let paint_str = crate::fonts::line_paint_slice(line.as_str(), p.text_align, *has_ell, p.preserve_spaces, p.rtl);
-        let line_w = measure(align_str) + if *has_ell { ellipsis_width() } else { 0. };
-        let x_off = match p.text_align {
-            1 => ((content_w - line_w) * 0.5).max(0.0),
-            2 => (content_w - line_w).max(0.0),
-            _ => 0.0,
-        };
+        let (text_w, sign_w) = (measure(align_str), has_ell.then(&ellipsis_width));
+        let line_w = text_w + sign_w.unwrap_or(0.0);
+        // The raster has the "…" on the side where the line ends.
+        let x_off = p.place(content_w, text_w, sign_w).line;
         p.keep_line(svg_cache, paint_str, *has_ell, x_off);
         let x_pos = f32::from(text_bounds.origin.x) + x_off;
         let y_pos = f32::from(text_bounds.origin.y + lh * (idx as f32));
