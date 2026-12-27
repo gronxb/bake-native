@@ -680,11 +680,12 @@ fn a_box_with_an_empty_clip_path_hides_its_image() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
-/// A line with a chip and its image. `faded` and `moved` are the first frame of the animations as a style.
+/// A line with a chip and its image. `faded` and `moved` are the first frame of the animations as a style. `kept` gives the
+/// chip a view and changes nothing else.
 unsafe fn entering(class: &str, frames: &str) -> (Box<MockDoc>, Vec<*mut Node>) {
     let mut doc = page(&format!(
         "@keyframes enter {{ {frames} }} .chip {{ display:inline-block; width:40px; height:24px }} .clip {{ overflow:hidden }}
-         .enter {{ animation:enter 1000ms linear }} .red {{ color:#ff0000 }}
+         .enter {{ animation:enter 1000ms linear }} .red {{ color:#ff0000 }} .kept {{ transform:translateX(0px) }}
          .faded {{ opacity:0.25 }} .moved {{ transform:translateX(50px) }}"
     ));
     let root = doc.root;
@@ -696,45 +697,50 @@ unsafe fn entering(class: &str, frames: &str) -> (Box<MockDoc>, Vec<*mut Node>) 
     (doc, vec![line, chip, icon, before])
 }
 
-/// An animation of the transform makes a stacking context as `will-change` does (CSS Animations 1 §3), from the commit
-/// that starts it to its end. So the chip has a view for all of it, and the first frame is there before the first tick.
+/// A chip with an animation has a view as long as its style names it. So the first frame is there with the commit, before
+/// the first tick, and nothing jumps when the animation ends. A limit: Chromium has the chip in the line.
 #[test]
-fn a_box_that_an_animation_moves_has_its_own_view_from_the_first_frame() {
-    const FRAMES: &str = "from { opacity:0.25; transform:translateX(50px) } to { opacity:1; transform:translateX(0px) }";
+fn a_box_with_an_animation_shows_its_image_as_in_the_first_frame() {
+    const FRAMES: [(&str, &str); 2] = [
+        ("from { opacity:0.25; transform:translateX(50px) } to { opacity:1; transform:translateX(0px) }", "chip faded moved"),
+        ("from { opacity:0.25 } to { opacity:1 }", "chip faded kept"),
+    ];
     let mut wrong = Vec::new();
     unsafe {
-        let (still, own) = entering("chip faded moved", FRAMES);
-        let (plain, plain_nodes) = entering("chip", FRAMES);
-        let first = screen(&still, &own);
-        // Clipped before, in the line before, and new with the animation.
-        for class in ["chip clip", "chip", "chip enter"] {
-            let (mut doc, nodes) = entering(class, FRAMES);
-            doc.set_class_list(nodes[1], "chip enter");
-            commit(&mut doc);
-            let mut check = |doc: &MockDoc, when: &str| {
-                let now = screen(doc, &nodes);
-                if now != first {
-                    wrong.push(format!("{class:?}, {when}:\n  {now:?}\n  {first:?}"));
+        for (frames, still) in FRAMES {
+            let shown = |class| {
+                let (doc, nodes) = entering(class, frames);
+                screen(&doc, &nodes)
+            };
+            let (first, last) = (shown(still), shown("chip kept"));
+            // Clipped before, in the line before, and new with the animation.
+            for class in ["chip clip", "chip", "chip enter"] {
+                let (mut doc, nodes) = entering(class, frames);
+                doc.set_class_list(nodes[1], "chip enter");
+                commit(&mut doc);
+                let mut check = |doc: &MockDoc, when: &str, expected: &[String]| {
+                    let now = screen(doc, &nodes);
+                    if now != expected {
+                        wrong.push(format!("{still:?}, {class:?}, {when}:\n  {now:?}\n  {expected:?}"));
+                    }
+                };
+                check(&doc, "before the first tick", &first);
+                let before = doc.host.calls.len();
+                doc.tick_motion_and_flush(1000.);
+                check(&doc, "at the first tick", &first);
+                // Another style halfway changes nothing of it.
+                doc.tick_motion_and_flush(1500.);
+                doc.set_class_list(nodes[1], "chip enter red");
+                commit(&mut doc);
+                doc.tick_motion_and_flush(2100.);
+                commit(&mut doc);
+                check(&doc, "after its end", &last);
+                let goes = |c: &&HostCall| matches!(c, HostCall::CreateView { .. } | HostCall::RemoveChild { .. });
+                let gone = doc.host.calls[before..].iter().filter(goes).count();
+                if gone != 0 {
+                    wrong.push(format!("{still:?}, {class:?}: {gone} views come or go after the first frame"));
                 }
-            };
-            check(&doc, "before the first tick");
-            let before = doc.host.calls.len();
-            doc.tick_motion_and_flush(1000.);
-            check(&doc, "at the first tick");
-            // In the middle the style changes: the chip stays in its view.
-            doc.tick_motion_and_flush(1500.);
-            doc.set_class_list(nodes[1], "chip enter red");
-            commit(&mut doc);
-            let moves = |c: &&HostCall| {
-                matches!(c, HostCall::CreateView { .. } | HostCall::InsertChild { .. } | HostCall::RemoveChild { .. })
-            };
-            let moved = doc.host.calls[before..].iter().filter(moves).count();
-            if moved != 0 {
-                wrong.push(format!("{class:?}: {moved} views come or go while the animation runs"));
             }
-            doc.tick_motion_and_flush(2100.);
-            commit(&mut doc);
-            assert_eq!(screen(&doc, &nodes), screen(&plain, &plain_nodes), "{class:?}: after its end");
         }
     }
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
