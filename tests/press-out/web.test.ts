@@ -44,6 +44,9 @@ for (const name of ['react', 'octane'] as const) {
 
     async function show(props = {}) {
       const css = read('core/src/controls.css') + read(name + '/src/primitives.css');
+      // A new document each time: Chromium sends no pointerout for a button that setContent put under a resting mouse.
+      await page.mouse.up();
+      await page.goto('about:blank');
       await page.setContent(`<style>body { margin: 0 } ${css}</style><div id="box"></div>`);
       await page.evaluate(() => delete (globalThis as any).mount);
       await page.addScriptTag({ type: 'module', content: client });
@@ -63,7 +66,7 @@ for (const name of ['react', 'octane'] as const) {
         };
         g.heard = [];
         for (const type of ['pointerdown', 'pointerup', 'pointercancel', 'click'])
-          addEventListener(type, () => g.heard.push(type), true);
+          addEventListener(type, (event: any) => g.heard.push(`${type}:${event.pointerId}:${event.isPrimary}`), true);
         g.render = g.mount(document.getElementById('box'), props);
       }, props);
     }
@@ -76,7 +79,10 @@ for (const name of ['react', 'octane'] as const) {
       console.log(`${name} | ${what} | ${log.join(' ')} | ${sent.join(' ')}`);
       return log.filter((name: string) => name !== 'up').join(' ');
     }
-    const raw = () => page.evaluate(() => (globalThis as any).log.join(' '));
+    const raw = async () => {
+      await page.waitForTimeout(100);
+      return page.evaluate(() => (globalThis as any).log.join(' '));
+    };
     const render = (props: object) => page.evaluate((next: object) => (globalThis as any).render(next), props);
     const disable = () => render({ off: true });
 
@@ -155,7 +161,7 @@ for (const name of ['react', 'octane'] as const) {
       await show({ still: true });
       await fingers('touchStart', [1, 60, 40]);
       await fingers('touchStart', [1, 60, 40], [2, 140, 40]);
-      await fingers('touchEnd', [1, 60, 40]);
+      await fingers('touchMove', [1, 60, 40]);
       assert.equal(await heard('second finger lifts'), 'in');
       await fingers('touchEnd');
       assert.equal(await heard('first finger lifts'), 'in out');

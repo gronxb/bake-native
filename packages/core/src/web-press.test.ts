@@ -99,6 +99,23 @@ test('a lift that a handler stopped still ends it, before the click, or by itsel
   }
 });
 
+test('a lift that got lost blocks no later press', () => {
+  const { down, win } = setup();
+  let ends = 0;
+  holdWebPress(down({ pointerType: 'mouse' }), () => (ends += 1));
+  const next = (more: object) => {
+    const event = down({ pointerType: 'mouse', ...more });
+    const { pointerId, pointerType, isPrimary } = event as any;
+    win.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerId, pointerType, isPrimary }));
+    return beginsPress(event);
+  };
+  assert.equal(next({ pointerId: 2, pointerType: 'touch' }), false);
+  assert.equal(next({ pointerId: 3, isPrimary: false }), false);
+  assert.equal(ends, 0);
+  assert.equal(next({}), true);
+  assert.equal(ends, 1);
+});
+
 test('a dropped press and a button that is gone get no end', () => {
   for (const gone of [false, true]) {
     const { button, down, send, listeners } = setup();
@@ -107,6 +124,7 @@ test('a dropped press and a button that is gone get no end', () => {
     if (gone) button.isConnected = false;
     else drop();
     send('pointerup', 1);
+    send('click');
     assert.equal(ends, 0);
     assert.equal(listeners(), 0);
   }

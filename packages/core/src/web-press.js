@@ -37,8 +37,8 @@ function pressOutEvent(event, button, start) {
 
 /**
  * Follows the press that began with the `pointerdown` `start`, and calls `end` once: when that pointer lifts
- * anywhere, leaves the button or is taken by the browser for a scroll, or when the window loses the focus. The
- * button may be disabled by then. A button that is gone gets no end.
+ * anywhere, leaves the button or is taken by the browser for a scroll, when the window loses the focus, or when
+ * the next press shows that the lift got lost. The button may be disabled by then. A button that is gone gets no end.
  *
  * `end` runs after the listeners of the lift and before its click. The result drops the press without an end.
  */
@@ -75,6 +75,9 @@ export function holdWebPress(start, end) {
   };
   const { signal } = follows;
   for (const type of ['pointerup', 'pointercancel']) win.addEventListener(type, lifted, { capture: true, signal });
+  // A lift can get lost, for example in a menu of the system. The next press of that kind ends this one.
+  const again = (event) => event.isPrimary && event.pointerType === down.pointerType && finish(event);
+  win.addEventListener('pointerdown', again, { capture: true, signal });
   // Not captured: the `blur` of an element does not come here.
   win.addEventListener('blur', finish, { signal });
   const left = (event) => event.pointerId === down.pointerId && finish(event);

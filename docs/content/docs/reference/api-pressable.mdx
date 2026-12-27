@@ -177,7 +177,7 @@ On iOS and Android, a finger on a button in a list may be about to scroll. `Pres
 - **A quick tap still shows.** `onPress` runs when the finger lifts, and the pressed style shows for at least 150 ms.
 - **A touch that stops a moving list only stops it.** It presses nothing, moves no focus and leaves the keyboard open. On iOS this is also true while the list bounces back at its end, where a plain `UIButton` does press.
 
-On the web, macOS and Windows nothing waits: `onPressIn` comes at pointer down, `onPressOut` at pointer up, or earlier if the mouse leaves the button. On the web it also comes when the browser starts to scroll. With `touch-action: none`, a finger that slides off ends the press at its lift there, but during the slide on iOS and Android.
+On the web, macOS and Windows nothing waits: `onPressIn` comes at pointer down, `onPressOut` at pointer up. A mouse leaving the button or a browser scroll ends it early. With `touch-action: none` on the web, a finger that slides off ends it at the lift.
 
 The order of the last two events differs too:
 
