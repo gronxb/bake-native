@@ -17,8 +17,14 @@ test("a package refuses the app's own native views, shown or not, and names each
   assert.doesNotThrow(refuse('bake package ios', 'ios'), 'a view without code for the target is not in the binary');
 
   writeFileSync(join(root, 'native/views/gauge/apple/Gauge.swift'), 'final class GaugeView: GaugeViewSpec {}\n');
-  for (const command of ['bake package ios', 'bake package spm'])
-    assert.throws(refuse(command, 'ios'), (error: Error) => {
+  mkdirSync(join(root, 'native/views/gauge/android'), { recursive: true });
+  writeFileSync(join(root, 'native/views/gauge/android/Gauge.kt'), 'class GaugeView : GaugeViewSpec()\n');
+  for (const [command, target] of [
+    ['bake package ios', 'ios'],
+    ['bake package spm', 'ios'],
+    ['bake package android', 'android'],
+  ] as const)
+    assert.throws(refuse(command, target), (error: Error) => {
       assert.ok(error.message.startsWith(`${command}: the app has its own native views (Gauge)`), error.message);
       assert.match(error.message, /Remove from native\/views .*: Gauge\.native\.ts\./);
       return true;
