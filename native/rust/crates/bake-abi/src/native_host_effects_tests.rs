@@ -675,7 +675,7 @@ fn a_hidden_text_gets_no_shadow() {
         let label = (*doc).create_node(Tag::Text);
         (*doc).set_text(label, "Label");
         (*doc).insert_node((*doc).core.root, label, std::ptr::null_mut());
-        let mut told = |class: &str| {
+        let told = |class: &str| {
             (*doc).set_class_list(label, class);
             bake_native_doc_commit(doc, 390., 844.);
             bake_native_doc_apply_effects(doc, state, 1., None, None, Some(typography));
@@ -684,7 +684,7 @@ fn a_hidden_text_gets_no_shadow() {
         assert_eq!(told("label"), [true]);
         assert_eq!(told("label hidden"), [false]);
         assert_eq!(told("label"), [true]);
-        assert_eq!(told("label clear"), [], "the same shadow");
+        assert!(told("label clear").is_empty(), "the same shadow");
         assert_eq!(told("label hidden"), [false]);
         let child = (*doc).create_node(Tag::Text);
         (*doc).set_text(child, "shown");
