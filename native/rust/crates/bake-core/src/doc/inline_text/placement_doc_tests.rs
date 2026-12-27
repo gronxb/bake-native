@@ -337,7 +337,7 @@ fn a_new_opacity_or_transform_of_an_image_costs_the_same_in_a_text_and_outside()
 }
 
 /// What a child with `display: none` adds to a commit is what it added before a text could hold images (measured on
-/// f753b67f6 with this test). It has no view to take away.
+/// a89eb4aba with this test). It has no view to take away.
 #[test]
 fn a_hidden_child_of_a_text_without_an_image_costs_what_it_cost_before() {
     let mut added = std::collections::BTreeSet::new();
@@ -386,7 +386,7 @@ fn a_hidden_child_of_a_text_without_an_image_costs_what_it_cost_before() {
     }
     let added: Vec<_> = added.into_iter().filter(|a| (a.3, a.4) != (0, 0)).collect();
     // A new opacity (2) sends the text again: a known cost of `main` (#1159).
-    let as_before = [("p", "", 47), ("p", "pill", 47), ("p nowrap narrow", "pill", 53)]
+    let as_before = [("p", "", 46), ("p", "pill", 46), ("p nowrap narrow", "pill", 52)]
         .map(|(class, span, opacity)| [(class, span, 0, 0, 7), (class, span, 1, 0, 6), (class, span, 2, 1, opacity)]);
     assert_eq!(added, as_before.concat(), "(class, class of the span, change, texts sent, allocations)");
 }
