@@ -48,7 +48,8 @@ export function useKeyboardFrame(enabled, component, phases = false) {
  * Web `onLayout` observer for Octane views: measures the element box with `ResizeObserver`
  * and delivers React Native's `LayoutChangeEvent`.
  */
-export function useWebLayout(elRef, onLayout) {
+// `tag` changes when the ref gets another element, which then needs an observer of its own.
+export function useWebLayout(elRef, onLayout, tag) {
   useEffect(() => {
     if (typeof onLayout !== 'function' || typeof globalThis.window === 'undefined') return;
     const node = elRef.current;
@@ -70,7 +71,7 @@ export function useWebLayout(elRef, onLayout) {
       ro.observe(node, { box: 'border-box' });
       return () => ro.disconnect();
     }
-  }, [onLayout]);
+  }, [onLayout, tag]);
 }
 
 /** Pull to refresh of a browser's scroller, whose element `elRef` holds. */

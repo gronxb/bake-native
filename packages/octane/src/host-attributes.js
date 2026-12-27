@@ -1,4 +1,5 @@
-import { mapAriaFlag, mapAriaHidden, mapRole, wrapPressHandler } from './style.js';
+import { boxRole } from '@bake-native/core/host';
+import { mapAriaFlag, mapAriaHidden, wrapPressHandler } from './style.js';
 
 const hostEvents = new Set([
   'onPointerDown',
@@ -131,7 +132,7 @@ export const ariaHidden = (props) => (hides(props) ? 'true' : mapAriaHidden(prop
 // (zero extra loop and zero allocation when no extra attributes are present).
 export function hostAttributes(props, explicit) {
   const host = {};
-  const role = mapRole(props.accessibilityRole ?? props.role);
+  const role = boxRole(props);
   if (role != null) host.role = role;
   if (Number.isInteger(props.tabIndex)) host.tabIndex = props.tabIndex;
   mappedAttributes(props, host);

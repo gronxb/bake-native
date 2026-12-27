@@ -7,6 +7,7 @@ import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
   IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
   defineInnerButton,
+  hasNoRole,
   spinWebElement,
   startLongPress,
   pressIsTaken,
@@ -70,7 +71,6 @@ export function Pressable(props) @{
     longPressRef.current = null;
   };
   useEffect(() => cancelLongPress, []);
-  if (WEB) useWebLayout(elRef, props.onLayout);
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   const isDisabled = disabled === true;
@@ -82,8 +82,13 @@ export function Pressable(props) @{
   const cls = props.class ?? props.className;
   if (DEV_WEB) useWebPressableDisplay(elRef, cls, style?.display);
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
+  // No button: `accessible={false}` or a written role none. The core's role.js says what that means.
+  const noRole = hasNoRole(host.role);
+  if (WEB) useWebLayout(elRef, props.onLayout, noRole);
   if (!WEB) {
-    host['data-bake-button'] = isDisabled ? 'disabled' : true;
+    // A disabled one takes the press from a button around it, whatever its role.
+    if (isDisabled) host['data-bake-button'] = 'disabled';
+    else if (!noRole) host['data-bake-button'] = true;
     host.role ??= 'button';
   }
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
@@ -161,11 +166,12 @@ export function Pressable(props) @{
     const webClass = cls ? 'bake-pressable ' + cls : 'bake-pressable';
     const webStyle = props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle);
     // HTML allows no <button> in a <button>, so one inside another is an element of our own (core's inner-button.js).
-    @if (useContext(InsideButton)) {
+    // So is one with the role none, which a browser ignores on a <button>. That one is no keyboard stop.
+    @if (useContext(InsideButton) || noRole) {
       defineInnerButton();
       <bakenative-button
         role="button"
-        tabIndex={isDisabled ? undefined : 0}
+        tabIndex={isDisabled || noRole ? undefined : 0}
         {...handlers}
         ref={ref}
         class={webClass}

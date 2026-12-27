@@ -12,6 +12,7 @@ mod committing;
 pub use committing::is_committing;
 mod refresh;
 mod restyle;
+mod scale_change;
 mod scroll_limit;
 mod scroll_wish;
 mod computed_style;
