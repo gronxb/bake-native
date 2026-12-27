@@ -131,6 +131,8 @@ Android names below omit the `android.permission.` prefix. Use the full name in 
 
 ### macOS and Windows [#desktop-permissions]
 
+This section starts with the next release.
+
 ```ts title="bake.config.ts"
 import { defineConfig } from 'bake-native';
 
@@ -143,7 +145,7 @@ export default defineConfig({
 });
 ```
 
-From the next release, an app with a `mac` target needs a reason for each key that has one in the table below. There, `camera: true` is an error for every command. Write the reason, or skip macOS with `{ usage: 'Scan a receipt.', mac: false }`.
+An app with a `mac` target needs a reason for each key that has one in the table below. There, `camera: true` is an error for every command. Write the reason, or skip macOS with `{ usage: 'Scan a receipt.', mac: false }`.
 
 `bake package desktop` then puts every permission you name into the app:
 
@@ -158,13 +160,13 @@ From the next release, an app with a `mac` target needs a reason for each key th
 | `bluetooth` | `NSBluetoothAlwaysUsageDescription` | None |
 | `notifications`, `biometrics` | None | None |
 
-Windows does not require these capabilities for a full-trust app like yours, but Microsoft recommends them. `bake build` still wants the entry.
+Windows does not require these capabilities for a full-trust app, but Microsoft recommends them. `bake build` still requires the entry.
 
 macOS shows one reason for the location. If the two texts differ, it shows the one of `location`, and the build says so.
 
 An app signed with a Developer ID also gets the matching entitlements, except for `bluetooth`. BakeNative does not change your [`signing.entitlements`](/docs/reference/config-desktop#macos-signing-and-notarization) file. If it lacks a key, the packager stops and prints the lines to add.
 
-On macOS and Windows, `bake dev` runs BakeNative's own app, without your reasons. macOS may then refuse the camera or end the program. `bake run mac` and `bake package desktop` build an app that has your reasons.
+Here, `bake dev` runs BakeNative's own app, without your reasons. macOS may then refuse the camera or end the program. `bake run mac` and `bake package desktop` build an app that has your reasons.
 
 ### Check the prompt
 
@@ -181,7 +183,7 @@ From the next release, a permission that is missing or `false` for the target yo
 
 For these errors, `bake dev` stops too on iOS and Android, but only warns on macOS and Windows.
 
-The build also checks every module and view you add, used or not: for example, recording in an app that only plays audio.
+The build also checks every module and view you add, used or not. An example is recording in an app that only plays audio.
 
 | `permissions.microphone` | iOS build | Android, macOS and Windows build |
 | --- | --- | --- |
