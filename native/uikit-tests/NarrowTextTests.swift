@@ -132,6 +132,29 @@ final class NarrowTextTests: XCTestCase {
     }
   }
 
+  /// One line in a box narrower than its first word. Under a clamp the core cuts it, under `nowrap` the label does, and
+  /// Chromium 159.0.8154.6 keeps the same letters for both (`docs/design/cut-words/nowrap.cjs`, "long first word").
+  func testALineNarrowerThanItsFirstWordIsCutAtTheSameLetter() throws {
+    let text = "Internationalization of apps"
+    for width in [100.0, 60, 30, 8] {
+      let css = "overflow: hidden; text-overflow: ellipsis; font-family: 'Times New Roman';"
+      var placed = ""
+      try withText(text, width: width, css: css + "-webkit-line-clamp: 1;") { label in
+        let pieces = try XCTUnwrap(label.inlinePaint).fragments
+        XCTAssertEqual(pieces.map(\.isEllipsis), [false, true], "\(width)")
+        let kept = try XCTUnwrap(pieces.first)
+        placed = (text as NSString).substring(
+          with: NSRange(location: Int(kept.utf16Start), length: Int(kept.utf16End - kept.utf16Start)))
+      }
+      try withText(text, width: width, css: css + "white-space: nowrap;") { label in
+        XCTAssertNil(label.inlinePaint, "\(width)")
+        label.layoutIfNeeded()
+        XCTAssertFalse(placed.isEmpty, "\(width)")
+        XCTAssertEqual(label.text, placed + "…", "\(width)")
+      }
+    }
+  }
+
   /// What the label shows on the screen: a view does not draw outside of its own bounds.
   private func picture(_ label: BakeText, _ area: CGRect) throws -> (_ x: CGFloat, _ y: CGFloat) -> Bool {
     let format = UIGraphicsImageRendererFormat()

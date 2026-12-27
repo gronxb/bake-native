@@ -261,6 +261,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aTextWithLetterSpacingStaysOnItsLine: 'all',
     aRightToLeftTextWithLetterSpacingBreaksInABoxOfTwoLines: 'all',
   },
+  TextCutAtLetterDeviceTest: {
+    aTextOnOneLineIsCutAtALetter: 'all',
+    anEmojiStaysWholeAtTheCut: 'all',
+    aHundredCutTitlesAreDrawn: 'all',
+  },
   TextSignBreaksDeviceTest: {
     theTextOfTheIssue: 'all',
     anySignBeforeAWord: 'all',
