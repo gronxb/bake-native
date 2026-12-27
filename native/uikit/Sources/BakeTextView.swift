@@ -95,8 +95,9 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if isHidden || alpha <= 0.01 { return nil }
     return BakeHitTestLogic.hitTest(
       container: self, inside: self.point(inside: point, with: event), clips: clipsToBounds,
+      showsChildren: bounds.inset(by: bakeClipInsets(of: self)).contains(point),
       passesPointerThrough: passesThrough || !isUserInteractionEnabled, subviews: subviews
-    ) { $0.hitTest($0.convert(point, from: self), with: event) }
+    ) { bakeHitChild($0, of: self, at: point, with: event) }
   }
 
   override func didAddSubview(_ subview: UIView) {
