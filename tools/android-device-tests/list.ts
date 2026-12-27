@@ -333,6 +333,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aBoxThatIsReallyTooNarrowBreaksAtTheSpace: 'all',
     aTextWithoutASpaceKeepsTheTwoLinesOfTheCore: 'all',
   },
+  WordsAskedTogetherDeviceTest: { wordsAskedTogetherAreAsWideAsAlone: 'all' },
 };
 
 export type DeviceTests = typeof DEVICE_TESTS;
