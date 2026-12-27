@@ -158,8 +158,58 @@ class LettersThatFitTest {
         val widths = (1..6).map { paint.drawnAdvance(text, 0, it) }
         val fitting = widths.map { ceil(it) <= limit }.drop(2)
         assertEquals("SETUP: 3 and 5 letters fit, 4 and 6 do not, $widths", listOf(true, false, true, false), fitting)
-        val guess = paint.getOffsetForAdvance(text, 0, text.length, 0, text.length, false, limit)
-        assertEquals("guess $guess, $widths", 5, lettersThatFit(text, guess) { ceil(paint.drawnAdvance(text, 0, it)) <= limit })
+        // Android guesses with the first font, so in a text of several fonts each of these can be the guess.
+        val found = (0..text.length).map { guess -> lettersThatFit(text, guess) { ceil(paint.drawnAdvance(text, 0, it)) <= limit } }
+        assertEquals("for each guess, $widths", List(text.length + 1) { 5 }, found)
+    }
+
+    /** The answer says nothing about the guess: it is the longest part that fits, in every kind of text. */
+    @Test
+    fun everyGuessFindsTheLongestPartThatFits() {
+        val wrong = mutableListOf<String>()
+        var otherThanHalving = 0
+        for (spacing in listOf(0f, 0.1f, -0.05f)) {
+            val paint = TextPaint().apply { textSize = 1024f; letterSpacing = spacing }
+            for ((kind, text) in titles()) {
+                val widths = FloatArray(text.length + 1) { ceil(paint.drawnAdvance(text, 0, it)) }
+                val ends = generateSequence(letterAfter(text, 0)) { end -> if (end < text.length) letterAfter(text, end) else null }.toList()
+                for (limit in listOf(-300f, 0f, 90f, 700f, 2100f, 3333f, 6400f, 19000f)) {
+                    val longest = ends.lastOrNull { widths[it] <= limit } ?: ends.first()
+                    if (byHalving(text) { widths[it] <= limit } != longest) otherThanHalving++
+                    val found = (0..text.length + 1).groupBy { guess -> lettersThatFit(text, guess) { widths[it] <= limit } }
+                    if (found.keys != setOf(longest)) wrong += "$kind, spacing $spacing, limit $limit: $longest, by guess $found, of \"$text\""
+                }
+            }
+        }
+        assertTrue("${wrong.size} are wrong\n${wrong.take(12).joinToString("\n")}", wrong.isEmpty())
+        assertTrue("SETUP: a search that takes a longer part for a wider one is wrong for some", otherThanHalving > 0)
+    }
+
+    /** One joined word as long as a message, for every guess. The answer stays a cut by the rule, after few questions. */
+    @Test
+    fun aLongJoinedWordAsksForFewWidths() {
+        val count = 640
+        val text = "\u0628".repeat(count)
+        for (room in listOf(0, 1, 2, 300, count - 1, count)) for (guess in 0..count step 7) {
+            var asked = 0
+            val found = lettersThatFit(text, guess) { asked++; it <= room }
+            assertEquals("room for $room, guess $guess", maxOf(room, 1), found)
+            assertTrue("room for $room, guess $guess: $asked widths", asked <= JOINED_WORD + 10)
+        }
+    }
+
+    @Test
+    fun lettersJoinInsideAWordOnly() {
+        // Between beh and alef, also with a mark or a joiner between them. Not behind alef, a space or a non-joiner.
+        for ((text, joined) in listOf(
+            "\u0628\u0627" to setOf(1), "\u0628\u064e\u0627" to setOf(2), "\u0628\u200d\u0627" to setOf(2),
+            "\u0627\u0628" to emptySet(), "\u0628 \u0628" to emptySet(), "\u0628\u200c\u0628" to emptySet(),
+            "ab" to emptySet(), "\u05d0\u05d1" to emptySet(), "\u0628a" to emptySet(), "a\u0628" to emptySet(),
+            "\ud55c\uae00" to emptySet(), "\u0645\u0631\u062d\u0628\u0627" to setOf(1, 3, 4),
+        )) {
+            val ends = generateSequence(0) { end -> if (end < text.length) letterAfter(text, end) else null }
+            assertEquals(text, joined, ends.filter { joinsAt(text, it) }.toSet())
+        }
     }
 
     /** The end found, with no more questions than a search that halves may ask, and three. */
