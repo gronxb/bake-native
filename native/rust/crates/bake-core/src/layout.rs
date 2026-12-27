@@ -19,6 +19,7 @@ pub(crate) use device_grid::DeviceGrid;
 pub(crate) use fixed_box::{Room, Shrunk};
 pub(crate) use flex_text::flex_text_offset;
 use measure::{apply_leaf_baselines, measure_leaf_node};
+pub(crate) use style_map::is_min_content_wide;
 use style_map::{justify_self_to_taffy, set_math_grid, to_taffy_style};
 
 use crate::node::Node;
@@ -130,9 +131,9 @@ impl TaffyLayout {
         (frame, (l.location.x.into(), l.location.y.into()))
     }
 
-    /// Resolve a retained paint link using the layout tree's generational key.
-    /// Synthetic layout wrappers have no document node.
-    pub fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
+    /// The node of a box, by the layout tree's generational key. Synthetic boxes have none, and neither do the
+    /// boxes of the page. A host asks [`DocCore::painted_node`](crate::doc::DocCore::painted_node).
+    pub(crate) fn node_context(&self, id: LayoutNodeId) -> Option<*mut Node> {
         self.tree.get_node_context(id).copied().filter(|ptr| !ptr.is_null())
     }
 
@@ -156,14 +157,14 @@ impl TaffyLayout {
             .unwrap_or(((0.0, 0.0), (0.0, 0.0)))
     }
 
-    /// Leftward overflow extent for a right-to-left container or document root (`direction: rtl`),
-    /// in CSS px. Taffy always populates `scrollable_overflow_rect.left()` (even on `overflow: visible`
-    /// roots where `is_reversed().x` is false), so callers gate this on `direction == 1`.
-    pub fn rtl_left_overflow(&self, id: LayoutNodeId) -> f32 {
-        self.tree
-            .layout(id)
-            .map(|l| self.grid.css((-l.scrollable_overflow_rect.left()).max(0.0)))
-            .unwrap_or(0.0)
+    /// Whether a box is scrolled from its right end. Never true for a box with `overflow: visible`.
+    pub(crate) fn starts_right(&self, id: LayoutNodeId) -> bool {
+        self.tree.layout(id).is_ok_and(|l| l.scrollable_overflow_rect.is_reversed().x)
+    }
+
+    /// How far the content of a box that is scrolled from its right end reaches past its left edge, in device pixels.
+    pub(crate) fn overflow_before(&self, id: LayoutNodeId) -> f64 {
+        self.tree.layout(id).map_or(0., |l| (-l.scrollable_overflow_rect.left()).max(0.).into())
     }
 
     pub fn scrollable_size(&self, id: LayoutNodeId) -> (f32, f32) {

@@ -427,7 +427,7 @@ class BakeViewHost(
     ): Long = measurer.measure(text, fontSizeDp, weight, maxLines, maxWidthDp)
 
     /** The core's `font_metrics`: [ascent, descent, line-height: normal] of the font [measureText] uses. */
-    fun fontMetrics(fontSizeDp: Float, weight: Int): FloatArray = measurer.lineMetrics("", fontSizeDp, weight)
+    fun fontMetrics(fontSizeDp: Float, weight: Int): FloatArray = measurer.lineMetrics(fontSizeDp, weight)
 
     private fun runAdvances(
         families: String, text: String, size: Float, weight: Int, italic: Boolean, rtl: Boolean, numeric: Int,

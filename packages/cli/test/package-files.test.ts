@@ -120,7 +120,6 @@ describe('the file of a package on native targets', { timeout: 60_000 }, () => {
       direct: bundle.direct,
       nativeModuleNames: sources.support.linked,
       viewTags: sources.viewTags,
-      hasIntl: false,
       hasWorkers: false,
       assetEntries: bundle.images.assets,
       loadedModules: bundle.loadedModules,

@@ -169,7 +169,9 @@ Called in the event that adds the rows, it goes to the last old row.
 
 ## Close a section [#close-a-section]
 
-Return `null` for the rows of a closed section. They take no space, and the next section moves up. Use `estimatedItemHeight` instead of `itemHeight`, so that rows can have different heights.
+Return `null` for the rows of a closed section. Use `estimatedItemHeight` instead of `itemHeight`, so that rows can have different heights.
+
+From the next release, closed rows take no space, and the next section moves up.
 
 <FrameworkTabs label="Sections that open and close">
 <FrameworkTab value="React">
@@ -258,21 +260,23 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
+In version 0.13.0, closed rows leave a gap. There, pass only the rows to show: `data={items.filter((item) => item.header || item.open)}`. This also works in later versions.
+
 Press **Fruit**: Apple and Pear appear, and **Bread** moves down. Press it again to close the section.
 
 Put `open` in the item, as above, not in state beside the data. A new item tells the list to measure its row again.
 
 Most closed rows are not rendered. When other state opens only some rows of a section, the list may not notice, and those rows stay closed.
 
-<Callout type="warn" title="Many closed sections on one screen">
-  On iOS, Android, macOS and Windows, a list has 24 rows to use. The rows you see need one each, and so does each closed section up to one screen away. A section without one stays closed, even when you give it new items, until a row is free.
-
-  Close all sections and count the headers you can see at once, also one that is cut off. Set `initialCount` to six times that number, and never below 24: for 20 headers, 120. A development build warns when a section has no row.
-</Callout>
-
 ## List props [#list-props]
 
-Keep the default `initialCount` unless you need to tune rendering. For a native list with its own height, allow enough rows to cover the viewport, including partially visible rows and [closed sections](#close-a-section).
+Keep the default `initialCount` for most lists. A list with its own height on iOS, Android, macOS and Windows may need more:
+
+| Version | What the list does | When to set `initialCount` |
+|---|---|---|
+| 0.13.0 | It keeps this number of rows. | One screen can show more than 20 rows, also counting those that are cut off. Set that number plus 4. |
+| Next release | It renders more rows by itself when more are in view, a moment after the first ones. | The first screen shows more than 24 rows. Set that number. |
+
 Larger `overscan` values can keep more rows in memory.
 
 <TypeTable id="list-options" type={{
@@ -286,7 +290,7 @@ Larger `overscan` values can keep more rows in memory.
 
   style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling.' },
 
-  initialCount: { type: 'number', default: '24', description: 'Initial row count before measurement. For a native list with a height, this sets the reusable row count, capped by the data length.' },
+  initialCount: { type: 'number', default: '24', description: 'How many rows the first screen has, before the list knows its size.' },
 
   stickyToBottom: { type: 'boolean', default: 'false', description: 'Start at the last row, and follow it while the reader is there. Needs a style.' },
 
@@ -324,7 +328,8 @@ Import `createOctaneSignalAdapter` from `@bake-native/octane/signal`.
 Call the adapter's `list({ data, itemHeight, poolSize, renderSlot })`.
 Each `renderSlot(indexSignal, data, slotIndex)` receives a changing row index and a fixed slot index.
 
-The pool defaults to 20 slots, capped at the number of items.
+`poolSize` is the number of slots at the start, 20 by default, and never more than the number of items.
+From the next release, the pool grows when more rows are in view. In version 0.13.0 it does not, so set `poolSize` to the most rows that one screen shows plus 4.
 
 </Accordion>
 </Accordions>

@@ -537,4 +537,116 @@ abstract class FlatPaintCases {
         val recordings = recordingsInDirectWrites { batch, frame -> batch.setOpacityDirect(2, 0.9f - frame / 40f) }
         assertTrue("$recordings recordings of the owner in 20 frames", recordings <= 20)
     }
+
+    /** The very first recording belongs to the invisible box. Only its alpha changes afterwards. */
+    private fun hiddenBox(view: BakeFramedView, opacity: Float = 0f) {
+        view.applyFrame(10, 10, 90, 90)
+        view.applyVisual(0xff202020.toInt(), 12f, 12f, 12f, 12f, 0f, 0, opacity, true, 0f)
+    }
+
+    private fun reveal(make: () -> View, alpha: Float = 1f) {
+        lateinit var view: View
+        main {
+            view = make()
+            owner.addView(view)
+            hiddenBox(view as BakeFramedView)
+        }
+        assertEquals("initially hidden", Color.WHITE, picture().getPixel(50, 50))
+        main { view.alpha = alpha }
+        val kept = picture().getPixel(50, 50)
+        main { view.invalidate() }
+        val fresh = picture().getPixel(50, 50)
+        assertTrue("a forced recording shows the box", fresh != Color.WHITE)
+        assertEquals("alpha alone must show the same pixel as a fresh recording", fresh, kept)
+    }
+
+    @Test fun aBoxFirstRecordedAtZeroCanAppear() = reveal({ BakePaintGroup(activity) })
+    @Test fun aClippedBoxFirstRecordedAtZeroCanAppearAtHalfOpacity() = reveal({ BakePaintGroup(activity) }, 0.5f)
+    @Test fun aScrollFirstRecordedAtZeroCanAppear() = reveal({ BakeScroll(activity) })
+    @Test fun aListFirstRecordedAtZeroCanAppear() = reveal({ BakeRecyclerList(activity) })
+    @Test fun textFirstRecordedAtZeroCanAppear() = reveal({ BakeText(activity) })
+    @Test fun anImageFirstRecordedAtZeroCanAppear() = reveal({ BakeImageView(activity) })
+
+    @Test fun aTransitionCanRevealTheInitialRecording() {
+        lateinit var box: BakeView
+        main {
+            box = BakePaintGroup(activity).also(owner::addView)
+            hiddenBox(box, opacity = 1f)
+            box.transitionAlpha = 0f
+        }
+        assertEquals(Color.WHITE, picture().getPixel(50, 50))
+        main { box.transitionAlpha = 1f }
+        assertEquals(0xff202020.toInt(), picture().getPixel(50, 50))
+    }
+
+    @Test fun aParentRevealsTheLatestChildPaint() {
+        lateinit var box: BakeView
+        lateinit var child: BakeView
+        main {
+            box = BakePaintGroup(activity).also(owner::addView)
+            hiddenBox(box)
+            child = group(box, 0, 0, 80, 80, Color.RED, flat = false)
+        }
+        assertEquals(Color.WHITE, picture().getPixel(50, 50))
+        main { child.paint(Color.BLUE) }
+        assertEquals(Color.WHITE, picture().getPixel(50, 50))
+        main { box.alpha = 1f }
+        assertEquals("child changed while hidden", Color.BLUE, picture().getPixel(50, 50))
+    }
+
+    private fun opacityHost(): BakeViewHost {
+        val target = host(owner)
+        val batch = target.batchRegistry
+        batch.commit {
+            batch.createView(2, HostNodeKind.View, 0)
+            batch.insertChild(1, 2, 0)
+            hiddenBox(batch.lookup(2) as BakeView)
+        }
+        return target
+    }
+
+    @Test fun aDirectOpacityWriteCanRevealTheInitialRecording() {
+        lateinit var target: BakeViewHost
+        main { target = opacityHost() }
+        assertEquals(Color.WHITE, picture().getPixel(50, 50))
+        main { target.setOpacityDirect(2, 1f) }
+        assertEquals(0xff202020.toInt(), picture().getPixel(50, 50))
+    }
+
+    @Test fun anOpacityOnlyPaintCanFadeInFromZero() {
+        lateinit var batch: AndroidBatchRegistry
+        main { batch = opacityHost().batchRegistry }
+        assertEquals(Color.WHITE, picture().getPixel(50, 50))
+        // The host side of a CSS opacity transition. No second background or layout command.
+        for (opacity in listOf(0.5f, 1f)) {
+            main { batch.commit { batch.applyPaint(2, DecodedPaint(propertiesOnly = true, opacity = opacity)) } }
+            val kept = picture().getPixel(50, 50)
+            if (opacity < 1f) assertTrue("halfway through the fade", Color.red(kept) in 33..254)
+            else assertEquals(0xff202020.toInt(), kept)
+        }
+    }
+
+    @Test fun aClippedFadeUsesOneRecordingForThirtyFrames() {
+        var records = 0
+        lateinit var box: BakeView
+        main {
+            box = object : BakeView(activity) {
+                override fun draw(canvas: Canvas) {
+                    if (canvas.isHardwareAccelerated) records++
+                    super.draw(canvas)
+                }
+            }
+            owner.addView(box)
+            hiddenBox(box)
+        }
+        assertEquals(Color.WHITE, picture().getPixel(50, 50))
+        assertEquals("initial hardware recording", 1, records)
+        var last = Color.WHITE
+        for (frame in 1..30) {
+            main { box.alpha = frame / 30f }
+            last = picture().getPixel(50, 50)
+        }
+        assertEquals("recordings including the initial one", 1, records)
+        assertEquals("the last frame shows the fill", 0xff202020.toInt(), last)
+    }
 }
