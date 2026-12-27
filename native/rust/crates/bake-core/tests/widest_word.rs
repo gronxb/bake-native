@@ -20,6 +20,8 @@ thread_local! {
     static ASKED: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     /// How often the host was asked how wide the characters of a number are.
     static NUMBERS_ASKED: Cell<usize> = const { Cell::new(0) };
+    /// A host that is wrong about a text of several lines: it adds up their widths. No real one does.
+    static ADDS_LINES: Cell<bool> = const { Cell::new(false) };
 }
 
 /// "W" is the widest letter, as in most fonts.
@@ -37,9 +39,14 @@ unsafe extern "C" fn measure(
 ) {
     let text = std::str::from_utf8(std::slice::from_raw_parts(text, len)).unwrap();
     ASKED.with_borrow_mut(|asked| asked.push(text.to_owned()));
-    let whole = text.chars().map(advance).sum::<f32>();
-    let lines = if whole > room { (whole / room).ceil() } else { 1. };
-    *w = whole.min(room);
+    // A text is as wide as its widest line, as on each real host.
+    let (mut widest, mut lines) = (0_f32, 0_f32);
+    for line in text.split(|c| c == '\n' && !ADDS_LINES.get()) {
+        let whole = line.chars().map(advance).sum::<f32>();
+        widest = widest.max(whole);
+        lines += if whole > room { (whole / room).ceil() } else { 1. };
+    }
+    *w = widest.min(room);
     *h = 20. * if limit > 0 { lines.min(f32::from(limit)) } else { lines };
 }
 
@@ -224,6 +231,13 @@ fn a_word_that_cannot_be_the_widest_is_not_asked_for() {
     }
 }
 
+/// The different words of `text`, in order.
+fn sorted(words: impl Iterator<Item = impl Into<String>>) -> Vec<String> {
+    let mut words: Vec<String> = words.map(Into::into).collect();
+    words.sort();
+    words
+}
+
 #[test]
 fn each_different_word_of_a_long_text_is_asked_for_once() {
     unsafe {
@@ -231,11 +245,9 @@ fn each_different_word_of_a_long_text_is_asked_for_once() {
         let words = arabic(200);
         // Each word twice.
         let (mut doc, text) = page(AUTO, &format!("{words} {words}"));
-        let mut asked = asked_words();
-        let count = asked.len();
-        asked.sort();
-        asked.dedup();
-        assert_eq!((count, asked.len()), (200, 200), "questions, and different words");
+        let asked = asked_words();
+        assert_eq!(asked.len(), 1, "questions");
+        assert_eq!(sorted(asked[0].split('\n')), sorted(words.split(' ')), "each different word is there once");
         assert!(pieces(text).is_empty(), "each word fits");
         doc.set_text(text, &format!("{words} {words}"));
         doc.commit(390., 844.);
@@ -246,18 +258,63 @@ fn each_different_word_of_a_long_text_is_asked_for_once() {
 /// The page keeps 2,048 measured texts. One text of a thousand words must not push out all the others.
 #[test]
 fn a_very_long_text_keeps_the_widths_of_its_first_words_only() {
-    unsafe {
-        let (mut doc, text) = page(AUTO, "Mina Kim Mina Kim Mina Kim");
-        let before = doc.text_cache.stats();
-        ASKED.take();
-        doc.set_text(text, &arabic(1000));
-        doc.commit(390., 844.);
-        let mut asked = asked_words();
-        asked.sort();
-        asked.dedup();
-        assert_eq!(asked.len(), 1000, "different words asked for");
-        let after = doc.text_cache.stats();
-        assert!(after.len - before.len <= 256 + 8, "{before:?}, then {after:?}");
-        assert_eq!(after.evictions, 0);
+    let words = arabic(1000);
+    // Each word is 32px wide. At 96px one question tells that all fit. At 24px all are too wide, and equally wide, so each
+    // one is asked for alone too.
+    for (style, questions) in [(AUTO, 1), ("width: 24px", most_questions(1000))] {
+        unsafe {
+            let (mut doc, text) = page(style, "Mina Kim Mina Kim Mina Kim");
+            let before = doc.text_cache.stats();
+            ASKED.take();
+            doc.set_text(text, &words);
+            doc.commit(390., 844.);
+            let mut asked = asked_words();
+            asked.sort();
+            asked.dedup();
+            assert_eq!(asked.len(), questions, "{style}: different questions");
+            let all = asked.iter().max_by_key(|text| text.len()).unwrap();
+            assert_eq!(sorted(all.split('\n')), sorted(words.split(' ')), "{style}: one holds each word");
+            assert_eq!(pieces(text).is_empty(), questions == 1, "{style}: whether each word fits");
+            let after = doc.text_cache.stats();
+            assert!(after.len - before.len <= 256 + 8, "{style}: {before:?}, then {after:?}");
+            assert_eq!(after.evictions, 0, "{style}");
+        }
+    }
+}
+
+/// The most questions that `words` different words without a bound can need, more than eight: one for all, two for each
+/// halving down to one word, and one for each word that was not asked for alone by then.
+fn most_questions(words: usize) -> usize {
+    1 + 2 * words.next_power_of_two().ilog2() as usize + (words - 2)
+}
+
+/// Only a word that was asked for alone is too wide. So a host that says too much about several words costs questions, up to
+/// `most_questions`, and changes no line.
+#[test]
+fn a_host_that_adds_up_the_lines_of_a_text_gets_the_same_lines() {
+    for count in [9, 120, 200] {
+        let same = arabic(count);
+        // 40px, and each other word is 32px wide.
+        let one_wider = format!("{} \u{62E}\u{62E}\u{62E}\u{62E}\u{62E}", arabic(count - 1));
+        let cases = [(&same, 96, false), (&same, 24, true), (&one_wider, 36, true), (&one_wider, 96, false)];
+        for (words, width, core) in cases {
+            unsafe {
+                let style = format!("width: {width}px");
+                let (_doc, text) = page(&style, words);
+                let want = pieces(text);
+                assert_eq!(!want.is_empty(), core, "SETUP: {count} words at {width}px");
+                ASKED.take();
+                ADDS_LINES.set(true);
+                let (_doc, text) = page(&style, words);
+                ADDS_LINES.set(false);
+                let asked = asked_words().len();
+                assert_eq!(pieces(text), want, "{count} words at {width}px");
+                assert!(asked <= most_questions(count), "{count} words at {width}px: {asked} questions");
+                // It is wrong about each joined question here, so the limit is reached.
+                if words == &same {
+                    assert_eq!(asked, most_questions(count), "{count} words at {width}px");
+                }
+            }
+        }
     }
 }

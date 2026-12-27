@@ -81,6 +81,9 @@ fn ask_for(words: &[Word<'_>], most: &impl Fn(f32, usize) -> f64, ask: &mut impl
 
 /// The width of the widest of two or more words. Goes on with the half that can be wider, down to one word: two questions
 /// for each halving. After that only a word that can be wider than this one is asked for, alone.
+///
+/// So `n` words need at most 1 + 2 * ceil(log2 n) + (n - 2) questions with the first one for all: 133 for 120 words. Every word
+/// is as wide then, or the host says too much about several words.
 fn widest_of(mut words: &[Word<'_>], most: &impl Fn(f32, usize) -> f64, ask: &mut impl FnMut(&str, u8) -> f32) -> f32 {
     let mut widest = 0_f32;
     let mut left = Vec::new();
