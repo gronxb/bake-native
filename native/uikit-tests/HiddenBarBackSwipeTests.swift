@@ -92,17 +92,17 @@ final class HiddenBarBackSwipeTests: XCTestCase {
         };
         const ask = (method, key, value) => OURS
           ? __bn.invokeModule("BakeNativeScreen", "stack", ["home", method, value])
-          : __bn.invokeModule("BakeNativeScreen", method, [key, method === "push" ? "none" : value.on, {}]);
+          : __bn.invokeModule("BakeNativeScreen", method, [key, method === "push" ? value.template : value.on, {}]);
         globalThis.__bakeHostEvent = (name, payload) => {
-          const [key, look] = String(payload).split(" ");
+          const [key, look, template = "none"] = String(payload).split(" ");
           if (name === "protect" || name === "free") ask("preventDismiss", key, { key, on: name === "protect" });
           else if (name === "reset") __bn.invokeModule("BakeNativeScreen", "reset", []);
           else if (name === "bar") __bn.customPayload(headers[key], JSON.stringify({ title: key, hidden: look === "hidden" }));
           else if (name === "push") {
-            ask("push", key, { key, template: "none" });
+            ask("push", key, { key, template });
             const holder = __bn.create(0);
             const view = page(key);
-            if (look) header(view, key, look === "hidden");
+            if (look && look !== "-") header(view, key, look === "hidden");
             __bn.insert(holder, view, null);
             __bn.insert(__bn.root(), holder, null);
           } else {
@@ -151,6 +151,17 @@ final class HiddenBarBackSwipeTests: XCTestCase {
       root.sendEvent("push", payload: page)
       settle(pages: count)
       XCTAssertEqual(nav.viewControllers.count, count, "SETUP: \(page) is not pushed")
+    }
+    /// Starts to move a page, and comes back while it is on its way.
+    func start(pages: Int, _ what: String, _ move: () -> Void) {
+      move()
+      let end = Date().addingTimeInterval(5)
+      while Date() < end && !(nav.viewControllers.count == pages && nav.transitionCoordinator != nil) {
+        RunLoop.main.run(until: Date().addingTimeInterval(0.005))
+      }
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      XCTAssertEqual(nav.viewControllers.count, pages, "SETUP: \(what)")
+      XCTAssertNotNil(nav.transitionCoordinator, "SETUP: \(what) does not move")
     }
     /// A page of ours whose bar is hidden, in the way of `place`.
     func pushHidden(_ key: String, _ place: Place) {
@@ -238,18 +249,59 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     }
   }
 
-  /// A second swipe while a page still moves.
-  func testNothingGoesWhileAPageMoves() {
+  /// Whether a swipe may begin while a page still slides in, or slides out by a button. UIKit decides that, and its own
+  /// answer for pages of the host with a bar is the reference: a page without a bar gets the same one. Since iOS 26 a
+  /// swipe can turn a push around ("What's new in UIKit", WWDC25; "Enhance your UI animations and transitions", WWDC24).
+  func testAMovingPageAnswersAsOneWithABar() {
+    let host = Stage(.hiddenHeader)
+    defer { host.close() }
+    host.nav.pushViewController(UIViewController(), animated: false)
+    host.settle()
+    host.start(pages: 3, "the host's push") { host.nav.pushViewController(UIViewController(), animated: true) }
+    let pushing = host.refusals()
+    let turns = host.nav.transitionCoordinator?.isInterruptible == true
+    host.settle()
+    host.start(pages: 2, "the host's pop") { _ = host.nav.popViewController(animated: true) }
+    let popping = host.refusals()
+    print("BACK-SWIPE \(ProcessInfo.processInfo.operatingSystemVersionString), with a bar, "
+      + "push (interruptible \(turns)): \(pushing), pop: \(popping)")
+
     for place in Place.allCases {
       let stage = Stage(place)
       defer { stage.close() }
+      let look = place == .hiddenByTheHost ? "-" : "hidden"
       stage.pushHidden("note", place)
-      stage.pushHidden("photo", place)
-      _ = stage.nav.popViewController(animated: true)
-      XCTAssertNotNil(stage.nav.transitionCoordinator, "SETUP: \(place) does not move")
-      XCTAssertFalse(stage.refusals().contains("none"), "\(place)")
-      stage.settle(pages: 2)
+      stage.start(pages: 3, "\(place): push") { stage.root.sendEvent("push", payload: "photo \(look) default") }
+      XCTAssertTrue(stage.nav.isNavigationBarHidden, "SETUP: \(place) has a bar")
+      XCTAssertEqual(stage.refusals(), pushing, "\(place): slides in over a page without a bar")
+      stage.settle()
+      XCTAssertEqual(stage.refusals(), all(stage, "none"), "\(place): is at rest")
+      stage.start(pages: 2, "\(place): pop") { _ = stage.nav.popViewController(animated: true) }
+      XCTAssertEqual(stage.refusals(), popping, "\(place): the page above slides out")
+      stage.settle()
+      XCTAssertEqual(stage.refusals(), all(stage, "none"), "\(place): is at rest again")
     }
+  }
+
+  /// The first page without a bar slides in over a page of the host with one, and the other way round.
+  func testAPageThatSlidesInBringsItsOwnAnswer() {
+    let host = Stage(.hiddenHeader)
+    defer { host.close() }
+    host.start(pages: 2, "the host's push") { host.nav.pushViewController(UIViewController(), animated: true) }
+    let pushing = host.refusals()
+    host.settle()
+    let stage = Stage(.hiddenHeader)
+    defer { stage.close() }
+    XCTAssertFalse(stage.nav.isNavigationBarHidden, "SETUP: the host has no bar")
+    stage.start(pages: 2, "without a bar") { stage.root.sendEvent("push", payload: "note hidden default") }
+    XCTAssertTrue(stage.nav.isNavigationBarHidden, "SETUP: the page has a bar")
+    XCTAssertEqual(stage.refusals(), pushing, "without a bar, over one with a bar")
+    stage.settle()
+    stage.start(pages: 3, "with a bar") { stage.root.sendEvent("push", payload: "photo shown default") }
+    XCTAssertFalse(stage.nav.isNavigationBarHidden, "SETUP: the page has no bar")
+    XCTAssertEqual(stage.refusals(), pushing, "with a bar, over one without")
+    stage.settle()
+    XCTAssertEqual(stage.areUIKits, all(stage, true), "with a bar, at rest")
   }
 
   func testAPageWithABarIsLeftToUIKit() {
