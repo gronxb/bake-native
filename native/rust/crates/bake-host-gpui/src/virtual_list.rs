@@ -34,6 +34,19 @@ pub enum SlotEvent {
     Unbind { slot_index: usize },
 }
 
+/// A commit that comes in, from [`GpuiVirtualListState::begin_commit`] on. Its box, edges, heights, rows and flags come one
+/// after the other, and only all of them say where the content ends. Until `sync_config_with_viewport` has the last ones,
+/// nothing limits the offset, no scroll goes on and no slot gets a row.
+#[derive(Debug, Clone, Copy)]
+struct OpenCommit {
+    /// Where the content ended before it.
+    end: f32,
+    /// The box or the edges are new.
+    new_view: bool,
+    /// The rows of the commit put the list at its end.
+    to_end: bool,
+}
+
 #[derive(Debug, Clone)]
 pub struct GpuiVirtualListState {
     pub scroll_offset: f32,
@@ -53,8 +66,7 @@ pub struct GpuiVirtualListState {
     pub align_to_end: bool,
     pub inverted: bool,
     edges: ListEdges,
-    /// The edges are new, and the rows of the same commit still come.
-    edges_wait_for_rows: bool,
+    commit: Option<OpenCommit>,
     pub is_pinned_to_bottom: bool,
     pub overscan: usize,
     /// Maps slot_index -> currently bound row index (`None` if unbound/recycled).
@@ -135,7 +147,7 @@ impl GpuiVirtualListState {
             align_to_end: cfg.align_to_end,
             inverted: cfg.inverted,
             edges: cfg.edges,
-            edges_wait_for_rows: false,
+            commit: None,
             is_pinned_to_bottom: cfg.sticky_to_bottom,
             overscan: 2,
             slot_to_row,
@@ -183,14 +195,13 @@ impl GpuiVirtualListState {
         viewport_len: f32,
     ) -> Vec<SlotEvent> {
         let mut events = Vec::new();
-        self.set_edges(cfg.edges, viewport_len, self.has_other_rows(&cfg));
+        self.begin_commit(cfg.edges, viewport_len);
         let old_count = self.item_count;
         let old_content_len = self.content_len(viewport_len);
         let was_sticky = self.sticky_to_bottom;
         let was_inverted = self.inverted;
-        let new_view =
-            std::mem::replace(&mut self.last_viewport_len, viewport_len) != viewport_len || self.edges_wait_for_rows;
-        self.edges_wait_for_rows = false;
+        let commit = self.commit.take();
+        self.last_viewport_len = viewport_len;
 
         self.item_count = cfg.item_count;
         self.item_height = cfg.item_height.max(1.0);
@@ -249,6 +260,8 @@ impl GpuiVirtualListState {
 
         let new_content_len = self.content_len(viewport_len);
         let new_max = self.max_scroll(viewport_len);
+        let new_view = commit.is_some_and(|commit| commit.new_view || commit.end != new_max);
+        let to_end = commit.is_some_and(|commit| commit.to_end);
 
         // Initial bottom-pin for stickyToBottom or inverted lists once viewport is known.
         if (self.sticky_to_bottom || self.inverted) && !self.initialized_sticky && viewport_len > 0.0 {
@@ -257,8 +270,8 @@ impl GpuiVirtualListState {
                 self.is_pinned_to_bottom = true;
             }
             self.initialized_sticky = true;
-        } else if self.sticky_to_bottom && self.is_pinned_to_bottom && (self.item_count > old_count || new_view) {
-            // New rows or another view while pinned: go to the new end at once.
+        } else if to_end || (self.sticky_to_bottom && self.is_pinned_to_bottom && new_view) {
+            // Another end or another view while pinned: go there at once.
             self.scroll_offset = new_max;
         } else if viewport_len > 0.0
             && let Some((request, target)) = self.target_of_goal(viewport_len)
@@ -278,24 +291,16 @@ impl GpuiVirtualListState {
         events
     }
 
-    /// Whether `cfg` has other rows than the list, so that the content will have another end.
-    pub(crate) fn has_other_rows(&self, cfg: &GpuiListConfig) -> bool {
-        cfg.item_count != self.item_count || cfg.item_height.max(1.0) != self.item_height
-    }
-
-    /// The offset stays when the padding changes, so the rows move (CSSOM View). A list that follows its end goes with it.
-    /// The end of the content limits the offset once in a commit: with `rows_follow` that is when they are here.
-    pub fn set_edges(&mut self, edges: ListEdges, viewport_len: f32, rows_follow: bool) {
-        if self.edges == edges {
+    /// Call with the edges and the view of a commit, before its heights and its rows. `sync_config_with_viewport` has to
+    /// follow. The offset stays when the padding changes, so the rows move (CSSOM View).
+    pub fn begin_commit(&mut self, edges: ListEdges, viewport_len: f32) {
+        if self.commit.is_some() {
             return;
         }
+        let end = self.max_scroll(self.last_viewport_len);
+        let new_view = self.edges != edges || self.last_viewport_len != viewport_len;
+        self.commit = Some(OpenCommit { end, new_view, to_end: false });
         self.edges = edges;
-        self.edges_wait_for_rows = rows_follow;
-        if !rows_follow && viewport_len > 0.0 && self.item_count > 0 {
-            let end = self.max_scroll(viewport_len);
-            let follows = self.sticky_to_bottom && self.is_pinned_to_bottom;
-            self.scroll_offset = if follows { end } else { self.scroll_offset.clamp(0.0, end) };
-        }
     }
 
     /// Rows came or went. The heights go with their rows, and the row that the core chose keeps its
@@ -303,8 +308,7 @@ impl GpuiVirtualListState {
     /// sees no change of that.
     pub fn apply_rows(&mut self, rows: &RowsCommand, cfg: GpuiListConfig, viewport_len: f32) -> Vec<SlotEvent> {
         self.is_pinned_to_bottom &= cfg.sticky_to_bottom;
-        self.set_edges(cfg.edges, viewport_len, true);
-        self.edges_wait_for_rows = false;
+        self.begin_commit(cfg.edges, viewport_len);
         let distance = match rows.keep {
             Keep::Row { old, .. } => self.row_content_offset(old as usize, viewport_len) - self.scroll_offset,
             _ => 0.0,
@@ -332,19 +336,17 @@ impl GpuiVirtualListState {
         }
         self.row_to_slot.clear();
 
-        let new_max = self.max_scroll(viewport_len);
+        let follows = self.sticky_to_bottom && self.is_pinned_to_bottom;
         let starts_at_end = cfg.inverted || cfg.sticky_to_bottom;
+        if let Some(commit) = &mut self.commit {
+            commit.to_end |= follows || (rows.keep == Keep::Start && starts_at_end);
+        }
         self.scroll_offset = match rows.keep {
-            _ if self.sticky_to_bottom && self.is_pinned_to_bottom => new_max,
-            Keep::Start if starts_at_end => new_max,
+            _ if follows => self.scroll_offset,
             Keep::Start => 0.0,
-            Keep::Row { new, .. } => self.row_content_offset(new as usize, viewport_len) - distance,
+            Keep::Row { new, .. } => (self.row_content_offset(new as usize, viewport_len) - distance).max(0.0),
             Keep::Offset => self.scroll_offset,
-        }
-        .clamp(0.0, new_max);
-        if viewport_len > 0.0 {
-            events.extend(self.rebind_window(viewport_len));
-        }
+        };
         events
     }
 
@@ -427,20 +429,22 @@ impl GpuiVirtualListState {
         }
         if let Some(delta) = delta {
             let new_max = self.max_scroll(viewport_len);
-            let limit = if self.edges_wait_for_rows { f32::INFINITY } else { new_max };
-            let offset = if self.sticky_to_bottom && self.is_pinned_to_bottom {
+            let settles = self.commit.is_none();
+            let offset = if settles && self.sticky_to_bottom && self.is_pinned_to_bottom {
                 new_max
-            } else if let Some((_, target)) = self.target_of_goal(viewport_len) {
+            } else if settles && let Some((_, target)) = self.target_of_goal(viewport_len) {
                 target
             } else if pushes {
                 self.scroll_offset + delta
             } else {
                 self.scroll_offset
             };
-            self.scroll_offset = offset.clamp(0.0, limit);
+            self.scroll_offset = offset.clamp(0.0, if settles { new_max } else { f32::INFINITY });
         }
         // Also a height equal to the estimate may be the last one that the goal waits for.
-        self.end_goal_when_there(viewport_len);
+        if self.commit.is_none() {
+            self.end_goal_when_there(viewport_len);
+        }
         delta.is_some() || (was_asked_again && self.empty_row_waits)
     }
 

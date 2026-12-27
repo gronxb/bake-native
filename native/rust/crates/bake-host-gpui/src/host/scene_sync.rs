@@ -199,24 +199,18 @@ impl BakeDesktopHost {
                 // Not when rows came or went: a slot has the height of its new row, but still its old index.
                 let last_seq = vl.last_rows_seq.replace(bake_core::list_place::newest_rows_seq(node));
                 let rows = last_seq.and_then(|seq| bake_core::list_place::list_rows_command(node, seq));
-                // The heights and rows of this commit count with its edges.
-                vl.set_edges(cfg.edges, vp_len, rows.is_some() || vl.has_other_rows(&cfg));
+                // From here to `sync_config_with_viewport` the parts of the commit come in.
+                vl.begin_commit(cfg.edges, vp_len);
                 if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
-                    let mut any_resized = false;
                     for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
                         if let Some(row) = vl.slot_to_row.get(slot_idx).copied().flatten() {
                             if row < vl.item_count {
                                 // Without a frame the slot was never laid out. A frame that is 0 high is a height.
                                 let Some(sf) = (*slot_child).applied.frame else { continue };
                                 let measured = if horiz { sf.w } else { sf.h };
-                                if vl.update_measured_size(row, measured, vp_len) {
-                                    any_resized = true;
-                                }
+                                vl.update_measured_size(row, measured, vp_len);
                             }
                         }
-                    }
-                    if any_resized {
-                        events.extend(vl.rebind_window(vp_len));
                     }
                 }
 
@@ -236,11 +230,16 @@ impl BakeDesktopHost {
                 } else {
                     (node_scroll - vl.last_synced_scroll).abs() > 1e-3
                 };
-                if requested.is_none() && scroll_changed {
+                let moves = requested.is_none() && scroll_changed;
+                // A new list was made with the whole commit, so its end is known already.
+                if moves && is_new {
                     events.extend(vl.scroll_to(node_scroll, vp_len));
                 }
 
                 events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
+                if moves && !is_new {
+                    events.extend(vl.scroll_to(node_scroll, vp_len));
+                }
 
                 if let Some((offset, _)) = requested {
                     events.extend(vl.scroll_to(offset, vp_len));

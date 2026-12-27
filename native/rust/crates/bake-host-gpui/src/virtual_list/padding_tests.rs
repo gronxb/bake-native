@@ -225,3 +225,90 @@ fn the_window_begins_after_the_padding() {
     list.scroll_to(1120.0, 150.0);
     assert_eq!(list.window(150.0, 0).0, 20);
 }
+
+/// Heights, padding, box and rows come one after the other, and only all of them say where the content ends. Any mix of
+/// them leaves the list where the state after it alone puts it, and the next box limits it again.
+#[test]
+fn any_mix_of_one_commit_limits_the_offset_once() {
+    let mut state = 7u32;
+    let mut pick = |from: &[f32]| {
+        state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        from[(state >> 16) as usize % from.len()]
+    };
+    let (mut wrong, mut between) = (Vec::new(), 0);
+    for _ in 0..4000 {
+        let sticky = pick(&[0.0, 0.0, 1.0]) > 0.0;
+        let mut heights = vec![50.0f32; pick(&[8.0, 10.0, 12.0, 30.0]) as usize];
+        let edges = |above, below| ListEdges { padding: [above, 0.0, below, 0.0], border: [0.0; 4] };
+        let end_of = |heights: &[f32], above: f32, below: f32, port: f32| {
+            (heights.iter().sum::<f32>() + above + below - port).max(0.0)
+        };
+        let (above, below, port) = (pick(&[0.0, 20.0]), pick(&[0.0, 100.0, 300.0]), pick(&[80.0, 150.0, 300.0]));
+        let mut cfg = GpuiListConfig {
+            item_count: heights.len(),
+            item_height: 50.0,
+            dynamic_height: true,
+            sticky_to_bottom: sticky,
+            edges: edges(above, below),
+            ..Default::default()
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 40);
+        let _ = list.sync_config_with_viewport(cfg, 40, port);
+        (0..heights.len()).for_each(|row| _ = list.update_measured_size(row, 50.0, port));
+        let end = end_of(&heights, above, below, port);
+        let at_end = sticky && pick(&[0.0, 1.0]) > 0.0;
+        // Within 24 px of its end such a list is at its end.
+        let place = (end * pick(&[0.0, 0.3, 0.8, 0.95, 1.0])).floor();
+        let from = match sticky {
+            true if at_end || end < 30.0 => end,
+            true => place.min(end - 30.0),
+            false => place,
+        };
+        list.scroll_by(from - list.scroll_offset, port);
+        let follows = sticky && from == end;
+
+        let (next_above, next_below) = (pick(&[above, 0.0, 20.0, 100.0]), pick(&[below, 0.0, 100.0]));
+        let next_port = pick(&[port, 80.0, 150.0, 300.0]);
+        cfg.edges = edges(next_above, next_below);
+        let end_between = end_of(&heights, next_above, next_below, next_port);
+        list.begin_commit(cfg.edges, next_port);
+        let mut want = from;
+        match pick(&[0.0, 1.0, 2.0, 3.0]) as usize {
+            // A row below the upper edge of the box, which moves nothing.
+            0 if !sticky || follows => {
+                let row = ((from / 50.0).ceil() as usize).min(heights.len() - 1);
+                if next_above + row as f32 * 50.0 >= from {
+                    heights[row] = pick(&[10.0, 60.0, 160.0]);
+                    list.update_measured_size(row, heights[row], next_port);
+                }
+            }
+            1 => {
+                let added = pick(&[1.0, 2.0, 9.0]) as usize;
+                let edits = vec![bake_core::list_place::RowEdit { at: 0, removed: 0, added: added as u32 }];
+                heights.splice(0..0, vec![50.0; added]);
+                cfg.item_count = heights.len();
+                let rows = RowsCommand { seq: 1, edits, keep: Keep::Row { old: 3, new: 3 + added as u32 } };
+                let _ = list.apply_rows(&rows, cfg, next_port);
+                want += 50.0 * added as f32;
+            }
+            // JavaScript named no rows: only their number is another one.
+            2 => heights.resize(pick(&[7.0, 10.0, 12.0, 31.0]) as usize, 50.0),
+            _ => {}
+        }
+        cfg.item_count = heights.len();
+        let _ = list.sync_config_with_viewport(cfg, 40, next_port);
+        let next_end = end_of(&heights, next_above, next_below, next_port);
+        let want = if follows { next_end } else { want.min(next_end) };
+        between += usize::from(want > end_between);
+        let mut got = [list.scroll_offset, list.max_scroll(next_port), 0.0];
+        let _ = list.sync_config_with_viewport(cfg, 40, 400.0);
+        got[2] = list.scroll_offset;
+        let last = end_of(&heights, next_above, next_below, 400.0);
+        let want = [want, next_end, if follows { last } else { want.min(last) }];
+        if got.iter().zip(want).any(|(got, want)| (got - want).abs() > 0.01) {
+            wrong.push(format!("{port} to {next_port}, from {from}: {got:?}, not {want:?}"));
+        }
+    }
+    assert!(between > 100, "SETUP: {between}");
+    assert!(wrong.is_empty(), "{} of 4000: {:#?}", wrong.len(), &wrong[..wrong.len().min(5)]);
+}
