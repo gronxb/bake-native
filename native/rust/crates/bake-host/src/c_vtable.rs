@@ -124,6 +124,7 @@ pub struct CHostVTable {
     pub set_text_insets: Option<
         unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, top: f32, right: f32, bottom: f32, left: f32),
     >,
+    pub set_scroll_range: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, x: f32, y: f32)>,
     pub set_refresh_color: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, argb: u32)>,
     pub set_on_refresh: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, on: u8)>,
     pub set_refreshing: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, refreshing: u8)>,
@@ -160,6 +161,7 @@ impl Default for CHostVTable {
             invoke_module: None,
             apply_paint: None,
             set_text_insets: None,
+            set_scroll_range: None,
             set_refresh_color: None,
             set_on_refresh: None,
             set_refreshing: None,
@@ -364,6 +366,13 @@ impl NativeHostConfig for CHostVTable {
     fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool) {
         if let Some(f) = self.set_scroll_to {
             unsafe { f(self.ctx, view, x, y, u8::from(animated)) };
+        }
+    }
+
+    #[inline(always)]
+    fn set_scroll_range(&mut self, view: Self::View, x: f32, y: f32) {
+        if let Some(f) = self.set_scroll_range {
+            unsafe { f(self.ctx, view, x, y) };
         }
     }
 

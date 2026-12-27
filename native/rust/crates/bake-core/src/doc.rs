@@ -403,7 +403,7 @@ impl DocCore {
         }
         let root = &*self.root;
         let mut max_bottom = 0.0f32;
-        for &c in &root.children {
+        for &c in &root.children[page_boxes(root)..] {
             if !c.is_null()
                 && !(*c).removed
                 && !(*c).computed.is_hidden()
@@ -543,6 +543,12 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
     }
 }
 
+/// How many of the first children paint the page itself ([`crate::css_bridge::page_looks`]).
+/// They stay the first ones: the `before` of an insert is never a box of the page, because JS never gets one.
+pub(crate) unsafe fn page_boxes(node: &Node) -> usize {
+    node.children.iter().take_while(|&&c| (*c).page_box().is_some()).count()
+}
+
 /// The children for the layout, and whether an `order` moves them out of document order.
 unsafe fn ordered_child_lids(node: *const Node) -> (Vec<LayoutNodeId>, bool) {
     let n = &*node;
@@ -550,12 +556,14 @@ unsafe fn ordered_child_lids(node: *const Node) -> (Vec<LayoutNodeId>, bool) {
         n.computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     );
-    if is_ordered && n.children.iter().any(|&c| (*c).computed.order != 0) {
-        let mut sorted = n.children.clone();
+    // The page keeps the layout of its own boxes.
+    let children = &n.children[page_boxes(n)..];
+    if is_ordered && children.iter().any(|&c| (*c).computed.order != 0) {
+        let mut sorted = children.to_vec();
         sorted.sort_by_key(|&c| (*c).computed.order);
         (sorted.into_iter().map(|c| (*c).layout_id).collect(), true)
     } else {
-        (n.children.iter().map(|&c| (*c).layout_id).collect(), false)
+        (children.iter().map(|&c| (*c).layout_id).collect(), false)
     }
 }
 

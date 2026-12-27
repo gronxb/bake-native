@@ -80,6 +80,7 @@ fn build_c_vtable<const SCOPED: bool>(ctx: *mut c_void) -> CHostVTable {
         set_custom: Some(Callbacks::<SCOPED>::set_custom),
         set_sticky: Some(Callbacks::<SCOPED>::set_sticky),
         set_scroll_to: Some(Callbacks::<SCOPED>::set_scroll_to),
+        set_scroll_range: Some(Callbacks::<SCOPED>::set_scroll_range),
         set_transform_direct: Some(Callbacks::<SCOPED>::set_transform_direct),
         set_opacity_direct: Some(Callbacks::<SCOPED>::set_opacity_direct),
         set_list_config: Some(Callbacks::<SCOPED>::set_list_config),
@@ -316,6 +317,10 @@ impl<const SCOPED: bool> Callbacks<SCOPED> {
                 host.set_scroll_to(ptr_to_view(view), x, y, animated != 0)
             })
         }
+    }
+
+    unsafe extern "C" fn set_scroll_range(ctx: *mut c_void, view: *mut c_void, x: f32, y: f32) {
+        unsafe { Self::dispatch(ctx, |host| host.set_scroll_range(ptr_to_view(view), x, y)) }
     }
 
     unsafe extern "C" fn set_transform_direct(

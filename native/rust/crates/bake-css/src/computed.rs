@@ -393,6 +393,16 @@ pub struct BackgroundStyle {
     pub mask: crate::mask::CssMaskStyle,
 }
 
+impl BackgroundStyle {
+    /// Whether an image or a gradient is painted over the background color.
+    pub fn has_image(&self) -> bool {
+        self.background_image.is_some()
+            || self.background_gradient.is_some()
+            || self.background_radial.is_some()
+            || self.background_conic.is_some()
+    }
+}
+
 impl RareGroup for BackgroundStyle {
     fn initial() -> &'static Self {
         static INITIAL: std::sync::LazyLock<BackgroundStyle> = std::sync::LazyLock::new(|| BackgroundStyle {
