@@ -268,6 +268,7 @@ fn placing_an_image_again_makes_no_host_call_and_no_allocation() {
 /// An animation of an image in a line touches the view of that image and nothing of the text around it.
 #[test]
 fn a_new_opacity_or_transform_of_an_image_in_a_text_allocates_nothing() {
+    let mut wrong = Vec::new();
     unsafe {
         for (in_span, span_opacity) in [(false, 1.), (true, 1.), (true, 0.5)] {
             let mut m = mixed("p", "pill");
@@ -278,13 +279,13 @@ fn a_new_opacity_or_transform_of_an_image_in_a_text_allocates_nothing() {
             m.doc.insert_node(parent, icon, before);
             m.commit();
             assert!((*icon).view_attached, "SETUP");
-            let (text, image) = (MockHostConfig::view_from_raw((*m.p).view), MockHostConfig::view_from_raw((*icon).view));
+            let image = MockHostConfig::view_from_raw((*icon).view);
             for change in ["style opacity", "direct opacity", "direct transform"] {
                 // The first round fills the buffers that later commits reuse, and a first override changes its owner.
                 for round in 0..4 {
                     let value = 0.2 + 0.1 * f64::from(round);
                     m.doc.host.calls.clear();
-                    let layouts = m.doc.layout_runs;
+                    let (layouts, painted) = (m.doc.layout_runs, (*m.p).paint_records);
                     ALLOCATIONS.set(Some(0));
                     match change {
                         "style opacity" => m.doc.set_style(icon, StyleKey::Opacity, value, UNIT_POINT),
@@ -297,25 +298,33 @@ fn a_new_opacity_or_transform_of_an_image_in_a_text_allocates_nothing() {
                     m.doc.commit(300., 200.);
                     let allocations = ALLOCATIONS.replace(None).unwrap();
                     let name = format!("in a span: {in_span}, its opacity {span_opacity}, {change}, round {round}");
-                    let to_image = m.doc.host.calls.iter().filter(|call| match call {
-                        HostCall::SetVisual { view, .. } => *view == image,
-                        HostCall::SetOpacityDirect { view, .. } => *view == image,
-                        HostCall::SetTransformDirect { view, .. } => *view == image,
-                        _ => false,
-                    });
-                    assert_eq!(to_image.count(), 1, "{name}: the image is told once: {:?}", m.doc.host.calls);
-                    assert_eq!(m.doc.layout_runs, layouts, "{name}: no layout");
-                    let told_text = m.doc.host.calls.iter().any(|call| {
-                        matches!(call, HostCall::SetText { view, .. } | HostCall::SetVisual { view, .. } if *view == text)
-                    });
-                    assert!(!told_text, "{name}: {:?}", m.doc.host.calls);
-                    if round > 0 {
-                        assert_eq!(allocations, 0, "{name}");
+                    // The mock host notes a paint on the view, not as a call.
+                    let view = &m.doc.host.views[&image];
+                    let told = match change {
+                        "style opacity" => view.visual.as_ref().unwrap().opacity == value as f32 * span_opacity as f32,
+                        "direct opacity" if in_span && span_opacity < 1. => {
+                            view.visual.as_ref().unwrap().opacity == value as f32 * span_opacity as f32
+                        }
+                        "direct opacity" => view.opacity_direct == Some(value as f32),
+                        _ => view.transform.is_some_and(|(t, ..)| t.tx == value as f32),
+                    };
+                    let told_text = m.doc.host.calls.iter().any(|call| matches!(call, HostCall::SetText { .. }));
+                    for (bad, what) in [
+                        (!told, "the image has another value"),
+                        (told_text, "the host gets the text"),
+                        (m.doc.layout_runs != layouts, "a layout ran"),
+                        ((*m.p).paint_records != painted, "the text is painted"),
+                        (round > 0 && allocations > 0, "it allocates"),
+                    ] {
+                        if bad {
+                            wrong.push(format!("{name}: {what} ({allocations} allocations, {:?})", m.doc.host.calls));
+                        }
                     }
                 }
             }
         }
     }
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong.join("\n"));
 }
 
 /// What a child with `display: none` adds to a commit is what it added before a text could hold images (measured on
