@@ -14,7 +14,7 @@ test ! -e "$2" || { echo "NOT STARTED: $2 is there; a run is not repeated in its
 minutes=$(node "$kit/pairs.mjs" minutes ${TRIAL:+"$TRIAL" "${@:3}"}); code=$?; test $code = 0 || { echo "NOT STARTED: $minutes"; exit $code; }
 node "$kit/pairs.mjs" word || exit 3
 . "$host/hold-merges.sh"
-hold_merges "#1498, Android, ends at $(date -v+${minutes}M +%H:%M) at the latest" || exit 3
+hold_merges "#1498, Android, ends at $(date -v+$((minutes + minutes / 20 * 10))M +%H:%M) at the latest" || exit 3
 export UNTIL=$(($(date +%s) + minutes * 60)) HOLD=$hold HOLD_MINE="(bench-mini $$)"
 node "$host/quiet.mjs" || { echo "NOT STARTED: this machine is not quiet"; exit 3; }
 /usr/bin/python3 "$host/own.py" || exit 6

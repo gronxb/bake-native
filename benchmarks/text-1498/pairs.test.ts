@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, test } from 'vitest';
 import { turns } from './hold.mjs';
-import { timeFor } from './pairs-math.mjs';
+import { timeFor, withTurns } from './pairs-math.mjs';
 import { campaign, iosStarts, judge, mounted, orderOf, problem, SIDES } from './pairs.mjs';
 import { fault } from './screen.mjs';
 import { calm, looksOf, wordsOf } from './words.mjs';
@@ -155,16 +155,16 @@ test('a pair that nobody has a word for closes the row', async () => {
   expect(judge(found, unknown).answers.korean).toContain('a look failed');
 });
 
-/** A run whose observations take `seconds` each, and which has to end after `limit` minutes. */
-async function timed(seconds: number, limit: number, noise = 1) {
-  let now = 0;
-  const { observation, seen } = device({ planted: 1.2 }, noise);
+/** A run whose observations take `seconds` each, and which has to end after `limit` minutes. Before pair 6 and pair 16 the queue has a turn of `turn` minutes. */
+async function timed(seconds: number, limit: number, turn = 0) {
+  let [now, pair] = [0, 0];
+  const { observation, seen } = device({ planted: 1.2 });
   const run = campaign(
     ['korean'],
     async (side: string, rows: string[]) => ((now += seconds * 1000), observation(side, rows)),
     () => {},
     () => {},
-    { now: () => now, until: limit * 60_000, rest: async () => {} },
+    { now: () => now, until: limit * 60_000, rest: async () => void (++pair % 10 === 6 && pair < 20 && (now += turn * 60_000)) },
   );
   const found = await run.catch((error: Error) => error.message);
   return { seen, found, end: typeof found === 'string' ? found : judge(found) };
@@ -178,6 +178,9 @@ test('a run that does not fit any more ends after the control, and none begins a
   });
   expect(seen).toHaveLength(20);
   expect(await timed(30, 5)).toMatchObject({ end: 'the time is over after 5 of 10 pairs of control' });
+  // The turns of the merge queue take nothing from the time of the pairs, and give them none.
+  expect(await timed(30, 30, 10)).toMatchObject({ end: { answers: { korean: 'ok' } } });
+  expect((await timed(30, 29, 10)).end).toEqual(end);
 });
 
 test('the trial gives the time of a run', () => {
@@ -185,6 +188,8 @@ test('the trial gives the time of a run', () => {
   expect(timeFor(30)).toMatchObject({ ok: true, limit: 75 });
   expect(timeFor(60)).toMatchObject({ ok: true, limit: 90 });
   expect(timeFor(73).ok).toBe(false);
+  // 10 minutes for the queue after each 20.
+  expect([15, 20, 75, 90].map(withTurns)).toEqual([15, 30, 105, 130]);
   expect(() => timeFor(Number.NaN)).toThrow('no time');
 });
 

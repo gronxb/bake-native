@@ -188,12 +188,16 @@ const FREE = { now: () => 0, until: Infinity, rest: async () => {} };
  */
 export async function campaign(rows, observation, note, say, guard = FREE) {
   let slowest = 0; // ms of a pair
+  let waited = 0; // ms of the merge queue's turns. They are not in the time limit: it is about our own work
   const pairsOf = async (kind, other, count, wanted) => {
     const pairs = [];
     for (let n = 0; n < count; n++) {
+      const asked = guard.now();
       await guard.rest();
       const began = guard.now();
-      if (began + slowest > guard.until) throw new Error(`the time is over after ${n} of ${count} pairs of ${kind}`);
+      waited += began - asked;
+      if (began + slowest > guard.until + waited)
+        throw new Error(`the time is over after ${n} of ${count} pairs of ${kind}`);
       const pair = { began };
       const sides =
         other === 'old' ? ['first', 'other'] : orderOf(n, 'other').map((side) => (side === 'old' ? 'first' : side));
@@ -212,9 +216,9 @@ export async function campaign(rows, observation, note, say, guard = FREE) {
   // Before the planted side and the new side run, so no time of theirs decides about it.
   const most = Math.max(0, ...open.map((row) => plan[row].pairs));
   const needed = (PLANTED + most) * slowest;
-  if (open.length && guard.now() + needed > guard.until) {
+  if (open.length && guard.now() + needed > guard.until + waited) {
     const minutes = (ms) => Math.ceil(ms / 60_000);
-    const why = `CANNOT ANSWER (${PLANTED + most} more pairs need ${minutes(needed)} minutes, ${minutes(guard.until - guard.now())} are left)`;
+    const why = `CANNOT ANSWER (${PLANTED + most} more pairs need ${minutes(needed)} minutes, ${minutes(guard.until + waited - guard.now())} are left)`;
     for (const row of open) plan[row].closed = why;
     open = [];
   }
