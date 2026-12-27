@@ -169,7 +169,9 @@ Called in the event that adds the rows, it goes to the last old row.
 
 ## Close a section [#close-a-section]
 
-Return `null` for the rows of a closed section. They take no space, and the next section moves up. Use `estimatedItemHeight` instead of `itemHeight`, so that rows can have different heights.
+Return `null` for the rows of a closed section. Use `estimatedItemHeight` instead of `itemHeight`, so that rows can have different heights.
+
+From the next release, closed rows take no space, and the next section moves up. In version 0.13.0 each closed row keeps the height `estimatedItemHeight`, so leave its item out of `data` instead.
 
 <FrameworkTabs label="Sections that open and close">
 <FrameworkTab value="React">
@@ -266,9 +268,11 @@ Most closed rows are not rendered. When other state opens only some rows of a se
 
 ## List props [#list-props]
 
-Keep the default `initialCount` unless your first screen shows more than 24 rows. Then set it to that number of rows. A list with its own height renders more rows by itself when more are in view.
+Keep the default `initialCount` unless your first screen shows more than 24 rows. Then set it to that number of rows.
 
-The rows after `initialCount` appear a moment after the first screen. Larger `overscan` values can keep more rows in memory.
+From the next release, a list with its own height renders more rows by itself when more are in view. They appear a moment after the first ones. In version 0.13.0 it keeps the `initialCount` rows on iOS, Android, macOS and Windows. Set it to the most rows that one screen shows there.
+
+Larger `overscan` values can keep more rows in memory.
 
 <TypeTable id="list-options" type={{
   data: { type: 'readonly Item[]', required: true, description: 'The rows to display. Use an empty array while loading.' },
@@ -281,7 +285,7 @@ The rows after `initialCount` appear a moment after the first screen. Larger `ov
 
   style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling.' },
 
-  initialCount: { type: 'number', default: '24', description: 'How many rows the first screen has, before the list knows its size. It renders more when more are in view.' },
+  initialCount: { type: 'number', default: '24', description: 'How many rows the first screen has, before the list knows its size. From the next release, it renders more when more are in view.' },
 
   stickyToBottom: { type: 'boolean', default: 'false', description: 'Start at the last row, and follow it while the reader is there. Needs a style.' },
 
@@ -319,7 +323,7 @@ Import `createOctaneSignalAdapter` from `@bake-native/octane/signal`.
 Call the adapter's `list({ data, itemHeight, poolSize, renderSlot })`.
 Each `renderSlot(indexSignal, data, slotIndex)` receives a changing row index and a fixed slot index.
 
-The pool starts with 20 slots and grows when more rows are in view, up to the number of items.
+The pool starts with 20 slots, or one for each item if there are fewer. From the next release, it grows when more rows are in view.
 
 </Accordion>
 </Accordions>
