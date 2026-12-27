@@ -3,7 +3,7 @@
 import UIKit
 import XCTest
 
-/// A root runs one bundle in its life. A second load after the app has started must not reach the app's screen.
+/// A root view takes one bundle. A second load must not reach the screen of the first.
 @MainActor
 final class SecondLoadTests: XCTestCase {
   /// One box as wide as the root, and nearly as high. It says which number of press it got.
@@ -130,15 +130,39 @@ final class SecondLoadTests: XCTestCase {
     }
   }
 
-  /// A held first screen waits for the host, so the bundle that starts can still be another one.
-  func testALoadBeforeTheStartReplacesTheBundle() {
+  private func holdFirstScreen(_ root: BakeNativeRootView) {
+    root.holdHydration = true
+    let first = Data("console.log('the first app runs'); __bn.commit();".utf8)
+    let box = UIKitBakedFixture.BakedNodeSpec(kind: 0, styles: [(3, 0, 300), (4, 0, 240)])
+    let screen = UIKitBakedFixture.encodeBaked(roots: [box], bundleBytes: first, w: 300, h: 260)
+    root.loadBundle(baked: screen, bundle: first, initialSize: root.bounds.size)
+    XCTAssertTrue(root.isSnapshotHeld, "SETUP")
+    XCTAssertEqual(boxes(root).count, 1, "SETUP")
+  }
+
+  /// The first screen is in the page and JavaScript waits for the host. Another first screen would stand below it.
+  func testAHeldFirstScreenKeepsItsBundle() throws {
+    for (name, load) in try ways() {
+      withRoot { root, logs in
+        holdFirstScreen(root)
+        let (screen, viewport, made) = (boxes(root), root.viewportSize, root.host.viewsCreated)
+        load(root)
+        XCTAssertEqual(boxes(root), screen, "the screen, \(name)")
+        XCTAssertEqual(root.host.viewsCreated, made, "the views, \(name)")
+        XCTAssertEqual(root.viewportSize, viewport, "the viewport, \(name)")
+        root.startHermesIfNeeded()
+        XCTAssertEqual(logs(), ["the first app runs"], name)
+      }
+    }
+  }
+
+  /// What the dev server does with a new build: it empties the root first.
+  func testAnEmptiedRootTakesTheNextBundle() {
     withRoot { root, logs in
-      root.holdHydration = true
-      let first = Data("console.log('the first app runs'); __bn.commit();".utf8)
-      let screen = UIKitBakedFixture.encodeBaked(roots: [.init(kind: 0)], bundleBytes: first, w: 300, h: 260)
-      root.loadBundle(baked: screen, bundle: first, initialSize: root.bounds.size)
-      XCTAssertTrue(root.isSnapshotHeld, "SETUP")
+      holdFirstScreen(root)
+      root.resetDocument()
       root.loadBundle(baked: Self.otherScreen(), bundle: Self.other, initialSize: root.bounds.size)
+      XCTAssertEqual(boxes(root).count, 2)
       root.startHermesIfNeeded()
       XCTAssertEqual(logs(), ["the other app runs"])
     }

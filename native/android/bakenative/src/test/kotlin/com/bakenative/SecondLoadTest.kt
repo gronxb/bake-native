@@ -22,7 +22,7 @@ import org.robolectric.shadows.ShadowLog
 import java.io.File
 import java.time.Duration
 
-/** A root runs one bundle in its life. A second load after the app has started must not reach the app's document. */
+/** A root view takes one bundle. A second load must not reach the document of the first. */
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], qualifiers = "xhdpi", shadows = [ShadowNativeRoot::class], instrumentedPackages = ["com.bakenative"])
 class SecondLoadTest {
@@ -32,7 +32,7 @@ class SecondLoadTest {
     private val container = FrameLayout(RuntimeEnvironment.getApplication())
     private lateinit var root: BakeNativeRootView
 
-    private fun open() {
+    private fun open(laidOut: Boolean = true) {
         NativeCalls.reset()
         ShadowLog.clear()
         BakeNativeRootView.skipNativeInitForTest = true
@@ -43,7 +43,7 @@ class SecondLoadTest {
         }
         root.nativeHandle = 1L
         container.addView(root, FrameLayout.LayoutParams(420, 260))
-        layout()
+        if (laidOut) layout()
     }
 
     private fun layout() {
@@ -139,17 +139,41 @@ class SecondLoadTest {
         assertEquals("", wrong.joinToString("\n"))
     }
 
-    /** A held first screen waits for the host, so the bundle that starts can still be another one. */
+    /** The first screen is in the page and JavaScript waits for the host. Another first screen would stand below it. */
     @Test
-    fun aLoadBeforeTheStartReplacesTheBundle() {
-        open()
-        root.holdHydration = true
-        root.loadBundle(ByteArray(1), ByteArray(1), 210f, 130f)
+    fun aHeldFirstScreenKeepsItsBundle() {
+        val wrong = mutableListOf<String>()
+        for ((name, load) in ways()) {
+            open()
+            root.holdHydration = true
+            val first = ByteArray(1)
+            root.loadBundle(ByteArray(1), first, 210f, 130f)
+            assertEquals("SETUP: $name", 1, NativeCalls.log.count { it == "load" })
+            val before = state()
+            load()
+            (state() - before.toSet()).forEach { wrong += "$name: $it" }
+            val screens = NativeCalls.log.count { it == "load" }
+            if (screens != 1) wrong += "$name: $screens first screens in one page"
+            if (root.pendingHbc !== first) wrong += "$name: another bundle would start"
+            if (warnings() != 1) wrong += "$name: ${warnings()} warnings"
+            root.hydrate()
+            val starts = NativeCalls.log.filter { it.startsWith("start") }
+            if (starts != listOf("start 210.0 x 130.0")) wrong += "$name: $starts"
+        }
+        assertEquals("", wrong.joinToString("\n"))
+    }
+
+    /** Before the first layout nothing is in the document, so the later bundle is the one that loads. */
+    @Test
+    fun aLoadThatWaitsForTheFirstLayoutIsReplaced() {
+        open(laidOut = false)
+        root.loadBundle(null, ByteArray(1), 0f, 0f)
         val second = ByteArray(2)
-        root.loadBundle(ByteArray(1), second, 210f, 130f)
+        root.loadBundle(ByteArray(1), second, 0f, 0f)
         assertSame(second, root.pendingHbc)
-        root.hydrate()
-        assertTrue(root.hermesStarted)
+        assertEquals(emptyList<String>(), NativeCalls.log.filter { it == "load" || it.startsWith("start") })
+        layout()
+        assertEquals(1, NativeCalls.log.count { it == "load" })
         assertEquals(0, warnings())
     }
 
@@ -200,6 +224,6 @@ class SecondLoadTest {
     }
 
     private companion object {
-        const val WARNING = "This root view already runs a bundle. Create a new root view to load another one."
+        const val WARNING = "This root view already has a bundle. Create a new root view to load another one."
     }
 }
