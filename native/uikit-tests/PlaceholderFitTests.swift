@@ -55,7 +55,7 @@ final class PlaceholderFitTests: XCTestCase {
     field.applyControl(value: "", disabled: false, placeholderText: look.text)
   }
 
-  private func field(_ look: Look, width: CGFloat, height: CGFloat = height) -> BakeTextInput {
+  private func field(_ look: Look, width: CGFloat, height: CGFloat = PlaceholderFitTests.height) -> BakeTextInput {
     let field = BakeTextInput(frame: CGRect(x: 0, y: 0, width: width, height: height))
     show(look, on: field)
     return field
