@@ -66,4 +66,14 @@ class BakeListReachTest {
         assertEquals((9..37).toList(), laidOut)
         assertFalse("a list without closed rows asks nothing", metrics(IntRange.EMPTY).at(480f, 24).has(12))
     }
+
+    /** A layout takes all rows off first, so only this tells which of them it puts back. */
+    @Test
+    fun aListWithoutClosedRowsLaysOutTheRowsInView() {
+        val list = metrics(IntRange.EMPTY)
+        fun rowsAt(offset: Float) = list.at(offset, 3).let { reach -> (0 until 60).filter(reach::laysOut) }
+        assertEquals("row 11 ends at the upper edge, and row 17 begins at the lower one", (12..16).toList(), rowsAt(480f))
+        assertEquals((12..17).toList(), rowsAt(490f))
+        assertEquals("with closed rows it is the reach", (9..37).toList(), metrics(10..29).at(480f, 24).let { reach -> (0 until 60).filter(reach::laysOut) })
+    }
 }

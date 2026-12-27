@@ -745,7 +745,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     /** A layout takes all rows off first, and puts back those that it still shows. */
     private fun isOffscreen(holder: SlotViewHolder): Boolean =
-        (holder.container.parent == null || !holder.container.isAttachedToWindow) && !emptyRows.reach.has(holder.boundRow)
+        (holder.container.parent == null || !holder.container.isAttachedToWindow) && !emptyRows.reach.laysOut(holder.boundRow)
 
     private fun bindRowsAgain(): Boolean {
         var waits = false
@@ -753,7 +753,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             // A row that says its height at once lays the list out: the next look goes on.
             val holder = getChildViewHolder(getChildAt(i) ?: return true) as SlotViewHolder
             val row = metrics.adapterPosToDataRow(holder.bindingAdapterPosition)
-            if (!holder.isBound && row >= 0 && !binder.bind(holder, row, again = true)) waits = true
+            if (!holder.isBound && row >= 0 && !binder.bind(holder, row)) waits = true
         }
         return waits
     }
