@@ -233,7 +233,7 @@ export function createRouter(entries, options = {}) {
     } catch (cause) {
       answer = Promise.reject(cause);
     }
-    if (typeof answer?.then !== 'function') {
+    if (typeof answer.then !== 'function') {
       loads.delete(entry);
       give();
       return;

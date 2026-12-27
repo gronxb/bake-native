@@ -60,7 +60,11 @@ test('a selector caches its result per snapshot and subscriptions stop after cle
 test('the active group and the not-found screen have a focusable root', () => {
   vi.stubGlobal('__bnScreen', '/unknown');
   try {
-    const router = createRouter([group('guest', [home]), group('member', [photo])], { notFound: () => null });
+    const NotFound = () => null;
+    const router = createRouter([group('guest', [home]), group('member', [photo])], { notFound: NotFound });
+    const [{ entry, route: found }] = router.read();
+    assert.deepEqual([entry.component, found.group, found.params, found.search], [NotFound, 'guest', {}, {}]);
+    assert.ok(Object.isFrozen(found.params) && Object.isFrozen(found.search));
     const read = router.select();
     const disconnect = router.connect(() => {});
     try {
