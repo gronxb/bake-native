@@ -46,7 +46,7 @@ unsafe fn has_pressed_image(paragraph: &Node) -> bool {
     unsafe fn find(n: &Node) -> bool {
         n.children.iter().any(|&child| {
             let child = unsafe { &*child };
-            let is_pressed = child.kind == Tag::Image && child.handlers & HANDLER_PRESS != 0;
+            let is_pressed = child.kind == Tag::Image && child.handlers & HANDLER_PRESS != 0 && !child.a11y.has_role_none();
             is_pressed && !child.computed.is_hidden() || unsafe { find(child) }
         })
     }
