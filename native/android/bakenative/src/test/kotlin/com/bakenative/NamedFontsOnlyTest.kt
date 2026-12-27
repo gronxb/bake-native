@@ -1,0 +1,221 @@
+package com.bakenative
+
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.text.SpannableStringBuilder
+import java.io.File
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicInteger
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+
+private const val HEBREW = "\u05d0\u05d7\u05d3"
+private const val ARABIC = "\u0628"
+private const val ICON = "\ue001"
+private const val SIZE = 40f
+
+private val number = AtomicInteger()
+
+/** A copy of [font] whose only character is U+E001, drawn with the glyph 5 of the file: a font of icons. */
+internal fun iconFont(font: File, to: File): File {
+    val bytes = font.readBytes()
+    val data = ByteBuffer.wrap(bytes)
+    val cmap = (0 until data.getShort(4)).map { 12 + 16 * it }.first { String(bytes, it, 4) == "cmap" }
+    val table = data.getInt(cmap + 8)
+    check(data.getInt(cmap + 12) >= 40)
+    data.putInt(cmap + 12, 40)
+    data.position(table)
+    for (value in listOf(0, 1, 3, 10)) data.putShort(value.toShort())
+    data.putInt(12)
+    for (value in listOf(12, 0)) data.putShort(value.toShort())
+    for (value in listOf(28, 0, 1, 0xe001, 0xe001, 5)) data.putInt(value)
+    return to.apply { writeBytes(bytes) }
+}
+
+/**
+ * CSS Fonts 4, font matching: a character takes the first family of `font-family` that has it, then the app's default
+ * font, then the system's fonts. A font of the app that the list does not name is never used, also not for an icon.
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 29, 34])
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+class NamedFontsOnlyTest {
+    @get:Rule val core = CoreFontAnswers()
+    @get:Rule val folder = TemporaryFolder()
+
+    private val sans = parityFontFile("Sans")
+    private val hebrew = parityFontFile("Hebrew")
+    private val arabic = parityFontFile("Arabic")
+
+    // A registered family keeps its place in the process, so every test has names of its own.
+    private fun register(kind: String, file: File): String =
+        "$kind ${number.incrementAndGet()}".also { BakeTypefaceCache.registerFont(it, file) }
+
+    /** The bundle declares one family, "Brand". */
+    private fun declareBrand(file: File = sans) = BakeFontRegistry.replaceManifestFontFaces(
+        listOf(
+            BakeFontFaceRule(
+                family = "Brand", familyLower = "brand", weightMin = 400, weightMax = 400, italic = false,
+                unicodeRanges = emptyList(), file = file, assetPath = null, assets = null, isVariable = false,
+            ),
+        ),
+    )
+
+    @After
+    fun closeBundle() {
+        BakeTypefaceCache.setDefaultFamily(null)
+        BakeFontRegistry.replaceManifestFontFaces(emptyList())
+    }
+
+    private fun pixels(draw: (Canvas, Paint) -> Unit): List<Int> {
+        val bitmap = Bitmap.createBitmap(300, 80, Bitmap.Config.ARGB_8888)
+        draw(Canvas(bitmap), Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = SIZE })
+        return IntArray(300 * 80).also { bitmap.getPixels(it, 0, 300, 0, 0, 300, 80) }.toList()
+    }
+
+    /** [text] in the font of the file, which has no other font of the app behind it. */
+    private fun inFile(file: File, text: String): List<Int> = inTypeface(Typeface.createFromFile(file), text)
+
+    private fun inTypeface(typeface: Typeface, text: String): List<Int> =
+        pixels { canvas, paint -> canvas.drawText(text, 20f, 55f, paint.apply { this.typeface = typeface }) }
+
+    /** [text], which is in one font, as a text with this list draws it. */
+    private fun drawn(families: List<String>, text: String): List<Int> {
+        val font = BakeFontRegistry.resolve(families, 400, false, FONT_SYNTHESIS_ALL, text)
+        assertTrue("SETUP: one font", (font?.runs?.size ?: 1) == 1)
+        return inTypeface(font?.runs?.single()?.typeface ?: font?.primaryTypeface ?: BakeTypefaceCache.get(400), text)
+    }
+
+    private fun measured(families: List<String>, text: String): Float =
+        BakeTextMeasurer(1f).runAdvances(families.joinToString(","), text, SIZE, 400, false, false, 0)[0]
+
+    @Test
+    fun theFontsAreToldApart() {
+        assertNotEquals("Hebrew", inFile(hebrew, HEBREW), inFile(sans, HEBREW))
+        assertNotEquals("Arabic", inFile(arabic, ARABIC), inFile(sans, ARABIC))
+    }
+
+    @Test
+    fun aFontThatIsNotNamedIsNotUsed() {
+        register("Hebrew", hebrew)
+        declareBrand()
+        assertEquals(inFile(sans, HEBREW), drawn(listOf("Brand"), HEBREW))
+    }
+
+    @Test
+    fun aRegisteredFontTakesNoOtherOne() {
+        register("Hebrew", hebrew)
+        assertEquals(inFile(sans, HEBREW), drawn(listOf(register("Own", sans)), HEBREW))
+    }
+
+    @Test
+    fun theDefaultFontTakesNoOtherOne() {
+        register("Hebrew", hebrew)
+        BakeTypefaceCache.setDefaultFamily(register("Default", sans))
+        assertEquals(inFile(sans, HEBREW), drawn(emptyList(), HEBREW))
+    }
+
+    /** The control of the tests above. */
+    @Test
+    fun theSameFontIsUsedWhenItIsNamed() {
+        val named = register("Hebrew", hebrew)
+        declareBrand()
+        assertEquals(inFile(hebrew, HEBREW), drawn(listOf("Brand", named), HEBREW))
+        BakeTypefaceCache.setDefaultFamily(register("Default", sans))
+        assertEquals("after the default font", inFile(hebrew, HEBREW),
+            drawn(listOf(BakeTypefaceCache.currentDefaultFamily(), named), HEBREW))
+    }
+
+    @Test
+    fun theDefaultFontComesAfterTheNamedOnes() {
+        register("Arabic", arabic)
+        BakeTypefaceCache.setDefaultFamily(register("Hebrew", hebrew))
+        declareBrand()
+        val own = register("Own", sans)
+        for (families in listOf(listOf("Brand"), listOf(own), listOf("Brand", own), listOf("monospace"))) {
+            assertEquals("$families", inFile(hebrew, HEBREW), drawn(families, HEBREW))
+        }
+        assertEquals("no other font comes after it", inFile(sans, ARABIC), drawn(listOf("Brand"), ARABIC))
+    }
+
+    @Test
+    fun aNamedFontComesBeforeTheDefaultOne() {
+        BakeTypefaceCache.setDefaultFamily(register("Default", sans))
+        val own = register("Own", repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf"))
+        assertEquals(inFile(repositoryFile("tests/e2e/parity5/fonts/BakeParitySans-Bold.ttf"), "HI"), drawn(listOf(own), "HI"))
+    }
+
+    @Test
+    fun anotherDefaultFontIsUsedAtOnce() {
+        declareBrand()
+        val first = register("Hebrew", hebrew)
+        assertEquals("none", inFile(sans, HEBREW), drawn(listOf("Brand"), HEBREW))
+        BakeTypefaceCache.setDefaultFamily(first)
+        assertEquals("set", inFile(hebrew, HEBREW), drawn(listOf("Brand"), HEBREW))
+        BakeTypefaceCache.setDefaultFamily(null)
+        assertEquals("taken away", inFile(sans, HEBREW), drawn(listOf("Brand"), HEBREW))
+    }
+
+    @Test
+    fun aFontOfIconsHasToBeNamed() {
+        val file = iconFont(repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf"), folder.newFile("icons.ttf"))
+        fun width(typeface: Typeface) = Paint(Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
+            .apply { textSize = SIZE; this.typeface = typeface }.getRunAdvance(ICON, 0, 1, 0, 1, false, 1)
+        val icon = width(Typeface.createFromFile(file))
+        val system = width(Typeface.DEFAULT)
+        assertTrue("SETUP: $icon and $system", kotlin.math.abs(icon - system) > 1)
+        val icons = register("Icons", file)
+        assertEquals("not named", system, measured(emptyList(), ICON), 0.01f)
+        assertEquals("named", icon, measured(listOf(icons), ICON), 0.01f)
+        declareBrand()
+        assertEquals("named second", icon, measured(listOf("Brand", icons), ICON), 0.01f)
+        assertEquals("not named after another font", width(Typeface.createFromFile(sans)), measured(listOf("Brand"), ICON), 0.01f)
+    }
+
+    /** The width that the core gets is the one of the font that draws the text. */
+    @Test
+    fun theDefaultFontIsMeasuredAsItIsDrawn() {
+        BakeTypefaceCache.setDefaultFamily(register("Hebrew", hebrew))
+        declareBrand()
+        val own = Paint(Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG)
+            .apply { textSize = SIZE; typeface = Typeface.createFromFile(hebrew) }.getRunAdvance(HEBREW, 0, 1, 0, 1, true, 1)
+        assertEquals(own, measured(listOf("Brand"), HEBREW), 0.01f)
+    }
+
+    /** A field is drawn with spans, so it needs no font behind another one. */
+    @Test
+    fun aFieldTakesTheSameFonts() {
+        register("Arabic", arabic)
+        BakeTypefaceCache.setDefaultFamily(register("Hebrew", hebrew))
+        declareBrand()
+        fun font(text: String): Typeface {
+            val fonts = BakeFieldFonts().apply { style(400, false); families("Brand", FONT_SYNTHESIS_ALL) }
+            val value = SpannableStringBuilder(text).also { fonts.draw(it, 0, it.length) }
+            return value.getSpans(0, value.length, BakeFieldFontSpan::class.java).singleOrNull()?.typeface ?: fonts.typeface
+        }
+        assertEquals("the default font", inFile(hebrew, HEBREW), inTypeface(font(HEBREW), HEBREW))
+        assertEquals("an unnamed one", inFile(sans, ARABIC), inTypeface(font(ARABIC), ARABIC))
+    }
+
+    /** One named font that has all of the text: no part is made, whatever the default font is. */
+    @Test
+    fun aTextInItsNamedFontIsNotSplit() {
+        declareBrand()
+        for (default in listOf(null, register("Hebrew", hebrew))) {
+            BakeTypefaceCache.setDefaultFamily(default)
+            assertNull("$default", BakeFontRegistry.resolve(listOf("Brand"), 400, false, FONT_SYNTHESIS_ALL, "HI")!!.runs)
+        }
+    }
+}

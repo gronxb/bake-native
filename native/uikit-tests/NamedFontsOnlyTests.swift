@@ -1,0 +1,147 @@
+#if canImport(UIKit)
+@testable import BakeNativeKit
+import CoreText
+import UIKit
+import XCTest
+
+/// CSS Fonts 4, font matching: a character takes the first family of `font-family` that has it, then the app's default
+/// font, then the system's fonts. A font of the app that the list does not name is never used, also not for an icon.
+@MainActor
+final class NamedFontsOnlyTests: XCTestCase {
+  private static let repository = URL(fileURLWithPath: #filePath)
+    .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+  private static let latin = repository.appendingPathComponent("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf")
+  private static let hebrew = repository.appendingPathComponent("tests/e2e/parity5/fonts/BakeParityHebrew-Regular.ttf")
+  private static let hebrewFamily = "Bake Parity Hebrew"
+  private static let word = "\u{05D0}\u{05D7}\u{05D3}"
+  /// A font of the system without a Hebrew letter.
+  private static let systemFamily = "Menlo"
+
+  private var bundle: URL!
+  private var defaultBefore: String?
+
+  override func setUp() async throws {
+    defaultBefore = BakeFontRegistry.defaultFamily
+    bundle = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    let folder = bundle.appendingPathComponent("fonts")
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    try FileManager.default.copyItem(at: Self.hebrew, to: folder.appendingPathComponent("hebrew.ttf"))
+    BakeResourceLoader.registerBundleFonts(in: bundle)
+  }
+
+  override func tearDown() async throws {
+    BakeFontRegistry.setDefaultFamily(defaultBefore)
+    try FileManager.default.removeItem(at: bundle)
+  }
+
+  private func fonts() -> BakeBundleFonts {
+    BakeBundleFonts(rules: [
+      BakeFontFaceRule(
+        family: "Latin", familyLower: "latin", weightMin: 400, weightMax: 400, italic: false, unicodeRanges: [],
+        fileURL: Self.latin, isVariable: false, order: 0
+      ),
+    ])
+  }
+
+  /// The families that CoreText draws `text` with, as a text with this list and this default font has them.
+  private func drawn(_ text: String, _ families: String, default defaultFamily: String?) -> [String] {
+    BakeFontRegistry.setDefaultFamily(defaultFamily)
+    let fonts = fonts()
+    let fallback = bakeFont(size: 16, weight: 400)
+    var line = NSAttributedString(string: text, attributes: [.font: fallback])
+    if fonts.hasCustomMatch(familiesCSV: families, defaultFamily: defaultFamily, text: text),
+       let built = fonts.buildAttributedString(
+         text: text, familiesCSV: families, size: 16, weight: 400, italic: false, synthesis: bakeFontSynthesisAll,
+         fallbackFont: fallback as CTFont
+       ) {
+      line = built.attributed
+    }
+    return names(line)
+  }
+
+  private func names(_ text: NSAttributedString) -> [String] {
+    let runs = CTLineGetGlyphRuns(CTLineCreateWithAttributedString(text)) as! [CTRun]
+    var names: [String] = []
+    for run in runs {
+      let font = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName as String] as! CTFont
+      let name = CTFontCopyFamilyName(font) as String
+      if names.last != name { names.append(name) }
+    }
+    return names
+  }
+
+  func testTheControlTheFontIsUsedWhenItIsNamed() {
+    XCTAssertEqual(drawn(Self.word, "Latin, \(Self.hebrewFamily)", default: nil), [Self.hebrewFamily])
+  }
+
+  func testAFontThatIsNotNamedIsNotUsedByTheDefaultFont() {
+    XCTAssertFalse(drawn(Self.word, "", default: Self.systemFamily).contains(Self.hebrewFamily))
+  }
+
+  func testAFontThatIsNotNamedIsNotUsedByAnotherFont() {
+    for defaultFamily in [nil, Self.systemFamily] {
+      XCTAssertFalse(drawn(Self.word, "Latin", default: defaultFamily).contains(Self.hebrewFamily), "\(defaultFamily ?? "none")")
+    }
+  }
+
+  func testAFontNamedAfterTheDefaultOneIsUsed() {
+    let families = "\(Self.systemFamily), \(Self.hebrewFamily)"
+    XCTAssertTrue(
+      fonts().hasCustomMatch(familiesCSV: families, defaultFamily: Self.systemFamily, text: Self.word), "the list is asked"
+    )
+    XCTAssertEqual(drawn(Self.word, families, default: Self.systemFamily), [Self.hebrewFamily])
+    XCTAssertEqual(drawn("AV", families, default: Self.systemFamily), [Self.systemFamily])
+  }
+
+  /// The first font is one of the system, and the second one was registered by the app.
+  func testAFontNamedAfterASystemFontIsUsed() {
+    for first in [Self.systemFamily, "monospace"] {
+      XCTAssertEqual(drawn(Self.word, "\(first), \(Self.hebrewFamily)", default: nil), [Self.hebrewFamily], first)
+    }
+  }
+
+  func testTheDefaultFontComesAfterTheNamedOnes() {
+    for families in ["Latin", Self.systemFamily, "monospace"] {
+      XCTAssertEqual(drawn(Self.word, families, default: Self.hebrewFamily), [Self.hebrewFamily], families)
+    }
+    XCTAssertFalse(drawn("AV", "Latin", default: Self.hebrewFamily).contains(Self.hebrewFamily))
+  }
+
+  /// Joiners and variation signs stay with the character before them.
+  func testASequenceOfEmojiIsNotSplit() {
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+    for families in ["Latin, \(Self.hebrewFamily)", "\(Self.systemFamily), \(Self.hebrewFamily)"] {
+      XCTAssertEqual(drawn(family, families, default: Self.systemFamily), ["Apple Color Emoji"], families)
+    }
+  }
+
+  /// UIKit draws a field in one font, whose fallbacks are the other fonts of the list and the default font.
+  func testAFieldTakesTheSameFonts() {
+    func drawn(_ families: String, default defaultFamily: String?) -> [String] {
+      BakeFontRegistry.setDefaultFamily(defaultFamily)
+      let font = fonts().fieldFont(
+        familiesCSV: families, size: 16, weight: 400, italic: false, synthesis: bakeFontSynthesisAll,
+        defaultFamily: defaultFamily, fallbackFont: bakeFont(size: 16, weight: 400) as CTFont
+      )
+      return names(NSAttributedString(string: Self.word, attributes: [.font: font as UIFont]))
+    }
+    XCTAssertEqual(drawn("Latin, \(Self.hebrewFamily)", default: nil), [Self.hebrewFamily], "named")
+    XCTAssertEqual(drawn("Latin", default: Self.hebrewFamily), [Self.hebrewFamily], "the default font")
+    XCTAssertEqual(
+      drawn("\(Self.systemFamily), \(Self.hebrewFamily)", default: Self.systemFamily), [Self.hebrewFamily], "after the default font"
+    )
+    XCTAssertFalse(drawn("Latin", default: Self.systemFamily).contains(Self.hebrewFamily), "not named")
+  }
+
+  /// The core gets the width of the fonts that draw the text.
+  func testTheWidthIsTheOneOfTheFontThatDraws() throws {
+    BakeFontRegistry.setDefaultFamily(Self.hebrewFamily)
+    let measured = try XCTUnwrap(fonts().measureStyledText(
+      familiesCSV: "Latin", text: Self.word, fontSize: 16, weight: 400, italic: false, maxLines: 1, maxW: .infinity, scale: 3,
+      defaultFamily: Self.hebrewFamily, fallbackFont: bakeFont(size: 16, weight: 400) as CTFont
+    )).0
+    let own = NSAttributedString(string: Self.word, attributes: [.font: try XCTUnwrap(UIFont(name: "BakeParityHebrew-Regular", size: 16))])
+    XCTAssertEqual(CGFloat(measured), own.size().width, accuracy: 0.5)
+  }
+}
+#endif
