@@ -76,6 +76,8 @@ Pass the directory containing `app.hbc` and `manifest.json`. Create a new view i
 | Bytecode and optional snapshot URLs | `loadBundle(hbcURL:bakedURL:)` |
 | Optional snapshot data and bytecode data | `loadBundle(baked:bundle:)` |
 
+No loader checks that an over-the-air update fits the app: [check it before you publish](/docs/guides/updates).
+
 All loaders accept `initialSize: CGSize?` and `deferHermes: Bool`.
 By default, a valid snapshot can appear before Hermes starts. Without a usable snapshot, the root starts Hermes immediately.
 

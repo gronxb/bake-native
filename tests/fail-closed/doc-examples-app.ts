@@ -59,6 +59,7 @@ export const AROUND: {
     names: { names: `['Ada']`, messages: `[{ id: '1', text: 'Hello' }]` },
   },
   { page: 'guides/native-modules.mdx', first: '<Pressable', names: { showGreeting: '() => {}' } },
+  { page: 'reference/api-view.mdx', first: '<View hidden', names: { open: 'true' } },
   {
     page: 'guides/styling-and-controls.mdx',
     first: '<modal',

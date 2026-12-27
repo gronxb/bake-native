@@ -465,8 +465,10 @@ export function createTimelineLayout({
     if (!isDynamic || row < 0 || row >= itemCount || !(measuredHeight >= 0 && measuredHeight < Infinity)) {
       return { changed: false, scrollY, delta: 0 };
     }
-    const from = beyondEnd ?? scrollY;
-    const pushes = pushesContent(row, keyedHeights.has(key), from);
+    // The first height of a row corrects an estimate. The end that limited this render moves with it, not the reader.
+    const isKnown = keyedHeights.has(key);
+    const from = (isKnown ? beyondEnd : null) ?? scrollY;
+    const pushes = pushesContent(row, isKnown, from);
     const wasEmpty = rowHeight(row) === 0;
     const delta = heights.setMeasured(row, measuredHeight);
     let askedAgain = false;
@@ -487,7 +489,8 @@ export function createTimelineLayout({
     } else {
       const target = pushes ? from + delta : from;
       scrollY = Math.max(0, Math.min(newMax, target));
-      beyondEnd = isRendering && target > newMax ? target : null;
+      if (isKnown) beyondEnd = isRendering && target > newMax ? target : null;
+      else if (beyondEnd !== null) beyondEnd += target - from;
     }
     return { changed: true, scrollY, delta };
   }

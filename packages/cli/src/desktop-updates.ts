@@ -9,6 +9,7 @@ import { readFileSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
 import {
   FIRST_PARTY_MODULES,
+  hostMembers,
   RUNTIME_PROVIDES,
   defaultRuntimeRange,
   heldIntl,
@@ -58,6 +59,8 @@ export interface DesktopPackageManifest {
     native: Record<string, string>;
     hermesBytecode: number;
     modules: string[];
+    /** The members of the built-in modules of this host. */
+    moduleMembers: Record<string, string[]>;
     views: Record<string, string>;
     registryViews: readonly string[];
     permissions?: string[];
@@ -118,6 +121,7 @@ export function buildDesktopPackageManifest({
       ),
       hermesBytecode: bundleManifest?.hermesBytecode ?? COMPAT.hermes.bytecode,
       modules: [...FIRST_PARTY_MODULES],
+      moduleMembers: hostMembers(target),
       views: Object.fromEntries(
         Object.entries({ ...linkedViews, ...bundleManifest?.requires?.views }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),

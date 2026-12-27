@@ -199,10 +199,13 @@ impl DocCore {
             return Frame::default();
         }
         let mut frame = (*node).applied.frame.unwrap_or_default();
-        if let Some((x, _)) = crate::place::offset(node) {
-            let shift = self.shift_in_parent(node);
-            if shift != 0. {
-                frame.x = self.layout.grid().exact(x - shift) as f32;
+        if let Some((x, y)) = crate::place::offset(node) {
+            let (shift, grid) = (self.shift_in_parent(node), self.layout.grid());
+            if shift.0 != 0. {
+                frame.x = grid.exact(x - shift.0) as f32;
+            }
+            if shift.1 != 0. {
+                frame.y = grid.exact(y - shift.1) as f32;
             }
         }
         frame
@@ -232,7 +235,7 @@ impl DocCore {
         let mut metrics = self.layout.scroll_metrics(n.layout_id);
         if n.is_root && n.computed.inherited.direction == 1 {
             // A right-to-left page overflows to the left. The layout does not count that as a range.
-            metrics.1.0 = self.layout.grid().exact(self.content_shift(node)) as f32;
+            metrics.1.0 = self.layout.grid().exact(self.content_shift(node).0) as f32;
         }
         metrics
     }

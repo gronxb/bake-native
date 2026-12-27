@@ -1,5 +1,5 @@
 // @supports condition parser, evaluator, and AST lowering.
-import { closing, gate, NATIVE_ONLY, WEB_ONLY } from './utils.ts';
+import { closing } from './utils.ts';
 
 export interface SupportsCondition {
   unknown?: boolean;
@@ -54,9 +54,27 @@ export function parseCondition(text: string): SupportsCondition {
   return op ? ({ [op]: [first, ...rest] } as SupportsCondition) : first;
 }
 
+/** The declaration that only the native engine supports. */
+const isNative = (test: string): boolean => /^-bake-native\s*:\s*true$/i.test(test);
+
+/** Who a query that asks for the native host and nothing else is for. Brackets around it do not count:
+ *  the engine reads it the same way (`native_gate` in supports.rs). */
+export function hostOf(params: string): 'native' | 'web' | null {
+  let node: SupportsCondition;
+  try {
+    node = parseCondition(params);
+  } catch {
+    return null;
+  }
+  let native = true;
+  for (; node.not; node = node.not) native = !native;
+  if (node.test === undefined || !isNative(node.test)) return null;
+  return native ? 'native' : 'web';
+}
+
 export function evaluateCondition(node: SupportsCondition, answers: Map<string, boolean>): boolean {
   if (node.unknown) return false;
-  if (node.test !== undefined) return answers.get(node.test) === true;
+  if (node.test !== undefined) return isNative(node.test) || answers.get(node.test) === true;
   if (node.not) return !evaluateCondition(node.not, answers);
   return node.and
     ? node.and.every((n) => evaluateCondition(n, answers))
@@ -64,17 +82,18 @@ export function evaluateCondition(node: SupportsCondition, answers: Map<string, 
 }
 
 function collectTests(node: SupportsCondition, out: Set<string>): void {
-  if (node.test !== undefined) out.add(node.test);
-  else for (const child of node.not ? [node.not] : (node.and ?? node.or ?? [])) collectTests(child, out);
+  if (node.test !== undefined) {
+    if (!isNative(node.test)) out.add(node.test);
+  } else for (const child of node.not ? [node.not] : (node.and ?? node.or ?? [])) collectTests(child, out);
 }
 
 /** Answers each `@supports` with the engine's own checks: the block's rules stay or go. A query
- *  that names `-bake-native` is the engine's and stays as written. */
+ *  that asks for the native host only is the engine's and stays as written. */
 export function lowerSupports(root: any, supports: (declarations: string[]) => boolean[]): void {
   const rules: { rule: any; condition: SupportsCondition }[] = [];
   const asked = new Set<string>();
   root.walkAtRules('supports', (rule: any) => {
-    if (gate(rule.params) === NATIVE_ONLY || gate(rule.params) === WEB_ONLY) return;
+    if (hostOf(rule.params)) return;
     let condition: SupportsCondition;
     try {
       condition = parseCondition(rule.params);

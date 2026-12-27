@@ -153,6 +153,8 @@ mod tests {
             assert!(ids(target, ".a { display: flex; color: red }").is_empty(), "{target}");
             // Web-only rules behind the native gate are left to the web.
             assert!(ids(target, "@supports not (-bake-native: true) { .a { display: table } }").is_empty(), "{target}");
+            // Tailwind puts brackets around the condition in development.
+            assert!(ids(target, "@supports (not (-bake-native: true)) { .a { display: table } }").is_empty(), "{target}");
         }
     }
 

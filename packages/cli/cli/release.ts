@@ -9,7 +9,7 @@ import { string } from '@optique/core/valueparser';
 import { bundleFilesCheck } from '../src/bundle-files.ts';
 import { releaseCheck } from '@bake-native/compiler';
 import { aarPackageManifest } from '../src/aar-check.js';
-import { hostSupplied, missingViews, releaseWarnings } from '../src/release-warnings.ts';
+import { hostSupplied, missingViews, packagedTarget, releaseWarnings } from '../src/release-warnings.ts';
 import { releaseFingerprint, releaseFingerprintCommand } from './fingerprint.ts';
 
 const releaseCheckCmd = command(
@@ -110,14 +110,20 @@ export function releaseCommand(o: InferValue<typeof release>) {
   const manifestFile = isDir ? join(bundlePath, 'manifest.json') : bundlePath;
   if (!existsSync(manifestFile)) throw new Error(`bake release check: manifest.json not found in ${o.bundle}`);
   const bundle = parseJsonObject(readFileSync(manifestFile, 'utf8'), manifestFile);
-  const pkg = readPackageManifest(
+  const installed = readPackageManifest(
     o.against,
     typeof bundle.requires?.package === 'string' ? bundle.requires.package : undefined,
   );
+  const platform = packagedTarget(o.against, installed);
+  const pkg: Record<string, any> = { ...installed, platform };
   const compat = releaseCheck(bundle, pkg);
   const files = isDir ? bundleFilesCheck(bundlePath, bundle) : [];
   const reasons = [...compat.reasons, ...missingViews(bundle, pkg), ...files];
   const warnings = releaseWarnings(bundle, pkg);
+  if (bundle.target && !platform)
+    warnings.push(
+      `cannot compare the target: ${o.against} does not say which one it is for. Check that it is the ${bundle.target} app`,
+    );
   const fromHost = hostSupplied(bundle, pkg);
   const result = {
     ok: reasons.length === 0,

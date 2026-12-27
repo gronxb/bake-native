@@ -8,6 +8,7 @@ import {
   IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
   defineInnerButton,
   hasNoRole,
+  hiddenAttribute,
   spinWebElement,
   startLongPress,
   beginsPress,
@@ -24,6 +25,7 @@ import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import {
   ariaHidden,
   extraHostAttrs,
+  hideableAttrs,
   hostAttributes,
   NATIVE_BOX_EXPLICIT_ATTRS,
   NATIVE_CHART_EXPLICIT_ATTRS,
@@ -255,7 +257,7 @@ export function ScrollView(props) @{
       data-testid={props.testID}
       aria-hidden={ariaHidden(props)}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       onScroll={props.onScroll}
     >
       @if (hasContentStyle) {
@@ -272,7 +274,7 @@ export function ScrollView(props) @{
       data-testid={props.testID}
       aria-hidden={ariaHidden(props)}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       data-bake-refreshing={refresh['data-bake-refreshing']}
       onRefresh={refresh.onRefresh}
       onScroll={props.onScroll}
@@ -322,7 +324,7 @@ export function TextInput(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -347,7 +349,7 @@ export function TextInput(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -372,7 +374,7 @@ export function TextInput(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={props.value}
       defaultValue={props.defaultValue}
@@ -419,7 +421,7 @@ export function Switch(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role) ?? 'switch'}
-      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       checked={value}
       disabled={disabled ? true : undefined}
       onChange={onChange}
@@ -431,7 +433,7 @@ export function Switch(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={value}
       checked={value}
@@ -456,11 +458,11 @@ export function ActivityIndicator(props) @{
       <span
         ref={ring}
         class={cls}
-        style={withDefaults(webSpinnerStyle(dim), style)}
+        style={withDefaults(webSpinnerStyle(dim, hiddenAttribute(props.hidden)), style)}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props['aria-label'] ?? props.accessibilityLabel}
-        {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+        {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     } @else {
@@ -470,7 +472,7 @@ export function ActivityIndicator(props) @{
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props['aria-label'] ?? props.accessibilityLabel}
-        data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+        data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     }
@@ -587,8 +589,15 @@ export function Chart(props) @{
   }
 }
 
+/** An inline `display` of ours would show a hidden view. */
+function webViewDefaults(hidden) {
+  if (!hiddenAttribute(hidden)) return WEB_VIEW_DEFAULTS;
+  const { display: _, ...rest } = WEB_VIEW_DEFAULTS;
+  return rest;
+}
+
 export function CustomView(props) @{
-  const style = octaneStyle(props.style, WEB ? WEB_VIEW_DEFAULTS : undefined);
+  const style = octaneStyle(props.style, WEB ? webViewDefaults(props.hidden) : undefined);
   const cls = props.class ?? props.className;
   @if (WEB) {
     <div
@@ -597,7 +606,7 @@ export function CustomView(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
     >{props.children}</div>
   } @else {
     <bake-custom
@@ -606,7 +615,7 @@ export function CustomView(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
       customTypeId={props.customTypeId}
       customPayload={props.customPayload}
       points={props.points}
@@ -628,7 +637,7 @@ export function defineCustomView(spec) {
         <>{spec.renderWeb(props, props.ref)}</>
       } @else {
         <CustomView
-          {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+          {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
           accessibilityRole={props.accessibilityRole ?? props.role}
           style={props.style}
           class={props.class ?? props.className}
@@ -639,7 +648,7 @@ export function defineCustomView(spec) {
     } @else {
       const { customPayload, onCustomEvent } = bindings(props);
       <CustomView
-        {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+        {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
         accessibilityRole={props.accessibilityRole ?? props.role}
         style={props.style}
         class={props.class ?? props.className}

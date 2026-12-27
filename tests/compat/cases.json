@@ -1,5 +1,5 @@
 {
-  "$comment": "Bundle compatibility cases: packages/compiler/src/bundle-compat.ts (bake release check) must give `ok` and exactly `reasons` for every case. A case patches the base `bundle` (manifest.json), `runtime` and `package` provides with a JSON merge patch (RFC 7386: objects merge, null deletes, anything else replaces). `remap` (Rust only): bundle op tag -> the runtime's tag the reader uses.",
+  "$comment": "Bundle compatibility cases: packages/compiler/src/bundle-compat.ts (bake release check) must give `ok` and exactly `reasons` for every case. A case patches the base `bundle` (manifest.json), `runtime` and `package` provides with a JSON merge patch (RFC 7386: objects merge, null deletes, anything else replaces).",
   "bundle": {
     "hostProtocol": 4,
     "batchDigest": "0x00000000000000b1",
@@ -58,7 +58,7 @@
       "runtime": { "batch": { "digest": "0x00000000000000b2", "ops": { "ping": { "tag": 4, "shape": "9999999999999999" } } } }, "ok": true },
     { "name": "the runtime renumbers ops (read by name)",
       "runtime": { "batch": { "digest": "0x00000000000000b3", "ops": { "create": { "tag": 20 }, "remove": { "tag": 7 } } } },
-      "ok": true, "remap": { "1": 20, "2": 2, "3": 7 } },
+      "ok": true },
     { "name": "the runtime appends seed strings",
       "runtime": { "batch": { "seed": ["native", "click", "discrete"] } }, "ok": true },
     { "name": "the runtime adds an event and a style property",
@@ -136,6 +136,26 @@
     { "name": "modules: an update uses a first-party module the package does not include",
       "bundle": { "requires": { "modules": ["Clipboard", "Linking", "Share"] } }, "package": { "modules": ["Share"] }, "ok": false,
       "reasons": ["module `Clipboard`: the package does not include it (repackage the app with this bundle's bake)", "module `Linking`: the package does not include it (repackage the app with this bundle's bake)"] },
+
+    { "name": "moduleMembers: the package has every built-in member the bundle calls",
+      "bundle": { "target": "ios", "requires": { "moduleMembers": { "Linking": ["openURL"] } } },
+      "package": { "moduleMembers": { "Linking": ["canOpenURL", "openURL"] } }, "ok": true },
+    { "name": "moduleMembers: an update calls a member the package does not have",
+      "bundle": { "target": "ios", "requires": { "moduleMembers": { "Linking": ["openSettings", "openURL"] } } },
+      "package": { "moduleMembers": { "Linking": ["canOpenURL", "openURL"] } }, "ok": false,
+      "reasons": ["`Linking.openSettings`: the package does not have it"] },
+    { "name": "moduleMembers: a package from 0.13.0 has the members of 0.13.0",
+      "bundle": { "target": "ios", "requires": { "moduleMembers": { "Linking": ["openSettings"] } } }, "ok": true },
+    { "name": "moduleMembers: a package from 0.13.0 on another target has fewer",
+      "bundle": { "target": "windows", "requires": { "moduleMembers": { "Linking": ["openSettings"] } } }, "ok": false,
+      "reasons": ["`Linking.openSettings`: the package does not have it"] },
+    { "name": "moduleMembers: a call that does not name its member needs all, and the reason names the place",
+      "bundle": { "target": "ios", "requires": {
+        "moduleMembers": { "Linking": ["openSettings", "openURL"] },
+        "unclearMembers": [{ "module": "Linking", "file": "src/App.tsx", "line": 5 }] } },
+      "package": { "moduleMembers": { "Linking": ["openURL"] } }, "ok": false,
+      "reasons": ["`Linking.openSettings`: the package does not have it",
+        "src/App.tsx:5 does not say which member of `Linking` it calls, so every member counts. Write the member's name there, for example `Linking.openURL`"] },
 
     { "name": "views: the package provides every native view the bundle renders, with the same spec",
       "bundle": { "requires": { "views": { "Video": "e62675d052542fd4" } } }, "package": { "views": { "Map": "0123456789abcdef", "Video": "e62675d052542fd4" } }, "ok": true },
