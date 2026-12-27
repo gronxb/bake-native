@@ -25,7 +25,7 @@ pub(crate) fn paints_above_flow(node: &Node) -> bool {
         || style.establishes_fixed_cb()
         || node.transforms_without_commit()
         || node.css_computed.as_ref().is_some_and(|css| {
-            css.c1.isolation == bake_css::CssIsolation::Isolate
+            css.c1.isolation == bake_css::CssIsolation::Isolate || !css.fx.filter.is_empty()
         })
 }
 

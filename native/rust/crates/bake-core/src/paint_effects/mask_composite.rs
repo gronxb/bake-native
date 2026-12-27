@@ -381,8 +381,8 @@ pub fn composite_bg_image_into_premul_rgba(
     }
 }
 
-/// Rasterizes a complete CSS box (preserving `box-shadow`, `outline`, `filter`, uniform or per-side
-/// borders, gradients, `background-image: url(...)`, and captured `effect_children`) and applies
+/// Rasterizes a complete CSS box (preserving `box-shadow`, `outline`, uniform or per-side
+/// borders, gradients, and `background-image: url(...)`) and applies
 /// the `(mask_w * mask_h)` border-box alpha mask.
 #[allow(clippy::too_many_arguments)]
 pub fn raster_masked_box_effects_premul_rgba(
@@ -424,13 +424,12 @@ pub fn raster_masked_box_effects_premul_rgba(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::paint_effects::EffectChildBox;
     use bake_css::{BackgroundStyle, CssShadow, EffectsStyle, Rare, Rgba};
 
     #[test]
-    fn masked_box_preserves_inset_shadow_border_bg_image_and_child_box_under_mask() {
-        // 40x40 box with blue bg, red border, inset shadow, green child dot in center, and
-        // a centered 20x20 square mask (pixels 10..30 opaque, corners transparent).
+    fn masked_box_preserves_inset_shadow_and_border_under_mask() {
+        // 40x40 box with blue bg, red border, inset shadow, and a centered 20x20 square mask
+        // (pixels 10..30 opaque, corners transparent).
         let mut fx = Rare::<EffectsStyle>::new();
         fx.write().box_shadow.push(CssShadow {
             x: 0.0,
@@ -440,30 +439,6 @@ mod tests {
             color: Rgba { r: 0.0, g: 0.0, b: 0.0, a: 0.5 },
             inset: true,
         });
-        let child = EffectChildBox {
-            x: 16.0,
-            y: 16.0,
-            w: 8.0,
-            h: 8.0,
-            radii: [0.0; 4],
-            bg_argb: 0xFF22C55E, // bright green child inside masked center
-            border_widths: [0.0; 4],
-            border_color: 0,
-            css_background: Rare::<BackgroundStyle>::new(),
-            svg_rgba: None,
-        };
-        let outer_child = EffectChildBox {
-            x: 2.0,
-            y: 2.0,
-            w: 6.0,
-            h: 6.0,
-            radii: [0.0; 4],
-            bg_argb: 0xFFFACC15, // yellow child in masked-out corner -> must be clipped to 0 alpha
-            border_widths: [0.0; 4],
-            border_color: 0,
-            css_background: Rare::<BackgroundStyle>::new(),
-            svg_rgba: None,
-        };
         let spec = BoxEffectSpec {
             w: 40.0,
             h: 40.0,
@@ -475,8 +450,6 @@ mod tests {
             background_clip: 0,
             css_background: Rare::<BackgroundStyle>::new(),
             css_effects: fx,
-            children: vec![child, outer_child],
-            clip_children: false,
             ua_focus_ring: false,
         };
 
@@ -501,12 +474,8 @@ mod tests {
             ]
         };
 
-        // Corner child (2,2..8,8) is outside the mask -> completely clipped to transparent!
+        // The corner (4, 4) is outside the mask.
         assert_eq!(px_at(4, 4), [0, 0, 0, 0]);
-        // Center child (16,16..24,24) is inside the mask -> renders green!
-        let center = px_at(20, 20);
-        assert_eq!(center[3], 255);
-        assert!(center[1] > 180 && center[0] < 60, "expected green child at center, got {center:?}");
         // Background inside mask (12, 12) -> renders blue!
         let bg = px_at(12, 12);
         assert_eq!(bg[3], 255);
@@ -526,8 +495,6 @@ mod tests {
             background_clip: 0,
             css_background: Rare::<BackgroundStyle>::new(),
             css_effects: Rare::<EffectsStyle>::new(),
-            children: vec![],
-            clip_children: false,
             ua_focus_ring: false,
         };
         // Solid cyan 4x4 straight-BGRA8 background image: [b=255, g=255, r=0, a=255]

@@ -152,18 +152,13 @@ impl DocCore {
             "border-bottom-width" => border(c.border_width_bottom),
             "border-left-width" => border(c.border_width_left),
             "border-radius" => format_px(c.border_radius_tl),
-            "overflow-x" => match c.overflow_x {
-                1 => "hidden",
-                2 => "auto",
-                _ => "visible",
-            }
-            .to_owned(),
-            "overflow-y" => match c.overflow_y {
-                1 => "hidden",
-                2 => "auto",
-                _ => "visible",
-            }
-            .to_owned(),
+            "overflow-x" => overflow_keywords(n).0.to_owned(),
+            "overflow-y" => overflow_keywords(n).1.to_owned(),
+            // CSSOM: one value if both axes agree, else `x y`.
+            "overflow" => match overflow_keywords(n) {
+                (x, y) if x == y => x.to_owned(),
+                (x, y) => format!("{x} {y}"),
+            },
             "scroll-margin-top" => format_css_length(
                 n.css_computed.as_deref().map_or(bake_css::Length::Px(0.0), |css| css.c1.scroll_margin.top),
             ),
@@ -195,6 +190,24 @@ impl DocCore {
                 .unwrap_or_default(),
         }
     }
+}
+
+/// `overflow-x` and `overflow-y`. `computed` has one number for `scroll` and `auto`, and one for `clip` and `hidden`.
+/// What CSS text says is kept beside it; what the element's style object says is only that number.
+fn overflow_keywords(n: &Node) -> (&'static str, &'static str) {
+    let keyword = |axis: StyleKey, number: u8, css: fn(&bake_css::ComputedStyle) -> &'static str| {
+        let own = [StyleKey::Overflow, axis].into_iter().any(|key| n.style.get(key).is_some());
+        match (n.css_computed.as_deref(), number) {
+            (Some(style), _) if !own => css(style),
+            (_, 1) => "hidden",
+            (_, 2) => "auto",
+            _ => "visible",
+        }
+    };
+    (
+        keyword(StyleKey::OverflowX, n.computed.overflow_x, |css| css.overflow_x.as_str()),
+        keyword(StyleKey::OverflowY, n.computed.overflow_y, |css| css.overflow_y.as_str()),
+    )
 }
 
 fn camel_to_kebab(prop: &str) -> String {
