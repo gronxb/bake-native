@@ -51,17 +51,17 @@ export function createFirstMount(mount) {
       state = 'mounted';
       return mount();
     }
+    // Nobody has to have an `end`, so a wait that is over can still settle.
+    const settled = (go) => (value) => {
+      if (own !== turn) return;
+      wait = undefined;
+      go(value);
+    };
     const done = next.ready.then(
-      () => {
-        if (own !== turn) return;
-        wait = undefined;
-        start();
-      },
-      (error) => {
-        if (own !== turn) return;
-        wait = undefined;
+      settled(start),
+      settled((error) => {
         throw error;
-      },
+      }),
     );
     if (report) done.catch((error) => (report.error = error));
   }

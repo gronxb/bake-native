@@ -58,6 +58,7 @@ const of = <const T extends string>(...names: T[]) => fc.constantFrom(...names);
 const place = fc.integer({ min: 0, max: 2 });
 const call: fc.Arbitrary<Call> = fc.oneof(
   { weight: 6, arbitrary: fc.tuple(of('push', 'replace', 'reset'), place) },
+  fc.tuple(of('push', 'replace', 'reset'), fc.integer({ min: 3, max: 4 })),
   fc.tuple(of('back')),
   fc.tuple(of('to the top')),
   { weight: 2, arbitrary: fc.tuple(of('tab'), fc.integer({ min: 0, max: 1 })) },
@@ -68,13 +69,25 @@ const event: fc.Arbitrary<Event> = fc.oneof(
   fc.tuple(of('late'), fc.boolean()),
   { weight: 2, arbitrary: fc.tuple(of('guard'), of('counts', 'ends the others', 'goes back')) },
   { weight: 2, arbitrary: fc.tuple(of('swipe')) },
-  { weight: 3, arbitrary: fc.tuple(of('link', 'another root', 'start again')) as fc.Arbitrary<Event> },
+  { weight: 3, arbitrary: fc.tuple(of('link', 'another root', 'start again', 'closed again')) as fc.Arbitrary<Event> },
 );
 const loader = fc.oneof(
   { weight: 2, arbitrary: of('there', 'slow') },
   {
     weight: 3,
-    arbitrary: of('at once', 'throws', 'leaves', 'goes', 'ends', 'starts', 'opens', 'frees', 'mends', 'wavers'),
+    arbitrary: of(
+      'at once',
+      'throws',
+      'leaves',
+      'goes',
+      'ends',
+      'starts',
+      'starts at once',
+      'opens',
+      'frees',
+      'mends',
+      'wavers',
+    ),
   },
 );
 const arbitrary: fc.Arbitrary<Plan> = fc.record({
@@ -171,6 +184,21 @@ const constructed = [
     name: 'two loaders choose each other before the mount',
     enters: ['two loaders choose each other', 'mounts later'],
     build: before(['leaves', 'there', 'there'], ['leaves', 'there', 'there'], [loaded(0)], { native: true }),
+  },
+  {
+    name: 'a first loader starts the root again and has its component at once',
+    enters: ['a loader starts the root'],
+    build: before(['starts at once', 'there', 'there'], there, [push(1)], { native: true }),
+  },
+  {
+    name: 'a route of the other group and one that does not exist are refused',
+    enters: ['a route of the other group', 'no route', 'opens later'],
+    build: before(slow, there, [push(1), push(3), push(4), loaded(1)]),
+  },
+  {
+    name: 'the host reports a closed screen while a navigation waits',
+    enters: ['closed again while a navigation waits', 'opens later'],
+    build: before(slow, there, [push(1), ['closed again'], loaded(1)]),
   },
   {
     name: 'two loads of one navigation fail in one turn',

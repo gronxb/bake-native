@@ -243,7 +243,7 @@ export function createRouter(entries, options = {}) {
         loads.delete(entry);
         entry.component = component;
         // Whoever asked for it, an empty screen of this route on the display gets it too.
-        if (!regrouped()) refresh(entry);
+        refresh(entry);
         give();
       },
       (cause) => refuse(notLoaded(entry, cause)),
@@ -299,7 +299,6 @@ export function createRouter(entries, options = {}) {
     if (!needed.size) take(held);
     fill();
     if (!needed.size) return draw();
-    if (!owns()) return;
     held.open = true;
     Promise.resolve().then(() => (held.open = false));
     const all = Array.from(needed, (load) =>
@@ -423,7 +422,7 @@ export function createRouter(entries, options = {}) {
     read,
     connect,
     switchTab,
-    layout: () => (current?.tabs ? tabLayout(current.tabs) : null),
+    layout: () => (now().tabs ? tabLayout(now().tabs) : null),
     subscribe: state.subscribe,
     select: state.select,
     dismiss,

@@ -8,7 +8,8 @@ export type Group = 'member' | 'guest';
  * What the loader of a route does. It is code of the app, so the first time that it is called it can do more:
  * - with a component that comes later: `leaves` chooses the other group, each time that it is called, `goes` resets to the first route, `ends` ends
  *   the root that waits and `starts` starts it again.
- * - with its component at once: `opens` pushes the second route, which can be its own, and `frees` ends all guards.
+ * - with its component at once: `opens` pushes the second route, which can be its own, `frees` ends all guards, and
+ *   `starts at once` starts the root that waits again.
  * `mends` throws and `wavers` is slow the first time, and both have their component at once after that.
  */
 export type Loader =
@@ -20,10 +21,12 @@ export type Loader =
   | 'goes'
   | 'ends'
   | 'starts'
+  | 'starts at once'
   | 'opens'
   | 'frees'
   | 'mends'
   | 'wavers';
+/** The number of a route is 0 to 2 in the group of now. 3 is a route of the other group, and 4 is none. */
 export type Call =
   | ['push' | 'replace' | 'reset', number]
   | ['back']
@@ -38,6 +41,8 @@ export type Event =
   /** All loads of the group that was left end. */
   | ['late', boolean]
   | ['swipe']
+  /** The host reports a screen that the app has closed already. That is no step back. */
+  | ['closed again']
   /** Sets this guard and a second one that counts, or takes all guards of the screen away. */
   | ['guard', Guard]
   /** The router component goes away, or comes back. */
@@ -86,7 +91,8 @@ export type Seen = {
 
 export const isCalls = (turn: Turn): turn is Call[] => Array.isArray(turn[0]) || turn.length === 0;
 const other = (name: Group): Group => (name === 'member' ? 'guest' : 'member');
-const pathOf = (name: Group, at: number) => `/${name}${['', '-a', '-b'][at]}`;
+const pathOf = (name: Group, at: number) =>
+  at === 4 ? '/nowhere' : `/${at === 3 ? other(name) : name}${['', '-a', '-b', ''][at]}`;
 export const groupOf = (path: string) => path.slice(1).split('-')[0];
 
 function loaderOf({ loaders }: Plan, path: string): Loader {
@@ -97,7 +103,8 @@ function loaderOf({ loaders }: Plan, path: string): Loader {
 /** How the call number `times` of a loader answers. */
 function answerOf(loader: Loader, times: number): 'at once' | 'throws' | 'later' {
   if (loader === 'throws' || (loader === 'mends' && times === 0)) return 'throws';
-  if (['at once', 'opens', 'frees', 'mends'].includes(loader) || (loader === 'wavers' && times > 0)) return 'at once';
+  if (['at once', 'opens', 'frees', 'mends', 'starts at once'].includes(loader) || (loader === 'wavers' && times > 0))
+    return 'at once';
   return 'later';
 }
 
@@ -182,7 +189,7 @@ export function expected(plan: Plan): Seen[] {
       router = 'lost';
       notes.push('a loader ends the root');
     }
-    if (loader === 'starts') {
+    if (loader === 'starts' || loader === 'starts at once') {
       notes.push('a loader starts the root');
       startAgain();
     }
@@ -280,6 +287,10 @@ export function expected(plan: Plan): Seen[] {
       });
     } else {
       const [type, at] = c;
+      if (at > 2) {
+        notes.push(at === 3 ? 'a route of the other group' : 'no route');
+        return false;
+      }
       // A route of another tab.
       if (tabbed && (at === 2 ? 1 : 0) !== base().tab) return false;
       const screen = newScreen(pathOf(active, at));
@@ -298,6 +309,7 @@ export function expected(plan: Plan): Seen[] {
       pass();
     }
     if (e[0] === 'late') for (const load of running) if (groupOf(load.path) !== active) end(load, e[1]);
+    if (e[0] === 'closed again' && last) notes.push('closed again while a navigation waits');
     if (e[0] === 'swipe' && front(view).length > 1) {
       if (!top.guards.length) navigate(oneBack);
       else {
@@ -350,7 +362,7 @@ export function expected(plan: Plan): Seen[] {
     );
     const gone = before[0].some((screen) => empty.has(screen.path) && !all(view).includes(screen));
     const either =
-      gone || needed.size > 1 ? { errors: [...empty.union(needed)], mount: gone && wasWaiting } : undefined;
+      gone || needed.size > 1 ? { errors: [...new Set([...empty, ...needed])], mount: gone && wasWaiting } : undefined;
     ended = [];
     mount();
     const now = shown();
@@ -432,7 +444,7 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
     if (loader === 'leaves') choose(other(name));
     if (loader === 'frees') for (const key of releases.keys()) free(key);
     if (loader === 'ends' && native) root.cancel();
-    if (loader === 'starts' && native) root.start();
+    if ((loader === 'starts' || loader === 'starts at once') && native) root.start();
   }
   const groups = (['member', 'guest'] as const).map((name) => {
     const [first, a, b] = [0, 1, 2].map((at) => entry(name, at));
@@ -488,10 +500,7 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
   const named = (screens: NonNullable<typeof drawn>) =>
     screens.map(({ raw, was }) => ({ ...was, id: ids.get(raw.key) ?? -1 }));
   const mounts = [0, 0];
-  const root = createFirstMount(() => {
-    mounts[0]++;
-    connect();
-  });
+  let root: ReturnType<typeof createFirstMount>;
   const releases = new Map<string, (() => void)[]>();
   function free(key: string) {
     releases.get(key)?.forEach((release) => release());
@@ -535,6 +544,7 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
         releases.set(top.key, [first, second]);
       }
     }
+    if (e[0] === 'closed again') router.dismiss('gone');
     if (e[0] === 'swipe' && router.canGoBack()) {
       if (top.preventDismiss) router.dismissPrevented(top.key);
       else router.dismiss(top.key);
@@ -581,6 +591,10 @@ export async function run(plan: Plan, observe: (seen: Seen) => void) {
   };
   try {
     router = createRouter(groups);
+    root = createFirstMount(() => {
+      mounts[0]++;
+      connect();
+    });
     await turn(() => {
       choose(begins);
       if (native) root.start();
