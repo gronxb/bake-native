@@ -696,9 +696,17 @@ pub unsafe extern "C" fn bake_jsi_core_note_key_down(ctx: Ctx, shortcut: u8) {
     }
 }
 
+#[cfg(debug_assertions)]
+thread_local! {
+    /// How often C++ asked for `scrollLeft`. An event of what starts at its left end asks nothing.
+    pub static SCROLL_LEFT_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
 /// `scrollLeft` for an offset that a host reports.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_scroll_left(ctx: Ctx, node: *mut Node, x: f64) -> f64 {
+    #[cfg(debug_assertions)]
+    SCROLL_LEFT_CALLS.set(SCROLL_LEFT_CALLS.get() + 1);
     core_owner(ctx, node).map_or(x, |doc| f64::from(doc.scroll_left(node, x as f32)))
 }
 

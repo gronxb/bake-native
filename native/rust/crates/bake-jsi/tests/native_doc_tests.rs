@@ -976,3 +976,63 @@ fn page_x_counts_from_the_start_of_a_right_to_left_page() {
     assert_eq!(tap(), 680.);
     eval(&rt, r#"if (heard.join(" ") !== "20/20 20/20") throw Error(heard.join(" "));"#);
 }
+
+/// A pointer that leaves everything is over no node, and the box that it left gets this `pageX` (CSSOM View §7).
+#[test]
+fn page_x_is_right_when_the_pointer_leaves() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, heard = [], wide = b.create(0);
+        b.stylesheet("html { direction: rtl } body { margin: 0 }", "page");
+        b.attr(wide, "style", "width:1000px;height:50px;flex-shrink:0");
+        b.insert(b.root(), wide);
+        b.commit();
+        globalThis.__bnDispatch = function (key, type, payload, extra) { heard.push(key + ":" + extra.pageX); return 1; };
+    "#,
+    );
+    let page = &raw mut *doc;
+    // The range is 680. Chromium 159.0.8154.6: at the start `pageX` is `clientX`, and 20 less when scrolled by -20.
+    for left in [0., 20.] {
+        let root = now(page).root;
+        unsafe { (&mut *page).set_scroll_offset(root, 680. - left, 0.) };
+        let at = JsiValue::Object(vec![
+            ("clientX".into(), JsiValue::Number(60.)),
+            ("pageX".into(), JsiValue::Number(60. + f64::from(680. - left))),
+        ]);
+        rt.dispatch_event(null_mut(), "pointerover", 1., Some(&at));
+    }
+    eval(&rt, r#"if (heard.join(" ") !== "0:60 0:40") throw Error(heard.join(" "));"#);
+}
+
+/// The way of a pointer or of a scroll sends many events. One of a left-to-right page asks the core nothing.
+#[cfg(debug_assertions)]
+#[test]
+fn an_event_of_a_left_to_right_page_asks_for_no_scroll_left() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, box = b.create(0), wide = b.create(0);
+        b.attr(box, "style", "width:200px;height:50px;overflow:scroll");
+        b.attr(wide, "style", "width:600px;height:50px;flex-shrink:0");
+        b.insert(box, wide);
+        b.insert(b.root(), box);
+        b.commit();
+        globalThis.__bnDispatch = function () { return 1; };
+    "#,
+    );
+    let node = unsafe { (&(*doc.root).children)[0] };
+    let number = |name: &str| (name.to_owned(), JsiValue::Number(20.));
+    let pointer = JsiValue::Object(vec![number("clientX"), number("pageX")]);
+    let scroll = JsiValue::Object(vec![number("x"), number("y")]);
+    let calls = ["pointermove", "pointerover", "scroll"].map(|event| {
+        let before = doc_ops::SCROLL_LEFT_CALLS.get();
+        rt.dispatch_event(node, event, 1., Some(if event == "scroll" { &scroll } else { &pointer }));
+        doc_ops::SCROLL_LEFT_CALLS.get() - before
+    });
+    assert_eq!(calls, [0; 3]);
+}

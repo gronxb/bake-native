@@ -7,7 +7,7 @@
 mod support;
 use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::doc::KeyboardFrame;
-use bake_core::{node::Node, style_keys::{StyleKey, UNIT_POINT}, tags::Tag};
+use bake_core::{node::Node, style_keys::{HANDLER_PARENT_LAYOUT, StyleKey, UNIT_POINT}, tags::Tag};
 use bake_host::{HostCall, MockViewId};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
@@ -605,5 +605,132 @@ fn a_stretched_child_that_does_not_fit_starts_at_the_start() {
             }
         }
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}
+
+/// The finger holds a box past an end while a commit changes its content. A host ends that by itself, so it gets no
+/// command as long as the content stays where it is in the numbers of the host. When the start of the content moves, the
+/// host has to be told, and an offset outside the new range is no place: each host would make another one of it.
+#[test]
+fn an_overscroll_gets_no_command_or_one_inside_the_range() {
+    unsafe {
+        let mut wrong = Vec::new();
+        // Whether it is right-to-left before and after, the offset of the host, the new width of the content, and the
+        // offset that the host gets.
+        for (before, after, held, width, tell) in [
+            (true, true, -30., 500., Some(0.)),
+            (true, true, -30., 700., Some(70.)),
+            (true, true, -30., 100., Some(0.)),
+            (true, true, 430., 500., Some(300.)),
+            (true, true, 430., 700., Some(500.)),
+            (true, true, 430., 100., Some(0.)),
+            (true, false, -30., 100., Some(0.)),
+            (true, false, 430., 100., Some(0.)),
+            (true, false, -30., 500., Some(0.)),
+            (false, true, -30., 100., None),
+            (false, true, 430., 100., None),
+            (false, true, -30., 500., Some(300.)),
+            (false, false, -30., 500., None),
+            (false, false, -30., 100., None),
+            (false, false, 430., 500., None),
+            (false, false, 430., 700., None),
+        ] {
+            let mut page = Page::new(before, None, Tag::ScrollView, "overflow:scroll", &[ROW]);
+            page.doc.set_scroll_offset(page.scroll, held, 0.);
+            page.doc.set_environment(false, 1., after, "ar");
+            page.widen(width);
+            let is = ((*page.scroll).scroll_x, page.told(page.scroll));
+            let want = (tell.unwrap_or(held), Vec::from_iter(tell));
+            if is != want {
+                wrong.push(format!("right-to-left {before} to {after}, held at {held}, content {width}: {is:?}, not {want:?}"));
+            }
+        }
+        assert!(wrong.is_empty(), "{} of 16:\n{}", wrong.len(), wrong.join("\n"));
+    }
+}
+
+/// The place in the parent is that of the parent at its start, also when the box is placed from another one.
+#[test]
+fn an_absolute_box_counts_from_its_own_parent() {
+    unsafe {
+        const OUT: &str = "position:absolute;left:5px;top:0;width:20px;height:20px";
+        const AROUND: &str = "width:200px;flex-shrink:0";
+        let mut wrong = Vec::new();
+        for (what, around, style, child, deep, want) in [
+            ("held by the box", "", "position:relative", "", false, 405.),
+            ("held by the child", "", "", "position:relative", false, 5.),
+            ("held by a box outside", "position:relative", "", "", false, 405.),
+            ("held by the box, deep", "", "position:relative", "", true, -95.),
+            ("held by a box outside, deep", "position:relative", "", "", true, -95.),
+        ] {
+            let around = format!("{AROUND};{around}");
+            let mut page = Page::new(true, Some(&around), Tag::ScrollView, &format!("overflow:scroll;{style}"), &[&format!("{ROW};{child}")]);
+            let mut parent = page.items[0];
+            if deep {
+                parent = add(&mut page.doc, parent, Tag::View, "width:100px;height:30px");
+            }
+            let out = add(&mut page.doc, parent, Tag::View, OUT);
+            page.commit();
+            for left in [0., -100., -400.] {
+                page.user_scrolls(left);
+                let is = page.doc.node_layout_frame(out).x;
+                if is != want {
+                    wrong.push(format!("{what}, scrolled {left}: {is}, Chromium {want}"));
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}
+
+/// `onParentLayout` is noted when the place that it tells changes, not when the numbers of the host do.
+#[test]
+fn a_place_in_the_parent_is_noted_when_it_changes() {
+    unsafe {
+        let mut wrong = Vec::new();
+        for (what, box_width, second, place, noted) in [
+            ("the box grows", 250, CARD, 50., 1),
+            ("the content after it grows", 200, "width:300px;height:50px;flex-shrink:0", 0., 0),
+            ("nothing changes", 200, CARD, 0., 0),
+        ] {
+            const BOX: &str = "overflow:scroll;flex-direction:row";
+            let mut page = Page::new(true, None, Tag::ScrollView, BOX, &[CARD; 3]);
+            page.doc.set_handlers(page.items[0], HANDLER_PARENT_LAYOUT);
+            page.commit();
+            let count = page.doc.layout_changes();
+            page.doc.set_attr(page.items[1], "style", Some(second));
+            page.restyle(page.scroll, &format!("width:{box_width}px;height:100px;flex-shrink:0;{BOX}"));
+            let is = (page.doc.node_layout_frame(page.items[0]).x, page.doc.layout_changes() - count);
+            if is != (place, noted) {
+                wrong.push(format!("{what}: {is:?}, not {:?}", (place, noted)));
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+}
+
+/// The width that `max-width` leaves is never below the padding (CSS Sizing 3 §5.2), and `wrap-reverse` shows which width
+/// the layout placed the child with: it stands at the other side of its line.
+#[test]
+fn a_stretched_child_stands_at_the_far_side_of_a_reversed_line() {
+    unsafe {
+        for overflow in ["visible", "auto"] {
+            for (rtl, max, want) in [
+                (false, "", (0., 100.)),
+                (false, "max-width:5px", (78., 22.)),
+                (true, "", (0., 100.)),
+                (true, "max-width:5px", (0., 22.)),
+            ] {
+                let mut doc = mock_doc();
+                doc.set_environment(false, 1., rtl, "ar");
+                let root = doc.root;
+                let style = format!("width:100px;flex-shrink:0;flex-wrap:wrap-reverse;align-content:stretch;overflow:{overflow}");
+                let parent = add(&mut doc, root, Tag::View, &style);
+                let child = add(&mut doc, parent, Tag::View, &format!("padding:11px;{max}"));
+                doc.commit(400., 800.);
+                let rect = doc.node_rect(child);
+                assert_eq!((rect.x - doc.node_rect(parent).x, rect.w), want, "right-to-left {rtl}, {max:?}, overflow {overflow}");
+            }
+        }
     }
 }

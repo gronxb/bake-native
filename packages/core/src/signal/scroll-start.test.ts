@@ -46,3 +46,49 @@ test('scrollIntoView of a left-to-right box stays as it was', () => {
   expect(cards(false, 0)(3, 'nearest')).toEqual([400]);
   expect(cards(false, 400)(1, 'nearest')).toEqual([0]);
 });
+
+/**
+ * A box of 200 px with cards of 200, 100 and 300 px, at its start. Chromium 159.0.8154.6. The edge that `inline` names is
+ * that of the card, so its own direction counts.
+ */
+function wide(box: 'ltr' | 'rtl', card = box) {
+  const host: any = createMockHost();
+  const calls: number[] = [];
+  const boxes = new Map<unknown, { x: number; width: number }>();
+  host.scrollTo = (_: unknown, x: number) => void calls.push(x);
+  host.rect = (handle: unknown) => ({ x: 0, width: WIDTH, y: 0, height: 50, ...boxes.get(handle) });
+  host.scrollSize = () => ({ width: WIDTH + RANGE, height: 50, ...(box === 'rtl' && { left: -RANGE }) });
+  host.computedStyle = (handle: unknown, property: string) => {
+    const scrolls = handle === session.nodes.get(1)!.handle;
+    if (property === 'direction') return scrolls ? box : card;
+    return property === 'overflow-x' && scrolls ? 'scroll' : '';
+  };
+  const session: any = createSignalSession(host);
+  const commands: any[] = [
+    { op: 'create', id: 1, type: 'View', props: {} },
+    { op: 'insert', id: 1, parent: null },
+  ];
+  for (const id of [2, 3, 4]) {
+    commands.push({ op: 'create', id, type: 'View', props: {} }, { op: 'insert', id, parent: 1 });
+  }
+  session.applyBatch({ commands }, { dispatchEvent() {} }, (id: number) => ({ id }));
+  const lefts = box === 'rtl' ? [0, -100, -400] : [0, 200, 300];
+  [200, 100, 300].forEach((width, i) => boxes.set(session.nodes.get(i + 2).handle, { x: lefts[i]!, width }));
+  return (id: number, inline: string) => {
+    calls.length = 0;
+    session.scrollIntoView(id + 1, { inline });
+    return calls;
+  };
+}
+
+test.each([
+  ['ltr', 'ltr', 2, { start: 200, end: 100, center: 150, nearest: 100 }],
+  ['ltr', 'ltr', 3, { start: 300, end: 400, center: 350 }],
+  ['rtl', 'rtl', 2, { start: -200, end: -100, center: -150, nearest: -100 }],
+  ['rtl', 'rtl', 3, { start: -300, end: -400, center: -350 }],
+  ['ltr', 'rtl', 2, { start: 100, end: 200 }],
+  ['rtl', 'ltr', 2, { start: -100, end: -200 }],
+] as const)('scrollIntoView in a box %s to a card %s, number %i', (box, card, id, wants) => {
+  const is = Object.keys(wants).map((inline) => [inline, wide(box, card)(id, inline)[0]]);
+  expect(Object.fromEntries(is)).toEqual(wants);
+});
