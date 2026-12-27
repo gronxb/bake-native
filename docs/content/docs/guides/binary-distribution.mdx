@@ -151,11 +151,11 @@ setContentView(root)
 
 A view from `bake add` or `bake view new` goes into `requires` too. The host [registers it by name](/docs/reference/native-module-specs#host-registration).
 
-`bake release check` prints the modules in `requires` that the update uses. It cannot look into the host app.
+`bake release check` prints the modules and views in `requires` that the update uses. It cannot look into the host app.
 
 ### Put it into the iOS package [#package-modules]
 
-`bake package ios` can compile Swift modules in. List their folders as `modules`, beside `name` and `id`:
+`bake package ios` can compile Swift modules in. Leave a module that uses a third-party SDK to the host. List the other folders as `modules`, beside `name` and `id`:
 
 ```json title="package.json"
 "modules": ["native/greeter"]

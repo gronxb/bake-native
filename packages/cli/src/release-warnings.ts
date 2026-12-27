@@ -6,18 +6,31 @@ const list = (value: unknown): string[] =>
  * package only promises them, so the host team has to know which ones this update needs.
  */
 export function hostSupplied(
-  bundle: { requires?: { native?: object; nativeModules?: unknown; views?: object } },
+  bundle: { requires?: { native?: object; nativeModules?: unknown }; registryViews?: unknown },
   pkg: { requires?: unknown },
 ): string[] {
-  const { native, nativeModules, views } = bundle.requires ?? {};
+  const { native, nativeModules } = bundle.requires ?? {};
   const used = new Set([
     ...Object.keys(native ?? {}).map((key) => key.split('.')[0]!),
     ...list(nativeModules),
-    ...Object.keys(views ?? {}),
+    ...list(bundle.registryViews),
   ]);
   return list(pkg.requires)
     .filter((name) => used.has(name))
     .sort();
+}
+
+/** The views of `native/<name>` that the bundle shows, and neither the package nor its host has. */
+export function missingViews(
+  bundle: { registryViews?: unknown },
+  pkg: { requires?: unknown; provides?: { registryViews?: unknown } },
+): string[] {
+  // An older package does not say which views it has: `releaseWarnings`.
+  if (!Array.isArray(pkg.provides?.registryViews)) return [];
+  const have = [...list(pkg.provides.registryViews), ...list(pkg.requires)];
+  return list(bundle.registryViews)
+    .filter((name) => !have.includes(name))
+    .map((name) => `view \`${name}\`: the installed app does not have it (ship a new app with this view)`);
 }
 
 /**
@@ -25,15 +38,24 @@ export function hostSupplied(
  * the native member (`unclearPermissions` in manifest.json), and that the installed app does not have.
  */
 export function releaseWarnings(
-  bundle: { unclearPermissions?: unknown },
-  pkg: { provides?: { permissions?: unknown } },
+  bundle: { unclearPermissions?: unknown; registryViews?: unknown },
+  pkg: { provides?: { permissions?: unknown; registryViews?: unknown } },
 ): string[] {
   const have = list(pkg.provides?.permissions);
-  return list(bundle.unclearPermissions)
+  const views = Array.isArray(pkg.provides?.registryViews) ? [] : list(bundle.registryViews);
+  const permissions = list(bundle.unclearPermissions)
     .filter((permission) => !have.includes(permission))
     .map(
       (permission) =>
         `cannot judge the permission \`${permission}\`: the bundle has a call that does not name its native member, ` +
         `and the package does not declare this permission. If the call needs it, it fails in the installed app`,
     );
+  return [
+    ...permissions,
+    ...views.map(
+      (name) =>
+        `cannot judge the view \`${name}\`: the package is from an older version, which does not list its views. ` +
+        `If the installed app lacks it, the view does not work there`,
+    ),
+  ];
 }

@@ -38,6 +38,7 @@ For a project with iOS enabled, look in `dist/ios/`. Substitute `android`, `mac`
 | `frame` | Default snapshot metadata ([`frame`](#frame)), or `null` when `bake: false` |
 | `requires` | Runtime and host capabilities required by this bundle ([`requires`](#requires)) |
 | `unclearPermissions` | From the next release: permissions that a call may need, but the code does not name the native module or method. `bake release check` warns if the package lacks one |
+| `registryViews` | From the next release: the views of `native/<name>` that the bundle shows. `bake release check` refuses the update if the installed app lacks one |
 
 ## Snapshot fields [#frame]
 

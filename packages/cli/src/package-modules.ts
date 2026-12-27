@@ -3,12 +3,13 @@ import { readFileSync } from 'node:fs';
 import { appModules, readLock } from '@bake-native/codegen';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
 import { unavailableModules } from './build-checks.ts';
+import { BUILT_IN_VIEWS } from './build-modules.ts';
 import { packageConfig, type PackageConfig } from './package.ts';
 import { packagedSwiftFiles } from './packaged-swift.ts';
 import { readSwiftModules, type RegisteredModule } from './swift-modules.ts';
 
 /** Every iOS and Android host has these modules and views built in. */
-const BUILT_IN = new Set<string>([...FIRST_PARTY_MODULES, 'Haptics', 'CameraView', 'WebView']);
+const BUILT_IN = new Set<string>([...FIRST_PARTY_MODULES, 'Haptics', ...BUILT_IN_VIEWS]);
 
 /**
  * The module classes in the `modules` folders, which the generated entry point creates and registers. A class that it

@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { RUNTIME_PROVIDES } from '@bake-native/compiler';
 import { onTestFinished, test, vi } from 'vitest';
 import { releaseCommand } from '../cli/release.ts';
-import { hostSupplied, releaseWarnings } from './release-warnings.ts';
+import { hostSupplied, missingViews, releaseWarnings } from './release-warnings.ts';
 
 test('a permission that an unclear call may need is named when the package does not have it', () => {
   const bundle = { unclearPermissions: ['camera', 'microphone'] };
@@ -44,7 +44,8 @@ test('bake release check prints it, whatever the result is', () => {
 
 test('the modules and views that the host brings are named when the bundle uses them', () => {
   const bundle = {
-    requires: { native: { 'Pay.open': '()' }, nativeModules: ['Greeter', 'Audio'], views: { Gauge: '' } },
+    requires: { native: { 'Pay.open': '()' }, nativeModules: ['Greeter', 'Audio'] },
+    registryViews: ['Gauge'],
   };
   assert.deepEqual(hostSupplied(bundle, { requires: ['Greeter', 'Unused', 'Pay', 'Gauge'] }), [
     'Gauge',
@@ -53,4 +54,18 @@ test('the modules and views that the host brings are named when the bundle uses 
   ]);
   assert.deepEqual(hostSupplied(bundle, {}), []);
   assert.deepEqual(hostSupplied({}, { requires: ['Greeter'] }), []);
+});
+
+test('a view on screen that neither the package nor its host has refuses the update', () => {
+  const bundle = { registryViews: ['CameraView', 'Gauge'] };
+  const [reason, ...more] = missingViews(bundle, { requires: [], provides: { registryViews: ['CameraView'] } });
+  assert.deepEqual(more, []);
+  assert.match(reason!, /^view `Gauge`: the installed app does not have it/);
+  assert.deepEqual(missingViews(bundle, { requires: ['Gauge'], provides: { registryViews: ['CameraView'] } }), []);
+  // A package of version 0.13.0 has no list, so nobody can say that a view is missing.
+  assert.deepEqual(missingViews(bundle, { provides: {} }), []);
+  assert.equal(
+    releaseWarnings(bundle, { provides: {} }).filter((text) => text.includes('cannot judge the view')).length,
+    2,
+  );
 });

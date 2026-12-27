@@ -19,7 +19,7 @@ import { unavailableModules, type IntlUse } from './build-checks.ts';
 import { buildAndroidIntlLibraries } from './android-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
 import { packageManifest, resolveAppPackageConfig } from './package.js';
-import { linkedViewSignatures, ownViewNames } from './build-modules.ts';
+import { binaryViews, ownViewNames } from './build-modules.ts';
 import { appViews } from './build-plugins.ts';
 import { COMPAT } from './compat.js';
 import { materializeAppleRuntime } from './apple-runtime.ts';
@@ -72,12 +72,7 @@ export async function writeAppPackages(
     const t0 = performance.now();
     const bundleDir = join(opts.out, target);
     const bundleManifest = JSON.parse(readFileSync(join(bundleDir, 'manifest.json'), 'utf8'));
-    const manifest = packageManifest(
-      pkg,
-      bundleManifest,
-      opts.permissions?.declared,
-      linkedViewSignatures(opts.root, target),
-    );
+    const manifest = packageManifest(pkg, bundleManifest, opts.permissions?.declared, binaryViews(opts.root, target));
     const outDir = join(opts.out, `${target}-package`);
     rmSync(outDir, { recursive: true, force: true });
     mkdirSync(outDir, { recursive: true });

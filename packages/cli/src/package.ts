@@ -190,7 +190,11 @@ export function packageManifest(
   pkg: PackageConfig,
   bundleManifest: BundleABI,
   declaredPermissions?: readonly string[],
-  linkedViews: Readonly<Record<string, string>> = {},
+  /** Every view in the binary (binaryViews). */
+  {
+    linkedViews = {},
+    registryViews = [],
+  }: { linkedViews?: Readonly<Record<string, string>>; registryViews?: readonly string[] } = {},
 ) {
   const perms = [...new Set([...(declaredPermissions ?? []), ...(bundleManifest.requires?.permissions ?? [])])].sort();
   return {
@@ -211,6 +215,8 @@ export function packageManifest(
       views: Object.fromEntries(
         Object.entries({ ...linkedViews, ...bundleManifest.requires?.views }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),
+      // The views of `native/<name>`, for `bake release check` alone: they have no signature.
+      registryViews,
       ...(perms.length ? { permissions: perms } : {}),
       // The package's Intl library, for the updates that must run with it.
       ...(bundleManifest.intl?.library ? { intl: bundleManifest.intl } : {}),
