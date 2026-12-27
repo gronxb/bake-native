@@ -359,6 +359,9 @@ class BakeTextBoxTest {
     /** `aria-hidden` hides the box and its label. The role `none` leaves the words, and no action of the text. */
     @Test
     fun aTextWithAnImageIsHiddenOrWithoutARoleLikeOneWithoutAnImage() {
+        // The root of a page holds the focus. Else the text takes it, and a view with the focus says so.
+        page.isFocusableInTouchMode = true
+        assertTrue(page.requestFocus())
         for (type in listOf(0, TEXT_WITH_IMAGES)) {
             mount(type = type)
             val text = view(TEXT)
@@ -372,6 +375,7 @@ class BakeTextBoxTest {
             assertEquals("$type", emptyList<View>(), childrenForAccessibility(page))
             views.commit { views.setA11y(TEXT, DecodedA11y(role = 0, label = "Paid today")) }
             assertEquals("$type", listOf(text), childrenForAccessibility(page))
+            assertFalse("$type", text.isFocused)
             with(text.createAccessibilityNodeInfo()) {
                 assertEquals("$type", "Paid today", contentDescription)
                 assertFalse("$type", isClickable)
