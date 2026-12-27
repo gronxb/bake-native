@@ -10,6 +10,7 @@ import android.view.Window
 import android.view.WindowInsets
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import com.bakenative.batch.DecodedPaint
 import com.bakenative.batch.HostNodeKind
 import java.time.Duration
 import org.junit.After
@@ -97,7 +98,7 @@ class SheetNavigationIconsTest {
         checkNotNull(root.modalState.container).dispatchApplyWindowInsets(insets)
     }
 
-    private fun open(hostColor: Int, sheet: Int, atBottom: Boolean = true): Window {
+    private fun open(hostColor: Int, sheet: Int, atBottom: Boolean = true, opacity: Float = 1f): Window {
         host.navigationBarColor = hostColor
         host.decorView.systemUiVisibility = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or
             if (hostColor == Color.WHITE) View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else 0
@@ -119,7 +120,7 @@ class SheetNavigationIconsTest {
         val bottom = if (atBottom) h else place[1] + root.height
         modal.applyFrame(0, 0, w, h)
         surface.applyFrame(0, bottom - 180, w, bottom)
-        surface.applyVisual(sheet, 20f, 20f, 0f, 0f, 0f, 0, 1f, true, 0f)
+        surface.applyVisual(sheet, 20f, 20f, 0f, 0f, 0f, 0, opacity, true, 0f)
         root.onAfterNativeMutation()
         assertEquals("modal bottom inset", bar.toFloat(), root.modalState.lastInsetBottom, 0f)
         assertEquals("transparent system strip", Color.TRANSPARENT, window.navigationBarColor)
@@ -187,6 +188,35 @@ class SheetNavigationIconsTest {
         assertEquals("still moving", "white", buttons(window))
         slide(0f)
         assertEquals("snap finished", "dark", buttons(window))
+    }
+
+    @Test
+    fun aDirectFadeToOpaqueNeedsNoCommitAtRest() {
+        val window = open(Color.BLACK, Color.WHITE, opacity = 0.25f)
+        assertEquals("before fade", "white", buttons(window))
+        root.host.setOpacityDirect(3L, 0.5f)
+        assertEquals("still translucent", "white", buttons(window))
+        root.host.setOpacityDirect(3L, 1f)
+        assertEquals(1f, surface.alpha, 0f)
+        assertEquals("direct fade finished", "dark", buttons(window))
+    }
+
+    @Test
+    fun theLastMotionFrameAppliesTheFinalPaintBeforeCheckingTheButtons() {
+        val window = open(Color.BLACK, Color.WHITE, opacity = 0.25f)
+        // Stand in for nativeTickMotion: the core commits the paint, then returns the remaining motion count.
+        root.devState.tickMotionForTest = { ms ->
+            val finished = ms >= 100.0
+            val paint = DecodedPaint(propertiesOnly = true, opacity = if (finished) 1f else 0.5f)
+            root.withDeferredListSync { views.commit { views.applyPaint(3L, paint) } }
+            if (finished) 0 else 1
+        }
+        root.motionFrameCallback.doFrame(50_000_000L)
+        assertEquals(0.5f, surface.alpha, 0f)
+        assertEquals("mid-transition", "white", buttons(window))
+        root.motionFrameCallback.doFrame(100_000_000L)
+        assertEquals(1f, surface.alpha, 0f)
+        assertEquals("transition finished", "dark", buttons(window))
     }
 
     @Test
