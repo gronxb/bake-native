@@ -254,6 +254,22 @@ class NamedFontsOnlyTest {
         assertEquals(emptyList<String>(), wrong)
     }
 
+    /** Android 9 reads the weight in the file, and one variable file has every weight. */
+    @Config(sdk = [28])
+    @Test
+    fun theSystemsFontIsBoldBehindAVariableFontOnAndroid9() {
+        val variable = repositoryFile("packages/core/fonts/Geist-Variable.ttf")
+        fun system(weight: Int) = inTypeface(Typeface.create(Typeface.DEFAULT, weight, false), KOREAN)
+        assertNotEquals("SETUP: the system has one look", system(400), system(700))
+        for (weight in listOf(400, 700, 900)) {
+            declareBrand(variable, weight, variable = true)
+            val own = Typeface.Builder(variable).setFontVariationSettings("'wght' $weight").build()
+            assertEquals("the first font, $weight", inTypeface(own, "HI"), drawn(listOf("Brand"), "HI", weight))
+            assertEquals("the system's font, $weight", system(weight), drawn(listOf("Brand"), KOREAN, weight))
+            assertEquals("no synthesis, $weight", system(400), drawn(listOf("Brand"), KOREAN, weight, 0))
+        }
+    }
+
     /** What the first font draws does not change with the style that the system's font gets. */
     @Test
     fun theFirstFontStaysAsItsFileIs() {
