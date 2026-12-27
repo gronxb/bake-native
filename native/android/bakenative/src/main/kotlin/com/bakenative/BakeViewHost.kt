@@ -73,10 +73,9 @@ class BakeViewHost(
     internal class HandlerBinding(val nodePtr: Long, val view: WeakReference<View>) {
         var relaysPress = false
 
-        // A mask change reuses this binding. The current touch keeps the decision
-        // made before pointerdown, even when its target is a different view.
-        var tapTarget: HandlerBinding? = null
-        var borrowedTap = false
+        // Only a borrowed tap keeps its binding from down. An ordinary tap
+        // finds the listener after pointerup, when the app may have changed it.
+        var borrowedTap: HandlerBinding? = null
         var consumesTap = false
     }
     internal val handlerBindings = HashMap<Long, HandlerBinding>()
