@@ -157,8 +157,8 @@ jobs:
         run: |
           set -o pipefail
           cp tools/lazy-frame-probe.mjs "$RUNNER_TEMP/lazy-frame-probe.mjs"
-          git fetch -q --depth 1 origin 917b4491185ad152e5cd3581495eb800c734b721
-          git checkout -q --force --detach 917b4491185ad152e5cd3581495eb800c734b721
+          git fetch -q --depth 1 origin 645224a58062ff5089a5a09c385c45cc299886d0
+          git checkout -q --force --detach 645224a58062ff5089a5a09c385c45cc299886d0
           echo "RUN AT $(git rev-parse HEAD)"
           cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/whole-0.log"
           x=$?; echo "CARGO EXIT $x"; ! grep '^SKIPPED' "$RUNNER_TEMP/whole-0.log" && [ "$x" -eq 0 ]
