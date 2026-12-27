@@ -217,8 +217,8 @@ internal object BakeFontRegistry {
         }
         // An animated weight makes a style for each step.
         if (chains.size == MAX_STYLES) chains.clear()
-        val listed = withDefaultFont(listedFonts(families, used, italic, fontSynthesis), used, italic)
-        val fonts = BakeFontChain.of(listed, used, italic, fontSynthesis)
+        val listed = listedFonts(families, used, italic, fontSynthesis)
+        val fonts = BakeFontChain.of(withDefaultFont(listed, used, italic), listed.size, used, italic, fontSynthesis)
         chains.add(StyleFonts(families.toList(), used, italic, fontSynthesis, fonts))
         return fonts
     }
@@ -250,11 +250,15 @@ internal object BakeFontRegistry {
 
     /**
      * The app's default font after the named ones. From Android 10 a font of the app has it attached, so a text in one
-     * named font is not looked at character by character. Nothing can be attached to a font of the system.
+     * named font is not looked at character by character. Nothing can be attached to a font of the system, and a font with
+     * a `unicode-range` would draw a character out of it before Android asks the attached one.
      */
     private fun withDefaultFont(fonts: List<BakeListedFont>, weight: Int, italic: Boolean): List<BakeListedFont> {
-        if (fonts.isEmpty() || !BakeTypefaceCache.hasDefaultFont || fonts.any { it.isDefault }) return fonts
-        if (Build.VERSION.SDK_INT >= 29 && fonts.none { it.glyphs is BakeSystemGlyphs }) return fonts
+        if (fonts.isEmpty() || fonts.any { it.isDefault }) return fonts
+        if (fonts.none { it.hasRange }) {
+            if (!BakeTypefaceCache.hasDefaultFont) return fonts
+            if (Build.VERSION.SDK_INT >= 29 && fonts.none { it.glyphs is BakeSystemGlyphs }) return fonts
+        }
         return fonts + defaultFont(weight, italic)
     }
 
@@ -262,7 +266,7 @@ internal object BakeFontRegistry {
         val file by lazy(LazyThreadSafetyMode.NONE) { rule.glyphs() }
         return BakeListedFont(
             rule.family, { rule.coversCodePoint(it) && file.has(it) },
-            hasSpace = rule.coversCodePoint(0x20), isDefault = false,
+            hasSpace = rule.coversCodePoint(0x20), isDefault = false, hasRange = rule.unicodeRanges.isNotEmpty(),
         ) { instantiateRule(rule, weight, italic, fontSynthesis) }
     }
 
