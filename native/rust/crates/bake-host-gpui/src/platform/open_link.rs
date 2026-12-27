@@ -1,11 +1,63 @@
 //! `Linking.openURL`: hands a link to the app that the system chose for it.
 
-use std::process::Command;
-
-/// The file that Windows opens for `url`.
+/// The file that Windows opens for `url`: the link itself, whole. A space and a double quote separate the arguments of
+/// the app that opens it, and no URL has them, so they go as the escapes that the URL Standard gives them.
 #[cfg(any(test, target_os = "windows"))]
-fn windows_file(_url: &str) -> Result<String, String> {
-    Ok("cmd".to_owned())
+fn windows_file(url: &str) -> Result<String, String> {
+    if url.chars().any(char::is_control) {
+        return Err("E_ARGUMENT: a link cannot have a control character".to_owned());
+    }
+    Ok(url.replace(' ', "%20").replace('"', "%22"))
+}
+
+/// Why Windows did not open `url`, from the `hInstApp` of the call (above 32: it did).
+#[cfg(any(test, target_os = "windows"))]
+fn windows_result(code: isize, url: &str) -> Result<(), String> {
+    match code {
+        33.. => Ok(()),
+        // ERROR_FILE_NOT_FOUND, ERROR_PATH_NOT_FOUND, SE_ERR_ASSOCINCOMPLETE and SE_ERR_NOASSOC.
+        2 | 3 | 27 | 31 => Err(format!("E_UNAVAILABLE: no app opens {url}")),
+        _ => Err(format!("E_FAILED: Windows did not open {url} ({code})")),
+    }
+}
+
+/// Runs on a thread of its own: the shell needs COM in a single-threaded apartment, and may handle window messages
+/// while it works, which must not reach the host in the middle of a call from JavaScript. The caller waits for the
+/// answer, as it does on macOS.
+#[cfg(target_os = "windows")]
+fn open_on_windows(url: &str) -> Result<(), String> {
+    use windows::Win32::System::Com::{
+        COINIT_APARTMENTTHREADED, COINIT_DISABLE_OLE1DDE, CoInitializeEx, CoUninitialize,
+    };
+    use windows::Win32::UI::Shell::{SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, ShellExecuteExW};
+    use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+    use windows::core::{HSTRING, PCWSTR, w};
+
+    let file = HSTRING::from(windows_file(url)?);
+    let code = std::thread::spawn(move || {
+        let mut info = SHELLEXECUTEINFOW {
+            cbSize: std::mem::size_of::<SHELLEXECUTEINFOW>() as u32,
+            // The thread ends after the call, so the call must be complete when it returns.
+            // A failure is our error, not a message box.
+            fMask: SEE_MASK_NOASYNC | SEE_MASK_FLAG_NO_UI,
+            lpVerb: w!("open"),
+            lpFile: PCWSTR(file.as_ptr()),
+            nShow: SW_SHOWNORMAL.0,
+            ..Default::default()
+        };
+        unsafe {
+            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED | COINIT_DISABLE_OLE1DDE);
+            // The code in `hInstApp` tells more than the result.
+            let _ = ShellExecuteExW(&mut info);
+            if com.is_ok() {
+                CoUninitialize();
+            }
+        }
+        info.hInstApp.0 as isize
+    })
+    .join()
+    .map_err(|_| format!("E_FAILED: Windows did not open {url}"))?;
+    windows_result(code, url)
 }
 
 pub fn open_url(url: &str) -> Result<(), String> {
@@ -16,28 +68,15 @@ pub fn open_url(url: &str) -> Result<(), String> {
     {
         return Err(format!("unsupported URL scheme: {url}"));
     }
-    #[cfg(target_os = "macos")]
-    {
-        Command::new("open")
-            .arg(url)
-            .status()
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
     #[cfg(target_os = "windows")]
     {
-        use std::os::windows::process::CommandExt;
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        Command::new(windows_file(url)?)
-            .args(["/C", "start", "", url])
-            .creation_flags(CREATE_NO_WINDOW)
-            .status()
-            .map_err(|e| e.to_string())?;
-        Ok(())
+        open_on_windows(url)
     }
-    #[cfg(not(any(target_os = "macos", target_os = "windows")))]
+    // One argument, and never an option: it starts with one of the schemes above.
+    #[cfg(not(target_os = "windows"))]
     {
-        Command::new("xdg-open")
+        let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+        std::process::Command::new(opener)
             .arg(url)
             .status()
             .map_err(|e| e.to_string())?;
@@ -103,6 +142,20 @@ mod tests {
         for link in ["", "example.com", "-a", "file:///tmp/a", "javascript:void(0)", " https://example.com"] {
             let err = open_url(link).expect_err(link);
             assert!(err.starts_with("unsupported URL scheme: "), "{err}");
+        }
+    }
+
+    #[test]
+    fn a_link_that_windows_did_not_open_is_an_error() {
+        for code in [33, 42] {
+            assert_eq!(windows_result(code, "tel:1"), Ok(()));
+        }
+        for code in [2, 3, 27, 31] {
+            assert_eq!(windows_result(code, "tel:1"), Err("E_UNAVAILABLE: no app opens tel:1".to_owned()));
+        }
+        for code in [0, 5, 8, 32] {
+            let err = windows_result(code, "tel:1").expect_err("an error");
+            assert!(err.starts_with("E_FAILED: "), "{err}");
         }
     }
 }
