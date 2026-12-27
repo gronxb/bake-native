@@ -79,7 +79,17 @@ class OffsetCutoutDeviceTest {
         assertTrue("cutout overlap: ${failures.joinToString()}", failures.isEmpty())
     }
 
-    private fun <T> portrait(w: Android9Windows, action: (ImeTestScreen) -> T): T =
+    /** Look at the system window itself. FLAG_FULLSCREEN alone only says what we requested. */
+    private fun statusBar(w: Android9Windows): Pair<Boolean, String> {
+        val bars = w.shell("dumpsys window windows").split(Regex("Window #\\d+ "))
+            .filter { Regex("\\bty=STATUS_BAR\\b").containsMatchIn(it) }
+        val bar = bars.singleOrNull() ?: return false to "statusBarCount=${bars.size}"
+        val visible = Regex("\\bisVisible=(true|false)").find(bar)?.groupValues?.get(1)
+        val onScreen = Regex("\\bisOnScreen=(true|false)").find(bar)?.groupValues?.get(1)
+        return (visible == "false" && onScreen == "false") to "statusBarVisible=$visible onScreen=$onScreen"
+    }
+
+    private fun <T> portrait(w: Android9Windows, withCutout: Boolean, action: (ImeTestScreen) -> T): T =
         w.withTask(ImeTestPlainActivity::class.java) { activity ->
             w.requirePortrait(activity)
             val screen = ImeTestScreen(LayoutParams.SOFT_INPUT_ADJUST_RESIZE, activity.javaClass, startedActivity = activity)
@@ -94,11 +104,26 @@ class OffsetCutoutDeviceTest {
                 screen.root.ignoresSafeArea = true
             }
             screen.lookBeforeEachFrame()
-            w.waitFor("SETUP: edge-to-edge decor", 8000) {
-                val inset = screen.decor.rootWindowInsets?.systemWindowInsetTop
-                val parent = screen.parent.frameOnScreen()
-                val decor = screen.decor.frameOnScreen()
-                (inset == 0 && parent.top == decor.top) to "systemTop=$inset parent=$parent decor=$decor"
+            w.waitForSample("SETUP: edge-to-edge portrait, tall=$withCutout", 8000) {
+                val (hidden, status) = statusBar(w)
+                screen.read {
+                    val insets = screen.decor.rootWindowInsets
+                    val cutout = insets?.displayCutout
+                    val systemTop = insets?.systemWindowInsetTop
+                    val safeTop = cutout?.safeInsetTop ?: 0
+                    val bounds = cutout?.boundingRects.orEmpty()
+                    val top = bounds.singleOrNull()
+                    val parent = screen.parent.frameOnScreen()
+                    val decor = screen.decor.frameOnScreen()
+                    // Android 9 includes the unsafe strip in the system inset even with the status bar hidden.
+                    val matches = if (withCutout) {
+                        top != null && !top.isEmpty && top.top == 0 && top.height() == safeTop && systemTop == safeTop
+                    } else {
+                        bounds.isEmpty() && safeTop == 0 && systemTop == 0
+                    }
+                    (hidden && matches && !decor.isEmpty && parent == decor && decor.top == 0) to
+                        "$status systemTop=$systemTop safeTop=$safeTop bounds=$bounds parent=$parent decor=$decor"
+                }
             }
             action(screen)
         }
@@ -117,13 +142,6 @@ class OffsetCutoutDeviceTest {
     }
 
     private fun checkCutout(w: Android9Windows, screen: ImeTestScreen) {
-        w.waitFor("SETUP: a real cutout above the card", 8000) {
-            val insets = screen.decor.rootWindowInsets
-            val safeTop = insets?.displayCutout?.safeInsetTop
-            val systemTop = insets?.systemWindowInsetTop
-            (systemTop != null && (safeTop ?: 0) > systemTop) to
-                "cutoutTop=$safeTop systemTop=$systemTop attached=${screen.decor.isAttachedToWindow}"
-        }
         val upright = screen.read { window(screen.decor) }
         checkEdge(w, screen, Edge.TOP, upright.top)
         val activity = screen.activity
@@ -163,7 +181,7 @@ class OffsetCutoutDeviceTest {
         }
         // An overlay changes system resources and can recreate the activity. Change it between
         // tasks and compare like-for-like edge-to-edge windows, never a detached decor.
-        val (initial, orientation) = portrait(w) { screen ->
+        val (initial, orientation) = portrait(w, withCutout = false) { screen ->
             screen.read { window(screen.decor) to screen.activity.requestedOrientation }
         }
         w.note("before: $initial orientation=$orientation")
@@ -172,13 +190,13 @@ class OffsetCutoutDeviceTest {
             val restored = overlays(w)
             w.note("restored overlays: $restored")
             assertEquals("RESTORE: cutout overlays", original, restored)
-            portrait(w) { verifyWindow(w, it, initial, orientation) }
+            portrait(w, withCutout = false) { verifyWindow(w, it, initial, orientation) }
         }) {
             w.shell("cmd overlay enable --user 0 $tall")
             val enabled = overlays(w)
             w.note("enabled overlays: $enabled")
             check("[x] $tall" in enabled) { "SETUP: could not enable tall, overlays=$enabled" }
-            portrait(w) { checkCutout(w, it) }
+            portrait(w, withCutout = true) { checkCutout(w, it) }
         }
     }
 }
