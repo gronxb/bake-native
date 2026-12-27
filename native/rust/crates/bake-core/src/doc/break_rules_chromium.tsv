@@ -1,0 +1,227 @@
+# Chromium 159.0.8154.6, headless, 2026-12-27, devicePixelRatio 1 and 3 (the same lines): the lines of each text in a box of 0px.
+# 20px Arial, no `lang` ("ko" and "ja" give the same lines). word-break, text, lines without their spaces.
+normal	-123456789	-123456789
+normal	$-1,234.50	$-1,234.50
+normal	+82-10	+82- | 10
+normal	가。	가。
+normal	(abc)	(abc)
+normal	a/b	a/b
+normal	10%	10%
+normal	-1	-1
+normal	-a	- | a
+normal	--a	- | - | a
+normal	a--b	a- | - | b
+normal	a-b	a- | b
+normal	1-2	1- | 2
+normal	2026-12-28	2026- | 12- | 28
+normal	010-1234-5678	010- | 1234- | 5678
+normal	well-known	well- | known
+normal	a -1	a | -1
+normal	-$5	-$5
+normal	-₩5	- | ₩5
+normal	−5	−5
+normal	a–b	a– | b
+normal	a—b	a | — | b
+normal	a‐b	a‐ | b
+normal	$64,231.50	$64,231.50
+normal	₩1,000	₩1,000
+normal	1,000원	1,000 | 원
+normal	+1.25%	+1.25%
+normal	10％	10％
+normal	3℃	3℃
+normal	a,b	a,b
+normal	a.b	a.b
+normal	12:30	12:30
+normal	a!b	a!b
+normal	a?b	a? | b
+normal	https://a.kr/b-c?d=e&f	https://a.kr/b- | c? | d=e&f
+normal	a(b	a(b
+normal	a)b	a)b
+normal	a(b)c	a(b)c
+normal	"a"	"a"
+normal	it's	it's
+normal	[1]	[1]
+normal	가나	가 | 나
+normal	가나.	가 | 나.
+normal	가, 나	가, | 나
+normal	(가)	(가)
+normal	가(나)	가 | (나)
+normal	가(1)	가 | (1)
+normal	「가」나	「가」 | 나
+normal	合同。	合 | 同。
+normal	合、同	合、 | 同
+normal	カー	カ | ー
+normal	人々	人々
+normal	A가	A | 가
+normal	가A	가 | A
+normal	가1	가 | 1
+normal	1가	1 | 가
+normal	가-나	가- | 나
+normal	10시-11시	10 | 시-11 | 시
+normal	가…	가…
+normal	…가	… | 가
+normal	가!	가!
+normal	가?	가?
+normal	가/나	가/ | 나
+normal	가·나	가 | · | 나
+normal	가~나	가 | ~ | 나
+normal	a​b	a | b
+normal	a b	a b
+normal	a⁠b	a⁠b
+normal	😀😀	😀 | 😀
+normal	가😀	가 | 😀
+normal	👨‍👩‍👧a	👨‍👩‍👧 | a
+normal	🇰🇷🇰🇷	🇰🇷 | 🇰🇷
+normal	สวัสดีครับ	สวัสดี | ครับ
+normal	مرحبا	مرحبا
+normal	éa	éa
+keep-all	-123456789	-123456789
+keep-all	$-1,234.50	$-1,234.50
+keep-all	+82-10	+82- | 10
+keep-all	가。	가。
+keep-all	(abc)	(abc)
+keep-all	a/b	a/b
+keep-all	10%	10%
+keep-all	-1	-1
+keep-all	-a	- | a
+keep-all	--a	- | - | a
+keep-all	a--b	a- | - | b
+keep-all	a-b	a- | b
+keep-all	1-2	1- | 2
+keep-all	2026-12-28	2026- | 12- | 28
+keep-all	010-1234-5678	010- | 1234- | 5678
+keep-all	well-known	well- | known
+keep-all	a -1	a | -1
+keep-all	-$5	-$5
+keep-all	-₩5	- | ₩5
+keep-all	−5	−5
+keep-all	a–b	a– | b
+keep-all	a—b	a | — | b
+keep-all	a‐b	a‐ | b
+keep-all	$64,231.50	$64,231.50
+keep-all	₩1,000	₩1,000
+keep-all	1,000원	1,000원
+keep-all	+1.25%	+1.25%
+keep-all	10％	10％
+keep-all	3℃	3℃
+keep-all	a,b	a,b
+keep-all	a.b	a.b
+keep-all	12:30	12:30
+keep-all	a!b	a!b
+keep-all	a?b	a? | b
+keep-all	https://a.kr/b-c?d=e&f	https://a.kr/b- | c? | d=e&f
+keep-all	a(b	a(b
+keep-all	a)b	a)b
+keep-all	a(b)c	a(b)c
+keep-all	"a"	"a"
+keep-all	it's	it's
+keep-all	[1]	[1]
+keep-all	가나	가나
+keep-all	가나.	가나.
+keep-all	가, 나	가, | 나
+keep-all	(가)	(가)
+keep-all	가(나)	가 | (나)
+keep-all	가(1)	가 | (1)
+keep-all	「가」나	「가」 | 나
+keep-all	合同。	合同。
+keep-all	合、同	合、 | 同
+keep-all	カー	カー
+keep-all	人々	人々
+keep-all	A가	A가
+keep-all	가A	가A
+keep-all	가1	가1
+keep-all	1가	1가
+keep-all	가-나	가- | 나
+keep-all	10시-11시	10시-11시
+keep-all	가…	가…
+keep-all	…가	… | 가
+keep-all	가!	가!
+keep-all	가?	가?
+keep-all	가/나	가/ | 나
+keep-all	가·나	가 | · | 나
+keep-all	가~나	가 | ~ | 나
+keep-all	a​b	a | b
+keep-all	a b	a b
+keep-all	a⁠b	a⁠b
+keep-all	😀😀	😀 | 😀
+keep-all	가😀	가 | 😀
+keep-all	👨‍👩‍👧a	👨‍👩‍👧 | a
+keep-all	🇰🇷🇰🇷	🇰🇷 | 🇰🇷
+keep-all	สวัสดีครับ	สวัสดี | ครับ
+keep-all	مرحبا	مرحبا
+keep-all	éa	éa
+break-all	-123456789	- | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9
+break-all	$-1,234.50	$- | 1, | 2 | 3 | 4. | 5 | 0
+break-all	+82-10	+ | 8 | 2 | - | 1 | 0
+break-all	가。	가。
+break-all	(abc)	(a | b | c)
+break-all	a/b	a/ | b
+break-all	10%	1 | 0%
+break-all	-1	- | 1
+break-all	-a	- | a
+break-all	--a	- | - | a
+break-all	a--b	a | - | - | b
+break-all	a-b	a | - | b
+break-all	1-2	1 | - | 2
+break-all	2026-12-28	2 | 0 | 2 | 6 | - | 1 | 2 | - | 2 | 8
+break-all	010-1234-5678	0 | 1 | 0 | - | 1 | 2 | 3 | 4 | - | 5 | 6 | 7 | 8
+break-all	well-known	w | e | l | l | - | k | n | o | w | n
+break-all	a -1	a | - | 1
+break-all	-$5	-$5
+break-all	-₩5	- | ₩5
+break-all	−5	−5
+break-all	a–b	a– | b
+break-all	a—b	a | — | b
+break-all	a‐b	a‐ | b
+break-all	$64,231.50	$6 | 4, | 2 | 3 | 1. | 5 | 0
+break-all	₩1,000	₩1, | 0 | 0 | 0
+break-all	1,000원	1, | 0 | 0 | 0 | 원
+break-all	+1.25%	+ | 1. | 2 | 5%
+break-all	10％	1 | 0％
+break-all	3℃	3℃
+break-all	a,b	a, | b
+break-all	a.b	a. | b
+break-all	12:30	1 | 2: | 3 | 0
+break-all	a!b	a! | b
+break-all	a?b	a? | b
+break-all	https://a.kr/b-c?d=e&f	h | t | t | p | s:// | a. | k | r/ | b | - | c? | d | = | e | & | f
+break-all	a(b	a | (b
+break-all	a)b	a) | b
+break-all	a(b)c	a | (b) | c
+break-all	"a"	"a"
+break-all	it's	i | t's
+break-all	[1]	[1]
+break-all	가나	가 | 나
+break-all	가나.	가 | 나.
+break-all	가, 나	가, | 나
+break-all	(가)	(가)
+break-all	가(나)	가 | (나)
+break-all	가(1)	가 | (1)
+break-all	「가」나	「가」 | 나
+break-all	合同。	合 | 同。
+break-all	合、同	合、 | 同
+break-all	カー	カ | ー
+break-all	人々	人々
+break-all	A가	A | 가
+break-all	가A	가 | A
+break-all	가1	가 | 1
+break-all	1가	1 | 가
+break-all	가-나	가- | 나
+break-all	10시-11시	1 | 0 | 시- | 1 | 1 | 시
+break-all	가…	가…
+break-all	…가	… | 가
+break-all	가!	가!
+break-all	가?	가?
+break-all	가/나	가/ | 나
+break-all	가·나	가 | · | 나
+break-all	가~나	가 | ~ | 나
+break-all	a​b	a | b
+break-all	a b	a b
+break-all	a⁠b	a⁠b
+break-all	😀😀	😀 | 😀
+break-all	가😀	가 | 😀
+break-all	👨‍👩‍👧a	👨‍👩‍👧 | a
+break-all	🇰🇷🇰🇷	🇰🇷 | 🇰🇷
+break-all	สวัสดีครับ	ส | วั | ส | ดี | ค | รั | บ
+break-all	مرحبا	م | ر | ح | ب | ا
+break-all	éa	é | a

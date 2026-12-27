@@ -50,6 +50,8 @@ mod paint;
 mod display_list;
 mod pseudo;
 #[cfg(test)]
+mod break_rules_tests;
+#[cfg(test)]
 mod perf;
 mod presentation;
 mod properties;
