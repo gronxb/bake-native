@@ -1,21 +1,6 @@
 import CoreText
 import Foundation
 
-/// The number of lines of a text, with everything that it depends on.
-struct BakeCountedLines {
-  struct Text: Equatable {
-    let value: NSAttributedString
-    let letterSpacing: Float
-    let width: CGFloat
-    let scale: Double
-    /// Where the count ends.
-    let most: Int
-  }
-
-  let text: Text
-  let count: Int
-}
-
 /// Reuse only the immutable paragraph. Each box still fits, clamps and aligns it at its own size.
 @MainActor
 final class BakeTextLines {
@@ -54,7 +39,12 @@ final class BakeTextLines {
   /// How often the lines of a text were counted for the room below its box.
   var countedTexts = 0
 
+  /// Rises when the fonts of the app change, so that the same attributes can be other glyphs.
+  private(set) var fontChanges = 0
+
+  /// For new fonts: nothing that was shaped or counted before holds.
   func clear() {
+    fontChanges &+= 1
     entries.removeAll(keepingCapacity: true)
   }
 
@@ -65,7 +55,7 @@ final class BakeTextLines {
     let paragraph = Paragraph(value)
     shapeCount &+= 1
     if value.length <= 1024 {
-      if entries.count >= 128 { clear() }
+      if entries.count >= 128 { entries.removeAll(keepingCapacity: true) }
       entries[Key(value: NSAttributedString(attributedString: value), scale: scale)] = paragraph
     }
     return paragraph

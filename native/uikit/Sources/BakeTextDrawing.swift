@@ -178,45 +178,50 @@ extension BakeText {
   private func countLines(meta: bake_text_meta, font: UIFont, width: CGFloat, lineHeight: Double, scale: Double) -> Int {
     let shown = Int((Double(BakeTextOverflowPadding.highestView) / scale / lineHeight).rounded(.up))
     let most = lastMaxLines > 0 ? min(shown, Int(lastMaxLines)) : shown
-    let attrs = baseAttributes(meta: meta, font: font)
-    let built = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: font, baseAttrs: attrs)
-    let text = BakeCountedLines.Text(
-      value: NSAttributedString(attributedString: built.attr), letterSpacing: meta.letter_spacing,
-      width: width, scale: scale, most: most
-    )
-    if let countedLines, countedLines.text == text { return countedLines.count }
+    let inputs = textInputs(meta: meta, font: font)
+    let place = BakeCountedLines.Place(inputs: inputs, width: width, scale: scale, most: most)
+    if let countedLines, countedLines.place == place { return countedLines.count }
     BakeTextLines.shared.countedTexts &+= 1
+    let isCustom = attributed(rawText, inputs, base: inputs.base).isCustom
     var lines = 0
-    eachLine(meta: meta, font: font, baseAttrs: attrs, isCustom: built.isCustom, width: width, scale: scale) { _ in
+    eachLine(inputs, isCustom: isCustom, width: width, scale: scale) { _ in
       lines += 1
       return lines < most
     }
-    countedLines = BakeCountedLines(text: text, count: lines)
+    countedLines = BakeCountedLines(place: place, count: lines)
     return lines
   }
 
-  private func baseAttributes(meta: bake_text_meta, font: UIFont) -> [NSAttributedString.Key: Any] {
-    guard meta.direction == 1 else { return [.font: font] }
-    let ps = NSMutableParagraphStyle()
-    ps.baseWritingDirection = .rightToLeft
-    return [.font: font, .paragraphStyle: ps]
+  private func textInputs(meta: bake_text_meta, font: UIFont) -> BakeTextInputs {
+    BakeTextInputs(
+      font: font, size: meta.font_size, weight: meta.weight, italic: meta.italic != 0,
+      letterSpacing: meta.letter_spacing, isRightToLeft: meta.direction == 1, families: customFontFamilyCSV,
+      synthesis: fontSynthesis, numeric: fontVariantNumeric, fontChanges: BakeTextLines.shared.fontChanges
+    )
+  }
+
+  private func attributed(
+    _ text: String, _ inputs: BakeTextInputs, base: [NSAttributedString.Key: Any]
+  ) -> (attr: NSAttributedString, primaryFont: CTFont, isCustom: Bool) {
+    guard let custom = inputs.customText(text, base: base) else {
+      return (NSAttributedString(string: text, attributes: base), inputs.font as CTFont, false)
+    }
+    resolvedFontFamily = custom.primaryFamily
+    return (custom.attributed, custom.primaryFont, true)
   }
 
   /// The lines of the text in a box with `width` for them. Drawing and counting both break them here.
   private func eachLine(
-    meta: bake_text_meta, font: UIFont, baseAttrs: [NSAttributedString.Key: Any], isCustom: Bool,
-    width: CGFloat, scale: Double,
+    _ inputs: BakeTextInputs, isCustom: Bool, width: CGFloat, scale: Double,
     body: (_ line: (paragraph: String, typesetter: CTTypesetter, range: NSRange)?) -> Bool
   ) {
-    let tracking = abs(meta.letter_spacing) > 0.01 ? CGFloat(meta.letter_spacing) : nil
+    let (base, tracking) = (inputs.base, inputs.tracking)
     BakeTextLayoutLogic.eachLine(of: rawText, width: Double(width) + 0.05, typesetter: { paragraph in
-      var attrs = baseAttrs
+      var attrs = base
       if let tracking { attrs[.tracking] = tracking }
       var value = NSAttributedString(string: paragraph, attributes: attrs)
       if isCustom {
-        let custom = NSMutableAttributedString(attributedString: makeCoreTextAttributedString(
-          paragraph, meta: meta, fallbackFont: font, baseAttrs: baseAttrs
-        ).attr)
+        let custom = NSMutableAttributedString(attributedString: attributed(paragraph, inputs, base: base).attr)
         if let tracking {
           custom.addAttribute(.tracking, value: tracking, range: NSRange(location: 0, length: custom.length))
         }
@@ -331,31 +336,7 @@ extension BakeText {
     fallbackFont: UIFont,
     baseAttrs: [NSAttributedString.Key: Any]
   ) -> (attr: NSAttributedString, primaryFont: CTFont, isCustom: Bool) {
-    if !customFontFamilyCSV.isEmpty,
-       BakeBundleFonts.current.hasCustomMatch(
-         familiesCSV: customFontFamilyCSV,
-         defaultFamily: BakeFontRegistry.defaultFamily,
-         text: str
-       )
-    {
-      var extraAttrs = baseAttrs
-      extraAttrs.removeValue(forKey: .font)
-      if let built = BakeBundleFonts.current.buildAttributedString(
-        text: str,
-        familiesCSV: customFontFamilyCSV,
-        size: CGFloat(meta.font_size),
-        weight: meta.weight,
-        italic: meta.italic != 0,
-        synthesis: fontSynthesis,
-        fallbackFont: fallbackFont as CTFont,
-        extraAttrs: extraAttrs,
-        fontVariantNumeric: fontVariantNumeric
-      ) {
-        resolvedFontFamily = built.primaryFamily
-        return (built.attributed, built.primaryFont, true)
-      }
-    }
-    return (NSAttributedString(string: str, attributes: baseAttrs), fallbackFont as CTFont, false)
+    attributed(str, textInputs(meta: meta, font: fallbackFont), base: baseAttrs)
   }
 
   /// Draws single-line or wrapped LTR/RTL text with CoreText and Blink's device-pixel
@@ -393,12 +374,13 @@ extension BakeText {
     else { return false }
 
     let color = resolvedTextColor
-    let baseAttrs = baseAttributes(meta: meta, font: f)
+    let inputs = textInputs(meta: meta, font: f)
+    let baseAttrs = inputs.base
     let hasTracking = abs(meta.letter_spacing) > 0.01
 
     let availW = max(0, rect.width - contentInsets.left - contentInsets.right)
     let scale = textScale
-    let fullBuilt = makeCoreTextAttributedString(rawText, meta: meta, fallbackFont: f, baseAttrs: baseAttrs)
+    let fullBuilt = attributed(rawText, inputs, base: baseAttrs)
     if !fullBuilt.isCustom {
       resolvedFontFamily = nil
     }
@@ -470,13 +452,11 @@ extension BakeText {
 
     let maxLinesLimit = lastMaxLines > 0 ? Int(lastMaxLines) : Int.max
     var lines: [CTLine] = []
-    eachLine(
-      meta: meta, font: f, baseAttrs: baseAttrs, isCustom: fullBuilt.isCustom, width: availW, scale: scale
-    ) { line in
+    eachLine(inputs, isCustom: fullBuilt.isCustom, width: availW, scale: scale) { line in
       if let (paragraph, typesetter, range) = line {
         if hasTracking {
           let part = (paragraph as NSString).substring(with: range)
-          let attr = makeCoreTextAttributedString(part, meta: meta, fallbackFont: f, baseAttrs: baseAttrs).attr
+          let attr = attributed(part, inputs, base: baseAttrs).attr
           lines.append(BakeTextLines.shared.paragraph(attr, scale: scale).line)
         } else {
           lines.append(CTTypesetterCreateLine(typesetter, CFRange(location: range.location, length: range.length)))
