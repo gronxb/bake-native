@@ -50,6 +50,8 @@ extension BakeText {
           bounds.height > 0.5,
           let f = font,
           let meta = lastMeta,
+          // Without ink nothing is outside the box. A shadow has a color of its own.
+          meta.argb >> 24 != 0 || !textShadows.isEmpty,
           clampedPrefix == nil || (meta.text_decoration & 1) != 0,
           textAlignment != .justified || needsCoreTextTypography
     else { return .zero }
@@ -121,8 +123,6 @@ extension BakeText {
       return padding.includingLine(boundsHeight: bounds.height, baseline: drawnBaselineY,
                                    ascent: ascent, descent: descent, underline: underline)
     }
-    // Without ink nothing is outside the box, and no line is counted. A shadow has a color of its own.
-    guard resolvedTextColor.cgColor.alpha > 0 || !textShadows.isEmpty else { return padding }
     // Without width there is one character on each line, and all of it is outside the box.
     if availW < 1, lastMaxLines != 1 {
       let excess = ceil(CGFloat(meta.font_size))
