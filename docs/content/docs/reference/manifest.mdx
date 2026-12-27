@@ -37,6 +37,7 @@ For a project with iOS enabled, look in `dist/ios/`. Substitute `android`, `mac`
 | `fonts` | Font descriptors, sources and CSS in registration order |
 | `frame` | Default snapshot metadata ([`frame`](#frame)), or `null` when `bake: false` |
 | `requires` | Runtime and host capabilities required by this bundle ([`requires`](#requires)) |
+| `unclearPermissions` | From the next release: permissions that a call may need, but the code does not name the native method. `bake release check` warns if the package lacks one |
 
 ## Snapshot fields [#frame]
 

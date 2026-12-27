@@ -644,6 +644,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         ...manifestViewportFit(target, opts.viewportFit),
         frame,
         requires,
+        // For `bake release check`, which can only warn about them.
+        ...(permissions.unclear.length ? { unclearPermissions: permissions.unclear } : {}),
         ...screenMetadata,
       },
       null,
