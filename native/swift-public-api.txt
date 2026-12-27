@@ -14,6 +14,7 @@ BakeNativeKit class BakeNativeDisplayLink
 BakeNativeKit class BakeNativeRootView
 BakeNativeKit class BakeNativeSubscription
 BakeNativeKit class ViewEventEmitter
+BakeNativeKit enum BakeFileAddress
 BakeNativeKit enum BakeNativeGenerated
 BakeNativeKit enum BakeNativeLinking
 BakeNativeKit enum BakeNativeMember.Kind
@@ -22,11 +23,15 @@ BakeNativeKit func Array.fromJS(_:)
 BakeNativeKit func Array.toJS()
 BakeNativeKit func BakeCollectionList.collectionView(_:cellForItemAt:)
 BakeNativeKit func BakeCollectionList.collectionView(_:didEndDisplaying:forItemAt:)
-BakeNativeKit func BakeCollectionList.collectionView(_:layout:sizeForItemAt:)
 BakeNativeKit func BakeCollectionList.collectionView(_:numberOfItemsInSection:)
 BakeNativeKit func BakeCollectionList.didMoveToSuperview()
 BakeNativeKit func BakeCollectionList.hitTest(_:with:)
 BakeNativeKit func BakeCollectionList.layoutSubviews()
+BakeNativeKit func BakeFileAddress.address(of:)
+BakeNativeKit func BakeFileAddress.addressOrPath(of:)
+BakeNativeKit func BakeFileAddress.isAddress(_:)
+BakeNativeKit func BakeFileAddress.path(of:)
+BakeNativeKit func BakeFileAddress.url(of:)
 BakeNativeKit func BakeNativeAny.fromJS(_:)
 BakeNativeKit func BakeNativeAny.toJS()
 BakeNativeKit func BakeNativeChildContainer.contentView(forChildAt:)
@@ -59,6 +64,7 @@ BakeNativeKit func BakeNativeLinking.setInitialURL(_:)
 BakeNativeKit func BakeNativeModule.releaseResources()
 BakeNativeKit func BakeNativeRootView.accessibilityPerformEscape()
 BakeNativeKit func BakeNativeRootView.destroy()
+BakeNativeKit func BakeNativeRootView.didMoveToSuperview()
 BakeNativeKit func BakeNativeRootView.didMoveToWindow()
 BakeNativeKit func BakeNativeRootView.e2eA11yJSON()
 BakeNativeKit func BakeNativeRootView.e2eLayoutDump()
@@ -142,6 +148,7 @@ BakeNativeKit protocol BakeNativeModule
 BakeNativeKit protocol BakeNativeValueConvertible
 BakeNativeKit protocol NativeModule
 BakeNativeKit protocol NativeView
+BakeNativeKit struct BakeFileAddress.Refused
 BakeNativeKit struct BakeNativeAny
 BakeNativeKit struct BakeNativeMember
 BakeNativeKit struct BakeNativeMember.Parameter
@@ -154,6 +161,7 @@ BakeNativeKit struct ViewDefinition
 BakeNativeKit struct ViewDefinition.Property
 BakeNativeKit var Array.typeScript
 BakeNativeKit var BakeCollectionList.registeredSlotCount
+BakeNativeKit var BakeFileAddress.Refused.errorDescription
 BakeNativeKit var BakeNativeAnchoredModule.anchor
 BakeNativeKit var BakeNativeAny.typeScript
 BakeNativeKit var BakeNativeAny.value

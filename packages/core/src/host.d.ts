@@ -314,6 +314,8 @@ export interface ListWindow<T = unknown> {
   readonly first: number;
   /** The value of `data-bake-list-rows` on a native list. */
   readonly rows: string | undefined;
+  /** The value of `data-bake-list-changed` on a native list. */
+  readonly items: string | undefined;
   row(slot: ListSlot): number;
   key(index: number): string;
   rowChange(slot: ListSlot): number | undefined;
@@ -354,7 +356,7 @@ export declare function createMeasureRounds(list: {
   apply(row: number, key: string, height: number): boolean;
   hasRow(row: number, key: string): boolean;
 }): {
-  measure(row: number, key: string, height: number): void;
+  measure(row: number, key: string, node: Pick<Element, 'getBoundingClientRect' | 'getClientRects'>): void;
   rendered(): void;
   stop(): void;
 };

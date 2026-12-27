@@ -2,7 +2,9 @@ package com.bakenative
 
 import java.lang.ref.WeakReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -74,6 +76,44 @@ class ActiveListsTest {
         turns.clear()
         lists.measureEach { turns.add(it) }
         assertEquals("the next walk", listOf(second, third, late), turns)
+    }
+
+    /** The page can commit in its turn, and a commit walks the lists. */
+    @Test
+    fun aWalkInsideAWalkTakesNoTurnFromTheOuterOne() {
+        val lists = BakeActiveLists()
+        val (first, second, third, late) = List(4) { BakeRecyclerList(RuntimeEnvironment.getApplication()) }
+        for (list in listOf(first, second, third)) lists.add(list)
+        val outer = ArrayList<BakeRecyclerList>()
+        val inner = ArrayList<List<BakeRecyclerList>>()
+        val any = lists.measureEach {
+            outer.add(it)
+            if (it === second) {
+                lists.remove(third)
+                lists.add(late)
+            }
+            val turns = ArrayList<BakeRecyclerList>()
+            assertTrue("the answer of the inner walk", lists.measureEach { list -> turns.add(list) })
+            inner.add(turns)
+            false
+        }
+        assertEquals("the outer walk", listOf(first, second, third), outer)
+        assertEquals("the inner walks", listOf(listOf(first, second, third), listOf(first, second, late), listOf(first, second, late)), inner)
+        assertFalse("the answer of the outer walk", any)
+    }
+
+    @Test
+    fun anInnerWalkThatFailsLeavesTheOuterOneAsItWas() {
+        val lists = BakeActiveLists()
+        val all = List(3) { BakeRecyclerList(RuntimeEnvironment.getApplication()) }
+        all.forEach(lists::add)
+        val outer = ArrayList<BakeRecyclerList>()
+        lists.measureEach {
+            outer.add(it)
+            assertThrows(IllegalStateException::class.java) { lists.measureEach { error("the page fails") } }
+            false
+        }
+        assertEquals(all, outer)
     }
 
     @Test

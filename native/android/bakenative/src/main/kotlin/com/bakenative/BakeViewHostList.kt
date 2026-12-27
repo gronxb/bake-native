@@ -40,6 +40,17 @@ internal fun BakeViewHost.applyListRowsImpl(view: View, rows: BakeListRows) {
     }
 }
 
+internal fun BakeViewHost.applyListItemsImpl(view: View, rows: IntArray) {
+    val list = view as? BakeRecyclerList ?: return
+    activeLists.add(list)
+    if (deferListSync) {
+        list.queueItems(rows)
+        pendingListSyncs.add(list)
+    } else {
+        list.applyItems(rows)
+    }
+}
+
 internal fun BakeViewHost.applyListScrollToIndexImpl(
     view: View,
     seq: Int,
@@ -63,7 +74,10 @@ internal fun BakeViewHost.flushPendingListUpdates() {
         var pass = 0
         while (pass < 8) {
             pass++
-            val anyMeasured = activeLists.measureEach { it.syncDynamicSlotMeasurements() }
+            val anyMeasured = activeLists.measureEach {
+                if (pass == 1) it.beginTurn()
+                it.syncDynamicSlotMeasurements()
+            }
             if (pendingListSyncs.isEmpty()) {
                 if (!anyMeasured || pass >= 2) break
                 continue

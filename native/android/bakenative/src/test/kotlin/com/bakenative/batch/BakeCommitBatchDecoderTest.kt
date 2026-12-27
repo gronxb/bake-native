@@ -87,6 +87,16 @@ class BakeCommitBatchDecoderTest {
     }
 
     @Test
+    fun eachFocusChangeHasItsOwnValue() {
+        fun decoded(change: Int) = decodeCommitBatchToList(byteArrayOf(18), intArrayOf(2, 0, change), floatArrayOf(), emptyArray())
+        assertEquals(listOf(SetFocus(2, false)), decoded(0))
+        assertEquals(listOf(SetFocus(2, true)), decoded(1))
+        assertEquals(listOf(SetFocus(2, true, keyboard = false)), decoded(2))
+        assertEquals(listOf(ShowKeyboard(2)), decoded(3))
+        assertThrows(IllegalArgumentException::class.java) { decoded(4) }
+    }
+
+    @Test
     fun wireLayoutForRecycledListsAndHandlers() {
         assertEquals(listOf(
             CreateView(2, HostNodeKind.List, 0),
@@ -195,7 +205,8 @@ class BakeCommitBatchDecoderTest {
         for (tag in listOf(0, 6, OP_LAST + 1, 255)) assertTrue(bad(tag).contains("opcode $tag"))
         assertTrue(bad(1, 14, 0).contains("view kind"))
         assertTrue(bad(10, 6).contains("control kind"))
-        for (tag in listOf(12, 13, 15, 18)) assertTrue(bad(tag, 2).contains("flag"))
+        for (tag in listOf(12, 13, 15)) assertTrue(bad(tag, 2).contains("flag"))
+        assertTrue(bad(18, 4).contains("focus change"))
         for (n in listOf(-1, Int.MAX_VALUE)) {
             assertTrue(bad(8, n, 0, 0, 0, 0, 0).contains("text run count"))
             assertTrue(bad(11, 0, 0, n).contains("float count"))

@@ -27,7 +27,7 @@
 mod screen_model;
 mod support;
 
-use bake_core::{doc::Doc, layout::host_node_id, node::Node, style_keys::HANDLER_PRESS};
+use bake_core::{doc::Doc, layout::host_node_id, node::Node, style::Dim, style_keys::HANDLER_PRESS};
 use bake_host::{HostNodeKind, MockViewId, MockViewState, OwnedA11y, ResolvedA11y, Transform2D};
 use screen_model::*;
 use std::{
@@ -133,6 +133,7 @@ impl Screen {
                 self.doc.set_handlers(self.nodes[&item], mask);
             }
             Change::Sheet(sheet) => self.doc.set_stylesheet(SHEETS[sheet].0, SHEETS[sheet].1),
+            Change::FullPage => self.doc.set_stylesheet(FULL_PAGE.0, FULL_PAGE.1),
             Change::Settings => self.settings(page),
         }
     }
@@ -178,6 +179,19 @@ impl Screen {
             }
         }
         lines
+    }
+
+    /// The texts that run out below a box of fixed width and height.
+    unsafe fn running_out(&self, page: &Page) -> Vec<usize> {
+        let runs_out = |&(&item, &node): &(&usize, &*mut Node)| {
+            let style = &(*node).computed;
+            page.items[&item].live
+                && page.items[&item].kind == Kind::Text
+                && matches!(style.width, Dim::Point(_) | Dim::Percent(_))
+                && matches!(style.height, Dim::Point(_))
+                && self.doc.node_scroll_metrics(node).1.1 > 0.
+        };
+        self.nodes.iter().filter(runs_out).map(|(&item, _)| item).collect()
     }
 
     /// Whether some paragraph has more than one line.
@@ -299,6 +313,7 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     let mut screen = Screen::new(&page);
     let (mut seen, mut last, mut steps) = (Seen::new(), Vec::<String>::new(), Vec::new());
     let (mut planted, mut commits, mut window) = (false, 0, page.window);
+    let (mut ran_out, mut any, mut written) = (Vec::new(), false, false);
     for &step in history.iter().chain([&Step::Commit]) {
         if step != Step::Commit {
             let change = page.change(step);
@@ -327,7 +342,12 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
             lines.retain(|line| !line.starts_with(PIECE));
             lines.extend(last.iter().filter(|line| line.starts_with(PIECE)).cloned());
         }
-        let expected = Screen::fresh(&page).lines(&page);
+        let fresh = Screen::fresh(&page);
+        let expected = fresh.lines(&page);
+        let run_out = fresh.running_out(&page);
+        any |= !run_out.is_empty();
+        written |= steps.iter().any(|step| matches!(step, Step::Text { node, .. } if ran_out.contains(node) || run_out.contains(node)));
+        ran_out = run_out;
         if lines != expected {
             let at = lines.iter().zip(&expected).position(|(a, b)| a != b).unwrap_or(lines.len().min(expected.len()));
             let line = |lines: &[String]| lines.get(at).cloned().unwrap_or("nothing".into());
@@ -361,8 +381,14 @@ unsafe fn run(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
     if left != (0, empty) {
         return Err(format!("after everything is removed: {left:?} views and nodes are left, expected (0, {empty})"));
     }
+    if any {
+        seen.insert(RUNS_OUT.into(), (1, u32::from(written)));
+    }
     Ok(seen)
 }
+
+/// Counts histories: some text runs out of a box of fixed size, and such a text gets other words.
+const RUNS_OUT: &str = "(histories) a text that runs out of its fixed box got other words";
 
 /// A panic in the core is a failure like any other.
 fn check(history: &[Step], fault: Option<Fault>) -> Result<Seen, String> {
@@ -461,6 +487,22 @@ fn problems(seen: &Seen, failed: &Failed, histories: u64) -> Vec<String> {
     all
 }
 
+/// Half of the histories of `fixed_text` have to reach what they are for.
+fn too_few_run_out(seen: &Seen, histories: u64) -> Option<String> {
+    let written = seen.get(RUNS_OUT).map_or(0, |n| n.1);
+    (u64::from(written) * 2 < histories).then(|| format!("{written} of {histories} {RUNS_OUT}"))
+}
+
+#[test]
+fn a_run_with_too_few_texts_that_run_out_is_rejected() {
+    let seen = |written| Seen::from([(RUNS_OUT.into(), (60, written))]);
+    assert_eq!(too_few_run_out(&seen(30), 60), None);
+    // A text that runs out and never gets other words shows nothing.
+    for less in [seen(29), seen(0), Seen::new()] {
+        assert!(too_few_run_out(&less, 60).is_some(), "{less:?}");
+    }
+}
+
 #[test]
 fn a_run_that_tries_too_little_is_rejected() {
     let full: Seen = KINDS.iter().map(|kind| (kind.to_string(), (9, 5))).chain([("PutBack".into(), (5, 0))]).collect();
@@ -530,13 +572,43 @@ fn try_all(first: u64, count: u64, history: impl Fn(u64) -> Vec<Step> + Sync) ->
     (seen, failed)
 }
 
-#[test]
-fn a_changed_screen_shows_what_a_new_one_shows() {
+/// The first seed and the number of histories.
+fn asked() -> (u64, u64) {
     let given = std::env::var("RANDOM_SCREENS").ok();
     let numbers: Vec<u64> = given.iter().flat_map(|s| s.split(',')).map(|n| n.parse().expect("<first seed>,<histories>")).collect();
-    let (first, count) = if let [first, count] = numbers[..] { (first, count) } else { (1, 60) };
+    if let [first, count] = numbers[..] { (first, count) } else { (1, 60) }
+}
+
+#[test]
+fn a_changed_screen_shows_what_a_new_one_shows() {
+    let (first, count) = asked();
     let (seen, failed) = try_all(first, count, |seed| random(seed, 30));
     assert_eq!(problems(&seen, &failed, count), [""; 0]);
+}
+
+/// The same law in a page with a height of its own, which counts only what ends below the window.
+#[test]
+fn a_changed_screen_in_a_page_as_high_as_the_window_shows_what_a_new_one_shows() {
+    let (first, count) = asked();
+    let (seen, failed) = try_all(first, count, |seed| [vec![Step::FullPage], random(seed, 30)].concat());
+    assert_eq!(problems(&seen, &failed, count), [""; 0]);
+}
+
+/// The same law for a text that runs out of a box of fixed size, in both kinds of page. The other histories hardly ever
+/// have one.
+#[test]
+fn other_words_in_a_box_of_fixed_size_show_what_a_new_screen_shows() {
+    let (first, count) = asked();
+    let mut red = Vec::new();
+    for (page, start) in [("grows", vec![]), ("is as high as the window", vec![Step::FullPage])] {
+        println!("\nin a page that {page}:");
+        let (seen, failed) = try_all(first, count, |seed| [start.clone(), fixed_text(seed, 12)].concat());
+        if !failed.is_empty() {
+            red.push(format!("in a page that {page}, see above: {failed:?}"));
+        }
+        red.extend(too_few_run_out(&seen, count).map(|few| format!("in a page that {page}: {few}")));
+    }
+    assert_eq!(red, [""; 0]);
 }
 
 /// The same law for a paragraph whose room changes, most often only in its height. Always the same 60 seeds.
