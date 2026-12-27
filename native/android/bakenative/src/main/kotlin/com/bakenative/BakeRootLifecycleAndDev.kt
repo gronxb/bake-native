@@ -447,6 +447,8 @@ internal fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
     if (nativeHandle != h) return // a subscription of the app closed the root
     jniReset(h)
+    // The root is free only at the end: a module that lets go can call the host, and the host can load.
+    documentHasBundle = true
     installedModules.releaseAll()
     devState.visibilityTracker = BakeVisibilityTracker()
     hermesStarted = false
@@ -464,6 +466,7 @@ internal fun BakeNativeRootView.resetForReload(h: Long) {
     jniSetExternalChrome(h, !fitsContent, !fitsContent)
     jniSetWrapsContent(h, fitsContent)
     jniSetInsets(h, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp)
+    documentHasBundle = false
 }
 
 /** Ends what the mounted document holds outside its own views: dialogs, scrims, chrome, timers. */
