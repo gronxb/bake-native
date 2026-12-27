@@ -36,13 +36,13 @@ pub(super) fn fits(n: &Node, child: &Node) -> bool {
 }
 
 /// A text in a text has no view, and its images are in the view of the outer one. This one keeps its view and its images,
-/// for it is no box of a line, or it clips or transforms what is in it.
+/// for it is no box of a line, or it clips or transforms what is in it, or a direct write can.
 pub(super) unsafe fn needs_own_view(n: &Node) -> bool {
     unsafe fn holds_image(n: &Node) -> bool {
         n.children.iter().any(|&c| (*c).computed.display != DISPLAY_NONE && ((*c).kind == Tag::Image || holds_image(&*c)))
     }
     let c = &n.computed;
-    let changes_content = c.overflow_x != 0 || c.overflow_y != 0 || c.establishes_fixed_cb();
+    let changes_content = c.overflow_x != 0 || c.overflow_y != 0 || c.establishes_fixed_cb() || n.transforms_without_commit();
     let has_own_box = match c.display {
         DISPLAY_INLINE_BLOCK | DISPLAY_INLINE_FLEX => changes_content,
         DISPLAY_BLOCK | DISPLAY_FLEX | DISPLAY_GRID => has_own_display(n),
@@ -88,11 +88,11 @@ pub(in crate::doc) unsafe fn opacity_of_spans(node: &Node) -> f32 {
     paragraph_of_image(node).map_or(1., |p| boxes::effective_span_opacity(node.parent, p))
 }
 
-/// An image in a span is painted again with the text, for the opacity of the span can be another one.
-pub(super) unsafe fn follow_spans(image: *mut Node, span: Option<usize>) {
-    if span.is_some() {
-        (*image).dirty |= DIRTY_VISUAL;
-    }
+/// Whether the host has `node`, an image, with an opacity of the spans that is no longer theirs: a span has a new one, or
+/// another text draws the image now, or none.
+pub(in crate::doc) unsafe fn has_new_opacity(node: &Node) -> bool {
+    node.kind == Tag::Image
+        && node.applied.visual.as_ref().is_some_and(|v| v.opacity != node.computed.opacity * opacity_of_spans(node))
 }
 
 /// The padding and the border of an image in a line. The layout tree has no box for it.

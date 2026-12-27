@@ -39,7 +39,7 @@ mod shaping;
 mod tests;
 pub use boxes::InlineBoxPaint;
 pub(crate) use image::{paragraph_of_image, visit_images};
-pub(super) use image::{image_insets, opacity_of_spans};
+pub(super) use image::{has_new_opacity, image_insets, opacity_of_spans};
 use geometry::Space;
 use shaping::Advances;
 pub use shaping::RunDirection;

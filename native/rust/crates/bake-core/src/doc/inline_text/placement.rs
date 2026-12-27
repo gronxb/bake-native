@@ -225,10 +225,9 @@ impl<H: NativeHostConfig> Doc<H> {
         let insets = self.text_insets(ptr);
         let p = (*ptr).paragraph.as_mut().unwrap();
         let changes = p.sync_host(ptr, frame.w, insets, text_corner::<H>(insets));
-        for &(child, parent) in &p.boxes {
-            match (*child).kind {
-                Tag::Image => image::follow_spans(child, parent),
-                _ => (*child).dirty = 0,
+        for &(child, _) in &p.boxes {
+            if (*child).kind != Tag::Image {
+                (*child).dirty = 0;
             }
         }
         changes
@@ -336,7 +335,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 rect.y -= origin.y;
             }
             if (*child).kind == Tag::Image && p.place_image(i, bounds, rect) {
-                image::follow_spans(child, parent);
                 continue;
             }
             // No view of its own: the paragraph draws the text, and nobody an image that no line shows.

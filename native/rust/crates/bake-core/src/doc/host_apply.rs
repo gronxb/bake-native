@@ -123,6 +123,9 @@ impl<H: NativeHostConfig> Doc<H> {
         parent_in_scroll: Frame,
         stats: &mut CommitStats,
     ) {
+        if inline_text::has_new_opacity(&*node) {
+            (*node).dirty |= DIRTY_VISUAL;
+        }
         let mut dirty = (*node).dirty;
         let text_width = (*node).pending_text_width.take();
         let lift_recheck = recheck_lifts
