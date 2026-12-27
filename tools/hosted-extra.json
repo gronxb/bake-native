@@ -1,0 +1,40 @@
+{
+  "price-width-532": {
+    "commit": "1ab15a97d851ada8937d00afa20ee0e113fc9dd6",
+    "rust": true,
+    "only": ["PriceWidthTests"],
+    "expected": {
+      "PriceWidthTests/testWhichWidthAPriceHas": "passed"
+    }
+  },
+  "price-width-main": {
+    "commit": "cf60fe41938f5014e6260bc5fb8cc939db1131b9",
+    "rust": true,
+    "only": ["PriceWidthTests"],
+    "expected": {
+      "PriceWidthTests/testWhichWidthAPriceHas": "passed"
+    }
+  },
+  "fixed-box-probe": {
+    "commit": "8dee83d11d05b016213859ff6a2df319cac3dac6",
+    "rust": true,
+    "only": ["FixedBoxProbeTests", "FixedBoxWordTests"],
+    "expected": {
+      "FixedBoxProbeTests/testPrintWhatAFixedBoxHas": "passed",
+      "FixedBoxWordTests/testANewWordThatIsTooWideSticksOutInARootThatIsNotTheWindow": {
+        "open": [164]
+      }
+    }
+  },
+  "fixed-box-probe-room": {
+    "commit": "796a321b37f89dccea7dc3d9095d902f6e62a260",
+    "rust": true,
+    "only": ["FixedBoxProbeTests", "FixedBoxWordTests"],
+    "expected": {
+      "FixedBoxProbeTests/testPrintWhatAFixedBoxHas": "passed",
+      "FixedBoxWordTests/testANewWordThatIsTooWideSticksOutInARootThatIsNotTheWindow": {
+        "open": [164]
+      }
+    }
+  }
+}
