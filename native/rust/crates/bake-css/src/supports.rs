@@ -1,5 +1,5 @@
 //! The conditions of `@supports` that native answers: `(-bake-native: true)` and a probe of
-//! `backdrop-filter`, alone or behind `not`.
+//! `backdrop-filter`, alone, behind `not` or joined.
 
 use crate::properties::{self, Prop};
 use crate::text;
@@ -33,36 +33,64 @@ fn after_not(query: &str) -> Option<&str> {
 /// Brackets around a condition, as Tailwind writes them in development, do not change its answer.
 pub(crate) fn native_gate(condition: &str) -> Option<bool> {
     let condition = text::lower(condition);
-    let mut query = text::trim(&condition);
+    let query = text::trim(&condition);
     // A browser reads `not(` as a function. This one spelling was always taken as web only.
     if let Some(rest) = query.strip_prefix("not(")
         && rest.chars().filter(|c| !c.is_whitespace()).eq("-bake-native:true)".chars())
     {
         return Some(false);
     }
-    let mut wanted = true;
-    loop {
-        if let Some(rest) = after_not(query) {
-            wanted = !wanted;
-            query = rest;
-        }
-        query = in_brackets(query)?;
-        if !query.starts_with('(') && after_not(query).is_none() {
-            break;
-        }
+    answer(query)
+}
+
+/// `not (a)`, `(a)`, `(a) and (b)` or `(a) or (b)`: an answer only when every part has one.
+fn answer(query: &str) -> Option<bool> {
+    if let Some(rest) = after_not(query) {
+        return in_brackets(rest).and_then(part).map(|yes| !yes);
     }
-    let (name, value) = query.split_once(':')?;
+    let mut rest = query;
+    let mut joined_by: Option<&str> = None;
+    let mut whole: Option<bool> = None;
+    loop {
+        let close = rest.starts_with('(').then(|| text::matching_paren(rest.as_bytes(), 0))??;
+        let next = part(text::trim(&rest[1..close]))?;
+        whole = Some(match (whole, joined_by) {
+            (Some(yes), Some("and")) => yes && next,
+            (Some(yes), _) => yes || next,
+            (None, _) => next,
+        });
+        rest = text::trim(&rest[close + 1..]);
+        if rest.is_empty() {
+            return whole;
+        }
+        let word = ["and", "or"].into_iter().find(|word| {
+            rest.strip_prefix(*word).is_some_and(|after| after.starts_with(char::is_whitespace))
+        })?;
+        // `and` beside `or` needs brackets.
+        if joined_by.is_some_and(|before| before != word) {
+            return None;
+        }
+        joined_by = Some(word);
+        rest = text::trim(&rest[word.len()..]);
+    }
+}
+
+/// What is between two brackets: a condition again, or a declaration.
+fn part(inner: &str) -> Option<bool> {
+    if inner.starts_with('(') || after_not(inner).is_some() {
+        return answer(inner);
+    }
+    let (name, value) = inner.split_once(':')?;
     let value = text::trim(value);
-    let supported = match text::trim(name) {
-        "-bake-native" if value == "true" => true,
+    match text::trim(name) {
+        "-bake-native" if value == "true" => Some(true),
         "backdrop-filter" | "-webkit-backdrop-filter" => {
             let probe = text::function(value)
                 .is_some_and(|(func, args)| func == "var" && args.trim().starts_with("--") && args.trim().len() > 2);
-            probe || backdrop_supported(value)
+            Some(probe || backdrop_supported(value))
         }
-        _ => return None,
-    };
-    Some(supported == wanted)
+        _ => None,
+    }
 }
 
 #[cfg(test)]
