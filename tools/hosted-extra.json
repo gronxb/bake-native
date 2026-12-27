@@ -1,4 +1,22 @@
 {
+  "placeholder": {
+    "commit": "b6fe218f2c164a80a63ac54a6b558686a612de14",
+    "rust": true,
+    "only": ["PlaceholderFitTests", "PlaceholderDrawProbeTests"],
+    "expected": {
+      "PlaceholderFitTests/testAChangedPlaceholderIsDrawnAgain": "passed",
+      "PlaceholderFitTests/testAPlaceholderThatFitsIsDrawnAsBefore": "passed",
+      "PlaceholderFitTests/testAPlaceholderThatIsTooWideKeepsItsSizeAndIsCut": {
+        "must": [97],
+        "may": [97]
+      },
+      "PlaceholderFitTests/testARightToLeftPlaceholderIsCutAtItsLeft": {
+        "must": [101],
+        "may": [101]
+      },
+      "PlaceholderDrawProbeTests/testPrintWhatUIKitDoes": "passed"
+    }
+  },
   "whole-suite-fixed-box": {
     "commit": "c43175552a7a0b49fdf7efac3bbb3bed4814b2e4",
     "rust": true,

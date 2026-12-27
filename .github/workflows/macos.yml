@@ -228,6 +228,16 @@ jobs:
         env:
           DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
         run: node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" --compile
+      - name: 'EXPECTED RED: PlaceholderFitTests, 2 of 5'
+        if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
+        env:
+          DEVICE_UDID: ${{ steps.boot-sim.outputs.udid }}
+        run: |
+          set -o pipefail
+          x=0; node "$RUNNER_TEMP/hosted-extra.ts" "$RUNNER_TEMP/hosted-extra.json" placeholder | tee "$RUNNER_TEMP/placeholder.log" || x=$?
+          echo "THE PROBE LINES AGAIN: $(grep -c 'PROBE' "$RUNNER_TEMP/placeholder.log" || true)"
+          grep -o 'PROBE.*' "$RUNNER_TEMP/placeholder.log" || echo 'no line with PROBE'
+          exit $x
       - name: 'Expected green: the whole iOS suite, 1061 tests, #1498'
         if: ${{ !cancelled() && steps.boot-sim.outcome == 'success' }}
         env:
