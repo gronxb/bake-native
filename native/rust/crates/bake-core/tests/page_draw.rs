@@ -180,6 +180,8 @@ fn a_box_comes_and_goes_with_its_rule_and_leaves_no_view() {
 }
 
 /// The keyboard changes no box of the page. A safe area moves what the stylesheet places by it.
+/// `height: 100%` follows the window's box, whose own style has a fixed height. A smaller space for the layout alone
+/// would change nothing here.
 #[test]
 fn a_box_as_high_as_the_window_follows_the_safe_area_and_not_the_keyboard() {
     unsafe {
