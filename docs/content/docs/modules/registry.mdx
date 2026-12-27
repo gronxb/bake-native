@@ -82,6 +82,9 @@ npx bake module diff network --stat
 ```
 
 `status` works offline and marks modified versions as `dirty`. Omit `--stat` to compare the actual edits with registry changes.
+
+macOS and Windows use the `Clipboard` and `Share` of the desktop host. Your edits to those copies take effect there only when the spec has a member that the host lacks.
+
 When you’re ready to merge, run the upgrade.
 
 ```npm
