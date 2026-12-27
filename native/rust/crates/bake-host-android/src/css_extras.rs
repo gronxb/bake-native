@@ -149,6 +149,25 @@ unsafe fn walk_node(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: *mut N
     }
 }
 
+/// The radius of the glass in dp. 0: the box has none, or it needs no picture.
+unsafe fn glass_radius(n: &Node) -> f32 {
+    if n.computed.inherited.visibility == 1 || n.computed.clip_path_empty {
+        return 0.0;
+    }
+    let mut radius_dp: f32 = 0.0;
+    if let Some(cs) = n.css_computed.as_deref() {
+        for op in &cs.fx.backdrop_filter {
+            if let CssFilterOp::Blur(r) = *op {
+                let rf = r as f32;
+                if rf.is_finite() && rf > 0.05 {
+                    radius_dp = radius_dp.hypot(rf);
+                }
+            }
+        }
+    }
+    if radius_dp > 0. && bake_core::doc::in_unseen_box(n) { 0.0 } else { radius_dp }
+}
+
 unsafe fn sync_backdrop_blur(
     inst: &AndroidDirectInstance,
     env: &mut JNIEnv,
@@ -159,23 +178,7 @@ unsafe fn sync_backdrop_blur(
         return;
     }
     let view_key = n.view as usize;
-    let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
-    let mut radius_dp: f32 = 0.0;
-    if !hidden {
-        if let Some(cs) = n.css_computed.as_deref() {
-            for op in &cs.fx.backdrop_filter {
-                if let CssFilterOp::Blur(r) = *op {
-                    let rf = r as f32;
-                    if rf.is_finite() && rf > 0.05 {
-                        radius_dp = radius_dp.hypot(rf);
-                    }
-                }
-            }
-        }
-    }
-    if radius_dp > 0. && bake_core::doc::in_unseen_box(n) {
-        radius_dp = 0.;
-    }
+    let radius_dp = glass_radius(n);
     let bits = radius_dp.to_bits();
     {
         let cache = inst.backdrop_blur_cache.borrow();
@@ -513,6 +516,38 @@ mod tests {
             });
             doc.commit(320., 480.);
             assert_eq!(texts.map(|text| text_extras(text, false).shadows), ["1.000,2.000,3.000,4278190080", ""]);
+        }
+    }
+
+    /// A closed menu that stays mounted at opacity 0 has no glass. The opacity of the glass itself is its view's own.
+    #[test]
+    fn a_glass_in_a_transparent_box_has_no_radius() {
+        use bake_core::{doc::Doc, tags::Tag};
+        use bake_host::MockHostConfig;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.load_stylesheet(".glass { backdrop-filter: blur(3px) blur(4px) }");
+            let [menu, inner, glass] = std::array::from_fn(|_| doc.create_node(Tag::View));
+            doc.insert_node(doc.root, menu, std::ptr::null_mut());
+            doc.insert_node(menu, inner, std::ptr::null_mut());
+            doc.insert_node(inner, glass, std::ptr::null_mut());
+            doc.set_class_list(glass, "glass");
+            for (row, node, style, radius) in [
+                ("open", menu, "opacity: 1", 5.),
+                ("closed", menu, "opacity: 0", 0.),
+                ("the last opacity that counts as closed", menu, "opacity: 0.01", 0.),
+                ("the first frame that shows", menu, "opacity: 0.02", 5.),
+                ("open again", menu, "", 5.),
+                ("closed further in", inner, "opacity: 0", 0.),
+                ("open further in", inner, "", 5.),
+                ("the glass itself", glass, "opacity: 0", 5.),
+                ("hidden", glass, "visibility: hidden", 0.),
+            ] {
+                doc.set_attr(node, "style", Some(style));
+                doc.commit(320., 480.);
+                assert_eq!(glass_radius(&*glass), radius, "{row}");
+            }
+            assert_eq!(glass_radius(&*inner), 0., "a box without a glass");
         }
     }
 
