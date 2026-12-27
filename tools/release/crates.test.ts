@@ -7,7 +7,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { renderComponents } from '../../packages/cli/src/notices.ts';
-import { crateSource, lockChecksums, stdSource } from './crates.ts';
+import { UNICODE } from '../codegen/letter-marks.ts';
+import { crateData, crateSource, lockChecksums, stdSource } from './crates.ts';
 import { mplProblems } from './licenses.ts';
 
 const CRATES_IO = 'registry+https://github.com/rust-lang/crates.io-index';
@@ -41,6 +42,16 @@ function registry() {
   return { file, crate: { name: 'sel', version: '0.44.0', source: CRATES_IO as string | null, manifest_path } };
 }
 const why = (result: ReturnType<typeof crateSource>) => ('why' in result ? result.why : null);
+
+test('a build that links bake-text has the license of the Unicode data in it', () => {
+  const [data, ...more] = crateData('bake-text', ['bin/app']);
+  assert.deepEqual(more, []);
+  assert.equal(data.version, UNICODE);
+  assert.equal(data.license, 'Unicode-3.0');
+  assert.deepEqual(data.where, ['bin/app']);
+  assert.match(data.texts[0].text, /UNICODE LICENSE V3/);
+  assert.deepEqual(crateData('bake-core', ['bin/app']), []);
+});
 
 test('an unchanged crate of crates.io names the address of its source', () => {
   const { crate } = registry();

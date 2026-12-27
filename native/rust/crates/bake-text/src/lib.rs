@@ -39,6 +39,8 @@ pub mod ffi;
 mod fixed;
 pub mod inline;
 mod layout;
+mod letter_marks;
+mod letters;
 pub mod line_cache;
 mod line_fit;
 mod style;
