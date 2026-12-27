@@ -17,7 +17,7 @@ import {
 import { buildPackageAar } from './build-android-package.ts';
 import { unavailableModules, type IntlUse } from './build-checks.ts';
 import { buildAndroidIntlLibraries } from './android-intl-library.ts';
-import { refusePackagedIntl } from './missing-intl-library.ts';
+import { refuseIosIntl } from './missing-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
 import { packageManifest, resolveAppPackageConfig } from './package.js';
 import { binaryViews, ownViewNames } from './build-modules.ts';
@@ -64,10 +64,8 @@ export async function writeAppPackages(
     opts.targets.map((target: string) => {
       const command = `bake package ${target}` as PackageCommand;
       refuseOwnViews(command, opts.root, target);
-      if (target === 'ios') {
-        const { intl } = JSON.parse(readFileSync(join(opts.out, target, 'manifest.json'), 'utf8'));
-        refusePackagedIntl(command, intl?.apis, report.targets[target].intlUses);
-      }
+      if (target === 'ios')
+        refuseIosIntl(command, 'an iOS package', join(opts.out, target), report.targets[target].intlUses);
       return [target, packageNatives(command, opts.root, packages[target])] as const;
     }),
   );
@@ -197,9 +195,15 @@ export function refuseOwnViews(command: string, root: string, target: string) {
 }
 
 /** dist/<target>-spm for one built native target. */
-export async function packageXCFramework(opts: Record<string, any>, target: string, runtime: string) {
+export async function packageXCFramework(
+  opts: Record<string, any>,
+  target: string,
+  runtime: string,
+  intlUses?: IntlUse[],
+) {
   const t0 = performance.now();
   refuseOwnViews('bake package spm', opts.root, target);
+  refuseIosIntl('bake package spm', 'a Swift package', join(opts.out, target), intlUses);
   const absent = unavailableModules(appModules(opts.root), target, readLock(opts.root).modules);
   const fallback = { appId: opts.appIds?.(target) ?? opts.defaultAppId, name: opts.name };
   packageNatives('bake package spm', opts.root, resolveAppPackageConfig(opts.root, absent, fallback));

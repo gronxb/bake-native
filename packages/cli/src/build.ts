@@ -365,7 +365,7 @@ export async function buildCommand(opts: Record<string, any>): Promise<BuildRepo
   if (xcTargets.length && report.ok) {
     try {
       const runtime = opts.embedRuntime ? '' : await applePackageRuntime(opts);
-      for (const t of xcTargets) packaged[t] = await packageXCFramework(opts, t, runtime);
+      for (const t of xcTargets) packaged[t] = await packageXCFramework(opts, t, runtime, report.targets[t].intlUses);
     } catch (e: any) {
       report.ok = false;
       report.diagnostics.push(`spm: ${e.message}`);

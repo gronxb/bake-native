@@ -4,8 +4,7 @@ import { NOTICES, NOTICES_JSON, placedAt, readNoticesJson } from './notices.ts';
 import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
-import { intlSdk } from '@bake-native/compiler';
-import { androidNdk, featureIntl, intlNotices, unnamedIntl } from './android-intl-library.ts';
+import { featureIntl, intlNotices, intlTools, unnamedIntl } from './android-intl-library.ts';
 import {
   buildMultiScreenResumableQrlBundle,
   buildResumableQrlBootShell,
@@ -467,10 +466,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (!fontsFinished) {
     ({ css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir));
   }
-  // First the npm package: nobody should install a compiler for a library that cannot be downloaded.
-  const intlLink = intl && (await intlSdk(opts.root, target, intl));
-  // The compiler of a feature's Intl library: missing, it stops the build here and not after the long part of it.
-  if (intl?.library) androidNdk(intl.apis, intlUses);
+  const intlLink = intl && (await intlTools({ root: opts.root, target, plan: intl, uses: intlUses }));
   const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
   const seenWorkerHbc = new Set<string>();
   const uniqueWorkerChunks = (inputs.bundle.workerChunks ?? [])

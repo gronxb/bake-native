@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ANDROID_ABIS, ANDROID_MIN_SDK } from '@bake-native/codegen';
-import { INTL_INSTEAD, intlInstaller, intlSdk, intlSources, type IntlPlan } from '@bake-native/compiler';
+import { INTL_INSTEAD, intlInstaller, intlSdk, intlSources, type IntlLink, type IntlPlan } from '@bake-native/compiler';
 import type { IntlUse } from './build-checks.ts';
 import { INTL_EXPORTS, intlLibraryFiles, intlLibraryName } from './intl-library-files.ts';
 import { intlPlaces } from './missing-intl-library.ts';
@@ -63,6 +63,25 @@ export function androidNdk(apis: string[], uses: IntlUse[] = [], env: NodeJS.Pro
       `ANDROID_NDK_ROOT to that version. To build without it, take these names out of \`intl\` in bake.config.ts and replace each use. ` +
       apis.map((api) => `Intl.${api}: ${INTL_INSTEAD[api]}`).join('. '),
   );
+}
+
+/**
+ * What a build with `intl` needs, before the long part of it: first the npm package, because nobody should install a
+ * compiler for a library that cannot be downloaded; then the compiler of a feature's own library.
+ */
+export async function intlTools(
+  {
+    root,
+    target,
+    plan,
+    uses,
+    env,
+  }: { root: string; target: string; plan: IntlPlan; uses?: IntlUse[]; env?: NodeJS.ProcessEnv },
+  link = intlSdk,
+): Promise<IntlLink> {
+  const sdk = await link(root, target, plan);
+  if (plan.library) androidNdk(plan.apis, uses, env);
+  return sdk;
 }
 
 /** The NDK's clang++. It is in a folder named after the build machine, beside files such as macOS' `.DS_Store`. */

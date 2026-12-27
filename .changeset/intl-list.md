@@ -11,6 +11,6 @@
 - An API that the installed app does not have is now `undefined` instead of an error at the first read, so a `typeof` check takes its fallback. The log says it once.
 - `bake release check` compares the `Intl` APIs and languages on iOS, macOS and Windows too, not only on Android, and refuses an update with `intl` for an app built with 0.13.0. With `intl`, a new language in `locales` needs a new version of the app too, also when the code only asks with `typeof`. A package always lists what it has.
 
-`bake package ios` stops when `intl` names an API, because an iOS package cannot hold it yet.
+`bake run ios`, `bake package ios` and `bake package spm` stop when `intl` names an API, because a standalone iOS app and an iOS package cannot hold it yet. Before, the build passed and the API was missing on the phone. An iOS project of your own that links the package of `bake native link` has the APIs.
 
 Until the FormatJS packages are on npm, a build with `intl` stops. Leave `intl` out until then, and use the replacement that the error names, or a fallback behind a `typeof` check.

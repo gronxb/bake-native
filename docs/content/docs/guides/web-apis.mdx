@@ -147,9 +147,10 @@ One list serves all native targets, but some cannot hold them:
 
 | Where | With `intl` |
 |---|---|
-| iOS app | Has the APIs |
+| iOS app of your own that links the package of [`bake native link`](/docs/reference/cli#manage-native-code) | Has the APIs |
+| Standalone iOS app | Not yet: `bake run ios` and `bake package ios` stop, also when no code calls the API |
 | macOS and Windows app | Has the APIs. The build can need a [BakeNative checkout](/docs/guides/desktop#desktop-standalone) |
-| iOS [feature package](/docs/guides/binary-distribution) | Not yet: `bake package ios` stops, also when no code calls the API |
+| iOS [feature package](/docs/guides/binary-distribution) | Not yet: `bake package ios` and `bake package spm` stop, also when no code calls the API |
 | Android [feature package](/docs/guides/binary-distribution) | Has the APIs |
 | Standalone Android app | Not yet: `bake run android` stops, also when no code calls the API |
 | [Web Worker](/docs/guides/web-workers#rules) | Never: format the text on the main thread |

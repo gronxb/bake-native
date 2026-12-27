@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { INTL_INSTEAD } from '@bake-native/compiler';
 import type { ZipEntry } from './aar-check.ts';
 import type { IntlUse } from './build-checks.ts';
@@ -50,12 +52,17 @@ export function intlPlaces(api: string, uses: IntlUse[]): string {
   return places.length ? ` (${places.slice(0, 3).join(', ')}${more})` : '';
 }
 
-/** `bake package ios` links no Intl library, so the package would lack each API that its manifest names. */
-export function refusePackagedIntl(command: string, apis: string[] = [], uses: IntlUse[] = []): void {
+/**
+ * Stops a command whose iOS output links no Intl library, when the bundle's manifest names an API: it would be
+ * missing on the phone. `output`: what cannot hold the APIs.
+ */
+export function refuseIosIntl(command: string, output: string, bundleDir: string, uses: IntlUse[] = []): void {
+  const file = join(bundleDir, 'manifest.json');
+  const apis: string[] = (existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).intl?.apis) || [];
   if (!apis.length) return;
   const names = apis.map((api) => `Intl.${api}${intlPlaces(api, uses)}`).join(', ');
   throw new Error(
-    `${command}: \`intl\` in bake.config.ts names ${names}, and an iOS package cannot hold these APIs yet. ` +
+    `${command}: \`intl\` in bake.config.ts names ${names}, and ${output} cannot hold these APIs yet. ` +
       `Take the names out of \`intl\` and replace each use, or keep a fallback after a \`typeof\` check. ${intlInstead(apis)}`,
   );
 }

@@ -60,7 +60,7 @@ The names are `supportedValuesOf`, `Locale`, `PluralRules`, `ListFormat`, `Displ
 
 The binary holds what you name, also when no code calls it yet. An over-the-air update can use these APIs, but it cannot bring new ones, nor their data for a new language. With `intl`, ship a new version of the app when you add a tag to `locales`: [`bake release check`](/docs/guides/updates#intl) refuses such an update.
 
-A standalone Android app and an iOS feature package cannot hold these APIs yet. `bake run android` and `bake package ios` stop when `intl` names one, also when no code calls it. Android feature packages can.
+Standalone iOS and Android apps and iOS feature packages cannot hold these APIs yet. `bake run` and the `bake package` commands for them stop when `intl` names one, also when no code calls it. Android feature packages can.
 
 `intl` is one list for all native targets and has no form per platform.
 
