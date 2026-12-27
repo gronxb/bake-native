@@ -22,7 +22,9 @@ for (const id of ['view-swap', 'view-swap-react'] as const) {
         await screen.getByRole('button', 'Swap').tap();
         await (shown ? expect(undo).toBeVisible() : expect(undo).toHaveCount(0));
         await expect
-          .poll(async () => Math.round((await top()) - start), { message: `Help, with Undo ${shown ? 'shown' : 'hidden'}` })
+          .poll(async () => Math.round((await top()) - start), {
+            message: `Help, with Undo ${shown ? 'shown' : 'hidden'}`,
+          })
           .toBe(shown ? HEIGHT + GAP : 0);
       }
     },

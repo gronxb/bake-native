@@ -276,7 +276,9 @@ export const ActivityIndicator = forwardRef(function ActivityIndicator(props, re
   });
   applyHidden(hostProps, props);
   hostProps.role = hostProps.role ?? 'progressbar';
-  hostProps.style = native ? { ...hostProps.style, color } : { ...webSpinnerStyle(dim, hostProps.hidden), ...hostProps.style, color };
+  hostProps.style = native
+    ? { ...hostProps.style, color }
+    : { ...webSpinnerStyle(dim, hostProps.hidden), ...hostProps.style, color };
   return createElement(native ? 'bake-spinner' : 'span', hostProps);
 });
 

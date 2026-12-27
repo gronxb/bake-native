@@ -33,7 +33,11 @@ const all = { View, SafeAreaView, Text, Pressable, ScrollView, TextInput, Switch
 
 test.each(Object.entries(all))('%s passes `hidden` to its element', (_, component) => {
   for (const value of [true, '', 'hidden'])
-    assert.equal(found(commits(h(component, { hidden: value }))[0], 'create').props.hidden, true, JSON.stringify(value));
+    assert.equal(
+      found(commits(h(component, { hidden: value }))[0], 'create').props.hidden,
+      true,
+      JSON.stringify(value),
+    );
   for (const props of [{ hidden: false }, { hidden: undefined }, {}])
     assert.equal(Boolean(found(commits(h(component, props))[0], 'create').props.hidden), false, JSON.stringify(props));
 });
