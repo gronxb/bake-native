@@ -1,12 +1,12 @@
 # A row of a List that renders nothing is 0 high
 
-> **TL;DR** A closed section takes no space in a `List`. Each closed section near the screen keeps one row with an element, which sees that the section opens. On native that needs a free slot.
+> **TL;DR** A closed section takes no space in a `List`. Each closed section near the screen keeps one row with an element, which sees that the section opens. A native list asks JavaScript for the slots that this needs.
 
 Status: Draft · Owner: List lane · Date: 2026-12-26 · Type: decision
 
 ## Problem
 
-A row that renders nothing kept the estimated height on every target, so a closed section left a gap. With its real height of 0, all 3,000 rows of a section fit on the screen, and each would get an element. A native list has 24 slots for all rows.
+A row that renders nothing kept the estimated height on every target, so a closed section left a gap. With its real height of 0, all 3,000 rows of a section fit on the screen, and each would get an element. A native list starts with 24 slots for all rows.
 
 ## Decision
 
@@ -41,7 +41,13 @@ It asks again after JavaScript took over a baked first screen, and ends that whe
 
 A list that never had an empty row never has the attribute.
 
-On native, a row with a height on the screen always gets a slot before an empty one. When a run near the screen has none, a debug build warns once. iOS and Android wait with that until a run is inside the screen or a row is marked.
+On native, a row with a height on the screen always gets a slot before an empty one.
+
+When a row on the screen or a run near it has no slot, the host binds the slots that are not there yet, the last one first. Each goes to a row that lacks one. The slot pool makes that many and a quarter more, and never fewer again.
+
+The host asks for one need once, and only when every row with a slot has its height. So 10,000 rows of height 0 get no slot each: the 24 slots look at them in turn.
+
+Together the slots are at most the rows with a height on the screen and one for each run near it, and the quarter more. iOS and Android count the runs near the screen only when a run is inside it or a row is marked.
 
 The rows above the screen follow the rule of [list-place.md](list-place.md). [zero.json](list-place/zero.json) has Chromium's results for 30 changes with rows of height 0. The tests E1 to E4 of that page read it for every engine.
 
@@ -69,7 +75,7 @@ Chromium never keeps the place of an empty row. The row that stays is the first 
 
 ## Not doing
 
-- More slots while the app runs. `initialCount` sets their number.
+- Fewer slots again. A list that was large once can be large again.
 - Equal row heights (`itemHeight`). Such a list measures no row.
 
 ## Risks
@@ -77,4 +83,5 @@ Chromium never keeps the place of an empty row. The row that stays is the first 
 | Risk | Signal | Response |
 |---|---|---|
 | In one run some rows grow by state outside of the data, and the row with the element does not | Those rows stay closed | A known limit, in the public docs: put that state in the item |
-| More runs near the screen than free slots, on native | A section without a slot stays closed until a slot is free, also when its items change | A known limit: the slots are fixed. A debug build warns once. The public docs ask for six times the headers on the screen, also those that are cut off: up to a viewport away, runs and headers need slots too |
+| JavaScript is slow when a native list asks for slots | Rows on the screen stay blank until it renders | The rows that have a slot keep it. An app whose first screen shows more than 24 rows sets `initialCount` |
+| A list that needs more than 65,534 slots | The rows after that have none | A known limit: slot 65535 has its own meaning |

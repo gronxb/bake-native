@@ -1,7 +1,7 @@
 import { changedItems } from './list-changed-items.js';
 import { listRowEdits } from './list-row-edits.js';
 import { keepSlots } from './list-slot-order.js';
-import { LIST_ASKS_FOR_ITEMS, LIST_NEWS_ASK, LIST_NEWS_NO_SLOT } from './signal/schema.js';
+import { LIST_ASKS_FOR_ITEMS, LIST_NEWS_ASK } from './signal/schema.js';
 import { virtualFirst, virtualPool, virtualSlotRow } from './virtual-window.js';
 
 export function defaultListKey(item, index) {
@@ -134,9 +134,6 @@ function editsOf(slots, prev, next) {
 }
 
 const empty = [];
-const IS_DEV = typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__;
-const NO_SLOT =
-  'List: a closed section near the screen has no slot, so it stays closed. Raise initialCount: six times the headers on the screen are enough, with those that are cut off.';
 const never = () => false;
 
 /** The slots for a native list that needs `needed`. The spare quarter keeps the number of renders low
@@ -272,8 +269,7 @@ export function createListSlotPool(initialCapacity, hostBinds = false) {
   // True when the List has to render for it.
   function bind(id, index, endPress) {
     if (id === LIST_ASKS_FOR_ITEMS) {
-      if (index !== LIST_NEWS_NO_SLOT) state.asksForItems = index === LIST_NEWS_ASK;
-      else if (IS_DEV) console.warn(NO_SLOT);
+      state.asksForItems = index === LIST_NEWS_ASK;
       return false;
     }
     if (slots[id]) {
