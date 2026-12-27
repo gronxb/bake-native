@@ -67,8 +67,8 @@ export function app(renderer: Renderer, files: Record<string, string>, source: s
 }
 
 /** A failed build names each finding: Vitest prints the list of the error as `[Object]` only. */
-function named(error: Error & { errors?: { message: string; file?: string; line?: number }[] }): never {
-  const findings = (error.errors ?? []).map(({ message, file, line }) => `${file}:${line} ${message}`);
+function named(error: Error & { errors?: { message: string; loc: { file: string; line: number } }[] }): never {
+  const findings = (error.errors ?? []).map(({ message, loc }) => `${loc.file}:${loc.line} ${message}`);
   throw new Error([error.message, ...findings].join('\n'), { cause: error });
 }
 
