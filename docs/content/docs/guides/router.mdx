@@ -320,16 +320,20 @@ From the next release, the current screen stays until the new one has loaded:
 
 | When | What happens |
 |---|---|
-| A call to a route that is already there | It opens at once |
-| Calls right after one whose route still loads, such as `push` and then `replace` | They open together with it. Two functions that go on from an `await` at the same moment can have the same effect |
+| A call to a route that is already there | It opens at once, unless it follows a `push` in the same batch whose route still loads |
+| Two `push` calls in one batch, and the first route still loads | Both open together. Two functions that go on from an `await` at the same moment can count as one batch |
+| A `push`, and then a `replace` in the same batch with a route that is there | The new route opens at once. The replaced one never opens |
 | A later call, such as code after an `await` | It replaces a navigation that still loads. Going back drops it |
-| A route does not load | The current screen stays, and the app gets an uncaught error with the name of the route. An error boundary does not catch it |
+| A route does not load, and a navigation still waits for it | The current screen stays, and the app gets an uncaught error with the name of the route. An error boundary does not catch it |
 | You navigate again after a failed request | The route is loaded again |
 | You navigate again after the file threw while it loaded | It fails again until the app restarts or the page reloads |
 
 ### The first route [#lazy-first-route]
 
-Use `component` for each route that can be the first. That is `/`, a route that a link opens at launch, and the first route of each [screen group](/docs/guides/screens#remember-the-signed-in-screen).
+Use `component` for each route that can be the first:
+
+- The first route in the list (here `/`), or the one with `default: true`. This applies to each [screen group](/docs/guides/screens#remember-the-signed-in-screen).
+- A route that a link opens at launch.
 
 With `lazy`, there is no earlier screen to keep. From the next release:
 

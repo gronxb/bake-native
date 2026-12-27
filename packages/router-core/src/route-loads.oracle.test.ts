@@ -39,6 +39,13 @@ go on when its first navigation was called, because JavaScript gives no sign bet
 the app that go on at the same moment are in one turn: what they open waits together. The histories have both, with a
 slow and with a ready route, in the same turn and in the next.
 
+A load that somebody answers from outside gives its component some steps later in the same turn. No rule says whether
+code that goes on in that turn sees the screen filled already, so for such a call only this one flag is not compared.
+
+A loader that throws is heard of two steps later. A navigation that asks for the same route in between hears of it one
+step after the others, and so does the first mount. What takes its place in that step, or ends the root, leaves nobody who waits.
+This is a limit of the law of one error, decided by the maintainers. It was met in 1 of 3,000 random orders.
+
 A router that is created while another one waits is not covered.
 */
 import { differs, oracleProperty, pass, type Observation } from '@tanstack/oracles';
@@ -49,10 +56,12 @@ import {
   isCalls,
   run,
   type Call,
+  type CallSeen,
   type Event,
   type Group,
   type Guard,
   type Loader,
+  type More,
   type Plan,
   type Seen,
   type Shown,
@@ -61,7 +70,7 @@ import {
 } from '../test/route-loads-oracle.ts';
 
 const authority =
-  'docs/content/docs/guides/router.mdx, "Load a route when it opens"; the maintainers decided the rules in #1552';
+  'docs/content/docs/guides/router.mdx, "Load a screen when it opens"; the maintainers decided the rules in #1552';
 
 const of = <const T extends string>(...names: T[]) => fc.constantFrom(...names);
 const place = fc.integer({ min: 0, max: 2 });
@@ -75,8 +84,14 @@ const call: fc.Arbitrary<Call> = fc.oneof(
   { weight: 5, arbitrary: fc.tuple(of('answers'), place, fc.boolean()) },
 );
 const navigation = call.filter(([what]) => what !== 'answers');
+const awaits = fc.constantFrom<(1 | 2)[]>(1, 2);
+const more: fc.Arbitrary<More> = fc.record(
+  { later: fc.tuple(awaits, navigation), next: navigation },
+  { requiredKeys: ['next'] },
+);
 const event: fc.Arbitrary<Event> = fc.oneof(
-  { weight: 3, arbitrary: fc.tuple(of('goes on'), navigation, fc.constantFrom<(1 | 2)[]>(1, 2), navigation) },
+  { weight: 3, arbitrary: fc.tuple(of('goes on'), navigation, awaits, navigation) },
+  { weight: 1, arbitrary: fc.tuple(of('goes on'), navigation, awaits, navigation, more) },
   fc.tuple(of('late'), fc.boolean()),
   { weight: 2, arbitrary: fc.tuple(of('guard'), of('counts', 'ends the others', 'goes back')) },
   { weight: 2, arbitrary: fc.tuple(of('swipe')) },
@@ -130,6 +145,11 @@ const before =
 const there: Loader[] = ['there', 'there', 'there'];
 const slow: Loader[] = ['there', 'slow', 'slow'];
 const empty: Loader[] = ['slow', 'there', 'there'];
+/** Asks for a route that throws, and once more right after its loader has thrown. `later` may take the place of that. */
+const thrownTwice = (later?: More['later']) =>
+  before(['there', 'slow', 'throws'], there, [
+    ['goes on', ['push', 2], 1, ['push', 1], { ...(later && { later }), next: ['push', 2] }],
+  ]);
 const push = (at: number): Turn => [['push', at]];
 const choose = (...names: Group[]): Turn => names.map((name): Call => ['group', name]);
 const loaded = (at: number): Turn => [['answers', at, true]];
@@ -222,6 +242,60 @@ const constructed = [
     name: 'the app goes on after its own navigation to a slow route',
     enters: ['what goes on takes the place'],
     build: before(slow, there, [['goes on', ['push', 1], 1, ['push', 0]], loaded(1)]),
+  },
+  {
+    name: 'the app goes on after a route that is there, and no component draws it',
+    enters: ['two parts'],
+    build: before(there, there, [['link'], ['goes on', ['push', 1], 1, ['reset', 0]]]),
+  },
+  {
+    name: 'the app goes on to a route of the other group',
+    enters: ['two parts', 'a route of the other group'],
+    build: before(there, there, [['goes on', ['push', 1], 1, ['push', 3]]]),
+  },
+  {
+    name: 'a loader that threw is asked again by what goes on, in the turn of an answer',
+    enters: ['a loader acts when it is called again', 'fails in silence'],
+    build: before(['mends, opens later', 'opens b later', 'throws'], there, [
+      [
+        ['replace', 2],
+        ['answers', 0, false],
+      ],
+    ]),
+  },
+  {
+    name: 'a navigation that asks for a load that has just thrown is replaced before it hears',
+    enters: ['replaced before it hears', 'what goes on joins the navigation that waits'],
+    build: before(['mends, opens later', 'opens b later', 'mends'], there, [['goes on', ['push', 2], 1, ['push', 2]]]),
+  },
+  {
+    name: 'a route that has just thrown is asked for again, and replaced one await later',
+    enters: ['replaced before it hears', 'two parts'],
+    build: thrownTwice([1, ['push', 0]]),
+  },
+  {
+    name: 'a route that has just thrown is asked for again, and replaced two awaits later',
+    enters: ['error', 'two parts'],
+    build: thrownTwice([2, ['push', 0]]),
+  },
+  {
+    name: 'a route that has just thrown is asked for again, and not replaced',
+    enters: ['error', 'two parts'],
+    build: thrownTwice(),
+  },
+  {
+    name: 'the root ends before the mount says that the first route failed',
+    enters: ['replaced before it hears', 'a loader ends the root'],
+    build: before(empty, ['mends', 'ends', 'there'], [['goes on', ['group', 'guest'], 2, ['push', 1]]], {
+      native: true,
+    }),
+  },
+  {
+    name: 'the root starts again before the mount says that the first route failed',
+    enters: ['replaced before it hears', 'a loader starts the root'],
+    build: before(empty, ['mends', 'starts', 'there'], [['goes on', ['group', 'guest'], 2, ['push', 1]]], {
+      native: true,
+    }),
   },
   {
     name: 'a loader goes on and chooses the group of another',
@@ -500,6 +574,7 @@ const choices = (turn: Turn) => (isCalls(turn) ? turn.filter(([what]) => what ==
 function* reached({ native, tabbed, begins, turns, loaders }: Plan, _: unknown, owed: Seen[]) {
   const chosen = new Set([begins]);
   for (const { notes } of owed) yield* notes;
+  if (turns.some((turn) => turn[0] === 'goes on')) yield 'two parts';
   if (groupsOf(owed[0].shown)[0] !== begins) yield 'a loader leaves';
   if (owed[0].shown.stacks[0].length > 1) yield 'opens another';
   for (const [at, turn] of turns.slice(0, owed.length - 1).entries()) {
@@ -562,9 +637,15 @@ const change = (f: (turn: Seen, at: number, all: Seen[]) => Seen) => (trace: rea
   return trace.map((o, at) => ({ ...o, value: f(all[at], at, all) }));
 };
 /** What `pick` finds in the visits after each call, after the turn, and in what the screens were given last. */
-const everywhere = <T>({ calls, shown, drawn }: Seen, { either }: Seen, pick: (visits: Visit[]) => T) => {
+const everywhere = <T>({ calls, shown, drawn }: Seen, owed: Seen, pick: (visits: Visit[]) => T) => {
+  const { either } = owed;
   const all = ({ tab, stacks }: Shown) => [tab, stacks.map(pick)];
-  return [calls.map((c) => all(c.shown)), all(shown), either?.mount ? null : drawn && pick(drawn)];
+  const after = ({ shown: { tab, stacks } }: CallSeen, at: number) => {
+    const { undecided = [] } = owed.calls[at] ?? {};
+    const known = (v: Visit) => ({ ...v, empty: v.empty && !undecided.includes(v.path) });
+    return all({ tab, stacks: stacks.map((stack) => stack.map(known)) });
+  };
+  return [calls.map(after), all(shown), either?.mount ? null : drawn && pick(drawn)];
 };
 /** The errors, or those of the model when `errors` has only ones that are allowed, each once. */
 function reported({ errors }: Seen, { either, errors: owed }: Seen) {
@@ -647,6 +728,22 @@ oracleProperty<Plan, Seen[]>({
       corrupt: change((turn, at) => (at === 3 ? onTop(turn, visit('/member-a', 1)) : turn)),
     },
     {
+      name: 'the first of two parts opens the wrong route and the second one hides it',
+      law: 'last navigation',
+      history: { constructed: 'the app goes on after a route that is there, and no component draws it' },
+      corrupt: change((turn, at) =>
+        at === 2 ? { ...turn, calls: [{ ...turn.calls[0], shown: turn.shown }, turn.calls[1]] } : turn,
+      ),
+    },
+    {
+      name: 'what goes on is ignored where the router must refuse it',
+      law: 'last navigation',
+      history: { constructed: 'the app goes on to a route of the other group' },
+      corrupt: change((turn, at) =>
+        at === 1 ? { ...turn, calls: [turn.calls[0], { ...turn.calls[1], refused: false }] } : turn,
+      ),
+    },
+    {
       name: 'the screens are given what they had before',
       law: 'last navigation',
       history: { constructed: 'a route opens when it is there' },
@@ -694,7 +791,7 @@ oracleProperty<Plan, Seen[]>({
       'For every load that fails while a navigation or an empty screen on the display waits for it, there is exactly one uncaught error, with the name of the route, and none for any other load. Each navigation asks once for the routes that it opens and for an empty screen on the display, when it is called.',
     authority,
     limits:
-      'The order of two errors of one turn is not decided. If one of them leaves nobody who waits for the other, the other may be reported or not.',
+      'The order of two errors of one turn is not decided. If one of them leaves nobody who waits for the other, the other may be reported or not. A navigation that asks for a load that has just thrown hears of it one step later, and so does the first mount. If another navigation or start takes its place in that step, or the root ends in it, there is no error.',
   },
   check: turnsOf('one error', (turn, at, _, owed) => [
     reported(turn, owed[at]),
@@ -725,6 +822,30 @@ oracleProperty<Plan, Seen[]>({
       law: 'one error',
       history: { constructed: 'two loads of one navigation fail in one turn' },
       corrupt: change((turn, at) => (at === 2 ? { ...turn, errors: ['/member-a', '/member-a'] } : turn)),
+    },
+    {
+      name: 'a navigation that was replaced before it heard of the failure is reported',
+      law: 'one error',
+      history: { constructed: 'a route that has just thrown is asked for again, and replaced one await later' },
+      corrupt: change((turn, at) => (at === 1 ? { ...turn, errors: ['/member-b'] } : turn)),
+    },
+    {
+      name: 'a navigation that heard of the failure before it was replaced does not report it',
+      law: 'one error',
+      history: { constructed: 'a route that has just thrown is asked for again, and replaced two awaits later' },
+      corrupt: change((turn, at) => (at === 1 ? { ...turn, errors: [] } : turn)),
+    },
+    {
+      name: 'a navigation that asks for a route that has just thrown never hears of it',
+      law: 'one error',
+      history: { constructed: 'a route that has just thrown is asked for again, and not replaced' },
+      corrupt: change((turn, at) => (at === 1 ? { ...turn, errors: [] } : turn)),
+    },
+    {
+      name: 'a loader that threw and that nobody waits for counts as one that runs',
+      law: 'one error',
+      history: { constructed: 'a loader that threw is asked again by what goes on, in the turn of an answer' },
+      corrupt: change((turn, at) => (at === 1 ? { ...turn, asked: [...new Set(turn.asked)] } : turn)),
     },
     {
       name: 'a loader that runs is called again',
