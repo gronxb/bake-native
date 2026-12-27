@@ -4,6 +4,7 @@ import android.app.Activity
 import androidx.recyclerview.widget.ListUpdateCallback
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -14,6 +15,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
 class ListEmptyRowsAllocationTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
     private val bean = allocationCounter()
     private var choices = 0
@@ -21,7 +24,7 @@ class ListEmptyRowsAllocationTest {
 
     @Volatile private var kept: Any? = null
 
-    private val firstOfEachRun = BakeEmptyRowChoice { runs, _, runCount, _, _, _, _, _, _, _, out ->
+    private val firstOfEachRun = BakeEmptyRowChoice { runs, _, runCount, _, _, _, _, _, _, _, _, out ->
         choices++
         for (i in 0 until runCount) out[i] = runs[2 * i]
         runCount

@@ -152,6 +152,12 @@ export declare const INNER_BUTTON: 'bakenative-button';
 export declare function defineInnerButton(): void;
 /** Whether a disabled button inside the one that hears this pointer event takes the press, on the web. */
 export declare function pressIsTaken(event: unknown): boolean;
+/** The ARIA name of a role the app wrote. */
+export declare function mapRole(role: unknown): string | undefined;
+/** The role of a View, a Text or a Pressable: the written one, or `none` with `accessible={false}`. */
+export declare function boxRole(props: object): string | undefined;
+/** Whether a Pressable with this role is no button: `none` or `presentation`. */
+export declare function hasNoRole(role: string | undefined): boolean;
 /** The press event for a click, or for the event that began the press. */
 export declare function pressEvent(event: unknown): PressEvent;
 /**
@@ -211,6 +217,8 @@ export declare const IMAGE_BACKGROUND_STYLE: Readonly<{
 }>;
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
+/** The style of a Text with `numberOfLines`. `hostClamps`: the element also gets `numberOfLines` itself. */
+export declare function lineClampStyle(style: unknown, numberOfLines: unknown, hostClamps?: boolean): any;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
 export declare function unsentEventIssue(
   handler: string,
@@ -234,6 +242,8 @@ export declare function validateInlineCssVarValue(
   options?: { allowUrl?: boolean; maxLength?: number },
 ): string | null;
 export declare function checkRuntimeCssVar(name: string, value: unknown): boolean;
+/** Whether a number of the CSS property gets no `px`. */
+export declare function isUnitless(cssProp: string): boolean;
 export declare function issue(
   id: string,
   subject: string,
@@ -291,6 +301,16 @@ export declare function encodeListFlags(props: {
   alignToEnd?: boolean;
   inverted?: boolean;
 }): number;
+/** Pull to refresh in a browser. `commit(run)` calls `run` and commits every update that it made before it returns. */
+export declare function attachWebRefresh(
+  box: HTMLElement,
+  commit: (run: () => void) => void,
+): { update(props: { refreshing?: boolean; onRefresh?: () => void }): void; disconnect(): void };
+/** The props of a native vertical scroller for `refreshing` and `onRefresh`. */
+export declare function refreshProps(props: { refreshing?: boolean; onRefresh?: () => void; horizontal?: boolean }): {
+  'data-bake-refreshing'?: boolean;
+  onRefresh?: () => void;
+};
 export declare function usesTimelineScrollport(props: Record<string, unknown>, options?: { hasRef?: boolean }): boolean;
 export declare function validateListProp(key: string, value: unknown, options?: { allowOctaneExtras?: boolean }): void;
 export declare function validateListProps(
@@ -342,8 +362,8 @@ export declare function createListSlotPool(
   waitWhile(inUse?: () => boolean): void;
   bind(slot: number, index: number, endPress?: () => void): void;
   onBind(event: { slot: number; position: number; endPress?: () => void }): void;
-  /** `data-bake-scroll-index` for a row of the data that the list shows now. */
-  scrollCommand(index: number, animated?: boolean): string;
+  /** `data-bake-scroll-index` for a row of the data that the list shows now, or for its end. */
+  scrollCommand(index: number | 'end', animated?: boolean): string;
   dispose(): void;
 };
 export declare function createHeightIndex(count: number, defaultHeight: number): any;

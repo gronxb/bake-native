@@ -318,6 +318,7 @@ pub unsafe extern "C" fn bake_native_doc_set_hooks(
         doc.styled_measure = None;
         doc.styled_font_metrics = None;
         doc.char_advances = None;
+        doc.word_advances = None;
         doc.ellipsis_width = None;
         doc.set_switch_size_hook(None);
         doc.set_hooks(DocHooks {
@@ -438,6 +439,16 @@ pub unsafe extern "C" fn bake_native_doc_set_external_chrome(
         return;
     }
     (*doc).set_external_chrome(external_header != 0, external_tabbar != 0);
+}
+
+/// # Safety
+/// Use a live document or null on its thread, without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_wraps_content(doc: *mut NativeDoc, wraps: u8) {
+    if doc.is_null() {
+        return;
+    }
+    (*doc).set_wraps_content(wraps != 0);
 }
 
 /// # Safety

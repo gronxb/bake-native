@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use bake_core::doc::HostFontMetrics;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 use bake_host_gpui::host::DesktopDoc as Doc;
@@ -126,6 +127,53 @@ fn inline_ellipsis_uses_block_style_rather_than_cut_span_style() {
         assert_eq!(ell.run.font_size, 16.0);
         assert_eq!(ell.run.weight, 400);
         assert_eq!(ell.run.argb, 0xff11_2233);
+    }
+}
+
+/// The painter draws a line as wide as its piece, also where the core cuts a word. The "…" has none (#442).
+#[test]
+fn each_placed_piece_has_its_line_and_the_ellipsis_has_none() {
+    unsafe {
+        for (css, child, text, want) in [
+            ("width: 10px", false, "Mina Kim", vec![("Mina", 40., 1), ("Kim", 30., 1)]),
+            ("width: 55px; overflow-wrap: anywhere", true, "extraordinary", vec![("extra", 50., 1), ("ordin", 50., 1), ("ary", 30., 1)]),
+            (
+                "width: 85px; overflow: hidden; -webkit-line-clamp: 1; text-overflow: ellipsis",
+                false, "extraordinary", vec![("extraor", 70., 1), ("…", 10., 0)],
+            ),
+        ] {
+            let mut doc = document();
+            // The core places a plain text only when its host says that it needs more than one line.
+            doc.styled_measure = Some(|_, _, text, _, _, _, _, max_width, _, _| {
+                let width = text.chars().count() as f32 * 10.;
+                Some((width.min(max_width), 20. * (width / max_width).ceil().max(1.)))
+            });
+            doc.styled_font_metrics = Some(|_, _, _, _, _| {
+                Some(HostFontMetrics { ascent: 15., descent: 5., normal_line_height: 20., ..Default::default() })
+            });
+            doc.set_stylesheet("test", &format!(
+                ".p {{ font-size: 16px; line-height: 20px; text-decoration: underline; {css} }} .box {{ background-color: red }}"
+            ));
+            let p = doc.create_node(Tag::Text);
+            doc.set_attr(p, "class", Some("p"));
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+            if child {
+                let part = doc.create_node(Tag::Text);
+                doc.set_attr(part, "class", Some("box"));
+                doc.set_text(part, text);
+                doc.insert_node(p, part, std::ptr::null_mut());
+            } else {
+                doc.set_text(p, text);
+            }
+            doc.commit(320., 480.);
+            let PaintContent::Text { fragments, .. } = content(&doc, p) else { panic!("expected Text") };
+            let pieces: Vec<_> = fragments
+                .iter()
+                .filter(|f| !f.run.text.trim().is_empty())
+                .map(|f| (f.run.text.trim_end(), f.frame.w, f.run.text_decoration & 3))
+                .collect();
+            assert_eq!(pieces, want, "{css}");
+        }
     }
 }
 

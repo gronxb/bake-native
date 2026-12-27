@@ -323,7 +323,7 @@
               "platforms": [
                 "ios"
               ],
-              "sha256": "3351d85343ff82b5c4d1f7dedb81a985cab8417e9e6163db88d1e1e015efd9d7"
+              "sha256": "d07e10bf25007fa6e5bf259c359fee8c1ee676f54d17e38687793da9eba4fcea"
             },
             {
               "path": "ActivityResult.kt",
@@ -331,7 +331,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "1354a6ee3cddebe4bd93b1ed15904139937ab44538aa31154709bb67e2df257f"
+              "sha256": "9e9f70e99612a5b32e58cd83a6b8b13b875bd68410bf60534ef6bd1af0f20897"
             },
             {
               "path": "ActivityResult.mac.swift",
@@ -339,7 +339,7 @@
               "platforms": [
                 "mac"
               ],
-              "sha256": "6715c4f91b0a90d685d338dd9a735dd5572e123bf8800cf44ed332f9484319f7"
+              "sha256": "697da5838be126b01659b2f74a061a3be53a7a58939d51ffad97ad5ae390db8a"
             },
             {
               "path": "ActivityResult.native.ts",
@@ -367,7 +367,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "6c539a32e8c3950f2d9c773c114b90e92958a323e50f01954dae9a3c98ee9445"
+              "sha256": "0637566033ca5e8c6b72bc0862a60fd9d212538cf4b85311316e61e8900be1aa"
             },
             {
               "path": "ActivityResultTests.swift",
@@ -376,7 +376,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "805fa177db522268a4c19dfa4ac41eb03858db2195a7e02d40fdcaaca8250419"
+              "sha256": "76910395941f08ec3d21114eed93185c3cea6fb582aa87038f403b06544523ea"
             },
             {
               "path": "activity_result.rs",
@@ -384,10 +384,10 @@
               "platforms": [
                 "windows"
               ],
-              "sha256": "f06ee7f107475fedc3546b865f04569db9f5542ae1c83f79e3a955082f7786e8"
+              "sha256": "6bcac461efb158158269d52f0c1c6a06e6a030b3b81366ce4109fcdb240eccd4"
             }
           ],
-          "sha256": "5dd9758d7360ba8280e5de056a7e85c4a675364175337b3e9203309bb500aa39"
+          "sha256": "76d1843fe81d36fa9c57e472b011e6f5e70251eb1b91b10cfce5580bad0ee87f"
         }
       }
     },
@@ -1657,7 +1657,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "3f9751ff9bc0a0cfa3ce46e8171c5c2d7dd08d8091b91a473266f5f6701a41c7"
+              "sha256": "eabf046f707d7640ab44020c5856f90ae5bc37bebd15391424e6f482dd0db931"
             },
             {
               "path": "Audio.native.ts",
@@ -1678,7 +1678,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "22f87f8a5fd77e41e0e22b2f06744e2d083940353c27821fec5e03888e270c34"
+              "sha256": "cadf860465434da87b82d2b05b363ca45862eaec3d4b3f72d43cecbf08851055"
             },
             {
               "path": "Audio.web.ts",
@@ -1686,7 +1686,7 @@
               "platforms": [
                 "web"
               ],
-              "sha256": "4fa25eb9f38c3aa80e86994e0a1aa5e02bcb537247c1eca2769cb53e9247eeec"
+              "sha256": "445424c256e13993543cfe3280fac6cd8a3be440f611146bfdb5174483c195bb"
             },
             {
               "path": "AudioTest.kt",
@@ -1694,7 +1694,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "c4c242950b75314645bd468fcabf3479defac06e281d99d6096d740b960648f9"
+              "sha256": "c1da7349558e9245f35496cef92d7378a24dd563f52a2a22d4c840c67d9e0b22"
             },
             {
               "path": "AudioTests.swift",
@@ -1703,7 +1703,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "65334b6e7f0edfc4b43a154e92a24860b6542702469afcedc784e3bbcfc1353f"
+              "sha256": "a88f8fda7505414e8a65236626e2507fb69cfe7502cd197f5d61ba71dbdeb1c9"
             },
             {
               "path": "audio.rs",
@@ -1711,10 +1711,10 @@
               "platforms": [
                 "windows"
               ],
-              "sha256": "6369acf86c82cbff1ed77f881060993a8dbab6b1e502f6b1aba7518b9e94a9e7"
+              "sha256": "b9d6d18c69daffdba89fa448bf1f63dc6dc82f487881533fdb45f0d1f4b53e43"
             }
           ],
-          "sha256": "4d77c12bb9166e157cec602cc050d9adc4b9fff4bc8fda25aaeb5f724a95d600"
+          "sha256": "a2e84ea87290d95b2d25b83dcb933176f4f04e092675a7522d519c85400a1425"
         }
       }
     },
@@ -4844,7 +4844,7 @@
     },
     "file-system": {
       "latest": "2.1.0",
-      "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
+      "description": "File I/O in the app's folders and at any path that the app may open, temporary file handoff, directory operations and HTTP file downloads.",
       "versions": {
         "1.0.0": {
           "module": "FileSystem",
@@ -5326,7 +5326,7 @@
         },
         "2.1.0": {
           "module": "FileSystem",
-          "description": "Sandboxed file I/O, temporary file handoff, directory operations and HTTP file downloads.",
+          "description": "File I/O in the app's folders and at any path that the app may open, temporary file handoff, directory operations and HTTP file downloads.",
           "bake": ">=0.14.0",
           "dependencies": [],
           "platforms": [
@@ -5343,7 +5343,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "44f494e23d8a2b3f8619dac88ab08cefb4645e43e837e598cbb5702a57702972"
+              "sha256": "573453f58227b183f132eb5f000f1739ab59f7514ac6faccff29370add13f7e3"
             },
             {
               "path": "FileSystem.native.ts",
@@ -5355,7 +5355,7 @@
                 "mac",
                 "windows"
               ],
-              "sha256": "f6ad97729de36a540c495e11d43a16a4496761872bf75f9bcb45ceeba9a687f2"
+              "sha256": "0d2585fa4f187a59c586e040c06f49b5099e0c23429072b1babd1dbf2aa9acd3"
             },
             {
               "path": "FileSystem.swift",
@@ -5364,7 +5364,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "603f19cf350a59b2b8fe3f1b0ced4ae7ea4b062a8cd788867928fc2738bc2e2b"
+              "sha256": "3307d4f0df01fefe63ca500f7ecbb644dd59ff963e993152563a6fa470a28af9"
             },
             {
               "path": "FileSystem.web.ts",
@@ -5372,7 +5372,7 @@
               "platforms": [
                 "web"
               ],
-              "sha256": "0eb73d948fa4c530eea07c62ff5352c5a1055780442957c65fc8f5a6257014ba"
+              "sha256": "f181ce5345b739de2a0c9ec9069b40314c527ca1f1cb3ce6926b09693cab3d0e"
             },
             {
               "path": "FileSystemTest.kt",
@@ -5380,7 +5380,7 @@
               "platforms": [
                 "android"
               ],
-              "sha256": "97d3a5ffab144e1b0da67838fcc738cd4323867c0ed56b132d788191349d4108"
+              "sha256": "bfa98063d11ac4e8e726688a0d0eb33c8ad82c0e2aa2043ae9346857d0f5ed9d"
             },
             {
               "path": "FileSystemTests.swift",
@@ -5389,7 +5389,7 @@
                 "ios",
                 "mac"
               ],
-              "sha256": "463843355d6f5ee30d88a4c2aa51c8b0e4f92f76557f9e063073ce284a8180f7"
+              "sha256": "ef585c4f8cb9a69c31ec80f7861a7bb4bc8e8bcc4d969dafedb435328d37fc5d"
             },
             {
               "path": "file_system.rs",
@@ -5397,10 +5397,10 @@
               "platforms": [
                 "windows"
               ],
-              "sha256": "716161cf23bbd44b5f42c358fed2de8265781caaf00029eeb4864ce9159972a6"
+              "sha256": "3487a79126892ece2cb041c9d8ff029360eaae1212fe9f602f245b21a13cd378"
             }
           ],
-          "sha256": "b68bc985025bcda8f31120ebfa1d918555389e4b5651571681c4fcc4d8a5583d"
+          "sha256": "e99b60855deb85e30d38388920bbfe026d642de37cfa6c1ed8e0a1b69993b165"
         }
       }
     },
@@ -10213,7 +10213,7 @@
                 "mac",
                 "windows"
               ],
-              "sha256": "3e59c17ca3a3710ea08f3d29bbb22cdd2e4df083b1dc470a41faeffa7e5d85bd"
+              "sha256": "67e6630a2d0a9789a6eb14e1b0fc555d9e97058482f84923b291306f1277a0af"
             },
             {
               "path": "SecureStorage.swift",
@@ -10255,10 +10255,10 @@
               "platforms": [
                 "windows"
               ],
-              "sha256": "17f8d592ed38ea700a938b0d369bb66b626c7ac561be8134ad7a8418a0776d48"
+              "sha256": "28d2e0f1e64bafca4619df5e3c56399930b271bd84ac5856eba5ab342b34286f"
             }
           ],
-          "sha256": "06e64574e530cb7d698cf17677b26502be749a341728a4b6ff4a5a3350d85791"
+          "sha256": "32b933fb9e38bfec9db55600d9b343b46025aca51aa97f35b01e93a918a8f789"
         }
       }
     },

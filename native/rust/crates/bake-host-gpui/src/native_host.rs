@@ -1,6 +1,7 @@
 //! Retained desktop target for `Doc<GpuiNativeHost>`. Paint borrows the live table,
 //! including GPU-only writes made between commits.
 mod paint;
+mod scrolled;
 pub use paint::{BoxPaint, LayerProperties, PaintList};
 use bake_host::paint::{PaintItem, PaintSpan};
 use crate::host::DesktopFonts;
@@ -10,11 +11,12 @@ use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
+use self::scrolled::Scrolled;
 use crate::text_field::{FieldLine, kept_lines};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
 
 use bake_host::{
-    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
+    ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
     NodeId, OwnedA11y, OwnedControlPatch, OwnedCustomPayload, OwnedHttpReq, OwnedImage, OwnedModuleCall,
     OwnedTextRuns, ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
@@ -55,6 +57,8 @@ pub struct GpuiRetainedView {
     pub sticky: Option<StickyConstraint>,
     /// Current viewport position, independent of the last programmatic request.
     pub scroll_offset: (f32, f32),
+    /// A scroll of the app changed the offset. [`GpuiNativeHost::record_scroll`] knows the node and notes it.
+    scroll_moved: bool,
     pub scroll_to: Option<(f32, f32, bool)>,
     pub list_config: Option<ListConfig>,
     pub(crate) list: Option<Box<GpuiVirtualListState>>,
@@ -85,6 +89,7 @@ impl GpuiRetainedView {
             custom: None,
             sticky: None,
             scroll_offset: (0., 0.),
+            scroll_moved: false,
             scroll_to: None,
             list_config: None,
             list: None,
@@ -120,6 +125,9 @@ pub struct GpuiNativeHost {
     measurement: Option<Rc<RefCell<DesktopFonts>>>,
     desktop: Option<crate::host::DesktopHostHandle>,
     requests: Vec<DesktopRequest>,
+    pub(crate) scrolled: Scrolled,
+    /// The document needs a frame. A flag, so that a page that scrolls allocates nothing for it.
+    frame_requested: bool,
     pub timers: TimerScheduler<u64>,
 }
 
@@ -143,6 +151,8 @@ impl GpuiNativeHost {
             measurement: None,
             desktop: None,
             requests: Vec::new(),
+            scrolled: Scrolled::default(),
+            frame_requested: false,
             timers: TimerScheduler::new(),
         }
     }
@@ -183,11 +193,39 @@ impl GpuiNativeHost {
         let id = Self::view_from_raw(node.view);
         if let Some(Some(view)) = self.views.get_mut(id.0) {
             let offset = (node.scroll_x, node.scroll_y);
-            if view.scroll_offset != offset {
+            let moved = view.scroll_offset != offset;
+            if moved {
                 self.scene.invalidate();
                 view.scroll_offset = offset;
             }
+            if std::mem::take(&mut view.scroll_moved) || moved {
+                self.scrolled.note(u64::from(node.layout_id));
+                self.ask_to_tell_scrolls();
+            }
         }
+    }
+
+    /// Call when the runtime is there. What moved before it is told in the next frame.
+    pub(crate) fn tell_waiting_scrolls(&mut self) {
+        if self.scrolled.has_any() {
+            self.ask_to_tell_scrolls();
+        }
+    }
+
+    /// A page that is still otherwise draws no frame by itself.
+    fn ask_to_tell_scrolls(&mut self) {
+        if self.desktop.is_some() {
+            self.request_frame();
+        }
+    }
+
+    pub(crate) fn frame_requested(&self) -> bool {
+        self.frame_requested
+    }
+
+    /// Call when the frame starts. A request from now on is for the next one.
+    pub(crate) fn take_frame_request(&mut self) -> bool {
+        std::mem::take(&mut self.frame_requested)
     }
 
     pub(crate) fn list_slot(&mut self, raw: *mut c_void) -> Option<&mut GpuiRetainedView> {
@@ -280,7 +318,6 @@ impl NativeHostConfig for GpuiNativeHost {
     // The scene paints from the exact frame of each node.
     const DRAWS_IN_SNAPPED_FRAMES: bool = false;
     const SYSTEM_DRAWS_SWITCH: bool = false;
-    const REPORTS_SET_SCROLL: bool = false;
 
     fn view_to_raw(view: Self::View) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
@@ -483,8 +520,18 @@ impl NativeHostConfig for GpuiNativeHost {
             self.list_scroll_to(view, if horizontal { x } else { y }, animated);
         } else {
             state.scroll_to = Some((x, y, animated));
-            state.scroll_offset = (x, y);
+            if std::mem::replace(&mut state.scroll_offset, (x, y)) != (x, y) {
+                state.scroll_moved = true;
+                self.scrolled.app_scrolled();
+                self.ask_to_tell_scrolls();
+            }
         }
+    }
+
+    fn restore_scroll(&mut self, view: Self::View, x: f32, y: f32) {
+        let state = self.view_mut(view);
+        state.scroll_to = Some((x, y, false));
+        state.scroll_offset = (x, y);
     }
 
     fn set_list_config(&mut self, view: Self::View, cfg: &ListConfig) {
@@ -496,11 +543,22 @@ impl NativeHostConfig for GpuiNativeHost {
         let desktop = self.desktop.is_some();
         let state = self.view_mut(view);
         state.list_scroll_to = Some((offset, animated));
+        // The list goes there in the next commit, maybe after another request. This one counts when it moves the list.
+        let len = state.list.as_ref().map_or(0., |list| list.viewport_len(state.frame.w, state.frame.h));
+        let moves = |list: &GpuiVirtualListState| {
+            (offset.clamp(0., list.max_scroll(len)) - list.scroll_offset).abs() > 1e-3
+        };
+        let moved = desktop && state.list.as_deref().is_some_and(moves);
+        state.scroll_moved |= moved;
         // Live slots rebind after measurement so JS receives each bind/unbind.
         if !desktop && let Some(list) = &mut state.list {
             let len = list.viewport_len(state.frame.w, state.frame.h);
             list.scroll_to(offset, len);
             state.scroll_offset = list.scroll_xy();
+        }
+        if moved {
+            self.scrolled.app_scrolled();
+            self.ask_to_tell_scrolls();
         }
     }
 
@@ -513,8 +571,8 @@ impl NativeHostConfig for GpuiNativeHost {
         self.view_mut(view).a11y = Some(unsafe { OwnedA11y::from_raw(a11y) });
     }
 
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
-        self.view_mut(view).focused = focused;
+    fn set_focus(&mut self, view: Self::View, change: FocusChange) {
+        self.view_mut(view).focused = change.has_focus();
     }
 
     fn on_commit_end(&mut self) {
@@ -553,9 +611,7 @@ impl NativeHostConfig for GpuiNativeHost {
     }
 
     fn request_frame(&mut self) {
-        // Zero denotes a document frame, distinct from JS-supplied callback IDs.
-        if !self.timers.has_pending_frames() {
-            self.timers.request_frame(0);
+        if !std::mem::replace(&mut self.frame_requested, true) {
             self.wake();
         }
     }

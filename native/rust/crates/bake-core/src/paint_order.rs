@@ -213,8 +213,9 @@ pub unsafe fn passed_scroll(node: *const Node) -> (f32, f32) {
     let Some((host, _)) = (*node).applied.lifted else { return (x, y) };
     let mut at = (*node).parent;
     while !at.is_null() && at != host {
-        x += (*at).scroll_x;
-        y += (*at).scroll_y;
+        let scroll = (*at).shown_scroll();
+        x += scroll.0;
+        y += scroll.1;
         // What a skipped box was lifted out of itself does not move it either. This never jumps over
         // `host`: only a positioned box is lifted, and from there up it stops wherever `node` stops.
         at = host_parent(at);
@@ -256,6 +257,10 @@ pub(crate) unsafe fn collect_order(parent: *const Node, overlays: &OverlayStack,
 /// The `order` that counts for painting. A box out of the flow is painted as with `order: 0`
 /// (CSS Display 3 §3).
 pub(crate) fn paint_order_value(node: &Node) -> i32 {
+    // What the page paints itself lies below its children.
+    if node.page_box().is_some() {
+        return i32::MIN;
+    }
     if matches!(node.computed.position, POSITION_ABSOLUTE | POSITION_FIXED) { 0 } else { node.computed.order }
 }
 
