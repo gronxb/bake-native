@@ -186,7 +186,7 @@ fn named_line(families: &[String], size: f32, weight: u16, italic: bool) -> f32 
 }
 
 /// A document with a `<Text>` and below it a field, both with `line-height: normal` in `style`.
-unsafe fn text_and_field(style: &str) -> (support::MockDoc, [*mut bake_core::node::Node; 2]) {
+unsafe fn text_and_field(style: &str) -> (Box<support::MockDoc>, [*mut bake_core::node::Node; 2]) {
     let mut doc = mock_doc();
     // A `<Text>` with a family is measured with it. The mock host's own `measure_text` knows no family, as on Android.
     doc.styled_measure = Some(|_, families, text, size, weight, italic, _, _, _, _| {
