@@ -23,14 +23,16 @@ final class BakeListGrowingSlotsTests: XCTestCase {
     /// Off: a render waits for `render()`.
     private let answers: Bool
     private let high: CGFloat
+    private let rows: Int
 
-    init(slots: Int = 3, flags: BakeListFlags, estimate: CGFloat, high: CGFloat, answers: Bool = true) {
+    init(rows: Int = 400, slots: Int = 3, flags: BakeListFlags, estimate: CGFloat, high: CGFloat, answers: Bool = true) {
       capacity = slots
       self.answers = answers
       self.high = high
+      self.rows = rows
       list.setBindHandlers(onBind: { [weak self] slot, row in self?.bind(slot, row) }, onUnbind: nil)
       render()
-      list.setListConfig(itemCount: 400, itemHeight: estimate, flags: flags)
+      list.setListConfig(itemCount: rows, itemHeight: estimate, flags: flags)
       list.applyFrame(CGRect(x: 40, y: 120, width: 300, height: 200))
       window.addSubview(list)
       window.isHidden = false
@@ -64,7 +66,7 @@ final class BakeListGrowingSlotsTests: XCTestCase {
 
     func render() {
       renders += 1
-      while slots.count < capacity {
+      while slots.count < min(capacity, rows) {
         let slot = UIView()
         slots.append(slot)
         draw(slots.count - 1, named[slots.count - 1] ?? slots.count - 1)
@@ -98,6 +100,7 @@ final class BakeListGrowingSlotsTests: XCTestCase {
       ("one height", [], 20, 20),
       ("as high as the estimate", .dynamicHeight, 20, 20),
       ("lower than the estimate", .dynamicHeight, 40, 15),
+      ("stickyToBottom", [.dynamicHeight, .stickyToBottom], 20, 20),
       ("from the last row to the first", [.dynamicHeight, .inverted], 20, 20),
     ]
     for (what, flags, estimate, high) in cases {
@@ -106,12 +109,81 @@ final class BakeListGrowingSlotsTests: XCTestCase {
       page.frames(20)
       XCTAssertEqual(page.blank, [], "\(what): rows without a slot")
       XCTAssertEqual(page.named.values.filter { page.drawn[$0, default: 0] > 1 }.sorted(), [], "\(what): named rows that are drawn twice")
+      if estimate == high { XCTAssertEqual(page.asks, 7, "\(what): 10 rows in view and 3 slots, asked for once") }
       let before = page.renders
       for offset: CGFloat in [910, 5000, 105] {
         page.scroll(to: offset)
         XCTAssertEqual(page.blank, [], "\(what): at \(offset)")
       }
       XCTAssertLessThanOrEqual(page.renders, before + 1, "\(what): a scroll finds the slots")
+    }
+  }
+
+  @MainActor
+  func testRowsThatStandAtTheEndOfTheListHaveTheirSlots() {
+    let page = Page(rows: 8, flags: [.dynamicHeight, .alignToEnd], estimate: 20, high: 20)
+    defer { page.window.isHidden = true }
+    page.frames(20)
+    let end = page.list.visibleCells.map { $0.frame.maxY - page.list.bounds.minY }.max()
+    XCTAssertEqual(end ?? 0, 200, accuracy: 0.5, "the last of 8 rows is at the end of the 200")
+    XCTAssertEqual(page.blank, [], "rows without a slot")
+    XCTAssertEqual(page.slots.count, 8, "slots")
+    XCTAssertEqual(page.asks, 5, "asked for once")
+  }
+
+  /// JavaScript drew row i in slot i, so the first binds bring no commit. The page has 3 slots and makes those that the
+  /// list asks for.
+  @MainActor
+  func testTheFirstScreenOfAPageFillsWithoutAnotherCommit() throws {
+    for (what, flags) in [("one height", BakeListFlags()), ("dynamic", .dynamicHeight)] {
+      let js = """
+        var root = __bn.root(), list = __bn.create(4), slots = 0;
+        __bn.style(list, 3, 280, 0);
+        __bn.style(list, 4, 200, 0);
+        __bn.style(list, 110, 400, 0);
+        __bn.style(list, 111, 20, 0);
+        __bn.style(list, 113, \(flags.rawValue), 0);
+        __bn.handlers(list, 2);
+        function grow(count) {
+          for (; slots < count; slots++) {
+            var slot = __bn.create(0);
+            __bn.style(slot, 3, 280, 0);
+            __bn.style(slot, 4, 20, 0);
+            __bn.insert(list, slot, null);
+          }
+          __bn.commit();
+        }
+        __bn.insert(root, list, null);
+        globalThis.__bnDispatch = function(key, type, payload) {
+          var slot = Math.floor(payload / 16777216);
+          if (type === "bind" && slot !== 0xffff && slot >= slots) grow(slot + 1);
+        };
+        grow(3);
+      """
+      let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bn-list-grows-\(UUID().uuidString)")
+      try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+      defer { try? FileManager.default.removeItem(at: folder) }
+      try "body { margin: 0 }".write(to: folder.appendingPathComponent("app.css"), atomically: true, encoding: .utf8)
+      try js.write(to: folder.appendingPathComponent("app.js"), atomically: true, encoding: .utf8)
+      let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
+      let controller = UIViewController()
+      let root = BakeNativeRootView(frame: CGRect(x: 40, y: 120, width: 280, height: 300))
+      controller.view.addSubview(root)
+      window.rootViewController = controller
+      window.makeKeyAndVisible()
+      defer {
+        root.destroy()
+        window.isHidden = true
+      }
+      root.loadBundle(at: folder, initialSize: root.bounds.size, deferHermes: false)
+      func list(in view: UIView) -> BakeCollectionList? {
+        (view as? BakeCollectionList) ?? view.subviews.lazy.compactMap { list(in: $0) }.first
+      }
+      let page = try XCTUnwrap(list(in: root))
+      for _ in 0..<20 { RunLoop.main.run(until: Date(timeIntervalSinceNow: 1.0 / 60)) }
+      let shown = page.visibleCells.compactMap { ($0 as? BakeListSlotCell)?.hostedSlotView == nil ? nil : page.indexPath(for: $0)?.item }
+      XCTAssertEqual(shown.sorted(), Array(0..<10), "\(what): the rows in view that have a slot")
+      XCTAssertEqual(page.registeredSlotCount, 10, "\(what): slots")
     }
   }
 
