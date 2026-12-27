@@ -62,7 +62,7 @@ class BakeStyledFontsTest {
     /** Held for the whole run, as `Typeface.create` is only right for a base that lives on. */
     private fun base(rule: BakeFontFaceRule, weight: Int = 400): Typeface {
         val variation = if (rule.isVariable) "'wght' $weight" else null
-        val font = if (Build.VERSION.SDK_INT >= 29) Fonts29.typeface(rule, weight, variation, emptyList(), 400, false)
+        val font = if (Build.VERSION.SDK_INT >= 29) Fonts29.typeface(rule, weight, variation, null, false, false)
         else Typeface.Builder(rule.file!!).apply { if (variation != null) setFontVariationSettings(variation) }.build()
         return font.also { held += it }
     }

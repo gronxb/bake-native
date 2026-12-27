@@ -9,12 +9,15 @@ import com.bakenative.BakeFontBytes
 import com.bakenative.BakeFontFaceRule
 import com.bakenative.BakeFontFile
 import com.bakenative.BakeFontMatch
+import com.bakenative.BakeLastFont
 import com.bakenative.UnsynthesizedStyle
 import java.nio.ByteBuffer
 
 /** Typefaces from the shared bytes of font files, with the app's default font behind them, which only Android 10 can attach. */
 @RequiresApi(29)
 internal object Fonts29 {
+    private const val FAKE_BOLD = 700
+
     /** As `Typeface.createFromFile` makes it: the style of the file, with the system's fallback fonts. */
     @JvmStatic
     fun typeface(bytes: ByteBuffer): Typeface {
@@ -39,21 +42,33 @@ internal object Fonts29 {
     }
 
     /**
-     * The one face of [rule], whose file has [weight], drawn as a text of [textWeight] and [textItalic].
-     * Throws when its file cannot be read.
+     * The one face of [rule], whose file has [weight], with [lastFont] behind it. Android makes a font bold or slanted
+     * when it is lighter or more upright than the typeface, so the one that has to stay says that it is not.
+     * Throws when the file of [rule] cannot be read.
      */
     @JvmStatic
     fun typeface(
-        rule: BakeFontFaceRule, weight: Int, variation: String?, lastFont: List<BakeFontFile>,
-        textWeight: Int, textItalic: Boolean,
+        rule: BakeFontFaceRule, weight: Int, variation: String?, lastFont: BakeLastFont?, fakeBold: Boolean, fakeItalic: Boolean,
     ): Typeface {
+        val lastBold = lastFont?.fakeBold == true
+        val lastItalic = lastFont?.fakeItalic == true
+        val style = FontStyle(if (fakeBold || lastBold) FAKE_BOLD else 400, slant(fakeItalic || lastItalic))
         val bytes = if (rule.file != null) BakeFontBytes.of(rule.file)
         else BakeFontBytes.of(rule.assets!!, rule.assetPackage, rule.assetPath!!)
         val font = Font.Builder(bytes)
         if (variation != null) font.setFontVariationSettings(variation)
-        font.setWeight(weight)
-        font.setSlant(slant(rule.italic))
-        return builder(font.build(), lastFont, null).setStyle(FontStyle(textWeight, slant(textItalic))).build()
+        font.setWeight(if (lastBold && !fakeBold) FAKE_BOLD else weight)
+        font.setSlant(slant(rule.italic || (lastItalic && !fakeItalic)))
+        val builder = Typeface.CustomFallbackBuilder(FontFamily.Builder(font.build()).build())
+        if (lastFont != null) runCatching { behind(lastFont, style) }.getOrNull()?.let { builder.addCustomFallback(it) }
+        return builder.setStyle(style).build()
+    }
+
+    private fun behind(lastFont: BakeLastFont, style: FontStyle): FontFamily {
+        val font = Font.Builder(lastFont.file.bytes())
+        font.setWeight(if (lastFont.fakeBold) 400 else style.weight)
+        font.setSlant(if (lastFont.fakeItalic) FontStyle.FONT_SLANT_UPRIGHT else style.slant)
+        return FontFamily.Builder(font.build()).build()
     }
 
     private fun slant(italic: Boolean) = if (italic) FontStyle.FONT_SLANT_ITALIC else FontStyle.FONT_SLANT_UPRIGHT

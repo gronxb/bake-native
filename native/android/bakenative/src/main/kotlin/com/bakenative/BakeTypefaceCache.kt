@@ -23,6 +23,12 @@ internal class UnsynthesizedStyle(
     val keepsSlant: Boolean,
 )
 
+/** The file of the app's default font for one style, and what has to be added to it. */
+internal class BakeLastFont(val file: BakeFontFile, val fakeBold: Boolean, val fakeItalic: Boolean) {
+    /** Equal for fonts that look the same. */
+    val key = "${file.source}|$fakeBold|$fakeItalic"
+}
+
 internal object BakeTypefaceCache {
     private const val SYSTEM_FAMILY = "sans-serif"
     private val cache = HashMap<Int, Typeface>()
@@ -158,6 +164,17 @@ internal object BakeTypefaceCache {
 
     /** False when the app has no font for its default family: then the system's fonts come right after the named ones. */
     val hasDefaultFont: Boolean get() = defaultFaces.isNotEmpty()
+
+    /** The default font in this style, for the end of a list of fonts. Null when it is the system's. */
+    @Synchronized
+    fun lastFont(weight: Int, italic: Boolean, fontSynthesis: Int): BakeLastFont? {
+        val face = faceFor(weight, italic) ?: return null
+        return BakeLastFont(
+            face.file,
+            fakeBold = weight >= 600 && face.weight < 600 && (fontSynthesis and FONT_SYNTHESIS_WEIGHT) != 0,
+            fakeItalic = italic && !face.italic && (fontSynthesis and FONT_SYNTHESIS_STYLE) != 0,
+        )
+    }
 
     /** The characters of the file that draws this style, or of the system's font. */
     @Synchronized

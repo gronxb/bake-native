@@ -324,10 +324,12 @@ internal object BakeFontRegistry {
         val needFakeBold = !rule.isVariable && synthWeight && requestedWeight >= 600 && rule.weightMax < 600
         val needFakeItalic = synthStyle && requestedItalic && !rule.italic
         val source = rule.sourceId ?: return null
-        val key = "v=${rule.isVariable}|i=${rule.italic}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic"
+        // Draws what this font lacks. Android 9 cannot attach it, so there it is a font of the list.
+        val last = if (Build.VERSION.SDK_INT < 29) null else BakeTypefaceCache.lastFont(requestedWeight, requestedItalic, fontSynthesis)
+        val key = "v=${rule.isVariable}|i=${rule.italic}|w=$targetWeight|fb=$needFakeBold|fi=$needFakeItalic|${last?.key}"
         typefaces[source, key]?.let { return it }
 
-        val built = buildTypeface(rule, source, targetWeight, needFakeBold, needFakeItalic) ?: return null
+        val built = buildTypeface(rule, source, targetWeight, needFakeBold, needFakeItalic, last) ?: return null
         typefaces[source, key] = built
         return built
     }
@@ -338,12 +340,12 @@ internal object BakeFontRegistry {
         targetWeight: Int,
         fakeBold: Boolean,
         fakeItalic: Boolean,
+        last: BakeLastFont?,
     ): Typeface? {
         val variation = if (rule.isVariable) "'wght' $targetWeight" else null
         val fileWeight = targetWeight.coerceIn(100, 900)
-        // With the app's default font, which draws what this one lacks.
-        val direct = if (Build.VERSION.SDK_INT < 29) null else { weight: Int, italic: Boolean ->
-            Fonts29.typeface(rule, fileWeight, variation, BakeTypefaceCache.defaultFiles(), weight, italic)
+        val direct = if (Build.VERSION.SDK_INT < 29) null else { _: Int, _: Boolean ->
+            Fonts29.typeface(rule, fileWeight, variation, last, fakeBold, fakeItalic)
         }
         if (fakeBold || fakeItalic) {
             val base = BakeStyledFonts.Base(source, typefaces.stamp(source), variation)
