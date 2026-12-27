@@ -6,7 +6,8 @@ import { useState } from 'octane';
 // strip and a text field inside it (nested scrolling, the keyboard inside an inner scroller).
 // The list's onScroll writes its scrollTop into the header (the element's `scroll` event).
 // Below them a tall block makes the page itself scroll, and one more container sits far below the
-// first screen (iOS makes its views only when the page comes near: its extent must follow).
+// first screen (iOS makes its views only when the page comes near: its extent must follow). Last, a
+// right-to-left strip that starts at its right end and writes its scrollLeft below itself.
 // Fixed px sizes only: tests/e2e/parity5 compares this screen node by node with Chromium.
 const ROWS = Array.from({ length: 24 }, (_, i) => i + 1);
 const CARDS = Array.from({ length: 10 }, (_, i) => i + 1);
@@ -14,6 +15,7 @@ const CHIPS = Array.from({ length: 8 }, (_, i) => i + 1);
 
 export function App() @{
   const [top, setTop] = useState(0);
+  const [left, setLeft] = useState(0);
 
   <View accessibilityRole="main" class="page">
     <View accessibilityRole="banner" class="head">
@@ -51,5 +53,16 @@ export function App() @{
         <View class="tail-row">{'Tail row ' + r}</View>
       }
     </ScrollView>
+    <ScrollView
+      horizontal
+      class="mirror"
+      testID="mirror"
+      onScroll={(e) => setLeft(Math.round(e.target.scrollLeft))}
+    >
+      @for (const c of [1, 2, 3]; key c) {
+        <View class="side">{'Side ' + c}</View>
+      }
+    </ScrollView>
+    <Text class="status" testID="mirror-status">{'mirror scrollLeft ' + left}</Text>
   </View>
 }
