@@ -248,6 +248,33 @@ test('a pull ends the press under the finger once, any other touch leaves it', (
   expect(cancels([0, -10], [0, 200])).toEqual([]);
 });
 
+test('the rest of the pointer that pulled does not reach the row, another pointer does', () => {
+  const box = inside(null);
+  const row = inside(box);
+  attach(box, { onRefresh() {} });
+  /** Whether the row would hear it: the box is above it and hears it first. */
+  const reaches = (type: string, pointerId: number) => {
+    const event = Object.assign(new Event(type), { pointerId, stopPropagation: vi.fn() });
+    box.dispatchEvent(event);
+    return event.stopPropagation.mock.calls.length === 0;
+  };
+  const pull = (pointerId: number) => {
+    box.dispatchEvent(Object.assign(new Event('pointerdown'), { pointerId }));
+    send(row, 'touchstart', [at(0, 0)]);
+    expect(reaches('pointermove', pointerId)).toBe(true);
+    send(row, 'touchmove', [at(0, 200)]);
+  };
+  pull(7);
+  expect(reaches('pointermove', 7)).toBe(false);
+  expect([reaches('pointermove', 8), reaches('pointerup', 8)]).toEqual([true, true]);
+  expect(reaches('pointerup', 7)).toBe(false);
+  send(row, 'touchend');
+  expect(reaches('pointerup', 7)).toBe(true);
+  pull(9);
+  expect(reaches('pointercancel', 9)).toBe(false);
+  expect(reaches('pointermove', 9)).toBe(true);
+});
+
 test('a second finger ends the pull', () => {
   const box = inside(null);
   const onRefresh = vi.fn();

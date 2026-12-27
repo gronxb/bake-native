@@ -28,6 +28,8 @@ const content = (
     ${rows}
     <Pressable testID="row" style={{ height: 60, flexShrink: 0 }} onPress={() => log('press')} onLongPress={() => log('long press')}
       delayLongPress={200}><Text>Row</Text></Pressable>
+    <View testID="open" style={{ height: 60, flexShrink: 0 }} onPointerMove={() => log('move')} onPointerUp={() => log('up')}
+      onPointerCancel={() => log('cancel')}/>
     <ScrollView testID="side" horizontal style={{ height: 60, flexGrow: 0, flexShrink: 0 }}><View style={{ width: 900, flexShrink: 0 }}/></ScrollView>
     <ScrollView testID="inner" style={{ height: 100, flexGrow: 0, flexShrink: 0 }}><View style={{ height: 300, flexShrink: 0 }}/></ScrollView>
     <View testID="rest" style={{ height: p.rest ?? 900, flexShrink: 0 }}/>
@@ -108,6 +110,7 @@ for (const name of ['react', 'octane'] as const) {
               top: Math.round(place.getBoundingClientRect().top - area.top),
               middle: Math.round(ring.left + ring.width / 2 - area.left),
               role: place.getAttribute('role'),
+              color: getComputedStyle(place.firstElementChild!).borderTopColor,
               busy: place.getAttribute('aria-busy'),
               hidden: place.getAttribute('aria-hidden'),
               label: place.getAttribute('aria-label'),
@@ -188,6 +191,42 @@ for (const name of ['react', 'octane'] as const) {
       await letGo();
       assert.equal(await log(), '');
       assert.equal(await spinner(), null);
+    });
+
+    test('after the pull began, what is under the finger hears nothing more of it', async () => {
+      await show({ answer: 'true' });
+      await page.getByTestId('open').tap();
+      assert.match(await log(), /up$/, 'a tap opens it');
+      await drag('open', 0, 200);
+      await letGo();
+      assert.match(await log(), /^(move, )*cancel, refresh$/);
+      await setBusy(false);
+      // The next touch is a new one.
+      await page.getByTestId('open').tap();
+      assert.match(await log(), /up$/);
+      // The same page also has a row with a long press.
+      await drag('row', 0, 200);
+      await page.waitForTimeout(400);
+      await letGo();
+      assert.equal(await log(), 'refresh');
+    });
+
+    test('the spinner has the color of its scroller', async () => {
+      const color = async () => (await spinner()).color;
+      const around = (value: string) =>
+        page.evaluate((value: string) => (document.getElementById('box')!.style.color = value), value);
+      await show({ answer: 'true', style: { height: 400, color: 'rgb(1, 2, 3)' } });
+      await drag('row', 0, 200);
+      assert.equal(await color(), 'rgb(1, 2, 3)');
+      await show({ answer: 'true' });
+      await around('rgb(4, 5, 6)');
+      await drag('row', 0, 200);
+      assert.equal(await color(), 'rgb(4, 5, 6)', 'inherited');
+      await around('rgb(7, 8, 9)');
+      assert.equal(await color(), 'rgb(7, 8, 9)', 'it changes during a pull');
+      await letGo();
+      await around('rgb(10, 11, 12)');
+      assert.equal(await color(), 'rgb(10, 11, 12)', 'it changes during loading');
     });
 
     test('a tap on the row still presses it', async () => {
