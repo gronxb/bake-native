@@ -618,7 +618,8 @@ export function nativeBundleUses(
     member: string | null | undefined,
     optional: boolean,
     probe = false,
-    extra?: { viaSpec?: boolean; noop?: boolean },
+    /** `open`: the code does not name the module, so this is one of all that it can be (`dynamic`). */
+    extra?: { viaSpec?: boolean; noop?: boolean; open?: boolean },
   ) {
     if (module === null || /^[A-Z][\w$]*$/.test(module))
       uses.push({ ...where(n.start), module, member, optional, probe, ...extra });
@@ -632,7 +633,8 @@ export function nativeBundleUses(
   };
   function dynamic(n: any, known: Set<string>, optional = false) {
     record(n, null, null, optional);
-    for (const candidate of moduleNames) record(n, candidate, null, optional || known.has(candidate));
+    for (const candidate of moduleNames)
+      record(n, candidate, null, optional || known.has(candidate), false, { open: true });
   }
   function visit(n: any, known: Set<string>, parent?: any, grandparent?: any) {
     if (!n || dead.has(n)) return;

@@ -233,6 +233,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
         let args = host_values::view_args((*node).kind, vk, (*node).control.as_ref(), (*node).custom_type_id());
         let mut recreated_view = false;
+        let mut new_view = false;
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).applied.view_kind.is_some_and(|prev_vk| prev_vk != vk)
@@ -269,7 +270,11 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).host_view_args = Some(args);
                 // A first view still needs its frame when it opens at zero size.
                 (*node).applied.snapped_frame = None;
+                new_view = true;
                 stats.host_calls += 1;
+                if (*node).kind.is_scroll_or_list() {
+                    self.note_new_scroller(node);
+                }
             }
             (*node).applied.view_kind = Some(vk);
         }
@@ -620,15 +625,18 @@ impl<H: NativeHostConfig> Doc<H> {
         self.attach_host_children(node, stats);
         // The children have their new places, so the host knows its content too.
         if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
-            self.limit_scroll(node);
+            self.limit_scroll(node, new_view);
+        } else if new_view && vk == VIEW_KIND_SCROLL {
+            self.tell_scroll_range(node, None);
         }
         // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
         if recreated_view
             && vk == VIEW_KIND_SCROLL
+            && !(*node).view.is_null()
             && ((*node).scroll_x, (*node).scroll_y) != (0.0, 0.0)
             && !self.scroll_moves.contains(&node)
         {
-            self.tell_scroll(node, false);
+            self.host.restore_scroll(H::view_from_raw((*node).view), (*node).scroll_x, (*node).scroll_y);
             stats.host_calls += 1;
         }
 

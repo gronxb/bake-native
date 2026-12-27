@@ -72,6 +72,8 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
     rec.handle = handle;
     rec.key = bn.key(handle);
     byKey.set(rec.key, rec);
+    // The new node knows of no listener yet (refresh-event.js).
+    if (rec.hearsRefresh) rec.hearsRefresh = false;
   }
 
   function clearHandle(rec) {

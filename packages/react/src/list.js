@@ -25,8 +25,10 @@ import {
   usesTimelineScrollport,
   validateListProps,
   mergeStyle,
+  refreshProps,
 } from '@bake-native/core/host';
 import { hostStyle, styleKind } from './style.js';
+import { useWebRefresh } from './web-refresh.js';
 
 // A List given a style is a View-like scrollport on the web, as `bake-list` is on native.
 const listKind = styleKind('ScrollView', undefined);
@@ -149,6 +151,7 @@ function NativeList({
   recycleViews,
   initialCount,
   onScroll,
+  refresh,
   className,
   style,
   forwardedRef,
@@ -188,11 +191,10 @@ function NativeList({
         node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
       },
       scrollToEnd(options) {
-        const node = listEl.current;
-        if (!node || typeof node.scrollTo !== 'function') return;
-        const target = Math.max(Number(node.scrollHeight) || 0, count * resolvedHeight);
-        dropWaitingIndex();
-        node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
+        if (count === 0) return;
+        // Not as an offset: the end moves when rows get their heights, and only the host knows where it is.
+        indexWaits.current = true;
+        setScrollIndexAttr(pool.scrollCommand('end', options?.animated));
       },
       scrollToIndex(options) {
         if (count === 0) return;
@@ -203,7 +205,7 @@ function NativeList({
         setScrollIndexAttr(pool.scrollCommand(idx, options?.animated));
       },
     }),
-    [count, resolvedHeight, pool],
+    [count, pool],
   );
   const slots = [];
   for (const slot of view.slots) {
@@ -227,11 +229,13 @@ function NativeList({
       listItemHeight: resolvedHeight,
       listFlags,
       'data-bake-list-rows': view.rows,
+      'data-bake-list-changed': view.items,
       'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,
       onBind: pool.onBind,
       onScroll: onScroll ? handleNativeScroll : undefined,
+      ...refresh,
     },
     slots,
   );
@@ -254,11 +258,7 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
     if (!dynamic) return;
     const node = rowEl.current;
     if (!node) return;
-    const measure = () => {
-      const rectH = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect().height : 0;
-      const hVal = rectH > 0 ? rectH : node.offsetHeight || 0;
-      if (hVal > 0) onMeasure(index, itemKey, hVal);
-    };
+    const measure = () => onMeasure(index, itemKey, node);
     measure();
     if (typeof ResizeObserver === 'function') {
       const ro = new ResizeObserver(measure);
@@ -296,11 +296,14 @@ function TimelineWebList({
   keyExtractor,
   recycleItems,
   onScroll,
+  refreshing,
+  onRefresh,
   className,
   style,
   forwardedRef,
 }) {
   const el = useRef(null);
+  useWebRefresh(el, { refreshing, onRefresh });
   const [, rerender] = useReducer(bump, 0);
   const onScrollRef = useRef(onScroll);
   onScrollRef.current = onScroll;
@@ -332,19 +335,22 @@ function TimelineWebList({
     overscan,
   });
 
-  const syncDomScroll = useCallback((targetY) => {
-    const node = el.current;
-    if (!node) return;
-    // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
-    if (smoothTargetRef.current !== null) {
-      smoothTargetRef.current = layout.moveSmoothScroll(node, smoothTargetRef.current, targetY);
-      return;
-    }
-    if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
-      programmaticScrollRef.current = { target: targetY, time: Date.now() };
-      node.scrollTop = targetY;
-    }
-  }, [layout]);
+  const syncDomScroll = useCallback(
+    (targetY) => {
+      const node = el.current;
+      if (!node) return;
+      // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
+      if (smoothTargetRef.current !== null) {
+        smoothTargetRef.current = layout.moveSmoothScroll(node, smoothTargetRef.current, targetY);
+        return;
+      }
+      if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
+        programmaticScrollRef.current = { target: targetY, time: Date.now() };
+        node.scrollTop = targetY;
+      }
+    },
+    [layout],
+  );
 
   const [rounds] = useState(() =>
     createMeasureRounds({
@@ -451,25 +457,22 @@ function TimelineWebList({
     };
   }, [layout, syncDomScroll]);
 
-  const range = layout.slotRange(initialCount);
-  const keys = layout.slotKeys(range, keyExtractor, recycleItems);
-  const children = [];
-  for (let i = range.start; i < range.end; i++) {
-    children.push(
-      h(TimelineRow, {
-        key: keys[i - range.start],
-        index: i,
-        item: data[i],
-        top: layout.rowTop(i),
-        itemHeight: resolvedHeight,
-        dynamic,
-        keyExtractor,
-        recycleItems,
-        renderItem,
-        onMeasure: rounds.measure,
-      }),
-    );
-  }
+  const rows = layout.slotRows(initialCount);
+  const keys = layout.slotKeys(rows, keyExtractor, recycleItems);
+  const children = rows.map((i, place) =>
+    h(TimelineRow, {
+      key: keys[place],
+      index: i,
+      item: data[i],
+      top: layout.rowTop(i),
+      itemHeight: resolvedHeight,
+      dynamic,
+      keyExtractor,
+      recycleItems,
+      renderItem,
+      onMeasure: rounds.measure,
+    }),
+  );
   const contentH = layout.contentHeight();
   return h(
     'div',
@@ -481,7 +484,7 @@ function TimelineWebList({
         { position: 'relative', overflowY: 'auto', '--bake-virtual-height': contentH + 'px' },
         hostStyle(listKind, style),
       ),
-      'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, range.end - range.start)} ${overscan}`,
+      'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, rows.length)} ${overscan}`,
     },
     children,
   );
@@ -496,6 +499,8 @@ function VirtualDivList({
   recycleViews,
   overscan,
   initialCount,
+  refreshing,
+  onRefresh,
   className,
   style,
 }) {
@@ -509,6 +514,8 @@ function VirtualDivList({
   const viewport = useRef({ y: 0, height: 0 });
   const top = useRef(0);
   const el = useRef(null);
+  // Without a style the page scrolls, not the List.
+  useWebRefresh(el, port ? { refreshing, onRefresh } : {});
   const count = data.length;
   const update = useCallback(() => {
     const { y, height } = viewport.current;
@@ -619,6 +626,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       recycleViews,
       initialCount,
       onScroll,
+      refresh: refreshProps(props),
       className,
       style,
       forwardedRef,
@@ -638,6 +646,8 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       keyExtractor,
       recycleItems,
       onScroll,
+      refreshing: props.refreshing,
+      onRefresh: props.onRefresh,
       className,
       style,
       forwardedRef,
@@ -652,6 +662,8 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     recycleViews,
     overscan,
     initialCount,
+    refreshing: props.refreshing,
+    onRefresh: props.onRefresh,
     className,
     style,
   });

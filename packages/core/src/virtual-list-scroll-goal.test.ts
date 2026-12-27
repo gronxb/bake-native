@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'vitest';
 import { createTimelineLayout, moveSmoothScroll } from './virtual-list-engine.js';
 
@@ -9,7 +10,11 @@ const makeRows = (count: number, height: (i: number) => number, prefix = 'n'): R
   Array.from({ length: count }, (_, i) => ({ id: prefix + i, height: height(i) }));
 
 /** A list as the renderers have it: each rendered row is measured, and a new height renders again. */
-function openList(rows: Row[], flags: { inverted?: boolean; stickyToBottom?: boolean } = {}) {
+function openList(
+  rows: Row[],
+  flags: { inverted?: boolean; stickyToBottom?: boolean } = {},
+  beforeSize?: (layout: ReturnType<typeof createTimelineLayout>) => void,
+) {
   const layout = createTimelineLayout({ count: rows.length, estimatedHeight: ESTIMATE, dynamic: true, ...flags });
   let shown = rows;
   const sync = () =>
@@ -34,6 +39,7 @@ function openList(rows: Row[], flags: { inverted?: boolean; stickyToBottom?: boo
     assert.fail('the list never rests');
   };
   sync();
+  beforeSize?.(layout);
   layout.setViewport(VIEWPORT);
   settle();
   return {
@@ -123,6 +129,45 @@ test('rows that come on the way of a scrollToIndex do not change its row', () =>
   }
 });
 
+// A chat that opens at its last message: the scroll comes with the first render, before the list has a size.
+for (const inverted of [false, true])
+  test(`a scroll before the list has a size ends at its row, inverted ${inverted}`, () => {
+    for (const index of [20, 39, 40]) {
+      const list = openList(notes, { inverted }, (layout) => layout.scrollToIndex(index));
+      const below = (notes.length - index) * 50;
+      const top = inverted ? Math.min(VIEWPORT, below) - 50 : Math.max(0, VIEWPORT - below);
+      assert.equal(list.top('n' + index), top, `row ${index}`);
+    }
+  });
+
+type GoalCase = {
+  name: string;
+  inverted: boolean;
+  goal: number;
+  edits: number[];
+  count: number;
+  after: number | null;
+  row: number;
+  top: number;
+};
+const goals = JSON.parse(readFileSync(new URL('../../../docs/design/list-place/goals.json', import.meta.url), 'utf8'));
+assert.deepEqual([goals.viewport, goals.estimate, goals.height, goals.rows], [VIEWPORT, ESTIMATE, 50, notes.length]);
+
+for (const c of goals.cases as GoalCase[])
+  test(`a scroll before the heights are known, ${c.name}`, () => {
+    const list = openList(notes, { inverted: c.inverted });
+    if (c.goal < 0) list.layout.scrollToEnd();
+    else list.layout.scrollToIndex(c.goal);
+    const next = [...notes];
+    const [at, removed, added] = c.edits;
+    if (c.edits.length > 0) next.splice(at, removed, ...makeRows(added, () => 50, 'new'));
+    next.push(...makeRows(Math.max(0, c.count - next.length), () => 50, 'later'));
+    next.length = c.count;
+    if (c.edits.length > 0 || c.count !== notes.length) list.show(next);
+    list.settle();
+    assert.equal(list.top(next[c.row].id), c.top);
+  });
+
 test('a scroll of the reader ends the one of the app', () => {
   const list = openList(notes);
   list.layout.scrollToIndex(40);
@@ -145,6 +190,39 @@ test('a scrollToIndex that is there is over: later rows and heights keep the pla
   list.settle();
   assert.equal(list.top('n40'), 70, 'the row grows');
 });
+
+test('a scrollToIndex is over when a row in view is measured and 0 high', () => {
+  const list = openList(makeRows(41, (i) => (i === 21 ? 0 : 50)));
+  list.layout.scrollToIndex(20);
+  list.settle();
+  assert.equal(list.top('n20'), 0);
+  assert.equal(list.top('n22'), 50, 'SETUP: row 21 is 0 high');
+  list.grow('n19', 90);
+  assert.equal(list.top('n20'), 0, 'rows above push');
+  list.layout.onUserScroll(list.layout.scrollY + 1);
+  list.grow('n22', 90);
+  assert.equal(list.top('n20'), -1, 'no goal pulls the list back');
+});
+
+for (const inverted of [false, true]) {
+  test(`a scrollToIndex to an empty row with a new item waits for its height${inverted ? ', inverted' : ''}`, () => {
+    const rows = makeRows(41, (i) => (i === 20 ? 0 : 40));
+    const list = openList(rows, { inverted });
+    list.layout.scrollToIndex(20);
+    list.settle();
+    list.layout.scrollToIndex(inverted ? 40 : 0);
+    list.settle();
+    list.show(rows.map((row, i) => (i === 20 ? { ...row } : row)));
+    list.layout.scrollToIndex(20);
+    list.grow('n20', 40);
+    assert.equal(list.top('n20'), inverted ? VIEWPORT - 40 : 0);
+    list.grow('n19', 70);
+    list.layout.onUserScroll(list.layout.scrollY + 2);
+    const before = list.layout.scrollY;
+    list.grow(inverted ? 'n21' : 'n22', 70);
+    assert.equal(list.layout.scrollY - before, inverted ? 30 : 0, 'the goal is over');
+  });
+}
 
 test('a scrollToOffset has no row to go to', () => {
   const list = openList(notes);

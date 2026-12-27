@@ -35,6 +35,13 @@ struct BakePageBarInputs: Equatable {
   var barIsAtTop: Bool
 }
 
+/// What a pushed page's own `<TabBar>` depends on.
+struct BakePageTabBarInputs: Equatable {
+  var look: BakeLookInputs
+  var bar: BakeSameObject
+  var color: UIColor?
+}
+
 /// What the bars all pages share, the host's bar over the root's own page and the color around that
 /// page depend on. A commit that leaves it equal changes none of them.
 struct BakeBarInputs: Equatable {

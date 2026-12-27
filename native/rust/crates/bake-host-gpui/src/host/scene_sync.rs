@@ -4,9 +4,12 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::doc::CommitStats;
-use bake_core::node::Node;
-use bake_core::style_keys::HANDLER_LIST_BIND_ONLY;
+use bake_core::list_empty_rows::{changed_items, newest_items_seq};
+use bake_core::list_goal::Request;
+use bake_core::node::{GeneratedKind, Node};
+use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, LIST_ASKS_FOR_ITEMS};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
+use bake_host::NativeHostConfig;
 use bake_jsi::JsiValue;
 
 use crate::a11y::{A11yAnnouncement, DesktopA11yNode, build_desktop_a11y_tree};
@@ -14,6 +17,12 @@ use crate::scene::{SceneFrame, build_modal_overlay_scene, build_scene_frame_spli
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
 
 use super::BakeDesktopHost;
+
+#[cfg(test)]
+thread_local! {
+    /// How often a host of this thread looked at all its lists. It does that after each of its commits.
+    pub(in crate::host) static LIST_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 impl BakeDesktopHost {
     fn viewport_changed(&self, w: f32, h: f32, dpr: f32) -> bool {
@@ -32,6 +41,16 @@ impl BakeDesktopHost {
         }
         if changed {
             self.dispatch_or_queue_host_event("resize", bake_jsi::JsiValue::Null);
+        }
+    }
+
+    /// The commit of a drawn frame. The window read the page for a screen reader before it. A new size, or what the app
+    /// did when it heard of a layout, changed it since then.
+    fn commit_drawn_frame(&mut self) {
+        let commits = self.doc.host.commit_count();
+        self.commit_current();
+        if self.doc.host.commit_count() != commits {
+            self.mark_visual_dirty();
         }
     }
 
@@ -58,7 +77,7 @@ impl BakeDesktopHost {
             }
             if !mutated || pass == 2 {
                 last_stats = unsafe { self.doc.commit(w, h) };
-                let _ = self.sync_virtual_lists();
+                self.sync_lists_for_this_frame();
                 break;
             }
         }
@@ -66,13 +85,13 @@ impl BakeDesktopHost {
         // Handing focus back runs the page's blur and focus handlers, which may change the page.
         if self.return_focus_after_sheet() {
             last_stats = unsafe { self.doc.commit(w, h) };
-            let _ = self.sync_virtual_lists();
+            self.sync_lists_for_this_frame();
         }
         // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back) or
         // that a commit took from a hidden node reaches its blur and focus handlers too, which may change the page.
         if self.report_focus() {
             last_stats = unsafe { self.doc.commit(w, h) };
-            let _ = self.sync_virtual_lists();
+            self.sync_lists_for_this_frame();
         }
         // An `onLayout` handler may change the page too. If that changes another observed box in the
         // host's commit, the next commit reports it.
@@ -81,12 +100,7 @@ impl BakeDesktopHost {
         {
             rt.dispatch_layout();
             last_stats = unsafe { self.doc.commit(w, h) };
-            let _ = self.sync_virtual_lists();
-        }
-        // A handler that answers with a shorter content is heard at the next commit.
-        if self.report_limited_scrolls() {
-            last_stats = unsafe { self.doc.commit(w, h) };
-            let _ = self.sync_virtual_lists();
+            self.sync_lists_for_this_frame();
         }
         let doc = &self.doc;
         self.text_edits.retain(|&id, _| unsafe {
@@ -124,11 +138,21 @@ impl BakeDesktopHost {
         }
     }
 
+    /// The last look at the lists in a commit. Rows that got a slot in it are measured in the next frame, also
+    /// when nobody touches the page.
+    fn sync_lists_for_this_frame(&mut self) {
+        if self.sync_virtual_lists() {
+            self.doc.host.request_frame();
+        }
+    }
+
     /// Synchronize every live `<List>` (`VIEW_KIND_LIST`) with `GpuiVirtualListState`, apply
     /// programmatic `scrollTo`, measure dynamic Taffy slot heights, report exact slot `(row, x, y)`
     /// and virtual content size back to `bake-core`, and dispatch any `(Bind | Unbind)` events.
     /// Returns `true` if any slot event mutated the JS document and requires another commit pass.
     pub fn sync_virtual_lists(&mut self) -> bool {
+        #[cfg(test)]
+        LIST_WALKS.set(LIST_WALKS.get() + 1);
         unsafe fn collect_lists(
             node: *mut Node,
             host: &mut crate::native_host::GpuiNativeHost,
@@ -180,9 +204,10 @@ impl BakeDesktopHost {
                     for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
                         if let Some(row) = vl.slot_to_row.get(slot_idx).copied().flatten() {
                             if row < vl.item_count {
-                                let sf = (*slot_child).applied.frame.unwrap_or_default();
+                                // Without a frame the slot was never laid out. A frame that is 0 high is a height.
+                                let Some(sf) = (*slot_child).applied.frame else { continue };
                                 let measured = if horiz { sf.w } else { sf.h };
-                                if measured > 0.0 && vl.update_measured_size(row, measured, vp_len) {
+                                if vl.update_measured_size(row, measured, vp_len) {
                                     any_resized = true;
                                 }
                             }
@@ -194,7 +219,12 @@ impl BakeDesktopHost {
                 }
 
                 if let Some(rows) = &rows {
-                    events.extend(vl.apply_rows(rows, cfg.item_count, vp_len));
+                    events.extend(vl.apply_rows(rows, cfg, vp_len));
+                }
+
+                // These count in the new rows. The slots are bound again below.
+                if let Some(seq) = vl.last_items_seq.replace(newest_items_seq(node)) {
+                    changed_items(node, seq).for_each(|rows| vl.items_changed(rows));
                 }
 
                 // M2: Detect programmatic `bake_node_scroll_to` (including pre-first-commit non-zero scroll).
@@ -214,11 +244,23 @@ impl BakeDesktopHost {
                     events.extend(vl.scroll_to(offset, vp_len));
                 }
 
-                // C4: Apply dynamic `ListHandle.scrollToIndex` command using exact measured heights.
-                if let Some((seq, index, _animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
+                // C4: Apply the dynamic `scrollToIndex` and `scrollToEnd` using exact measured heights.
+                if let Some((seq, request, _animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
                     if seq != vl.last_scroll_index_seq {
                         vl.last_scroll_index_seq = seq;
-                        events.extend(vl.scroll_to_index(index as usize, vp_len));
+                        events.extend(match request {
+                            Request::Row(row) => vl.scroll_to_index(row as usize, vp_len),
+                            _ => vl.scroll_to_end(vp_len),
+                        });
+                    }
+                }
+
+                if self.runtime.is_some() {
+                    for news in vl.news_of_empty_rows() {
+                        let news =
+                            SlotEvent::Bind { slot_index: LIST_ASKS_FOR_ITEMS as usize, row_pos: news as usize };
+                        // Before all binds: a render for one of them can bring new data.
+                        pending_dispatches.insert(0, (u64::from((*node).layout_id), (*node).handlers, vec![news]));
                     }
                 }
 
@@ -291,7 +333,7 @@ impl BakeDesktopHost {
         if self.viewport_changed(w, h, dpr) {
             self.set_viewport(w, h, dpr);
         }
-        self.commit_current();
+        self.commit_drawn_frame();
         unsafe {
             build_scene_frame_split(
                 &self.doc,
@@ -365,16 +407,44 @@ impl BakeDesktopHost {
         due.len()
     }
 
+    /// The start of a frame, in the order of HTML: the `scroll` events, then the callbacks of `requestAnimationFrame`,
+    /// then (in the commit after this) the layout. So a scroll that the layout makes is told in the next frame.
+    /// Returns how much there was to do.
     pub fn flush_rafs(&mut self) -> usize {
+        // Only a commit knows where such a list goes and how high its rows are.
+        if self.a_told_list_still_has_to_move() {
+            self.commit_current();
+        }
+        // Before the app hears: what it scrolls then asks for the next frame.
+        let requested = self.doc.host.take_frame_request();
+        if self.tell_scrolls() {
+            self.commit_current();
+        }
         let now = self.state.now_ms();
         let rafs = self.state.timers.drain_frames();
-        let count = rafs.len() + self.doc.host.timers.drain_frames().len();
+        let count = rafs.len() + usize::from(requested);
         if let Some(rt) = &self.runtime {
             for (_, id) in rafs {
                 rt.fire_raf(id, now);
             }
         }
         count
+    }
+
+    /// Whether a scroll waits for the window to draw. The tick of the window can run many times before that, and a scroll is
+    /// told once per drawn frame. So the tick leaves [`Self::flush_rafs`] to that frame, and asks for it.
+    pub(crate) fn scroll_waits_for_drawing(&mut self) -> bool {
+        let now = self.state.now_ms();
+        self.doc.host.scrolled.is_for_the_next_drawn_frame(now)
+    }
+
+    /// The tick of the window: the timers that are due, then a frame unless a scroll waits for the window to draw. Returns
+    /// how much there was to do, and whether a scroll waits.
+    pub(crate) fn tick_timers_and_frame(&mut self) -> (usize, bool) {
+        // First, because a timer can scroll.
+        let timers = self.flush_due_timers();
+        let scroll_waits = self.scroll_waits_for_drawing();
+        (timers + if scroll_waits { 0 } else { self.flush_rafs() }, scroll_waits)
     }
 
     /// Advance CSS transitions and `@keyframes` animations to the host's monotonic clock,
@@ -411,7 +481,7 @@ impl BakeDesktopHost {
     }
 
     pub fn has_pending_rafs(&self) -> bool {
-        self.state.timers.has_frames() || self.doc.host.timers.has_pending_frames()
+        self.state.timers.has_frames() || self.doc.host.frame_requested()
     }
 
     pub fn has_pending_timers_or_rafs(&self) -> bool {
@@ -437,16 +507,30 @@ impl BakeDesktopHost {
                 return None;
             }
             for &c in &(*node).children {
-                if !c.is_null() && !(*c).removed && !(*c).computed.is_hidden() {
-                    if let Some(found) = find_bg(c, depth + 1) {
-                        return Some(found);
-                    }
-                    break;
+                if !c.is_null() && !(*c).removed && !(*c).computed.is_hidden() && !is_page_box(&*c) {
+                    return find_bg(c, depth + 1);
                 }
             }
             None
         }
-        unsafe { find_bg(self.doc.root, 0) }.unwrap_or(if self.doc.dark_mode {
+        /// The color of the innermost box of the page that covers the top edge of the root: at the top of the page, not
+        /// of what is scrolled into view, so the title bar does not change while the page scrolls.
+        unsafe fn page_bg(root: *const Node, width: f32) -> Option<u32> {
+            let boxes = (&(*root).children).iter().take_while(|&&c| is_page_box(&*c));
+            let at_top = |c: &Node| c.applied.frame.is_some_and(|f| f.y <= 0.5 && f.y + f.h > 0.5);
+            let full_width = |c: &Node| c.applied.frame.is_some_and(|f| f.x <= 0.5 && f.x + f.w >= width - 0.5);
+            boxes
+                .filter(|&&c| !(*c).computed.is_hidden() && at_top(&*c) && full_width(&*c))
+                .map(|&c| (*c).computed.background_color)
+                .filter(|bg| bg >> 24 >= 0xE0)
+                .last()
+        }
+        fn is_page_box(node: &Node) -> bool {
+            matches!(node.generated, Some(GeneratedKind::Page(_)))
+        }
+        let root = self.doc.root;
+        let page = if root.is_null() { None } else { unsafe { page_bg(root, self.doc.viewport_w) } };
+        page.or_else(|| unsafe { find_bg(root, 0) }).unwrap_or(if self.doc.dark_mode {
             0xFF09090B
         } else {
             0xFFFFFFFF
