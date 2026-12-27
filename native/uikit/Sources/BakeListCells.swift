@@ -219,4 +219,24 @@ final class BakeListCells {
     isDynamic ? [] : [.flexibleWidth, .flexibleHeight]
   }
 }
+
+extension BakeCollectionList: BakeListCellSource {
+  var rowCount: Int { configuredItemCount }
+
+  var isLoaded: Bool { hasPerformedInitialLoad }
+
+  /// From the outer corner of the list, as the core counts.
+  func rowPlace(at row: Int) -> CGPoint {
+    let (origin, corner) = (metrics.rowContentOriginPoint(at: row), metrics.edges.corner)
+    return CGPoint(x: origin.x + corner.x, y: origin.y + corner.y)
+  }
+
+  func slotNamed(for row: Int) -> Int? { slotNeed.slot(for: row) }
+
+  func cellToTakeOver(
+    for row: Int, from owners: [ObjectIdentifier: BakeListSlotCell], visible: Set<ObjectIdentifier>
+  ) -> BakeListSlotCell? {
+    owners.toTakeOver(for: row, in: metrics, visible: visible)
+  }
+}
 #endif

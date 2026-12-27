@@ -19,7 +19,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// The last change of the items that this view has, nil before the host looked.
   internal var lastItemsSeq: UInt32?
   internal var lastScrollIndexSeq: UInt32 = 0
-  private var configuredItemCount: Int = 0
+  private(set) var configuredItemCount: Int = 0
   private var loadedItemCount: Int = 0
   var hasPerformedInitialLoad: Bool = false
   var needsReload: Bool = false
@@ -35,11 +35,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private let emptyCells = BakeListEmptyCells()
   var slotNeed = BakeListSlotNeed()
   private var hasBorder = false
-  /// Those of the commit that runs. They come before its box, so that both limit the offset together, and without a
-  /// new box `setEdges` takes them after the commit.
+  /// Those of the commit that runs. They come before its box. Without a new box `setEdges` takes them after the commit.
   var nextEdges: BakeListEdges?
-  /// The commit that runs also changes how many rows there are, or their height. They limit the offset, after its box.
-  private var rowsFollow = false
+  /// The offset before the commit that runs, and whether a part of it changed the list.
+  private var standing: CGFloat = 0
+  private var commitChanged = false
+  private var tellsPlaces = false
 
   /// The number of a slot that is not there yet and the row that lacks one.
   private(set) var onAskForSlot: (@MainActor (Int, Int) -> Void)?
@@ -91,6 +92,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   private var currentAlongAxisOffset: CGFloat { metrics.horizontal ? currentOffset.x : currentOffset.y }
 
   private var effectiveAlongAxisOffset: CGFloat {
+    // UIKit may have limited its own offset by a part of the commit already.
+    if metrics.inCommit { return metrics.scrollOffset }
     if let pending = pendingScrollOffset { return metrics.horizontal ? pending.x : pending.y }
     if needsPostLayoutPass, let goal = appScroll.goal { return goal.current }
     return currentAlongAxisOffset
@@ -135,10 +138,14 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     let (w, h) = (port.width, port.height)
     guard abs(w - metrics.viewportWidth) > 0.01 || abs(h - metrics.viewportHeight) > 0.01 || edges != metrics.edges
     else { return }
-    let target = metrics.setEdges(edges, box: bounds.size, currentScrollOffset: along, rowsFollow: rowsFollow)
+    let target = metrics.setEdges(edges, box: bounds.size, currentScrollOffset: along)
+    if metrics.inCommit {
+      commitChanged = true
+      return
+    }
     guard w > 0, h > 0, configuredItemCount > 0 else { return }
     if appScroll.goal != nil && pendingScrollOffset == nil {
-      if !metrics.waitsForRows { moveContentOffset(by: 0) }
+      moveContentOffset(by: 0)
     } else if abs(target - effectiveAlongAxisOffset) > 0.25 {
       pendingScrollOffset = pointForAlongAxis(target)
     }
@@ -258,6 +265,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   public override func layoutSubviews() {
+    if metrics.inCommit {
+      // `endCommit` asks for the layout again.
+      commitChanged = true
+      return
+    }
     endAppScrollIfMoved()
     syncMetricsViewportIfNeeded()
 
@@ -368,8 +380,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       && numberOfItems(inSection: 0) == oldCount
 
     syncMetricsViewportIfNeeded()
-    let currentAlong = effectiveAlongAxisOffset
-    let targetAlong = metrics.syncConfig(
+    let isPart = metrics.inCommit
+    var currentAlong = effectiveAlongAxisOffset
+    var targetAlong = metrics.syncConfig(
       itemCount: nextCount,
       itemHeight: nextH,
       horizontal: horizontal,
@@ -383,6 +396,25 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       cells.unbind(from: nextCount)
     }
 
+    if isPart && !canIncrementalAppend {
+      if nextCount == 0 {
+        pendingScrollOffset = nil
+        appScroll.end()
+        tellsPlaces = true
+      }
+      commitChanged = true
+      listLayout.invalidateLayout()
+      if nextCount == 0 || !cells.slots.isEmpty { scheduleReload() }
+      return
+    }
+
+    var shift: CGFloat = 0
+    if isPart {
+      // UIKit lays out in `insertItems`, and the rows are the last part of a commit.
+      currentAlong = standing
+      (shift, targetAlong) = closeCommit()
+    }
+
     if canIncrementalAppend {
       loadedItemCount = nextCount
       let indexPaths = (oldCount..<nextCount).map { IndexPath(item: $0, section: 0) }
@@ -391,9 +423,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       if adjustInverted {
         // Shift contentOffset atomically with the layout invalidation inside `insertItems` so
         // previously visible rows never leave the viewport (zero unbind/rebind churn).
-        listLayout.pendingContentOffsetAdjustment = metrics.horizontal
-          ? CGPoint(x: deltaAlong, y: 0)
-          : CGPoint(x: 0, y: deltaAlong)
+        let left = isPart ? targetAlong - currentAlongAxisOffset : deltaAlong
+        listLayout.pendingContentOffsetAdjustment = metrics.horizontal ? CGPoint(x: left, y: 0) : CGPoint(x: 0, y: left)
         listLayout.pendingTargetContentOffset = offsets.contentOffset(for: pointForAlongAxis(targetAlong))
       }
       let insert = { UIView.performWithoutAnimation { self.insertItems(at: indexPaths) } }
@@ -405,9 +436,9 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       } else {
         insert()
         if appScroll.goal != nil {
-          moveContentOffset(by: 0)
+          moveContentOffset(by: shift)
         } else if abs(currentAlongAxisOffset - targetAlong) > 0.25 {
-          applyContentOffsetProgrammatically(pointForAlongAxis(targetAlong))
+          moveContentOffset(by: deltaAlong, done: currentAlongAxisOffset - currentAlong)
         }
       }
       syncContentSizeToCoreIfNeeded()
@@ -471,35 +502,67 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   private func endAppScrollIfMoved() {
     // The list itself moves its offset while rows come in above the screen.
-    if isApplyingProgrammaticOffset { return }
+    if isApplyingProgrammaticOffset || metrics.inCommit { return }
     if pendingScrollOffset == nil && !needsPostLayoutPass { appScroll.endIfMoved(to: currentAlongAxisOffset) }
   }
 
-  /// The config of the commit that runs, before its box.
-  internal func expect(edges: BakeListEdges, itemCount: Int, itemHeight: CGFloat) {
-    nextEdges = edges
-    rowsFollow = max(0, itemCount) != configuredItemCount || abs(max(1, itemHeight) - metrics.estimatedItemExtent) > 0.01
+  /// The box, the edges, the heights, the flags and the rows of one commit come one after the other, and only all of them
+  /// say where the content ends. Until `endCommit` each part is only noted: the list limits, moves and reports nothing.
+  /// False when it waits for `endCommit` already.
+  @discardableResult
+  internal func beginCommit() -> Bool {
+    if metrics.inCommit { return false }
+    endAppScrollIfMoved()
+    standing = effectiveAlongAxisOffset
+    commitChanged = false
+    tellsPlaces = false
+    metrics.openCommit(at: standing)
+    return true
+  }
+
+  /// Where the list goes from `standing`, and by how much the content moved under the reader.
+  private func closeCommit() -> (shift: CGFloat, target: CGFloat) {
+    nextEdges = nil
+    let shift = metrics.scrollOffset - standing
+    return (shift, metrics.closeCommit(onItsWay: appScroll.isMoving))
+  }
+
+  /// All parts of the commit are in. The list goes to its place and says so, once.
+  internal func endCommit() {
+    guard metrics.inCommit else { return }
+    let (shift, target) = closeCommit()
+    guard commitChanged else { return }
+    setNeedsLayout()
+    syncContentSizeToCoreIfNeeded()
+    if tellsPlaces { cells.reportPlaces(of: self) }
+    guard configuredItemCount > 0 else { return }
+    let isInLayout = isInLayoutPass || isInCellForItem
+    if isInLayout { needsPostLayoutPass = true }
+    let hasCells = hasPerformedInitialLoad && bounds.width > 0 && bounds.height > 0
+    if hasCells && appScroll.goal != nil && pendingScrollOffset == nil {
+      moveContentOffset(by: shift)
+    } else if !hasCells || isInLayout || pendingScrollOffset != nil {
+      if pendingScrollOffset != nil || appScroll.goal != nil || abs(target - standing) > 0.25 {
+        pendingScrollOffset = pointForAlongAxis(target)
+      }
+    } else if abs(target - standing) > 0.01 || abs(target - currentAlongAxisOffset) > 0.01 {
+      moveContentOffset(by: target - standing, done: currentAlongAxisOffset - standing)
+    }
   }
 
   /// The padding or the border changed. The rows go to their new places with the next layout, in the same frame.
-  /// `hasNewRows`: the host gives rows of the same commit next.
-  internal func setEdges(_ edges: BakeListEdges, hasNewRows: Bool = false) {
-    let waits = rowsFollow || hasNewRows
-    rowsFollow = false
-    nextEdges = nil
+  internal func setEdges(_ edges: BakeListEdges) {
     guard edges != metrics.edges else { return }
     endAppScrollIfMoved()
     let current = effectiveAlongAxisOffset
-    let target = metrics.setEdges(
-      edges, box: bounds.size, currentScrollOffset: current, onItsWay: appScroll.isMoving, rowsFollow: waits
-    )
+    let target = metrics.setEdges(edges, box: bounds.size, currentScrollOffset: current, onItsWay: appScroll.isMoving)
     listLayout.invalidateLayout()
+    commitChanged = true
     guard configuredItemCount > 0 else { return }
     // Until then the cells are those of the old edges, which can be more than there is room for.
     slotNeed.waitsForLayout = true
     setNeedsLayout()
-    // The rows that come next say how long the content is, and move the list.
-    if metrics.waitsForRows { return }
+    if metrics.inCommit { return }
     syncContentSizeToCoreIfNeeded()
     if pendingScrollOffset != nil || !hasPerformedInitialLoad || bounds.width <= 0 || bounds.height <= 0 {
       pendingScrollOffset = pointForAlongAxis(target)
@@ -521,6 +584,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     configuredItemCount = count
     cells.forgetRows()
     listLayout.invalidateLayout()
+    if metrics.inCommit {
+      commitChanged = true
+      if !cells.slots.isEmpty { scheduleReload() }
+      return
+    }
     syncContentSizeToCoreIfNeeded()
     if pendingScrollOffset != nil || !hasPerformedInitialLoad || bounds.width <= 0 || bounds.height <= 0 {
       pendingScrollOffset = pointForAlongAxis(target)
@@ -555,6 +623,11 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     guard result.changed || metrics.emptyRowsChanged else { return }
     slotNeed.waitsForLayout = true
     listLayout.invalidateLayout()
+    if metrics.inCommit {
+      commitChanged = true
+      tellsPlaces = true
+      return
+    }
     syncContentSizeToCoreIfNeeded()
     cells.reportPlaces(of: self)
 
@@ -718,26 +791,6 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     // The rows end at the padding edge, so the border takes the touch itself or, with `none`, lets it through.
     guard bounds.inset(by: bakeClipInsets(of: self)).contains(point) else { return passes ? nil : self }
     return !passes && BakeCoasting.takes(self, event) ? self : hit
-  }
-}
-
-extension BakeCollectionList: BakeListCellSource {
-  var rowCount: Int { configuredItemCount }
-
-  var isLoaded: Bool { hasPerformedInitialLoad }
-
-  /// From the outer corner of the list, as the core counts.
-  func rowPlace(at row: Int) -> CGPoint {
-    let (origin, corner) = (metrics.rowContentOriginPoint(at: row), metrics.edges.corner)
-    return CGPoint(x: origin.x + corner.x, y: origin.y + corner.y)
-  }
-
-  func slotNamed(for row: Int) -> Int? { slotNeed.slot(for: row) }
-
-  func cellToTakeOver(
-    for row: Int, from owners: [ObjectIdentifier: BakeListSlotCell], visible: Set<ObjectIdentifier>
-  ) -> BakeListSlotCell? {
-    owners.toTakeOver(for: row, in: metrics, visible: visible)
   }
 }
 #endif

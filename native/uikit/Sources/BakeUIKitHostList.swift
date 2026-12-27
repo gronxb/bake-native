@@ -35,6 +35,12 @@ extension BakeUIKitHost {
     }
   }
 
+  /// A part of a commit for `list` comes now. The others follow until `flushPendingListUpdates` has them all.
+  func beginCommit(of list: BakeCollectionList) {
+    // That runs for any command, so the list does not wait for the next commit.
+    if list.beginCommit() { enqueueCommand {} }
+  }
+
   func clearPendingListScrollTo(for list: BakeCollectionList) {
     pendingListScrollTos.removeValue(forKey: ObjectIdentifier(list))
   }
@@ -64,8 +70,13 @@ extension BakeUIKitHost {
     let liveLists = trackedLists.allObjects
     let forLists = listCommands(of: liveLists)
 
-    // First: the offset stays for the new padding, and heights and rows of the same commit count with it.
-    for (id, entry) in pendingListConfigs { entry.box.list?.setEdges(entry.edges, hasNewRows: forLists[id]?.rows != nil) }
+    // A list limits its offset, moves and reports only at `endCommit`, when it has all parts of the commit.
+    for list in liveLists {
+      let id = ObjectIdentifier(list)
+      if list.isDynamicHeight || forLists[id]?.rows != nil || pendingListConfigs[id] != nil { list.beginCommit() }
+    }
+    // First: the offset stays for the new padding, and heights and rows count with it.
+    for entry in pendingListConfigs.values { entry.box.list?.setEdges(entry.edges) }
 
     // The slots of a list with new rows have the heights of these, but still their old rows.
     if !pendingSlotMeasurements.isEmpty {
@@ -108,6 +119,7 @@ extension BakeUIKitHost {
       }
       didWork = true
     }
+    for list in liveLists { list.endCommit() }
 
     if !pendingListScrollTos.isEmpty {
       let scrolls = pendingListScrollTos

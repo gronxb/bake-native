@@ -55,8 +55,13 @@ internal struct BakeListMetrics: Sendable {
   private(set) var viewportWidth: CGFloat = 0
   private(set) var viewportHeight: CGFloat = 0
   private(set) var edges = BakeListEdges()
-  /// The box or the edges are new, and the rows of the same commit still come. Only then the end of the content is known.
-  private(set) var waitsForRows = false
+  /// The parts of a commit come in: box, edges, heights, flags and rows. Only after the last one the end of the content is
+  /// known.
+  private(set) var inCommit = false
+  private var endBefore: CGFloat = 0
+  private var portIsNew = false
+  /// Rows of this commit put the list at its end.
+  private var goesToEnd = false
   private(set) var scrollOffset: CGFloat = 0
   private(set) var isPinnedToBottom: Bool = false
   private(set) var initializedSticky: Bool = false
@@ -124,6 +129,40 @@ internal struct BakeListMetrics: Sendable {
 
   var maxScroll: CGFloat {
     max(0, contentExtent - viewportExtent)
+  }
+
+  /// The parts of one commit follow, and the list is at `offset`. Until `closeCommit` an offset can lie past the end, and
+  /// nothing goes to the end: any limit between two parts would be one of a content that never is.
+  mutating func openCommit(at offset: CGFloat) {
+    inCommit = true
+    endBefore = maxScroll
+    portIsNew = false
+    goesToEnd = false
+    scrollOffset = max(0, offset)
+  }
+
+  /// All parts are in: the offset is limited, or goes to the end, once. Returns the new scroll offset.
+  mutating func closeCommit(onItsWay: Bool) -> CGFloat {
+    inCommit = false
+    guard itemCount > 0 else {
+      scrollOffset = 0
+      return 0
+    }
+    if goesToFirstEnd() { return scrollOffset }
+    let follows = followsItsEnd && !onItsWay && viewportExtent > 0 && (portIsNew || maxScroll != endBefore)
+    scrollOffset = goesToEnd || follows ? maxScroll : limited(scrollOffset)
+    return scrollOffset
+  }
+
+  private func limited(_ offset: CGFloat) -> CGFloat { inCommit ? max(0, offset) : min(maxScroll, max(0, offset)) }
+
+  /// A `stickyToBottom` or `inverted` list starts at its end, as soon as it has a size and a row.
+  private mutating func goesToFirstEnd() -> Bool {
+    guard !inCommit, stickyToBottom || inverted, !initializedSticky, viewportExtent > 0, itemCount > 0 else { return false }
+    scrollOffset = maxScroll
+    if stickyToBottom { isPinnedToBottom = true }
+    initializedSticky = true
+    return true
   }
 
   func isAtBottom(scrollOffset offset: CGFloat) -> Bool {
@@ -202,18 +241,19 @@ internal struct BakeListMetrics: Sendable {
     }
     heights.apply(rows, count: count)
     itemCount = count
-    waitsForRows = false
     let end = maxScroll
+    let startsAtEnd = !next.isDisjoint(with: [.inverted, .stickyToBottom])
+    if inCommit && ((followsItsEnd && !onItsWay) || (rows.atStart && startsAtEnd)) { goesToEnd = true }
     let target: CGFloat = if followsItsEnd && !onItsWay {
       end
     } else if rows.atStart {
-      next.isDisjoint(with: [.inverted, .stickyToBottom]) ? 0 : end
+      startsAtEnd ? end : 0
     } else if rows.keepsRow {
       rowOrigin(at: rows.newRow) - distance
     } else {
       currentScrollOffset
     }
-    scrollOffset = max(0, min(end, target))
+    scrollOffset = limited(target)
     return scrollOffset
   }
 
@@ -290,8 +330,6 @@ internal struct BakeListMetrics: Sendable {
     let oldContent = contentExtent
     let wasSticky = stickyToBottom
     let wasInverted = inverted
-    let hasNewPort = waitsForRows
-    waitsForRows = false
 
     itemCount = clampedCount
     estimatedItemExtent = clampedHeight
@@ -316,20 +354,14 @@ internal struct BakeListMetrics: Sendable {
       return 0
     }
 
-    let newContent = contentExtent
-    let newMax = maxScroll
-
-    if (stickyToBottom || inverted) && !initializedSticky && viewportExtent > 0 {
-      scrollOffset = newMax
-      if stickyToBottom { isPinnedToBottom = true }
-      initializedSticky = true
-    } else if stickyToBottom && isPinnedToBottom && (clampedCount > oldCount || hasNewPort) {
-      scrollOffset = newMax
+    if goesToFirstEnd() { return scrollOffset }
+    if !inCommit && followsItsEnd && clampedCount > oldCount {
+      scrollOffset = maxScroll
     } else if inverted && clampedCount != oldCount && !isPinnedToBottom && viewportExtent > 0 {
       // Older rows came or went above the screen: an inverted list counts from its end.
-      scrollOffset = min(newMax, max(0, scrollOffset + newContent - oldContent))
+      scrollOffset = limited(scrollOffset + contentExtent - oldContent)
     } else {
-      scrollOffset = min(newMax, max(0, scrollOffset))
+      scrollOffset = limited(scrollOffset)
     }
 
     return scrollOffset
@@ -341,40 +373,25 @@ internal struct BakeListMetrics: Sendable {
     viewportWidth = max(0, size.width)
     viewportHeight = max(0, size.height)
     scrollOffset = max(0, currentScrollOffset)
-    let newMax = maxScroll
-    if (stickyToBottom || inverted) && !initializedSticky && viewportExtent > 0 && itemCount > 0 {
-      scrollOffset = newMax
-      if stickyToBottom { isPinnedToBottom = true }
-      initializedSticky = true
-    } else if stickyToBottom && isPinnedToBottom && viewportExtent > 0 {
-      scrollOffset = newMax
-    } else {
-      scrollOffset = min(newMax, max(0, scrollOffset))
-    }
+    if goesToFirstEnd() { return scrollOffset }
+    scrollOffset = !inCommit && followsItsEnd && viewportExtent > 0 ? maxScroll : limited(scrollOffset)
     return scrollOffset
   }
 
   /// The offset stays when the padding changes, so the rows move (CSSOM View), and the end of the content limits it. A
   /// list that follows its end goes with it, unless it still scrolls there (`onItsWay`). `box` is the size of the list.
-  /// With `rowsFollow` the rows of the same commit limit the offset, once. Returns the new scroll offset.
+  /// Returns the new scroll offset.
   @discardableResult
   mutating func setEdges(
-    _ next: BakeListEdges, box: CGSize, currentScrollOffset: CGFloat, onItsWay: Bool = false,
-    rowsFollow: Bool = false
+    _ next: BakeListEdges, box: CGSize, currentScrollOffset: CGFloat, onItsWay: Bool = false
   ) -> CGFloat {
     edges = next
+    portIsNew = true
     let port = next.scrollport(of: box)
-    if rowsFollow && (initializedSticky || !(stickyToBottom || inverted)) {
-      waitsForRows = true
-      viewportWidth = max(0, port.width)
-      viewportHeight = max(0, port.height)
-      scrollOffset = max(0, currentScrollOffset)
-      return scrollOffset
-    }
     if !onItsWay { return setViewport(size: port, currentScrollOffset: currentScrollOffset) }
     viewportWidth = port.width
     viewportHeight = port.height
-    scrollOffset = min(maxScroll, max(0, currentScrollOffset))
+    scrollOffset = limited(currentScrollOffset)
     return scrollOffset
   }
 
@@ -397,11 +414,10 @@ internal struct BakeListMetrics: Sendable {
     guard let delta = heights.setMeasured(row: row, extent: extent, mayChange: mayChange) else {
       return (false, scrollOffset, 0)
     }
-    let newMax = maxScroll
-    if followsItsEnd && !onItsWay {
-      scrollOffset = newMax
+    if !inCommit && followsItsEnd && !onItsWay {
+      scrollOffset = maxScroll
     } else {
-      scrollOffset = min(waitsForRows ? .infinity : newMax, max(0, scrollOffset + (pushes ? delta : 0)))
+      scrollOffset = limited(scrollOffset + (pushes ? delta : 0))
     }
     return (true, scrollOffset, delta)
   }
