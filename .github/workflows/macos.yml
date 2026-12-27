@@ -149,12 +149,25 @@ jobs:
           shared-key: ci-signal-rust
           cache-on-failure: true
           save-if: ${{ env.SAVE_CACHES == 'true' }}
-      # Only for one hosted run, not for main: a lazy route in Hermes, at the two commits of another lane.
+      # Only for one hosted run, not for main: the desktop host and a lazy route in Hermes, at the commits of other lanes.
+      - name: 'Desktop host, a link opens whole on Windows: the whole crate with its window tests'
+        if: ${{ !cancelled() }}
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
+        run: |
+          set -o pipefail
+          cp tools/lazy-frame-probe.mjs "$RUNNER_TEMP/lazy-frame-probe.mjs"
+          git fetch -q --depth 1 origin 917b4491185ad152e5cd3581495eb800c734b721
+          git checkout -q --force --detach 917b4491185ad152e5cd3581495eb800c734b721
+          echo "RUN AT $(git rev-parse HEAD)"
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/whole-0.log"
+          x=$?; echo "CARGO EXIT $x"; ! grep '^SKIPPED' "$RUNNER_TEMP/whole-0.log" && [ "$x" -eq 0 ]
       - name: 'Tools at 65a69ea37: bake_headless and bake-css-lint'
         id: lazytools
+        if: ${{ !cancelled() }}
         run: |
           set -eo pipefail
-          cp tools/lazy-frame-probe.mjs "$RUNNER_TEMP/lazy-frame-probe.mjs"
+          test -s "$RUNNER_TEMP/lazy-frame-probe.mjs"
           git fetch -q --depth 1 origin 65a69ea37736a9ea090897e05d4bf01feecadd06 c5432fd7e110be7d1b22d4392267dbe6f96db534
           git checkout -q --force --detach 65a69ea37736a9ea090897e05d4bf01feecadd06
           pnpm install --frozen-lockfile
