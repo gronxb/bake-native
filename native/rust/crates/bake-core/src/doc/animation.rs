@@ -105,6 +105,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 if d == 0 {
                     continue;
                 }
+                if hidden_box::is_cleared(&*node) {
+                    hidden_box::keep_marks(&mut *node);
+                    continue;
+                }
                 let view = (*node).view;
                 if (d & DIRTY_TRANSFORM) != 0 {
                     self.apply_view_transform(node, false);

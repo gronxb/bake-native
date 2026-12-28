@@ -16,6 +16,74 @@ unsafe fn view(doc: &MockDoc, node: *mut Node) -> &MockViewState {
     &doc.host.views[&MockViewId((*node).view as usize)]
 }
 
+#[test]
+fn a_fixed_inline_span_reshapes_its_paragraph_on_reveal() {
+    unsafe {
+        let (mut doc, [wrapper, paragraph, span]) = mounted(Tag::Text);
+        let root = doc.root;
+        let panel = doc.create_node(Tag::View);
+        doc.insert_node(root, panel, null_mut());
+        doc.insert_node(panel, wrapper, null_mut());
+        class(&mut doc, span, "fixed");
+        assert_eq!(text(&doc, paragraph), "prefixold");
+        class(&mut doc, panel, "gone");
+        doc.set_text(span, "updated");
+        doc.commit(400., 800.);
+        class(&mut doc, panel, "");
+        assert_eq!(text(&doc, paragraph), "prefixupdated");
+    }
+}
+
+#[test]
+fn hidden_translation_refuses_without_mutation_and_accepts_the_style_fallback() {
+    unsafe {
+        let (mut doc, [panel, row, _]) = mounted(Tag::View);
+        let keys = [StyleKey::TranslateX, StyleKey::TranslateY];
+        for key in keys {
+            doc.set_style(row, key, 0., UNIT_POINT);
+        }
+        doc.commit(400., 800.);
+        assert!(doc.try_style_translate(row, 1., 2.));
+        class(&mut doc, panel, "gone");
+        doc.host.calls.clear();
+        let accepted = doc.try_style_translate(row, 3., 4.);
+        let values = keys.map(|key| (*row).style.get(key).unwrap().value);
+        assert_eq!((accepted, values, doc.host.calls.len()), (false, [1., 2.], 0));
+        for (key, value) in keys.into_iter().zip([3., 4.]) {
+            doc.set_style(row, key, value, UNIT_POINT);
+        }
+        doc.commit(400., 800.);
+        assert!(doc.host.calls.iter().all(|call| matches!(call, HostCall::OnCommitEnd)));
+        class(&mut doc, panel, "");
+        let t = view(&doc, row).transform.unwrap().0;
+        assert_eq!((t.tx, t.ty), (3., 4.));
+    }
+}
+
+#[test]
+fn a_keyframe_tick_and_a_direct_transform_wait_for_reveal() {
+    unsafe {
+        let (mut doc, [panel, row, _]) = mounted(Tag::View);
+        doc.load_stylesheet("@keyframes tint { from { background-color: red } to { background-color: blue } }
+            .anim { animation: tint 1000ms linear }");
+        class(&mut doc, row, "anim");
+        doc.tick_motion_and_flush(0.);
+        class(&mut doc, panel, "gone");
+        doc.host.calls.clear();
+        assert!(doc.tick_motion_and_flush(500.));
+        let mid = (*row).computed.background_color;
+        assert_ne!(mid, 0xffff0000);
+        assert_ne!(mid, 0xff0000ff);
+        assert!(doc.host.calls.is_empty(), "{:?}", doc.host.calls);
+        doc.set_transform_direct(row, Transform2D { tx: 12., ..Transform2D::IDENTITY });
+        assert!(doc.host.calls.is_empty(), "{:?}", doc.host.calls);
+        class(&mut doc, panel, "");
+        let shown = view(&doc, row);
+        assert_eq!(shown.transform.unwrap().0.tx, 12.);
+        assert_eq!(shown.visual.as_ref().unwrap().bg_argb, mid);
+    }
+}
+
 /// A direct update must reach a visible host immediately, then wait while its
 /// panel is hidden, even after a class change has been processed there.
 unsafe fn direct_updates(

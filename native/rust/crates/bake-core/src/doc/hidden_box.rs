@@ -22,10 +22,15 @@ impl<H: NativeHostConfig> Doc<H> {
             stats.host_calls += self.detach_view(node);
         }
         self.end_overscroll(node);
-        (*node).applied.place = PagePlace::ORIGIN;
-        // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
-        // back empty is drawn again.
-        (*node).paint_ring.0 = f32::NAN;
+        // An inline span still belongs to its paragraph. Giving it a place of its
+        // own would let a fixed-size text edit bypass paragraph shaping.
+        let parent = (*node).parent;
+        (*node).applied.place = if !parent.is_null() && (*parent).kind.is_text_host() {
+            PagePlace::NONE
+        } else {
+            PagePlace::ORIGIN
+        };
+        (*node).hidden_frame = true;
         self.sync_frame(node, Frame::default(), Frame::default(), lifted, stats);
         keep_marks(&mut *node);
         self.clear_skipped_children(node, true, stats);
@@ -46,12 +51,12 @@ impl<H: NativeHostConfig> Doc<H> {
 
 /// Whether the box was hidden already when the host pass last came to it.
 pub(super) fn is_cleared(node: &Node) -> bool {
-    node.paint_ring.0.is_nan() && node.applied.frame == Some(Frame::default())
+    node.hidden_frame
 }
 
 /// The style pass is done with the marks of this commit. A mark that stayed would stop the next one on its way up
 /// ([`mark_dirty`]), and that change would not be seen.
-fn keep_marks(node: &mut Node) {
+pub(super) fn keep_marks(node: &mut Node) {
     node.unheard |= node.dirty & !(DIRTY_SUBTREE | DIRTY_RESTYLE_SUBTREE);
     node.dirty = 0;
 }
@@ -71,6 +76,42 @@ mod tests {
     use super::*;
     use bake_host::MockHostConfig;
     use std::ptr::null_mut;
+
+    #[test]
+    fn a_visible_zero_size_box_without_a_host_view_is_not_hidden() {
+        unsafe {
+            let mut doc = Doc::new(HostCallbacks::default(), std::ptr::dangling_mut());
+            let node = doc.create_node(Tag::View);
+            doc.insert_node(doc.root, node, null_mut());
+            doc.set_style(node, StyleKey::Width, 0., UNIT_POINT);
+            doc.set_style(node, StyleKey::Height, 0., UNIT_POINT);
+            doc.set_style(node, StyleKey::Display, DISPLAY_NONE.into(), UNIT_POINT);
+            doc.commit(320., 400.);
+            assert!(is_cleared(&*node));
+            doc.set_style(node, StyleKey::Display, DISPLAY_FLEX.into(), UNIT_POINT);
+            doc.commit(320., 400.);
+            assert!((*node).view.is_null());
+            assert!(!is_cleared(&*node), "{:?}", (*node).applied.frame);
+        }
+    }
+
+    #[test]
+    fn an_empty_span_in_a_visible_paragraph_is_not_hidden() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let [paragraph, span] = [Tag::Text; 2].map(|tag| doc.create_node(tag));
+            doc.insert_node(doc.root, paragraph, null_mut());
+            doc.insert_node(paragraph, span, null_mut());
+            doc.set_text(paragraph, "prefix");
+            doc.set_text(span, "");
+            doc.set_style(paragraph, StyleKey::Display, DISPLAY_NONE.into(), UNIT_POINT);
+            doc.commit(320., 400.);
+            assert!(is_cleared(&*span));
+            doc.set_style(paragraph, StyleKey::Display, DISPLAY_FLEX.into(), UNIT_POINT);
+            doc.commit(320., 400.);
+            assert!(!is_cleared(&*span), "{:?}", (*span).applied.frame);
+        }
+    }
 
     /// `outer` > `middle` > `inner`, each with a size, on the screen.
     unsafe fn nested() -> (Box<Doc<MockHostConfig>>, [*mut Node; 3]) {

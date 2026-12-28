@@ -187,6 +187,8 @@ pub struct Node {
     /// What the host has not heard yet of a node in a hidden box, in the bits of `dirty`. Not left there: the style pass
     /// uses some of the same bits, and has done so already.
     pub unheard: u16,
+    /// The last host pass cleared this box for display:none on it or an ancestor.
+    pub(crate) hidden_frame: bool,
 
     /// Tree link (+1 if attached) + JS handle (+1 if held by JSI NativeState).
     /// Atomic so Hermes Hades GC finalizers can decrement safely from any thread.
@@ -295,6 +297,7 @@ impl Node {
             applied_transform_origin: None,
             dirty: DIRTY_INITIAL,
             unheard: 0,
+            hidden_frame: false,
             refs: AtomicU32::new(initial_refs),
             release_queue,
             attached_to_tree,

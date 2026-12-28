@@ -89,6 +89,7 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         // The box, or one around it, was hidden until now.
+        let was_hidden = std::mem::take(&mut (*node).hidden_frame);
         let unheard = std::mem::take(&mut (*node).unheard);
         if unheard != 0 {
             (*node).dirty |= unheard;
@@ -271,7 +272,7 @@ impl<H: NativeHostConfig> Doc<H> {
         });
         let paint_resized = (*node).applied.snapped_frame.is_none_or(|old| {
             old.w != emit_frame.w || old.h != emit_frame.h
-        }) || (*node).paint_ring.0.is_nan();
+        }) || was_hidden;
         (*node).applied.place = my_place;
         if !(*node).is_root {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);

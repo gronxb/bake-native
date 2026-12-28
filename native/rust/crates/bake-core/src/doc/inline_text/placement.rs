@@ -227,6 +227,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let changes = p.sync_host(ptr, frame.w, insets, text_corner::<H>(insets));
         for &(child, _) in &p.boxes {
             (*child).dirty = 0;
+            (*child).hidden_frame = false;
             (*child).unheard = 0;
         }
         changes
@@ -337,6 +338,7 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             (*child).applied.text_meta = Some(meta);
             // The paragraph delivered this span's pending changes on its behalf.
+            (*child).hidden_frame = false;
             (*child).unheard = 0;
             (*child).dirty = 0;
         }

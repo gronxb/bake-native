@@ -216,7 +216,7 @@ impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn try_style_translate(&mut self, node: *mut Node, x: f64, y: f64) -> bool {
         if node.is_null() || (*node).removed || !(*node).view_attached
             || (*node).view.is_null() || self.layout_dirty() || (*self.root).dirty != 0
-            || (*node).dirty != 0 || (*node).direct_transform.is_some()
+            || (*node).dirty != 0 || (*node).direct_transform.is_some() || hidden_box::is_cleared(&*node)
             || !(self.host.supports_direct_transform() || self.host.supports_transform())
             || !(*node).computed.has_transform
             || !self.motion.is_empty()
