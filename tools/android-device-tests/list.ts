@@ -154,6 +154,8 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   HiddenTextInputDeviceTest: {
     valueChangesInTheCommitThatHidesThePanel: 'all',
     valueChangesInALaterHiddenCommit: 'all',
+    valueChangesInTheCommitThatHidesTheFieldItself: 'all',
+    valueChangesWhileTheFieldItselfIsHidden: 'all',
     valueChangesInTheCommitThatRevealsThePanel: 'all',
     unchangedValueLeavesAnUnsentEditAlone: 'all',
   },

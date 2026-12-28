@@ -63,6 +63,24 @@ class HiddenTextInputDeviceTest {
     }
 
     @Test
+    fun valueChangesInTheCommitThatHidesTheFieldItself() {
+        commit("b.className(field, 'gone'); value('new')")
+        detached()
+        commit("b.className(field, '')")
+        displayed("new")
+    }
+
+    @Test
+    fun valueChangesWhileTheFieldItselfIsHidden() {
+        commit("b.className(field, 'gone')")
+        detached()
+        commit("value('new')")
+        detached()
+        commit("b.className(field, '')")
+        displayed("new")
+    }
+
+    @Test
     fun valueChangesInTheCommitThatRevealsThePanel() {
         commit("hide()")
         detached()
