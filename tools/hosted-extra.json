@@ -1,0 +1,21 @@
+{
+  "refused-value": {
+    "commit": "f4b026d63f2deb09696695556698cc446e61c04d",
+    "rust": true,
+    "only": [
+      "SwiftUIRefusedValueTests"
+    ],
+    "expected": {
+      "SwiftUIRefusedValueTests/testARefusedValueGoesBackAndSwiftUIDrawsAgain": "passed",
+      "SwiftUIRefusedValueTests/testATreeOfAnOlderBundleIsTheTruthForAll": "passed",
+      "SwiftUIRefusedValueTests/testATreeThatLeftBeforeTheFirstTapWasHeardKeepsIt": "passed",
+      "SwiftUIRefusedValueTests/testAValueThatTheAppDoesNotGiveBelongsToTheControl": "passed",
+      "SwiftUIRefusedValueTests/testAnAnswerLeavesTypedTextAlone": "passed",
+      "SwiftUIRefusedValueTests/testEachChangeHasANumberOfItsOwn": "passed",
+      "SwiftUIRefusedValueTests/testTheAnswerOfTheFirstTapKeepsTheValueOfTheSecond": "passed",
+      "SwiftUIRefusedValueTests/testTheSwitchOnTheScreenGoesBack": "passed",
+      "SwiftUIRefusedValueTests/testFirstTapWithImmediateAnswer": "passed",
+      "SwiftUIRefusedValueTests/testFirstTapWithDelayedAnswer": "passed"
+    }
+  }
+}
