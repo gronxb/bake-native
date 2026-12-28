@@ -352,8 +352,9 @@ impl<H: NativeHostConfig> Doc<H> {
             && self.glasses.any_in(node);
         n.direct_opacity = Some(clamped);
         n.computed.opacity = clamped;
-        // SVG still needs its first style pass to transfer opacity to the host.
-        if !svg && hidden_box::is_cleared(n) {
+        // A display:none box reconciles its own visual mark at commit. Descendants
+        // can wait for reveal. SVG still needs its first style pass.
+        if !svg && hidden_box::is_cleared(n) && n.computed.display != DISPLAY_NONE {
             n.unheard |= DIRTY_VISUAL;
             return;
         }
