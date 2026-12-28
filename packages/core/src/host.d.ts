@@ -189,6 +189,7 @@ export declare function submitOnKey(
     | {
         key?: string;
         keyCode?: number;
+        nativeEvent?: { isComposing?: boolean; keyCode?: number } | null;
         isComposing?: boolean;
         defaultPrevented?: boolean;
         preventDefault(): void;
