@@ -50,10 +50,10 @@ final class MountedHiddenInputTests: XCTestCase {
     return try XCTUnwrap(view as? UITextField)
   }
 
-  private func commit(hidden: Bool? = nil, value: String? = nil) {
+  private func commit(hidden: Bool? = nil, value: String? = nil, hideFieldItself: Bool = false) {
     if let hidden {
       let name = hidden ? "gone" : ""
-      bake_native_node_set_attr(panel, "class", 5, name, name.utf8.count)
+      bake_native_node_set_attr(hideFieldItself ? input : panel, "class", 5, name, name.utf8.count)
     }
     if let value {
       bake_native_node_set_attr(input, "value", 5, value, value.utf8.count)
@@ -70,6 +70,22 @@ final class MountedHiddenInputTests: XCTestCase {
     XCTAssertFalse(mounted.bounds.isEmpty, line: line)
     XCTAssertFalse(mounted.isHidden, line: line)
     XCTAssertEqual(mounted.text, expected, line: line)
+  }
+
+  func testValueChangesAsTheFieldItselfIsHidden() throws {
+    commit(hidden: true, value: "new", hideFieldItself: true)
+    XCTAssertNil(field.window)
+    commit(hidden: false, hideFieldItself: true)
+    try checkVisible("new")
+  }
+
+  func testValueChangesWhileTheFieldItselfIsHidden() throws {
+    commit(hidden: true, hideFieldItself: true)
+    XCTAssertNil(field.window)
+    commit(value: "new")
+    XCTAssertNil(field.window)
+    commit(hidden: false, hideFieldItself: true)
+    try checkVisible("new")
   }
 
   func testValueChangesInTheCommitThatHidesThePanel() throws {
