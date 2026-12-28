@@ -517,6 +517,25 @@ pub fn load_plugin_modules(path: &Path) -> Result<Vec<ModuleDefinition>, String>
     Ok(defs)
 }
 
+/// Register a source-linked provider with the same capability as a dynamically loaded one.
+///
+/// # Safety
+/// Generated bindings must reference the module's v1 exports for the life of the process.
+/// The name is a static C string. Open returns an owned handle or null. Read calls the
+/// receiver synchronously with valid bytes. Close consumes the handle exactly once.
+pub unsafe fn linked_surface(
+    module: ModuleDefinition,
+    name: unsafe extern "C" fn() -> *const std::ffi::c_char,
+    open: crate::surface::Open,
+    read: crate::surface::Read,
+    close: crate::surface::Close,
+) -> ModuleDefinition {
+    use crate::surface::Provider;
+    let view = unsafe { Provider::view_name(&module.name, name) }.expect("invalid linked surface");
+    register_surface(module, Some((view, Provider::linked(open, read, close))))
+        .expect("conflicting linked surface member")
+}
+
 fn register_surface(
     mut def: ModuleDefinition,
     surface: Option<(String, crate::surface::Provider)>,
@@ -555,6 +574,9 @@ mod tests {
         }) }.is_err());
         let surface = unsafe { Provider::load("Player", resolve) }.unwrap();
         let player = register_surface(ModuleDefinition::new("Player"), surface).unwrap();
+        let linked = unsafe { linked_surface(ModuleDefinition::new("Player"), name, open, read, close) };
+        assert_eq!(linked.constants(), player.constants());
+        assert!(linked.surface.is_some());
         assert_eq!(player.constants(), vec![("surfaceViewName".into(), JsiValue::String("Preview".into()))]);
         let mut host = BakeDesktopHost::new(320.0, 180.0, 1.0);
         host.register_module(player).unwrap();

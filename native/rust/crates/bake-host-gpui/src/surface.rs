@@ -4,9 +4,9 @@ use std::ffi::{CStr, c_void};
 use std::ptr::NonNull;
 
 pub(crate) type Emit = unsafe extern "C" fn(*mut c_void, u64, u32, u32, *const u8, usize);
-type Open = unsafe extern "C" fn(*const u8, usize) -> *mut c_void;
-type Read = unsafe extern "C" fn(*mut c_void, u64, *mut c_void, Emit) -> u32;
-type Close = unsafe extern "C" fn(*mut c_void);
+pub(crate) type Open = unsafe extern "C" fn(*const u8, usize) -> *mut c_void;
+pub(crate) type Read = unsafe extern "C" fn(*mut c_void, u64, *mut c_void, Emit) -> u32;
+pub(crate) type Close = unsafe extern "C" fn(*mut c_void);
 
 #[derive(Clone, Copy)]
 pub(crate) struct Provider {
@@ -27,6 +27,21 @@ impl Provider {
         };
         let name: unsafe extern "C" fn() -> *const std::ffi::c_char =
             unsafe { std::mem::transmute(name) };
+        let name = unsafe { Self::view_name(module, name) }?;
+        Ok(Some((
+            name,
+            Self {
+                open: unsafe { std::mem::transmute::<*mut c_void, Open>(get("open")?) },
+                read: unsafe { std::mem::transmute::<*mut c_void, Read>(get("read")?) },
+                close: unsafe { std::mem::transmute::<*mut c_void, Close>(get("close")?) },
+            },
+        )))
+    }
+
+    pub(crate) unsafe fn view_name(
+        module: &str,
+        name: unsafe extern "C" fn() -> *const std::ffi::c_char,
+    ) -> Result<String, String> {
         let ptr = unsafe { name() };
         if ptr.is_null() {
             return Err(format!("{module}: null surface name"));
@@ -37,14 +52,11 @@ impl Provider {
         if name.is_empty() {
             return Err(format!("{module}: empty surface name"));
         }
-        Ok(Some((
-            name.to_owned(),
-            Self {
-                open: unsafe { std::mem::transmute::<*mut c_void, Open>(get("open")?) },
-                read: unsafe { std::mem::transmute::<*mut c_void, Read>(get("read")?) },
-                close: unsafe { std::mem::transmute::<*mut c_void, Close>(get("close")?) },
-            },
-        )))
+        Ok(name.to_owned())
+    }
+
+    pub(crate) fn linked(open: Open, read: Read, close: Close) -> Self {
+        Self { open, read, close }
     }
 
     pub(crate) fn mount(self, props: &str) -> Option<Mount> {
