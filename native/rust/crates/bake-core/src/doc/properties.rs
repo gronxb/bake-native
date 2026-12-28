@@ -141,6 +141,12 @@ impl DocCore {
             && (*node).applied.visual.is_some()
         {
             (*node).computed.background_color = value as u32;
+            // A hidden view can still have an applied visual. Keep that record
+            // equal to what the host actually received until the box returns.
+            if hidden_box::is_cleared(&*node) {
+                (*node).unheard |= DIRTY_VISUAL;
+                return false;
+            }
             let next_bg = painted_background(&*node);
             if let Some(mut vis) = (*node).applied.visual
                 && vis.bg_argb != next_bg

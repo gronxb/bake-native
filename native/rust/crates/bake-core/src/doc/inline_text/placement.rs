@@ -227,6 +227,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let changes = p.sync_host(ptr, frame.w, insets, text_corner::<H>(insets));
         for &(child, _) in &p.boxes {
             (*child).dirty = 0;
+            (*child).unheard = 0;
         }
         changes
     }
@@ -335,6 +336,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 meta.max_lines = meta.max_lines.min(p.spans[i].lines);
             }
             (*child).applied.text_meta = Some(meta);
+            // The paragraph delivered this span's pending changes on its behalf.
+            (*child).unheard = 0;
             (*child).dirty = 0;
         }
         changes

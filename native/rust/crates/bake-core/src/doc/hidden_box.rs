@@ -45,7 +45,7 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 /// Whether the box was hidden already when the host pass last came to it.
-fn is_cleared(node: &Node) -> bool {
+pub(super) fn is_cleared(node: &Node) -> bool {
     node.paint_ring.0.is_nan() && node.applied.frame == Some(Frame::default())
 }
 
