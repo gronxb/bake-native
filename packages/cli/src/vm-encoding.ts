@@ -15,8 +15,8 @@ const codecs = new Script(
       get encoding() { return this.#encoder.encoding; }
       encode(value = '') { return new Bytes(this.#encoder.encode(text(value))); }
       encodeInto(value, destination) {
-        if (!(destination instanceof Bytes)) throw new TypeError('Expected a Uint8Array');
         const source = text(value);
+        if (!(destination instanceof Bytes)) throw new TypeError('Expected a Uint8Array');
         try {
           const { read, written } = this.#encoder.encodeInto(source, destination);
           return { read, written };
