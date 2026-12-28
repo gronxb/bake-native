@@ -464,6 +464,9 @@ pub fn load_plugin_modules(path: &Path) -> Result<Vec<ModuleDefinition>, String>
         let instance = Arc::new(PluginInstance { raw, vtable });
         let mod_name = module.name;
         let mut def = ModuleDefinition::try_new(mod_name.clone())?;
+        // Older plugins have no surface exports. A provider that advertises a name
+        // must also implement open, read and close before we register it.
+        def.surface = unsafe { crate::surface::Provider::load(&mod_name, |symbol| lib.symbol(symbol)) }?;
         for (member_idx, member) in module.members.into_iter().enumerate() {
             match member.kind {
                 PluginMemberKind::Constant => {

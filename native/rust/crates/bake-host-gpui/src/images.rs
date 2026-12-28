@@ -57,6 +57,7 @@ pub(crate) struct CachedFontLine {
 
 pub struct SvgImageCache {
     pub(crate) pictures: Pictures,
+    pub(crate) surfaces: crate::element::SurfaceCache,
     /// What the painters drew in the last frame, for the parity layout dump.
     pub drawn_text: crate::drawn_text::DrawnText,
     /// The lines the page drew in this frame, for the copy behind a blur.
@@ -99,6 +100,7 @@ impl SvgImageCache {
             page_backdrop_snapshot: None,
             decorations: crate::decorations::DecorationCache::new(pictures.clone()),
             canvases: HashMap::new(),
+            surfaces: Default::default(),
             #[cfg(target_os = "macos")]
             glyphs: crate::mac_glyphs::GlyphCache::new(pictures.clone()),
             default_font: None,
