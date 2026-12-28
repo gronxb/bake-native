@@ -256,3 +256,27 @@ fn a_paragraph_consumes_only_the_updates_of_spans_it_shows() {
         }
     }
 }
+
+#[test]
+fn revealing_a_flex_text_parent_does_not_resend_an_unchanged_field_value() {
+    unsafe {
+        let mut doc = support::mock_doc();
+        doc.set_stylesheet("test", ".gone { display: none }");
+        let [panel, parent, field] = [Tag::View, Tag::Text, Tag::TextInput].map(|tag| doc.create_node(tag));
+        let root = doc.root;
+        for (outer, inner) in [(root, panel), (panel, parent), (parent, field)] {
+            doc.insert_node(outer, inner, null_mut());
+        }
+        doc.set_attr(parent, "style", Some("display: flex"));
+        doc.set_attr(field, "value", Some("old"));
+        doc.commit(400., 800.);
+        assert!(doc.host.calls.iter().any(|call| matches!(call, HostCall::SetControl { .. })));
+        doc.set_class_list(panel, "gone");
+        doc.commit(400., 800.);
+        doc.host.calls.clear();
+        doc.set_class_list(panel, "");
+        doc.commit(400., 800.);
+        let writes = doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetControl { .. })).count();
+        assert_eq!(writes, 0);
+    }
+}

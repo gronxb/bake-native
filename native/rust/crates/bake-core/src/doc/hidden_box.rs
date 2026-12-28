@@ -25,7 +25,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // An inline span still belongs to its paragraph. Giving it a place of its
         // own would let a fixed-size text edit bypass paragraph shaping.
         let parent = (*node).parent;
-        (*node).applied.place = if !parent.is_null() && (*parent).kind.is_text_host() {
+        (*node).applied.place = if !parent.is_null() && (*parent).paragraph.as_ref().is_some_and(|p| !p.plain) {
             PagePlace::NONE
         } else {
             PagePlace::ORIGIN
@@ -99,16 +99,20 @@ mod tests {
     fn an_empty_span_in_a_visible_paragraph_is_not_hidden() {
         unsafe {
             let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-            let [paragraph, span] = [Tag::Text; 2].map(|tag| doc.create_node(tag));
-            doc.insert_node(doc.root, paragraph, null_mut());
+            let [panel, paragraph, span] = [Tag::View, Tag::Text, Tag::Text].map(|tag| doc.create_node(tag));
+            doc.insert_node(doc.root, panel, null_mut());
+            doc.insert_node(panel, paragraph, null_mut());
             doc.insert_node(paragraph, span, null_mut());
             doc.set_text(paragraph, "prefix");
             doc.set_text(span, "");
-            doc.set_style(paragraph, StyleKey::Display, DISPLAY_NONE.into(), UNIT_POINT);
+            doc.commit(320., 400.);
+            assert!((*paragraph).paragraph.as_ref().is_some_and(|p| !p.plain));
+            doc.set_style(panel, StyleKey::Display, DISPLAY_NONE.into(), UNIT_POINT);
             doc.commit(320., 400.);
             assert!(is_cleared(&*span));
-            doc.set_style(paragraph, StyleKey::Display, DISPLAY_FLEX.into(), UNIT_POINT);
+            doc.set_style(panel, StyleKey::Display, DISPLAY_FLEX.into(), UNIT_POINT);
             doc.commit(320., 400.);
+            assert!((*paragraph).paragraph.as_ref().is_some_and(|p| !p.plain));
             assert!(!is_cleared(&*span), "{:?}", (*span).applied.frame);
         }
     }
