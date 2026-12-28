@@ -214,7 +214,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 if moves {
                     self.set_scroll_offset(node, x, y);
                 }
-                self.tell_list_wish(node, wanted, animated && moves);
+                self.tell_list_wish(node, wanted, animated);
                 continue;
             }
             if !moves {
@@ -234,7 +234,8 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 
     /// Only the host knows how high the rows of a list are. So it hears of the wish as it is, and limits it once, when it
-    /// has every part of the commit. The offset of the document is a guess until the host reports the real one.
+    /// has every part of the commit. The offset of the document is a guess until the host reports the real one, so
+    /// also whether there is a way to animate is the host's to say.
     unsafe fn tell_list_wish(&mut self, node: *mut Node, (x, y): (f32, f32), animated: bool) {
         if (*node).view.is_null() {
             return;

@@ -3,14 +3,25 @@ import CoreGraphics
 /// What a list told the core and JavaScript, so that each change is told once. Differences up to 0.01 are none.
 internal struct BakeListReports {
   private(set) var offset: CGPoint = .zero
+  /// The core counts with its own guess of the offset: the app asked for one, or the list is new. It has to hear where
+  /// the list is, also when that is no other offset.
+  var owesOffset = true
   private(set) var contentSize = CGSize(width: -1, height: -1)
   private var slots: [ObjectIdentifier: (row: Int, origin: CGPoint)] = [:]
   private var event: BakeListScrollEvent?
 
-  /// Whether `next` is another offset. The list has it from now on.
+  /// Whether `next` is another offset. The core hears of it then, and the list has it from now on.
   mutating func offsetChanged(to next: CGPoint) -> Bool {
-    defer { offset = next }
-    return Self.differ(offset, next)
+    guard Self.differ(offset, next) else { return false }
+    offset = next
+    owesOffset = false
+    return true
+  }
+
+  /// Whether the core has to hear an offset that is not another one. It does now.
+  mutating func paysOffset() -> Bool {
+    defer { owesOffset = false }
+    return owesOffset
   }
 
   mutating func contentSizeChanged(to next: CGSize) -> Bool {

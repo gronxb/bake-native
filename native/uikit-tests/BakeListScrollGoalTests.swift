@@ -125,7 +125,13 @@ final class BakeListScrollGoalTests: XCTestCase {
     var reports = BakeListReports()
     let slot = NSObject()
     XCTAssertTrue(reports.offsetChanged(to: CGPoint(x: 0, y: 5)))
+    XCTAssertFalse(reports.paysOffset(), "the core has just heard it")
     XCTAssertFalse(reports.offsetChanged(to: CGPoint(x: 0, y: 5.005)))
+    XCTAssertTrue(reports.offsetChanged(to: CGPoint(x: 0, y: 5.011)), "small steps add up")
+    reports.owesOffset = true
+    XCTAssertFalse(reports.offsetChanged(to: CGPoint(x: 0, y: 5.011)))
+    XCTAssertTrue(reports.paysOffset(), "the core has a guess of its own")
+    XCTAssertFalse(reports.paysOffset())
     XCTAssertTrue(reports.contentSizeChanged(to: .zero), "nothing was reported before")
     XCTAssertFalse(reports.contentSizeChanged(to: .zero))
     XCTAssertTrue(reports.slotChanged(ObjectIdentifier(slot), row: 1, origin: .zero))

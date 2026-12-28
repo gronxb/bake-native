@@ -131,6 +131,7 @@ extension BakeUIKitHost {
       pendingListScrollTos[ObjectIdentifier(list)] = PendingListScrollTo(
         box: WeakListBox(list), offset: CGPoint(x: CGFloat(x), y: CGFloat(y)), animated: animated != 0
       )
+      list.reports.owesOffset = true
       scheduleCommandFlush()
       return
     }

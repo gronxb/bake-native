@@ -32,7 +32,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// Where the app scrolls to in the open commit, without an animation.
   var wish: BakeListWish?
   let cells = BakeListCells()
-  private var reports = BakeListReports()
+  var reports = BakeListReports()
   var coreReports: BakeListCoreReports { cells.coreReports }
   private let emptyCells = BakeListEmptyCells()
   var slotNeed = BakeListSlotNeed()
@@ -210,7 +210,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   private func report(offset: CGPoint) {
     let changed = reports.offsetChanged(to: offset)
-    onScrollOffset?(self, offset)
+    if reports.paysOffset() || changed { onScrollOffset?(self, offset) }
     if changed { emitScrollEventIfNeeded(offset: offset) }
   }
 

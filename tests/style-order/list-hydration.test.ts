@@ -103,9 +103,9 @@ for (const name of ['react', 'octane'] as const)
         assert.deepEqual(await run(all, all), { children: 1, kept: [true, true, true], tops: [10, 60], messages: [] });
       });
 
-    test('a row of the server that differs gives a warning, so this test would see one', async () => {
+    test('a server with fewer rows gives a warning, so this test would see one', async () => {
       const all = { list: KINDS['a fixed row height'], data: DATA };
-      const { messages } = await run({ ...all, data: ['row 0', 'other', ...DATA.slice(2)] }, all);
+      const { messages } = await run({ ...all, data: DATA.slice(0, 2) }, all);
       assert.match(messages.join(), /hydrat/i);
     });
   });
