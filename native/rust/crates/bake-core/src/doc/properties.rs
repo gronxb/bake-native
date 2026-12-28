@@ -309,6 +309,10 @@ impl<H: NativeHostConfig> Doc<H> {
         let had_direct = (*node).direct_transform.is_some();
         (*node).direct_transform = Some(t);
         (*node).computed.transform = t;
+        if hidden_box::is_cleared(&*node) {
+            (*node).unheard |= DIRTY_TRANSFORM;
+            return false;
+        }
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
@@ -348,6 +352,11 @@ impl<H: NativeHostConfig> Doc<H> {
             && self.glasses.any_in(node);
         n.direct_opacity = Some(clamped);
         n.computed.opacity = clamped;
+        // SVG still needs its first style pass to transfer opacity to the host.
+        if !svg && hidden_box::is_cleared(n) {
+            n.unheard |= DIRTY_VISUAL;
+            return;
+        }
 
         // A stacking change may reparent lifted descendants. Never bypass
         // an earlier pending reconciliation with a second animation tick.
@@ -498,6 +507,10 @@ impl DocCore {
             return FloatUpdate::Unchanged;
         }
         c.floats = Some(data.into());
+        if hidden_box::is_cleared(&*node) {
+            (*node).unheard |= DIRTY_CUSTOM;
+            return FloatUpdate::Deferred;
+        }
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0

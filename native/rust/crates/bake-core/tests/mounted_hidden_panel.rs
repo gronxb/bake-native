@@ -4,6 +4,7 @@ mod support;
 
 use bake_core::{
     node::{DIRTY_TEXT, Node},
+    style::Transform2D,
     style_keys::{StyleKey, UNIT_POINT},
     tags::Tag,
 };
@@ -13,6 +14,86 @@ use support::{MockDoc, mock_doc};
 
 unsafe fn view(doc: &MockDoc, node: *mut Node) -> &MockViewState {
     &doc.host.views[&MockViewId((*node).view as usize)]
+}
+
+/// A direct update must reach a visible host immediately, then wait while its
+/// panel is hidden, even after a class change has been processed there.
+unsafe fn direct_updates(
+    tag: Tag,
+    write: impl Fn(&mut MockDoc, *mut Node, f32),
+    direct: impl Fn(&HostCall) -> bool,
+) -> (Box<MockDoc>, *mut Node) {
+    let mut doc = mock_doc();
+    doc.set_stylesheet("test", ".gone { display: none } .item { width: 90px; height: 20px }
+        .changed { background-color: #112233 }");
+    let [panel, item] = [Tag::View, tag].map(|kind| doc.create_node(kind));
+    let root = doc.root;
+    doc.insert_node(root, panel, null_mut());
+    doc.insert_node(panel, item, null_mut());
+    doc.set_class_list(item, "item");
+    if tag == Tag::Custom {
+        doc.set_custom_type(item, 500);
+        doc.set_custom_payload(item, "chart");
+    }
+    doc.commit(400., 800.);
+    doc.host.calls.clear();
+    write(&mut doc, item, 0.75);
+    assert_eq!(doc.host.calls.len(), 1);
+    assert!(direct(&doc.host.calls[0]));
+    assert_eq!(doc.commit(400., 800.).nodes_visited, 0);
+    class(&mut doc, panel, "gone");
+    class(&mut doc, item, "item changed");
+    doc.host.calls.clear();
+    for value in [0.5, 0.25, 0.25] {
+        write(&mut doc, item, value);
+        doc.commit(400., 800.);
+        assert!(doc.host.calls.is_empty(), "{:?}", doc.host.calls);
+    }
+    class(&mut doc, panel, "");
+    assert_eq!((*item).unheard, 0);
+    (doc, item)
+}
+
+#[test]
+fn direct_opacity_waits_for_reveal() {
+    unsafe {
+        let (doc, item) = direct_updates(
+            Tag::View,
+            |doc, item, value| doc.set_opacity_direct(item, value),
+            |call| matches!(call, HostCall::SetOpacityDirect { .. }),
+        );
+        assert_eq!(view(&doc, item).visual.as_ref().unwrap().opacity, 0.25);
+    }
+}
+
+#[test]
+fn direct_transform_waits_for_reveal() {
+    unsafe {
+        let (doc, item) = direct_updates(
+            Tag::View,
+            |doc, item, tx| {
+                doc.set_transform_direct(item, Transform2D { tx, ..Transform2D::IDENTITY });
+            },
+            |call| matches!(call, HostCall::SetTransformDirect { .. }),
+        );
+        assert_eq!(view(&doc, item).transform.unwrap().0.tx, 0.25);
+    }
+}
+
+#[test]
+fn custom_floats_wait_for_reveal() {
+    unsafe {
+        let (doc, item) = direct_updates(
+            Tag::Custom,
+            |doc, item, value| {
+                doc.set_custom_floats(item, &[value, 9.]);
+            },
+            |call| matches!(call, HostCall::SetCustom { .. }),
+        );
+        let custom = view(&doc, item).custom.as_ref().unwrap();
+        assert_eq!(custom.floats, [0.25, 9.]);
+        assert_eq!(custom.utf8, "chart");
+    }
 }
 
 unsafe fn text(doc: &MockDoc, node: *mut Node) -> String {
