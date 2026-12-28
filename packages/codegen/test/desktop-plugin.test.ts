@@ -127,6 +127,12 @@ describe('desktopPluginFiles', () => {
     const specRs = byPath.get('src/echo_spec.rs')!;
     assert.match(specRs, /#\[serde\(default, skip_serializing_if = "Option::is_none"\)\]/);
 
+    assert.match(specRs, /#\[cfg\(test\)\]\s+pub\(crate\) fn echo_module\(module: impl EchoSpec\) -> PluginModule/);
+    const modules = byPath.get('src/modules.rs')!;
+    assert.match(modules, /#\[cfg\(test\)\]\s+impl PluginModule/);
+    assert.match(modules, /pub fn invoke\(/);
+    assert.match(modules, /pub fn invoke_async\(/);
+
     const abi = byPath.get('src/plugin_abi.rs')!;
     assert.match(abi, /fn decode_bake_bytes/);
     assert.match(abi, /fn worker_pool/);
