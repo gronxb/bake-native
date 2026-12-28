@@ -112,6 +112,9 @@ unsafe extern "C" fn receive(
     let pixels = u64::from(width) * u64::from(height);
     if ctx.is_null()
         || ptr.is_null()
+        // GPUI's Metal and DirectX atlases limit each axis separately.
+        || width > 16_384
+        || height > 16_384
         || !(1..=32_000_000).contains(&pixels)
         || len != pixels as usize * 4
     {
@@ -206,6 +209,21 @@ mod tests {
         drop(mount);
         CLOSED.with(|c| assert_eq!(c.get(), 1));
     }
+    #[test]
+    fn frame_edges_must_fit_the_atlas_before_accepting_a_sequence() {
+        let bytes = vec![7; 16_385 * 4];
+        for (width, height) in [(16_385, 1), (1, 16_385)] {
+            let mut recv = Receiver { sequence: 8, frame: None };
+            let ctx = std::ptr::from_mut(&mut recv).cast();
+            unsafe { receive(ctx, 9, width, height, bytes.as_ptr(), bytes.len()) };
+            assert!(recv.frame.is_none());
+            assert_eq!(recv.sequence, 8);
+            unsafe { receive(ctx, 9, width.min(16_384), height.min(16_384), bytes.as_ptr(), bytes.len() - 4) };
+            assert!(recv.frame.is_some());
+            assert_eq!(recv.sequence, 9);
+        }
+    }
+
     #[test]
     fn plugins_without_surfaces_need_no_new_symbols() {
         let result = unsafe { Provider::load("Player", |_| Err("missing".into())) };

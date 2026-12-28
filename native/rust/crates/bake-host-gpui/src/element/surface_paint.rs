@@ -38,6 +38,26 @@ pub(super) fn paint(
     corners: Corners<Pixels>,
     window: &mut Window,
 ) {
+    let (again, draw) = prepare(cache, key, provider, props, bounds);
+    if again {
+        window.request_animation_frame();
+    }
+    if let Some((dest, image)) = draw {
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            let _ = window.paint_image(dest, corners, image, 0, false);
+        });
+    }
+}
+
+type Draw = (Bounds<Pixels>, std::sync::Arc<gpui::RenderImage>);
+
+fn prepare(
+    cache: &mut SvgImageCache,
+    key: Key,
+    provider: Provider,
+    props: &str,
+    bounds: Bounds<Pixels>,
+) -> (bool, Option<Draw>) {
     let slots = &mut cache.surfaces.0;
     if slots.get(&key).is_some_and(|slot| slot.props != props) {
         slots.remove(&key);
@@ -46,7 +66,7 @@ pub(super) fn paint(
         std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
         std::collections::hash_map::Entry::Vacant(e) => {
             let Some(mount) = provider.mount(props) else {
-                return;
+                return (false, None);
             };
             let value = serde_json::from_str::<serde_json::Value>(props).unwrap_or_default();
             let fit = match value.get("contentFit").and_then(|f| f.as_str()) {
@@ -65,9 +85,6 @@ pub(super) fn paint(
     };
     slot.seen = true;
     let update = slot.mount.update();
-    if update.again {
-        window.request_animation_frame();
-    }
     if update.clear {
         slot.picture = None;
     }
@@ -96,8 +113,70 @@ pub(super) fn paint(
             origin: point(bounds.origin.x + px(dx), bounds.origin.y + px(dy)),
             size: size(px(w), px(h)),
         };
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            let _ = window.paint_image(dest, corners, picture.show(), 0, false);
-        });
+        return (update.again, Some((dest, picture.show())));
+    }
+    (update.again, None)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::cell::Cell;
+    use std::ffi::c_void;
+
+    thread_local! { static CLOSES: Cell<usize> = const { Cell::new(0) }; }
+
+    unsafe extern "C" fn open(_: *const u8, _: usize) -> *mut c_void {
+        Box::into_raw(Box::new(0u8)).cast()
+    }
+
+    unsafe extern "C" fn close(raw: *mut c_void) {
+        drop(unsafe { Box::from_raw(raw.cast::<u8>()) });
+        CLOSES.with(|count| count.set(count.get() + 1));
+    }
+
+    unsafe extern "C" fn read(
+        raw: *mut c_void, sequence: u64, ctx: *mut c_void, emit: crate::surface::Emit,
+    ) -> u32 {
+        let step = unsafe { &mut *raw.cast::<u8>() };
+        *step += 1;
+        if *step <= 2 && sequence == u64::from(*step - 1) {
+            let pixel = [*step, 8, 7, 255];
+            unsafe { emit(ctx, u64::from(*step), 1, 1, pixel.as_ptr(), pixel.len()) };
+        }
+        u32::from(*step == 1)
+    }
+
+    #[test]
+    fn repaint_reuses_mount_and_replacement_and_removal_close_once() {
+        let provider = Provider::linked(open, read, close);
+        let mut cache = SvgImageCache::default();
+        let bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(20.), px(10.)) };
+        let draw = |cache: &mut SvgImageCache, props: &str| {
+            cache.surfaces.begin_page();
+            let (again, image) = prepare(cache, (1, 2), provider, props, bounds);
+            cache.surfaces.finish();
+            let (dest, pixels) = image.unwrap();
+            (again, dest, pixels.as_bytes(0).unwrap().to_vec())
+        };
+        let first = draw(&mut cache, "{}");
+        assert!(first.0);
+        assert_eq!(first.1.size, size(px(10.), px(10.)));
+        assert_eq!(first.2, [1, 8, 7, 255]);
+        let second = draw(&mut cache, "{}");
+        assert!(!second.0);
+        assert_eq!(second.2, [2, 8, 7, 255]);
+        assert_eq!(draw(&mut cache, "{}"), second);
+        CLOSES.with(|count| assert_eq!(count.get(), 0));
+        let replaced = draw(&mut cache, r#"{"contentFit":"fill"}"#);
+        assert_eq!(replaced.1, bounds);
+        assert_eq!(replaced.2, first.2);
+        assert_eq!(cache.pictures.live(), 1);
+        CLOSES.with(|count| assert_eq!(count.get(), 1));
+        cache.surfaces.begin_page();
+        cache.surfaces.finish();
+        assert_eq!(cache.pictures.live(), 0);
+        drop(cache);
+        CLOSES.with(|count| assert_eq!(count.get(), 2));
     }
 }
