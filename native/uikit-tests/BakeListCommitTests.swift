@@ -246,20 +246,30 @@ final class BakeListCommitTests: XCTestCase {
       XCTAssertEqual(list.contentOffset.y, isAtEnd ? 410 : 400, "SETUP: \(name)")
 
       let box = set["box"] as? Int ?? 150
+      let below = set["below"] as? Int ?? 60
       let row = set["row"] as? Int ?? 50
       let measured = set["measured"] as? Int
       page.box = box
-      if let below = set["below"] as? Int { page.padding = "0 0 \(below)px" }
+      page.padding = "0 0 \(below)px"
       if let measured { bake_native_node_set_style(try page.slot(at: 8), 4, Double(measured), UInt8(BAKE_UNIT_POINT)) }
       if set["follows"] != nil { page.style(113, Double(flags.union(.stickyToBottom).rawValue)) }
       page.style(110, Double(set["count"] as? Int ?? 10))
       page.style(111, Double(row))
       let heard = Heard(list)
-      page.commit(scroll: number(set["to"]))
+      let request = number(set["to"])
+      page.commit(scroll: request)
 
-      let want = number(one["offset"])
+      // The table gives metrics a literal box. CSS floors the content box at zero, so the
+      // borderless list on this page is at least as tall as its bottom padding.
+      let content = number(one["rows"]) + CGFloat(below)
+      let rawEnd = max(0, content - CGFloat(box))
+      XCTAssertEqual(number(one["end"]), rawEnd, name)
+      XCTAssertEqual(number(one["offset"]), min(max(0, request), rawEnd), name)
+      let viewport = max(box, below)
+      XCTAssertEqual(list.bounds.height, CGFloat(viewport), name)
+      let want = min(max(0, request), max(0, content - CGFloat(viewport)))
       let first = Int(want) / max(50, row) - 1
-      let last = (Int(want) + box) / min(row, measured ?? 50) + 1
+      let last = (Int(want) + viewport) / min(row, measured ?? 50) + 1
       let far = heard.rows.filter { !(first...last).contains($0) }
       let isRight = list.contentOffset.y == want && heard.offsets == [want] && heard.scrolls.count <= 1
         && heard.scrolls.allSatisfy { $0 == want } && far.isEmpty && heard.early.isEmpty
