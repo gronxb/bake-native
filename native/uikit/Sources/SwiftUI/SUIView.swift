@@ -227,9 +227,7 @@ struct SUIElement: View {
     case .button:
       SUIButton(node: node, model: model)
     case .toggle:
-      Toggle(isOn: model.binding(node, "isOn", event: "isonchange", get: { $0?.bool ?? false }, put: { .bool($0) })) {
-        SUILabel(title: node.string("label") ?? node.text, systemImage: node.string("systemImage"))
-      }
+      SUIToggle(node: node, model: model)
     case .slider:
       SUISlider(node: node, model: model)
     case .picker:
@@ -483,9 +481,21 @@ struct SUISlider: View {
   }
 }
 
+// A refused change can leave the entire node tree equal. Observe the model where
+// each binding is made so SwiftUI refreshes the control even after the tap was drawn.
+private struct SUIToggle: View {
+  let node: SUINode
+  @ObservedObject var model: SUIModel
+  var body: some View {
+    Toggle(isOn: model.binding(node, "isOn", event: "isonchange", get: { $0?.bool ?? false }, put: { .bool($0) })) {
+      SUILabel(title: node.string("label") ?? node.text, systemImage: node.string("systemImage"))
+    }
+  }
+}
+
 struct SUIPicker: View {
   let node: SUINode
-  let model: SUIModel
+  @ObservedObject var model: SUIModel
   var body: some View {
     let selection = Binding<SUIValue>(
       get: { model.value(node, "selection") ?? .null },
@@ -579,7 +589,7 @@ struct SUINavigationStack: View {
 /// `TabView(selection:)` with `Tab`s: the system tab bar.
 struct SUITabView: View {
   let node: SUINode
-  let model: SUIModel
+  @ObservedObject var model: SUIModel
   var body: some View {
     let tabs = node.children.filter { $0.kind == SUIKind.tab.rawValue }
     let selection = Binding<SUIValue>(
