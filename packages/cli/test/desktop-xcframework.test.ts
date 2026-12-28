@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { nativeDepComponents, registrationFiles, targetNativeDeps } from '@bake-native/codegen';
 import { inspectDesktopCustomRequirements } from '../src/desktop-host-plan.ts';
-import { macArchiveSlice } from '../src/desktop-xcframework-slice.ts';
+import { isStaticArchive, macArchiveSlice } from '../src/desktop-xcframework-slice.ts';
 import {
   buildDesktopModulePlugin,
   computeDesktopPluginFingerprint,
@@ -63,6 +63,61 @@ test('slice selection uses exact metadata, independent of directory naming and o
     () => macArchiveSlice({ AvailableLibraries: [{ ...slice, LibraryPath: '/evil.a' }] }, 'arm64'),
     /LibraryPath/,
   );
+});
+
+test('archive detection bounds each read and rejects a missing CPU or a truncated table', () => {
+  const inspect = (data: Buffer) =>
+    isStaticArchive('arm64', data.length, (at, size) => {
+      assert.ok(at >= 0 && at + size <= data.length);
+      return data.subarray(at, at + size);
+    });
+  assert.equal(inspect(Buffer.from('!<arch>\n')), true);
+  assert.equal(inspect(Buffer.from('!<arch>')), false);
+  const fat = Buffer.alloc(36);
+  fat.writeUInt32BE(0xcafebabe);
+  fat.writeUInt32BE(1, 4);
+  fat.writeUInt32BE(0x01000007, 8);
+  fat.writeUInt32BE(28, 16);
+  fat.writeUInt32BE(8, 20);
+  fat.write('!<arch>\n', 28);
+  assert.equal(inspect(fat), false);
+  fat.writeUInt32BE(0x0100000c, 8);
+  assert.equal(inspect(fat), true);
+  fat.writeUInt32BE(0xffffffff, 4);
+  assert.equal(inspect(fat), false);
+});
+
+test('the selected CPU must contain an archive even when a dylib is named .a', () => {
+  const { root, archive } = fixture();
+  const resolve = (arch: string) =>
+    resolveDesktopPluginUnits(root, 'mac', undefined, {
+      arch,
+      runTool: () => JSON.stringify({ AvailableLibraries: [slice] }),
+    });
+  const dylib = Buffer.from('cffaedfe0c0000010000000006000000', 'hex');
+  writeFileSync(archive, dylib);
+  assert.match(resolve('arm64').unsupported[0]?.reason ?? '', /static archive/);
+  for (const wide of [false, true]) {
+    const fat = Buffer.alloc(160);
+    fat.writeUInt32BE(wide ? 0xcafebabf : 0xcafebabe);
+    fat.writeUInt32BE(2, 4);
+    for (const [index, cpu] of [0x0100000c, 0x01000007].entries()) {
+      const record = 8 + index * (wide ? 32 : 20);
+      fat.writeUInt32BE(cpu, record);
+      fat.writeUInt32BE(96 + index * 32, record + (wide ? 12 : 8));
+      fat.writeUInt32BE(16, record + (wide ? 20 : 12));
+    }
+    fat.write('!<arch>\n', 96);
+    dylib.copy(fat, 128);
+    writeFileSync(archive, fat);
+    assert.deepEqual(resolve('arm64').unsupported, []);
+    assert.match(resolve('x64').unsupported[0]?.reason ?? '', /static archive/);
+    fat.write('!<arch>\n', 128);
+    writeFileSync(archive, fat);
+    assert.deepEqual(resolve('x64').unsupported, []);
+    writeFileSync(archive, fat.subarray(0, 137));
+    assert.match(resolve('x64').unsupported[0]?.reason ?? '', /static archive/);
+  }
 });
 
 test('a local universal archive reaches the mac plugin, generated package, notices and cache', () => {

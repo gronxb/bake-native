@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
-import { lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
+import { closeSync, fstatSync, lstatSync, openSync, readdirSync, readFileSync, readSync, realpathSync } from 'node:fs';
 import { isAbsolute, join, relative, sep } from 'node:path';
-import { macArchiveSlice } from './desktop-xcframework-slice.ts';
+import { isStaticArchive, macArchiveSlice } from './desktop-xcframework-slice.ts';
 
 export interface MacArchive {
   archive: string;
@@ -37,6 +37,17 @@ export function resolveMacArchive(
   const slice = macArchiveSlice(readPlist(plist), arch);
   const base = child(framework, slice.directory, true);
   const archive = child(base, slice.archive, false);
+  const fd = openSync(archive, 'r');
+  try {
+    const valid = isStaticArchive(arch, fstatSync(fd).size, (offset, size) => {
+      const bytes = Buffer.alloc(size);
+      if (readSync(fd, bytes, 0, size, offset) !== size) throw new Error(`short read in ${archive}`);
+      return bytes;
+    });
+    if (!valid) throw new Error(`expected a static archive for ${arch} at ${archive}`);
+  } finally {
+    closeSync(fd);
+  }
   const headers = child(base, slice.headers, true);
   const files: string[] = [];
   function visit(dir: string) {
