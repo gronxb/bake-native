@@ -577,11 +577,13 @@ mod tests {
         let surface = unsafe { Provider::load("Player", resolve) }.unwrap();
         let player = register_surface(ModuleDefinition::new("Player"), surface).unwrap();
         let linked = unsafe { linked_surface(ModuleDefinition::new("Player"), name, open, read, close) };
-        assert_eq!(linked.constants(), player.constants());
-        assert!(linked.surface.is_some());
-        assert_eq!(player.constants().len(), 2);
-        assert!(player.constants().contains(&("surfaceViewName".into(), JsiValue::String("Preview".into()))));
-        assert!(player.constants().contains(&("surfaceView_Preview".into(), JsiValue::Bool(true))));
+        for module in [&linked, &player] {
+            assert!(module.surface.is_some());
+            let constants = module.constants();
+            assert_eq!(constants.len(), 2);
+            assert!(constants.contains(&("surfaceViewName".into(), JsiValue::String("Preview".into()))));
+            assert!(constants.contains(&("surfaceView_Preview".into(), JsiValue::Bool(true))));
+        }
         let mut host = BakeDesktopHost::new(320.0, 180.0, 1.0);
         host.register_module(player).unwrap();
         assert!(host.register_view(ViewDefinition::new("Preview", |_, _| gpui::div())).is_err());
