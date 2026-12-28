@@ -1,0 +1,14 @@
+{
+  "hidden-input": {
+    "commit": "b44e68de313abd63a1e71b1423919a1ce36dcae5",
+    "rust": true,
+    "only": [
+      "MountedHiddenInputTests/testValueChangesAsTheFieldItselfIsHidden",
+      "MountedHiddenInputTests/testValueChangesWhileTheFieldItselfIsHidden"
+    ],
+    "expected": {
+      "MountedHiddenInputTests/testValueChangesAsTheFieldItselfIsHidden": "passed",
+      "MountedHiddenInputTests/testValueChangesWhileTheFieldItselfIsHidden": "passed"
+    }
+  }
+}
