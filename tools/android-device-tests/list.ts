@@ -151,6 +151,12 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aClippedFadeUsesOneRecordingForThirtyFrames: 'all',
   },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
+  HiddenTextInputDeviceTest: {
+    valueChangesInTheCommitThatHidesThePanel: 'all',
+    valueChangesInALaterHiddenCommit: 'all',
+    valueChangesInTheCommitThatRevealsThePanel: 'all',
+    unchangedValueLeavesAnUnsentEditAlone: 'all',
+  },
   HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
   HostEventInCommitDeviceTest: {
     aFieldThatATurnHidesTellsChangeAndBlurAndThePageWorksOn: 'all',
