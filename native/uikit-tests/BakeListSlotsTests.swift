@@ -4,6 +4,22 @@ import XCTest
 final class BakeListSlotsTests: XCTestCase {
   private final class Slot {}
 
+  func testARecycledFrameNeedsANewBindOrMeasurement() {
+    var pool = BakeListSlots<Slot>()
+    let slot = Slot()
+    pool.insert(slot, at: 0)
+    XCTAssertTrue(pool.accepts(slot, row: 5, extent: 60, fresh: false))
+    pool.insert(Slot(), at: 0)
+    XCTAssertFalse(pool.accepts(slot, row: 8, extent: 60, fresh: false))
+    XCTAssertFalse(pool.accepts(slot, row: 8, extent: 60, fresh: false), "a second read is still stale")
+    XCTAssertTrue(pool.accepts(slot, row: 8, extent: 60, fresh: true), "equal rows")
+    XCTAssertTrue(pool.accepts(slot, row: 8, extent: 60, fresh: false))
+    XCTAssertTrue(pool.accepts(slot, row: 9, extent: 45, fresh: false), "a later frame")
+    pool.remove(slot)
+    pool.insert(slot, at: 0)
+    XCTAssertTrue(pool.accepts(slot, row: 10, extent: 45, fresh: false))
+  }
+
   func testBakedSlotsKeepTheirIndicesUntilRecyclingStarts() {
     var pool = BakeListSlots<Slot>()
     pool.beginAdoption()

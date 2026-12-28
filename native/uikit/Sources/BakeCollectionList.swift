@@ -609,11 +609,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   }
 
   /// Called by `BakeUIKitHost` when Taffy computes a slot child's frame in dynamic-height mode.
-  func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize, mayChange: Bool = false) {
-    guard metrics.dynamicHeight, let row = cells.measurableRow(of: slotView, rowCount: configuredItemCount) else { return }
+  func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize, fromFrame: Bool = true, mayChange: Bool = false) {
     let measured = metrics.horizontal ? size.width : size.height
     // Without a size the slot was never laid out.
-    guard measured.isFinite && measured >= 0 && size != .zero else { return }
+    guard metrics.dynamicHeight, measured.isFinite && measured >= 0 && size != .zero,
+          let row = cells.measurableRow(of: slotView, rowCount: configuredItemCount, extent: measured, fromFrame: fromFrame)
+    else { return }
 
     endAppScrollIfMoved()
     let currentAlong = effectiveAlongAxisOffset
@@ -656,14 +657,14 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// Reads the height of each slot after a commit. Two rows of one height have one frame, so none is sent.
   func syncDynamicSlotMeasurements() {
     guard metrics.dynamicHeight else { return }
-    cells.forEachSlot { onSlotMeasuredExtent($0, size: $0.bakeLayoutFrame.size) }
+    cells.forEachSlot { onSlotMeasuredExtent($0, size: $0.bakeLayoutFrame.size, fromFrame: false) }
     askForSlots()
   }
 
   /// Reads the height of each slot that got a row in this pass. A row that looks like the one before it in
   /// the slot brings no commit. A renderer may also commit later, so this height is not the final one.
   private func measureNewlyBoundSlots() {
-    cells.forEachNewSlot { onSlotMeasuredExtent($0, size: $0.bakeLayoutFrame.size, mayChange: true) }
+    cells.forEachNewSlot { onSlotMeasuredExtent($0, size: $0.bakeLayoutFrame.size, fromFrame: false, mayChange: true) }
   }
 
   /// `offset` is the one of a scroll to an offset. A list without rows has no row and no end to go to.

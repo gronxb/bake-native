@@ -152,6 +152,23 @@ final class BakeListCellsTests: XCTestCase {
     XCTAssertNil(cells.measurableRow(of: slots[0], rowCount: list.rowCount), "the row is gone")
   }
 
+  func testAnUndrawnRowDoesNotInheritTheRecycledHeight() {
+    start()
+    cells.onBind = nil
+    let first = cell(row: 5)
+    let slot = slots[0]
+    XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 12, extent: 60, fromFrame: true), 5)
+    cells.unbind(first, slotView: slot)
+    show(8, in: first)
+    XCTAssertNil(cells.measurableRow(of: slot, rowCount: 12, extent: 60))
+    cells.onBind = { _, _ in }
+    XCTAssertNil(cells.measurableRow(of: slot, rowCount: 12, extent: 60), "the bind already passed")
+    XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 12, extent: 60, fromFrame: true), 8)
+    show(9, in: first)
+    XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 12, extent: 60), 9, "the bind needed no new frame")
+    XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 12, extent: 75), 9)
+  }
+
   func testANewRowIsReadOnce() {
     start()
     _ = cell(row: 0)

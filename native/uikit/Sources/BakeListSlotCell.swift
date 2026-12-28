@@ -9,6 +9,8 @@ final class BakeListSlotCell: UICollectionViewCell {
   var isDynamicHeight: Bool = false
   /// The slot got `boundRow` and no height was read since.
   var isNewlyBound = false
+  /// A renderer can draw the new row without changing the frame. A slot with no bind recipient cannot.
+  var hasBindRecipient = false
   /// The `BakeListCellIndex` of a closed row whose cell reaches for the reader, or 0.
   private var reach = 0
 

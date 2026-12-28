@@ -91,6 +91,7 @@ final class BakeListCells {
     guard changed else { return nil }
     let isMeasured = source.isDynamicHeight
     if isMeasured {
+      cell.hasBindRecipient = slots.isBaked || onBind != nil
       cell.isNewlyBound = true
       hasNewRows = true
     }
@@ -176,9 +177,13 @@ final class BakeListCells {
   // MARK: - Heights and places
 
   /// The row of a slot whose height counts now. A slot that JavaScript did not hear of still shows another row.
-  func measurableRow(of slotView: UIView, rowCount: Int) -> Int? {
-    guard !slots.isWaiting(slotView), let cell = owners[ObjectIdentifier(slotView)] else { return nil }
-    return (0..<rowCount).contains(cell.boundRow) ? cell.boundRow : nil
+  func measurableRow(of slotView: UIView, rowCount: Int, extent: CGFloat? = nil, fromFrame: Bool = false) -> Int? {
+    guard !slots.isWaiting(slotView), let cell = owners[ObjectIdentifier(slotView)],
+          (0..<rowCount).contains(cell.boundRow) else { return nil }
+    if let extent, !slots.accepts(slotView, row: cell.boundRow, extent: extent, fresh: fromFrame || cell.hasBindRecipient) {
+      return nil
+    }
+    return cell.boundRow
   }
 
   func forEachSlot(_ read: (UIView) -> Void) {

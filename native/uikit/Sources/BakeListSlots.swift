@@ -1,8 +1,15 @@
+import CoreGraphics
+
 /// Before hydration, slot i contains row i. Only a live renderer can repurpose a slot.
 /// The free queue exists only while recycling. The pool stores view identities, never row data.
 struct BakeListSlots<Slot: AnyObject> {
   private(set) var views: [Slot] = []
-  private var indices: [ObjectIdentifier: Int] = [:]
+  private struct Entry {
+    var index: Int
+    var row = -1
+    var extent: CGFloat = 0
+  }
+  private var indices: [ObjectIdentifier: Entry] = [:]
   private var free: [Slot]? = []
   /// The rows of slots whose bind JavaScript has not heard of yet.
   private var waiting: [ObjectIdentifier: Int] = [:]
@@ -11,7 +18,22 @@ struct BakeListSlots<Slot: AnyObject> {
   var isEmpty: Bool { views.isEmpty }
   var count: Int { views.count }
 
-  func index(of slot: Slot) -> Int? { indices[ObjectIdentifier(slot)] }
+  func index(of slot: Slot) -> Int? { indices[ObjectIdentifier(slot)]?.index }
+
+  /// A passive read of a recycled slot still describes its previous row until the renderer hears
+  /// the bind, the host supplies a frame, or the extent itself changes.
+  mutating func accepts(_ slot: Slot, row: Int, extent: CGFloat, fresh: Bool) -> Bool {
+    let id = ObjectIdentifier(slot)
+    guard var entry = indices[id] else { return false }
+    if entry.extent == extent && entry.row >= 0 {
+      if entry.row == row { return true }
+      if !fresh { return false }
+    }
+    entry.row = row
+    entry.extent = extent
+    indices[id] = entry
+    return true
+  }
 
   /// JavaScript hears later that the slot at `index` got `row`. Until then the slot shows another row.
   mutating func wait(at index: Int, row: Int) -> Slot? {
@@ -38,7 +60,7 @@ struct BakeListSlots<Slot: AnyObject> {
   }
 
   mutating func remove(_ slot: Slot) {
-    guard let index = indices.removeValue(forKey: ObjectIdentifier(slot)) else { return }
+    guard let index = indices.removeValue(forKey: ObjectIdentifier(slot))?.index else { return }
     waiting[ObjectIdentifier(slot)] = nil
     views.remove(at: index)
     reindex(from: index)
@@ -46,7 +68,7 @@ struct BakeListSlots<Slot: AnyObject> {
   }
 
   private mutating func reindex(from start: Int) {
-    for i in start..<count { indices[ObjectIdentifier(views[i])] = i }
+    for i in start..<count { indices[ObjectIdentifier(views[i]), default: Entry(index: i)].index = i }
   }
 
   mutating func beginAdoption() { free = nil }
