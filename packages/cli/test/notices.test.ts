@@ -67,6 +67,25 @@ test('an unversioned workspace package needs a matching notice with license text
   assert.deepEqual(result.warnings, []);
   assert.equal(result.components.length, 1);
   assert.equal(result.components[0].texts[0].text, mit('Workspace'));
+  put(pkg, 'package.json', JSON.stringify({ name, version: '1.0.0' }));
+  assert.equal(build([notice]).warnings.length, 1);
+  assert.deepEqual(build([{ ...notice, version: '1.0.0' }]).warnings, []);
+});
+
+test('a version in the notice name cannot hide a missing license for a different component', (t) => {
+  const root = tempDir(t);
+  const name = '@scope/versioned';
+  const pkg = join(root, 'node_modules', name);
+  put(pkg, 'package.json', JSON.stringify({ name, version: '1.0.0' }));
+  const entry = put(pkg, 'index.js');
+  put(root, 'LICENSE', mit('Workspace'));
+  const build = (entries) =>
+    writeBundleNotices({ root, notices: appEntries(entries, root) }, root, 'web', 'app.js', [entry]);
+  const notice = { name, license: 'MIT', file: 'LICENSE' };
+  const collision = build([{ ...notice, name: name + '@1.0.0' }]);
+  assert.equal(collision.warnings.length, 1);
+  assert.equal(collision.components.find((c) => c.name === name)?.texts.length, 0);
+  assert.deepEqual(build([{ ...notice, version: '1.0.0' }]).warnings, []);
 });
 
 test('a bundle lists the packages its modules come from, not the app itself', (t) => {

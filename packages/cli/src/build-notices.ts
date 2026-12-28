@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { bundleComponents, mergeComponents, noticePackageId, writeOutputNotices } from './notices.ts';
+import { bundleComponents, mergeComponents, writeOutputNotices } from './notices.ts';
 import { COMPAT } from './compat.js';
 
 /**
@@ -41,16 +41,13 @@ export function writeBundleNotices(
   ids: Iterable<string>,
   native: any[] = [],
 ) {
-  const found = bundleComponents(ids, { root: opts.root, where });
   const own: any[] = opts.notices ?? [];
+  const found = bundleComponents(ids, { root: opts.root, where, notices: own });
   const components = mergeComponents(found.components, native, own);
-  const fixed = new Set(own.map(noticePackageId));
-  const warnings = found.problems
-    .filter((p: string) => !fixed.has(p.slice(0, p.indexOf(':'))))
-    .map(
-      (p: string) =>
-        `third-party notices: ${p}; add a bake.config.ts notices entry with its name, version and license text`,
-    );
+  const warnings = found.problems.map(
+    (p: string) =>
+      `third-party notices: ${p}; add a bake.config.ts notices entry with its name, version and license text`,
+  );
   let name = basename(opts.root);
   try {
     name = JSON.parse(readFileSync(join(opts.root, 'package.json'), 'utf8')).name ?? name;

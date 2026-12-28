@@ -216,9 +216,9 @@ export function assetComponent(
 
 // ------------------------------------------------------------------------------------------ the bundle
 
-const packageCache = new Map<string, { dir: string; pkg: any } | null>();
+type PackageOwner = { dir: string; pkg: any } | null;
 /** The nearest directory at or above `dir` with a package.json that has a name: { dir, pkg } or null. */
-function owningPackage(dir: string): { dir: string; pkg: any } | null {
+function owningPackage(dir: string, packageCache: Map<string, PackageOwner>): PackageOwner {
   if (packageCache.has(dir)) return packageCache.get(dir) ?? null;
   let found: { dir: string; pkg: any } | null = null;
   const file = join(dir, 'package.json');
@@ -228,7 +228,7 @@ function owningPackage(dir: string): { dir: string; pkg: any } | null {
       if (typeof pkg.name === 'string' && pkg.name) found = { dir, pkg };
     } catch {}
   }
-  if (!found && dirname(dir) !== dir) found = owningPackage(dirname(dir));
+  if (!found && dirname(dir) !== dir) found = owningPackage(dirname(dir), packageCache);
   packageCache.set(dir, found);
   return found;
 }
@@ -240,8 +240,8 @@ const real = (p: string) => {
   }
 };
 
-export function noticePackageId({ name, version }: { name: string; version?: string | null }) {
-  return version ? `${name}@${version}` : name;
+function noticePackageId({ name, version }: { name: string; version?: string | null }) {
+  return JSON.stringify([name, version ?? '']);
 }
 
 /**
@@ -254,15 +254,17 @@ export function noticePackageId({ name, version }: { name: string; version?: str
  */
 export function bundleComponents(
   ids: Iterable<string>,
-  { root, where }: { root: string; where: string },
+  { root, where, notices = [] }: { root: string; where: string; notices?: NoticeComponent[] },
 ): { components: NoticeComponent[]; problems: string[] } {
+  const packageCache = new Map<string, PackageOwner>();
+  const supplied = new Set(notices.filter((c) => c.texts.length).map(noticePackageId));
   const own = real(root);
   const byDir = new Map<string, { dir: string; pkg: any; files: Set<string> }>();
   for (const raw of ids) {
     if (typeof raw !== 'string' || raw.startsWith('\0')) continue;
     const id = raw.split('?')[0];
     if (!isAbsolute(id) || !existsSync(id)) continue;
-    const owner = owningPackage(dirname(real(id)));
+    const owner = owningPackage(dirname(real(id)), packageCache);
     if (!owner || owner.dir === own) continue;
     const entry = byDir.get(owner.dir) ?? byDir.set(owner.dir, { ...owner, files: new Set() }).get(owner.dir)!;
     entry.files.add(relative(owner.dir, real(id)).split('\\').join('/'));
@@ -284,8 +286,10 @@ export function bundleComponents(
     }
     const texts = licenseFiles(dir);
     const license = typeof pkg.license === 'string' ? pkg.license : (pkg.license?.type ?? null);
-    if (!texts.length)
-      problems.push(`${noticePackageId(pkg)}: no license file in ${dir} (license ${license ?? 'not declared'})`);
+    if (!texts.length && !supplied.has(noticePackageId(pkg))) {
+      const label = pkg.version ? `${pkg.name}@${pkg.version}` : pkg.name;
+      problems.push(`${label}: no license file in ${dir} (license ${license ?? 'not declared'})`);
+    }
     components.push({
       name: pkg.name,
       version: pkg.version ?? null,
@@ -310,7 +314,7 @@ export const sortComponents = (components: NoticeComponent[]): NoticeComponent[]
 export function mergeComponents(...parts: NoticeComponent[][]): NoticeComponent[] {
   const out = new Map<string, NoticeComponent>();
   for (const c of parts.flat()) {
-    const key = `${c.name}\0${c.version ?? ''}`;
+    const key = noticePackageId(c);
     const have = out.get(key);
     if (!have) out.set(key, { ...c, where: [...c.where] });
     else {
