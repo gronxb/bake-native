@@ -57,18 +57,37 @@ fn keyboard_press() -> JsiValue {
     JsiValue::Object(vec![("detail".to_owned(), JsiValue::Number(0.0))])
 }
 
-fn key_event_value(key: &str, key_char: Option<&str>) -> (JsiValue, u32) {
-    let (norm_key, code, key_code) = normalize_key_info(key, key_char);
-    let payload = JsiValue::Object(vec![
-        ("key".to_owned(), JsiValue::String(norm_key)),
+#[derive(Default)]
+struct KeyState {
+    shift: bool,
+    ctrl: bool,
+    alt: bool,
+    meta: bool,
+    is_composing: bool,
+    repeat: bool,
+}
+
+fn key_event_value(key: String, code: String, key_code: u32, state: KeyState) -> JsiValue {
+    JsiValue::Object(vec![
+        ("key".to_owned(), JsiValue::String(key)),
         ("code".to_owned(), JsiValue::String(code)),
         ("keyCode".to_owned(), JsiValue::Number(key_code as f64)),
-        ("isComposing".to_owned(), JsiValue::Bool(false)),
-    ]);
-    (payload, key_code)
+        ("shiftKey".to_owned(), JsiValue::Bool(state.shift)),
+        ("ctrlKey".to_owned(), JsiValue::Bool(state.ctrl)),
+        ("altKey".to_owned(), JsiValue::Bool(state.alt)),
+        ("metaKey".to_owned(), JsiValue::Bool(state.meta)),
+        ("isComposing".to_owned(), JsiValue::Bool(state.is_composing)),
+        ("repeat".to_owned(), JsiValue::Bool(state.repeat)),
+    ])
 }
 
 impl BakeDesktopHost {
+    // Focused keys already bubble to the root. With no focus, only enter JS for a subscribed root.
+    fn root_listens_for_keys(&self) -> bool {
+        unsafe { self.doc.root.as_ref() }
+            .is_some_and(|root| root.handlers & bake_core::style_keys::HANDLER_KEY != 0)
+    }
+
     pub fn handle_key_down(&mut self, key: &str, shift: bool) -> bool {
         self.handle_key_down_full(key, shift, false, false, false, None, false)
     }
@@ -119,6 +138,21 @@ impl BakeDesktopHost {
         key_char: Option<&str>,
         insert_printable: bool,
     ) -> KeyDownOutcome {
+        self.handle_key_down_with_repeat(key, shift, ctrl, alt, meta, key_char, insert_printable, false)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn handle_key_down_with_repeat(
+        &mut self,
+        key: &str,
+        shift: bool,
+        ctrl: bool,
+        alt: bool,
+        meta: bool,
+        key_char: Option<&str>,
+        insert_printable: bool,
+        repeat: bool,
+    ) -> KeyDownOutcome {
         let handled = KeyDownOutcome {
             dirty: true,
             stop_propagation: true,
@@ -162,19 +196,16 @@ impl BakeDesktopHost {
 
         let mut js_handled = false;
         let mut default_prevented = false;
-        if !focused.is_null() {
+        if !focused.is_null() || self.root_listens_for_keys() {
+            let target = if focused.is_null() { self.doc.root } else { focused };
             if let Some(rt) = &self.runtime {
-                let payload = JsiValue::Object(vec![
-                    ("key".to_owned(), JsiValue::String(norm_key.clone())),
-                    ("code".to_owned(), JsiValue::String(code)),
-                    ("keyCode".to_owned(), JsiValue::Number(key_code as f64)),
-                    ("shiftKey".to_owned(), JsiValue::Bool(shift)),
-                    ("ctrlKey".to_owned(), JsiValue::Bool(ctrl)),
-                    ("altKey".to_owned(), JsiValue::Bool(alt)),
-                    ("metaKey".to_owned(), JsiValue::Bool(meta)),
-                    ("isComposing".to_owned(), JsiValue::Bool(is_composing)),
-                ]);
-                let flags = rt.dispatch_event_flags(focused, "keydown", key_code as f64, Some(&payload));
+                let payload = key_event_value(
+                    norm_key.clone(),
+                    code,
+                    key_code,
+                    KeyState { shift, ctrl, alt, meta, is_composing, repeat },
+                );
+                let flags = rt.dispatch_event_flags(target, "keydown", key_code as f64, Some(&payload));
                 js_handled = (flags & 1) != 0;
                 default_prevented = (flags & 2) != 0;
             }
@@ -193,7 +224,12 @@ impl BakeDesktopHost {
             return handled;
         }
 
-        let Some(id) = id else { return KeyDownOutcome::default() };
+        let Some(id) = id else {
+            if js_handled {
+                self.commit_current();
+            }
+            return KeyDownOutcome { dirty: js_handled, stop_propagation: false };
+        };
         let Some(focused) = self.live_node(id) else {
             self.commit_current();
             return handled;
@@ -397,7 +433,7 @@ impl BakeDesktopHost {
                     };
                 }
                 "Enter" => {
-                    if multiline && !read_only && (shift || !js_handled) {
+                    if multiline && !read_only {
                         let ed = self
                             .text_edits
                             .entry(id)
@@ -492,13 +528,35 @@ impl BakeDesktopHost {
     }
 
     pub fn handle_key_up(&mut self, key: &str, key_char: Option<&str>) -> bool {
+        self.handle_key_up_with_modifiers(key, key_char, false, false, false, false)
+    }
+
+    pub(crate) fn handle_key_up_with_modifiers(
+        &mut self,
+        key: &str,
+        key_char: Option<&str>,
+        shift: bool,
+        ctrl: bool,
+        alt: bool,
+        meta: bool,
+    ) -> bool {
         let focused = self.doc.input.focused;
-        if focused.is_null() {
+        let target = if !focused.is_null() {
+            focused
+        } else if self.root_listens_for_keys() {
+            self.doc.root
+        } else {
             return false;
-        }
+        };
         if let Some(rt) = &self.runtime {
-            let (payload, key_code) = key_event_value(key, key_char);
-            let ok = rt.dispatch_event(focused, "keyup", key_code as f64, Some(&payload));
+            let (key, code, key_code) = normalize_key_info(key, key_char);
+            let payload = key_event_value(
+                key,
+                code,
+                key_code,
+                KeyState { shift, ctrl, alt, meta, ..Default::default() },
+            );
+            let ok = rt.dispatch_event(target, "keyup", key_code as f64, Some(&payload));
             if ok {
                 self.commit_current();
             }
