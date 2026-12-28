@@ -152,6 +152,23 @@ final class BakeListCellsTests: XCTestCase {
     XCTAssertNil(cells.measurableRow(of: slots[0], rowCount: list.rowCount), "the row is gone")
   }
 
+  func testAStaticSlotMeasuresEveryRowUntilOneRowChangesItsHeight() {
+    start()
+    cells.onBind = nil
+    let first = cell(row: 0)
+    let slot = slots[0]
+    for row in 0..<6 {
+      show(row, in: first)
+      XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 10, extent: 50), row)
+      cells.unbind(first, slotView: slot)
+    }
+    show(6, in: first)
+    XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 10, extent: 60, fromFrame: true), 6)
+    show(7, in: first)
+    XCTAssertNil(cells.measurableRow(of: slot, rowCount: 10, extent: 60))
+    XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 10, extent: 50, fromFrame: true), 7)
+  }
+
   func testAnUndrawnRowDoesNotInheritTheRecycledHeight() {
     start()
     cells.onBind = nil
@@ -167,6 +184,24 @@ final class BakeListCellsTests: XCTestCase {
     show(9, in: first)
     XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 12, extent: 60), 9, "the bind needed no new frame")
     XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 12, extent: 75), 9)
+  }
+
+  func testAQueuedBindCannotUseEvenAReusableHeightUntilDelivery() {
+    start()
+    cells.onBind = nil
+    let first = cell(row: 0)
+    let slot = slots[0]
+    XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 10, extent: 100), 0)
+    var deliver: (() -> Void)?
+    cells.onBind = { [unowned self] index, row in deliver = cells.bindWaits(slot: index, row: row) }
+    show(1, in: first)
+    XCTAssertNil(cells.measurableRow(of: slot, rowCount: 10, extent: 100))
+    deliver?()
+    XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 10, extent: 100), 1)
+    XCTAssertEqual(cells.measurableRow(of: slot, rowCount: 10, extent: 120, fromFrame: true), 1)
+    cells.onBind = nil
+    show(2, in: first)
+    XCTAssertNil(cells.measurableRow(of: slot, rowCount: 10, extent: 120))
   }
 
   func testANewRowIsReadOnce() {

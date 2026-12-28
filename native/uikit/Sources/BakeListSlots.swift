@@ -6,8 +6,10 @@ struct BakeListSlots<Slot: AnyObject> {
   private(set) var views: [Slot] = []
   private struct Entry {
     var index: Int
+    /// An initial size read from the slot belongs to the view. A frame sent for a bound row,
+    /// or a later change in size, belongs to that row.
     var row = -1
-    var extent: CGFloat = 0
+    var extent: CGFloat = -1
   }
   private var indices: [ObjectIdentifier: Entry] = [:]
   private var free: [Slot]? = []
@@ -20,16 +22,17 @@ struct BakeListSlots<Slot: AnyObject> {
 
   func index(of slot: Slot) -> Int? { indices[ObjectIdentifier(slot)]?.index }
 
-  /// A passive read of a recycled slot still describes its previous row until the renderer hears
-  /// the bind, the host supplies a frame, or the extent itself changes.
+  /// A slot can have a fixed size even in a dynamic list. Once the size is row-specific,
+  /// recycling alone cannot give it to another row. A bind permits a provisional read while
+  /// the renderer may still send a different frame.
   mutating func accepts(_ slot: Slot, row: Int, extent: CGFloat, fresh: Bool) -> Bool {
     let id = ObjectIdentifier(slot)
     guard var entry = indices[id] else { return false }
-    if entry.extent == extent && entry.row >= 0 {
+    if entry.extent == extent {
       if entry.row == row { return true }
-      if !fresh { return false }
+      if !fresh { return entry.row < 0 }
     }
-    entry.row = row
+    if fresh || entry.extent >= 0 { entry.row = row }
     entry.extent = extent
     indices[id] = entry
     return true

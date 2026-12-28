@@ -8,6 +8,8 @@ final class BakeListSlotsTests: XCTestCase {
     var pool = BakeListSlots<Slot>()
     let slot = Slot()
     pool.insert(slot, at: 0)
+    XCTAssertTrue(pool.accepts(slot, row: 0, extent: 50, fresh: false))
+    XCTAssertTrue(pool.accepts(slot, row: 5, extent: 50, fresh: false), "the slot still has its initial size")
     XCTAssertTrue(pool.accepts(slot, row: 5, extent: 60, fresh: false))
     pool.insert(Slot(), at: 0)
     XCTAssertFalse(pool.accepts(slot, row: 8, extent: 60, fresh: false))
