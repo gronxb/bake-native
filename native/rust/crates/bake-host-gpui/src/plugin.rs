@@ -544,6 +544,8 @@ fn register_surface(
     // support only after all four symbols have been resolved.
     if let Some((name, provider)) = surface {
         def = def.try_constant("surfaceViewName", JsiValue::String(name.clone()))?;
+        // hasNative probes the exact view without treating a host capability as an app spec member.
+        def = def.try_constant(format!("surfaceView_{name}"), JsiValue::Bool(true))?;
         def.surface = Some((name, provider));
     }
     Ok(def)
@@ -577,7 +579,9 @@ mod tests {
         let linked = unsafe { linked_surface(ModuleDefinition::new("Player"), name, open, read, close) };
         assert_eq!(linked.constants(), player.constants());
         assert!(linked.surface.is_some());
-        assert_eq!(player.constants(), vec![("surfaceViewName".into(), JsiValue::String("Preview".into()))]);
+        assert_eq!(player.constants().len(), 2);
+        assert!(player.constants().contains(&("surfaceViewName".into(), JsiValue::String("Preview".into()))));
+        assert!(player.constants().contains(&("surfaceView_Preview".into(), JsiValue::Bool(true))));
         let mut host = BakeDesktopHost::new(320.0, 180.0, 1.0);
         host.register_module(player).unwrap();
         assert!(host.register_view(ViewDefinition::new("Preview", |_, _| gpui::div())).is_err());

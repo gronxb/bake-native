@@ -187,6 +187,7 @@ public func pluginFreeStr(_ ptr: UnsafePointer<UInt8>?, _ len: Int) {
 
     let js = br#"
         if ('native' in globalThis) throw Error('global native must not exist');
+        if (globalThis.__bnModuleConstants.SwiftEcho.surfaceView_EchoImage !== true) throw Error('surface probe missing');
         if (globalThis.__bnModuleConstants.SwiftEcho.surfaceViewName !== 'EchoImage') throw Error('surface missing');
         if (globalThis.__bnModuleConstants.SwiftEcho.version !== '0.9.0-plugin') throw Error('bad constant: ' + globalThis.__bnModuleConstants.SwiftEcho.version);
         if (__bn.invokeModule('SwiftEcho', 'shout', ['bake']) !== 'BAKE!') throw Error('bad sync');
