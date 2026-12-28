@@ -429,6 +429,18 @@ impl DocCore {
     unsafe fn invalidate_text(&mut self, node: *mut Node, keeps_layout: bool) -> bool {
         (*node).unbroken_from.set(f32::INFINITY);
         let marked_a11y_anc = self.rename_outer(node);
+        // A hidden fixed text leaf has no host work until reveal. Keep its update
+        // for that layout without waking a commit or writing to a detached view.
+        if keeps_layout
+            && (*node).kind == Tag::Text
+            && (*node).paragraph.is_none()
+            && (*node).children.is_empty()
+            && self.layout.has_no_size((*node).layout_id)
+            && fixed_text::is_not_shown(node)
+        {
+            (*node).unheard |= DIRTY_TEXT | DIRTY_A11Y;
+            return false;
+        }
         // An empty string may resolve to a generic box. Clear the live text
         // view using its applied kind before considering the next view kind.
         // Direct zero-commit fast path for fixed-box `<Text>` ticks: push straight to the live host view

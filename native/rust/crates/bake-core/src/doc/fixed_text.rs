@@ -157,7 +157,7 @@ unsafe fn sized_by_text(node: *const Node) -> bool {
 }
 
 /// Whether `node` or a box around it has `display: none`. Such a box has no size, and showing it lays it out.
-unsafe fn is_not_shown(mut node: *const Node) -> bool {
+pub(super) unsafe fn is_not_shown(mut node: *const Node) -> bool {
     while !node.is_null() {
         if (*node).computed.display == DISPLAY_NONE {
             return true;
