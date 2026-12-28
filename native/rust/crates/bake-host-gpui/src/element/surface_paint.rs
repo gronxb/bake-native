@@ -152,6 +152,11 @@ mod tests {
         let provider = Provider::linked(open, read, close);
         let mut cache = SvgImageCache::default();
         let bounds = Bounds { origin: point(px(0.), px(0.)), size: size(px(20.), px(10.)) };
+        let advance = |cache: &SvgImageCache, expected: &[u8]| {
+            let mut retired = Vec::new();
+            cache.pictures.next_frame(|image| retired.push(image.as_bytes(0).unwrap()[0]));
+            assert_eq!(retired, expected);
+        };
         let draw = |cache: &mut SvgImageCache, props: &str| {
             cache.surfaces.begin_page();
             let (again, image) = prepare(cache, (1, 2), provider, props, bounds);
@@ -159,22 +164,28 @@ mod tests {
             let (dest, pixels) = image.unwrap();
             (again, dest, pixels.as_bytes(0).unwrap().to_vec())
         };
+        advance(&cache, &[]);
         let first = draw(&mut cache, "{}");
         assert!(first.0);
         assert_eq!(first.1.size, size(px(10.), px(10.)));
         assert_eq!(first.2, [1, 8, 7, 255]);
+        advance(&cache, &[]);
         let second = draw(&mut cache, "{}");
         assert!(!second.0);
         assert_eq!(second.2, [2, 8, 7, 255]);
+        advance(&cache, &[1]);
         assert_eq!(draw(&mut cache, "{}"), second);
         CLOSES.with(|count| assert_eq!(count.get(), 0));
+        advance(&cache, &[]);
         let replaced = draw(&mut cache, r#"{"contentFit":"fill"}"#);
         assert_eq!(replaced.1, bounds);
         assert_eq!(replaced.2, first.2);
+        advance(&cache, &[2]);
         assert_eq!(cache.pictures.live(), 1);
         CLOSES.with(|count| assert_eq!(count.get(), 1));
         cache.surfaces.begin_page();
         cache.surfaces.finish();
+        advance(&cache, &[1]);
         assert_eq!(cache.pictures.live(), 0);
         drop(cache);
         CLOSES.with(|count| assert_eq!(count.get(), 2));
