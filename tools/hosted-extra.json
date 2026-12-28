@@ -1,0 +1,53 @@
+{
+  "list-geometry": {
+    "commit": "53f42253fed44b278aa84fd84408ecae5c65392f",
+    "rust": true,
+    "only": [
+      "BakeListCommitTests",
+      "BakeListPaddingTests",
+      "BakeListScrollGoalTests"
+    ],
+    "expected": {
+      "BakeListCommitTests/testMeasuredRowsCountWithTheirOwnHeights": "passed",
+      "BakeListCommitTests/testAReaderInAnOpenCommitStaysWhereTheyAre": "passed",
+      "BakeListCommitTests/testRemovedRowsUnbindAtTheFinalOffsetBeforeAnyNewBind": "passed",
+      "BakeListCommitTests/testAScrollInACommitGoesThereInOneStep": "passed",
+      "BakeListCommitTests/testAScrollToARowInACommitCountsWithTheRowsOfThatCommit": "passed",
+      "BakeListCommitTests/testAListThatOnlyMovesOnItsPageStaysNearItsEnd": "passed",
+      "BakeListCommitTests/testAnEndThatAFingerFindsIsKnownBeforeTheNextScrollOfTheApp": "passed",
+      "BakeListCommitTests/testAnAnimatedScrollInACommitStartsWhenTheCommitIsOver": "passed",
+      "BakeListCommitTests/testAScrollThatMovesNothingAtTheEndOfTheCommitLeavesNoGoal": "passed",
+      "BakeListCommitTests/testInASmallerRootTheListSaysWhereItsRowsAre": "passed",
+      "BakeListPaddingTests/testAListWithPaddingIsWhereChromiumPutsIt": "passed",
+      "BakeListPaddingTests/testTheVisibleRowsAreThoseInTheRect": "passed",
+      "BakeListPaddingTests/testTheCellsAreWhereChromiumPutsTheRows": "passed",
+      "BakeListPaddingTests/testTheBoxAndThePaddingOfOneCommitLimitTheOffsetTogether": "passed",
+      "BakeListPaddingTests/testRowsThatComeAsThePaddingGoesLimitTheOffsetOnce": "passed",
+      "BakeListPaddingTests/testACommitLimitsTheOffsetAfterItsLastPart": "passed",
+      "BakeListPaddingTests/testEveryCommitOfTheTableEndsWhereItSays": "passed",
+      "BakeListPaddingTests/testACommitIsOverWhateverItBrought": "passed",
+      "BakeListPaddingTests/testAChangeOfThePaddingBindsOnlyTheRowsThatComeIn": "passed",
+      "BakeListPaddingTests/testTheCoreHearsWhereTheRowsAre": "passed",
+      "BakeListPaddingTests/testTheSidesOfTheConfigAreTopRightBottomLeft": "passed",
+      "BakeListScrollGoalTests/testWithoutAChangeTheWayIsTheOneOfUIKit": "passed",
+      "BakeListScrollGoalTests/testTheWayEndsAtItsPlaceWithoutAJumpAndNeverGoesBack": "passed",
+      "BakeListScrollGoalTests/testTheWayUpEndsAtItsRowToo": "passed",
+      "BakeListScrollGoalTests/testAFixedOffsetMissesTheRow": "passed",
+      "BakeListScrollGoalTests/testRowsThatComeOrGoTakeTheGoalAlong": "passed",
+      "BakeListScrollGoalTests/testEachChangeIsReportedOnce": "passed",
+      "BakeListScrollGoalTests/testTheListIsWhereItsScrollHasIt": "passed",
+      "BakeListScrollGoalTests/testAScrollOfTheReaderEndsTheGoal": "passed",
+      "BakeListScrollGoalTests/testRowsThatComeBeforeTheHeightsLeaveTheGoalOfAScrollWithoutAnimation": "passed",
+      "BakeListScrollGoalTests/testAScrollWithoutAnimationEndsWhenItsRowGoes": "passed",
+      "BakeListScrollGoalTests/testAScrollEndsWhereTheHistoriesSay": "passed",
+      "BakeListScrollGoalTests/testARowWithLessThanAPixelInViewIsNotInView": "passed",
+      "BakeListScrollGoalTests/testAnAnimatedScrollOfAStickyListToItsLastRowGoesToTheNewEnd": "passed",
+      "BakeListScrollGoalTests/testATouchEndsAnAnimatedScrollWhereItIs": "passed",
+      "BakeListScrollGoalTests/testAFingerThatWasDownBeforeTheScrollDoesNotEndIt": "passed",
+      "BakeListScrollGoalTests/testAScrollEndsWhereTheTableSays": "passed",
+      "BakeListScrollGoalTests/testAScrollIsOverWhenARowInViewIsMeasuredAndEmpty": "passed",
+      "BakeListScrollGoalTests/testAListThatFollowsItsEndGoesToTheNewEnd": "passed",
+      "BakeListScrollGoalTests/testAnotherScrollReplacesTheGoal": "passed"
+    }
+  }
+}
