@@ -61,6 +61,24 @@ private final class Instance {
   var activeSub: CallbackBox?
 }
 
+// No additional entry in the module manifest. Only hosts that can paint
+// the surface make its name visible to the bundle.
+@_cdecl("bake_surface_SwiftEcho_v1_name")
+public func surfaceName() -> UnsafePointer<CChar> {
+  let name: StaticString = "EchoImage"
+  return UnsafeRawPointer(name.utf8Start).assumingMemoryBound(to: CChar.self)
+}
+@_cdecl("bake_surface_SwiftEcho_v1_open")
+public func surfaceOpen(_ bytes: UnsafePointer<UInt8>?, _ count: Int) -> UnsafeMutableRawPointer? { nil }
+public typealias EmitFrame = @convention(c) (
+  UnsafeMutableRawPointer?, UInt64, UInt32, UInt32, UnsafePointer<UInt8>, Int
+) -> Void
+@_cdecl("bake_surface_SwiftEcho_v1_read")
+public func surfaceRead(_ handle: UnsafeMutableRawPointer?, _ last: UInt64,
+                        _ context: UnsafeMutableRawPointer?, _ emit: EmitFrame?) -> UInt32 { 0 }
+@_cdecl("bake_surface_SwiftEcho_v1_close")
+public func surfaceClose(_ handle: UnsafeMutableRawPointer?) {}
+
 @_cdecl("bake_desktop_plugin_abi_version")
 public func abiVersion() -> UInt32 { 1 }
 
@@ -169,6 +187,7 @@ public func pluginFreeStr(_ ptr: UnsafePointer<UInt8>?, _ len: Int) {
 
     let js = br#"
         if ('native' in globalThis) throw Error('global native must not exist');
+        if (globalThis.__bnModuleConstants.SwiftEcho.surfaceViewName !== 'EchoImage') throw Error('surface missing');
         if (globalThis.__bnModuleConstants.SwiftEcho.version !== '0.9.0-plugin') throw Error('bad constant: ' + globalThis.__bnModuleConstants.SwiftEcho.version);
         if (__bn.invokeModule('SwiftEcho', 'shout', ['bake']) !== 'BAKE!') throw Error('bad sync');
         let caught = null;
