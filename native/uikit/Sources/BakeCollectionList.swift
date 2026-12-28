@@ -712,6 +712,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
   func applyFrame(_ rect: CGRect) {
     let sizeChanged = frame.size != rect.size
+    // UICollectionView can run prepare and recenter its bounds synchronously inside the frame setter.
+    let standalone = sizeChanged && hasPerformedInitialLoad && configuredItemCount > 0 && beginCommit()
     let along = effectiveAlongAxisOffset
     if frame != rect {
       frame = rect
@@ -719,11 +721,10 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
     if sizeChanged {
       takeBox(edges: nextEdges ?? metrics.edges, from: along)
-      // As in `setEdges`: the cells are still those of the old box.
       slotNeed.waitsForLayout = true
-      // UICollectionView can reposition surviving cells. reloadData would recycle
-      // them in UIKit's reuse order even though their data has not changed.
+      // Reposition surviving cells without recycling them.
       listLayout.invalidateLayout()
+      if standalone { endCommit() }
     }
   }
 

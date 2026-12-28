@@ -511,6 +511,26 @@ final class BakeListPaddingTests: XCTestCase {
     }
   }
 
+  @MainActor
+  func testStandaloneResizeReportsOnlyTheClampedOffset() throws {
+    let c = try XCTUnwrap(readCases().first { $0.name == "no padding and no border" })
+    let list = makeList(c)
+    list.setListConfig(itemCount: 10, itemHeight: 50)
+    list.scrollToProgrammatic(CGPoint(x: 0, y: 350), animated: false)
+    list.layoutIfNeeded()
+    XCTAssertEqual(list.contentOffset.y, 350, "SETUP")
+    var core: [CGFloat] = []
+    var js: [CGFloat] = []
+    list.onScrollOffset = { core.append($1.y) }
+    list.setBindHandlers(onBind: nil, onUnbind: nil, onScroll: { js.append($0.y) })
+    list.applyFrame(CGRect(x: 40, y: 120, width: 200, height: 200))
+    XCTAssertEqual(list.contentOffset.y, 300)
+    list.layoutIfNeeded()
+    XCTAssertEqual(list.contentOffset.y, 300)
+    XCTAssertEqual(core, [300])
+    XCTAssertEqual(js, [300])
+  }
+
   /// Also a commit that brings nothing, or no rows, is over: a higher box limits the offset at once after it.
   @MainActor
   func testACommitIsOverWhateverItBrought() throws {
