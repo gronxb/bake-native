@@ -240,6 +240,10 @@ const real = (p: string) => {
   }
 };
 
+export function noticePackageId({ name, version }: { name: string; version?: string | null }) {
+  return version ? `${name}@${version}` : name;
+}
+
 /**
  * The npm packages, and the ASSETS files of them, that the modules `ids` of a bundle come from.
  * `ids`: absolute module paths as the bundler reports them (virtual \0 ids and queries are
@@ -281,7 +285,7 @@ export function bundleComponents(
     const texts = licenseFiles(dir);
     const license = typeof pkg.license === 'string' ? pkg.license : (pkg.license?.type ?? null);
     if (!texts.length)
-      problems.push(`${pkg.name}@${pkg.version}: no license file in ${dir} (license ${license ?? 'not declared'})`);
+      problems.push(`${noticePackageId(pkg)}: no license file in ${dir} (license ${license ?? 'not declared'})`);
     components.push({
       name: pkg.name,
       version: pkg.version ?? null,

@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { writeBundleNotices } from '../src/build-notices.ts';
 import {
   appEntries,
   ASSETS,
@@ -48,6 +49,24 @@ const component = (name, extra = {}) => ({
   where: ['x'],
   texts: [{ title: 'LICENSE', text: mit(name) }],
   ...extra,
+});
+
+test('an unversioned workspace package needs a matching notice with license text', (t) => {
+  const root = tempDir(t);
+  const name = '@scope/private';
+  const pkg = join(root, 'node_modules', name);
+  put(pkg, 'package.json', JSON.stringify({ name, private: true }));
+  const entry = put(pkg, 'index.js');
+  put(root, 'LICENSE', mit('Workspace'));
+  const build = (entries) =>
+    writeBundleNotices({ root, notices: appEntries(entries, root) }, root, 'web', 'app.js', [entry]);
+  const notice = { name, license: 'MIT', file: 'LICENSE' };
+  assert.equal(build([]).warnings.length, 1);
+  assert.equal(build([{ ...notice, version: '1.0.0' }]).warnings.length, 1);
+  const result = build([notice]);
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.components.length, 1);
+  assert.equal(result.components[0].texts[0].text, mit('Workspace'));
 });
 
 test('a bundle lists the packages its modules come from, not the app itself', (t) => {

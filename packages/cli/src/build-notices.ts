@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { basename, join, resolve } from 'node:path';
-import { bundleComponents, mergeComponents, writeOutputNotices } from './notices.ts';
+import { bundleComponents, mergeComponents, noticePackageId, writeOutputNotices } from './notices.ts';
 import { COMPAT } from './compat.js';
 
 /**
@@ -44,7 +44,7 @@ export function writeBundleNotices(
   const found = bundleComponents(ids, { root: opts.root, where });
   const own: any[] = opts.notices ?? [];
   const components = mergeComponents(found.components, native, own);
-  const fixed = new Set(own.map((c: any) => `${c.name}@${c.version ?? ''}`));
+  const fixed = new Set(own.map(noticePackageId));
   const warnings = found.problems
     .filter((p: string) => !fixed.has(p.slice(0, p.indexOf(':'))))
     .map(
