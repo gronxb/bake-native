@@ -142,6 +142,8 @@ export interface BakeMacTarget {
   target: 'mac';
   /** Also build `<Product>_<version>_<arch>.dmg` during `bake package desktop`. */
   dmg?: boolean | BakeDmgInstaller;
+  /** Explain why this macOS app needs microphone input. Enables audio input with default hardened signing. */
+  microphoneUsageDescription?: string | false;
   /** Minimum macOS version (e.g. `'14.0'`). Sets `LSMinimumSystemVersion` and `MACOSX_DEPLOYMENT_TARGET`. Default: `'14.0'`. */
   minimumSystemVersion?: string;
   /** Extra files or directories copied to `Contents/Resources/<dest>` before signing. */

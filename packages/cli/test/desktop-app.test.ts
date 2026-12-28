@@ -126,6 +126,7 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
         window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
       },
       macPackage: {
+        microphoneUsageDescription: 'Notes & messages',
         minimumSystemVersion: '14.0',
         resources: [{ dest: 'data/hello.txt', src: dataFile, isDir: false }],
         dmg: { styled: false, volumeName: 'Receipts' },
@@ -150,6 +151,10 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
       repoCheckout: null,
       now: () => '2026-12-15T00:00:00.000Z',
       exec: ((cmd: string, args: string[]) => {
+        if (cmd === 'codesign' && args.includes('--entitlements')) {
+          const file = args[args.indexOf('--entitlements') + 1];
+          assert.match(readFileSync(file, 'utf8'), /com.apple.security.device.audio-input<\/key>\s*<true\/>/);
+        }
         calls.push({ cmd, args });
         if (cmd === 'hdiutil' && args[0] === 'create') {
           writeFileSync(args.at(-1)!, 'fake-dmg-bytes');
@@ -169,6 +174,8 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
   assert.ok(!calls.some((c) => c.cmd === 'cargo'));
 
   // Bundle layout, Shell.json, Info.plist, resources, notices, and BakeNativePackage.json all present.
+  const plist = readFileSync(join(result.output, 'Contents/Info.plist'), 'utf8');
+  assert.match(plist, /<key>NSMicrophoneUsageDescription<\/key><string>Notes &amp; messages<\/string>/);
   const resDir = join(result.output, 'Contents/Resources');
   assert.ok(existsSync(join(result.output, 'Contents/MacOS/ReceiptsApp')));
   assert.ok(existsSync(join(resDir, 'Bundle/app.hbc')));
