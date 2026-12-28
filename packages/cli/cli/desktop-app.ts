@@ -482,7 +482,7 @@ export function desktopPackager(
 
   return async (artifacts: Record<string, string>) => {
     const bundleManifest = readBundleManifest(artifacts);
-    const pluginResolution = resolveDesktopPluginUnits(root, target);
+    const pluginResolution = resolveDesktopPluginUnits(root, target, undefined, { arch, runTool, env });
     const availablePluginModules = pluginResolution.units.map((u) => u.module);
     const jsiInclude =
       target === 'mac' && arch === 'arm64'

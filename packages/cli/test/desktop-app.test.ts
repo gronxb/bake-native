@@ -559,11 +559,34 @@ export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
     join(root, 'native/greeting/Greeting.mac.swift'),
     'final class GreetingModule: GreetingSpec { func hello(name: String) -> String { "Hi \\(name)" } }\n',
   );
+  const slice = join(root, 'native/greeting/Words.xcframework/mac');
+  mkdirSync(join(slice, 'Headers'), { recursive: true });
+  writeFileSync(join(slice, '../Info.plist'), 'bplist00');
+  writeFileSync(join(slice, 'libWords.a'), '!<arch>\n');
+  writeFileSync(join(slice, 'Headers/module.modulemap'), 'module Words { header "words.h" }');
+  writeFileSync(join(slice, 'Headers/words.h'), 'void hello(void);');
+  writeFileSync(
+    join(root, 'native/greeting/Greeting.native.json'),
+    JSON.stringify({ apple: { binaryTargets: [{ name: 'Words', path: 'Words.xcframework', license: 'MIT' }] } }),
+  );
   const artifacts = writeFakeBundle(join(root, 'dist/mac'), { nativeModules: ['Greeting'] });
 
   const calls: { cmd: string; args: string[] }[] = [];
   const exec = (cmd: string, args: string[]) => {
     calls.push({ cmd, args });
+    if (cmd === 'plutil') {
+      return JSON.stringify({
+        AvailableLibraries: [
+          {
+            LibraryIdentifier: 'mac',
+            SupportedPlatform: 'macos',
+            SupportedArchitectures: ['arm64'],
+            LibraryPath: 'libWords.a',
+            HeadersPath: 'Headers',
+          },
+        ],
+      });
+    }
     if (cmd === 'xcrun' && args.includes('swiftc')) {
       const outIdx = args.indexOf('-o');
       writeFileSync(args[outIdx + 1]!, 'fake-swift-plugin-dylib');
@@ -604,7 +627,8 @@ export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
   const result = await run(artifacts);
   assert.equal(result.mode, 'prebuilt');
   assert.ok(existsSync(join(result.output, 'Contents/Frameworks/libBakeAppModules.dylib')));
-  assert.ok(calls.some((c) => c.cmd === 'xcrun' && c.args.includes('swiftc')));
+  assert.ok(calls.some((c) => c.cmd === 'xcrun' && c.args.includes('swiftc') && c.args.includes(join(slice, 'libWords.a'))));
+  assert.ok(!existsSync(join(result.output, 'Contents/Frameworks/libWords.a')));
   assert.ok(!calls.some((c) => c.cmd === 'cargo'));
   // Nested plugin dylib is signed before the outer .app bundle.
   const signCalls = calls.filter((c) => c.cmd === 'codesign');
