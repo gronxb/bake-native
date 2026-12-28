@@ -3,7 +3,7 @@
 use std::ffi::{CStr, c_void};
 use std::ptr::NonNull;
 
-type Emit = unsafe extern "C" fn(*mut c_void, u64, u32, u32, *const u8, usize);
+pub(crate) type Emit = unsafe extern "C" fn(*mut c_void, u64, u32, u32, *const u8, usize);
 type Open = unsafe extern "C" fn(*const u8, usize) -> *mut c_void;
 type Read = unsafe extern "C" fn(*mut c_void, u64, *mut c_void, Emit) -> u32;
 type Close = unsafe extern "C" fn(*mut c_void);

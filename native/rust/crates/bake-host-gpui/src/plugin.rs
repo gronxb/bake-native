@@ -464,9 +464,9 @@ pub fn load_plugin_modules(path: &Path) -> Result<Vec<ModuleDefinition>, String>
         let instance = Arc::new(PluginInstance { raw, vtable });
         let mod_name = module.name;
         let mut def = ModuleDefinition::try_new(mod_name.clone())?;
-        // Older plugins have no surface exports. A provider that advertises a name
-        // must also implement open, read and close before we register it.
-        def.surface = unsafe { crate::surface::Provider::load(&mod_name, |symbol| lib.symbol(symbol)) }?;
+        def = register_surface(def, unsafe {
+            crate::surface::Provider::load(&mod_name, |symbol| lib.symbol(symbol))
+        }?)?;
         for (member_idx, member) in module.members.into_iter().enumerate() {
             match member.kind {
                 PluginMemberKind::Constant => {
@@ -517,9 +517,49 @@ pub fn load_plugin_modules(path: &Path) -> Result<Vec<ModuleDefinition>, String>
     Ok(defs)
 }
 
+fn register_surface(
+    mut def: ModuleDefinition,
+    surface: Option<(String, crate::surface::Provider)>,
+) -> Result<ModuleDefinition, String> {
+    // Older hosts can load the same plugin but cannot paint its frames. Advertise
+    // support only after all four symbols have been resolved.
+    if let Some((name, provider)) = surface {
+        def = def.try_constant("surfaceViewName", JsiValue::String(name.clone()))?;
+        def.surface = Some((name, provider));
+    }
+    Ok(def)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_surface_can_be_advertised_and_its_view_id_is_reserved() {
+        use crate::{BakeDesktopHost, ViewDefinition, surface::Provider};
+        unsafe extern "C" fn name() -> *const std::ffi::c_char { c"Preview".as_ptr() }
+        unsafe extern "C" fn open(_: *const u8, _: usize) -> *mut c_void { std::ptr::null_mut() }
+        unsafe extern "C" fn close(_: *mut c_void) {}
+        unsafe extern "C" fn read(_: *mut c_void, _: u64, _: *mut c_void, _: crate::surface::Emit) -> u32 { 0 }
+        let resolve = |symbol: &[u8]| match symbol {
+            b"bake_surface_Player_v1_name\0" => Ok(name as *mut c_void),
+            b"bake_surface_Player_v1_open\0" => Ok(open as *mut c_void),
+            b"bake_surface_Player_v1_read\0" => Ok(read as *mut c_void),
+            b"bake_surface_Player_v1_close\0" => Ok(close as *mut c_void),
+            _ => Err("missing".to_string()),
+        };
+        let basic = register_surface(ModuleDefinition::new("Plain"), None).unwrap();
+        assert!(basic.constants().is_empty());
+        assert!(unsafe { Provider::load("Player", |sym| {
+            if sym.ends_with(b"_close\0") { Err("missing".to_string()) } else { resolve(sym) }
+        }) }.is_err());
+        let surface = unsafe { Provider::load("Player", resolve) }.unwrap();
+        let player = register_surface(ModuleDefinition::new("Player"), surface).unwrap();
+        assert_eq!(player.constants(), vec![("surfaceViewName".into(), JsiValue::String("Preview".into()))]);
+        let mut host = BakeDesktopHost::new(320.0, 180.0, 1.0);
+        host.register_module(player).unwrap();
+        assert!(host.register_view(ViewDefinition::new("Preview", |_, _| gpui::div())).is_err());
+    }
 
     #[test]
     fn parse_plugin_manifest_validates_schema() {
