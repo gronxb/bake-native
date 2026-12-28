@@ -1,0 +1,15 @@
+{
+  "hidden-input": {
+    "commit": "786e516a1afd264f138bde7cb8d65c433b2eddb6",
+    "rust": true,
+    "only": [
+      "MountedHiddenInputTests"
+    ],
+    "expected": {
+      "MountedHiddenInputTests/testValueChangesInTheCommitThatHidesThePanel": "passed",
+      "MountedHiddenInputTests/testValueChangesWhileThePanelIsAlreadyHidden": "passed",
+      "MountedHiddenInputTests/testValueChangesInTheCommitThatRevealsThePanel": "passed",
+      "MountedHiddenInputTests/testUnchangedRevealKeepsUnsentLocalText": "passed"
+    }
+  }
+}
