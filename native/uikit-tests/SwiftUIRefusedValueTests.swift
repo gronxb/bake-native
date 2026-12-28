@@ -187,13 +187,25 @@ final class SwiftUIRefusedValueTests: XCTestCase {
   }
 
   func testTheSwitchOnTheScreenGoesBack() throws {
+    try checkSwitch(answersInSameTurn: [true, false])
+  }
+
+  func testFirstTapWithImmediateAnswer() throws {
+    try checkSwitch(answersInSameTurn: [true])
+  }
+
+  func testFirstTapWithDelayedAnswer() throws {
+    try checkSwitch(answersInSameTurn: [false])
+  }
+
+  private func checkSwitch(answersInSameTurn: [Bool]) throws {
     let host = open()
     func find(_ view: UIView) -> UISwitch? { (view as? UISwitch) ?? view.subviews.lazy.compactMap(find).first }
     let control = try XCTUnwrap(find(host), "SwiftUI draws a Toggle as a UISwitch")
     XCTAssertTrue(control.isOn)
     let listen = host.onSwiftUIEvent
 
-    for inTheSameTurn in [true, false] {
+    for (index, inTheSameTurn) in answersInSameTurn.enumerated() {
       sent = []
       host.onSwiftUIEvent = { [weak self, weak host] id, type, envelope in
         listen?(id, type, envelope)
@@ -202,12 +214,15 @@ final class SwiftUIRefusedValueTests: XCTestCase {
       }
       let called = turnOff(control)
       XCTAssertEqual(sent.map(\.key), ["isOn"], "SwiftUI heard the switch, which called \(called)")
+      XCTAssertEqual(sent.last?.change, index + 1, "each host starts with change 1")
       if !inTheSameTurn {
         waitForDrawing()
         XCTAssertFalse(control.isOn, "the tapped value shows until the app answers")
-        host.applyPayload(tree(answered: sent.last?.change ?? 2))
+        host.applyPayload(tree(answered: sent.last?.change ?? (index + 1)))
       }
       for _ in 0..<30 where !control.isOn { RunLoop.main.run(until: Date().addingTimeInterval(0.1)) }
+      XCTAssertEqual(try shown(host, "toggle", "isOn"), .bool(true), "the model accepted the answer")
+      XCTAssertTrue(try XCTUnwrap(find(host)).isOn, "the mounted switch reflects the answer")
       XCTAssertTrue(control.isOn, "the switch shows what the app says, answered in the same turn: \(inTheSameTurn)")
     }
   }
