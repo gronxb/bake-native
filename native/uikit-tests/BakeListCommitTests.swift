@@ -170,6 +170,63 @@ final class BakeListCommitTests: XCTestCase {
     var description: String { "offsets \(offsets), scrolls \(scrolls), rows \(rows), early \(early)" }
   }
 
+  /// Observe the reports at their source, before the host can queue them until after its patch.
+  @MainActor
+  func testRemovedRowsUnbindAtTheFinalOffsetBeforeAnyNewBind() throws {
+    for (count, scroll, target) in [(9, true, 100), (9, false, 300), (0, false, 0)] as [(Int, Bool, CGFloat)] {
+      let page = try Page(at: CGRect(x: 0, y: 0, width: 400, height: 500), flags: [], padding: "0 0 60px")
+      defer { page.close() }
+      page.commit(scroll: 400)
+      let list = try XCTUnwrap(page.list)
+      let removed = try list.cells.owners.values.filter { $0.boundRow >= count }.map { cell in
+        let slot = try XCTUnwrap(cell.hostedSlotView)
+        return try XCTUnwrap(list.cells.slots.index(of: slot))
+      }.sorted()
+      XCTAssertFalse(removed.isEmpty, "SETUP")
+      var core: [Int] = []
+      var js: [Int] = []
+      var bound = false
+      var height: CGFloat?
+      list.coreReports.onContentSize = { height = $0.height }
+      list.coreReports.onSlotLayout = { [unowned list] view, row, origin in
+        XCTAssertFalse(list.metrics.inCommit)
+        if row >= 0 {
+          bound = true
+          return
+        }
+        guard let slot = list.cells.slots.index(of: view), removed.contains(slot) else { return }
+        XCTAssertFalse(bound)
+        XCTAssertEqual(origin, .zero)
+        XCTAssertEqual(list.contentOffset.y, target)
+        XCTAssertEqual(height, count == 0 ? 150 : 450)
+        core.append(slot)
+      }
+      list.setBindHandlers(
+        onBind: { _, _ in bound = true },
+        onUnbind: { [unowned list] slot in
+          XCTAssertFalse(list.metrics.inCommit)
+          guard removed.contains(slot) else { return }
+          XCTAssertFalse(bound)
+          XCTAssertEqual(list.contentOffset.y, target)
+          XCTAssertTrue(core.contains(slot))
+          js.append(slot)
+        }
+      )
+      XCTAssertTrue(list.beginCommit())
+      list.setListConfig(itemCount: count, itemHeight: 50)
+      list.setEdges(BakeListEdges())
+      if scroll { list.wish = BakeListWish(place: .offset, offset: CGPoint(x: 0, y: target)) }
+      XCTAssertTrue(core.isEmpty && js.isEmpty)
+      list.endCommit()
+      XCTAssertEqual(core.sorted(), removed)
+      XCTAssertEqual(js.sorted(), removed)
+      list.layoutIfNeeded()
+      XCTAssertEqual(bound, count > 0)
+      XCTAssertEqual(core.sorted(), removed)
+      XCTAssertEqual(js.sorted(), removed)
+    }
+  }
+
   /// The list goes from where it was to where the scroll ends, and binds no row that shows only on the way.
   @MainActor
   func testAScrollInACommitGoesThereInOneStep() throws {

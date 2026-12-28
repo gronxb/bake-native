@@ -378,10 +378,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
 
     configuredItemCount = nextCount
 
-    if nextCount < oldCount {
-      cells.unbind(from: nextCount)
-    }
-
+    if !isPart && nextCount < oldCount { cells.unbind(from: nextCount) }
     if isPart && !canIncrementalAppend {
       if nextCount == 0 {
         pendingScrollOffset = nil
@@ -455,9 +452,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     }
 
     listLayout.invalidateLayout()
-    if !cells.slots.isEmpty {
-      scheduleReload()
-    }
+    if !cells.slots.isEmpty { scheduleReload() }
   }
 
   func setBindHandlers(
@@ -478,9 +473,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   @discardableResult
   func unregisterSlot(_ slotView: UIView, deferCallbacks: Bool = false) -> Int? {
     let unbound = cells.remove(slotView, tellsLater: deferCallbacks)
-    if cells.slots.isEmpty && hasPerformedInitialLoad {
-      scheduleReload()
-    }
+    if cells.slots.isEmpty && hasPerformedInitialLoad { scheduleReload() }
     return unbound
   }
 
@@ -538,10 +531,15 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     guard commitChanged || wish != nil else { return }
     setNeedsLayout()
     syncContentSizeToCoreIfNeeded()
-    if tellsPlaces { cells.reportPlaces(of: self) }
+    // Keep the old owners until both the size and offset are final, before UIKit reuses their slots.
+    defer {
+      if configuredItemCount < loadedItemCount { cells.unbind(from: configuredItemCount) }
+      if tellsPlaces { cells.reportPlaces(of: self) }
+    }
     let isInLayout = isInLayoutPass || isInCellForItem
     if isInLayout && configuredItemCount > 0 { needsPostLayoutPass = true }
-    if takeWish() || configuredItemCount == 0 { return }
+    if takeWish() { return }
+    if configuredItemCount == 0 { applyContentOffsetProgrammatically(.zero); return }
     let hasCells = hasPerformedInitialLoad && bounds.width > 0 && bounds.height > 0
     if hasCells && appScroll.goal != nil && pendingScrollOffset == nil {
       moveContentOffset(by: shift)
