@@ -427,6 +427,7 @@ final class BakeListPaddingTests: XCTestCase {
         XCTAssertEqual(list.contentOffset.y, isAtEnd ? 450 : 420, "SETUP: \(mix.name)")
       }
 
+      var grownSlot: UIView?
       if let row = mix.grows {
         let cell = try XCTUnwrap(list.cellForItem(at: [0, row]) as? BakeListSlotCell, "SETUP: row \(row) is in view")
         let shown = try XCTUnwrap(cell.hostedSlotView)
@@ -434,7 +435,13 @@ final class BakeListPaddingTests: XCTestCase {
           guard let view = bake_native_node_view(slot) else { return false }
           return bakeMountedView(view) === shown
         })
+        grownSlot = shown
         bake_native_node_set_style(slot, 4, 60, UInt8(BAKE_UNIT_POINT))
+      }
+      func geometry() -> String {
+        let heights = (0..<list.metrics.itemCount).map { list.metrics.rowExtent(at: $0) }
+        let owner = grownSlot.flatMap { list.cells.owners[ObjectIdentifier($0)]?.boundRow }
+        return "row heights \(heights), grown slot now on row \(String(describing: owner)), max \(list.metrics.maxScroll)"
       }
       var offsets: Set<CGFloat> = []
       list.onScrollOffset = { offsets.insert($1.y) }
@@ -445,11 +452,11 @@ final class BakeListPaddingTests: XCTestCase {
         list.standAtAppScroll(isTouched: false)
       }
       list.layoutIfNeeded()
-      XCTAssertEqual(list.contentOffset.y, mix.to, mix.name)
+      XCTAssertEqual(list.contentOffset.y, mix.to, "\(mix.name), \(geometry())")
       if !mix.isAnimated { XCTAssertTrue(offsets.isSubset(of: [mix.to]), "\(mix.name): \(offsets)") }
       commit(height: 300, below: 0, rows: mix.rows, item: mix.item)
       list.layoutIfNeeded()
-      XCTAssertEqual(list.contentOffset.y, mix.then, "\(mix.name), then a higher box")
+      XCTAssertEqual(list.contentOffset.y, mix.then, "\(mix.name), then a higher box, \(geometry())")
     }
   }
 
@@ -520,9 +527,14 @@ final class BakeListPaddingTests: XCTestCase {
       list.endCommit()
       XCTAssertFalse(list.metrics.inCommit, "\(rows) rows")
       list.setListConfig(itemCount: 10, itemHeight: 50)
+      let before = list.contentOffset.y
       list.applyFrame(CGRect(x: 40, y: 120, width: 200, height: 200))
+      let after = list.contentOffset.y
+      let target = list.metrics.scrollOffset
       list.layoutIfNeeded()
-      if rows > 0 { XCTAssertEqual(list.contentOffset.y, 300) }
+      if rows > 0 {
+        XCTAssertEqual(list.contentOffset.y, 300, "applyFrame \(before) → \(after), metrics \(target), max \(list.metrics.maxScroll)")
+      }
     }
   }
 
