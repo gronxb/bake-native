@@ -56,7 +56,12 @@ test('the preview keeps encoding errors and prototypes local between passes', ()
     rejects(() => new TextEncoder().encodeInto(Symbol(), bytes), TypeError);
     if (new TextEncoder().encodeInto(12, bytes).written !== 2) throw Error('numeric input');
     if (Object.keys(globalThis).includes('TextDecoder')) throw Error('enumerable codec');
+    rejects(() => new TextEncoder().encodeInto('a', new Proxy(bytes, {})), TypeError);
     const sentinel = new Error('getter');
+    try {
+      new TextEncoder().encodeInto({ toString() { throw sentinel; } }, bytes);
+      throw Error('ignored coercion');
+    } catch (error) { if (error !== sentinel) throw error; }
     try {
       new TextDecoder('utf-8', { get fatal() { throw sentinel; } });
       throw Error('ignored getter');

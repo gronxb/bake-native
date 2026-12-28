@@ -16,8 +16,13 @@ const codecs = new Script(
       encode(value = '') { return new Bytes(this.#encoder.encode(text(value))); }
       encodeInto(value, destination) {
         if (!(destination instanceof Bytes)) throw new TypeError('Expected a Uint8Array');
-        const { read, written } = this.#encoder.encodeInto(text(value), destination);
-        return { read, written };
+        const source = text(value);
+        try {
+          const { read, written } = this.#encoder.encodeInto(source, destination);
+          return { read, written };
+        } catch (error) {
+          throw new TypeError(error.message);
+        }
       }
     }
     class TextDecoder {
