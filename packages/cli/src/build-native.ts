@@ -681,7 +681,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (bakeWarnings.length) res.warnings = [...(res.warnings ?? []), ...bakeWarnings];
   if (frameNotes.length) res.warnings = [...(res.warnings ?? []), ...frameNotes];
   if (opts.verifyAdoption) verifyFrames(frameInput, plan);
-  res.registration = linkModules(
+  const { registration, appleDeps } = linkModules(
     opts.root,
     target,
     requires.modules!,
@@ -695,6 +695,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     intlLink,
     opts.appIds,
   );
+  res.registration = registration;
   failUnpinned();
   // The third-party notices of what the bundle contains (the packages of its modules, the fonts
   // it carries, bake.config.ts notices), next to app.hbc: the host ships them with the bundle.
@@ -731,7 +732,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   );
   // Android: the APK asset directory the host's BakeNativeBundle.Asset(path) reads (examples/android).
   if (target === 'android') res.assetPath = 'bakenative/app';
-  opts.writeNativeApp?.(join(outDir, 'native-app'), target);
+  opts.writeNativeApp?.(join(outDir, 'native-app'), target, appleDeps);
   if (devState)
     Object.assign(res, {
       kind: 'full',
