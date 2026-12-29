@@ -819,22 +819,3 @@ fn a_scroll_over_all_rows_binds_only_the_rows_it_arrives_at() {
     assert!(middle.contains(&520), "{middle:?}");
     assert!(middle.len() <= 17, "{} rows bound", middle.len());
 }
-
-#[test]
-fn masonry_requests_slots_for_every_column_in_view() {
-    let cfg = GpuiListConfig {
-        item_count: 100,
-        item_height: 50.0,
-        masonry: true,
-        num_columns: 3,
-        ..Default::default()
-    };
-    let mut list = GpuiVirtualListState::new_with_config(cfg, 2);
-    list.rebind_window(100.0);
-    let requests = list.ask_for_slots(100.0);
-    for row in 0..6 {
-        assert!(list.row_to_slot.contains_key(&row) || requests.iter().any(|event| {
-            matches!(event, SlotEvent::Bind { row_pos, .. } if *row_pos == row)
-        }), "missing row {row}");
-    }
-}

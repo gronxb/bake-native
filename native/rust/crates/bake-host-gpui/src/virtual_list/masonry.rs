@@ -19,7 +19,14 @@ pub(super) fn rebind_masonry_slots(
 ) -> Vec<SlotEvent> {
     let mut events = Vec::new();
     let pad = (overscan as f32 * item_height).max(viewport_len.max(0.0) * 0.5);
-    let shown = masonry.items_in_band((scroll_offset - pad).max(0.0), scroll_offset + viewport_len + pad);
+    let mut shown = masonry.items_in_band((scroll_offset - pad).max(0.0), scroll_offset + viewport_len + pad);
+    // A slot kept for overscan must never displace a card in the viewport.
+    if shown.len() > slot_to_row.len() {
+        shown.retain(|&row| {
+            let top = masonry.item_top(row);
+            top < scroll_offset + viewport_len && top + masonry.item_height(row) > scroll_offset
+        });
+    }
     let shown_set: HashSet<usize> = shown.iter().copied().collect();
     let mut free_slots = Vec::new();
     for (slot_idx, row_opt) in slot_to_row.iter_mut().enumerate() {
@@ -46,4 +53,48 @@ pub(super) fn rebind_masonry_slots(
         events.push(SlotEvent::Bind { slot_index: slot_idx, row_pos: row });
     }
     events
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{GpuiListConfig, GpuiVirtualListState, SlotEvent};
+
+    #[test]
+    fn masonry_requests_slots_for_every_column_in_view() {
+        let cfg = GpuiListConfig {
+            item_count: 100,
+            item_height: 50.0,
+            masonry: true,
+            num_columns: 3,
+            ..Default::default()
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 2);
+        list.rebind_window(100.0);
+        let requests = list.ask_for_slots(100.0);
+        for row in 0..6 {
+            assert!(list.row_to_slot.contains_key(&row) || requests.iter().any(|event| {
+                matches!(event, SlotEvent::Bind { row_pos, .. } if *row_pos == row)
+            }), "missing row {row}");
+        }
+    }
+
+    #[test]
+    fn masonry_prefers_visible_cards_when_the_pool_cannot_cover_overscan() {
+        let cfg = GpuiListConfig {
+            item_count: 100,
+            item_height: 50.0,
+            masonry: true,
+            num_columns: 3,
+            ..Default::default()
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 6);
+        for (offset, first) in [(500.0, 30), (550.0, 33), (0.0, 0)] {
+            list.scroll_to(offset, 100.0);
+            for row in first..first + 6 {
+                let slot = list.row_to_slot[&row];
+                assert_eq!(list.slot_to_row[slot], Some(row));
+            }
+            assert!(list.ask_for_slots(100.0).is_empty());
+        }
+    }
 }
