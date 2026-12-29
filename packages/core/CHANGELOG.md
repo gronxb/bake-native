@@ -1,5 +1,20 @@
 # @bake-native/core
 
+## 0.15.0
+
+### Minor Changes
+
+- c985b90: Use `Keyboard.addKeyListener('keydown', handler)` or `Keyboard.addKeyListener('keyup', handler)` for window shortcuts on web, macOS and Windows even when no field is focused. Pass `{ capture: true }` as the third argument to run before a focused field. Call `remove()` on the subscription to stop listening.
+- da2d58e: On macOS and Windows, set `app.desktop.window.titleBar` to `'overlay'` in `bake.config.ts` and place `<Window.TitleBar>` at the top of your React or Octane app. Use its `Leading`, `Center` and `Trailing` sections for navigation, a title and actions. The window keeps its native controls and you can drag it by the empty space. Rebuild your desktop app to use the new host.
+- da2d58e: Use `isFullWidth` on a masonry List to place headers, section dividers and footers across every column.
+
+### Patch Changes
+
+- 3e34e22: Expose Android's SDK level through `AppInfo.androidApiLevel` while preserving the release string in `osVersion`. Native specs can use `nullIfMissing` for nullable constants that older hosts lack.
+- c985b90: On macOS and Windows, `onKeyUp` now reports which modifier keys are still held when a key is released. For example, releasing a number while holding Ctrl keeps `ctrlKey` true.
+- c985b90: On macOS and Windows, pressing Enter in a multiline text field inserts a line break even when a parent listens for key presses. A handler can still call `preventDefault()` to cancel it. Keydown events now report whether the key is repeating.
+- 182b1ea: On macOS and Windows, clicking or typing in a text field no longer adds a blue outline. Tab navigation shows a neutral focus indicator.
+
 ## 0.14.0
 
 ### Minor Changes
