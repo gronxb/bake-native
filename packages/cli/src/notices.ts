@@ -257,7 +257,11 @@ export function bundleComponents(
   { root, where, notices = [] }: { root: string; where: string; notices?: NoticeComponent[] },
 ): { components: NoticeComponent[]; problems: string[] } {
   const packageCache = new Map<string, PackageOwner>();
-  const supplied = new Set(notices.filter((c) => c.texts.length).map(noticePackageId));
+  const supplied = new Map<string, NoticeComponent>();
+  for (const notice of notices) {
+    const id = noticePackageId(notice);
+    if (notice.texts.length && !supplied.has(id)) supplied.set(id, notice);
+  }
   const own = real(root);
   const byDir = new Map<string, { dir: string; pkg: any; files: Set<string> }>();
   for (const raw of ids) {
@@ -286,15 +290,16 @@ export function bundleComponents(
     }
     const texts = licenseFiles(dir);
     const license = typeof pkg.license === 'string' ? pkg.license : (pkg.license?.type ?? null);
-    if (!texts.length && !supplied.has(noticePackageId(pkg))) {
+    const fallback = texts.length ? undefined : supplied.get(noticePackageId(pkg));
+    if (!texts.length && !fallback) {
       const label = pkg.version ? `${pkg.name}@${pkg.version}` : pkg.name;
       problems.push(`${label}: no license file in ${dir} (license ${license ?? 'not declared'})`);
     }
     components.push({
       name: pkg.name,
       version: pkg.version ?? null,
-      license,
-      url: `https://www.npmjs.com/package/${pkg.name}${pkg.version ? `/v/${pkg.version}` : ''}`,
+      license: license ?? fallback?.license ?? null,
+      url: fallback?.url || `https://www.npmjs.com/package/${pkg.name}${pkg.version ? `/v/${pkg.version}` : ''}`,
       where: [where],
       texts,
     });
