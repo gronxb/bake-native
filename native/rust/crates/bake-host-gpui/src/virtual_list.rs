@@ -9,6 +9,8 @@
 //!   at the bottom (`scroll_offset == max_scroll`), older rows stack upward, and scroll anchor
 //!   preservation uses the exact same invariant (`oldRowTop < scroll_offset => scroll_offset += delta`).
 
+mod config;
+pub use config::GpuiListConfig;
 mod empty_rows;
 mod height_index;
 mod slot_need;
@@ -21,11 +23,6 @@ use std::collections::HashMap;
 use bake_core::list_empty_rows::EmptyRows;
 use bake_core::list_goal::{self, Goal, Request, STICKY_BOTTOM_THRESHOLD};
 use bake_core::list_place::{Keep, RowsCommand, rows_change_between};
-use bake_core::style_keys::{
-    BAKE_LIST_FLAG_ALIGN_END, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED,
-    BAKE_LIST_FLAG_STICKY_BOTTOM, list_flags_columns, list_flags_is_masonry,
-};
-
 /// The offsets of a desktop list are not rounded to pixels.
 pub(super) const EDGE: f32 = list_goal::view_edge(0.0);
 
@@ -33,54 +30,6 @@ pub(super) const EDGE: f32 = list_goal::view_edge(0.0);
 pub enum SlotEvent {
     Bind { slot_index: usize, row_pos: usize },
     Unbind { slot_index: usize },
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Default)]
-pub struct GpuiListConfig {
-    pub item_count: usize,
-    pub item_height: f32,
-    pub horizontal: bool,
-    pub dynamic_height: bool,
-    pub sticky_to_bottom: bool,
-    pub align_to_end: bool,
-    pub inverted: bool,
-    pub masonry: bool,
-    pub num_columns: usize,
-    pub column_gap: f32,
-    pub row_gap: f32,
-}
-
-impl From<bake_host::ListConfig> for GpuiListConfig {
-    fn from(cfg: bake_host::ListConfig) -> Self {
-        let mut out = Self::from_node_fields(
-            cfg.item_count as usize,
-            cfg.item_height,
-            cfg.horizontal != 0,
-            cfg.flags,
-        );
-        out.column_gap = cfg.column_gap.max(0.0);
-        out.row_gap = cfg.row_gap.max(0.0);
-        out
-    }
-}
-
-impl GpuiListConfig {
-    pub fn from_node_fields(count: usize, item_height: f32, horizontal: bool, flags: u32) -> Self {
-        let masonry = list_flags_is_masonry(flags);
-        Self {
-            item_count: count,
-            item_height: item_height.max(1.0),
-            horizontal,
-            dynamic_height: (flags & BAKE_LIST_FLAG_DYNAMIC_HEIGHT) != 0,
-            sticky_to_bottom: (flags & BAKE_LIST_FLAG_STICKY_BOTTOM) != 0,
-            align_to_end: (flags & BAKE_LIST_FLAG_ALIGN_END) != 0,
-            inverted: (flags & BAKE_LIST_FLAG_INVERTED) != 0,
-            masonry,
-            num_columns: if masonry { list_flags_columns(flags) } else { 1 },
-            column_gap: 0.0,
-            row_gap: 0.0,
-        }
-    }
 }
 
 #[derive(Debug, Clone)]
