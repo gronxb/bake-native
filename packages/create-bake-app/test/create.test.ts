@@ -402,6 +402,8 @@ test('target filtering omits unselected native hosts, scripts, and screens packa
     assert.match(source, /#\[cfg\(debug_assertions\)\]/, host);
     assert.match(source, /BAKE_BUNDLE/, host);
     assert.match(source, /BAKE_DEV_SERVER/, host);
+    assert.match(source, /show_titlebar: .*window\.title_bar.*!= Some\("hidden"\)/, host);
+    assert.match(source, /titlebar_overlay: .*window\.title_bar.*== Some\("overlay"\)/, host);
   }
 
   const mobileOnly = runCreate(['mobile-only', '--targets', 'android,ios'], parent);

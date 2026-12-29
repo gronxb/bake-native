@@ -102,6 +102,25 @@ function writeFakeToolchain(dir: string, target: 'mac' | 'windows') {
   writeFileSync(join(dir, 'THIRD_PARTY_NOTICES.txt'), notices);
 }
 
+function desktopWindow(root: string, target: 'mac' | 'windows', window: object) {
+  const config = validateConfig(
+    { app: { appId: 'com.example.receipts', desktop: { window } }, targets: [target] },
+    join(root, 'bake.config.ts'),
+  );
+  return config.app!.resolveDesktop(target).window;
+}
+
+test('desktop title bars default to system and reject unknown modes', () => {
+  const root = tempDir('bake-title-bar-');
+  for (const target of ['mac', 'windows'] as const) {
+    assert.equal(desktopWindow(root, target, {}).titleBar, 'system');
+    for (const titleBar of ['system', 'hidden', 'overlay'])
+      assert.equal(desktopWindow(root, target, { titleBar }).titleBar, titleBar);
+    for (const titleBar of ['floating', true, null])
+      assert.throws(() => desktopWindow(root, target, { titleBar }), /app\.desktop\.window\.titleBar/);
+  }
+});
+
 test('macOS packaging respects shared microphone usage, opt-out and custom entitlements', async () => {
   const root = tempDir('mac-microphone-');
   const tc = join(root, 'toolchain');
@@ -182,7 +201,7 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
         appId: 'com.example.receipts',
         name: 'Receipts',
         copyright: 'Copyright 2026 Example',
-        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+        window: desktopWindow(root, 'mac', { titleBar: 'overlay' }),
       },
       macPackage: {
         microphoneUsageDescription: 'Notes & messages',
@@ -241,6 +260,7 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
   assert.equal(readFileSync(join(resDir, 'data/hello.txt'), 'utf8'), 'hello');
   const shell = JSON.parse(readFileSync(join(resDir, 'Shell.json'), 'utf8'));
   assert.equal(shell.name, 'Receipts');
+  assert.equal(shell.window.titleBar, 'overlay');
   assert.equal(shell.updates.url, 'https://releases.example.com/receipts');
 
   const pkgManifest = JSON.parse(readFileSync(join(resDir, 'BakeNativePackage.json'), 'utf8'));
@@ -364,7 +384,7 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
         appId: 'com.example.receipts',
         name: 'Receipts',
         publisher: 'Example Studio',
-        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+        window: desktopWindow(root, 'windows', { titleBar: 'overlay' }),
       },
       windowsPackage: {
         resources: [],
@@ -423,7 +443,7 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
   assert.ok(existsSync(join(result.output, 'hermesvm.dll')));
   assert.ok(existsSync(join(result.output, 'bakenative_hermes.dll')));
   assert.ok(existsSync(join(result.output, 'vcruntime140.dll')));
-  assert.ok(existsSync(join(result.output, 'Shell.json')));
+  assert.equal(JSON.parse(readFileSync(join(result.output, 'Shell.json'), 'utf8')).window.titleBar, 'overlay');
   assert.ok(existsSync(join(result.output, 'BakeNativePackage.json')));
 
   // Signed in exact order: staged .exe -> NSIS setup.exe -> MSIX package.
