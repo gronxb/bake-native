@@ -1,3 +1,4 @@
+import { linkedSurface } from './linked-surface.ts';
 import { swiftSpec } from '../specs/swift.ts';
 import type { ModuleSpec } from '../specs/types.ts';
 import { desktopModuleFiles } from './app-directories.ts';
@@ -6,13 +7,14 @@ import type { AppModuleUnit } from './types.ts';
 /** Swift and Rust dispatch tables share spec order, including constants and subscriptions. */
 export function greenfieldMacFiles(auto: readonly AppModuleUnit[], specs: Map<string, ModuleSpec>, appId?: string) {
   const files = desktopModuleFiles('mac', 'gpui/swift/', auto, appId);
-  const modules = auto.map(({ module, files: sources }, index) => {
+  const modules = auto.map((unit, index) => {
+    const { module, files: sources } = unit;
     const spec = specs.get(module)!;
     for (const [i, source] of sources.entries())
       files.push({ path: `gpui/swift/${module}_${i}.swift`, text: source.text });
     files.push({ path: `gpui/swift/${module}Spec.swift`, text: swiftSpec(spec, { imports: [] }) });
     const members = spec.members.map((m) => `("${m.name}", "${m.kind}")`);
-    return `swift_module(${index}, "${module}", &[${members.join(', ')}])`;
+    return linkedSurface(unit, `swift_module(${index}, "${module}", &[${members.join(', ')}])`);
   });
   files.push({
     path: 'gpui/swift/Registry.swift',

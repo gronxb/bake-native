@@ -359,3 +359,21 @@ export interface Box extends NativeView { ping(): Promise<void>; }\n`,
     );
   });
 });
+
+for (const target of ['mac', 'windows']) {
+  test(target + ' links an opted-in frame provider into the source host', () => {
+    const path = target === 'mac' ? 'Demo.swift' : 'demo.rs';
+    const registry = (text: string) => {
+      const units = appUnits(target, [{ name: 'demo', module: 'Demo', files: [{ path, text }] }]);
+      return greenfieldDesktopFiles(target, units, new Map([['Demo', DEMO_SPEC]])).find(
+        (file) => file.path === 'gpui/registry.rs',
+      )!.text;
+    };
+    assert.doesNotMatch(registry('// no frames'), /linked_surface/);
+    const linked = registry('// bake:desktop-surface-v1\n');
+    assert.match(linked, /bake_host_gpui::plugin::linked_surface/);
+    for (const part of ['name', 'open', 'read', 'close']) {
+      assert.ok(linked.includes('bake_surface_Demo_v1_' + part), part);
+    }
+  });
+}
