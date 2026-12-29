@@ -1,5 +1,5 @@
 //! Document tree, atomic refcount + thread-safe release queue, CSS cascade + direct numeric
-//! inline style resolution, Taffy 0.16 layout with fixed-box `<Text>` skip, CustomView registry,
+//! inline style resolution, Taffy layout with fixed-box `<Text>` skip, CustomView registry,
 //! controls, overlays, sticky constraints, a11y, motion, and direct host commits.
 
 mod animation;

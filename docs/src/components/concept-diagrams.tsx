@@ -263,7 +263,7 @@ export function OneEngineStackDiagram() {
             <div className="rounded-md bg-emerald-500/12 px-3 py-2 text-xs">
               <span className="font-semibold text-emerald-700 dark:text-emerald-300">Shared Rust Engine (bake-core)</span>
               <span className="ml-2 text-fd-muted-foreground">
-                Zero-clone CSS cascade · Taffy 0.16.1 layout · Blink defaults · unified a11y.rs · 14-bit dirty mask
+                Zero-clone CSS cascade · Taffy layout · Blink defaults · unified a11y.rs · 14-bit dirty mask
               </span>
             </div>
 
