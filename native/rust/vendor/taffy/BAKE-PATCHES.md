@@ -480,3 +480,13 @@ The flex basis already accounts for that height when the basis is auto.
 
 Remove when upstream matches the Chromium margin and nested basis cases in
 `bake-core/tests/flex_margins.rs` without this change.
+
+## 24. Distribute flex space in layout units
+
+In `src/compute/flexbox.rs`, split the remaining 1/64 units by unfrozen grow or
+scaled shrink weights from the last item back. Round cumulative gap offsets
+separately from the leading inset and snap centered cross-axis offsets.
+The floating-point path remains available when layout units are disabled.
+
+Remove when upstream matches the Chromium widths and offsets in
+`bake-core/tests/flex_units.rs` and the column stability cases in `flex_columns.rs`.
