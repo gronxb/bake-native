@@ -716,7 +716,11 @@ pub(super) fn paint_box_overlays(
 
     // Text entries match :focus-visible even after a click. Only Tab needs a default ring.
     let tab_field = matches!(rec.content, PaintContent::Control { tab_focus: true, .. });
-    let show_ring = tab_field || (rec.focus_visible && !matches!(rec.content, PaintContent::Control { .. }));
+    let show_ring = if tab_field {
+        super::focus_ring::needs_field_ring(&rec.css_effects, rec.text_color_argb)
+    } else {
+        rec.focus_visible && !matches!(rec.content, PaintContent::Control { .. })
+    };
     if show_ring && rec.ring_width <= 0.0 && !rec.border_is_ring {
         let scale = window.scale_factor();
         let (snapped, borders) = (snapped_box(bounds, scale), rec.drawn_border_widths());
