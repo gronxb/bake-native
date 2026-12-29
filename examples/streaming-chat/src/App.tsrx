@@ -396,7 +396,7 @@ export function App() @{
               class={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'}
               testID="stream-spinner"
             />
-            <Text>{status.startsWith('Offline:') ? 'Offline' : streaming ? 'Streaming' : status === 'Response complete' ? 'Complete' : status}</Text>
+            <Text>{status.startsWith('Offline:') ? 'Offline' : streaming ? 'Streaming' : status}</Text>
           </View>
         </Window.TitleBar.Trailing>
       </Window.TitleBar>

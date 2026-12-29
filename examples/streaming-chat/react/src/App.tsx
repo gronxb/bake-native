@@ -357,14 +357,8 @@ export function App() {
           <Window.TitleBar.Trailing>
             <View className="status-pill" accessibilityRole="status" accessibilityLabel={status} testID="stream-status">
               <View className={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'} testID="stream-spinner" />
-              <Text style={{ fontSize: 14 }}>
-                {status.startsWith('Offline:')
-                  ? 'Offline'
-                  : streaming
-                    ? 'Streaming'
-                    : status === 'Response complete'
-                      ? 'Complete'
-                      : status}
+              <Text style={{ fontSize: 12 }}>
+                {status.startsWith('Offline:') ? 'Offline' : streaming ? 'Streaming' : status}
               </Text>
             </View>
           </Window.TitleBar.Trailing>
