@@ -208,7 +208,7 @@ fn paint_record(
                 disabled,
                 secure,
                 focused,
-                focus_visible: _,
+                tab_focus: _,
                 cursor_utf8,
                 selection_utf8,
                 marked_utf8,
