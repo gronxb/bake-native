@@ -64,19 +64,19 @@ extension BakeUIKitHost {
     let liveLists = trackedLists.allObjects
     let forLists = listCommands(of: liveLists)
 
-    // The slots of a list with new rows have the heights of these, but still their old rows.
+    // New rows or widths must be in place before their slot measurements can count.
     if !pendingSlotMeasurements.isEmpty {
       let measurements = pendingSlotMeasurements
       pendingSlotMeasurements.removeAll()
       for (_, entry) in measurements {
         guard let list = entry.listBox.list, let slot = entry.slotBox.view else { continue }
-        if forLists[ObjectIdentifier(list)]?.rows != nil { continue }
+        if forLists[ObjectIdentifier(list)]?.changesLayout == true { continue }
         list.onSlotMeasuredExtent(slot, size: entry.size)
       }
       didWork = true
     }
 
-    for list in liveLists where list.isDynamicHeight && forLists[ObjectIdentifier(list)]?.rows == nil {
+    for list in liveLists where list.isDynamicHeight && forLists[ObjectIdentifier(list)]?.changesLayout != true {
       list.syncDynamicSlotMeasurements()
     }
 
@@ -108,6 +108,13 @@ extension BakeUIKitHost {
       didWork = true
     }
 
+    for list in liveLists {
+      guard let rows = forLists[ObjectIdentifier(list)]?.fullWidthRows else { continue }
+      list.applyFullWidthRows(rows)
+      list.syncDynamicSlotMeasurements()
+      didWork = true
+    }
+
     if !pendingListScrollTos.isEmpty {
       let scrolls = pendingListScrollTos
       pendingListScrollTos.removeAll()
@@ -136,6 +143,8 @@ extension BakeUIKitHost {
   /// What this commit tells a list to do.
   private struct ListCommands {
     var rows: BakeListRows?
+    var fullWidthRows: [Int32]?
+    var changesLayout: Bool { rows != nil || fullWidthRows != nil }
     /// The rows that got another item. They count in the new rows.
     var items: [Range<Int>]?
     var scroll: (place: BakeListScrollGoal.Place, animated: Bool)?
@@ -146,8 +155,13 @@ extension BakeUIKitHost {
     var found: [ObjectIdentifier: ListCommands] = [:]
     for list in lists {
       guard let node = findNode(for: list) else { continue }
-      if let rows = newRows(of: list, node) {
-        found[ObjectIdentifier(list), default: ListCommands()].rows = rows
+      let key = ObjectIdentifier(list)
+      let edits = newRows(of: list, node)
+      if let edits { found[key, default: ListCommands()].rows = edits }
+      let flags = pendingListConfigs[key].map { BakeListFlags(rawValue: $0.flags) } ?? list.metrics.flags
+      if flags.isMasonry,
+         let rows = fullWidthChange(node, previous: list.metrics.masonryLayout?.fullWidthRows ?? [], edited: edits != nil) {
+        found[key, default: ListCommands()].fullWidthRows = rows
       }
       if let items = newItems(of: list, node) {
         found[ObjectIdentifier(list), default: ListCommands()].items = items
@@ -162,6 +176,20 @@ extension BakeUIKitHost {
       }
     }
     return found
+  }
+
+  /// Edits can move a section even when the new snapshot has the same indices.
+  private func fullWidthChange(_ node: OpaquePointer, previous: [Int32], edited: Bool) -> [Int32]? {
+    func read(_ capacity: Int) -> [Int32]? {
+      withUnsafeTemporaryAllocation(of: Int32.self, capacity: capacity) { buffer in
+        let count = bake_native_node_list_full_width_rows(node, buffer.baseAddress, capacity)
+        if count > capacity { return read(count) }
+        let rows = buffer.prefix(count)
+        if (!edited || count == 0) && rows.elementsEqual(previous) { return nil }
+        return Array(rows)
+      }
+    }
+    return read(max(16, previous.count))
   }
 
   /// The rows that came or went since this list looked. A new view has all its rows, so it starts here.

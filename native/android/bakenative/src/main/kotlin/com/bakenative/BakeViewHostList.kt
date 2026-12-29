@@ -42,6 +42,17 @@ internal fun BakeViewHost.applyListRowsImpl(view: View, rows: BakeListRows) {
     }
 }
 
+internal fun BakeViewHost.applyListFullWidthRowsImpl(view: View, rows: IntArray) {
+    val list = view as? BakeRecyclerList ?: return
+    activeLists.add(list)
+    if (deferListSync) {
+        list.queueFullWidthRows(rows)
+        pendingListSyncs.add(list)
+    } else {
+        list.applyFullWidthRows(rows)
+    }
+}
+
 internal fun BakeViewHost.applyListItemsImpl(view: View, rows: IntArray) {
     val list = view as? BakeRecyclerList ?: return
     activeLists.add(list)

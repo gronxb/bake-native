@@ -1,6 +1,6 @@
 import { useRef, useState } from 'octane';
 import { List, Pressable, Text, View } from '@bake-native/octane';
-import { columnsForWidth, createCard, initialCards } from './photos.js';
+import { columnsForWidth, createCard, highlights, initialCards } from './photos.js';
 import './styles.css';
 
 export default function App() @{
@@ -9,6 +9,7 @@ export default function App() @{
   const prependedId = useRef(0);
   const manualCols = useRef(false);
   const [cards, setCards] = useState(() => initialCards(40));
+  const [featured, setFeatured] = useState(false);
   const [columns, setColumns] = useState(2);
   const [expanded, setExpanded] = useState(() => new Set());
 
@@ -48,7 +49,7 @@ export default function App() @{
     <View class="masonry-header">
       <View class="masonry-top-row">
         <Text class="masonry-title">{'Masonry Feed'}</Text>
-        <Text class="masonry-meta" testID="masonry-meta">{`${columns} cols · ${cards.length} cards`}</Text>
+        <Text class="masonry-meta" testID="masonry-meta">{`${columns} cols · ${featured ? highlights.length : cards.length} cards`}</Text>
       </View>
       <View class="masonry-bar">
         <Pressable
@@ -74,6 +75,14 @@ export default function App() @{
           onPress={() => pickCols(4)}
         >
           <Text class="masonry-btn-text">{'4 cols'}</Text>
+        </Pressable>
+        <Pressable
+          class="masonry-btn"
+          accessibilityRole="button"
+          accessibilityLabel="Highlights"
+          onPress={() => setFeatured((show) => !show)}
+        >
+          <Text class="masonry-btn-text">{'Highlights'}</Text>
         </Pressable>
         <Pressable
           class="masonry-btn"
@@ -112,37 +121,45 @@ export default function App() @{
     <View class="masonry-edge" testID="masonry-edge" />
     <List
       ref={listRef}
-      data={cards}
+      data={featured ? highlights : cards}
       layout="masonry"
       numColumns={columns}
+      isFullWidth={(item) => featured && (item.index === 0 || item.index === 3 || item.index === 5)}
       estimatedItemHeight={200}
       keyExtractor={(item) => item.id}
-      style={{ flex: 1 }}
+      style={{ flex: 1, gap: featured ? 8 : 10 }}
       class="masonry-feed"
       renderItem={({ item }) => {
+        if (featured) {
+          return (
+            <View testID={'masonry-' + item.id} style={{ height: item.mediaHeight, backgroundColor: item.bg }}>
+              <Text class="masonry-card-title">{item.title}</Text>
+            </View>
+          );
+        }
         const isOpen = expanded.has(item.id);
         return (
-          <Pressable
-            class="masonry-card"
-            testID={'masonry-' + item.id}
-            accessibilityRole="button"
-            accessibilityLabel={item.title}
-            onPress={() => toggleExpand(item.id)}
-          >
-            <View class="masonry-media" style={{ height: item.mediaHeight, backgroundColor: item.bg }}>
-              <View class="masonry-badge">
-                <Text class="masonry-badge-text" style={{ color: item.accent }}>{item.tag}</Text>
+          <View class="masonry-card" testID={'masonry-' + item.id}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={item.title}
+              onPress={() => toggleExpand(item.id)}
+            >
+              <View class="masonry-media" style={{ height: item.mediaHeight, backgroundColor: item.bg }}>
+                <View class="masonry-badge">
+                  <Text class="masonry-badge-text" style={{ color: item.accent }}>{item.tag}</Text>
+                </View>
+                <Text class="masonry-dim">{`${item.mediaHeight}px`}</Text>
               </View>
-              <Text class="masonry-dim">{`${item.mediaHeight}px`}</Text>
-            </View>
-            <View class="masonry-body">
-              <Text class="masonry-card-title">{item.title}</Text>
-              <Text class="masonry-card-caption">{item.caption}</Text>
-              @if (isOpen) {
-                <Text class="masonry-card-extra" testID={'masonry-extra-' + item.id}>{item.extra}</Text>
-              }
-            </View>
-          </Pressable>
+              <View class="masonry-body">
+                <Text class="masonry-card-title">{item.title}</Text>
+                <Text class="masonry-card-caption">{item.caption}</Text>
+              </View>
+            </Pressable>
+            @if (isOpen) {
+              <Text class="masonry-card-extra" testID={'masonry-extra-' + item.id}>{item.extra}</Text>
+            }
+          </View>
         );
       }}
     />

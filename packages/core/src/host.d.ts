@@ -321,6 +321,10 @@ export declare function resolveListGaps(
   computedStyle?: { columnGap?: string; rowGap?: string } | null,
 ): { columnGap: number; rowGap: number };
 export declare function decodeListColumns(flags: number): number;
+export declare function encodeFullWidthRows<T>(
+  data: readonly T[],
+  isFullWidth?: (item: T, index: number) => boolean,
+): string | undefined;
 export declare function isMasonryListFlags(flags: number): boolean;
 export declare function encodeListFlags(props: {
   onVisibleItemsChange?: (event: { indices: number[] }) => void;

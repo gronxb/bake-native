@@ -12,6 +12,13 @@ const TIMELINE_SCROLLPORT_PROPS = new Set([
   'ref',
 ]);
 
+function unwrapExpr(n: any) {
+  while (n && ['ParenthesizedExpression', 'TSAsExpression', 'TSSatisfiesExpression'].includes(n.type)) {
+    n = n.expression;
+  }
+  return n;
+}
+
 export function checkReactList(tag, attrs, scope, literal, report) {
   const initializer = (id) => scope.at(id).values.get(id.name);
   for (const key of requiredListProps) {
@@ -40,6 +47,7 @@ export function checkReactList(tag, attrs, scope, literal, report) {
   let hasStyle = false;
   let hasMasonry = false;
   let numColumnsCheck: { node: any; value: number | undefined } | null = null;
+  let isFullWidthCheck: { node: any } | null = null;
   for (const { name: key, node, value } of attrs) {
     if (!key) {
       report(node, 'markup-spread', `Pass props to <List> explicitly so the build can check their names.`);
@@ -75,12 +83,26 @@ export function checkReactList(tag, attrs, scope, literal, report) {
     let input = literal(declared);
     if (declared?.type === 'ArrayExpression') input = [];
     if (declared?.type === 'ObjectExpression') input = {};
-    if (declared?.type === 'ArrowFunctionExpression' || declared?.type === 'FunctionExpression') {
+    if (
+      declared?.type === 'ArrowFunctionExpression' ||
+      declared?.type === 'FunctionExpression' ||
+      declared?.type === 'FunctionDeclaration'
+    ) {
       input = () => {};
     }
     if (key === 'layout' && input === 'masonry') {
       hasMasonry = true;
       needsStyle = true;
+    }
+    if (key === 'isFullWidth') {
+      const raw = unwrapExpr(value);
+      const resolved = unwrapExpr(declared);
+      const explicitUndefined =
+        (raw?.type === 'Identifier' && raw.name === 'undefined') ||
+        (raw?.type === 'UnaryExpression' && raw.operator === 'void') ||
+        (resolved?.type === 'Identifier' && resolved.name === 'undefined') ||
+        (resolved?.type === 'UnaryExpression' && resolved.operator === 'void');
+      if (!explicitUndefined) isFullWidthCheck = { node };
     }
     if (TIMELINE_SCROLLPORT_PROPS.has(key) && input !== false) {
       needsStyle = true;
@@ -120,6 +142,14 @@ export function checkReactList(tag, attrs, scope, literal, report) {
       'list-grid',
       `List numColumns > 1 requires layout="masonry" with a bounded style scrollport.`,
       'numColumns',
+    );
+  }
+  if (isFullWidthCheck && !hasMasonry) {
+    report(
+      isFullWidthCheck.node,
+      'list-grid',
+      `List isFullWidth requires layout="masonry" with a bounded style scrollport.`,
+      'isFullWidth',
     );
   }
   if (needsStyle && !hasStyle) {

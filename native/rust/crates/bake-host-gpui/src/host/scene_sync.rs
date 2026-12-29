@@ -209,6 +209,15 @@ impl BakeDesktopHost {
                 // A row edit gives slots new content while the controller still has their old indices.
                 let last_seq = vl.last_rows_seq.replace(bake_core::list_place::newest_rows_seq(node));
                 let rows = last_seq.and_then(|seq| bake_core::list_place::list_rows_command(node, seq));
+                // Row edits can move a span even when the final set of indices is identical.
+                // On scroll, reuse the layout without rebuilding the per-row flags.
+                let spans = bake_core::list_place::full_width_rows(&*node);
+                let changed = spans != vl.last_full_width_rows.as_ref();
+                let moved = !spans.is_empty() && (rows.is_some() || cfg.item_count != vl.item_count);
+                let full_width = (cfg.masonry && (changed || moved)).then_some(spans);
+                if cfg.masonry && changed {
+                    vl.last_full_width_rows = spans.into();
+                }
                 let frames = || {
                     (*node).children.iter().enumerate().filter_map(|(slot, &child)| {
                         // A missing frame has no measurement. A frame of height zero does.
@@ -218,7 +227,7 @@ impl BakeDesktopHost {
                 };
                 let measure_masonry = cfg.masonry && rows.is_none();
                 if measure_masonry {
-                    events.extend(vl.sync_with_masonry_frames(cfg, pool, vp_len, frames()));
+                    events.extend(vl.sync_with_masonry_frames(cfg, pool, vp_len, full_width, frames()));
                 } else if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
                     let mut any_resized = false;
                     for (slot, size) in frames() {
@@ -252,7 +261,9 @@ impl BakeDesktopHost {
                 }
 
                 if !measure_masonry {
-                    events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
+                    events.extend(vl.sync_with_masonry_frames(
+                        cfg, pool, vp_len, full_width, std::iter::empty(),
+                    ));
                 }
 
                 if let Some((offset, _)) = requested {

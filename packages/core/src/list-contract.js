@@ -30,6 +30,7 @@ export const SHARED_LIST_PROPS = [
   'inverted',
   'layout',
   'numColumns',
+  'isFullWidth',
   'onScroll',
   'onVisibleItemsChange',
   'className',
@@ -92,6 +93,16 @@ export function resolveListGaps(style, computedStyle = null) {
     columnGap: out.columnGap ?? 0,
     rowGap: out.rowGap ?? 0,
   };
+}
+
+export function encodeFullWidthRows(data, isFullWidth) {
+  if (typeof isFullWidth !== 'function') return undefined;
+  if (!Array.isArray(data) || data.length === 0) return '';
+  const indices = [];
+  for (let i = 0; i < data.length; i++) {
+    if (isFullWidth(data[i], i)) indices.push(i);
+  }
+  return indices.join(':');
 }
 
 export function decodeListColumns(flags) {
@@ -173,7 +184,12 @@ export function validateListProp(key, value, { allowOctaneExtras = false } = {})
     }
   }
   if (
-    (key === 'renderItem' || key === 'keyExtractor' || key === 'onScroll' || key === 'onVisibleItemsChange' || key === 'renderSlot') &&
+    (key === 'renderItem' ||
+      key === 'keyExtractor' ||
+      key === 'isFullWidth' ||
+      key === 'onScroll' ||
+      key === 'onVisibleItemsChange' ||
+      key === 'renderSlot') &&
     typeof value !== 'function'
   ) {
     throw new Error(`List ${key} must be a function.`);
@@ -223,11 +239,15 @@ export function validateListProps(props, options = {}) {
     validateListProp(key, value, options);
   }
   if (!isMasonryLayout(props) && props.numColumns !== undefined && props.numColumns > 1) {
-    throw new Error(
-      'List numColumns > 1 requires layout="masonry" with a bounded style scrollport.',
-    );
+    throw new Error('List numColumns > 1 requires layout="masonry" with a bounded style scrollport.');
   }
-  if (isMasonryLayout(props) && (props.stickyToBottom === true || props.alignToEnd === true || props.inverted === true)) {
+  if (!isMasonryLayout(props) && props.isFullWidth !== undefined) {
+    throw new Error('List isFullWidth requires layout="masonry" with a bounded style scrollport.');
+  }
+  if (
+    isMasonryLayout(props) &&
+    (props.stickyToBottom === true || props.alignToEnd === true || props.inverted === true)
+  ) {
     throw new Error('Masonry List does not support stickyToBottom, alignToEnd, or inverted.');
   }
   if (usesTimelineScrollport(props, { hasRef }) && props.style == null) {

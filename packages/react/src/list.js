@@ -21,6 +21,7 @@ import {
   createWebListViewportObserver,
   defaultListKey,
   listRowKey,
+  encodeFullWidthRows,
   encodeListFlags,
   isMasonryLayout,
   listPageTop,
@@ -149,6 +150,7 @@ function NativeList({
   resolvedHeight,
   dynamic,
   listFlags,
+  fullWidthRows,
   renderItem,
   keyExtractor,
   recycleItems,
@@ -244,6 +246,7 @@ function NativeList({
       listFlags,
       'data-bake-list-rows': view.rows,
       'data-bake-list-changed': view.items,
+      'data-bake-list-full-width': fullWidthRows,
       'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,
@@ -269,6 +272,7 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
   renderItem,
   onMeasure,
   numColumns,
+  fullWidth,
   layout,
 }) {
   const rowEl = useRef(null);
@@ -285,7 +289,7 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
       return () => ro.disconnect();
     }
     return undefined;
-  }, [dynamic, index, itemKey, item, onMeasure, layout, itemHeight, numColumns]);
+  }, [dynamic, index, itemKey, item, onMeasure, layout, itemHeight, numColumns, fullWidth]);
 
   let content = renderItem({ item, index });
   if (!recycleItems) content = h(Fragment, { key: itemKey }, content);
@@ -305,8 +309,8 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
   );
 });
 
-function masonryFallbackRect(col, numColumns, columnGap) {
-  if (numColumns <= 1) return { left: '0px', width: '100%' };
+function masonryFallbackRect(col, numColumns, columnGap, fullWidth) {
+  if (fullWidth || numColumns <= 1) return { left: '0px', width: '100%' };
   const totalGap = (numColumns - 1) * columnGap;
   const width = `calc((100% - ${totalGap}px) / ${numColumns})`;
   const left = col === 0 ? '0px' : `calc(${col} * ((100% - ${totalGap}px) / ${numColumns} + ${columnGap}px))`;
@@ -322,6 +326,7 @@ function TimelineWebList({
   inverted,
   masonry,
   numColumns,
+  isFullWidth,
   columnGap,
   rowGap,
   overscan,
@@ -381,6 +386,7 @@ function TimelineWebList({
     alignToEnd,
     inverted,
     numColumns,
+    isFullWidth,
     overscan,
   });
 
@@ -535,17 +541,18 @@ function TimelineWebList({
 
   const rows = layout.slotRows(initialCount);
   const keys = layout.slotKeys(rows, keyExtractor, recycleItems);
-  const colW = masonry ? layout.columnWidth() : 0;
+  const hasViewportW = masonry && layout.viewportWidth > 0;
   const activeColGap = masonry ? layout.columnGap : columnGap;
   const children = rows.map((i, place) => {
     let left;
     let width;
+    const fullWidth = masonry && layout.isFullWidthRow(i);
     if (masonry) {
-      if (colW > 0) {
+      if (hasViewportW) {
         left = layout.itemLeft(i) + 'px';
-        width = colW + 'px';
+        width = layout.itemWidth(i) + 'px';
       } else {
-        const fb = masonryFallbackRect(layout.itemColumn(i), numColumns, activeColGap);
+        const fb = masonryFallbackRect(layout.itemColumn(i), numColumns, activeColGap, fullWidth);
         left = fb.left;
         width = fb.width;
       }
@@ -564,6 +571,7 @@ function TimelineWebList({
       renderItem,
       onMeasure: rounds.measure,
       numColumns,
+      fullWidth,
       layout,
     });
   });
@@ -702,6 +710,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     alignToEnd = false,
     inverted = false,
     layout = 'list',
+    isFullWidth,
     onScroll,
     className,
     style,
@@ -724,11 +733,13 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
   const recycleViews = web || props.recycleViews !== false;
   if (!web && style != null) {
     const nativeInitialCount = masonry && props.initialCount == null ? Math.max(24, numColumns * 16) : initialCount;
+    const fullWidthRows = masonry ? encodeFullWidthRows(data, isFullWidth) : undefined;
     return h(NativeList, {
       data,
       resolvedHeight,
       dynamic,
       listFlags,
+      fullWidthRows,
       renderItem,
       keyExtractor,
       recycleItems,
@@ -752,6 +763,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       inverted,
       masonry,
       numColumns,
+      isFullWidth,
       columnGap,
       rowGap,
       overscan,

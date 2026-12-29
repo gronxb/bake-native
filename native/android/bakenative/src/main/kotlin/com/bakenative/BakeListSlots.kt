@@ -165,6 +165,7 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
         metrics: BakeListMetrics, horizontal: Boolean, initial: Boolean,
         currentOffset: () -> Float, fallback: (S) -> Float,
         resize: (H, Float) -> Unit, layout: (Float, Float) -> Unit,
+        viewportWidth: Float = 0f,
     ): Boolean {
         val empty = if (initial) fresh.isEmpty() else items.isEmpty()
         if (!metrics.dynamicHeight || metrics.itemCount <= 0 || empty) {
@@ -181,6 +182,7 @@ internal class BakeListSlots<S : Any, H : BakeSlotOwner> {
             val row = holder.boundRow
             if (!holder.isBound || row !in 0 until metrics.itemCount || ((initial || waitsForJs) && row != i)) continue
             val cached = frames[slot]
+            if (metrics.masonryLayout?.acceptsWidth(row, cached?.width ?: 0f, viewportWidth, metrics.pixelDp) == false) continue
             val extent = when {
                 cached != null -> if (horizontal) cached.width else cached.height
                 initial -> continue

@@ -503,14 +503,30 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     cells.forgetRows()
     listLayout.invalidateLayout()
     syncContentSizeToCoreIfNeeded()
+    restoreRowAnchor(from: current, to: target)
+    if !cells.slots.isEmpty {
+      scheduleReload()
+    }
+  }
+
+  private func restoreRowAnchor(from current: CGFloat, to target: CGFloat) {
     if pendingScrollOffset != nil || !hasPerformedInitialLoad || bounds.width <= 0 || bounds.height <= 0 {
       pendingScrollOffset = pointForAlongAxis(target)
     } else if appScroll.goal != nil || abs(target - current) > 0.01 {
       moveContentOffset(by: target - current)
     }
-    if !cells.slots.isEmpty {
-      scheduleReload()
-    }
+  }
+
+  func applyFullWidthRows(_ rows: [Int32]) {
+    syncMetricsViewportIfNeeded()
+    endAppScrollIfMoved()
+    let current = effectiveAlongAxisOffset
+    let target = metrics.setFullWidthRows(rows, currentScrollOffset: current)
+    listLayout.invalidateLayout()
+    syncContentSizeToCoreIfNeeded()
+    cells.reportPlaces(of: self)
+    restoreRowAnchor(from: current, to: target)
+    setNeedsLayout()
   }
 
   /// The host tells JavaScript of a bind later, so the slot still shows its old row. The host calls the
@@ -522,6 +538,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// Called by `BakeUIKitHost` when Taffy computes a slot child's frame in dynamic-height mode.
   func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize, mayChange: Bool = false) {
     guard metrics.dynamicHeight, let row = cells.measurableRow(of: slotView, rowCount: configuredItemCount) else { return }
+    guard metrics.acceptsSlotWidth(size.width, at: row) else { return }
     let measured = metrics.horizontal ? size.width : size.height
     // Without a size the slot was never laid out.
     guard measured.isFinite && measured >= 0 && size != .zero else { return }

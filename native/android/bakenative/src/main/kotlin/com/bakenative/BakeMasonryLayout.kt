@@ -134,6 +134,21 @@ internal class BakeMasonryLayout(
         )
     }
 
+    private var hasUsedSpans = false
+
+    fun setFullWidthRows(rows: IntArray, scrollY: Float, viewportHeight: Float, edge: Float): Float {
+        if (handle == 0L) return scrollY
+        hasUsedSpans = hasUsedSpans || rows.isNotEmpty()
+        return BakeMasonryRule.core.setFullWidthRows(handle, rows, scrollY, viewportHeight, edge)
+    }
+
+    // A recycled slot can still carry its height from before it changed width, even after clearing spans.
+    fun acceptsWidth(row: Int, width: Float, viewport: Float, pixel: Float): Boolean {
+        if (!hasUsedSpans || viewport <= 0f) return true
+        BakeMasonryRule.core.itemFrame(handle, row, viewport, frameScratch)
+        return kotlin.math.abs(width - frameScratch[2]) <= pixel
+    }
+
     fun setMeasured(
         row: Int,
         measuredExtentDp: Float,

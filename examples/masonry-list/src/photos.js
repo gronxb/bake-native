@@ -68,3 +68,11 @@ export function columnsForWidth(width) {
   if (width >= 640) return 3;
   return 2;
 }
+
+export const highlights = ['Highlights', 'Atrium', 'Vase', 'More to explore', 'Courtyard', 'End of highlights'].map(
+  (title, index) => ({
+    ...createCard(index, 'highlight'),
+    title,
+    mediaHeight: [90, 100, 150, 70, 60, 40][index],
+  }),
+);

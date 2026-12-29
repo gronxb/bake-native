@@ -113,6 +113,7 @@ pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
         inst.effects_cache.borrow_mut().remove(&id);
         inst.text_extras_cache.borrow_mut().remove(&id);
         inst.list_rows_seq_cache.borrow_mut().remove(&id);
+        inst.list_full_width_cache.borrow_mut().remove(&id);
         inst.list_items_seq_cache.borrow_mut().remove(&id);
         inst.list_scroll_index_seq_cache.borrow_mut().remove(&id);
     }
@@ -386,6 +387,36 @@ unsafe fn sync_list_items(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: 
     inst.list_items_seq_cache.borrow_mut().insert(node.view as usize, newest);
 }
 
+// Edits move the old spans. The new snapshot wins even if its indices stayed the same.
+unsafe fn sync_full_width_rows(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node, edited: bool) {
+    let key = node.view as usize;
+    let rows = bake_core::list_place::full_width_rows(node);
+    let unchanged = inst.list_full_width_cache.borrow().get(&key).map_or(&[][..], Box::as_ref) == rows;
+    if unchanged && (!edited || rows.is_empty()) {
+        return;
+    }
+    let view = inst.view(env, node.view);
+    if view.is_null() {
+        return;
+    }
+    let v = env.auto_local(view);
+    let Ok(array) = env.new_int_array(rows.len() as jint) else { return };
+    let array = env.auto_local(array);
+    if !rows.is_empty() && env.set_int_array_region(&array, 0, rows).is_err() {
+        return;
+    }
+    let snapshot = Box::<[i32]>::from(rows);
+    let sent = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        METHODS.get().unwrap().apply_list_full_width_rows,
+        ReturnType::Primitive(Primitive::Void),
+        &[JValue::Object(&v).as_jni(), JValue::Object(&array).as_jni()],
+    );
+    if sent.is_ok() {
+        inst.list_full_width_cache.borrow_mut().insert(key, snapshot);
+    }
+}
+
 unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node) {
     let view = node.view;
     let view_key = view as usize;
@@ -428,6 +459,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
         );
         inst.list_rows_seq_cache.borrow_mut().insert(view_key, (first, rows.seq));
     }
+    sync_full_width_rows(inst, env, node, new_rows);
     if let Some((seq, request, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
         let prev = inst
             .list_scroll_index_seq_cache

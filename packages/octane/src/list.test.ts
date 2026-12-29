@@ -485,7 +485,7 @@ test('a native Octane List with layout="masonry" encodes masonry flags, column c
     const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
     assert.ok(list, 'expected native bake-list element');
     assert.equal((list.props.listFlags & (1 << 4)) !== 0, true);
-    assert.equal((((list.props.listFlags >>> 5) & 0x3f) + 1), 3);
+    assert.equal(((list.props.listFlags >>> 5) & 0x3f) + 1, 3);
     assert.equal(list.props.style.columnGap, 8);
     assert.equal(list.props.style.rowGap, 12);
   } finally {
@@ -724,5 +724,217 @@ test('native Octane List requests exact visible rows without subscribing to scro
     assert.deepEqual(events, [{ indices: [0, 1, 3] }]);
   } finally {
     root.unmount();
+  }
+});
+
+test('a native Octane masonry List emits data-bake-list-full-width alongside row edits and clears cleanly', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  type FeedItem = { id: string; full: boolean };
+  const renderItem = ({ item }: { item: FeedItem }) => item.id;
+  const keyExtractor = (item: FeedItem) => item.id;
+  const latestProps = () => {
+    const listCreate = commands.find((c) => c.op === 'create' && c.type === 'bake-list')!;
+    const last = commands.findLast((c) => c.id === listCreate.id && c.props);
+    return last.props;
+  };
+
+  try {
+    const feed: FeedItem[] = [
+      { id: 'h0', full: true },
+      { id: 'c0', full: false },
+      { id: 'c1', full: false },
+      { id: 's0', full: true },
+      { id: 'c2', full: false },
+    ];
+    root.render(List, {
+      data: feed,
+      layout: 'masonry',
+      numColumns: 2,
+      estimatedItemHeight: 140,
+      initialCount: 5,
+      keyExtractor,
+      isFullWidth: (item: FeedItem) => item.full,
+      style: { flex: 1, gap: 8 },
+      renderItem,
+    });
+    assert.equal(latestProps()['data-bake-list-full-width'], '0:3');
+    assert.equal('isFullWidth' in latestProps(), false);
+
+    // Prepend 1 card -> row edits and full-width snapshot update together
+    const prepended: FeedItem[] = [{ id: 'p0', full: false }, ...feed];
+    root.render(List, {
+      data: prepended,
+      layout: 'masonry',
+      numColumns: 2,
+      estimatedItemHeight: 140,
+      initialCount: 5,
+      keyExtractor,
+      isFullWidth: (item: FeedItem) => item.full,
+      style: { flex: 1, gap: 8 },
+      renderItem,
+    });
+    assert.equal(latestProps()['data-bake-list-rows'], '1:0:0:1');
+    assert.equal(latestProps()['data-bake-list-full-width'], '1:4');
+
+    // Empty string clears when predicate matches nothing
+    root.render(List, {
+      data: prepended,
+      layout: 'masonry',
+      numColumns: 2,
+      estimatedItemHeight: 140,
+      initialCount: 5,
+      keyExtractor,
+      isFullWidth: () => false,
+      style: { flex: 1, gap: 8 },
+      renderItem,
+    });
+    assert.equal(latestProps()['data-bake-list-full-width'], '');
+
+    // Absent clears when isFullWidth is omitted
+    root.render(List, {
+      data: prepended,
+      layout: 'masonry',
+      numColumns: 2,
+      estimatedItemHeight: 140,
+      initialCount: 5,
+      keyExtractor,
+      style: { flex: 1, gap: 8 },
+      renderItem,
+    });
+    assert.equal(latestProps()['data-bake-list-full-width'], undefined);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('web Octane masonry List renders full-width rows, remeasures stable keys, and handles column changes', async () => {
+  class PassiveResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('ResizeObserver', PassiveResizeObserver);
+  vi.stubGlobal('getComputedStyle', () => ({ columnGap: '8px', rowGap: '8px', gap: '8px' }));
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const { octaneRenderer } = await import('./octane-renderer.js');
+  const { List: WebList } = await loadPrimitives('web', 'list');
+
+  const rowHeights = new Map<number, number>([
+    [0, 90],
+    [1, 100],
+    [2, 150],
+    [3, 70],
+    [4, 100],
+  ]);
+  const nodes = new Map<number, { type: string; props: Record<string, any> }>();
+  const handles = new Map<number, any>();
+  const containerHeight = 500;
+  const root = octaneRenderer.createRoot(
+    {
+      id: 'native',
+      events: { classify: (type: string) => (/^on[A-Z]/.test(type) ? { type, priority: 'discrete' } : null) },
+      updates: { classify: () => 'update' },
+      getPublicInstance(_type: string, id: number) {
+        let handle = handles.get(id);
+        if (!handle) {
+          handle = {
+            id,
+            clientHeight: containerHeight,
+            clientWidth: 408,
+            scrollTop: 0,
+            addEventListener() {},
+            removeEventListener() {},
+            scrollTo({ top }: { top: number }) {
+              handle.scrollTop = top;
+            },
+            getBoundingClientRect() {
+              const slot = nodes.get(id)?.props?.['data-bake-slot'];
+              return { height: rowHeights.get(slot) ?? 100 };
+            },
+            getClientRects() {
+              return [{}];
+            },
+          };
+          handles.set(id, handle);
+        }
+        return handle;
+      },
+      prepareBatch(_root: any, batch: any) {
+        return {
+          apply() {
+            for (const c of batch.commands) {
+              if (c.op === 'create') nodes.set(c.id, { type: c.type, props: c.props });
+              else if (c.op === 'update') {
+                const node = nodes.get(c.id);
+                if (node) node.props = c.props;
+              } else if (c.op === 'destroy') {
+                nodes.delete(c.id);
+                handles.delete(c.id);
+              }
+            }
+          },
+          abort() {},
+        };
+      },
+    },
+    { scheduleMicrotask: queueMicrotask },
+  );
+
+  const findSpacerNode = () => [...nodes.values()].find((n) => n.props?.['aria-hidden'] === 'true')!;
+  const findSlotNode = (slot: number) => [...nodes.values()].find((n) => n.props?.['data-bake-slot'] === slot)!;
+
+  type Row = { id: string; full: boolean };
+  const feed: Row[] = [
+    { id: 'header', full: true },
+    { id: 'c0', full: false },
+    { id: 'c1', full: false },
+    { id: 'sec0', full: true },
+    { id: 'c2', full: false },
+  ];
+  const renderList = (extra: Record<string, any> = {}) =>
+    flushUniversalSync(() =>
+      root.render(WebList, {
+        data: feed,
+        layout: 'masonry',
+        numColumns: 2,
+        estimatedItemHeight: 100,
+        keyExtractor: (item: Row) => item.id,
+        isFullWidth: (item: Row) => item.full,
+        style: { height: containerHeight, gap: 8 },
+        renderItem: ({ item }: { item: Row }) => item.id,
+        ...extra,
+      }),
+    );
+
+  try {
+    renderList();
+    assert.equal(findSlotNode(0).props.style.top, '0px');
+    assert.equal(findSlotNode(0).props.style.width, '408px');
+    assert.equal(findSlotNode(1).props.style.top, '98px');
+    assert.equal(findSlotNode(1).props.style.width, '200px');
+    assert.equal(findSlotNode(2).props.style.left, '208px');
+    assert.equal(findSlotNode(3).props.style.top, '256px');
+    assert.equal(findSlotNode(3).props.style.width, '408px');
+    assert.equal(findSlotNode(4).props.style.top, '334px');
+    assert.equal(findSpacerNode().props.style.height, '434px');
+
+    // Stable key card -> full-width section remeasures without ResizeObserver
+    rowHeights.set(1, 50);
+    renderList({ isFullWidth: (item: Row) => item.full || item.id === 'c0' });
+    assert.equal(findSlotNode(1).props.style.width, '408px');
+    assert.equal(findSlotNode(2).props.style.top, '156px');
+
+    // Column count down to 1 keeps every row full viewport width
+    renderList({ numColumns: 1 });
+    for (let i = 0; i < feed.length; i++) {
+      assert.equal(findSlotNode(i).props.style.width, '408px');
+      assert.equal(findSlotNode(i).props.style.left, '0px');
+    }
+  } finally {
+    root.unmount();
+    vi.unstubAllGlobals();
   }
 });
