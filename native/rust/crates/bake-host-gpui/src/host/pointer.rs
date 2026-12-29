@@ -332,6 +332,10 @@ impl BakeDesktopHost {
         if let Some(field) = focus_id.and_then(|id| self.live_node(id))
             && field == self.doc.input.focused && unsafe { Self::is_text_control(field) }
         {
+            // Clicking an already focused field does not send blur.
+            if let Some(edit) = focus_id.and_then(|id| self.text_edits.get_mut(&id)) {
+                edit.view.tab_focus = false;
+            }
             self.place_caret_at_point_on_node(field, x, y, false, 1);
         }
         Some(hit)
