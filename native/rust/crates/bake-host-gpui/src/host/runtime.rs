@@ -73,6 +73,7 @@ impl BakeDesktopHost {
             visibility_sent: true,
             pending_host_events: Vec::new(),
             separate_modal_layer: false,
+            titlebar_overlay: false,
             modal_insets: [0.0; 4],
             views_before_hermes: 0,
             views_created_on_adopt: 0,

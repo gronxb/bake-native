@@ -162,7 +162,8 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
     return setting;
   }
   const titleBar = windowFields.has('titleBar') ? windowFields.get('titleBar') : 'system';
-  if (titleBar !== 'system' && titleBar !== 'hidden') fail('app.desktop.window.titleBar must be system or hidden');
+  if (titleBar !== 'system' && titleBar !== 'hidden' && titleBar !== 'overlay')
+    fail('app.desktop.window.titleBar must be system, hidden or overlay');
   const window = {
     startVisible: bool('startVisible', true),
     titleBar,
