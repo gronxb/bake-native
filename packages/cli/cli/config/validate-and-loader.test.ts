@@ -22,6 +22,30 @@ function makeTempApp(files: Record<string, string> = {}): string {
 describe('validateConfig (in-memory ConfigFs, zero disk I/O)', () => {
   const ROOT = resolve('/virtual/app');
 
+  test('a shared microphone purpose reaches the macOS app without borrowing iOS overrides', () => {
+    const fs = createMemoryFs({ root: ROOT, files: { 'bake.config.ts': 'export default {}' } });
+    const options = (target: unknown, microphone: string | false) =>
+      validateConfig(
+        {
+          app: { name: 'Demo', appId: 'com.example.demo' },
+          targets: [target, { target: 'ios', infoPlist: { NSMicrophoneUsageDescription: 'Phone only' } }],
+          permissions: { microphone },
+        },
+        join(ROOT, 'bake.config.ts'),
+        { fs, cwd: ROOT },
+      ).desktopPackages.mac;
+    assert.equal(options('mac', 'Record notes')?.microphoneUsageDescription, 'Record notes');
+    assert.equal(options('mac', false)?.microphoneUsageDescription, undefined);
+    assert.equal(
+      options({ target: 'mac', microphoneUsageDescription: false }, 'Shared')?.microphoneUsageDescription,
+      false,
+    );
+    assert.equal(
+      options({ target: 'mac', microphoneUsageDescription: 'Desktop' }, 'Shared')?.microphoneUsageDescription,
+      'Desktop',
+    );
+  });
+
   test('reads viewportFit and names the place of a wrong one', () => {
     const fs = createMemoryFs({
       root: ROOT,

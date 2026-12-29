@@ -220,7 +220,7 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
     if (raw !== undefined && raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
       const targetKeys =
         target === 'mac'
-          ? ['dmg', 'minimumSystemVersion', 'resources', 'signing', 'notarize', 'updates']
+          ? ['dmg', 'microphoneUsageDescription', 'minimumSystemVersion', 'resources', 'signing', 'notarize', 'updates']
           : ['nsis', 'msix', 'resources', 'signing', 'updates'];
       for (const wrong of targetKeys) {
         if (Object.hasOwn(raw, wrong)) {

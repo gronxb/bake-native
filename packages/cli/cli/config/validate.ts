@@ -248,6 +248,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
   }
   const app = standaloneApp(config.app, rootDir, (what) => fail(locate(text, 'app'), what));
   const hasDesktopPackaging = Boolean(
+    typeof desktopPackages.mac?.microphoneUsageDescription === 'string' ||
     desktopPackages.mac?.dmg ||
     desktopPackages.mac?.resources.length ||
     desktopPackages.mac?.minimumSystemVersionExplicit ||
@@ -274,6 +275,16 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
         }
       }
     }
+  }
+  const setting = sharedPermissions?.microphone;
+  const microphone = typeof setting === 'object' ? setting.usage : setting;
+  if (app && declared.includes('mac') && typeof microphone === 'string' && microphone.trim()) {
+    const mac = (desktopPackages.mac ??= {
+      minimumSystemVersion: '14.0',
+      minimumSystemVersionExplicit: false,
+      resources: [],
+    });
+    mac.microphoneUsageDescription ??= microphone.trim();
   }
   return {
     config: defineConfig(config as BakeConfig),
