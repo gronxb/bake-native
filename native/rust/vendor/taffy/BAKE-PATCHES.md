@@ -470,3 +470,13 @@ instead of -9px (Chromium 159.0.8154.6), so a scroll container had nothing to sc
 
 **Verification.** `bake-core` `tests/rtl_scroll_box.rs`,
 `a_stretched_child_that_does_not_fit_starts_at_the_start`.
+
+## 23. Flex item margins and column bases during intrinsic sizing
+
+In `src/compute/flexbox.rs`, `compute_intrinsic_main_size` clamps the box before adding
+its margin. Otherwise a negative margin can increase the content contribution.
+For a column child with a specified height, use the hypothetical outer main size.
+The flex basis already accounts for that height when the basis is auto.
+
+Remove when upstream matches the Chromium margin and nested basis cases in
+`bake-core/tests/flex_margins.rs` without this change.
