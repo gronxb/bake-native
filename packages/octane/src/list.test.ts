@@ -469,3 +469,176 @@ test('the last scroll call of an event wins in a native Octane List, and an offs
     root.unmount();
   }
 });
+
+test('a native Octane List with layout="masonry" encodes masonry flags, column count, and CSS gaps', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  try {
+    root.render(List, {
+      data: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+      estimatedItemHeight: 160,
+      layout: 'masonry',
+      numColumns: 3,
+      style: { flex: 1, columnGap: 8, rowGap: 12 },
+      renderItem: ({ item }) => item.id,
+    });
+    const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+    assert.ok(list, 'expected native bake-list element');
+    assert.equal((list.props.listFlags & (1 << 4)) !== 0, true);
+    assert.equal((((list.props.listFlags >>> 5) & 0x3f) + 1), 3);
+    assert.equal(list.props.style.columnGap, 8);
+    assert.equal(list.props.style.rowGap, 12);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('a native masonry list respects an explicit bake count', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root } = createTestRoot();
+  const shown: string[] = [];
+  try {
+    root.render(List, {
+      data: ['a', 'b', 'c', 'd'],
+      layout: 'masonry',
+      numColumns: 2,
+      estimatedItemHeight: 80,
+      initialCount: 2,
+      style: { height: 160 },
+      renderItem({ item }) {
+        shown.push(item);
+        return item;
+      },
+    });
+    assert.deepEqual(shown, ['a', 'b']);
+  } finally {
+    root.unmount();
+  }
+});
+
+test('web Octane List re-measures mounted rows across list -> masonry(1 col) -> list without ResizeObserver callbacks', async () => {
+  class PassiveResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('ResizeObserver', PassiveResizeObserver);
+  vi.stubGlobal('getComputedStyle', () => ({ columnGap: '0px', rowGap: '0px', gap: '0px' }));
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  const { octaneRenderer } = await import('./octane-renderer.js');
+  const { List: WebList } = await loadPrimitives('web', 'list');
+
+  const rowHeights = new Map<number, number>([
+    [0, 95],
+    [1, 110],
+    [2, 85],
+    [3, 70],
+  ]);
+  const nodes = new Map<number, { type: string; props: Record<string, any> }>();
+  const handles = new Map<number, any>();
+  const containerHeight = 400;
+  const root = octaneRenderer.createRoot(
+    {
+      id: 'native',
+      events: { classify: (type: string) => (/^on[A-Z]/.test(type) ? { type, priority: 'discrete' } : null) },
+      updates: { classify: () => 'update' },
+      getPublicInstance(_type: string, id: number) {
+        let handle = handles.get(id);
+        if (!handle) {
+          handle = {
+            id,
+            clientHeight: containerHeight,
+            clientWidth: 320,
+            scrollTop: 0,
+            addEventListener() {},
+            removeEventListener() {},
+            scrollTo({ top }: { top: number }) {
+              handle.scrollTop = top;
+            },
+            getBoundingClientRect() {
+              const slot = nodes.get(id)?.props?.['data-bake-slot'];
+              return { height: rowHeights.get(slot) ?? 60 };
+            },
+            getClientRects() {
+              return [{}];
+            },
+          };
+          handles.set(id, handle);
+        }
+        return handle;
+      },
+      prepareBatch(_root: any, batch: any) {
+        return {
+          apply() {
+            for (const c of batch.commands) {
+              if (c.op === 'create') nodes.set(c.id, { type: c.type, props: c.props });
+              else if (c.op === 'update') {
+                const node = nodes.get(c.id);
+                if (node) node.props = c.props;
+              } else if (c.op === 'destroy') {
+                nodes.delete(c.id);
+                handles.delete(c.id);
+              }
+            }
+          },
+          abort() {},
+        };
+      },
+    },
+    { scheduleMicrotask: queueMicrotask },
+  );
+
+  const findSpacerNode = () => [...nodes.values()].find((n) => n.props?.['aria-hidden'] === 'true')!;
+  const findSlotNode = (slot: number) => [...nodes.values()].find((n) => n.props?.['data-bake-slot'] === slot)!;
+  const assertMeasuredLayout = (phase: string, masonry: boolean) => {
+    const expectedTops = ['0px', '95px', '205px', '290px'];
+    for (let i = 0; i < expectedTops.length; i++) {
+      const slotNode = findSlotNode(i);
+      assert.ok(slotNode, `${phase}: missing slot ${i}`);
+      assert.equal(slotNode.props.style.top, expectedTops[i], `${phase}: slot ${i} top`);
+      assert.equal(slotNode.props.style.width, masonry ? '320px' : undefined, `${phase}: slot ${i} width`);
+      assert.equal(slotNode.props.style.right, masonry ? undefined : '0px', `${phase}: slot ${i} right`);
+      assert.equal('layout' in slotNode.props, false, `${phase}: layout prop must not be forwarded to DOM`);
+      assert.equal('layoutMode' in slotNode.props, false, `${phase}: layoutMode prop must not be forwarded to DOM`);
+    }
+    assert.equal(findSpacerNode().props.style.height, '360px', `${phase}: spacer height`);
+  };
+
+  const sample = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  const keyExtractor = (item: any) => item.id;
+  const renderItem = ({ item }: any) => item.id;
+  const style = { height: containerHeight };
+  const renderList = (extra: Record<string, any>) =>
+    flushUniversalSync(() =>
+      root.render(WebList, {
+        data: sample,
+        estimatedItemHeight: 60,
+        keyExtractor,
+        style,
+        renderItem,
+        ...extra,
+      }),
+    );
+
+  try {
+    // 1. Mount in list mode with actual heights != estimatedItemHeight (60).
+    renderList({ layout: 'list' });
+    assertMeasuredLayout('initial list', false);
+
+    // 2. Switch list -> masonry (1 column, identical items & box sizes, no ResizeObserver callback).
+    renderList({ layout: 'masonry', numColumns: 1 });
+    assertMeasuredLayout('masonry 1 col', true);
+
+    renderList({ layout: 'masonry', numColumns: 1, estimatedItemHeight: 75 });
+    assertMeasuredLayout('changed masonry estimate', true);
+
+    // 3. Switch masonry (1 column) -> list (identical items & box sizes, no ResizeObserver callback).
+    renderList({ layout: 'list' });
+    assertMeasuredLayout('returned list', false);
+  } finally {
+    root.unmount();
+    vi.unstubAllGlobals();
+  }
+});

@@ -562,7 +562,11 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::JustifyContent => dst.justify_content = src.justify_content,
             StyleKey::JustifyItems => dst.justify_items = src.justify_items,
             StyleKey::JustifySelf => dst.justify_self = src.justify_self,
-            StyleKey::Gap => dst.gap = src.gap,
+            StyleKey::Gap => {
+                dst.gap = src.gap;
+                dst.column_gap = src.column_gap;
+                dst.row_gap = src.row_gap;
+            }
             StyleKey::RowGap => dst.row_gap = src.row_gap,
             StyleKey::ColumnGap => dst.column_gap = src.column_gap,
             StyleKey::Order => dst.order = src.order,

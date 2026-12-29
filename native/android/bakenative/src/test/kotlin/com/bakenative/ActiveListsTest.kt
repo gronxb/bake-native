@@ -137,4 +137,18 @@ class ActiveListsTest {
         lists.add(BakeRecyclerList(RuntimeEnvironment.getApplication()))
         assertEquals("the next one takes its place", 1, lists.size)
     }
+
+    @get:Rule val coreMasonry = CoreMasonryRule()
+
+    @Test
+    fun releasingAListClosesItsMasonryStorage() {
+        val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+        list.metrics.setFlags(masonryListFlags(columns = 2))
+        list.metrics.setConfig(6, 100f)
+        val layout = requireNotNull(list.metrics.masonryLayout)
+        assertTrue(layout.totalExtentDp > 0f)
+        host.releaseViewResources(list)
+        assertEquals(0f, layout.totalExtentDp, 0f)
+        assertNull(list.metrics.masonryLayout)
+    }
 }

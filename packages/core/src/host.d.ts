@@ -306,15 +306,29 @@ export declare const LIST_FLAG_DYNAMIC_HEIGHT: number;
 export declare const LIST_FLAG_STICKY_BOTTOM: number;
 export declare const LIST_FLAG_ALIGN_END: number;
 export declare const LIST_FLAG_INVERTED: number;
+export declare const LIST_FLAG_MASONRY: number;
+export declare const LIST_COLUMNS_SHIFT: number;
+export declare const LIST_COLUMNS_MASK: number;
+export declare const LIST_MAX_COLUMNS: number;
 export declare const STICKY_BOTTOM_THRESHOLD: number;
 export declare const SHARED_LIST_PROPS: readonly string[];
 export declare const OCTANE_EXTRA_LIST_PROPS: readonly string[];
 export declare const requiredListProps: readonly string[];
+export declare function isMasonryLayout(props: { layout?: 'list' | 'masonry' }): boolean;
+export declare function resolveListColumns(props: { layout?: 'list' | 'masonry'; numColumns?: number }): number;
+export declare function resolveListGaps(
+  style: unknown,
+  computedStyle?: { columnGap?: string; rowGap?: string } | null,
+): { columnGap: number; rowGap: number };
+export declare function decodeListColumns(flags: number): number;
+export declare function isMasonryListFlags(flags: number): boolean;
 export declare function encodeListFlags(props: {
   estimatedItemHeight?: number;
   stickyToBottom?: boolean;
   alignToEnd?: boolean;
   inverted?: boolean;
+  layout?: 'list' | 'masonry';
+  numColumns?: number;
 }): number;
 /** Pull to refresh in a browser. `commit(run)` calls `run` and commits every update that it made before it returns. */
 export declare function attachWebRefresh(
@@ -393,6 +407,7 @@ export declare function createListSlotPool(
 export declare function scrollLeftAt(node: unknown, distance: number): number;
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
+export declare function createMasonryLayout(options?: Record<string, unknown>): any;
 /** Work that waits for the end of the running commit: call `enter` and `leave` around each commit. */
 export declare function createLater(): {
   enter(): void;
