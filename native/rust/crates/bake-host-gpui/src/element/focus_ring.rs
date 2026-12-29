@@ -4,8 +4,9 @@ use bake_core::paint_effects::{focus_ring, focus_ring_colors};
 use gpui::{Bounds, Corners, Pixels, point, px, size};
 
 /// An authored outline already marks the field. An omitted color uses currentColor.
-pub(super) fn needs_field_ring(fx: &bake_css::EffectsStyle, text_color: u32) -> bool {
-    fx.outline_style == bake_css::CssOutlineStyle::None
+pub(super) fn needs_field_ring(fx: &bake_css::EffectsStyle, text_color: u32, painted_effects: bool) -> bool {
+    !painted_effects
+        || fx.outline_style == bake_css::CssOutlineStyle::None
         || fx.outline_width <= 0.0
         || fx.outline_color.map_or(text_color >> 24 == 0, |color| color.a <= 0.0)
 }
@@ -62,15 +63,17 @@ mod tests {
         let mut effects = bake_css::Rare::<bake_css::EffectsStyle>::new();
         let fx = effects.write();
         let black = 0xff00_0000;
-        assert!(needs_field_ring(fx, black));
+        assert!(needs_field_ring(fx, black, true));
         fx.outline_width = 2.0;
         fx.outline_style = bake_css::CssOutlineStyle::Solid;
-        assert!(!needs_field_ring(fx, black));
-        assert!(needs_field_ring(fx, 0));
+        assert!(!needs_field_ring(fx, black, true));
+        assert!(needs_field_ring(fx, 0, true));
         fx.outline_color = Some(bake_css::Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 });
-        assert!(!needs_field_ring(fx, 0));
+        assert!(!needs_field_ring(fx, 0, true));
+        // A dashed border prevents the effects pass from drawing this outline.
+        assert!(needs_field_ring(fx, black, false));
         fx.outline_color.as_mut().unwrap().a = 0.0;
-        assert!(needs_field_ring(fx, black));
+        assert!(needs_field_ring(fx, black, true));
     }
 
     /// What GPUI's quad shader covers of the pixel at (`x`, `y`) device px from the box, for a border on all sides.
