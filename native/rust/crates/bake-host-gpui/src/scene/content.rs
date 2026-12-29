@@ -314,7 +314,7 @@ unsafe fn build_control_content(
         disabled: ctrl.disabled,
         secure: ctrl.secure,
         focused,
-        focus_visible: focused && doc.input.focus_visible,
+        tab_focus: focused && edit.is_some_and(|ed| ed.view.tab_focus),
         cursor_utf8,
         selection_utf8,
         marked_utf8,
