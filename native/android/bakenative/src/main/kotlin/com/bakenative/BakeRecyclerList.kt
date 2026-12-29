@@ -28,7 +28,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) =
         boxBackground.applyBorderWidths(top, right, bottom, left)
 
-    private val frame = BakeListFrame(context.resources.displayMetrics.density)
+    private val density = context.resources.displayMetrics.density
+    private val frame = BakeListFrame(density)
 
     /** [frame] has a size. The constructor of View asks for a layout before there is a [frame], and finds false. */
     private var hasViewport = false
