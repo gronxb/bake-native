@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/router-core",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Typed, renderer-independent in-memory navigation for BakeNative",
   "type": "module",
   "exports": {
@@ -15,8 +15,8 @@
     "THIRD_PARTY_NOTICES.txt"
   ],
   "peerDependencies": {
-    "@bake-native/core": "workspace:>=0.8.0 <1.0.0-0",
-    "@bake-native/screens": "workspace:>=0.3.0 <1.0.0-0"
+    "@bake-native/core": "workspace:>=0.14.0 <1.0.0-0",
+    "@bake-native/screens": "workspace:>=0.4.0 <1.0.0-0"
   },
   "publishConfig": {
     "access": "public"
