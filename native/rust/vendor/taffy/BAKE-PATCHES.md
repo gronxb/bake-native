@@ -494,8 +494,8 @@ Remove when upstream matches the Chromium widths and offsets in
 ## 25. Fractional grid tracks
 
 In `src/compute/grid/track_sizing.rs`, carry the fractional part of each growing
-track to the next growing track in layout units. Fixed gaps and tracks frozen at
-their minimum do not consume that remainder.
+track to the next growing track in layout units. A track consumes the carry if the
+result reaches its minimum. Fixed gaps and shares below the minimum leave it intact.
 
 Remove when upstream passes the fractional track cases in
 `bake-core/tests/grid_placement.rs` without this change.
