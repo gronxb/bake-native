@@ -451,9 +451,7 @@ function TimelineWebList({
       layout.onUserScroll(node.scrollTop || 0);
       rerender();
     });
-    const onNativeScroll = () => {
-      const top = node.scrollTop || 0;
-      if (visibilityRef.current) layout.reportVisibility(visibilityRef.current, top);
+    const applyScroll = (top) => {
       const smoothTarget = smoothTargetRef.current;
       if (smoothTarget !== null) {
         if (Math.abs(top - smoothTarget) <= 2) {
@@ -480,6 +478,11 @@ function TimelineWebList({
       onScrollRef.current?.(ev);
       rerender();
     };
+    const onNativeScroll = () => {
+      applyScroll(node.scrollTop || 0);
+      // An observer may issue another scroll. Finish the incoming one first.
+      if (visibilityRef.current) layout.reportVisibility(visibilityRef.current, node.scrollTop || 0);
+    };
     const onResize = () => {
       if (masonry && typeof getComputedStyle === 'function') {
         const computed = resolveListGaps(null, getComputedStyle(node));
@@ -493,7 +496,7 @@ function TimelineWebList({
     node.addEventListener('scroll', onNativeScroll, { passive: true });
     window.addEventListener('resize', onResize);
     let ro = null;
-    if (masonry && typeof ResizeObserver === 'function') {
+    if ((masonry || visibilityRef.current) && typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(onResize);
       ro.observe(node);
     }
@@ -503,7 +506,7 @@ function TimelineWebList({
       window.removeEventListener('resize', onResize);
       ro?.disconnect();
     };
-  }, [layout, masonry, syncDomScroll]);
+  }, [layout, masonry, syncDomScroll, !!onVisibleItemsChange]);
 
   useImperativeHandle(forwardedRef, () => {
     const applyTarget = (y, animated) => {

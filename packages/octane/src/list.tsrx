@@ -470,7 +470,11 @@ export function BakeList(props) @{
   }, [props.ref, useTimelineWeb, n]);
 
   useLayoutEffect(() => {
-    if (!useTimelineWeb) return;
+    if (!useTimelineWeb) {
+      visibilityRef.current = undefined;
+      timelineRef.current?.reportVisibility(undefined);
+      return;
+    }
     const node = el.current;
     const tl = timelineRef.current;
     if (!node || !tl) return;
@@ -503,9 +507,7 @@ export function BakeList(props) @{
       tl.onUserScroll(node.scrollTop || 0);
       setTimelineTick((t) => t + 1);
     });
-    const onScroll = () => {
-      const curTop = node.scrollTop || 0;
-      if (visibilityRef.current) tl.reportVisibility(visibilityRef.current, curTop);
+    const applyScroll = (curTop) => {
       const smoothTarget = smoothTargetRef.current;
       if (smoothTarget !== null) {
         if (Math.abs(curTop - smoothTarget) <= 2) smoothTargetRef.current = null;
@@ -530,6 +532,11 @@ export function BakeList(props) @{
       if (typeof onScrollRef.current === 'function') onScrollRef.current(ev);
       setTimelineTick((t) => t + 1);
     };
+    const onScroll = () => {
+      applyScroll(node.scrollTop || 0);
+      // An observer may issue another scroll. Finish the incoming one first.
+      if (visibilityRef.current) tl.reportVisibility(visibilityRef.current, node.scrollTop || 0);
+    };
     const onResize = () => {
       if (masonry && typeof getComputedStyle === 'function') {
         const computed = resolveListGaps(null, getComputedStyle(node));
@@ -543,7 +550,7 @@ export function BakeList(props) @{
     node.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize);
     let ro = null;
-    if (masonry && typeof ResizeObserver === 'function') {
+    if ((masonry || visibilityRef.current) && typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(onResize);
       ro.observe(node);
     }
@@ -553,7 +560,7 @@ export function BakeList(props) @{
       window.removeEventListener('resize', onResize);
       ro?.disconnect();
     };
-  }, [useTimelineWeb, masonry]);
+  }, [useTimelineWeb, masonry, !!props.onVisibleItemsChange]);
 
   const updateRef = useRef(null);
   updateRef.current = update;

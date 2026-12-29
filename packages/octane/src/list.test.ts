@@ -517,10 +517,15 @@ test('a native masonry list respects an explicit bake count', async () => {
 });
 
 test('web Octane List re-measures mounted rows across list -> masonry(1 col) -> list without ResizeObserver callbacks', async () => {
+  let resize: (() => void) | undefined;
   class PassiveResizeObserver {
-    observe() {}
+    callback: () => void;
+    constructor(callback: () => void) { this.callback = callback; }
+    observe(node: any) {
+      if (node.clientHeight === containerHeight && 'scrollTop' in node) resize = this.callback;
+    }
     unobserve() {}
-    disconnect() {}
+    disconnect() { if (resize === this.callback) resize = undefined; }
   }
   vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal('ResizeObserver', PassiveResizeObserver);
@@ -657,6 +662,28 @@ test('web Octane List re-measures mounted rows across list -> masonry(1 col) -> 
     renderList({ layout: 'list', data: [] });
     renderList({ layout: 'list', data: [], onVisibleItemsChange });
     assert.deepEqual(seen, [[0, 1], [1, 2], [], []]);
+
+    seen.length = 0;
+    const fixed = { itemHeight: 60, estimatedItemHeight: undefined };
+    renderList({ ...fixed, onVisibleItemsChange });
+    renderList(fixed);
+    renderList({ ...fixed, onVisibleItemsChange });
+    assert.deepEqual(seen, [[0, 1], [0, 1]]);
+    assert.ok(resize);
+    containerHeight = 180;
+    resize();
+    renderList({ ...fixed, onVisibleItemsChange });
+    assert.deepEqual(seen.at(-1), [0, 1, 2]);
+
+    const ref = { current: null as any };
+    const redirect = ({ indices }: { indices: number[] }) => {
+      if (indices[0] === 1) ref.current.scrollToOffset({ offset: 0, animated: false });
+    };
+    renderList({ ...fixed, ref, onVisibleItemsChange: redirect });
+    scroll(60);
+    renderList({ ...fixed, ref, onVisibleItemsChange });
+    assert.deepEqual(seen.at(-1), [0, 1, 2]);
+    assert.equal(seen.length, 4);
   } finally {
     root.unmount();
     vi.unstubAllGlobals();
