@@ -1764,6 +1764,10 @@ fn compute_intrinsic_main_size(
                 style_max.maybe_min(flex_basis_max).or(flex_basis_max).unwrap_or(f32::INFINITY);
 
             let content_contribution = match (min_main_size, style_preferred, max_main_size) {
+                // A column's flex basis already incorporates height when the basis is auto.
+                // Preserve the basis and its automatic minimum for other flex items too.
+                (_, Some(_), _) if !constants.is_row => item.hypothetical_outer_size.main(dir),
+
                 // If the clamping values are such that max <= min, then we can avoid the expensive step of computing the content size
                 // as we know that the clamping values will override it anyway
                 (min, Some(pref), max) if max <= min || max <= pref => pref.min(max).max(min) + margin_sum,
@@ -1780,13 +1784,7 @@ fn compute_intrinsic_main_size(
                 (_, Some(pref), _) => {
                     let item_pb_main = item.padding.main_axis_sum(constants.dir)
                         + item.border.main_axis_sum(constants.dir);
-                    let inner_main_size = pref.max(item_pb_main);
-                    if constants.is_row {
-                        (inner_main_size + margin_sum).maybe_clamp(style_min, style_max)
-                    } else {
-                        (inner_main_size.max(item.flex_basis) + margin_sum)
-                            .maybe_clamp(style_min, style_max)
-                    }
+                    pref.max(item_pb_main).maybe_clamp(style_min, style_max) + margin_sum
                 }
 
                 _ => {
@@ -1864,12 +1862,8 @@ fn compute_intrinsic_main_size(
                     //
                     // Ultimately, this was not found by reading the spec, but by trial and error fixing tests to align with Webkit/Firefox output.
                     // (see the `flex_basis_unconstraint_row` and `flex_basis_uncontraint_column` generated tests which demonstrate this)
-                    if constants.is_row {
-                        (inner_main_size + margin_sum).maybe_clamp(style_min, style_max)
-                    } else {
-                        (inner_main_size.max(item.flex_basis) + margin_sum)
-                            .maybe_clamp(style_min, style_max)
-                    }
+                    let size = if constants.is_row { inner_main_size } else { inner_main_size.max(item.flex_basis) };
+                    size.maybe_clamp(style_min, style_max) + margin_sum
                 }
             };
             item.content_flex_fraction = {
