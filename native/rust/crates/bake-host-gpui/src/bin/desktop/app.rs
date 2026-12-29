@@ -56,7 +56,7 @@ impl Default for ShellConfig {
 
 impl ShellConfig {
     fn set_title_bar(&mut self, mode: &str) {
-        if matches!(mode, "system" | "hidden" | "overlay") {
+        if args::is_title_bar_mode(mode) {
             self.show_titlebar = mode != "hidden";
             self.titlebar_overlay = mode == "overlay";
         }
@@ -193,17 +193,13 @@ fn main() {
         .map(|text| parse_shell_config(&text))
         .unwrap_or_default();
 
-    // Direct dev launches have no packaged Shell.json.
-    if let Ok(mode) = env::var("BAKE_DESKTOP_TITLE_BAR") {
-        shell.set_title_bar(&mode);
-    }
-
     let args::Options {
         bundle,
         baked: baked_path,
         screen,
         params: screen_params,
         title,
+        title_bar,
         width,
         height,
         font_scale,
@@ -213,6 +209,10 @@ fn main() {
         plugins: explicit_plugins,
         fresh_state,
     } = options;
+    // Launch arguments take precedence over dev settings and the packaged Shell.json.
+    if let Some(mode) = title_bar.or_else(|| env::var("BAKE_DESKTOP_TITLE_BAR").ok()) {
+        shell.set_title_bar(&mode);
+    }
     let bundle_arg = bundle.unwrap_or_default();
     let title = title.unwrap_or(shell.title);
     let width = width.unwrap_or(shell.width);
@@ -234,7 +234,7 @@ fn main() {
             process::exit(1);
         }
         Err(_) => {
-            eprintln!("usage: bake_desktop --bundle <app.hbc|app.js|dir> [--baked <frame.baked>] [--screen <name>] [--params <json>] [--title <t>] [--width <w>] [--height <h>] [--dev-server <host:port>] [--launch-report <file.json>] [--plugin <library>] [--fresh-state] [--args-file <file.json>]\n       (without --bundle: $BAKE_BUNDLE, $BAKE_UPDATE_DIR, or embedded standalone Resources/Bundle | bundle)\n       --args-file reads more arguments from a JSON array of strings; --fresh-state forgets what earlier launches saved");
+            eprintln!("usage: bake_desktop --bundle <app.hbc|app.js|dir> [--baked <frame.baked>] [--screen <name>] [--params <json>] [--title <t>] [--title-bar system|overlay|hidden] [--width <w>] [--height <h>] [--dev-server <host:port>] [--launch-report <file.json>] [--plugin <library>] [--fresh-state] [--args-file <file.json>]\n       (without --bundle: $BAKE_BUNDLE, $BAKE_UPDATE_DIR, or embedded standalone Resources/Bundle | bundle)\n       --args-file reads more arguments from a JSON array of strings; --fresh-state forgets what earlier launches saved");
             process::exit(2);
         }
     };
