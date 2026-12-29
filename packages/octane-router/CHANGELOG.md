@@ -1,5 +1,20 @@
 # @bake-native/octane-router
 
+## 0.4.1
+
+### Patch Changes
+
+- Updated dependencies [3e34e22]
+- Updated dependencies [c985b90]
+- Updated dependencies [c985b90]
+- Updated dependencies [c985b90]
+- Updated dependencies [182b1ea]
+- Updated dependencies [da2d58e]
+- Updated dependencies [da2d58e]
+- Updated dependencies [c985b90]
+  - @bake-native/core@0.15.0
+  - @bake-native/octane@0.15.0
+
 ## 0.4.0
 
 ### Minor Changes

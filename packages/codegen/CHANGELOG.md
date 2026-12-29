@@ -1,5 +1,20 @@
 # @bake-native/codegen
 
+## 0.15.0
+
+### Patch Changes
+
+- 3e34e22: Expose Android's SDK level through `AppInfo.androidApiLevel` while preserving the release string in `osVersion`. Native specs can use `nullIfMissing` for nullable constants that older hosts lack.
+- Updated dependencies [3e34e22]
+- Updated dependencies [c985b90]
+- Updated dependencies [c985b90]
+- Updated dependencies [c985b90]
+- Updated dependencies [182b1ea]
+- Updated dependencies [da2d58e]
+- Updated dependencies [da2d58e]
+  - @bake-native/core@0.15.0
+  - @bake-native/compiler@0.15.0
+
 ## 0.14.0
 
 ### Minor Changes

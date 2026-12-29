@@ -1,5 +1,25 @@
 # bake-native
 
+## 0.15.0
+
+### Minor Changes
+
+- da2d58e: On macOS and Windows, set `app.desktop.window.titleBar` to `'overlay'` in `bake.config.ts` and place `<Window.TitleBar>` at the top of your React or Octane app. Use its `Leading`, `Center` and `Trailing` sections for navigation, a title and actions. The window keeps its native controls and you can drag it by the empty space. Rebuild your desktop app to use the new host.
+
+### Patch Changes
+
+- Updated dependencies [3e34e22]
+- Updated dependencies [c985b90]
+- Updated dependencies [c985b90]
+- Updated dependencies [c985b90]
+- Updated dependencies [182b1ea]
+- Updated dependencies [da2d58e]
+- Updated dependencies [da2d58e]
+  - @bake-native/core@0.15.0
+  - @bake-native/codegen@0.15.0
+  - @bake-native/compiler@0.15.0
+  - @bake-native/bundler-vite@0.15.0
+
 ## 0.14.0
 
 ### Minor Changes

@@ -1,5 +1,19 @@
 # @bake-native/compiler
 
+## 0.15.0
+
+### Patch Changes
+
+- da2d58e: Use `isFullWidth` on a masonry List to place headers, section dividers and footers across every column.
+- Updated dependencies [3e34e22]
+- Updated dependencies [c985b90]
+- Updated dependencies [c985b90]
+- Updated dependencies [c985b90]
+- Updated dependencies [182b1ea]
+- Updated dependencies [da2d58e]
+- Updated dependencies [da2d58e]
+  - @bake-native/core@0.15.0
+
 ## 0.14.0
 
 ### Minor Changes
