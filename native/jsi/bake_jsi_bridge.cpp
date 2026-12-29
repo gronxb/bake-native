@@ -285,6 +285,20 @@ void noteKeyDown(void *core, const char *type, const bake_jsi_value *extra) {
   bake_jsi_core_note_key_down(core, shortcut ? 1 : 0);
 }
 
+jsi::Value keyPayload(jsi::Runtime &rt, const bake_jsi_key_event &event) {
+  jsi::Object obj(rt);
+  obj.setProperty(rt, "key", jsi::String::createFromUtf8(rt, event.key, event.key_len));
+  obj.setProperty(rt, "code", jsi::String::createFromUtf8(rt, event.code, event.code_len));
+  obj.setProperty(rt, "keyCode", static_cast<double>(event.key_code));
+  obj.setProperty(rt, "shiftKey", event.shift != 0);
+  obj.setProperty(rt, "ctrlKey", event.ctrl != 0);
+  obj.setProperty(rt, "altKey", event.alt != 0);
+  obj.setProperty(rt, "metaKey", event.meta != 0);
+  obj.setProperty(rt, "isComposing", event.is_composing != 0);
+  obj.setProperty(rt, "repeat", event.repeat != 0);
+  return obj;
+}
+
 const double *numberField(const bake_jsi_value *extra, const char *key) {
   const bake_jsi_value *value = field(extra, key);
   return value && value->kind == BAKE_JSI_NUMBER ? &value->number : nullptr;
@@ -318,7 +332,8 @@ void countFromStart(jsi::Runtime &rt, void *core, const JsiStartsAtAnEnd *at_an_
 
 } // namespace
 
-int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra) {
+int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra,
+                             const bake_jsi_key_event *key) {
   if (!type || type[0] == '\0') {
     return 0;
   }
@@ -328,14 +343,18 @@ int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, 
     // A listener can have closed the page.
     if (env_.closed && *env_.closed) return 0;
   }
-  noteKeyDown(doc_.ctx, type, extra);
+  if (key) {
+    if (key->down) bake_jsi_core_note_key_down(doc_.ctx, key->ctrl || key->alt || key->meta);
+  } else {
+    noteKeyDown(doc_.ctx, type, extra);
+  }
   jsi::Value fnVal = rt_.global().getProperty(rt_, "__bnDispatch");
   if (!fnVal.isObject() || !fnVal.getObject(rt_).isFunction(rt_)) {
     return 0;
   }
   jsi::Function fn = fnVal.getObject(rt_).getFunction(rt_);
-  jsi::Value extraVal = detail::valueToJsi(rt_, extra);
-  countFromStart(rt_, doc_.ctx, starts_at_an_end_, node, type, extra, extraVal, payload);
+  jsi::Value extraVal = key ? keyPayload(rt_, *key) : detail::valueToJsi(rt_, extra);
+  if (!key) countFromStart(rt_, doc_.ctx, starts_at_an_end_, node, type, extra, extraVal, payload);
   jsi::Value res = fn.call(
       rt_,
       jsi::Value(node_event_key(node)),
