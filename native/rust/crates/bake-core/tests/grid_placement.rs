@@ -182,3 +182,40 @@ fn grid_item_justify_self_aligns_in_ltr_rtl_inline_and_contents() {
         assert_eq!(rect(ib)[0], 0.0, "inline-block in block container ignores justify-self");
     }
 }
+
+#[test]
+fn fractional_grid_tracks_carry_subpixel_remainders_past_gaps_and_minima() {
+    // Chromium, in 1/64 px. The second and fifth tracks freeze at their minima.
+    for (width, min, expected) in [
+        (332, true, [4005, 4016, 4006, 4006, 4703]),
+        (762, false, [9651, 9651, 9651, 9651, 9652]),
+    ] {
+        unsafe {
+            let mut doc = mock_doc();
+            doc.load_stylesheet(&format!(
+                "body {{ margin: 0 }}
+                 .grid {{ display: grid; width: {width}px; grid-template-columns: repeat(5, 1fr); gap: 2px }}
+                 .cell {{ width: 100%; height: 10px }}"
+            ));
+            let grid = doc.create_node(Tag::View);
+            doc.set_class_list(grid, "grid");
+            doc.insert_node(doc.root, grid, std::ptr::null_mut());
+            let cells = [0, 1, 2, 3, 4].map(|i| {
+                let cell = doc.create_node(Tag::View);
+                doc.set_class_list(cell, "cell");
+                if min && (i == 1 || i == 4) {
+                    doc.set_attr(cell, "style", Some(if i == 1 { "min-width: 62.75px" } else { "min-width: 73.484375px" }));
+                }
+                doc.insert_node(grid, cell, std::ptr::null_mut());
+                cell
+            });
+            doc.commit(820., 480.);
+            let mut edge = 0;
+            for (cell, units) in cells.into_iter().zip(expected) {
+                let frame = doc.node_layout_frame(cell);
+                assert_eq!([frame.x * 64., frame.w * 64.], [edge as f32, units as f32]);
+                edge += units + 128;
+            }
+        }
+    }
+}
