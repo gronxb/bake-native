@@ -375,8 +375,6 @@ function TimelineWebList({
     alignToEnd,
     inverted,
     numColumns,
-    columnGap,
-    rowGap,
     overscan,
   });
 
@@ -409,6 +407,15 @@ function TimelineWebList({
     }),
   );
   useLayoutEffect(() => rounds.stop, [rounds]);
+
+  // Inline gaps seed the first render. After commit the DOM resolves both axes,
+  // including class gaps and explicit zero, independently of data/column updates.
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!masonry || !node || typeof getComputedStyle !== 'function') return;
+    const gaps = resolveListGaps(null, getComputedStyle(node));
+    if (layout.setGaps(gaps.columnGap, gaps.rowGap)) rerender();
+  }, [layout, masonry, className, style]);
 
   useLayoutEffect(() => {
     const node = el.current;
@@ -466,7 +473,7 @@ function TimelineWebList({
     };
     const onResize = () => {
       if (masonry && typeof getComputedStyle === 'function') {
-        const computed = resolveListGaps(style, getComputedStyle(node));
+        const computed = resolveListGaps(null, getComputedStyle(node));
         layout.setGaps(computed.columnGap, computed.rowGap);
       }
       layout.setViewport(node.clientHeight || 0, node.clientWidth || 0);
@@ -701,7 +708,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
   // Native only: React DOM owns the nodes on the web.
   const recycleViews = web || props.recycleViews !== false;
   if (!web && style != null) {
-    const nativeInitialCount = masonry ? Math.min(65534, Math.max(initialCount, numColumns * 16)) : initialCount;
+    const nativeInitialCount = masonry && props.initialCount == null ? Math.max(24, numColumns * 16) : initialCount;
     return h(NativeList, {
       data,
       resolvedHeight,

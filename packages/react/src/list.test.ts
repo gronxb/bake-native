@@ -1190,3 +1190,21 @@ test('React List with layout="masonry" encodes masonry flags, column count, and 
   assert.equal(list.props.style.columnGap, 8);
   assert.equal(list.props.style.rowGap, 12);
 });
+
+test('a native masonry list respects an explicit bake count', (t) => {
+  const { root } = mountList(t);
+  const shown: string[] = [];
+  root.render(List, {
+    data: ['a', 'b', 'c', 'd'],
+    layout: 'masonry',
+    numColumns: 2,
+    estimatedItemHeight: 80,
+    initialCount: 2,
+    style: { height: 160 },
+    renderItem({ item }) {
+      shown.push(item);
+      return item;
+    },
+  });
+  assert.deepEqual(shown, ['a', 'b']);
+});

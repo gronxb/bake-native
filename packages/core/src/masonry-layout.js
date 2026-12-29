@@ -313,13 +313,14 @@ export function createMasonryLayout({
     const resolvedEst = Math.max(1, Number(nextEst) || 1);
     const resolvedDynamic = Boolean(nextDynamic);
     const resolvedOverscan = Math.max(0, Number(nextOverscan) || 0);
-    const sig = `${data.length}|${resolvedEst}|${resolvedDynamic}|${resolvedCols}|${resolvedColGap}|${resolvedRowGap}|${resolvedOverscan}`;
-    if (data === lastDataRef && sig === lastConfigSig) {
+    const sig = `${data.length}|${resolvedEst}|${resolvedDynamic}|${resolvedCols}|${resolvedOverscan}`;
+    // setGaps can update the live CSS gaps independently of the last config.
+    const gapChanged = resolvedColGap !== colGap || resolvedRowGap !== rGap;
+    if (data === lastDataRef && sig === lastConfigSig && !gapChanged) {
       return { scrollY, contentHeight: contentHeight(), maxScroll: maxScroll() };
     }
 
     const columnsChanged = resolvedCols !== cols;
-    const gapChanged = Math.abs(resolvedColGap - colGap) > 0.01 || Math.abs(resolvedRowGap - rGap) > 0.01;
     const estChanged = Math.abs(resolvedEst - estH) > 0.01 || resolvedDynamic !== isDynamic;
     const stays = placeToKeep(data, keyExtractor, columnsChanged || gapChanged);
     if (goal !== null && data !== lastDataRef) {

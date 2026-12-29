@@ -2,6 +2,15 @@ import XCTest
 @testable import BakeNativeKit
 
 final class BakeMasonryListTests: XCTestCase {
+  func testProvisionalSlotHeightDoesNotConfirmTheRow() {
+    var layout = BakeMasonryLayout(count: 6, defaultExtent: 100)
+    _ = layout.setMeasured(row: 2, extent: 150, scrollY: 0, viewportHeight: 400, edge: 0, mayChange: true)
+    XCTAssertEqual(layout.itemExtent(at: 2), 150)
+    XCTAssertFalse(layout.isMeasured(2))
+    _ = layout.setMeasured(row: 2, extent: 150, scrollY: 0, viewportHeight: 400, edge: 0)
+    XCTAssertTrue(layout.isMeasured(2))
+  }
+
   func testShortestColumnPlacementWithGaps() {
     var metrics = BakeListMetrics()
     metrics.setViewport(size: CGSize(width: 408, height: 400), currentScrollOffset: 0)

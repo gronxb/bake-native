@@ -30,9 +30,9 @@ for (const id of ['masonry-list', 'masonry-list-react'] as const) {
         const c2 = await box('masonry-card-2');
         return (
           Math.abs(c0.y - c1.y) <= 2 &&
-          c1.x > c0.x + c0.w - 2 &&
+          Math.abs(c1.x - c0.x - c0.w - 10) <= 2 &&
           Math.abs(c2.x - c1.x) <= 2 &&
-          c2.y > c1.y + c1.h &&
+          Math.abs(c2.y - c1.y - c1.h - 10) <= 2 &&
           c2.y < c0.y + c0.h
         );
       }).toBe(true);
@@ -60,15 +60,28 @@ for (const id of ['masonry-list', 'masonry-list-react'] as const) {
         const c0 = await box('masonry-card-0');
         const c1 = await box('masonry-card-1');
         const c2 = await box('masonry-card-2');
-        return Math.abs(c0.y - c1.y) <= 2 && Math.abs(c1.y - c2.y) <= 2 && c1.x > c0.x && c2.x > c1.x;
+        return (
+          Math.abs(c0.y - c1.y) <= 2 &&
+          Math.abs(c1.y - c2.y) <= 2 &&
+          Math.abs(c1.x - c0.x - c0.w - 10) <= 2 &&
+          Math.abs(c2.x - c1.x - c1.w - 10) <= 2
+        );
       }).toBe(true);
+
+      const prependedGap = async () => {
+        const first = await box('masonry-pre-0');
+        const second = await box('masonry-pre-1');
+        return Math.abs(second.x - first.x - first.w - 10) <= 2;
+      };
 
       // Prepend 2 and Append 4 update the dataset cleanly.
       await screen.getByRole('button', 'Prepend 2').tap();
       await expect(screen.getByTestId('masonry-meta')).toHaveText('3 cols · 42 cards');
       await expect(screen.getByTestId('masonry-pre-0')).toBeVisible();
+      await expect.poll(prependedGap).toBe(true);
       await screen.getByRole('button', 'Append 4').tap();
       await expect(screen.getByTestId('masonry-meta')).toHaveText('3 cols · 46 cards');
+      await expect.poll(prependedGap).toBe(true);
     },
   );
 }

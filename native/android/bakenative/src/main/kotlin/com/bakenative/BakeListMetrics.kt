@@ -131,6 +131,11 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     val numColumns: Int
         get() = ((flags ushr LIST_COLUMNS_SHIFT) and LIST_COLUMNS_MASK) + 1
 
+    fun releaseMasonry() {
+        masonryLayout?.close()
+        masonryLayout = null
+    }
+
     fun setFlags(nextFlags: Int) {
         val wasSticky = stickyToBottom
         val wasInverted = inverted
@@ -152,10 +157,7 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
             }
             return
         }
-        if (wasMasonry) {
-            masonryLayout?.close()
-            masonryLayout = null
-        }
+        if (wasMasonry) releaseMasonry()
         if (!wasSticky && stickyToBottom) {
             isPinnedToBottom = true
             initializedSticky = false
@@ -567,7 +569,11 @@ internal class BakeListMetrics(val pixelDp: Float = 1f) {
     fun recordSameExtent(dataRow: Int, extentDp: Float): Boolean {
         val before = rowExtentDp(dataRow)
         if (abs(extentDp - before) > HEIGHT_EPSILON_DP || (extentDp <= 0f) != (before <= 0f)) return false
-        if (dynamicHeight && dataRow in 0 until itemCount && !isMeasured(dataRow)) setMeasured(dataRow, rowExtentDp(dataRow))
+        if (dynamicHeight && dataRow in 0 until itemCount && !isMeasured(dataRow)) {
+            // The first measurement locks a masonry card to its column even when the estimate was exact.
+            if (masonryLayout != null) return false
+            setMeasured(dataRow, before)
+        }
         return true
     }
 

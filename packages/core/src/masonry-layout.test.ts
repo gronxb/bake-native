@@ -258,3 +258,39 @@ test('prepending items keeps visible card anchored in place', () => {
   // m-10 moved to index 12; its distance from viewport top must stay identical.
   assert.equal(layout.rowTop(12) - layout.scrollY, offsetBefore);
 });
+
+test('computed gaps survive column and data changes until explicitly reset', () => {
+  const data = ['a', 'b', 'c', 'd'].map((id) => ({ id }));
+  const config = { data, keyExtractor: keyById, estimatedHeight: 100, dynamic: true, numColumns: 2 };
+  const layout = createMasonryLayout();
+  layout.setViewport(400, 320);
+  layout.syncConfig(config);
+  layout.setGaps(10, 12);
+  layout.syncConfig({ ...config, numColumns: 3 });
+  assert.equal(layout.columnWidth(), 100);
+  assert.equal(layout.rowTop(3), 112);
+  const appended = { ...config, numColumns: 3, data: [...data, { id: 'e' }] };
+  layout.syncConfig(appended);
+  assert.equal(layout.itemLeft(1), 110);
+  assert.equal(layout.rowTop(4), 112);
+  layout.syncConfig({ ...appended, rowGap: 0 });
+  assert.equal(layout.rowTop(4), 100);
+  assert.equal(layout.itemLeft(1), 110);
+});
+
+test('explicit zero overrides a computed gap even when the previous config also specified zero', () => {
+  const layout = createMasonryLayout();
+  const config = {
+    data: [{ id: 'a' }, { id: 'b' }, { id: 'c' }],
+    keyExtractor: keyById,
+    estimatedHeight: 100,
+    dynamic: true,
+    columnGap: 0,
+    rowGap: 0,
+  };
+  layout.syncConfig(config);
+  layout.setGaps(10, 10);
+  layout.syncConfig(config);
+  assert.equal(layout.columnGap, 0);
+  assert.equal(layout.rowTop(2), 100);
+});

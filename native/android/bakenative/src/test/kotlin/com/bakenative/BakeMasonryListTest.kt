@@ -81,4 +81,15 @@ class BakeMasonryListTest {
 
         assertTrue(abs(metrics.rowTopDp(20) - metrics.currentScrollOffsetDp) <= 1f)
     }
+
+    @Test
+    fun firstMeasurementMatchingTheEstimateConfirmsTheMasonryRow() {
+        val metrics = BakeListMetrics()
+        metrics.setFlags(masonryListFlags(columns = 2))
+        metrics.setConfig(6, 100f)
+        assertTrue(!metrics.isMeasured(0))
+        if (!metrics.recordSameExtent(0, 100f)) metrics.recordMeasuredExtent(0, 100f)
+        assertTrue(metrics.isMeasured(0))
+        assertTrue(metrics.recordSameExtent(0, 100f))
+    }
 }

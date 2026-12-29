@@ -622,6 +622,7 @@ bool bake_native_masonry_set_measured(
     float scroll_y,
     float viewport_h,
     float edge,
+    bool may_change,
     float *out_scroll_y);
 size_t bake_native_masonry_items_in_band(
     BakeMasonryHandle *handle,

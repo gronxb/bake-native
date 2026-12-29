@@ -194,24 +194,24 @@ impl BakeDesktopHost {
 
                 let mut events = Vec::new();
 
-                // C2: Measure currently bound slots BEFORE applying any scroll/config rebinding so
-                // Taffy frames always belong to the row currently rendered in each slot (never
-                // poisoning a newly bound row with the previous row's height).
-                // Not when rows came or went: a slot has the height of its new row, but still its old index.
+                // A row edit gives slots new content while the controller still has their old indices.
                 let last_seq = vl.last_rows_seq.replace(bake_core::list_place::newest_rows_seq(node));
                 let rows = last_seq.and_then(|seq| bake_core::list_place::list_rows_command(node, seq));
-                if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
+                let frames = || {
+                    (*node).children.iter().enumerate().filter_map(|(slot, &child)| {
+                        // A missing frame has no measurement. A frame of height zero does.
+                        let frame = (*child).applied.frame?;
+                        Some((slot, if horiz { frame.w } else { frame.h }))
+                    })
+                };
+                let measure_masonry = cfg.masonry && rows.is_none();
+                if measure_masonry {
+                    events.extend(vl.sync_with_masonry_frames(cfg, pool, vp_len, frames()));
+                } else if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
                     let mut any_resized = false;
-                    for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
-                        if let Some(row) = vl.slot_to_row.get(slot_idx).copied().flatten() {
-                            if row < vl.item_count {
-                                // Without a frame the slot was never laid out. A frame that is 0 high is a height.
-                                let Some(sf) = (*slot_child).applied.frame else { continue };
-                                let measured = if horiz { sf.w } else { sf.h };
-                                if vl.update_measured_size(row, measured, vp_len) {
-                                    any_resized = true;
-                                }
-                            }
+                    for (slot, size) in frames() {
+                        if let Some(row) = vl.slot_to_row.get(slot).copied().flatten() {
+                            any_resized |= vl.update_measured_size(row, size, vp_len);
                         }
                     }
                     if any_resized {
@@ -239,7 +239,9 @@ impl BakeDesktopHost {
                     events.extend(vl.scroll_to(node_scroll, vp_len));
                 }
 
-                events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
+                if !measure_masonry {
+                    events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
+                }
 
                 if let Some((offset, _)) = requested {
                     events.extend(vl.scroll_to(offset, vp_len));

@@ -106,6 +106,7 @@ pub unsafe extern "C" fn bake_native_masonry_set_measured(
     scroll_y: f32,
     viewport_h: f32,
     edge: f32,
+    may_change: bool,
     out_scroll_y: *mut f32,
 ) -> bool {
     if handle.is_null() {
@@ -114,7 +115,7 @@ pub unsafe extern "C" fn bake_native_masonry_set_measured(
         }
         return false;
     }
-    let (changed, next_scroll) = (*handle).0.set_measured(row as usize, measured_h, scroll_y, viewport_h, edge);
+    let (changed, next_scroll) = (*handle).0.record_extent(row as usize, measured_h, scroll_y, viewport_h, edge, may_change);
     if !out_scroll_y.is_null() {
         *out_scroll_y = next_scroll;
     }

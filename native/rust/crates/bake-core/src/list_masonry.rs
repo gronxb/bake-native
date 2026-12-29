@@ -473,6 +473,20 @@ impl MasonryLayout {
         viewport_h: f32,
         edge: f32,
     ) -> (bool, f32) {
+        self.record_extent(row, measured_h, scroll_y, viewport_h, edge, false)
+    }
+
+    /// A recycled slot can supply a provisional height before its new content commits.
+    /// Use it for placement, but only a confirmed measurement locks the column.
+    pub fn record_extent(
+        &mut self,
+        row: usize,
+        measured_h: f32,
+        scroll_y: f32,
+        viewport_h: f32,
+        edge: f32,
+        may_change: bool,
+    ) -> (bool, f32) {
         if !self.dynamic_height || row >= self.item_count || !measured_h.is_finite() || measured_h < 0.0 {
             return (false, scroll_y);
         }
@@ -482,7 +496,7 @@ impl MasonryLayout {
         let diff = next_h - cur_h;
         let size_changed = diff.abs() > 0.5 || (next_h == 0.0) != (cur_h == 0.0);
 
-        if !size_changed && was_measured {
+        if !size_changed && (was_measured || may_change) {
             return (false, scroll_y);
         }
 
@@ -495,12 +509,14 @@ impl MasonryLayout {
         if size_changed {
             self.heights[row] = next_h;
         }
-        self.measured[row] = true;
+        self.measured[row] = was_measured || !may_change;
 
         if !was_measured {
             self.assigned_col[row] = None;
             self.recompute_all();
-            self.assigned_col[row] = Some(self.item_col[row]);
+            if !may_change {
+                self.assigned_col[row] = Some(self.item_col[row]);
+            }
         } else {
             if self.assigned_col[row].is_none() {
                 self.assigned_col[row] = Some(self.item_col[row]);
@@ -538,6 +554,20 @@ pub fn keep_from_pair(old: i32, new: i32) -> Keep {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn provisional_height_allows_repacking_until_confirmed() {
+        let mut layout = MasonryLayout::new(6, 100.0, true, 2, 0.0, 0.0);
+        layout.record_extent(2, 150.0, 0.0, 400.0, 0.0, true);
+        assert_eq!(layout.item_height(2), 150.0);
+        assert!(!layout.is_measured(2));
+        layout.set_measured(0, 200.0, 0.0, 400.0, 0.0);
+        assert_eq!(layout.item_column(2), 1);
+        layout.set_measured(2, 150.0, 0.0, 400.0, 0.0);
+        assert!(layout.is_measured(2));
+        layout.set_measured(1, 300.0, 0.0, 400.0, 0.0);
+        assert_eq!(layout.item_column(2), 1);
+    }
 
     #[test]
     fn shortest_column_placement_with_gaps() {

@@ -224,7 +224,6 @@ internal struct BakeMasonryLayout: Sendable {
     edge: CGFloat,
     mayChange: Bool = false
   ) -> (changed: Bool, nextScrollOffset: CGFloat, delta: CGFloat) {
-    _ = mayChange
     guard dynamic, row >= 0, row < itemCount, extent.isFinite, extent >= 0 else {
       return (false, scrollY, 0)
     }
@@ -237,6 +236,7 @@ internal struct BakeMasonryLayout: Sendable {
       Float(scrollY),
       Float(viewportHeight),
       Float(edge),
+      mayChange,
       &nextScroll
     )
     let delta = changed ? (extent - oldH) : 0

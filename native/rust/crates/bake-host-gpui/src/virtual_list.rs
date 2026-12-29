@@ -193,6 +193,16 @@ impl GpuiVirtualListState {
         pool_size: usize,
         viewport_len: f32,
     ) -> Vec<SlotEvent> {
+        self.sync_with_masonry_frames(cfg, pool_size, viewport_len, std::iter::empty())
+    }
+
+    pub(crate) fn sync_with_masonry_frames(
+        &mut self,
+        cfg: GpuiListConfig,
+        pool_size: usize,
+        viewport_len: f32,
+        frames: impl Iterator<Item = (usize, f32)>,
+    ) -> Vec<SlotEvent> {
         let mut events = Vec::new();
         let old_count = self.item_count;
         let old_content_len = self.content_len(viewport_len);
@@ -219,6 +229,8 @@ impl GpuiVirtualListState {
             self.initialized_sticky = false;
         }
 
+        self.sync_masonry(cfg, viewport_len, frames);
+
         // Resize slot pool without wiping live slot bindings or scroll offset.
         if pool_size < self.slot_to_row.len() {
             for slot_idx in pool_size..self.slot_to_row.len() {
@@ -232,35 +244,6 @@ impl GpuiVirtualListState {
             events.extend(self.add_slots(pool_size));
         }
 
-        // Update height index / masonry layout while preserving measured heights in dynamic mode.
-        let mut masonry_next_scroll: Option<f32> = None;
-        if cfg.masonry {
-            let cols = cfg.num_columns.max(1);
-            if let Some(m) = &mut self.masonry {
-                masonry_next_scroll = Some(m.sync_config(
-                    self.item_count,
-                    self.item_height,
-                    self.dynamic_height,
-                    cols,
-                    cfg.column_gap,
-                    cfg.row_gap,
-                    self.scroll_offset,
-                    viewport_len,
-                    EDGE,
-                ));
-            } else {
-                self.masonry = Some(MasonryLayout::new(
-                    self.item_count,
-                    self.item_height,
-                    self.dynamic_height,
-                    cols,
-                    cfg.column_gap,
-                    cfg.row_gap,
-                ));
-            }
-        } else {
-            self.masonry = None;
-        }
         self.heights.resize(self.item_count, self.item_height, self.dynamic_height);
 
         if self.item_count != old_count {
@@ -304,8 +287,6 @@ impl GpuiVirtualListState {
             // Older rows came or went above the screen: an inverted list counts from its end.
             let added = new_content_len - old_content_len;
             self.scroll_offset = (self.scroll_offset + added).clamp(0.0, new_max);
-        } else if let Some(next_scroll) = masonry_next_scroll {
-            self.scroll_offset = next_scroll.clamp(0.0, new_max);
         } else {
             self.scroll_offset = self.scroll_offset.clamp(0.0, new_max);
         }

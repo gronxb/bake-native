@@ -492,3 +492,26 @@ test('a native Octane List with layout="masonry" encodes masonry flags, column c
     root.unmount();
   }
 });
+
+test('a native masonry list respects an explicit bake count', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root } = createTestRoot();
+  const shown: string[] = [];
+  try {
+    root.render(List, {
+      data: ['a', 'b', 'c', 'd'],
+      layout: 'masonry',
+      numColumns: 2,
+      estimatedItemHeight: 80,
+      initialCount: 2,
+      style: { height: 160 },
+      renderItem({ item }) {
+        shown.push(item);
+        return item;
+      },
+    });
+    assert.deepEqual(shown, ['a', 'b']);
+  } finally {
+    root.unmount();
+  }
+});

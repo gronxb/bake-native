@@ -288,8 +288,8 @@ export function BakeList(props) @{
     layout: layoutMode,
     numColumns,
   });
-  const baseInitialPool = props.initialCount ?? props.poolSize ?? 24;
-  const initialPool = !WEB && masonry ? Math.min(65534, Math.max(baseInitialPool, numColumns * 16)) : baseInitialPool;
+  const defaultPool = !WEB && masonry ? Math.max(24, numColumns * 16) : 24;
+  const initialPool = props.initialCount ?? props.poolSize ?? defaultPool;
   const [, renderWindow] = useState(0);
   const [, setTimelineTick] = useState(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
@@ -360,8 +360,6 @@ export function BakeList(props) @{
       alignToEnd,
       inverted,
       numColumns,
-      columnGap,
-      rowGap,
       overscan,
     });
   }
@@ -396,6 +394,15 @@ export function BakeList(props) @{
       : null,
   );
   useLayoutEffect(() => rounds?.stop, [rounds]);
+
+  // Inline gaps seed the first render. After commit the DOM resolves both axes,
+  // including class gaps and explicit zero, independently of data/column updates.
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!useTimelineWeb || !masonry || !node || typeof getComputedStyle !== 'function') return;
+    const gaps = resolveListGaps(null, getComputedStyle(node));
+    if (timelineRef.current.setGaps(gaps.columnGap, gaps.rowGap)) setTimelineTick((t) => t + 1);
+  }, [useTimelineWeb, masonry, className, style]);
 
   const update = () => {
     const v = view.current;
@@ -519,7 +526,7 @@ export function BakeList(props) @{
     };
     const onResize = () => {
       if (masonry && typeof getComputedStyle === 'function') {
-        const computed = resolveListGaps(style, getComputedStyle(node));
+        const computed = resolveListGaps(null, getComputedStyle(node));
         tl.setGaps(computed.columnGap, computed.rowGap);
       }
       tl.setViewport(node.clientHeight || 0, node.clientWidth || 0);

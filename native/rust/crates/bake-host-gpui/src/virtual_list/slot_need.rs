@@ -15,7 +15,7 @@ impl GpuiVirtualListState {
         let asks = if let Some(layout) = &self.masonry {
             let top = self.scroll_offset;
             let bottom = top + viewport_len;
-            let rows = layout.items_in_band(top, bottom).into_iter().map(|row| LaidOutRow {
+            let rows = super::masonry::rows_in_band(layout, top, bottom).into_iter().map(|row| LaidOutRow {
                 row: row as u32,
                 has_slot: self.row_to_slot.contains_key(&row),
                 ..LaidOutRow::default()
