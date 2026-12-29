@@ -314,6 +314,9 @@ impl GpuiVirtualListState {
                 _ => false,
             };
         }
+        // `sync_config_with_viewport` scrolls to the new place of the goal.
+        let stays_at_start = rows.keep == Keep::Start && viewport_len > 0.0;
+        self.goal = list_goal::after_rows(self.goal, &rows.edits, cfg.item_count as u32, stays_at_start);
         if let Some(m) = &mut self.masonry {
             self.scroll_offset = m.apply_edits(&rows.edits, cfg.item_count, self.scroll_offset, viewport_len, rows.keep);
             self.item_count = cfg.item_count;
@@ -330,9 +333,6 @@ impl GpuiVirtualListState {
             return events;
         }
 
-        // `sync_config_with_viewport` scrolls to the new place of the goal.
-        let stays_at_start = rows.keep == Keep::Start && viewport_len > 0.0;
-        self.goal = list_goal::after_rows(self.goal, &rows.edits, cfg.item_count as u32, stays_at_start);
         self.heights.apply_edits(&rows.edits, cfg.item_count);
         self.item_count = cfg.item_count;
 

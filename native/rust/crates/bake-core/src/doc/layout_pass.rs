@@ -226,7 +226,8 @@ impl DocCore {
                 let parent_flags = (*(*node).parent).computed.list_flags;
                 let cols = crate::style_keys::list_flags_columns(parent_flags);
                 if crate::style_keys::list_flags_is_masonry(parent_flags) && cols > 1 {
-                    let col_gap = (*(*node).parent).computed.column_gap.unwrap_or(0.0).max(0.0);
+                    let style = &(*(*node).parent).computed;
+                    let col_gap = style.column_gap.or(style.gap).unwrap_or(0.0).max(0.0);
                     let pct = 100.0 / cols as f32;
                     let px = -((cols - 1) as f32 * col_gap) / cols as f32;
                     computed_for_layout.width = crate::style::Dim::Calc(px, pct);

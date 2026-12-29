@@ -313,7 +313,7 @@ impl DocCore {
                 }
                 let list_columns_changed = (*node).effective_view_kind() == VIEW_KIND_LIST
                     && (new_computed.list_flags != old_computed.list_flags
-                        || new_computed.column_gap != old_computed.column_gap);
+                        || new_computed.column_gap.or(new_computed.gap) != old_computed.column_gap.or(old_computed.gap));
                 if parent_align_changed || new_computed.display != old_computed.display || list_columns_changed {
                     mark_layout_children_dirty(node);
                     if list_columns_changed {

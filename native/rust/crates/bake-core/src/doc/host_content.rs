@@ -288,8 +288,8 @@ impl<H: NativeHostConfig> Doc<H> {
 
         // Native virtualized List config
         if vk == VIEW_KIND_LIST {
-            let col_gap = (*node).computed.column_gap.unwrap_or(0.0).max(0.0);
-            let row_gap = (*node).computed.row_gap.unwrap_or(0.0).max(0.0);
+            let col_gap = (*node).computed.column_gap.or((*node).computed.gap).unwrap_or(0.0).max(0.0);
+            let row_gap = (*node).computed.row_gap.or((*node).computed.gap).unwrap_or(0.0).max(0.0);
             let cfg = (
                 (*node).computed.list_item_count,
                 (*node).computed.list_item_height,

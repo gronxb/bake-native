@@ -82,7 +82,9 @@ pub(super) fn rebind_masonry_slots(
     if shown.len() > slot_to_row.len() {
         shown.retain(|&row| {
             let top = masonry.item_top(row);
-            top < scroll_offset + viewport_len && top + masonry.item_height(row) > scroll_offset
+            let height = masonry.item_height(row);
+            let end = scroll_offset + viewport_len;
+            (top < end || (height == 0.0 && top == end)) && top + height > scroll_offset
         });
     }
     let shown_set: HashSet<usize> = shown.iter().copied().collect();
@@ -229,6 +231,52 @@ mod tests {
                 assert_eq!(list.slot_to_row[slot], Some(row));
             }
             assert!(list.ask_for_slots(100.0).is_empty());
+        }
+    }
+
+    #[test]
+    fn masonry_goal_follows_a_row_across_a_prepend() {
+        use bake_core::list_goal::Goal;
+        use bake_core::list_place::{Keep, RowEdit, RowsCommand};
+
+        let mut cfg = GpuiListConfig {
+            item_count: 40,
+            item_height: 50.0,
+            masonry: true,
+            num_columns: 2,
+            dynamic_height: true,
+            ..Default::default()
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 12);
+        list.scroll_to_index(12, 100.0);
+        assert_eq!(list.goal, Goal::Row(12));
+        let rows = RowsCommand {
+            seq: 1,
+            edits: vec![RowEdit { at: 0, removed: 0, added: 2 }],
+            keep: Keep::Row { old: 12, new: 14 },
+        };
+        cfg.item_count += 2;
+        list.apply_rows(&rows, cfg, 100.0);
+        list.sync_config_with_viewport(cfg, 12, 100.0);
+        assert_eq!(list.goal, Goal::Row(14));
+        assert_eq!(list.scroll_offset, 350.0);
+    }
+
+    #[test]
+    fn masonry_keeps_a_collapsed_row_at_the_viewport_end() {
+        let cfg = GpuiListConfig {
+            item_count: 12,
+            item_height: 50.0,
+            masonry: true,
+            num_columns: 2,
+            dynamic_height: true,
+            ..Default::default()
+        };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 5);
+        list.update_measured_size(4, 0.0, 100.0);
+        list.rebind_window(100.0);
+        for row in 0..5 {
+            assert!(list.row_to_slot.contains_key(&row), "missing row {row}");
         }
     }
 }

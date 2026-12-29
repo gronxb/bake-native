@@ -397,10 +397,10 @@ function TimelineWebList({
 
   const [rounds] = useState(() =>
     createMeasureRounds({
-      hasRow: layout.hasRow,
+      hasRow: (row, key) => layoutRef.current.hasRow(row, key),
       // The offset goes to the page with the render, in the layout effect below.
       apply(row, key, height) {
-        const { changed } = layout.measureRow(row, key, height);
+        const { changed } = layoutRef.current.measureRow(row, key, height);
         if (changed) rerender();
         return changed;
       },
