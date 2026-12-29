@@ -1,4 +1,5 @@
 //! Keep GPUI's shaping and cache the CoreText coverage mask for the requested CSS smoothing.
+use crate::glyph_batch::Span;
 use crate::pictures::{Picture, Pictures};
 use crate::text_ink::EdgeStrength;
 use bake_css::CssFontSmoothing;
@@ -33,6 +34,65 @@ struct Mask {
     picture: Picture,
     offset: (f32, f32),
     size: (f32, f32),
+}
+
+struct Sprite {
+    bounds: Bounds<Pixels>,
+    image: std::sync::Arc<gpui::RenderImage>,
+    pos: Point<Pixels>,
+    face: FontId,
+    glyph: GlyphId,
+    size: Pixels,
+    color: Hsla,
+    boost: f32,
+}
+
+#[derive(Default)]
+pub(crate) struct Batch {
+    span: Option<Span>,
+    sprites: smallvec::SmallVec<[Sprite; 32]>,
+}
+
+impl Batch {
+    fn push(&mut self, window: &mut Window, span: Span, sprite: Sprite) {
+        let joined = self.span.and_then(|current| current.join(span));
+        if joined.is_none() || self.sprites.len() == self.sprites.capacity() {
+            self.flush(window);
+            self.span = Some(span);
+        } else {
+            self.span = joined;
+        }
+        self.sprites.push(sprite);
+    }
+
+    pub fn flush(&mut self, window: &mut Window) {
+        let Some(span) = self.span.take() else { return };
+        let scale = window.scale_factor();
+        let single = self.sprites.len() == 1;
+        let mut draw = |window: &mut Window| {
+            for s in self.sprites.drain(..) {
+                if window.paint_image(s.bounds, Corners::all(px(0.0)), s.image, 0, false).is_err() {
+                    let _ = window.paint_glyph(s.pos, s.face, s.glyph, s.size, s.color);
+                    if s.boost > 0.01 {
+                        let _ = window.paint_glyph(s.pos, s.face, s.glyph, s.size, s.color.opacity(s.boost));
+                    }
+                }
+            }
+        };
+        // Only integral and half-point coordinates map exactly to GPUI's snapped sprite bounds.
+        if single || (scale != 1.0 && scale != 2.0) {
+            draw(window);
+        } else {
+            let bounds = Bounds {
+                origin: point(px(span.left as f32 / scale), px(span.top as f32 / scale)),
+                size: size(
+                    px((span.right as f32 - span.left as f32) / scale),
+                    px((span.bottom as f32 - span.top as f32) / scale),
+                ),
+            };
+            window.paint_layer(bounds, draw);
+        }
+    }
 }
 
 #[derive(Default)]
@@ -109,6 +169,8 @@ impl GlyphCache {
         color: Hsla,
         ink: u32,
         smoothing: CssFontSmoothing,
+        batch: &mut Batch,
+        boost: f32,
     ) -> Option<()> {
         let font = self
             .fonts
@@ -146,9 +208,25 @@ impl GlyphCache {
             ),
             size: size(px(mask.size.0 / scale), px(mask.size.1 / scale)),
         };
-        window
-            .paint_image(bounds, Corners::all(px(0.0)), mask.picture.show(), 0, false)
-            .ok()
+        let left = x.saturating_add(mask.offset.0 as i32);
+        let top = y.saturating_add(mask.offset.1 as i32);
+        let span = Span {
+            left,
+            top,
+            right: left.saturating_add(mask.size.0 as i32),
+            bottom: top.saturating_add(mask.size.1 as i32),
+        };
+        batch.push(window, span, Sprite {
+            bounds,
+            image: mask.picture.show(),
+            pos,
+            face,
+            glyph,
+            size: font_size,
+            color,
+            boost,
+        });
+        Some(())
     }
 
     /// Rasterize a glyph to its device-pixel A8 coverage mask and `(left_px, top_px, w, h)`

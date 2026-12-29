@@ -201,7 +201,12 @@ impl DecorationCache {
     }
 
     pub fn forget_unused(&mut self) {
-        self.entries.retain(|entry| entry.picture.shown_in_last_frame());
+        // A translating box revisits the same quarter-pixel phases on nonconsecutive
+        // frames. Keep those pictures under the window's shared unused-pixel budget.
+        // Limit the extra linear search cost even for tiny decorations.
+        if self.entries.len() > 128 || self.pictures.too_many_unused() {
+            self.entries.retain(|entry| entry.picture.shown_in_last_frame());
+        }
     }
 
     pub fn get(
@@ -239,6 +244,44 @@ impl DecorationCache {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn moving_box_rasterizes_once_per_phase_and_releases_unused_variants_under_pressure() {
+        let pictures = Pictures::default();
+        let mut cache = DecorationCache::new(pictures.clone());
+        let mut made = 0;
+        for frame in 0..60 {
+            cache.forget_unused();
+            pictures.next_frame(|_| {});
+            let before = pictures.live();
+            let decoration = Decoration::Rounded {
+                radii: [4.0; 4],
+                widths: [0.0; 4],
+                border: 0,
+                background: 0xffff_ffff,
+                padding_clip: false,
+                sub_x: frame % 4,
+                sub_y: 0,
+            };
+            cache.get(decoration, 60., 40., 1.).unwrap();
+            made += pictures.live() - before;
+        }
+        assert_eq!(made, 4);
+        pictures.next_frame(|_| {});
+        for width in 1..=129 {
+            let decoration = Decoration::Rounded {
+                radii: [1.; 4], widths: [0.; 4], border: 0, background: 0xff00_0000,
+                padding_clip: false, sub_x: 0, sub_y: 0,
+            };
+            cache.get(decoration, width as f32, 4., 1.).unwrap();
+        }
+        cache.forget_unused();
+        pictures.next_frame(|_| {});
+        assert_eq!(pictures.live(), 129, "keep all visible decorations");
+        cache.forget_unused();
+        pictures.next_frame(|_| {});
+        assert_eq!(pictures.live(), 0);
+    }
 
     #[test]
     fn a_box_with_sided_borders_is_drawn_once_while_nothing_changes() {

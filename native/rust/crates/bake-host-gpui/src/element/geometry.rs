@@ -270,6 +270,9 @@ pub(crate) fn letter_spaced_glyph_x(
     shaped_x: f32,
     letter_spacing: f32,
 ) -> f32 {
+    if letter_spacing == 0.0 {
+        return shaped_x;
+    }
     let clamped = glyph_byte_index.min(text.len());
     let char_idx = text[..clamped].chars().count();
     shaped_x + letter_spacing * (char_idx as f32)

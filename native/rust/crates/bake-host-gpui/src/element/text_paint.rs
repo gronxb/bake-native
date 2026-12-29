@@ -292,17 +292,19 @@ fn paint_gpui_text(
         )
     };
 
-    let paint_glyph = |window: &mut Window, pos, face, glyph, size| {
+    let paint_glyph = |window: &mut Window, pos, face, glyph, size,
+                       #[cfg(target_os = "macos")] batch: &mut crate::mac_glyphs::Batch| {
         #[cfg(target_os = "macos")]
         {
             let mut cache = svg_cache.borrow_mut();
             let SvgImageCache { glyphs, base_dir, .. } = &mut *cache;
             if glyphs
-                .paint(window, base_dir.as_deref(), pos, face, glyph, size, color, ink, p.smoothing)
+                .paint(window, base_dir.as_deref(), pos, face, glyph, size, color, ink, p.smoothing, batch, gamma_boost)
                 .is_some()
             {
                 return;
             }
+            batch.flush(window);
         }
         let _ = svg_cache;
         let _ = window.paint_glyph(pos, face, glyph, size, color);
@@ -342,6 +344,8 @@ fn paint_gpui_text(
             if !p.rec.css_effects.text_shadow.is_empty() {
                 glyph_shadow::paint_glyph_shadow(p, seg_text, shaped, seg_x, baseline_y, svg_cache, window);
             }
+            #[cfg(target_os = "macos")]
+            let mut batch = crate::mac_glyphs::Batch::default();
             for run in &shaped.runs {
                 for glyph in &run.glyphs {
                     let gx = seg_x
@@ -353,12 +357,17 @@ fn paint_gpui_text(
                         ));
                     let pos = point(gx, px(baseline_y));
                     if glyph.is_emoji {
+                        #[cfg(target_os = "macos")]
+                        batch.flush(window);
                         let _ = window.paint_emoji(pos, run.font_id, glyph.id, shaped.font_size);
                     } else {
-                        paint_glyph(window, pos, run.font_id, glyph.id, shaped.font_size);
+                        paint_glyph(window, pos, run.font_id, glyph.id, shaped.font_size,
+                            #[cfg(target_os = "macos")] &mut batch);
                     }
                 }
             }
+            #[cfg(target_os = "macos")]
+            batch.flush(window);
         }
         if has_line_through {
             decorated(f32::from(seg_x), seg_w, placement.decoration_baseline).paint_line_through(color, window);
@@ -438,7 +447,12 @@ fn paint_gpui_text(
                 decorated(f32::from(ell_x), ell_w, placement.decoration_baseline).paint_underline(color, window);
             }
             let pos = point(ell_x, px(baseline_y));
-            paint_glyph(window, pos, resolved_fid, raw_glyph_id(gid), px(p.font_size));
+            #[cfg(target_os = "macos")]
+            let mut batch = crate::mac_glyphs::Batch::default();
+            paint_glyph(window, pos, resolved_fid, raw_glyph_id(gid), px(p.font_size),
+                #[cfg(target_os = "macos")] &mut batch);
+            #[cfg(target_os = "macos")]
+            batch.flush(window);
             if has_line_through {
                 decorated(f32::from(ell_x), ell_w, placement.decoration_baseline).paint_line_through(color, window);
             }

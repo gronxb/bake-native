@@ -29,6 +29,8 @@ mod image_picker;
 pub mod images;
 #[cfg(target_os = "macos")]
 mod mac_glyphs;
+#[cfg(any(target_os = "macos", test))]
+mod glyph_batch;
 mod modules;
 pub mod native_host;
 pub mod net;
