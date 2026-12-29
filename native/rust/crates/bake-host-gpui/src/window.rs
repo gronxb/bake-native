@@ -34,6 +34,25 @@ pub use launch::{DesktopAppConfig, DesktopWindowKind, run_desktop_window};
 pub use titlebar::{TITLEBAR_HEIGHT, desktop_modal_insets};
 use titlebar::{render_titlebar, titlebar_above_modal};
 
+#[derive(Debug, PartialEq, Eq)]
+enum Redraw {
+    Idle,
+    Notify,
+    NotifyAndDisplayLayer,
+}
+
+fn redraw(changed: bool, mac_bridge: bool, visible: bool) -> Redraw {
+    if !changed {
+        Redraw::Idle
+    } else if mac_bridge && !visible {
+        // GPUI stops its display link while occluded. Forcing displayLayer while
+        // visible would stop and restart that link in the middle of an animation.
+        Redraw::NotifyAndDisplayLayer
+    } else {
+        Redraw::Notify
+    }
+}
+
 /// Tracks whether host mutations processed in `tick_task` still need an accessibility tree sync
 /// because `Render::render` has not run since the mutation (for example while an OS window is
 /// occluded or backgrounded and vsync redraws pause).
@@ -188,7 +207,7 @@ impl BakeGpuiView {
             let mut last_font_scale_poll = Instant::now();
             loop {
                 let delay = match this.update(cx, |view, cx| {
-                    let (should_notify, a11y_sync, dismiss_select, pending_select, delay) = {
+                    let (redraw, a11y_sync, dismiss_select, pending_select, delay) = {
                         let mut h = view.host.borrow_mut();
                         let mut font_scale_changed = false;
                         if cfg!(target_os = "windows")
@@ -278,7 +297,7 @@ impl BakeGpuiView {
                         }
                         let pending_select = h.take_pending_select_menu();
                         (
-                            host_changed || visual_dirty,
+                            redraw(host_changed || visual_dirty, view.a11y_bridge.is_some(), h.window_visible()),
                             a11y_sync,
                             dismiss_select,
                             pending_select,
@@ -298,10 +317,12 @@ impl BakeGpuiView {
                             bridge.sync(tree, &announcements);
                         }
                     }
-                    if should_notify {
+                    if redraw != Redraw::Idle {
                         cx.notify();
                         #[cfg(target_os = "macos")]
-                        if let Some(bridge) = &view.a11y_bridge {
+                        if redraw == Redraw::NotifyAndDisplayLayer
+                            && let Some(bridge) = &view.a11y_bridge
+                        {
                             bridge.request_display();
                         }
                     }
@@ -675,8 +696,18 @@ impl Render for BakeGpuiView {
 
 #[cfg(test)]
 mod tests {
-    use super::TickA11ySyncTracker;
+    use super::{Redraw, TickA11ySyncTracker, redraw};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn only_an_occluded_mac_window_needs_a_forced_layer_display() {
+        for visible in [true, false] {
+            assert_eq!(redraw(false, true, visible), Redraw::Idle);
+            assert_eq!(redraw(true, false, visible), Redraw::Notify);
+        }
+        assert_eq!(redraw(true, true, true), Redraw::Notify);
+        assert_eq!(redraw(true, true, false), Redraw::NotifyAndDisplayLayer);
+    }
 
     #[test]
     fn tick_a11y_tracker_defers_while_rendering_and_syncs_when_paused() {
