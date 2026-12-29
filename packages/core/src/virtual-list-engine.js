@@ -2,6 +2,7 @@
 // Shared by @bake-native/react and @bake-native/octane on Web and pinned to the exact same
 // coordinate system & scroll-anchor invariants as GPUI (Rust), UIKit (Swift), and Android (Kotlin).
 
+import { createListVisibility } from './list-visibility.js';
 import { createEmptyRows } from './list-empty-rows.js';
 import { rowAfterEdits, rowsChangeBetween, rowThatStays } from './list-place.js';
 import { listRowEdits } from './list-row-edits.js';
@@ -512,21 +513,24 @@ export function createTimelineLayout({
   }
 
   function visibleRange() {
-    if (itemCount === 0) return { start: 0, end: 0 };
     const vh = viewportHeight || 800;
-    const pad = vh * overscanVp;
+    return rowsInBand(scrollY, vh, vh * overscanVp);
+  }
+
+  function rowsInBand(offset, vh, pad) {
+    if (itemCount === 0) return { start: 0, end: 0 };
     if (isInverted) {
       const ch = contentHeight();
-      const distBottomStart = Math.max(0, ch - (scrollY + vh + pad));
-      const distBottomEnd = Math.max(0, ch - Math.max(0, scrollY - pad));
+      const distBottomStart = Math.max(0, ch - (offset + vh + pad));
+      const distBottomEnd = Math.max(0, ch - Math.max(0, offset - pad));
       const start = Math.max(0, heights.rowAtOffset(distBottomStart));
       const end = Math.min(itemCount, heights.rowAtOffset(distBottomEnd) + 1);
       return { start, end };
     }
     const total = totalHeight();
     const topPad = isAlignEnd && total < vh ? Math.max(0, vh - total) : 0;
-    const relStart = Math.max(0, scrollY - pad - topPad);
-    const relEnd = Math.max(0, scrollY + vh + pad - topPad);
+    const relStart = Math.max(0, offset - pad - topPad);
+    const relEnd = Math.max(0, offset + vh + pad - topPad);
     const start = Math.max(0, heights.rowAtOffset(relStart));
     const end = relEnd <= 0 ? 0 : Math.min(itemCount, heights.rowAtOffset(relEnd) + 1);
     return { start, end };
@@ -552,6 +556,19 @@ export function createTimelineLayout({
       from = to;
     }
     return emptyRows.choose(runs, Math.max(1, limit));
+  }
+
+  function viewportIndices(offset = scrollY) {
+    if (!(viewportHeight > 0)) return null;
+    const { start, end } = rowsInBand(offset, viewportHeight, 0);
+    const indices = [];
+    for (let row = start; row < end; row++) {
+      const height = rowHeight(row);
+      if (height === 0) continue;
+      const top = rowTop(row);
+      if (top < offset + viewportHeight && top + height > offset) indices.push(row);
+    }
+    return indices;
   }
 
   return {
@@ -586,6 +603,8 @@ export function createTimelineLayout({
     scrollToEnd,
     scrollToIndex,
     visibleRange,
+    reportVisibility: createListVisibility(viewportIndices),
+    viewportIndices,
     moveSmoothScroll,
     onReaderInput,
     /** The rows that get an element, in their order: those near the viewport, but at most `initialCount` empty ones. */

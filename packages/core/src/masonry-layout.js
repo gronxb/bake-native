@@ -2,6 +2,7 @@
 // Shared by @bake-native/react and @bake-native/octane on Web and pinned to the exact same
 // shortest-column placement, gap, and scroll-anchor invariants as GPUI (Rust), UIKit (Swift), and Android (Kotlin).
 
+import { createListVisibility } from './list-visibility.js';
 import { STICKY_BOTTOM_THRESHOLD } from './list-contract.js';
 import { rowAfterEdits, rowThatStays } from './list-place.js';
 import { listRowEdits } from './list-row-edits.js';
@@ -545,6 +546,11 @@ export function createMasonryLayout({
     return itemsInBand(Math.max(0, scrollY - pad), scrollY + vh + pad);
   }
 
+  function viewportIndices(offset = scrollY) {
+    if (!(viewportHeight > 0)) return null;
+    return itemsInBand(offset, offset + viewportHeight).filter((row) => heights[row] > 0);
+  }
+
   return {
     get count() {
       return itemCount;
@@ -594,6 +600,8 @@ export function createMasonryLayout({
     scrollToEnd,
     scrollToIndex,
     visibleItems,
+    reportVisibility: createListVisibility(viewportIndices),
+    viewportIndices,
     moveSmoothScroll,
     onReaderInput,
     slotRows(initialCount) {
