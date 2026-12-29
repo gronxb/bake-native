@@ -356,7 +356,17 @@ pub fn merge_css_and_inline(
             CssAlign::Auto => 0,
             other => align_to_u8(other, 0) + 1,
         },
-        align_content: align_to_u8(css.align_content, 0),
+        // Content distribution has its own wire values. Item alignment uses 4 and 6 for baselines.
+        align_content: match css.align_content {
+            CssAlign::Normal | CssAlign::Auto => 0,
+            CssAlign::FlexStart | CssAlign::Start | CssAlign::SelfStart | CssAlign::Left | CssAlign::Baseline => 1,
+            CssAlign::FlexEnd | CssAlign::End | CssAlign::SelfEnd | CssAlign::Right | CssAlign::LastBaseline => 2,
+            CssAlign::Center => 3,
+            CssAlign::SpaceBetween => 4,
+            CssAlign::SpaceAround => 5,
+            CssAlign::SpaceEvenly => 6,
+            CssAlign::Stretch => 7,
+        },
         justify_content: justify_to_u8(css.justify_content, 0),
         justify_items: align_to_u8(css.justify_items, 0),
         justify_self: justify_self_to_u8(css.justify_self),
