@@ -30,8 +30,10 @@ public func frameSampleRead(_ handle: UnsafeMutableRawPointer, _ last: UInt64,
   let remaining = handle.assumingMemoryBound(to: UInt8.self)
   let next: UInt64 = remaining.pointee == 1 || last == 2 ? 2 : 1
   if next != last {
-    let bgra: [UInt8] = next == 1 ? [51, 85, 238, 255] : [136, 204, 17, 255]
-    bgra.withUnsafeBufferPointer { emit(context, next, 1, 1, $0.baseAddress!, $0.count) }
+    let side: UInt32 = next == 1 ? 1 : 2
+    let pixel: [UInt8] = next == 1 ? [51, 85, 238, 255] : [136, 204, 17, 255]
+    let bgra = Array(repeating: pixel, count: Int(side * side)).flatMap { $0 }
+    bgra.withUnsafeBufferPointer { emit(context, next, side, side, $0.baseAddress!, $0.count) }
   }
   if remaining.pointee > 0 { remaining.pointee -= 1 }
   return remaining.pointee > 0 ? 1 : 0

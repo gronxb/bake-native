@@ -160,16 +160,14 @@ impl SvgImageCache {
         self.enlarged.started()
     }
 
-    /// The enlarged copy to draw for `media` at `drawn` device pixels, and one to make.
+    /// The enlarged copy to draw for `image` at `drawn` device pixels, and one to make.
     pub(crate) fn enlarged(
         &mut self,
-        media: &DecodedMedia,
+        image: &Arc<RenderImage>,
         drawn: [f32; 2],
     ) -> (Option<Arc<RenderImage>>, Option<CopyJob>) {
-        let DecodedMedia::Raster { image, bgra_pixels, width, height } = media else {
-            return (None, None);
-        };
-        let source = Source { id: image.id, pixels: bgra_pixels, size: [*width, *height] };
+        let size = image.size(0);
+        let source = Source { image, size: [size.width.0 as u32, size.height.0 as u32] };
         self.enlarged.show(source, drawn)
     }
 

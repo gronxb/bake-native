@@ -39,12 +39,13 @@ pub unsafe extern "C" fn bake_surface_FrameSample_v1_read(
     // Let the host request the next frame without another interaction or JS timer.
     let next = if *remaining == 1 || last == 2 { 2 } else { 1 };
     if next != last {
-        let bgra: [u8; 4] = if next == 1 {
-            [51, 85, 238, 255]
+        let bgra: &[u8] = if next == 1 {
+            &[51, 85, 238, 255]
         } else {
-            [136, 204, 17, 255]
+            [[136, 204, 17, 255]; 4].as_flattened()
         };
-        unsafe { emit(ctx, next, 1, 1, bgra.as_ptr(), bgra.len()) };
+        let side = if next == 1 { 1 } else { 2 };
+        unsafe { emit(ctx, next, side, side, bgra.as_ptr(), bgra.len()) };
     }
     *remaining = remaining.saturating_sub(1);
     u32::from(*remaining != 0)

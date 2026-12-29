@@ -3,7 +3,7 @@ use super::{SvgImageCache, compute_object_fit_box};
 use crate::pictures::Picture;
 use crate::surface::{Mount, Provider};
 use gpui::{Bounds, ContentMask, Corners, Pixels, Window, point, px, size};
-use std::collections::HashMap;
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 type Key = (u64, u32);
 struct Slot {
@@ -30,21 +30,31 @@ impl SurfaceCache {
 }
 
 pub(super) fn paint(
-    cache: &mut SvgImageCache,
+    images: &Rc<RefCell<SvgImageCache>>,
     key: Key,
     provider: Provider,
     props: &str,
     bounds: Bounds<Pixels>,
     corners: Corners<Pixels>,
     window: &mut Window,
+    cx: &gpui::App,
 ) {
-    let (again, draw) = prepare(cache, key, provider, props, bounds);
+    let (again, draw) = prepare(&mut images.borrow_mut(), key, provider, props, bounds);
     if again {
         window.request_animation_frame();
     }
     if let Some((dest, image)) = draw {
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            let _ = window.paint_image(dest, corners, image, 0, false);
+            // A solid frame has no texture detail. Draw it directly even on its first paint.
+            if let Some([b, g, r, a]) = image.as_bytes(0) {
+                window.paint_quad(gpui::quad(
+                    dest, corners, gpui::rgba(u32::from_be_bytes([*r, *g, *b, *a])),
+                    gpui::Edges::all(px(0.)), gpui::transparent_black(), gpui::BorderStyle::Solid,
+                ));
+            } else {
+                let frame = super::enlarged_paint::raster_for_size(&image, dest.size, images, window, cx);
+                let _ = window.paint_image(dest, corners, frame, 0, false);
+            }
         });
     }
 }

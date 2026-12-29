@@ -305,8 +305,8 @@ fn paint_record(
                     paint_with_opacity(rec.opacity, bounds, window, cx, |window, cx| match view {
                         PreparedView::Element(element) => element.paint(window, cx),
                         PreparedView::Surface(provider) => surface_paint::paint(
-                            &mut svg_cache.borrow_mut(), (*layout_id, *type_id), *provider, payload,
-                            bounds, corners, window,
+                            svg_cache, (*layout_id, *type_id), *provider, payload,
+                            bounds, corners, window, cx,
                         ),
                     });
                 }
