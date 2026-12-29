@@ -181,6 +181,7 @@ export function createTimelineLayout({
   let goal = null;
   let overscanVp = Math.max(0, Number(overscan) || 0);
   let viewportHeight = 0;
+  let viewportWidth = 0;
   let scrollY = 0;
   let isPinnedToBottom = isSticky;
   let initializedSticky = false;
@@ -256,7 +257,8 @@ export function createTimelineLayout({
     };
   }
 
-  function setViewport(nextViewportHeight) {
+  function setViewport(nextViewportHeight, nextWidth) {
+    if (nextWidth !== undefined) viewportWidth = Math.max(0, Number(nextWidth) || 0);
     const vh = Math.max(0, Number(nextViewportHeight) || 0);
     const prevMax = maxScroll();
     viewportHeight = vh;
@@ -559,7 +561,7 @@ export function createTimelineLayout({
   }
 
   function viewportIndices(offset = scrollY) {
-    if (!(viewportHeight > 0)) return null;
+    if (!(viewportHeight > 0 && viewportWidth > 0)) return null;
     const { start, end } = rowsInBand(offset, viewportHeight, 0);
     const indices = [];
     for (let row = start; row < end; row++) {
@@ -577,6 +579,9 @@ export function createTimelineLayout({
     },
     get scrollY() {
       return scrollY;
+    },
+    get viewportWidth() {
+      return viewportWidth;
     },
     get viewportHeight() {
       return viewportHeight;

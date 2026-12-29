@@ -480,7 +480,7 @@ export function BakeList(props) @{
     if (!node || !tl) return;
     const vh = node.clientHeight || 0;
     const vw = node.clientWidth || 0;
-    const widthChanged = masonry && Math.abs(vw - (tl.viewportWidth || 0)) > 0.5;
+    const widthChanged = (vw > 0) !== (tl.viewportWidth > 0) || (masonry && Math.abs(vw - tl.viewportWidth) > 0.5);
     if (vh !== tl.viewportHeight || widthChanged) {
       tl.setViewport(vh, vw);
       syncDomScroll(tl.scrollY);

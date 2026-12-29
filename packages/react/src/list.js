@@ -453,7 +453,7 @@ function TimelineWebList({
     if (!node) return;
     const vh = node.clientHeight || 0;
     const vw = node.clientWidth || 0;
-    const widthChanged = masonry && Math.abs(vw - (layout.viewportWidth || 0)) > 0.5;
+    const widthChanged = (vw > 0) !== (layout.viewportWidth > 0) || (masonry && Math.abs(vw - layout.viewportWidth) > 0.5);
     if (vh !== layout.viewportHeight || widthChanged) {
       layout.setViewport(vh, vw);
       syncDomScroll(layout.scrollY);

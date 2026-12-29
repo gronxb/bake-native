@@ -124,3 +124,13 @@ test.each(['timeline', 'inverted', 'masonry'])('%s matches the intersection of e
     }
   }
 });
+
+test.each([false, true])('waits for a nonzero scrollport width (masonry %s)', masonry => {
+  const { layout, update, changes } = feed(masonry, false);
+  layout.setViewport(120, 0);
+  update();
+  expect(changes).toEqual([]);
+  layout.setViewport(120, 240);
+  update();
+  expect(changes).toEqual([masonry ? [0, 1, 2, 3] : [0, 1]]);
+});

@@ -1426,6 +1426,7 @@ test('web List re-measures mounted rows across list -> masonry(1 col) -> list wi
   const nodes = new Map<number, { type: string; props: Record<string, any> }>();
   const handles = new Map<number, any>();
   let containerHeight = 400;
+  let containerWidth = 320;
   const seen: number[][] = [];
   const onVisibleItemsChange = ({ indices }: { indices: number[] }) => seen.push(indices);
   let scroll: (offset: number) => void = () => assert.fail('missing scroll listener');
@@ -1439,7 +1440,7 @@ test('web List re-measures mounted rows across list -> masonry(1 col) -> list wi
         handle = {
           id,
           get clientHeight() { return containerHeight; },
-          clientWidth: 320,
+          get clientWidth() { return containerWidth; },
           scrollTop: 0,
           addEventListener(name: string, listener: () => void) {
               if (name === 'scroll') scroll = (offset) => { handle.scrollTop = offset; listener(); };
@@ -1525,6 +1526,10 @@ test('web List re-measures mounted rows across list -> masonry(1 col) -> list wi
   assertMeasuredLayout('returned list', false);
 
   containerHeight = 120;
+  containerWidth = 0;
+  renderList({ layout: 'list', onVisibleItemsChange });
+  assert.deepEqual(seen, []);
+  containerWidth = 320;
   renderList({ layout: 'list', onVisibleItemsChange });
   assert.deepEqual(seen, [[0, 1]]);
   scroll(10);

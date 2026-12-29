@@ -249,7 +249,7 @@ export function createMasonryLayout({
     viewportHeight = vh;
     if (nextWidth !== undefined) {
       const vw = Math.max(0, Number(nextWidth) || 0);
-      if (Math.abs(vw - viewportWidth) > 0.5) {
+      if ((vw > 0) !== (viewportWidth > 0) || Math.abs(vw - viewportWidth) > 0.5) {
         viewportWidth = vw;
       }
     }
@@ -547,7 +547,7 @@ export function createMasonryLayout({
   }
 
   function viewportIndices(offset = scrollY) {
-    if (!(viewportHeight > 0)) return null;
+    if (!(viewportHeight > 0 && viewportWidth > 0)) return null;
     return itemsInBand(offset, offset + viewportHeight).filter((row) => heights[row] > 0);
   }
 
