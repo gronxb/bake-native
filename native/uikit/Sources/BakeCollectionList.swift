@@ -31,6 +31,13 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   let appScroll = BakeListAppScroll()
   let cells = BakeListCells()
   private var reports = BakeListReports()
+  private var observesVisibleItems = false
+  private var observationGeneration = 0
+  var onVisibleItemsChange: (@MainActor ([Int]) -> Void)? {
+    didSet {
+      if (oldValue == nil) != (onVisibleItemsChange == nil) { resetVisibleItems() }
+    }
+  }
   var coreReports: BakeListCoreReports { cells.coreReports }
   private let emptyCells = BakeListEmptyCells()
   var slotNeed = BakeListSlotNeed()
@@ -309,7 +316,29 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       onScrollOffset?(self, offset)
       emitScrollEventIfNeeded(offset: offset)
     }
-    if pendingScrollOffset == nil && !needsPostLayoutPass { appScroll.endIfDone(metrics) }
+    if pendingScrollOffset == nil && !needsPostLayoutPass {
+      appScroll.endIfDone(metrics)
+      reportVisibleItems()
+    }
+  }
+
+  private func resetVisibleItems() {
+    observationGeneration &+= 1
+    reports.forgetVisibleItems()
+    if observesVisibleItems && onVisibleItemsChange != nil { setNeedsLayout() }
+  }
+
+  private func reportVisibleItems() {
+    guard observesVisibleItems, onVisibleItemsChange != nil, !cells.slots.isBaked,
+          !isInLayoutPass, !isInCellForItem, !needsReload,
+          configuredItemCount == 0 || (hasPerformedInitialLoad && !cells.slots.isEmpty),
+          let indices = reports.changedVisibleItems(in: metrics, at: currentAlongAxisOffset) else { return }
+    // JS can edit the list. Leave collection layout before delivering, and discard old subscriptions.
+    let generation = observationGeneration
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.observationGeneration == generation else { return }
+      self.onVisibleItemsChange?(indices)
+    }
   }
 
   func setListConfig(
@@ -320,6 +349,12 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     columnGap: CGFloat = 0,
     rowGap: CGFloat = 0
   ) {
+    if observesVisibleItems != flags.contains(.visibleItemsChange) {
+      observesVisibleItems = flags.contains(.visibleItemsChange)
+      resetVisibleItems()
+    }
+    // An observer change alone must not reload cells or reset the scroll anchor.
+    let flags = flags.subtracting(.visibleItemsChange)
     let nextCount = max(0, itemCount), nextH = max(1, itemHeight)
     let nextColGap = max(0, columnGap), nextRowGap = max(0, rowGap)
     let oldCount = configuredItemCount, oldFlags = metrics.flags
@@ -625,6 +660,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func finishAdoption() {
     guard cells.slots.isBaked else { return }
     cells.finishAdoption()
+    if observesVisibleItems { setNeedsLayout() }
     emptyCells.tell(metrics, cells.onBind)
     // Scrolling beyond the baked pool left empty cells.
     bindCellsWithoutSlot()

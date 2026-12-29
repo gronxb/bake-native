@@ -46,6 +46,7 @@ export interface ListProps<Item> {
   /** Number of equal-width columns when `layout="masonry"` (1–64, defaults to 2). Style spacing uses CSS `gap`, `columnGap`, and `rowGap`. */
   numColumns?: number;
   /** Scroll progress callback for bounded `<List>` scrollports (requires `style`). */
+  onVisibleItemsChange?: (event: { indices: number[] }) => void;
   onScroll?: (event: ListScrollEvent) => void;
   className?: string;
   style?: StyleProp<ViewStyle>;

@@ -3708,3 +3708,21 @@ test('object and JSON animation and transition payloads preserve names and elaps
     }
   }
 });
+
+test('visibility alone keeps bind-only recycling and reports the data indices', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const events = [];
+  const root = { dispatchEvent: (id, event) => events.push([id, event.indices]) };
+  const element = (id) => ({ id });
+  session.applyBatch({ commands: [
+    { op: 'create', id: 1, type: 'bake-list', props: { listFlags: 1 << 11 } },
+    { op: 'insert', id: 1, parent: null },
+    { op: 'event', id: 1, type: 'bind', listener: { id: 7 } },
+    { op: 'event', id: 1, type: 'visibleitemschange', listener: { id: 8 } },
+  ] }, root, element);
+  const list = bn.root().children[0];
+  assert.equal(list.handlers, HANDLER_SCROLL | HANDLER_LIST_BIND_ONLY);
+  session.dispatchFromNative(root, element, null, bn.key(list), 'visibleitemschange', 0, '{"indices":[1,4]}');
+  assert.deepEqual(events, [[8, [1, 4]]]);
+});

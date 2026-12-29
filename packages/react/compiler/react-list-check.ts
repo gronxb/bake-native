@@ -8,6 +8,7 @@ const TIMELINE_SCROLLPORT_PROPS = new Set([
   'alignToEnd',
   'inverted',
   'onScroll',
+  'onVisibleItemsChange',
   'ref',
 ]);
 
@@ -125,7 +126,7 @@ export function checkReactList(tag, attrs, scope, literal, report) {
     report(
       tag,
       'list-nested-scroll',
-      `List with estimatedItemHeight, layout="masonry", stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.`,
+      `List with estimatedItemHeight, layout="masonry", stickyToBottom, alignToEnd, inverted, onScroll, onVisibleItemsChange, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.`,
       'style',
     );
   }

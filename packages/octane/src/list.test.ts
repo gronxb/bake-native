@@ -517,10 +517,15 @@ test('a native masonry list respects an explicit bake count', async () => {
 });
 
 test('web Octane List re-measures mounted rows across list -> masonry(1 col) -> list without ResizeObserver callbacks', async () => {
+  let resize: (() => void) | undefined;
   class PassiveResizeObserver {
-    observe() {}
+    callback: () => void;
+    constructor(callback: () => void) { this.callback = callback; }
+    observe(node: any) {
+      if (node.clientHeight === containerHeight && 'scrollTop' in node) resize = this.callback;
+    }
     unobserve() {}
-    disconnect() {}
+    disconnect() { if (resize === this.callback) resize = undefined; }
   }
   vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
   vi.stubGlobal('ResizeObserver', PassiveResizeObserver);
@@ -538,7 +543,11 @@ test('web Octane List re-measures mounted rows across list -> masonry(1 col) -> 
   ]);
   const nodes = new Map<number, { type: string; props: Record<string, any> }>();
   const handles = new Map<number, any>();
-  const containerHeight = 400;
+  let containerHeight = 400;
+  let containerWidth = 320;
+  const seen: number[][] = [];
+  const onVisibleItemsChange = ({ indices }: { indices: number[] }) => seen.push(indices);
+  let scroll: (offset: number) => void = () => assert.fail('missing scroll listener');
   const root = octaneRenderer.createRoot(
     {
       id: 'native',
@@ -549,10 +558,12 @@ test('web Octane List re-measures mounted rows across list -> masonry(1 col) -> 
         if (!handle) {
           handle = {
             id,
-            clientHeight: containerHeight,
-            clientWidth: 320,
+            get clientHeight() { return containerHeight; },
+            get clientWidth() { return containerWidth; },
             scrollTop: 0,
-            addEventListener() {},
+            addEventListener(name: string, listener: () => void) {
+              if (name === 'scroll') scroll = (offset) => { handle.scrollTop = offset; listener(); };
+            },
             removeEventListener() {},
             scrollTo({ top }: { top: number }) {
               handle.scrollTop = top;
@@ -637,8 +648,81 @@ test('web Octane List re-measures mounted rows across list -> masonry(1 col) -> 
     // 3. Switch masonry (1 column) -> list (identical items & box sizes, no ResizeObserver callback).
     renderList({ layout: 'list' });
     assertMeasuredLayout('returned list', false);
+
+    containerHeight = 120;
+    containerWidth = 0;
+    renderList({ layout: 'list', onVisibleItemsChange });
+    assert.deepEqual(seen, []);
+    containerWidth = 320;
+    renderList({ layout: 'list', onVisibleItemsChange });
+    assert.deepEqual(seen, [[0, 1]]);
+    scroll(10);
+    renderList({ layout: 'list', onVisibleItemsChange });
+    assert.deepEqual(seen, [[0, 1]]);
+    scroll(95);
+    renderList({ layout: 'list', onVisibleItemsChange });
+    assert.deepEqual(seen, [[0, 1], [1, 2]]);
+    renderList({ layout: 'list', data: [], onVisibleItemsChange });
+    assert.deepEqual(seen, [[0, 1], [1, 2], []]);
+    renderList({ layout: 'list', data: [] });
+    renderList({ layout: 'list', data: [], onVisibleItemsChange });
+    assert.deepEqual(seen, [[0, 1], [1, 2], [], []]);
+
+    seen.length = 0;
+    const fixed = { itemHeight: 60, estimatedItemHeight: undefined };
+    renderList({ ...fixed, onVisibleItemsChange });
+    renderList(fixed);
+    renderList({ ...fixed, onVisibleItemsChange });
+    assert.deepEqual(seen, [[0, 1], [0, 1]]);
+    assert.ok(resize);
+    containerHeight = 180;
+    resize();
+    renderList({ ...fixed, onVisibleItemsChange });
+    assert.deepEqual(seen.at(-1), [0, 1, 2]);
+
+    const ref = { current: null as any };
+    const redirect = ({ indices }: { indices: number[] }) => {
+      if (indices[0] === 1) ref.current.scrollToOffset({ offset: 0, animated: false });
+    };
+    renderList({ ...fixed, ref, onVisibleItemsChange: redirect });
+    scroll(60);
+    renderList({ ...fixed, ref, onVisibleItemsChange });
+    assert.deepEqual(seen.at(-1), [0, 1, 2]);
+    assert.equal(seen.length, 4);
+
+    const observed = { ...fixed, ref, onVisibleItemsChange };
+    renderList({ ...observed, layout: 'masonry', numColumns: 1 });
+    renderList(observed);
+    assert.equal(seen.length, 4, 'changing layout alone does not change the visible rows');
+    renderList({ ...fixed, ref: null });
+    const newRef = { current: null as any };
+    let ready = false;
+    renderList({ ...fixed, ref: newRef, onVisibleItemsChange: () => { ready = !!newRef.current; } });
+    assert.ok(ready, 'the ref is ready inside the first visibility event');
   } finally {
     root.unmount();
     vi.unstubAllGlobals();
+  }
+});
+
+test('native Octane List requests exact visible rows without subscribing to scroll', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  const events: unknown[] = [];
+  try {
+    root.render(List, {
+      data: ['a', 'b', 'c', 'd'], itemHeight: 40, style: { height: 80 },
+      layout: 'masonry', numColumns: 2,
+      renderItem: ({ item }) => item,
+      onVisibleItemsChange: (event) => events.push(event),
+    });
+    const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+    assert.equal(list.props.listFlags, (1 << 11) | (1 << 5) | (1 << 4));
+    assert.equal(commands.some((c) => c.type === 'onScroll' && c.listener), false);
+    const change = commands.find((c) => c.type === 'onVisibleItemsChange');
+    root.dispatchEvent(change.listener.id, { type: 'visibleitemschange', indices: [0, 1, 3] });
+    assert.deepEqual(events, [{ indices: [0, 1, 3] }]);
+  } finally {
+    root.unmount();
   }
 });

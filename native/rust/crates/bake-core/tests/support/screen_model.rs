@@ -436,6 +436,25 @@ pub fn fixed_text(seed: u64, commits: usize) -> Vec<Step> {
 
 /// A history in which nearly every step fits: 8 new nodes, then commits with 0 to 4 steps.
 pub fn random(seed: u64, commits: usize) -> Vec<Step> {
+    random_page(seed, commits).0
+}
+
+/// A random unset usually hits a node with no override. Keep every original commit, then
+/// remove each remaining override on its own so we also compare the return to CSS.
+pub fn random_with_resets(seed: u64, commits: usize) -> Vec<Step> {
+    let (mut history, page) = random_page(seed, commits);
+    for (node, item) in page.items {
+        if !item.live { continue }
+        for (key, _, _) in item.numbers {
+            let number = NUMBERS.iter().position(|&(k, _, unit)| k == key && unit == UNIT_UNSET).unwrap();
+            history.push(Step::Number { node, number });
+            history.push(Step::Commit);
+        }
+    }
+    history
+}
+
+fn random_page(seed: u64, commits: usize) -> (Vec<Step>, Page) {
     let mut pick = picker(seed);
     let (mut page, mut history, mut id) = (Page::new(), Vec::new(), 0);
     for commit in 0..commits {
@@ -474,5 +493,5 @@ pub fn random(seed: u64, commits: usize) -> Vec<Step> {
         }
         history.push(Step::Commit);
     }
-    history
+    (history, page)
 }
