@@ -1,5 +1,50 @@
 # create-bake-app
 
+## 0.14.0
+
+### Minor Changes
+
+- 806b176: `hidden` works on the primitives of `@bake-native/react` and `@bake-native/octane`, as in HTML: `<View hidden={!open}>`. The element is not drawn, takes no room, and neither screen readers nor the Tab key reach it. `true`, `""` and `"hidden"` hide.
+  
+  - **A `display` of the app wins over `hidden`**, from a class or from `style`, as in browsers. In an app made from a shadcn template `hidden` wins over both, because the template now has the rule of Tailwind's preflight for native targets too. A Tailwind app made with version 0.13.0 or earlier needs this rule inside the `@layer base` block of its stylesheet, or a view with `hidden` and `flex` is hidden on the web only: `[hidden]:where(:not([hidden='until-found'])) { display: none !important; }`
+  - **The build refuses `hidden="until-found"`**, which needs the find in page of a browser.
+  - **Breaking change.** The build refuses `hidden` on `Modal`, `Overlay`, `List`, `Slider`, `Chart`, `WebView`, `KeyboardAwareScrollView` and `KeyboardToolbar`. Before, most of them ignored it. Use `visible` on a `Modal` and an `Overlay`, and put the others in a `<View hidden>`.
+  - **A view from `defineCustomView` takes `hidden` too.** If you wrote a `renderWeb` for it, put `hidden` on the element that you return.
+
+### Patch Changes
+
+- a9e01db: New apps on Android 9 get the system's light or dark theme. The theme of the template had a parent that exists only from Android 10.
+- afa3d8c: A debug build of a new iOS app shows a JavaScript error that no code catches in a red panel. Before, the saved first screen could look fine while its JavaScript had stopped. In an existing app, set `rootView.showsUncaughtErrors = true` under `#if DEBUG` before loading the bundle. Release builds stay as they are.
+- 3802f79: **Breaking change.** An app may look different after the update:
+  
+  - **iOS: light text in the bars** now needs `color-scheme: dark` or a dark page.
+  - **iOS and Android: the area around the page** is no longer colored by a partly transparent color, or by the color of a box under its picture.
+  
+  On iOS, the text of the header, tab bar and status bar, and the keyboard, follow the page they are over, in light and in dark mode. Before, a dark `html`, `body` or first page already made the bars dark, also over the pages pushed from it. Otherwise the header and tab bar followed the system's light or dark mode. A light page in a dark system no longer gets a white title. An open keyboard changes at the next focus.
+  
+  For light bar text, put `color-scheme: dark` on `html` or paint the page dark: a dark system alone no longer does it.
+  
+  On iOS and Android, the color around the page, such as under the status bar, comes from the same box as the text color of the bars. It is the opaque color of a box that fills the page, an inner box before the one around it, else that of a box around the page, else that of `html` or `body`, else the canvas. A page painted on a full-size wrapper now colors it over a `body` with another color. A partly transparent color, on a box, `html` or `body`, no longer does. A box with a gradient or an image over its color gives no color any more, where Android used the color under the picture. An iOS page with `color-scheme: dark` and no color now has a dark canvas instead of a white one.
+  
+  On iOS, a page pushed onto the stack that has no color of its own no longer shows the color of your first page. It shows the color your host app gave the root view, else the canvas, which is white. If your first page is dark, light text on the next one is then on white. Put `color-scheme: dark` on `html`, or give `html`, `body` or that page a color.
+  
+  A navigation bar the host app styled keeps its look over light and dark pages. A bar with only a `tintColor` keeps its button color. Before, both were replaced where the page made the bars dark, and every `Header` removed an appearance set on the view controller's `navigationItem`. Set `syncsHostSystemChrome` to let the page style the bar.
+  
+  A dark page no longer makes the host app's view controller dark, only its own root view. Alerts, sheets and the built-in share sheet follow the page.
+  
+  New iOS apps set the status bar text from the page, also under a `Header`. To get this in an app you made before, change two places in `ios/App/App.swift`:
+  
+  1. In `RootViewController`, add `override var preferredStatusBarStyle: UIStatusBarStyle { rootView.preferredStatusBarStyle }`. In its `viewDidLoad`, add `rootView.onPreferredChromeStyleChanged = { [weak self] in self?.setNeedsStatusBarAppearanceUpdate() }`.
+  2. Add this class, and create it in `SceneDelegate` in place of `UINavigationController`:
+  
+  ```swift
+  final class NavigationController: UINavigationController {
+    override var childForStatusBarStyle: UIViewController? { topViewController }
+  }
+  ```
+  
+  An app with its own navigation controller subclass adds the property there. See [the status bar in the Swift API](https://bake-native.com/docs/reference/swift-api#system-bars).
+
 ## 0.13.0
 
 ### Minor Changes

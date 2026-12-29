@@ -28,6 +28,7 @@ export const EVENT_TO_MASK = {
   itempress: HANDLER_PRESS,
   tabselect: HANDLER_CHANGE,
   scroll: HANDLER_SCROLL,
+  visibleitemschange: HANDLER_SCROLL,
   bind: HANDLER_SCROLL,
   unbind: HANDLER_SCROLL,
   input: HANDLER_INPUT,

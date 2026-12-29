@@ -34,6 +34,7 @@ extension BakeUIKitHost {
     pendingListScrollTos.removeValue(forKey: key)
     pendingSlotMeasurements.removeValue(forKey: key)
     if let list = v as? BakeCollectionList {
+      list.onVisibleItemsChange = nil
       trackedLists.remove(list)
     }
     if v is BakeTabBarView {

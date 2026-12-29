@@ -2,7 +2,7 @@ import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import type { BakeConfig } from '../src/config.js';
 import { appFolderProblem, renderAndroidPermissionsManifest, type ResolvedPermissions } from '@bake-native/codegen';
-import { buildXcodeGenGreenfieldDeps, readGreenfieldAppleDeps } from '../src/ios-greenfield-deps.js';
+import { buildXcodeGenGreenfieldDeps, type GreenfieldAppleDeps } from '../src/ios-greenfield-deps.js';
 import { ANDROID_LAUNCH_THEME, androidSplash, iosSplash } from './splash-files.js';
 
 type Target = 'ios' | 'android';
@@ -220,7 +220,7 @@ export function standaloneApp(value: unknown, root: string, fail: (what: string)
     if (raw !== undefined && raw !== null && typeof raw === 'object' && !Array.isArray(raw)) {
       const targetKeys =
         target === 'mac'
-          ? ['dmg', 'minimumSystemVersion', 'resources', 'signing', 'notarize', 'updates']
+          ? ['dmg', 'microphoneUsageDescription', 'minimumSystemVersion', 'resources', 'signing', 'notarize', 'updates']
           : ['nsis', 'msix', 'resources', 'signing', 'updates'];
       for (const wrong of targetKeys) {
         if (Object.hasOwn(raw, wrong)) {
@@ -276,6 +276,7 @@ export function writeMobileApp(
   app: Resolved,
   permissions?: ResolvedPermissions,
   root?: string,
+  appleDeps: GreenfieldAppleDeps | null = null,
 ) {
   const put = (path: string, data: string | Buffer) => {
     const file = join(dir, path);
@@ -307,7 +308,7 @@ export function writeMobileApp(
       for (const [path, data] of Object.entries(splash.files)) put(path, data);
     }
     if (app.icon || app.splash) put(`${catalog}/Contents.json`, json({ info }));
-    const greenfield = root ? buildXcodeGenGreenfieldDeps(root, readGreenfieldAppleDeps(root)) : null;
+    const greenfield = root ? buildXcodeGenGreenfieldDeps(root, appleDeps) : null;
     const hasPackages = greenfield != null && Object.keys(greenfield.packages).length > 0;
     const hasDeps = greenfield != null && greenfield.dependencies.length > 0;
     put(

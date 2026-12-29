@@ -422,7 +422,13 @@ export function useWindowDimensions(): {
   readonly fontScale: number;
 };
 export { List } from './list.js';
-export type { ListHandle, ListProps, ListRenderItem, ListScrollEvent } from './list.js';
+export type {
+  ListHandle,
+  ListLayout,
+  ListProps,
+  ListRenderItem,
+  ListScrollEvent,
+} from './list.js';
 export { Slider, type SliderProps } from './ui/index.js';
 export const Svg: 'svg';
 export type WebViewProps = import('@bake-native/core/host').WebViewProps &

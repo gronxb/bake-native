@@ -18,7 +18,7 @@ export const LIST_RULES: Record<string, [string, string]> = {
   ],
   'list-prop-unknown': [
     'List does not support this prop',
-    'only data, itemHeight, estimatedItemHeight, renderItem, renderSlot, keyExtractor, recycleItems, recycleViews, overscan, initialCount, poolSize, stickyToBottom, alignToEnd, inverted, onScroll, class, className, style, ref',
+    'only data, itemHeight, estimatedItemHeight, renderItem, renderSlot, keyExtractor, recycleItems, recycleViews, overscan, initialCount, poolSize, stickyToBottom, alignToEnd, inverted, layout, numColumns, onScroll, onVisibleItemsChange, class, className, style, ref',
   ],
 };
 
@@ -38,7 +38,10 @@ const LIST_PROPS = new Set([
   'stickyToBottom',
   'alignToEnd',
   'inverted',
+  'layout',
+  'numColumns',
   'onScroll',
+  'onVisibleItemsChange',
   'class',
   'style',
   'ref',
@@ -51,6 +54,7 @@ const TIMELINE_SCROLLPORT_PROPS = new Set([
   'alignToEnd',
   'inverted',
   'onScroll',
+  'onVisibleItemsChange',
   'ref',
 ]);
 
@@ -60,7 +64,6 @@ const LIST_LIMIT_PROPS: Record<string, string> = {
   itemSize: 'list-variable-height',
   getItemLayout: 'list-variable-height',
   estimatedItemSize: 'list-variable-height',
-  numColumns: 'list-grid',
   columns: 'list-grid',
   columnCount: 'list-grid',
   horizontal: 'list-grid',
@@ -117,8 +120,9 @@ export function listIssues(program: any): any[] {
       lit(n.init.arguments[0]) === 'native' &&
       n.init.arguments[1]?.type === 'FunctionExpression' &&
       n.init.arguments[1].id?.name === 'BakeList'
-    )
+    ) {
       lists.add(n.id.name);
+    }
   });
   const out: any[] = [];
   if (!lists.size) return out;
@@ -135,6 +139,8 @@ export function listIssues(program: any): any[] {
       let hasRenderer = false;
       let hasStyle = false;
       let needsStyle = false;
+      let hasMasonry = false;
+      let numColumnsNode: any = null;
       const windowProps: Array<[string, any]> = [];
       for (const e of call.arguments[0].elements) {
         const [op, k, val] = e.elements;
@@ -159,6 +165,16 @@ export function listIssues(program: any): any[] {
         if (key === 'data') hasData = true;
         if (key === 'renderItem' || key === 'renderSlot') hasRenderer = true;
         if (key === 'style') hasStyle = true;
+        if (key === 'layout') {
+          const mode = lit(val);
+          if (mode === 'masonry') {
+            hasMasonry = true;
+            needsStyle = true;
+          } else if (mode !== undefined && mode !== 'list') {
+            out.push(listIssue('list-prop-unknown', `invalid \`layout\` "${mode}" on <List>`, 'layout', e.start));
+          }
+        }
+        if (key === 'numColumns') numColumnsNode = { start: e.start, val };
         if (key === 'itemHeight') {
           height = val;
           continue;
@@ -177,6 +193,12 @@ export function listIssues(program: any): any[] {
         if (LIST_LIMIT_PROPS[key]) out.push(listIssue(LIST_LIMIT_PROPS[key], `\`${key}\` on <List>`, key, e.start));
         else if (!LIST_PROPS.has(key))
           out.push(listIssue('list-prop-unknown', `the prop \`${key}\` on <List>`, key, e.start));
+      }
+      if (numColumnsNode && !hasMasonry) {
+        const v = constNumber(numColumnsNode.val, (id) => consts.get(id.name));
+        if (v === undefined || v > 1) {
+          out.push(listIssue('list-grid', '`numColumns` on <List>', 'numColumns', numColumnsNode.start));
+        }
       }
       if (!hasData) {
         out.push(listIssue('list-prop-unknown', 'a <List> missing required `data`', 'data', n.start));

@@ -15,13 +15,17 @@ import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
+  createMasonryLayout,
   createMeasureRounds,
   createTimelineLayout,
   createWebListViewportObserver,
   defaultListKey,
   listRowKey,
   encodeListFlags,
+  isMasonryLayout,
   listPageTop,
+  resolveListColumns,
+  resolveListGaps,
   usesTimelineScrollport,
   validateListProps,
   mergeStyle,
@@ -151,6 +155,7 @@ function NativeList({
   recycleViews,
   initialCount,
   onScroll,
+  onVisibleItemsChange,
   refresh,
   className,
   style,
@@ -243,6 +248,7 @@ function NativeList({
       style,
       className,
       onBind: handleBind,
+      onVisibleItemsChange: onVisibleItemsChange ? ({ indices }) => onVisibleItemsChange({ indices }) : undefined,
       onScroll: onScroll ? handleNativeScroll : undefined,
       ...refresh,
     },
@@ -254,12 +260,16 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
   index,
   item,
   top,
+  left,
+  width,
   itemHeight,
   dynamic,
   keyExtractor,
   recycleItems,
   renderItem,
   onMeasure,
+  numColumns,
+  layout,
 }) {
   const rowEl = useRef(null);
   const itemKey = listRowKey(keyExtractor, item, index, recycleItems);
@@ -275,22 +285,33 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
       return () => ro.disconnect();
     }
     return undefined;
-  }, [dynamic, index, itemKey, item, onMeasure]);
+  }, [dynamic, index, itemKey, item, onMeasure, layout, itemHeight, numColumns]);
 
   let content = renderItem({ item, index });
   if (!recycleItems) content = h(Fragment, { key: itemKey }, content);
+  const posStyle =
+    width !== undefined
+      ? { position: 'absolute', left, top: top + 'px', width }
+      : { position: 'absolute', left: '0px', right: '0px', top: top + 'px' };
+  if (!dynamic) posStyle.height = itemHeight + 'px';
   return h(
     'div',
     {
       ref: rowEl,
       'data-bake-slot': index,
-      style: dynamic
-        ? { position: 'absolute', left: '0px', right: '0px', top: top + 'px' }
-        : { position: 'absolute', left: '0px', right: '0px', top: top + 'px', height: itemHeight + 'px' },
+      style: posStyle,
     },
     content,
   );
 });
+
+function masonryFallbackRect(col, numColumns, columnGap) {
+  if (numColumns <= 1) return { left: '0px', width: '100%' };
+  const totalGap = (numColumns - 1) * columnGap;
+  const width = `calc((100% - ${totalGap}px) / ${numColumns})`;
+  const left = col === 0 ? '0px' : `calc(${col} * ((100% - ${totalGap}px) / ${numColumns} + ${columnGap}px))`;
+  return { left, width };
+}
 
 function TimelineWebList({
   data,
@@ -299,12 +320,17 @@ function TimelineWebList({
   stickyToBottom,
   alignToEnd,
   inverted,
+  masonry,
+  numColumns,
+  columnGap,
+  rowGap,
   overscan,
   initialCount,
   renderItem,
   keyExtractor,
   recycleItems,
   onScroll,
+  onVisibleItemsChange,
   refreshing,
   onRefresh,
   className,
@@ -314,25 +340,38 @@ function TimelineWebList({
   const el = useRef(null);
   useWebRefresh(el, { refreshing, onRefresh });
   const [, rerender] = useReducer(bump, 0);
+  const visibilityRef = useRef({});
   const onScrollRef = useRef(onScroll);
   onScrollRef.current = onScroll;
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
   const layoutRef = useRef(null);
-  if (!layoutRef.current) {
-    layoutRef.current = createTimelineLayout({
-      count: data.length,
-      estimatedHeight: resolvedHeight,
-      dynamic,
-      stickyToBottom,
-      alignToEnd,
-      inverted,
-      overscan,
-    });
+  const layoutModeRef = useRef(masonry);
+  if (!layoutRef.current || layoutModeRef.current !== masonry) {
+    layoutModeRef.current = masonry;
+    layoutRef.current = masonry
+      ? createMasonryLayout({
+          count: data.length,
+          estimatedHeight: resolvedHeight,
+          dynamic,
+          numColumns,
+          columnGap,
+          rowGap,
+          overscan,
+        })
+      : createTimelineLayout({
+          count: data.length,
+          estimatedHeight: resolvedHeight,
+          dynamic,
+          stickyToBottom,
+          alignToEnd,
+          inverted,
+          overscan,
+        });
   }
   const layout = layoutRef.current;
 
-  // Idempotent sync (guarded by data reference & config signature in createTimelineLayout).
+  // Idempotent sync (guarded by data reference & config signature in layout engine).
   layout.syncConfig({
     data,
     keyExtractor,
@@ -341,6 +380,7 @@ function TimelineWebList({
     stickyToBottom,
     alignToEnd,
     inverted,
+    numColumns,
     overscan,
   });
 
@@ -363,83 +403,16 @@ function TimelineWebList({
 
   const [rounds] = useState(() =>
     createMeasureRounds({
-      hasRow: layout.hasRow,
+      hasRow: (row, key) => layoutRef.current.hasRow(row, key),
       // The offset goes to the page with the render, in the layout effect below.
       apply(row, key, height) {
-        const { changed } = layout.measureRow(row, key, height);
+        const { changed } = layoutRef.current.measureRow(row, key, height);
         if (changed) rerender();
         return changed;
       },
     }),
   );
   useLayoutEffect(() => rounds.stop, [rounds]);
-
-  useLayoutEffect(() => {
-    const node = el.current;
-    if (!node) return;
-    const vh = node.clientHeight || 0;
-    if (vh !== layout.viewportHeight) {
-      layout.setViewport(vh);
-      syncDomScroll(layout.scrollY);
-      rerender();
-    } else {
-      syncDomScroll(layout.scrollY);
-    }
-    rounds.rendered();
-  });
-
-  useLayoutEffect(() => {
-    const node = el.current;
-    if (!node) return undefined;
-    // The scroll of the app ends where the browser has it now.
-    const stopReaderInput = layout.onReaderInput(node, () => {
-      if (smoothTargetRef.current === null) return;
-      smoothTargetRef.current = null;
-      layout.onUserScroll(node.scrollTop || 0);
-      rerender();
-    });
-    const onNativeScroll = () => {
-      const top = node.scrollTop || 0;
-      const smoothTarget = smoothTargetRef.current;
-      if (smoothTarget !== null) {
-        if (Math.abs(top - smoothTarget) <= 2) {
-          smoothTargetRef.current = null;
-        }
-        onScrollRef.current?.({
-          scrollOffset: top,
-          contentHeight: layout.contentHeight(),
-          viewportHeight: layout.viewportHeight,
-          isAtEnd: layout.isAtEnd(top),
-        });
-        return;
-      }
-      // H4: Suppress stale async scroll echoes from our own programmatic `node.scrollTop = ...`
-      // so rapid streaming appends cannot falsely unpin `stickyToBottom`.
-      const prog = programmaticScrollRef.current;
-      if (prog && Date.now() - prog.time < 120 && Math.abs(top - prog.target) <= 2) {
-        programmaticScrollRef.current = null;
-        onScrollRef.current?.(layout.scrollEvent());
-        return;
-      }
-      programmaticScrollRef.current = null;
-      const ev = layout.onUserScroll(top);
-      onScrollRef.current?.(ev);
-      rerender();
-    };
-    const onResize = () => {
-      layout.setViewport(node.clientHeight || 0);
-      syncDomScroll(layout.scrollY);
-      rerender();
-    };
-    onResize();
-    node.addEventListener('scroll', onNativeScroll, { passive: true });
-    window.addEventListener('resize', onResize);
-    return () => {
-      node.removeEventListener('scroll', onNativeScroll);
-      stopReaderInput();
-      window.removeEventListener('resize', onResize);
-    };
-  }, [layout, syncDomScroll]);
 
   useImperativeHandle(forwardedRef, () => {
     const applyTarget = (y, animated) => {
@@ -466,22 +439,134 @@ function TimelineWebList({
     };
   }, [layout, syncDomScroll]);
 
+  // Inline gaps seed the first render. After commit the DOM resolves both axes,
+  // including class gaps and explicit zero, independently of data/column updates.
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!masonry || !node || typeof getComputedStyle !== 'function') return;
+    const gaps = resolveListGaps(null, getComputedStyle(node));
+    if (layout.setGaps(gaps.columnGap, gaps.rowGap)) rerender();
+  }, [layout, masonry, className, style]);
+
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node) return;
+    const vh = node.clientHeight || 0;
+    const vw = node.clientWidth || 0;
+    const widthChanged = (vw > 0) !== (layout.viewportWidth > 0) || (masonry && Math.abs(vw - layout.viewportWidth) > 0.5);
+    if (vh !== layout.viewportHeight || widthChanged) {
+      layout.setViewport(vh, vw);
+      syncDomScroll(layout.scrollY);
+      rerender();
+    } else {
+      syncDomScroll(layout.scrollY);
+    }
+    visibilityRef.current.report = onVisibleItemsChange;
+    layout.reportVisibility(onVisibleItemsChange, node.scrollTop || 0, visibilityRef.current);
+    rounds.rendered();
+  });
+
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node) return undefined;
+    // The scroll of the app ends where the browser has it now.
+    const stopReaderInput = layout.onReaderInput(node, () => {
+      if (smoothTargetRef.current === null) return;
+      smoothTargetRef.current = null;
+      layout.onUserScroll(node.scrollTop || 0);
+      rerender();
+    });
+    const applyScroll = (top) => {
+      const smoothTarget = smoothTargetRef.current;
+      if (smoothTarget !== null) {
+        if (Math.abs(top - smoothTarget) <= 2) {
+          smoothTargetRef.current = null;
+        }
+        onScrollRef.current?.({
+          scrollOffset: top,
+          contentHeight: layout.contentHeight(),
+          viewportHeight: layout.viewportHeight,
+          isAtEnd: layout.isAtEnd(top),
+        });
+        return;
+      }
+      // H4: Suppress stale async scroll echoes from our own programmatic `node.scrollTop = ...`
+      // so rapid streaming appends cannot falsely unpin `stickyToBottom`.
+      const prog = programmaticScrollRef.current;
+      if (prog && Date.now() - prog.time < 120 && Math.abs(top - prog.target) <= 2) {
+        programmaticScrollRef.current = null;
+        onScrollRef.current?.(layout.scrollEvent());
+        return;
+      }
+      programmaticScrollRef.current = null;
+      const ev = layout.onUserScroll(top);
+      onScrollRef.current?.(ev);
+      rerender();
+    };
+    const onNativeScroll = () => {
+      applyScroll(node.scrollTop || 0);
+      // An observer may issue another scroll. Finish the incoming one first.
+      if (visibilityRef.current.report) layout.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
+    };
+    const onResize = () => {
+      if (masonry && typeof getComputedStyle === 'function') {
+        const computed = resolveListGaps(null, getComputedStyle(node));
+        layout.setGaps(computed.columnGap, computed.rowGap);
+      }
+      layout.setViewport(node.clientHeight || 0, node.clientWidth || 0);
+      syncDomScroll(layout.scrollY);
+      rerender();
+    };
+    onResize();
+    node.addEventListener('scroll', onNativeScroll, { passive: true });
+    window.addEventListener('resize', onResize);
+    let ro = null;
+    if ((masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(onResize);
+      ro.observe(node);
+    }
+    return () => {
+      node.removeEventListener('scroll', onNativeScroll);
+      stopReaderInput();
+      window.removeEventListener('resize', onResize);
+      ro?.disconnect();
+    };
+  }, [layout, masonry, syncDomScroll, !!onVisibleItemsChange]);
+
   const rows = layout.slotRows(initialCount);
   const keys = layout.slotKeys(rows, keyExtractor, recycleItems);
-  const children = rows.map((i, place) =>
-    h(TimelineRow, {
+  const colW = masonry ? layout.columnWidth() : 0;
+  const activeColGap = masonry ? layout.columnGap : columnGap;
+  const children = rows.map((i, place) => {
+    let left;
+    let width;
+    if (masonry) {
+      if (colW > 0) {
+        left = layout.itemLeft(i) + 'px';
+        width = colW + 'px';
+      } else {
+        const fb = masonryFallbackRect(layout.itemColumn(i), numColumns, activeColGap);
+        left = fb.left;
+        width = fb.width;
+      }
+    }
+    return h(TimelineRow, {
       key: keys[place],
       index: i,
       item: data[i],
       top: layout.rowTop(i),
+      left,
+      width,
       itemHeight: resolvedHeight,
       dynamic,
       keyExtractor,
       recycleItems,
       renderItem,
       onMeasure: rounds.measure,
-    }),
-  );
+      numColumns,
+      layout,
+    });
+  });
   const contentH = layout.contentHeight();
   return h(
     'div',
@@ -616,16 +701,29 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     stickyToBottom = false,
     alignToEnd = false,
     inverted = false,
+    layout = 'list',
     onScroll,
     className,
     style,
   } = props;
   const dynamic = estimatedItemHeight !== undefined;
   const resolvedHeight = dynamic ? estimatedItemHeight : itemHeight;
-  const listFlags = encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted });
+  const masonry = isMasonryLayout(props);
+  const numColumns = resolveListColumns(props);
+  const { columnGap, rowGap } = resolveListGaps(style);
+  const listFlags = encodeListFlags({
+    onVisibleItemsChange: props.onVisibleItemsChange,
+    estimatedItemHeight,
+    stickyToBottom,
+    alignToEnd,
+    inverted,
+    layout,
+    numColumns,
+  });
   // Native only: React DOM owns the nodes on the web.
   const recycleViews = web || props.recycleViews !== false;
   if (!web && style != null) {
+    const nativeInitialCount = masonry && props.initialCount == null ? Math.max(24, numColumns * 16) : initialCount;
     return h(NativeList, {
       data,
       resolvedHeight,
@@ -635,8 +733,9 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       keyExtractor,
       recycleItems,
       recycleViews,
-      initialCount,
+      initialCount: nativeInitialCount,
       onScroll,
+      onVisibleItemsChange: props.onVisibleItemsChange,
       refresh: refreshProps(props),
       className,
       style,
@@ -651,12 +750,17 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       stickyToBottom,
       alignToEnd,
       inverted,
+      masonry,
+      numColumns,
+      columnGap,
+      rowGap,
       overscan,
       initialCount,
       renderItem,
       keyExtractor,
       recycleItems,
       onScroll,
+      onVisibleItemsChange: props.onVisibleItemsChange,
       refreshing: props.refreshing,
       onRefresh: props.onRefresh,
       className,

@@ -6,7 +6,6 @@ import type {
   AuthSessionResult,
   BrowserResult,
   DocumentPickerResult,
-  PickedAsset,
   PickedDocument,
   PickerResult,
 } from './ActivityResult.native';
@@ -96,22 +95,24 @@ function pickFiles(opts: { accept: string; multiple?: boolean; capture?: string 
   });
 }
 
-function fileToAsset(file: File): PickedAsset {
-  return {
-    uri: URL.createObjectURL(file),
-    name: file.name,
-    mimeType: file.type || undefined,
-    size: file.size,
-  };
-}
-
-function fileToDocument(file: File): PickedDocument {
-  return {
-    uri: URL.createObjectURL(file),
-    name: file.name,
-    mimeType: file.type || undefined,
-    size: file.size,
-  };
+function pickedFiles(files: File[], limit = files.length): PickedDocument[] {
+  const assets: PickedDocument[] = [];
+  try {
+    for (const file of files) {
+      if (assets.length === limit) break;
+      assets.push({
+        name: file.name,
+        mimeType: file.type || undefined,
+        size: file.size,
+        uri: URL.createObjectURL(file),
+      });
+    }
+    return assets;
+  } catch (error) {
+    // A rejected selection never reaches the caller that normally releases these URLs.
+    for (const asset of assets) URL.revokeObjectURL(asset.uri);
+    throw error;
+  }
 }
 
 const web: ActivityResult = {
@@ -120,11 +121,10 @@ const web: ActivityResult = {
     validateQuality(options?.quality, 'ActivityResult.pickMedia');
     const kind = options?.kind ?? 'all';
     const accept = kind === 'images' ? 'image/*' : kind === 'videos' ? 'video/*' : 'image/*,video/*';
-    const files = await pickFiles({ accept, multiple: options?.multiple });
+    const limit = options?.multiple ? options.selectionLimit : 1;
+    const files = await pickFiles({ accept, multiple: options?.multiple && limit !== 1 });
     if (!files || !files.length) return { canceled: true, assets: [] };
-    const limit = options?.selectionLimit;
-    const selected = limit ? files.slice(0, limit) : files;
-    return { canceled: false, assets: selected.map(fileToAsset) };
+    return { canceled: false, assets: pickedFiles(files, limit) };
   },
 
   async captureMedia(options): Promise<PickerResult> {
@@ -133,14 +133,14 @@ const web: ActivityResult = {
     const capture = options?.camera === 'front' ? 'user' : 'environment';
     const files = await pickFiles({ accept, multiple: false, capture });
     if (!files || !files.length) return { canceled: true, assets: [] };
-    return { canceled: false, assets: [fileToAsset(files[0]!)] };
+    return { canceled: false, assets: pickedFiles(files, 1) };
   },
 
   async pickDocument(options): Promise<DocumentPickerResult> {
     const accept = options?.mimeTypes?.length ? options.mimeTypes.join(',') : '*/*';
     const files = await pickFiles({ accept, multiple: options?.multiple });
     if (!files || !files.length) return { canceled: true, assets: [] };
-    return { canceled: false, assets: files.map(fileToDocument) };
+    return { canceled: false, assets: pickedFiles(files, options?.multiple ? undefined : 1) };
   },
 
   async openBrowser(url): Promise<BrowserResult> {

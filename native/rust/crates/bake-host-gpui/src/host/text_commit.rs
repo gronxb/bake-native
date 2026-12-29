@@ -180,6 +180,42 @@ mod tests {
     }
 
     #[test]
+    fn text_field_tab_focus_survives_typing_but_not_a_click() {
+        use crate::scene::PaintContent;
+        use bake_core::controls::ControlKind::{TextArea, TextInput};
+
+        let mut host = host_with_fields();
+        let check = |host: &mut crate::host::BakeDesktopHost, expected, ring| {
+            let frame = host.build_scene(320.0, 480.0, 1.0);
+            let rec = frame.records.iter().find(|r| matches!(r.content,
+                PaintContent::Control { kind, focused: true, .. } if kind == expected
+            )).expect("focused field with a caret");
+            assert!(rec.focus_visible, "text entries always match :focus-visible");
+            assert_eq!(matches!(rec.content, PaintContent::Control { tab_focus: true, .. }), ring);
+            rec.bounds
+        };
+        for kind in [TextInput, TextArea] {
+            host.handle_key_down("tab", false);
+            let bounds = check(&mut host, kind, true);
+            host.handle_key_down_with_char("a", false, Some("a"));
+            check(&mut host, kind, true);
+            host.handle_pointer_down(bounds.x + 4.0, bounds.y + 4.0);
+            host.handle_pointer_up(bounds.x + 4.0, bounds.y + 4.0);
+            check(&mut host, kind, false);
+            host.handle_key_down_with_char("b", false, Some("b"));
+            check(&mut host, kind, false);
+            assert!(host.focused_text_edit_state().unwrap().0.contains('b'));
+        }
+        host.handle_key_down("tab", true);
+        let field = check(&mut host, TextInput, true);
+        host.handle_key_down("tab", false);
+        check(&mut host, TextArea, true);
+        host.handle_pointer_down(field.x + 4.0, field.y + 4.0);
+        host.handle_pointer_up(field.x + 4.0, field.y + 4.0);
+        check(&mut host, TextInput, false);
+    }
+
+    #[test]
     fn return_in_a_single_line_field_sends_change_then_submit() {
         let mut host = host_with_fields();
         let mut seen = host.logs().len();

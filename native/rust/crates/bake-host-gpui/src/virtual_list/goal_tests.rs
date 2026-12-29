@@ -32,6 +32,7 @@ fn rest_after(history: &Value) -> f32 {
         sticky_to_bottom: history["sticky"] == true,
         align_to_end: false,
         inverted: history["inverted"] == true,
+        ..Default::default()
     };
     let mut list = GpuiVirtualListState::new_with_config(cfg, POOL);
     let mut viewport = 0.0;

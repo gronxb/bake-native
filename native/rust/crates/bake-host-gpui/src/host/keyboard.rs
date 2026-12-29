@@ -199,8 +199,15 @@ impl BakeDesktopHost {
 
         if lower == "tab" {
             self.report_focus();
-            unsafe { self.doc.focus_next(shift) };
+            let next = unsafe { self.doc.focus_next(shift) };
             self.report_focus();
+            // A focus handler may already have redirected focus to a different field.
+            if next == self.doc.input.focused && self.focused_is_text_input() {
+                let id = unsafe { u64::from((*next).layout_id) };
+                if let Some(edit) = self.text_edits.get_mut(&id) {
+                    edit.view.tab_focus = true;
+                }
+            }
             self.commit_current();
             return handled;
         }

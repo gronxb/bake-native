@@ -16,6 +16,8 @@ export interface ListHandle {
   scrollToIndex(options: { index: number; animated?: boolean }): void;
 }
 
+export type ListLayout = 'list' | 'masonry';
+
 export interface ListProps<Item> {
   data: readonly Item[];
   /** Fixed row height in px (mutually exclusive with `estimatedItemHeight`). */
@@ -39,7 +41,12 @@ export interface ListProps<Item> {
   alignToEnd?: boolean;
   /** Place row 0 at the bottom, where the list starts, and later rows above it (requires `style`). */
   inverted?: boolean;
+  /** List layout mode: `'list'` (single column, default) or `'masonry'` (shortest-column multi-column; requires `style`). */
+  layout?: ListLayout;
+  /** Number of equal-width columns when `layout="masonry"` (1–64, defaults to 2). Style spacing uses CSS `gap`, `columnGap`, and `rowGap`. */
+  numColumns?: number;
   /** Scroll progress callback for bounded `<List>` scrollports (requires `style`). */
+  onVisibleItemsChange?: (event: { indices: number[] }) => void;
   onScroll?: (event: ListScrollEvent) => void;
   className?: string;
   style?: StyleProp<ViewStyle>;

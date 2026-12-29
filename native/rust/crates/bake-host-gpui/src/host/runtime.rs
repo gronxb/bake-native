@@ -508,6 +508,8 @@ mod layout_report_tests;
 #[cfg(test)]
 mod list_slot_tests;
 #[cfg(test)]
+mod list_visibility_tests;
+#[cfg(test)]
 mod regressions;
 #[cfg(test)]
 mod scroll_event_tests;

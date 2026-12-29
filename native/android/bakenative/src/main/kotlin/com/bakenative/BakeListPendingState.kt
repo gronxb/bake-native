@@ -18,6 +18,8 @@ internal class BakeListUpdates {
     var count = 0
     var extent = 0f
     var horizontal = false
+    var columnGap = 0f
+    var rowGap = 0f
     var hasOffset = false
     var x = 0f
     var y = 0f
@@ -41,11 +43,13 @@ internal class BakeListUpdates {
         flags = value
     }
 
-    fun config(items: Int, height: Float, across: Boolean) {
+    fun config(items: Int, height: Float, across: Boolean, colGap: Float = 0f, rGap: Float = 0f) {
         hasConfig = true
         count = items
         extent = height
         horizontal = across
+        columnGap = colGap
+        rowGap = rGap
     }
 
     fun offset(xDp: Float, yDp: Float, animated: Boolean) {
