@@ -72,6 +72,7 @@ public final class AppInfoModule: AppInfoSpec {
   public var deviceName: String? { values.deviceName }
   public var osName: String { values.osName }
   public var osVersion: String { values.osVersion }
+  public var androidApiLevel: Double? { nil }
 
   /// `18.2`, `15.1.1`: the patch only when it is not 0, as Settings shows it.
   static func version(major: Int, minor: Int, patch: Int) -> String {

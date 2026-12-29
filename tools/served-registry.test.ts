@@ -160,6 +160,13 @@ test('the build stops when it cannot tell what is published or needed', () => {
   }
 });
 
+test('AppInfo 1.1.0 requires the first Bake parser with nullIfMissing', () => {
+  const versions = registry.modules['app-info'].versions;
+  assert.ok(satisfies('0.14.0', versions['1.0.4'].bake));
+  assert.ok(!satisfies('0.14.0', versions['1.1.0'].bake));
+  assert.ok(satisfies('0.14.1', versions['1.1.0'].bake));
+});
+
 test('published.json has one good line for every official module', () => {
   const text = readFileSync(new URL('../registry/published.json', import.meta.url), 'utf8');
   // JSON.parse keeps the last of two equal keys, so a second line for a module shows only here.

@@ -312,7 +312,11 @@ export function nativeSpecModules(root: string, { dev = false }: { dev?: boolean
         const parsed = readModuleSpec(id.split('?')[0]);
         if (!parsed) return null;
         const name = JSON.stringify(parsed.spec.name);
-        const opts = parsed.spec.unsupported ? `, { unsupported: ${JSON.stringify(parsed.spec.unsupported)} }` : '';
+        const { unsupported, nullIfMissing } = parsed.spec;
+        const options = [];
+        if (unsupported) options.push(`unsupported: ${JSON.stringify(unsupported)}`);
+        if (nullIfMissing) options.push(`nullIfMissing: ${JSON.stringify(nullIfMissing)}`);
+        const opts = options.length ? `, { ${options.join(', ')} }` : '';
         return {
           code: [
             `import { NativeModuleRegistry } from ${JSON.stringify(parsed.specPkg)};`,
