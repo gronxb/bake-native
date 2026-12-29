@@ -37,7 +37,7 @@ class BakeFontListTest {
     @get:Rule val folder = TemporaryFolder()
 
     // A registered family keeps its place in the process, so every test has names of its own.
-    private val turn = turns++
+    private val turn = "${javaClass.simpleName} ${turns++}"
     private val latin = "Latin $turn"
     private val korean = "Korean $turn"
     // A copy, like the Korean font: it is gone after the test.
@@ -65,6 +65,8 @@ class BakeFontListTest {
 
     @Before
     fun openBundle() {
+        // Robolectric on API 34 needs the system fonts initialized before the first FontFamily.Builder.
+        checkNotNull(Typeface.DEFAULT)
         BakeFontRegistry.replaceManifestFontFaces(listOf(rule(latin, latinFile), rule(korean, koreanFile)))
     }
 
