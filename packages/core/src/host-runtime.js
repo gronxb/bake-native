@@ -33,6 +33,7 @@ import { trackUnhandledRejections } from './uncaught-errors.js';
 import { createFallbackViewRefs } from './view-ref.js';
 import { bakeProps, createCaughtErrorReporter, installBakeTraps, takePropReads, throwIfRead } from './first-screen.js';
 import { syncDimensions } from './platform.js';
+import { rootKeyListener } from './keyboard.js';
 
 if (!globalThis.__bakeBaking) installIntlNumberFormatPolyfill(globalThis);
 
@@ -52,6 +53,7 @@ if (signalSession) {
     for (const fn of [...focusWatchers]) fn(handle(id));
   });
   globalThis.__bakeTextFields = {
+    listenKey: rootKeyListener(signalSession),
     scrollToFocus: bindKeyboard && ((el, gap, action) => bindKeyboard(signalSession.getHandle(el.id), 8, gap, action)),
     order: () => signalSession.textFieldIds().map(handle),
     active: () => handle(signalSession.activeElementId),
