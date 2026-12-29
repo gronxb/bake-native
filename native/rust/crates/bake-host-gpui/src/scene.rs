@@ -122,7 +122,7 @@ pub enum PaintContent {
         disabled: bool,
         secure: bool,
         focused: bool,
-        focus_visible: bool,
+        tab_focus: bool,
         cursor_utf8: usize,
         selection_utf8: (usize, usize),
         marked_utf8: Option<(usize, usize)>,
