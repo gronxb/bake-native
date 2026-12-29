@@ -1,4 +1,4 @@
-//! Vendored Taffy 0.16.0 layout engine integration for BakeNative.
+//! Vendored Taffy layout engine integration for BakeNative.
 //! Uses `tree.disable_rounding()` for exact coordinates, in device pixels, plus all local Blink parity patches.
 
 mod device_grid;

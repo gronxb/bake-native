@@ -52,7 +52,7 @@ impl DocCore {
         self.invalidate_selectors();
 
         // 2. Recompute computed styles (fast direct path or bake-css cascade + inline override)
-        //    and sync changed styles/children to Taffy 0.16.0.
+        //    and sync changed styles/children to Taffy.
         let root = self.root;
         let mut root_inherited = InheritedStyle {
             font_size: self.root_font_size,
@@ -99,7 +99,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let root = self.root;
 
-        // 3. Run Taffy 0.16.0 layout ONLY if layout_dirty or viewport changed
+        // 3. Run Taffy layout ONLY if layout_dirty or viewport changed
         //    (fixed-box `<Text>` updates skip this completely -> layout_ms = 0.0).
         if self.layout_dirty() {
             let field = self.field_in_view();
