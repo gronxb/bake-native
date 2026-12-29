@@ -129,6 +129,7 @@ function TimelineWebRow(props) @{
   const index = props.index;
   const item = props.item;
   const dynamic = props.dynamic;
+  const layout = props.layout;
   const itemKey = listRowKey(props.keyExtractor, item, index, props.recycleItems);
   useLayoutEffect(() => {
     if (!dynamic) return;
@@ -141,7 +142,7 @@ function TimelineWebRow(props) @{
       ro.observe(node);
       return () => ro.disconnect();
     }
-  }, [dynamic, index, itemKey, item]);
+  }, [dynamic, index, itemKey, item, layout]);
   const style = props.width !== undefined
     ? dynamic
       ? { position: 'absolute', left: props.left, top: props.top + 'px', width: props.width }
@@ -674,6 +675,7 @@ export function BakeList(props) @{
           recycleItems={recycleItems}
           renderItem={props.renderItem}
           onMeasure={rounds?.measure}
+          layout={timelineRef.current}
         />
       }
     </ListBox>
