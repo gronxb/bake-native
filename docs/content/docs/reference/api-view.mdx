@@ -128,6 +128,10 @@ A `View` starts as a flex column with border-box sizing: `display: 'flex'`, `fle
     type: 'boolean',
     description: 'Hides the view and its subtree from assistive technology.',
   },
+  hidden: {
+    type: 'boolean',
+    description: 'From the next release: takes the view and its subtree off the screen and out of the layout. Screen readers and the Tab key do not reach it.',
+  },
 }} />
 
 `View` also takes the rest of the accessibility props: `accessible`, `accessibilityHint`, `accessibilityElementsHidden`, `accessibilityState`, `accessibilityValue`, `accessibilityLiveRegion`, `importantForAccessibility` and the `aria-*` attributes.
@@ -140,9 +144,49 @@ For a row around a text field, see [Pressable](/docs/reference/api-pressable#pro
 
 `TextInput`, `Switch` and `Slider` ignore `accessible={false}`. To hide one from screen readers, put it in a `View` with `aria-hidden`. The Tab key still reaches it.
 
+From the next release, `Slider` also takes `aria-hidden` itself.
+
 To move a view every frame, keep a `ViewRef` and call `ref.current.setTransform(transform().translate(x, y))`. See [transform](/docs/reference/api-transform).
 
 To read window coordinates on demand (including scroll offsets and transforms, aligned with `<Modal>`), call `ref.current?.measureInWindow((x, y, width, height) => ...)`. Detached or unmounted refs call the callback with `(0, 0, 0, 0)`; a ref that was never attached does not call it.
+
+### Hide with `hidden` [#hidden]
+
+From the next release, `hidden` takes a view and its children off the screen and out of the layout. Neither screen readers nor the Tab key reach them.
+
+```tsx
+<View hidden={!open}>
+  <Text>Details</Text>
+</View>
+```
+
+| Component | How to hide it |
+|---|---|
+| `View`, `SafeAreaView`, `Text`, `Image`, `ImageBackground` | `hidden` |
+| `Pressable`, `TouchableOpacity`, `TouchableHighlight` | `hidden` |
+| `ScrollView`, `TextInput`, `Switch`, `ActivityIndicator` | `hidden` |
+| `KeyboardAvoidingView`, `KeyboardStickyView`, `CustomView` | `hidden` |
+| `Modal`, `Overlay` | `visible={false}` |
+| `List`, `Slider`, `Chart`, `WebView`, `KeyboardAwareScrollView`, `KeyboardToolbar` | Put it in a `<View hidden>` |
+
+The build refuses `hidden` on every component in the last two rows. It also refuses `hidden="until-found"`, because native targets have no find in page.
+
+A view from `defineCustomView` takes `hidden` too. If you wrote a `renderWeb` for it, put `hidden` on the element that you return. Put a view of a registry module in a `<View hidden>`.
+
+In version 0.13.0, `hidden` does not work: the build refuses it on some components and ignores it on others. Until the next release, render the view only when it is open: `{open && <View>…</View>}` in React, `@if (open) { … }` in Octane.
+
+As in HTML, a `display` of your own wins over `hidden`, from a class or from `style`. [Tailwind starters](/docs/guides/shadcn) made with the next release turn this around: there `hidden` wins over both.
+
+In a Tailwind app made with version 0.13.0 or earlier, add this rule when you update. Without it, `hidden` with the class `flex` hides the view on the web only. Add it inside the existing `@layer base` block:
+
+```css title="src/styles.css"
+@layer base {
+  /* Keep the rules that are already here. */
+  [hidden]:where(:not([hidden='until-found'])) { display: none !important; } /* [!code ++] */
+}
+```
+
+The same block holds the rule for [the color of a text field](/docs/guides/shadcn#color-a-text-field).
 
 <Cards>
   <Card title="Text" href="/docs/reference/api-text" description="Show a string inside a view." />

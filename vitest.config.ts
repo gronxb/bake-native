@@ -21,10 +21,17 @@ export default defineConfig({
       },
     },
     {
-      name: 'resolve-workspace-test-dependencies',
+      name: 'resolve-workspace-compiler',
+      enforce: 'pre',
       resolveId(source, importer) {
         // Vite's optional peer stub would hide the installed compiler subpath from renderer tests.
         if (source === 'bake-native/compiler' && importer) return createRequire(importer).resolve(source);
+        return null;
+      },
+    },
+    {
+      name: 'resolve-workspace-test-dependencies',
+      resolveId(source, importer) {
         if (source.startsWith('@radix-ui/') && importer?.replaceAll('\\', '/').includes('/packages/react/')) {
           try {
             const dialog = shadcnRequire.resolve('@radix-ui/react-dialog');

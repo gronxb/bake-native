@@ -29,7 +29,7 @@ npx bake build --target android
 npx bake release check dist/android --against shipped/checkout.aar
 ```
 
-If the feature includes [`Intl` APIs from `locales`](/docs/guides/web-apis#intl) (not available yet), build the update with the package command instead.
+If the feature names [`Intl` APIs](/docs/guides/web-apis#intl-list) (not available yet), build the update with the package command instead.
 It adds the name of the feature's `Intl` library to the bundle. Use the name of the shipped package, and publish `dist/android`.
 
 ```npm
@@ -55,11 +55,78 @@ Packaged desktop apps embed `BakeNativePackage.json` inside `Contents/Resources/
 
 The check compares native requirements with the package's capabilities.
 Passing the whole bundle directory also checks file hashes and snapshot pairing.
-A nonzero exit code means you should stop and resolve the reported mismatch.
+A nonzero exit code means a mismatch to resolve first.
 
 The check counts [modules the host registers](/docs/guides/binary-distribution#register-modules) as present, without looking at the host.
 
-Archive `dist/symbols/<target>/` alongside each published update for [production crash symbolication](/docs/guides/crash-symbolication).
+It refuses an update that needs a [permission](/docs/reference/config-platforms#permissions) the package lacks. From the next release, it refuses one that:
+
+- was built for another target
+- calls a [built-in method](#built-in-apis) the installed app lacks. A package from 0.13.0 counts as having the methods of 0.13.0
+- shows a view of `native/<name>` the installed app lacks. For a package from 0.13.0 or older, it only warns
+
+From that release, it also warns about [permissions it cannot judge](/docs/reference/manifest), and prints the native modules and views [the host app must register](/docs/guides/binary-distribution#host-modules).
+
+For an iOS or Android package from 0.13.0, pass the `.xcframework`, `.aar` or `.apk`. From only a folder or JSON file it cannot tell the target, and the next release says so.
+
+The installed app does not check that an update fits it, so check each one before you publish it. In CI, commit `shipped/` or download it in an earlier step:
+
+```yaml title=".github/workflows/update.yml"
+- run: npx bake build --target ios
+- run: npx bake release check dist/ios --against shipped/Checkout.xcframework # [!code ++]
+- run: ./publish-update.sh dist/ios # your own upload
+```
+
+From the next release, `bake package ios`, `bake package android` and `bake build` of a feature package print the `bake release check` command.
+
+Archive `dist/symbols/<target>/` with each update for [production crash symbolication](/docs/guides/crash-symbolication).
+
+### Updates that call built-in APIs [#built-in-apis]
+
+`Linking`, `Share` and `Keyboard` have a native part in the app. From the next release, the check compares each of their methods that the update calls:
+
+```tsx
+import { Linking } from '@bake-native/react';
+
+export function HelpButton() {
+  // In an app without `native/linking`, the update needs only `openURL`.
+  return (
+    <view role="button" onClick={() => Linking.openURL('https://example.com/help')}>
+      <text>Help</text>
+    </view>
+  );
+}
+```
+
+`hasNative` from `@bake-native/core` asks the app whether it has a method. Not every installed app can answer exactly: see [what `hasNative` answers](/docs/modules/system#has-native). These rules need an update built with the next release:
+
+| Code in the update | What the check does |
+| --- | --- |
+| `Linking.openURL(url)` | Needs `openURL` |
+| `Linking[name](url)` | Needs every method the call could mean, and prints the file and line if one is missing |
+| `typeof Linking.openSettings` | Changes nothing: the call behind it still needs the method. The `Linking` object comes with the update, so it always has the method |
+| `hasNative('Linking.openSettings')` | A call of a built-in method behind this check does not need the method |
+
+The check compares method names only, not arguments or options.
+
+If your app has its own copy, such as `native/linking` in starter apps, this table replaces the rules above for `Linking`. The same holds for `Share` and `native/share`:
+
+| `Linking` comes from | The update needs |
+| --- | --- |
+| Your copy in `native/linking` | The methods it calls |
+| `@bake-native/react` or another BakeNative package | Every method of your copy |
+
+For a copy, the check compares [method signatures](/docs/reference/manifest#requires) and ignores `hasNative`: the update needs the method even behind it.
+
+A native fix of a [registry module](/docs/modules/registry) needs a new app version.
+
+### Updates with extra `Intl` APIs [#intl]
+
+From the next release, an app can name [extra `Intl` APIs](/docs/guides/web-apis#intl-list) in `intl`. They are part of the native app, so an update cannot bring them. `bake release check` refuses the update, and you must ship a new app version first, when:
+
+- the installed app was built with 0.13.0, and the update has `intl`
+- the update calls an API that the installed app does not have
+- you add a language to `locales` in an app with `intl`
 
 ## Switch bundles at launch
 
@@ -78,7 +145,6 @@ Authenticate the release, then verify its files against the trusted manifest. Le
 
 Atomically replace the pointer to the active version after verification succeeds.
 For the exported Checkout feature, select the update before creating the next view.
-Pass the verified directory or clear the override to roll back.
 
 | Platform | Activate | Roll back |
 | --- | --- | --- |
@@ -151,7 +217,7 @@ You should see the embedded screen again. Keep that copy available even after a 
 
 When a build produces `chunks/*.hbc`, compare file hashes with the previous release.
 Reuse identical chunks in the new directory and download changed files, including the new `app.hbc` and manifest.
-Stable logical IDs let unchanged chunks keep their filenames when another screen changes.
+Unchanged chunks keep their filenames when another screen changes.
 
 ## Group compatible releases [#the-ota-fingerprint]
 
@@ -173,5 +239,5 @@ Implementation-only changes can leave them unchanged. Use `--native-version` to 
 
 ### When Hermes changes [#rebuilding-for-a-new-hermes-version]
 
-If the native app changes Hermes bytecode versions, rebuild the bundle for that app and repeat the compatibility check.
+If the native app changes Hermes bytecode versions, rebuild the bundle for that app and repeat the check.
 Keep serving the previous compatible build to older installations.

@@ -15,7 +15,13 @@ import {
   verifyModules,
   viewIssues,
 } from '@bake-native/codegen';
-import { annotateVendorFindings, builtinViewIssues, isVendorPath, withoutSourceMarks } from '@bake-native/compiler';
+import {
+  annotateVendorFindings,
+  builtinViewIssues,
+  customViewUses,
+  isVendorPath,
+  withoutSourceMarks,
+} from '@bake-native/compiler';
 import { splitNativeChunks, type ResumableWake } from './native-chunks.ts';
 import { linkNativeImports } from './native-bundle.ts';
 import {
@@ -24,7 +30,8 @@ import {
   type CssSource,
   swiftUiTarget,
   intlExtensionUses,
-  intlLint,
+  intlFindings,
+  missingIntlUses,
   type IntlUse,
   moduleSupport,
   nativeRegistryChunks,
@@ -32,6 +39,7 @@ import {
   finishBundleCheck,
   realpathOr,
 } from './build-checks.ts';
+import { installedModules } from './module-owners.ts';
 import { bundleNative, type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { cssSources, fontAssets } from './build-css.ts';
 import { plainFileWarning } from './fail-closed-plugins.ts';
@@ -95,8 +103,9 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const events = new Set<string>(jsx?.events);
   const viewTags = new Set<string>(jsx?.views);
   const installed = appModules(opts.root);
-  const appCatalog = installed.filter((m) => m.kind !== 'view');
+  const appCatalog = installedModules(opts.root);
   const calls: any[] = [];
+  const objectCalls: any[] = [];
   const registryChunks = nativeRegistryChunks(chunks);
   // A package file is chosen by its package.json, so a hot update has nothing new to say.
   const sourceWarnings: string[] = opts.hmr?.prev ? [] : bundle.plainFiles.map(plainFileWarning);
@@ -124,6 +133,8 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     return true;
   };
   const intlUses: IntlUse[] = [];
+  /** Reads of APIs that `intl` does not name. The errors show one list for the whole build. */
+  const missingIntl: IntlUse[] = [];
   const uncachedChunks: { chunk: any; cacheKey?: string; pureVendor: boolean }[] = [];
   for (const chunk of checkableChunks) {
     const pureVendor = isPureVendorChunk(chunk);
@@ -137,12 +148,13 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
         target,
         renderer: opts.renderer,
         factory: dev ? true : 'cjs',
-        intl: Boolean(bundle.intl),
+        intl: bundle.intl?.apis,
         isRegistryChunk: registryChunks.has(chunk.fileName),
       });
       const hit = chunkCheckCache.get(cacheKey);
       if (hit && hit.noNativeRefs) {
-        errors.push(...hit.errors, ...hit.intlErrors);
+        errors.push(...hit.errors);
+        missingIntl.push(...hit.missingIntl);
         intlUses.push(...hit.intlUses);
         sourceWarnings.push(...hit.warnings);
         inline.push(...hit.styles);
@@ -185,16 +197,23 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   for (const { chunk, start, ...issue } of dev ? [] : builtinViewIssues(linkedChunks, target, ownViews)) {
     errors.push({ ...chunk.where(start), ...issue });
   }
+  // The views of `native/<name>` on screen, each with the first place. As above, `bake dev` cannot tell.
+  const registryViews = new Set<string>(installed.filter((m) => m.kind === 'view').map((m) => m.module));
+  const shownViews = new Map<string, { file?: string; line?: number }>();
+  for (const { view, chunk, start } of dev ? [] : customViewUses(linkedChunks, registryViews))
+    if (!shownViews.has(view)) shownViews.set(view, chunk.where(start));
   for (let i = 0; i < prepared.length; i++) {
     const p = prepared[i];
     const meta = uncachedChunks[i];
     const r = finishBundleCheck(p, moduleNames);
-    const intlErrors = intlLint(p, target, !!bundle.intl);
+    const chunkMissingIntl = missingIntlUses(p, target, bundle.intl?.apis);
+    missingIntl.push(...chunkMissingIntl);
     const chunkIntlUses = bundle.intl ? intlExtensionUses(p) : [];
     intlUses.push(...chunkIntlUses);
     const swiftErrors = swiftUiTarget(r.errors, r.swiftUses, swiftImports, target);
-    errors.push(...intlErrors, ...swiftErrors);
+    errors.push(...swiftErrors);
     calls.push(...r.nativeUses);
+    objectCalls.push(...r.objectUses);
     sourceWarnings.push(...r.warnings);
     inline.push(...r.styles);
     for (const e of r.events as Iterable<string>) events.add(e);
@@ -216,12 +235,13 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
         views: [...(r.views as Iterable<string>)],
         swiftUses: [],
         styles: r.styles,
-        intlErrors,
+        missingIntl: chunkMissingIntl,
         intlUses: chunkIntlUses,
         noNativeRefs: true,
       });
     }
   }
+  errors.push(...intlFindings(missingIntl, target, bundle.intl?.apis));
   // A module the bundle calls needs an implementation on this target (module-<name>).
   const support = moduleSupport(appCatalog, calls, target, readLock(opts.root).modules);
   const ownModules = support.installed;
@@ -319,7 +339,9 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     events,
     support,
     calls,
+    objectCalls,
     linkedViews,
+    shownViews,
     views,
     viewTags,
     nativeDeps,

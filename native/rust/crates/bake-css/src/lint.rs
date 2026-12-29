@@ -13,6 +13,7 @@ use std::collections::BTreeSet;
 
 use crate::lint_custom_prop::{self, bad_env, blank_comments};
 use crate::lint_filter::{self, FilterFinding, FilterFindings};
+use crate::lint_page::PageSubject;
 pub use crate::lint_custom_prop::{Vars, collect_vars};
 use crate::lint_vars::substitutions;
 use crate::motion;
@@ -24,6 +25,7 @@ use crate::shorthands;
 use crate::stylesheet::CssParser;
 use crate::types::SafeAreaInsets;
 use crate::support::{self, rule};
+use crate::supports::{backdrop_supported, native_gate};
 use crate::text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,10 +70,8 @@ pub const IGNORED_HINTS: [&str; 6] = [
     "-webkit-tap-highlight-color", "-webkit-text-size-adjust", "text-size-adjust",
 ];
 
-/// SVG presentation properties supported by inline SVG (`bake-svg`; the core hands each SVG
-/// element the app rules that match it, while HTML boxes ignore them as Chromium does). Values are
-/// validated against the subset `bake-svg` parses and renders; `bake-document`'s tests keep this
-/// list within `bake-svg`'s `CSS_PROPERTIES`.
+/// SVG presentation names whose values we validate against the grammar in `bake-svg`.
+/// Some names, such as stroke dashes, work only as attributes.
 pub const SVG_PROPERTIES: [&str; 17] = [
     "clip-rule", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "mask-type", "stop-color", "stop-opacity",
     "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
@@ -147,41 +147,6 @@ fn lint_with_refs(
     l.out
 }
 
-/// A backdrop can only be sampled by the blur compositor. Use the declaration
-/// parser for length validation, including the ban on negative radii and percentages.
-fn backdrop_supported(value: &str) -> bool {
-    let value = text::trim(value);
-    if properties::wide(&text::lower(value)).is_some() || value.eq_ignore_ascii_case("none") {
-        return true;
-    }
-    !value.is_empty()
-        && properties::parse(Prop::BackdropFilter, value).is_some()
-        && text::split_top_level(value, b' ').iter().filter(|op| !op.is_empty()).all(|op| {
-            text::function(op).is_some_and(|(name, _)| name.eq_ignore_ascii_case("blur"))
-        })
-}
-
-/// `@supports` conditions that gate on the native host. None: any other condition.
-pub(crate) fn native_gate(condition: &str) -> Option<bool> {
-    let c: String = text::lower(condition).chars().filter(|c| !c.is_whitespace()).collect();
-    if c == "(-bake-native:true)" {
-        return Some(true);
-    }
-    if c == "not(-bake-native:true)" {
-        return Some(false);
-    }
-    let lower = text::lower(text::trim(condition));
-    let query = lower.strip_prefix("not ").unwrap_or(&lower).trim();
-    let (name, value) = query.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
-    if !matches!(name.trim(), "backdrop-filter" | "-webkit-backdrop-filter") {
-        return None;
-    }
-    let probe = text::function(value.trim()).is_some_and(|(func, args)| {
-        func == "var" && args.trim().starts_with("--") && args.trim().len() > 2
-    });
-    Some((probe || backdrop_supported(value)) != lower.starts_with("not "))
-}
-
 struct Linter<'a> {
     b: &'a [u8],
     line_starts: Vec<usize>,
@@ -198,6 +163,8 @@ struct Linter<'a> {
     block: Vec<(String, String)>,
     /// True while linting declarations directly belonging to a selector targeting `::placeholder`.
     in_placeholder: bool,
+    /// Which of `html`, `body` and `#root` those declarations style.
+    page: PageSubject,
 }
 
 impl<'a> Linter<'a> {
@@ -219,6 +186,7 @@ impl<'a> Linter<'a> {
             out: Vec::new(),
             block: Vec::new(),
             in_placeholder: false,
+            page: PageSubject::default(),
         }
     }
 
@@ -309,7 +277,7 @@ impl<'a> Linter<'a> {
                             self.report(DiagnosticKind::AtRule, "css-at-rule", i, format!("invalid @property {condition}"));
                         }
                     }
-                    "container" => { self.container_condition(&condition, i); self.rules(prelude_end + 1, close); }
+                    "container" => self.report(DiagnosticKind::AtRule, "css-container", i, format!("`@container {condition}`")),
                     "media" => { self.media_condition(&condition, i); self.rules(prelude_end + 1, close); }
                     "keyframes" | "-webkit-keyframes" => self.keyframes(prelude_end + 1, close),
                     "supports" => match native_gate(&condition) {
@@ -349,25 +317,17 @@ impl<'a> Linter<'a> {
         }
     }
 
-    fn container_condition(&mut self, condition: &str, at: usize) {
-        if resolver::has_env(condition.as_bytes()) {
-            self.report(DiagnosticKind::AtRule, "css-env", at, format!("env() in the condition `@container {condition}`"));
-        } else if let Some(feature) = crate::media::unknown_container_feature(condition) {
-            self.report(DiagnosticKind::AtRule, "css-container-feature", at, format!("the container query `{feature}`"));
-        }
-    }
-
     /// A style rule (selector list `selector` at `at`, block `start..end`) and its nested rules
     /// as the parser lowers them ([`crate::nesting`]).
     fn style_rule(&mut self, selector: &str, at: usize, start: usize, end: usize) {
         self.selector_text(selector, at);
-        let prev_placeholder = self.in_placeholder;
-        self.in_placeholder = selectors::parse_list(selector, false).is_some_and(|list| {
-            list.iter().any(|s| s.subject().pseudo_element == Some(selectors::PseudoElement::Placeholder))
-        });
+        let list = selectors::parse_list(selector, false).unwrap_or_default();
+        let is_placeholder = list.iter().any(|s| s.subject().pseudo_element == Some(selectors::PseudoElement::Placeholder));
+        let around = (self.in_placeholder, self.page);
+        (self.in_placeholder, self.page) = (is_placeholder, PageSubject::of(&list));
         if !nesting::has_nested_rule(self.b, start, end) {
             self.declarations(start, end);
-            self.in_placeholder = prev_placeholder;
+            (self.in_placeholder, self.page) = around;
             return;
         }
         let items = nesting::split_body(self.b, start, end);
@@ -378,7 +338,7 @@ impl<'a> Linter<'a> {
             self.declaration(s, e);
         }
         self.block.clear();
-        self.in_placeholder = prev_placeholder;
+        (self.in_placeholder, self.page) = around;
         for item in items {
             let nesting::BodyItem::Rule { prelude, body } = item else { continue };
             let p_at = self.first_non_ws(prelude.0, prelude.1);
@@ -391,7 +351,7 @@ impl<'a> Linter<'a> {
                     "layer" if condition.is_empty() || crate::layers::parse_layer_name(&condition).is_some() => {
                         self.style_rule(selector, p_at, body.0, body.1);
                     }
-                    "container" => { self.container_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
+                    "container" => self.report(DiagnosticKind::AtRule, "css-container", p_at, format!("`@container {condition}`")),
                     "media" => { self.media_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
                     "supports" => match native_gate(&condition) {
                         Some(true) => self.style_rule(selector, p_at, body.0, body.1),
@@ -583,6 +543,10 @@ impl<'a> Linter<'a> {
             self.report(DiagnosticKind::Property, id, at, format!("`{name}: {value}`"));
             return;
         }
+        if let Some((id, what)) = self.page.refuses(&name, &value, self.vars) {
+            self.report(DiagnosticKind::Property, id, at, what);
+            return;
+        }
         if name == "backdrop-filter" || name == "-webkit-backdrop-filter" {
             // `none` draws nothing on the web either; anything else needs the backdrop.
             let v = text::lower(text::trim(&value));
@@ -658,6 +622,13 @@ impl<'a> Linter<'a> {
                 return;
             }
         }
+        // Keep the more precise value/unit diagnostics above. Even with a valid
+        // value or an unresolved variable, the CSS cascade drops these declarations.
+        if matches!(name.as_str(), "stroke-dasharray" | "stroke-dashoffset") {
+            let what = format!("the CSS property `{name}` (use the SVG attribute `{name}`)");
+            self.report(DiagnosticKind::Property, "css-property", at, what);
+            return;
+        }
         if let Some(finding) = self.filters.remove(&at) {
             self.report_filter(at, finding);
         }
@@ -666,23 +637,6 @@ impl<'a> Linter<'a> {
     /// The first problem with `name: value` (no var() left in `value`).
     fn check_value(&self, name: &str, value: &str) -> Option<(DiagnosticKind, &'static str, String)> {
         let decl = || format!("`{name}: {value}`");
-        if Prop::by_name(name) == Some(Prop::TransitionProperty) || name == "transition" {
-            let props: Vec<String> = if name == "transition" {
-                motion::expand_transition(value)
-                    .and_then(|v| v.into_iter().next())
-                    .map(|(_, l)| motion::list(&l))
-                    .unwrap_or_default()
-            } else {
-                motion::list(value)
-            };
-            for p in props.iter().map(|p| text::lower(p)) {
-                if !motion::transition_accepted(&p)
-                    || (!matches!(p.as_str(), "none" | "all") && !p.starts_with("--") && support::property_rule(&p).is_some())
-                {
-                    return Some((DiagnosticKind::Value, "css-transition-property", format!("a transition of `{p}`")));
-                }
-            }
-        }
         if name == "-webkit-line-clamp" && text::lower(text::trim(value)) != "none" && self.line_clamp_idiom() && !self.block_clips() {
             return Some((DiagnosticKind::Value, "css-line-clamp-overflow", decl()));
         }

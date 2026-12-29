@@ -118,6 +118,8 @@ export const SCENARIOS = {
   'field-focus-value': scenario('octane/field-focus-value'),
   'field-font': scenario('octane/field-font'),
   'visual-viewport': scenario('react/visual-viewport', english),
+  'keyboard-chat': scenario('octane/keyboard-chat', animated),
+  'keyboard-chat-react': scenario('react/keyboard-chat', animated),
   'keyboard-focus': scenario('octane/keyboard-focus', english),
 
   scroll: scenario('octane/scroll'),

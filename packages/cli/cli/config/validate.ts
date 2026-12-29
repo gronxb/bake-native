@@ -14,6 +14,7 @@ import {
   validateCss,
   validateDevtools,
   validateDirect,
+  validateIntl,
   validateLocales,
   validateRegistries,
   validateResumable,
@@ -39,7 +40,7 @@ import {
 
 /** The keys bake.config.ts has, for messages. */
 const KEYS =
-  'renderer, reactNativeCompat, vite, targets, app, viewportFit, android, permissions, registries, direct, locales, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
+  'renderer, reactNativeCompat, vite, targets, app, viewportFit, android, permissions, registries, direct, locales, intl, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins';
 
 const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'renderer',
@@ -53,6 +54,7 @@ const ALLOWED_TOP_LEVEL_KEYS = new Set([
   'registries',
   'direct',
   'locales',
+  'intl',
   'screens',
   'bake',
   'prefetch',
@@ -207,6 +209,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
     fail(locate(text, needle) || locate(text, 'fonts'), message),
   );
   validateLocales(config.locales, declared, text, fail);
+  validateIntl(config.intl, config.locales, text, fail);
   const screens = validateScreens(config.screens, rootDir, text, fail, fs);
   validateBake(config.bake, text, fail);
   const prefetchConfig = validatePrefetch(config.prefetch, text, fail);
@@ -245,6 +248,7 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
   }
   const app = standaloneApp(config.app, rootDir, (what) => fail(locate(text, 'app'), what));
   const hasDesktopPackaging = Boolean(
+    typeof desktopPackages.mac?.microphoneUsageDescription === 'string' ||
     desktopPackages.mac?.dmg ||
     desktopPackages.mac?.resources.length ||
     desktopPackages.mac?.minimumSystemVersionExplicit ||
@@ -271,6 +275,16 @@ export function validateConfig(value: unknown, file: string, options?: ValidateC
         }
       }
     }
+  }
+  const setting = sharedPermissions?.microphone;
+  const microphone = typeof setting === 'object' ? setting.usage : setting;
+  if (app && declared.includes('mac') && typeof microphone === 'string' && microphone.trim()) {
+    const mac = (desktopPackages.mac ??= {
+      minimumSystemVersion: '14.0',
+      minimumSystemVersionExplicit: false,
+      resources: [],
+    });
+    mac.microphoneUsageDescription ??= microphone.trim();
   }
   return {
     config: defineConfig(config as BakeConfig),

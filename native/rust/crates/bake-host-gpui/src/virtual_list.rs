@@ -11,6 +11,7 @@
 
 mod empty_rows;
 mod height_index;
+mod slot_need;
 pub use height_index::HeightIndex;
 mod masonry;
 pub use masonry::MasonryLayout;
@@ -117,10 +118,10 @@ pub struct GpuiVirtualListState {
     /// An empty row has no slot, so JavaScript has to say when it gets another item.
     pub(crate) asks_for_items: bool,
     /// JavaScript heard that.
-    pub(super) asked_for_items: bool,
-    /// A run near the screen has no slot, and whether JavaScript heard that.
-    pub(super) short: bool,
-    pub(super) told_short: bool,
+    asked_for_items: bool,
+    /// One row of each empty run near the screen that has no slot.
+    runs_without_slot: Vec<u32>,
+    slot_need: bake_core::list_slot_need::SlotNeed,
     initialized_sticky: bool,
     /// The app scrolled to an offset or a row: the upper edge holds, also in a `stickyToBottom` list. That
     /// ends when the reader scrolls, and when rows came or went between the row there and the one that
@@ -128,6 +129,8 @@ pub struct GpuiVirtualListState {
     holds_top: bool,
     /// Where a scroll of the app goes on to ([`list_goal`]).
     goal: Goal,
+    /// There is no JavaScript yet: it draws row `i` in slot `i` when it starts.
+    unheard: bool,
 }
 
 impl Default for GpuiVirtualListState {
@@ -204,12 +207,33 @@ impl GpuiVirtualListState {
             empty_row_waits: false,
             asks_for_items: false,
             asked_for_items: false,
-            short: false,
-            told_short: false,
+            runs_without_slot: Vec::new(),
+            slot_need: Default::default(),
             initialized_sticky: false,
             holds_top: false,
             goal: Goal::None,
+            unheard: false,
         }
+    }
+
+    /// What JavaScript hears of `events`: nothing before it runs, and then each slot that has another row than
+    /// JavaScript draws there.
+    pub(crate) fn events_for_javascript(&mut self, events: Vec<SlotEvent>, runs: bool) -> Vec<SlotEvent> {
+        if !runs {
+            self.unheard = true;
+            return Vec::new();
+        }
+        if !std::mem::take(&mut self.unheard) {
+            return events;
+        }
+        let slots = self.slot_to_row.iter().enumerate();
+        slots
+            .filter_map(|(slot_index, row)| match *row {
+                Some(row_pos) if row_pos == slot_index => None,
+                Some(row_pos) => Some(SlotEvent::Bind { slot_index, row_pos }),
+                None => Some(SlotEvent::Unbind { slot_index }),
+            })
+            .collect()
     }
 
     /// Synchronize config, pool size, and viewport, returning any `(Bind | Unbind)` events.
@@ -256,7 +280,7 @@ impl GpuiVirtualListState {
             }
             self.slot_to_row.truncate(pool_size);
         } else if pool_size > self.slot_to_row.len() {
-            self.slot_to_row.resize(pool_size, None);
+            events.extend(self.add_slots(pool_size));
         }
 
         // Update height index / masonry layout while preserving measured heights in dynamic mode.
@@ -594,8 +618,13 @@ impl GpuiVirtualListState {
     }
 
     pub fn is_at_bottom(&self, viewport_len: f32) -> bool {
+        self.is_bottom(self.scroll_offset, viewport_len)
+    }
+
+    /// Whether `offset` is the end of the content, or near enough to it.
+    pub(crate) fn is_bottom(&self, offset: f32, viewport_len: f32) -> bool {
         let ms = self.max_scroll(viewport_len);
-        ms <= 0.5 || (ms - self.scroll_offset) <= STICKY_BOTTOM_THRESHOLD
+        ms <= 0.5 || (ms - offset) <= STICKY_BOTTOM_THRESHOLD
     }
 
     #[inline]
@@ -705,7 +734,7 @@ impl GpuiVirtualListState {
                 self.item_height,
             );
         }
-        let (start, end) = self.visible_range(viewport_len);
+        let (start, end) = self.rows_for_slots(viewport_len);
         self.choose_empty_rows(start, end, viewport_len);
         let empty = &self.empty.rows;
         let shows = |row: usize| {

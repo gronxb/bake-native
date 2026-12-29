@@ -417,10 +417,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
 
 private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long, props: Map<String, Any?>?) {
     if (!props.isNullOrEmpty()) jniSetGlobal(handle, "__bakeInitialProps", props)
-    val knownModules = collectAllowedModules(host.registeredModuleNames(), moduleConstants.keys)
-    jniSetGlobal(handle, "__bnAllowedModules", knownModules)
-    jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
-    if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
+    host.moduleMembers.start(host::registeredModuleNames) { name, value -> jniSetGlobal(nativeHandle, name, value) }
 }
 
 internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = initialProps) {

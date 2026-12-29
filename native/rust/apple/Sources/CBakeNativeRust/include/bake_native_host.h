@@ -423,6 +423,8 @@ uint32_t bake_native_doc_touch(BakeNativeDoc *doc, float x, float y, uint8_t ste
                                uint64_t now_ms, uint64_t *target_id);
 /* The number of running animations. The bit is set when bake_native_doc_take_layout_report has something to give. */
 #define BAKE_MOTION_LAYOUT_REPORT 0x80000000u
+/* This bit is set when a frame changed something behind a backdrop-filter. */
+#define BAKE_MOTION_GLASS_REFRESH 0x40000000u
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);
@@ -521,8 +523,9 @@ size_t bake_native_node_list_items(
 
 /// Which of the rows that are 0 high have a cell, in order. `runs` has `[from, until]` for each run of them and
 /// `tops` its place. `marked` has the rows that are to be measured again, in order. Returns how many rows it
-/// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_short` says that a run near the
-/// screen has none of the `limit` slots. `edge` is the answer of `bake_native_list_view_edge`.
+/// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_near` gets `[from, until]`, the runs
+/// up to a viewport away. With more of them than `limit` some have no slot, and the answer has exactly one row of each
+/// run, in the same places. `edge` is the answer of `bake_native_list_view_edge`.
 size_t bake_native_list_empty_rows(
     const uint32_t *runs,
     const float *tops,
@@ -536,7 +539,29 @@ size_t bake_native_list_empty_rows(
     float edge,
     size_t limit,
     uint32_t *out_rows,
-    bool *out_short);
+    uint32_t *out_near);
+
+/// Facts of a row that is laid out, for `bake_native_list_slot_need`. `OTHER_RUN`: it is closed and in another run than the
+/// closed row before it, though no row between them is laid out. `BESIDE`: it is outside the view.
+#define BAKE_LIST_ROW_HAS_SLOT 1u
+#define BAKE_LIST_ROW_CLOSED 2u
+#define BAKE_LIST_ROW_OTHER_RUN 4u
+#define BAKE_LIST_ROW_BESIDE 8u
+
+/// The slots that a list asks for, as `[slot, row]` for each, the last slot first. `laid_out` has `[row, facts]` for each
+/// of its `count` rows, in order. `closed` has a row of each closed run near the screen that has no slot, and
+/// `short_runs` of these runs get none of the `slots`. `asked` is the number of slots of the last ask. Returns how many
+/// slots it wrote, 0 when the need is no larger than the last one: never more than `count + closed_count`, which
+/// `out_asks` has room for. A list asks only while it lacks a slot and each row with one has its height.
+size_t bake_native_list_slot_need(
+    const uint32_t *laid_out,
+    size_t count,
+    const uint32_t *closed,
+    size_t closed_count,
+    size_t short_runs,
+    size_t slots,
+    size_t asked,
+    uint32_t *out_asks);
 
 /// What a scroll of the app goes on to while the rows on the way get their heights. `request` is a row,
 /// `BAKE_LIST_GOAL_END` or `BAKE_LIST_GOAL_OFFSET`. The answer is a row, `BAKE_LIST_GOAL_NONE`, `BAKE_LIST_GOAL_END`

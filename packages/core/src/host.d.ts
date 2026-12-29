@@ -130,7 +130,7 @@ export declare function within(
 export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 
 /** ActivityIndicator's web ring for a `side`-pixel indicator: a three-quarter border in `currentColor`. */
-export declare function webSpinnerStyle(side: number): Record<string, string | number>;
+export declare function webSpinnerStyle(side: number, hidden?: boolean): Record<string, string | number>;
 /** Turns `el` once every 0.8 s; the result stops it. */
 export declare function spinWebElement(el: unknown): () => void;
 /** What `onPress` and `onLongPress` get. */
@@ -150,14 +150,23 @@ export interface PressEvent {
 export declare const INNER_BUTTON: 'bakenative-button';
 /** Defines that element, once per page. */
 export declare function defineInnerButton(): void;
-/** Whether a disabled button inside the one that hears this pointer event takes the press, on the web. */
-export declare function pressIsTaken(event: unknown): boolean;
+/** Whether this `pointerdown` begins a press of the button that hears it, on the web. */
+export declare function beginsPress(event: unknown): boolean;
+/**
+ * Follows the press that began with the `pointerdown` `start` on the web, and calls `end` once when it is over,
+ * wherever that is. The result drops the press without an end: call it when the button goes.
+ */
+export declare function holdWebPress(start: unknown, end: (event: unknown) => void): () => void;
 /** The ARIA name of a role the app wrote. */
 export declare function mapRole(role: unknown): string | undefined;
 /** The role of a View, a Text or a Pressable: the written one, or `none` with `accessible={false}`. */
 export declare function boxRole(props: object): string | undefined;
 /** Whether a Pressable with this role is no button: `none` or `presentation`. */
 export declare function hasNoRole(role: string | undefined): boolean;
+/** The `hidden` attribute for a prop: `true`, `""` and `"hidden"` hide. Anything else leaves it out. */
+export declare function hiddenAttribute(value: unknown): true | undefined;
+/** Why this value of `hidden` is refused, or undefined. */
+export declare function hiddenValueError(value: unknown): string | undefined;
 /** The press event for a click, or for the event that began the press. */
 export declare function pressEvent(event: unknown): PressEvent;
 /**
@@ -180,6 +189,7 @@ export declare function submitOnKey(
     | {
         key?: string;
         keyCode?: number;
+        nativeEvent?: { isComposing?: boolean; keyCode?: number } | null;
         isComposing?: boolean;
         defaultPrevented?: boolean;
         preventDefault(): void;
@@ -218,7 +228,12 @@ export declare const IMAGE_BACKGROUND_STYLE: Readonly<{
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 /** The style of a Text with `numberOfLines`. `hostClamps`: the element also gets `numberOfLines` itself. */
-export declare function lineClampStyle(style: unknown, numberOfLines: unknown, hostClamps?: boolean): any;
+export declare function lineClampStyle(
+  style: unknown,
+  numberOfLines: unknown,
+  hostClamps?: boolean,
+  hidden?: boolean,
+): any;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
 export declare function unsentEventIssue(
   handler: string,
@@ -337,6 +352,8 @@ export interface ListSlot {
   subscribe(listener: (index: number) => void, shown?: number, view?: ListWindow): () => void;
 }
 export interface ListWindow<T = unknown> {
+  /** What each slot of a native list gets. More slots alone leave it as it is. */
+  readonly forSlots: ListWindow<T>;
   readonly slots: readonly ListSlot[];
   readonly data: readonly T[];
   readonly count: number;
@@ -370,19 +387,38 @@ export declare function createListSlotPool(
 ): {
   readonly capacity: number;
   prepare: PrepareListWindow;
-  commit(view: ListWindow): void;
+  /** True when the native host needs more slots than `view` has: render again. */
+  commit(view: ListWindow): boolean;
   update: PrepareListWindow;
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
   waitWhile(inUse?: () => boolean): void;
-  bind(slot: number, index: number, endPress?: () => void): void;
-  onBind(event: { slot: number; position: number; endPress?: () => void }): void;
+  /** True when the native host needs more slots than the list has: render again. */
+  bind(slot: number, index: number, endPress?: () => void): boolean;
+  /**
+   * For the `bind` event of a native list. A page with its own slots has to know: a `slot` at or past its slot count
+   * asks for `slot + 1` slots, the new one for row `position`. Slot 65535 is news about empty rows, not a slot.
+   */
+  onBind(event: { slot: number; position: number; endPress?: () => void }): boolean;
   /** `data-bake-scroll-index` for a row of the data that the list shows now, or for its end. */
   scrollCommand(index: number | 'end', animated?: boolean): string;
   dispose(): void;
 };
+/** The `scrollLeft` that lies `distance` from the start of the content: below 0 in a right-to-left box. */
+export declare function scrollLeftAt(node: unknown, distance: number): number;
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
 export declare function createMasonryLayout(options?: Record<string, unknown>): any;
+/** Work that waits for the end of the running commit: call `enter` and `leave` around each commit. */
+export declare function createLater(): {
+  enter(): void;
+  leave(): void;
+  readonly busy: boolean;
+  readonly waits: boolean;
+  run(): void;
+  push(work: () => void): void;
+  idle(work: () => void): void;
+  dispose(): void;
+};
 export declare function createMeasureRounds(list: {
   apply(row: number, key: string, height: number): boolean;
   hasRow(row: number, key: string): boolean;

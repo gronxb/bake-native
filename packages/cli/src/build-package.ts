@@ -16,14 +16,16 @@ import {
 } from './xcframework.ts';
 import { buildPackageAar } from './build-android-package.ts';
 import type { IntlUse } from './build-checks.ts';
+import { absentModules } from './module-owners.ts';
 import { buildAndroidIntlLibraries } from './android-intl-library.ts';
+import { refuseIosIntl } from './missing-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
-import { packageManifest } from './package.js';
-import { linkedViewSignatures, ownViewNames } from './build-modules.ts';
+import { packageManifest, resolveAppPackageConfig } from './package.js';
+import { binaryViews, ownViewNames } from './build-modules.ts';
 import { appViews } from './build-plugins.ts';
 import { COMPAT } from './compat.js';
 import { materializeAppleRuntime } from './apple-runtime.ts';
-import { warnModulesLeftToHost, type PackageCommand } from './package-modules.ts';
+import { packageNatives, type PackageCommand, type PackageNatives } from './package-modules.ts';
 import type { PackageConfig } from './package.js';
 
 export interface AppPackageOutput {
@@ -55,25 +57,30 @@ export async function applePackageRuntime(opts: Record<string, any>): Promise<st
 export async function writeAppPackages(
   opts: Record<string, any>,
   packages: Record<string, PackageConfig>,
-  report: { targets: Record<string, { ok: boolean; intlUses?: IntlUse[]; warnings?: string[] }> },
+  report: { targets: Record<string, { ok: boolean; intlUses?: IntlUse[] }> },
 ): Promise<Record<string, AppPackageOutput>> {
   const outputs: Record<string, AppPackageOutput> = {};
+  // Before the first package replaces an older one.
+  const natives = new Map<string, PackageNatives>(
+    opts.targets.map((target: string) => {
+      const command = `bake package ${target}` as PackageCommand;
+      refuseOwnViews(command, opts.root, target);
+      if (target === 'ios')
+        refuseIosIntl(command, 'an iOS package', join(opts.out, target), report.targets[target].intlUses);
+      return [target, packageNatives(command, opts.root, packages[target])] as const;
+    }),
+  );
   for (const target of opts.targets) {
-    const pkg = packages[target];
+    const { registered, requires } = natives.get(target)!;
+    const pkg = { ...packages[target], requires };
     const t0 = performance.now();
     const bundleDir = join(opts.out, target);
     const bundleManifest = JSON.parse(readFileSync(join(bundleDir, 'manifest.json'), 'utf8'));
     const manifest = packageManifest(
       pkg,
       bundleManifest,
-      opts.permissions?.declared,
-      linkedViewSignatures(opts.root, target),
-    );
-    warnModulesLeftToHost(
-      `bake package ${target}` as PackageCommand,
-      opts.root,
-      report.targets[target],
-      pkg.modulesDir,
+      { target, permissions: opts.permissions },
+      binaryViews(opts.root, target),
     );
     const outDir = join(opts.out, `${target}-package`);
     rmSync(outDir, { recursive: true, force: true });
@@ -111,7 +118,6 @@ export async function writeAppPackages(
       };
       continue;
     }
-    refuseOwnViews('bake package ios', opts.root, target);
     const runtime = await applePackageRuntime(opts);
     const xcf = await buildPackageXCFramework({
       product: pkg.name,
@@ -119,8 +125,9 @@ export async function writeAppPackages(
       bundleDir,
       runtime,
       manifest,
-      modulesDir: pkg.modulesDir,
+      modulesDirs: pkg.modulesDirs,
       specs: pkg.specs,
+      modules: registered.map(({ className }) => className),
       assetsDir: existsSync(join(opts.root, 'assets')) ? join(opts.root, 'assets') : null,
       work: join(opts.root, '.bake/package', target),
       outDir,
@@ -193,9 +200,14 @@ export async function packageXCFramework(
   opts: Record<string, any>,
   target: string,
   runtime: string,
-  result: { warnings?: string[] },
+  intlUses?: IntlUse[],
 ) {
   const t0 = performance.now();
+  refuseOwnViews('bake package spm', opts.root, target);
+  refuseIosIntl('bake package spm', 'a Swift package', join(opts.out, target), intlUses);
+  const absent = absentModules(opts.root, target);
+  const fallback = { appId: opts.appIds?.(target) ?? opts.defaultAppId, name: opts.name };
+  packageNatives('bake package spm', opts.root, resolveAppPackageConfig(opts.root, absent, fallback));
   let raw = opts.name;
   if (!raw) {
     const pkg = join(opts.root, 'package.json');
@@ -207,8 +219,6 @@ export async function packageXCFramework(
   mkdirSync(spm, { recursive: true });
   const version = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).version;
   const tools = opts.embedRuntime ? await runtimeTools() : null;
-  refuseOwnViews('bake package spm', opts.root, target);
-  warnModulesLeftToHost('bake package spm', opts.root, result);
   await buildAppXCFramework({
     product,
     target,

@@ -59,6 +59,20 @@ describe('packages/react/compiler/style-check', () => {
     expect(errors.find((e) => e.subject === 'containerType')?.message).toMatch(/@media.*onLayout/);
   });
 
+  it('gives a container property one error: the linter gets it only where nothing here refuses it', () => {
+    const style = "{ width: 40, containerType: 'inline-size' }";
+    for (const [component, native, errors, css] of [
+      [null, true, ['containerType:inline-style-property'], 'x { width: 40px }'],
+      ['View', true, ['containerType:react-style'], 'x { width: 40px }'],
+      ['View', false, ['containerType:react-style'], 'x { width: 40px }'],
+      [null, false, [], 'x { width: 40px; container-type: inline-size }'],
+    ] as const) {
+      const found = runCheck(style, { component, native });
+      expect(found.errors.map((e) => `${e.subject}:${e.id}`)).toEqual(errors);
+      expect(found.styles.map((s) => s.css)).toEqual([css]);
+    }
+  });
+
   it('takes a custom property on a component and an element, and refuses a value that is no CSS text', () => {
     for (const component of ['View', 'Text', null])
       for (const native of [true, false]) {

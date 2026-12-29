@@ -438,8 +438,6 @@ mod tests {
                 background_clip: rec.background_clip,
                 css_background: rec.css_background.clone(),
                 css_effects: rec.css_effects.clone(),
-                children: Vec::new(),
-                clip_children: false,
                 ua_focus_ring: false,
             };
             let fx_img = crate::effects::raster_box_effects_subpixel(&fx_spec, 1.0, 0, 0).unwrap();

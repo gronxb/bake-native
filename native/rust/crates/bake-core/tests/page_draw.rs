@@ -96,6 +96,37 @@ fn the_boxes_of_the_page_paint_what_chromium_paints() {
     assert!(wrong.is_empty(), "{} of {pages} pages differ:\n{}", wrong.len(), wrong.join("\n"));
 }
 
+/// A host that gets a view's layout ID with its paint finds the node by it, also the ones of the page itself.
+#[test]
+fn every_painted_node_is_found_by_its_layout_id() {
+    unsafe fn look(doc: &MockDoc, parent: *const Node, found: &mut Vec<u64>) {
+        for child in paint_children(parent, &doc.overlays) {
+            let id = u64::from((*child).layout_id);
+            assert_eq!(doc.painted_node(id), Some(child), "page {:?}", (*child).generated);
+            found.push(id);
+            look(doc, child, found);
+        }
+    }
+    unsafe {
+        let css = "body { margin: 10px } @media (min-width: 200px) {
+            html { background: linear-gradient(#f00, #0f0) } body { background: #0a0 } #root { background: #fd0 } }";
+        let mut doc = page(css, "width: 60px; height: 30px / z-index: -1; position: absolute");
+        let (mut all, mut narrow, mut again) = (vec![], vec![], vec![]);
+        look(&doc, doc.root, &mut all);
+        assert_eq!((all.len(), boxes(&doc).len()), (5, 3));
+        doc.commit(100., WINDOW.1 as f32);
+        look(&doc, doc.root, &mut narrow);
+        assert_eq!(narrow.len(), 2);
+        // The layout keeps the boxes of a page that paints nothing. They have no node then.
+        for &id in all.iter().filter(|id| !narrow.contains(id)) {
+            assert_eq!(doc.painted_node(id), None);
+        }
+        doc.commit(WINDOW.0 as f32, WINDOW.1 as f32);
+        look(&doc, doc.root, &mut again);
+        assert_eq!(again, all);
+    }
+}
+
 /// Chromium's `getComputedStyle` and `children` know no such box, and a page without a rule that paints has none.
 #[test]
 fn a_page_that_paints_nothing_of_its_own_has_no_box_more() {
@@ -149,6 +180,8 @@ fn a_box_comes_and_goes_with_its_rule_and_leaves_no_view() {
 }
 
 /// The keyboard changes no box of the page. A safe area moves what the stylesheet places by it.
+/// `height: 100%` follows the window's box, whose own style has a fixed height. A smaller space for the layout alone
+/// would change nothing here.
 #[test]
 fn a_box_as_high_as_the_window_follows_the_safe_area_and_not_the_keyboard() {
     unsafe {

@@ -1359,7 +1359,7 @@ const swap = (trace: ReadonlyArray<Observation>, checkpoint: string, f: (v: any)
 
 oracleProperty<History, Expected>({
   id: 'web-events-dispatch-parity',
-  owns: ['packages/core/src/web-events.js'],
+  owns: ['packages/core/src/web-events.js', 'packages/core/src/realm.js'],
   law: {
     statement:
       'For every sequence of EventTarget listener registrations, removals, AbortSignal aborts, Event/CustomEvent dispatches, re-dispatches, and invalid calls, BakeNative Event, CustomEvent, and EventTarget produce the exact same listener invocation order, this binding, event flags, composedPath, dispatchEvent return values, and error outcomes required by WHATWG DOM Standard §2.2–§2.9.',

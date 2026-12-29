@@ -30,6 +30,7 @@ pub mod list_empty_rows;
 pub mod list_goal;
 pub mod list_masonry;
 pub mod list_place;
+pub mod list_slot_need;
 pub mod locale;
 pub(crate) mod line_height;
 pub mod motion;
