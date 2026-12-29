@@ -9,6 +9,7 @@ import {
   generateAppxManifestXml,
   isValidMsixIdentityName,
   isValidMsixPublisher,
+  macAppEntitlements,
   macCodesignArgs,
   macNestedSignTargets,
   macNotarytoolSubmitArgs,
@@ -87,6 +88,14 @@ test('resolveMacSigningPlan handles ad-hoc default, Developer ID config/env, and
       }),
     /requires a secure timestamp/,
   );
+});
+
+test('audio input requires a purpose and preserves the default hardened runtime grants', () => {
+  assert.equal(macAppEntitlements(), renderDefaultMacEntitlementsPlist());
+  assert.ok(!macAppEntitlements().includes('com.apple.security.device.audio-input'));
+  const recording = macAppEntitlements('Record a message');
+  assert.ok(recording.includes('com.apple.security.device.audio-input'));
+  assert.ok(recording.includes('com.apple.security.cs.allow-jit'));
 });
 
 test('macCodesignArgs, macNestedSignTargets, and renderDefaultMacEntitlementsPlist assemble Apple distribution args', () => {
