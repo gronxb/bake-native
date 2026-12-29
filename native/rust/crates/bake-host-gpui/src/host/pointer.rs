@@ -17,6 +17,7 @@ use gpui::CursorStyle;
 use crate::scene::{compute_sheet_bounds, find_open_sheet_node};
 mod scroll;
 mod click;
+mod titlebar;
 
 use super::BakeDesktopHost;
 use super::pointer_stream::{PointerRecipient, pointer_recipient};

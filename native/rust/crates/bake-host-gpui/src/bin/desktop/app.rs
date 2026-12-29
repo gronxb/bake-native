@@ -37,6 +37,7 @@ struct ShellConfig {
     width: f32,
     height: f32,
     show_titlebar: bool,
+    titlebar_overlay: bool,
     start_visible: bool,
 }
 
@@ -47,7 +48,17 @@ impl Default for ShellConfig {
             width: 1024.0,
             height: 768.0,
             show_titlebar: true,
+            titlebar_overlay: false,
             start_visible: true,
+        }
+    }
+}
+
+impl ShellConfig {
+    fn set_title_bar(&mut self, mode: &str) {
+        if matches!(mode, "system" | "hidden" | "overlay") {
+            self.show_titlebar = mode != "hidden";
+            self.titlebar_overlay = mode == "overlay";
         }
     }
 }
@@ -69,7 +80,7 @@ fn parse_shell_config(json: &str) -> ShellConfig {
     }
     if let Some(win) = val.get("window").and_then(|v| v.as_object()) {
         if let Some(tb) = win.get("titleBar").and_then(|v| v.as_str()) {
-            cfg.show_titlebar = tb != "hidden";
+            cfg.set_title_bar(tb);
         }
         if let Some(sv) = win.get("startVisible").and_then(|v| v.as_bool()) {
             cfg.start_visible = sv;
@@ -176,11 +187,16 @@ fn main() {
         .map(|exe| embedded_standalone_paths(&exe, cfg!(target_os = "macos")))
         .unwrap_or((None, None));
 
-    let shell = embedded_shell
+    let mut shell = embedded_shell
         .as_deref()
         .and_then(|p| fs::read_to_string(p).ok())
         .map(|text| parse_shell_config(&text))
         .unwrap_or_default();
+
+    // Direct dev launches have no packaged Shell.json.
+    if let Ok(mode) = env::var("BAKE_DESKTOP_TITLE_BAR") {
+        shell.set_title_bar(&mode);
+    }
 
     let args::Options {
         bundle,
@@ -301,6 +317,7 @@ fn main() {
         screen,
         screen_params,
         show_titlebar: shell.show_titlebar,
+        titlebar_overlay: shell.titlebar_overlay,
         start_visible: shell.start_visible,
         on_window_ready,
         dev_server,
@@ -323,6 +340,30 @@ mod tests {
         let _ = fs::remove_dir_all(&dir);
         fs::create_dir_all(&dir).unwrap();
         dir
+    }
+
+    #[test]
+    fn dev_title_bar_can_override_the_embedded_mode() {
+        let mut shell = parse_shell_config(r#"{"window":{"titleBar":"hidden"}}"#);
+        shell.set_title_bar("overlay");
+        assert!(shell.show_titlebar && shell.titlebar_overlay);
+        shell.set_title_bar("invalid");
+        assert!(shell.show_titlebar && shell.titlebar_overlay);
+        shell.set_title_bar("system");
+        assert!(shell.show_titlebar && !shell.titlebar_overlay);
+        shell.set_title_bar("hidden");
+        assert!(!shell.show_titlebar && !shell.titlebar_overlay);
+    }
+
+    #[test]
+    fn titlebar_overlay_retains_system_controls_only_when_requested() {
+        let overlay = parse_shell_config(r#"{"window":{"titleBar":"overlay"}}"#);
+        assert!(overlay.show_titlebar && overlay.titlebar_overlay);
+        for mode in ["hidden", "system", "unknown"] {
+            let config = parse_shell_config(&format!(r#"{{"window":{{"titleBar":"{mode}"}}}}"#));
+            assert_eq!(config.show_titlebar, mode != "hidden");
+            assert!(!config.titlebar_overlay);
+        }
     }
 
     #[test]

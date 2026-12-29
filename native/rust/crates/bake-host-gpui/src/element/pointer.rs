@@ -98,18 +98,24 @@ pub(super) fn register_pointer_handlers(
     let hitbox_down = hitbox.clone();
     let drag_down = drag_origin.clone();
     let focus_down = focus_handle.clone();
-    window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, _cx| {
+    window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble
             && ev.button == MouseButton::Left
             && hitbox_down.is_hovered(window)
         {
-            if let Some(fh) = &focus_down {
-                window.focus(fh);
-            }
             let x: f32 = (ev.position.x - origin.x).into();
             let y: f32 = (ev.position.y - origin.y).into();
             if clamp_non_negative_y && y < 0.0 {
                 return;
+            }
+            if clamp_non_negative_y && host_down.borrow().can_drag_titlebar(x, y) && !window.is_fullscreen() {
+                drag_down.borrow_mut().take();
+                cx.stop_propagation();
+                crate::window::titlebar_drag::begin(window, ev.click_count);
+                return;
+            }
+            if let Some(fh) = &focus_down {
+                window.focus(fh);
             }
             *drag_down.borrow_mut() = Some((x, y));
             let mut h = host_down.borrow_mut();
@@ -143,11 +149,15 @@ pub(super) fn register_pointer_handlers(
         }
     });
     let host_secondary_up = host.clone();
+    let hitbox_secondary_up = hitbox.clone();
     window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, _cx| {
         if phase == DispatchPhase::Bubble && ev.button == MouseButton::Right {
             let x: f32 = (ev.position.x - origin.x).into();
             let y: f32 = (ev.position.y - origin.y).into();
             if clamp_non_negative_y && y < 0.0 {
+                return;
+            }
+            if host_secondary_up.borrow().titlebar_overlay && !hitbox_secondary_up.is_hovered(window) {
                 return;
             }
             if host_secondary_up.borrow_mut().handle_secondary_button(x, y, false) {
@@ -233,11 +243,17 @@ pub(super) fn register_pointer_handlers(
     // Mouse up -> bake-core pointerup + click
     let host_up = host.clone();
     let drag_up = drag_origin.clone();
+    let hitbox_up = hitbox.clone();
     let select_menu_up = select_menu.clone();
     window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, _cx| {
         if phase == DispatchPhase::Bubble && ev.button == MouseButton::Left {
             let x: f32 = (ev.position.x - origin.x).into();
             let y: f32 = (ev.position.y - origin.y).into();
+            // GPUI broadcasts non-client mouse-up even for caption buttons.
+            // A page press still owns its release if dragged across those buttons.
+            if host_up.borrow().titlebar_overlay && drag_up.borrow().is_none() && !hitbox_up.is_hovered(window) {
+                return;
+            }
             let (changed, pending_select) = {
                 let mut h = host_up.borrow_mut();
                 let changed = release_primary(&mut h, &drag_up, x, y, clamp_non_negative_y);

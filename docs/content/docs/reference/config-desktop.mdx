@@ -34,7 +34,7 @@ Windows also passes `publisher` and `copyright` to the installer.
 ## Window and tray [#desktop-window]
 
 <Callout type="warn" title="Tray menus and advanced window flags require a custom host">
-  The prebuilt host applies `titleBar` and `startVisible` from `Shell.json`. Cargo starter templates read only name and size, and neither implements `alwaysOnTop`, Windows `showInTaskbar: false` or `tray`. Implement tray actions in a custom Rust host before setting `startVisible: false`.
+  The prebuilt host applies `titleBar` and `startVisible` from `Shell.json`. Both the prebuilt host and Cargo starter templates require custom code for `alwaysOnTop`, Windows `showInTaskbar: false` or `tray`. Implement tray actions in a custom Rust host before setting `startVisible: false`.
 </Callout>
 
 On macOS, `showInTaskbar: false` sets `LSUIElement` to hide the Dock icon.
@@ -55,9 +55,19 @@ export default defineConfig({
 | Field | Value for the host |
 | --- | --- |
 | `startVisible`, `showInTaskbar` | Both default to `true`. Disabling either requires a `tray` with a `show` or `toggle` action. |
-| `titleBar` | `'system'` (default) or `'hidden'` for a frameless window. |
+| `titleBar` | `'system'` (default), `'hidden'` for a frameless window or `'overlay'` to draw behind the window controls. |
 | `alwaysOnTop` | Keep the window above others (defaults to `false`; custom Rust host only). |
 | `tray.click`, `tray.menu` | `click` defaults to `'menu'` (`'toggle'` toggles visibility directly). Omitting `menu` adds Show, Hide and Quit; `{ action: 'app', id }` needs a lowercase `id`. |
+
+### Put app content in the title bar
+
+Set `app.desktop.window.titleBar` to `'overlay'` in `bake.config.ts`. Import `Window` from `@bake-native/react` or `@bake-native/octane` and place `<Window.TitleBar>` at the top of your layout.
+The 34px row reserves space for native window controls on the left (macOS) or right (Windows).
+
+The Streaming Chat example ([React](https://github.com/gronxb/bake-native/blob/main/examples/streaming-chat/react/src/App.tsx), [Octane](https://github.com/gronxb/bake-native/blob/main/examples/streaming-chat/src/App.tsrx)) uses three slots inside `Window.TitleBar`.
+It puts the Threads button in `Window.TitleBar.Leading`, the thread title in `Window.TitleBar.Center` and the streaming status in `Window.TitleBar.Trailing`.
+
+Drag empty space or the title to move the window. Buttons, text inputs and scrollable areas keep their usual interactions and never start a window drag.
 
 ## Installers, signing, notarization and updates [#desktop-installers-and-resources-inside-targets]
 
