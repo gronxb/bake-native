@@ -218,7 +218,8 @@ impl BakeDesktopHost {
             }
             return KeyDownOutcome { dirty: js_handled, stop_propagation: false };
         };
-        let Some(focused) = self.live_node(id) else {
+        // A keydown listener can move focus while the original field is still mounted.
+        let Some(focused) = self.live_node(id).filter(|&node| node == self.doc.input.focused) else {
             self.commit_current();
             return handled;
         };

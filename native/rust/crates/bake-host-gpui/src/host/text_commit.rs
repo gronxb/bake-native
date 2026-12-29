@@ -128,6 +128,29 @@ mod tests {
     }
 
     #[test]
+    fn moving_focus_during_enter_leaves_both_fields_unchanged() {
+        let mut host = host_with_keydown(
+            r#"if (type === "keydown" && extra.key === "Enter") {
+                __bn.focus(field);
+                __bn.commit();
+                return 1;
+            }"#,
+        );
+        let (field, area) = unsafe {
+            let children = &(*host.doc.root).children;
+            (children[0], children[1])
+        };
+        host.set_focus_with_events(area, false);
+        let mut seen = host.logs().len();
+        host.handle_key_down("enter", false);
+        assert_eq!(host.doc.input.focused, field);
+        assert_eq!(take(&host, &mut seen), "");
+        for node in [field, area] {
+            assert!(unsafe { (*node).control.as_ref().unwrap().value.is_empty() });
+        }
+    }
+
+    #[test]
     fn only_a_listening_root_receives_keys_without_focus() {
         let mut host = host_with_keydown(
             r#"if (type === "keydown" || type === "keyup") {
