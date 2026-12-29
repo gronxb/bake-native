@@ -21,6 +21,7 @@ import {
   runOptions,
 } from './mobile.js';
 import { modulesCommand, modulesParser } from './modules.js';
+import type { GreenfieldAppleDeps } from '../src/ios-greenfield-deps.js';
 import { writeMobileApp } from './standalone-app.js';
 import { desktopPackager } from './desktop-app.js';
 import { native, view, nativeLink, nativeGen, nativeNew, nativeTypes, nativeViewGen } from './native.js';
@@ -437,9 +438,9 @@ async function resolveBuildOptions(input: BuildLikeInput) {
     // Standalone app branding (`native-app/`) only applies to greenfield host builds, never embedded packages.
     writeNativeApp:
       (input.command === 'build' || standalone) && app
-        ? (dir: string, target: Target) => {
+        ? (dir: string, target: Target, appleDeps: GreenfieldAppleDeps | null) => {
             if (target === 'ios' || target === 'android')
-              writeMobileApp(dir, target, app.resolveTarget(target), configFields.permissions, root);
+              writeMobileApp(dir, target, app.resolveTarget(target), configFields.permissions, root, appleDeps);
           }
         : undefined,
     out,

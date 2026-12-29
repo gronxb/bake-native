@@ -63,7 +63,15 @@ function windowsPluginSpec(spec: ModuleSpec): string {
     }
     lines.push('    }');
   }
-  lines.push('    def', '}');
+  lines.push(
+    '    def',
+    '}',
+    '',
+    '#[cfg(test)]',
+    `pub(crate) fn ${snake(spec.name)}_module(module: impl ${spec.name}Spec) -> PluginModule {
+    definition(module)
+}`,
+  );
   return lines.join('\n') + '\n';
 }
 

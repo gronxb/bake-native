@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { resolve, sep } from 'node:path';
 import { describe, test } from 'vitest';
 import {
   matchTsconfigPath,
@@ -6,6 +7,8 @@ import {
   stripJsonc,
   tsconfigPathsPlugin,
 } from '../src/plugins/tsconfig-paths.ts';
+
+const root = resolve('/repo/app').split(sep).join('/');
 
 describe('stripJsonc', () => {
   test('removes comments and trailing commas while preserving comment-like strings', () => {
@@ -31,24 +34,24 @@ describe('parseTsconfigPathRules and matchTsconfigPath', () => {
           }
         }
       }`,
-      '/repo/app',
+      root,
     );
     assert.deepEqual(matchTsconfigPath('@/ui/Button', rules), [
-      '/repo/app/src/ui/Button',
-      '/repo/app/fallback/ui/Button',
+      `${root}/src/ui/Button`,
+      `${root}/fallback/ui/Button`,
     ]);
-    assert.deepEqual(matchTsconfigPath('@config', rules), ['/repo/app/src/config.ts']);
+    assert.deepEqual(matchTsconfigPath('@config', rules), [`${root}/src/config.ts`]);
     assert.deepEqual(matchTsconfigPath('react', rules), []);
   });
 
   test('returns empty rules for malformed JSON', () => {
-    assert.deepEqual(parseTsconfigPathRules('{ invalid', '/repo/app'), []);
+    assert.deepEqual(parseTsconfigPathRules('{ invalid', root), []);
   });
 });
 
 describe('tsconfigPathsPlugin', () => {
   test('falls back across multiple targets and ignores relative, virtual, or importerless ids', async () => {
-    const plugin = tsconfigPathsPlugin('/repo/app', {
+    const plugin = tsconfigPathsPlugin(root, {
       exists: () => true,
       readFile: () => '{"compilerOptions":{"paths":{"@/*":["./src/*","./fallback/*"]}}}',
     });
@@ -62,37 +65,37 @@ describe('tsconfigPathsPlugin', () => {
         },
       },
       '@/foo',
-      '/repo/app/src/App.tsx',
+      `${root}/src/App.tsx`,
       {},
     );
-    assert.deepEqual(resolved, { id: '/repo/app/fallback/foo.ts' });
-    assert.deepEqual(attempts, ['/repo/app/src/foo', '/repo/app/fallback/foo']);
-    assert.equal(await plugin.resolveId.call({}, './local', '/repo/app/src/App.tsx', {}), null);
-    assert.equal(await plugin.resolveId.call({}, '\0virtual', '/repo/app/src/App.tsx', {}), null);
+    assert.deepEqual(resolved, { id: `${root}/fallback/foo.ts` });
+    assert.deepEqual(attempts, [`${root}/src/foo`, `${root}/fallback/foo`]);
+    assert.equal(await plugin.resolveId.call({}, './local', `${root}/src/App.tsx`, {}), null);
+    assert.equal(await plugin.resolveId.call({}, '\0virtual', `${root}/src/App.tsx`, {}), null);
     assert.equal(await plugin.resolveId.call({}, '@/foo', undefined, {}), null);
   });
 
   test('returns empty rules cleanly when tsconfig.json is missing or unreadable', async () => {
-    const missing = tsconfigPathsPlugin('/repo/app', { exists: () => false });
-    assert.equal(await missing.resolveId.call({}, '@/foo', '/repo/app/src/App.tsx', {}), null);
+    const missing = tsconfigPathsPlugin(root, { exists: () => false });
+    assert.equal(await missing.resolveId.call({}, '@/foo', `${root}/src/App.tsx`, {}), null);
 
-    const unreadable = tsconfigPathsPlugin('/repo/app', {
+    const unreadable = tsconfigPathsPlugin(root, {
       exists: () => true,
       readFile: () => {
         throw new Error('EACCES');
       },
     });
-    assert.equal(await unreadable.resolveId.call({}, '@/foo', '/repo/app/src/App.tsx', {}), null);
+    assert.equal(await unreadable.resolveId.call({}, '@/foo', `${root}/src/App.tsx`, {}), null);
   });
 
   test('reads the paths again on reload', async () => {
     let folder = 'src';
-    const plugin = tsconfigPathsPlugin('/repo/app', {
+    const plugin = tsconfigPathsPlugin(root, {
       exists: () => true,
       readFile: () => JSON.stringify({ compilerOptions: { paths: { '@/*': [`./${folder}/*`] } } }),
     });
     const lookup = () =>
-      plugin.resolveId.call({ resolve: async (id: string) => ({ id }) }, '@/foo', '/repo/app/src/App.tsx', {});
+      plugin.resolveId.call({ resolve: async (id: string) => ({ id }) }, '@/foo', `${root}/src/App.tsx`, {});
     folder = 'lib';
     assert.match((await lookup()).id, /\/src\/foo$/);
     plugin.reload();

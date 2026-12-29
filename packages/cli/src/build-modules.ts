@@ -21,6 +21,7 @@ import {
   writeRegistration,
   type ResolvedPermissions,
 } from '@bake-native/codegen';
+import type { GreenfieldAppleDeps } from './ios-greenfield-deps.ts';
 import { desktopAppId, type AppIds } from './app-id.ts';
 import { materializeAppleRuntime } from './apple-runtime.ts';
 import { intlLibraryFiles } from './intl-library-files.ts';
@@ -78,8 +79,15 @@ export function linkModules(
   const app = appModuleSources(own, root, target);
   const customViews = appModuleSources(appViewModules(root), root, target);
   const host = greenfieldHost(root, target);
+  let appleDeps: GreenfieldAppleDeps | null = null;
   if (host === 'mobile' || host === 'prebuilt-ios') {
     const registry = greenfieldModuleFiles(target, app, specs, customViews);
+    // The staged settings need this build's dependencies while disk still holds the last release.
+    if (target === 'ios') {
+      const manifest = registry.find((file) => file.path === 'deps.json');
+      if (!manifest) throw new Error('Missing generated iOS dependency manifest');
+      appleDeps = JSON.parse(manifest.text);
+    }
     const write = () => {
       if (host === 'prebuilt-ios' && process.platform === 'darwin') materializeAppleRuntime(root);
       writeRegistration(join(dir, 'greenfield'), registry);
@@ -87,7 +95,7 @@ export function linkModules(
     if (pending) pending.push(write);
     else write();
   }
-  if (!bakenative && (FAMILY as Record<string, string>)[target] !== 'android') return null;
+  if (!bakenative && (FAMILY as Record<string, string>)[target] !== 'android') return { registration: null, appleDeps };
   const files = registrationFiles(target, {
     desktopHost: host === 'desktop',
     intl,
@@ -113,7 +121,7 @@ export function linkModules(
   const write = () => Object.assign(result, writeRegistration(dir, files));
   if (pending) pending.push(write);
   else write();
-  return result;
+  return { registration: result, appleDeps };
 }
 
 /** The names of the app's own views in a binary for `target`, rendered or not. */
