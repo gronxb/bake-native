@@ -62,7 +62,7 @@ class NamedFontsOnlyTest {
 
     // A registered family keeps its place in the process, so every test has names of its own.
     private fun register(kind: String, file: File): String =
-        "$kind ${number.incrementAndGet()}".also { BakeTypefaceCache.registerFont(it, file) }
+        "${javaClass.simpleName} $kind ${number.incrementAndGet()}".also { BakeTypefaceCache.registerFont(it, file) }
 
     /** The bundle declares one family, "Brand". */
     private fun declareBrand(
