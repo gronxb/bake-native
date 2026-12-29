@@ -44,9 +44,13 @@ export interface AppInfo extends NativeModule {
   readonly osName: string;
   /** The OS version: `18.2`, `15.1.1`, `15` (Android release), `10.0.26100`. Empty when unknown. */
   readonly osVersion: string;
+  /** Android's Build.VERSION.SDK_INT. Null on other platforms and hosts without this constant. */
+  readonly androidApiLevel: number | null;
 }
 
-export const AppInfo = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<AppInfo>('AppInfo');
+export const AppInfo = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<AppInfo>('AppInfo', {
+  nullIfMissing: ['androidApiLevel'],
+});
 
 declare module '@bake-native/core' {
   interface NativeModules {

@@ -479,7 +479,7 @@
       }
     },
     "app-info": {
-      "latest": "1.0.4",
+      "latest": "1.1.0",
       "description": "The app's version, build number and id, and the device's model, name and OS, as constants.",
       "versions": {
         "1.0.0": {
@@ -871,6 +871,84 @@
             }
           ],
           "sha256": "bfde7d02cd5c96191c69bf5cfbfac2369d92a7385d4b9f75606e409bd7adb006"
+        },
+        "1.1.0": {
+          "module": "AppInfo",
+          "description": "The app's version, build number and id, and the device's model, name and OS, as constants.",
+          "bake": ">=0.13.1",
+          "dependencies": [],
+          "platforms": [
+            "web",
+            "ios",
+            "android",
+            "mac",
+            "windows"
+          ],
+          "files": [
+            {
+              "path": "AppInfo.kt",
+              "role": "impl",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "412e4a6561e41cff6be7bd9b3af9d76c4117e1ee409e46ca48e64c3f21dd9731"
+            },
+            {
+              "path": "AppInfo.native.ts",
+              "role": "spec",
+              "platforms": [
+                "web",
+                "ios",
+                "android",
+                "mac",
+                "windows"
+              ],
+              "sha256": "474a16e6c5fc5c21ed02142f7366f559a8a71b20bd69dc2adeef197c80ef0d53"
+            },
+            {
+              "path": "AppInfo.swift",
+              "role": "impl",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "904a28ddcdb3e4f592bf41561551666aa1a3cb5f85dbf2688a2882d8855e0560"
+            },
+            {
+              "path": "AppInfo.web.ts",
+              "role": "impl",
+              "platforms": [
+                "web"
+              ],
+              "sha256": "0c8e84dc8bd33880f8a73d637093fb747ae6b3691d662f6c9c41302df4270de0"
+            },
+            {
+              "path": "AppInfoTest.kt",
+              "role": "test",
+              "platforms": [
+                "android"
+              ],
+              "sha256": "f8c914a9b6b955f02cf2909300282091ba80ea3c07eb6c732e2d9aa1ea60a633"
+            },
+            {
+              "path": "AppInfoTests.swift",
+              "role": "test",
+              "platforms": [
+                "ios",
+                "mac"
+              ],
+              "sha256": "30bb8e960ba2a1b7de1c22f94677f773d00410bcf2ccaf53befbed7f04352b5a"
+            },
+            {
+              "path": "app_info.rs",
+              "role": "impl",
+              "platforms": [
+                "windows"
+              ],
+              "sha256": "00604a9762e09fea3ffd30c347787aa8f6baeeab021a1d34c1e6589ce5030c03"
+            }
+          ],
+          "sha256": "05c10a58f236aa61f853718ed0ac456fc53ad6bfe3d887121b22d33f2f93a78a"
         }
       }
     },

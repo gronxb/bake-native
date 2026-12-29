@@ -62,6 +62,7 @@ export function parseModuleSpec(text: string, file = '<spec>'): ModuleSpec {
   const enums = new Map<string, ModuleSpecEnum>();
   const unions = new Map<string, { d: any; doc: ModuleDoc; cases: any[] }>();
   const modules: { d: any; doc: ModuleDoc }[] = [];
+  const nullIfMissing: string[] = [];
   const bindings: {
     d: any;
     name: string;
@@ -165,14 +166,14 @@ export function parseModuleSpec(text: string, file = '<spec>'): ModuleSpec {
         if (d.declare) {
           fail(
             d,
-            'ambient `export declare const` bindings were replaced: write `export const <Name> = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<<Name>>(\'<Name>\');`',
+            "ambient `export declare const` bindings were replaced: write `export const <Name> = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<<Name>>('<Name>');`",
           );
         }
         const method = callee.property.name;
         if (method !== 'getEnforcing') {
           fail(
             d,
-            'a spec binding must use `NativeModuleRegistry.getEnforcing<<Name>>(\'<Name>\')` (top-level `get()` runs during first-screen baking; call `NativeModuleRegistry.get` inside a handler or effect instead)',
+            "a spec binding must use `NativeModuleRegistry.getEnforcing<<Name>>('<Name>')` (top-level `get()` runs during first-screen baking; call `NativeModuleRegistry.get` inside a handler or effect instead)",
           );
         }
         const typeParam = init.typeArguments?.params?.length === 1 ? init.typeArguments.params[0] : null;
@@ -187,25 +188,32 @@ export function parseModuleSpec(text: string, file = '<spec>'): ModuleSpec {
         if (d.kind !== 'const' || !decl || decl.id?.type !== 'Identifier' || !typeName || !argName) {
           fail(
             d,
-            "a spec may only bind the module as `export const <Name> = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<<Name>>('<Name>'[, { unsupported: 'throw' | 'noop' }]);`",
+            "a spec may only bind the module as `export const <Name> = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<<Name>>('<Name>'[, options]);`",
           );
         }
         let unsupported: 'throw' | 'noop' | undefined;
         if (argCount === 2) {
           const opts = unwrapTs(init.arguments[1]);
           if (opts?.type !== 'ObjectExpression') {
-            fail(
-              init.arguments[1],
-              "getEnforcing options must be an object literal `{ unsupported: 'throw' | 'noop' }`",
-            );
+            fail(init.arguments[1], 'getEnforcing options must be an object literal');
           }
           for (const prop of opts.properties ?? []) {
             if (prop.type !== 'Property' || prop.kind !== 'init') {
-              fail(prop, "getEnforcing options only supports `{ unsupported: 'throw' | 'noop' }`");
+              fail(prop, 'getEnforcing options require plain properties');
             }
             const key = propName(prop);
+            if (key === 'nullIfMissing') {
+              const list = unwrapTs(prop.value);
+              if (list.type !== 'ArrayExpression') fail(prop, 'nullIfMissing requires an array of constant names');
+              for (const item of list.elements) {
+                const constant = stringLit(item);
+                if (!constant) fail(prop, 'nullIfMissing requires string literals');
+                nullIfMissing.push(constant);
+              }
+              continue;
+            }
             if (key !== 'unsupported') {
-              fail(prop, `unknown getEnforcing option "${key ?? ''}" (only "unsupported" is supported)`);
+              fail(prop, `unknown getEnforcing option "${key ?? ''}" (expected "unsupported" or "nullIfMissing")`);
             }
             const val = stringLit(prop.value);
             if (val !== 'throw' && val !== 'noop') {
@@ -564,6 +572,11 @@ export function parseModuleSpec(text: string, file = '<spec>'): ModuleSpec {
     members.push({ name: key, kind, params, returns, doc: doc.text, throws, ...permField });
   }
 
+  for (const key of nullIfMissing) {
+    const member = members.find((m) => m.name === key);
+    if (member?.kind !== 'constant' || member.returns.t !== 'nullable')
+      fail(bindings[0]!.d, 'nullIfMissing requires a nullable constant: ' + name + '.' + key);
+  }
   const unsupported = bindings[0]?.unsupported;
   if (unsupported === 'noop') {
     for (const member of members) {

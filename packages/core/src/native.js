@@ -212,8 +212,8 @@ const memberNames = (module) =>
     .join(', ') || 'nothing';
 
 const moduleProxies = new Map();
-function moduleProxy(name) {
-  let proxy = moduleProxies.get(name);
+function moduleProxy(name, nullIfMissing) {
+  let proxy = nullIfMissing ? undefined : moduleProxies.get(name);
   if (!proxy) {
     proxy = new Proxy(
       {},
@@ -225,6 +225,12 @@ function moduleProxy(name) {
           if (recordRead(`native.${name}.${String(key)}`)) return () => undefined;
           const m = lookup(name);
           if (!m) throw missingModule(name);
+          // Older signal hosts without a method list synthesize a callable for any unknown key.
+          if (nullIfMissing?.includes(key)) {
+            if (!hasMember(name, m, key)) return null;
+            const value = m[key];
+            return typeof value === 'function' ? null : (value ?? null);
+          }
           if (!hasMember(name, m, key)) {
             throw error(`native.${name} has no member "${String(key)}" (has: ${memberNames(m)})`, 'E_UNKNOWN_FUNCTION');
           }
@@ -247,7 +253,7 @@ function moduleProxy(name) {
         },
       },
     );
-    moduleProxies.set(name, proxy);
+    if (!nullIfMissing) moduleProxies.set(name, proxy);
   }
   return proxy;
 }
@@ -426,6 +432,10 @@ export const NativeModuleRegistry = {
   },
   getEnforcing(name, options) {
     const unsupported = options?.unsupported;
+    const nullIfMissing = options?.nullIfMissing;
+    if (nullIfMissing !== undefined && !Array.isArray(nullIfMissing)) {
+      throw error('nullIfMissing requires an array of constant names', 'E_ARGUMENT');
+    }
     if (unsupported !== undefined && unsupported !== 'throw' && unsupported !== 'noop') {
       throw error(
         `NativeModuleRegistry.getEnforcing('${name}'): unsupported must be 'throw' or 'noop', got ${JSON.stringify(unsupported)}`,
@@ -440,7 +450,7 @@ export const NativeModuleRegistry = {
       if (globalThis.__bakePrefetchProbe) return moduleProxy(name);
       throw missingModule(name);
     }
-    return moduleProxy(name);
+    return moduleProxy(name, nullIfMissing);
   },
 };
 
