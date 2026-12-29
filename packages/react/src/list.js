@@ -155,6 +155,7 @@ function NativeList({
   recycleViews,
   initialCount,
   onScroll,
+  onVisibleItemsChange,
   refresh,
   className,
   style,
@@ -247,6 +248,7 @@ function NativeList({
       style,
       className,
       onBind: handleBind,
+      onVisibleItemsChange: onVisibleItemsChange ? ({ indices }) => onVisibleItemsChange({ indices }) : undefined,
       onScroll: onScroll ? handleNativeScroll : undefined,
       ...refresh,
     },
@@ -435,7 +437,7 @@ function TimelineWebList({
       syncDomScroll(layout.scrollY);
     }
     visibilityRef.current = onVisibleItemsChange;
-    if (onVisibleItemsChange) layout.reportVisibility(onVisibleItemsChange, node.scrollTop || 0);
+    layout.reportVisibility(onVisibleItemsChange, node.scrollTop || 0);
     rounds.rendered();
   });
 
@@ -701,13 +703,13 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     className,
     style,
   } = props;
-  if (!web && props.onVisibleItemsChange) throw new Error('List onVisibleItemsChange requires web.');
   const dynamic = estimatedItemHeight !== undefined;
   const resolvedHeight = dynamic ? estimatedItemHeight : itemHeight;
   const masonry = isMasonryLayout(props);
   const numColumns = resolveListColumns(props);
   const { columnGap, rowGap } = resolveListGaps(style);
   const listFlags = encodeListFlags({
+    onVisibleItemsChange: props.onVisibleItemsChange,
     estimatedItemHeight,
     stickyToBottom,
     alignToEnd,
@@ -730,6 +732,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       recycleViews,
       initialCount: nativeInitialCount,
       onScroll,
+      onVisibleItemsChange: props.onVisibleItemsChange,
       refresh: refreshProps(props),
       className,
       style,

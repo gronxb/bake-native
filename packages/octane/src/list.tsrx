@@ -266,7 +266,6 @@ function NativeSignalSlot(props) @{
 // after bundling without matching an app's own function named List.
 export function BakeList(props) @{
   validateListProps(props, { allowOctaneExtras: true });
-  if (!WEB && props.onVisibleItemsChange) throw new Error('List onVisibleItemsChange requires web.');
   const n = props.data.length;
   const dynamic = props.estimatedItemHeight !== undefined;
   const h = dynamic ? props.estimatedItemHeight : props.itemHeight;
@@ -283,6 +282,7 @@ export function BakeList(props) @{
   const recycleItems = props.recycleItems === true;
   const recycleViews = WEB || props.recycleViews !== false;
   const listFlags = encodeListFlags({
+    onVisibleItemsChange: props.onVisibleItemsChange,
     estimatedItemHeight: props.estimatedItemHeight,
     stickyToBottom,
     alignToEnd,
@@ -485,7 +485,7 @@ export function BakeList(props) @{
       syncDomScroll(tl.scrollY);
     }
     visibilityRef.current = props.onVisibleItemsChange;
-    if (visibilityRef.current) tl.reportVisibility(visibilityRef.current, node.scrollTop || 0);
+    tl.reportVisibility(visibilityRef.current, node.scrollTop || 0);
     rounds.rendered();
     // `null`: after every render. Without it Octane infers a list, which new data does not change.
   }, null);
@@ -632,6 +632,7 @@ export function BakeList(props) @{
       style={style}
       class={className}
       onBind={handleBind}
+      onVisibleItemsChange={props.onVisibleItemsChange ? (event) => props.onVisibleItemsChange({ indices: event.indices }) : undefined}
       onScroll={onNativeScroll}
       data-bake-refreshing={refresh['data-bake-refreshing']}
       onRefresh={refresh.onRefresh}

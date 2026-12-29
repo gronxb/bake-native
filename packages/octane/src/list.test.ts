@@ -654,8 +654,33 @@ test('web Octane List re-measures mounted rows across list -> masonry(1 col) -> 
     assert.deepEqual(seen, [[0, 1], [1, 2]]);
     renderList({ layout: 'list', data: [], onVisibleItemsChange });
     assert.deepEqual(seen, [[0, 1], [1, 2], []]);
+    renderList({ layout: 'list', data: [] });
+    renderList({ layout: 'list', data: [], onVisibleItemsChange });
+    assert.deepEqual(seen, [[0, 1], [1, 2], [], []]);
   } finally {
     root.unmount();
     vi.unstubAllGlobals();
+  }
+});
+
+test('native Octane List requests exact visible rows without subscribing to scroll', async () => {
+  const { List } = await loadPrimitives('ios', 'list');
+  const { root, commands } = createTestRoot();
+  const events: unknown[] = [];
+  try {
+    root.render(List, {
+      data: ['a', 'b', 'c', 'd'], itemHeight: 40, style: { height: 80 },
+      layout: 'masonry', numColumns: 2,
+      renderItem: ({ item }) => item,
+      onVisibleItemsChange: (event) => events.push(event),
+    });
+    const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+    assert.equal(list.props.listFlags, (1 << 11) | (1 << 5) | (1 << 4));
+    assert.equal(commands.some((c) => c.type === 'onScroll' && c.listener), false);
+    const change = commands.find((c) => c.type === 'onVisibleItemsChange');
+    root.dispatchEvent(change.listener.id, { type: 'visibleitemschange', indices: [0, 1, 3] });
+    assert.deepEqual(events, [{ indices: [0, 1, 3] }]);
+  } finally {
+    root.unmount();
   }
 });

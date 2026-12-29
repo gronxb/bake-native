@@ -3,6 +3,10 @@
 export function createListVisibility(viewportIndices) {
   let previous;
   return (report, offset) => {
+    if (!report) {
+      previous = undefined;
+      return;
+    }
     const indices = viewportIndices(offset);
     if (indices === null) return;
     if (previous && previous.length === indices.length && indices.every((row, i) => row === previous[i])) return;

@@ -10,6 +10,7 @@ export const LIST_FLAG_INVERTED = 1 << 3;
 export const LIST_FLAG_MASONRY = 1 << 4;
 export const LIST_COLUMNS_SHIFT = 5;
 export const LIST_COLUMNS_MASK = 0x3f;
+const LIST_FLAG_VISIBLE_ITEMS = 1 << 11;
 export const LIST_MAX_COLUMNS = 64;
 
 export const STICKY_BOTTOM_THRESHOLD = 24;
@@ -101,8 +102,8 @@ export function isMasonryListFlags(flags) {
   return (flags & LIST_FLAG_MASONRY) !== 0;
 }
 
-export function encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted, layout, numColumns }) {
-  let flags = 0;
+export function encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted, layout, numColumns, onVisibleItemsChange }) {
+  let flags = typeof onVisibleItemsChange === 'function' ? LIST_FLAG_VISIBLE_ITEMS : 0;
   if (estimatedItemHeight !== undefined) flags |= LIST_FLAG_DYNAMIC_HEIGHT;
   if (stickyToBottom === true) flags |= LIST_FLAG_STICKY_BOTTOM;
   if (alignToEnd === true) flags |= LIST_FLAG_ALIGN_END;

@@ -10,6 +10,7 @@
 //!   preservation uses the exact same invariant (`oldRowTop < scroll_offset => scroll_offset += delta`).
 
 mod config;
+mod list_visibility;
 pub use config::GpuiListConfig;
 mod empty_rows;
 mod height_index;
@@ -80,6 +81,8 @@ pub struct GpuiVirtualListState {
     goal: Goal,
     /// There is no JavaScript yet: it draws row `i` in slot `i` when it starts.
     unheard: bool,
+    pub(crate) last_visible: Option<Vec<usize>>,
+    visible_scratch: Vec<usize>,
 }
 
 impl Default for GpuiVirtualListState {
@@ -162,6 +165,8 @@ impl GpuiVirtualListState {
             holds_top: false,
             goal: Goal::None,
             unheard: false,
+            last_visible: None,
+            visible_scratch: Vec::new(),
         }
     }
 
