@@ -41,6 +41,8 @@ export interface ListProps<Item> {
   layout?: ListLayout;
   /** Number of equal-width columns when `layout="masonry"` (1–64, defaults to 2). Style spacing uses CSS `gap`, `columnGap`, and `rowGap`. */
   numColumns?: number;
+  /** Optional masonry predicate marking items that span all columns (requires `layout="masonry"`). */
+  isFullWidth?: (item: Item, index: number) => boolean;
   /** Scroll progress callback for bounded `<List>` scrollports (requires `style`). */
   onVisibleItemsChange?: (event: { indices: number[] }) => void;
   onScroll?: (event: ListScrollEvent) => void;

@@ -230,7 +230,11 @@ impl DocCore {
                     let col_gap = style.column_gap.or(style.gap).unwrap_or(0.0).max(0.0);
                     let pct = 100.0 / cols as f32;
                     let px = -((cols - 1) as f32 * col_gap) / cols as f32;
-                    computed_for_layout.width = crate::style::Dim::Calc(px, pct);
+                    computed_for_layout.width = if crate::list_place::slot_spans(&*(*node).parent, &*node) {
+                        Dim::Percent(100.0)
+                    } else {
+                        Dim::Calc(px, pct)
+                    };
                 }
             }
             let is_top_layer = self.overlays.is_open(node);

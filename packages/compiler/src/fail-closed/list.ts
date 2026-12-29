@@ -18,7 +18,7 @@ export const LIST_RULES: Record<string, [string, string]> = {
   ],
   'list-prop-unknown': [
     'List does not support this prop',
-    'only data, itemHeight, estimatedItemHeight, renderItem, renderSlot, keyExtractor, recycleItems, recycleViews, overscan, initialCount, poolSize, stickyToBottom, alignToEnd, inverted, layout, numColumns, onScroll, onVisibleItemsChange, class, className, style, ref',
+    'only data, itemHeight, estimatedItemHeight, renderItem, renderSlot, keyExtractor, recycleItems, recycleViews, overscan, initialCount, poolSize, stickyToBottom, alignToEnd, inverted, layout, numColumns, isFullWidth, onScroll, onVisibleItemsChange, class, className, style, ref',
   ],
 };
 
@@ -40,6 +40,7 @@ const LIST_PROPS = new Set([
   'inverted',
   'layout',
   'numColumns',
+  'isFullWidth',
   'onScroll',
   'onVisibleItemsChange',
   'class',
@@ -141,6 +142,7 @@ export function listIssues(program: any): any[] {
       let needsStyle = false;
       let hasMasonry = false;
       let numColumnsNode: any = null;
+      let isFullWidthNode: any = null;
       const windowProps: Array<[string, any]> = [];
       for (const e of call.arguments[0].elements) {
         const [op, k, val] = e.elements;
@@ -175,6 +177,29 @@ export function listIssues(program: any): any[] {
           }
         }
         if (key === 'numColumns') numColumnsNode = { start: e.start, val };
+        if (key === 'isFullWidth') {
+          let resolved = val;
+          const seen = new Set();
+          while (resolved?.type === 'Identifier' && consts.has(resolved.name) && !seen.has(resolved)) {
+            seen.add(resolved);
+            resolved = consts.get(resolved.name);
+          }
+          const explicitUndefined =
+            (resolved?.type === 'Identifier' && resolved.name === 'undefined') ||
+            (resolved?.type === 'UnaryExpression' && resolved.operator === 'void');
+          if (!explicitUndefined) {
+            isFullWidthNode = { start: e.start, val: resolved };
+            if (
+              lit(resolved) !== undefined ||
+              resolved?.type === 'ArrayExpression' ||
+              resolved?.type === 'ObjectExpression'
+            ) {
+              out.push(
+                listIssue('list-prop-unknown', 'invalid non-function `isFullWidth` on <List>', 'isFullWidth', e.start),
+              );
+            }
+          }
+        }
         if (key === 'itemHeight') {
           height = val;
           continue;
@@ -199,6 +224,16 @@ export function listIssues(program: any): any[] {
         if (v === undefined || v > 1) {
           out.push(listIssue('list-grid', '`numColumns` on <List>', 'numColumns', numColumnsNode.start));
         }
+      }
+      if (isFullWidthNode && !hasMasonry) {
+        out.push(
+          listIssue(
+            'list-grid',
+            '`isFullWidth` on <List> requires `layout="masonry"`',
+            'isFullWidth',
+            isFullWidthNode.start,
+          ),
+        );
       }
       if (!hasData) {
         out.push(listIssue('list-prop-unknown', 'a <List> missing required `data`', 'data', n.start));

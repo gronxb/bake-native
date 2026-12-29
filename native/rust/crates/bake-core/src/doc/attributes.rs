@@ -425,6 +425,13 @@ impl DocCore {
         }
 
         if (*node).set_attr(name, value) {
+            if (*node).kind == Tag::List && name.eq_ignore_ascii_case(crate::list_place::FULL_WIDTH_ROWS) {
+                self.layout_state.invalidate();
+                for &slot in &(*node).children {
+                    mark_dirty(slot, DIRTY_LAYOUT);
+                }
+                scroll_wish::visit_list(node);
+            }
             if (*node).kind == Tag::List && name == crate::list_place::LIST_ROWS {
                 scroll_wish::visit_list(node);
             }

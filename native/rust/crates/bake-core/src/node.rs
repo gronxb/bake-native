@@ -154,6 +154,7 @@ pub struct Node {
     /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside. A number is
     /// below zero when the content starts at its right or lower end: it is `scrollLeft` or `scrollTop` at the other end.
     pub(crate) scroll_limit: (f32, f32),
+    pub(crate) full_width_rows: Box<[i32]>,
     /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
     pub list_slot_binding: ListSlotBinding,
     /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
@@ -272,6 +273,7 @@ impl Node {
             scroll_x: 0.0,
             scroll_y: 0.0,
             scroll_limit: (f32::INFINITY, f32::INFINITY),
+            full_width_rows: Box::default(),
             list_slot_binding: ListSlotBinding::Default,
             list_content_extent: None,
             handlers: 0,
@@ -349,6 +351,9 @@ impl Node {
         } else {
             std::borrow::Cow::Owned(name.to_ascii_lowercase())
         };
+        if self.kind == Tag::List && key == crate::list_place::FULL_WIDTH_ROWS {
+            self.full_width_rows = crate::list_place::parse_full_width_rows(value);
+        }
         if key == VIRTUAL_LIST_ATTR {
             self.is_virtual_list = value.is_some();
         }

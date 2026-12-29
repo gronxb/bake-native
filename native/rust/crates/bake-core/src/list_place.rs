@@ -8,6 +8,38 @@ use crate::style_keys::{BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM};
 
 pub(crate) const LIST_ROWS: &str = "data-bake-list-rows";
 
+pub(crate) const FULL_WIDTH_ROWS: &str = "data-bake-list-full-width";
+
+/// Absolute indices in the new data, applied after all pending row edits.
+pub fn full_width_rows(list: &Node) -> &[i32] {
+    &list.full_width_rows
+}
+
+pub(crate) fn parse_full_width_rows(value: Option<&str>) -> Box<[i32]> {
+    let mut rows = Vec::new();
+    for index in value.unwrap_or_default().split(':') {
+        if let Ok(row) = index.parse::<i32>()
+            && row >= 0 && rows.last().is_none_or(|&last| last < row)
+        {
+            rows.push(row);
+        }
+    }
+    rows.into_boxed_slice()
+}
+
+pub(crate) fn slot_spans(list: &Node, slot: &Node) -> bool {
+    if list.full_width_rows.is_empty() { return false }
+    let row = match slot.list_slot_binding {
+        ListSlotBinding::Bound { row, .. } => row,
+        ListSlotBinding::Unbound => return false,
+        ListSlotBinding::Default => {
+            let Some(index) = list.children.iter().position(|&child| std::ptr::eq(child, slot)) else { return false };
+            index as u32
+        }
+    };
+    list.full_width_rows.binary_search(&(row as i32)).is_ok()
+}
+
 /// `removed` old rows from `at` on went, and `added` new ones came in their place.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct RowEdit {

@@ -12,6 +12,7 @@ import {
   createWebListViewportObserver,
   defaultListKey,
   listRowKey,
+  encodeFullWidthRows,
   encodeListFlags,
   isMasonryLayout,
   listPageTop,
@@ -116,8 +117,8 @@ function VirtualSlot(props) @{
   }
 }
 
-function masonryFallbackRect(col, numColumns, columnGap) {
-  if (numColumns <= 1) return { left: '0px', width: '100%' };
+function masonryFallbackRect(col, numColumns, columnGap, fullWidth) {
+  if (fullWidth || numColumns <= 1) return { left: '0px', width: '100%' };
   const totalGap = (numColumns - 1) * columnGap;
   const width = `calc((100% - ${totalGap}px) / ${numColumns})`;
   const left = col === 0 ? '0px' : `calc(${col} * ((100% - ${totalGap}px) / ${numColumns} + ${columnGap}px))`;
@@ -142,7 +143,7 @@ function TimelineWebRow(props) @{
       ro.observe(node);
       return () => ro.disconnect();
     }
-  }, [dynamic, index, itemKey, item, layout, props.itemHeight, props.numColumns]);
+  }, [dynamic, index, itemKey, item, layout, props.itemHeight, props.numColumns, props.fullWidth]);
   const style = props.width !== undefined
     ? dynamic
       ? { position: 'absolute', left: props.left, top: props.top + 'px', width: props.width }
@@ -306,6 +307,7 @@ export function BakeList(props) @{
     setScrollIndexAttr(undefined);
   };
   const useNativeList = !WEB && style != null;
+  const fullWidthRows = useNativeList && masonry ? encodeFullWidthRows(props.data, props.isFullWidth) : undefined;
   const refresh = useNativeList ? refreshProps(props) : null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
   const top = useRef(0);
@@ -363,6 +365,7 @@ export function BakeList(props) @{
       alignToEnd,
       inverted,
       numColumns,
+      isFullWidth: props.isFullWidth,
       overscan,
     });
   }
@@ -608,22 +611,23 @@ export function BakeList(props) @{
     timelineContentH = tl.contentHeight();
     const rows = tl.slotRows(initialPool);
     const keys = tl.slotKeys(rows, keyExtractor, recycleItems);
-    const colW = masonry ? tl.columnWidth() : 0;
+    const hasViewportW = masonry && tl.viewportWidth > 0;
     const activeColGap = masonry ? tl.columnGap : columnGap;
     rows.forEach((index, place) => {
       let left;
       let width;
+      const fullWidth = masonry && tl.isFullWidthRow(index);
       if (masonry) {
-        if (colW > 0) {
+        if (hasViewportW) {
           left = tl.itemLeft(index) + 'px';
-          width = colW + 'px';
+          width = tl.itemWidth(index) + 'px';
         } else {
-          const fb = masonryFallbackRect(tl.itemColumn(index), numColumns, activeColGap);
+          const fb = masonryFallbackRect(tl.itemColumn(index), numColumns, activeColGap, fullWidth);
           left = fb.left;
           width = fb.width;
         }
       }
-      timelineRows.push({ index, top: tl.rowTop(index), left, width, key: keys[place] });
+      timelineRows.push({ index, top: tl.rowTop(index), left, width, fullWidth, key: keys[place] });
     });
   }
 
@@ -635,6 +639,7 @@ export function BakeList(props) @{
       listFlags={listFlags}
       data-bake-list-rows={slotWindow.rows}
       data-bake-list-changed={slotWindow.items}
+      data-bake-list-full-width={fullWidthRows}
       data-bake-scroll-index={scrollIndexAttr}
       style={style}
       class={className}
@@ -689,6 +694,7 @@ export function BakeList(props) @{
           renderItem={props.renderItem}
           onMeasure={rounds?.measure}
           numColumns={numColumns}
+          fullWidth={row.fullWidth}
           layout={timelineRef.current}
         />
       }

@@ -140,10 +140,10 @@ body,
 }
 
 .masonry-card-extra {
+  margin: 0 10px 10px;
   color: #cbd5e1;
   font-size: 12px;
   line-height: 16px;
-  margin-top: 4px;
   padding-top: 6px;
   border-top-width: 1px;
   border-top-color: #23314a;

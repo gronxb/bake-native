@@ -12,6 +12,7 @@ export {
   SHARED_LIST_PROPS,
   STICKY_BOTTOM_THRESHOLD,
   decodeListColumns,
+  encodeFullWidthRows,
   encodeListFlags,
   isMasonryLayout,
   isMasonryListFlags,

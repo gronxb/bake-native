@@ -372,6 +372,9 @@ class BakeViewHost(
     internal fun applyListRows(view: View, seq: Int, edits: IntArray, oldRow: Int, newRow: Int) =
         applyListRowsImpl(view, BakeListRows(seq, edits, oldRow, newRow))
 
+    @JvmName("applyListFullWidthRows")
+    internal fun applyListFullWidthRows(view: View, rows: IntArray) = applyListFullWidthRowsImpl(view, rows)
+
     @JvmName("applyListItems")
     internal fun applyListItems(view: View, rows: IntArray) = applyListItemsImpl(view, rows)
 

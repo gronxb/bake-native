@@ -167,6 +167,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val wasMasonry = metrics.masonry
         val wasColumns = metrics.numColumns
         metrics.setFlags(flags)
+        if (!wasMasonry && metrics.masonry && fullWidthRows.isNotEmpty()) applyFullWidthRows(fullWidthRows)
         setHasFixedSize(!metrics.dynamicHeight)
         if (wasMasonry != metrics.masonry) layoutManager = if (metrics.masonry) masonryLayoutManager else linearLayoutManager
         position.pad()
@@ -415,6 +416,22 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = abs(liveOffset() - prevScrollDp) > 0.5f)
     }
 
+    private var fullWidthRows = intArrayOf()
+
+    internal fun applyFullWidthRows(rows: IntArray) {
+        fullWidthRows = rows
+        val masonry = metrics.masonryLayout ?: return
+        val previous = liveOffset()
+        val next = masonry.setFullWidthRows(rows, previous, metrics.viewportExtentDp, metrics.edgeDp)
+        metrics.currentScrollOffsetDp = next
+        if (!adapterPrimed || slots.isEmpty() || !hasViewport) {
+            reports.contentSize()
+            return
+        }
+        masonryLayoutManager.requestLayout()
+        applyDynamicMeasurementLayout(next - previous, next)
+    }
+
     /** The rows `from, until, ...` got another item. */
     internal fun applyItems(rows: IntArray) {
         for (i in rows.indices step 2) metrics.measureAgain(rows[i], rows[i + 1])
@@ -434,6 +451,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun queueScrollTo(xDp: Float, yDp: Float, animated: Boolean) = pending.queueOffset(xDp, yDp, animated)
     // The core joins a change with the ones that are still in the queue, so the last one has them all.
     internal fun queueRows(rows: BakeListRows) { pending.next.rows = rows }
+    internal fun queueFullWidthRows(rows: IntArray) { pending.next.fullWidthRows = rows }
     internal fun queueItems(rows: IntArray) = pending.next.items(rows)
     internal fun queueScrollToIndex(seq: Int, index: Int, animated: Boolean) = pending.queueIndex(seq, index, animated)
     internal fun applyFrameDeferred(l: Int, t: Int, r: Int, b: Int) = pending.next.frame(l, t, r, b)
@@ -453,6 +471,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         if (batch.hasFlags) setListFlags(batch.flags)
         batch.rows?.let { applyRows(it, if (batch.hasConfig) max(0, batch.count) else it.countAfter(configuredItemCount)) }
         if (batch.hasConfig) setListConfigInternal(batch.count, batch.extent, batch.horizontal, batch.columnGap, batch.rowGap)
+        batch.fullWidthRows?.let(::applyFullWidthRows)
         batch.items?.let(::applyItems)
         if (batch.hasFrame && !batch.laidOut) applyFrameLayoutAfterMetrics(changed, resized, initialized)
         if (batch.hasOffset) scrollToDp(batch.x, batch.y, batch.animateOffset)
@@ -470,7 +489,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun recordSlotFrameDp(slotView: View, wDp: Float, hDp: Float) = pool.recordFrame(slotView, wDp, hDp)
     internal fun hasBindHandler(): Boolean = binder.onBind != null
     // A slot whose row came or went has the height of its new row, but still its old index.
-    internal fun syncDynamicSlotMeasurements(): Boolean = pending.next.rows == null && measureSlots(initial = false)
+    internal fun syncDynamicSlotMeasurements(): Boolean =
+        pending.next.rows == null && pending.next.fullWidthRows == null && measureSlots(initial = false)
     internal fun syncInitialSlotMeasurementsIfNeeded(): Boolean = measureSlots(initial = true)
 
     internal fun beginTurn() = pool.beginTurn()
@@ -486,6 +506,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             fallback = { frame.dp(if (horizontal) it.width else it.height) },
             resize = { holder, extent -> rowAdapter.resize(holder, extent) },
             layout = ::applyDynamicMeasurementLayout,
+            viewportWidth = frame.widthDp,
         )
         if (!changed && metrics.emptyRowsChanged) applyDynamicMeasurementLayout(0f, liveOffset())
         emptyRows.measured()
@@ -535,6 +556,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val holder = slotOwners[slotIdx] ?: return
         if (!holder.isBound || holder.boundRow < 0) return
 
+        if (metrics.masonryLayout?.acceptsWidth(holder.boundRow, widthDp, frame.widthDp, metrics.pixelDp) == false) return
         val measuredExtentDp = if (horizontal) widthDp else heightDp
         if (!measuredExtentDp.isFinite() || measuredExtentDp < 0f) return
 

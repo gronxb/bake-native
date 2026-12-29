@@ -34,6 +34,7 @@ internal struct BakeMasonryLayout: Sendable {
   }
 
   private let storage: Storage
+  private(set) var fullWidthRows: [Int32] = []
   private(set) var itemCount: Int
   private(set) var defaultExtent: Double
   private(set) var dynamic: Bool
@@ -214,6 +215,17 @@ internal struct BakeMasonryLayout: Sendable {
         )
       }
     )
+  }
+
+  mutating func setFullWidthRows(
+    _ rows: [Int32], scrollY: CGFloat, viewportHeight: CGFloat, edge: CGFloat
+  ) -> CGFloat {
+    fullWidthRows = rows
+    return rows.withUnsafeBufferPointer { buffer in
+      CGFloat(bake_native_masonry_set_full_width_rows(
+        storage.raw, buffer.baseAddress, buffer.count, Float(scrollY), Float(viewportHeight), Float(edge)
+      ))
+    }
   }
 
   mutating func setMeasured(

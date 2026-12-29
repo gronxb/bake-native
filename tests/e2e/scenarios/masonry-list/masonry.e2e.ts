@@ -41,7 +41,7 @@ for (const id of ['masonry-list', 'masonry-list-react'] as const) {
       const c2Before = await box('masonry-card-2');
 
       // Expanding Card 1 grows it and pushes Card 2 down inside column 1 without jumping columns.
-      await screen.getByTestId('masonry-card-1').tap();
+      await screen.getByRole('button', '#2 Amber Glass Vase').tap();
       await expect(screen.getByTestId('masonry-extra-card-1')).toBeVisible();
       await expect.poll(async () => {
         const c1After = await box('masonry-card-1');
@@ -82,6 +82,49 @@ for (const id of ['masonry-list', 'masonry-list-react'] as const) {
       await screen.getByRole('button', 'Append 4').tap();
       await expect(screen.getByTestId('masonry-meta')).toHaveText('3 cols · 46 cards');
       await expect.poll(prependedGap).toBe(true);
+    },
+  );
+}
+
+for (const id of ['masonry-list', 'masonry-list-react'] as const) {
+  test(
+    `${id} spans headers, sections and footers and restores card widths`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const scale = await cssScale(platform, device);
+      await screen.getByRole('button', '2 cols').tap();
+      const toggle = screen.getByRole('button', 'Highlights');
+      await toggle.tap();
+      await expect(screen.getByTestId('masonry-meta')).toHaveText('2 cols · 6 cards');
+      await expect
+        .poll(async () => {
+          const rows = await Promise.all(
+            [0, 1, 2, 3, 4, 5].map((i) => screen.getByTestId('masonry-highlight-' + i).boundingBox()),
+          );
+          const [header, left, right] = rows;
+          const near = (delta: number, px: number) => Math.abs(delta / scale - px) <= 2;
+          return (
+            header.width > 0 &&
+            rows.every(
+              (row, i) =>
+                near(row.y - header.y, [0, 98, 98, 256, 334, 402][i]) &&
+                near(row.x - header.x, i === 2 ? left.width / scale + 8 : 0) &&
+                near(row.width - ([0, 3, 5].includes(i) ? header.width : left.width), 0),
+            ) &&
+            near(header.width - left.width - right.width, 8)
+          );
+        })
+        .toBe(true);
+      await toggle.tap();
+      await expect(screen.getByTestId('masonry-meta')).toHaveText('2 cols · 40 cards');
+      await expect
+        .poll(async () => {
+          const a = await screen.getByTestId('masonry-card-0').boundingBox();
+          const b = await screen.getByTestId('masonry-card-1').boundingBox();
+          return Math.abs((b.x - a.x - a.width) / scale - 10) <= 2 && Math.abs(a.y - b.y) <= 2 * scale;
+        })
+        .toBe(true);
     },
   );
 }
