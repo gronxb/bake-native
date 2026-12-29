@@ -602,6 +602,7 @@ export function parseModuleSpec(text: string, file = '<spec>'): ModuleSpec {
     throws: modDoc.tags.filter((t) => t.tag === 'throws').map((t) => t.text),
     ...(modPermissions.length ? { permissions: modPermissions } : {}),
     ...(unsupported ? { unsupported } : {}),
+    ...(nullIfMissing.length ? { nullIfMissing } : {}),
     members,
     records: outRecords,
     enums: [...enums.values()],

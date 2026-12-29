@@ -124,7 +124,7 @@ export interface Info extends NativeModule { readonly sdk: number | null; readon
 export const Info = NativeModuleRegistry.getEnforcing<Info>('Info', { nullIfMissing: ${option} });`,
         'Info.native.ts',
       );
-    assert.doesNotThrow(() => parse("['sdk']"));
+    assert.deepEqual(parse("['sdk']").nullIfMissing, ['sdk']);
     for (const bad of ["'sdk'", '[42]', "['missing']", "['release']", "['read']"]) {
       assert.throws(() => parse(bad), /nullIfMissing/);
     }
