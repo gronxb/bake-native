@@ -18,7 +18,14 @@ fn cascaded_content_distribution_positions_wrapped_lines() {
              .center { align-content: center }
              .stretch { align-content: stretch }
              .start { align-content: flex-start }
-             .end { align-content: flex-end }",
+             .end { align-content: flex-end }
+             .reverse { flex-wrap: wrap-reverse }
+             .short { height: 20px }
+             .logical-start { align-content: start }
+             .logical-end { align-content: end }
+             .baseline { align-content: baseline }
+             .first { align-content: first baseline }
+             .last { align-content: last baseline }",
         );
         let container = doc.create_node(Tag::View);
         doc.insert_node(doc.root, container, std::ptr::null_mut());
@@ -36,6 +43,13 @@ fn cascaded_content_distribution_positions_wrapped_lines() {
             ("around", [20., 70., 120.]),
             ("stretch", [0., 50., 100.]),
             ("evenly", [30., 70., 110.]),
+            ("reverse baseline", [140., 130., 120.]),
+            ("reverse first", [140., 130., 120.]),
+            ("reverse short baseline", [10., 0., -10.]),
+            ("reverse last", [140., 90., 40.]),
+            ("reverse short last", [10., 0., -10.]),
+            ("reverse logical-start", [20., 10., 0.]),
+            ("reverse logical-end", [140., 130., 120.]),
         ] {
             doc.set_class_list(container, &format!("rows {class}"));
             doc.commit(390., 480.);

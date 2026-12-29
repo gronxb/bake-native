@@ -358,9 +358,13 @@ pub fn merge_css_and_inline(
         },
         // Content distribution has its own wire values. Item alignment uses 4 and 6 for baselines.
         align_content: match css.align_content {
-            CssAlign::Normal | CssAlign::Auto => 0,
-            CssAlign::FlexStart | CssAlign::Start | CssAlign::SelfStart | CssAlign::Left | CssAlign::Baseline => 1,
-            CssAlign::FlexEnd | CssAlign::End | CssAlign::SelfEnd | CssAlign::Right | CssAlign::LastBaseline => 2,
+            // Chromium lays out last baseline as normal.
+            CssAlign::Normal | CssAlign::Auto | CssAlign::LastBaseline => 0,
+            // First baseline follows the first flex line, including in wrap-reverse.
+            CssAlign::FlexStart | CssAlign::SelfStart | CssAlign::Left | CssAlign::Baseline => 1,
+            CssAlign::FlexEnd | CssAlign::SelfEnd | CssAlign::Right => 2,
+            CssAlign::Start => 8,
+            CssAlign::End => 9,
             CssAlign::Center => 3,
             CssAlign::SpaceBetween => 4,
             CssAlign::SpaceAround => 5,
