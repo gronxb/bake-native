@@ -19,7 +19,7 @@ fn headers_and_sections_span_the_viewport_and_appear_once() {
         assert_eq!(m.item_frame(i, 408.), expected);
     }
     assert_eq!(m.total_height(), 434.);
-    assert_eq!(m.items_in_band(90., 98.), []);
+    assert!(m.items_in_band(90., 98.).is_empty());
     assert_eq!(m.items_in_band(98., 256.), [1, 2]);
     assert_eq!(m.items_in_band(256., 334.), [3]);
     assert_eq!(m.top_visible_anchor(m.item_top(3), 100., 0.), Some(3));
@@ -104,7 +104,7 @@ fn collapsed_section_leaves_the_short_column_available_and_searchable() {
     assert_eq!(m.item_top(3), 58.);
     assert_eq!(m.items_in_band(60., 100.), [0, 3]);
     assert_eq!(m.items_in_band(179., 180.), [0, 2]);
-    assert_eq!(m.items_in_band(180., 188.), []);
+    assert!(m.items_in_band(180., 188.).is_empty());
     assert_eq!(m.item_top(4), 188.);
 }
 
