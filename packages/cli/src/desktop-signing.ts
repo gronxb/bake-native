@@ -55,6 +55,12 @@ export type MacNotarizeAuth =
   | { mode: 'apple-id'; appleId: string; teamId: string; password: string }
   | { mode: 'api-key'; keyPath: string; keyId: string; issuer: string };
 
+export function macAppEntitlements(microphoneUsageDescription?: string | false): string {
+  return renderDefaultMacEntitlementsPlist(
+    microphoneUsageDescription ? { 'com.apple.security.device.audio-input': true } : {},
+  );
+}
+
 /**
  * Default hardened-runtime entitlements for a macOS BakeNative GPUI + Hermes app.
  * Grants JIT / unsigned executable memory only when explicitly requested; by default enables

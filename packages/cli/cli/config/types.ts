@@ -65,6 +65,8 @@ export interface ResolvedDmgInstaller {
 
 export interface ResolvedMacPackage {
   dmg?: ResolvedDmgInstaller;
+  /** Explain why this macOS app needs microphone input. Enables audio input with default hardened signing. */
+  microphoneUsageDescription?: string | false;
   minimumSystemVersion: string;
   minimumSystemVersionExplicit: boolean;
   resources: ResolvedResource[];
