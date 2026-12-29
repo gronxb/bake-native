@@ -497,6 +497,9 @@ bake_node *bake_native_node_next_sibling(const bake_node *node);
 /// Returns the mounted host `UIView *` for a `node_ptr` reported in `bake_native_doc_layout_dump_json`.
 void *bake_native_doc_node_view(const BakeNativeDoc *doc, uintptr_t node_ptr);
 
+/// Returns the required capacity. An undersized buffer is left untouched.
+size_t bake_native_node_list_full_width_rows(const bake_node *list, int32_t *out, size_t capacity);
+
 /// The rows of a `<bake-list>` that came or went since the command `last_seq`. Writes the number of the
 /// newest command, which is where a new view starts (it asks with `UINT32_MAX`), the old and the new index
 /// of the row that keeps its place (-1 for none, -2 when the list stays at its start), and
@@ -603,6 +606,13 @@ float bake_native_masonry_sync_config(
     uint32_t num_columns,
     float column_gap,
     float row_gap,
+    float scroll_y,
+    float viewport_h,
+    float edge);
+float bake_native_masonry_set_full_width_rows(
+    BakeMasonryHandle *handle,
+    const int32_t *rows,
+    size_t count,
     float scroll_y,
     float viewport_h,
     float edge);

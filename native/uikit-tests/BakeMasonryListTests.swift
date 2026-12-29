@@ -2,6 +2,51 @@ import XCTest
 @testable import BakeNativeKit
 
 final class BakeMasonryListTests: XCTestCase {
+  func testFullWidthRowsUseTheViewportOnceAndSetTheNextScrollGoal() {
+    var metrics = BakeListMetrics()
+    metrics.setViewport(size: CGSize(width: 408, height: 80), currentScrollOffset: 0)
+    metrics.syncConfig(
+      itemCount: 5, itemHeight: 150, horizontal: false, flags: .masonryFlags(columns: 2),
+      currentScrollOffset: 0, columnGap: 8, rowGap: 8
+    )
+    metrics.setFullWidthRows([0, 3, 4], currentScrollOffset: 0)
+    for (row, height) in [90, 100, 150, 70, 100].enumerated() {
+      metrics.recordMeasuredExtent(row: row, extent: CGFloat(height), currentScrollOffset: 0)
+    }
+    XCTAssertEqual((0..<5).map { metrics.rowOrigin(at: $0) }, [0, 98, 98, 256, 334])
+    XCTAssertEqual(metrics.rowFrame(at: 3), CGRect(x: 0, y: 256, width: 408, height: 70))
+    XCTAssertEqual(metrics.rowFrame(at: 4), CGRect(x: 0, y: 334, width: 408, height: 100))
+    XCTAssertEqual(metrics.masonryLayout?.items(in: 256, maxY: 326), [3])
+    XCTAssertEqual(metrics.scrollOffsetForIndex(4), 334)
+    let adjusted = metrics.recordMeasuredExtent(row: 3, extent: 120, currentScrollOffset: 334)
+    XCTAssertEqual(adjusted.nextScrollOffset, 384)
+    XCTAssertEqual(metrics.scrollOffsetForIndex(4), 384)
+  }
+
+  func testReusedCardAndSectionNeedMeasurementsAtTheirNewWidths() {
+    var metrics = BakeListMetrics()
+    metrics.setViewport(size: CGSize(width: 408, height: 80), currentScrollOffset: 0)
+    metrics.syncConfig(
+      itemCount: 4, itemHeight: 100, horizontal: false, flags: .masonryFlags(columns: 2),
+      currentScrollOffset: 0, columnGap: 8
+    )
+    metrics.recordMeasuredExtent(row: 0, extent: 175, currentScrollOffset: 0)
+    metrics.setFullWidthRows([0], currentScrollOffset: 0)
+    XCTAssertFalse(metrics.isMeasured(0))
+    XCTAssertFalse(metrics.acceptsSlotWidth(200, at: 0))
+    XCTAssertTrue(metrics.acceptsSlotWidth(408, at: 0))
+    metrics.recordMeasuredExtent(row: 0, extent: 85, currentScrollOffset: 0)
+    XCTAssertEqual(metrics.rowFrame(at: 1).minY, 85)
+    metrics.apply(.init(edits: [0, 0, 1], oldRow: -2, newRow: -2), count: 5, currentScrollOffset: 0)
+    metrics.setFullWidthRows([1], currentScrollOffset: 0)
+    XCTAssertEqual(metrics.rowFrame(at: 1), CGRect(x: 0, y: 100, width: 408, height: 85))
+    metrics.setFullWidthRows([], currentScrollOffset: 0)
+    XCTAssertFalse(metrics.isMeasured(1))
+    XCTAssertFalse(metrics.acceptsSlotWidth(408, at: 1))
+    XCTAssertTrue(metrics.acceptsSlotWidth(200, at: 1))
+    XCTAssertEqual(metrics.rowFrame(at: 1).width, 200)
+  }
+
   func testProvisionalSlotHeightDoesNotConfirmTheRow() {
     var layout = BakeMasonryLayout(count: 6, defaultExtent: 100)
     _ = layout.setMeasured(row: 2, extent: 150, scrollY: 0, viewportHeight: 400, edge: 0, mayChange: true)

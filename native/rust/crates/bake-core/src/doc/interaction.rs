@@ -15,6 +15,18 @@ impl DocCore {
         self.update_style(list, StyleKey::RowGap, cfg.row_gap.into(), UNIT_POINT);
     }
 
+    unsafe fn bind_slot(&mut self, slot: *mut Node, binding: crate::node::ListSlotBinding) {
+        let parent = (*slot).parent;
+        let spans = |slot: *mut Node| !parent.is_null() && crate::list_place::slot_spans(&*parent, &*slot);
+        let old = spans(slot);
+        (*slot).list_slot_binding = binding;
+        if old != spans(slot) {
+            self.layout_state.invalidate();
+            mark_dirty(slot, DIRTY_LAYOUT);
+        }
+        self.refresh_keyboard_slots();
+    }
+
     /// The row a virtualized `<List>`'s slot shows, as the host's recycler bound it (`None` marks
     /// the slot unbound/offscreen). Page coordinates (client rects, accessibility frames, layout
     /// dump, hit-testing) place the slot at that row; the host places the slot's view.
@@ -25,11 +37,10 @@ impl DocCore {
         if let Some(row) = row {
             self.rebind_pressed_row(slot, row);
         }
-        (*slot).list_slot_binding = match row {
+        self.bind_slot(slot, match row {
             Some(r) => crate::node::ListSlotBinding::Bound { row: r, offset: None },
             None => crate::node::ListSlotBinding::Unbound,
-        };
-        self.refresh_keyboard_slots();
+        });
     }
 
     /// The row and exact content-space origin `(x, y)` a virtualized `<List>`'s slot occupies
@@ -41,14 +52,13 @@ impl DocCore {
         if let Some(row) = row {
             self.rebind_pressed_row(slot, row);
         }
-        (*slot).list_slot_binding = match row {
+        self.bind_slot(slot, match row {
             Some(r) => crate::node::ListSlotBinding::Bound {
                 row: r,
                 offset: (x.is_finite() && y.is_finite()).then_some((x, y)),
             },
             None => crate::node::ListSlotBinding::Unbound,
-        };
-        self.refresh_keyboard_slots();
+        });
     }
 
     /// Virtualized content extent `(width, height)` of a `<List>` scrollport reported by its host.

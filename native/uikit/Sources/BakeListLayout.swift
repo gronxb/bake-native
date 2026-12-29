@@ -172,6 +172,21 @@ internal struct BakeListMetrics: Sendable {
     return horizontal ? CGPoint(x: origin, y: 0) : CGPoint(x: 0, y: origin)
   }
 
+  @discardableResult
+  mutating func setFullWidthRows(_ rows: [Int32], currentScrollOffset: CGFloat) -> CGFloat {
+    guard masonryLayout != nil else { return currentScrollOffset }
+    scrollOffset = masonryLayout!.setFullWidthRows(
+      rows, scrollY: currentScrollOffset, viewportHeight: viewportExtent, edge: Self.viewEdge
+    )
+    return scrollOffset
+  }
+
+  /// A recycled slot can still have the old card or section width until its next core layout.
+  func acceptsSlotWidth(_ width: CGFloat, at row: Int) -> Bool {
+    guard let masonryLayout, viewportWidth > 0 else { return true }
+    return abs(masonryLayout.itemFrame(at: row, viewportWidth: viewportWidth).width - width) <= 1
+  }
+
   func rowFrame(at row: Int) -> CGRect {
     if let masonryLayout { return masonryLayout.itemFrame(at: row, viewportWidth: viewportWidth) }
     let origin = rowOrigin(at: row)

@@ -90,6 +90,27 @@ pub extern "system" fn Java_com_bakenative_BakeMasonryRule_nativeSyncConfig<'loc
 }
 
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_bakenative_BakeMasonryRule_nativeSetFullWidthRows<'local>(
+    env: JNIEnv<'local>,
+    _cls: JClass<'local>,
+    handle: jlong,
+    rows: JIntArray<'local>,
+    scroll_y: jfloat,
+    viewport_h: jfloat,
+    edge: jfloat,
+) -> jfloat {
+    let Some(layout) = (unsafe { layout_mut(handle) }) else {
+        return scroll_y;
+    };
+    let Ok(len) = env.get_array_length(&rows) else { return scroll_y };
+    let mut numbers = vec![0i32; len as usize];
+    if len > 0 && env.get_int_array_region(&rows, 0, &mut numbers).is_err() {
+        return scroll_y;
+    }
+    layout.set_full_width_rows(&numbers, scroll_y, viewport_h, edge)
+}
+
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_bakenative_BakeMasonryRule_nativeApplyEdits<'local>(
     env: JNIEnv<'local>,
     _cls: JClass<'local>,

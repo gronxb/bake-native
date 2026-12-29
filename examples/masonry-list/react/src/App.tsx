@@ -1,7 +1,7 @@
 import { useRef, useState } from 'react';
 import { List, Pressable, Text, View } from '@bake-native/react';
 import type { ListHandle } from '@bake-native/react';
-import { columnsForWidth, createCard, initialCards } from '../../src/photos.js';
+import { columnsForWidth, createCard, highlights, initialCards } from '../../src/photos.js';
 import '../../src/styles.css';
 
 export default function App() {
@@ -10,6 +10,7 @@ export default function App() {
   const prependedId = useRef(0);
   const manualCols = useRef(false);
   const [cards, setCards] = useState(() => initialCards(40));
+  const [featured, setFeatured] = useState(false);
   const [columns, setColumns] = useState(2);
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set());
 
@@ -50,7 +51,10 @@ export default function App() {
       <View className="masonry-header">
         <View className="masonry-top-row">
           <Text className="masonry-title">Masonry Feed</Text>
-          <Text className="masonry-meta" testID="masonry-meta">{`${columns} cols · ${cards.length} cards`}</Text>
+          <Text
+            className="masonry-meta"
+            testID="masonry-meta"
+          >{`${columns} cols · ${featured ? highlights.length : cards.length} cards`}</Text>
         </View>
         <View className="masonry-bar">
           {[2, 3, 4].map((n) => (
@@ -64,6 +68,14 @@ export default function App() {
               <Text className="masonry-btn-text">{`${n} cols`}</Text>
             </Pressable>
           ))}
+          <Pressable
+            className="masonry-btn"
+            accessibilityRole="button"
+            accessibilityLabel="Highlights"
+            onPress={() => setFeatured((show) => !show)}
+          >
+            <Text className="masonry-btn-text">{'Highlights'}</Text>
+          </Pressable>
           <Pressable
             className="masonry-btn"
             accessibilityRole="button"
@@ -101,41 +113,49 @@ export default function App() {
       <View className="masonry-edge" testID="masonry-edge" />
       <List
         ref={listRef}
-        data={cards}
+        data={featured ? highlights : cards}
         layout="masonry"
         numColumns={columns}
+        isFullWidth={(item) => featured && (item.index === 0 || item.index === 3 || item.index === 5)}
         estimatedItemHeight={200}
         keyExtractor={(item) => item.id}
-        style={{ flex: 1 }}
+        style={{ flex: 1, gap: featured ? 8 : 10 }}
         className="masonry-feed"
         renderItem={({ item }) => {
+          if (featured) {
+            return (
+              <View testID={'masonry-' + item.id} style={{ height: item.mediaHeight, backgroundColor: item.bg }}>
+                <Text className="masonry-card-title">{item.title}</Text>
+              </View>
+            );
+          }
           const isOpen = expanded.has(item.id);
           return (
-            <Pressable
-              className="masonry-card"
-              testID={'masonry-' + item.id}
-              accessibilityRole="button"
-              accessibilityLabel={item.title}
-              onPress={() => toggleExpand(item.id)}
-            >
-              <View className="masonry-media" style={{ height: item.mediaHeight, backgroundColor: item.bg }}>
-                <View className="masonry-badge">
-                  <Text className="masonry-badge-text" style={{ color: item.accent }}>
-                    {item.tag}
-                  </Text>
+            <View className="masonry-card" testID={'masonry-' + item.id}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={item.title}
+                onPress={() => toggleExpand(item.id)}
+              >
+                <View className="masonry-media" style={{ height: item.mediaHeight, backgroundColor: item.bg }}>
+                  <View className="masonry-badge">
+                    <Text className="masonry-badge-text" style={{ color: item.accent }}>
+                      {item.tag}
+                    </Text>
+                  </View>
+                  <Text className="masonry-dim">{`${item.mediaHeight}px`}</Text>
                 </View>
-                <Text className="masonry-dim">{`${item.mediaHeight}px`}</Text>
-              </View>
-              <View className="masonry-body">
-                <Text className="masonry-card-title">{item.title}</Text>
-                <Text className="masonry-card-caption">{item.caption}</Text>
-                {isOpen ? (
-                  <Text className="masonry-card-extra" testID={'masonry-extra-' + item.id}>
-                    {item.extra}
-                  </Text>
-                ) : null}
-              </View>
-            </Pressable>
+                <View className="masonry-body">
+                  <Text className="masonry-card-title">{item.title}</Text>
+                  <Text className="masonry-card-caption">{item.caption}</Text>
+                </View>
+              </Pressable>
+              {isOpen ? (
+                <Text className="masonry-card-extra" testID={'masonry-extra-' + item.id}>
+                  {item.extra}
+                </Text>
+              ) : null}
+            </View>
           );
         }}
       />

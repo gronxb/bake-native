@@ -30,6 +30,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeMasonryRule_nativeIsMeasured();
     fn Java_com_bakenative_BakeMasonryRule_nativeItemFrame();
     fn Java_com_bakenative_BakeMasonryRule_nativeItemsInBand();
+    fn Java_com_bakenative_BakeMasonryRule_nativeSetFullWidthRows();
     fn Java_com_bakenative_BakeMasonryRule_nativeSetMeasured();
     fn Java_com_bakenative_BakeMasonryRule_nativeSyncConfig();
     fn Java_com_bakenative_BakeMasonryRule_nativeTopAnchor();
@@ -141,6 +142,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeIsMeasured", c"(JI)Z", Java_com_bakenative_BakeMasonryRule_nativeIsMeasured),
             (c"nativeItemFrame", c"(JIF[F)V", Java_com_bakenative_BakeMasonryRule_nativeItemFrame),
             (c"nativeItemsInBand", c"(JFFF[I[F)I", Java_com_bakenative_BakeMasonryRule_nativeItemsInBand),
+            (c"nativeSetFullWidthRows", c"(J[IFFF)F", Java_com_bakenative_BakeMasonryRule_nativeSetFullWidthRows),
             (c"nativeSetMeasured", c"(JIFFFF[F)Z", Java_com_bakenative_BakeMasonryRule_nativeSetMeasured),
             (c"nativeSyncConfig", c"(JIFZIFFFFF)F", Java_com_bakenative_BakeMasonryRule_nativeSyncConfig),
             (c"nativeTopAnchor", c"(JFFF)I", Java_com_bakenative_BakeMasonryRule_nativeTopAnchor),

@@ -12,10 +12,12 @@ impl GpuiVirtualListState {
         &mut self,
         cfg: GpuiListConfig,
         viewport_len: f32,
+        full_width: Option<&[i32]>,
         frames: impl Iterator<Item = (usize, f32)>,
     ) {
         if !cfg.masonry {
             self.masonry = None;
+            self.last_full_width_rows = Box::default();
             return;
         }
         if let Some(layout) = &mut self.masonry {
@@ -39,6 +41,10 @@ impl GpuiVirtualListState {
                 cfg.column_gap,
                 cfg.row_gap,
             ));
+        }
+        if let Some(rows) = full_width {
+            let layout = self.masonry.as_mut().unwrap();
+            self.scroll_offset = layout.set_full_width_rows(rows, self.scroll_offset, viewport_len, EDGE);
         }
         // Taffy used the new column width. Consume its frames after the layout reset but
         // before resizing the pool or rebinding slots, while they still name the rendered rows.
@@ -138,12 +144,76 @@ mod tests {
     }
 
     #[test]
+    fn span_changes_keep_the_scroll_target_at_the_top() {
+        let cfg = GpuiListConfig { item_count: 40, ..dynamic_grid(2) };
+        let mut list = GpuiVirtualListState::new_with_config(cfg, 12);
+        list.scroll_to_index(12, 100.);
+        assert_eq!(list.scroll_offset, 300.);
+        for (rows, offset) in [(&[0, 1][..], 350.), (&[][..], 300.)] {
+            list.sync_with_masonry_frames(cfg, 12, 100., Some(rows), std::iter::empty());
+            assert_eq!(list.scroll_offset, offset);
+            let slot = list.row_to_slot[&12];
+            assert_eq!(list.slot_visual_offset_in_viewport(slot, 100.), Some((0., 0.)));
+        }
+    }
+
+    #[test]
+    fn spanning_rows_change_width_and_measurement_without_changing_the_count() {
+        use bake_core::style_keys::{BAKE_LIST_COLUMNS_SHIFT, BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_MASONRY};
+        use bake_core::tags::Tag;
+        use bake_host::ListConfig;
+        use crate::BakeDesktopHost;
+
+        let mut host = BakeDesktopHost::new(408., 500., 1.);
+        unsafe {
+            let doc = host.document_mut();
+            let list = doc.create_node(Tag::List);
+            doc.set_attr(list, "style", Some("width:408px;height:500px"));
+            doc.set_attr(list, "data-bake-list-full-width", Some("0:3"));
+            let root = doc.root;
+            doc.insert_node(root, list, std::ptr::null_mut());
+            doc.set_list_config(list, &ListConfig {
+                item_count: 5,
+                item_height: 150.,
+                horizontal: 0,
+                flags: BAKE_LIST_FLAG_DYNAMIC_HEIGHT | BAKE_LIST_FLAG_MASONRY | (1 << BAKE_LIST_COLUMNS_SHIFT),
+                column_gap: 8.,
+                row_gap: 8.,
+            });
+            for h in [90, 100, 150, 70, 100] {
+                let slot = doc.create_node(Tag::View);
+                doc.set_attr(slot, "style", Some(&format!("height:{h}px")));
+                doc.insert_node(list, slot, std::ptr::null_mut());
+            }
+            host.commit_current();
+            let state = host.document_mut().host.list_slot((*list).view).unwrap().list.as_ref().unwrap();
+            assert_eq!([0, 1, 2, 3, 4].map(|i| state.row_content_offset(i, 500.)), [0., 98., 98., 256., 334.]);
+            assert_eq!(state.masonry_item_x_width(2, 408.), Some((208., 200.)));
+            assert_eq!(state.masonry_item_x_width(3, 408.), Some((0., 408.)));
+            assert_eq!(state.total_content_len(), 434.);
+            assert_eq!(state.row_to_slot.len(), 5);
+
+            let slot = (&(*list).children)[3];
+            for (spans, width, height) in [(None, 200., 45.), (Some("3"), 408., 75.)] {
+                let doc = host.document_mut();
+                doc.set_attr(list, "data-bake-list-full-width", spans);
+                doc.set_attr(slot, "style", Some(&format!("height:{height}px")));
+                host.commit_current();
+                let state = host.document_mut().host.list_slot((*list).view).unwrap().list.as_ref().unwrap();
+                assert_eq!(state.masonry_item_x_width(3, 408.).unwrap().1, width);
+                assert_eq!(state.row_height(3), height);
+                assert_eq!(state.row_to_slot[&3], 3);
+            }
+        }
+    }
+
+    #[test]
     fn masonry_row_edits_move_heights_before_new_frames_arrive() {
         use bake_core::list_place::{Keep, RowEdit, RowsCommand};
 
         let cfg = dynamic_grid(2);
         let mut list = GpuiVirtualListState::new_with_config(cfg, 6);
-        list.sync_with_masonry_frames(cfg, 6, 600.0, [(0, 90.0), (1, 75.0)].into_iter());
+        list.sync_with_masonry_frames(cfg, 6, 600.0, None, [(0, 90.0), (1, 75.0)].into_iter());
         let next = GpuiListConfig { item_count: 7, ..cfg };
         let rows = RowsCommand {
             seq: 1,
@@ -159,10 +229,10 @@ mod tests {
     fn changing_columns_measures_the_current_frames_without_another_bind() {
         let mut list = GpuiVirtualListState::new_with_config(dynamic_grid(3), 6);
         let initial = (0..6).map(|slot| (slot, 120.0));
-        assert!(list.sync_with_masonry_frames(dynamic_grid(3), 6, 600.0, initial).is_empty());
+        assert!(list.sync_with_masonry_frames(dynamic_grid(3), 6, 600.0, None, initial).is_empty());
 
         let frames = (0..6).map(|slot| (slot, 80.0));
-        assert!(list.sync_with_masonry_frames(dynamic_grid(2), 6, 600.0, frames).is_empty());
+        assert!(list.sync_with_masonry_frames(dynamic_grid(2), 6, 600.0, None, frames).is_empty());
         assert_eq!(list.total_content_len(), 240.0);
         assert_eq!(list.masonry_item_x_width(1, 300.0), Some((150.0, 150.0)));
         let layout = list.masonry.as_ref().unwrap();
@@ -176,7 +246,7 @@ mod tests {
         let rendered = list.slot_to_row.clone();
         assert!(rendered.iter().flatten().all(|&row| row >= 3));
         let frames = [60.0, 70.0, 80.0, 999.0].into_iter().enumerate();
-        list.sync_with_masonry_frames(dynamic_grid(2), 4, 50.0, frames);
+        list.sync_with_masonry_frames(dynamic_grid(2), 4, 50.0, None, frames);
         for (slot, row) in rendered.into_iter().enumerate() {
             assert_eq!(list.row_height(row.unwrap()), 60.0 + slot as f32 * 10.0);
         }

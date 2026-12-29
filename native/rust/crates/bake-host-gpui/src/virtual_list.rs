@@ -61,6 +61,7 @@ pub struct GpuiVirtualListState {
     pub row_to_slot: HashMap<usize, usize>,
     pub(super) heights: HeightIndex,
     masonry: Option<MasonryLayout>,
+    pub(crate) last_full_width_rows: Box<[i32]>,
     /// The empty rows that get a slot. It keeps its memory for the next frame.
     pub(super) empty: EmptyRows,
     /// An empty row that is to be measured again has no slot.
@@ -155,6 +156,7 @@ impl GpuiVirtualListState {
             row_to_slot,
             heights: HeightIndex::new(cfg.item_count, item_height),
             masonry,
+            last_full_width_rows: Box::default(),
             empty: EmptyRows::default(),
             empty_row_waits: false,
             asks_for_items: false,
@@ -198,7 +200,7 @@ impl GpuiVirtualListState {
         pool_size: usize,
         viewport_len: f32,
     ) -> Vec<SlotEvent> {
-        self.sync_with_masonry_frames(cfg, pool_size, viewport_len, std::iter::empty())
+        self.sync_with_masonry_frames(cfg, pool_size, viewport_len, None, std::iter::empty())
     }
 
     pub(crate) fn sync_with_masonry_frames(
@@ -206,6 +208,7 @@ impl GpuiVirtualListState {
         cfg: GpuiListConfig,
         pool_size: usize,
         viewport_len: f32,
+        full_width: Option<&[i32]>,
         frames: impl Iterator<Item = (usize, f32)>,
     ) -> Vec<SlotEvent> {
         let mut events = Vec::new();
@@ -234,7 +237,7 @@ impl GpuiVirtualListState {
             self.initialized_sticky = false;
         }
 
-        self.sync_masonry(cfg, viewport_len, frames);
+        self.sync_masonry(cfg, viewport_len, full_width, frames);
 
         // Resize slot pool without wiping live slot bindings or scroll offset.
         if pool_size < self.slot_to_row.len() {
@@ -573,7 +576,7 @@ impl GpuiVirtualListState {
     #[inline]
     pub fn masonry_item_x_width(&self, row: usize, viewport_w: f32) -> Option<(f32, f32)> {
         let m = self.masonry.as_ref()?;
-        Some((m.item_left(row, viewport_w), m.column_width(viewport_w)))
+        Some((m.item_left(row, viewport_w), m.item_width(row, viewport_w)))
     }
 
     /// Top-down content-space main-axis origin of `row` (before subtracting `scroll_offset`).

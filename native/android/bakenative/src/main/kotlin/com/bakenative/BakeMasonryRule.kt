@@ -40,6 +40,8 @@ internal object BakeMasonryRule {
             keepNew: Int,
         ): Float
 
+        fun setFullWidthRows(handle: Long, rows: IntArray, scrollY: Float, viewportH: Float, edge: Float): Float
+
         fun setMeasured(
             handle: Long,
             row: Int,
@@ -111,6 +113,9 @@ internal object BakeMasonryRule {
             keepOld: Int,
             keepNew: Int,
         ) = loaded { nativeApplyEdits(handle, edits, newCount, scrollY, viewportH, keepOld, keepNew) }
+
+        override fun setFullWidthRows(handle: Long, rows: IntArray, scrollY: Float, viewportH: Float, edge: Float) =
+            loaded { nativeSetFullWidthRows(handle, rows, scrollY, viewportH, edge) }
 
         override fun setMeasured(
             handle: Long,
@@ -185,6 +190,11 @@ internal object BakeMasonryRule {
         viewportH: Float,
         keepOld: Int,
         keepNew: Int,
+    ): Float
+
+    @JvmStatic
+    private external fun nativeSetFullWidthRows(
+        handle: Long, rows: IntArray, scrollY: Float, viewportH: Float, edge: Float,
     ): Float
 
     @JvmStatic

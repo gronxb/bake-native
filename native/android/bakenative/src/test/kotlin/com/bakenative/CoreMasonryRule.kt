@@ -68,6 +68,10 @@ class CoreMasonryRule : ExternalResource() {
                 keepNew: Int,
             ): Float = answer(handles[handle]?.applyEdits(edits, newCount, scrollY, viewportH, keepOld, keepNew) ?: scrollY)
 
+            override fun setFullWidthRows(
+                handle: Long, rows: IntArray, scrollY: Float, viewportH: Float, edge: Float,
+            ): Float = answer(handles[handle]?.setFullWidthRows(rows, scrollY, viewportH, edge) ?: scrollY)
+
             override fun setMeasured(
                 handle: Long,
                 row: Int,
@@ -129,6 +133,7 @@ class CoreMasonryRule : ExternalResource() {
         var colGap = max(0f, columnGap)
         var rGap = max(0f, rowGap)
         var heights = FloatArray(itemCount) { defaultExtent }
+        var fullWidth = emptySet<Int>()
         var measured = BooleanArray(itemCount)
         var assigned = IntArray(itemCount) { -1 }
         var itemCol = IntArray(itemCount)
@@ -154,7 +159,7 @@ class CoreMasonryRule : ExternalResource() {
             val c = itemCol[row]
             out[0] = if (cols <= 1 || c <= 0) 0f else c * (cw + colGap)
             out[1] = itemTop[row]
-            out[2] = cw
+            out[2] = if (row in fullWidth) vpW else cw
             out[3] = heights[row]
         }
 
@@ -166,6 +171,17 @@ class CoreMasonryRule : ExternalResource() {
             colItems = Array(cols) { ArrayList() }
             totalHeight = 0f
             for (i in 0 until itemCount) {
+                if (i in fullWidth) {
+                    itemCol[i] = 0
+                    itemTop[i] = if (heights[i] > 0f) colNextY.maxOrNull()!! else totalHeight
+                    colItems[0].add(i)
+                    if (heights[i] > 0f) {
+                        totalHeight = itemTop[i] + heights[i]
+                        colEnd.fill(totalHeight)
+                        colNextY.fill(totalHeight + rGap)
+                    }
+                    continue
+                }
                 var c = assigned[i]
                 if (c < 0 || c >= cols) {
                     c = 0
@@ -224,7 +240,7 @@ class CoreMasonryRule : ExternalResource() {
                 val c = itemCol[idx]
                 outFrames[base] = if (cols <= 1 || c <= 0) 0f else c * (cw + colGap)
                 outFrames[base + 1] = itemTop[idx]
-                outFrames[base + 2] = cw
+                outFrames[base + 2] = if (idx in fullWidth) vpW else cw
                 outFrames[base + 3] = heights[idx]
             }
             return found.size
@@ -271,6 +287,24 @@ class CoreMasonryRule : ExternalResource() {
                 keepOld >= 0 && keepNew in 0 until newCount -> (itemTop[keepNew] - dist).coerceIn(0f, maxS)
                 else -> scrollY.coerceIn(0f, maxS)
             }
+        }
+
+        fun setFullWidthRows(rows: IntArray, scrollY: Float, vpH: Float, edge: Float): Float {
+            val next = rows.toSet()
+            if (next == fullWidth) return scrollY
+            val anchor = topAnchor(scrollY, vpH, edge)
+            val before = itemTop.getOrNull(anchor) ?: 0f
+            for (row in heights.indices) {
+                if ((row in next) != (row in fullWidth)) {
+                    heights[row] = defaultExtent
+                    measured[row] = false
+                }
+            }
+            fullWidth = next
+            assigned.fill(-1)
+            recomputeAll()
+            val delta = if (anchor >= 0 && scrollY > 0f) itemTop[anchor] - before else 0f
+            return (scrollY + delta).coerceIn(0f, max(0f, totalHeight - vpH))
         }
 
         fun setMeasured(row: Int, h: Float, scrollY: Float, vpH: Float, edge: Float): Pair<Boolean, Float> {

@@ -44,6 +44,7 @@ export function createMasonryLayout({
   columnGap = 0,
   rowGap = 0,
   overscan = 1,
+  isFullWidth,
 } = {}) {
   let itemCount = Math.max(0, count | 0);
   let estH = Math.max(1, Number(estimatedHeight) || 1);
@@ -59,11 +60,13 @@ export function createMasonryLayout({
   let goal = null;
   let lastCount = itemCount;
   let lastDataRef = null;
+  let lastIsFullWidth = isFullWidth;
   let keyOf;
   let lastConfigSig = '';
 
   let heights = new Float64Array(itemCount);
   let measured = new Uint8Array(itemCount);
+  let fullWidth = new Uint8Array(itemCount);
   let assignedCol = new Int16Array(itemCount);
   let itemCol = new Int16Array(itemCount);
   let itemTop = new Float64Array(itemCount);
@@ -76,6 +79,16 @@ export function createMasonryLayout({
 
   heights.fill(estH);
   assignedCol.fill(-1);
+
+  function computeFullWidth(data, fn, nextCount) {
+    const next = new Uint8Array(nextCount);
+    if (typeof fn === 'function') {
+      for (let i = 0; i < nextCount; i++) {
+        if (fn(data[i], i)) next[i] = 1;
+      }
+    }
+    return next;
+  }
 
   function columnWidth() {
     if (cols <= 1) return Math.max(0, viewportWidth);
@@ -100,11 +113,37 @@ export function createMasonryLayout({
   }
 
   function placeItem(i) {
+    const h = heights[i];
+    if (fullWidth[i] === 1) {
+      const ends = h > 0 ? colNextY : colEnd;
+      let top = 0;
+      let maxCol = 0;
+      for (let c = 0; c < cols; c++) {
+        if (ends[c] > top) {
+          top = ends[c];
+          maxCol = c;
+        }
+      }
+      itemCol[i] = 0;
+      itemTop[i] = top;
+      if (h > 0) {
+        const bottom = top + h;
+        for (let c = 0; c < cols; c++) {
+          columnItems[c].push(i);
+          colEnd[c] = bottom;
+          colNextY[c] = bottom + rGap;
+        }
+        if (bottom > totalH) totalH = bottom;
+      } else {
+        // Keep zero-height spanning rows only in the tallest column so every column stays monotonic.
+        columnItems[maxCol].push(i);
+      }
+      return;
+    }
     let c = assignedCol[i];
     if (c < 0 || c >= cols) {
       c = pickShortestColumn();
     }
-    const h = heights[i];
     const top = h > 0 ? colNextY[c] : colEnd[c];
     itemCol[i] = c;
     itemTop[i] = top;
@@ -156,13 +195,23 @@ export function createMasonryLayout({
     return heights[row];
   }
 
+  function isFullWidthRow(row) {
+    return row >= 0 && row < itemCount && fullWidth[row] === 1;
+  }
+
   function itemColumn(row) {
     if (row < 0 || row >= itemCount) return 0;
     return itemCol[row];
   }
 
   function itemLeft(row) {
+    if (isFullWidthRow(row)) return 0;
     return columnLeft(itemColumn(row));
+  }
+
+  function itemWidth(row) {
+    if (isFullWidthRow(row)) return Math.max(0, viewportWidth);
+    return columnWidth();
   }
 
   /** First item in column `c` whose bottom edge is strictly greater than `minY`. */
@@ -193,6 +242,13 @@ export function createMasonryLayout({
       }
     }
     out.sort((a, b) => a - b);
+    if (out.length > 1) {
+      let write = 1;
+      for (let read = 1; read < out.length; read++) {
+        if (out[read] !== out[write - 1]) out[write++] = out[read];
+      }
+      out.length = write;
+    }
     return out;
   }
 
@@ -287,15 +343,14 @@ export function createMasonryLayout({
     return stayed ? [stayed[0], stayed[1], itemTop[stayed[0]] - scrollY] : null;
   }
 
-  function isPureAppend(prevData, nextData, keyExtractor) {
+  function isPureAppend(prevData, nextData, prevKeyOf, nextKeyOf) {
     if (!prevData || nextData.length < prevData.length) return false;
-    if (prevData.length === 0) return true;
-    const check = Math.min(prevData.length, 3);
-    for (let i = 0; i < check; i++) {
-      if (keyExtractor(prevData[i], i) !== keyExtractor(nextData[i], i)) return false;
+    const sameExtractor = prevKeyOf === nextKeyOf;
+    for (let i = 0; i < prevData.length; i++) {
+      if (sameExtractor && prevData[i] === nextData[i]) continue;
+      if (!prevKeyOf || prevKeyOf(prevData[i], i) !== nextKeyOf(nextData[i], i)) return false;
     }
-    const last = prevData.length - 1;
-    return keyExtractor(prevData[last], last) === keyExtractor(nextData[last], last);
+    return true;
   }
 
   function syncConfig({
@@ -307,6 +362,7 @@ export function createMasonryLayout({
     columnGap: nextColGap,
     rowGap: nextRowGap,
     overscan: nextOverscan,
+    isFullWidth: nextIsFullWidth,
   }) {
     const resolvedCols = clampColumns(nextCols ?? cols);
     const resolvedColGap = clampGap(nextColGap ?? colGap);
@@ -317,27 +373,48 @@ export function createMasonryLayout({
     const sig = `${data.length}|${resolvedEst}|${resolvedDynamic}|${resolvedCols}|${resolvedOverscan}`;
     // setGaps can update the live CSS gaps independently of the last config.
     const gapChanged = resolvedColGap !== colGap || resolvedRowGap !== rGap;
+    const hasNextFw = typeof nextIsFullWidth === 'function';
+    const hadFw = typeof lastIsFullWidth === 'function';
     if (data === lastDataRef && sig === lastConfigSig && !gapChanged) {
+      if ((!hasNextFw && !hadFw) || (hasNextFw && nextIsFullWidth === lastIsFullWidth)) {
+        return { scrollY, contentHeight: contentHeight(), maxScroll: maxScroll() };
+      }
+    }
+
+    const oldCount = itemCount;
+    const nextCount = data.length;
+    const nextFullWidth = computeFullWidth(data, nextIsFullWidth, nextCount);
+    const commonCount = Math.min(oldCount, nextCount);
+    let prefixFwChanged = false;
+    for (let i = 0; i < commonCount; i++) {
+      if (nextFullWidth[i] !== fullWidth[i]) {
+        prefixFwChanged = true;
+        break;
+      }
+    }
+    const fullWidthChanged = prefixFwChanged || (nextCount !== oldCount && (hasNextFw || hadFw));
+    if (data === lastDataRef && sig === lastConfigSig && !gapChanged && !fullWidthChanged) {
+      lastIsFullWidth = nextIsFullWidth;
       return { scrollY, contentHeight: contentHeight(), maxScroll: maxScroll() };
     }
 
     const columnsChanged = resolvedCols !== cols;
     const estChanged = Math.abs(resolvedEst - estH) > 0.01 || resolvedDynamic !== isDynamic;
-    const stays = placeToKeep(data, keyExtractor, columnsChanged || gapChanged);
+    const stays = placeToKeep(data, keyExtractor, columnsChanged || gapChanged || fullWidthChanged);
     if (goal !== null && data !== lastDataRef) {
       goal = goalIn(data, keyExtractor, stays);
     }
 
-    const oldCount = itemCount;
-    const nextCount = data.length;
     const pureAppend =
       !columnsChanged &&
       !gapChanged &&
       !estChanged &&
+      !prefixFwChanged &&
       data !== lastDataRef &&
       keyExtractor != null &&
-      isPureAppend(lastDataRef, data, keyExtractor);
+      isPureAppend(lastDataRef, data, keyOf, keyExtractor);
 
+    invalidateCardWidths(resolvedColGap);
     cols = resolvedCols;
     colGap = resolvedColGap;
     rGap = resolvedRowGap;
@@ -352,6 +429,7 @@ export function createMasonryLayout({
     }
 
     if (pureAppend && nextCount >= oldCount) {
+      fullWidth = nextFullWidth;
       if (nextCount > oldCount) {
         const nextHeights = new Float64Array(nextCount);
         const nextMeasured = new Uint8Array(nextCount);
@@ -373,19 +451,21 @@ export function createMasonryLayout({
         for (let i = oldCount; i < nextCount; i++) {
           if (isDynamic && keyExtractor) {
             const cached = keyedHeights.get(keyExtractor(data[i], i));
-            if (cached !== undefined) {
-              heights[i] = cached;
+            if (cached !== undefined && cached.fullWidth === (fullWidth[i] === 1)) {
+              heights[i] = cached.height;
               measured[i] = 1;
             }
           }
           placeItem(i);
-          if (measured[i] === 1) assignedCol[i] = itemCol[i];
+          if (measured[i] === 1 && fullWidth[i] === 0) assignedCol[i] = itemCol[i];
         }
       }
     } else {
       const prevHeights = heights;
       const prevMeasured = measured;
       const prevAssigned = assignedCol;
+      const prevFullWidth = fullWidth;
+      fullWidth = nextFullWidth;
       heights = new Float64Array(nextCount);
       measured = new Uint8Array(nextCount);
       assignedCol = new Int16Array(nextCount);
@@ -397,24 +477,35 @@ export function createMasonryLayout({
       if (isDynamic && !columnsChanged && !estChanged) {
         if (data === lastDataRef) {
           const keep = Math.min(oldCount, nextCount);
+          let sawFlip = false;
           for (let i = 0; i < keep; i++) {
-            heights[i] = prevHeights[i];
-            measured[i] = prevMeasured[i];
-            assignedCol[i] = prevAssigned[i];
+            if (prevFullWidth[i] === fullWidth[i]) {
+              heights[i] = prevHeights[i];
+              measured[i] = prevMeasured[i];
+              assignedCol[i] = fullWidth[i] === 1 || sawFlip ? -1 : prevAssigned[i];
+            } else {
+              sawFlip = true;
+              if (keyExtractor) keyedHeights.delete(keyExtractor(data[i], i));
+            }
           }
         } else if (keyExtractor && keyedHeights.size > 0) {
           for (let i = 0; i < nextCount; i++) {
-            const cached = keyedHeights.get(keyExtractor(data[i], i));
+            const k = keyExtractor(data[i], i);
+            const cached = keyedHeights.get(k);
             if (cached !== undefined) {
-              heights[i] = cached;
-              measured[i] = 1;
+              if (cached.fullWidth === (fullWidth[i] === 1)) {
+                heights[i] = cached.height;
+                measured[i] = 1;
+              } else {
+                keyedHeights.delete(k);
+              }
             }
           }
         }
       }
       recomputeAll();
       for (let i = 0; i < nextCount; i++) {
-        if (measured[i] === 1 && assignedCol[i] < 0) assignedCol[i] = itemCol[i];
+        if (measured[i] === 1 && fullWidth[i] === 0 && assignedCol[i] < 0) assignedCol[i] = itemCol[i];
       }
     }
 
@@ -431,6 +522,7 @@ export function createMasonryLayout({
 
     lastCount = nextCount;
     lastDataRef = data;
+    lastIsFullWidth = nextIsFullWidth;
     keyOf = keyExtractor;
     lastConfigSig = sig;
     return { scrollY, contentHeight: contentHeight(), maxScroll: newMax };
@@ -450,8 +542,12 @@ export function createMasonryLayout({
     const diff = nextH - curH;
     const sizeChanged = Math.abs(diff) > 0.5 || (nextH === 0) !== (curH === 0);
 
-    if (key !== undefined && (sizeChanged || !keyedHeights.has(key))) {
-      keyedHeights.set(key, sizeChanged ? nextH : curH);
+    const isFw = fullWidth[row] === 1;
+    if (key !== undefined) {
+      const prev = keyedHeights.get(key);
+      if (sizeChanged || !prev || prev.fullWidth !== isFw) {
+        keyedHeights.set(key, { height: sizeChanged ? nextH : curH, fullWidth: isFw });
+      }
     }
 
     if (!sizeChanged && wasMeasured) {
@@ -470,10 +566,10 @@ export function createMasonryLayout({
       // then lock this item's resolved column so later height edits stay in-column.
       assignedCol[row] = -1;
       recomputeAll();
-      assignedCol[row] = itemCol[row];
+      if (!isFw) assignedCol[row] = itemCol[row];
     } else {
       // Subsequent height edit: every measured item stays in its locked column; cards below in the same column shift.
-      if (assignedCol[row] < 0) assignedCol[row] = itemCol[row];
+      if (!isFw && assignedCol[row] < 0) assignedCol[row] = itemCol[row];
       recomputeAll();
     }
 
@@ -495,13 +591,30 @@ export function createMasonryLayout({
     return { changed: sizeChanged, scrollY, delta: sizeChanged ? diff : 0 };
   }
 
+  function invalidateCardWidths(nextGap) {
+    if (!isDynamic || cols === 1 || nextGap === colGap) return;
+    for (const [key, entry] of keyedHeights) {
+      if (!entry.fullWidth) keyedHeights.delete(key);
+    }
+    for (let i = 0; i < itemCount; i++) {
+      if (fullWidth[i]) continue;
+      heights[i] = estH;
+      measured[i] = 0;
+      assignedCol[i] = -1;
+    }
+  }
+
   function setGaps(nextColGap, nextRowGap) {
     const cg = Number.isFinite(nextColGap) && nextColGap > 0 ? nextColGap : 0;
     const rg = Number.isFinite(nextRowGap) && nextRowGap > 0 ? nextRowGap : 0;
     if (cg === colGap && rg === rGap) return false;
+    const anchor = scrollY > 0 ? topVisibleAnchor() : -1;
+    const oldTop = anchor >= 0 ? itemTop[anchor] : 0;
+    invalidateCardWidths(cg);
     colGap = cg;
     rGap = rg;
     if (itemCount > 0) recomputeAll();
+    if (anchor >= 0) scrollY += itemTop[anchor] - oldTop;
     scrollY = Math.max(0, Math.min(maxScroll(), scrollY));
     return true;
   }
@@ -581,8 +694,10 @@ export function createMasonryLayout({
     },
     columnWidth,
     columnLeft,
+    isFullWidthRow,
     itemColumn,
     itemLeft,
+    itemWidth,
     totalHeight,
     contentHeight,
     maxScroll,

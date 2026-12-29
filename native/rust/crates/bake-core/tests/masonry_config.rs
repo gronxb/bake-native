@@ -54,3 +54,38 @@ fn inline_gap_sizes_masonry_slots_and_overrides_the_sheet() {
         }
     }
 }
+
+#[test]
+fn a_recycled_slot_measures_at_its_current_rows_width() {
+    unsafe {
+        let mut doc = support::mock_doc();
+        let list = doc.create_node(Tag::List);
+        let root = doc.root;
+        doc.insert_node(root, list, std::ptr::null_mut());
+        doc.set_attr(list, "style", Some("width:408px;height:300px"));
+        doc.set_list_config(list, &ListConfig {
+            item_count: 5,
+            item_height: 90.,
+            horizontal: 0,
+            flags: BAKE_LIST_FLAG_MASONRY | (1 << BAKE_LIST_COLUMNS_SHIFT),
+            column_gap: 8.,
+            row_gap: 8.,
+        });
+        let slot = doc.create_node(Tag::View);
+        doc.insert_node(list, slot, std::ptr::null_mut());
+        doc.set_attr(list, "data-bake-list-full-width", Some("0:3"));
+        doc.commit(408., 300.);
+        assert_eq!(doc.node_rect(slot).w, 408.);
+        doc.set_list_slot_row(slot, Some(1));
+        doc.commit(408., 300.);
+        assert_eq!(doc.node_rect(slot).w, 200.);
+        doc.set_list_slot_layout(slot, Some(3), 0., 256.);
+        doc.commit(408., 300.);
+        assert_eq!(doc.node_rect(slot).w, 408.);
+        for (rows, width) in [(Some("0"), 200.), (Some("3"), 408.), (None, 200.)] {
+            doc.set_attr(list, "data-bake-list-full-width", rows);
+            doc.commit(408., 300.);
+            assert_eq!(doc.node_rect(slot).w, width);
+        }
+    }
+}

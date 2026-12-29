@@ -12,6 +12,7 @@ internal class BakeListUpdates {
     var hasFlags = false
     var flags = 0
     var rows: BakeListRows? = null
+    var fullWidthRows: IntArray? = null
     /** `from, until, ...`: these rows of the new data have another item. */
     var items: IntArray? = null
     var hasConfig = false
@@ -77,6 +78,7 @@ internal class BakeListUpdates {
         hasFrame = false
         hasFlags = false
         rows = null
+        fullWidthRows = null
         items = null
         hasConfig = false
         hasOffset = false

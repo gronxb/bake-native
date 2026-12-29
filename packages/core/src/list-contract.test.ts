@@ -8,6 +8,7 @@ import {
   LIST_FLAG_MASONRY,
   LIST_FLAG_STICKY_BOTTOM,
   decodeListColumns,
+  encodeFullWidthRows,
   encodeListFlags,
   isMasonryListFlags,
   resolveListGaps,
@@ -117,10 +118,7 @@ test('masonry flags, column encoding, CSS gap resolution, and fail-closed valida
     /List layout must be "list" or "masonry"/,
   );
   // layout="masonry" requires style
-  assert.throws(
-    () => validateListProps({ ...base, itemHeight: 48, layout: 'masonry' }),
-    /requires an explicit style/,
-  );
+  assert.throws(() => validateListProps({ ...base, itemHeight: 48, layout: 'masonry' }), /requires an explicit style/);
   // layout="masonry" rejects incompatible timeline flags
   assert.throws(
     () =>
@@ -154,5 +152,93 @@ test('masonry flags, column encoding, CSS gap resolution, and fail-closed valida
         style: { flex: 1 },
       }),
     /Unsupported List prop "columnWrapperStyle"/,
+  );
+});
+
+test('isFullWidth validation and encodeFullWidthRows snapshot encoding', () => {
+  const isFullWidth = (item: any, index: number) => item?.type !== 'card' && index % 2 === 0;
+
+  // Accepted on masonry (including numColumns = 1)
+  assert.doesNotThrow(() =>
+    validateListProps({
+      ...base,
+      estimatedItemHeight: 150,
+      layout: 'masonry',
+      numColumns: 2,
+      isFullWidth,
+      style: { flex: 1 },
+    }),
+  );
+  assert.doesNotThrow(() =>
+    validateListProps({
+      ...base,
+      itemHeight: 80,
+      layout: 'masonry',
+      numColumns: 1,
+      isFullWidth,
+      style: { flex: 1 },
+    }),
+  );
+  // Undefined isFullWidth on list is allowed (optional)
+  assert.doesNotThrow(() => validateListProps({ ...base, itemHeight: 48, layout: 'list', isFullWidth: undefined }));
+
+  // Rejected outside masonry
+  assert.throws(
+    () => validateListProps({ ...base, itemHeight: 48, isFullWidth, style: { flex: 1 } }),
+    /isFullWidth requires layout="masonry"/,
+  );
+  assert.throws(
+    () => validateListProps({ ...base, itemHeight: 48, layout: 'list', isFullWidth, style: { flex: 1 } }),
+    /isFullWidth requires layout="masonry"/,
+  );
+  // Rejected without style on masonry
+  assert.throws(
+    () => validateListProps({ ...base, itemHeight: 48, layout: 'masonry', isFullWidth }),
+    /requires an explicit style/,
+  );
+  // Non-function values rejected
+  for (const bad of [true, false, 123, 'yes', null, [], {}]) {
+    assert.throws(
+      () =>
+        validateListProps({
+          ...base,
+          estimatedItemHeight: 150,
+          layout: 'masonry',
+          isFullWidth: bad as any,
+          style: { flex: 1 },
+        }),
+      /List isFullWidth must be a function/,
+    );
+  }
+
+  // encodeFullWidthRows contract: sorted colon-separated 0-based indices, '' clears, undefined when omitted
+  const feed = [
+    { id: 'h', type: 'header' },
+    { id: 'c0', type: 'card' },
+    { id: 'c1', type: 'card' },
+    { id: 's0', type: 'section' },
+    { id: 'c2', type: 'card' },
+    { id: 'f', type: 'footer' },
+  ];
+  assert.equal(encodeFullWidthRows(feed, undefined), undefined);
+  assert.equal(
+    encodeFullWidthRows(feed, (item) => item.type !== 'card'),
+    '0:3:5',
+  );
+  assert.equal(
+    encodeFullWidthRows(feed, (_item, i) => i === 0 || i === 5),
+    '0:5',
+  );
+  assert.equal(
+    encodeFullWidthRows(feed, () => true),
+    '0:1:2:3:4:5',
+  );
+  assert.equal(
+    encodeFullWidthRows(feed, () => false),
+    '',
+  );
+  assert.equal(
+    encodeFullWidthRows([], () => true),
+    '',
   );
 });

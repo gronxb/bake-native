@@ -75,7 +75,8 @@ export function desktopRunner(
   const win = target === 'windows';
   if (win && process.platform !== 'win32') throw new Error('bake dev --target windows runs on Windows');
   if (!win && process.platform !== 'darwin') throw new Error('bake dev --target mac runs on macOS');
-  const normal = (extraEnv?: Record<string, string | undefined>) =>
+  const windowEnv = opts.desktopTitleBar ? { BAKE_DESKTOP_TITLE_BAR: opts.desktopTitleBar } : {};
+  const normal = (extraEnv: Record<string, string | undefined> = windowEnv) =>
     win
       ? gpuiRunner(target, windowsHost(opts), emit, address, log, opts.appName, extraEnv)
       : macRunner(opts, emit, address, log, extraEnv);
@@ -119,7 +120,7 @@ export function desktopRunner(
           if (gen !== loadGen) return false;
 
           let host: DevRunner;
-          const extraEnv: Record<string, string | undefined> = {};
+          const extraEnv: Record<string, string | undefined> = { ...windowEnv };
 
           for (const u of unsupportedModules) {
             emit({

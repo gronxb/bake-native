@@ -71,6 +71,22 @@ pub unsafe extern "C" fn bake_native_masonry_sync_config(
 }
 
 /// # Safety
+/// The handle must be live. The rows must be readable for count entries.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_masonry_set_full_width_rows(
+    handle: *mut BakeMasonryHandle,
+    rows: *const i32,
+    count: usize,
+    scroll_y: f32,
+    viewport_h: f32,
+    edge: f32,
+) -> f32 {
+    if handle.is_null() || (count != 0 && rows.is_null()) { return scroll_y }
+    let indices = if count == 0 { &[] } else { std::slice::from_raw_parts(rows, count) };
+    (*handle).0.set_full_width_rows(indices, scroll_y, viewport_h, edge)
+}
+
+/// # Safety
 /// `handle` must be live; `edits` must be readable for `numbers` values when `numbers > 0`.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_masonry_apply_edits(

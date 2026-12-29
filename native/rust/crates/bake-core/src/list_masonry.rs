@@ -4,7 +4,7 @@
 //! (`BakeMasonryLayout.swift`) and Android (`BakeMasonryRule.kt`). Web DOM mirrors the same rules
 //! in `packages/core/src/masonry-layout.js`.
 
-use crate::list_place::{Keep, RowEdit};
+use crate::list_place::{Keep, RowEdit, move_with_rows};
 
 /// Maximum column count packed into 6 bits of `StyleKey::ListFlags`.
 pub const MASONRY_MAX_COLUMNS: usize = 64;
@@ -18,6 +18,7 @@ pub struct MasonryLayout {
     num_columns: usize,
     column_gap: f32,
     row_gap: f32,
+    full_width: Vec<bool>,
     heights: Vec<f32>,
     measured: Vec<bool>,
     assigned_col: Vec<Option<usize>>,
@@ -48,6 +49,7 @@ impl MasonryLayout {
             num_columns: cols,
             column_gap: column_gap.max(0.0),
             row_gap: row_gap.max(0.0),
+            full_width: vec![false; item_count],
             heights: vec![dh; item_count],
             measured: vec![false; item_count],
             assigned_col: vec![None; item_count],
@@ -104,6 +106,14 @@ impl MasonryLayout {
         self.item_col.get(row).copied().unwrap_or(0)
     }
 
+    pub fn is_full_width(&self, row: usize) -> bool {
+        self.full_width.get(row).copied().unwrap_or(false)
+    }
+
+    pub fn item_width(&self, row: usize, viewport_w: f32) -> f32 {
+        if self.is_full_width(row) { viewport_w.max(0.0) } else { self.column_width(viewport_w) }
+    }
+
     #[inline]
     pub fn item_left(&self, row: usize, viewport_w: f32) -> f32 {
         self.column_left(self.item_column(row), viewport_w)
@@ -121,8 +131,8 @@ impl MasonryLayout {
 
     #[inline]
     pub fn item_frame(&self, row: usize, viewport_w: f32) -> (f32, f32, f32, f32) {
-        let w = self.column_width(viewport_w);
-        let x = self.column_left(self.item_column(row), viewport_w);
+        let w = self.item_width(row, viewport_w);
+        let x = self.item_left(row, viewport_w);
         let y = self.item_top(row);
         let h = self.item_height(row);
         (x, y, w, h)
@@ -151,6 +161,28 @@ impl MasonryLayout {
     }
 
     fn place_item(&mut self, i: usize) {
+        if self.full_width[i] {
+            self.item_col[i] = 0;
+            let h = self.heights[i];
+            if h == 0.0 {
+                // A collapsed section does not advance the shorter columns. Index it only
+                // on a longest column so subsequent cards keep each band's search order.
+                self.item_top[i] = self.total_height;
+                let longest = self.col_end.iter().position(|&y| y == self.total_height).unwrap();
+                self.column_items[longest].push(i);
+            } else {
+                let top = self.col_next_y.iter().copied().fold(0.0, f32::max);
+                self.item_top[i] = top;
+                self.total_height = top + h;
+                self.col_end.fill(self.total_height);
+                self.col_next_y.fill(self.total_height + self.row_gap);
+                for column in &mut self.column_items {
+                    column.push(i);
+                }
+            }
+            return;
+        }
+
         let c = match self.assigned_col[i] {
             Some(c) if c < self.num_columns => c,
             _ => self.pick_shortest_column(),
@@ -241,9 +273,10 @@ impl MasonryLayout {
             }
         }
         out.sort_unstable();
+        out.dedup();
     }
 
-    /// Returns sorted indices intersecting `[min_y, max_y]`.
+    /// Returns unique sorted rows intersecting `[min_y, max_y)`, including collapsed rows at the far edge.
     pub fn items_in_band(&self, min_y: f32, max_y: f32) -> Vec<usize> {
         let mut out = Vec::new();
         if self.item_count == 0 || max_y < min_y {
@@ -288,21 +321,14 @@ impl MasonryLayout {
             &mut self.band_scratch,
         );
         let total = self.band_scratch.len();
-        let col_w = self.column_width(viewport_w);
-        let stride = col_w + self.column_gap;
         let frame_cap = out_frames.as_ref().map_or(usize::MAX, |f| f.len() / 4);
         let write_count = total.min(out_indices.len()).min(frame_cap);
         for i in 0..write_count {
             let idx = self.band_scratch[i];
             out_indices[i] = idx as i32;
             if let Some(frames) = out_frames.as_deref_mut() {
-                let col = self.item_col[idx];
-                let x = if self.num_columns <= 1 || col == 0 { 0.0 } else { col as f32 * stride };
-                let base = i * 4;
-                frames[base] = x;
-                frames[base + 1] = self.item_top[idx];
-                frames[base + 2] = col_w;
-                frames[base + 3] = self.heights[idx];
+                let (x, y, w, h) = self.item_frame(idx, viewport_w);
+                frames[i * 4..i * 4 + 4].copy_from_slice(&[x, y, w, h]);
             }
         }
         total
@@ -332,6 +358,38 @@ impl MasonryLayout {
         best
     }
 
+    /// Replace the spanning rows after applying row edits. A reused key at a new width
+    /// needs a fresh measurement. Repack later columns but preserve earlier placements.
+    pub fn set_full_width_rows(&mut self, rows: &[i32], scroll_y: f32, viewport_h: f32, edge: f32) -> f32 {
+        if rows.is_empty() && !self.full_width.contains(&true) {
+            return scroll_y;
+        }
+        let mut next = vec![false; self.item_count];
+        for &row in rows {
+            if let Some(span) = next.get_mut(row as usize) {
+                *span = true;
+            }
+        }
+        let Some(first) = next.iter().zip(&self.full_width).position(|(a, b)| a != b) else {
+            return scroll_y;
+        };
+        let anchor = self.top_visible_anchor(scroll_y, viewport_h, edge).map(|i| (i, self.item_top[i]));
+        for (i, &span) in next.iter().enumerate().skip(first) {
+            if span != self.full_width[i] {
+                self.heights[i] = self.default_height;
+                self.measured[i] = false;
+            }
+        }
+        self.full_width = next;
+        self.assigned_col[first..].fill(None);
+        self.repack();
+        let max_scroll = (self.total_height - viewport_h).max(0.0);
+        match anchor {
+            Some((i, old_top)) if scroll_y > 0.0 => (scroll_y + (self.item_top[i] - old_top)).clamp(0.0, max_scroll),
+            _ => scroll_y.clamp(0.0, max_scroll),
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub fn sync_config(
         &mut self,
@@ -351,7 +409,8 @@ impl MasonryLayout {
         let row_gap = next_row_gap.max(0.0);
 
         let columns_changed = cols != self.num_columns;
-        let gap_changed = (col_gap - self.column_gap).abs() > 0.01 || (row_gap - self.row_gap).abs() > 0.01;
+        let column_gap_changed = (col_gap - self.column_gap).abs() > 0.01;
+        let gap_changed = column_gap_changed || (row_gap - self.row_gap).abs() > 0.01;
         let est_changed = (dh - self.default_height).abs() > 0.01 || next_dynamic != self.dynamic_height;
 
         let anchor = if scroll_y > 0.0 && (columns_changed || gap_changed) {
@@ -367,6 +426,7 @@ impl MasonryLayout {
         self.default_height = dh;
         self.dynamic_height = next_dynamic;
         self.item_count = next_count;
+        self.full_width.resize(next_count, false);
 
         if !columns_changed && !est_changed {
             if next_count != old_count {
@@ -375,6 +435,15 @@ impl MasonryLayout {
                 self.assigned_col.resize(next_count, None);
                 self.item_col.resize(next_count, 0);
                 self.item_top.resize(next_count, 0.0);
+            }
+            if column_gap_changed && cols > 1 {
+                for i in 0..next_count {
+                    if !self.full_width[i] {
+                        self.heights[i] = dh;
+                        self.measured[i] = false;
+                        self.assigned_col[i] = None;
+                    }
+                }
             }
             if gap_changed || next_count < old_count {
                 self.recompute_all();
@@ -419,44 +488,28 @@ impl MasonryLayout {
             Keep::Row { old, .. } => self.item_top(old as usize) - scroll_y,
             _ => 0.0,
         };
-        let mut next_heights = vec![self.default_height; new_count];
-        let mut next_measured = vec![false; new_count];
-        let mut old_i = 0usize;
-        let mut new_i = 0usize;
-        for edit in edits {
-            let at = edit.at as usize;
-            while old_i < at && old_i < self.item_count && new_i < new_count {
-                next_heights[new_i] = self.heights[old_i];
-                next_measured[new_i] = self.measured[old_i];
-                old_i += 1;
-                new_i += 1;
-            }
-            old_i = (old_i + edit.removed as usize).min(self.item_count);
-            new_i = (new_i + edit.added as usize).min(new_count);
-        }
-        while old_i < self.item_count && new_i < new_count {
-            next_heights[new_i] = self.heights[old_i];
-            next_measured[new_i] = self.measured[old_i];
-            old_i += 1;
-            new_i += 1;
-        }
+        self.heights = move_with_rows(&self.heights, edits, self.default_height, new_count);
+        self.measured = move_with_rows(&self.measured, edits, false, new_count);
+        self.full_width = move_with_rows(&self.full_width, edits, false, new_count);
         self.item_count = new_count;
-        self.heights = next_heights;
-        self.measured = next_measured;
         self.assigned_col = vec![None; new_count];
-        self.item_col = vec![0; new_count];
-        self.item_top = vec![0.0; new_count];
-        self.recompute_all();
-        for i in 0..new_count {
-            if self.measured[i] {
-                self.assigned_col[i] = Some(self.item_col[i]);
-            }
-        }
+        self.item_col.resize(new_count, 0);
+        self.item_top.resize(new_count, 0.0);
+        self.repack();
         let max_scroll = (self.total_height - viewport_h).max(0.0);
         match keep {
             Keep::Start => 0.0,
             Keep::Row { new, .. } => (self.item_top(new as usize) - distance).clamp(0.0, max_scroll),
             Keep::Offset => scroll_y.clamp(0.0, max_scroll),
+        }
+    }
+
+    fn repack(&mut self) {
+        self.recompute_all();
+        for i in 0..self.item_count {
+            if self.measured[i] {
+                self.assigned_col[i] = Some(self.item_col[i]);
+            }
         }
     }
 

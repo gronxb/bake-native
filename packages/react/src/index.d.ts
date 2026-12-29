@@ -433,3 +433,10 @@ export const Svg: 'svg';
 export type WebViewProps = import('@bake-native/core/host').WebViewProps &
   Pick<ViewProps, 'style' | 'className' | 'nativeID' | 'testID' | 'accessibilityLabel'>;
 export function WebView(props: WebViewProps): ReactElement;
+
+/** Mount first in an overlay window. The desktop host keeps the window controls. */
+export type WindowTitleBarProps = Pick<ViewProps, 'children' | 'style' | 'className' | 'testID'>;
+type TitleBarSection = (props: WindowTitleBarProps) => ReactElement;
+export const Window: {
+  TitleBar: TitleBarSection & { Leading: TitleBarSection; Center: TitleBarSection; Trailing: TitleBarSection };
+};

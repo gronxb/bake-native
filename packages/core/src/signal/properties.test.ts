@@ -247,3 +247,33 @@ test('`hidden` in data-bake-attrs comes and goes on the element', () => {
     assert.equal(node.attrs.get('hidden'), undefined);
   }
 });
+
+test('data-bake-list-full-width forwards to native host, encodes in .baked, and clears on empty or absent', () => {
+  const { bn, node, update } = mount('bake-list', {
+    listItemCount: 6,
+    listItemHeight: 100,
+    listFlags: 49,
+    'data-bake-list-full-width': '0:3:5',
+  });
+  assert.equal(node.attrs.get('data-bake-list-full-width'), '0:3:5');
+
+  const decoded = decodeBaked(encodeBaked(bn.root()));
+  assert.equal(decoded.nodes[0].attrs['data-bake-list-full-width'], '0:3:5');
+
+  // Empty string clears
+  update({
+    listItemCount: 6,
+    listItemHeight: 100,
+    listFlags: 49,
+    'data-bake-list-full-width': '',
+  });
+  assert.equal(node.attrs.get('data-bake-list-full-width'), '');
+
+  // Absent clears via attribute removal
+  update({
+    listItemCount: 6,
+    listItemHeight: 100,
+    listFlags: 49,
+  });
+  assert.equal(node.attrs.has('data-bake-list-full-width'), false);
+});
