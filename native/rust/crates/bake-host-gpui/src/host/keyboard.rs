@@ -4,7 +4,7 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::controls::ControlKind;
-use bake_jsi::JsiValue;
+use bake_jsi::{JsiValue, KeyEvent};
 
 use crate::text_edit::TextEditState;
 
@@ -55,30 +55,6 @@ pub(super) fn normalize_key_info(key: &str, key_char: Option<&str>) -> (String, 
 
 fn keyboard_press() -> JsiValue {
     JsiValue::Object(vec![("detail".to_owned(), JsiValue::Number(0.0))])
-}
-
-#[derive(Default)]
-struct KeyState {
-    shift: bool,
-    ctrl: bool,
-    alt: bool,
-    meta: bool,
-    is_composing: bool,
-    repeat: bool,
-}
-
-fn key_event_value(key: String, code: String, key_code: u32, state: KeyState) -> JsiValue {
-    JsiValue::Object(vec![
-        ("key".to_owned(), JsiValue::String(key)),
-        ("code".to_owned(), JsiValue::String(code)),
-        ("keyCode".to_owned(), JsiValue::Number(key_code as f64)),
-        ("shiftKey".to_owned(), JsiValue::Bool(state.shift)),
-        ("ctrlKey".to_owned(), JsiValue::Bool(state.ctrl)),
-        ("altKey".to_owned(), JsiValue::Bool(state.alt)),
-        ("metaKey".to_owned(), JsiValue::Bool(state.meta)),
-        ("isComposing".to_owned(), JsiValue::Bool(state.is_composing)),
-        ("repeat".to_owned(), JsiValue::Bool(state.repeat)),
-    ])
 }
 
 impl BakeDesktopHost {
@@ -199,13 +175,18 @@ impl BakeDesktopHost {
         if !focused.is_null() || self.root_listens_for_keys() {
             let target = if focused.is_null() { self.doc.root } else { focused };
             if let Some(rt) = &self.runtime {
-                let payload = key_event_value(
-                    norm_key.clone(),
-                    code,
+                let flags = rt.dispatch_key_event(target, KeyEvent {
+                    key: &norm_key,
+                    code: &code,
                     key_code,
-                    KeyState { shift, ctrl, alt, meta, is_composing, repeat },
-                );
-                let flags = rt.dispatch_event_flags(target, "keydown", key_code as f64, Some(&payload));
+                    down: true,
+                    shift,
+                    ctrl,
+                    alt,
+                    meta,
+                    is_composing,
+                    repeat,
+                });
                 js_handled = (flags & 1) != 0;
                 default_prevented = (flags & 2) != 0;
             }
@@ -550,13 +531,17 @@ impl BakeDesktopHost {
         };
         if let Some(rt) = &self.runtime {
             let (key, code, key_code) = normalize_key_info(key, key_char);
-            let payload = key_event_value(
-                key,
-                code,
+            let ok = rt.dispatch_key_event(target, KeyEvent {
+                key: &key,
+                code: &code,
                 key_code,
-                KeyState { shift, ctrl, alt, meta, ..Default::default() },
-            );
-            let ok = rt.dispatch_event(target, "keyup", key_code as f64, Some(&payload));
+                down: false,
+                shift,
+                ctrl,
+                alt,
+                meta,
+                ..Default::default()
+            }) != 0;
             if ok {
                 self.commit_current();
             }

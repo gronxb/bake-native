@@ -127,6 +127,16 @@ int  bake_jsi_eval_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len
                         const char *source_url, char *err_buf, size_t err_cap);
 int  bake_jsi_dispatch_event(bake_jsi_runtime *rt, bake_node *node, const char *type,
                            double payload, const bake_jsi_value *extra);
+// Both UTF-8 spans are borrowed for this call. Mirrors RawKeyEvent in bake-jsi/src/keyboard.rs.
+typedef struct bake_jsi_key_event {
+  const uint8_t *key;
+  size_t key_len;
+  const uint8_t *code;
+  size_t code_len;
+  uint32_t key_code;
+  uint8_t down, shift, ctrl, alt, meta, is_composing, repeat;
+} bake_jsi_key_event;
+int bake_jsi_dispatch_key_event(bake_jsi_runtime *rt, bake_node *node, const bake_jsi_key_event *event);
 void bake_jsi_dispatch_host_event(bake_jsi_runtime *rt, const char *name, const bake_jsi_value *payload);
 int  bake_jsi_dispatch_stream_chunk(bake_jsi_runtime *rt, uint32_t stream_id, const uint8_t *bytes, size_t len);
 void bake_jsi_fire_timer(bake_jsi_runtime *rt, uint32_t id);
