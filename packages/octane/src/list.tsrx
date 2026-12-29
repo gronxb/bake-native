@@ -266,6 +266,7 @@ function NativeSignalSlot(props) @{
 // after bundling without matching an app's own function named List.
 export function BakeList(props) @{
   validateListProps(props, { allowOctaneExtras: true });
+  if (!WEB && props.onVisibleItemsChange) throw new Error('List onVisibleItemsChange requires web.');
   const n = props.data.length;
   const dynamic = props.estimatedItemHeight !== undefined;
   const h = dynamic ? props.estimatedItemHeight : props.itemHeight;
@@ -310,6 +311,7 @@ export function BakeList(props) @{
   const top = useRef(0);
   const view = useRef({ y: 0, height: 0 });
   const el = useRef(null);
+  const visibilityRef = useRef(null);
   const onScrollRef = useRef(null);
   useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
   // Without a style the page scrolls, not the List.
@@ -482,6 +484,8 @@ export function BakeList(props) @{
     } else {
       syncDomScroll(tl.scrollY);
     }
+    visibilityRef.current = props.onVisibleItemsChange;
+    if (visibilityRef.current) tl.reportVisibility(visibilityRef.current, node.scrollTop || 0);
     rounds.rendered();
     // `null`: after every render. Without it Octane infers a list, which new data does not change.
   }, null);
@@ -501,6 +505,7 @@ export function BakeList(props) @{
     });
     const onScroll = () => {
       const curTop = node.scrollTop || 0;
+      if (visibilityRef.current) tl.reportVisibility(visibilityRef.current, curTop);
       const smoothTarget = smoothTargetRef.current;
       if (smoothTarget !== null) {
         if (Math.abs(curTop - smoothTarget) <= 2) smoothTargetRef.current = null;

@@ -1420,7 +1420,10 @@ test('web List re-measures mounted rows across list -> masonry(1 col) -> list wi
   ]);
   const nodes = new Map<number, { type: string; props: Record<string, any> }>();
   const handles = new Map<number, any>();
-  const containerHeight = 400;
+  let containerHeight = 400;
+  const seen: number[][] = [];
+  const onVisibleItemsChange = ({ indices }: { indices: number[] }) => seen.push(indices);
+  let scroll: (offset: number) => void = () => assert.fail('missing scroll listener');
   const root = webRenderer.createRoot({
     id: 'web',
     events: { classify: (name: string) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
@@ -1430,10 +1433,12 @@ test('web List re-measures mounted rows across list -> masonry(1 col) -> list wi
       if (!handle) {
         handle = {
           id,
-          clientHeight: containerHeight,
+          get clientHeight() { return containerHeight; },
           clientWidth: 320,
           scrollTop: 0,
-          addEventListener() {},
+          addEventListener(name: string, listener: () => void) {
+              if (name === 'scroll') scroll = (offset) => { handle.scrollTop = offset; listener(); };
+            },
           removeEventListener() {},
           scrollTo({ top }: { top: number }) {
             handle.scrollTop = top;
@@ -1513,4 +1518,16 @@ test('web List re-measures mounted rows across list -> masonry(1 col) -> list wi
   // 3. Switch masonry (1 column) -> list (identical items & box sizes, no ResizeObserver callback).
   renderList({ layout: 'list' });
   assertMeasuredLayout('returned list', false);
+
+  containerHeight = 120;
+  renderList({ layout: 'list', onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1]]);
+  scroll(10);
+  renderList({ layout: 'list', onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1]]);
+  scroll(95);
+  renderList({ layout: 'list', onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1], [1, 2]]);
+  renderList({ layout: 'list', data: [], onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1], [1, 2], []]);
 });

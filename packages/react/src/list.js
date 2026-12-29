@@ -328,6 +328,7 @@ function TimelineWebList({
   keyExtractor,
   recycleItems,
   onScroll,
+  onVisibleItemsChange,
   refreshing,
   onRefresh,
   className,
@@ -337,6 +338,7 @@ function TimelineWebList({
   const el = useRef(null);
   useWebRefresh(el, { refreshing, onRefresh });
   const [, rerender] = useReducer(bump, 0);
+  const visibilityRef = useRef(null);
   const onScrollRef = useRef(onScroll);
   onScrollRef.current = onScroll;
   const smoothTargetRef = useRef(null);
@@ -432,6 +434,8 @@ function TimelineWebList({
     } else {
       syncDomScroll(layout.scrollY);
     }
+    visibilityRef.current = onVisibleItemsChange;
+    if (onVisibleItemsChange) layout.reportVisibility(onVisibleItemsChange, node.scrollTop || 0);
     rounds.rendered();
   });
 
@@ -447,6 +451,7 @@ function TimelineWebList({
     });
     const onNativeScroll = () => {
       const top = node.scrollTop || 0;
+      if (visibilityRef.current) layout.reportVisibility(visibilityRef.current, top);
       const smoothTarget = smoothTargetRef.current;
       if (smoothTarget !== null) {
         if (Math.abs(top - smoothTarget) <= 2) {
@@ -696,6 +701,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     className,
     style,
   } = props;
+  if (!web && props.onVisibleItemsChange) throw new Error('List onVisibleItemsChange requires web.');
   const dynamic = estimatedItemHeight !== undefined;
   const resolvedHeight = dynamic ? estimatedItemHeight : itemHeight;
   const masonry = isMasonryLayout(props);
@@ -748,6 +754,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       keyExtractor,
       recycleItems,
       onScroll,
+      onVisibleItemsChange: props.onVisibleItemsChange,
       refreshing: props.refreshing,
       onRefresh: props.onRefresh,
       className,

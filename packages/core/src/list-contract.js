@@ -30,6 +30,7 @@ export const SHARED_LIST_PROPS = [
   'layout',
   'numColumns',
   'onScroll',
+  'onVisibleItemsChange',
   'className',
   'style',
 ];
@@ -122,6 +123,7 @@ export function usesTimelineScrollport(props, { hasRef = false } = {}) {
     props.inverted === true ||
     isMasonryLayout(props) ||
     props.onScroll !== undefined ||
+    props.onVisibleItemsChange !== undefined ||
     props.ref != null ||
     hasRef
   );
@@ -170,7 +172,7 @@ export function validateListProp(key, value, { allowOctaneExtras = false } = {})
     }
   }
   if (
-    (key === 'renderItem' || key === 'keyExtractor' || key === 'onScroll' || key === 'renderSlot') &&
+    (key === 'renderItem' || key === 'keyExtractor' || key === 'onScroll' || key === 'onVisibleItemsChange' || key === 'renderSlot') &&
     typeof value !== 'function'
   ) {
     throw new Error(`List ${key} must be a function.`);
@@ -229,7 +231,7 @@ export function validateListProps(props, options = {}) {
   }
   if (usesTimelineScrollport(props, { hasRef }) && props.style == null) {
     throw new Error(
-      'List with estimatedItemHeight, layout="masonry", stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.',
+      'List with estimatedItemHeight, layout="masonry", stickyToBottom, alignToEnd, inverted, onScroll, onVisibleItemsChange, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.',
     );
   }
 }
