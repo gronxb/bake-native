@@ -1,4 +1,4 @@
-//! Batch layout probe for comparing `bake-core` (Taffy 0.16 + `bake-css`) layout rects against
+//! Batch layout probe for comparing `bake-core` (Taffy + `bake-css`) layout rects against
 //! Playwright Chromium `getBoundingClientRect()`. Reads a JSON array of cases from stdin and
 //! writes a JSON array of `{ id, rects }` results to stdout.
 

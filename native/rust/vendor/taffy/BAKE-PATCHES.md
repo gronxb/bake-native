@@ -1,4 +1,7 @@
-# Local patches on taffy 0.16.0
+# Local patches on taffy 0.17.0
+
+Numbers are stable across imports. The measurements below identify their original test versions.
+Patch 12 remains removed. See [the vendor record](BAKE-VENDOR.md) for the current comparison.
 
 ## 1. Fit-content width of a single-line row flex container
 
@@ -43,7 +46,7 @@ available height).
 
 ### Upstream issue / PR draft
 
-Upstream #1298 is this fix; drop this patch when a taffy release contains it (see `OCT-VENDOR.md`
+Upstream #1298 is this fix; drop this patch when a taffy release contains it (see `BAKE-VENDOR.md`
 for the order relative to patch 6). The draft below is kept for reference.
 
 > **Single-line row flex container ignores the available width when sized as fit-content**
@@ -125,7 +128,7 @@ inlines by it. No other algorithm reads `Baselines::last`.
 `src/tree/taffy_tree.rs`: `coalesce_block_size_constraint`, applied in `TaffyView::compute_child_layout`
 (before the cache lookup, so the inline hook of patch 4 sees it too) and to the root's available
 space in `compute_layout_with_measure_and_inline`. A min-content available height is passed on as
-max-content for every node. `src/tree/cache.rs` is the 0.16.0 original (9 measure entries).
+max-content for every node. `src/tree/cache.rs` is unchanged from upstream.
 
 This is a layout change, not only a cache change. Browsers lay out a box under a min-content
 block-size constraint exactly as under a max-content one, and `TaffyTree` has no writing modes, so
@@ -151,7 +154,7 @@ and so is the exemption (see Layout changes).
 
 **Numbers** (`oct-layout/tests/fit_content_depth.rs`, release, taffy node layouts computed):
 
-| depth | 9 entries (0.16.0 + patch 1) | 16 entries (first patch 6) | 9 entries + coalescing (this patch) |
+| depth | 9 entries (0.16.0 + patch 1) | 16 entries (first patch 6) | 9 entries + coalescing (0.16.0) |
 | ---: | ---: | ---: | ---: |
 | 8 | 996 (124.5 / level) | 283 (35.4) | 196 (24.5) |
 | 16 | 2917 (182.3) | 539 (33.7) | 372 (23.2) |
