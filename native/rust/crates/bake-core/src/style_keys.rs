@@ -95,6 +95,19 @@ pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;
 pub const BAKE_LIST_FLAG_STICKY_BOTTOM: u32 = 1 << 1;
 pub const BAKE_LIST_FLAG_ALIGN_END: u32 = 1 << 2;
 pub const BAKE_LIST_FLAG_INVERTED: u32 = 1 << 3;
+pub const BAKE_LIST_FLAG_MASONRY: u32 = 1 << 4;
+pub const BAKE_LIST_COLUMNS_SHIFT: u32 = 5;
+pub const BAKE_LIST_COLUMNS_MASK: u32 = 0x3f;
+
+#[inline]
+pub const fn list_flags_is_masonry(flags: u32) -> bool {
+    (flags & BAKE_LIST_FLAG_MASONRY) != 0
+}
+
+#[inline]
+pub const fn list_flags_columns(flags: u32) -> usize {
+    (((flags >> BAKE_LIST_COLUMNS_SHIFT) & BAKE_LIST_COLUMNS_MASK) + 1) as usize
+}
 
 /// A slot that no `<List>` has: `initialCount` is less. A host binds it to a `LIST_NEWS_*` in place of a row.
 pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;

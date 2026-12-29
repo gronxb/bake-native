@@ -37,6 +37,8 @@ export function checkReactList(tag, attrs, scope, literal, report) {
 
   let needsStyle = false;
   let hasStyle = false;
+  let hasMasonry = false;
+  let numColumnsCheck: { node: any; value: number | undefined } | null = null;
   for (const { name: key, node, value } of attrs) {
     if (!key) {
       report(node, 'markup-spread', `Pass props to <List> explicitly so the build can check their names.`);
@@ -75,8 +77,18 @@ export function checkReactList(tag, attrs, scope, literal, report) {
     if (declared?.type === 'ArrowFunctionExpression' || declared?.type === 'FunctionExpression') {
       input = () => {};
     }
+    if (key === 'layout' && input === 'masonry') {
+      hasMasonry = true;
+      needsStyle = true;
+    }
     if (TIMELINE_SCROLLPORT_PROPS.has(key) && input !== false) {
       needsStyle = true;
+    }
+    if (key === 'numColumns') {
+      const v = constNumber(value, initializer);
+      numColumnsCheck = { node, value: v };
+      if (v === undefined) continue; // Runtime responsive numColumns is valid when layout="masonry" is enabled.
+      input = v;
     }
     if (['itemHeight', 'estimatedItemHeight', 'overscan', 'initialCount'].includes(key)) {
       input = constNumber(value, initializer);
@@ -101,11 +113,19 @@ export function checkReactList(tag, attrs, scope, literal, report) {
       );
     }
   }
+  if (numColumnsCheck && !hasMasonry && (numColumnsCheck.value === undefined || numColumnsCheck.value > 1)) {
+    report(
+      numColumnsCheck.node,
+      'list-grid',
+      `List numColumns > 1 requires layout="masonry" with a bounded style scrollport.`,
+      'numColumns',
+    );
+  }
   if (needsStyle && !hasStyle) {
     report(
       tag,
       'list-nested-scroll',
-      `List with estimatedItemHeight, stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.`,
+      `List with estimatedItemHeight, layout="masonry", stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.`,
       'style',
     );
   }
