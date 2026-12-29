@@ -108,11 +108,17 @@ pub(super) fn register_pointer_handlers(
             if clamp_non_negative_y && y < 0.0 {
                 return;
             }
-            if clamp_non_negative_y && host_down.borrow().can_drag_titlebar(x, y) && !window.is_fullscreen() {
-                drag_down.borrow_mut().take();
-                cx.stop_propagation();
-                crate::window::titlebar_drag::begin(window, ev.click_count);
-                return;
+            if clamp_non_negative_y && host_down.borrow().titlebar_overlay
+                && (0.0..crate::window::TITLEBAR_HEIGHT).contains(&y) && !window.is_fullscreen()
+            {
+                if host_down.borrow().can_drag_titlebar(x, y) {
+                    drag_down.borrow_mut().take();
+                    cx.stop_propagation();
+                    crate::window::titlebar_drag::begin(window, ev.click_count);
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                crate::window::titlebar_drag::suppress_native_move(window);
             }
             if let Some(fh) = &focus_down {
                 window.focus(fh);

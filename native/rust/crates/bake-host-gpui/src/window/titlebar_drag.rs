@@ -32,6 +32,32 @@ pub(crate) fn begin(window: &mut gpui::Window, clicks: usize) {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(crate) fn suppress_native_move(window: &gpui::Window) {
+    use objc::runtime::{Object, BOOL, NO, YES};
+    use objc::{class, msg_send, sel, sel_impl};
+
+    let native = crate::visibility::extract_native_window_handle(window) as *mut Object;
+    if native.is_null() {
+        return;
+    }
+    // SAFETY: AppKit dispatches the press on the main thread. Restore on the next
+    // main-queue turn even if a modal or window close swallows mouse-up.
+    unsafe {
+        let movable: BOOL = msg_send![native, isMovable];
+        if movable == NO {
+            return;
+        }
+        let retained = objc::rc::StrongPtr::retain(native);
+        let _: () = msg_send![native, setMovable: NO];
+        let restore = block::ConcreteBlock::new(move || {
+            let _: () = msg_send![*retained, setMovable: YES];
+        }).copy();
+        let queue: *mut Object = msg_send![class!(NSOperationQueue), mainQueue];
+        let _: () = msg_send![queue, addOperationWithBlock: &*restore];
+    }
+}
+
 #[cfg(target_os = "windows")]
 fn caption_command(clicks: usize, maximized: bool) -> u32 {
     use windows::Win32::UI::WindowsAndMessaging::{HTCAPTION, SC_MAXIMIZE, SC_MOVE, SC_RESTORE};
