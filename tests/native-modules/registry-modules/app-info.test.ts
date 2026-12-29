@@ -37,13 +37,48 @@ async function loadAppInfo() {
   return { AppInfo: mod.AppInfo, core };
 }
 
-describe('AppInfo web module', () => {
+describe('AppInfo module', () => {
   beforeEach(() => {
     restoreGlobals();
   });
 
   afterEach(() => {
     restoreGlobals();
+  });
+
+  test('uses the host SDK level even when Android releases match, and tolerates older hosts', async () => {
+    for (const sdk of [31, 32, undefined]) {
+      vi.resetModules();
+      const host = { osName: 'Android', osVersion: '12', ...(sdk === undefined ? {} : { androidApiLevel: sdk }) };
+      setGlobal('__bnModules', { AppInfo: Object.freeze(host) });
+      const { AppInfo } = await import('../../../registry/modules/app-info/AppInfo.native.ts');
+      expect(AppInfo.osVersion).toBe('12');
+      expect(AppInfo.androidApiLevel).toBe(sdk ?? null);
+      const core = await import('@bake-native/core');
+      expect(core.hasNative('AppInfo.androidApiLevel')).toBe(sdk !== undefined);
+      if (sdk === undefined) {
+        const strict = core.NativeModuleRegistry.getEnforcing<typeof AppInfo>('AppInfo');
+        expect(() => strict.androidApiLevel).toThrowError(expect.objectContaining({ code: 'E_UNKNOWN_FUNCTION' }));
+      }
+      expect(() => AppInfo.appVersion).toThrowError(expect.objectContaining({ code: 'E_UNKNOWN_FUNCTION' }));
+    }
+  });
+
+  test.each([true, false])('older signal hosts return null with member lists present = %s', async (listed) => {
+    vi.resetModules();
+    const invokeModule = vi.fn();
+    setGlobal('__bn', { invokeModule });
+    setGlobal('__bnAllowedMethods', listed ? { AppInfo: ['osName', 'osVersion'] } : undefined);
+    setGlobal('__bnModuleConstants', { AppInfo: { osName: 'Android', osVersion: '12' } });
+    const { AppInfo } = await import('../../../registry/modules/app-info/AppInfo.native.ts');
+    const { NativeModuleRegistry } = await import('@bake-native/core');
+    const strict = NativeModuleRegistry.getEnforcing<typeof AppInfo>('AppInfo');
+    if (listed)
+      expect(() => strict.androidApiLevel).toThrowError(expect.objectContaining({ code: 'E_UNKNOWN_FUNCTION' }));
+    else expect(typeof strict.androidApiLevel).toBe('function');
+    expect(AppInfo.osVersion).toBe('12');
+    expect(AppInfo.androidApiLevel).toBeNull();
+    expect(invokeModule).not.toHaveBeenCalled();
   });
 
   test('parses every supported user-agent platform and origin', async () => {
@@ -127,6 +162,7 @@ describe('AppInfo web module', () => {
       expect(AppInfo.bundleId).toBe(c.bundleId);
       expect(AppInfo.osName).toBe(c.osName);
       expect(AppInfo.osVersion).toBe(c.osVersion);
+      expect(AppInfo.androidApiLevel).toBeNull();
     }
   });
 
