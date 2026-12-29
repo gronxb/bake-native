@@ -105,8 +105,26 @@ impl Modifiers {
         Ok(held)
     }
 
-    pub fn any(self) -> bool {
-        self.shift || self.control || self.alt
+    /// Send shortcuts and nonprinting keys under an explicit keyboard state. Leave plain
+    /// printable keys on the window's queue for normal character translation.
+    pub fn needs_keyboard_state(self, vk: u16) -> bool {
+        // Backspace, Tab, Enter, Escape, navigation, Insert/Delete and F1-F24.
+        self.shift || self.control || self.alt || matches!(vk, 0x08 | 0x09 | 0x0D | 0x1B | 0x70..=0x87) || is_extended_key(vk)
+    }
+
+    /// Replace only the down bits. Keep toggle bits and unrelated keys as the window saw them.
+    pub fn keyboard_state(self, mut state: [u8; 256]) -> [u8; 256] {
+        // Neither Windows key is a supported probe modifier.
+        state[0x5B] &= 0x7F;
+        state[0x5C] &= 0x7F;
+        for (held, generic, left) in [(self.shift, 0x10, 0xA0), (self.control, 0x11, 0xA2), (self.alt, 0x12, 0xA4)] {
+            // Report the generic and left keys together, never an inherited right key (AltGr).
+            let down = if held { 0x80 } else { 0 };
+            state[generic] = (state[generic] & 0x7F) | down;
+            state[left] = (state[left] & 0x7F) | down;
+            state[left + 1] &= 0x7F;
+        }
+        state
     }
 
     /// With the shift state `VkKeyScanW` reports for a character (bit 0 Shift, 1 Control, 2 Alt).
@@ -116,17 +134,6 @@ impl Modifiers {
             control: self.control || state & 2 != 0,
             alt: self.alt || state & 4 != 0,
         }
-    }
-
-    /// The virtual keys that are down: the generic key and its left one, as a keyboard sets them.
-    pub fn virtual_keys(self) -> Vec<u8> {
-        let mut keys = Vec::new();
-        for (held, generic, left) in [(self.shift, 0x10, 0xA0), (self.control, 0x11, 0xA2), (self.alt, 0x12, 0xA4)] {
-            if held {
-                keys.extend([generic, left]);
-            }
-        }
-        keys
     }
 }
 
@@ -175,15 +182,48 @@ mod tests {
     #[test]
     fn modifiers_parse_merge_and_list_their_keys() {
         assert_eq!(Modifiers::parse(&[]), Ok(Modifiers::default()));
-        assert!(!Modifiers::default().any());
         let held = Modifiers::parse(&["Shift", "Control"]).unwrap();
         assert_eq!(held, Modifiers { shift: true, control: true, alt: false });
-        assert_eq!(held.virtual_keys(), vec![0x10, 0xA0, 0x11, 0xA2]);
-        assert_eq!(Modifiers::parse(&["Alt"]).unwrap().virtual_keys(), vec![0x12, 0xA4]);
+        let down = |mods: Modifiers| {
+            let state = mods.keyboard_state([0; 256]);
+            (0..256).filter(|&vk| state[vk] != 0).collect::<Vec<_>>()
+        };
+        assert_eq!(down(held), vec![0x10, 0x11, 0xA0, 0xA2]);
+        assert_eq!(down(Modifiers::parse(&["Alt"]).unwrap()), vec![0x12, 0xA4]);
         assert!(Modifiers::parse(&["Meta"]).unwrap_err().contains("Meta"));
         // `VkKeyScanW('A')` reports Shift; `VkKeyScanW('@')` on a German layout reports Control+Alt.
         assert_eq!(Modifiers::default().with_shift_state(1), Modifiers { shift: true, ..Modifiers::default() });
         assert_eq!(Modifiers::default().with_shift_state(6), Modifiers { shift: false, control: true, alt: true });
         assert_eq!(held.with_shift_state(0), held);
+    }
+
+    #[test]
+    fn plain_enter_overrides_both_windows_keys_and_other_held_modifiers() {
+        let plain = Modifiers::default();
+        assert!(plain.needs_keyboard_state(0x0D));
+        let mut expected = [0x81; 256];
+        let actual = plain.keyboard_state(expected);
+        for vk in [0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5] {
+            expected[vk] = 1;
+        }
+        assert_eq!(actual, expected);
+    }
+
+    #[test]
+    fn shortcuts_hold_only_requested_modifiers_and_plain_printables_stay_posted() {
+        for vk in [0x20, 0x30, 0x41, 0x60, 0xBA] {
+            assert!(!Modifiers::default().needs_keyboard_state(vk));
+        }
+        let chord = Modifiers::parse(&["Control", "Alt"]).unwrap().with_shift_state(1);
+        assert!(chord.needs_keyboard_state(0x41));
+        let mut before = [0; 256];
+        for vk in [0x5B, 0x5C, 0xA1, 0xA3, 0xA5] {
+            before[vk] = 0x80;
+        }
+        let mut expected = [0; 256];
+        for vk in [0x10, 0x11, 0x12, 0xA0, 0xA2, 0xA4] {
+            expected[vk] = 0x80;
+        }
+        assert_eq!(chord.keyboard_state(before), expected);
     }
 }
