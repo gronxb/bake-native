@@ -556,7 +556,7 @@ impl Render for BakeGpuiView {
             let (outcome, pending_select) = {
                 let mut h = this.host.borrow_mut();
                 let has_ime = h.focused_is_text_input();
-                let outcome = h.handle_key_down_outcome(
+                let outcome = h.handle_key_down_with_repeat(
                     key,
                     mods.shift,
                     mods.control,
@@ -564,6 +564,7 @@ impl Render for BakeGpuiView {
                     mods.platform,
                     printable,
                     !has_ime,
+                    ev.is_held,
                 );
                 (outcome, h.take_pending_select_menu())
             };
@@ -582,7 +583,10 @@ impl Render for BakeGpuiView {
         let on_key_up = cx.listener(|this, ev: &KeyUpEvent, window, cx| {
             let key = ev.keystroke.key.as_str();
             let key_char = ev.keystroke.key_char.as_deref();
-            if this.host.borrow_mut().handle_key_up(key, key_char) {
+            let mods = ev.keystroke.modifiers;
+            if this.host.borrow_mut().handle_key_up_with_modifiers(
+                key, key_char, mods.shift, mods.control, mods.alt, mods.platform,
+            ) {
                 window.refresh();
                 cx.notify();
             }
