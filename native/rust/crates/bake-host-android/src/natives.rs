@@ -22,6 +22,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeListGoalRule_nativeIsOver();
     fn Java_com_bakenative_BakeListGoalRule_nativeStart();
     fn Java_com_bakenative_BakeListGoalRule_nativeViewEdge();
+    fn Java_com_bakenative_BakeListSlotNeedRule_nativeAsk();
     fn Java_com_bakenative_BakeMasonryRule_nativeApplyEdits();
     fn Java_com_bakenative_BakeMasonryRule_nativeColumnWidth();
     fn Java_com_bakenative_BakeMasonryRule_nativeCreate();
@@ -33,7 +34,6 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeMasonryRule_nativeSyncConfig();
     fn Java_com_bakenative_BakeMasonryRule_nativeTopAnchor();
     fn Java_com_bakenative_BakeMasonryRule_nativeTotalHeight();
-    fn Java_com_bakenative_BakeListSlotNeedRule_nativeAsk();
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeClose();
@@ -126,6 +126,12 @@ pub(crate) static CLASSES: &[Class] = &[
         ],
     },
     Class {
+        name: c"com/bakenative/BakeListSlotNeedRule",
+        methods: &[
+            (c"nativeAsk", c"([II[IIII)[I", Java_com_bakenative_BakeListSlotNeedRule_nativeAsk),
+        ],
+    },
+    Class {
         name: c"com/bakenative/BakeMasonryRule",
         methods: &[
             (c"nativeApplyEdits", c"(J[IIFFII)F", Java_com_bakenative_BakeMasonryRule_nativeApplyEdits),
@@ -139,12 +145,6 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSyncConfig", c"(JIFZIFFFFF)F", Java_com_bakenative_BakeMasonryRule_nativeSyncConfig),
             (c"nativeTopAnchor", c"(JFFF)I", Java_com_bakenative_BakeMasonryRule_nativeTopAnchor),
             (c"nativeTotalHeight", c"(J)F", Java_com_bakenative_BakeMasonryRule_nativeTotalHeight),
-        ],
-    },
-    Class {
-        name: c"com/bakenative/BakeListSlotNeedRule",
-        methods: &[
-            (c"nativeAsk", c"([II[IIII)[I", Java_com_bakenative_BakeListSlotNeedRule_nativeAsk),
         ],
     },
     Class {
