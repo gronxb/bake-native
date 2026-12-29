@@ -2,11 +2,14 @@ import { readFileSync } from 'node:fs';
 import { expect, test } from 'e2e';
 import { PNG } from 'pngjs';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { desktopColors } from '../../support/desktop-colors.ts';
 import { only } from '../../support/platform.ts';
 
-const initial = [238, 85, 51];
-const updated = [17, 204, 136];
-const background = [119, 51, 204];
+const srgb = [
+  [238, 85, 51],
+  [17, 204, 136],
+  [119, 51, 204],
+];
 
 // Desktop screenshots include window decorations and can use a different scale from the UI tree.
 // Locate the first solid patch in screenshot pixels, then keep its position for every assertion.
@@ -20,7 +23,7 @@ function patch(image: PNG, x: number, y: number, rgb: number[]) {
   return true;
 }
 
-function locate(image: PNG) {
+function locate(image: PNG, initial: number[]) {
   for (let y = 0; y <= image.height - 24; y += 8) {
     for (let x = 0; x <= image.width - 24; x += 8) {
       if (patch(image, x, y, initial)) return { x, y };
@@ -39,11 +42,12 @@ test(
     await openScenario({ app, device, platform }, 'system-modules-react');
     const advance = screen.getByRole('button', 'Advance frame');
     await expect(advance).toBeVisible();
+    const [initial, updated, background] = desktopColors(srgb);
     const shot = async (name: string) => PNG.sync.read(readFileSync(await app.screenshot(name)));
     let position: ReturnType<typeof locate> = null;
     await expect
       .poll(async () => {
-        position = locate(await shot('surface-initial'));
+        position = locate(await shot('surface-initial'), initial);
         return position !== null;
       })
       .toBe(true);
