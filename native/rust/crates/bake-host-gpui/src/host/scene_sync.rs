@@ -22,6 +22,7 @@ use super::BakeDesktopHost;
 thread_local! {
     /// How often a host of this thread looked at all its lists. It does that after each of its commits.
     pub(in crate::host) static LIST_WALKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(in crate::host) static AX_BUILDS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
 impl BakeDesktopHost {
@@ -113,7 +114,9 @@ impl BakeDesktopHost {
         });
         self.settle_field_scrolls();
         self.prune_stale_pending_select_menu();
-        if let Some(tree) = self.a11y_tree() {
+        if self.a11y_tracker.needs_snapshot(&self.doc)
+            && let Some(tree) = self.a11y_tree()
+        {
             self.a11y_tracker.observe(&tree, unsafe { self.doc.covered_live_regions() });
         }
         last_stats
@@ -395,6 +398,8 @@ impl BakeDesktopHost {
 
     /// Build the current desktop semantic accessibility tree.
     pub fn a11y_tree(&self) -> Option<DesktopA11yNode> {
+        #[cfg(test)]
+        AX_BUILDS.set(AX_BUILDS.get() + 1);
         unsafe { build_desktop_a11y_tree(&self.doc) }
     }
 
@@ -466,13 +471,15 @@ impl BakeDesktopHost {
         self.doc.host.scrolled.is_for_the_next_drawn_frame(now)
     }
 
-    /// The tick of the window: the timers that are due, then a frame unless a scroll waits for the window to draw. Returns
-    /// how much there was to do, and whether a scroll waits.
-    pub(crate) fn tick_timers_and_frame(&mut self) -> (usize, bool) {
-        // First, because a timer can scroll.
+    /// Run timers even between draws. While the display is driving frames, leave animation callbacks
+    /// to render: an 8 ms wake can otherwise run the next callback before the last one was painted.
+    /// Keep advancing a window whose display link has stopped, subject to the scroll deadline.
+    pub(crate) fn tick_timers_and_frame(&mut self, rendered_recently: bool) -> (usize, bool) {
         let timers = self.flush_due_timers();
-        let scroll_waits = self.scroll_waits_for_drawing();
-        (timers + if scroll_waits { 0 } else { self.flush_rafs() }, scroll_waits)
+        if self.scroll_waits_for_drawing() || (rendered_recently && self.has_pending_rafs()) {
+            return (timers, true);
+        }
+        (timers + self.flush_rafs(), false)
     }
 
     /// Advance CSS transitions and `@keyframes` animations to the host's monotonic clock,

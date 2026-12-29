@@ -631,12 +631,12 @@ fn a_scroll_from_a_timer_waits_for_the_window_to_draw() {
         let before = host.logs().len();
         for y in [10, 20, 30] {
             eval(&host, &format!("setTimeout(function () {{ __bn.scrollTo(scroll, 0, {y}, false); }}, 0)"));
-            assert_eq!(host.tick_timers_and_frame(), (1, true), "{kind:?}: {y}");
+            assert_eq!(host.tick_timers_and_frame(false), (1, true), "{kind:?}: {y}");
             host.commit_current();
             assert_eq!(host.logs().len(), before, "{kind:?}: {y}: not in the tick");
         }
         assert_eq!(frame(&mut host), [expected, "callback"], "{kind:?}");
-        assert_eq!(host.tick_timers_and_frame(), (0, false), "{kind:?}: a still page");
+        assert_eq!(host.tick_timers_and_frame(false), (0, false), "{kind:?}: a still page");
     }
 }
 

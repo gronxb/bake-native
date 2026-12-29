@@ -12,6 +12,18 @@ pub struct A11yLiveTracker {
 }
 
 impl A11yLiveTracker {
+    /// Commits only need a second accessibility snapshot for announcements. Check the raw
+    /// live flag before computing names, screen bounds or reading order. A previously tracked
+    /// region still needs one observation on removal, even when it was covered by a modal.
+    pub(crate) fn needs_snapshot(&self, doc: &super::Doc) -> bool {
+        unsafe fn any_live(node: *const bake_core::node::Node) -> bool {
+            let Some(node) = (unsafe { node.as_ref() }) else { return false };
+            node.a11y.live_region != 0 || node.children.iter().any(|&child| unsafe { any_live(child) })
+        }
+        // The document owns the attached nodes for the duration of this immutable walk.
+        !self.last_text.is_empty() || !self.covered.is_empty() || unsafe { any_live(doc.root) }
+    }
+
     /// `covered`: the regions that are not in `tree` because a modal covers them.
     pub fn observe(&mut self, tree: &DesktopA11yNode, covered: HashSet<u64>) {
         let mut live_keys = HashMap::new();

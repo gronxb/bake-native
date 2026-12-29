@@ -206,14 +206,14 @@ impl BakeGpuiView {
                         }
                         h.present_image_picker(cx);
                         Self::sync_document(&h, &view.svg_cache, &mut view.document_epoch);
-                        let (fired, scroll_waits) = h.tick_timers_and_frame();
-                        if fired > 0 {
-                            h.commit_current();
-                        }
                         let last_render = last_render_for_tick.get();
                         a11y_sync_tracker.observe_render(last_render);
                         let rendered_recently =
                             last_render.is_some_and(|t| t.elapsed() < Duration::from_millis(40));
+                        let (fired, frame_waits) = h.tick_timers_and_frame(rendered_recently);
+                        if fired > 0 {
+                            h.commit_current();
+                        }
                         let (ticked_motion, motion_remaining) = if rendered_recently {
                             let active = h.has_active_motion();
                             let newly_started = active && !was_animating;
@@ -229,7 +229,7 @@ impl BakeGpuiView {
                         was_animating = motion_remaining > 0;
                         let host_changed = cmds > 0
                             || fired > 0
-                            || scroll_waits
+                            || frame_waits
                             || ticked_motion
                             || font_scale_changed
                             || dismiss_select;

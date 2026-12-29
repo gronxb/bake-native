@@ -273,6 +273,29 @@ fn timer_and_frame_batches_allow_cancellation_and_nested_requests() {
 }
 
 #[test]
+fn animation_callbacks_only_advance_once_per_draw() {
+    let mut host = BakeDesktopHost::new(320., 240., 1.);
+    host.boot_hermes_and_eval(br#"
+        requestAnimationFrame(function animate() {
+            console.log("frame");
+            requestAnimationFrame(animate);
+        });
+    "#, "animation.js").unwrap();
+    let before = host.logs().len();
+    for draws in 1..=60 {
+        // Two 8 ms background wakes between display frames must not run JS.
+        for _ in 0..2 {
+            assert_eq!(host.tick_timers_and_frame(true), (0, true));
+        }
+        host.flush_rafs();
+        assert_eq!(host.logs().len() - before, draws);
+    }
+    // A covered window may stop rendering. The fallback must still advance.
+    assert_eq!(host.tick_timers_and_frame(false), (1, false));
+    assert_eq!(host.logs().len() - before, 61);
+}
+
+#[test]
 fn reload_discards_pending_js_timers_and_frames_before_ids_are_reused() {
     let mut host = BakeDesktopHost::new(320., 240., 1.);
     let js = b"setInterval(function(){}, 60000); requestAnimationFrame(function(){});";

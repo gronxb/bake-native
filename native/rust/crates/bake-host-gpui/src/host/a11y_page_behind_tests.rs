@@ -7,6 +7,35 @@ use bake_core::tags::Tag;
 
 use super::BakeDesktopHost;
 
+#[test]
+fn ordinary_frames_build_only_the_accessibility_tree_the_window_requests() {
+    use super::scene_sync::AX_BUILDS;
+    let mut host = BakeDesktopHost::new(320., 480., 1.);
+    unsafe {
+        let panel = host.doc.create_node(Tag::View);
+        let status = host.doc.create_node(Tag::View);
+        let root = host.doc.root;
+        host.doc.insert_node(root, panel, std::ptr::null_mut());
+        host.doc.insert_node(panel, status, std::ptr::null_mut());
+        host.doc.set_attr(status, "aria-label", Some("Saved"));
+        host.commit_current();
+        AX_BUILDS.set(0);
+        for _ in 0..60 {
+            assert!(host.a11y_tree_in_window(0.).is_some());
+            host.commit_current();
+        }
+        assert_eq!(AX_BUILDS.get(), 60);
+        // The same node can opt in again, with the same text.
+        for count in 1..=2 {
+            host.doc.set_attr(status, "aria-live", Some("polite"));
+            host.commit_current();
+            assert_eq!(host.a11y_announcements().len(), count);
+            host.doc.set_attr(status, "aria-live", None);
+            host.commit_current();
+        }
+    }
+}
+
 /// A page with a button, a text field, a scroll box and two live regions. `open()` shows a modal
 /// with a live region, `close()` removes it. `say(name, text)` changes a region.
 fn host() -> BakeDesktopHost {
