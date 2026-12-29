@@ -238,6 +238,9 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
                 show: open_visible,
                 focus: open_visible,
                 is_resizable: resizable,
+                // In overlay mode only our hit-tested title bar may start a drag or zoom.
+                // AppKit otherwise zooms on rapid button presses before the second mouse-up.
+                is_movable: !(cfg!(target_os = "macos") && show_titlebar && config.titlebar_overlay),
                 ..Default::default()
             },
             move |window, cx| {
