@@ -34,6 +34,12 @@ fn distribute_indivisible_units_across_unfrozen_items() {
                 ["flex: 1 1 50px; min-width: 49px", equal, equal],
                 [3136, 2729, 2728],
             ),
+            // Scaled shrink weights are 30, 100 and 210, not just the factors 1, 2 and 3.
+            (
+                134.265625,
+                ["flex: 1 1 30px", "flex: 2 2 50px", "flex: 3 3 70px"],
+                [1831, 2904, 3858],
+            ),
             // A total grow factor below one leaves part of the free space unused.
             (
                 150.265625,
