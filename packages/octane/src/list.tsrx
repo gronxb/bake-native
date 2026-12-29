@@ -311,7 +311,7 @@ export function BakeList(props) @{
   const top = useRef(0);
   const view = useRef({ y: 0, height: 0 });
   const el = useRef(null);
-  const visibilityRef = useRef(null);
+  const visibilityRef = useRef({});
   const onScrollRef = useRef(null);
   useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
   // Without a style the page scrolls, not the List.
@@ -471,8 +471,8 @@ export function BakeList(props) @{
 
   useLayoutEffect(() => {
     if (!useTimelineWeb) {
-      visibilityRef.current = undefined;
-      timelineRef.current?.reportVisibility(undefined);
+      visibilityRef.current.report = undefined;
+      timelineRef.current?.reportVisibility(undefined, undefined, visibilityRef.current);
       return;
     }
     const node = el.current;
@@ -488,8 +488,8 @@ export function BakeList(props) @{
     } else {
       syncDomScroll(tl.scrollY);
     }
-    visibilityRef.current = props.onVisibleItemsChange;
-    tl.reportVisibility(visibilityRef.current, node.scrollTop || 0);
+    visibilityRef.current.report = props.onVisibleItemsChange;
+    tl.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
     rounds.rendered();
     // `null`: after every render. Without it Octane infers a list, which new data does not change.
   }, null);
@@ -535,7 +535,7 @@ export function BakeList(props) @{
     const onScroll = () => {
       applyScroll(node.scrollTop || 0);
       // An observer may issue another scroll. Finish the incoming one first.
-      if (visibilityRef.current) tl.reportVisibility(visibilityRef.current, node.scrollTop || 0);
+      if (visibilityRef.current.report) tl.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
     };
     const onResize = () => {
       if (masonry && typeof getComputedStyle === 'function') {
@@ -550,7 +550,7 @@ export function BakeList(props) @{
     node.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize);
     let ro = null;
-    if ((masonry || visibilityRef.current) && typeof ResizeObserver === 'function') {
+    if ((masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(onResize);
       ro.observe(node);
     }

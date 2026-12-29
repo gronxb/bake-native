@@ -340,7 +340,7 @@ function TimelineWebList({
   const el = useRef(null);
   useWebRefresh(el, { refreshing, onRefresh });
   const [, rerender] = useReducer(bump, 0);
-  const visibilityRef = useRef(null);
+  const visibilityRef = useRef({});
   const onScrollRef = useRef(onScroll);
   onScrollRef.current = onScroll;
   const smoothTargetRef = useRef(null);
@@ -414,6 +414,31 @@ function TimelineWebList({
   );
   useLayoutEffect(() => rounds.stop, [rounds]);
 
+  useImperativeHandle(forwardedRef, () => {
+    const applyTarget = (y, animated) => {
+      const node = el.current;
+      if (node && typeof node.scrollTo === 'function' && animated && Math.abs((node.scrollTop || 0) - y) > 1) {
+        smoothTargetRef.current = y;
+        node.scrollTo({ top: y, behavior: 'smooth' });
+      } else {
+        smoothTargetRef.current = null;
+        syncDomScroll(y);
+      }
+      rerender();
+    };
+    return {
+      scrollToOffset(options) {
+        applyTarget(layout.scrollToOffset(options?.offset ?? 0), Boolean(options?.animated));
+      },
+      scrollToEnd(options) {
+        applyTarget(layout.scrollToEnd(), Boolean(options?.animated));
+      },
+      scrollToIndex(options) {
+        applyTarget(layout.scrollToIndex(options?.index ?? 0), Boolean(options?.animated));
+      },
+    };
+  }, [layout, syncDomScroll]);
+
   // Inline gaps seed the first render. After commit the DOM resolves both axes,
   // including class gaps and explicit zero, independently of data/column updates.
   useLayoutEffect(() => {
@@ -436,8 +461,8 @@ function TimelineWebList({
     } else {
       syncDomScroll(layout.scrollY);
     }
-    visibilityRef.current = onVisibleItemsChange;
-    layout.reportVisibility(onVisibleItemsChange, node.scrollTop || 0);
+    visibilityRef.current.report = onVisibleItemsChange;
+    layout.reportVisibility(onVisibleItemsChange, node.scrollTop || 0, visibilityRef.current);
     rounds.rendered();
   });
 
@@ -481,7 +506,7 @@ function TimelineWebList({
     const onNativeScroll = () => {
       applyScroll(node.scrollTop || 0);
       // An observer may issue another scroll. Finish the incoming one first.
-      if (visibilityRef.current) layout.reportVisibility(visibilityRef.current, node.scrollTop || 0);
+      if (visibilityRef.current.report) layout.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
     };
     const onResize = () => {
       if (masonry && typeof getComputedStyle === 'function') {
@@ -496,7 +521,7 @@ function TimelineWebList({
     node.addEventListener('scroll', onNativeScroll, { passive: true });
     window.addEventListener('resize', onResize);
     let ro = null;
-    if ((masonry || visibilityRef.current) && typeof ResizeObserver === 'function') {
+    if ((masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(onResize);
       ro.observe(node);
     }
@@ -507,31 +532,6 @@ function TimelineWebList({
       ro?.disconnect();
     };
   }, [layout, masonry, syncDomScroll, !!onVisibleItemsChange]);
-
-  useImperativeHandle(forwardedRef, () => {
-    const applyTarget = (y, animated) => {
-      const node = el.current;
-      if (node && typeof node.scrollTo === 'function' && animated && Math.abs((node.scrollTop || 0) - y) > 1) {
-        smoothTargetRef.current = y;
-        node.scrollTo({ top: y, behavior: 'smooth' });
-      } else {
-        smoothTargetRef.current = null;
-        syncDomScroll(y);
-      }
-      rerender();
-    };
-    return {
-      scrollToOffset(options) {
-        applyTarget(layout.scrollToOffset(options?.offset ?? 0), Boolean(options?.animated));
-      },
-      scrollToEnd(options) {
-        applyTarget(layout.scrollToEnd(), Boolean(options?.animated));
-      },
-      scrollToIndex(options) {
-        applyTarget(layout.scrollToIndex(options?.index ?? 0), Boolean(options?.animated));
-      },
-    };
-  }, [layout, syncDomScroll]);
 
   const rows = layout.slotRows(initialCount);
   const keys = layout.slotKeys(rows, keyExtractor, recycleItems);

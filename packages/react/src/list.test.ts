@@ -1560,6 +1560,16 @@ test('web List re-measures mounted rows across list -> masonry(1 col) -> list wi
   renderList({ ...fixed, ref, onVisibleItemsChange });
   assert.deepEqual(seen.at(-1), [0, 1, 2]);
   assert.equal(seen.length, 4);
+
+  const observed = { ...fixed, ref, onVisibleItemsChange };
+  renderList({ ...observed, layout: 'masonry', numColumns: 1 });
+  renderList(observed);
+  assert.equal(seen.length, 4, 'changing layout alone does not change the visible rows');
+  renderList({ ...fixed, ref: null });
+  const newRef = { current: null as any };
+  let ready = false;
+  renderList({ ...fixed, ref: newRef, onVisibleItemsChange: () => { ready = !!newRef.current; } });
+  assert.ok(ready, 'the ref is ready inside the first visibility event');
 });
 
 test('native React List requests exact visible rows without subscribing to scroll', (t) => {
