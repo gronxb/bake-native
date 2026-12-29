@@ -1,0 +1,20 @@
+shorthand-declared	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1;margin-top:20px;height:36px}.inside{height:18px}	78	0	40	60	18
+shorthand-intrinsic	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1;margin-top:20px;}.inside{height:18px}	78	0	40	60	18
+shorthand-large	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1;margin-top:20px;height:36px}.inside{height:52px}	112	0	40	60	52
+shorthand-empty	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1;margin-top:20px;height:36px}.inside{height:0px}	60	0	40	60	0
+auto-declared	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 auto;margin-top:20px;height:36px}.inside{height:18px}	96	0	40	60	36
+auto-intrinsic	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 auto;margin-top:20px;}.inside{height:18px}	78	0	40	60	18
+auto-large	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 auto;margin-top:20px;height:36px}.inside{height:52px}	96	0	40	60	36
+auto-empty	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 auto;margin-top:20px;height:36px}.inside{height:0px}	96	0	40	60	36
+explicit-declared	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 24px;margin-top:20px;height:36px}.inside{height:18px}	84	0	40	60	24
+explicit-intrinsic	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 24px;margin-top:20px;}.inside{height:18px}	84	0	40	60	24
+explicit-large	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 24px;margin-top:20px;height:36px}.inside{height:52px}	96	0	40	60	36
+explicit-empty	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 24px;margin-top:20px;height:36px}.inside{height:0px}	84	0	40	60	24
+zero-declared	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 0px;margin-top:20px;height:36px}.inside{height:18px}	78	0	40	60	18
+zero-intrinsic	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 0px;margin-top:20px;}.inside{height:18px}	78	0	40	60	18
+zero-large	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 0px;margin-top:20px;height:36px}.inside{height:52px}	96	0	40	60	36
+zero-empty	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 0px;margin-top:20px;height:36px}.inside{height:0px}	60	0	40	60	0
+pct-declared	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 50%;margin-top:20px;height:36px}.inside{height:18px}	78	0	40	60	18
+pct-intrinsic	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 50%;margin-top:20px;}.inside{height:18px}	78	0	40	60	18
+pct-large	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 50%;margin-top:20px;height:36px}.inside{height:52px}	112	0	40	60	52
+pct-empty	.outer{display:flex;flex-direction:column}.first{height:40px}.second{flex:1 1 50%;margin-top:20px;height:36px}.inside{height:0px}	60	0	40	60	0
