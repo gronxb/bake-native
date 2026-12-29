@@ -1,4 +1,4 @@
-import { Image, Pressable, KeyboardStickyView, Text, TextInput, View } from '@bake-native/octane';
+import { Image, Pressable, KeyboardStickyView, Text, TextInput, View, Window } from '@bake-native/octane';
 import { useState, useEffect } from 'octane';
 import './styles.css';
 
@@ -128,7 +128,7 @@ export function App() @{
   const activeThread = threads.find((t) => t.id === activeId) ?? threads[0];
 
   const loadThreads = async () => {
-    setStatus('Syncing threads...');
+    setStatus('Syncing');
     try {
       const res = await fetch(apiBase + '/api/threads', { headers: { accept: 'application/json' } });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -372,29 +372,11 @@ export function App() @{
   };
 
   <View class="workspace old-font">
-    <View accessibilityRole="navigation" class={sidebarOpen ? 'sidebar' : 'sidebar-hidden'} accessibilityLabel="Threads">
-      <Text class="sidebar-heading">Threads</Text>
-      @for (const t of threads; key t.id) {
-        <Pressable
-          class={t.id === activeThread.id ? 'thread-item thread-item-active' : 'thread-item'}
-          testID={'thread-' + t.id}
-          accessibilityState={{ selected: t.id === activeThread.id }}
-          onPress={() => setActiveId(t.id)}
-        >
-          <Text class="thread-item-title">{t.title as string}</Text>
-          <Text class="thread-item-meta">{t.model as string}</Text>
-        </Pressable>
-      }
-      <Pressable class="btn" testID="sync-threads" onPress={() => loadThreads()}>
-        Refresh
-      </Pressable>
-    </View>
-
-    <View accessibilityRole="main" class="chat-main">
-      <View accessibilityRole="banner" class="topbar" testID="topbar">
-        <View class="topbar-left">
+    <View accessibilityRole="banner">
+      <Window.TitleBar className="topbar" testID="topbar">
+        <Window.TitleBar.Leading>
           <Pressable
-            class="btn"
+            class="title-action"
             testID="toggle-sidebar"
             accessibilityLabel="Toggle sidebar"
             accessibilityState={{ expanded: sidebarOpen }}
@@ -402,68 +384,93 @@ export function App() @{
           >
             Threads
           </Pressable>
+        </Window.TitleBar.Leading>
+        <Window.TitleBar.Center>
           <Text accessibilityRole="heading" class="topbar-title" testID="thread-title">
             {activeThread.title as string}
           </Text>
-        </View>
-        <View class="status-pill" accessibilityRole="status" aria-live="polite" testID="stream-status">
-          <View
-            class={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'}
-            testID="stream-spinner"
-          />
-          <Text>{status as string}</Text>
-        </View>
-      </View>
-
-      <View class="messages" accessibilityRole="list" accessibilityLabel="Messages" testID="message-list">
-        @for (const m of activeThread.messages; key m.id) {
-          <MessageRow
-            message={m}
-            expandedThinking={expandedThinking}
-            apiBase={apiBase}
-            markImageLoaded={markImageLoaded}
-            setExpandedThinking={setExpandedThinking}
-          />
+        </Window.TitleBar.Center>
+        <Window.TitleBar.Trailing>
+          <View class="status-pill" accessibilityRole="status" accessibilityLabel={status} aria-live="polite" testID="stream-status">
+            <View
+              class={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'}
+              testID="stream-spinner"
+            />
+            <Text>{status.startsWith('Offline:') ? 'Offline' : streaming ? 'Streaming' : status === 'Response complete' ? 'Complete' : status}</Text>
+          </View>
+        </Window.TitleBar.Trailing>
+      </Window.TitleBar>
+    </View>
+    <View class="panes">
+      <View accessibilityRole="navigation" class={sidebarOpen ? 'sidebar' : 'sidebar-hidden'} accessibilityLabel="Threads">
+        <Text class="sidebar-heading">Threads</Text>
+        @for (const t of threads; key t.id) {
+          <Pressable
+            class={t.id === activeThread.id ? 'thread-item thread-item-active' : 'thread-item'}
+            testID={'thread-' + t.id}
+            accessibilityState={{ selected: t.id === activeThread.id }}
+            onPress={() => setActiveId(t.id)}
+          >
+            <Text class="thread-item-title">{t.title as string}</Text>
+            <Text class="thread-item-meta">{t.model as string}</Text>
+          </Pressable>
         }
+        <Pressable class="btn" testID="sync-threads" onPress={() => loadThreads()}>
+          Refresh
+        </Pressable>
       </View>
 
-      <KeyboardStickyView class="composer-bar" testID="composer-bar">
-        <View class="composer-row">
-          <TextInput multiline
-            class="composer-input"
-            testID="composer"
-            accessibilityLabel="Message composer"
-            placeholder="Ask in Korean or English (Enter to send, Shift+Enter for newline)"
-            value={draft}
-            onChangeText={setDraft}
-            onKeyDown={(e: any) => {
-              // The Enter that ends a word in an input method has keyCode 229. Safari sets only that.
-              if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing && e?.keyCode !== 229) {
-                if (typeof e?.preventDefault === 'function') e.preventDefault();
-                sendPrompt();
-              }
-            }}
-          />
-          @if (streaming) {
-            <Pressable class="btn btn-stop" testID="stop-btn" onPress={() => stopStream()}>
-              Stop
-            </Pressable>
-          } @else {
-            <Pressable
-              class={draft.trim() ? 'btn btn-send btn-send-ready' : 'btn btn-send'}
-              testID="send-btn"
-              accessibilityHint="Send prompt to assistant"
-              onPress={() => sendPrompt()}
-            >
-              Send
-            </Pressable>
+      <View accessibilityRole="main" class="chat-main">
+        <View class="messages" accessibilityRole="list" accessibilityLabel="Messages" testID="message-list">
+          @for (const m of activeThread.messages; key m.id) {
+            <MessageRow
+              message={m}
+              expandedThinking={expandedThinking}
+              apiBase={apiBase}
+              markImageLoaded={markImageLoaded}
+              setExpandedThinking={setExpandedThinking}
+            />
           }
         </View>
-        <View class="composer-meta">
-          <Text testID="char-count">{String(draft.length) + ' chars'}</Text>
-          <Text testID="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</Text>
-        </View>
-      </KeyboardStickyView>
+
+        <KeyboardStickyView class="composer-bar" testID="composer-bar">
+          <View class="composer-row">
+            <TextInput multiline
+              class="composer-input"
+              testID="composer"
+              accessibilityLabel="Message composer"
+              placeholder="Ask in Korean or English (Enter to send, Shift+Enter for newline)"
+              value={draft}
+              onChangeText={setDraft}
+              onKeyDown={(e: any) => {
+                // The Enter that ends a word in an input method has keyCode 229. Safari sets only that.
+                if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing && e?.keyCode !== 229) {
+                  if (typeof e?.preventDefault === 'function') e.preventDefault();
+                  sendPrompt();
+                }
+              }}
+            />
+            @if (streaming) {
+              <Pressable class="btn btn-stop" testID="stop-btn" onPress={() => stopStream()}>
+                Stop
+              </Pressable>
+            } @else {
+              <Pressable
+                class={draft.trim() ? 'btn btn-send btn-send-ready' : 'btn btn-send'}
+                testID="send-btn"
+                accessibilityHint="Send prompt to assistant"
+                onPress={() => sendPrompt()}
+              >
+                Send
+              </Pressable>
+            }
+          </View>
+          <View class="composer-meta">
+            <Text testID="char-count">{String(draft.length) + ' chars'}</Text>
+            <Text testID="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</Text>
+          </View>
+        </KeyboardStickyView>
+      </View>
     </View>
   </View>
 }

@@ -83,3 +83,10 @@ export function WebView(props: WebViewProps): import('octane/jsx-runtime').JSX.E
 export function Svg(
   props: import('octane/jsx-runtime').JSX.IntrinsicElements['svg'],
 ): import('octane/jsx-runtime').JSX.Element;
+
+/** Mount first in an overlay window. The desktop host keeps the window controls. */
+export type WindowTitleBarProps = Pick<import('./view.js').ViewProps, 'children' | 'style' | 'className' | 'testID'>;
+type TitleBarSection = (props: WindowTitleBarProps) => import('octane/jsx-runtime').JSX.Element;
+export const Window: {
+  TitleBar: TitleBarSection & { Leading: TitleBarSection; Center: TitleBarSection; Trailing: TitleBarSection };
+};

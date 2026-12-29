@@ -505,7 +505,8 @@ interface BakeAppConfig extends BakeMobileBranding {
 interface BakeDesktopShell {
   window?: {
     startVisible?: boolean;
-    titleBar?: 'system' | 'hidden';
+    /** Overlay draws app content behind the desktop window controls. Defaults to system. */
+    titleBar?: 'system' | 'hidden' | 'overlay';
     showInTaskbar?: boolean;
     alwaysOnTop?: boolean;
   };
