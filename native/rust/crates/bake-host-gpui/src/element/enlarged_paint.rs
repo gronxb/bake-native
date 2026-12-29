@@ -20,9 +20,19 @@ pub(super) fn image_for_size(
     let DecodedMedia::Raster { image, .. } = media else {
         return None;
     };
+    Some(raster_for_size(image, drawn, images, window, cx))
+}
+
+pub(super) fn raster_for_size(
+    image: &Arc<RenderImage>,
+    drawn: Size<Pixels>,
+    images: &Rc<RefCell<SvgImageCache>>,
+    window: &Window,
+    cx: &App,
+) -> Arc<RenderImage> {
     let scale = window.scale_factor();
     let drawn = [drawn.width, drawn.height].map(|side| f32::from(side) * scale);
-    let (copy, job) = images.borrow_mut().enlarged(media, drawn);
+    let (copy, job) = images.borrow_mut().enlarged(image, drawn);
     if let Some(job) = job {
         let made = cx.background_executor().spawn(async move { job.run() });
         let (images, window) = (Rc::downgrade(images), window.window_handle());
@@ -36,5 +46,5 @@ pub(super) fn image_for_size(
         })
         .detach();
     }
-    Some(copy.unwrap_or_else(|| image.clone()))
+    copy.unwrap_or_else(|| image.clone())
 }
