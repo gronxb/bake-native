@@ -142,7 +142,7 @@ function TimelineWebRow(props) @{
       ro.observe(node);
       return () => ro.disconnect();
     }
-  }, [dynamic, index, itemKey, item, layout]);
+  }, [dynamic, index, itemKey, item, layout, props.itemHeight, props.numColumns]);
   const style = props.width !== undefined
     ? dynamic
       ? { position: 'absolute', left: props.left, top: props.top + 'px', width: props.width }
@@ -675,6 +675,7 @@ export function BakeList(props) @{
           recycleItems={recycleItems}
           renderItem={props.renderItem}
           onMeasure={rounds?.measure}
+          numColumns={numColumns}
           layout={timelineRef.current}
         />
       }

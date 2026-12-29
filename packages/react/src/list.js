@@ -266,6 +266,7 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
   recycleItems,
   renderItem,
   onMeasure,
+  numColumns,
   layout,
 }) {
   const rowEl = useRef(null);
@@ -282,7 +283,7 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
       return () => ro.disconnect();
     }
     return undefined;
-  }, [dynamic, index, itemKey, item, onMeasure, layout]);
+  }, [dynamic, index, itemKey, item, onMeasure, layout, itemHeight, numColumns]);
 
   let content = renderItem({ item, index });
   if (!recycleItems) content = h(Fragment, { key: itemKey }, content);
@@ -552,6 +553,7 @@ function TimelineWebList({
       recycleItems,
       renderItem,
       onMeasure: rounds.measure,
+      numColumns,
       layout,
     });
   });

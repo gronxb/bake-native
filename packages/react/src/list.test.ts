@@ -1507,6 +1507,9 @@ test('web List re-measures mounted rows across list -> masonry(1 col) -> list wi
   renderList({ layout: 'masonry', numColumns: 1 });
   assertMeasuredLayout('masonry 1 col', true);
 
+  renderList({ layout: 'masonry', numColumns: 1, estimatedItemHeight: 75 });
+  assertMeasuredLayout('changed masonry estimate', true);
+
   // 3. Switch masonry (1 column) -> list (identical items & box sizes, no ResizeObserver callback).
   renderList({ layout: 'list' });
   assertMeasuredLayout('returned list', false);
