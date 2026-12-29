@@ -40,12 +40,18 @@ body {
 
 .workspace {
   display: flex;
-  flex-direction: row;
+  flex-direction: column;
   width: 100%;
   /* The page, not at least the page: the messages scroll, and the composer stays at the end. */
   height: 100vh;
   background-color: var(--bg);
   color: var(--text);
+}
+
+.panes {
+  flex: 1;
+  min-height: 0;
+  flex-direction: row;
 }
 
 .sidebar {
@@ -111,31 +117,31 @@ body {
 }
 
 .topbar {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 16px;
   background-color: var(--surface);
   border-bottom: 1px solid var(--border);
   gap: 8px;
 }
 
-.topbar-left {
-  display: flex;
-  flex-direction: row;
-  align-items: center;
-  gap: 10px;
+.title-action {
+  padding: 6px 12px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
 }
 
 .topbar-title {
-  font-size: 15px;
+  white-space: nowrap;
+  font-size: 13px;
   font-weight: 700;
   margin: 0;
   color: var(--text);
 }
 
 .status-pill {
+  max-width: 120px;
+  margin-right: 8px;
+  overflow: hidden;
+  white-space: nowrap;
   display: flex;
   flex-direction: row;
   align-items: center;
