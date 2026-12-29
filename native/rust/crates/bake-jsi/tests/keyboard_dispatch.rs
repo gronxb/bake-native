@@ -98,9 +98,8 @@ fn borrowed_keys_preserve_utf8_flags_and_shortcut_focus() {
                 e.key !== "\u00e9\0k" || e.code !== "KeyK") throw Error("bad key");
             var bits = [e.shiftKey, e.ctrlKey, e.altKey, e.metaKey, e.isComposing, e.repeat];
             if (bits.some(function(v) { return typeof v !== "boolean"; })) throw Error("bad flags");
-            if (type === "keyup") return true;
-            if (type !== "keydown") throw Error("bad type");
-            return 64 + bits.reduce(function(n, held, i) { return n | (held << i); }, 0);
+            if (type !== "keyup" && type !== "keydown") throw Error("bad type");
+            return (type === "keyup" ? 128 : 64) + bits.reduce(function(n, held, i) { return n | (held << i); }, 0);
         };
     "#,
         "keys.js",
@@ -121,7 +120,10 @@ fn borrowed_keys_preserve_utf8_flags_and_shortcut_focus() {
     };
     for bits in 0..64 {
         unsafe { doc.note_press(button) };
-        assert_eq!(rt.dispatch_key_event(doc.root, event(false, 0)), 1);
+        assert_eq!(
+            rt.dispatch_key_event(doc.root, event(false, bits)),
+            128 + bits
+        );
         assert!(!doc.shows_script_focus());
         assert_eq!(
             rt.dispatch_key_event(doc.root, event(true, bits)),
@@ -129,6 +131,11 @@ fn borrowed_keys_preserve_utf8_flags_and_shortcut_focus() {
         );
         assert_eq!(doc.shows_script_focus(), bits & 14 == 0);
     }
+    rt.eval_bundle(
+        b"__bnDispatch = function(node, type, number, e) { return type === 'keyup' && e.key === '' && e.code === ''; };",
+        "empty.js",
+    ).unwrap();
+    assert_eq!(rt.dispatch_key_event(doc.root, KeyEvent::default()), 1);
     rt.eval_bundle(
         b"__bnDispatch = function() { throw Error('boom'); };",
         "throw.js",

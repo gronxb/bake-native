@@ -17,7 +17,7 @@ pub struct KeyEvent<'a> {
     pub repeat: bool,
 }
 
-// Mirrors bake_jsi_key_event in bake_jsi_c.h.
+// Mirrors bake_jsi_key_event in bake_jsi_doc.h.
 #[repr(C)]
 struct RawKeyEvent {
     key: *const u8,
@@ -45,10 +45,18 @@ unsafe extern "C" {
 impl BakeRuntime {
     /// Returns the same handled and preventDefault bits as dispatch_event_flags.
     pub fn dispatch_key_event(&self, node: *mut Node, event: KeyEvent<'_>) -> i32 {
+        // Supply a valid byte address even for an empty Rust string.
+        let bytes = |text: &str| {
+            if text.is_empty() {
+                c"".as_ptr().cast()
+            } else {
+                text.as_ptr()
+            }
+        };
         let raw = RawKeyEvent {
-            key: event.key.as_ptr(),
+            key: bytes(event.key),
             key_len: event.key.len(),
-            code: event.code.as_ptr(),
+            code: bytes(event.code),
             code_len: event.code.len(),
             key_code: event.key_code,
             down: event.down.into(),
