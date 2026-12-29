@@ -50,7 +50,7 @@ fn flex_offsets(
         }
         if index == 0 {
             let leading = compute_alignment_offset(space, count, gap, mode, reverse, true);
-            return (leading * 64.0).trunc() / 64.0;
+            return ((leading as f64 * 64.0).trunc() / 64.0) as f32;
         }
         if buckets == 0 || space <= 0.0 {
             return gap;
