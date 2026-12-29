@@ -15,12 +15,15 @@ import {
   targetFiles,
   targetNativeDeps,
   type AppModuleUnit,
+  type AppleBinaryTarget,
   type ModuleSpec,
   type WindowsCrate,
 } from '@bake-native/codegen';
 import { memberSignatures } from '@bake-native/compiler';
 import { type DesktopTarget, hostHasModule } from './desktop-host-plan.ts';
 import { execTool } from './tool-run.ts';
+import { swiftArchitecture } from './desktop-xcframework-slice.ts';
+import { archiveFingerprint, resolveMacArchive, type MacArchive } from './desktop-xcframework.ts';
 
 export const MAC_DESKTOP_PLUGIN_FILE = 'libBakeAppModules.dylib';
 export const WINDOWS_DESKTOP_PLUGIN_FILE = 'bake_app_modules.dll';
@@ -75,14 +78,16 @@ export function macSwiftPluginArgs({
   outPath,
   swiftFiles,
   frameworks = [],
+  archives = [],
 }: {
   arch?: string;
   minOs?: string;
   outPath: string;
   swiftFiles: readonly string[];
   frameworks?: readonly string[];
+  archives?: readonly MacArchive[];
 }): string[] {
-  const swiftArch = arch === 'x64' ? 'x86_64' : arch;
+  const swiftArch = swiftArchitecture(arch);
   const args = [
     '--sdk',
     'macosx',
@@ -104,6 +109,11 @@ export function macSwiftPluginArgs({
     args.push('-framework', fw);
   }
   args.push('-o', outPath, ...swiftFiles);
+  for (const { headers, moduleMaps, archive } of archives) {
+    args.push('-I', headers);
+    for (const map of moduleMaps) args.push('-Xcc', `-fmodule-map-file=${map}`);
+    args.push(archive);
+  }
   return args;
 }
 
@@ -124,17 +134,27 @@ export function windowsCargoPluginArgs({
  *
  * Skips view entries (`kind === 'view'`), copies of modules the host has (`hostHasModule`), modules without an implementation for `target`
  * (e.g. mobile-only locked modules like `haptics` on Windows), and macOS modules requiring
- * SwiftPM packages or `.xcframework` binary targets (which cannot compile with standalone `swiftc`).
+ * SwiftPM or binary dependencies other than local static C archives.
  */
 export function resolveDesktopPluginUnits(
   root: string,
   target: DesktopTarget,
   selectedModules?: readonly string[],
+  {
+    arch = process.arch,
+    runTool = execTool,
+    env = process.env,
+  }: {
+    arch?: string;
+    runTool?: PluginToolRunner;
+    env?: NodeJS.ProcessEnv;
+  } = {},
 ): {
   units: AppModuleUnit[];
   unsupported: UnsupportedDesktopPluginModule[];
   specs: Map<string, ModuleSpec>;
   frameworks: string[];
+  archives: MacArchive[];
   crates: WindowsCrate[];
 } {
   const filter = selectedModules ? new Set(selectedModules) : null;
@@ -151,11 +171,12 @@ export function resolveDesktopPluginUnits(
 
   const units: AppModuleUnit[] = [];
   const unsupported: UnsupportedDesktopPluginModule[] = [];
+  const archives = new Map<string, MacArchive>();
   for (const unit of allUnits) {
     if (target === 'mac' && unit.deps) {
       const pkgs = unit.deps.apple?.packages ?? [];
-      const bins = unit.deps.apple?.binaryTargets ?? [];
-      if (pkgs.length > 0 || bins.length > 0) {
+      const bins: AppleBinaryTarget[] = unit.deps.apple?.binaryTargets ?? [];
+      if (pkgs.length > 0 || bins.some((bin) => !bin.path)) {
         const names = [...pkgs.map((p: { name: string }) => p.name), ...bins.map((b: { name: string }) => b.name)].join(
           ', ',
         );
@@ -165,6 +186,24 @@ export function resolveDesktopPluginUnits(
         });
         continue;
       }
+      const inputs: MacArchive[] = [];
+      for (const bin of bins) {
+        try {
+          inputs.push(
+            resolveMacArchive(root, bin.path!, arch, (path) =>
+              JSON.parse(runTool('plutil', ['-convert', 'json', '-o', '-', path], { env })),
+            ),
+          );
+        } catch (error) {
+          unsupported.push({
+            module: unit.module,
+            reason: `${bin.name}: ${error instanceof Error ? error.message : error}`,
+          });
+          break;
+        }
+      }
+      if (inputs.length !== bins.length) continue;
+      for (const input of inputs) archives.set(input.archive, input);
     }
     units.push(unit);
   }
@@ -175,6 +214,7 @@ export function resolveDesktopPluginUnits(
     unsupported,
     specs,
     frameworks: (deps.all.apple?.frameworks ?? []) as string[],
+    archives: [...archives.values()],
     crates: (deps.all.windows?.crates ?? []) as WindowsCrate[],
   };
 }
@@ -191,34 +231,52 @@ export function linkedMemberSignatures(root: string, target: DesktopTarget): Rec
   );
 }
 
-/** Compute the content fingerprint for the current desktop plugin modules without compiling. */
-export function computeDesktopPluginFingerprint({
+interface PluginInputs {
+  root: string;
+  target: DesktopTarget;
+  appId: string;
+  selectedModules?: readonly string[];
+  minOs?: string;
+  arch?: string;
+  env?: NodeJS.ProcessEnv;
+  runTool?: PluginToolRunner;
+}
+
+function prepareDesktopPlugin({
   root,
   target,
   appId,
   selectedModules,
   minOs = '14.0',
   arch = process.arch,
-}: {
-  root: string;
-  target: DesktopTarget;
-  /** Names the folders the modules store files in: `desktopAppId`. */
-  appId: string;
-  selectedModules?: readonly string[];
-  minOs?: string;
-  arch?: string;
-}): string | null {
-  const { units, specs, frameworks, crates } = resolveDesktopPluginUnits(root, target, selectedModules);
+  runTool,
+  env,
+}: PluginInputs) {
+  const { units, specs, frameworks, crates, archives, unsupported } = resolveDesktopPluginUnits(
+    root,
+    target,
+    selectedModules,
+    { arch, runTool, env },
+  );
+  if (selectedModules && unsupported.length) {
+    throw new Error(unsupported.map(({ module, reason }) => `${module}: ${reason}`).join('\n'));
+  }
   if (!units.length) return null;
   const crateDir = join(root, '.bake/native', target, 'plugin', 'crate');
   const files = desktopPluginFiles(target, units, specs, crates, target === 'windows' ? crateDir : undefined, appId);
-  return pluginFingerprint(
+  const fingerprint = pluginFingerprint(
     target,
     files,
     target === 'mac'
-      ? { arch, minOs, frameworks }
+      ? { arch, minOs, frameworks, ...(archives.length ? { archives: archives.map(archiveFingerprint) } : {}) }
       : { arch, crates: crates.map((c) => `${c.name}@${c.version ?? c.path ?? ''}:${(c.features ?? []).join(',')}`) },
   );
+  return { units, files, frameworks, archives, fingerprint, crateDir };
+}
+
+/** Compute the content fingerprint for the current desktop plugin modules without compiling. */
+export function computeDesktopPluginFingerprint(options: PluginInputs): string | null {
+  return prepareDesktopPlugin(options)?.fingerprint ?? null;
 }
 
 export function writeCleanTree(
@@ -267,35 +325,16 @@ export function buildDesktopModulePlugin({
   arch = process.arch,
   env = process.env,
   runTool = (cmd, args, opts) => execTool(cmd, args, opts),
-}: {
-  root: string;
-  target: DesktopTarget;
-  /** Names the folders the modules store files in: `desktopAppId`. */
-  appId: string;
-  selectedModules?: readonly string[];
-  minOs?: string;
-  arch?: string;
-  env?: NodeJS.ProcessEnv;
-  runTool?: PluginToolRunner;
-}): DesktopPluginBuildResult | null {
-  const { units, specs, frameworks, crates } = resolveDesktopPluginUnits(root, target, selectedModules);
-  if (!units.length) return null;
+}: PluginInputs): DesktopPluginBuildResult | null {
+  const prepared = prepareDesktopPlugin({ root, target, appId, selectedModules, minOs, arch, env, runTool });
+  if (!prepared) return null;
+  const { units, files, frameworks, archives, fingerprint, crateDir } = prepared;
 
   const fileName = target === 'mac' ? MAC_DESKTOP_PLUGIN_FILE : WINDOWS_DESKTOP_PLUGIN_FILE;
   const pluginDir = join(root, '.bake/native', target, 'plugin');
-  const crateDir = join(pluginDir, 'crate');
-  const files = desktopPluginFiles(target, units, specs, crates, target === 'windows' ? crateDir : undefined, appId);
   const pluginPath = join(pluginDir, fileName);
   const stampPath = join(pluginDir, '.fingerprint');
   const modules = units.map((u) => u.module);
-
-  const fingerprint = pluginFingerprint(
-    target,
-    files,
-    target === 'mac'
-      ? { arch, minOs, frameworks }
-      : { arch, crates: crates.map((c) => `${c.name}@${c.version ?? c.path ?? ''}:${(c.features ?? []).join(',')}`) },
-  );
 
   if (existsSync(pluginPath) && existsSync(stampPath) && readFileSync(stampPath, 'utf8').trim() === fingerprint) {
     return { pluginPath, fileName, modules, fingerprint, cached: true };
@@ -307,7 +346,7 @@ export function buildDesktopModulePlugin({
     const srcDir = join(pluginDir, 'src');
     writeCleanTree(srcDir, files);
     const swiftFiles = files.filter((f) => f.path.endsWith('.swift')).map((f) => join(srcDir, f.path));
-    const args = macSwiftPluginArgs({ arch, minOs, outPath: pluginPath, swiftFiles, frameworks });
+    const args = macSwiftPluginArgs({ arch, minOs, outPath: pluginPath, swiftFiles, frameworks, archives });
     runTool('xcrun', args, { cwd: pluginDir, env, timeoutSec: 300 });
     if (!existsSync(pluginPath)) {
       throw new Error(`Swift plugin compilation finished without producing ${pluginPath}.`);
