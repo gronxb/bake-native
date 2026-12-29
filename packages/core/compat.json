@@ -1,9 +1,9 @@
 {
   "$comment": "The version table: which runtime, host protocol, Hermes bytecode, schemas and Octane this @bake-native/core release builds for, and the toolchain package each host installs (its bin/ tools, apps and libraries, and apple/: the prebuilt Apple runtime iOS and macOS apps link). bake build refuses any other combination (src/compat.ts); tools/check-versions.ts keeps it equal to the Rust core, the Swift host, the Hermes pin and the toolchain packages. Change versions with tools/release/version.ts.",
-  "@bake-native/core": "0.13.0",
+  "@bake-native/core": "0.14.0",
   "runtime": {
-    "version": "0.13.0",
-    "series": "0.13"
+    "version": "0.14.0",
+    "series": "0.14"
   },
   "hostProtocol": 4,
   "minHostProtocol": 4,
