@@ -184,6 +184,28 @@ describe('native linking and greenfield generation', () => {
     assert.equal(readFileSync(join(root, 'ios/project.yml'), 'utf8').includes('greenfield'), true);
   });
 
+  test('Android passes Context through explicit Kotlin constructors, including an injected factory', () => {
+    for (const modifier of ['internal ', 'public ', '']) {
+      const text = `package com.acme
+class DemoModule ${modifier}constructor(
+    context: Context,
+    makePlayer: () -> Player,
+) : DemoSpec() {
+    constructor(context: Context) : this(context, ::Player)
+}`;
+      const app = [{ name: 'demo', module: 'Demo', locked: true, files: [{ path: 'Demo.kt', text }] }];
+      const specs = new Map([['Demo', DEMO_SPEC]]);
+      const files = greenfieldModuleFiles('android', app, specs);
+      const embedded = registrationFiles('android', { bakenative: '../..', app, specs });
+      const call = /com\.acme\.DemoModule\(context\)/;
+      assert.match(files.find((f) => f.path === 'Registry.kt')!.text, call);
+      assert.match(embedded.find((f) => f.path.endsWith('/BakeNativeAppModules.kt'))!.text, call);
+    }
+    const text = 'class DemoModule internal constructor() : DemoSpec() { fun attach(context: Context) {} }';
+    const [unit] = appUnits('android', [{ name: 'demo', module: 'Demo', files: [{ path: 'Demo.kt', text }] }]);
+    assert.equal(unit!.context, false);
+  });
+
   test('appUnits, appCustomViewUnits, appViewUnit, targetNativeDeps, and desktop greenfield outputs', () => {
     const androidUnits = appUnits('android', [
       {
