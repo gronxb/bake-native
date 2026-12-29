@@ -328,7 +328,9 @@ export interface BakeConfig {
    * Native permissions declared by the app (single source of truth for iOS Info.plist usage
    * descriptions, AndroidManifest.xml `<uses-permission>` / `<uses-feature>` entries, and bundle
    * compatibility checks). Per-target overrides can also be set on `{ target: 'ios', permissions }`
-   * and `{ target: 'android', permissions }`.
+   * and `{ target: 'android', permissions }`. A standalone macOS app also uses the shared
+   * microphone description (string or `usage`) for Info.plist and default hardened signing.
+   * Set `microphoneUsageDescription` on the mac target to override it or `false` to opt out.
    */
   permissions?: BakePermissionsConfig;
   /**
