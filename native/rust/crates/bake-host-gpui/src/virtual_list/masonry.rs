@@ -54,12 +54,19 @@ impl GpuiVirtualListState {
 
 /// Like the linear list, reserve one slot per contiguous run of closed rows.
 pub(super) fn rows_in_band(layout: &MasonryLayout, top: f32, bottom: f32) -> Vec<usize> {
-    let mut rows = layout.items_in_band(top, bottom);
+    rows_with_padding(layout, top, bottom, 0.0)
+}
+
+fn rows_with_padding(layout: &MasonryLayout, top: f32, bottom: f32, pad: f32) -> Vec<usize> {
+    let mut rows = layout.items_in_band((top - pad).max(0.0), bottom + pad);
     let mut next_in_run = None;
     rows.retain(|&row| {
         let closed = layout.item_height(row) == 0.0;
-        let keep = !closed || next_in_run != Some(row);
-        next_in_run = closed.then_some(row + 1);
+        // Consecutive row indices can fall in different columns. A collapsed
+        // overscan row must not represent a run inside the viewport.
+        let visible = closed && layout.item_top(row) > top && layout.item_top(row) <= bottom;
+        let keep = !closed || next_in_run != Some((row, visible));
+        next_in_run = closed.then_some((row + 1, visible));
         keep
     });
     rows
@@ -77,7 +84,7 @@ pub(super) fn rebind_masonry_slots(
 ) -> Vec<SlotEvent> {
     let mut events = Vec::new();
     let pad = (overscan as f32 * item_height).max(viewport_len.max(0.0) * 0.5);
-    let mut shown = rows_in_band(masonry, (scroll_offset - pad).max(0.0), scroll_offset + viewport_len + pad);
+    let mut shown = rows_with_padding(masonry, scroll_offset, scroll_offset + viewport_len, pad);
     // A slot kept for overscan must never displace a card in the viewport.
     if shown.len() > slot_to_row.len() {
         shown.retain(|&row| {
@@ -278,5 +285,19 @@ mod tests {
         for row in 0..5 {
             assert!(list.row_to_slot.contains_key(&row), "missing row {row}");
         }
+    }
+
+    #[test]
+    fn overscan_cannot_hide_a_collapsed_row_in_another_column() {
+        let mut list = GpuiVirtualListState::new_with_config(dynamic_grid(2), 6);
+        for (row, height) in [80.0, 150.0, 90.0, 50.0, 50.0, 50.0].into_iter().enumerate() {
+            list.update_measured_size(row, height, 100.0);
+        }
+        for row in [2, 3] {
+            list.update_measured_size(row, 0.0, 100.0);
+        }
+        list.scroll_to(100.0, 100.0);
+        assert!(list.ask_for_slots(100.0).is_empty());
+        assert!(list.row_to_slot.contains_key(&3));
     }
 }

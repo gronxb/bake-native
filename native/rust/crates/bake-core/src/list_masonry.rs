@@ -368,26 +368,21 @@ impl MasonryLayout {
         self.dynamic_height = next_dynamic;
         self.item_count = next_count;
 
-        if !columns_changed && !gap_changed && !est_changed && next_count >= old_count {
-            if next_count > old_count {
+        if !columns_changed && !est_changed {
+            if next_count != old_count {
                 self.heights.resize(next_count, dh);
                 self.measured.resize(next_count, false);
                 self.assigned_col.resize(next_count, None);
                 self.item_col.resize(next_count, 0);
                 self.item_top.resize(next_count, 0.0);
+            }
+            if gap_changed || next_count < old_count {
+                self.recompute_all();
+            } else {
                 for i in old_count..next_count {
                     self.place_item(i);
                 }
             }
-        } else if !columns_changed && !est_changed && next_count < old_count {
-            self.heights.truncate(next_count);
-            self.measured.truncate(next_count);
-            self.assigned_col.truncate(next_count);
-            self.item_col.truncate(next_count);
-            self.item_top.truncate(next_count);
-            self.recompute_all();
-        } else if !columns_changed && !est_changed && gap_changed {
-            self.recompute_all();
         } else {
             // Columns, dynamic mode, or default height changed: re-measure cleanly at the new width.
             self.heights = vec![dh; next_count];
@@ -621,5 +616,18 @@ mod tests {
         // Item 0: (0, 0, 200, 100); Item 1: (210, 0, 200, 100)
         assert_eq!(&frames[0..4], &[0.0, 0.0, 200.0, 100.0]);
         assert_eq!(&frames[4..8], &[210.0, 0.0, 200.0, 100.0]);
+    }
+
+    #[test]
+    fn growing_with_new_gaps_sizes_every_row_before_placement() {
+        let mut layout = MasonryLayout::new(0, 64.0, true, 2, 0.0, 0.0);
+        layout.sync_config(4, 64.0, true, 2, 10.0, 10.0, 0.0, 400.0, 0.51);
+        assert_eq!(layout.item_top(2), 74.0);
+        layout.set_measured(0, 80.0, 0.0, 400.0, 0.51);
+        layout.sync_config(6, 64.0, true, 2, 10.0, 12.0, 0.0, 400.0, 0.51);
+        assert!(layout.is_measured(0));
+        assert_eq!(layout.item_height(0), 80.0);
+        assert_eq!(layout.item_top(4), 152.0);
+        assert!(!layout.is_measured(5));
     }
 }
