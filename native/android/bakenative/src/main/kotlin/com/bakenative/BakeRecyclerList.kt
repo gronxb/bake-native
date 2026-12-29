@@ -76,6 +76,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal var onContentSize by reports::onContentSize
     internal var onScrollOffset by reports::onScrollOffset
     internal var onScrollEvent by reports::onScrollEvent
+    private val visibleItems = BakeListVisibility(metrics, { hasViewport && isAttachedToWindow && !waitsForJs }, { post(it) })
+    internal var onVisibleItemsChange by visibleItems::send
     private val binder = BakeListBinder(pool, metrics, reports, emptyRows, ::showInContainer, ::isOffscreen)
 
     internal val coast = BakeListCoast(this)
@@ -153,6 +155,11 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     internal fun setListFlags(flags: Int) {
+        visibleItems.enabled = (flags and LIST_FLAG_VISIBLE_ITEMS) != 0
+        setLayoutFlags(flags and LIST_FLAG_VISIBLE_ITEMS.inv())
+    }
+
+    private fun setLayoutFlags(flags: Int) {
         val previous = metrics.flags
         if (previous == flags) return
         glide.stop()
@@ -468,7 +475,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     internal fun beginTurn() = pool.beginTurn()
     internal var waitsForJs by pool::waitsForJs
-    internal fun jsListens() = binder.jsListens()
+    internal fun jsListens() {
+        binder.jsListens()
+        visibleItems.changed()
+    }
 
     private fun measureSlots(initial: Boolean): Boolean {
         val changed = pool.measure(
@@ -609,6 +619,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        visibleItems.changed()
         if (configuredItemCount > 0 && slots.isNotEmpty() && !adapterPrimed && hasViewport) {
             layoutSelfNow()
         }
@@ -675,6 +686,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         reports.contentSize()
         reports.scrollOffset(scrollDp)
         binder.report()
+        visibleItems.changed()
         if (emitJsScroll) reports.scrollEvent(scrollDp)
     }
 

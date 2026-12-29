@@ -282,6 +282,7 @@ export function BakeList(props) @{
   const recycleItems = props.recycleItems === true;
   const recycleViews = WEB || props.recycleViews !== false;
   const listFlags = encodeListFlags({
+    onVisibleItemsChange: props.onVisibleItemsChange,
     estimatedItemHeight: props.estimatedItemHeight,
     stickyToBottom,
     alignToEnd,
@@ -310,6 +311,7 @@ export function BakeList(props) @{
   const top = useRef(0);
   const view = useRef({ y: 0, height: 0 });
   const el = useRef(null);
+  const visibilityRef = useRef({});
   const onScrollRef = useRef(null);
   useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
   // Without a style the page scrolls, not the List.
@@ -468,13 +470,17 @@ export function BakeList(props) @{
   }, [props.ref, useTimelineWeb, n]);
 
   useLayoutEffect(() => {
-    if (!useTimelineWeb) return;
+    if (!useTimelineWeb) {
+      visibilityRef.current.report = undefined;
+      timelineRef.current?.reportVisibility(undefined, undefined, visibilityRef.current);
+      return;
+    }
     const node = el.current;
     const tl = timelineRef.current;
     if (!node || !tl) return;
     const vh = node.clientHeight || 0;
     const vw = node.clientWidth || 0;
-    const widthChanged = masonry && Math.abs(vw - (tl.viewportWidth || 0)) > 0.5;
+    const widthChanged = (vw > 0) !== (tl.viewportWidth > 0) || (masonry && Math.abs(vw - tl.viewportWidth) > 0.5);
     if (vh !== tl.viewportHeight || widthChanged) {
       tl.setViewport(vh, vw);
       syncDomScroll(tl.scrollY);
@@ -482,6 +488,8 @@ export function BakeList(props) @{
     } else {
       syncDomScroll(tl.scrollY);
     }
+    visibilityRef.current.report = props.onVisibleItemsChange;
+    tl.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
     rounds.rendered();
     // `null`: after every render. Without it Octane infers a list, which new data does not change.
   }, null);
@@ -499,8 +507,7 @@ export function BakeList(props) @{
       tl.onUserScroll(node.scrollTop || 0);
       setTimelineTick((t) => t + 1);
     });
-    const onScroll = () => {
-      const curTop = node.scrollTop || 0;
+    const applyScroll = (curTop) => {
       const smoothTarget = smoothTargetRef.current;
       if (smoothTarget !== null) {
         if (Math.abs(curTop - smoothTarget) <= 2) smoothTargetRef.current = null;
@@ -525,6 +532,11 @@ export function BakeList(props) @{
       if (typeof onScrollRef.current === 'function') onScrollRef.current(ev);
       setTimelineTick((t) => t + 1);
     };
+    const onScroll = () => {
+      applyScroll(node.scrollTop || 0);
+      // An observer may issue another scroll. Finish the incoming one first.
+      if (visibilityRef.current.report) tl.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
+    };
     const onResize = () => {
       if (masonry && typeof getComputedStyle === 'function') {
         const computed = resolveListGaps(null, getComputedStyle(node));
@@ -538,7 +550,7 @@ export function BakeList(props) @{
     node.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize);
     let ro = null;
-    if (masonry && typeof ResizeObserver === 'function') {
+    if ((masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(onResize);
       ro.observe(node);
     }
@@ -548,7 +560,7 @@ export function BakeList(props) @{
       window.removeEventListener('resize', onResize);
       ro?.disconnect();
     };
-  }, [useTimelineWeb, masonry]);
+  }, [useTimelineWeb, masonry, !!props.onVisibleItemsChange]);
 
   const updateRef = useRef(null);
   updateRef.current = update;
@@ -627,6 +639,7 @@ export function BakeList(props) @{
       style={style}
       class={className}
       onBind={handleBind}
+      onVisibleItemsChange={props.onVisibleItemsChange ? (event) => props.onVisibleItemsChange({ indices: event.indices }) : undefined}
       onScroll={onNativeScroll}
       data-bake-refreshing={refresh['data-bake-refreshing']}
       onRefresh={refresh.onRefresh}

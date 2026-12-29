@@ -18,7 +18,7 @@ export const LIST_RULES: Record<string, [string, string]> = {
   ],
   'list-prop-unknown': [
     'List does not support this prop',
-    'only data, itemHeight, estimatedItemHeight, renderItem, renderSlot, keyExtractor, recycleItems, recycleViews, overscan, initialCount, poolSize, stickyToBottom, alignToEnd, inverted, layout, numColumns, onScroll, class, className, style, ref',
+    'only data, itemHeight, estimatedItemHeight, renderItem, renderSlot, keyExtractor, recycleItems, recycleViews, overscan, initialCount, poolSize, stickyToBottom, alignToEnd, inverted, layout, numColumns, onScroll, onVisibleItemsChange, class, className, style, ref',
   ],
 };
 
@@ -41,6 +41,7 @@ const LIST_PROPS = new Set([
   'layout',
   'numColumns',
   'onScroll',
+  'onVisibleItemsChange',
   'class',
   'style',
   'ref',
@@ -53,6 +54,7 @@ const TIMELINE_SCROLLPORT_PROPS = new Set([
   'alignToEnd',
   'inverted',
   'onScroll',
+  'onVisibleItemsChange',
   'ref',
 ]);
 

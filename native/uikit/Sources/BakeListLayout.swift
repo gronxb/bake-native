@@ -14,6 +14,8 @@ internal struct BakeListFlags: OptionSet, Hashable, Sendable {
   static let inverted = BakeListFlags(rawValue: 1 << 3)
   static let masonry = BakeListFlags(rawValue: 1 << 4)
 
+  static let visibleItemsChange = BakeListFlags(rawValue: 1 << 11)
+
   var isMasonry: Bool { contains(.masonry) }
   var numColumns: Int { Int(((rawValue >> 5) & 0x3f) + 1) }
 
@@ -231,6 +233,16 @@ internal struct BakeListMetrics: Sendable {
     }
     scrollOffset = max(0, min(end, target))
     return scrollOffset
+  }
+
+  /// Data rows in the viewport, without the extra cells used for recycling or measuring empty runs.
+  func visibleItems(at offset: CGFloat) -> [Int] {
+    if let masonryLayout {
+      return masonryLayout.items(in: offset, maxY: offset + viewportExtent).filter { masonryLayout.itemExtent(at: $0) > 0 }
+    }
+    var rows: [Int] = []
+    forEachRowWithHeight(in: rowsWithHeight(in: viewport(at: offset))) { rows.append($0) }
+    return rows
   }
 
   /// Whether every row in view has its own height, so that nothing there moves the goal of a scroll any more.

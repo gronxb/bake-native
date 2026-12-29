@@ -36,6 +36,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
         view.onContentSize = null
         view.onScrollOffset = null
         view.onScrollEvent = null
+        view.onVisibleItemsChange = null
     }
     listSlotParents.remove(view)
     if (view is BakeView) backdropBlurViews.remove(view)

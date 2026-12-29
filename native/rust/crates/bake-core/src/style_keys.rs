@@ -98,6 +98,8 @@ pub const BAKE_LIST_FLAG_INVERTED: u32 = 1 << 3;
 pub const BAKE_LIST_FLAG_MASONRY: u32 = 1 << 4;
 pub const BAKE_LIST_COLUMNS_SHIFT: u32 = 5;
 pub const BAKE_LIST_COLUMNS_MASK: u32 = 0x3f;
+/// Report changes to the set of rows intersecting the viewport, excluding overscan.
+pub const BAKE_LIST_FLAG_VISIBLE_ITEMS: u32 = 1 << 11;
 
 #[inline]
 pub const fn list_flags_is_masonry(flags: u32) -> bool {

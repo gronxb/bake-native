@@ -155,6 +155,7 @@ function NativeList({
   recycleViews,
   initialCount,
   onScroll,
+  onVisibleItemsChange,
   refresh,
   className,
   style,
@@ -247,6 +248,7 @@ function NativeList({
       style,
       className,
       onBind: handleBind,
+      onVisibleItemsChange: onVisibleItemsChange ? ({ indices }) => onVisibleItemsChange({ indices }) : undefined,
       onScroll: onScroll ? handleNativeScroll : undefined,
       ...refresh,
     },
@@ -328,6 +330,7 @@ function TimelineWebList({
   keyExtractor,
   recycleItems,
   onScroll,
+  onVisibleItemsChange,
   refreshing,
   onRefresh,
   className,
@@ -337,6 +340,7 @@ function TimelineWebList({
   const el = useRef(null);
   useWebRefresh(el, { refreshing, onRefresh });
   const [, rerender] = useReducer(bump, 0);
+  const visibilityRef = useRef({});
   const onScrollRef = useRef(onScroll);
   onScrollRef.current = onScroll;
   const smoothTargetRef = useRef(null);
@@ -410,6 +414,31 @@ function TimelineWebList({
   );
   useLayoutEffect(() => rounds.stop, [rounds]);
 
+  useImperativeHandle(forwardedRef, () => {
+    const applyTarget = (y, animated) => {
+      const node = el.current;
+      if (node && typeof node.scrollTo === 'function' && animated && Math.abs((node.scrollTop || 0) - y) > 1) {
+        smoothTargetRef.current = y;
+        node.scrollTo({ top: y, behavior: 'smooth' });
+      } else {
+        smoothTargetRef.current = null;
+        syncDomScroll(y);
+      }
+      rerender();
+    };
+    return {
+      scrollToOffset(options) {
+        applyTarget(layout.scrollToOffset(options?.offset ?? 0), Boolean(options?.animated));
+      },
+      scrollToEnd(options) {
+        applyTarget(layout.scrollToEnd(), Boolean(options?.animated));
+      },
+      scrollToIndex(options) {
+        applyTarget(layout.scrollToIndex(options?.index ?? 0), Boolean(options?.animated));
+      },
+    };
+  }, [layout, syncDomScroll]);
+
   // Inline gaps seed the first render. After commit the DOM resolves both axes,
   // including class gaps and explicit zero, independently of data/column updates.
   useLayoutEffect(() => {
@@ -424,7 +453,7 @@ function TimelineWebList({
     if (!node) return;
     const vh = node.clientHeight || 0;
     const vw = node.clientWidth || 0;
-    const widthChanged = masonry && Math.abs(vw - (layout.viewportWidth || 0)) > 0.5;
+    const widthChanged = (vw > 0) !== (layout.viewportWidth > 0) || (masonry && Math.abs(vw - layout.viewportWidth) > 0.5);
     if (vh !== layout.viewportHeight || widthChanged) {
       layout.setViewport(vh, vw);
       syncDomScroll(layout.scrollY);
@@ -432,6 +461,8 @@ function TimelineWebList({
     } else {
       syncDomScroll(layout.scrollY);
     }
+    visibilityRef.current.report = onVisibleItemsChange;
+    layout.reportVisibility(onVisibleItemsChange, node.scrollTop || 0, visibilityRef.current);
     rounds.rendered();
   });
 
@@ -445,8 +476,7 @@ function TimelineWebList({
       layout.onUserScroll(node.scrollTop || 0);
       rerender();
     });
-    const onNativeScroll = () => {
-      const top = node.scrollTop || 0;
+    const applyScroll = (top) => {
       const smoothTarget = smoothTargetRef.current;
       if (smoothTarget !== null) {
         if (Math.abs(top - smoothTarget) <= 2) {
@@ -473,6 +503,11 @@ function TimelineWebList({
       onScrollRef.current?.(ev);
       rerender();
     };
+    const onNativeScroll = () => {
+      applyScroll(node.scrollTop || 0);
+      // An observer may issue another scroll. Finish the incoming one first.
+      if (visibilityRef.current.report) layout.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
+    };
     const onResize = () => {
       if (masonry && typeof getComputedStyle === 'function') {
         const computed = resolveListGaps(null, getComputedStyle(node));
@@ -486,7 +521,7 @@ function TimelineWebList({
     node.addEventListener('scroll', onNativeScroll, { passive: true });
     window.addEventListener('resize', onResize);
     let ro = null;
-    if (masonry && typeof ResizeObserver === 'function') {
+    if ((masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(onResize);
       ro.observe(node);
     }
@@ -496,32 +531,7 @@ function TimelineWebList({
       window.removeEventListener('resize', onResize);
       ro?.disconnect();
     };
-  }, [layout, masonry, syncDomScroll]);
-
-  useImperativeHandle(forwardedRef, () => {
-    const applyTarget = (y, animated) => {
-      const node = el.current;
-      if (node && typeof node.scrollTo === 'function' && animated && Math.abs((node.scrollTop || 0) - y) > 1) {
-        smoothTargetRef.current = y;
-        node.scrollTo({ top: y, behavior: 'smooth' });
-      } else {
-        smoothTargetRef.current = null;
-        syncDomScroll(y);
-      }
-      rerender();
-    };
-    return {
-      scrollToOffset(options) {
-        applyTarget(layout.scrollToOffset(options?.offset ?? 0), Boolean(options?.animated));
-      },
-      scrollToEnd(options) {
-        applyTarget(layout.scrollToEnd(), Boolean(options?.animated));
-      },
-      scrollToIndex(options) {
-        applyTarget(layout.scrollToIndex(options?.index ?? 0), Boolean(options?.animated));
-      },
-    };
-  }, [layout, syncDomScroll]);
+  }, [layout, masonry, syncDomScroll, !!onVisibleItemsChange]);
 
   const rows = layout.slotRows(initialCount);
   const keys = layout.slotKeys(rows, keyExtractor, recycleItems);
@@ -702,6 +712,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
   const numColumns = resolveListColumns(props);
   const { columnGap, rowGap } = resolveListGaps(style);
   const listFlags = encodeListFlags({
+    onVisibleItemsChange: props.onVisibleItemsChange,
     estimatedItemHeight,
     stickyToBottom,
     alignToEnd,
@@ -724,6 +735,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       recycleViews,
       initialCount: nativeInitialCount,
       onScroll,
+      onVisibleItemsChange: props.onVisibleItemsChange,
       refresh: refreshProps(props),
       className,
       style,
@@ -748,6 +760,7 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       keyExtractor,
       recycleItems,
       onScroll,
+      onVisibleItemsChange: props.onVisibleItemsChange,
       refreshing: props.refreshing,
       onRefresh: props.onRefresh,
       className,

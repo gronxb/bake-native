@@ -10,6 +10,7 @@ export const LIST_FLAG_INVERTED = 1 << 3;
 export const LIST_FLAG_MASONRY = 1 << 4;
 export const LIST_COLUMNS_SHIFT = 5;
 export const LIST_COLUMNS_MASK = 0x3f;
+const LIST_FLAG_VISIBLE_ITEMS = 1 << 11;
 export const LIST_MAX_COLUMNS = 64;
 
 export const STICKY_BOTTOM_THRESHOLD = 24;
@@ -30,6 +31,7 @@ export const SHARED_LIST_PROPS = [
   'layout',
   'numColumns',
   'onScroll',
+  'onVisibleItemsChange',
   'className',
   'style',
 ];
@@ -100,8 +102,8 @@ export function isMasonryListFlags(flags) {
   return (flags & LIST_FLAG_MASONRY) !== 0;
 }
 
-export function encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted, layout, numColumns }) {
-  let flags = 0;
+export function encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted, layout, numColumns, onVisibleItemsChange }) {
+  let flags = typeof onVisibleItemsChange === 'function' ? LIST_FLAG_VISIBLE_ITEMS : 0;
   if (estimatedItemHeight !== undefined) flags |= LIST_FLAG_DYNAMIC_HEIGHT;
   if (stickyToBottom === true) flags |= LIST_FLAG_STICKY_BOTTOM;
   if (alignToEnd === true) flags |= LIST_FLAG_ALIGN_END;
@@ -122,6 +124,7 @@ export function usesTimelineScrollport(props, { hasRef = false } = {}) {
     props.inverted === true ||
     isMasonryLayout(props) ||
     props.onScroll !== undefined ||
+    props.onVisibleItemsChange !== undefined ||
     props.ref != null ||
     hasRef
   );
@@ -170,7 +173,7 @@ export function validateListProp(key, value, { allowOctaneExtras = false } = {})
     }
   }
   if (
-    (key === 'renderItem' || key === 'keyExtractor' || key === 'onScroll' || key === 'renderSlot') &&
+    (key === 'renderItem' || key === 'keyExtractor' || key === 'onScroll' || key === 'onVisibleItemsChange' || key === 'renderSlot') &&
     typeof value !== 'function'
   ) {
     throw new Error(`List ${key} must be a function.`);
@@ -229,7 +232,7 @@ export function validateListProps(props, options = {}) {
   }
   if (usesTimelineScrollport(props, { hasRef }) && props.style == null) {
     throw new Error(
-      'List with estimatedItemHeight, layout="masonry", stickyToBottom, alignToEnd, inverted, onScroll, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.',
+      'List with estimatedItemHeight, layout="masonry", stickyToBottom, alignToEnd, inverted, onScroll, onVisibleItemsChange, or ref requires an explicit style (such as style={{ flex: 1 }} or style={{ height: 400 }}) so it owns its scrollport.',
     );
   }
 }

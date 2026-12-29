@@ -26,6 +26,7 @@ export function App() @{
   const [open, setOpen] = useState(false);
   const [notesAtEnd, setNotesAtEnd] = useState(false);
   const [more, setMore] = useState(0);
+  const [visibleRows, setVisibleRows] = useState('Waiting');
   const [seen, setSeen] = useState('Still');
   const motion = useRef({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, called: null, back: 0 });
   const quiet = useRef(undefined);
@@ -102,9 +103,10 @@ export function App() @{
           renderItem={({ item }) => <Row name="chat" item={item} height={chatRow(item)} />} />
       </View>
       <View>
-        <Text class="edge" testID="feed-edge">Feed</Text>
+        <Text class="edge" testID="feed-edge">{visibleRows}</Text>
         <List ref={feed} class="list" style={{}} data={[...extra, ...rows]} keyExtractor={(item) => item}
           itemHeight={FEED_ROW} onScroll={onScroll}
+          onVisibleItemsChange={({ indices }) => setVisibleRows(indices.join(','))}
           renderItem={({ item }) => <Row name="feed" item={item} height={FEED_ROW} />} />
       </View>
     </View>

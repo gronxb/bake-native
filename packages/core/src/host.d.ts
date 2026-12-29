@@ -323,6 +323,7 @@ export declare function resolveListGaps(
 export declare function decodeListColumns(flags: number): number;
 export declare function isMasonryListFlags(flags: number): boolean;
 export declare function encodeListFlags(props: {
+  onVisibleItemsChange?: (event: { indices: number[] }) => void;
   estimatedItemHeight?: number;
   stickyToBottom?: boolean;
   alignToEnd?: boolean;
