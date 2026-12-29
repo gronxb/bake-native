@@ -22,7 +22,7 @@
       "registry": "bakenative",
       "module": "AppInfo",
       "version": "1.1.0",
-      "sha256": "05c10a58f236aa61f853718ed0ac456fc53ad6bfe3d887121b22d33f2f93a78a",
+      "sha256": "ec09eb31f0fc4508379dc14321f52c90b16ed6482ac18a5887e9a71e39ace33f",
       "files": {
         "AppInfo.kt": "412e4a6561e41cff6be7bd9b3af9d76c4117e1ee409e46ca48e64c3f21dd9731",
         "AppInfo.native.ts": "474a16e6c5fc5c21ed02142f7366f559a8a71b20bd69dc2adeef197c80ef0d53",
