@@ -60,6 +60,9 @@ impl AppInfoSpec for AppInfoModule {
     fn os_version(&self) -> String {
         self.values.os_version.clone()
     }
+    fn android_api_level(&self) -> Option<f64> {
+        None
+    }
 }
 
 /// `1.4.2` from a VS_FIXEDFILEINFO version (the trailing `.0` parts dropped, at least two kept).
@@ -297,6 +300,7 @@ mod tests {
         assert_eq!(m.invoke("deviceName", &[]).unwrap().as_str(), Some("ADA-PC"));
         assert_eq!(m.invoke("osName", &[]).unwrap().as_str(), Some("Windows"));
         assert_eq!(m.invoke("osVersion", &[]).unwrap().as_str(), Some("10.0.26100"));
+        assert!(m.invoke("androidApiLevel", &[]).unwrap().is_null());
     }
 
     #[test]

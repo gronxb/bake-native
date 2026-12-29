@@ -21,16 +21,16 @@
     "app-info": {
       "registry": "bakenative",
       "module": "AppInfo",
-      "version": "1.0.4",
-      "sha256": "bfde7d02cd5c96191c69bf5cfbfac2369d92a7385d4b9f75606e409bd7adb006",
+      "version": "1.1.0",
+      "sha256": "ec09eb31f0fc4508379dc14321f52c90b16ed6482ac18a5887e9a71e39ace33f",
       "files": {
-        "AppInfo.kt": "5929c3ff40c3ca52e6cab9c1e7cd0e66452c90d140cb5e688d58515691313dab",
-        "AppInfo.native.ts": "4671612b771208fbc0f10f431fd35295877778443551a8882a9d74c36d44b204",
-        "AppInfo.swift": "0c72a9578f49272f7774ec2fcd4efd6648226ed24a0f336ac27a92521029683e",
-        "AppInfo.web.ts": "b4015f80a48bb4b64b8fac71bc4f1fe711314d101ca4a9d859f9037dfc9e9272",
-        "AppInfoTest.kt": "8a71ace92a8cb88af49e7eb3ef51d556664c1d48abf48b8e6b80f10c3bedf516",
-        "AppInfoTests.swift": "4040fd5a971ec9d69a4c2438015bde54cbb45cb819b923b98d5db8c614a19493",
-        "app_info.rs": "41ee855167768ef49cfae73f5ab23cce22da3c2304b566ac5b3cc30746a440d0"
+        "AppInfo.kt": "412e4a6561e41cff6be7bd9b3af9d76c4117e1ee409e46ca48e64c3f21dd9731",
+        "AppInfo.native.ts": "474a16e6c5fc5c21ed02142f7366f559a8a71b20bd69dc2adeef197c80ef0d53",
+        "AppInfo.swift": "904a28ddcdb3e4f592bf41561551666aa1a3cb5f85dbf2688a2882d8855e0560",
+        "AppInfo.web.ts": "0c8e84dc8bd33880f8a73d637093fb747ae6b3691d662f6c9c41302df4270de0",
+        "AppInfoTest.kt": "f8c914a9b6b955f02cf2909300282091ba80ea3c07eb6c732e2d9aa1ea60a633",
+        "AppInfoTests.swift": "30bb8e960ba2a1b7de1c22f94677f773d00410bcf2ccaf53befbed7f04352b5a",
+        "app_info.rs": "00604a9762e09fea3ffd30c347787aa8f6baeeab021a1d34c1e6589ce5030c03"
       }
     },
     "arrangement-view": {
