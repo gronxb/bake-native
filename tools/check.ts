@@ -189,13 +189,7 @@ const { signalCargo, toolsCargo, stageEnv: STAGE_ENV } = cargoDirs(
 // FAILED on stdout).
 
 const step = (label, cmd, args, extra = {}) =>
-  cmd === vitest
-    ? { label, cmd: process.execPath, args: [vitest, ...args], ...extra }
-    : cmd === 'pnpm' && process.platform === 'win32'
-      ? process.env.npm_execpath
-        ? { label, cmd: process.execPath, args: [process.env.npm_execpath, ...args], ...extra }
-        : { label, cmd: 'cmd.exe', args: ['/d', '/s', '/c', 'pnpm', ...args], ...extra }
-      : { label, cmd, args, ...extra };
+  cmd === vitest ? { label, cmd: process.execPath, args: [vitest, ...args], ...extra } : { label, cmd, args, ...extra };
 
 /** SwiftPM caches the clang modules of the C header targets (CBakeNativeRust, CBakeText) and does not
  *  always notice a header that was added or changed, so a new bake_* function is "not in scope"
