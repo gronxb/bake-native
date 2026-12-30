@@ -76,7 +76,7 @@ pub enum PaintContent {
         ellipsis: bool,
         /// True under `white-space: pre | pre-wrap`, preserving trailing spaces before an ellipsis.
         preserve_spaces: bool,
-        /// True under `white-space: nowrap` (single unwrapped line; ellipsis truncates by glyph).
+        /// The core says that the text is one line, cut at a letter (`bake_host::CUT_AT_LETTER`).
         nowrap: bool,
         /// CSS `word-break` mode (0 = normal, 1 = break-all, 2 = keep-all).
         word_break: u8,
