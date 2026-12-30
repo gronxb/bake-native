@@ -165,12 +165,6 @@
       "issue": 559
     },
     {
-      "file": "tests/native-modules/registry-modules/enriched-markdown.test.ts",
-      "test": "enriched-markdown registry view: spec, GFM parser, URL sanitization, and rendering > URL sanitization blocks XSS/disallowed schemes in isSafeLinkUrl, parseInline, and MarkdownBlocks",
-      "reason": "it renders with the desktop renderer and expects an <a> tag",
-      "issue": 487
-    },
-    {
       "file": "tools/doc-availability.test.ts",
       "test": "Universal UI lists every component and public prop checked by the compiler",
       "reason": "the public docs have no reference that covers the props of Host",
