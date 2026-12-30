@@ -553,7 +553,7 @@ export function BakeList(props) @{
     node.addEventListener('scroll', onScroll, { passive: true });
     window.addEventListener('resize', onResize);
     let ro = null;
-    if ((masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
+    if ((stickyToBottom || masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(onResize);
       ro.observe(node);
     }
@@ -563,7 +563,7 @@ export function BakeList(props) @{
       window.removeEventListener('resize', onResize);
       ro?.disconnect();
     };
-  }, [useTimelineWeb, masonry, !!props.onVisibleItemsChange]);
+  }, [useTimelineWeb, masonry, stickyToBottom, !!props.onVisibleItemsChange]);
 
   const updateRef = useRef(null);
   updateRef.current = update;
