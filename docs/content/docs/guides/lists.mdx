@@ -138,16 +138,28 @@ Rows can come, go or change above the screen. A list with its own height then ke
 
 ```tsx title="Load older messages"
 <List
-  style={{ height: 480 }}
+  style={{ height: 300 }}
   data={messages}
-  itemHeight={64}
+  itemHeight={50}
   keyExtractor={(message) => message.id}
+  alignToEnd // [!code ++]
   stickyToBottom // [!code ++]
-  renderItem={({ item }) => <Text>{item.text}</Text>}
+  renderItem={({ item }) => <Text style={{ height: 50 }}>{item.text}</Text>}
 />
 ```
 
-A list at its start stays at its start, so new rows push the others away. `List` starts at its first row, at offset 0. With `stickyToBottom` or `inverted` it starts at its end, so older messages above never move the ones on screen.
+By default, `List` starts at the first row. Adding older messages there pushes the visible rows down.
+`stickyToBottom` starts at the end and follows new messages until the reader scrolls up.
+
+### Start a short conversation at the bottom
+
+`alignToEnd` puts spare space above messages in data order. `inverted` reverses the rows.
+
+`alignToEnd` requires an explicit `style` on `List` and cannot be used with masonry.
+
+<ListAlignmentMotion />
+
+The gap disappears when six rows fill the list.
 
 ### Go to a row [#go-to-a-row]
 
@@ -291,6 +303,8 @@ Larger `overscan` values can keep more rows in memory.
   style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling.' },
 
   initialCount: { type: 'number', default: '24', description: 'How many rows the first screen has, before the list knows its size.' },
+
+  alignToEnd: { type: 'boolean', default: 'false', description: 'Put spare space above short content without reversing rows. Requires an explicit style on List. Unavailable with masonry.' },
 
   stickyToBottom: { type: 'boolean', default: 'false', description: 'Start at the last row, and follow it while the reader is there. Needs a style.' },
 
