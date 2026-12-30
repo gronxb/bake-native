@@ -88,6 +88,68 @@ describe('tsconfigPathsPlugin', () => {
     assert.equal(await unreadable.resolveId.call({}, '@/foo', `${root}/src/App.tsx`, {}), null);
   });
 
+  test('resolves inherited aliases relative to the declaring config and reloads the chain', async () => {
+    const app = resolve(root, 'tsconfig.json');
+    const base = resolve(root, '../base.json');
+    const files = new Map([
+      [app, '{"extends":"../config/shared.json"}'],
+      [resolve(root, '../config/shared.json'), '{"extends":"../base"}'],
+      [base, '{"compilerOptions":{"paths":{"@/*":["./src/*"]}}}'],
+    ]);
+    const plugin = tsconfigPathsPlugin(root, { exists: (f) => files.has(f), readFile: (f) => files.get(f)! });
+    const lookup = (id: string) =>
+      plugin.resolveId.call({ resolve: (path: string) => path }, id, `${root}/index.ts`, {});
+    assert.equal(await lookup('@/entry'), resolve(root, '../src/entry').split(sep).join('/'));
+
+    files.set(base, '{"compilerOptions":{"paths":{"@/*":["./lib/*"]}}}');
+    plugin.reload();
+    assert.equal(await lookup('@/entry'), resolve(root, '../lib/entry').split(sep).join('/'));
+
+    files.set(app, '{"extends":"../base.json","compilerOptions":{"paths":{"local":["./local.ts"]}}}');
+    plugin.reload();
+    assert.equal(await lookup('@/entry'), null);
+    assert.equal(await lookup('local'), `${root}/local.ts`);
+  });
+
+  test('uses the last local parent with paths and skips package references', async () => {
+    const files = new Map([
+      [resolve(root, 'tsconfig.json'), '{"extends":["./a.json","pkg/shared","./b.json"]}'],
+      [resolve(root, 'a.json'), '{"compilerOptions":{"paths":{"item":["./one"]}}}'],
+      [resolve(root, 'b.json'), '{"compilerOptions":{"paths":{"item":["./two"]}}}'],
+    ]);
+    const plugin = tsconfigPathsPlugin(root, { exists: (f) => files.has(f), readFile: (f) => files.get(f)! });
+    const lookup = () => plugin.resolveId.call({ resolve: (path: string) => path }, 'item', `${root}/index.ts`, {});
+    assert.equal(await lookup(), `${root}/two`);
+    files.set(resolve(root, 'b.json'), '{ invalid');
+    plugin.reload();
+    assert.equal(await lookup(), `${root}/one`);
+  });
+
+  test('keeps the inherited baseUrl when a child replaces paths', async () => {
+    const plugin = tsconfigPathsPlugin(root, {
+      exists: () => true,
+      readFile: (file) =>
+        file.endsWith('base.json')
+          ? '{"compilerOptions":{"baseUrl":"./shared"}}'
+          : '{"extends":"../base.json","compilerOptions":{"paths":{"@/*":["lib/*"]}}}',
+    });
+    const found = await plugin.resolveId.call({ resolve: (path: string) => path }, '@/entry', `${root}/index.ts`, {});
+    assert.equal(found, resolve(root, '../shared/lib/entry').split(sep).join('/'));
+  });
+
+  test('stops reading at a circular config reference', async () => {
+    const reads: string[] = [];
+    const plugin = tsconfigPathsPlugin(root, {
+      exists: () => true,
+      readFile: (file) => {
+        reads.push(file);
+        return file.endsWith('base.json') ? '{"extends":"./app/tsconfig.json"}' : '{"extends":"../base.json"}';
+      },
+    });
+    assert.equal(await plugin.resolveId.call({}, '@/entry', `${root}/index.ts`, {}), null);
+    assert.deepEqual(reads, [resolve(root, 'tsconfig.json'), resolve(root, '../base.json')]);
+  });
+
   test('reads the paths again on reload', async () => {
     let folder = 'src';
     const plugin = tsconfigPathsPlugin(root, {
