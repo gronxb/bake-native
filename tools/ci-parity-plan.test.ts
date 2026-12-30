@@ -28,6 +28,13 @@ function jobsFor(...changedFiles: string[]): string[] {
 }
 const BOTH = ['signal-engine-and-rust', 'apple-host'];
 
+test.each(['packages/compiler/src/bundle-compat.ts', 'packages/codegen/src/specs/swift.ts'])(
+  'a push changing only %s runs the Apple framework tests and the signal engine',
+  (path) => {
+    assert.deepEqual(jobsFor(path), BOTH);
+  },
+);
+
 test('changes that no macOS job depends on run none of them', () => {
   const paths = [
     'tests/e2e/parity5/web.ts',
@@ -121,6 +128,8 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'tests/conformance/xfail.json',
     'tests/fail-closed/css/unsupported.css',
     'packages/compiler/src/index.ts',
+    'packages/compiler/src/css/color.ts',
+    'packages/codegen/src/specs/rust.ts',
     'packages/codegen/src/index.ts',
     'packages/octane/src/renderer.js',
     'packages/react/src/primitives.css',
