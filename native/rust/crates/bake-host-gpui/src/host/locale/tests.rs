@@ -3,7 +3,7 @@ use std::path::{Path, PathBuf};
 use bake_core::baked::{compute_hbc_identity, encode_baked_from_doc};
 use bake_core::tags::Tag;
 
-use super::{SAVED, system_languages};
+use super::system_languages;
 use crate::host::BakeDesktopHost;
 use crate::host::handle::BundleSource;
 
@@ -70,8 +70,9 @@ impl Drop for App {
 }
 
 /// A new launch reads the saved choices again.
-fn restart() {
-    SAVED.lock().unwrap().clear();
+fn restart(app: &App) {
+    let manifest = super::read_manifest(&app.0).unwrap();
+    bake_core::locale::forget_saved_locale(&super::saved_locale_key(&manifest).unwrap());
 }
 
 fn said(host: &BakeDesktopHost) -> String {
@@ -129,12 +130,17 @@ fn the_saved_choice_counts_from_the_next_launch_and_for_its_own_app() {
     // This launch keeps its language, in a second window too.
     assert_eq!(shop.open(None, &["ko"]).locale(), Some("ko"));
 
-    restart();
+    restart(&shop);
     assert_eq!(shop.open(None, &["ko"]).locale(), Some("en"));
     assert_eq!(bank.open(None, &["ko"]).locale(), Some("ko"));
 
+    super::forget_saved(&shop.0);
+    assert_eq!(shop.open(None, &["ko"]).locale(), Some("ko"));
+    run(&first, "__bakeSetLocale('en')");
+    restart(&shop);
+    assert_eq!(shop.open(None, &["ko"]).locale(), Some("en"));
     run(&first, "__bakeSetLocale('')");
-    restart();
+    restart(&shop);
     assert_eq!(shop.open(None, &["ko"]).locale(), Some("ko"));
 }
 
