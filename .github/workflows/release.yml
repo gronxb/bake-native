@@ -15,17 +15,30 @@ name: release
 #      runner, staged into packages/toolchain-*, and every public package is packed, verified, and
 #      published directly with `npm publish` over this workflow's OIDC token, followed by the
 #      published GitHub release vX.Y.Z.
-# workflow_dispatch runs a dry run by default (pack + `npm publish --dry-run`, nothing published).
+# workflow_dispatch supports both stable (default) and nightly (`channel: nightly`) releases,
+# running a dry run by default (pack + `npm publish --dry-run`, nothing published). Nightly
+# releases compute `x.y.z-nightly-YYYYMMDD.N` (tools/release/nightly-version.ts), stamp package
+# manifests ephemerally inside CI (no commit to main), publish to the `nightly` npm dist-tag,
+# and create a GitHub prerelease (`--prerelease --latest=false`).
 # The trusted publisher on npm names this file (release.yml) with --allow-publish and no environment.
 on:
   push:
     branches: [main]
   workflow_dispatch:
     inputs:
+      channel:
+        description: Release channel (stable uses packages/core version; nightly publishes x.y.z-nightly-YYYYMMDD.N to @nightly)
+        type: choice
+        options: [stable, nightly]
+        default: stable
       dry_run:
         description: Build every toolchain and pack every package, publish nothing
         type: boolean
         default: true
+      version:
+        description: Optional base version for nightly (e.g. 0.16.0); defaults to next patch
+        type: string
+        default: ''
 
 concurrency:
   group: ${{ github.event_name == 'workflow_dispatch' && inputs.dry_run && 'release-dry-run' || 'release' }}
@@ -42,6 +55,7 @@ jobs:
       contents: write
       pull-requests: write
     outputs:
+      channel: ${{ steps.plan.outputs.channel }}
       release: ${{ steps.plan.outputs.release }}
       independent_release: ${{ steps.plan.outputs.independent_release }}
       dry_run: ${{ steps.plan.outputs.dry_run }}
@@ -60,6 +74,7 @@ jobs:
           pnpm --filter @bake-native/compiler --filter @bake-native/codegen --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build
           node tools/check-js-api.ts
           pnpm exec vitest run tools/check-deps.test.ts tools/check-versions.test.ts \
+            tools/release/nightly-version.test.ts tools/release/notes.test.ts \
             packages/compiler/test packages/codegen/test packages/cli/test/compat.test.ts packages/cli/test/cli.test.ts packages/cli/test/bundle-compat.test.ts
       - name: Version Packages pull request
         id: changesets
@@ -75,24 +90,53 @@ jobs:
         id: plan
         env:
           EVENT: ${{ github.event_name }}
+          CHANNEL_INPUT: ${{ inputs.channel || 'stable' }}
+          VERSION_INPUT: ${{ inputs.version || '' }}
           DRY_RUN: ${{ inputs.dry_run }}
+          REF: ${{ github.ref }}
           PENDING: ${{ steps.changesets.outputs.hasChangesets }}
         run: |
           version=$(node -p "require('./packages/core/package.json').version")
-          echo "version=$version" >> "$GITHUB_OUTPUT"
-          has_unpublished_independent=false
-          for pkg in screens router-core react-router octane-router testing-react testing-octane debugger-frontend plugin-rozenite; do
-            pkg_ver=$(node -p "require('./packages/$pkg/package.json').version")
-            if ! npm view "@bake-native/$pkg@$pkg_ver" version --fetch-retries=0 >/dev/null 2>&1; then
-              echo "@bake-native/$pkg@$pkg_ver is not on npm"
-              has_unpublished_independent=true
-            fi
-          done
           if [ "$EVENT" = workflow_dispatch ]; then
-            echo "release=true" >> "$GITHUB_OUTPUT"
-            echo "independent_release=$has_unpublished_independent" >> "$GITHUB_OUTPUT"
-            echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+            if [ "$DRY_RUN" != true ] && [ "$REF" != refs/heads/main ]; then
+              echo "::error::Publishing to npm is only allowed from refs/heads/main (got $REF)."
+              exit 1
+            fi
+            if [ "$CHANNEL_INPUT" = nightly ]; then
+              args=(tools/release/nightly-version.ts)
+              if [ -n "$VERSION_INPUT" ]; then args+=(--base "$VERSION_INPUT"); fi
+              version=$(node "${args[@]}")
+              echo "channel=nightly" >> "$GITHUB_OUTPUT"
+              echo "version=$version" >> "$GITHUB_OUTPUT"
+              echo "release=true" >> "$GITHUB_OUTPUT"
+              echo "independent_release=false" >> "$GITHUB_OUTPUT"
+              echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+            else
+              has_unpublished_independent=false
+              for pkg in screens router-core react-router octane-router testing-react testing-octane debugger-frontend plugin-rozenite; do
+                pkg_ver=$(node -p "require('./packages/$pkg/package.json').version")
+                if ! npm view "@bake-native/$pkg@$pkg_ver" version --fetch-retries=0 >/dev/null 2>&1; then
+                  echo "@bake-native/$pkg@$pkg_ver is not on npm"
+                  has_unpublished_independent=true
+                fi
+              done
+              echo "channel=stable" >> "$GITHUB_OUTPUT"
+              echo "version=$version" >> "$GITHUB_OUTPUT"
+              echo "release=true" >> "$GITHUB_OUTPUT"
+              echo "independent_release=$has_unpublished_independent" >> "$GITHUB_OUTPUT"
+              echo "dry_run=$DRY_RUN" >> "$GITHUB_OUTPUT"
+            fi
           else
+            has_unpublished_independent=false
+            for pkg in screens router-core react-router octane-router testing-react testing-octane debugger-frontend plugin-rozenite; do
+              pkg_ver=$(node -p "require('./packages/$pkg/package.json').version")
+              if ! npm view "@bake-native/$pkg@$pkg_ver" version --fetch-retries=0 >/dev/null 2>&1; then
+                echo "@bake-native/$pkg@$pkg_ver is not on npm"
+                has_unpublished_independent=true
+              fi
+            done
+            echo "channel=stable" >> "$GITHUB_OUTPUT"
+            echo "version=$version" >> "$GITHUB_OUTPUT"
             if [ "$PENDING" = false ] && ! npm view "@bake-native/core@$version" version --fetch-retries=0 >/dev/null 2>&1; then
               echo "@bake-native/core $version is not on npm: release it"
               echo "release=true" >> "$GITHUB_OUTPUT"
@@ -182,11 +226,18 @@ jobs:
         include: ${{ fromJSON(needs.hermes.outputs.hosts) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
+    env:
+      CHANNEL: ${{ needs.version.outputs.channel }}
+      VERSION: ${{ needs.version.outputs.version }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
+      - name: Stamp nightly version
+        if: env.CHANNEL == 'nightly'
+        shell: bash
+        run: node tools/release/version.ts "$VERSION"
       - name: Download pinned Hermes compiler and VM
         shell: bash
         env:
@@ -295,6 +346,7 @@ jobs:
       contents: write # the GitHub release and its tag
       id-token: write # npm trusted publishing (OIDC) and provenance
     env:
+      CHANNEL: ${{ needs.version.outputs.channel }}
       VERSION: ${{ needs.version.outputs.version }}
       DRY_RUN: ${{ needs.version.outputs.dry_run }}
     steps:
@@ -307,7 +359,11 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: npm 12 (OIDC trusted publishing)
         run: npm install -g npm@12 && npm --version
-      - run: corepack enable && pnpm install --frozen-lockfile && pnpm --filter @bake-native/compiler --filter @bake-native/codegen --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build
+      - run: corepack enable && pnpm install --frozen-lockfile
+      - name: Stamp nightly version
+        if: env.CHANNEL == 'nightly'
+        run: node tools/release/version.ts "$VERSION"
+      - run: pnpm --filter @bake-native/compiler --filter @bake-native/codegen --filter @bake-native/bundler-vite --filter @bake-native/debugger-frontend --filter bake-native --filter @bake-native/react --filter @bake-native/octane --filter create-bake-app build
       - uses: actions/download-artifact@v4
         with:
           pattern: toolchain-*
@@ -341,5 +397,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          node tools/release/notes.ts "$VERSION" > out/notes.md
-          gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file out/notes.md out/release/*.tgz
+          if [ "$CHANNEL" = nightly ]; then
+            node tools/release/notes.ts --nightly "$VERSION" --commit "$GITHUB_SHA" > out/notes.md
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --prerelease --latest=false --notes-file out/notes.md out/release/*.tgz
+          else
+            node tools/release/notes.ts "$VERSION" > out/notes.md
+            gh release create "v$VERSION" --target "$GITHUB_SHA" --title "v$VERSION" --notes-file out/notes.md out/release/*.tgz
+          fi
