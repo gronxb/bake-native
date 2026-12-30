@@ -167,14 +167,14 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     host.titlebar_overlay = config.show_titlebar && config.titlebar_overlay;
     let page_top = page_origin(config.show_titlebar, host.titlebar_overlay);
     host.set_root_window_origin(0.0, page_top);
-    host.load_bundle(&BundleSource {
+    let source = BundleSource {
         bundle_bytes: std::mem::take(&mut config.bundle_bytes),
         source_url: config.source_url.clone(),
         baked_bytes: config.baked_bytes.take(),
         bundle_dir: bundle_dir.clone(),
         screen: config.screen.clone(),
         screen_params: config.screen_params.clone(),
-    })?;
+    };
 
     let host_handle = host.host_handle();
     let title = config.title.clone();
@@ -184,7 +184,8 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     let window_kind = config.window_kind;
     let start_visible = config.start_visible;
     let resizable = config.resizable;
-    let host_slot = Rc::new(RefCell::new(Some(host)));
+    let launch_error = Rc::new(RefCell::new(None));
+    let result = launch_error.clone();
     let on_window_ready_slot = Rc::new(RefCell::new(config.on_window_ready.take()));
 
     let last_calls = host_handle.clone();
@@ -203,7 +204,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
         }
         let win_h = h + page_top;
         let bounds = Bounds::centered(None, size(px(w), px(win_h)), cx);
-        let host_opt = host_slot.borrow_mut().take();
+        let load_error = launch_error.clone();
         let title_for_view = title.clone();
         let dir_for_view = bundle_dir.clone();
         let titlebar = if show_titlebar {
@@ -245,14 +246,20 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
                 if start_visible {
                     crate::visibility::show_macos_window_without_animation(window);
                 }
-                let mut host = host_opt.expect("host moved once into window");
+                // Mount effects measure immediately. Start JS only once the window supplies
+                // its actual scale and text system, before GPUI draws the first frame.
                 let dark = host.fixed_dark.unwrap_or_else(|| crate::color_scheme::window_is_dark(window));
                 let scale = window.scale_factor();
                 host.ensure_text_system(window.text_system().clone());
                 host.set_environment(dark, scale, host.is_right_to_left(), "en-US");
                 host.set_viewport(w, h, scale);
-                host.commit_current();
-                host.report_dev_shown();
+                match host.load_bundle(&source) {
+                    Ok(()) => {
+                        host.commit_current();
+                        host.report_dev_shown();
+                    }
+                    Err(error) => *load_error.borrow_mut() = Some(error),
+                }
                 cx.new(|cx| {
                     BakeGpuiView::new_with_visibility(
                         host,
@@ -267,6 +274,13 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
                 })
             },
         );
+        if let Err(error) = &handle_res {
+            *launch_error.borrow_mut() = Some(error.to_string());
+        }
+        if launch_error.borrow().is_some() {
+            cx.quit();
+            return;
+        }
         if let Ok(window_handle) = handle_res {
             #[cfg(target_os = "windows")]
             {
@@ -287,7 +301,7 @@ pub fn run_desktop_window(mut config: DesktopAppConfig) -> Result<(), String> {
     });
     // Windows: the last window is closed, or the app was asked to quit. No window is left to freeze.
     last_calls.finish_module_calls();
-    Ok(())
+    result.take().map_or(Ok(()), Err)
 }
 
 #[cfg(test)]
