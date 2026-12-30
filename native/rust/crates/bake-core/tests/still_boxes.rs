@@ -98,6 +98,9 @@ fn a_box_that_stays_in_the_page_has_the_same_bits_while_its_parent_moves() {
                         for _ in 0..25 {
                             if case == "centred" {
                                 let width = 20. + numbers.below(1000) * step;
+                                // Even device units let both nested centers divide exactly.
+                                let units = f64::from(scale) * 64.;
+                                let width = f64::from(((width * units) as f32 as i32) & !1) / units;
                                 let style = format!(
                                     "height: 50px; flex-shrink: 0; align-self: center; width: {width}px"
                                 );
@@ -169,4 +172,47 @@ fn the_smallest_step_of_the_layout_is_noted_and_read() {
             }
         }
     }
+}
+
+/// Chromium truncates the two centered offsets independently. With an odd number of
+/// units in the parent, the child can really move by one unit and must report it.
+#[test]
+fn nested_centers_report_exactly_the_moves_observed_in_chromium() {
+    let mut off_center = 0;
+    for scale in SCALES {
+        let units = f64::from(scale) * 64.;
+        for step in [0.1, 1. / f64::from(scale)] {
+            unsafe {
+                let mut numbers = Numbers(7);
+                let mut doc = page(scale);
+                let root = doc.root;
+                let outer = add(&mut doc, root, "position: relative; width: 400px");
+                add(&mut doc, outer, "height: 10px; flex-shrink: 0");
+                let parent = add(&mut doc, outer, "height: 50px; flex-shrink: 0");
+                let mut expected = 190.;
+                for _ in 0..12 {
+                    numbers.below(5000); // Same sequence as the stationary control.
+                    let child = add(&mut doc, parent, "width: 20px; height: 20px; align-self: center");
+                    doc.set_handlers(child, HANDLER_LAYOUT);
+                    assert_eq!(commit(&mut doc, child).0, [expected, 10., 20., 20.]);
+                    for _ in 0..25 {
+                        let width = 20. + numbers.below(1000) * step;
+                        let style = format!("height: 50px; flex-shrink: 0; align-self: center; width: {width}px");
+                        doc.set_attr(parent, "style", Some(&style));
+                        let middle = (width * units) as f32 as i32;
+                        let x = ((400. * units) as i32 - middle) / 2 + (middle - (20. * units) as i32) / 2;
+                        let next = x as f32 / units as f32;
+                        let (rect, noted) = commit(&mut doc, child);
+                        assert_eq!(rect, [next, 10., 20., 20.], "width {width} at {scale}");
+                        assert_eq!(noted, next != expected, "width {width} at {scale}");
+                        off_center += usize::from(next != 190.);
+                        expected = next;
+                    }
+                    doc.remove_node(parent, child);
+                }
+            }
+        }
+    }
+    // Chromium measurement across the original 4,200 widths and seven device scales.
+    assert_eq!(off_center, 787);
 }

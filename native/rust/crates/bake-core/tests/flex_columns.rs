@@ -1,4 +1,4 @@
-//! Three `flex: 1` columns whose width is no whole number of 1/64 device pixels. While nothing in the row changes, no
+//! Three `flex: 1` columns whose equal share is a fraction of a 1/64 device pixel. While nothing in the row changes, no
 //! box in it gets other bits, wherever the row goes, and a row that got a new width is quiet from then on.
 #![allow(unsafe_op_in_unsafe_fn)]
 
@@ -104,13 +104,24 @@ impl Page {
         (u64::from(self.doc.layout_changes()) - before, bits)
     }
 
-    unsafe fn assert_off_the_grid(&self, scale: f32) {
-        let width = f64::from(self.doc.node_layout_frame(self.columns[0]).w);
-        let units = width * f64::from(scale) * 64.;
+    unsafe fn assert_indivisible_row(&self, scale: f32) {
+        let width = f64::from(self.doc.node_layout_frame(self.row).w);
+        let units = (width - 16.) * f64::from(scale) * 64. / 3.;
         assert!(
             (units - units.round()).abs() > 0.1,
             "{units} units at {scale}: this test needs a part of a unit"
         );
+        // Chromium assigns the remaining unit to the middle column at each tested scale.
+        let expected = match scale {
+            2.625 => [21005., 21006., 21005.],
+            3. => [24006., 24007., 24006.],
+            3.5 => [28007., 28008., 28007.],
+            _ => unreachable!(),
+        };
+        for (column, target) in self.columns.into_iter().zip(expected) {
+            let actual = f64::from(self.doc.node_layout_frame(column).w) * f64::from(scale) * 64.;
+            assert!((actual - target).abs() < 0.003, "{actual} vs {target} at {scale}");
+        }
     }
 }
 
@@ -122,7 +133,7 @@ fn the_columns_of_a_row_that_moves_down_have_no_change() {
             unsafe {
                 let mut page = page(scale);
                 let (_, first) = page.commit();
-                page.assert_off_the_grid(scale);
+                page.assert_indivisible_row(scale);
                 let start = page.doc.node_rect(page.row).y;
                 let (mut noted, mut read, mut moved) = (0, 0, 0);
                 for i in 1..=500_u32 {
@@ -153,7 +164,7 @@ fn a_page_that_stands_still_has_no_change_however_often_it_is_laid_out() {
         unsafe {
             let mut page = page(scale);
             let (_, first) = page.commit();
-            page.assert_off_the_grid(scale);
+            page.assert_indivisible_row(scale);
             let (mut noted, mut read) = (0, 0);
             let runs = page.doc.layout_runs;
             for i in 0..300 {

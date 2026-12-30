@@ -27,6 +27,41 @@ use super::common::scrollable_overflow::{
 };
 use super::common::sizing_keyword::{SizingKeywordResolution, resolve_sizing_keyword};
 
+// Keep the leading inset separate. Distribute the remaining fractions over
+// successive gaps so the final edge does not accumulate rounding error.
+fn flex_offsets(
+    space: f32,
+    count: usize,
+    gap: f32,
+    mode: AlignContentKeyword,
+    reverse: bool,
+) -> impl FnMut(usize) -> f32 {
+    let buckets = match mode {
+        AlignContentKeyword::SpaceBetween => count.saturating_sub(1),
+        AlignContentKeyword::SpaceAround => count,
+        AlignContentKeyword::SpaceEvenly => count + 1,
+        _ => 0,
+    };
+    let snap = crate::util::layout_units_enabled();
+    let mut previous = 0.0;
+    move |index| {
+        if !snap {
+            return compute_alignment_offset(space, count, gap, mode, reverse, index == 0);
+        }
+        if index == 0 {
+            let leading = compute_alignment_offset(space, count, gap, mode, reverse, true);
+            return ((leading as f64 * 64.0).trunc() / 64.0) as f32;
+        }
+        if buckets == 0 || space <= 0.0 {
+            return gap;
+        }
+        let edge = (space as f64 * 64.0 * index as f64 / buckets as f64).round();
+        let step = edge - previous;
+        previous = edge;
+        gap + (step / 64.0) as f32
+    }
+}
+
 /// The intermediate results of a flexbox calculation for a single item
 struct FlexItem {
     /// The identifier for the associated node
@@ -92,6 +127,8 @@ struct FlexItem {
     inner_flex_basis: f32,
     /// The amount by which this item has deviated from its target size
     violation: f32,
+    /// Cumulative unfrozen weight, used for device-unit distribution in reverse order.
+    prefix_weight: f64,
     /// Is the size of this item locked
     frozen: bool,
 
@@ -942,6 +979,7 @@ fn generate_anonymous_flex_items(
                 flex_basis: 0.0,
                 inner_flex_basis: 0.0,
                 violation: 0.0,
+                prefix_weight: 0.0,
                 frozen: false,
 
                 resolved_minimum_main_size: 0.0,
@@ -1945,6 +1983,12 @@ fn compute_intrinsic_main_size(
     main_size
 }
 
+impl FlexItem {
+    fn distribution_weight(&self, growing: bool) -> f64 {
+        if growing { self.flex_grow as f64 } else { self.inner_flex_basis as f64 * self.flex_shrink as f64 }
+    }
+}
+
 /// Resolve the flexible lengths of the items within a flex line.
 /// Sets the `main` component of each item's `target_size` and `outer_target_size`
 ///
@@ -2022,7 +2066,9 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
         let mut items_space: f32 = 0.0;
         let mut sum_flex_grow: f32 = 0.0;
         let mut sum_flex_shrink: f32 = 0.0;
-        for child in line.items.iter() {
+        let mut weight = 0.0;
+        let snap = crate::util::layout_units_enabled();
+        for child in line.items.iter_mut() {
             if child.frozen {
                 items_space += child.outer_target_size.main(constants.dir);
             } else {
@@ -2030,6 +2076,10 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
                 items_space += child.flex_basis + child.margin.main_axis_sum(constants.dir);
                 sum_flex_grow += child.flex_grow;
                 sum_flex_shrink += child.flex_shrink;
+                if snap {
+                    weight += child.distribution_weight(growing);
+                    child.prefix_weight = weight;
+                }
             }
         }
         if all_frozen {
@@ -2075,7 +2125,20 @@ fn resolve_flexible_lengths(line: &mut FlexLine, constants: &AlgoConstants) {
         //        Do Nothing
 
         if free_space.is_normal() {
-            if growing && sum_flex_grow > 0.0 {
+            if snap && weight > 0.0 {
+                // Give each item its share of the remaining device units. Prefix sums
+                // avoid subtracting a large weight from a nearly equal total.
+                let mut units = (free_space as f64 * 64.0).trunc();
+                for child in line.items.iter_mut().rev().filter(|child| !child.frozen) {
+                    let share = if child.prefix_weight > 0.0 {
+                        (units * child.distribution_weight(growing) / child.prefix_weight).round()
+                    } else {
+                        0.0
+                    };
+                    units -= share;
+                    child.target_size.set_main(constants.dir, child.flex_basis + (share / 64.0) as f32);
+                }
+            } else if growing && sum_flex_grow > 0.0 {
                 for child in line.items.iter_mut().filter(|child| !child.frozen) {
                     child
                         .target_size
@@ -2576,10 +2639,8 @@ fn distribute_remaining_free_space(flex_lines: &mut [FlexLine], constants: &Algo
         let gap = constants.gap.main(constants.dir);
         let justify_content_mode = apply_alignment_fallback(free_space, num_items, constants.justify_content);
 
-        let justify_item = |(i, child): (usize, &mut FlexItem)| {
-            child.offset_main =
-                compute_alignment_offset(free_space, num_items, gap, justify_content_mode, layout_reverse, i == 0);
-        };
+        let mut offset = flex_offsets(free_space, num_items, gap, justify_content_mode, layout_reverse);
+        let justify_item = |(i, child): (usize, &mut FlexItem)| child.offset_main = offset(i);
 
         if layout_reverse {
             line.items.iter_mut().rev().enumerate().for_each(justify_item);
@@ -2731,7 +2792,7 @@ fn align_flex_items_along_cross_axis(
                 free_space
             }
         }
-        AlignItemsKeyword::Center => free_space / 2.0,
+        AlignItemsKeyword::Center => crate::util::layout_unit(free_space / 2.0),
         AlignItemsKeyword::Baseline => {
             if constants.is_row {
                 if constants.is_wrap_reverse {
@@ -2831,10 +2892,8 @@ fn align_flex_lines_per_align_content(flex_lines: &mut [FlexLine], constants: &A
 
     let align_content_mode = apply_alignment_fallback(free_space, num_lines, constants.align_content);
 
-    let align_line = |(i, line): (usize, &mut FlexLine)| {
-        line.offset_cross =
-            compute_alignment_offset(free_space, num_lines, gap, align_content_mode, constants.is_wrap_reverse, i == 0);
-    };
+    let mut offset = flex_offsets(free_space, num_lines, gap, align_content_mode, constants.is_wrap_reverse);
+    let align_line = |(i, line): (usize, &mut FlexLine)| line.offset_cross = offset(i);
 
     if constants.is_wrap_reverse {
         flex_lines.iter_mut().rev().enumerate().for_each(align_line);
