@@ -14,7 +14,7 @@ name: E2E
 # Where the app runs (the control layer) is the only difference from a local run:
 #   web       Chromium on ubuntu-latest.
 #   windows   the GPUI host on a windows-2022 runner (the runner's desktop session), driven through UI
-#             Automation. Hermes comes from the same cache release.yml builds for win32-x64.
+#             Automation. The Windows job caches its own Hermes VM.
 #   macos     the GPUI host app on the runner named by the input `macos-runner`, skipped without one. The
 #             desktop engine needs Accessibility and Screen Recording for the process that starts e2e
 #             (System Settings > Privacy & Security). `e2e doctor` checks them before anything is built.
@@ -155,8 +155,7 @@ jobs:
         run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
 
       # hermesvm.dll, bakenative_hermes.dll and hermesc.exe in native/hermes/artifacts/windows/x64, which
-      # prepare.ts and `bake build` find there. Same key as release.yml's win32-x64 toolchain job, so
-      # either workflow reuses the other's build.
+      # prepare.ts and `bake build` find there.
       - name: Hermes pin
         id: pin
         shell: bash

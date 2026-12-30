@@ -153,28 +153,33 @@ jobs:
           echo "::error::$screens was not visible on npm after publish."
           exit 1
 
-  # One @bake-native/toolchain-<key> package per host: hermesc (static CRT on Windows) and the GPUI
-  # desktop host (bakenative-app) compat.json lists for that host. bakenative-app links the Hermes
-  # VM, so the hosts that ship it (darwin-arm64, win32-x64) build the VM first (cached per Hermes
-  # pin). darwin-arm64 also ships the Apple runtime (compat.json "apple"): BakeNative.xcframework
-  # for iOS and the iOS simulator, so its Hermes VM is built for those slices and the Rust core for
-  # their targets (tools/release/build-apple-runtime.ts).
+  hermes:
+    needs: version
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 135
+    outputs:
+      hosts: ${{ steps.plan.outputs.hosts }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          hosts=$(node tools/release/hermes-prebuild.ts)
+          echo "hosts=$hosts" >> "$GITHUB_OUTPUT"
+
+  # Consume the matching Hermes prebuild. Only the BakeNative tools and runtimes build here.
   toolchain:
-    needs: [version, publish-independent]
-    if: always() && !cancelled() && needs.version.outputs.release == 'true' && (needs.publish-independent.result == 'success' || needs.publish-independent.result == 'skipped')
+    needs: [version, publish-independent, hermes]
+    if: always() && !cancelled() && needs.hermes.result == 'success' && needs.version.outputs.release == 'true' && (needs.publish-independent.result == 'success' || needs.publish-independent.result == 'skipped')
     strategy:
-      # Each host caches its own toolchain. Let successful hosts finish if another fails.
       fail-fast: false
       matrix:
-        include:
-          - key: darwin-arm64
-            runner: xcode-27
-          - key: darwin-x64
-            runner: macos-15-intel
-          - key: linux-x64
-            runner: ubuntu-22.04 # glibc 2.35: the oldest glibc the binaries need
-          - key: win32-x64
-            runner: windows-2022
+        include: ${{ fromJSON(needs.hermes.outputs.hosts) }}
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 120
     steps:
@@ -182,18 +187,25 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '24'
-      - name: Hermes pin, tools of this host
+      - name: Download pinned Hermes compiler and VM
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download "${{ matrix.tag }}" --pattern hermes.tar.gz
+          tar -xzf hermes.tar.gz
+      - name: Hermes license sources
         id: pin
         shell: bash
         run: |
-          inputs=$(node tools/ci-hermes-inputs.ts ${{ runner.os == 'Windows' && 'windows' || 'apple' }})
-          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
           echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
-          echo "vm=$(node -p "const tc = require('./packages/core/compat.json').toolchain['${{ matrix.key }}']; Boolean(tc.apps?.length || tc.apple?.length)")" >> "$GITHUB_OUTPUT"
           echo "apple=$(node -p "!!require('./packages/core/compat.json').toolchain['${{ matrix.key }}'].apple?.length")" >> "$GITHUB_OUTPUT"
-          platforms=$(node -p "require('./packages/core/compat.json').toolchain['${{ matrix.key }}'].apple?.length ? 'macosx,iphoneos,iphonesimulator' : 'macosx'")
-          echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
-          echo "platforms-key=${platforms//,/-}" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        with:
+          repository: facebook/hermes
+          ref: ${{ steps.pin.outputs.commit }}
+          path: vendor/hermes
+          persist-credentials: false
       - name: Select Xcode 27.2 for the Apple runtime
         if: steps.pin.outputs.apple == 'true'
         shell: bash
@@ -201,18 +213,6 @@ jobs:
           # Use the same SDK used to verify the release archive locally.
           sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
           xcodebuild -version
-      - name: Restore hermesc source cache
-        id: hermesc-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: vendor
-          key: hermesc-${{ matrix.key }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('tools/build-hermes/hermesc.ts') }}
-      - if: runner.os == 'Linux'
-        run: sudo apt-get update -q && sudo apt-get install -yq ninja-build
-      - if: runner.os == 'macOS'
-        run: brew install ninja
-      - if: runner.os == 'Windows'
-        run: choco install ninja -y --no-progress
       - if: runner.os == 'Windows'
         uses: ilammy/msvc-dev-cmd@v1
         with:
@@ -222,37 +222,6 @@ jobs:
         run: |
           rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
           if [ "${{ steps.pin.outputs.apple }}" = true ]; then rustup target add aarch64-apple-darwin aarch64-apple-ios aarch64-apple-ios-sim; fi
-      - name: Build hermesc
-        shell: bash
-        run: node tools/build-hermes/hermesc.ts --out out/toolchain
-      - name: Save hermesc source cache
-        if: steps.hermesc-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: vendor
-          key: hermesc-${{ matrix.key }}-${{ steps.pin.outputs.commit }}-${{ hashFiles('tools/build-hermes/hermesc.ts') }}
-      - name: Restore the Hermes VM cache (bakenative-app, the Apple runtime)
-        if: steps.pin.outputs.vm == 'true'
-        id: vm-cache
-        uses: actions/cache/restore@v4
-        with:
-          path: native/hermes/artifacts
-          key: hermes-vm-${{ matrix.key }}-${{ steps.pin.outputs.platforms-key }}-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
-      - name: Build the Hermes VM (macOS, static; every Apple runtime slice)
-        if: steps.pin.outputs.vm == 'true' && runner.os == 'macOS' && steps.vm-cache.outputs.cache-hit != 'true'
-        run: |
-          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
-            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms ${{ steps.pin.outputs.platforms }} --static
-      - name: Build the Hermes VM (Windows, hermesvm.dll)
-        if: steps.pin.outputs.vm == 'true' && runner.os == 'Windows' && steps.vm-cache.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: tools/build-hermes/windows.ps1 -SkipSmoke
-      - name: Save the Hermes VM cache
-        if: steps.pin.outputs.vm == 'true' && steps.vm-cache.outputs.cache-hit != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: native/hermes/artifacts
-          key: hermes-vm-${{ matrix.key }}-${{ steps.pin.outputs.platforms-key }}-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
       - name: Build the Rust tools and apps (Windows)
         if: runner.os == 'Windows'
         shell: pwsh
@@ -288,7 +257,6 @@ jobs:
           rustup target add aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
           cargo install cargo-ndk --locked --version 4.1.2
           export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/28.2.13676358"
-          BAKE_HERMESC="$PWD/out/toolchain/hermesc" bash tools/build-hermes/android.sh --static
           node tools/build-android-aar/build.ts
       - uses: actions/upload-artifact@v4
         if: matrix.key == 'linux-x64'

@@ -107,7 +107,7 @@ test('one changed byte in our Intl code gives each target another Hermes', () =>
 });
 
 test('each file in tools/build-hermes is an input of a Hermes build, or named here', () => {
-  // hermesc.ts builds the compiler alone and has a key of its own in release.yml; run.ts only starts the builds.
+  // hermesc.ts builds the compiler alone and enters the prebuild tag separately; run.ts only starts the builds.
   const others = ['tools/build-hermes/.gitignore', 'tools/build-hermes/hermesc.ts', 'tools/build-hermes/run.ts'];
   const inputs = targets.flatMap((target) => HERMES_INPUTS[target]);
   const covers = (path: string) => inputs.some((i) => (i.endsWith('/') ? path.startsWith(i) : path === i));
@@ -132,5 +132,5 @@ test('each cached Hermes has its key from ci-hermes-inputs.ts', () => {
       }
     }
   }
-  assert.deepEqual([...new Set(found)].sort(), ['e2e.yml', 'macos.yml', 'release.yml']);
+  assert.deepEqual([...new Set(found)].sort(), ['e2e.yml', 'macos.yml']);
 });
