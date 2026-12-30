@@ -224,8 +224,9 @@ export function prepare(
     join(gen, 'native-entry.js'),
     [
       css,
-      entryImports,
+      // The renderer installs host globals before app dependencies capture them at module evaluation.
       `import { mount } from ${JSON.stringify(react ? '@bake-native/react/renderer' : octaneRenderer)};`,
+      entryImports,
       pickComponent,
       `mount(C);`,
     ].join('\n'),
