@@ -30,7 +30,11 @@ internal data class BakeDecodedImage(
 )
 
 internal object BakeImageLoader {
-    val bitmapCache = object : LruCache<String, Bitmap>(96) {}
+    // 32 MiB holds eight 1024 × 1024 ARGB images. A count limit lets large photos dominate memory.
+    // Reconfigured bitmaps can still own a larger allocation than their current pixels require.
+    val bitmapCache = object : LruCache<String, Bitmap>(32 * 1024 * 1024) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
     val svgXmlCache = object : LruCache<String, String>(96) {}
     val animatedFramesCache = object : LruCache<String, BakeAnimatedFrames>(24 * 1024) {
         override fun sizeOf(key: String, value: BakeAnimatedFrames): Int = value.byteSizeKb
