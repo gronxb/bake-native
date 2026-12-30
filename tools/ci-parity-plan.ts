@@ -131,6 +131,13 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: true,
     reason: 'fixture or CLI module used by both macOS jobs',
   },
+  // Named compiler and codegen imports of xcframework.ts and packaged-swift.ts, including their dependencies.
+  {
+    test: /^packages\/(?:compiler\/(?:package\.json|src\/(?:bundle-compat|host-members|package-root)\.ts)|codegen\/src\/(?:registry\/(?:files|types)|specs\/(?:schema|swift|types))\.ts)$/,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'compiler or codegen input to the Apple framework build',
+  },
   // Apple SwiftPM package, UIKit host/tests, and Apple CI scripts.
   {
     test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|registry\/modules\/enriched-markdown\/EnrichedMarkdown\.swift$|examples\/codex-relay\/assets\/fonts\/GeistMono-Regular\.ttf$|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
