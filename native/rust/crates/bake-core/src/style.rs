@@ -536,8 +536,11 @@ impl StyleComputed {
             self.border_color_left
         } else if self.border_width_right > 0.0 && ((self.border_color_right >> 24) & 0xFF) != 0 {
             self.border_color_right
-        } else {
+        } else if self.uniform_border_width() > 0.0 {
             self.border_color_top
+        } else {
+            // A borderless visual must stay unchanged when currentColor changes.
+            0
         }
     }
 
