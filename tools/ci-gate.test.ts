@@ -220,7 +220,11 @@ test('a pull request and a run by hand of its branch share a group, main and the
   const of = (github: object) => [evaluate(expression, github), evaluate(cancel, github)];
   assert.deepEqual(of(pr('o/r', 'fix/x')), ['o/r:fix/x', true]);
   assert.deepEqual(of(other('workflow_dispatch', 'fix/x')), ['o/r:fix/x', true]);
-  assert.deepEqual(of(other('push', 'main')), ['main', false]);
+  const commits = ['a'.repeat(40), 'b'.repeat(40)];
+  assert.deepEqual(
+    commits.map((sha) => of({ ...other('push', 'main'), sha })),
+    commits.map((sha) => [`main-${sha}`, false]),
+  );
   assert.deepEqual(of(other('workflow_dispatch', 'main')), ['main', false]);
   assert.deepEqual(of(other('schedule', 'main')), ['daily', false]);
   // The branch `main` of a fork must not stop the run of our main.
