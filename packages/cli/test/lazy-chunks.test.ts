@@ -703,10 +703,10 @@ export function App() @{
   },
 );
 
-test(
-  'a default baked build wakes right after the baked frame, so a mount effect runs with no tap (Octane and React)',
+test.each(['octane', 'react'] as const)(
+  'a default baked build wakes right after the baked frame, so a mount effect runs with no tap (%s)',
   { timeout: 60_000 },
-  () => {
+  (kind) => {
     const app = {
       octane: {
         'src/App.tsrx': `import { useEffect, useState } from 'octane';
@@ -729,7 +729,7 @@ export function App() {
         deps: { '@bake-native/react': 'workspace:*', react: '*' },
       },
     };
-    const files = (kind: 'octane' | 'react'): Record<string, string> => {
+    const files = (): Record<string, string> => {
       const { deps, ...src } = app[kind];
       return {
         'package.json': JSON.stringify({ name: `resumable-default-${kind}`, type: 'module', dependencies: deps }),
@@ -742,28 +742,26 @@ export function App() {
       assert.equal(run.status, 0, run.stderr);
       return JSON.parse(run.stdout.trim());
     };
-    for (const kind of ['octane', 'react'] as const) {
-      const eager = existsSync(headlessBin) ? settled(buildProject(files(kind), false).distDir).postIdleTexts : null;
-      // A screen with nothing to press would never wake on input, so 'interaction' fails the build.
-      assert.throws(
-        () => buildProject(files(kind), 'interaction'),
-        /resumable: 'interaction' needs an interactive element on every baked screen, but the first screen for mac has no element with a press/,
-        kind,
-      );
-      // No `resumable` in bake.config.ts and `resumable: true` are the same.
-      for (const resumable of [undefined, true] as const) {
-        const { distDir, manifest } = buildProject(files(kind), resumable);
-        const what = `${kind} resumable: ${resumable ?? '(default)'}`;
-        assert.equal(manifest.resumable, resumable ?? true, what);
-        assert.ok(statSync(join(distDir, 'app.hbc')).size < 4096, `${what}: the boot shell stays small`);
-        if (!eager) continue;
-        const out = settled(distDir);
-        assert.equal(out.bakedLoaded, true, what);
-        assert.equal(out.chunksLoadedOnBoot, 0, `${what}: the baked frame is shown before the runtime is evaluated`);
-        assert.equal(out.viewsCreatedOnIdleAdopt, 0, `${what}: waking adopts the baked views`);
-        assert.ok(out.chunksLoadedAfterIdle >= 1, `${what}: wakes after the baked frame`);
-        assert.deepEqual(out.postIdleTexts, eager, `${what}: settles like resumable: false`);
-      }
+    const eager = existsSync(headlessBin) ? settled(buildProject(files(), false).distDir).postIdleTexts : null;
+    // A screen with nothing to press would never wake on input, so 'interaction' fails the build.
+    assert.throws(
+      () => buildProject(files(), 'interaction'),
+      /resumable: 'interaction' needs an interactive element on every baked screen, but the first screen for mac has no element with a press/,
+      kind,
+    );
+    // No `resumable` in bake.config.ts and `resumable: true` are the same.
+    for (const resumable of [undefined, true] as const) {
+      const { distDir, manifest } = buildProject(files(), resumable);
+      const what = `${kind} resumable: ${resumable ?? '(default)'}`;
+      assert.equal(manifest.resumable, resumable ?? true, what);
+      assert.ok(statSync(join(distDir, 'app.hbc')).size < 4096, `${what}: the boot shell stays small`);
+      if (!eager) continue;
+      const out = settled(distDir);
+      assert.equal(out.bakedLoaded, true, what);
+      assert.equal(out.chunksLoadedOnBoot, 0, `${what}: the baked frame is shown before the runtime is evaluated`);
+      assert.equal(out.viewsCreatedOnIdleAdopt, 0, `${what}: waking adopts the baked views`);
+      assert.ok(out.chunksLoadedAfterIdle >= 1, `${what}: wakes after the baked frame`);
+      assert.deepEqual(out.postIdleTexts, eager, `${what}: settles like resumable: false`);
     }
   },
 );
