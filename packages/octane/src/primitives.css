@@ -8,6 +8,9 @@
 
 /* Native View uses the engine's UA sheet. Web defaults stay at zero specificity. */
 @supports not (-bake-native: true) {
+  :where(.bake-textinput) {
+    font-family: system-ui; padding: 0;
+  }
   :where([data-bn-image]) {
     display: block; box-sizing: border-box; object-fit: cover;
   }
