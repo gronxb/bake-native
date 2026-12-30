@@ -125,7 +125,9 @@ export const Share = {
       return { action: res?.action === 'dismissed' ? 'dismissedAction' : 'sharedAction' };
     }
     doesNothing('Share.share');
-    return { action: 'sharedAction' };
+    const error = new Error('Share.share is unavailable in this app');
+    error.code = 'E_UNAVAILABLE';
+    throw error;
   },
 };
 
