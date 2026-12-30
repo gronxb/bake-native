@@ -26,13 +26,14 @@ on:
     - cron: '17 19 * * *'
 
 concurrency:
-  # The daily run has its own group: in main's, a push would replace it while it waits. A pull request and a
-  # run by hand of its branch share one: both write the gate of the same commit, and the newer one counts.
+  # Each main push needs a verdict for its own commit. Keep the daily and manual main groups separate.
+  # A pull request and a manual run on its branch share a group so the newer gate counts.
   group: >-
     ci-${{
       github.event_name == 'schedule' && 'daily' ||
       github.event_name == 'pull_request' && format('{0}:{1}', github.event.pull_request.head.repo.full_name, github.head_ref) ||
       github.ref != 'refs/heads/main' && format('{0}:{1}', github.repository, github.ref_name) ||
+      github.event_name == 'push' && format('main-{0}', github.sha) ||
       'main'
     }}
   # main: let every push finish (its caches are the ones PRs restore); branches: newest wins.

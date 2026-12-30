@@ -18,10 +18,8 @@ on:
     - cron: '17 19 * * *'
 
 concurrency:
-  # Pushes: one run at a time, the newest waits, and GitHub drops an older waiting one (cancelled, without
-  # jobs). Its files are not lost: the next plan compares with the last green commit. The daily run and runs
-  # by hand have groups of their own, so that no push drops them.
-  group: macos-${{ github.event_name }}-${{ github.ref }}
+  # Give each main commit its own verdict even when an earlier push is still waiting for a runner.
+  group: macos-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: false
 
 permissions:
