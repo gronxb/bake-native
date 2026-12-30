@@ -3,8 +3,33 @@
 //!
 //! Every native host resolves it here, once when a root opens, so the first screen it opens and
 //! `locale()` in JavaScript cannot disagree. The web resolves with `packages/core/src/locale.js`;
-//! `tests/locale/cases.json` keeps both equal. No operating system call and no storage here: the
-//! host passes the values in.
+//! `tests/locale/cases.json` keeps both equal. The host owns persistent storage and
+//! passes the values in.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+
+static SAVED: LazyLock<Mutex<HashMap<String, Option<String>>>> = LazyLock::new(Mutex::default);
+
+/// All roots of one app see the first saved choice of this launch, including no choice.
+/// Without a storage key the caller's value is only for this resolution.
+pub fn saved_for_launch(
+    key: Option<String>,
+    read: impl FnOnce() -> Option<String>,
+) -> Option<String> {
+    let Some(key) = key else { return read() };
+    SAVED
+        .lock()
+        .unwrap()
+        .entry(key)
+        .or_insert_with(read)
+        .clone()
+}
+
+/// Drop this app's snapshot when the host explicitly forgets its saved language.
+pub fn forget_saved_locale(key: &str) {
+    SAVED.lock().unwrap().remove(key);
+}
 
 /// A parsed language tag: `language[-Script][-REGION]`, `_` accepted for `-`. Other subtags
 /// and extensions are ignored.
