@@ -14,7 +14,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { onTestFinished, test } from 'vitest';
+import { LAZY_CHUNK_RUNTIME } from '../src/native-chunks.ts';
 import { bundleFilesCheck } from '../src/bundle-files.ts';
 import { RUNTIME_PROVIDES, check } from '@bake-native/compiler';
 import { copyBundleFiles } from '../src/xcframework.ts';
@@ -147,6 +149,88 @@ export function App() @{
     assert.equal(manifest.resumable, undefined);
   },
 );
+
+test('lazy factories expose in-progress exports to cycles and cache even falsy failures', () => {
+  const loader = runInNewContext(LAZY_CHUNK_RUNTIME);
+  let calls = 0;
+  loader.d('a', (require: typeof loader.r, _module: unknown, exports: { b?: unknown }) => {
+    exports.b = require('b');
+  });
+  loader.d('b', (require: typeof loader.r, module: { exports: unknown }) => {
+    module.exports = require('a');
+  });
+  loader.d('broken', () => {
+    calls++;
+    throw undefined;
+  });
+  const a = loader.r('a');
+  assert.equal(a.b, a);
+  for (let i = 0; i < 2; i++)
+    assert.throws(
+      () => loader.r('broken'),
+      (error) => error === undefined,
+    );
+  assert.equal(calls, 1);
+  assert.equal(loader.r('a'), a);
+});
+
+test('host load failures do not create a cached module', () => {
+  const failure = new Error('missing file');
+  const loader = runInNewContext(LAZY_CHUNK_RUNTIME, {
+    __bn: {
+      evalChunk() {
+        throw failure;
+      },
+    },
+  });
+  loader.m = { missing: 'hash' };
+  assert.throws(
+    () => loader.r('missing'),
+    (error) => error === failure,
+  );
+  assert.equal(Object.hasOwn(loader.c, 'missing'), false);
+});
+
+test('repeated imports reject with the original evaluation error in Hermes', { timeout: 60_000 }, () => {
+  const { distDir, manifest } = buildProject(
+    {
+      'package.json': JSON.stringify({
+        name: 'lazy-failure',
+        type: 'module',
+        dependencies: { '@bake-native/octane': 'workspace:*', octane: '*' },
+      }),
+      'src/App.tsrx': `import { useState } from 'octane';
+import { counter } from './counter.js';
+export function App() @{
+  const [label, setLabel] = useState('Idle');
+  const run = async () => {
+    const load = () => import('./broken.js').then(m => m.partial, error => error);
+    const first = await load();
+    const second = await load();
+    const other = await import('./other.js');
+    setLabel([first.message, first === second, counter.runs, other.value].join('-'));
+  };
+  <view><text>{label}</text><view onClick={run}>Run</view></view>
+}
+`,
+      'src/counter.js': 'export const counter = { runs: 0 };',
+      'src/broken.js': `import { counter } from './counter.js';
+counter.runs++;
+export const partial = true;
+throw new Error('broken');`,
+      'src/other.js': "export const value = 'ok';",
+    },
+    false,
+  );
+  assert.ok(manifest.chunks.length >= 2);
+  if (!existsSync(headlessBin)) return;
+  const run = spawnSync(headlessBin, ['--bundle', join(distDir, 'app.hbc'), '--tap-text', 'Run'], {
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const { postTapTexts } = JSON.parse(run.stdout);
+  assert.ok(postTapTexts.includes('broken-true-1-ok'), JSON.stringify(postTapTexts));
+});
 
 test('dynamic import() splits into lazy chunks/*.hbc and evaluates on demand in Hermes', { timeout: 60_000 }, () => {
   const { distDir, manifest } = buildProject({
