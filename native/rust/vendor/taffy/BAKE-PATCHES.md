@@ -490,3 +490,12 @@ The floating-point path remains available when layout units are disabled.
 
 Remove when upstream matches the Chromium widths and offsets in
 `bake-core/tests/flex_units.rs` and the column stability cases in `flex_columns.rs`.
+
+## 25. Fractional grid tracks
+
+In `src/compute/grid/track_sizing.rs`, carry the fractional part of each growing
+track to the next growing track in layout units. A track consumes the carry if the
+result reaches its minimum. Fixed gaps and shares below the minimum leave it intact.
+
+Remove when upstream passes the fractional track cases in
+`bake-core/tests/grid_placement.rs` without this change.
