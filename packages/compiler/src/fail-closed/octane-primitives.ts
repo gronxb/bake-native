@@ -11,6 +11,7 @@ import {
 } from '@bake-native/core/host';
 import { isPropsCall, lit, walkAst } from './ast-utils.ts';
 import { walkLive } from './dead-branches.ts';
+import { freeReferences, staticPropName } from './scope.ts';
 import { isNullishNode } from './guards.ts';
 
 const OCTANE_ARIA_PROPS = [
@@ -187,10 +188,28 @@ export function octanePrimitiveIssues(
   const styleOnlyComponents = new Map<string, string>();
   // The web build checks each module alone: there a primitive is an import, not its definition.
   const imported = new Map<string, string>();
-  for (const node of program.body)
-    if (node.type === 'ImportDeclaration' && node.source.value === '@bake-native/octane')
-      for (const { imported: from, local } of node.specifiers)
-        if (from) imported.set(local.name, from.name ?? from.value);
+  const namespaces = new Set<string>();
+  const locals = new Set<any>();
+  for (const node of program.body) {
+    if (node.type !== 'ImportDeclaration' || node.source.value !== '@bake-native/octane') continue;
+    for (const { type, imported: from, local } of node.specifiers) {
+      if (type === 'ImportNamespaceSpecifier') namespaces.add(local.name);
+      else if (from) imported.set(local.name, from.name ?? from.value);
+      else continue;
+      locals.add(local);
+    }
+  }
+  // Treat only these imports as free so parameters and local bindings still shadow them.
+  const references = new Set(locals.size ? freeReferences(program, locals).map((ref) => ref.node) : []);
+  function importedPrimitive(component: any) {
+    if (component.type === 'Identifier' && references.has(component)) return imported.get(component.name);
+    if (
+      component.type === 'MemberExpression' &&
+      namespaces.has(component.object.name) &&
+      references.has(component.object)
+    )
+      return staticPropName(component.property, component.computed);
+  }
   walkAst(program, (node) => {
     if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.init?.type === 'Identifier') {
       const tag = components.get(node.init.name);
@@ -235,7 +254,7 @@ export function octanePrimitiveIssues(
       if (node.type !== 'CallExpression' || node.arguments.length !== 3) return;
       const [target, component, props] = node.arguments;
       if (lit(target) !== 'native' || !isPropsCall(props)) return;
-      const importedTag = imported.get(component.name);
+      const importedTag = importedPrimitive(component);
       if (importedTag) {
         for (const entry of props.arguments[0].elements) {
           const [op, key, value] = entry.elements;
