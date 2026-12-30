@@ -15,7 +15,9 @@ const files = [
   ...readdirSync(join(github, 'workflows'))
     .filter((name) => name.endsWith('.yml'))
     .map((name) => 'workflows/' + name)
-    .filter((path) => /^ {2}pull_request:/m.test(read(path)) || path === 'workflows/macos.yml'),
+    .filter(
+      (path) => /^ {2}pull_request:/m.test(read(path)) || path === 'workflows/macos.yml' || path === 'workflows/e2e.yml',
+    ),
   ...readdirSync(join(github, 'actions')).map((name) => `actions/${name}/action.yml`),
 ];
 /** The steps of a workflow or action, without comments. */
@@ -55,7 +57,7 @@ test('every saved cache is for main, except Hermes, which the jobs of one run sh
 });
 
 test('SAVE_CACHES means main, also for a run by hand of a branch', () => {
-  for (const path of ['workflows/parity.yml', 'workflows/macos.yml']) {
+  for (const path of ['workflows/parity.yml', 'workflows/macos.yml', 'workflows/e2e.yml', 'workflows/android-armv7-tests.yml']) {
     assert.match(read(path), /^ {2}SAVE_CACHES: \$\{\{ github\.ref == 'refs\/heads\/main' \}\}$/m, path);
   }
 });

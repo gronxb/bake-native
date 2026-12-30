@@ -63,7 +63,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Workflow, planner, and `pnpm check` harness shared by both macOS jobs.
   {
-    test: /^(?:\.github\/workflows\/macos\.yml|\.github\/actions\/.+|tools\/ci-(?:parity-plan|hermes-inputs|macos-green|github)\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
+    test: /^(?:\.github\/workflows\/macos\.yml|\.github\/actions\/.+|tools\/ci-(?:parity-plan|hermes-inputs|macos-green|github)\.ts|tools\/check(?:-plan|-process|-cache|-cargo-dirs)?\.ts)$/,
     signalEngineAndRust: true,
     appleHost: true,
     reason: 'macOS workflow or check harness',

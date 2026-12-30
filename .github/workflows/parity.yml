@@ -73,6 +73,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: node tools/ci-linux-plan.ts
 
   js-and-rules:
@@ -148,7 +149,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -196,9 +197,11 @@ jobs:
       - name: Build the CSS checker
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
         run: |
-          cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint
-          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/release/bake-css-lint" >> "$GITHUB_ENV"
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/$host/release/bake-css-lint" >> "$GITHUB_ENV"
       - name: Unit tests
         run: node tools/ci-tests-cli.ts run --shard ${{ matrix.shard }}
 

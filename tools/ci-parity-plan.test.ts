@@ -86,6 +86,7 @@ test('the shared core, its harness and the toolchain run both macOS jobs', () =>
     'tools/ci-macos-green.ts',
     'tools/ci-github.ts',
     'tools/check.ts',
+    'tools/check-cargo-dirs.ts',
     'tools/build-hermes/Plugins/BuildHermes/plugin.swift',
     'package.json',
     'pnpm-lock.yaml',

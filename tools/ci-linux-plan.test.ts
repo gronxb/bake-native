@@ -71,9 +71,16 @@ test('the scaffold check runs unless every file is known not to matter', () => {
   ])
     assert.equal(needsScaffold(one, ['docs/a.md', file]), true, file);
   for (const files of [null, []]) assert.equal(needsScaffold(one, files), true);
-  // The merge queue needs `Scaffold smoke` as `success` in a train, whatever changed.
-  for (const event of [pr('train/7'), pr('changeset-release/main'), { name: 'push', repository }]) {
-    assert.equal(needsScaffold(event, ['docs/a.md']), true, event.name);
+  // A direct push to main skips scaffold only when every changed file is outside scaffold scope AND previous main was green.
+  assert.equal(needsScaffold({ name: 'push', repository }, ['native/uikit/Sources/A.swift'], true), false);
+  assert.equal(needsScaffold({ name: 'push', repository }, ['docs/a.md'], true), false);
+  assert.equal(needsScaffold({ name: 'push', repository }, ['native/uikit/Sources/A.swift'], false), true);
+  assert.equal(needsScaffold({ name: 'push', repository }, ['docs/a.md']), true);
+  assert.equal(needsScaffold({ name: 'push', repository }, ['packages/core/src/a.js'], true), true);
+  assert.equal(needsScaffold({ name: 'push', repository }, null, true), true);
+  // The merge queue needs `Scaffold smoke` as `success` in a train, whatever changed; manual/daily runs always run.
+  for (const event of [pr('train/7'), pr('changeset-release/main'), { name: 'workflow_dispatch', repository }]) {
+    assert.equal(needsScaffold(event, ['docs/a.md'], true), true, event.name);
   }
 });
 

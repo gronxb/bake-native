@@ -59,6 +59,7 @@ permissions:
 env:
   E2E_TELEMETRY_DISABLED: '1'
   CARGO_TERM_COLOR: never
+  SAVE_CACHES: ${{ github.ref == 'refs/heads/main' }}
   TESTS: ${{ inputs.tests }}
   EXAMPLES: ${{ inputs.examples }}
 
@@ -95,15 +96,11 @@ jobs:
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
 
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      - name: Restore Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -111,6 +108,12 @@ jobs:
         run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
       - name: Install Chromium
         run: pnpm --filter @bake-native/e2e-tests exec e2e-web install chromium
+      - name: Save Playwright browsers
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
 
       - name: Build the catalog examples for the web
         shell: bash
@@ -139,12 +142,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
 
       - run: choco install ninja -y --no-progress
       - uses: ilammy/msvc-dev-cmd@v1
@@ -186,17 +184,25 @@ jobs:
           workspaces: native/rust -> target
           shared-key: e2e-windows
           cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
 
       # The host (bakenative-app), its UI Automation probe and the Hermes DLLs in
       # tests/e2e/.out/desktop/windows/, and every catalog example's dist/windows bundle.
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      - name: Restore Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v4
         with:
           path: ~/AppData/Local/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Chromium (for --tag parity)
         shell: pwsh
         run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
+      - name: Save Playwright browsers
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/AppData/Local/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Build the desktop host and the catalog examples for Windows
         shell: bash
         run: node tests/e2e/prepare.ts windows ${EXAMPLES:+--only "$EXAMPLES"}
@@ -225,12 +231,7 @@ jobs:
     timeout-minutes: 150
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
+      - uses: ./.github/actions/node-and-pnpm
 
       # Fails here, before any build, when the runner lacks Accessibility or Screen Recording. The doctor also wants an
       # app that is there, and ours is not built yet, so it looks at one of the system. It starts none.
@@ -272,15 +273,23 @@ jobs:
           workspaces: native/rust -> target
           shared-key: e2e-macos
           cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
 
       # tests/e2e/.out/desktop/mac/BakeNative E2E.app and every catalog example's dist/mac bundle.
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      - name: Restore Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v4
         with:
           path: ~/Library/Caches/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Install Chromium (for --tag parity)
         run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
+      - name: Save Playwright browsers
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/Library/Caches/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Build the desktop host and the catalog examples for macOS
         shell: bash
         run: node tests/e2e/prepare.ts macos ${EXAMPLES:+--only "$EXAMPLES"}
@@ -316,14 +325,10 @@ jobs:
       E2E_WORKERS: ${{ vars.E2E_EXPO_WORKERS || '2' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Restore Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -331,6 +336,12 @@ jobs:
         run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
       - name: Install Chromium (for --tag parity)
         run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
+      - name: Save Playwright browsers
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: pnpm e2e:ios
         shell: bash
         run: |
@@ -360,14 +371,10 @@ jobs:
       E2E_WORKERS: ${{ vars.E2E_EXPO_WORKERS || '2' }}
     steps:
       - uses: actions/checkout@v4
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - name: Cache Playwright browsers
-        uses: actions/cache@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Restore Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v4
         with:
           path: ~/.cache/ms-playwright
           key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
@@ -375,6 +382,12 @@ jobs:
         run: node tools/ci-browser-packages.ts @bake-native/e2e-tests chromium
       - name: Install Chromium (for --tag parity)
         run: pnpm --filter @bake-native/e2e-tests exec playwright install chromium
+      - name: Save Playwright browsers
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: pnpm e2e:android
         shell: bash
         run: |
