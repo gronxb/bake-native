@@ -51,6 +51,34 @@ const component = (name, extra = {}) => ({
   ...extra,
 });
 
+test('bundle notices keep the supplied license and source when a private package has no text', (t) => {
+  const root = tempDir(t);
+  const name = '@scope/local';
+  const pkg = join(root, 'node_modules', name);
+  put(pkg, 'package.json', JSON.stringify({ name, private: true }));
+  const entry = put(pkg, 'index.js');
+  put(root, 'LICENSE', mit('Local'));
+  const url = 'https://example.org/local';
+  const notices = appEntries([{ name, license: 'MIT', file: 'LICENSE', url }], root);
+  const build = () => writeBundleNotices({ root, notices }, root, 'web', 'app.js', [entry]);
+  const first = build();
+  assert.deepEqual(first.warnings, []);
+  assert.equal(first.components.length, 1);
+  assert.equal(first.components[0].license, 'MIT');
+  assert.equal(first.components[0].url, url);
+  assert.ok(readFileSync(join(root, NOTICES), 'utf8').includes(`- ${name} [MIT]:`));
+
+  put(pkg, 'package.json', JSON.stringify({ name, license: 'ISC' }));
+  assert.equal(build().components[0].license, 'ISC');
+
+  put(pkg, 'package.json', JSON.stringify({ name, version: '1.0.0', license: 'ISC' }));
+  const other = build();
+  assert.equal(other.warnings.length, 1);
+  const versioned = other.components.find((c) => c.version === '1.0.0');
+  assert.equal(versioned.license, 'ISC');
+  assert.notEqual(versioned.url, url);
+});
+
 test('an unversioned workspace package needs a matching notice with license text', (t) => {
   const root = tempDir(t);
   const name = '@scope/private';
