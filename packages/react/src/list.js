@@ -527,7 +527,7 @@ function TimelineWebList({
     node.addEventListener('scroll', onNativeScroll, { passive: true });
     window.addEventListener('resize', onResize);
     let ro = null;
-    if ((masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
+    if ((stickyToBottom || masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
       ro = new ResizeObserver(onResize);
       ro.observe(node);
     }
@@ -537,7 +537,7 @@ function TimelineWebList({
       window.removeEventListener('resize', onResize);
       ro?.disconnect();
     };
-  }, [layout, masonry, syncDomScroll, !!onVisibleItemsChange]);
+  }, [layout, masonry, stickyToBottom, syncDomScroll, !!onVisibleItemsChange]);
 
   const rows = layout.slotRows(initialCount);
   const keys = layout.slotKeys(rows, keyExtractor, recycleItems);
