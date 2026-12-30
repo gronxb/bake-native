@@ -464,6 +464,8 @@ internal fun BakeNativeRootView.resetForReload(h: Long) {
     jniSetExternalChrome(h, !fitsContent, !fitsContent)
     jniSetWrapsContent(h, fitsContent)
     jniSetInsets(h, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp)
+    // Last: a module that lets go above can call the host, and a load of the host must not take this root.
+    documentHasBundle = false
 }
 
 /** Ends what the mounted document holds outside its own views: dialogs, scrims, chrome, timers. */
