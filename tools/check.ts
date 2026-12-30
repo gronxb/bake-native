@@ -51,7 +51,7 @@ import {
   worktreeFiles,
 } from './check-cache.ts';
 import { androidStages } from './check-android-stages.ts';
-import { cargoDirs } from './check-cargo-dirs.ts';
+import { cargoDirs, rustAppleDigest } from './check-cargo-dirs.ts';
 import { programNotes } from './check-program-notes.ts';
 import { readOptions } from './check-options.ts';
 import { e2eStages } from './check-e2e-stages.ts';
@@ -179,11 +179,9 @@ const startSccache = () => {
     console.log(`▸ cargo through sccache (cache: ${sccache.before?.cache_location ?? '?'})`);
   }
 };
-const {
-  debugBinary,
-  toolsCargo,
-  stageEnv: STAGE_ENV,
-} = cargoDirs(env.CARGO_TARGET_DIR || join(repo, 'native/rust/target'));
+const { signalCargo, toolsCargo, stageEnv: STAGE_ENV } = cargoDirs(
+  env.CARGO_TARGET_DIR || join(repo, 'native/rust/target'),
+);
 
 // ---------------------------------------------------------------- stage steps
 // A step is { label, cmd, args, env?, mustFail? } (a command) or { label, fn } (in-process work
@@ -232,34 +230,7 @@ function headerStamp({ log }) {
  *  schema digest mismatch). Rebuild it when the Rust sources it is built from changed. */
 function rustApple({ log }) {
   if (cargoMissing) return [];
-  const hash = createHash('sha256');
-  const walk = (rel) => {
-    for (const entry of readdirSync(join(repo, rel), { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    )) {
-      const sub = join(rel, entry.name);
-      if (entry.isDirectory()) {
-        if (!['target', 'artifacts', 'tests', 'benches'].includes(entry.name)) walk(sub);
-      } else if (/\.(rs|toml|oschema|h)$/.test(entry.name) || entry.name === 'Cargo.lock')
-        hash.update(sub).update(readFileSync(join(repo, sub)));
-    }
-  };
-  walk('native/rust');
-  // bake-jsi's build.rs compiles the Hermes JSI C++ bridge (native/jsi) into the same static library,
-  // and the script packs it: its changes rebuild the xcframework too.
-  const walkAll = (rel) => {
-    if (!existsSync(join(repo, rel))) return;
-    for (const entry of readdirSync(join(repo, rel), { withFileTypes: true }).sort((a, b) =>
-      a.name.localeCompare(b.name),
-    )) {
-      const sub = join(rel, entry.name);
-      if (entry.isDirectory()) walkAll(sub);
-      else hash.update(sub).update(readFileSync(join(repo, sub)));
-    }
-  };
-  walkAll('native/jsi');
-  hash.update('tools/build-rust-apple.sh').update(readFileSync(join(repo, 'tools/build-rust-apple.sh')));
-  const digest = hash.digest('hex');
+  const digest = rustAppleDigest(repo, env);
   const framework = join(repo, 'native/rust/artifacts/BakeNativeRust.xcframework');
   if (readStamp('bake-rust-apple.stamp') === digest && existsSync(framework)) {
     writeStamp('bake-rust-apple.stamp', digest);
@@ -268,41 +239,15 @@ function rustApple({ log }) {
   }
   const stampSources = () => writeStamp('bake-rust-apple.stamp', digest);
   // BAKE_RUST_APPLE_CACHE (default: rust-apple in the machine's bake-native cache, 0 turns it off):
-  // a directory of built xcframeworks shared between worktrees, keyed by the content of everything
-  // that goes into one (the sources above, rustc, the slices, the profile and the Hermes artifacts'
-  // headers, Xcode, the flag environment), so a fresh worktree of a commit already built skips the
-  // fat-LTO builds. Entries are written whole (rename) and never changed; the 8 used last are kept.
+  // a directory of built xcframeworks shared between worktrees, keyed by `rustAppleDigest`, so a
+  // fresh worktree of a commit already built skips the fat-LTO builds. Entries are written whole.
   const store =
     process.env.BAKE_RUST_APPLE_CACHE === '0'
       ? null
       : process.env.BAKE_RUST_APPLE_CACHE || join(cacheRoot(), 'rust-apple');
   let entry = null;
   if (store) {
-    const key = createHash('sha256')
-      .update(digest)
-      .update(spawnSync('rustc', ['-vV'], { encoding: 'utf8', env }).stdout ?? '')
-      .update(spawnSync('xcodebuild', ['-version'], { encoding: 'utf8' }).stdout ?? '')
-      .update(`${process.env.BAKE_RUST_SLICES ?? 'ios ios-sim macos'}|${process.env.BAKE_RUST_PROFILE ?? 'release'}`);
-    for (const k of [
-      'RUSTFLAGS',
-      'CARGO_ENCODED_RUSTFLAGS',
-      'IPHONEOS_DEPLOYMENT_TARGET',
-      'MACOSX_DEPLOYMENT_TARGET',
-      'SDKROOT',
-      'DEVELOPER_DIR',
-    ])
-      key.update(`|${k}=${process.env[k] ?? ''}`);
-    const hermes = process.env.BAKE_HERMES_ARTIFACTS ?? join(repo, 'native/hermes/artifacts');
-    const walkH = (dir) => {
-      if (!existsSync(dir)) return;
-      for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => a.name.localeCompare(b.name))) {
-        const f = join(dir, e.name);
-        if (e.isDirectory()) walkH(f);
-        else if (e.name.endsWith('.h')) key.update(e.name).update(readFileSync(f));
-      }
-    };
-    walkH(join(hermes, 'include'));
-    entry = join(store, key.digest('hex').slice(0, 32), 'BakeNativeRust.xcframework');
+    entry = join(store, digest.slice(0, 32), 'BakeNativeRust.xcframework');
     if (existsSync(entry)) {
       // Most recently used first when the store is pruned.
       const now = new Date();
@@ -355,35 +300,20 @@ const STEPS = {
     ]),
   ],
   'signal-engine': () => [
-    step('direct Rust engine & GPUI desktop host (bake-core, bake-jsi, bake-host-gpui, bake-wasm)', 'cargo', [
-      'test',
-      '--manifest-path',
-      join(repo, 'native/rust/Cargo.toml'),
-      '-p',
-      'bake-core',
-      '-p',
-      'bake-jsi',
-      '-p',
-      'bake-host-gpui',
-      '-p',
-      'bake-wasm',
-    ]),
+    ...(signalCargo.skipRustUnit
+      ? []
+      : [
+          step('direct Rust engine & GPUI desktop host (bake-core, bake-jsi, bake-host-gpui, bake-wasm)', 'cargo', [
+            'test', '--manifest-path', join(repo, 'native/rust/Cargo.toml'), ...signalCargo.profileArgs,
+            '-p', 'bake-core', '-p', 'bake-jsi', '-p', 'bake-host-gpui', '-p', 'bake-wasm',
+          ]),
+        ]),
     // Build before timed tests to avoid cargo lock waits. Keep the CSS tool separate from Hermes.
     step('build the Hermes host for first-screen and lazy chunk tests', 'cargo', [
-      'build',
-      '--manifest-path',
-      'native/rust/Cargo.toml',
-      '-p',
-      'bake-jsi',
-      '--bin',
-      'bake_headless',
+      'build', '--manifest-path', 'native/rust/Cargo.toml', ...signalCargo.profileArgs, '-p', 'bake-jsi', '--bin', 'bake_headless',
     ]),
     step('build the CSS checker for native bundles', 'cargo', [
-      'build',
-      '--manifest-path',
-      'native/rust/Cargo.toml',
-      '-p',
-      'bake-css-lint',
+      'build', '--manifest-path', 'native/rust/Cargo.toml', ...signalCargo.profileArgs, '-p', 'bake-css-lint',
     ]),
     step(
       'first screen, lazy chunks and OTA in Hermes',
@@ -398,7 +328,7 @@ const STEPS = {
         'packages/cli/test/greenfield-mac.test.ts',
         '--maxWorkers=2',
       ],
-      { env: { BAKE_HEADLESS: debugBinary('bake_headless'), BAKE_CSS_LINT: debugBinary('bake-css-lint') } },
+      { env: { BAKE_HEADLESS: signalCargo.binary('bake_headless'), BAKE_CSS_LINT: signalCargo.binary('bake-css-lint') } },
     ),
     step('build direct bench bundle & baked frame', 'node', [
       'tools/bench-build.ts',
@@ -406,23 +336,14 @@ const STEPS = {
       join(stateDir, 'direct-bench'),
     ]),
     step('GPUI desktop offscreen check (bake_gpui_check)', 'cargo', [
-      'run',
-      '--manifest-path',
-      join(repo, 'native/rust/Cargo.toml'),
-      '-p',
-      'bake-host-gpui',
-      '--bin',
-      'bake_gpui_check',
-      '--',
-      '--bundle',
-      join(stateDir, 'direct-bench', 'app.js'),
-      '--baked',
-      join(stateDir, 'direct-bench', 'frame.baked'),
+      'run', '--manifest-path', join(repo, 'native/rust/Cargo.toml'), ...signalCargo.profileArgs,
+      '-p', 'bake-host-gpui', '--bin', 'bake_gpui_check', '--',
+      '--bundle', join(stateDir, 'direct-bench', 'app.js'), '--baked', join(stateDir, 'direct-bench', 'frame.baked'),
     ]),
     step('live Hermes WPT & Web-standard conformance gate (tools/conformance/run-hermes.ts)', 'node', [
       'tools/conformance/run-hermes.ts',
       '--bake-bin',
-      debugBinary('bake_gpui_check'),
+      signalCargo.binary('bake_gpui_check'),
     ]),
     ...(platform === 'darwin' || platform === 'win32'
       ? [
@@ -438,19 +359,23 @@ const STEPS = {
               // Hosts at once per file: each holds about a third of a core.
               '--maxConcurrency=4',
             ],
-            // Reuse the checker built above. Building it again waits for the concurrent release tests.
-            { env: { BAKE_CSS_LINT: debugBinary('bake-css-lint') } },
+            // Reuse the binaries built above so tests never trigger a duplicate debug rebuild.
+            {
+              env: {
+                BAKE_CSS_LINT: signalCargo.binary('bake-css-lint'),
+                BAKE_HEADLESS: signalCargo.binary('bake_headless'),
+                BAKE_GPUI_CHECK: signalCargo.binary('bake_gpui_check'),
+              },
+            },
           ),
         ]
       : []),
-    step('RN drop-in migration example web build (examples/rn-migration)', 'node', [
-      'packages/cli/dist/bake.js',
-      'build',
-      '--root',
-      'examples/rn-migration',
-      '--target',
-      'web',
-    ]),
+    step(
+      'RN drop-in migration example web build (examples/rn-migration)',
+      'node',
+      ['packages/cli/dist/bake.js', 'build', '--root', 'examples/rn-migration', '--target', 'web'],
+      { env: { BAKE_CSS_LINT: signalCargo.binary('bake-css-lint') } },
+    ),
     // Guards Bake Inspector whenever Rust core (bake-core/bake-css/bake-wasm) or JS signal format changes.
     step(
       'Bake Inspector Rust WASM + Playwright E2E (tests/e2e/bake-studio/web.ts)',
