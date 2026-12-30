@@ -236,6 +236,8 @@ export function resetHandleProps(rec) {
   rec.lastExtraStyle = '';
   rec.lastCustomPayload = undefined;
   rec.lastSwiftUiPayload = undefined;
+  rec.swiftUiAnswered = 0;
+  rec.swiftUiTold = false;
   rec.lastInlineText = undefined;
   rec.lastInputPayload = '';
   rec.multiline = false;
