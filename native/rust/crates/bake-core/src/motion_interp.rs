@@ -131,33 +131,42 @@ pub(crate) fn interpolate_transform_ops(
     if from.is_empty() && to.is_empty() {
         return None;
     }
+    sampled_transform_ops(from, to, t, box_w, box_h).try_fold(Transform2D::IDENTITY, |matrix, op| {
+        Some(Transform2D::multiply(matrix, transform_from_css_ops(&[op?], box_w, box_h)))
+    })
+}
+
+// CSS Transforms §11: pad the shorter list with matching identities. A tick
+// folds directly into a matrix, while an interruption needs the original functions.
+pub(crate) fn sampled_transform_ops<'a>(
+    from: &'a [TransformOp],
+    to: &'a [TransformOp],
+    t: f32,
+    box_w: f32,
+    box_h: f32,
+) -> impl Iterator<Item = Option<TransformOp>> + 'a {
     use TransformOp::*;
     use bake_css::Length;
-    // CSS Transforms §11: pad the shorter list with matching identities and
-    // accumulate directly, without allocating a temporary list on each tick.
     let identity = |op| match op {
         Translate(..) => Translate(Length::Px(0.), Length::Px(0.)),
         Scale(..) => Scale(1., 1.),
         Rotate(..) => Rotate(0.),
     };
-    let mix = |a: f64, b: f64| a + (b - a) * t as f64;
-    let length = |a: Length, b: Length, size: f32| {
+    let mix = move |a: f64, b: f64| a + (b - a) * t as f64;
+    let length = move |a: Length, b: Length, size: f32| {
         let px = |v: Length| v.resolve(Some(size as f64)).unwrap_or(0.);
         Length::Px(mix(px(a), px(b)))
     };
-    let mut result = Transform2D::IDENTITY;
-    for i in 0..from.len().max(to.len()) {
+    (0..from.len().max(to.len())).map(move |i| {
         let a = from.get(i).copied().unwrap_or_else(|| identity(to[i]));
         let b = to.get(i).copied().unwrap_or_else(|| identity(from[i]));
-        let op = match (a, b) {
+        Some(match (a, b) {
             (Translate(ax, ay), Translate(bx, by)) => Translate(length(ax, bx, box_w), length(ay, by, box_h)),
             (Scale(ax, ay), Scale(bx, by)) => Scale(mix(ax, bx), mix(ay, by)),
             (Rotate(a), Rotate(b)) => Rotate(mix(a, b)),
             _ => return None,
-        };
-        result = Transform2D::multiply(result, transform_from_css_ops(&[op], box_w, box_h));
-    }
-    Some(result)
+        })
+    })
 }
 
 pub fn lerp_argb(a: u32, b: u32, t: f32) -> u32 {
@@ -195,6 +204,19 @@ mod tests {
         .unwrap();
         assert!(m.tx.abs() < 1e-4);
         assert!((m.ty - 20.).abs() < 1e-4);
+    }
+
+    #[test]
+    fn interrupted_lists_keep_turns_and_reject_mismatched_functions() {
+        use bake_css::TransformOp::*;
+        let sample = |a: &[_], b: &[_]| {
+            super::sampled_transform_ops(a, b, 0.75, 80., 40.).collect::<Option<Vec<_>>>()
+        };
+        assert_eq!(
+            sample(&[Scale(1., 1.)], &[Scale(3., 5.), Rotate(720.)]),
+            Some(vec![Scale(2.5, 4.), Rotate(540.)])
+        );
+        assert_eq!(sample(&[Scale(1., 1.)], &[Rotate(360.)]), None);
     }
 
     #[test]

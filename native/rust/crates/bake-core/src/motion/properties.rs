@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     css_bridge::{extract_box_shadow_and_ring, rgba_to_argb, transform_from_css_ops},
-    motion_interp::{interpolate_transform_ops, lerp_argb},
+    motion_interp::{interpolate_transform_ops, lerp_argb, sampled_transform_ops},
     motion_policy::find_transition,
     node::{DIRTY_TRANSFORM, DIRTY_VISUAL, Node},
     style::{Frame, StyleComputed, Transform2D},
@@ -104,6 +104,21 @@ impl PropertyTransition {
         out.extend_from_slice(endpoint);
         true
     }
+    fn is_intermediate(&self, now: f64) -> bool {
+        now >= self.start + self.delay && now < self.start + self.delay + self.duration
+    }
+    fn retarget_from(&self, now: f64, frame: Frame) -> Value {
+        // A matrix cannot distinguish a partial turn from its shorter equivalent.
+        if let (Value::List(a), Value::List(b)) = (&self.from, &self.to)
+            && self.is_intermediate(now)
+            && let Some(ops) =
+                sampled_transform_ops(a, b, self.progress(now) as f32, frame.w, frame.h)
+                    .collect::<Option<Vec<_>>>()
+        {
+            return Value::List(ops);
+        }
+        self.current(now, frame)
+    }
     fn current(&self, now: f64, frame: Frame) -> Value {
         if self.start.is_nan() || now < self.start + self.delay {
             return self.from.clone();
@@ -175,7 +190,7 @@ impl MotionEngine {
         let Some(spec) = spec else { return };
         let from = previous
             .as_ref()
-            .map_or(from, |p| p.current(self.now_ms, frame));
+            .map_or(from, |p| p.retarget_from(self.now_ms, frame));
         if from == to || from.sample(&to, 0., frame).is_none() {
             return;
         }
@@ -365,14 +380,11 @@ impl MotionEngine {
         let mut border_samples = [None; 4];
         for p in group {
             // Intermediate list samples can update the previous frame in place.
-            let intermediate = !p.start.is_nan()
-                && now >= p.start + p.delay
-                && now < p.start + p.delay + p.duration;
             match (&p.from, &p.to) {
                 (Value::Shadows(a), Value::Shadows(b)) => {
                     let css = Arc::make_mut((*node).css_computed.as_mut().unwrap());
                     let list = &mut css.fx.write().box_shadow;
-                    let changed = if intermediate {
+                    let changed = if p.is_intermediate(now) {
                         effects::update_shadows(list, a, b, p.progress(now))
                             .expect("validated shadows")
                     } else {
