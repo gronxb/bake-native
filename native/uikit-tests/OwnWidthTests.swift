@@ -14,9 +14,10 @@ final class OwnWidthTests: XCTestCase {
 
   /// Lays out each word at each size in a box as wide as the word, and asks the host again for the lines in that box.
   /// Returns the words that need more than one line, and prints each word that the host finds wider than its box.
-  private func boxes(family: String, scale: Double, unbounded: @MainActor (String, Double) throws -> Float,
+  private func boxes(fonts: BakeBundleFonts? = nil, family: String, scale: Double, unbounded: @MainActor (String, Double) throws -> Float,
                      lines: @MainActor (String, Double, Float) throws -> Float) throws -> [String] {
     let root = BakeNativeRootView(frame: .zero)
+    root.host.fonts.bundle = fonts
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.core)
     root.host.textScale = CGFloat(scale)
@@ -91,17 +92,15 @@ final class OwnWidthTests: XCTestCase {
 
   func testAWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth() throws {
     let fonts = try loadFontManifest([("Probe", "400")])
-    BakeBundleFonts.use(fonts)
-    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let wrong = try Self.scales.flatMap { scale -> [String] in
       @MainActor func measure(_ word: String, _ size: Double, _ width: Float) throws -> (Float, Float) {
         try XCTUnwrap(fonts.measureStyledText(
           familiesCSV: "Probe", text: word, fontSize: CGFloat(Float(size)), weight: 400, italic: false, maxLines: 0,
           maxW: width, scale: scale, defaultFamily: nil,
-          fallbackFont: bakeFont(size: CGFloat(Float(size)), weight: 400) as CTFont
+          fallbackFont: BakeRootFonts.unopened.font(size: CGFloat(Float(size)), weight: 400) as CTFont
         ))
       }
-      return try boxes(family: "font-family: Probe", scale: scale, unbounded: { try measure($0, $1, .infinity).0 }) {
+      return try boxes(fonts: fonts, family: "font-family: Probe", scale: scale, unbounded: { try measure($0, $1, .infinity).0 }) {
         try measure($0, $1, $2).1 / measure($0, $1, .infinity).1
       }
     }

@@ -96,7 +96,7 @@ final class PlaceholderFitTests: XCTestCase {
 
   /// The width of the text by itself, whole points.
   private func textWidth(_ look: Look) -> CGFloat {
-    let font = bakeFont(size: CGFloat(look.size), weight: 400, italic: false)
+    let font = BakeRootFonts.unopened.font(size: CGFloat(look.size), weight: 400, italic: false)
     return NSAttributedString(string: look.text, attributes: [.font: font]).size().width.rounded(.up)
   }
 

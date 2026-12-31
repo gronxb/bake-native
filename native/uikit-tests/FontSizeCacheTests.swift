@@ -29,7 +29,7 @@ final class FontSizeCacheTests: XCTestCase {
     for sizes in [Self.near, Self.near.reversed()] {
       BakeFontRegistry.setDefaultFamily(nil)
       for size in sizes {
-        XCTAssertEqual(bakeFont(size: size, weight: 400).pointSize, size, accuracy: 0.001, "order \(sizes)")
+        XCTAssertEqual(BakeRootFonts.unopened.font(size: size, weight: 400).pointSize, size, accuracy: 0.001, "order \(sizes)")
       }
     }
   }
@@ -45,13 +45,13 @@ final class FontSizeCacheTests: XCTestCase {
 
   /// Calibration: the cache still works, and sizes a quarter point apart were always separate.
   func testTheSameSizeIsTheSameFont() {
-    XCTAssertTrue(bakeFont(size: 16.25, weight: 400) === bakeFont(size: 16.25, weight: 400))
-    XCTAssertEqual(bakeFont(size: 16.5, weight: 400).pointSize, 16.5)
-    XCTAssertEqual(bakeFont(size: 16.75, weight: 400).pointSize, 16.75)
+    XCTAssertTrue(BakeRootFonts.unopened.font(size: 16.25, weight: 400) === BakeRootFonts.unopened.font(size: 16.25, weight: 400))
+    XCTAssertEqual(BakeRootFonts.unopened.font(size: 16.5, weight: 400).pointSize, 16.5)
+    XCTAssertEqual(BakeRootFonts.unopened.font(size: 16.75, weight: 400).pointSize, 16.75)
   }
 
   private func measuringSize(_ size: CGFloat) -> CGFloat {
-    let attributes = bakeCTFontAttrs(size: size, weight: 400).1 as NSDictionary
+    let attributes = BakeRootFonts.unopened.ctAttributes(size: size, weight: 400).1 as NSDictionary
     return CTFontGetSize(attributes[kCTFontAttributeName as String] as! CTFont)
   }
 
@@ -188,9 +188,9 @@ final class FontSizeCacheTests: XCTestCase {
       defer { root.destroy() }
       _ = try add(order[0], to: root)
       // Fonts that are only drawn, or only asked for as the fallback of a named one, come into this cache alone.
-      for step in 0..<600 { _ = bakeFont(size: 40 + CGFloat(step) / 4, weight: 400) }
+      for step in 0..<600 { _ = BakeRootFonts.unopened.font(size: 40 + CGFloat(step) / 4, weight: 400) }
       let look = try add(order[1], to: root).look
-      print("FONT KEY split: measured at \(measuringSize(order[1])), drawn at \(bakeFont(size: order[1], weight: 400).pointSize)")
+      print("FONT KEY split: measured at \(measuringSize(order[1])), drawn at \(BakeRootFonts.unopened.font(size: order[1], weight: 400).pointSize)")
       compare(look, expected, "\(order[1])px, \(order[0])px came before 600 other fonts", line: line)
     }
   }
@@ -227,7 +227,7 @@ final class FontSizeCacheTests: XCTestCase {
     for _ in 0..<2 {
       for step in 0..<600 {
         let size = CGFloat(Float(13 + Double(step) / 100))
-        XCTAssertEqual(bakeFont(size: size, weight: 400).pointSize, size)
+        XCTAssertEqual(BakeRootFonts.unopened.font(size: size, weight: 400).pointSize, size)
         XCTAssertEqual(measuringSize(size), size)
         XCTAssertLessThanOrEqual(BakeFontRegistry.cachedFonts, 512)
       }
@@ -238,10 +238,10 @@ final class FontSizeCacheTests: XCTestCase {
   func testATenSecondAnimationEmptiesTheCacheOnceOrTwice() {
     for (frames, wanted) in [(600, 1), (1200, 2)] {
       BakeFontRegistry.setDefaultFamily(nil)
-      for text in 0..<40 { _ = bakeFont(size: 100 + CGFloat(text), weight: 400) }
+      for text in 0..<40 { _ = BakeRootFonts.unopened.font(size: 100 + CGFloat(text), weight: 400) }
       var emptied = 0, last = BakeFontRegistry.cachedFonts
       for frame in 0..<frames {
-        _ = bakeFont(size: 13 + CGFloat(frame) / 100, weight: 400)
+        _ = BakeRootFonts.unopened.font(size: 13 + CGFloat(frame) / 100, weight: 400)
         if BakeFontRegistry.cachedFonts < last { emptied += 1 }
         last = BakeFontRegistry.cachedFonts
       }

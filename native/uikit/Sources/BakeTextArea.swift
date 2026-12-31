@@ -4,6 +4,7 @@ import UIKit
 
 @MainActor
 final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
+  var fonts = BakeRootFonts.unopened
   let textEditing = BakeTextEditing()
   private var onChangeHandler: (@MainActor (String) -> Void)?
   private var onFocusHandler: (@MainActor () -> Void)?
@@ -117,7 +118,7 @@ final class BakeTextArea: UITextView, UITextViewDelegate, BakeFramedView {
   @discardableResult
   private func applyFont() -> UIFont {
     let next = fieldFont.font(
-      size: lastTextMeta.map { CGFloat($0.font_size) } ?? font?.pointSize ?? 15,
+      fonts: fonts, size: lastTextMeta.map { CGFloat($0.font_size) } ?? font?.pointSize ?? 15,
       weight: lastTextMeta?.weight ?? 400,
       italic: (lastTextMeta?.italic ?? 0) != 0,
       numeric: fontVariantNumeric

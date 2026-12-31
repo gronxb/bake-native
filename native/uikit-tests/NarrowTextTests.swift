@@ -130,7 +130,7 @@ final class NarrowTextTests: XCTestCase {
 
   /// The core measures the word and cuts it, and the label draws its pieces: no second cut, and no part shaped alone.
   func testACutAddressIsShapedOnce() throws {
-    let lines = BakeTextLines.shared
+    let lines = BakeRootFonts.unopened.current.lines
     for font in ["", "font-family: 'Times New Roman';"] {
       lines.clear()
       let before = lines.shapeCount
@@ -426,7 +426,7 @@ final class NarrowTextTests: XCTestCase {
   /// How many lines the host breaks the text into.
   private func brokenLines(_ label: BakeText) -> Int {
     let text = NSAttributedString(string: label.rawText, attributes: [.font: label.font as Any])
-    let typesetter = BakeTextLines.shared.paragraph(text, scale: label.textScale).typesetter
+    let typesetter = label.fonts.current.lines.paragraph(text, scale: label.textScale).typesetter
     let width = Double(label.bounds.width - label.contentInsets.left - label.contentInsets.right) + 0.05
     var (start, lines) = (0, 0)
     while start < text.length {

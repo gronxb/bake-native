@@ -10,9 +10,11 @@ import AppKit
 /// synchronously, so it would measure the previous tree.
 @MainActor package enum SUIMeasure {
   /// `width`: the width layout offers (nil: unconstrained). Returns the content's fitting size.
-  package static func size(of root: SUINode, width: Double?, portals: SUIPortalProvider? = nil) -> CGSize {
+  package static func size(of root: SUINode, width: Double?, portals: SUIPortalProvider? = nil,
+                           fonts: BakeRootFonts = .unopened) -> CGSize {
     let model = SUIModel(root: root)
     model.portals = portals
+    model.fonts = fonts
     model.isMeasuring = true
     let view = SUIHostContent(model: model).fixedSize(horizontal: width == nil, vertical: true)
     let proposal = CGSize(width: width.map { CGFloat($0) } ?? .greatestFiniteMagnitude, height: .greatestFiniteMagnitude)

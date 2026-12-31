@@ -128,9 +128,11 @@ Put the font in `src/fonts/` and declare it in the app stylesheet, or [enable bu
 }
 ```
 
-Use TTF or OTF for all targets. Android rejects WOFF2 and `local()`.
-
-Name [every font you use](/docs/reference/config-styles#name-every-font) in `font-family`, also an icon font.
+| Target | Custom fonts |
+| --- | --- |
+| All | Use TTF or OTF. Name [every font](/docs/reference/config-styles#name-every-font) in `font-family`, including icon fonts. |
+| Android | WOFF2 and `local()` are unsupported. |
+| UIKit and SwiftUI | Get the font [from the root](/docs/reference/swift-api#fonts-in-native-views). |
 
 Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
 

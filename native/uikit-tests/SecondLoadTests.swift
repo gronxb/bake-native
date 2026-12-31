@@ -88,7 +88,7 @@ final class SecondLoadTests: XCTestCase {
     for (name, load) in try ways() {
       withRoot { root, logs in
         root.loadBundle(baked: nil, bundle: Self.app, initialSize: root.bounds.size, deferHermes: false)
-        let (screen, viewport, made, fonts) = (boxes(root), root.viewportSize, root.host.viewsCreated, BakeBundleFonts.current)
+        let (screen, viewport, made, fonts) = (boxes(root), root.viewportSize, root.host.viewsCreated, root.host.fonts.current)
         XCTAssertEqual(screen.count, 1, "SETUP: \(name)")
         XCTAssertEqual(pressEach(root), 1, "SETUP: \(name)")
         XCTAssertEqual(logs(), ["press 1"], "SETUP: \(name)")
@@ -102,7 +102,7 @@ final class SecondLoadTests: XCTestCase {
         }
         XCTAssertEqual(boxes(root), screen, "the screen, \(name)")
         XCTAssertEqual(root.host.viewsCreated, made, "the views, \(name)")
-        XCTAssertTrue(BakeBundleFonts.current === fonts, "the fonts, \(name)")
+        XCTAssertTrue(root.host.fonts.current === fonts, "the fonts, \(name)")
         XCTAssertFalse(root.cssAutoLoaded, "the sheet, \(name)")
         XCTAssertNil(root.bundleDirectory, "the folder, \(name)")
         XCTAssertNil(root.bundleScreen, "the screen of a reload, \(name)")

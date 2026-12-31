@@ -7,6 +7,10 @@ extension XCTestCase {
   /// Exercise the same manifest reader as a packaged app.
   @MainActor
   func loadFontManifest(_ families: [(String, String)]) throws -> BakeBundleFonts {
+    BakeBundleFontsTable().open(try fontManifestDirectory(families))
+  }
+
+  func fontManifestDirectory(_ families: [(String, String)]) throws -> URL {
     let files = FileManager.default
     let dir = files.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try files.createDirectory(at: dir, withIntermediateDirectories: true)
@@ -17,7 +21,7 @@ extension XCTestCase {
     }
     let manifest = try JSONSerialization.data(withJSONObject: ["fonts": entries])
     try manifest.write(to: dir.appendingPathComponent("manifest.json"))
-    return BakeBundleFontsTable().open(dir)
+    return dir
   }
 }
 
@@ -83,10 +87,9 @@ final class HostFontMetricsTests: XCTestCase {
 
   func testNativeLayoutAlignsCustomAndDefaultBaselinesAndMeasuresTabularDigits() throws {
     BakeFontRegistry.setDefaultFamily(nil)
-    BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
-    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
+    root.host.fonts.open(try fontManifestDirectory([("Probe", "400")]))
     let doc = try XCTUnwrap(root.core)
     root.host.textScale = 1
     bake_native_doc_set_environment(doc, 0, 1, 0, "en", 2)
@@ -111,7 +114,7 @@ final class HostFontMetricsTests: XCTestCase {
     bake_native_node_get_rect(small, &b)
     // Chromium at 1x, from the same reference measurements as testMetricsMatchChromium.
     XCTAssertEqual(a.h, 29, accuracy: 0.01)
-    let fallback = BakeTextMeasure.metrics(bakeFont(size: 12, weight: 400) as CTFont, scale: 1)
+    let fallback = BakeTextMeasure.metrics(root.host.fonts.font(size: 12, weight: 400) as CTFont, scale: 1)
     XCTAssertEqual(b.h, Float(fallback.normalLineHeight), accuracy: 0.01)
     let leading = fallback.normalLineHeight - fallback.ascent - fallback.descent
     XCTAssertEqual(a.y + 23, b.y + Float(fallback.ascent + floor(leading / 2)), accuracy: 0.01)
@@ -128,10 +131,9 @@ final class HostFontMetricsTests: XCTestCase {
   func testDefaultFieldWidthsMatchChromium() throws {
     // The default font of this class is the same file, and would hide that the field's own family is not used.
     BakeFontRegistry.setDefaultFamily(nil)
-    BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
-    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
+    root.host.fonts.open(try fontManifestDirectory([("Probe", "400")]))
     let doc = try XCTUnwrap(root.core)
     root.host.textScale = 3
     bake_native_doc_set_environment(doc, 0, 3, 0, "en", 2)
@@ -189,7 +191,7 @@ final class HostFontMetricsTests: XCTestCase {
     for scale in [1.0, 3.0] {
       host.textScale = CGFloat(scale)
       for (s, size, a, d, n) in FontMetricsTests.chromium where s == scale {
-        let metrics = BakeTextMeasure.metrics(bakeFont(size: CGFloat(size), weight: 400) as CTFont, scale: scale)
+        let metrics = BakeTextMeasure.metrics(host.fonts.font(size: CGFloat(size), weight: 400) as CTFont, scale: scale)
         let (asc, desc, line) = (metrics.ascent, metrics.descent, Float(metrics.normalLineHeight))
         XCTAssertEqual(Double(asc), a, accuracy: 0.001, "\(size)px @\(scale)x ascent")
         XCTAssertEqual(Double(desc), d, accuracy: 0.001, "\(size)px @\(scale)x descent")

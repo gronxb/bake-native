@@ -207,7 +207,7 @@ final class BakeTextDrawnLinesTests: XCTestCase {
     for (text, widest) in [("wraps\nafter a forced break", "after a forced break"), ("Large title", "Large")] {
       bake_native_node_set_text(node, text, text.utf8.count)
       for size in 14...24 {
-        let font = bakeFont(size: CGFloat(size), weight: 400)
+        let font = BakeRootFonts.unopened.font(size: CGFloat(size), weight: 400)
         let line = CTLineCreateWithAttributedString(NSAttributedString(string: widest, attributes: [.font: font]))
         let width = BakeTextMeasure.width(advance: BakeTextMeasure.advance(line), scale: scale)
         let left = leftThatRoundsDown(width, scale: scale)
