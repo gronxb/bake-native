@@ -6,6 +6,20 @@ use std::sync::Arc;
 
 const FACTS: &str = include_str!("../unicode/GraphemeBreakProperty-17.0.0.txt");
 
+#[test]
+fn break_all_pairs_indicators_from_each_run_start() {
+    let style = BlockStyle { word_break: WordBreak::BreakAll, ..Default::default() };
+    for (text, expected) in [
+        ("🇰🇷🇯🇵🇦", &[4, 8][..]),
+        ("🇦🇧🇨x🇩🇪🇫🇬", &[4, 6, 7, 11]),
+        ("🇦🇧🇨🇩🇪🇫", &[4, 8]),
+    ] {
+        let runs = vec![TextRun::new(text, Default::default())];
+        let layout = TextLayout::new(Arc::new(FixedBackend), runs, style.clone());
+        assert_eq!(layout.break_opportunities(), expected, "{text}");
+    }
+}
+
 fn utf16(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
 }

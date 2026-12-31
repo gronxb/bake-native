@@ -8,7 +8,7 @@ use std::sync::{Arc, OnceLock};
 
 use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, TextBackend};
 use crate::counters::{LAYOUTS_CREATED, SHAPE_CALLS};
-use crate::letters::{base_before, char_at, cluster_boundary, extends};
+use crate::letters::{base_before, char_at, cluster_boundaries, cluster_boundary, extends};
 use crate::line_cache::{Broken, LineCache};
 use crate::line_fit::{ceil_px, past_the_box};
 use crate::style::{BlockStyle, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
@@ -673,11 +673,7 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
     match mode {
         WordBreak::Normal => {}
         WordBreak::BreakAll => {
-            for i in 1..text.len() {
-                // First: inside a letter with many marks each look back would read them all again.
-                if !cluster_boundary(text, advances, i) {
-                    continue;
-                }
+            for i in cluster_boundaries(text, advances) {
                 let (prev, cur) = (base_before(text, i), char_at(text, i));
                 // A hyphen may also start the next line after a letter (Chromium's break-all).
                 let hyphen = cur == 0x2D && letter(prev);
@@ -692,6 +688,19 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
             breaks.retain(|&p| !(p > 0 && p < text.len() && letter(base_before(text, p)) && letter(char_at(text, p))));
         }
     }
+}
+
+#[test]
+fn break_all_checks_indicators_in_linear_work() {
+    use crate::letters::RI_CHECKS;
+    let checks = [500, 1000].map(|flags| {
+        let text: Vec<_> = "🇰🇷".repeat(flags).encode_utf16().collect();
+        RI_CHECKS.set(0);
+        word_break(&text, &[], WordBreak::BreakAll, &mut Vec::new());
+        RI_CHECKS.get()
+    });
+    println!("Regional indicator checks: {checks:?}");
+    assert!(checks[0] > 0 && checks[1] <= 2 * checks[0] + 2, "{checks:?}");
 }
 
 pub fn soft_wrap_opportunities(text: &[u16], uax14: Vec<usize>) -> Vec<usize> {
