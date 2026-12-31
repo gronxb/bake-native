@@ -1,5 +1,46 @@
 # @bake-native/react
 
+## 0.16.0
+
+### Patch Changes
+
+- 2eb08e8: `ScrollView` supports `pagingEnabled` and `snapToInterval` in React and Octane. A positive interval takes precedence over the page size. Use `onScrollBeginDrag`, `onScrollEndDrag` and `onMomentumScrollEnd` to read `nativeEvent.contentOffset` when a drag starts, the finger lifts and scrolling settles.
+- 8c515cd: On the web, a spinning fixed element no longer makes unrelated static views with `onLayout` measure themselves every frame.
+- b35829b: Pass `{ svgTag: 'path' }` as the third argument to `inlineStyleIssues` to check SVG declarations. Calls with one or two arguments keep the existing HTML checks and result type.
+  
+  React native builds now point to unsupported inline styles on SVG elements, including filters such as `blur(3px)`. Web builds are unchanged.
+- 4a48f34: iOS: a SwiftUI `Toggle`, `Picker` or `TabView` goes back when your app does not take the new value, as a controlled checkbox does on the web. Before, the control kept the value of the tap until something else on its `Host` changed. The same is true for `Switch`, `Checkbox` and `Picker` of `@bake-native/react/ui` inside a `Host`. A `Toggle` without `isOn`, or a `Picker` or `TabView` without `selection`, keeps its own value, now also when something else on its `Host` changes. A `Switch` or `Checkbox` without `value` is off and goes back to off, as on the web and on Android. A second quick tap is never undone by the answer to the first one. Text fields, sliders and sheets work as before. `selection={null}` of a `Picker` means no choice, and the React type allows it.
+  
+  This needs an app that you build with this version. An app of version 0.13.0 that gets the new bundle by an update keeps its old behavior.
+- bd68ab7: On the web, single-line and multiline `TextInput` fields now use the system UI font and zero padding by default. App classes can override either default.
+- 9d1ff57: On the web, a List with `stickyToBottom` keeps the last row in view when a message composer grows or shrinks. Readers who scrolled up keep their place.
+- Updated dependencies [23e038e]
+- Updated dependencies [7fc7c28]
+- Updated dependencies [606cc0a]
+- Updated dependencies [3663801]
+- Updated dependencies [cd70695]
+- Updated dependencies [ce4cbd4]
+- Updated dependencies [b417d4b]
+- Updated dependencies [43cb452]
+- Updated dependencies [2295787]
+- Updated dependencies [3aa81a2]
+- Updated dependencies [ebbd224]
+- Updated dependencies [aa61ba7]
+- Updated dependencies [c884bea]
+- Updated dependencies [4d2b301]
+- Updated dependencies [f63b7e0]
+- Updated dependencies [88fe7a2]
+- Updated dependencies [8c31f2a]
+- Updated dependencies [e2e8d9a]
+- Updated dependencies [aa61ba7]
+- Updated dependencies [2ca4f06]
+- Updated dependencies [d25a635]
+- Updated dependencies [2eb08e8]
+- Updated dependencies [ce02212]
+- Updated dependencies [4a48f34]
+  - bake-native@0.16.0
+  - @bake-native/core@0.16.0
+
 ## 0.15.0
 
 ### Minor Changes

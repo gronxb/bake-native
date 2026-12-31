@@ -1,5 +1,32 @@
 # @bake-native/codegen
 
+## 0.16.0
+
+### Patch Changes
+
+- Updated dependencies [f781624]
+- Updated dependencies [606cc0a]
+- Updated dependencies [3663801]
+- Updated dependencies [cd70695]
+- Updated dependencies [ce4cbd4]
+- Updated dependencies [b417d4b]
+- Updated dependencies [43cb452]
+- Updated dependencies [2295787]
+- Updated dependencies [3aa81a2]
+- Updated dependencies [aa61ba7]
+- Updated dependencies [f63b7e0]
+- Updated dependencies [18b9f8b]
+- Updated dependencies [8c31f2a]
+- Updated dependencies [e2e8d9a]
+- Updated dependencies [aa61ba7]
+- Updated dependencies [2eb08e8]
+- Updated dependencies [ce02212]
+- Updated dependencies [994f96a]
+- Updated dependencies [b35829b]
+- Updated dependencies [4a48f34]
+  - @bake-native/compiler@0.16.0
+  - @bake-native/core@0.16.0
+
 ## 0.15.0
 
 ### Patch Changes

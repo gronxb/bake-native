@@ -1,5 +1,11 @@
 # @bake-native/bundler-vite
 
+## 0.16.0
+
+### Patch Changes
+
+- 65a196c: Build and development servers now resolve path aliases inherited from local TypeScript configuration files relative to the file that declares them.
+
 ## 0.15.0
 
 No changes in this release.
