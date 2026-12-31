@@ -398,10 +398,11 @@ extension BakeBorderPaint {
 /// else the default font.
 @MainActor
 func inlineEllipsisFont(
+  fonts: BakeRootFonts,
   familiesCSV: String, size: CGFloat, weight: UInt16, italic: Bool, synthesis: UInt8, fontVariantNumeric: UInt8
 ) -> CTFont {
-  let fallback = bakeFont(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric) as CTFont
-  return BakeBundleFonts.current.firstAvailableFont(
+  let fallback = fonts.font(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric) as CTFont
+  return fonts.current.firstAvailableFont(
     familiesCSV: familiesCSV, size: size, weight: weight, italic: italic,
     synthesis: synthesis, fallbackFont: fallback, fontVariantNumeric: fontVariantNumeric
   )?.font ?? fallback
@@ -484,7 +485,7 @@ extension BakeText {
     for frag in inline.fragments {
       guard frag.runIndex >= 0, frag.runIndex < activeRuns.count else { continue }
       let run = activeRuns[frag.runIndex]
-      let fallback = bakeFont(
+      let fallback = fonts.font(
         size: CGFloat(run.fontSize),
         weight: run.weight,
         italic: run.italic,
@@ -496,12 +497,12 @@ extension BakeText {
       if frag.isEllipsis {
         // Core-positioned ellipsis fragment: draw cmap `U+2026` directly at core's exact origin.
         let ellPrimaryFont = inlineEllipsisFont(
-          familiesCSV: familyCsv, size: CGFloat(run.fontSize), weight: run.weight, italic: run.italic,
+          fonts: fonts, familiesCSV: familyCsv, size: CGFloat(run.fontSize), weight: run.weight, italic: run.italic,
           synthesis: fontSynthesis, fontVariantNumeric: fontVariantNumeric
         )
         let cmapEll = BakeTextLayoutLogic.cmapEllipsisGlyph(for: ellPrimaryFont)
         let fallbackLine: CTLine? = cmapEll == nil
-          ? BakeTextLines.shared.paragraph(
+          ? fonts.current.lines.paragraph(
               NSAttributedString(string: "…", attributes: [.font: ellPrimaryFont, .foregroundColor: color]),
               scale: scale
             ).line
@@ -538,7 +539,7 @@ extension BakeText {
       let attrStr: NSAttributedString
       let primaryFont: CTFont
       if !familyCsv.isEmpty,
-         let built = BakeBundleFonts.current.buildAttributedString(
+         let built = fonts.current.buildAttributedString(
            text: slice,
            familiesCSV: familyCsv,
            size: CGFloat(run.fontSize),
@@ -558,7 +559,7 @@ extension BakeText {
         primaryFont = fallback as CTFont
       }
 
-      let line = BakeTextLines.shared.paragraph(attrStr, scale: scale).line
+      let line = fonts.current.lines.paragraph(attrStr, scale: scale).line
       var spacedRuns: [BakePreparedGlyphRun] = []
       if abs(run.letterSpacing) > 0.01 {
         let ls = CGFloat(run.letterSpacing)

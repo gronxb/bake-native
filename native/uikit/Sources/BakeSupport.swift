@@ -301,35 +301,6 @@ public enum BakeNativeLinking {
 
 @MainActor
 enum BakeResourceLoader {
-  private static var registeredFonts: Set<String> = []
-
-  /// Registers all `.ttf` and `.otf` font files in `<bundleDir>/fonts/` via CoreText, so that a `font-family` or
-  /// `setDefaultFontFamily` can name them. No text uses one that is not named.
-  static func registerBundleFonts(in bundleDirectory: URL?) {
-    guard let bundleDirectory else { return }
-    let fontsDir = bundleDirectory.appendingPathComponent("fonts", isDirectory: true)
-    guard let entries = try? FileManager.default.contentsOfDirectory(
-      at: fontsDir,
-      includingPropertiesForKeys: nil,
-      options: [.skipsHiddenFiles]
-    ) else { return }
-
-    var registered = false
-    for url in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
-      let ext = url.pathExtension.lowercased()
-      guard ext == "ttf" || ext == "otf" else { continue }
-      let path = url.standardizedFileURL.path
-      guard !registeredFonts.contains(path),
-            let provider = CGDataProvider(url: url as CFURL),
-            let cgFont = CGFont(provider) else { continue }
-      var cfErr: Unmanaged<CFError>?
-      _ = CTFontManagerRegisterGraphicsFont(cgFont, &cfErr)
-      registeredFonts.insert(path)
-      registered = true
-    }
-    if registered { BakeFontRegistry.invalidateCaches() }
-  }
-
   /// Resolves an `asset://`, `file://`, relative (`assets/...`), or `http(s)://` URI to a URL.
   static func resolveURL(_ src: String, bundleDirectory: URL?) -> URL? {
     // Before the trim: the reader refuses a space at the end instead of naming another file.

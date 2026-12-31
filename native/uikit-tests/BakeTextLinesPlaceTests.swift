@@ -33,8 +33,9 @@ final class BakeTextLinesPlaceTests: XCTestCase {
     func black(_ x: Int, _ y: Int) -> Bool { bytes[(y * width + x) * 4] < 5 }
   }
 
-  override func setUp() async throws { BakeBundleFonts.use(try loadFontManifest([(family, "400")])) }
-  override func tearDown() async throws { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
+  private let fonts = BakeRootFonts()
+  override func setUp() async throws { fonts.open(try fontManifestDirectory([(family, "400")])) }
+  override func tearDown() async throws { fonts.close() }
 
   func testALineOfTextIsWhereChromiumDrawsIt() throws { try check(.plain) }
   func testALineOfACutTextIsWhereChromiumDrawsIt() throws { try check(.cut) }
@@ -93,6 +94,7 @@ final class BakeTextLinesPlaceTests: XCTestCase {
     _ kind: Kind, fontSize: Int, decoration: UInt8, offset: String?, halfPixel: Bool = false
   ) throws -> (Picture, Int) {
     let label = BakeText(frame: CGRect(origin: .zero, size: size))
+    label.fonts = fonts
     let scale = Int(label.textScale)
     var meta = bake_text_meta()
     meta.font_size = Float(fontSize)

@@ -27,10 +27,10 @@ struct BakeFieldFont {
     return true
   }
 
-  mutating func font(size: CGFloat, weight: UInt16, italic: Bool, numeric: UInt8) -> UIFont {
+  mutating func font(fonts: BakeRootFonts, size: CGFloat, weight: UInt16, italic: Bool, numeric: UInt8) -> UIFont {
     (style.size, style.weight, style.italic, style.numeric) = (size, weight, italic, numeric)
-    let base = bakeFont(size: size, weight: weight, italic: italic, fontVariantNumeric: numeric)
-    let current = BakeBundleFonts.current
+    let base = fonts.font(size: size, weight: weight, italic: italic, fontVariantNumeric: numeric)
+    let current = fonts.current
     if let made, made.style == style, made.base === base, bundle === current { return made.font }
     let font = current.fieldFont(
       familiesCSV: style.families, size: size, weight: weight, italic: italic, synthesis: style.synthesis,

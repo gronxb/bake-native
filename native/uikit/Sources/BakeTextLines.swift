@@ -4,8 +4,6 @@ import Foundation
 /// Reuse only the immutable paragraph. Each box still fits, clamps and aligns it at its own size.
 @MainActor
 final class BakeTextLines {
-  static let shared = BakeTextLines()
-
   @MainActor
   final class Paragraph {
     let typesetter: CTTypesetter

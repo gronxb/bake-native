@@ -8,6 +8,8 @@ import UIKit
 /// Core text view (`p`, `span`, `h1`..`h6`, `label`, etc.).
 @MainActor
 final class BakeText: UILabel, BakeFramedView, BakePressableView {
+  /// The fonts of the root this text is in.
+  var fonts = BakeRootFonts.unopened
   private var tapGesture: BakeNativeTapGesture?
   var cornerMaskLayer: CAShapeLayer?
   var borderOverlayLayer: CAShapeLayer?
@@ -180,7 +182,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     self.fontVariantNumeric = numericBits
     self.underlineOffset = normalizedUnderlineOffset
     if numericChanged, let meta = lastMeta {
-      let updatedFont = bakeFont(
+      let updatedFont = fonts.font(
         size: CGFloat(meta.font_size),
         weight: meta.weight,
         italic: meta.italic != 0,
@@ -198,12 +200,12 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
     if !customFontFamilyCSV.isEmpty,
        let meta = lastMeta,
        let f = font,
-       BakeBundleFonts.current.hasCustomMatch(
+       fonts.current.hasCustomMatch(
          familiesCSV: customFontFamilyCSV,
          defaultFamily: BakeFontRegistry.defaultFamily,
          text: rawText.isEmpty ? nil : rawText
        ),
-       let first = BakeBundleFonts.current.firstAvailableFont(
+       let first = fonts.current.firstAvailableFont(
          familiesCSV: customFontFamilyCSV,
          size: CGFloat(meta.font_size),
          weight: meta.weight,
@@ -445,7 +447,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
           return
         }
         if rawChanged || (lastMaxLines > 0 && lastEllipsis && abs((bounds.width - contentInsets.left - contentInsets.right) - lastClampedWidth) > 0.25) {
-          let f = font ?? bakeFont(
+          let f = font ?? fonts.font(
             size: CGFloat(meta.font_size),
             weight: meta.weight,
             italic: meta.italic != 0,
@@ -485,7 +487,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
         && prev.inset_bottom == meta.inset_bottom
         && prev.inset_left == meta.inset_left
       {
-        let f = font ?? bakeFont(
+        let f = font ?? fonts.font(
           size: CGFloat(meta.font_size),
           weight: meta.weight,
           italic: meta.italic != 0,
@@ -519,7 +521,7 @@ final class BakeText: UILabel, BakeFramedView, BakePressableView {
       contentInsets = newInsets
       setNeedsDisplay()
     }
-    let resolvedFont = bakeFont(
+    let resolvedFont = fonts.font(
       size: CGFloat(meta.font_size),
       weight: meta.weight,
       italic: meta.italic != 0,

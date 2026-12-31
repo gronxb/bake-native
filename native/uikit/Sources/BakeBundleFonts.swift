@@ -14,36 +14,35 @@ let bakeFontSynthesisAll: UInt8 = bakeFontSynthesisWeight | bakeFontSynthesisSty
 /// and variable `wght` axes via `kCTFontVariationAttribute`).
 @MainActor
 final class BakeBundleFonts {
-  /// The fonts of the bundle that loaded last. All roots still measure and draw with them (#564).
-  private(set) static var current = BakeBundleFonts(rules: [])
+  /// The fonts of a root without a bundle: the installed ones.
+  static let withoutBundle = BakeBundleFonts(rules: [])
 
-  static func use(_ fonts: BakeBundleFonts) {
-    guard fonts !== current else { return }
-    current = fonts
-    BakeTextLines.shared.clear()
-  }
-
+  let files: BakeBundleFontFiles
+  let lines = BakeTextLines()
+  #if canImport(UIKit)
+  let defaults: BakeDefaultFonts
+  #endif
   let rules: [BakeFontFaceRule]
   private let rulesByFamily: [String: [BakeFontFaceRule]]
   private var chosen: [String: [Int: [BakeFontFaceRule]]] = [:]
   /// How often the core was asked.
   private(set) var questions = 0
-  private var descriptorCache: [String: CTFontDescriptor] = [:]
-  private var missingDescriptors: Set<String> = []
-  /// A font file was there when the bundle was opened, but reading it failed.
-  private(set) var hasUnreadFile = false
   private var ctFontCache: [String: CTFont] = [:]
   private var glyphCoverageCache: [String: Bool] = [:]
   private var lastFamilies: (csv: String, names: [String])?
 
-  init(rules: [BakeFontFaceRule]) {
+  init(rules: [BakeFontFaceRule], files: BakeBundleFontFiles = BakeBundleFontFiles()) {
     self.rules = rules
+    self.files = files
+    #if canImport(UIKit)
+    defaults = BakeDefaultFonts(files: files)
+    #endif
     rulesByFamily = Dictionary(grouping: rules, by: \.familyLower)
   }
 
   /// The faces of a declared family that draw a style, or nil for any other family.
   private func faces(_ familyLower: String, weight: UInt16, italic: Bool) -> [BakeFontFaceRule]? {
-    guard let candidates = rulesByFamily[familyLower] else { return nil }
+    guard let candidates = faces(familyLower) else { return nil }
     let style = Int(weight) * 2 + (italic ? 1 : 0)
     if let known = chosen[familyLower]?[style] { return known }
     questions += 1
@@ -68,6 +67,21 @@ final class BakeBundleFonts {
 
   private static func isSystemFamily(_ lower: String) -> Bool {
     lower == "system-ui" || lower == "sans-serif" || lower == "-apple-system"
+  }
+
+  static func isKeyword(_ lower: String) -> Bool {
+    isExplicitGenericFamily(lower) || isSystemFamily(lower)
+  }
+
+  /// CSS synthetic oblique shear (~14 deg, matching Blink/Skia skewX(-0.25)).
+  static let oblique = CGAffineTransform(a: 1, b: 0, c: 0.249328, d: 1, tx: 0, ty: 0)
+
+  /// The faces of a family in this bundle: its CSS rules, or the files that have the name inside.
+  private func faces(_ lower: String) -> [BakeFontFaceRule]? {
+    if let rules = rulesByFamily[lower] { return rules }
+    // These names never mean a file, so the files are not read for them.
+    if Self.isKeyword(lower) { return nil }
+    return files.rules(family: lower)
   }
 
   /// The installed face for a CSS generic family (Menlo / Times New Roman, present on iOS and
@@ -130,7 +144,7 @@ final class BakeBundleFonts {
     }
     for fam in families {
       let lower = fam.lowercased()
-      if let rules = rulesByFamily[lower], !rules.isEmpty {
+      if let rules = faces(lower), !rules.isEmpty {
         if let defLower, lower == defLower {
           sawDefault = true
           continue
@@ -150,24 +164,6 @@ final class BakeBundleFonts {
     return false
   }
 
-  /// Loads and caches the CoreText `CTFontDescriptor` for a bundled font file (`.ttf`/`.otf`/`.woff`/`.woff2`).
-  private func loadDescriptor(for url: URL) -> CTFontDescriptor? {
-    let key = url.standardizedFileURL.path
-    if let cached = descriptorCache[key] { return cached }
-    if missingDescriptors.contains(key) { return nil }
-    let contents = try? Data(contentsOf: url)
-    if contents == nil { hasUnreadFile = true }
-    guard let data = contents,
-          let arr = CTFontManagerCreateFontDescriptorsFromData(data as CFData) as? [CTFontDescriptor],
-          let first = arr.first
-    else {
-      missingDescriptors.insert(key)
-      return nil
-    }
-    descriptorCache[key] = first
-    return first
-  }
-
   /// Creates a `CTFont` for `rule` at `size`, clamping `wght` for variable faces, applying
   /// synthetic oblique only when allowed by `synthesis`, and attaching `font-variant-numeric` features.
   func makeCTFont(
@@ -178,7 +174,7 @@ final class BakeBundleFonts {
     synthesis: UInt8,
     fontVariantNumeric: UInt8 = 0
   ) -> CTFont? {
-    guard let url = rule.fileURL, let baseDesc = loadDescriptor(for: url) else { return nil }
+    guard let url = rule.fileURL, let baseDesc = files.descriptor(for: url) else { return nil }
     let safeSize = max(1, size)
     let clampedWeight = rule.isVariable
       ? max(rule.weightMin, min(rule.weightMax, Int(weight)))
@@ -208,7 +204,7 @@ final class BakeBundleFonts {
     let font: CTFont
     if applyOblique {
       // CSS synthetic oblique shear (~14 deg, matching Blink/Skia skewX(-0.25)).
-      var matrix = CGAffineTransform(a: 1, b: 0, c: 0.249328, d: 1, tx: 0, ty: 0)
+      var matrix = Self.oblique
       font = CTFontCreateWithFontDescriptor(desc, safeSize, &matrix)
     } else {
       font = CTFontCreateWithFontDescriptor(desc, safeSize, nil)
@@ -413,6 +409,23 @@ final class BakeBundleFonts {
     return CTFontCreateWithFontDescriptor(descriptor, CTFontGetSize(first), nil)
   }
 
+  /// Lookup for native views, including names inside a file that CSS does not use.
+  func bundleFont(named name: String, size: CGFloat, weight: Int?, italic: Bool) -> CTFont? {
+    let lower = name.lowercased()
+    let rule: BakeFontFaceRule?
+    if let faces = faces(lower) {
+      let matches = matchCssFontFaces(candidates: faces, targetWeight: weight ?? 400, italic: italic)
+      rule = matches.first { $0.coversCodePoint(0x20) } ?? matches.first
+    } else if Self.isKeyword(lower) {
+      rule = nil
+    } else {
+      rule = files.face(named: name, weight: weight, italic: italic)?.rule
+    }
+    return rule.flatMap {
+      makeCTFont(for: $0, size: size, weight: UInt16(clamping: weight ?? 400), italic: italic, synthesis: bakeFontSynthesisAll)
+    }
+  }
+
   /// Builds a `CFAttributedString` assigning per-character `CTFont` runs across `unicode-range`
   /// and family fallthrough boundaries, plus the primary CSS family name for layout dumps.
   func buildAttributedString(
@@ -531,7 +544,7 @@ final class BakeBundleFonts {
         fallbackFont: fallbackFont,
         fontVariantNumeric: fontVariantNumeric
       ) else { return (0, 1, false) }
-      let shaped = BakeTextLines.shared.paragraph(built.attributed, scale: scale)
+      let shaped = self.lines.paragraph(built.attributed, scale: scale)
       let advance = BakeTextMeasure.advance(shaped.line)
       let singleW = CGFloat(BakeTextMeasure.width(advance: advance, scale: scale))
       guard let limitW, Float(singleW) > limitW else { return (singleW, 1, false) }

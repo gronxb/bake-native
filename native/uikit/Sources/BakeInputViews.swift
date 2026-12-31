@@ -21,6 +21,7 @@ extension NSAttributedString.Key {
 
 @MainActor
 final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
+  var fonts = BakeRootFonts.unopened
   let textEditing = BakeTextEditing()
   private var onChangeHandler: (@MainActor (String) -> Void)?
   private var onFocusHandler: (@MainActor () -> Void)?
@@ -175,7 +176,7 @@ final class BakeTextInput: UITextField, UITextFieldDelegate, BakeFramedView {
   private func syncFont() {
     if let size = lastTextMeta.map({ CGFloat($0.font_size) }) ?? font?.pointSize {
       font = fieldFont.font(
-        size: size, weight: lastTextMeta?.weight ?? 400, italic: (lastTextMeta?.italic ?? 0) != 0,
+        fonts: fonts, size: size, weight: lastTextMeta?.weight ?? 400, italic: (lastTextMeta?.italic ?? 0) != 0,
         numeric: fontVariantNumeric
       )
     }

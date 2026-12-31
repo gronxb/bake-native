@@ -27,13 +27,15 @@ final class BakeBundleFontsTable {
   private struct Entry {
     weak var fonts: BakeBundleFonts?
     let manifest: Data
-    /// Every file the rules asked for, also those that were missing.
+    /// The names of the files in the `fonts/` folder.
+    let folder: [String]
+    /// Every file the rules asked for, also those that were missing, and all files of the `fonts/` folder.
     let files: [(url: URL, stamp: FileStamp?)]
 
     /// A file that is missing or cannot be read says nothing about what is there now, so its set is not shared.
     @MainActor
-    func isCurrent(_ fonts: BakeBundleFonts, manifest: Data) -> Bool {
-      self.manifest == manifest && !fonts.hasUnreadFile && files.allSatisfy { url, stamp in
+    func isCurrent(_ fonts: BakeBundleFonts, manifest: Data, folder: [String]) -> Bool {
+      self.manifest == manifest && self.folder == folder && !fonts.files.hasUnreadFile && files.allSatisfy { url, stamp in
         guard let stamp, stamp.readable else { return false }
         return FileStamp(url) == stamp
       }
@@ -50,38 +52,21 @@ final class BakeBundleFontsTable {
     entries = entries.filter { $0.value.fonts != nil }
     let path = directory.standardizedFileURL.path
     let manifest = (try? Data(contentsOf: directory.appendingPathComponent("manifest.json"))) ?? Data()
-    if let entry = entries[path], let fonts = entry.fonts, entry.isCurrent(fonts, manifest: manifest) {
+    let folder = BakeBundleFontFiles.list(in: directory)
+    let names = folder.map(\.lastPathComponent)
+    if let entry = entries[path], let fonts = entry.fonts, entry.isCurrent(fonts, manifest: manifest, folder: names) {
       return fonts
     }
     var files: [(url: URL, stamp: FileStamp?)] = []
-    let fonts = BakeBundleFonts(rules: parseManifestFontFaces(manifest) { relative in
+    let rules = parseManifestFontFaces(manifest) { relative in
       let url = directory.appendingPathComponent(relative)
       let stamp = FileStamp(url)
       files.append((url, stamp))
       return stamp == nil ? nil : url
-    })
-    entries[path] = Entry(fonts: fonts, manifest: manifest, files: files)
+    }
+    files += folder.map { (url: $0, stamp: FileStamp($0)) }
+    let fonts = BakeBundleFonts(rules: rules, files: BakeBundleFontFiles(folder))
+    entries[path] = Entry(fonts: fonts, manifest: manifest, folder: names, files: files)
     return fonts
-  }
-}
-
-/// The fonts of one root. It is the only owner of its bundle's set.
-@MainActor
-final class BakeRootFonts {
-  private let table: BakeBundleFontsTable
-  private(set) var bundle: BakeBundleFonts?
-
-  init(table: BakeBundleFontsTable = .shared) {
-    self.table = table
-  }
-
-  func open(_ directory: URL) -> BakeBundleFonts {
-    let fonts = table.open(directory)
-    bundle = fonts
-    return fonts
-  }
-
-  func close() {
-    bundle = nil
   }
 }
