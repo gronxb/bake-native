@@ -27,7 +27,7 @@ const quote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
 // One stop handler for the process: finish every active device before resending a signal.
 const active = new Set<() => Promise<string[]>>();
 const signals = ['SIGINT', 'SIGTERM'] as const;
-let stopping = false;
+let stopping: Promise<void> | undefined;
 
 function report(errors: string[]) {
   for (const error of errors) console.error('adb restore failed:', error);
@@ -37,13 +37,21 @@ function unlisten() {
   for (const signal of signals) process.off(signal, onStop);
 }
 
+// An enclosing parity worker owns termination while it is listening. Let it identify
+// this listener and wait for all devices without exposing a new fixture method.
+Object.assign(onStop, { [Symbol.for('bake.testing.adbDrain')]: () => stopping });
+
 async function onStop(signal: NodeJS.Signals) {
   if (stopping) return;
-  stopping = true;
   const terminate = process.listenerCount(signal) === 1;
-  const results = await Promise.all(Array.from(active, (reset) => reset()));
-  for (const errors of results) report(errors);
-  stopping = false;
+  stopping = Promise.all(Array.from(active, (reset) => reset())).then((results) => {
+    for (const errors of results) report(errors);
+  });
+  try {
+    await stopping;
+  } finally {
+    stopping = undefined;
+  }
   if (terminate) {
     unlisten();
     process.kill(process.pid, signal);
