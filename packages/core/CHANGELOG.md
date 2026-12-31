@@ -1,5 +1,37 @@
 # @bake-native/core
 
+## 0.16.0
+
+### Minor Changes
+
+- 3aa81a2: **Breaking change.** On iOS, each root view measures and draws with the fonts of its own bundle. Before, all roots used the fonts of the bundle that loaded last. A bundle's fonts are freed with its last root.
+  
+  Two things change for apps:
+  
+  - The fonts of a bundle are no longer registered for the whole app, so `UIFont(name:)` and `Font.custom` in your own native code do not find them. Ask the root instead: `root.font(family: "Brand", size: 16, weight: .bold)`. It takes a PostScript name such as `Brand-Bold` too, when that is a font file of its own. For a variable font, use the family and `weight`. A family without a bold face returns its closest face, not `nil`. In SwiftUI, turn the result into a font with `Font(uiFont as CTFont)`. A native view finds its root with `BakeNativeRootView.root(of: self)`. For code without a root, add the font file to the app and to `UIAppFonts`.
+  - `setDefaultFontFamily("Brand")` uses the Brand font of the root's own bundle. Pass the family name inside the font file, not the `@font-face` name. A root whose bundle does not have it now gets the system's font, even when another bundle has it. Ship the font in each bundle, or add it to the app and to `UIAppFonts`.
+  
+  SwiftUI text in a `Host` finds a font by its `@font-face` name too, and `weight`, `bold()` and `italic()` pick the bundle's matching face. In SwiftUI text, a weight and `bold()` combine as in plain SwiftUI. An installed font without a `weight` of its own now follows a weight or `bold()` around it. Before, it was always regular.
+- ce02212: **Breaking change.** When the host lacks a share implementation, `Share.share` now rejects with `E_UNAVAILABLE` instead of returning `sharedAction`. Check `hasNative('Share.share')` before calling it.
+
+### Patch Changes
+
+- 606cc0a: Native layouts now distribute wrapped lines according to CSS `align-content` and `place-content`. For example, `space-between` puts the first and last lines at opposite edges of the container.
+- 3663801: Native CSS transitions now animate border and outline colors, individual transforms, and box shadows. Keyframes leave unrelated transitions running, and reversing a transition shortens its duration.
+- cd70695: Distribute fractional space across native flex items and gaps to keep column edges aligned with Chromium.
+- ce4cbd4: Carry fractional space across flexible grid tracks to align their edges with Chromium.
+- b417d4b: The compact number fallback now uses Korean, Simplified and Traditional Chinese, and Serbian Cyrillic scales and suffixes. It also separates spaces from compact labels in formatToParts.
+- 43cb452: On iOS a page of a `ScreenStack` without a `<Header>` has no empty navigation bar any more, and a page that opens over one with a `<Header>` no longer keeps its bar. A page starts where its bar ends, also in a stack that starts below the top of the window. On a host that sets `syncsHostSystemChrome`, the bar's buttons are white over a dark page that was opened over another page too. A page that was opened over a dark page keeps the tint of its own `<Header>` after the transition.
+- 2295787: On iOS the swipe back works on a screen of a `ScreenStack` or router whose navigation bar is hidden, with `<Header hidden>` or in a host app that hides its bar. UIKit refuses its own gesture there. A gesture delegate that the host app set itself stays in place.
+- aa61ba7: A letter keeps its vowel signs and marks where a line breaks or is cut, in every script of Unicode 17. Before, the signs of Tamil, Telugu, Kannada and other scripts, and the Thai "ำ", could be separated from their letter. `word-break` looks at the letter under a mark, as in Chromium: `break-all` can break behind a decomposed "é", and `keep-all` keeps "が" beside another kana.
+- f63b7e0: **Fixed on Android and iOS:** a rounded border whose sides have different colors has round inner corners now. They were square. This applies to boxes and to inline text such as a badge, also when it breaks over several lines.
+- e2e8d9a: A root view takes one bundle. On iOS and Android, a second `loadBundle` call after the first screen shows, or after JavaScript starts, does nothing and logs one warning. Before, it added the first screen of the second bundle to the page of the first. To load another bundle, create a new root view.
+- aa61ba7: A text with `white-space: nowrap` and `text-overflow: ellipsis` is cut at a letter on iOS and Android, as in a browser: "Cache the pro…" and no longer "Cache the…" with room left. On iOS, Android, macOS and Windows an emoji or a letter with marks stays whole at the cut, the first letter stays in a very narrow box, and the cut line starts at the start edge whatever `text-align` says. A line that `line-clamp` cuts still ends behind a word, unless its first word is wider than the box, and together with `white-space: nowrap` it adds no "…" of its own. On macOS and Windows the "…" of a cut right-to-left line stands on its left, also under `line-clamp`, and a line wider than its box runs out to the left.
+- 2eb08e8: `ScrollView` supports `pagingEnabled` and `snapToInterval` in React and Octane. A positive interval takes precedence over the page size. Use `onScrollBeginDrag`, `onScrollEndDrag` and `onMomentumScrollEnd` to read `nativeEvent.contentOffset` when a drag starts, the finger lifts and scrolling settles.
+- 4a48f34: iOS: a SwiftUI `Toggle`, `Picker` or `TabView` goes back when your app does not take the new value, as a controlled checkbox does on the web. Before, the control kept the value of the tap until something else on its `Host` changed. The same is true for `Switch`, `Checkbox` and `Picker` of `@bake-native/react/ui` inside a `Host`. A `Toggle` without `isOn`, or a `Picker` or `TabView` without `selection`, keeps its own value, now also when something else on its `Host` changes. A `Switch` or `Checkbox` without `value` is off and goes back to off, as on the web and on Android. A second quick tap is never undone by the answer to the first one. Text fields, sliders and sheets work as before. `selection={null}` of a `Picker` means no choice, and the React type allows it.
+  
+  This needs an app that you build with this version. An app of version 0.13.0 that gets the new bundle by an update keeps its old behavior.
+
 ## 0.15.0
 
 ### Minor Changes
