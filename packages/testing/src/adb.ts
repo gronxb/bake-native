@@ -8,8 +8,7 @@
 // must then be the same platform-tools version as that server: a client of another version
 // restarts the server it connects to.
 //
-// Overrides it makes are undone by `reset()` (also run when the fixture is torn down, after a
-// failure too): `wm size reset`, `wm density reset`, `font_scale` back to 1.
+// Snapshot each setting before the first write. Teardown and stop signals restore that snapshot.
 import { execFile } from 'node:child_process';
 
 /** Emulators another project's release gate owns: never driven from here. */
@@ -24,6 +23,39 @@ export function checkAndroidSerial(serial, from = 'serial') {
 }
 
 const quote = (s) => `'${String(s).replace(/'/g, `'\\''`)}'`;
+
+// One stop handler for the process: finish every active device before resending a signal.
+const active = new Set<() => Promise<string[]>>();
+const signals = ['SIGINT', 'SIGTERM'] as const;
+let stopping = false;
+
+function report(errors: string[]) {
+  for (const error of errors) console.error('adb restore failed:', error);
+}
+
+function unlisten() {
+  for (const signal of signals) process.off(signal, onStop);
+}
+
+async function onStop(signal: NodeJS.Signals) {
+  if (stopping) return;
+  stopping = true;
+  const terminate = process.listenerCount(signal) === 1;
+  const results = await Promise.all(Array.from(active, (reset) => reset()));
+  for (const errors of results) report(errors);
+  stopping = false;
+  if (terminate) {
+    unlisten();
+    process.kill(process.pid, signal);
+  }
+}
+
+function displayOverride(key: 'size' | 'density', text: string) {
+  const value = key === 'size' ? '\\d+x\\d+' : '\\d+';
+  const match = new RegExp(`^(?:Physical ${key}: ${value}(?:\\r?\\n|$))?(?:Override ${key}: (${value}))?$`).exec(text);
+  if (!text || !match) throw new Error(`Cannot read wm ${key}: ${text}`);
+  return match[1] ?? 'reset';
+}
 
 /**
  * @param {object} options
@@ -52,13 +84,54 @@ export function createAdb({ serial, server, adb = 'adb', env = process.env, time
           } else resolve({ stdout, stderr });
         });
       }));
-  const overrides = { size: false, density: false, fontScale: false };
 
   /** `adb -s <serial> <args>`; stdout as a Buffer. `timeoutMs`: this call's limit. */
   const raw = async (args, { timeoutMs: limit = timeoutMs } = {}) =>
     (await spawn(adb, ['-s', serial, ...args], { env: callEnv, timeout: limit })).stdout;
   /** `adb shell <cmd>`; stdout as trimmed text. */
   const shell = async (cmd: any, opts?: any) => (await raw(['shell', cmd], opts)).toString('utf8').trim();
+
+  // Restore after any in-flight writes, even when a signal arrives inside display().
+  let pending: Promise<unknown> = Promise.resolve();
+  function enqueue<T>(run: () => Promise<T>) {
+    // A failed write still has to be followed by its cleanup.
+    const result = pending.then(run, run);
+    pending = result;
+    return result;
+  }
+
+  const originals = new Map<string, string>();
+  function remember(key: string, command: string) {
+    if (originals.has(key)) return;
+    originals.set(key, command);
+    if (!active.size) for (const signal of signals) process.prependListener(signal, onStop);
+    active.add(reset);
+  }
+
+  /** Never throw from teardown. Retain failed commands for the next reset. */
+  function reset() {
+    return enqueue(async () => {
+      const errors: string[] = [];
+      for (const [key, command] of originals) {
+        try {
+          await shell(command);
+          originals.delete(key);
+        } catch (error) {
+          errors.push(error instanceof Error ? error.message : String(error));
+        }
+      }
+      if (!originals.size && active.delete(reset) && !active.size) unlisten();
+      return errors;
+    });
+  }
+
+  async function changeDisplay(key: 'size' | 'density', value: string) {
+    if (!originals.has(key)) {
+      const previous = displayOverride(key, await shell(`wm ${key}`));
+      remember(key, `wm ${key} ${previous}`);
+    }
+    await shell(`wm ${key} ${value}`);
+  }
 
   const api = {
     serial,
@@ -84,43 +157,28 @@ export function createAdb({ serial, server, adb = 'adb', env = process.env, time
       ),
     getprop: (name) => shell(`getprop ${quote(name)}`),
     /** Display override: `size` [w, h] px (null resets it), `density` dpi (null resets it). */
-    async display({ size, density }: any = {}) {
-      if (size !== undefined) {
-        await shell(size ? `wm size ${size[0]}x${size[1]}` : 'wm size reset');
-        overrides.size = !!size;
-      }
-      if (density !== undefined) {
-        await shell(density ? `wm density ${density}` : 'wm density reset');
-        overrides.density = !!density;
-      }
+    display({ size, density }: any = {}) {
+      return enqueue(async () => {
+        if (size !== undefined) await changeDisplay('size', size ? `${size[0]}x${size[1]}` : 'reset');
+        if (density !== undefined) await changeDisplay('density', density ? String(density) : 'reset');
+      });
     },
-    /** The system font scale (1 = default). Left alone when the device already has it (a change
-     *  is a configuration change of every app); read from the device each time, so a scale another
-     *  test file left behind is never taken for the one asked. */
-    async fontScale(scale) {
-      const want = Number(scale);
-      const now = Number((await shell('settings get system font_scale')) || 'NaN');
-      if (now === want || (Number.isNaN(now) && want === 1)) return;
-      await shell(`settings put system font_scale ${want}`);
-      overrides.fontScale = want !== 1;
+    /** Re-read on each request to avoid unnecessary system-wide configuration changes. */
+    fontScale(scale) {
+      return enqueue(async () => {
+        const current = await shell('settings get system font_scale');
+        if (current !== 'null' && !/^\d+(?:\.\d+)?$/.test(current))
+          throw new Error(`Cannot read font_scale: ${current}`);
+        const want = Number(scale);
+        if (want === (current === 'null' ? 1 : Number(current))) return;
+        remember(
+          'fontScale',
+          current === 'null' ? 'settings delete system font_scale' : `settings put system font_scale ${current}`,
+        );
+        await shell(`settings put system font_scale ${want}`);
+      });
     },
-    /** Undoes every override this instance made. Never throws: it runs on failure paths. */
-    async reset() {
-      const errors = [];
-      const undo = async (key, cmd) => {
-        if (!overrides[key]) return;
-        try {
-          await shell(cmd);
-          overrides[key] = false;
-        } catch (e) {
-          errors.push(e.message);
-        }
-      };
-      await undo('size', 'wm size reset');
-      await undo('density', 'wm density reset');
-      await undo('fontScale', 'settings put system font_scale 1');
-      return errors;
-    },
+    reset,
   };
   return api;
 }
@@ -141,7 +199,7 @@ export function adbFixture({ serial, server, ...rest }: any = {}) {
     try {
       await use(adb);
     } finally {
-      await adb.reset();
+      report(await adb.reset());
     }
   };
 }

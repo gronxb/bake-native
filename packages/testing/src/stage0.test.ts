@@ -1,6 +1,7 @@
 // Unit tests of the shared e2e pieces: targets, the PC Android provider, the adb fixture and
 // expectParity's verdict. No device, no network, no Chromium (fakes only).
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -157,7 +158,12 @@ test('adb: calls go to the serial (and the remote server), overrides are undone'
   const calls = [];
   const exec = async (file, args, o) => {
     calls.push({ file, args, server: o.env.ADB_SERVER_SOCKET });
-    return { stdout: Buffer.from('ok\n'), stderr: Buffer.alloc(0) };
+    const reads = {
+      'wm size': 'Physical size: 1080x1920',
+      'wm density': 'Physical density: 420',
+      'settings get system font_scale': 'null',
+    };
+    return { stdout: Buffer.from(reads[args[3]] ?? 'ok'), stderr: Buffer.alloc(0) };
   };
   const adb = createAdb({ serial: 'emulator-5580', server: 'tcp:127.0.0.1:15037', exec, env: {} });
   assert.equal(await adb.shell('getprop ro.build.version.sdk'), 'ok');
@@ -176,7 +182,9 @@ test('adb: calls go to the serial (and the remote server), overrides are undone'
   );
   assert.deepEqual(shells, [
     'shell getprop ro.build.version.sdk',
+    'shell wm size',
     'shell wm size 1640x2600',
+    'shell wm density',
     'shell wm density 320',
     'shell settings get system font_scale',
     'shell settings put system font_scale 1.3',
@@ -184,27 +192,173 @@ test('adb: calls go to the serial (and the remote server), overrides are undone'
     "shell am broadcast -a 'com.bakenative.parity5.NEXT' --es 'phase' 'hydrate'",
     'shell wm size reset',
     'shell wm density reset',
-    'shell settings put system font_scale 1',
+    'shell settings delete system font_scale',
   ]);
   assert.throws(() => createAdb({ serial: 'emulator-5558' }), /reserved/);
   assert.throws(() => checkAndroidSerial(undefined), /required/);
 });
 
-test('adb fixture: resets after the test, also when it fails', async () => {
-  const calls = [];
-  const exec = async (file, args) => {
-    calls.push(args.slice(2).join(' '));
-    return { stdout: Buffer.alloc(0), stderr: Buffer.alloc(0) };
+function displayFixture() {
+  const calls: string[] = [];
+  const replies = new Map([
+    ['wm size', 'Physical size: 1080x1920\r\nOverride size: 800x1200'],
+    ['wm density', 'Physical density: 420\nOverride density: 360'],
+    ['settings get system font_scale', '1.25'],
+  ]);
+  const failures = new Set<string>();
+  const exec = async (_file, args) => {
+    const cmd = args[3];
+    calls.push(cmd);
+    if (failures.has(cmd)) throw new Error('failed ' + cmd);
+    return { stdout: Buffer.from(replies.get(cmd) ?? ''), stderr: Buffer.alloc(0) };
   };
-  const fixture = adbFixture({ serial: 'emulator-5580', exec });
+  return { calls, replies, failures, options: { serial: 'fixture', exec } };
+}
+
+test('adb fixture: failure restores the first values across resets and repeated writes', async () => {
+  const { calls, options, replies } = displayFixture();
+  const before = process.listenerCount('SIGINT');
   await assert.rejects(
-    fixture({}, async (adb) => {
-      await adb.display({ density: 320 });
+    adbFixture(options)({}, async (adb) => {
+      await adb.display({ size: null, density: null });
+      await adb.fontScale(1);
+      replies.set('settings get system font_scale', '1');
+      await adb.fontScale(1.5);
+      await adb.display({ size: [600, 900], density: 300 });
       throw new Error('test failed');
     }),
     /test failed/,
   );
-  assert.deepEqual(calls, ['shell wm density 320', 'shell wm density reset']);
+  assert.deepEqual(calls, [
+    'wm size',
+    'wm size reset',
+    'wm density',
+    'wm density reset',
+    'settings get system font_scale',
+    'settings put system font_scale 1',
+    'settings get system font_scale',
+    'settings put system font_scale 1.5',
+    'wm size 600x900',
+    'wm density 300',
+    'wm size 800x1200',
+    'wm density 360',
+    'settings put system font_scale 1.25',
+  ]);
+  assert.equal(process.listenerCount('SIGINT'), before);
+});
+
+test('adb: unknown values are never overwritten, untouched settings are not restored', async () => {
+  const { calls, replies, options } = displayFixture();
+  const adb = createAdb(options);
+  replies.set('wm size', 'Physical size: 1080x1920\nOverride size: unknown');
+  replies.set('wm density', '');
+  await assert.rejects(adb.display({ size: null }), /size/);
+  await assert.rejects(adb.display({ density: 320 }), /density/);
+  await adb.fontScale(1.25);
+  replies.set('settings get system font_scale', 'unavailable');
+  await assert.rejects(adb.fontScale(1), /font_scale/);
+  assert.deepEqual(await adb.reset(), []);
+  assert.deepEqual(calls, [
+    'wm size',
+    'wm density',
+    'settings get system font_scale',
+    'settings get system font_scale',
+  ]);
+});
+
+test('adb: a partial write is reversible, failed restores alone are retried and a new run reads afresh', async () => {
+  const { calls, failures, replies, options } = displayFixture();
+  const adb = createAdb(options);
+  failures.add('wm density 300');
+  await assert.rejects(adb.display({ size: [600, 900], density: 300 }), /density/);
+  failures.add('wm size 800x1200');
+  assert.deepEqual(await adb.reset(), ['failed wm size 800x1200']);
+  assert.deepEqual(calls.slice(-2), ['wm size 800x1200', 'wm density 360']);
+  failures.clear();
+  calls.length = 0;
+  assert.deepEqual(await Promise.all([adb.reset(), adb.reset()]), [[], []]);
+  assert.deepEqual(calls, ['wm size 800x1200']);
+  replies.set('wm size', 'Physical size: 1080x1920\nOverride size: 480x800');
+  await adb.display({ size: null });
+  await adb.reset();
+  assert.deepEqual(calls.slice(-3), ['wm size', 'wm size reset', 'wm size 480x800']);
+});
+
+for (const signal of ['SIGINT', 'SIGTERM'] as const) {
+  test(`adb: ${signal} drains an in-flight write and restores before termination`, () => {
+    // Exercise real process listeners in a child, never signal the test runner.
+    const child = spawnSync(
+      process.execPath,
+      [
+        '--input-type=module',
+        '-e',
+        `
+      import { createAdb } from '${new URL('./adb.ts', import.meta.url).href}';
+      import { setTimeout as delay } from 'node:timers/promises';
+      const signal = '${signal}';
+      const emit = () => process.platform === 'win32' ? process.emit(signal, signal) : process.kill(process.pid, signal);
+      const adb = createAdb({ serial: 'fixture', exec: async (_, args) => {
+        const cmd = args[3];
+        if (cmd === 'wm size') return { stdout: 'Physical size: 800x1200\\nOverride size: 640x960' };
+        if (cmd === 'wm density') return { stdout: 'Physical density: 360\\nOverride density: 280' };
+        if (cmd === 'settings get system font_scale') return { stdout: '1.25' };
+        if (cmd === 'settings put system font_scale 1') {
+          emit();
+          await delay(30);
+        }
+        console.log(cmd);
+        return { stdout: '' };
+      }});
+      await adb.display({ size: null, density: null });
+      await adb.fontScale(1);
+      await delay(200);
+      console.log('still running');
+    `,
+      ],
+      { encoding: 'utf8', timeout: 5000 },
+    );
+    assert.ifError(child.error);
+    assert.deepEqual(
+      child.stdout.trim().split(/\r?\n/),
+      [
+        'wm size reset',
+        'wm density reset',
+        'settings put system font_scale 1',
+        'wm size 640x960',
+        'wm density 280',
+        'settings put system font_scale 1.25',
+      ],
+      child.stderr,
+    );
+    if (process.platform !== 'win32') assert.equal(child.signal, signal);
+  });
+}
+
+test('adb: signal cleanup leaves an existing listener in control and removes its own hooks', () => {
+  const child = spawnSync(
+    process.execPath,
+    [
+      '--input-type=module',
+      '-e',
+      `
+    import { createAdb } from '${new URL('./adb.ts', import.meta.url).href}';
+    const other = () => console.log('other');
+    process.on('SIGTERM', other);
+    const adb = createAdb({ serial: 'fixture', exec: async (_, args) => {
+      if (args[3] === 'wm density') return { stdout: 'Physical density: 420' };
+      console.log(args[3]);
+      return { stdout: '' };
+    }});
+    await adb.display({ density: 300 });
+    process.emit('SIGTERM', 'SIGTERM');
+    await new Promise(resolve => setImmediate(resolve));
+    console.log(process.listeners('SIGTERM').includes(other), process.listenerCount('SIGTERM'), process.listenerCount('SIGINT'));
+  `,
+    ],
+    { encoding: 'utf8', timeout: 5000 },
+  );
+  assert.equal(child.status, 0, child.stderr);
+  assert.deepEqual(child.stdout.trim().split(/\r?\n/), ['wm density 300', 'other', 'wm density reset', 'true 1 0']);
 });
 
 const fakeReport = (over) => ({ platform: 'mac', variant: 'app-starter', failures: [], notes: [], ...over });
