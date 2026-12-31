@@ -38,12 +38,23 @@ final class BakePageController: UIViewController {
   private var backgroundArgb: UInt32?
   /// The bar this page gets, known before the push puts the page under it.
   private weak var bar: UINavigationBar?
-  /// The tint of the page this one was pushed from.
-  private var previousTint: UIColor?
-  private var originalLargeTitles = false
-  private var originalHidden = false
+  /// The bar of a page without a `<Header>`: hidden in a stack of ours, as the host gave it in the host's.
+  private(set) var barWithoutHeader: BakeBarState?
+  /// The bar of the host's page under this one and the pages of ours below it, which can all leave at once.
+  private var barBefore: BakeBarState?
+  /// The pages under this one when it opened, and whether the root's own screen was one of them.
+  private let before = NSHashTable<UIViewController>.weakObjects()
+  private var rootWasUnder = false
+  /// The host has its bar again. UIKit can still name this page as the top until it is gone.
+  private var gaveBarBack = false
+  /// The tint of the bar after this page set its own or the host's.
+  private var tintLeft: UIColor?
+  /// The bar came with the transition that shows this page.
+  private var barSlidIn = false
+  /// How often this page was laid out once more under its bar. For tests.
+  private(set) var barLayouts = 0
 
-  func install(_ page: UIView, from root: BakeNativeRootView, in nav: UINavigationController) {
+  func install(_ page: UIView, from root: BakeNativeRootView, in nav: UINavigationController, barWithoutHeader: BakeBarState) {
     self.root = root
     root.locale.applyDirection(to: self)
     view.isMultipleTouchEnabled = true
@@ -55,9 +66,10 @@ final class BakePageController: UIViewController {
     // The first page of a tab is the tab's own page; every later one is pushed over another.
     if nav.topViewController != nil { root.setOnOwnScreen(page) }
     bar = nav.navigationBar
-    previousTint = BakeHostBar.pageTint(of: nav.navigationBar)
-    originalLargeTitles = nav.navigationBar.prefersLargeTitles
-    originalHidden = nav.isNavigationBarHidden
+    barBefore = (nav.topViewController as? BakePageController)?.barBefore ?? BakeBarState(of: nav)
+    self.barWithoutHeader = barWithoutHeader
+    nav.viewControllers.forEach(before.add)
+    rootWasUnder = root.hostViewController().map(nav.viewControllers.contains) == true
     syncHeader()
   }
 
@@ -73,7 +85,7 @@ final class BakePageController: UIViewController {
     guard inputs != synced else { return }
     synced = inputs
     let look = root.barLook(
-      over: pageView, spec: next?.spec, on: self, in: next == nil && originalHidden ? nil : bar
+      over: pageView, spec: next?.spec, on: self, in: next == nil && barWithoutHeader?.hidden == true ? nil : bar
     )
     self.look = look
     let style = look.style
@@ -113,21 +125,49 @@ final class BakePageController: UIViewController {
         hostKeepsItsBar ? .system : style, tint: root.hostTint(of: bar, over: style), on: navigationItem
       )
     }
-    if navigationController?.topViewController === self {
-      updateBar(appliedSpec, animated: false)
+    if navigationController?.topViewController === self, !gaveBarBack {
+      updateBar(animated: false)
     }
   }
 
   private var statusStyle: UIStatusBarStyle = .default
   override var preferredStatusBarStyle: UIStatusBarStyle { statusStyle }
 
-  private func updateBar(_ spec: BakeHeaderSpec?, animated: Bool) {
-    guard let nav = navigationController else { return }
-    BakeHostBar.setTint(spec?.tintColor ?? previousTint, on: nav.navigationBar)
-    nav.navigationBar.prefersLargeTitles = originalLargeTitles || spec?.largeTitle == true
-    let hidden = spec?.hidden ?? originalHidden
-    if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
+  /// The bar of this page.
+  private func updateBar(animated: Bool) {
+    updateBar(barWithoutHeader, appliedSpec, tint: root?.syncedTint(appliedStyle), animated: animated)
+  }
+
+  /// `tint`: the one of a page whose `<Header>` names none.
+  private func updateBar(
+    _ base: BakeBarState?, _ spec: BakeHeaderSpec?, tint: UIColor? = nil, in nav: UINavigationController? = nil, animated: Bool
+  ) {
+    guard let nav = nav ?? navigationController, let base else { return }
+    BakeHostBar.setTint(spec?.tintColor ?? tint ?? base.tint, on: nav.navigationBar)
+    tintLeft = nav.navigationBar.tintColor
+    nav.navigationBar.prefersLargeTitles = base.largeTitles || spec?.largeTitle == true
+    let hidden = spec?.hidden ?? base.hidden
+    if nav.isNavigationBarHidden != hidden {
+      nav.setNavigationBarHidden(hidden, animated: animated)
+      barSlidIn = animated && !hidden
+    }
     syncBackSwipe()
+  }
+
+  /// UIKit works out the page's safe area while the bar slides in. In a controller that starts below the window's top it
+  /// moves the bar 10 points down after that (iOS 26) and leaves the page as it is, also with controllers of its own.
+  /// So a page that is under the bar when all rest is laid out once more.
+  private func startWhereTheBarEnds() {
+    guard barSlidIn, let nav = navigationController, nav.topViewController === self, nav.transitionCoordinator == nil else { return }
+    barSlidIn = false
+    guard !nav.isNavigationBarHidden else { return }
+    nav.view.layoutIfNeeded()
+    let bar = nav.navigationBar
+    let page = view.safeAreaInsets.top - additionalSafeAreaInsets.top
+    guard view.convert(bar.bounds, from: bar).maxY > page + 0.5 else { return }
+    barLayouts += 1
+    for each in [bar, nav.view, view] { each?.setNeedsLayout() }
+    nav.view.layoutIfNeeded()
   }
 
   /// Also while a page slides in, because the user can swipe it back then. A swipe that runs keeps its delegate:
@@ -140,9 +180,10 @@ final class BakePageController: UIViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
+    gaveBarBack = false
     root?.readHostBarAgain()
     syncHeader()
-    updateBar(appliedSpec, animated: animated)
+    updateBar(animated: animated)
   }
 
   override func viewWillDisappear(_ animated: Bool) {
@@ -153,10 +194,53 @@ final class BakePageController: UIViewController {
         if ctx.isCancelled { self?.view.accessibilityElementsHidden = false }
       }
     }
-    if isMovingFromParent {
-      updateBar(nil, animated: animated)
-      root?.paintAroundOwnPageIfSeen()
+    // iOS 27.2 keeps this page in its controller until the end. Older versions are not measured: `stack` is there in case
+    // one takes it out before: nobody else gives the bar back then.
+    guard let nav = navigationController ?? stack else { return }
+    // The transition of a modal over the stack names the modal, which is no page of it.
+    let coming = nav.transitionCoordinator?.viewController(forKey: .to).flatMap { $0.navigationController === nav ? $0 : nil }
+    let front = coming ?? (nav.topViewController === self ? nil : nav.topViewController)
+    let exit = pageExit(from: nav, to: front)
+    if exit == .covered, front != nil, !(front is BakePageController) {
+      // Over this page or in its place: only the end tells. A page that stays was covered, and the bar is the host's.
+      nav.transitionCoordinator?.animate(alongsideTransition: nil) { [self, weak nav, weak front] end in
+        guard !end.isCancelled, let nav else { return }
+        giveBarBackLate(in: nav, to: front)
+      }
     }
+    guard exit != .covered else { return }
+    if case .toHost(let rootStays) = exit {
+      gaveBarBack = true
+      // Without the root's screen, the page in front is one the host had before our bar.
+      updateBar(rootStays ? barBefore : barWithoutHeader, nil, in: nav, animated: animated)
+    }
+    root?.paintAroundOwnPageIfSeen()
+  }
+
+  /// A new page of the host in the place of this one looks like a push over it, until this one leaves the list. By then
+  /// the host has had its turn, so what it changed on the bar stays. A bar that shows stays too: the host may have shown
+  /// it itself, and without it the user could have no way back.
+  func giveBarBackLate(in nav: UINavigationController, to front: UIViewController?) {
+    guard !nav.viewControllers.contains(self), let barWithoutHeader, let barBefore, !(nav.topViewController is BakePageController)
+    else { return }
+    let host = root?.hostViewController().map(nav.viewControllers.contains) == true ? barBefore : barWithoutHeader
+    let bar = nav.navigationBar
+    if bar.tintColor == tintLeft { BakeHostBar.setTint(host.tint, on: bar) }
+    // Nothing tells who set the other two last. With another page in front by now they stay as they are.
+    guard let front, nav.topViewController === front else { return }
+    if bar.prefersLargeTitles == (barWithoutHeader.largeTitles || appliedSpec?.largeTitle == true) {
+      bar.prefersLargeTitles = host.largeTitles
+    }
+    if !host.hidden, nav.isNavigationBarHidden, appliedSpec?.hidden ?? barWithoutHeader.hidden {
+      nav.setNavigationBarHidden(false, animated: false)
+    }
+  }
+
+  private func pageExit(from nav: UINavigationController, to front: UIViewController?) -> BakePageExit {
+    .of(
+      self, in: nav.viewControllers, front: front, frontIsOurs: front is BakePageController, before: before.allObjects,
+      root: root?.hostViewController(), rootWasUnder: rootWasUnder, isMovingFromParent: isMovingFromParent
+    )
   }
 
   /// The root under this page is out of the window, where UIKit tells it nothing of a system switch.
@@ -214,6 +298,8 @@ final class BakePageController: UIViewController {
       syncBackButtons(in: navigationController)
       BakeHiddenBarBackSwipe.sync(navigationController)
     }
+    // After the transition, which can still run here.
+    if barSlidIn { DispatchQueue.main.async { [weak self] in self?.startWhereTheBarEnds() } }
     entered?()
     entered = nil
   }
@@ -468,7 +554,12 @@ final class BakeScreenStack {
     destination.key = enter.key
     destination.hidesTabBar = enter.context["hideTabBar"] as? Bool == true
     destination.showsOwnTabBar = !embedded
-    destination.install(page, from: root, in: nav)
+    // The bar may show the `<Header>` of the page below right now, so its present state comes last.
+    let below = nav.viewControllers.lazy.compactMap { ($0 as? BakePageController)?.barWithoutHeader }.first
+    var bare = below ?? root.savedNavBar.map(BakeBarState.init) ?? BakeBarState(of: nav)
+    // One that stands there is the tint of the root's page.
+    bare.tint = nil
+    destination.install(page, from: root, in: nav, barWithoutHeader: bare)
     destination.entered = { [weak root] in
       DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.entered", payload: enter.key) }
     }

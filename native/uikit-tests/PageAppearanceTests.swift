@@ -197,7 +197,7 @@ final class PageAppearanceTests: PageAppearanceTestCase {
         page.addSubview(header)
         page.removeFromSuperview()
         let destination = BakePageController()
-        destination.install(page, from: screen.root, in: screen.nav)
+        destination.install(page, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
         screen.nav.pushViewController(destination, animated: false)
         await screen.settle()
         let what = "pushed page dark: \(pushedIsDark), system dark: \(systemDark)"
@@ -228,7 +228,7 @@ final class PageAppearanceTests: PageAppearanceTestCase {
           page.addSubview(header)
           page.removeFromSuperview()
           let destination = BakePageController()
-          destination.install(page, from: screen.root, in: screen.nav)
+          destination.install(page, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
           screen.nav.pushViewController(destination, animated: false)
           await screen.settle()
           for systemDark in [!startsDark, startsDark, !startsDark] {
@@ -271,7 +271,7 @@ final class PageAppearanceTests: PageAppearanceTestCase {
         page.addSubview(header)
         page.removeFromSuperview()
         let destination = BakePageController()
-        destination.install(page, from: screen.root, in: screen.nav)
+        destination.install(page, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
         screen.nav.pushViewController(destination, animated: false)
         await screen.settle()
         try assertTitle("Next", in: screen, isDark: !isDark, "a pushed page, \(what)")

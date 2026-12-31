@@ -23,7 +23,7 @@ final class PushedPageTests: PageAppearanceTestCase {
     page.addSubview(header)
     page.removeFromSuperview()
     let destination = BakePageController()
-    destination.install(page, from: screen.root, in: screen.nav)
+    destination.install(page, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
     if checked { assertBehind(destination, isDark: className.contains("dark"), "before the push of \(className)") }
     screen.nav.pushViewController(destination, animated: animated)
     if !animated { await screen.settle() }
@@ -70,7 +70,7 @@ final class PushedPageTests: PageAppearanceTestCase {
     let page = try screen.addPage(className: "page clear")
     page.removeFromSuperview()
     let destination = BakePageController()
-    destination.install(page, from: screen.root, in: screen.nav)
+    destination.install(page, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
     XCTAssertEqual(destination.view.backgroundColor, .purple)
   }
 
@@ -270,7 +270,7 @@ final class PushedPageTests: PageAppearanceTestCase {
       await screen.settle()
       let page = try await push(pushedIsDark ? "dark" : "light", on: screen, animated: true)
       try await Task.sleep(nanoseconds: 800_000_000)
-      let swipe = Swipe()
+      let swipe = SwipeBackDriver()
       let old = screen.nav.delegate
       screen.nav.delegate = swipe
       XCTAssertNotNil(screen.nav.popViewController(animated: true))
@@ -292,7 +292,7 @@ final class PushedPageTests: PageAppearanceTestCase {
 
 /// Moves the front page to the right as far as `update` says.
 @MainActor
-private final class Swipe: UIPercentDrivenInteractiveTransition, UINavigationControllerDelegate,
+final class SwipeBackDriver: UIPercentDrivenInteractiveTransition, UINavigationControllerDelegate,
   UIViewControllerAnimatedTransitioning
 {
   func navigationController(
