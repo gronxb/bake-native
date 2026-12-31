@@ -285,6 +285,8 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
             field = value
             host.onPrepareRequest = value
         }
+    /** Receives each full uncaught JavaScript error on the main thread, even when the panel is off. */
+    var onUncaughtError: ((String) -> Unit)? = null
     /**
      * Show a JavaScript error that no code catches in a red panel over the page. The default is on in a
      * debuggable app only. Set it before loading.
