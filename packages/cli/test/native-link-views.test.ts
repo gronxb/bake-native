@@ -24,7 +24,7 @@ test('a view the app declares itself is compiled and registered by the Apple reg
   assert.equal(unit.product, 'BakeNativeAppViewSwatch');
   // This app declares an Apple implementation only.
   assert.deepEqual(appViewUnit(root, entry, 'android'), undefined);
-  const files = byPath(registrationFiles('mac', [], { bakenative: '../..', views: [{ name: 'Swatch', unit }] }));
+  const files = byPath(registrationFiles('mac', { bakenative: '../..', views: [{ name: 'Swatch', unit }] }));
   const pkg = files['Package.swift'];
   assert.match(
     pkg,
@@ -82,7 +82,7 @@ test('conventional app view folders register native implementations without a pa
   assert.equal(ios?.class, 'Conventional');
   assert.equal(android?.class, 'app.media.Surface');
   const linked = byPath(
-    registrationFiles('android', [], {
+    registrationFiles('android', {
       views: [{ name: discovered.name, signature: discovered.signature, unit: android }],
     }),
   );
@@ -100,7 +100,7 @@ test('Android registration includes the app view and its Kotlin contract without
   const { appViewUnit } = await import('@bake-native/codegen');
   const build = { android: { path: 'native/views/android' } };
   const unit = appViewUnit(root, { source: 'app', file: 'native/views/RuntimeButton.native.ts', build }, 'android');
-  const files = byPath(registrationFiles('android', [], { views: [{ name: 'RuntimeButton', unit }] }));
+  const files = byPath(registrationFiles('android', { views: [{ name: 'RuntimeButton', unit }] }));
   assert.match(
     files['src/main/kotlin/com/bakenative/generated/BakeNativeAppModules.kt'],
     /listOf\(com\.bakenative\.aarapp\.RuntimeButton\(\)\)/,
@@ -144,7 +144,7 @@ test('a props-and-events app view links with the prebuilt Apple host', () => {
     ['mac', 'BakeNativeCore'],
   ]) {
     const options = { bakenative: '../bakenative', prebuilt: true, views: [{ name: spec.name, unit }] };
-    const files = byPath(registrationFiles(target, [], options));
+    const files = byPath(registrationFiles(target, options));
     assert.match(
       files['Package.swift'],
       new RegExp(`name: "${unit.specModule}", dependencies: \\[\\.product\\(name: "${host}"`),
@@ -162,7 +162,7 @@ test('a props-and-events app view links with the prebuilt Apple host', () => {
   );
   assert.throws(
     () =>
-      registrationFiles('ios', [], {
+      registrationFiles('ios', {
         bakenative: '../bakenative',
         prebuilt: true,
         views: [{ name: commands.name, unit: { ...unit, spec: commands } }],
@@ -181,7 +181,7 @@ test('iOS and Android registration emit permission fragments and honor iosMinimu
     targets: ['ios', 'android'],
   });
   const iosFiles = byPath(
-    registrationFiles('ios', [], {
+    registrationFiles('ios', {
       bakenative: '../..',
       iosMinimumOSVersion: '17.0',
       permissions,
@@ -192,7 +192,7 @@ test('iOS and Android registration emit permission fragments and honor iosMinimu
   assert.match(iosFiles['Info.plist.fragment'], /<string>Take photos for reports\.<\/string>/);
 
   const androidFiles = byPath(
-    registrationFiles('android', [], {
+    registrationFiles('android', {
       minSdk: 31,
       permissions,
     }),

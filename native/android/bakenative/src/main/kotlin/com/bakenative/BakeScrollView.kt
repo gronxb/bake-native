@@ -440,9 +440,8 @@ class BakeScroll(context: Context) : BakeView(context) {
     }
 
     override fun onTouchEvent(ev: MotionEvent): Boolean {
-        if (scrollLocked) {
-            return false
-        }
+        // It only takes the touch of its own press, if it has one. The page never does.
+        if (scrollLocked) return !boxPassesTouches && isClickable
         if (velocityTracker == null) velocityTracker = VelocityTracker.obtain()
         velocityTracker?.addMovement(ev)
         when (ev.actionMasked) {

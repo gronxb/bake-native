@@ -88,7 +88,8 @@ class ParagraphCoverageTest {
             PreparedInlineFragment(
                 text = it.text, paint = it.paint,
                 fontRuns = listOf(BakeFontRun(0, 1, Typeface.SERIF), BakeFontRun(1, end, Typeface.SANS_SERIF)),
-                xPx = it.xPx, baselinePx = it.baselinePx, widthPx = it.widthPx, rtl = it.rtl, argb = it.argb,
+                xPx = it.xPx, baselinePx = it.baselinePx, ascentPx = it.ascentPx,
+                widthPx = it.widthPx, rtl = it.rtl, argb = it.argb,
                 hasUnderline = false, hasStrike = false,
             )
         }

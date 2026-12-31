@@ -1367,9 +1367,23 @@ fn expand_flexible_tracks<Tree: LayoutPartialTree>(
 
     // For each flexible track, if the product of the used flex fraction and the track’s flex factor is greater
     // than the track’s base size, set its base size to that product.
+    let snap = crate::util::layout_units_enabled();
+    let mut remainder = 0.0;
     for track in axis_tracks.iter_mut().filter(|track| track.max_track_sizing_function.is_fr()) {
         let track_flex_factor = track.max_track_sizing_function.0.value();
-        track.base_size = f32_max(track.base_size, track_flex_factor * flex_fraction);
+        let size = track_flex_factor * flex_fraction;
+        let units = size * 64.0 + remainder;
+        if snap && units.is_finite() {
+            // The carry can lift a share to the minimum. Consume it on equality,
+            // but keep it for the next track if this one is still below its minimum.
+            let whole = crate::util::sys::floor(units);
+            if whole / 64.0 >= track.base_size {
+                remainder = units - whole;
+                track.base_size = whole / 64.0;
+            }
+        } else {
+            track.base_size = f32_max(track.base_size, size);
+        }
     }
 }
 

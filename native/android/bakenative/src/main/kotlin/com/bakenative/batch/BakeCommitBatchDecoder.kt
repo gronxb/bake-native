@@ -218,11 +218,13 @@ internal class BakeCommitBatchDecoder(
                     val count = int()
                     val horizontal = byte()
                     val flags = int()
-                    val height = input.float(takeFloats(1))
+                    val fp = takeFloats(3)
                     list.itemCount = count
                     list.horizontal = horizontal
                     list.flags = flags
-                    list.itemHeight = height
+                    list.itemHeight = input.float(fp)
+                    list.columnGap = input.float(fp + 1)
+                    list.rowGap = input.float(fp + 2)
                     sink?.setListConfig(view, list)
                 }
                 OP_LIST_SCROLL_TO -> {
@@ -252,8 +254,10 @@ internal class BakeCommitBatchDecoder(
                     }
                 }
                 OP_SET_FOCUS -> {
-                    val focused = flag()
-                    sink?.setFocus(view, focused)
+                    val change = int()
+                    require(change in 0..3) { "op $op invalid focus change $change" }
+                    if (change == 3) sink?.showKeyboard(view)
+                    else sink?.setFocus(view, focused = change != 0, keyboard = change != 2)
                 }
                 else -> unknown(tag)
             }

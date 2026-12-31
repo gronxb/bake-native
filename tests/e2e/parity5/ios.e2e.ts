@@ -1,3 +1,4 @@
+import { withSimulatorSettings } from '../support/ios-simulator-settings.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -27,12 +28,13 @@ import { ALL, MUTATIONS, VARIANTS, actionCells, onTarget, scrollCells } from './
 const BUNDLE = 'com.bakenative.examples.brownfield';
 const here = dirname(fileURLToPath(import.meta.url));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const simctl = (...args: string[]) =>
-  execFileSync('xcrun', simctlArgs(...args), {
+const runSimctl = (args: string[]) =>
+  execFileSync('xcrun', args, {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 30000,
   }).trim();
+const simctl = (...args: string[]) => runSimctl(simctlArgs(...args));
 // FLICKER_DISPLAY=<n> names the display; without it, a simulator with several (iPhone Duo) gets the
 // one of the app window's size (simctlScreenshot `pixelSize`).
 const DISPLAY = process.env.FLICKER_DISPLAY ? [`--display=${process.env.FLICKER_DISPLAY}`] : [];
@@ -149,7 +151,6 @@ for (const cell of selected) {
       const dir = join(here, '../.e2e/parity5', deviceDir, cell.name);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
-      const original = { appearance: simctl('ui', udid, 'appearance'), size: simctl('ui', udid, 'content_size') };
       const configuration = guardApp(udid);
       const fullWindow = isFullWindow(cell.name);
       const launch = (args: string[]) => {
@@ -170,24 +171,12 @@ for (const cell of selected) {
         });
       };
       const failures: string[] = [];
-      try {
-        simctl(
-          'status_bar',
-          udid,
-          'override',
-          '--time',
-          '9:41',
-          '--batteryState',
-          'charged',
-          '--batteryLevel',
-          '100',
-          '--cellularBars',
-          '4',
-          '--wifiBars',
-          '3',
-        );
-        simctl('ui', udid, 'appearance', cell.scheme);
-        simctl('ui', udid, 'content_size', cell.size);
+      // Keep this cell’s device set even if the lease environment changes during cleanup.
+      const route = simctlArgs();
+      const control = (...args: string[]) => runSimctl([...route, ...args]);
+      await withSimulatorSettings(control, udid, async (set) => {
+        set('appearance', cell.scheme);
+        set('content_size', cell.size);
         const state = () => readJSON(join(docs(udid), 'bake-e2e.json'));
         const scroll = async (inner: Record<string, number[]>) => {
           const seq = state()?.innerScrollSeq ?? 0;
@@ -353,18 +342,15 @@ for (const cell of selected) {
           );
           failures.push(...sr.failures.map((f: string) => `${suffix}: ${f}`));
         }
-      } catch (e: any) {
+      }, (e) => {
+        if (!e) return;
         failures.push(e.message);
         if (!existsSync(join(dir, 'report.json')))
           writeFileSync(
             join(dir, 'report.json'),
             JSON.stringify({ platform: 'ios', variant: cell.variant, cell: cell.name, failures }, null, 2),
           );
-      } finally {
-        simctl('ui', udid, 'appearance', original.appearance);
-        simctl('ui', udid, 'content_size', original.size);
-        simctl('status_bar', udid, 'clear');
-      }
+      });
       // Self-test cells are red by construction: they pass when every injected difference was
       // reported at its node.
       if (MUTATIONS[cell.variant]) {

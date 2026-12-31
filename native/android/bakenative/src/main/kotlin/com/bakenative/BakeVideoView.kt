@@ -248,7 +248,7 @@ class BakeVideoView(context: Context) : FrameLayout(context), BakeFramedView {
 
     private fun resolveVideoUri(src: String): Uri? {
         return try {
-            if (BakeFileAddress.isOne(src)) {
+            if (BakeFileAddress.isAddress(src)) {
                 Uri.fromFile(File(BakeFileAddress.path(src)))
             } else if (BakeVideoLogic.isDirectVideoUri(src)) {
                 Uri.parse(src)

@@ -128,9 +128,9 @@ export function supportMarkdown(css) {
 
   out.push('## Elements', '');
   out.push(
-    'The native host has 14 primitives. Renderer components and internal bindings map to these kinds. The host creates ' +
+    'The native host has 14 primitives. Renderer components and bindings map to them. Each tree has a ' +
       code('Root') +
-      ' for each tree.',
+      '.',
     '',
     TAG_NAMES.map(code).join(', ') + '.',
     '',
@@ -138,7 +138,7 @@ export function supportMarkdown(css) {
       code('Svg') +
       ' (the ' +
       code('<svg>') +
-      ' binding) for vector graphics. Its descendants are serialized into a single native view. These tags belong inside that view only.',
+      ' binding) for vector graphics. Its descendants become one native view. These tags belong only in it.',
     '',
     supported
       .filter(([name, e]) => e.svg && name !== 'svg')
@@ -180,7 +180,7 @@ export function supportMarkdown(css) {
 
   out.push('### SVG text', '');
   out.push(
-    'Text inside an SVG in your app code stops the build on every target, the web included. ' +
+    'In your app code, text inside an SVG stops every build, the web included. ' +
       'The rule is `element-text` for inline SVG and `image-svg-text` for SVG files and `data:` URIs in the source. ' +
       'Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).',
     '',
@@ -223,8 +223,8 @@ export function supportMarkdown(css) {
     'In development, an `Image` with such an SVG gives one console warning per source. ' +
       'On the web, inline SVG text that the build did not report does too. A release build does not check images.',
     '',
-    'To read a network SVG, development downloads it a second time, after the image has loaded. ' +
-      'It also does so when the address shows no type, as in `https://example.com/avatar`. ' +
+    'Development downloads a loaded network SVG again to read it. ' +
+      'It does this for any image whose address shows no type, such as `https://example.com/avatar`. ' +
       'Known cases without a warning:',
     '',
     table(
@@ -417,11 +417,33 @@ export function supportMarkdown(css) {
         ['Scrolling', 'scrollLeft, scrollTop, scrollWidth, scrollHeight'],
         ['Focus', 'focus(), blur(), contains(), document.activeElement'],
         ['addEventListener / removeEventListener (capture, once)', s.element.events.map(code).join(', ')],
-        ['getComputedStyle(element)', [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ')],
+        [
+          'getComputedStyle(element)',
+          [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ') +
+            '. `env()` is resolved. On native targets, a listed property that the build refuses in CSS, such as `containerType`, reads as an empty string',
+        ],
       ],
     ),
     '',
-    'Computed styles resolve `env()`. Unsupported properties and events fail at build time for literal names and throw `E_UNSUPPORTED` at runtime.',
+    'On native targets, for a `getComputedStyle` property or an `addEventListener` event name that is not in this list:',
+    '',
+    table(
+      ['When', 'What happens'],
+      [
+        [
+          '`getComputedStyle`: the name is written in the code, and you read the property from the call or from a `const` that holds its result',
+          'Build error',
+        ],
+        [
+          '`addEventListener`: the name is written in the code, and the build can follow the element back to a ref, an event or `document.activeElement`',
+          'Build error',
+        ],
+        [
+          'Anything else, such as a name in a variable, a computed style that you pass to a function, or, for `addEventListener`, an element that is a parameter of a helper function',
+          'No build error. At runtime, a property can read as an empty string or as a value. `addEventListener` can throw `E_UNSUPPORTED`, or accept the name and never call you. Do not rely on it',
+        ],
+      ],
+    ),
     '',
     'A built-in `View` gives you a `ViewRef` with `setTransform(transform)` and `setOpacity(0…1)`. See [Move a view without a render](/docs/concepts/one-engine#move-a-view-without-a-render).',
     '',

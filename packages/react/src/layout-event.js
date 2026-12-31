@@ -10,6 +10,17 @@ export function nativeLayout(host, onLayout) {
 }
 
 const documents = new WeakMap();
+const transformKeys = new Set([
+  'offset',
+  'computedOffset',
+  'easing',
+  'composite',
+  'transform',
+  'rotate',
+  'scale',
+  'translate',
+]);
+
 function browserLayout(document) {
   const win = document.defaultView;
   const boxes = new Map();
@@ -17,6 +28,16 @@ function browserLayout(document) {
 
   function schedule() {
     if (!frame) frame = win.requestAnimationFrame(measure);
+  }
+  function needsFrame(animation) {
+    if (animation.playState !== 'running') return false;
+    // A fixed element is out of flow. Transforming it cannot move unrelated boxes
+    // in layout coordinates. Keep tracking unknown effects and mixed keyframes.
+    const effect = animation.effect;
+    const target = effect?.target;
+    if (!target || !effect.getKeyframes || win.getComputedStyle(target).position !== 'fixed') return true;
+    for (const box of boxes.keys()) if (target.contains(box)) return true;
+    return effect.getKeyframes().some((keyframe) => Object.keys(keyframe).some((key) => !transformKeys.has(key)));
   }
   function measure() {
     frame = 0;
@@ -34,7 +55,7 @@ function browserLayout(document) {
       if (boxes.get(box) === observer)
         observer.deliver({ type: 'layout', nativeEvent: { target: null, layout: { ...observer.last } } });
     }
-    if (boxes.size && document.getAnimations().some((animation) => animation.playState === 'running')) schedule();
+    if (boxes.size && document.getAnimations().some(needsFrame)) schedule();
   }
 
   // A sibling can move a box without resizing it. Observe layout inputs and coalesce their
@@ -82,7 +103,8 @@ function browserLayout(document) {
   };
 }
 
-function useWebLayout(host, onLayout) {
+// `tag` changes when the host gets another element, which then needs a listener of its own.
+function useWebLayout(host, onLayout, tag) {
   const layoutRef = useRef(null);
   // ScrollView already owns the element ref for its imperative scroll handle.
   const element = host.ref ?? layoutRef;
@@ -101,7 +123,7 @@ function useWebLayout(host, onLayout) {
       documents.set(doc, group);
     }
     return group.observe(box, (event) => listener.current(event));
-  }, [enabled, element]);
+  }, [enabled, element, tag]);
   if (enabled) host.ref = element;
 }
 

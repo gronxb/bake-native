@@ -13,8 +13,9 @@ export interface ProbeBakeOptions {
 }
 
 export function resolveBakeCheckBinary(repoRoot: string, explicit?: string): string {
-  if (explicit) {
-    const p = resolve(explicit);
+  const pinned = explicit || process.env.BAKE_GPUI_CHECK;
+  if (pinned) {
+    const p = resolve(pinned);
     if (!existsSync(p)) throw new Error(`bake_gpui_check binary not found at ${p}`);
     return p;
   }
@@ -22,10 +23,12 @@ export function resolveBakeCheckBinary(repoRoot: string, explicit?: string): str
   const candidates = [
     ...(process.env.CARGO_TARGET_DIR
       ? [
+          join(process.env.CARGO_TARGET_DIR, `unit-perf/bake_gpui_check${ext}`),
           join(process.env.CARGO_TARGET_DIR, `release/bake_gpui_check${ext}`),
           join(process.env.CARGO_TARGET_DIR, `debug/bake_gpui_check${ext}`),
         ]
       : []),
+    join(repoRoot, `native/rust/target/unit-perf/bake_gpui_check${ext}`),
     join(repoRoot, `native/rust/target/release/bake_gpui_check${ext}`),
     join(repoRoot, `native/rust/target/debug/bake_gpui_check${ext}`),
   ];

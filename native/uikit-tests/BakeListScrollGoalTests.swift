@@ -5,6 +5,14 @@ import XCTest
 import UIKit
 #endif
 
+extension BakeListRows {
+  /// The new index of an old row, or nil when it went.
+  func rowAfter(_ row: Int) -> Int? {
+    let place = BakeListScrollGoal.Place.row(row).after(self, count: .max, staysAtStart: false)
+    return if case .row(let now) = place { now } else { nil }
+  }
+}
+
 /// A scroll of the app ends at its row, also when rows become another height on the way.
 final class BakeListScrollGoalTests: XCTestCase {
   /// 100 rows with an estimate of 40 in a view of 200.
@@ -130,24 +138,28 @@ final class BakeListScrollGoalTests: XCTestCase {
 #if canImport(UIKit)
   /// 40 rows of 50 in a list of 300 x 200 that is offset in its window.
   @MainActor
-  private func makeList(flags: BakeListFlags = []) -> (window: UIWindow, list: BakeCollectionList) {
+  private func makeList(flags: BakeListFlags = [], rows: Int = 40, estimate: CGFloat = 50, viewport: CGFloat = 200)
+    -> (window: UIWindow, list: BakeCollectionList)
+  {
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 800))
     let list = BakeCollectionList()
-    list.frame = CGRect(x: 40, y: 120, width: 300, height: 200)
+    list.frame = CGRect(x: 40, y: 120, width: 300, height: viewport)
     window.addSubview(list)
     window.isHidden = false
     for _ in 0..<10 { list.registerSlot(UIView(), at: -1) }
-    list.setListConfig(itemCount: 40, itemHeight: 50, flags: flags)
+    list.setListConfig(itemCount: rows, itemHeight: estimate, flags: flags)
     list.layoutIfNeeded()
     return (window, list)
   }
 
   /// Each row that comes into view gets `height`, until no other one does.
   @MainActor
-  private func measure(_ list: BakeCollectionList, height: CGFloat) {
+  private func measure(_ list: BakeCollectionList, height: CGFloat, empty: Int? = nil) {
     for _ in 0..<10 {
       for case let cell as BakeListSlotCell in list.visibleCells {
-        cell.hostedSlotView?.bakeLayoutFrame = CGRect(x: 0, y: 0, width: 300, height: height)
+        cell.hostedSlotView?.bakeLayoutFrame = CGRect(
+          x: 0, y: 0, width: 300, height: cell.boundRow == empty ? 0 : height
+        )
       }
       list.syncDynamicSlotMeasurements()
       list.setNeedsLayout()
@@ -165,9 +177,9 @@ final class BakeListScrollGoalTests: XCTestCase {
   }
 
   @MainActor
-  private func step(_ list: BakeCollectionList, to time: TimeInterval) {
+  private func step(_ list: BakeCollectionList, to time: TimeInterval, isTouched: Bool = false) {
     list.appScroll.move(to: time)
-    list.standAtAppScroll()
+    list.standAtAppScroll(isTouched: isTouched)
     list.layoutIfNeeded()
   }
 
@@ -226,22 +238,238 @@ final class BakeListScrollGoalTests: XCTestCase {
   }
 
   @MainActor
-  func testAScrollWithoutAnimationEndsWhenItsRowGoesOrOnlyTheCountChanges() throws {
+  func testAScrollWithoutAnimationEndsWhenItsRowGoes() throws {
     for flags in [BakeListFlags.dynamicHeight, [.dynamicHeight, .inverted]] {
-      for edits in [[20, 1, 0], nil] {
-        let (window, list) = makeList(flags: flags)
-        defer { window.isHidden = true }
-        list.scrollToIndex(20, animated: false)
-        list.layoutIfNeeded()
-        XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height")
-        if let edits {
-          _ = try change(list, edits, kept: 21)
-        } else {
-          list.setListConfig(itemCount: 42, itemHeight: 50, flags: flags)
-        }
-        XCTAssertNil(list.appScroll.goal, "inverted \(flags.contains(.inverted)), \(edits ?? [])")
-      }
+      let (window, list) = makeList(flags: flags)
+      defer { window.isHidden = true }
+      list.scrollToIndex(20, animated: false)
+      list.layoutIfNeeded()
+      XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height")
+      _ = try change(list, [20, 1, 0], kept: 21)
+      XCTAssertNil(list.appScroll.goal, "inverted \(flags.contains(.inverted))")
     }
+  }
+
+  /// `docs/design/list-place/goals.json`.
+  private struct Goals: Decodable {
+    struct Case: Decodable {
+      let name: String
+      let inverted: Bool
+      let goal: Int
+      let edits: [Int]
+      let keep: [Int]
+      let count: Int
+      let row: Int
+      let top: CGFloat
+    }
+    let viewport: CGFloat
+    let estimate: CGFloat
+    let height: CGFloat
+    let rows: Int
+    let cases: [Case]
+    let histories: [History]
+  }
+
+  /// Rule 8 step by step.
+  private struct History: Decodable {
+    struct Step: Decodable {
+      let view: CGFloat?
+      let row: Int?
+      let end: Bool?
+      let offset: CGFloat?
+      let reader: CGFloat?
+      let edits: [Int]?
+      let keep: [Int]?
+      let count: Int?
+      let measure: CGFloat?
+      let heights: [String: CGFloat]?
+    }
+    let name: String
+    let count: Int
+    let estimate: CGFloat
+    let sticky: Bool?
+    let inverted: Bool?
+    let fixed: Bool?
+    let steps: [Step]
+    /// The history is for a screen with this many pixels for each point.
+    let pixels: CGFloat?
+    let expected: CGFloat
+    /// With 2 or 3 pixels for each point an offset loses less than a point.
+    let exact: CGFloat?
+
+    /// UIKit puts a list on whole pixels. With 3 of them for each point, 240.5 becomes 240.67: that is two pixels
+    /// from the edge at 240, and the history is about one.
+    func fits(scale: CGFloat) -> Bool {
+      steps.compactMap(\.offset).allSatisfy { abs($0 * scale - ($0 * scale).rounded()) < 0.01 }
+    }
+  }
+
+  private func goals() throws -> Goals {
+    let repository = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+      .deletingLastPathComponent()
+    let file = repository.appendingPathComponent("docs/design/list-place/goals.json")
+    return try JSONDecoder().decode(Goals.self, from: Data(contentsOf: file))
+  }
+
+  @MainActor
+  private func measure(_ list: BakeCollectionList, _ heights: [String: CGFloat]) {
+    for case let cell as BakeListSlotCell in list.visibleCells {
+      guard let height = heights[String(cell.boundRow)] else { continue }
+      cell.hostedSlotView?.bakeLayoutFrame = CGRect(x: 0, y: 0, width: 300, height: height)
+    }
+    list.syncDynamicSlotMeasurements()
+    list.setNeedsLayout()
+    list.layoutIfNeeded()
+  }
+
+  @MainActor
+  private func take(_ step: History.Step, _ flags: BakeListFlags, _ estimate: CGFloat, in list: BakeCollectionList) {
+    if let edits = step.edits, let keep = step.keep, let count = step.count {
+      list.applyRows(BakeListRows(edits: edits, oldRow: keep[0], newRow: keep[1]), count: count)
+    }
+    if let count = step.count { list.setListConfig(itemCount: count, itemHeight: estimate, flags: flags) }
+    if let view = step.view { list.applyFrame(CGRect(x: 40, y: 120, width: 300, height: view)) }
+    if let row = step.row { list.scrollToIndex(row, animated: false) }
+    if step.end == true { list.scrollToEnd(animated: false) }
+    if let offset = step.offset { list.scrollToProgrammatic(CGPoint(x: 0, y: offset), animated: false) }
+    if let offset = step.reader { list.contentOffset.y = offset }
+    list.setNeedsLayout()
+    list.layoutIfNeeded()
+    if let height = step.measure { measure(list, height: height) }
+    if let heights = step.heights { measure(list, heights) }
+  }
+
+  @MainActor
+  func testAScrollEndsWhereTheHistoriesSay() throws {
+    let all = try goals().histories
+    XCTAssertEqual(all.count, 41)
+    // The others are in `testARowWithLessThanAPixelInViewIsNotInView`, which has no screen.
+    let scale = UIScreen.main.scale
+    let histories = all.filter { $0.pixels == nil || $0.fits(scale: scale) }
+    XCTAssertEqual(histories.count, scale == 3 ? 33 : 29)
+    for history in histories {
+      var flags: BakeListFlags = history.fixed == true ? [] : .dynamicHeight
+      if history.sticky == true { flags.insert(.stickyToBottom) }
+      if history.inverted == true { flags.insert(.inverted) }
+      let (window, list) = makeList(flags: flags, rows: history.count, estimate: history.estimate, viewport: 0)
+      defer { window.isHidden = true }
+      for step in history.steps { take(step, flags, history.estimate, in: list) }
+      XCTAssertEqual(list.contentOffset.y, history.exact ?? history.expected, accuracy: 0.5, history.name)
+    }
+  }
+
+  /// The histories for a screen with 1 to 3 pixels for each point, all of them on any device: no UIKit rounds here.
+  func testARowWithLessThanAPixelInViewIsNotInView() throws {
+    let histories = try goals().histories.filter { $0.pixels != nil }
+    XCTAssertEqual(histories.count, 20)
+    for history in histories {
+      var flags: BakeListFlags = .dynamicHeight
+      if history.inverted == true { flags.insert(.inverted) }
+      var list = BakeListMetrics()
+      list.syncConfig(
+        itemCount: history.count, itemHeight: history.estimate, horizontal: false, flags: flags, currentScrollOffset: 0
+      )
+      for step in history.steps {
+        if let view = step.view {
+          list.setViewport(size: CGSize(width: 300, height: view), currentScrollOffset: list.scrollOffset)
+        }
+        if let offset = step.offset { list.onProgrammaticScroll(offset: offset) }
+        for row in 0..<history.count {
+          guard let height = step.heights?[String(row)] else { continue }
+          list.recordMeasuredExtent(row: row, extent: height, currentScrollOffset: list.scrollOffset)
+        }
+      }
+      XCTAssertEqual(list.scrollOffset, history.exact ?? history.expected, accuracy: 0.01, history.name)
+    }
+  }
+
+  /// A list at its end follows the end from the call on, also while the scroll is on its way.
+  @MainActor
+  func testAnAnimatedScrollOfAStickyListToItsLastRowGoesToTheNewEnd() throws {
+    let (window, list) = makeList(flags: [.dynamicHeight, .stickyToBottom])
+    defer { window.isHidden = true }
+    list.contentOffset.y = 0
+    list.layoutIfNeeded()
+    list.scrollToIndex(39, animated: true)
+    step(list, to: 0.15)
+    _ = try change(list, [40, 0, 6], kept: 20)
+    list.layoutIfNeeded()
+    step(list, to: 0.3)
+    XCTAssertEqual(list.metrics.maxScroll, 2100, "SETUP: 46 rows of 50")
+    XCTAssertEqual(list.contentOffset.y, 2100, accuracy: 0.5)
+  }
+
+  /// The finger only stops the scroll and does not move the list.
+  @MainActor
+  func testATouchEndsAnAnimatedScrollWhereItIs() {
+    let (window, list) = makeList()
+    defer { window.isHidden = true }
+    list.scrollToIndex(20, animated: true)
+    step(list, to: 0.15)
+    XCTAssertEqual(list.contentOffset.y, 500, accuracy: 0.5, "SETUP: half of the way")
+    step(list, to: 0.2, isTouched: true)
+    XCTAssertNil(list.appScroll.goal)
+    step(list, to: 0.3)
+    XCTAssertEqual(list.contentOffset.y, 500, accuracy: 0.5, "nothing takes it on")
+  }
+
+  /// An app scrolls from `onPressIn`: the finger was down before the scroll began, and it does not move.
+  @MainActor
+  func testAFingerThatWasDownBeforeTheScrollDoesNotEndIt() {
+    let (window, list) = makeList()
+    defer { window.isHidden = true }
+    list.isTouched = { _ in true }
+    list.scrollToIndex(20, animated: true)
+    step(list, to: 0.15, isTouched: true)
+    XCTAssertEqual(list.contentOffset.y, 500, accuracy: 0.5, "half of the way")
+    step(list, to: 0.2)
+    step(list, to: 0.25, isTouched: true)
+    XCTAssertNil(list.appScroll.goal, "another touch ends it")
+  }
+
+  /// What a scroll goes to when rows change before their heights are known.
+  @MainActor
+  func testAScrollEndsWhereTheTableSays() throws {
+    let table = try goals()
+    XCTAssertEqual(table.cases.count, 14)
+    for c in table.cases {
+      let flags: BakeListFlags = c.inverted ? [.dynamicHeight, .inverted] : .dynamicHeight
+      let (window, list) = makeList(
+        flags: flags, rows: table.rows, estimate: table.estimate, viewport: table.viewport
+      )
+      defer { window.isHidden = true }
+      if c.goal < 0 {
+        list.scrollToEnd(animated: false)
+      } else {
+        list.scrollToIndex(c.goal, animated: false)
+      }
+      list.layoutIfNeeded()
+      XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height: \(c.name)")
+      if c.edits.isEmpty {
+        list.setListConfig(itemCount: c.count, itemHeight: table.estimate, flags: flags)
+      } else {
+        list.applyRows(BakeListRows(edits: c.edits, oldRow: c.keep[0], newRow: c.keep[1]), count: c.count)
+      }
+      list.layoutIfNeeded()
+      measure(list, height: table.height)
+      let top = list.metrics.rowOrigin(at: c.row) - list.contentOffset.y
+      XCTAssertEqual(top, c.top, accuracy: 0.5, c.name)
+      XCTAssertNil(list.appScroll.goal, "it is over: \(c.name)")
+    }
+  }
+
+  /// A row that is 0 high has its height too.
+  @MainActor
+  func testAScrollIsOverWhenARowInViewIsMeasuredAndEmpty() {
+    let (window, list) = makeList(flags: .dynamicHeight)
+    defer { window.isHidden = true }
+    list.scrollToIndex(39, animated: false)
+    list.layoutIfNeeded()
+    XCTAssertNotNil(list.appScroll.goal, "SETUP: no row has its height")
+    measure(list, height: 90, empty: 38)
+    XCTAssertEqual(list.metrics.rowExtent(at: 38), 0, "SETUP")
+    XCTAssertNil(list.appScroll.goal)
+    XCTAssertEqual(list.contentOffset.y, list.metrics.maxScroll, accuracy: 0.5)
   }
 
   /// A `stickyToBottom` list at its end goes to the new end, not to the row that was the last one.

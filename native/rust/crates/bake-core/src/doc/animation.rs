@@ -6,9 +6,12 @@ impl DocCore {
     }
 
     pub unsafe fn tick_motion(&mut self, now_ms: f64) -> Vec<MotionCompletion> {
+        let pending = self.has_pending_changes();
         let completions = self.motion.tick(now_ms);
+        let active = self.motion.active_nodes();
+        self.note_motion(active.iter().copied().chain(completions.iter().map(|c| c.node)), pending);
         // Bubble dirty subtree up for any nodes updated by motion
-        for node in self.motion.active_nodes() {
+        for node in active {
             if !node.is_null() && !(*node).removed {
                 let d = (*node).dirty;
                 if (d & DIRTY_LAYOUT) != 0 {
@@ -46,6 +49,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if self.motion.is_empty() {
             return false;
         }
+        let pending = self.has_pending_changes();
         let completions = self.motion.tick(now_ms);
 
         let active = self.motion.active_nodes();
@@ -61,9 +65,8 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
-        let mut needs_full_commit = self.layout_dirty()
-            || self.layout_state.viewport_changed(self.viewport_w, self.viewport_h)
-            || (!self.root.is_null() && (*self.root).dirty != 0);
+        self.note_motion(touched.iter().copied(), pending);
+        let mut needs_full_commit = self.has_pending_changes();
 
         for &node in &touched {
             let d = (*node).dirty;

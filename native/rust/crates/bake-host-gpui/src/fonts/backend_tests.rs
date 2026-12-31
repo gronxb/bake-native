@@ -404,3 +404,40 @@ fn the_default_font_cuts_a_word_that_is_too_wide() {
     let wrong = wrong_line_counts(measure, &CUT);
     assert!(wrong.is_empty(), "\n{}", wrong.join("\n"));
 }
+
+/// As the core does it: the width of the text on one step of 1/64 device px, sent back as the box, perhaps far from the
+/// left. The painter breaks the same text in a box of two lines, where it has no other slack.
+#[test]
+fn a_text_in_a_box_of_its_own_width_is_on_one_line_at_every_scale() {
+    let cache = bake_text::TextCache::new(std::sync::Arc::new(bake_text::FixedBackend));
+    let rule = crate::text_lines::LineRule {
+        max_lines: 0, ellipsis: false, preserve_spaces: false, nowrap: false, word_break: 0, letter_spacing: 0.,
+    };
+    let mut seed = 3_u32;
+    let mut below = |end: f64| {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        f64::from(seed >> 8) / f64::from(1 << 24) * end
+    };
+    let mut wrong = Vec::new();
+    for scale in [1., 1.25, 1.5, 2., 2.625, 3.] {
+        for i in 0..3000 {
+            let (size, text) = ((8. + below(60.)) as f32, ["Mina Kim", "extraordinary", "a b c"][i % 3]);
+            let left = (below(4000.) * 64. * scale).round() / 64. / scale;
+            let measure = |room| measure_wrapped_with_backend(&cache, text, &[], None, size, 400, false, 0, room, 0, 0, scale);
+            let default = |room| crate::text_measure::measure_cached(&cache, text, None, size, 400, 0, room, scale);
+            let advance = |s: &str| measure_line_width_with_backend(&cache, s, &[], None, size, 400, false, 0, scale);
+            let (own, line) = measure(f32::INFINITY);
+            let own = bake_text::snapped_width(own.into(), scale) as f32;
+            for room in [own, (left + f64::from(own)) as f32 - left as f32] {
+                let drawn = rule.lines(text, [bake_text::host_room(room, scale), 2. * line], line, advance, || 0.).len();
+                let lines = [measure(room).1 / line, default(room).1 / default(f32::INFINITY).1, drawn as f32];
+                if lines != [1.; 3] {
+                    wrong.push(format!("{text} {size}px at {scale}: {room}px wide, {lines:?} lines"));
+                }
+            }
+            let less = (f64::from(own) - 2. / 64. / scale) as f32;
+            assert!(measure(less).1 > line, "{text} {size}px at {scale}: two units less has one line");
+        }
+    }
+    assert!(wrong.is_empty(), "{} boxes: {:#?}", wrong.len(), &wrong[..wrong.len().min(8)]);
+}

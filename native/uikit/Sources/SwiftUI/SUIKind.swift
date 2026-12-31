@@ -28,6 +28,7 @@ package enum SUIKind: String, CaseIterable, Sendable {
   case textfield
   case securefield
   case menu
+  case menulabel
   case contextmenu
   case contextmenutrigger
   case contextmenuitems

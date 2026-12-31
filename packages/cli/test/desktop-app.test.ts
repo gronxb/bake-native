@@ -4,6 +4,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
+import { validateConfig } from '../cli/config/validate.ts';
 import { desktopPackager } from '../cli/desktop-app.ts';
 import { bundleRequires, releaseCheck } from '@bake-native/compiler';
 import { COMPAT } from '../src/compat.js';
@@ -101,6 +102,83 @@ function writeFakeToolchain(dir: string, target: 'mac' | 'windows') {
   writeFileSync(join(dir, 'THIRD_PARTY_NOTICES.txt'), notices);
 }
 
+function desktopWindow(root: string, target: 'mac' | 'windows', window: object) {
+  const config = validateConfig(
+    { app: { appId: 'com.example.receipts', desktop: { window } }, targets: [target] },
+    join(root, 'bake.config.ts'),
+  );
+  return config.app!.resolveDesktop(target).window;
+}
+
+test('desktop title bars default to system and reject unknown modes', () => {
+  const root = tempDir('bake-title-bar-');
+  for (const target of ['mac', 'windows'] as const) {
+    assert.equal(desktopWindow(root, target, {}).titleBar, 'system');
+    for (const titleBar of ['system', 'hidden', 'overlay'])
+      assert.equal(desktopWindow(root, target, { titleBar }).titleBar, titleBar);
+    for (const titleBar of ['floating', true, null])
+      assert.throws(() => desktopWindow(root, target, { titleBar }), /app\.desktop\.window\.titleBar/);
+  }
+});
+
+test('macOS packaging respects shared microphone usage, opt-out and custom entitlements', async () => {
+  const root = tempDir('mac-microphone-');
+  const tc = join(root, 'toolchain');
+  writeFakeToolchain(tc, 'mac');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'notes', version: '1.0.0' }));
+  const custom = join(root, 'custom.plist');
+  const original = '<plist version="1.0"><dict/></plist>';
+  writeFileSync(custom, original);
+  for (const mode of ['shared', 'disabled', 'custom']) {
+    const out = join(root, mode);
+    const signing = {
+      identity: 'Developer ID Application: Example Studio (TEAM123456)',
+      ...(mode === 'custom' && { entitlements: 'custom.plist' }),
+    };
+    const config = validateConfig(
+      {
+        app: { name: 'Notes', appId: 'com.example.notes' },
+        targets: [{ target: 'mac', signing, ...(mode === 'disabled' && { microphoneUsageDescription: false }) }],
+        permissions: { microphone: { usage: 'Record <notes>', ios: 'On my phone' } },
+      },
+      join(root, 'bake.config.ts'),
+    );
+    const signed: string[] = [];
+    const run = desktopPackager(
+      {
+        root,
+        out,
+        target: 'mac',
+        viewport: '800x600',
+        app: config.app!.resolveDesktop('mac'),
+        macPackage: config.desktopPackages.mac,
+      },
+      {
+        platform: 'darwin',
+        arch: 'arm64',
+        env: {},
+        toolchainDir: () => tc,
+        repoCheckout: null,
+        exec: ((cmd: string, args: string[]) => {
+          if (cmd === 'codesign' && args.includes('--entitlements')) {
+            const path = args[args.indexOf('--entitlements') + 1];
+            if (mode === 'custom') assert.equal(path, custom);
+            signed.push(readFileSync(path, 'utf8'));
+          }
+          return '';
+        }) as any,
+      },
+    );
+    const result = await run(writeFakeBundle(join(out, 'mac')));
+    const plist = readFileSync(join(result.output, 'Contents/Info.plist'), 'utf8');
+    assert.equal(signed.length, 1);
+    assert.equal(signed[0].includes('com.apple.security.device.audio-input'), mode === 'shared');
+    if (mode === 'custom') assert.equal(signed[0], original);
+    if (mode === 'disabled') assert.doesNotMatch(plist, /NSMicrophoneUsageDescription/);
+    else assert.ok(plist.includes('<key>NSMicrophoneUsageDescription</key><string>Record &lt;notes&gt;</string>'));
+  }
+});
+
 test('desktopPackager packages a signed & notarized macOS .app + .dmg + update manifest using prebuilt host without Cargo or --bakenative', async () => {
   const root = tempDir('bake-mac-prebuilt-');
   const out = join(root, 'dist');
@@ -123,9 +201,10 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
         appId: 'com.example.receipts',
         name: 'Receipts',
         copyright: 'Copyright 2026 Example',
-        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+        window: desktopWindow(root, 'mac', { titleBar: 'overlay' }),
       },
       macPackage: {
+        microphoneUsageDescription: 'Notes & messages',
         minimumSystemVersion: '14.0',
         resources: [{ dest: 'data/hello.txt', src: dataFile, isDir: false }],
         dmg: { styled: false, volumeName: 'Receipts' },
@@ -150,6 +229,10 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
       repoCheckout: null,
       now: () => '2026-12-15T00:00:00.000Z',
       exec: ((cmd: string, args: string[]) => {
+        if (cmd === 'codesign' && args.includes('--entitlements')) {
+          const file = args[args.indexOf('--entitlements') + 1];
+          assert.match(readFileSync(file, 'utf8'), /com.apple.security.device.audio-input<\/key>\s*<true\/>/);
+        }
         calls.push({ cmd, args });
         if (cmd === 'hdiutil' && args[0] === 'create') {
           writeFileSync(args.at(-1)!, 'fake-dmg-bytes');
@@ -169,12 +252,15 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
   assert.ok(!calls.some((c) => c.cmd === 'cargo'));
 
   // Bundle layout, Shell.json, Info.plist, resources, notices, and BakeNativePackage.json all present.
+  const plist = readFileSync(join(result.output, 'Contents/Info.plist'), 'utf8');
+  assert.match(plist, /<key>NSMicrophoneUsageDescription<\/key><string>Notes &amp; messages<\/string>/);
   const resDir = join(result.output, 'Contents/Resources');
   assert.ok(existsSync(join(result.output, 'Contents/MacOS/ReceiptsApp')));
   assert.ok(existsSync(join(resDir, 'Bundle/app.hbc')));
   assert.equal(readFileSync(join(resDir, 'data/hello.txt'), 'utf8'), 'hello');
   const shell = JSON.parse(readFileSync(join(resDir, 'Shell.json'), 'utf8'));
   assert.equal(shell.name, 'Receipts');
+  assert.equal(shell.window.titleBar, 'overlay');
   assert.equal(shell.updates.url, 'https://releases.example.com/receipts');
 
   const pkgManifest = JSON.parse(readFileSync(join(resDir, 'BakeNativePackage.json'), 'utf8'));
@@ -298,7 +384,7 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
         appId: 'com.example.receipts',
         name: 'Receipts',
         publisher: 'Example Studio',
-        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+        window: desktopWindow(root, 'windows', { titleBar: 'overlay' }),
       },
       windowsPackage: {
         resources: [],
@@ -357,7 +443,7 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
   assert.ok(existsSync(join(result.output, 'hermesvm.dll')));
   assert.ok(existsSync(join(result.output, 'bakenative_hermes.dll')));
   assert.ok(existsSync(join(result.output, 'vcruntime140.dll')));
-  assert.ok(existsSync(join(result.output, 'Shell.json')));
+  assert.equal(JSON.parse(readFileSync(join(result.output, 'Shell.json'), 'utf8')).window.titleBar, 'overlay');
   assert.ok(existsSync(join(result.output, 'BakeNativePackage.json')));
 
   // Signed in exact order: staged .exe -> NSIS setup.exe -> MSIX package.
@@ -559,11 +645,34 @@ export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
     join(root, 'native/greeting/Greeting.mac.swift'),
     'final class GreetingModule: GreetingSpec { func hello(name: String) -> String { "Hi \\(name)" } }\n',
   );
+  const slice = join(root, 'native/greeting/Words.xcframework/mac');
+  mkdirSync(join(slice, 'Headers'), { recursive: true });
+  writeFileSync(join(slice, '../Info.plist'), 'bplist00');
+  writeFileSync(join(slice, 'libWords.a'), '!<arch>\n');
+  writeFileSync(join(slice, 'Headers/module.modulemap'), 'module Words { header "words.h" }');
+  writeFileSync(join(slice, 'Headers/words.h'), 'void hello(void);');
+  writeFileSync(
+    join(root, 'native/greeting/Greeting.native.json'),
+    JSON.stringify({ apple: { binaryTargets: [{ name: 'Words', path: 'Words.xcframework', license: 'MIT' }] } }),
+  );
   const artifacts = writeFakeBundle(join(root, 'dist/mac'), { nativeModules: ['Greeting'] });
 
   const calls: { cmd: string; args: string[] }[] = [];
   const exec = (cmd: string, args: string[]) => {
     calls.push({ cmd, args });
+    if (cmd === 'plutil') {
+      return JSON.stringify({
+        AvailableLibraries: [
+          {
+            LibraryIdentifier: 'mac',
+            SupportedPlatform: 'macos',
+            SupportedArchitectures: ['arm64'],
+            LibraryPath: 'libWords.a',
+            HeadersPath: 'Headers',
+          },
+        ],
+      });
+    }
     if (cmd === 'xcrun' && args.includes('swiftc')) {
       const outIdx = args.indexOf('-o');
       writeFileSync(args[outIdx + 1]!, 'fake-swift-plugin-dylib');
@@ -604,7 +713,8 @@ export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
   const result = await run(artifacts);
   assert.equal(result.mode, 'prebuilt');
   assert.ok(existsSync(join(result.output, 'Contents/Frameworks/libBakeAppModules.dylib')));
-  assert.ok(calls.some((c) => c.cmd === 'xcrun' && c.args.includes('swiftc')));
+  assert.ok(calls.some((c) => c.cmd === 'xcrun' && c.args.includes('swiftc') && c.args.includes(join(slice, 'libWords.a'))));
+  assert.ok(!existsSync(join(result.output, 'Contents/Frameworks/libWords.a')));
   assert.ok(!calls.some((c) => c.cmd === 'cargo'));
   // Nested plugin dylib is signed before the outer .app bundle.
   const signCalls = calls.filter((c) => c.cmd === 'codesign');

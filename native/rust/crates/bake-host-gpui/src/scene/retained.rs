@@ -68,6 +68,9 @@ impl ListGeometry<'_> {
         }
         let pos = self.state.row_content_offset(row, self.viewport_len) - self.state.scroll_offset;
         let len = self.state.row_height(row);
+        if let Some((x, w)) = self.state.masonry_item_x_width(row, self.content_size.0) {
+            return Some(Frame::new(x, pos, w, len));
+        }
         Some(if self.state.horizontal {
             Frame::new(pos, 0., len, self.content_size.1)
         } else {
@@ -227,6 +230,8 @@ mod tests {
                 item_height: 20.,
                 horizontal: 1,
                 flags: 0,
+                column_gap: 0.,
+                row_gap: 0.,
             },
         );
         for i in 0..8 {

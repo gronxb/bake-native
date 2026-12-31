@@ -104,10 +104,10 @@ pub(crate) fn measure_cached(
         // out the whitespace that hangs at a line's end.
         let whole = if text.contains('\n') { widest } else { layout.piece_width(0, units.len()) };
         // Only the space at its end, which hangs, did not fit.
-        if wrap.is_some_and(|space| whole > space) { widest } else { whole }
+        if wrap.is_some() && whole > f64::from(bake_text::host_room(max_w, scale)) { widest } else { whole }
     };
     let count = if max_lines > 0 { lines.len().min(usize::from(max_lines)) } else { lines.len() };
-    let width = crate::host::fit_content(bake_text::ceil_px(own) as f32, max_w);
+    let width = crate::host::fit_content(bake_text::ceil_px(own, scale) as f32, max_w);
     (width, (count.max(1) as f64 * line_h) as f32)
 }
 

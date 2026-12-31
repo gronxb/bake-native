@@ -190,13 +190,19 @@ final class BakeNativeUIKitHost {
         owner.services.scroll(v, x: x, y: y, animated: animated)
       }
     }
+    table.set_scroll_range = { ctx, ptr, x, y in
+      withMountedView(ctx, ptr) { _, v in
+        (v as? BakeScrollView)?.applyScrollRange(CGSize(width: CGFloat(x), height: CGFloat(y)))
+      }
+    }
     table.set_list_config = { ctx, ptr, config in
       guard let cfg = config?.pointee else { return }
       withMountedView(ctx, ptr) { owner, v in
         guard let list = v as? BakeCollectionList else { return }
         owner.services.pendingListConfigs[ObjectIdentifier(list)] = BakeUIKitHost.PendingListConfig(
           box: BakeUIKitHost.WeakListBox(list), itemCount: Int(cfg.item_count),
-          itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags
+          itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags,
+          columnGap: CGFloat(cfg.column_gap), rowGap: CGFloat(cfg.row_gap)
         )
       }
     }

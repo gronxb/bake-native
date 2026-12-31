@@ -14,6 +14,18 @@ internal object BakeBarIcons {
     const val WHITE = 0
     const val DARK = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
 
+    fun forColors(status: Int, navigation: Int): Int {
+        val dark = isDarkLuminance(status)
+        if (navigation == status) return if (dark) WHITE else DARK
+        return withNavigation(if (dark) WHITE else View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR, navigation)
+    }
+
+    /** The modal's status icons still belong to the page behind it. */
+    fun withNavigation(icons: Int, color: Int): Int {
+        val bit = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
+        return if (isDarkLuminance(color)) icons and bit.inv() else icons or bit
+    }
+
     /**
      * The bits of [DARK] that hold for [window]. From Android 11 on, a window has two places for them, and
      * the new one does not report what an older library wrote into the old one.
@@ -31,6 +43,17 @@ internal object BakeBarIcons {
         val theme = ofTheme(window)
         return theme xor ((new xor theme) or (old xor theme))
     }
+
+    /**
+     * Whether Android itself made the navigation buttons of [window] dark. It does so from Android 15 on (`targetSdk` 35)
+     * when the window gets a light background, until somebody sets a color for the navigation bar.
+     */
+    fun androidDarkensButtons(window: Window): Boolean =
+        Build.VERSION.SDK_INT >= 35 && Insets30.forcedDarkNavigation(window)
+
+    /** The bits of [DARK] that the user sees: [of], and what Android does itself. */
+    fun shown(window: Window): Int =
+        if (androidDarkensButtons(window)) of(window) or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else of(window)
 
     private fun ofTheme(window: Window): Int {
         val theme = window.context.obtainStyledAttributes(
@@ -52,11 +75,15 @@ internal object BakeBarIcons {
     }
 }
 
-/**
- * An open modal covers the bars, so its window decides about their icons. The window of a sheet keeps
- * Android's white ones: it dims the page, or Android paints its bars black when it is as tall as the root.
- */
+/** BottomSheet draws inside this edge-to-edge modal. A legacy floating dialog has its own window. */
 internal fun BakeNativeRootView.syncModalBarIcons() {
     val modal = modalState.dialog?.window ?: return
-    BakeBarIcons.set(modal, BakeBarIcons.of(hostActivity()?.window ?: return))
+    // A dialog covers the tab bar, so it keeps the page's contrast on both transparent bars.
+    val icons = if (savedWindowChrome != null && lastSyncedBarColor != lastSyncedNavigationBarColor) {
+        BakeBarIcons.forColors(lastSyncedWindowChromeBg, lastSyncedWindowChromeBg)
+    } else {
+        BakeBarIcons.shown(hostActivity()?.window ?: return)
+    }
+    val watch = modalState.stripWatch
+    if (watch == null) BakeBarIcons.set(modal, icons) else watch.pageIcons(icons)
 }

@@ -37,6 +37,38 @@ export default function App() {
       >
         <Text>Open</Text>
       </Pressable>
+      <View className="lines">
+        <View className="stack between">
+          <Text className="marker" testID="between-1">A1</Text>
+          <Text className="marker" testID="between-2">A2</Text>
+          <Text className="marker" testID="between-3">A3</Text>
+        </View>
+        <View className="stack around">
+          <Text className="marker" testID="around-1">B1</Text>
+          <Text className="marker" testID="around-2">B2</Text>
+          <Text className="marker" testID="around-3">B3</Text>
+        </View>
+        <View className="stack evenly">
+          <Text className="marker" testID="evenly-1">C1</Text>
+          <Text className="marker" testID="evenly-2">C2</Text>
+          <Text className="marker" testID="evenly-3">C3</Text>
+        </View>
+        <View className="stack reverse start">
+          <Text className="marker" testID="start-1">D1</Text>
+          <Text className="marker" testID="start-2">D2</Text>
+          <Text className="marker" testID="start-3">D3</Text>
+        </View>
+        <View className="stack reverse end">
+          <Text className="marker" testID="end-1">E1</Text>
+          <Text className="marker" testID="end-2">E2</Text>
+          <Text className="marker" testID="end-3">E3</Text>
+        </View>
+        <View className="stack reverse baseline">
+          <Text className="marker" testID="baseline-1">F1</Text>
+          <Text className="marker" testID="baseline-2">F2</Text>
+          <Text className="marker" testID="baseline-3">F3</Text>
+        </View>
+      </View>
       <Modal visible={open !== null} onRequestClose={() => setOpen(null)}>
         <View className="modal" onLayout={(event) => setModal(size(event))}>
           <Pressable className="inset" accessibilityLabel="Inset box" onPress={() => setOpen(null)}>

@@ -86,6 +86,10 @@ fun com.bakenative.BakeControlView.applySelectPayload(payloadJson: String, autho
 fun com.bakenative.BakeControlView.setSelectHandler(listener: ((Int, String) -> Unit)?): Unit
 fun com.bakenative.BakeControlView.setSliderHandlers(onInput: ((Double) -> Unit)?, onChange: ((Double) -> Unit)?): Unit
 fun com.bakenative.BakeControlView.setToggleHandler(listener: ((Boolean) -> Unit)?): Unit
+fun com.bakenative.BakeFileAddress.address(path: String): String
+fun com.bakenative.BakeFileAddress.addressOrPath(path: String): String
+fun com.bakenative.BakeFileAddress.isAddress(text: String): Boolean
+fun com.bakenative.BakeFileAddress.path(source: String): String
 fun com.bakenative.BakeFramedView.applyFrame(l: Int, t: Int, r: Int, b: Int): Unit
 fun com.bakenative.BakeFramedView.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int = default, borderStyle: Int = default): Unit
 fun com.bakenative.BakeHeaderView.applyHeaderPayload(json: String): Unit
@@ -234,6 +238,7 @@ interface com.bakenative.BakeFramedView
 interface com.bakenative.BakeNativeCustomView
 interface com.bakenative.NativeView<V : View>
 object com.bakenative.BakeControlView.Companion
+object com.bakenative.BakeFileAddress
 object com.bakenative.BakeNativeCustomViewRegistry
 object com.bakenative.BakeNativeRootView.Companion
 object com.bakenative.BakeNativeScreen
@@ -283,8 +288,13 @@ override fun com.bakenative.BakeRecyclerList.applyFrame(l: Int, t: Int, r: Int, 
 override fun com.bakenative.BakeRecyclerList.applyVisual(bgArgb: Int, rTL: Float, rTR: Float, rBR: Float, rBL: Float, borderWidthPx: Float, borderArgb: Int, opacity: Float, overflowClip: Boolean, elevationPx: Float, zIndex: Int, borderStyle: Int): Unit
 override fun com.bakenative.BakeRecyclerList.draw(canvas: Canvas): Unit
 override fun com.bakenative.BakeRecyclerList.onAttachedToWindow(): Unit
+override fun com.bakenative.BakeRecyclerList.onGenericMotionEvent(event: MotionEvent): Boolean
 override fun com.bakenative.BakeRecyclerList.onInterceptTouchEvent(e: MotionEvent): Boolean
+override fun com.bakenative.BakeRecyclerList.onTouchEvent(e: MotionEvent): Boolean
+override fun com.bakenative.BakeRecyclerList.performAccessibilityAction(action: Int, arguments: Bundle?): Boolean
 override fun com.bakenative.BakeRecyclerList.requestLayout(): Unit
+override fun com.bakenative.BakeRecyclerList.scrollBy(x: Int, y: Int): Unit
+override fun com.bakenative.BakeRecyclerList.smoothScrollBy(dx: Int, dy: Int): Unit
 override fun com.bakenative.BakeRecyclerList.stopScroll(): Unit
 override fun com.bakenative.BakeScroll.computeHorizontalScrollExtent(): Int
 override fun com.bakenative.BakeScroll.computeHorizontalScrollOffset(): Int

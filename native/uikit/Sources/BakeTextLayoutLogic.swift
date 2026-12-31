@@ -3,6 +3,9 @@ import CoreGraphics
 import CoreText
 import Foundation
 
+/// Added to `text_overflow` for a text that is one line and is cut at a letter: `CUT_AT_LETTER` in bake-host.
+let bakeCutAtLetter: UInt8 = 4
+
 /// Platform-independent text alignment mapped from `bake_text_meta`.
 enum BakeTextAlignmentKind: Equatable, Sendable {
   case left
@@ -32,7 +35,7 @@ struct BakeTextOverflowPadding: Equatable, Sendable {
 
   /// Include a single line's glyph bounds and any offset underline in the shadow outsets.
   func includingLine(
-    boundsHeight: CGFloat, baseline: CGFloat, ascent: Double, descent: Double, underline: BakeUnderlineRect?
+    boundsHeight: CGFloat, baseline: CGFloat, ascent: Double, descent: Double, underline: BakeDecorationLine?
   ) -> Self {
     var first = baseline - CGFloat(ascent) - 1
     var last = baseline + CGFloat(descent) + 2
@@ -98,6 +101,27 @@ enum BakeTextLayoutLogic {
     return space - (space / 2 * s).rounded(.down) / s
   }
 
+  /// Where a placeholder of `size` starts in the content box `box` when it is too wide or too high for it, else nil.
+  /// CSS aligns a line that is too wide to its start, whatever `text-align` says. The middle of the line is the middle
+  /// of the box, on a device pixel.
+  static func tooLargePlaceholderOrigin(
+    _ size: CGSize, in box: CGRect, textAlign: UInt8, direction: UInt8, scale: CGFloat
+  ) -> CGPoint? {
+    guard size.width > box.width || size.height > box.height else { return nil }
+    let s = scale.isFinite ? max(1, scale) : 1
+    let free = box.width - size.width
+    let before: CGFloat = if free < 0 {
+      direction == 1 ? free : 0
+    } else {
+      switch fieldAlignment(textAlign: textAlign, direction: direction) {
+      case .center: free / 2
+      case .right: free
+      default: 0
+      }
+    }
+    return CGPoint(x: box.minX + before, y: ((box.midY - size.height / 2) * s).rounded() / s)
+  }
+
   /// Whether `NSParagraphStyle` explicit line-height should be applied (skipped for single-line boxes
   /// where UIKit's top-heavy leading would misplace the single line).
   static func shouldApplyLineHeight(
@@ -140,16 +164,6 @@ enum BakeTextLayoutLogic {
   static func deviceRow(_ y: CGFloat, scale: Double) -> CGFloat {
     let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
     return CGFloat((gridPx(y, s) + 0.5).rounded(.down) / s)
-  }
-
-  /// Where an underline of a line with its baseline at `y` (pt) counts from. Chromium counts from the rounded
-  /// baseline, in device pixels. `computeUnderlineRect` still rounds to whole CSS px, so at an even scale a rounded
-  /// baseline would be rounded twice and the line could move by 1 CSS px. An automatic gap is whole CSS px and takes
-  /// the exact baseline. A given offset can have a fraction and takes the rounded one. #1007 ends this.
-  static func underlineBaseline(_ y: CGFloat, scale: Double, givenOffset: Bool) -> CGFloat {
-    if givenOffset { return deviceRow(y, scale: scale) }
-    let s = scale.isFinite && scale > 0 ? max(1.0, scale) : 1.0
-    return CGFloat(gridPx(y, s) / s)
   }
 
   private static func gridPx(_ y: CGFloat, _ s: Double) -> Double {
@@ -298,6 +312,11 @@ enum BakeTextLayoutLogic {
     return lineWidth <= availWidth + 0.05 || (availHeight < CGFloat(lineHeight) * 1.5 && lineWidth <= availWidth + 2.5)
   }
 
+  /// Where a line starts. A line that is `cut` at a letter was too long, so it stands at the start edge.
+  static func alignment(_ alignment: BakeTextAlignmentKind, cut: Bool, rightToLeft: Bool) -> BakeTextAlignmentKind {
+    cut ? (rightToLeft ? .right : .left) : alignment
+  }
+
   /// The UTF-16 length of the line of `text` that begins at `start`: at least one character, also in a box
   /// without width.
   static func lineLength(_ typesetter: CTTypesetter, of text: NSString, from start: Int, width: Double) -> Int {
@@ -314,6 +333,30 @@ enum BakeTextLayoutLogic {
     let right = pieces.reduce(0) { max($0, insetLeft + $1.maxX - width) }
     return (left > 0.5 ? ceil(left) : 0, right > 0.5 ? ceil(right) : 0)
   }
+
+  /// How far those pieces stick out above and below a box `height` high, whose content box begins at `insetTop`,
+  /// from their ascent and descent. One point more is for the baseline, which is drawn on a device row.
+  static func rowOverflow(
+    of pieces: [CGRect], insetTop: CGFloat, height: CGFloat
+  ) -> (top: CGFloat, bottom: CGFloat) {
+    let top = pieces.reduce(0) { max($0, -insetTop - $1.minY) }
+    let bottom = pieces.reduce(0) { max($0, insetTop + $1.maxY - height) }
+    return (rowRoom(top), rowRoom(bottom))
+  }
+
+  /// The same for lines that the host breaks, in a box `height` high with `contentHeight` for its lines: from the
+  /// ascent of the first line and the descent of the last one. The box says how many whole lines it holds, so
+  /// no text is measured for it. Half a point is for a box that rounding to device pixels made lower than its lines.
+  static func rowOverflow(
+    firstBaseline: CGFloat, ascent: Double, descent: Double, lineHeight: Double, contentHeight: CGFloat, height: CGFloat
+  ) -> (top: CGFloat, bottom: CGFloat) {
+    let lines = lineHeight > 0 ? max(1, ((Double(contentHeight) + 0.5) / lineHeight).rounded(.down)) : 1
+    let lastBaseline = firstBaseline + CGFloat((lines - 1) * lineHeight)
+    return (rowRoom(CGFloat(ascent) - firstBaseline), rowRoom(lastBaseline + CGFloat(descent) - height))
+  }
+
+  /// Half a point is no ink.
+  private static func rowRoom(_ overflow: CGFloat) -> CGFloat { overflow > 0.5 ? ceil(overflow + 1) : 0 }
 
   /// Computes horizontal drawing origin for a line of width `lineWidth` inside `availWidth`.
   static func alignedLineX(
@@ -349,10 +392,14 @@ enum BakeTextLayoutLogic {
   /// wraps at word boundaries first via CoreText, then appends `…` to the final clamped line.
   /// Returns `(displayedText, clampedPrefixWithoutEllipsis)`. `clampedPrefix` is non-nil only when
   /// truncation occurred and an ellipsis was inserted.
+  ///
+  /// With `cutAtLetter` (`CUT_AT_LETTER` in bake-host, `white-space: nowrap`) the text is one line, cut
+  /// behind the last letter that has room beside the sign. The first letter stays also without room.
   static func clampDisplayString(
     text str: String,
     maxLines rawMaxLines: UInt8,
     ellipsis: Bool,
+    cutAtLetter: Bool = false,
     availWidth: CGFloat,
     primaryFont: CTFont,
     fullAttributed: NSAttributedString? = nil,
@@ -379,7 +426,7 @@ enum BakeTextLayoutLogic {
     var lastStart = 0
     var lastEnd = 0
     var lineCount = 0
-    while lineStart < totalLen && lineCount < maxLines {
+    while !cutAtLetter && lineStart < totalLen && lineCount < maxLines {
       if lineCount + 1 == maxLines && maxLines > 1 {
         let remLen = totalLen - lineStart
         let remStr = nsStr.substring(with: NSRange(location: lineStart, length: remLen))
@@ -397,8 +444,15 @@ enum BakeTextLayoutLogic {
       lineStart = lastEnd
       lineCount += 1
     }
-    if lineStart >= totalLen {
+    if !cutAtLetter && lineStart >= totalLen {
       return (str, nil)
+    }
+    if cutAtLetter {
+      // The letters that have room without the sign, and one more. The loop below measures them as they are drawn.
+      lastEnd = max(1, CTTypesetterSuggestClusterBreak(typesetter, 0, Double(availWidth)))
+      if lastEnd < totalLen { lastEnd = NSMaxRange(nsStr.rangeOfComposedCharacterSequence(at: lastEnd)) }
+      let lineBreak = nsStr.rangeOfCharacter(from: .newlines).location
+      lastEnd = min(lastEnd, totalLen, lineBreak == NSNotFound ? totalLen : lineBreak)
     }
     let prefix = nsStr.substring(to: lastStart)
     var last = nsStr.substring(with: NSRange(location: lastStart, length: lastEnd - lastStart))
@@ -415,7 +469,7 @@ enum BakeTextLayoutLogic {
         nil
       )
     let limit = Double(availWidth) + 0.01
-    while !last.isEmpty {
+    while cutAtLetter ? last.count > 1 : !last.isEmpty {
       let line = shapedLine(makeAttributed(last))
       let w = CTLineGetTypographicBounds(line, nil, nil, nil) + ellAdv
       if w <= limit { break }

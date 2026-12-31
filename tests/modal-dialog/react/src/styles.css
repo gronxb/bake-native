@@ -34,3 +34,12 @@
 .paint-abs { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border: 0; border-radius: 6px; padding: 0; background-color: #ef4444; }
 .paint-wrap { padding: 10px; }
 .paint-inner { position: relative; width: 140px; height: 44px; align-items: center; justify-content: center; border: 0; border-radius: 6px; background-color: #2563eb; color: #ffffff; font-size: 0.875rem; }
+/* A Modal opened from here covers the window: no ancestor clips or moves it. */
+.clip-row { width: 200px; height: 34px; overflow: hidden; transform: translate(0px, 0px); }
+.row-panel {
+  flex: 1;
+  justify-content: space-between;
+  background-color: #0f172a;
+  padding-top: env(safe-area-inset-top);
+  padding-bottom: env(safe-area-inset-bottom);
+}

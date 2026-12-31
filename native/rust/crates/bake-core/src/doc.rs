@@ -1,5 +1,5 @@
 //! Document tree, atomic refcount + thread-safe release queue, CSS cascade + direct numeric
-//! inline style resolution, Taffy 0.16 layout with fixed-box `<Text>` skip, CustomView registry,
+//! inline style resolution, Taffy layout with fixed-box `<Text>` skip, CustomView registry,
 //! controls, overlays, sticky constraints, a11y, motion, and direct host commits.
 
 mod animation;
@@ -10,14 +10,20 @@ mod commit;
 mod committing;
 #[cfg(debug_assertions)]
 pub use committing::is_committing;
+mod refresh;
 mod restyle;
+mod scale_change;
 mod scroll_limit;
+mod scroll_start;
+pub use scroll_start::StartsAtAnEnd;
 mod scroll_wish;
 mod computed_style;
 mod dump_paints;
 mod fixed_text;
 mod font_cache;
 mod font_metrics;
+mod glass;
+pub use glass::MOTION_GLASS_REFRESH;
 mod host_apply;
 mod host_content;
 mod child_order;
@@ -25,7 +31,7 @@ mod child_positions;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
-pub use inline_text::{PaintFragment, RunDirection};
+pub use inline_text::{PROBE_SLACK, PaintFragment, RunDirection, fit_piece};
 mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
@@ -40,7 +46,10 @@ mod names;
 mod overlays;
 mod parked_views;
 pub use overlays::HostOverlayEntry;
+mod page_appearance;
+pub use page_appearance::PageLook;
 mod page_background;
+mod page_style;
 mod paint;
 mod display_list;
 mod pseudo;
@@ -209,6 +218,7 @@ pub struct DocCore {
     pub layout: TaffyLayout,
     pub root: *mut Node,
     child_changes: child_positions::ChildChanges,
+    glasses: glass::Glasses,
     // Generated leaves removed during cascade. The host releases them before painting.
     retired_pseudos: Vec<*mut Node>,
     pub viewport_w: f32,
@@ -219,20 +229,20 @@ pub struct DocCore {
     layout_reported: u32,
     /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
     media_watch: Option<u32>,
-    scroll_moves: Vec<*mut Node>,
+    scroll_moves: Vec<scroll_limit::ScrollMove>,
     /// What the host has. `NAN` before the first layout, so every document sends its own once.
     page_height: f32,
     scroll_wishes: Vec<scroll_wish::ScrollWish>,
-    unreported_scrolls: Vec<u64>,
+    pub starts_at_an_end: scroll_start::StartsAtAnEnd,
+    refresh_writes: Vec<refresh::RefreshWrite>,
     page_background: page_background::PageBackground,
+    page_style: Option<page_style::PageStyle>,
+    /// See `set_wraps_content`.
+    wraps_content: bool,
     pub dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
     pub rtl: bool,
-    /// Horizontal offset applied to non-fixed root children when a `direction: rtl` root
-    /// overflows to the left, shifting document coordinates to start at `x = 0` while `root.scroll_x`
-    /// starts at `root_rtl_shift` so the viewport initially shows the right edge (matching Chromium).
-    pub root_rtl_shift: f32,
     pub font_scale: f32,
     pub root_font_size: f32,
     pub safe_insets: [f32; 4], // top, right, bottom, left
@@ -299,6 +309,7 @@ impl DocCore {
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
             child_changes: Default::default(),
+            glasses: Default::default(),
             retired_pseudos: Vec::new(),
             viewport_w: 0.0,
             viewport_h: 0.0,
@@ -309,13 +320,15 @@ impl DocCore {
             scroll_moves: Vec::new(),
             page_height: f32::NAN,
             scroll_wishes: Vec::new(),
-            unreported_scrolls: Vec::new(),
+            starts_at_an_end: Default::default(),
+            refresh_writes: Vec::new(),
             page_background: Default::default(),
+            page_style: None,
+            wraps_content: false,
             dpr: 1.0,
             dark_mode: false,
             locale: "en".to_owned(),
             rtl: false,
-            root_rtl_shift: 0.0,
             font_scale: 1.0,
             root_font_size: 16.0,
             safe_insets: [0.0; 4],
@@ -338,7 +351,7 @@ impl DocCore {
     }
 
     fn init_root(&mut self, doc_ptr: *mut c_void, root_view: *mut c_void) {
-        let layout_id = self.layout.create(std::ptr::null_mut());
+        let layout_id = self.layout.create_page();
         let mut root_node = Box::new(Node::new(doc_ptr, self.release_queue.clone(), Tag::Root, true, layout_id, 1, true));
         root_node.view = root_view;
         root_node.view_attached = true;
@@ -389,12 +402,8 @@ impl DocCore {
             return 0.0;
         }
         let root = &*self.root;
-        let pad_b = match root.computed.padding_bottom {
-            Dim::Point(v) => v,
-            _ => 0.0,
-        };
         let mut max_bottom = 0.0f32;
-        for &c in &root.children {
+        for &c in &root.children[page_boxes(root)..] {
             if !c.is_null()
                 && !(*c).removed
                 && !(*c).computed.is_hidden()
@@ -403,15 +412,16 @@ impl DocCore {
                 let f = (*c)
                     .applied
                     .frame
-                    .unwrap_or_else(|| self.layout.frame((*c).layout_id));
+                    .unwrap_or_else(|| {
+                        let (x, y) = self.page_offset_of(c, false);
+                        let grid = self.layout.grid();
+                        let f = self.layout.frame((*c).layout_id);
+                        Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
+                    });
                 max_bottom = max_bottom.max(f.y + f.h);
             }
         }
-        if max_bottom > 0.0 {
-            max_bottom + pad_b
-        } else {
-            self.layout.content_height(root.layout_id)
-        }
+        self.layout.page_end(max_bottom, self.viewport_h)
     }
 }
 
@@ -473,10 +483,11 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
 
 /// Convert Taffy's containing-block-relative frame for out-of-flow (`absolute`/`fixed`/`viewport`) boxes
 /// into immediate-DOM-parent-relative coordinates so native subviews land at exact layout positions.
-/// `offset`: from the containing block, in device pixels as the result.
+/// `offset`: from the containing block, in device pixels as the result. `page`: [`DocCore::page_offset_of`].
 unsafe fn offset_in_parent(
     node: *const Node,
     offset: (f64, f64),
+    page: (f64, f64),
     is_top_layer: bool,
     grid: DeviceGrid,
 ) -> (f64, f64) {
@@ -487,10 +498,10 @@ unsafe fn offset_in_parent(
         return offset;
     }
     let pos = (*node).computed.position;
+    let (mut x, mut y) = (offset.0 + page.0, offset.1 + page.1);
     if !is_top_layer && pos != POSITION_ABSOLUTE && pos != POSITION_FIXED {
-        return offset;
+        return (x, y);
     }
-    let (mut x, mut y) = offset;
     let mut cur = (*node).parent;
     while !cur.is_null() {
         let c = &*cur;
@@ -532,6 +543,12 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
     }
 }
 
+/// How many of the first children paint the page itself ([`crate::css_bridge::page_looks`]).
+/// They stay the first ones: the `before` of an insert is never a box of the page, because JS never gets one.
+pub(crate) unsafe fn page_boxes(node: &Node) -> usize {
+    node.children.iter().take_while(|&&c| (*c).page_box().is_some()).count()
+}
+
 /// The children for the layout, and whether an `order` moves them out of document order.
 unsafe fn ordered_child_lids(node: *const Node) -> (Vec<LayoutNodeId>, bool) {
     let n = &*node;
@@ -539,12 +556,14 @@ unsafe fn ordered_child_lids(node: *const Node) -> (Vec<LayoutNodeId>, bool) {
         n.computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     );
-    if is_ordered && n.children.iter().any(|&c| (*c).computed.order != 0) {
-        let mut sorted = n.children.clone();
+    // The page keeps the layout of its own boxes.
+    let children = &n.children[page_boxes(n)..];
+    if is_ordered && children.iter().any(|&c| (*c).computed.order != 0) {
+        let mut sorted = children.to_vec();
         sorted.sort_by_key(|&c| (*c).computed.order);
         (sorted.into_iter().map(|c| (*c).layout_id).collect(), true)
     } else {
-        (n.children.iter().map(|&c| (*c).layout_id).collect(), false)
+        (children.iter().map(|&c| (*c).layout_id).collect(), false)
     }
 }
 

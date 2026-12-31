@@ -14,7 +14,7 @@ import {
 } from '../src/build-android-package.ts';
 import { writeAppPackages } from '../src/build-package.ts';
 import { packageManifest, resolveAppPackageConfig } from '../src/package.ts';
-import { appEntrySwift, packageEntrySwift } from '../src/xcframework.ts';
+import { appEntrySwift, packageEntrySwift } from '../src/package-entry.ts';
 
 const bake = fileURLToPath(new URL('../dist/bake.js', import.meta.url));
 const javac = process.env.JAVA_HOME
@@ -78,6 +78,22 @@ test('iOS packageEntrySwift and appEntrySwift target BakeNativeRootView with ful
   }
   assert.match(pkgSwift, /packageManifestURL/);
   assert.doesNotMatch(spmSwift, /packageManifestURL/);
+});
+
+test('the iOS entry registers the compiled-in modules before each `configure` of the host', () => {
+  const register = 'registerPackagedModules(rootView)';
+  const src = packageEntrySwift('CheckoutFlow', ['GreeterModule', 'RadioModule']);
+  const calls = src
+    .split('\n')
+    .flatMap((line, i, lines) => (/^\s*configure\??\(rootView\)$/.test(line) ? [lines[i - 1]!.trim()] : []));
+  // mount, makeView, makeViewController and the SwiftUI view.
+  assert.deepEqual(calls, [register, register, register, register]);
+  assert.match(
+    src,
+    /private func registerPackagedModules\(_ rootView: BakeNativeRootView\) \{\n  rootView\.registerModule\(GreeterModule\(\)\)\n  rootView\.registerModule\(RadioModule\(\)\)\n\}/,
+  );
+  for (const none of [packageEntrySwift('CheckoutFlow'), appEntrySwift('CheckoutFlow', 'ios')])
+    assert.doesNotMatch(none, /registerPackagedModules/);
 });
 
 test('androidFeatureEntryJava and androidFeatureManifestXml expose full-screen, inline fitsContent, and OTA APIs', () => {
@@ -152,7 +168,11 @@ test('a packaged AAR declares API 28 when the app sets no android.minSdk', { ski
     JSON.stringify({ hostProtocol: 1, batchDigest: 'abc', hermesBytecode: 96, requires: { modules: [], views: {} } }),
   );
   const android = resolveAppPackageConfig(root, new Set(), { appId: 'com.acme.checkout', name: 'Checkout' });
-  const { android: built } = await writeAppPackages({ targets: ['android'], root, out }, { android });
+  const { android: built } = await writeAppPackages(
+    { targets: ['android'], root, out },
+    { android },
+    { targets: { android: { ok: true } } },
+  );
   const manifest = readZip(readFileSync(built!.aar!)).find((entry) => entry.name === 'AndroidManifest.xml');
   assert.match(manifest!.data().toString('utf8'), /android:minSdkVersion="28"/);
 });

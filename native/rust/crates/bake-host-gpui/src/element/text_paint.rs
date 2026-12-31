@@ -5,8 +5,7 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use gpui::{
-    App, BorderStyle, Bounds, Corners, Edges, FontStyle, Hsla, Pixels, SharedString,
-    StrikethroughStyle, TextRun, Window, point, px, quad, size,
+    App, Bounds, FontStyle, Pixels, SharedString, TextRun, Window, point, px, size,
 };
 
 use crate::drawn_text::{gpui_fonts, painted_with};
@@ -14,15 +13,17 @@ use crate::fonts::AnotherFont;
 use crate::host::wrap_text_lines_styled;
 use crate::images::SvgImageCache;
 use crate::scene::{PaintContent, PaintRecord};
-use crate::text_lines::{LineRule, PageLine, fits_one_line, spaced_width};
+use crate::text_lines::{LinePlace, LineRule, PageLine, fits_one_line, place_line, spaced_width};
 
+mod decoration;
 #[cfg(target_os = "macos")]
 mod glyph_shadow;
 mod raster;
 #[cfg(test)]
 pub(super) use raster::RasterLine;
+use decoration::DecoratedLine;
 use super::geometry::{
-    argb_to_hsla, blink_aligned_paint_y, inset_bounds,
+    argb_to_hsla, inset_bounds, text_placement,
     letter_spaced_glyph_x, light_on_dark_gamma_boost, raw_glyph_id,
 };
 
@@ -158,6 +159,11 @@ impl<'a> TextPaintParams<'a> {
         }
     }
 
+    /// Where a line that the page broke stands in `room`. `sign`: the width of the "…" it ends in.
+    fn place(&self, room: f32, text: f32, sign: Option<f32>) -> LinePlace {
+        place_line(self.text_align, room, text, sign, sign.is_some() && self.nowrap && !self.placed, self.rtl)
+    }
+
     /// Keeps a line that the page broke and drew `x` px into the content box, for the copy behind a blur.
     fn keep_line(&self, svg_cache: &RefCell<SvgImageCache>, text: &str, ellipsis: bool, x: f32) {
         if !self.placed {
@@ -193,30 +199,6 @@ impl<'a> TextPaintParams<'a> {
             ..*self
         }
     }
-}
-
-/// Paint a Chromium-exact snapped underline quad at `compute_underline_rect(baseline_y, font_size, underline_offset)`.
-fn paint_underline_quad(
-    window: &mut Window,
-    x: f32,
-    baseline_y: f32,
-    width: f32,
-    font_size: f32,
-    underline_offset: Option<f32>,
-    color: Hsla,
-) {
-    if width <= 0.5 {
-        return;
-    }
-    let (uy, ul_h) = bake_core::text_extras::compute_underline_rect(baseline_y, font_size, underline_offset);
-    window.paint_quad(quad(
-        Bounds::new(point(px(x), px(uy)), size(px(width), px(ul_h))),
-        Corners::all(px(0.0)),
-        color,
-        Edges::all(px(0.0)),
-        gpui::transparent_black(),
-        BorderStyle::Solid,
-    ));
 }
 
 /// Which texts our own text engine draws, and not GPUI's. GPUI draws every text in the default font. On Windows a
@@ -317,10 +299,11 @@ fn paint_gpui_text(
     let ls = p.letter_spacing;
     let has_ls = ls.abs() > 0.01;
     let has_underline = (p.text_decoration & 1) != 0;
-    let strikethrough = ((p.text_decoration & 2) != 0).then_some(StrikethroughStyle {
-        thickness: px(1.0),
-        color: Some(color),
-    });
+    let has_line_through = (p.text_decoration & 2) != 0;
+    let ascent = bake_text::round_device(f64::from(font_asc), f64::from(scale).max(1.0)) as f32;
+    let decorated = |x: f32, width: f32, baseline: f32| DecoratedLine {
+        x, width, baseline, font_size: p.font_size, ascent, underline_offset: p.underline_offset, scale,
+    };
 
     // By the way of `color`, which cuts channels off: without a faded parent the two must be equal.
     #[cfg(target_os = "macos")]
@@ -331,11 +314,10 @@ fn paint_gpui_text(
             font: font.clone(),
             color,
             background_color: None,
-            // Underlines are painted manually via `paint_underline_quad` with Chromium-exact
-            // `compute_underline_rect` (honoring `text-underline-offset`) so `shaped.paint` must
-            // never double-draw a GPUI default underline.
+            // `DecoratedLine` paints both lines where the core puts them, so `shaped.paint` must
+            // never draw GPUI's own.
             underline: None,
-            strikethrough: strikethrough.clone(),
+            strikethrough: None,
         };
         window.text_system().shape_line(
             SharedString::from(s.to_owned()),
@@ -372,7 +354,7 @@ fn paint_gpui_text(
                          seg_w: f32,
                          window: &mut Window,
                          cx: &mut App| {
-        let draw_y = blink_aligned_paint_y(
+        let placement = text_placement(
             y_f,
             lh_f,
             font_asc,
@@ -381,28 +363,16 @@ fn paint_gpui_text(
             f32::from(shaped.descent),
             scale,
         );
+        let draw_y = placement.draw_y;
         let baseline_y =
             draw_y + (lh_f + f32::from(shaped.ascent) - f32::from(shaped.descent)) * 0.5;
         painted_with(svg_cache, p.rec.node_ptr, &gpui_fonts(window, shaped, resolved_fid));
         if has_underline {
-            paint_underline_quad(
-                window,
-                f32::from(seg_x),
-                baseline_y,
-                seg_w,
-                p.font_size,
-                p.underline_offset,
-                color,
-            );
+            decorated(f32::from(seg_x), seg_w, placement.decoration_baseline).paint_underline(color, window);
         }
         if !apply_ls && !cfg!(target_os = "macos") {
             let _ = shaped.paint(point(seg_x, px(draw_y)), lh, window, cx);
         } else {
-            if let Some(ref st) = strikethrough {
-                let st_y = px(draw_y)
-                    + ((shaped.ascent * 0.5) + px(baseline_y - draw_y)) * 0.5;
-                window.paint_strikethrough(point(seg_x, st_y), px(seg_w), st);
-            }
             #[cfg(target_os = "macos")]
             if !p.rec.css_effects.text_shadow.is_empty() {
                 glyph_shadow::paint_glyph_shadow(p, seg_text, shaped, seg_x, baseline_y, svg_cache, window);
@@ -424,6 +394,9 @@ fn paint_gpui_text(
                     }
                 }
             }
+        }
+        if has_line_through {
+            decorated(f32::from(seg_x), seg_w, placement.decoration_baseline).paint_line_through(color, window);
         }
     };
 
@@ -463,19 +436,15 @@ fn paint_gpui_text(
         } else {
             s_w
         };
-        let total_w = align_w + ell_w;
-        let extra_w = (f32::from(text_bounds.size.width) - total_w).max(0.0);
-        let x_off = match p.text_align {
-            1 => px(extra_w * 0.5),
-            2 => px(extra_w),
-            _ => px(0.0),
-        };
-        p.keep_line(svg_cache, s, has_ell, x_off.into());
+        let place = p.place(text_bounds.size.width.into(), align_w, has_ell.then_some(ell_w));
+        let text_x = text_bounds.origin.x + px(place.text);
+        let ell_x = text_bounds.origin.x + px(place.sign);
+        p.keep_line(svg_cache, s, has_ell, place.line);
         if !s.is_empty() {
             paint_segment(
                 s,
                 &shaped,
-                text_bounds.origin.x + x_off,
+                text_x,
                 y_f,
                 lh_f,
                 has_ls,
@@ -485,7 +454,7 @@ fn paint_gpui_text(
             );
         }
         if let Some(gid) = raw_ell_gid {
-            let draw_y = blink_aligned_paint_y(
+            let placement = text_placement(
                 y_f,
                 lh_f,
                 font_asc,
@@ -494,26 +463,20 @@ fn paint_gpui_text(
                 font_desc,
                 scale,
             );
-            let baseline_y = draw_y + (lh_f + font_asc - font_desc) * 0.5;
-            let ell_x = text_bounds.origin.x + x_off + px(s_w);
+            let baseline_y = placement.draw_y + (lh_f + font_asc - font_desc) * 0.5;
             if has_underline {
-                paint_underline_quad(
-                    window,
-                    f32::from(ell_x),
-                    baseline_y,
-                    ell_w,
-                    p.font_size,
-                    p.underline_offset,
-                    color,
-                );
+                decorated(f32::from(ell_x), ell_w, placement.decoration_baseline).paint_underline(color, window);
             }
             let pos = point(ell_x, px(baseline_y));
             paint_glyph(window, pos, resolved_fid, raw_glyph_id(gid), px(p.font_size));
+            if has_line_through {
+                decorated(f32::from(ell_x), ell_w, placement.decoration_baseline).paint_line_through(color, window);
+            }
         } else if let Some(ref ell) = ell_shaped {
             paint_segment(
                 "…",
                 ell,
-                text_bounds.origin.x + x_off + px(s_w),
+                ell_x,
                 y_f,
                 lh_f,
                 false,
@@ -524,9 +487,10 @@ fn paint_gpui_text(
         }
     };
 
+    let room = bake_text::host_room(content_w, scale.into());
     let fits_single = !p.text.contains('\n') && {
         let width = spaced_width(p.text, shape_single(p.text, window).width.into(), ls);
-        fits_one_line(width, [content_w, content_h], lh.into(), p.max_lines)
+        fits_one_line(width, [room, content_h], lh.into(), p.max_lines)
     };
     if fits_single {
         paint_line_str(p.text, false, text_bounds.origin.y, window, cx);
@@ -537,7 +501,7 @@ fn paint_gpui_text(
         let fs_px = px(p.font_size);
         let wrapped = wrap_text_lines_styled(
             p.text,
-            content_w,
+            room,
             p.max_lines,
             p.ellipsis,
             p.preserve_spaces,

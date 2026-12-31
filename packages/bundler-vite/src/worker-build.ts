@@ -1,17 +1,18 @@
 import type { InlineConfig } from 'vite';
-import { normalizeBuildOutputs, resolveConditionsForTarget } from './native-build.ts';
+import { normalizeBuildOutputs, packageResolveConfig } from './native-build.ts';
+import { nativePackageFiles } from './plugins/package-files.ts';
 import type { BundlerOutput, WorkerBuildParams } from './types.ts';
 
 /** Pure Vite/Rolldown configuration builder for an independent native Web Worker IIFE script. */
 export function createWorkerBuildConfig(params: WorkerBuildParams): InlineConfig {
-  const conditions = resolveConditionsForTarget(params.target);
+  const plugins = params.plugins ?? [];
   return {
     root: params.root,
     configFile: false,
-    ...(conditions && { resolve: { conditions } }),
+    ...(params.target !== 'web' && { resolve: packageResolveConfig(params.target) }),
     logLevel: 'silent',
     define: params.define,
-    plugins: params.plugins ?? [],
+    plugins: params.target === 'web' ? plugins : [...plugins, nativePackageFiles()],
     build: {
       write: false,
       minify: false,

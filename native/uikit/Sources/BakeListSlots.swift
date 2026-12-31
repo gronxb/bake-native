@@ -56,8 +56,14 @@ struct BakeListSlots<Slot: AnyObject> {
     free = views.filter { !isOwned($0) }
   }
 
-  mutating func take(for row: Int) -> Slot? {
+  var hasFree: Bool { free?.isEmpty == false }
+
+  /// The slot at `named` was made for the row, so that one first.
+  mutating func take(for row: Int, named: Int? = nil) -> Slot? {
     if isBaked { return views.indices.contains(row) ? views[row] : nil }
+    if let named, views.indices.contains(named), let place = free?.firstIndex(where: { $0 === views[named] }) {
+      return free?.remove(at: place)
+    }
     return free?.isEmpty == false ? free?.removeFirst() : nil
   }
 }

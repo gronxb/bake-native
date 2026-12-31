@@ -168,7 +168,16 @@ class RtlTextWidthTest {
     @Test
     fun anUnderlineIsAsLongAsItsWord() {
         oneFont("Arabic")
-        val longest = ink(view("هرب", "", BOX, decoration = 1)).maxOf { row ->
+        // This test measures the horizontal extent only. Keep the vertical placement fixed in the JVM,
+        // which has no native library. TextLinesPlaceTest checks vertical placement against Chromium.
+        val native = BakeDecorationLines.rule
+        val rows = try {
+            BakeDecorationLines.rule = BakeDecorationLines.Rule { _, _, _, _, _ -> (60L shl 40) or 4L }
+            ink(view("هرب", "", BOX, decoration = 1))
+        } finally {
+            BakeDecorationLines.rule = native
+        }
+        val longest = rows.maxOf { row ->
             var run = 0
             row.maxOf { inked -> run = if (inked) run + 1 else 0; run }
         }

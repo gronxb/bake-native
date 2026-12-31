@@ -42,6 +42,8 @@ fn width_rounds_up_to_the_layout_unit_without_letter_spacing() {
     // 0.5em at 10.01px = 5.005px: the next 1/64 up is 5.015625.
     let style = TextStyle { font_size: 10.01, letter_spacing: 3.0, ..Default::default() };
     assert_eq!(ellipsis(&FixedBackend, &style).1, 321.0 / 64.0);
+    // 640.64 units of 1/64 device px at scale 2.
+    assert_eq!(ellipsis(&FixedBackend, &TextStyle { scale: 2.0, ..style }).1, 641.0 / 128.0);
 }
 
 // The Apple backend (CoreText, `BakeTextCoreText`) is reached through the C callbacks: the

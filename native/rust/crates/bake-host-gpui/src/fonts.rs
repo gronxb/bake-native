@@ -288,39 +288,51 @@ impl AppFontRegistry {
     }
 
     /// Exact CoreText single-line advance width for `line` shaped with `@font-face` runs
-    /// (checking both CSS `unicode-range` and each font's actual glyph `cmap` coverage).
+    /// (checking both CSS `unicode-range` and each font's actual glyph `cmap` coverage). `default_font`
+    /// comes after the named families, when the app declares it.
     #[cfg(target_os = "macos")]
     fn segment_runs_covered(
         &mut self,
         text: &str,
         families: &[String],
+        default_font: Option<&str>,
         weight: u16,
         italic: bool,
     ) -> Vec<(String, FontFace)> {
-        let faces: Vec<FontFace> = self
-            .set
-            .chain(families, f32::from(weight), italic, 100.0)
-            .into_iter()
-            .filter_map(|e| match e {
-                ChainEntry::Face(f) => Some(f.clone()),
-                ChainEntry::Platform(_) => None,
-            })
-            .collect();
+        let declared = |families: &[String]| -> Vec<FontFace> {
+            self.set
+                .chain(families, f32::from(weight), italic, 100.0)
+                .into_iter()
+                .filter_map(|e| match e {
+                    ChainEntry::Face(f) => Some(f.clone()),
+                    ChainEntry::Platform(_) => None,
+                })
+                .collect()
+        };
+        let mut faces = declared(families);
         if faces.is_empty() || text.is_empty() {
             return Vec::new();
         }
+        let named = faces.len();
+        // Asked for once, by the first character that no named face has.
+        let mut default_font = default_font.filter(|def| !families.iter().any(|f| f.eq_ignore_ascii_case(def)));
         let mut runs: Vec<(String, FontFace)> = Vec::new();
         let mut cur_start = 0usize;
         let mut cur_idx: Option<usize> = None;
         for (idx, ch) in text.char_indices() {
             let cp = ch as u32;
-            let chosen = faces
-                .iter()
-                .enumerate()
-                .find(|(_, f)| f.covers(cp) && self.mac.face_has_glyph(f, ch, weight))
-                .or_else(|| faces.iter().enumerate().find(|(_, f)| f.covers(cp)))
-                .map(|(i, _)| i)
-                .unwrap_or(0);
+            let mut chosen = face_of(&mut self.mac, &faces, ch, weight);
+            if chosen.is_none() {
+                // A joiner or a variation sign stays with the character before it.
+                let joins = matches!(ch, '\u{200C}' | '\u{200D}' | '\u{FE00}'..='\u{FE0F}');
+                if let Some(prev) = cur_idx.filter(|_| joins) {
+                    chosen = Some(prev);
+                } else if let Some(def) = default_font.take() {
+                    faces.extend(declared(&[def.to_owned()]));
+                    chosen = face_of(&mut self.mac, &faces, ch, weight);
+                }
+            }
+            let chosen = chosen.or_else(|| faces[..named].iter().position(|f| f.covers(cp))).unwrap_or(0);
             match cur_idx {
                 None => {
                     cur_start = idx;
@@ -370,7 +382,7 @@ impl AppFontRegistry {
         &mut self,
         line: &str,
         families: &[String],
-        _default_font: Option<&str>,
+        default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
@@ -380,7 +392,7 @@ impl AppFontRegistry {
         if line.is_empty() {
             return Some(0.0);
         }
-        let runs = self.segment_runs_covered(line, families, weight, italic);
+        let runs = self.segment_runs_covered(line, families, default_font, weight, italic);
         if runs.is_empty() {
             return None;
         }
@@ -477,7 +489,8 @@ impl AppFontRegistry {
         if text.is_empty() {
             return Some((0.0, line_h));
         }
-        let (width, lines) = crate::host::measure_lines(text, max_w, max_lines, word_break, |s| {
+        let scale = bake_text::TextSystem::device_scale();
+        let (width, lines) = crate::host::measure_lines(text, max_w, max_lines, word_break, scale, |s| {
             // A face that did not load gives no width: the caller then measures the default font.
             self.measure_line_width(s, families, default_font, font_size, weight, italic, font_variant_numeric)
         })?;
@@ -525,7 +538,7 @@ impl AppFontRegistry {
         line: &str,
         has_ell: bool,
         families: &[String],
-        _default_font: Option<&str>,
+        default_font: Option<&str>,
         font_size: f32,
         weight: u16,
         italic: bool,
@@ -545,7 +558,7 @@ impl AppFontRegistry {
         } else {
             std::borrow::Cow::Borrowed(line)
         };
-        let runs = self.segment_runs_covered(full.as_ref(), families, weight, italic);
+        let runs = self.segment_runs_covered(full.as_ref(), families, default_font, weight, italic);
         if runs.is_empty() {
             return None;
         }
@@ -607,6 +620,12 @@ impl AppFontRegistry {
             font_variant_numeric,
         )
     }
+}
+
+/// The first of `faces` that may draw `ch` and has it.
+#[cfg(target_os = "macos")]
+fn face_of(mac: &mut mac_ct::CtFaceCache, faces: &[FontFace], ch: char, weight: u16) -> Option<usize> {
+    faces.iter().position(|f| f.covers(ch as u32) && mac.face_has_glyph(f, ch, weight))
 }
 
 #[cfg(test)]

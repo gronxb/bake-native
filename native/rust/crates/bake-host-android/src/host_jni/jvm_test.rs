@@ -3,7 +3,7 @@
 use super::{AndroidDirectInstance, instance::create_instance};
 use crate::batch::{PackedCommitBatch, decode_packed_batch};
 use bake_core::{style::Transform2D, style_keys::HANDLER_PRESS, tags::Tag};
-use bake_host::{HostCall, NativeHostConfig};
+use bake_host::{FocusChange, HostCall, NativeHostConfig};
 use jni::{
     JNIEnv, JavaVM,
     objects::{JByteArray, JFloatArray, JIntArray, JLongArray, JObject, JObjectArray, JString},
@@ -266,6 +266,27 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         }
         #[cfg(feature = "hermes")]
         {
+            // A call of a bundle that still starts changes a global, and the same bundle reads it.
+            inst.starting = inst.runtime.take();
+            let name = env.new_string("__bnAllowedMethods").unwrap();
+            let lists = env.new_string("late").unwrap();
+            super::Java_com_bakenative_BakeNativeRootView_nativeSetGlobal(
+                env.unsafe_clone(),
+                JObject::null().into(),
+                handle,
+                name,
+                lists.into(),
+            );
+            let page = inst.starting.as_ref().unwrap();
+            page.eval_bundle(
+                b"if (globalThis.__bnAllowedMethods !== 'late') throw new Error('the page has the old lists');",
+                "late.js",
+            )
+            .unwrap();
+            inst.runtime = inst.starting.take();
+        }
+        #[cfg(feature = "hermes")]
+        {
             use bake_core::motion::{ActiveTransition, Easing, MotionProp};
             let ptr = &mut *inst as *mut AndroidDirectInstance;
             let js = super::jsi_bridge::build_jsi_env(ptr, null_mut(), c"android".as_ptr());
@@ -318,12 +339,12 @@ fn live_document_commit_direct_writes_and_generational_event_round_trip() {
         doc.focus_node(input, true);
         assert!(matches!(
             &last(&mut env)[..],
-            [HostCall::SetFocus { focused: true, .. }]
+            [HostCall::SetFocus { focused: FocusChange::Focus, .. }]
         ));
         doc.focus_node(null_mut(), false);
         assert!(matches!(
             &last(&mut env)[..],
-            [HostCall::SetFocus { focused: false, .. }]
+            [HostCall::SetFocus { focused: FocusChange::Blur, .. }]
         ));
         doc.list_scroll_to(list, 44., false);
         assert!(matches!(

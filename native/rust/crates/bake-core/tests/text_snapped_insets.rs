@@ -434,7 +434,7 @@ impl NativeHostConfig for ExactHost {
     fn list_scroll_to(&mut self, _: usize, _: f32, _: bool) {}
     fn set_handlers(&mut self, _: usize, _: NodeId, _: u32) {}
     fn set_a11y(&mut self, _: usize, _: &ResolvedA11y) {}
-    fn set_focus(&mut self, _: usize, _: bool) {}
+    fn set_focus(&mut self, _: usize, _: FocusChange) {}
     fn on_commit_end(&mut self) {}
     fn request_frame(&mut self) {}
     fn start_http(&mut self, _: &HttpReq) {}

@@ -7,9 +7,13 @@ import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
   IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
   defineInnerButton,
+  hasNoRole,
+  hiddenAttribute,
   spinWebElement,
   startLongPress,
-  pressIsTaken,
+  beginsPress,
+  holdWebPress,
+  refreshProps,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
@@ -21,6 +25,7 @@ import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import {
   ariaHidden,
   extraHostAttrs,
+  hideableAttrs,
   hostAttributes,
   NATIVE_BOX_EXPLICIT_ATTRS,
   NATIVE_CHART_EXPLICIT_ATTRS,
@@ -39,7 +44,7 @@ import {
   wrapPressHandler,
   withDefaults,
 } from './style.js';
-import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
+import { useKeyboardFrame, useWebLayout, useWebPressableDisplay, useWebRefresh } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
@@ -68,8 +73,16 @@ export function Pressable(props) @{
     longPressRef.current?.();
     longPressRef.current = null;
   };
-  useEffect(() => cancelLongPress, []);
-  if (WEB) useWebLayout(elRef, props.onLayout);
+  // Web: drops the press this button follows, and what to call at its end.
+  const dropRef = WEB ? useRef(null) : null;
+  const pressOutRef = WEB ? useRef(null) : null;
+  useEffect(() => () => {
+    cancelLongPress();
+    dropRef?.current?.();
+  }, []);
+  if (WEB) useLayoutEffect(() => {
+    pressOutRef.current = props.onPressOut;
+  });
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   const isDisabled = disabled === true;
@@ -81,8 +94,13 @@ export function Pressable(props) @{
   const cls = props.class ?? props.className;
   if (DEV_WEB) useWebPressableDisplay(elRef, cls, style?.display);
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
+  // No button: `accessible={false}` or a written role none. The core's role.js says what that means.
+  const noRole = hasNoRole(host.role);
+  if (WEB) useWebLayout(elRef, props.onLayout, noRole);
   if (!WEB) {
-    host['data-bake-button'] = isDisabled ? 'disabled' : true;
+    // A disabled one takes the press from a button around it, whatever its role.
+    if (isDisabled) host['data-bake-button'] = 'disabled';
+    else if (!noRole) host['data-bake-button'] = true;
     host.role ??= 'button';
   }
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
@@ -117,28 +135,28 @@ export function Pressable(props) @{
     end();
     props.onPressOut?.(e);
   };
+  // Web: only these need the end of a press. `onPressOut` may come while pressed, so `onPressIn` is enough.
+  const needsEnd =
+    'onPressIn' in props ||
+    'onPressOut' in props ||
+    typeof props.onLongPress === 'function' ||
+    typeof props.style === 'function' ||
+    typeof props.children === 'function';
   const handlers = WEB
     ? {
         ...host,
         onClick,
         onPointerDown: (e) => {
-          const own = !pressIsTaken(e);
-          if (own) begin(e);
+          const own = !isDisabled && beginsPress(e);
+          if (own && needsEnd) {
+            begin(e);
+            dropRef.current = holdWebPress(e, (event) => {
+              end();
+              pressOutRef.current?.(event);
+            });
+          }
           host.onPointerDown?.(e);
-          if (own && !isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
-        },
-        onPointerUp: (e) => {
-          end();
-          host.onPointerUp?.(e);
-          if (!isDisabled && typeof props.onPressOut === 'function' && !pressIsTaken(e)) props.onPressOut(e);
-        },
-        onPointerCancel: (e) => {
-          end();
-          host.onPointerCancel?.(e);
-        },
-        onPointerLeave: (e) => {
-          end();
-          host.onPointerLeave?.(e);
+          if (own && typeof props.onPressIn === 'function') props.onPressIn(e);
         },
       }
     : {
@@ -160,11 +178,12 @@ export function Pressable(props) @{
     const webClass = cls ? 'bake-pressable ' + cls : 'bake-pressable';
     const webStyle = props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle);
     // HTML allows no <button> in a <button>, so one inside another is an element of our own (core's inner-button.js).
-    @if (useContext(InsideButton)) {
+    // So is one with the role none, which a browser ignores on a <button>. That one is no keyboard stop.
+    @if (useContext(InsideButton) || noRole) {
       defineInnerButton();
       <bakenative-button
         role="button"
-        tabIndex={isDisabled ? undefined : 0}
+        tabIndex={isDisabled || noRole ? undefined : 0}
         {...handlers}
         ref={ref}
         class={webClass}
@@ -226,6 +245,8 @@ export function ScrollView(props) @{
   const scrollStyle = octaneStyle([{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style]);
   const cls = props.class ?? props.className;
   const hasContentStyle = props.contentContainerStyle != null;
+  const refresh = WEB ? null : refreshProps(props);
+  if (WEB) useWebRefresh(elRef, props);
   @if (WEB) {
     <div
       ref={elRef}
@@ -236,7 +257,7 @@ export function ScrollView(props) @{
       data-testid={props.testID}
       aria-hidden={ariaHidden(props)}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       onScroll={props.onScroll}
     >
       @if (hasContentStyle) {
@@ -253,7 +274,9 @@ export function ScrollView(props) @{
       data-testid={props.testID}
       aria-hidden={ariaHidden(props)}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      data-bake-refreshing={refresh['data-bake-refreshing']}
+      onRefresh={refresh.onRefresh}
       onScroll={props.onScroll}
       onParentLayout={wrapNativeLayoutHandler(props.onLayout)}
     >
@@ -294,13 +317,14 @@ export function TextInput(props) @{
     : props.onKeyDown;
   @if (WEB && multiline) {
     <textarea
+      ref={props.ref}
       class={inputCls}
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -317,6 +341,7 @@ export function TextInput(props) @{
     />
   } @else if (WEB) {
     <input
+      ref={props.ref}
       type={inputType}
       class={inputCls}
       style={style}
@@ -324,7 +349,7 @@ export function TextInput(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -342,13 +367,14 @@ export function TextInput(props) @{
     />
   } @else {
     <bake-textinput
+      ref={props.ref}
       multiline={multiline}
       class={inputCls}
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={props.value}
       defaultValue={props.defaultValue}
@@ -395,7 +421,7 @@ export function Switch(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role) ?? 'switch'}
-      {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       checked={value}
       disabled={disabled ? true : undefined}
       onChange={onChange}
@@ -407,7 +433,7 @@ export function Switch(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={value}
       checked={value}
@@ -432,11 +458,11 @@ export function ActivityIndicator(props) @{
       <span
         ref={ring}
         class={cls}
-        style={withDefaults(webSpinnerStyle(dim), style)}
+        style={withDefaults(webSpinnerStyle(dim, hiddenAttribute(props.hidden)), style)}
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props['aria-label'] ?? props.accessibilityLabel}
-        {...extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+        {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     } @else {
@@ -446,7 +472,7 @@ export function ActivityIndicator(props) @{
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props['aria-label'] ?? props.accessibilityLabel}
-        data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+        data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     }
@@ -563,8 +589,15 @@ export function Chart(props) @{
   }
 }
 
+/** An inline `display` of ours would show a hidden view. */
+function webViewDefaults(hidden) {
+  if (!hiddenAttribute(hidden)) return WEB_VIEW_DEFAULTS;
+  const { display: _, ...rest } = WEB_VIEW_DEFAULTS;
+  return rest;
+}
+
 export function CustomView(props) @{
-  const style = octaneStyle(props.style, WEB ? WEB_VIEW_DEFAULTS : undefined);
+  const style = octaneStyle(props.style, WEB ? webViewDefaults(props.hidden) : undefined);
   const cls = props.class ?? props.className;
   @if (WEB) {
     <div
@@ -573,7 +606,7 @@ export function CustomView(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+      {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
     >{props.children}</div>
   } @else {
     <bake-custom
@@ -582,7 +615,7 @@ export function CustomView(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       role={mapRole(props.accessibilityRole ?? props.role)}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
       customTypeId={props.customTypeId}
       customPayload={props.customPayload}
       points={props.points}
@@ -604,7 +637,7 @@ export function defineCustomView(spec) {
         <>{spec.renderWeb(props, props.ref)}</>
       } @else {
         <CustomView
-          {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+          {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
           accessibilityRole={props.accessibilityRole ?? props.role}
           style={props.style}
           class={props.class ?? props.className}
@@ -615,7 +648,7 @@ export function defineCustomView(spec) {
     } @else {
       const { customPayload, onCustomEvent } = bindings(props);
       <CustomView
-        {...extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+        {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
         accessibilityRole={props.accessibilityRole ?? props.role}
         style={props.style}
         class={props.class ?? props.className}

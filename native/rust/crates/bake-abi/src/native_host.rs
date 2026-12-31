@@ -443,6 +443,16 @@ pub unsafe extern "C" fn bake_native_doc_set_external_chrome(
 
 /// # Safety
 /// Use a live document or null on its thread, without reentry.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_wraps_content(doc: *mut NativeDoc, wraps: u8) {
+    if doc.is_null() {
+        return;
+    }
+    (*doc).set_wraps_content(wraps != 0);
+}
+
+/// # Safety
+/// Use a live document or null on its thread, without reentry.
 /// Nonempty input slices must be readable for their declared lengths.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_native_doc_set_stylesheet(
@@ -501,6 +511,7 @@ pub const MOTION_LAYOUT_REPORT: u32 = 1 << 31;
 
 /// Returns the number of running animations, with `MOTION_LAYOUT_REPORT` set when a box JS observes changed.
 /// So a host asks for the report only then, and not on each frame of an animation that moves no box.
+/// `BAKE_MOTION_GLASS_REFRESH` is set when something behind a `backdrop-filter` changed.
 ///
 /// # Safety
 /// Use a live document or null on its thread, without reentry.
@@ -512,7 +523,8 @@ pub unsafe extern "C" fn bake_native_doc_tick_motion(doc: *mut NativeDoc, now_ms
     let d = &mut *doc;
     let _ = d.tick_motion_and_flush(now_ms);
     let report = if d.has_layout_report() { MOTION_LAYOUT_REPORT } else { 0 };
-    d.motion.active_count() | report
+    let glass = if d.take_glass_refresh() { bake_core::doc::MOTION_GLASS_REFRESH } else { 0 };
+    d.motion.active_count() | report | glass
 }
 
 /// # Safety

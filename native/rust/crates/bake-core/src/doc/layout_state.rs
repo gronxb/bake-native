@@ -9,6 +9,12 @@ impl DocCore {
         }
     }
 
+    /// The content of a box starts at another offset, so the places in it changed for `onParentLayout`, also where the
+    /// numbers of the host stayed. JS compares the places that it reads.
+    pub(super) fn note_moved_start(&mut self) {
+        self.layout_changes = self.layout_changes.wrapping_add(1);
+    }
+
     /// Grows with each change of a box that JS observes. Nobody resets it, so JS sees by two looks whether the calls in
     /// between changed a box, whoever committed.
     pub fn layout_changes(&self) -> u32 {

@@ -87,16 +87,26 @@ class BakeCommitBatchDecoderTest {
     }
 
     @Test
+    fun eachFocusChangeHasItsOwnValue() {
+        fun decoded(change: Int) = decodeCommitBatchToList(byteArrayOf(18), intArrayOf(2, 0, change), floatArrayOf(), emptyArray())
+        assertEquals(listOf(SetFocus(2, false)), decoded(0))
+        assertEquals(listOf(SetFocus(2, true)), decoded(1))
+        assertEquals(listOf(SetFocus(2, true, keyboard = false)), decoded(2))
+        assertEquals(listOf(ShowKeyboard(2)), decoded(3))
+        assertThrows(IllegalArgumentException::class.java) { decoded(4) }
+    }
+
+    @Test
     fun wireLayoutForRecycledListsAndHandlers() {
         assertEquals(listOf(
             CreateView(2, HostNodeKind.List, 0),
-            SetListConfig(2, DecodedListConfig(-1, 1, Int.MIN_VALUE, 7.25f)),
+            SetListConfig(2, DecodedListConfig(-1, 1, Int.MIN_VALUE, 7.25f, 8f, 12f)),
             ListScrollTo(2, -3.5f, true),
             SetHandlers(2, 0x12345678_90abcdefL, -1),
         ), decodeCommitBatchToList(
             byteArrayOf(1, 14, 15, 16),
             intArrayOf(2, 0, 4, 0, 2, 0, -1, 1, Int.MIN_VALUE, 2, 0, 1, 2, 0, 0x90abcdef.toInt(), 0x12345678, -1),
-            floatArrayOf(7.25f, -3.5f), emptyArray(),
+            floatArrayOf(7.25f, 8f, 12f, -3.5f), emptyArray(),
         ))
     }
 
@@ -195,7 +205,8 @@ class BakeCommitBatchDecoderTest {
         for (tag in listOf(0, 6, OP_LAST + 1, 255)) assertTrue(bad(tag).contains("opcode $tag"))
         assertTrue(bad(1, 14, 0).contains("view kind"))
         assertTrue(bad(10, 6).contains("control kind"))
-        for (tag in listOf(12, 13, 15, 18)) assertTrue(bad(tag, 2).contains("flag"))
+        for (tag in listOf(12, 13, 15)) assertTrue(bad(tag, 2).contains("flag"))
+        assertTrue(bad(18, 4).contains("focus change"))
         for (n in listOf(-1, Int.MAX_VALUE)) {
             assertTrue(bad(8, n, 0, 0, 0, 0, 0).contains("text run count"))
             assertTrue(bad(11, 0, 0, n).contains("float count"))
@@ -229,7 +240,7 @@ class BakeCommitBatchDecoderTest {
         val applier = BakeCommitBatchApplier(registry)
         val listOps = byteArrayOf(1, 3, 14, 15)
         val listInts = intArrayOf(3, 0, 4, 0, 1, 0, 3, 0, 0, 3, 0, 42, 1, 5, 3, 0, 1)
-        applier.flushCommitBatch(ops + listOps, ints + listInts, floats + floatArrayOf(28f, 56f), strings)
+        applier.flushCommitBatch(ops + listOps, ints + listInts, floats + floatArrayOf(28f, 0f, 0f, 56f), strings)
         assertEquals(1, registry.commits)
         assertEquals(decodeCommitBatchToList(ops, ints, floats, strings) +
             listOf(CreateView(3, HostNodeKind.List, 0), InsertChild(1, 3, 0)), calls)

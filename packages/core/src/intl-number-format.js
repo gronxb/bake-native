@@ -65,12 +65,60 @@ export function installIntlNumberFormatPolyfill(g) {
   }
 
   const meta = new WeakMap();
-  const COMPACT_TIERS = [
-    [1e12, 'T', ' trillion'],
-    [1e9, 'B', ' billion'],
-    [1e6, 'M', ' million'],
-    [1e3, 'K', ' thousand'],
+  // Compact decimal patterns from ICU 78. Each tier starts at its divisor.
+  const english = [
+    [1e3, 'K', 'thousand'],
+    [1e6, 'M', 'million'],
+    [1e9, 'B', 'billion'],
+    [1e12, 'T', 'trillion'],
   ];
+  const korean = [
+    [1e3, '천'],
+    [1e4, '만'],
+    [1e8, '억'],
+    [1e12, '조'],
+  ];
+  const simplified = [
+    [1e4, '万'],
+    [1e8, '亿'],
+    [1e12, '万亿'],
+  ];
+  const traditional = [
+    [1e4, '萬'],
+    [1e8, '億'],
+    [1e12, '兆'],
+  ];
+  const serbian = [
+    [1e3, 'хиљ.', ['хиљада', 'хиљаде', 'хиљада']],
+    [1e6, 'мил.', ['милион', 'милиона', 'милиона']],
+    [1e9, 'млрд.', ['милијарда', 'милијарде', 'милијарди']],
+    [1e12, 'бил.', ['билион', 'билиона', 'билиона']],
+  ];
+
+  function compactTiers(locale) {
+    const [language, script] = locale.toLowerCase().split(/[-_]/);
+    if (language === 'ko') return korean;
+    if (language === 'zh') {
+      return script === 'hant' || (script !== 'hans' && ['tw', 'hk', 'mo'].includes(script)) ? traditional : simplified;
+    }
+    if (language === 'sr' && script !== 'latn') return serbian;
+    return english;
+  }
+
+  // Serbian one/few/other use the visible fraction digits when present.
+  function serbianForm(parts) {
+    const fraction = parts.find((p) => p.type === 'fraction');
+    const digits =
+      fraction?.value ??
+      parts
+        .filter((p) => p.type === 'integer')
+        .map((p) => p.value)
+        .join('');
+    const end = Number(digits.slice(-2));
+    if (end >= 11 && end <= 14) return 2;
+    if (end % 10 === 1) return 0;
+    return end % 10 >= 2 && end % 10 <= 4 ? 1 : 2;
+  }
 
   function localeSeparators(locales) {
     let decimal = '.';
@@ -88,7 +136,7 @@ export function installIntlNumberFormatPolyfill(g) {
     return { decimal, group };
   }
 
-  function compactFormatParts(locales, options, value) {
+  function compactFormatParts(locales, options, value, tiers) {
     const n = Number(value);
     if (!Number.isFinite(n)) {
       const s = new RealNF(locales, { ...options, notation: undefined }).format(n);
@@ -97,26 +145,34 @@ export function installIntlNumberFormatPolyfill(g) {
     const neg = n < 0 || Object.is(n, -0);
     const abs = Math.abs(n);
     const long = options?.compactDisplay === 'long';
-    let divisor = 1;
-    let suffix = '';
-    for (let i = 0; i < COMPACT_TIERS.length; i++) {
-      if (abs >= COMPACT_TIERS[i][0]) {
-        divisor = COMPACT_TIERS[i][0];
-        suffix = long ? COMPACT_TIERS[i][2] : COMPACT_TIERS[i][1];
-        break;
-      }
-    }
-    const scaled = (neg ? -abs : abs) / divisor;
     const baseOpts = { ...options };
     delete baseOpts.notation;
     delete baseOpts.compactDisplay;
-    if (baseOpts.maximumFractionDigits === undefined && baseOpts.minimumFractionDigits === undefined && divisor > 1) {
+    const defaultPrecision =
+      baseOpts.maximumFractionDigits === undefined && baseOpts.minimumFractionDigits === undefined;
+    let tier;
+    for (const candidate of tiers) {
+      const scaled = abs / (tier?.[0] ?? 1);
+      // Rounding can promote a value across a scale boundary, e.g. 9.999천 becomes 1만.
+      const rounded = defaultPrecision ? (scaled < 10 ? Math.round(scaled * 10) / 10 : Math.round(scaled)) : scaled;
+      if (rounded * (tier?.[0] ?? 1) < candidate[0]) break;
+      tier = candidate;
+    }
+    const scaled = (neg ? -abs : abs) / (tier?.[0] ?? 1);
+    if (defaultPrecision && tier) {
       baseOpts.minimumFractionDigits = 0;
       baseOpts.maximumFractionDigits = Math.abs(scaled) < 10 ? 1 : 0;
     }
+    // Compact notation groups only when at least two digits precede the separator.
+    if (baseOpts.useGrouping === undefined && Math.abs(scaled) < 1e4) baseOpts.useGrouping = false;
     const inner = new RealNF(locales, baseOpts);
     const parts = splitFormattedToParts(inner.format(scaled), locales, baseOpts, scaled);
-    if (suffix) parts.push({ type: 'compact', value: suffix });
+    if (tier) {
+      const suffix = long && tier[2] ? tier[2] : tier[1];
+      const space = tiers === serbian && !long ? '\u00a0' : long && tier[2] ? ' ' : '';
+      if (space) parts.push({ type: 'literal', value: space });
+      parts.push({ type: 'compact', value: Array.isArray(suffix) ? suffix[serbianForm(parts)] : suffix });
+    }
     return parts;
   }
 
@@ -224,10 +280,13 @@ export function installIntlNumberFormatPolyfill(g) {
     }
     const inst = new RealNF(locales, innerOpts);
     const fixJpy = shouldNormalizeJpy(locales, opts, inst);
-    meta.set(inst, { locales, options: opts, isCompact, fixJpy });
+    const tiers = isCompact
+      ? compactTiers(inst.resolvedOptions?.().locale ?? (Array.isArray(locales) ? locales[0] : locales) ?? 'en')
+      : undefined;
+    meta.set(inst, { locales, options: opts, tiers, fixJpy });
     if (isCompact) {
       const boundFormat = (value) => {
-        const s = compactFormatParts(locales, opts, value)
+        const s = compactFormatParts(locales, opts, value, tiers)
           .map((p) => p.value)
           .join('');
         return fixJpy ? normalizeJpyStr(s) : s;
@@ -247,7 +306,7 @@ export function installIntlNumberFormatPolyfill(g) {
     if (needsParts || isCompact) {
       inst.formatToParts = function formatToParts(value) {
         const parts = isCompact
-          ? compactFormatParts(locales, opts, value)
+          ? compactFormatParts(locales, opts, value, tiers)
           : splitFormattedToParts(inst.format(value), locales, opts, value);
         return fixJpy ? normalizeJpyParts(parts) : parts;
       };
@@ -264,8 +323,8 @@ export function installIntlNumberFormatPolyfill(g) {
   if (needsParts) {
     RealNF.prototype.formatToParts = function formatToParts(value) {
       const m = meta.get(this);
-      const parts = m?.isCompact
-        ? compactFormatParts(m.locales, m.options, value)
+      const parts = m?.tiers
+        ? compactFormatParts(m.locales, m.options, value, m.tiers)
         : splitFormattedToParts(this.format(value), m?.locales, m?.options, value);
       return m?.fixJpy ? normalizeJpyParts(parts) : parts;
     };

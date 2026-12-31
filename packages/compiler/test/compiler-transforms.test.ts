@@ -76,8 +76,8 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
       intlUses(prog).map((u) => u.name),
       ['PluralRules'],
     );
-    const plan = intlPlan([prog], ['en-US']);
-    assert.deepEqual(plan, { version, locales: ['en-US'], apis: ['PluralRules'] });
+    const plan = intlPlan([prog], ['en-US'], ['PluralRules']);
+    assert.deepEqual(plan, { version, locales: ['en-US'], apis: ['PluralRules'], uses: ['PluralRules'] });
     const merged = mergeIntlPlans([plan!, { version, locales: ['ko'], apis: ['ListFormat'] }]);
     assert.deepEqual(merged?.apis, ['PluralRules', 'ListFormat']);
     assert.deepEqual(intlSources(merged!), ['pluralrules.cpp', 'listformat.cpp']);
@@ -170,15 +170,27 @@ describe('compiler transforms, intl, formatjs, resumable, and layout checks', ()
 
   test('routed bindings require View wrappers and the matching Custom subtype', () => {
     const plan = { kind: 'host', type: 'bake-chart', slot: -1, bindings: [['onPress', 0]] as [string, number][] };
-    const chart = { kind: TAG_ID.Custom, customTypeId: CUSTOM_TYPE.Chart, text: '', handlers: HANDLER_PRESS, children: [] };
+    const chart = {
+      kind: TAG_ID.Custom,
+      customTypeId: CUSTOM_TYPE.Chart,
+      text: '',
+      handlers: HANDLER_PRESS,
+      children: [],
+    };
     const wrap = (child: any) => ({ kind: TAG_ID.View, text: '', handlers: 0, children: [child] });
     const root = wrap(wrap(wrap(chart)));
     assert.deepEqual(matchBakedBindings(plan, root, () => false, true)?.eventBindings, [{ bakedIdx: 2, slotIdx: 0 }]);
     for (const type of ['bake-view-video', 'div', 'bake-custom']) {
-      assert.equal(matchBakedBindings({ ...plan, type }, root, () => false, true), null);
+      assert.equal(
+        matchBakedBindings({ ...plan, type }, root, () => false, true),
+        null,
+      );
     }
     root.children[0].kind = TAG_ID.Text;
-    assert.equal(matchBakedBindings(plan, root, () => false, true), null);
+    assert.equal(
+      matchBakedBindings(plan, root, () => false, true),
+      null,
+    );
   });
 
   test('matchBakedBindings handles fragments, contiguous independent slots, and rejects tag mismatches', () => {

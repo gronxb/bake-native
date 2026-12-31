@@ -170,7 +170,7 @@ impl PackedCommitBatch {
             cfg.horizontal.into(),
             cfg.flags as i32,
         ]);
-        self.floats.push(cfg.item_height);
+        self.floats.extend([cfg.item_height, cfg.column_gap, cfg.row_gap]);
     }
 
     #[inline(always)]
@@ -199,9 +199,9 @@ impl PackedCommitBatch {
     }
 
     #[inline(always)]
-    pub(super) fn set_focus(&mut self, view: AndroidViewId, focused: bool) {
+    pub(super) fn set_focus(&mut self, view: AndroidViewId, change: FocusChange) {
         self.begin(tag::SET_FOCUS, view);
-        self.ints.push(focused.into());
+        self.ints.push((change as u8).into());
     }
 
     #[inline(always)]

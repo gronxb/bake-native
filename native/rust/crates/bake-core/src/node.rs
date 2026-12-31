@@ -12,6 +12,7 @@ use crate::controls::{ControlKind, ControlState};
 use crate::custom_view::CustomViewData;
 use crate::doc::ReleaseQueue;
 use crate::layout::LayoutNodeId;
+use crate::list_goal::Request;
 use crate::style::{Applied, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::tags::{
     Tag, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_FLEX, VIEW_KIND_CONTROL, VIEW_KIND_LIST,
@@ -80,6 +81,10 @@ pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
     pub is_root: bool,
+    /// The host shows this page on a screen of its own, over the root's page.
+    pub(crate) on_own_screen: bool,
+    /// Somebody asked for the colour of this page, or of one in it (`doc::page_background`).
+    pub(crate) page_asked: std::cell::Cell<bool>,
     pub parent: *mut Node,
     pub children: Vec<*mut Node>,
     /// Expected child in a sequential FFI walk. Always check it against the live children.
@@ -146,8 +151,10 @@ pub struct Node {
     pub relational_key: Option<u64>,
     pub scroll_x: f32,
     pub scroll_y: f32,
-    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside.
+    /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside. A number is
+    /// below zero when the content starts at its right or lower end: it is `scrollLeft` or `scrollTop` at the other end.
     pub(crate) scroll_limit: (f32, f32),
+    pub(crate) full_width_rows: Box<[i32]>,
     /// Binding state of a virtualized `<List>` slot reported by its native host recycler.
     pub list_slot_binding: ListSlotBinding,
     /// Virtualized scroll content extent `(width, height)` reported by a `<List>` host recycler.
@@ -225,6 +232,8 @@ impl Node {
             doc,
             kind,
             is_root,
+            on_own_screen: false,
+            page_asked: Default::default(),
             parent: std::ptr::null_mut(),
             children: Vec::new(),
             walk_index: std::cell::Cell::new(0),
@@ -264,6 +273,7 @@ impl Node {
             scroll_x: 0.0,
             scroll_y: 0.0,
             scroll_limit: (f32::INFINITY, f32::INFINITY),
+            full_width_rows: Box::default(),
             list_slot_binding: ListSlotBinding::Default,
             list_content_extent: None,
             handlers: 0,
@@ -296,6 +306,15 @@ impl Node {
     #[inline]
     pub fn is_generated(&self) -> bool {
         self.generated.is_some()
+    }
+
+    /// Which box of the page this node paints: 0 is `html`, 1 `body`, 2 `#root`.
+    #[inline]
+    pub(crate) fn page_box(&self) -> Option<usize> {
+        match self.generated {
+            Some(GeneratedKind::Page(i)) => Some(i.into()),
+            _ => None,
+        }
     }
 
     /// Whether selectors see this node among the children of its parent: an element, and no string.
@@ -332,6 +351,9 @@ impl Node {
         } else {
             std::borrow::Cow::Owned(name.to_ascii_lowercase())
         };
+        if self.kind == Tag::List && key == crate::list_place::FULL_WIDTH_ROWS {
+            self.full_width_rows = crate::list_place::parse_full_width_rows(value);
+        }
         if key == VIRTUAL_LIST_ATTR {
             self.is_virtual_list = value.is_some();
         }
@@ -418,10 +440,53 @@ impl Node {
         {
             base = VIEW_KIND_VIEW;
         }
-        if base == VIEW_KIND_VIEW && (self.computed.overflow_x == 2 || self.computed.overflow_y == 2) {
+        let auto = self.computed.overflow_x == 2 || self.computed.overflow_y == 2;
+        if base == VIEW_KIND_VIEW && (auto || self.is_hidden_scroller()) {
             return VIEW_KIND_SCROLL;
         }
         base
+    }
+
+    /// A view that was scrolled and has `overflow: hidden` now. Its host keeps the scroll view, which draws and hits the
+    /// content at the offset, and no finger moves it (CSS Overflow 3 §3.1). A hidden view that was never scrolled is a plain one.
+    pub fn holds_scroll(&self) -> bool {
+        self.computed.overflow_x != 2
+            && self.computed.overflow_y != 2
+            && self.is_hidden_scroller()
+            && self.kind.host_view_kind() != VIEW_KIND_SCROLL
+            && self.effective_view_kind() == VIEW_KIND_SCROLL
+    }
+
+    /// Whether the user and the app can scroll this box.
+    pub fn takes_scroll(&self) -> bool {
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) && !self.holds_scroll()
+    }
+
+    /// Scrolled, or held already: also when shorter content brings it back to (0, 0), it stays what it is until its
+    /// `overflow` changes. Its native view is not made anew then.
+    fn is_hidden_scroller(&self) -> bool {
+        let held = || self.applied.handlers.is_some_and(|mask| mask & crate::style_keys::HOST_SCROLL_HELD != 0);
+        self.hides_overflow() && (self.is_scrolled() || held())
+    }
+
+    /// Whether it stands somewhere else than at the start of its content.
+    fn is_scrolled(&self) -> bool {
+        (self.scroll_x, self.scroll_y) != self.scroll_start()
+    }
+
+    /// The offset of the start of the content.
+    fn scroll_start(&self) -> (f32, f32) {
+        (start_of(self.scroll_limit.0), start_of(self.scroll_limit.1))
+    }
+
+    /// `overflow` other than `visible` and `clip`, which is no scroll container (CSS Overflow 3 §3.1). `computed` has
+    /// one number for `hidden` and `clip`.
+    fn hides_overflow(&self) -> bool {
+        use bake_css::CssOverflow::{Clip, Visible};
+        (self.computed.overflow_x != 0 || self.computed.overflow_y != 0)
+            && !self.css_computed.as_deref().is_some_and(|css| {
+                matches!((css.overflow_x, css.overflow_y), (Clip | Visible, Clip | Visible))
+            })
     }
 
     /// The offset that moves the content of this box now (CSSOM View §4). `scroll_x` and `scroll_y` outlive a time in
@@ -432,16 +497,42 @@ impl Node {
         if kept == (0.0, 0.0) || self.is_root || self.is_scroll_container() { kept } else { (0.0, 0.0) }
     }
 
-    fn is_scroll_container(&self) -> bool {
-        // `computed` has one number for `hidden` and `clip`, which is none (CSS Overflow §3.1).
-        let clip = |css: &bake_css::ComputedStyle| {
-            use bake_css::CssOverflow::{Clip, Visible};
-            matches!((css.overflow_x, css.overflow_y), (Clip | Visible, Clip | Visible))
-        };
-        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST)
-            || ((self.computed.overflow_x != 0 || self.computed.overflow_y != 0)
-                && !self.css_computed.as_deref().is_some_and(clip))
+    /// `shown_scroll` from the start of the content.
+    pub(crate) fn shown_from_start(&self) -> (f32, f32) {
+        if self.is_root || self.is_scroll_container() {
+            let start = self.scroll_start();
+            (self.scroll_x - start.0, self.scroll_y - start.1)
+        } else {
+            (0., 0.)
+        }
     }
+
+    /// `scrollLeft` and `scrollTop` for an offset of the host (CSSOM View §6): zero at the start of the content, and below
+    /// zero from there on when that is its right or lower end. A host rounds the start to a device pixel, which is no way
+    /// from it.
+    pub fn scroll_from_start(&self, offset: (f32, f32), pixel: f32) -> (f32, f32) {
+        let way = |offset: f32, start: f32| {
+            let way = offset - start;
+            if start > 0. && way.abs() <= pixel / 2. { 0. } else { way }
+        };
+        let start = self.scroll_start();
+        (way(offset.0, start.0), way(offset.1, start.1))
+    }
+
+    /// The offset of the host for a `scrollLeft` and a `scrollTop`.
+    pub(crate) fn offset_of(&self, (left, top): (f32, f32)) -> (f32, f32) {
+        let start = self.scroll_start();
+        (left + start.0, top + start.1)
+    }
+
+    pub(crate) fn is_scroll_container(&self) -> bool {
+        matches!(self.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) || self.hides_overflow() && self.is_scrolled()
+    }
+}
+
+/// The offset of the start of the content for its end `limit`, see `Node::scroll_limit`.
+pub(crate) fn start_of(limit: f32) -> f32 {
+    (-limit).max(0.)
 }
 
 /// Mark `node` with `bits` and bubble `DIRTY_SUBTREE` up to root.
@@ -492,20 +583,25 @@ pub unsafe fn is_in_unbound_list_slot(mut node: *const Node) -> bool {
     false
 }
 
-/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, index, animated)`.
-/// JavaScript counted `index` in the rows after change `rows`. The one here counts in the rows of now.
+/// Parse `<bake-list data-bake-scroll-index="seq:index:animated:rows">` into `(seq, row, animated)`. `index` is `end`
+/// for the end. JavaScript counted it in the rows after change `rows`. The one here counts in the rows of now.
 ///
 /// # Safety
 /// `list` must be live.
-pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, u32, bool)> {
+pub unsafe fn parse_list_scroll_index_attr(list: *const Node) -> Option<(u32, Request, bool)> {
     let raw = (*list).get_attr("data-bake-scroll-index")?;
     let mut parts = raw.split(':');
     let seq = parts.next()?.parse::<u32>().ok()?;
-    let index = parts.next()?.parse::<u32>().ok()?;
+    let index = parts.next()?;
     let animated = parts.next().is_some_and(|v| v == "1" || v == "true");
     let rows = parts.next().and_then(|rows| rows.parse().ok());
-    let index = rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows));
-    if seq > 0 { Some((seq, index, animated)) } else { None }
+    let request = if index == "end" {
+        Request::End
+    } else {
+        let index = index.parse::<u32>().ok()?;
+        Request::Row(rows.map_or(index, |rows| crate::list_place::row_now(list, index, rows)))
+    };
+    if seq > 0 { Some((seq, request, animated)) } else { None }
 }
 
 /// Where a virtualized `<List>`'s slot sits in the list's content: either the exact content-space
@@ -549,4 +645,6 @@ pub enum GeneratedKind {
     Before,
     AnonymousText,
     After,
+    /// What `html` (0), `body` (1) or `#root` (2) paints. Its layout box is the one of the page.
+    Page(u8),
 }
