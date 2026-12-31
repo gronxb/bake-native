@@ -4,7 +4,9 @@ import { getStyleOverlay, setStyleOverlay } from '../direct-style.js';
 import { createStyleEngine } from '../style.js';
 import { encodeExtraInlineCss, encodePropsStyles, parseCssInlineString, STYLE_KEY } from './style-keys.js';
 import { STYLE_KEY_NAMES } from './schema.js';
-import { hasExtraInlineCssProp, styleKey, toCssPropName } from './extra-css.js';
+import { readFileSync } from 'node:fs';
+import { BAKE_CSS_SUPPORTED_PROPS } from './bake-css-props.js';
+import { isUnitless, styleKey, toCssPropName } from './extra-css.js';
 import { parseCssStyleObject } from './svg.js';
 
 describe('extra-css', () => {
@@ -90,15 +92,6 @@ describe('extra-css', () => {
     expect(encodeExtraInlineCss(parsed)).toBe('display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;');
   });
 
-  it('recognizes -webkit-box display values without matching standard display keywords', () => {
-    expect(hasExtraInlineCssProp('display', '-webkit-box')).toBe(true);
-    expect(hasExtraInlineCssProp('display', '-webkit-inline-box')).toBe(true);
-    expect(hasExtraInlineCssProp('display', 'flex')).toBe(false);
-    expect(hasExtraInlineCssProp('display', 'block')).toBe(false);
-    expect(hasExtraInlineCssProp('WebkitLineClamp', 2)).toBe(true);
-    expect(hasExtraInlineCssProp('WebkitBoxOrient', 'vertical')).toBe(true);
-  });
-
   it('validates inline CSS custom property values via checkRuntimeCssVar', () => {
     expect(encodeExtraInlineCss({ '--good': '12px' })).toBe('--good:12px;');
     const prevStrict = (globalThis as Record<string, unknown>).__bakeStrictHost;
@@ -110,44 +103,33 @@ describe('extra-css', () => {
     }
   });
 
-  it('normalizes and serializes standard and webkit-prefixed mask properties', () => {
+  it('names a property with and without its prefix, and writes no mask, which the engine does not draw', () => {
     expect(toCssPropName('maskImage')).toBe('mask-image');
     expect(toCssPropName('WebkitMaskImage')).toBe('-webkit-mask-image');
     expect(toCssPropName('webkitMaskImage')).toBe('-webkit-mask-image');
-    expect(toCssPropName('WebkitMaskSize')).toBe('-webkit-mask-size');
-    expect(toCssPropName('webkitMaskRepeat')).toBe('-webkit-mask-repeat');
-    expect(toCssPropName('WebkitMask')).toBe('-webkit-mask');
     expect(styleKey('-webkit-mask-image')).toBe('WebkitMaskImage');
     expect(styleKey('mask-image')).toBe('maskImage');
-    expect(hasExtraInlineCssProp('maskImage', 'none')).toBe(true);
-    expect(hasExtraInlineCssProp('webkitMaskImage', 'none')).toBe(true);
-    expect(hasExtraInlineCssProp('mask', 'none')).toBe(true);
+    const mask = 'url("icon.svg") center / contain no-repeat';
+    expect(encodeExtraInlineCss({ mask, WebkitMaskImage: 'none', isolation: 'isolate' })).toBe('isolation:isolate;');
+    expect(encodeExtraInlineCss({ verticalAlign: 'middle' })).toBe('');
+  });
 
-    const icon = 'url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%3E%3C/svg%3E")';
-    expect(
-      encodeExtraInlineCss({
-        width: 24,
-        height: 24,
-        backgroundColor: '#2563eb',
-        maskImage: icon,
-        WebkitMaskImage: icon,
-        maskSize: 'contain',
-        WebkitMaskSize: 'contain',
-        maskPosition: 'center',
-        maskRepeat: 'no-repeat',
-        maskMode: 'alpha',
-      }),
-    ).toBe(
-      `mask-image:${icon};-webkit-mask-image:${icon};mask-size:contain;-webkit-mask-size:contain;mask-position:center;mask-repeat:no-repeat;mask-mode:alpha;`,
+  it('has the properties without a unit that the engine has (bake-css/src/inline.rs)', () => {
+    const rust = readFileSync(
+      new URL('../../../../native/rust/crates/bake-css/src/inline.rs', import.meta.url),
+      'utf8',
     );
+    const table = /const UNITLESS: &\[&str\] = &\[([^\]]*)\]/.exec(rust)![1];
+    const unitless = new Set([...table.matchAll(/"([^"]+)"/g)].map((match) => match[1]));
+    expect(unitless.size).toBeGreaterThan(20);
+    for (const prop of BAKE_CSS_SUPPORTED_PROPS)
+      expect([prop, isUnitless(prop)]).toEqual([prop, unitless.has(prop.replace('-webkit-', ''))]);
+  });
 
-    expect(
-      encodeExtraInlineCss({
-        webkitMaskImage: 'none',
-        webkitMaskPosition: 'center',
-        mask: 'url("icon.svg") center / contain no-repeat',
-      }),
-    ).toBe('-webkit-mask-image:none;-webkit-mask-position:center;mask:url("icon.svg") center / contain no-repeat;');
+  it('writes a number as the engine reads it: px, or none for a property without a unit, also with its prefix', () => {
+    expect(encodeExtraInlineCss({ WebkitLineClamp: 2, WebkitFlex: 3, WebkitFlexGrow: 2, tabSize: 4 })).toBe(
+      '-webkit-line-clamp:2;-webkit-flex:3;-webkit-flex-grow:2;tab-size:4;',
+    );
   });
 
   it('parseCssInlineString preserves semicolons inside base64 and utf8 data URIs', () => {
@@ -166,11 +148,6 @@ describe('extra-css', () => {
   });
 
   it('encodes CSS logical properties with numeric px, 2-value shorthands, and exact logical-vs-physical order', () => {
-    expect(hasExtraInlineCssProp('paddingInline', 16)).toBe(true);
-    expect(hasExtraInlineCssProp('marginBlock', '4px 12px')).toBe(true);
-    expect(hasExtraInlineCssProp('insetInlineStart', 0)).toBe(true);
-    expect(hasExtraInlineCssProp('borderStartStartRadius', 10)).toBe(true);
-
     expect(
       encodeExtraInlineCss({
         paddingInline: 16,
@@ -234,20 +211,20 @@ describe('extra-css', () => {
     );
   });
 
-  it('encodes inline verticalAlign keywords, lengths, percentages, and numeric px offsets', () => {
-    expect(hasExtraInlineCssProp('verticalAlign', 'middle')).toBe(true);
-    expect(hasExtraInlineCssProp('verticalAlign', -2)).toBe(true);
-    expect(encodeExtraInlineCss({ display: 'inline-block', verticalAlign: 'middle' })).toBe('vertical-align:middle;');
-    expect(encodeExtraInlineCss({ verticalAlign: '-2px' })).toBe('vertical-align:-2px;');
-    expect(encodeExtraInlineCss({ verticalAlign: '50%' })).toBe('vertical-align:50%;');
-    expect(encodeExtraInlineCss({ verticalAlign: 4 })).toBe('vertical-align:4px;');
-    expect(encodeExtraInlineCss({ verticalAlign: 0 })).toBe('vertical-align:0;');
-    expect(encodeExtraInlineCss({ verticalAlign: Number.NaN })).toBe('');
-    expect(encodeExtraInlineCss({ verticalAlign: Number.POSITIVE_INFINITY })).toBe('');
-    expect(encodeExtraInlineCss({ verticalAlign: true })).toBe('');
-    expect(encodeExtraInlineCss({ verticalAlign: {} })).toBe('');
-    expect(encodeExtraInlineCss({ verticalAlign: '   ' })).toBe('');
-    expect(encodeExtraInlineCss('vertical-align: middle; display: inline-block;')).toBe('vertical-align:middle;');
+  it('encodes the text and the finite numbers of a property without a key of its own', () => {
+    expect(encodeExtraInlineCss({ display: 'inline-block', scrollMarginTop: 'inherit' })).toBe(
+      'scroll-margin-top:inherit;',
+    );
+    expect(encodeExtraInlineCss({ scrollMarginTop: '-2px' })).toBe('scroll-margin-top:-2px;');
+    expect(encodeExtraInlineCss({ scrollMarginTop: '50%' })).toBe('scroll-margin-top:50%;');
+    expect(encodeExtraInlineCss({ scrollMarginTop: 4 })).toBe('scroll-margin-top:4px;');
+    expect(encodeExtraInlineCss({ scrollMarginTop: 0 })).toBe('scroll-margin-top:0;');
+    expect(encodeExtraInlineCss({ scrollMarginTop: Number.NaN })).toBe('');
+    expect(encodeExtraInlineCss({ scrollMarginTop: Number.POSITIVE_INFINITY })).toBe('');
+    expect(encodeExtraInlineCss({ scrollMarginTop: true })).toBe('');
+    expect(encodeExtraInlineCss({ scrollMarginTop: {} })).toBe('');
+    expect(encodeExtraInlineCss({ scrollMarginTop: '   ' })).toBe('');
+    expect(encodeExtraInlineCss('scroll-margin-top: middle; display: inline-block;')).toBe('scroll-margin-top:middle;');
   });
 });
 

@@ -6,9 +6,12 @@ impl DocCore {
     }
 
     pub unsafe fn tick_motion(&mut self, now_ms: f64) -> Vec<MotionCompletion> {
+        let pending = self.has_pending_changes();
         let completions = self.motion.tick(now_ms);
+        let active = self.motion.active_nodes();
+        self.note_motion(active.iter().copied().chain(completions.iter().map(|c| c.node)), pending);
         // Bubble dirty subtree up for any nodes updated by motion
-        for node in self.motion.active_nodes() {
+        for node in active {
             if !node.is_null() && !(*node).removed {
                 let d = (*node).dirty;
                 if (d & DIRTY_LAYOUT) != 0 {
@@ -46,6 +49,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if self.motion.is_empty() {
             return false;
         }
+        let pending = self.has_pending_changes();
         let completions = self.motion.tick(now_ms);
 
         let active = self.motion.active_nodes();
@@ -61,9 +65,8 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
-        let mut needs_full_commit = self.layout_dirty()
-            || self.layout_state.viewport_changed(self.viewport_w, self.viewport_h)
-            || (!self.root.is_null() && (*self.root).dirty != 0);
+        self.note_motion(touched.iter().copied(), pending);
+        let mut needs_full_commit = self.has_pending_changes();
 
         for &node in &touched {
             let d = (*node).dirty;
@@ -111,13 +114,15 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 if (d & DIRTY_TEXT) != 0 && (*node).effective_view_kind() == VIEW_KIND_TEXT {
                     let insets = self.text_insets(node);
-                    let meta = build_applied_text_meta(&*node, insets);
+                    let meta = self.text_meta(&*node, insets);
                     if !(*node).applied.text_applied || (*node).applied.text_meta != Some(meta) {
                         if self.host.supports(|h| h.set_text.is_some()) {
                             let raw = (*node).text.as_deref().unwrap_or("");
                             let s = apply_text_transform(raw, meta.text_transform);
                             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-                            self.host.apply_text(view, &s, text_measure::run_font(&*node), sent);
+                            // Neither the text nor its size changes here, so its lines stay.
+                            let unbroken = (*node).applied.unbroken;
+                            self.host.apply_text(view, &s, text_measure::run_font(&*node), sent, unbroken);
                         }
                         (*node).applied.text_meta = Some(meta);
                         (*node).applied.text_applied = true;

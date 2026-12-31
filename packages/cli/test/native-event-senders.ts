@@ -48,7 +48,7 @@ function expressionEnd(text: string, from: number): number {
 const names = (text: string) => [...text.matchAll(/"([a-z]+)"/g)].map((m) => m[1]);
 
 /** The event names a host source sends to a node: `dispatch…("press")`, `send("press")`, and a name it chooses first. */
-export function sentByHost(source: string): Set<string> {
+export function sentByHost(source: string, keyBridge = ''): Set<string> {
   const text = source
     .replace(/#\[cfg\(test\)\]\s*mod \w+ \{[\s\S]*$/, '')
     .replace(/r#"[\s\S]*?"#|"""[\s\S]*?"""/g, '""')
@@ -63,7 +63,17 @@ export function sentByHost(source: string): Set<string> {
     if (/action|host_?event/i.test(call[1])) continue;
     const open = call.index + call[0].length - 1;
     const end = closing(text, open);
-    if (end > 0) add(text.slice(open, end));
+    if (end < 0) continue;
+    const args = text.slice(open, end);
+    add(args);
+    // GPUI chooses the phase. Only the JSI bridge spells the event name.
+    if (call[1] === 'dispatch_key_event') {
+      const phase = /\bKeyEvent\s*\{[^}]*?\bdown:\s*(true|false)\b/.exec(args);
+      const dispatch = /\bbridge\.dispatchEvent\(\s*node,\s*event->down\s*\?\s*"([a-z]+)"\s*:\s*"([a-z]+)"/.exec(
+        keyBridge.replace(/\/\/.*$/gm, ''),
+      );
+      if (phase && dispatch) sent.add(dispatch[phase[1] === 'true' ? 1 : 2]);
+    }
   }
   // let eventName = phase == .down ? "keydown" : "keyup"
   for (const choice of text.matchAll(/\b(?:let|val)\s+(?:event|eventName|eventType|ev|evType|ev_type)\s*=/g)) {
@@ -103,7 +113,8 @@ export function eventSenders(): Record<NativeTarget, Set<string>> {
   const { own, from } = sentByCore(core('events.js'), core('layout-events.js'));
   const byHost = new Map<string, Set<string>>();
   for (const dir of new Set(Object.values(HOSTS))) {
-    const host = new Set(hostSources(dir).flatMap((source) => [...sentByHost(source)]));
+    const keyBridge = dir === DESKTOP ? readFileSync(join(repo, 'native/jsi/bake_jsi_c.cpp'), 'utf8') : '';
+    const host = new Set(hostSources(dir).flatMap((source) => [...sentByHost(source, keyBridge)]));
     const all = new Set([...host, ...own]);
     for (const [cause, name] of from) if (host.has(cause)) all.add(name);
     byHost.set(dir, all);

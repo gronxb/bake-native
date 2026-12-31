@@ -9,53 +9,15 @@ import UIKit
 #endif
 
 final class BakeTextTypographyTests: XCTestCase {
-  func testComputeUnderlineRectMatchesChromiumReference() {
-    // 16px: T = 1.6, height = 1.0, auto gap = ceil(0.8) = 1.0
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 39.0, fontSize: 16.0, explicitOffset: nil),
-      BakeUnderlineRect(top: 40.0, height: 1.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 119.0, fontSize: 16.0, explicitOffset: 0.0),
-      BakeUnderlineRect(top: 119.0, height: 1.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 279.0, fontSize: 16.0, explicitOffset: 3.0),
-      BakeUnderlineRect(top: 282.0, height: 1.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 359.0, fontSize: 16.0, explicitOffset: 4.0),
-      BakeUnderlineRect(top: 363.0, height: 1.0)
-    )
-
-    // 24px: T = 2.4, height = 2.0, auto gap = ceil(1.2) = 2.0
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 48.0, fontSize: 24.0, explicitOffset: nil),
-      BakeUnderlineRect(top: 50.0, height: 2.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 168.0, fontSize: 24.0, explicitOffset: 3.0),
-      BakeUnderlineRect(top: 171.0, height: 2.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 228.0, fontSize: 24.0, explicitOffset: -2.0),
-      BakeUnderlineRect(top: 226.0, height: 2.0)
-    )
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 288.0, fontSize: 24.0, explicitOffset: 6.0),
-      BakeUnderlineRect(top: 294.0, height: 2.0)
-    )
-
-    // Sub-10px fonts clamp T = 1.0, height = 1.0, auto gap = 1.0
-    let small = BakeTextTypography.computeUnderlineRect(baselineY: 10.2, fontSize: 8.0, explicitOffset: nil)
-    XCTAssertEqual(small, BakeUnderlineRect(top: 11.0, height: 1.0))
-    XCTAssertEqual(small.bottom, 12.0)
-
-    // Non-finite explicit offset falls back to auto
-    XCTAssertEqual(
-      BakeTextTypography.computeUnderlineRect(baselineY: 48.0, fontSize: 24.0, explicitOffset: .nan),
-      BakeUnderlineRect(top: 50.0, height: 2.0)
-    )
+  /// `BakeTextLinesPlaceTests` compares the painted rows with Chromium's. This is the way to the core and back.
+  func testDecorationLinesAreInPoints() {
+    // 13 px at 3x, ascent 45: Chromium's lines are 2 and -17 from the baseline and 3 thick, in device px.
+    let lines = BakeTextTypography.decorationLines(baselineY: 20, fontSize: 13, ascent: 15, offset: nil, scale: 3)
+    XCTAssertEqual(lines.underline, BakeDecorationLine(top: 62.0 / 3, height: 1))
+    XCTAssertEqual(lines.lineThrough, BakeDecorationLine(top: 43.0 / 3, height: 1))
+    // -1.5 px are -4.5 device px, and Chromium draws at -5.
+    let above = BakeTextTypography.decorationLines(baselineY: 20, fontSize: 13, ascent: 15, offset: -1.5, scale: 3)
+    XCTAssertEqual(above.underline, BakeDecorationLine(top: 55.0 / 3, height: 1))
   }
 
   func testParseUnderlineOffsetHandlesNanAndFiniteValues() {
@@ -183,7 +145,6 @@ final class BakeTextTypographyTests: XCTestCase {
     field.applyTextStyle(meta)
     field.applyControl(value: "", disabled: false, placeholderText: "Email address")
 
-    // Default placeholder has no custom foreground color override.
     XCTAssertEqual(field.placeholder, "Email address")
 
     // Applying ARGB sets attributedPlaceholder with matching color and current font.
@@ -207,21 +168,22 @@ final class BakeTextTypographyTests: XCTestCase {
     XCTAssertEqual(updatedFont?.pointSize ?? 0, 20, accuracy: 0.01)
 
     // Updating placeholder text preserves placeholder color.
-    field.applyPayload(#"{"placeholder":"Your email"}"#)
+    field.applyControl(value: "", disabled: false, placeholderText: "Your email")
     XCTAssertEqual(field.attributedPlaceholder?.string, "Your email")
     XCTAssertNotNil(field.attributedPlaceholder?.attribute(.foregroundColor, at: 0, effectiveRange: nil))
 
-    // Clearing placeholder color reverts to plain placeholder string.
-    field.applyPlaceholderColor(nil)
+    // 0 is a transparent placeholder, not a missing color.
+    field.applyPlaceholderColor(0)
     XCTAssertEqual(field.placeholder, "Your email")
+    let hidden = field.attributedPlaceholder?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor
+    XCTAssertEqual(hidden?.cgColor.alpha, 0)
   }
 
   @MainActor
-  func testBakeTextAreaPlaceholderColorSetAndClear() throws {
+  func testBakeTextAreaPlaceholderColorSetAndTransparent() throws {
     let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 220, height: 80))
-    area.applyPayload(#"{"placeholder":"Enter text"}"#)
+    area.applyControl(value: "", disabled: false, placeholderText: "Enter text")
     let placeholder = try XCTUnwrap(area.subviews.compactMap { $0 as? UILabel }.first { $0.text == "Enter text" })
-    XCTAssertEqual(placeholder.textColor, .placeholderText)
 
     area.applyPlaceholderColor(0xFF00_80FF)
     var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
@@ -231,8 +193,28 @@ final class BakeTextTypographyTests: XCTestCase {
     XCTAssertEqual(b, 1.0, accuracy: 0.01)
     XCTAssertEqual(a, 1.0, accuracy: 0.01)
 
-    area.applyPlaceholderColor(nil)
-    XCTAssertEqual(placeholder.textColor, .placeholderText)
+    area.applyPlaceholderColor(0)
+    XCTAssertEqual(placeholder.textColor.cgColor.alpha, 0)
+  }
+
+  /// The color comes with the text of the placeholder, in the same control patch of the core.
+  @MainActor
+  func testTheControlPatchGivesAFieldItsPlaceholderColor() throws {
+    var patch = BakeControlPatch()
+    patch.placeholder_argb = 0x8075_7575
+    let field = BakeTextInput()
+    let area = BakeTextArea()
+    var name = "Name"
+    name.withUTF8 { utf8 in
+      patch.placeholder_ptr = utf8.baseAddress
+      patch.placeholder_len = utf8.count
+      BakeNativeUIKitHost.control(field, patch)
+      BakeNativeUIKitHost.control(area, patch)
+    }
+    let label = try XCTUnwrap(area.subviews.compactMap { $0 as? UILabel }.first { $0.text == "Name" })
+    XCTAssertEqual(label.textColor.cgColor.alpha, 128.0 / 255.0, accuracy: 0.01)
+    let color = field.attributedPlaceholder?.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? UIColor
+    XCTAssertEqual(try XCTUnwrap(color).cgColor.alpha, 128.0 / 255.0, accuracy: 0.01)
   }
 
   @MainActor
@@ -395,7 +377,7 @@ final class BakeTextTypographyTests: XCTestCase {
     // BakeTextArea: applyFontVariantNumeric updates both area.font and placeholderLabel.font.
     let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 220, height: 80))
     area.applyTextStyle(meta)
-    area.applyPayload(#"{"placeholder":"1234"}"#)
+    area.applyControl(value: "", disabled: false, placeholderText: "1234")
     area.applyFontVariantNumeric(BakeFontVariantNumeric.tabularNums)
     XCTAssertEqual(area.fontVariantNumeric, BakeFontVariantNumeric.tabularNums)
     let areaFont = try XCTUnwrap(area.font)

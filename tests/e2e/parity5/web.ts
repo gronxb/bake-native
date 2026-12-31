@@ -207,21 +207,28 @@ export const MEASURE = () => {
   // when it paints nothing. Any alpha above 0 is paint, however faint.
   const COLOUR = /(?:rgba?|lab|lch|oklab|oklch|color)\([^)]*\)/g;
   const visible = (c) => c !== 'transparent' && !/[,/]\s*0%?\s*\)$/.test(c.replace(/^rgb\([^/]*\)$/, 'opaque'));
+  const drawnLine = (width, style, color) => parseFloat(width) > 0 && !/^(none|hidden)$/.test(style) && visible(color);
+  /** The width and offset of the outline. `auto` (the focus ring) is computed as 1px and drawn 3 CSS px wide:
+   *  focus-ring-probe.ts, a 32 px box in Chromium 159.0.8154.6, the `edge` lines at 1x (1 white, 2 blue px). */
+  const outlineOf = (cs) => {
+    if (!drawnLine(cs.outlineWidth, cs.outlineStyle, cs.outlineColor)) return null;
+    const width = parseFloat(cs.outlineWidth);
+    return [cs.outlineStyle === 'auto' ? Math.max(3, width) : width, parseFloat(cs.outlineOffset)];
+  };
   const paintsOf = (el) => {
     const cs = getComputedStyle(el);
     const kinds = [];
     if (/^(IMG|SVG|CANVAS|VIDEO)$/i.test(el.tagName)) kinds.push('content');
     if (visible(cs.backgroundColor)) kinds.push('background');
     if (cs.backgroundImage !== 'none') kinds.push('image');
-    const drawn = (width, style, color) => parseFloat(width) > 0 && !/^(none|hidden)$/.test(style) && visible(color);
     if (
       cs.borderImageSource !== 'none' ||
       ['Top', 'Right', 'Bottom', 'Left'].some((s) =>
-        drawn(cs[`border${s}Width`], cs[`border${s}Style`], cs[`border${s}Color`]),
+        drawnLine(cs[`border${s}Width`], cs[`border${s}Style`], cs[`border${s}Color`]),
       )
     )
       kinds.push('border');
-    if (drawn(cs.outlineWidth, cs.outlineStyle, cs.outlineColor)) kinds.push('outline');
+    if (outlineOf(cs)) kinds.push('outline');
     if (!cs.boxShadow || (cs.boxShadow.match(COLOUR) ?? []).some(visible)) kinds.push('box-shadow');
     if (cs.filter !== 'none') kinds.push('filter');
     if (cs.backdropFilter !== 'none') kinds.push('backdrop-filter');
@@ -272,6 +279,43 @@ export const MEASURE = () => {
       if (active(cs.transform) || active(cs.translate) || active(cs.rotate) || active(cs.scale)) return true;
     }
     return false;
+  };
+  // The colour of a layer whose own box does nothing but dim `under` (layer-paint.ts `dims`), else null: one
+  // plain translucent colour on a box with square corners, which nothing up to the parent they share fades,
+  // filters, blends, clips or moves. (A parent that holds the point is the layer itself, and paints more.)
+  const dimmingOf = (layer, under) => {
+    const cs = getComputedStyle(layer),
+      color = hex(cs.backgroundColor);
+    const square = ['TopLeft', 'TopRight', 'BottomRight', 'BottomLeft'].every(
+      (corner) => !(parseFloat(cs[`border${corner}Radius`]) > 0),
+    );
+    if (allPaintsOf(layer).join() !== 'background' || !/^#.{6}(?!00|ff)..$/.test(color) || !square) return null;
+    if (transformed(layer)) return null;
+    for (let e = layer; e && !e.contains(under); e = e.parentElement) {
+      const s = getComputedStyle(e);
+      if (s.opacity !== '1' || s.mixBlendMode !== 'normal' || [s.filter, s.clipPath, s.maskImage].some(active))
+        return null;
+    }
+    return color;
+  };
+  // The child that dims `under` for a layer that draws nothing itself (React Native's Modal): of the layer's
+  // size, and with nothing that the layer draws beneath it. Elements the hit test does not find are a no.
+  const dimmingChildOf = (layer, under) => {
+    const at = layer.getBoundingClientRect();
+    const sides = ['left', 'top', 'right', 'bottom'];
+    if (allPaintsOf(layer).length || parseFloat(getComputedStyle(layer).borderRadius) > 0) return null;
+    const child = [...layer.children].find((k) => {
+      const r = k.getBoundingClientRect();
+      return dimmingOf(k, under) && sides.every((s) => Math.abs(r[s] - at[s]) <= 0.5);
+    });
+    if (!child) return null;
+    const over = [...layer.querySelectorAll('*')].every((el) => {
+      if (el === child || !allPaintsOf(el).length) return true;
+      const r = el.getBoundingClientRect();
+      const hits = document.elementsFromPoint((r.left + r.right) / 2, (r.top + r.bottom) / 2);
+      return hits.includes(el) && hits.indexOf(el) < hits.indexOf(child);
+    });
+    return over ? child : null;
   };
   // `clip`: the part of the document the element's overflow ancestors leave visible (their
   // padding boxes intersected), when it cuts the element: a row scrolled out of a list is laid
@@ -365,6 +409,8 @@ export const MEASURE = () => {
         layout: layoutOf(c, cs),
         smoothing: cs.getPropertyValue('-webkit-font-smoothing') || 'auto',
       };
+      const outline = outlineOf(cs);
+      if (outline) n.outline = outline;
       const field = fieldOf(c);
       if (field) {
         n.field = { shows: field.shows, text: field.text };
@@ -487,8 +533,12 @@ export const MEASURE = () => {
                 // color over the text instead of revoking text AA ownership.
                 const ecs = getComputedStyle(e);
                 const eBg = hex(ecs.backgroundColor);
+                // Only over the whole visible text: beside a scrim's edge the glyphs are not dimmed.
+                const over = e.getBoundingClientRect();
+                const covers = over.left <= vx0 && over.top <= vy0 && over.right >= vx1 && over.bottom >= vy1;
                 const isTranslucentScrim =
                   e === top &&
+                  covers &&
                   !/^(IMG|SVG|CANVAS|VIDEO)$/i.test(e.tagName) &&
                   !/url\(|gradient\(/.test(ecs.backgroundImage) &&
                   eBg.length === 9 &&
@@ -502,6 +552,10 @@ export const MEASURE = () => {
                   }
                   continue;
                 }
+                if (e !== top && covers && !scrimSeen.has(e) && dimmingChildOf(top, c) === e) {
+                  scrimSeen.add(e);
+                  overlays.push(eBg);
+                }
                 seen.set(top, true);
               }
           } finally {
@@ -511,7 +565,7 @@ export const MEASURE = () => {
             }
           }
         }
-        if (seen.size) layered.push([n, seen]);
+        if (seen.size) layered.push([n, seen, c]);
       }
       if (overlays.length) n.overlays = overlays;
       out.push(n);
@@ -556,10 +610,18 @@ export const MEASURE = () => {
       (c) => c !== root && !SKIP.has(c.tagName.toUpperCase()) && !c.hasAttribute('data-radix-focus-guard'),
     );
     walkChildren(bodyPortals, document.body, '', '', null, rootCount);
-    for (const [n, seen] of layered)
+    for (const [n, seen, c] of layered)
       n.layers = [...seen].map(([top, paints]) => {
         const q = top.getBoundingClientRect();
-        return { path: pathOf.get(top) ?? null, rect: [q.left + sx, q.top + sy, q.width, q.height], paints };
+        const child = paints ? dimmingChildOf(top, c) : null;
+        const dims = paints && dimmingOf(child ?? top, c);
+        return {
+          path: pathOf.get(top) ?? null,
+          rect: [q.left + sx, q.top + sy, q.width, q.height],
+          paints,
+          ...(dims ? { dims } : {}),
+          ...(child ? { dimsPath: pathOf.get(child) } : {}),
+        };
       });
   } finally {
     for (const { el, value, priority } of passThrough) {
@@ -646,9 +708,21 @@ const REPAINT_ALL = async (css) => {
 const embeddedCSS = ([x, y, width]: number[]) =>
   `body { display: flow-root !important; } #root { margin: ${y}px 0 0 ${x}px !important; width: ${width}px !important; }`;
 
-/** `o.rootInWindow` ({ window: [width, height], root: [x, y, width, height] }): Chromium's viewport is
- *  the whole window, with the page at `root`; captured and measured is the page's part of it. */
-export async function chromiumSnap(o) {
+interface SnapOptions {
+  /** `window`: [width, height], `root`: [x, y, width, height]. Null: the page is all there is. */
+  rootInWindow?: { window: number[]; root: number[] } | null;
+  [option: string]: any;
+}
+interface Clip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** With `o.rootInWindow`, Chromium's viewport is the whole window, with the page at `root`; captured and
+ *  measured is the page's part of it. */
+export async function chromiumSnap(o: SnapOptions) {
   const server = await serve(o.webDir);
   const browser = o.browser ?? (await chromium.launch({ args: chromiumArgs(o.scale) }));
   const around = o.rootInWindow;
@@ -664,7 +738,8 @@ export async function chromiumSnap(o) {
     // The native target this page is compared with, for a variant whose app differs by target.
     if (o.target) await context.addInitScript((target) => (globalThis.__parity5Target = target), o.target);
     const page = await context.newPage();
-    const clip = around && { x: around.root[0], y: around.root[1], width: o.width, height: o.height };
+    // Playwright takes a clip or none, but not null.
+    const clip = around ? { x: around.root[0], y: around.root[1], width: o.width, height: o.height } : undefined;
     // In place before the page's first script, which may measure.
     if (around)
       await context.addInitScript(
@@ -692,7 +767,7 @@ export async function chromiumSnap(o) {
  * scroll origin is negative), so such a page is captured with CDP's `Page.captureScreenshot`,
  * which shows what the viewport shows.
  */
-async function viewportShot(page, path, clip = undefined) {
+async function viewportShot(page, path, clip?: Clip) {
   const leftOverflow = await page.evaluate(
     () =>
       getComputedStyle(document.documentElement).direction === 'rtl' &&

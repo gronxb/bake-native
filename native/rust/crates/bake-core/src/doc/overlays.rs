@@ -85,11 +85,16 @@ impl DocCore {
     pub(super) unsafe fn place_layers(&mut self) {
         let DocCore { overlays, layout, layout_state, .. } = self;
         let two_sizes = overlays.modal_viewport().is_some();
+        let mut moved = false;
         overlays.place_layers(|node| {
+            moved = true;
             if two_sizes {
                 mark_layer_dirty(layout, layout_state, node);
             }
         });
+        if moved {
+            self.page_background_changed(page_background::Change::Layer);
+        }
     }
 
     unsafe fn mark_window_layers_dirty(&mut self) {
@@ -148,6 +153,7 @@ impl DocCore {
         }
         self.overlays.pending_focus = Some(std::ptr::null_mut());
         self.overlays.pending_from_overlay = false;
+        self.overlays.pending_without_keyboard = false;
     }
 
     pub(super) unsafe fn dirty_ranks(&self) {
@@ -167,7 +173,7 @@ impl DocCore {
         }
         let prev = if self.is_connected(opener) { opener } else { self.input.focused };
         let before = self.overlays.focus_scope();
-        self.overlays.show_modal(node, prev);
+        self.overlays.show_modal(node, prev, self.keyboard.is_open());
         self.configure_overlay(node, before);
         (*node).element_state = (*node).element_state.union(bake_css::ElementState::MODAL);
         self.mark_subtree_dirty_for_modal(node);
@@ -176,6 +182,7 @@ impl DocCore {
     pub(super) unsafe fn resolve_overlay_focus(&mut self) -> bool {
         let Some(opener) = self.overlays.pending_focus.take() else { return false };
         let from_overlay = std::mem::take(&mut self.overlays.pending_from_overlay);
+        let without_keyboard = std::mem::take(&mut self.overlays.pending_without_keyboard);
         let scope = self.overlays.focus_scope();
         let root = scope.unwrap_or(self.root);
         let live = self.overlays.focus_order().unwrap_or_else(|| crate::events::collect_focus_order(root));
@@ -186,7 +193,9 @@ impl DocCore {
         if self.input.focused == target {
             return false;
         }
-        self.input.set_focus(target, false);
+        let visible = self.shows_script_focus();
+        self.input.set_focus(target, visible);
+        self.input.keyboard_stays_closed = without_keyboard;
         self.note_layer_focus();
         true
     }
@@ -218,20 +227,23 @@ impl<H: NativeHostConfig> Doc<H> {
             for other in &mut self.overlays.entries {
                 if contains_node(node, other.prev_focus) {
                     other.prev_focus = prev_focus;
+                    other.keyboard_was_open = entry.keyboard_was_open;
                 }
             }
             self.dirty_ranks();
             if restore && entry.explicit {
                 self.overlays.pending_focus = Some(prev_focus);
                 self.overlays.pending_from_overlay = !entry.is_modal;
+                self.overlays.pending_without_keyboard = !entry.keyboard_was_open;
             } else if restore {
-                self.restore_modal_focus(prev_focus);
+                self.restore_modal_focus(prev_focus, entry.keyboard_was_open);
             } else if trapped && self.overlays.pending_focus.is_some_and(|n| n.is_null()) {
                 // It opened in this same change and never took the focus.
                 self.overlays.pending_focus = None;
             }
         }
         self.place_layers();
+        self.page_background_changed(page_background::Change::Layer);
         self.layout_state.invalidate();
     }
 
@@ -261,10 +273,12 @@ impl<H: NativeHostConfig> Doc<H> {
         }
     }
 
-    unsafe fn restore_modal_focus(&mut self, opener: *mut Node) {
+    unsafe fn restore_modal_focus(&mut self, opener: *mut Node, keyboard_was_open: bool) {
         self.overlays.pending_focus = None;
         if self.is_connected(opener) {
-            self.input.set_focus(opener, false);
+            let visible = self.shows_script_focus();
+            self.input.set_focus(opener, visible);
+            self.input.keyboard_stays_closed = !keyboard_was_open;
             self.note_layer_focus();
         }
     }
@@ -430,7 +444,7 @@ impl DocCore {
                 if live_idx == index {
                     let n = &*entry.node;
                     let sf = n.applied.snapped_frame.or(n.applied.frame).unwrap_or_default();
-                    let (x, y) = n.applied.snapped_origin;
+                    let (x, y) = self.snapped_origin(entry.node);
                     return Some(HostOverlayEntry {
                         view: n.view,
                         x,

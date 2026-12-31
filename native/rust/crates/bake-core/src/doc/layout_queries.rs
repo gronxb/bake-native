@@ -1,6 +1,24 @@
 use super::*;
+use crate::layout::PlacedFrom;
 
 impl DocCore {
+    /// What the layout's place of `node` leaves out, in device pixels: a box that no other box of the document
+    /// contains is placed from a box of the page. Zero for every other box.
+    pub(super) unsafe fn page_offset_of(&self, node: *const Node, is_top_layer: bool) -> (f64, f64) {
+        if let Some(i) = (*node).page_box() {
+            return self.layout.page_box_origin(i);
+        }
+        let position = (*node).computed.position;
+        let from = match position {
+            _ if is_top_layer => return (0., 0.),
+            POSITION_ABSOLUTE => PlacedFrom::Absolute,
+            POSITION_FIXED => PlacedFrom::Fixed,
+            _ => PlacedFrom::Flow,
+        };
+        let block = if from == PlacedFrom::Flow { (*node).parent } else { containing_block_of(node, position) };
+        if block.is_null() || !(*block).is_root { (0., 0.) } else { self.layout.page_offset(from) }
+    }
+
     /// A box's layout (border) box in viewport coordinates, from the Taffy frames and the scroll
     /// offsets of what contains it; transforms and sticky offsets are not applied (CSS Anchor
     /// Positioning uses the anchor's layout box).
@@ -15,7 +33,8 @@ impl DocCore {
         let pos = (*node).computed.position;
         let origin_of = |doc: &Self, c: *mut Node| {
             let r = doc.layout_viewport_rect(c);
-            (r.x - (*c).scroll_x, r.y - (*c).scroll_y)
+            let scroll = (*c).shown_from_start();
+            (r.x - scroll.0, r.y - scroll.1)
         };
         let (ox, oy) = if pos == POSITION_FIXED && !has_fixed_cb_ancestor(node) {
             (0.0, 0.0)
@@ -24,7 +43,9 @@ impl DocCore {
         } else {
             origin_of(self, (*node).parent)
         };
-        Frame { x: ox + raw.x, y: oy + raw.y, w: raw.w, h: raw.h }
+        let (px, py) = self.page_offset_of(node, false);
+        let css = |device: f64| self.layout.grid().exact(device) as f32;
+        Frame { x: ox + css(px) + raw.x, y: oy + css(py) + raw.y, w: raw.w, h: raw.h }
     }
 
     /// Resolve the `anchor()` insets and `anchor-size()` sizes of every positioned box against its
@@ -50,10 +71,7 @@ impl DocCore {
                 .as_deref()
                 .is_some_and(|css| css.c1.container_type != bake_css::CssContainerType::Normal);
             if is_container {
-                let f = self.layout.frame((*n).layout_id);
-                let [it, ir, ib, il] = self.layout.content_insets((*n).layout_id);
-                let cw = (f.w - il - ir).max(0.0);
-                let ch = (f.h - it - ib).max(0.0);
+                let (cw, ch) = self.layout.content_size((*n).layout_id);
                 let prev = (*n).container_size;
                 if prev.is_none_or(|(pw, ph)| (pw - cw).abs() > 0.01 || (ph - ch).abs() > 0.01) {
                     (*n).container_size = Some((cw, ch));
@@ -148,11 +166,17 @@ impl DocCore {
             } else {
                 // The padding box of the containing block, as the content in it scrolls.
                 let c = containing_block_of(n, (*n).computed.position);
-                let r = self.layout_viewport_rect(c);
+                let r = if (*c).is_root {
+                    let from = if (*n).computed.position == POSITION_FIXED { PlacedFrom::Fixed } else { PlacedFrom::Absolute };
+                    self.layout.page_frame(from, (vw, vh))
+                } else {
+                    self.layout_viewport_rect(c)
+                };
                 let s = &(*c).computed;
+                let scroll = (*c).shown_from_start();
                 Frame {
-                    x: r.x + s.border_width_left - (*c).scroll_x,
-                    y: r.y + s.border_width_top - (*c).scroll_y,
+                    x: r.x + s.border_width_left - scroll.0,
+                    y: r.y + s.border_width_top - scroll.1,
                     w: r.w - s.border_width_left - s.border_width_right,
                     h: r.h - s.border_width_top - s.border_width_bottom,
                 }
@@ -362,13 +386,8 @@ impl DocCore {
         for (n, min, max) in found.into_iter().rev() {
             let lid = (*n).layout_id;
             let mut limit = |content_min: bool| {
-                let w = layout.intrinsic_width(lid, content_min, &mut *measure);
-                if (*n).computed.box_sizing == 0 {
-                    let [_, r, _, l] = layout.content_insets(lid);
-                    Dim::Point((w - r - l).max(0.0))
-                } else {
-                    Dim::Point(w)
-                }
+                let content_box = (*n).computed.box_sizing == 0;
+                Dim::Point(layout.intrinsic_width(lid, content_min, content_box, &mut *measure))
             };
             let next_min = min.map(|m| limit(m));
             let next_max = max.map(|m| limit(m));

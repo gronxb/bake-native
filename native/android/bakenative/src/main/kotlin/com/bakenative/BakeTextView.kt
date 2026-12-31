@@ -15,7 +15,6 @@ import android.view.accessibility.AccessibilityNodeInfo
 import java.io.File
 import java.nio.ByteBuffer
 import kotlin.math.max
-import kotlin.math.roundToInt
 
 class BakeText(context: Context) : View(context), BakeFramedView {
     private companion object {
@@ -72,6 +71,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var textAlign: Int = 0
     internal var textOverflow: Int = 0
     internal var textDirection: Int = 0
+    internal var unbroken = false
+        private set
     internal var lineHeightPx: Float = 0f
     internal var insetTopPx: Float = 0f
     internal var insetRightPx: Float = 0f
@@ -85,13 +86,19 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var lastLetterSpacingPx: Float = Float.NaN
     private var hasAppliedText: Boolean = false
     internal val density: Float = context.resources.displayMetrics.density
+    /** Its positions are in pixels of 1/64 device pixel for a text in one style, and in device pixels for `styledText`. */
     internal var staticLayout: StaticLayout? = null
+    /** The fonts of `staticLayout`'s text at their offsets in it, when it has several. */
+    internal var layoutRuns: List<BakeFontRun>? = null
+    /** `staticLayout` is the start of one line that was too long. It stands at the start edge for every `text-align`. */
+    internal var layoutCutAtLetter = false
     internal var styledText: CharSequence? = null
     /** `styledText` is not built: the text has inline paint and is drawn from `inlineRuns`. */
     internal var styledTextPending = false
     internal var layoutWidthPx: Int = -1
     internal var layoutDirty: Boolean = true
     internal var canUseDirectSingleLine: Boolean = false
+    /** The width of the whole text on one line, in device pixels. Below 0 when it was not measured that way. */
     internal var measuredDirectW: Float = 0f
     internal var measuredLines: BakeTextLines? = null
     internal var directLine: Any? = null
@@ -131,7 +138,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         val next = opacity.coerceIn(0f, 1f)
         if (visualOpacity != next) {
             visualOpacity = next
-            invalidate()
+            // The drawing holds the opacity only while there is an effects overlay. Without one it is the view's `alpha`.
+            if (effectsOverlay?.isActive == true) invalidate()
         }
         syncEffectsAlpha()
     }
@@ -246,7 +254,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         } else {
             resolvedFamilyName = null
             resolvedRuns = null
-            paint.typeface = BakeTypefaceCache.getForText(textValue, w, lastItalic, fontSynthesis)
+            paint.typeface = BakeTypefaceCache.get(w, lastItalic, fontSynthesis)
         }
     }
 
@@ -438,6 +446,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         if (layoutPropsChanged) {
             this.maxLines = maxLines
             this.textAlign = textAlign
+            // The core's fragments of a paragraph can stay the same when only the sign is another one.
+            if (this.textOverflow != textOverflow) inlineCache.markTextDirty(hasInlinePaint)
             this.textOverflow = textOverflow
             this.textDirection = direction
             this.lineHeightPx = lineHeightPx
@@ -466,6 +476,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         invalidate()
     }
 
+    /** Whether the core made the box for unbroken lines, with the text and the insets it has now. */
+    internal fun applyUnbroken(value: Boolean) {
+        if (unbroken == value) return
+        unbroken = value
+        layoutDirty = true
+        directMeasuredWidthPx = -1
+        invalidate()
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         setMeasuredDimension(max(0, frameR - frameL), max(0, frameB - frameT))
     }
@@ -476,16 +495,20 @@ class BakeText(context: Context) : View(context), BakeFramedView {
      * The lines of the layout this text was last drawn with, for the parity dump. Null when the text
      * changed or was not drawn since: the dump never makes a layout. As in the core's count, a box that
      * clips leaves out the lines of a mixed paragraph whose middle is below it. Null too for a text with
-     * inline paint: its lines are the core's, and a layout from before is not what is on screen.
+     * inline paint: a layout from before is not what is on screen. [drawsCoreLines] speaks for it.
      */
     internal fun drawnLines(): Int? {
-        val contentW = max(1, (width.toFloat() - insetLeftPx - insetRightPx).roundToInt())
-        if (hasInlinePaint || textValue.isEmpty() || directMeasuredWidthPx != contentW) return null
+        val widthUnits = BakeTextLineBreaker.widthUnits(contentWidthPx().toDouble())
+        if (hasInlinePaint || textValue.isEmpty() || directMeasuredWidthPx != widthUnits) return null
         if (canUseDirectSingleLine) return 1
-        val sl = staticLayout?.takeIf { !layoutDirty && layoutWidthPx == contentW } ?: return null
+        val sl = staticLayout?.takeIf { !layoutDirty && layoutWidthPx == widthUnits } ?: return null
         if (styledText == null || !box.overflowClip) return sl.lineCount
         return (0 until sl.lineCount).count { insetTopPx + (sl.getLineTop(it) + sl.getLineBottom(it)) / 2f < height }
     }
+
+    /** This text was last drawn from the pieces the core placed, so its lines are the core's. For the parity dump. */
+    internal fun drawsCoreLines(): Boolean =
+        hasInlinePaint && !inlineCache.textDirty && preparedInlineFragments.isNotEmpty()
 
     override fun onConfigurationChanged(newConfig: Configuration) {
         super.onConfigurationChanged(newConfig)

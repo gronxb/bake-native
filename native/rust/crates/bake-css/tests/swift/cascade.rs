@@ -253,7 +253,7 @@ fn style_attribute_string() {
     let r = StyleResolver::with_user_agent(crate::support::html_user_agent(), &[], env_test());
     let tree = Tree::new(n("div"));
     // Swift sets `n.parentElement = r.root`; here the top node's `parent()` is None (mounted under root).
-    let st = r.resolve_style_attribute(&tree.node(0), "color: red; /* c */ padding: 2px !important", Some(r.root_style()));
+    let st = r.resolve_style_attribute(&tree.node(0), "color: red; /* c */ padding: 2px !important", None, Some(r.root_style()));
     assert!(st.color == red() && st.padding == Edges::all(px(2.0)));
 }
 
@@ -287,9 +287,6 @@ fn css_nesting_lowers() {
     let later = ".a { @media (min-width: 1px) { color: blue; } color: red; }";
     assert_eq!(style(later, n("div").cls("a")).color, rgb(255.0, 0.0, 0.0));
     assert!(lint(css).is_empty(), "{:?}", lint(css));
-    // Nested size container queries are supported; style() container queries still fail closed.
-    assert!(lint(".a { @container (width > 1px) { color: red } }").is_empty());
-    assert_eq!(lint(".a { @container style(--x: 1) { color: red } }")[0].id, "css-container-feature");
 }
 
 #[test]

@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: support-list-${{ github.ref }}
+  group: support-list-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -23,9 +23,21 @@ jobs:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
       - uses: ./.github/actions/node-and-pnpm
+      - name: Restore cargo cache (bake-css-lint)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-js-rules-tools
+          save-if: false
       - name: The support list in the docs matches the allow lists (fix with pnpm support-list)
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
         run: pnpm check:support
       - name: The generated files are committed
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
         run: |
           pnpm support-list
           git diff --exit-code -- docs/content/docs/reference/support.mdx packages/core/src/native-globals.d.ts \

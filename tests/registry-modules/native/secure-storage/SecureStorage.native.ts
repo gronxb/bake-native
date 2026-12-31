@@ -8,7 +8,7 @@
 //
 // The spec for SecureStorage.swift (iOS and macOS: Keychain generic passwords), SecureStorage.kt
 // (Android: AES-GCM with an AndroidKeyStore key, in SharedPreferences), secure_storage.rs
-// (Windows: Credential Manager) and SecureStorage.web.ts (rejects: browsers have no secure store).
+// (Windows: Credential Manager, and an encrypted file for what it cannot hold) and SecureStorage.web.ts (rejects: browsers have no secure store).
 //
 // Moving from expo-secure-store: pass `format: 'expo-secure-store'` (with the same `service`
 // expo's `keychainService` had, if any) to read and write the entries expo-secure-store wrote on
@@ -36,7 +36,8 @@ export interface SecureStorageOptions {
   /**
    * A namespace for the keys: the Keychain service (Apple), part of the preference key and of the
    * keystore alias (Android), the credential's target prefix (Windows). Default
-   * `bakenative.secure-storage`; with `format: 'expo-secure-store'`, expo's: `app` on iOS, `key_v1`
+   * `bakenative.secure-storage`, and on macOS and Windows, where all apps share one store,
+   * `bakenative.secure-storage.<app id>`; with `format: 'expo-secure-store'`, expo's: `app` on iOS, `key_v1`
    * on Android.
    */
   service?: string;
@@ -49,8 +50,8 @@ export interface SecureStorageOptions {
 }
 
 /**
- * Strings in the platform's secure store.
- * @throws E_ARGUMENT an empty key, or a value too large for the store (Windows: 2560 bytes)
+ * Strings in the platform's secure store. It is for small secrets: larger data belongs in a file.
+ * @throws E_ARGUMENT an empty key
  * @throws E_UNAVAILABLE the host has no secure store (the web)
  * @throws E_FAILED the store refused the operation (the message has its status)
  */

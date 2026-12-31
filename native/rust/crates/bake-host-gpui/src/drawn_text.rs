@@ -1,6 +1,6 @@
-//! How many lines the painters really drew for each text, for the parity layout dump. The desktop
-//! painters break plain text again while painting, so the core's own count does not show what is on
-//! screen. Only a build with the `layout-dump` feature (the parity host) records anything: without it
+//! How many lines the painters really drew for each text and with which faces, for the parity layout
+//! dump. The desktop painters break plain text again while painting, and a font that is missing is
+//! replaced there, so neither the core's own count nor the style shows what is on screen. Only a build with the `layout-dump` feature (the parity host) records anything: without it
 //! `DrawnText` has no fields, and every method is empty.
 
 #[cfg(any(test, feature = "layout-dump"))]
@@ -33,9 +33,84 @@ impl NotDrawn {
     }
 }
 
+/// The family names of the faces that drew a text, in the order of their first use.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct DrawnFonts {
+    #[cfg(any(test, feature = "layout-dump"))]
+    names: Vec<String>,
+}
+
+#[cfg(any(test, feature = "layout-dump"))]
+impl DrawnFonts {
+    /// `find` names the faces a painter used. A build that records nothing never calls it.
+    pub(crate) fn from_painter(find: impl FnOnce(&mut Vec<String>)) -> Self {
+        let mut names = Vec::new();
+        find(&mut names);
+        let mut fonts = Self::default();
+        fonts.add(&Self { names });
+        fonts
+    }
+
+    pub(crate) fn add(&mut self, other: &Self) {
+        for name in &other.names {
+            if !self.names.contains(name) {
+                self.names.push(name.clone());
+            }
+        }
+    }
+
+    pub(crate) fn names(&self) -> &[String] {
+        &self.names
+    }
+}
+
+#[cfg(not(any(test, feature = "layout-dump")))]
+#[allow(clippy::unused_self)]
+impl DrawnFonts {
+    #[inline(always)]
+    pub(crate) fn from_painter(_find: impl FnOnce(&mut Vec<String>)) -> Self {
+        Self {}
+    }
+    #[inline(always)]
+    pub(crate) fn add(&mut self, _other: &Self) {}
+}
+
+/// GPUI drew these glyphs with a face it gives no name for. The comparison refuses this as any other
+/// wrong font: it is never taken for the one the text asked for.
+#[cfg(any(test, feature = "layout-dump"))]
+const UNNAMED_FALLBACK: &str = "unnamed fallback font";
+
+/// The family of the face GPUI shaped a run with. `known` is the family GPUI has for the run's id. It
+/// has none for a face the platform chose for a missing glyph, and also none when it loaded the asked
+/// face twice under two ids: that one is the asked face still (`is_asked`).
+#[cfg(any(test, feature = "layout-dump"))]
+fn face_name(known: Option<String>, is_asked: bool, asked: Option<String>) -> String {
+    known.or(asked.filter(|_| is_asked)).unwrap_or_else(|| UNNAMED_FALLBACK.to_owned())
+}
+
+/// The faces of a line that GPUI shaped for the font `asked`.
+pub(crate) fn gpui_fonts(window: &gpui::Window, line: &gpui::ShapedLine, asked: gpui::FontId) -> DrawnFonts {
+    DrawnFonts::from_painter(|names| {
+        #[cfg(any(test, feature = "layout-dump"))]
+        {
+            let fonts = window.text_system();
+            let family = |id| fonts.get_font_for_id(id).map(|font| font.family.to_string());
+            let size = gpui::px(1000.0);
+            let metrics = |id| (fonts.bounding_box(id, size), fonts.ascent(id, size), fonts.descent(id, size));
+            for run in line.runs.iter().filter(|run| !run.glyphs.is_empty()) {
+                let is_asked = run.font_id == asked || metrics(run.font_id) == metrics(asked);
+                names.push(face_name(family(run.font_id), is_asked, family(asked)));
+            }
+        }
+        #[cfg(not(any(test, feature = "layout-dump")))]
+        let _ = (window, line, asked, names);
+    })
+}
+
 #[cfg(any(test, feature = "layout-dump"))]
 #[derive(Clone, Debug, Default)]
 struct Drawn {
+    fonts: DrawnFonts,
     /// One count per painter that broke the text into lines: on screen, and behind a backdrop blur.
     lines: Vec<u32>,
     from_core: bool,
@@ -64,6 +139,15 @@ impl DrawnText {
         }
     }
 
+    pub(crate) fn fonts(&mut self, node: usize, fonts: &DrawnFonts) {
+        self.nodes.entry(node).or_default().fonts.add(fonts);
+    }
+
+    /// The families that drew this node, `None` when nothing recorded one for it.
+    pub(crate) fn drawn_fonts(&self, node: usize) -> Option<&[String]> {
+        self.nodes.get(&node).map(|d| d.fonts.names()).filter(|names| !names.is_empty())
+    }
+
     /// The text was drawn from the lines the core laid out.
     pub(crate) fn from_core(&mut self, node: usize) {
         self.nodes.entry(node).or_default().from_core = true;
@@ -78,8 +162,15 @@ impl DrawnText {
             let drawn = self.nodes.entry(node).or_default();
             drawn.lines.extend_from_slice(&more.lines);
             drawn.from_core |= more.from_core;
+            drawn.fonts.add(&more.fonts);
             drawn.left_out = drawn.left_out.or(more.left_out);
         }
+    }
+
+    /// The lines of each text that a painter broke itself, one count per painter. For `tests/blurred_text.rs`.
+    #[doc(hidden)]
+    pub fn counts(&self) -> Vec<Vec<u32>> {
+        self.nodes.values().filter(|d| !d.lines.is_empty()).map(|d| d.lines.clone()).collect()
     }
 
     pub(crate) fn is_drawn(&self, node: usize) -> bool {
@@ -104,13 +195,15 @@ impl DrawnText {
 
 /// A build without the feature carries no record: this fails to compile if one gets in.
 #[cfg(not(any(test, feature = "layout-dump")))]
-const _: () = assert!(std::mem::size_of::<DrawnText>() == 0);
+const _: () = assert!(std::mem::size_of::<DrawnText>() == 0 && std::mem::size_of::<DrawnFonts>() == 0);
 
 #[cfg(not(any(test, feature = "layout-dump")))]
 #[allow(clippy::unused_self)]
 impl DrawnText {
     #[inline(always)]
     pub(crate) fn lines(&mut self, _node: usize, _count: u32) {}
+    #[inline(always)]
+    pub(crate) fn fonts(&mut self, _node: usize, _fonts: &DrawnFonts) {}
     #[inline(always)]
     pub(crate) fn left_out(&mut self, _node: usize, _why: NotDrawn) {}
     #[inline(always)]
@@ -141,6 +234,15 @@ pub(crate) fn painted(cache: &RefCell<SvgImageCache>, node: usize, lines: u32) {
     let _ = (cache, node, lines);
 }
 
+/// Records the faces of one line. Without the feature not even the cache is borrowed.
+#[inline(always)]
+pub(crate) fn painted_with(cache: &RefCell<SvgImageCache>, node: usize, fonts: &DrawnFonts) {
+    #[cfg(any(test, feature = "layout-dump"))]
+    cache.borrow_mut().drawn_text.fonts(node, fonts);
+    #[cfg(not(any(test, feature = "layout-dump")))]
+    let _ = (cache, node, fonts);
+}
+
 #[inline(always)]
 pub(crate) fn painted_from_core(cache: &RefCell<SvgImageCache>, node: usize) {
     #[cfg(any(test, feature = "layout-dump"))]
@@ -163,6 +265,29 @@ mod tests {
         assert_eq!(drawn.drawn_lines(2, Some(1)), None);
         drawn.lines(3, 2);
         assert_eq!(drawn.drawn_lines(3, Some(2)), Some(2));
+    }
+
+    #[test]
+    fn faces_are_named_once_in_the_order_of_their_first_use() {
+        let fonts = |names: &[&str]| DrawnFonts::from_painter(|out| out.extend(names.iter().map(|&n| n.to_owned())));
+        let mut drawn = DrawnText::default();
+        drawn.fonts(1, &fonts(&["Geist", "Hebrew", "Geist"]));
+        let mut behind = DrawnText::default();
+        behind.fonts(1, &fonts(&["Hebrew", "Arabic"]));
+        drawn.add(&behind);
+        assert_eq!(drawn.drawn_fonts(1).unwrap(), ["Geist", "Hebrew", "Arabic"]);
+        drawn.lines(2, 1);
+        assert_eq!(drawn.drawn_fonts(2), None, "a painter that names no face is not covered up");
+    }
+
+    #[test]
+    fn a_face_without_a_name_is_the_asked_one_only_when_it_is_the_same_face() {
+        let named = |name: &str| Some(name.to_owned());
+        // The whole family is missing: GPUI names the one it took instead.
+        assert_eq!(face_name(named("Helvetica"), true, named("Helvetica")), "Helvetica");
+        assert_eq!(face_name(named("Helvetica"), false, named("Geist")), "Helvetica");
+        assert_eq!(face_name(None, true, named("Geist")), "Geist");
+        assert_eq!(face_name(None, false, named("Geist")), UNNAMED_FALLBACK);
     }
 
     #[test]

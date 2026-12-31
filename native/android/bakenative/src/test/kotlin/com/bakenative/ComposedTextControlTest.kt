@@ -105,6 +105,25 @@ class ComposedTextControlTest {
         assertEquals(report(), "한", field.text.toString())
     }
 
+    /** The core sends a field its text style again when the app's default font is another one (#620). */
+    @Test
+    fun aTextStyleAndANewDefaultFontTellTheKeyboardNothing() {
+        fun style() = field.applyTextStyle(0xFF000000.toInt(), 30f, 400, false, 0, 4f, 4f, 4f, 4f)
+        style()
+        type("ㅎㅏ")
+        keyboard.told.clear()
+        try {
+            style()
+            BakeTypefaceCache.setDefaultFamily("serif")
+            style()
+        } finally {
+            BakeTypefaceCache.setDefaultFamily(null)
+        }
+        assertEquals(emptyList<String>(), keyboard.told)
+        type("ㄴ")
+        assertEquals(report(), "한", field.text.toString())
+    }
+
     /** What the user sees after it: the next letter begins a new syllable, it does not bring the old one back. */
     @Test
     fun theNextLetterAfterAValueOfTheSameLengthBeginsANewSyllable() {

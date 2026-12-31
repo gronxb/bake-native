@@ -40,7 +40,7 @@ impl Pictures {
         self.own(new_image(pixels))
     }
 
-    fn own(&self, image: Arc<RenderImage>) -> Picture {
+    pub fn own(&self, image: Arc<RenderImage>) -> Picture {
         let bytes = image.as_bytes(0).map_or(0, <[u8]>::len);
         self.0.live.set(self.0.live.get() + 1);
         self.0.kept_bytes.set(self.0.kept_bytes.get() + bytes);

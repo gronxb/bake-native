@@ -82,3 +82,67 @@ test.each(['shell', 'qrl'])('%s hands host events to the runtime and its origina
   ctx.__bnHostEvent('resize');
   assert.deepEqual(events, ['runtime:orientationchange', 'orientationchange', 'runtime:resize', 'resize']);
 });
+
+const loaderForms: [string, string][] = [
+  ['an arrow', '() => require("./about.js")'],
+  ['an arrow around __toESM', '() => __toESM(require("./about.js"))'],
+  ['a function', 'function() {\n  return require("./about.js");\n}'],
+  ['a function around __toESM', 'function() {\n  return __toESM(require("./about.js"));\n}'],
+];
+const loaderPlaces: [string, (loader: string) => string][] = [
+  ['the only key', (loader) => `{ ${loader} }`],
+  ['the last key', (loader) => `{ bake: false, ${loader} }`],
+  ['the first key', (loader) => `{ ${loader}, bake: false }`],
+  ['the last key in minified code', (loader) => `{bake:!1,${loader}}`],
+];
+const loaders = ['lazy', '__bnLoad'].flatMap((key) =>
+  loaderForms.flatMap(([form, callback]) =>
+    loaderPlaces.map(([place, wrap]) => ({ key, form, callback, place, wrap })),
+  ),
+);
+
+test.each(loaders)('a route loads its chunk at once: $key as $form, $place', ({ key, callback, wrap }) => {
+  const options = wrap(`${key}: () => Promise.resolve().then(${callback})`);
+  const entry = `const __toESM = (mod) => mod;\nroute("/about", ${options});\nroute("/after", {});`;
+  const split = splitNativeChunks([
+    { isEntry: true, fileName: 'app.js', code: entry },
+    { fileName: 'about.js', name: 'about', code: 'exports.default = "About";' },
+  ]);
+  const routes = new Map<string, Record<string, () => { default: string }>>();
+  const ctx = createContext({
+    route: (path: string, options: Record<string, () => { default: string }>) => routes.set(path, options),
+    __bn: {
+      evalChunk(id: string) {
+        runInContext(split.lazyChunkCode!.get(id)!, ctx);
+      },
+    },
+  });
+  runInContext(split.js, ctx);
+  assert.deepEqual([...routes.keys()], ['/about', '/after']);
+  assert.equal(routes.get('/about')![key]!().default, 'About');
+  // The source map of the entry counts on every line staying where it was.
+  assert.equal(split.rewrittenEntryCode!.split('\n').length, entry.split('\n').length);
+});
+
+test.each(['app.js', 'about.js'])('a loader that goes on after its chunk stays a promise, in %s', async (file) => {
+  const code = `exports.route = { lazy: () => Promise.resolve().then(() => require("./screen.js")).then((n) => n.about) };`;
+  const split = splitNativeChunks([
+    {
+      isEntry: true,
+      fileName: 'app.js',
+      code: file === 'app.js' ? code : 'exports.route = require("./about.js").route;',
+    },
+    { fileName: 'about.js', name: 'about', code: file === 'app.js' ? '' : code },
+    { fileName: 'screen.js', name: 'screen', code: 'exports.about = { default: "About" };' },
+  ]);
+  const ctx = createContext({
+    __bn: {
+      evalChunk(id: string) {
+        runInContext(split.lazyChunkCode!.get(id)!, ctx);
+      },
+    },
+  });
+  runInContext(split.js, ctx);
+  const mod = await runInContext('__bnChunk.r("app.js").route.lazy()', ctx);
+  assert.equal(mod.default, 'About');
+});

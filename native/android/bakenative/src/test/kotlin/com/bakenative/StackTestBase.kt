@@ -42,8 +42,11 @@ internal class StackDestroyHost : Fragment() {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35])
 abstract class StackTestBase {
+    /** The stages that a test has not destroyed. One that it did destroy is not held here: a test looks for leaks. */
+    private val stages = ArrayList<Stage>()
+
     /** With [saved], the activity is created again and waits for [start]. */
-    internal class Stage(saved: Bundle? = null) {
+    internal inner class Stage(saved: Bundle? = null) {
         val controller = withVisibleWindows {
             Robolectric.buildActivity(FragmentActivity::class.java).also {
                 if (saved == null) it.setup() else it.create(saved)
@@ -54,6 +57,16 @@ abstract class StackTestBase {
         val window = FrameLayout(activity).also {
             it.id = View.generateViewId()
             activity.setContentView(it)
+        }
+
+        init {
+            stages.add(this)
+        }
+
+        /** Ends the activity from any state. */
+        fun destroy() {
+            stages.remove(this)
+            controller.close()
         }
 
         fun start() = withVisibleWindows { controller.start().resume().visible() }
@@ -87,8 +100,23 @@ abstract class StackTestBase {
         assertVisible(stage.window)
     }
 
+    /**
+     * An activity that a test leaves open stays in memory until the JVM ends, with its views and its theme. The roots are
+     * not destroyed first: the activity alone has to end the stacks.
+     */
     @After
-    fun leaveNothingBehind() = forgetOtherTests()
+    fun leaveNothingBehind() {
+        val left = stages.toList()
+        val ending = liveStacks().filter { stack -> left.any { it.activity === stack.activity } }
+        left.forEach { it.destroy() }
+        forgetOtherTests()
+        val live = liveStacks()
+        assertEquals("stacks that outlive their activity", emptyList<Any>(), ending.filter { stack -> live.any { it === stack } })
+    }
+
+    private fun liveStacks(): List<Fragment> =
+        (BakeStackFragment::class.java.getDeclaredField("stacks").apply { isAccessible = true }.get(null) as List<*>)
+            .map { it as Fragment }
 
     /** AndroidX keeps running animations per thread, and Robolectric does not reset them. */
     private fun forgetOtherTests() {
@@ -108,6 +136,10 @@ abstract class StackTestBase {
         val views = HashMap<String, View>()
         val entered = ArrayList<String>()
         val popped = ArrayList<String>()
+        val prevented = ArrayList<String>()
+
+        /** The pages that the header followed, in this order. */
+        val headerPages = ArrayList<View?>()
         private var content: BakeView
         private val stack: BakeScreenStack
 
@@ -122,12 +154,34 @@ abstract class StackTestBase {
             content = newContent()
             stack = BakeScreenStack(
                 activity, root, views::get, popped::add, entered::add,
-                onPageChanged = root::showScreenHeader,
+                onPageChanged = {
+                    headerPages.add(it)
+                    root.showScreenHeader(it)
+                },
                 onTabBarHostChanged = root::setTabBarHostView,
                 onBackToFirstTab = root::selectFirstTab,
                 onSyncPageHeader = root::syncPageHeader,
+                prevented = prevented::add,
             )
             root.screenStack = stack
+        }
+
+        /** What JavaScript sends for a stack with this `stackId`. */
+        fun inStack(id: String, action: String, payload: Map<String, Any> = emptyMap()): Any =
+            stack.call("stack", listOf(id, action, payload))
+
+        /** The slot of a new stack inside [page], as `<ScreenStack stackId>` in a page makes it, and its first page. */
+        fun addStack(id: String, page: String): ViewGroup = addSlot(id, views.getValue(page) as ViewGroup)
+
+        /** The view of a page of the stack [id]. JavaScript puts it into the slot, and the stack takes it at the push. */
+        fun addPage(id: String, key: String) = addTo(views.getValue("bn-tab-$id") as ViewGroup).also { views[key] = it }
+
+        /** Pushes a page into the stack [id]. */
+        fun pushIn(id: String, key: String) = apply {
+            if (key !in views) addPage(id, key)
+            assertEquals("SETUP: push $key", true, inStack(id, "push", mapOf("key" to key, "template" to "default")))
+            frames(1000)
+            assertTrue("SETUP: $key never entered", key in entered)
         }
 
         private fun BakeView.sized() = apply { applyFrame(0, 0, 320, 470) }
@@ -151,6 +205,19 @@ abstract class StackTestBase {
             place.window.addView(root, FrameLayout.LayoutParams(320, 470))
             frames(100)
         }
+
+        /** What the state machine of `@bake-native/screens` sends for an entry with `preventDismiss`. */
+        fun protect(key: String, on: Boolean = true) = apply { stack.call("preventDismiss", listOf(key, on)) }
+
+        fun protectInTab(key: String, on: Boolean = true, id: String = "home") = apply {
+            stack.call("stack", listOf(id, "preventDismiss", mapOf("key" to key, "on" to on)))
+        }
+
+        /** The app takes the top page out of its list. */
+        fun popByApp() = stack.call("pop", emptyList())
+
+        /** The back button of the header. */
+        fun popByHeader() = stack.popActive()
 
         fun push(key: String) = apply {
             views[key] = addTo(content)
@@ -180,7 +247,9 @@ abstract class StackTestBase {
             assertTrue("SETUP: the page in the tab never entered", "inTab" in entered)
         }
 
-        fun addTab(id: String = "home"): ViewGroup = addTo(content).also {
+        fun addTab(id: String = "home"): ViewGroup = addSlot(id, content)
+
+        private fun addSlot(id: String, parent: ViewGroup): ViewGroup = addTo(parent).also {
             views["bn-tab-$id"] = it
             views["bn-root-$id"] = addTo(it)
         }

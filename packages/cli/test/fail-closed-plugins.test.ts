@@ -10,6 +10,20 @@ describe('fail-closed bundler plugins', () => {
     expect(collectImportedNames(src, 'node:fs')).toEqual(['readFileSync', 'writeFileSync']);
   });
 
+  it('collects names that a file passes on, also in minified code and beside other braces', () => {
+    const names = (source: string) => collectImportedNames(source, 'node:crypto');
+    expect(names(`export { randomFillSync as default, webcrypto } from 'node:crypto';`)).toEqual([
+      'randomFillSync',
+      'webcrypto',
+    ]);
+    expect(names(`import{createHash as a}from"node:crypto";export{randomUUID}from"node:crypto";`)).toEqual([
+      'createHash',
+      'randomUUID',
+    ]);
+    expect(names(`export function f() {}\nimport { createHmac } from 'node:crypto'`)).toEqual(['createHmac']);
+    expect(names(`export type { Hash } from 'node:crypto';\nexport { local };\nimport 'node:crypto';`)).toEqual([]);
+  });
+
   it('captures raw reverse importer graph lazily in moduleGraphPlugin', () => {
     const mg = moduleGraphPlugin('/workspace/app');
     const infoById: Record<string, { importers: string[]; dynamicImporters: string[] }> = {

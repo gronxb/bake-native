@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.app.Activity
+import android.text.SpannableStringBuilder
 import com.bakenative.batch.DecodedTextRuns
 import com.bakenative.batch.applyBatchText
 import org.junit.After
@@ -57,7 +58,10 @@ class BakeFontListAllocationTest {
     }
 
     @After
-    fun closeBundle() = BakeFontRegistry.replaceManifestFontFaces(emptyList())
+    fun closeBundle() {
+        BakeTypefaceCache.setDefaultFamily(null)
+        BakeFontRegistry.replaceManifestFontFaces(emptyList())
+    }
 
     @Test
     fun aTextInTheFirstFontOfAListAllocatesNothing() {
@@ -74,6 +78,21 @@ class BakeFontListAllocationTest {
         assertEquals("bytes for 1000 texts", 0L, bytesPer1000 { resolve() })
         val planted = bytesPer1000 { kept = Any(); resolve() }
         assertTrue("one object of 16 B for each text is seen: $planted B", planted >= 16_000)
+    }
+
+    /** The app's default font comes after the one named font, which has all of the text. */
+    @Test
+    @Config(sdk = [28, 34])
+    fun aTextInItsOnlyNamedFontAllocatesNothing() {
+        BakeFontRegistry.replaceManifestFontFaces(listOf(rule("Latin", "face/BakeFace-Regular.ttf", emptyList())))
+        BakeTypefaceCache.registerFont("Default Korean", font("BakeCorpusSans-Regular.ttf"))
+        val families = listOf("Latin")
+        for (default in listOf(null, "Default Korean")) {
+            BakeTypefaceCache.setDefaultFamily(default)
+            fun resolve() = BakeFontRegistry.resolve(families, 400, false, FONT_SYNTHESIS_ALL, "HI HI HI HI")
+            assertNull("SETUP: the named font has the text", resolve()!!.runs)
+            assertEquals("default font $default: bytes for 1000 texts", 0L, bytesPer1000 { resolve() })
+        }
     }
 
     /** Both fonts come from `registerFont` (#1009), and the second one draws a part of the text. */
@@ -98,5 +117,40 @@ class BakeFontListAllocationTest {
         }
         assertNotNull("SETUP: the planted lookup finds the font", kept)
         assertTrue("a font made in each commit is seen: $planted B", planted >= 16_000)
+    }
+
+    /** What a key press costs in a field: nothing in the first font, else no more than the line that is typed in needs. */
+    @Test
+    fun aKeyInAFieldPaysOnlyForTheLineItIsIn() {
+        BakeFontRegistry.replaceManifestFontFaces(
+            listOf(
+                rule("Latin", "face/BakeFace-Regular.ttf", emptyList()),
+                rule("Korean", "BakeCorpusSans-Regular.ttf", emptyList()),
+            ),
+        )
+        fun field(value: String): Pair<BakeFieldFonts, SpannableStringBuilder> {
+            val fonts = BakeFieldFonts()
+            fonts.style(400, false)
+            fonts.families("Latin,Korean", FONT_SYNTHESIS_ALL)
+            return fonts to SpannableStringBuilder(value).also { fonts.draw(it, 0, it.length) }
+        }
+        fun bytes(field: Pair<BakeFieldFonts, SpannableStringBuilder>): Long = bytesPer1000 {
+            field.first.changed(1, 1, 1)
+            field.first.drawChanged(field.second)
+        }
+        val (fonts, _) = field("HI")
+        assertEquals("a commit of the same style", 0L, bytesPer1000 { fonts.style(400, false); fonts.firstFamily("Latin") })
+        assertEquals("a key in the first font", 0L, bytes(field("HI HI HI\nHI")))
+
+        val line = "HI 국규 HI"
+        val short = bytes(field(line))
+        val long = bytes(field(line + "\n국 HI 규".repeat(40)))
+        assertTrue("SETUP: the parts of a line in two fonts are objects", short > 0)
+        assertTrue("40 more lines: $long B, alone: $short B", long <= short + short / 10)
+
+        // The planted fault: each key draws the whole text again.
+        val (all, text) = field(line + "\n국 HI 규".repeat(40))
+        val planted = bytesPer1000 { all.draw(text, 0, text.length) }
+        assertTrue("work for every line is seen: $planted B", planted > 10 * short)
     }
 }

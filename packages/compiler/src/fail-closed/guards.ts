@@ -1,5 +1,6 @@
 // Pure polarity-aware feature-guard extraction and control-flow exit detection.
 // Separated from lexical scope walking so guard logic can be unit-tested in isolation.
+import { lit } from './ast-utils.ts';
 
 export interface GuardSets {
   whenTrue: Set<string>;
@@ -69,6 +70,23 @@ export function isNullishNode(node: any): boolean {
     (n?.type === 'Identifier' && n.name === 'undefined') ||
     (n?.type === 'UnaryExpression' && n.operator === 'void')
   );
+}
+
+/**
+ * A comparison of `typeof X` with a text, on either side: `typeof X !== 'undefined'`. A minifier writes that as
+ * `typeof X < "u"`: of all answers of `typeof`, only "undefined" sorts after "u". That holds for no other text.
+ */
+export function typeofTest(node: any): { argument: any; text: string; equal: boolean } | undefined {
+  const n = unwrapExpr(node);
+  if (n?.type !== 'BinaryExpression') return;
+  const [left, right] = [unwrapExpr(n.left), unwrapExpr(n.right)];
+  const swapped = right?.type === 'UnaryExpression' && right.operator === 'typeof';
+  const [question, text] = swapped ? [right, lit(left)] : [left, lit(right)];
+  if (question?.type !== 'UnaryExpression' || question.operator !== 'typeof' || typeof text !== 'string') return;
+  const { argument } = question;
+  if (/^[!=]==?$/.test(n.operator)) return { argument, text, equal: n.operator.startsWith('=') };
+  if (text === 'u' && (n.operator === '<' || n.operator === '>'))
+    return { argument, text: 'undefined', equal: (n.operator === '>') !== swapped };
 }
 
 /**
@@ -153,27 +171,22 @@ export function conditionGuards(
       return EMPTY_GUARDS;
     }
 
+    const question = typeofTest(n);
+    if (question) {
+      const path = featurePath(question.argument);
+      if (!path) return EMPTY_GUARDS;
+      const names = new Set<string>([path]);
+      const exists = (question.text === 'undefined') !== question.equal;
+      return exists ? { whenTrue: names, whenFalse: new Set() } : { whenTrue: new Set(), whenFalse: names };
+    }
+
     if (/^[!=]==?$/.test(n.operator)) {
       const isEq = n.operator.startsWith('=');
-      const matchTypeof = (a: any, b: any): GuardSets | null => {
-        const ua = unwrapExpr(a);
-        const ub = unwrapExpr(b);
-        if (ua?.type !== 'UnaryExpression' || ua.operator !== 'typeof') return null;
-        if (ub?.type !== 'Literal' || typeof ub.value !== 'string') return null;
-        const path = featurePath(ua.argument);
-        if (!path) return null;
-        const names = new Set<string>([path]);
-        if (ub.value === 'undefined') {
-          return isEq ? { whenTrue: new Set(), whenFalse: names } : { whenTrue: names, whenFalse: new Set() };
-        }
-        return isEq ? { whenTrue: names, whenFalse: new Set() } : { whenTrue: new Set(), whenFalse: names };
-      };
-      const t = matchTypeof(n.left, n.right) ?? matchTypeof(n.right, n.left);
-      if (t) return t;
-
       const matchNullish = (a: any, b: any): GuardSets | null => {
         if (!isNullishNode(b)) return null;
-        const ua = unwrapExpr(a);
+        let ua = unwrapExpr(a);
+        // A variable may be compared; a bare global throws there when it is missing.
+        for (let i = 0; i < 4 && ua?.type === 'Identifier'; i++) ua = unwrapExpr(resolveAlias?.(ua));
         if (ua?.type !== 'MemberExpression') return null;
         const path = featurePath(ua);
         if (!path) return null;

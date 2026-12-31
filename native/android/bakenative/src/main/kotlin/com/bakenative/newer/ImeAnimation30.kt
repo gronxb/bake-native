@@ -10,6 +10,7 @@ import com.bakenative.computeImeAnimationProgress
 import com.bakenative.computeImeOverlapPx
 import com.bakenative.emitKeyboardEvent
 import com.bakenative.imeOverlay
+import com.bakenative.tellImeAtRest
 
 /** The keyboard's movement, from the insets animations of Android 11. */
 @RequiresApi(30)
@@ -72,13 +73,33 @@ internal object ImeAnimation30 {
         }
 
         override fun onEnd(animation: WindowInsetsAnimation) {
-            if (!root.imeState.imeInsetsGate.awaitFinalLayout(animation)) return
+            val gate = root.imeState.imeInsetsGate
             val surface = root.imeOverlay() ?: root
-            OneShotPreDrawListener.add(surface, Settle(root, surface, animation))
+            val look = when {
+                gate.awaitFinalLayout(animation) -> Settle(root, surface, animation)
+                gate.awaitUnheardLayout(animation, root.imeBottomInsetPx) -> LookOnce(root, surface, animation)
+                else -> return
+            }
+            OneShotPreDrawListener.add(surface, look)
             surface.invalidate()
         }
 
         private fun isIme(animation: WindowInsetsAnimation) = (animation.typeMask and WindowInsets.Type.ime()) != 0
+    }
+
+    /** The one look after an animation that ended without a start. A class of its own, as [Settle]. */
+    private class LookOnce(
+        private val root: BakeNativeRootView,
+        private val surface: View,
+        private val animation: Any,
+    ) : Runnable {
+        override fun run() {
+            val previousPx = root.imeBottomInsetPx
+            val nextPx = surface.rootWindowInsets?.let { Insets30.imeBottom(it) } ?: previousPx
+            val tells = root.imeState.imeInsetsGate.settleUnheard(animation, nextPx) ?: return
+            root.imeBottomInsetPx = nextPx
+            if (tells) root.tellImeAtRest(previousPx)
+        }
     }
 
     /** A class of its own, not a lambda: see [Back33]. */

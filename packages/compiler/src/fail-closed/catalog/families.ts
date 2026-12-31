@@ -77,7 +77,7 @@ export const FAMILY_RULES: readonly FailClosedRuleSpec[] = [
     category: 'ui',
     severity: 'error',
     summary: 'Enforce Universal UI and SwiftUI component, prop, modifier, and target contracts',
-    why: 'Unsupported UI components/props or Apple-only SwiftUI views on Android/Windows would draw nothing.',
+    why: 'Unsupported UI components/props or iOS-only SwiftUI views on macOS/Android/Windows would draw nothing.',
     fix: 'Use documented Universal UI props or guard SwiftUI views with `import.meta.env.BAKE_TARGET`.',
     docs: '/docs/guides/ui',
   },

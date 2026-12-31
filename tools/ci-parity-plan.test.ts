@@ -8,12 +8,12 @@ import { catalogExamples } from '../tests/e2e/prepare/plan.ts';
 import { catalogShard } from './check-plan.ts';
 import { bundledApps } from './example-apps.ts';
 import { repoRoot } from './ci-github.ts';
+import { hermesInputsHash } from './ci-hermes-inputs.ts';
 import { MACOS_JOBS, HERMES_JOB_NAME } from './ci-macos-green.ts';
 import {
   allowedCacheRefs,
   classifyParityPath,
   computeHermesCacheKey,
-  computeHermesPluginHash,
   decideMacosJob,
   extractHermesPinnedSha,
   hasAccessibleHermesCache,
@@ -27,6 +27,13 @@ function jobsFor(...changedFiles: string[]): string[] {
   return (['signal-engine-and-rust', 'apple-host'] as const).filter((job) => decideMacosJob('push', job, base).run);
 }
 const BOTH = ['signal-engine-and-rust', 'apple-host'];
+
+test.each(['packages/compiler/src/bundle-compat.ts', 'packages/codegen/src/specs/swift.ts'])(
+  'a push changing only %s runs the Apple framework tests and the signal engine',
+  (path) => {
+    assert.deepEqual(jobsFor(path), BOTH);
+  },
+);
 
 test('changes that no macOS job depends on run none of them', () => {
   const paths = [
@@ -81,9 +88,12 @@ test('the shared core, its harness and the toolchain run both macOS jobs', () =>
     '.github/workflows/macos.yml',
     '.github/actions/node-and-pnpm/action.yml',
     'tools/ci-parity-plan.ts',
+    'tools/ci-hermes-inputs.ts',
+    'tools/build-hermes/intl/PlatformIntlBake.cpp',
     'tools/ci-macos-green.ts',
     'tools/ci-github.ts',
     'tools/check.ts',
+    'tools/check-cargo-dirs.ts',
     'tools/build-hermes/Plugins/BuildHermes/plugin.swift',
     'package.json',
     'pnpm-lock.yaml',
@@ -100,6 +110,7 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
   for (const path of [
     'native/uikit/Sources/BakeNativeRootView.swift',
     'native/uikit-tests/BakeUIKitTests.swift',
+    'registry/modules/enriched-markdown/EnrichedMarkdown.swift',
     'native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift',
     'Package.swift',
     'tools/build-rust-apple.sh',
@@ -117,6 +128,8 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'tests/conformance/xfail.json',
     'tests/fail-closed/css/unsupported.css',
     'packages/compiler/src/index.ts',
+    'packages/compiler/src/css/color.ts',
+    'packages/codegen/src/specs/rust.ts',
     'packages/codegen/src/index.ts',
     'packages/octane/src/renderer.js',
     'packages/react/src/primitives.css',
@@ -125,7 +138,9 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'packages/react/src/renderer.js',
     'packages/cli/src/native-chunks.ts',
     'packages/cli/test/first-screen-bake.test.ts',
+    'packages/cli/test/greenfield-mac.test.ts',
     'packages/cli/test/native-dev.test.ts',
+    'tests/registry-modules/native/network/Network.swift',
     'tests/e2e/react-shadcn-base/gallery.headless.test.ts',
     'examples/codex-relay/src/App.tsx',
     'examples/react-shadcn-base/src/App.tsx',
@@ -199,10 +214,10 @@ test('Hermes cache key matches the pinned plugin SHA and macOS ARM64 format', ()
   const pluginSwift = readFileSync(join(repoRoot, 'tools/build-hermes/Plugins/BuildHermes/plugin.swift'), 'utf8');
   const sha = extractHermesPinnedSha(pluginSwift);
   assert.match(sha, /^[0-9a-f]{40}$/);
-  const pluginHash = computeHermesPluginHash(repoRoot);
-  assert.match(pluginHash, /^[0-9a-f]{64}$/);
-  const key = computeHermesCacheKey(sha, pluginHash);
-  assert.equal(key, `hermes-${sha}-${pluginHash}-macosx-iphoneos-iphonesimulator-static-macOS-ARM64`);
+  const inputsHash = hermesInputsHash('apple');
+  assert.match(inputsHash, /^[0-9a-f]{64}$/);
+  const key = computeHermesCacheKey(sha, inputsHash);
+  assert.equal(key, `hermes-${sha}-${inputsHash}-macosx-iphoneos-iphonesimulator-static-macOS-ARM64`);
 });
 
 test('Hermes cache scope lookup only accepts caches in the current, base, or default branch', async () => {
@@ -256,11 +271,25 @@ test('macos.yml never runs for a pull request, and no workflow with pull request
   }
 });
 
-test('macos.yml: one push runs, the newest waits, and no push drops the daily run', () => {
-  assert.match(
-    workflow('macos.yml'),
-    /\n {2}group: macos-\$\{\{ github\.event_name \}\}-\$\{\{ github\.ref \}\}\n {2}cancel-in-progress: false\n/,
+test('macos.yml groups pushes by commit and keeps daily and manual runs grouped by ref', () => {
+  const macos = workflow('macos.yml');
+  const group = /^  group: (.+)$/m.exec(macos)![1]!;
+  assert.match(macos, /^  cancel-in-progress: false$/m);
+  const of = (event_name: string, ref: string, sha: string) =>
+    group.replaceAll(/\$\{\{(.+?)\}\}/g, (_, expression) =>
+      new Function('github', `return (${expression});`)({ event_name, ref, sha }),
+    );
+  const commits = ['a'.repeat(40), 'b'.repeat(40)];
+  assert.deepEqual(
+    commits.map((sha) => of('push', 'refs/heads/main', sha)),
+    commits.map((sha) => `macos-push-${sha}`),
   );
+  for (const sha of commits) {
+    assert.equal(of('schedule', 'refs/heads/main', sha), 'macos-schedule-refs/heads/main');
+    for (const ref of ['refs/heads/main', 'refs/heads/fix/x']) {
+      assert.equal(of('workflow_dispatch', ref, sha), `macos-workflow_dispatch-${ref}`);
+    }
+  }
 });
 
 test('macos.yml wires plan -> hermes -> the jobs, under the names that the merge queue reads', () => {

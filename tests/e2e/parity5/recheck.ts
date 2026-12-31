@@ -4,6 +4,7 @@ import { existsSync, readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { validateTree, zeroLineNodes } from './measurements.ts';
+import { withoutArticleBox } from './article-box.ts';
 import { paintTree, variantOf } from './cell.ts';
 import { compareTrees, platformMasks, platformRolesFor } from './compare.ts';
 import { exactGeometry } from './exact-geometry.ts';
@@ -57,6 +58,7 @@ export function recheck(roots: string[], print = console.log) {
       const scale = r.platform ? r.scale : 1;
       if (!Number.isFinite(scale) || scale <= 0) throw new Error('invalid scale');
       validateTree(dump.tree, 'native');
+      dump.tree = { ...dump.tree, nodes: withoutArticleBox(dump.tree.nodes, web.nodes) };
       const native = r.platform ? paintTree(dump.tree, scale) : dump.tree;
       const tr = compareTrees(native, web, { platform, scale, fonts: variantOf(r.variant).fonts });
       if (tr.linesNotCompared.length) linesNotCompared[platform] = (linesNotCompared[platform] ?? 0) + 1;

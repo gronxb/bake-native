@@ -21,12 +21,59 @@ use crate::line_height::{
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
 };
-use crate::style::{Dim, InheritedStyle, StyleComputed, StyleSpecified};
+use crate::style::{AspectRatio, Dim, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::style_keys::{StyleKey, UNIT_PERCENT, UNIT_POINT};
 use crate::tags::{
     Tag, DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE,
     DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, DISPLAY_NONE,
 };
+
+fn display_code(css: &CssComputed) -> u8 {
+    match css.display {
+        CssDisplay::Flex => DISPLAY_FLEX,
+        CssDisplay::Block | CssDisplay::ListItem => DISPLAY_BLOCK,
+        CssDisplay::Grid | CssDisplay::InlineGrid => DISPLAY_GRID,
+        CssDisplay::None => DISPLAY_NONE,
+        CssDisplay::Inline => DISPLAY_INLINE,
+        CssDisplay::InlineBlock => DISPLAY_INLINE_BLOCK,
+        CssDisplay::InlineFlex => DISPLAY_INLINE_FLEX,
+        CssDisplay::Contents => DISPLAY_CONTENTS,
+    }
+}
+
+fn box_sizing_code(css: &CssComputed) -> u8 {
+    match css.box_sizing {
+        CssBoxSizing::ContentBox => 0,
+        CssBoxSizing::BorderBox => 1,
+    }
+}
+
+pub(crate) fn flex_direction_code(css: &CssComputed) -> u8 {
+    match css.flex_direction {
+        CssFlexDirection::Row => 0,
+        CssFlexDirection::Column => 1,
+        CssFlexDirection::RowReverse => 2,
+        CssFlexDirection::ColumnReverse => 3,
+    }
+}
+
+/// The style of `html`, `body` or `#root`, which are elements and not views: what no rule says is as in CSS.
+pub(crate) fn page_box_style(
+    css: &CssComputed,
+    inherited: InheritedStyle,
+    viewport_w: f32,
+    viewport_h: f32,
+    root_font_size: f32,
+    dpr: f32,
+) -> StyleComputed {
+    let own = StyleSpecified::default();
+    StyleComputed {
+        display: if css.declared.contains_key("display") { display_code(css) } else { DISPLAY_BLOCK },
+        box_sizing: box_sizing_code(css),
+        flex_direction: flex_direction_code(css),
+        ..merge_css_and_inline(Tag::View, css, &own, inherited, viewport_w, viewport_h, root_font_size, dpr)
+    }
+}
 
 /// Apply the primitive UA rule below author CSS, then overlay numeric inline styles.
 pub fn merge_css_and_inline(
@@ -46,36 +93,19 @@ pub fn merge_css_and_inline(
     let display = if !css_declared("display") {
         defs.display
     } else {
-        match css.display {
-            CssDisplay::Flex => DISPLAY_FLEX,
-            CssDisplay::Block | CssDisplay::ListItem => DISPLAY_BLOCK,
-            CssDisplay::Grid | CssDisplay::InlineGrid => DISPLAY_GRID,
-            CssDisplay::None => DISPLAY_NONE,
-            CssDisplay::Inline => DISPLAY_INLINE,
-            CssDisplay::InlineBlock => DISPLAY_INLINE_BLOCK,
-            CssDisplay::InlineFlex => DISPLAY_INLINE_FLEX,
-            CssDisplay::Contents => DISPLAY_CONTENTS,
-        }
+        display_code(css)
     };
 
     let box_sizing = if !css_declared("box-sizing") {
         defs.box_sizing
     } else {
-        match css.box_sizing {
-            CssBoxSizing::ContentBox => 0,
-            CssBoxSizing::BorderBox => 1,
-        }
+        box_sizing_code(css)
     };
 
     let flex_direction = if !css_declared("flex-direction") {
         defs.flex_direction
     } else {
-        match css.flex_direction {
-            CssFlexDirection::Row => 0,
-            CssFlexDirection::Column => 1,
-            CssFlexDirection::RowReverse => 2,
-            CssFlexDirection::ColumnReverse => 3,
-        }
+        flex_direction_code(css)
     };
 
     let flex_wrap = match css.flex_wrap {
@@ -92,8 +122,12 @@ pub fn merge_css_and_inline(
         CssPosition::Sticky => POSITION_STICKY,
     };
 
-    let font_size = css.font_size as f32;
-    let line_height = resolve_line_height(css.line_height, css.font_size, dpr);
+    // The cascade has the inline size in it where a value of the style needs the size.
+    let font_size = if css.has_inline_font_size { None } else {
+        inline.length_px(StyleKey::FontSize, parent_inherited.font_size, root_font_size, viewport_w, viewport_h)
+    }
+    .unwrap_or(css.font_size as f32);
+    let line_height = resolve_line_height(css.line_height, f64::from(font_size), dpr);
     let line_height_factor_bits = match css.line_height {
         CssLineHeight::Factor(f) => encode_factor_bits(f),
         CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
@@ -226,27 +260,14 @@ pub fn merge_css_and_inline(
     };
 
     // The border of the stylesheets and the `style` prop together.
-    let inline_font_size = inline
-        .length_px(StyleKey::FontSize, parent_inherited.font_size, root_font_size, viewport_w, viewport_h)
-        .unwrap_or(css.font_size as f32);
     let border = used_border(
         CascadedBorder {
             widths: edges(&css.border_width_specified).map(|w| *w as f32),
             styles: edges(&css.border_style).map(|s| border_style_to_u8(s)),
         },
         inline.border_style(),
-        |k| inline.length_px(k, inline_font_size, root_font_size, viewport_w, viewport_h),
+        |k| inline.length_px(k, font_size, root_font_size, viewport_w, viewport_h),
     );
-
-    let filter_blur = css
-        .fx
-        .filter
-        .iter()
-        .filter_map(|op| match op {
-            CssFilterOp::Blur(sigma) => Some(*sigma as f32),
-            _ => None,
-        })
-        .fold(0.0f32, f32::max);
 
     let backdrop_blur = {
         let from_fx = css
@@ -294,7 +315,7 @@ pub fn merge_css_and_inline(
         .declared
         .get("transform-origin")
         .and_then(|raw| {
-            bake_css::resolve_transform_origin(raw, css.font_size, root_font_size as f64)
+            bake_css::resolve_transform_origin(raw, f64::from(font_size), root_font_size as f64)
         })
         .map(|((px, xx), (py, yy))| ((px as f32, xx as f32), (py as f32, yy as f32)))
         .unwrap_or(((50.0, 0.0), (50.0, 0.0)));
@@ -316,7 +337,11 @@ pub fn merge_css_and_inline(
         max_width: len_to_dim(css.max_width, Dim::Auto),
         min_height: len_to_dim(css.min_height, Dim::Auto),
         max_height: len_to_dim(css.max_height, Dim::Auto),
-        aspect_ratio: css.c1.aspect_ratio.map(|a| a.ratio as f32),
+        aspect_ratio: match css.c1.aspect_ratio {
+            None => AspectRatio::Auto,
+            Some(a) if a.auto => AspectRatio::AutoOr(a.ratio as f32),
+            Some(a) => AspectRatio::Fixed(a.ratio as f32),
+        },
         flex: None,
         flex_grow: Some(css.flex_grow as f32),
         flex_shrink: Some(css.flex_shrink as f32),
@@ -331,7 +356,21 @@ pub fn merge_css_and_inline(
             CssAlign::Auto => 0,
             other => align_to_u8(other, 0) + 1,
         },
-        align_content: align_to_u8(css.align_content, 0),
+        // Content distribution has its own wire values. Item alignment uses 4 and 6 for baselines.
+        align_content: match css.align_content {
+            // Chromium lays out last baseline as normal.
+            CssAlign::Normal | CssAlign::Auto | CssAlign::LastBaseline => 0,
+            // First baseline follows the first flex line, including in wrap-reverse.
+            CssAlign::FlexStart | CssAlign::SelfStart | CssAlign::Left | CssAlign::Baseline => 1,
+            CssAlign::FlexEnd | CssAlign::SelfEnd | CssAlign::Right => 2,
+            CssAlign::Start => 8,
+            CssAlign::End => 9,
+            CssAlign::Center => 3,
+            CssAlign::SpaceBetween => 4,
+            CssAlign::SpaceAround => 5,
+            CssAlign::SpaceEvenly => 6,
+            CssAlign::Stretch => 7,
+        },
         justify_content: justify_to_u8(css.justify_content, 0),
         justify_items: align_to_u8(css.justify_items, 0),
         justify_self: justify_self_to_u8(css.justify_self),
@@ -397,7 +436,7 @@ pub fn merge_css_and_inline(
         outline_color: css.fx.outline_color.map(rgba_to_argb).unwrap_or(0),
         outline_offset: css.fx.outline_offset as f32,
         shadow,
-        filter_blur,
+        filter_blur: 0.0,
         backdrop_blur,
         appearance_auto: css.appearance == bake_css::CssAppearance::Auto,
         field_sizing_content: css.c1.field_sizing == bake_css::CssFieldSizing::Content,
@@ -446,14 +485,13 @@ pub fn merge_css_and_inline(
             viewport_h,
             root_font_size,
             dpr,
+            Some(font_size),
         );
         apply_inline_overrides(&mut out, &inline_resolved, inline);
         if out.inherited.color != rgba_to_argb(css.color) {
             super::inherit::re_resolve_css_current_color(&mut out, css, inline);
         }
-        // Resolve inline `lineHeight` (or recompute inherited CSS unitless `line-height` when
-        // inline `fontSize` changed and no valid inline `lineHeight` overrides it) against the
-        // element's final computed `font_size` and `dpr`.
+        // Resolve inline `lineHeight` against the element's final computed `font_size` and `dpr`.
         let inline_lh = inline.get(StyleKey::LineHeight).and_then(|lh_entry| {
             inline_entry_to_css_line_height(
                 lh_entry,
@@ -470,16 +508,34 @@ pub fn merge_css_and_inline(
                 CssLineHeight::Factor(f) => encode_factor_bits(f),
                 CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
             };
-        } else if inline.get(StyleKey::FontSize).is_some() {
-            if let CssLineHeight::Factor(f) = css.line_height {
-                out.inherited.line_height =
-                    resolve_line_height(CssLineHeight::Factor(f), f64::from(out.inherited.font_size), dpr);
-                out.inherited.line_height_factor_bits = encode_factor_bits(f);
-            }
         }
     }
 
     out
+}
+
+/// `overflow: auto` of the user agent for an element that scrolls, on each axis that neither CSS nor the style object says.
+/// Then `visible` beside an axis that scrolls is `auto` (CSS Overflow 3 §3.1). It needs both sources, so it comes after them.
+pub(crate) fn settle_scroll_overflow(style: &mut StyleComputed, tag: Tag, css: Option<&CssComputed>, inline: &StyleSpecified) {
+    if !tag.is_scroll_or_list() {
+        return;
+    }
+    let said = |axis: StyleKey, name: &str| {
+        inline.get(StyleKey::Overflow).is_some()
+            || inline.get(axis).is_some()
+            || css.is_some_and(|css| css.declared.contains_key(name))
+    };
+    if style.overflow_x == 0 && !said(StyleKey::OverflowX, "overflow-x") {
+        style.overflow_x = 2;
+    }
+    if style.overflow_y == 0 && !said(StyleKey::OverflowY, "overflow-y") {
+        style.overflow_y = 2;
+    }
+    match (style.overflow_x, style.overflow_y) {
+        (2, 0) => style.overflow_y = 2,
+        (0, 2) => style.overflow_x = 2,
+        _ => {}
+    }
 }
 
 /// Top, right, bottom, left.
@@ -520,7 +576,11 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::JustifyContent => dst.justify_content = src.justify_content,
             StyleKey::JustifyItems => dst.justify_items = src.justify_items,
             StyleKey::JustifySelf => dst.justify_self = src.justify_self,
-            StyleKey::Gap => dst.gap = src.gap,
+            StyleKey::Gap => {
+                dst.gap = src.gap;
+                dst.column_gap = src.column_gap;
+                dst.row_gap = src.row_gap;
+            }
             StyleKey::RowGap => dst.row_gap = src.row_gap,
             StyleKey::ColumnGap => dst.column_gap = src.column_gap,
             StyleKey::Order => dst.order = src.order,
@@ -592,7 +652,7 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             | StyleKey::ShadowRadius
             | StyleKey::ShadowOpacity
             | StyleKey::Elevation => dst.shadow = src.shadow,
-            StyleKey::FilterBlur => dst.filter_blur = src.filter_blur,
+            StyleKey::FilterBlur => {}
             StyleKey::BackdropBlur => dst.backdrop_blur = src.backdrop_blur,
             StyleKey::PointerEvents => dst.inherited.pointer_events = src.inherited.pointer_events,
             StyleKey::Cursor => dst.inherited.cursor = src.inherited.cursor,

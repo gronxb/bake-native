@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.app.Activity
 import android.graphics.Color
+import android.os.Looper
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -14,15 +15,20 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
+import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.time.Duration
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34])
 class StickyAndScrimTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private fun createHost(activity: Activity): BakeViewHost = BakeViewHost(
         context = activity,
         onDispatchEvent = { _, _, _, _ -> },
@@ -172,6 +178,80 @@ class StickyAndScrimTest {
         }
     }
 
+    /** `element.scrollTop` reads the offset of the core. So it hears of each scroll, also when no JavaScript listens. */
+    @Test
+    fun aScrollViewWithoutAListenerTellsTheCoreItsOffset() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
+        val density = activity.resources.displayMetrics.density
+        val offsets = mutableListOf<Triple<Long, Float, Float>>()
+        val events = mutableListOf<String>()
+        val host = BakeViewHost(
+            context = activity,
+            onDispatchEvent = { _, type, _, _ -> events += type },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+            onSetScrollOffset = { node, x, y -> offsets += Triple(node, x, y) },
+        )
+        val scroll = BakeScroll(activity)
+        val content = BakeView(activity)
+        host.insertChild(scroll, content, 0)
+        host.setHandlers(scroll, 42L, 0)
+        activity.setContentView(FrameLayout(activity).apply { addView(scroll) })
+        scroll.applyFrame(0, 0, (200 * density).toInt(), (100 * density).toInt())
+        content.applyFrame(0, 0, (200 * density).toInt(), (400 * density).toInt())
+        val x0 = 100 * density
+        val y0 = 90 * density
+        val start = y0 - ViewConfiguration.get(activity).scaledTouchSlop - 4 * density
+        val down = MotionEvent.obtain(0L, 0L, MotionEvent.ACTION_DOWN, x0, y0, 0)
+        val begin = MotionEvent.obtain(0L, 16L, MotionEvent.ACTION_MOVE, x0, start, 0)
+        val move = MotionEvent.obtain(0L, 32L, MotionEvent.ACTION_MOVE, x0, start - 60 * density, 0)
+        try {
+            assertFalse(scroll.onInterceptTouchEvent(down))
+            assertTrue(scroll.onInterceptTouchEvent(begin))
+            scroll.onTouchEvent(move)
+            // The offset is told with the next frame.
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
+        } finally {
+            down.recycle()
+            begin.recycle()
+            move.recycle()
+        }
+        val (node, x, y) = offsets.last()
+        assertEquals(42L, node)
+        assertEquals(0f, x, 0f)
+        assertEquals(60f, y, 1f / density)
+        assertFalse("nobody listens", "scroll" in events)
+    }
+
+    @Test
+    fun aListWithoutAListenerTellsTheCoreItsOffset() {
+        val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().get()
+        val density = activity.resources.displayMetrics.density
+        val offsets = mutableListOf<Triple<Long, Float, Float>>()
+        val events = mutableListOf<String>()
+        val host = BakeViewHost(
+            context = activity,
+            onDispatchEvent = { _, type, _, _ -> events += type },
+            onFireTimer = {},
+            onFireRaf = { _, _ -> },
+            onResolveFetch = { _, _, _, _, _ -> },
+            onSetScrollOffset = { node, x, y -> offsets += Triple(node, x, y) },
+        )
+        val list = BakeRecyclerList(activity)
+        activity.setContentView(FrameLayout(activity).apply { addView(list) })
+        host.setHandlers(list, 42L, 0)
+        for (i in 0 until 5) host.insertChild(list, BakeView(activity), i)
+        list.setListConfig(itemCount = 10, itemHeightDp = 36f)
+        list.applyFrame(0, 0, 400, (108 * density).toInt())
+        list.scrollBy(0, (150 * density).toInt())
+        val (node, x, y) = offsets.last()
+        assertEquals(42L, node)
+        assertEquals(0f, x, 0.01f)
+        assertEquals(150f, y, 1f / density)
+        assertFalse("nobody listens", "scroll" in events)
+    }
+
     @Test
     fun applyingStickyLeavesCoreChildOrderIntact() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().get()
@@ -269,7 +349,7 @@ class StickyAndScrimTest {
         list.addView(rows)
         list.layout(0, 0, 390, 200)
         rows.layout(14, 12, 376, 692)
-        host.onScrollLimit = { node, horizontal ->
+        host.onScrollLimit = BakeScrollLimit { node, horizontal ->
             assertEquals(123L, node)
             if (horizontal) 0f else 504f / density
         }

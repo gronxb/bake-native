@@ -8,7 +8,7 @@ mod boundaries;
 use crate::config::NativeHostConfig;
 use crate::mock::MockHostConfig;
 use crate::types::{
-    ControlKind, ControlPatch, CustomPayload, GradientSpec, HostNodeKind, HttpReq, ListConfig,
+    ControlKind, ControlPatch, CustomPayload, FocusChange, GradientSpec, HostNodeKind, HttpReq, ListConfig,
     ModuleCall, NodeId, ResolvedA11y, ResolvedImage, ResolvedTextRun, ResolvedTextRuns,
     ResolvedVisual, ShadowSpec, Size, StickyConstraint, TextMeasureReq, Transform2D,
 };
@@ -112,7 +112,7 @@ fn run_scripted_sequence<H: NativeHostConfig>(
     ];
     let runs = ResolvedTextRuns::from_slice(&runs_buf, 2, 1, 1, 0, 0, [2.0, 4.0, 2.0, 4.0]);
     host.set_text(views[2], &runs);
-    assert!(host.set_text_insets(views[2], [2.5, 4.25, 1.5, -0.25]));
+    assert!(host.set_text_insets(views[2], [2.5, 4.25, 1.5, -0.25], false));
     host.set_text(views[2], &ResolvedTextRuns::default());
 
     let img_src = "https://cdn.example.invalid/hero.png";
@@ -163,12 +163,15 @@ fn run_scripted_sequence<H: NativeHostConfig>(
 
     host.set_scroll_to(views[4], 0.0, 240.0, true);
     host.set_scroll_to(views[4], 10.0, 0.0, false);
+    host.set_scroll_range(views[4], 12.5, 480.25);
 
     let list_cfg = ListConfig {
         item_count: 1_000,
         item_height: 56.0,
         horizontal: 0,
         flags: 0x3,
+        column_gap: 8.0,
+        row_gap: 12.0,
     };
     host.set_list_config(views[5], &list_cfg);
     host.list_scroll_to(views[5], 560.0, true);
@@ -190,8 +193,10 @@ fn run_scripted_sequence<H: NativeHostConfig>(
         hint_len: hint.len(),
     };
     host.set_a11y(primary, &a11y);
-    host.set_focus(views[6], true);
-    host.set_focus(views[6], false);
+    host.set_focus(views[6], FocusChange::Focus);
+    host.set_focus(views[6], FocusChange::ShowKeyboard);
+    host.set_focus(views[6], FocusChange::FocusWithoutKeyboard);
+    host.set_focus(views[6], FocusChange::Blur);
 
     let measure_req = TextMeasureReq {
         text_ptr: text_a.as_ptr(),
@@ -348,7 +353,8 @@ fn run_prng_step<H: NativeHostConfig>(
                 (rng.next_u32() % 2) as u8,
                 (rng.next_u32() % 4) as u8,
                 [0.0, 2.0, 0.0, 2.0],
-            );
+            )
+            .with_unbroken(rng.next_bool());
             host.set_text(view, &runs);
         }
         8 => {
@@ -432,6 +438,8 @@ fn run_prng_step<H: NativeHostConfig>(
                 item_height: rng.next_f32(24.0, 96.0),
                 horizontal: u8::from(rng.next_bool()),
                 flags: rng.next_u32() & 0xff,
+                column_gap: rng.next_f32(0.0, 24.0),
+                row_gap: rng.next_f32(0.0, 24.0),
             };
             host.set_list_config(view, &cfg);
         }
@@ -452,7 +460,7 @@ fn run_prng_step<H: NativeHostConfig>(
             };
             host.set_a11y(view, &a11y);
         }
-        19 => host.set_focus(view, rng.next_bool()),
+        19 => host.set_focus(view, FocusChange::from_u8(rng.next_usize(4) as u8)),
         20 => host.on_commit_end(),
         21 => {
             let text = WORDS[rng.next_usize(WORDS.len())];

@@ -342,7 +342,7 @@ mod tests {
     use crate::lengths::{self, LenCtx};
 
     fn length(t: &str) -> Option<Length> {
-        let ctx = LenCtx { em: 20.0, rem: 16.0, vw: 390.0, vh: 844.0 };
+        let ctx = LenCtx::new(20.0, 16.0, 390.0, 844.0);
         lengths::lin(t).map(|l| ctx.length_lin(&l))
     }
 

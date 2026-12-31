@@ -2,10 +2,19 @@
 // Matches `native/rust/crates/bake-core/src/baked.rs` validation and layout.
 
 import { BAKED_PARAM_END, BAKED_PARAM_SEP, BAKED_PARAM_START } from '../screen.js';
-import { BAKED_MAGIC, BAKED_VERSION, HEADER_SIZE, NODE_ROW_SIZE, NO_PARENT, STYLE_ROW_SIZE } from './baked-format.js';
+import {
+  BAKED_FLAG_LIGHT_ONLY,
+  BAKED_MAGIC,
+  BAKED_VERSION,
+  HEADER_SIZE,
+  NODE_ROW_SIZE,
+  NO_PARENT,
+  STYLE_ROW_SIZE,
+} from './baked-format.js';
 import {
   HANDLER_ANIMATION,
   HANDLER_BLUR,
+  HANDLER_BUTTON,
   HANDLER_CHANGE,
   HANDLER_DISMISS,
   HANDLER_FOCUS,
@@ -113,6 +122,7 @@ const HANDLER_FLAGS = [
   [HANDLER_PRESS_STATE, 'press-state'],
   [HANDLER_KEYBOARD_SCROLL, 'keyboard-scroll'],
   [HANDLER_PARENT_LAYOUT, 'parent-layout'],
+  [HANDLER_BUTTON, 'button'],
 ];
 
 const utf8Decoder = new TextDecoder('utf-8', { fatal: true });
@@ -287,7 +297,7 @@ export function decodeBaked(input, options = {}) {
       throw new BakedDecodeError(BAKED_ERROR.BadKind, `node #${i} kind=${kind}`);
     }
     const tag = TAG_NAMES[kind];
-    const handlers = dv.getUint16(off + 2, true);
+    const handlers = (u8[off + 1] << 16) | dv.getUint16(off + 2, true);
     const parent = dv.getUint32(off + 4, true);
     if (parent !== NO_PARENT && parent >= i) {
       throw new BakedDecodeError(BAKED_ERROR.BadParentOrder, `node #${i} parent=${parent}`);
@@ -407,6 +417,7 @@ export function decodeBaked(input, options = {}) {
       magic,
       version,
       flags,
+      lightOnly: (flags & BAKED_FLAG_LIGHT_ONLY) !== 0,
       nodeCount,
       styleSchema,
       kindTable,

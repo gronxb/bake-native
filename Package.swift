@@ -34,9 +34,16 @@ targets.append(contentsOf: [
       .unsafeFlags(["-Xlinker", "-U", "-Xlinker", "_bake_app_install_intl"]),
     ]
   ),
+  // A module of the registry, for its test only: apps get its source with `bake add`.
+  .target(
+    name: "EnrichedMarkdownModule",
+    dependencies: ["BakeNativeKit"],
+    path: "registry/modules/enriched-markdown",
+    sources: ["EnrichedMarkdown.swift"]
+  ),
   .testTarget(
     name: "BakeNativeKitTests",
-    dependencies: ["BakeNativeKit"],
+    dependencies: ["BakeNativeKit", "EnrichedMarkdownModule"],
     path: "native/uikit-tests"
   ),
 ])

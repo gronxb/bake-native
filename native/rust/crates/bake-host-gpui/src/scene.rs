@@ -22,6 +22,8 @@ pub use builder::{
     find_open_sheet_node,
 };
 pub(crate) use geometry::{blend_rgb, resolve_physical_text_align};
+#[cfg(test)]
+pub(crate) use geometry::layer_record;
 
 #[derive(Debug, Clone)]
 pub struct BgImagePaint {
@@ -74,7 +76,7 @@ pub enum PaintContent {
         ellipsis: bool,
         /// True under `white-space: pre | pre-wrap`, preserving trailing spaces before an ellipsis.
         preserve_spaces: bool,
-        /// True under `white-space: nowrap` (single unwrapped line; ellipsis truncates by glyph).
+        /// The core says that the text is one line, cut at a letter (`bake_host::CUT_AT_LETTER`).
         nowrap: bool,
         /// CSS `word-break` mode (0 = normal, 1 = break-all, 2 = keep-all).
         word_break: u8,
@@ -120,7 +122,7 @@ pub enum PaintContent {
         disabled: bool,
         secure: bool,
         focused: bool,
-        focus_visible: bool,
+        tab_focus: bool,
         cursor_utf8: usize,
         selection_utf8: (usize, usize),
         marked_utf8: Option<(usize, usize)>,
@@ -211,6 +213,11 @@ impl PaintRecord {
         Some(std::array::from_fn(|i| [self.radius[i], y[i]]))
     }
 
+    /// The border widths [t, r, b, l]: 0 for a side without a border style.
+    pub(crate) fn drawn_border_widths(&self) -> [f32; 4] {
+        std::array::from_fn(|i| if self.border_styles[i] == 3 { 0.0 } else { self.border_widths[i] })
+    }
+
     /// The box as one shape, when it is rounded and its solid border sides do not share a color.
     pub(crate) fn sided_box(&self, background: u32) -> Option<SidedBox> {
         let round = self.radius.iter().any(|&r| r > 0.0);
@@ -222,9 +229,7 @@ impl PaintRecord {
             w: self.bounds.w,
             h: self.bounds.h,
             corners: self.elliptical_radii().unwrap_or(self.radius.map(|r| [r; 2])),
-            widths: std::array::from_fn(|i| {
-                if self.border_styles[i] == 3 { 0.0 } else { self.border_widths[i] }
-            }),
+            widths: self.drawn_border_widths(),
             colors: self.border_colors,
             background,
             padding_clip: self.border.padding.is_some(),

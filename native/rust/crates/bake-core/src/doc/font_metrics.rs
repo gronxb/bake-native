@@ -1,7 +1,9 @@
 //! Font metrics, baseline and inset resolution.
+use super::font_cache::{Font, FontCache};
 use super::text_breaks::split_hard_breaks;
 use super::text_measure::node_font_families;
 use super::*;
+use std::cell::RefCell;
 
 /// A font's metrics as the host lays it out ([`DocHooks::font_metrics`] / `styled_font_metrics`), in px.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -121,6 +123,28 @@ impl DocHooks {
             .or_else(|| self.query_font_metrics(i.font_size, i.font_weight))
     }
 
+    /// The same, asked once for each font: on Android a question is a call into Java that makes objects, and
+    /// layout has some for each pass over a text.
+    ///
+    /// # Safety
+    /// `node` and its ancestors must be live.
+    pub(super) unsafe fn kept_font_metrics(
+        &self,
+        styled_font_metrics: Option<StyledFontMetricsFn>,
+        node: *const Node,
+        fonts: &RefCell<FontCache>,
+        dpr: f32,
+    ) -> Option<HostFontMetrics> {
+        let font = Font::of(&*node, dpr);
+        let kept = fonts.borrow().metrics(font);
+        if kept.is_some() {
+            return kept;
+        }
+        let metrics = self.query_node_font_metrics(styled_font_metrics, node)?;
+        fonts.borrow_mut().keep_metrics(font, metrics);
+        Some(metrics)
+    }
+
     /// `node`'s font metrics and the height of its line boxes (its `line-height`, or the
     /// font's `normal`). None without font metrics.
     ///
@@ -130,11 +154,13 @@ impl DocHooks {
         &self,
         styled_font_metrics: Option<StyledFontMetricsFn>,
         node: *const Node,
+        fonts: &RefCell<FontCache>,
+        dpr: f32,
     ) -> Option<(HostFontMetrics, f32)> {
-        let i = &(*node).computed.inherited;
-        let m = self.query_node_font_metrics(styled_font_metrics, node)?;
-        let line_h = if i.line_height > 0.0 {
-            i.line_height
+        let m = self.kept_font_metrics(styled_font_metrics, node, fonts, dpr)?;
+        let line_height = (*node).computed.inherited.line_height;
+        let line_h = if line_height > 0.0 {
+            line_height
         } else {
             m.normal_line_height
         };
@@ -156,7 +182,7 @@ impl DocCore {
     /// `node` and its ancestors must be live.
     pub unsafe fn line_font(&self, node: *const Node) -> Option<(HostFontMetrics, f32)> {
         self.hooks
-            .query_line_font(self.styled_font_metrics, node)
+            .query_line_font(self.styled_font_metrics, node, &self.fonts, self.dpr)
     }
 
     /// Shared access for the const C API and read-only layout diagnostics.
@@ -180,14 +206,15 @@ impl DocCore {
         }) {
             return (size.width, size.height);
         }
+        let max_w = max_w.max(0.0);
         let char_w = font_size * 0.6;
         let line_h = (font_size * 1.25).ceil();
         let mut total_lines = 0.0f32;
         let mut max_line_w = 0.0f32;
         for para in split_hard_breaks(text) {
             let pw = (para.chars().count() as f32) * char_w;
-            if max_w.is_finite() && max_w > 0.0 && pw > max_w {
-                total_lines += (pw / max_w).ceil().max(1.0);
+            if max_w.is_finite() && pw > max_w {
+                total_lines += (pw / max_w).ceil().clamp(1.0, para.chars().count() as f32);
                 max_line_w = max_line_w.max(max_w);
             } else {
                 total_lines += 1.0;
@@ -263,12 +290,8 @@ impl DocCore {
     ) -> [f32; 4] {
         let c = &(*node).computed;
         let lid = (*node).layout_id;
-        let f = layout.frame(lid);
         let pad = layout.content_insets(lid);
-        let (cw, ch) = (
-            (f.w - pad[1] - pad[3]).max(0.0),
-            (f.h - pad[0] - pad[2]).max(0.0),
-        );
+        let (cw, ch) = layout.content_size(lid);
         let row = matches!(c.flex_direction, 0 | 2);
         let stretch = c.align_items == 0;
         let iw = if !row && stretch {

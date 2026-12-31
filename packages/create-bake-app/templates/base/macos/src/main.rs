@@ -13,6 +13,14 @@ struct ShellConfig {
     name: String,
     width: f32,
     height: f32,
+    #[serde(default)]
+    window: ShellWindow,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ShellWindow {
+    title_bar: Option<String>,
 }
 
 #[cfg(debug_assertions)]
@@ -96,6 +104,7 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
             name: "__TITLE__".to_string(),
             width: 640.0,
             height: 480.0,
+            window: ShellWindow::default(),
         }
     };
 
@@ -160,6 +169,8 @@ fn run() -> Result<(), Box<dyn std::error::Error>> {
         title: shell.name,
         width: shell.width,
         height: shell.height,
+        show_titlebar: shell.window.title_bar.as_deref() != Some("hidden"),
+        titlebar_overlay: shell.window.title_bar.as_deref() == Some("overlay"),
         bundle_bytes,
         source_url: "app.hbc".to_string(),
         baked_bytes,

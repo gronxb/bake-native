@@ -47,6 +47,13 @@ unsafe extern "C" fn measure(
     *out_h = lines as f32 * 20.;
 }
 
+/// A host whose font has no height.
+unsafe extern "C" fn measure_nothing(
+    _: *mut c_void, _: *const u8, _: usize, _: f32, _: u16, _: u8, _: f32, out_w: *mut f32, out_h: *mut f32,
+) {
+    (*out_w, *out_h) = (0., 0.);
+}
+
 unsafe fn doc_with(css: &str) -> Box<Doc> {
     let mut doc = mock_doc();
     doc.hooks_mut().measure_text = Some(measure);
@@ -239,14 +246,103 @@ fn a_node_without_text_of_its_own_says_null() {
 #[test]
 fn a_text_that_cannot_be_measured_names_the_reason_and_no_count() {
     unsafe {
-        let mut doc = doc_with(".none { display: block; width: 0 }");
+        let mut doc = doc_with(".none { display: block }");
+        doc.hooks_mut().measure_text = Some(measure_nothing);
         let root = doc.root;
         let t = el(&mut doc, root, Tag::Text, "none");
         doc.set_text(t, "aa");
         let n = nodes(&mut doc);
-        assert_eq!(node(&n, "0")["linesError"], "no content width", "{n}");
+        assert_eq!(node(&n, "0")["linesError"], "no line height", "{n}");
         assert!(node(&n, "0").get("lines").is_none(), "{n}");
     }
+}
+
+/// A width of 0 is a width: a line for each word (#532).
+#[test]
+fn a_box_without_width_has_a_line_for_each_word() {
+    unsafe {
+        let mut doc = doc_with(".none { display: block; width: 0 }");
+        let root = doc.root;
+        let t = el(&mut doc, root, Tag::Text, "none");
+        doc.set_text(t, "aa bb");
+        let n = nodes(&mut doc);
+        assert_eq!(node(&n, "0")["lines"], 2, "{n}");
+        assert!(node(&n, "0").get("linesError").is_none(), "{n}");
+    }
+}
+
+/// As a host's text measure does it: a word that is wider than the box is cut at its end, with at least a character
+/// on each line. The core draws the lines of such a text itself and cuts no word.
+unsafe extern "C" fn measure_cut(
+    _: *mut c_void, utf8: *const u8, len: usize, _: f32, _: u16, _: u8, max_w: f32, out_w: *mut f32, out_h: *mut f32,
+) {
+    let text = std::str::from_utf8(std::slice::from_raw_parts(utf8, len)).unwrap();
+    let room = if max_w.is_finite() { (max_w / 10.).max(1.) as usize } else { usize::MAX };
+    let (mut lines, mut line, mut widest) = (1, 0, 0);
+    for word in text.split(' ') {
+        let mut left = word.chars().count();
+        if line > 0 && line + 1 + left > room {
+            (lines, line) = (lines + 1, 0);
+        }
+        line += usize::from(line > 0);
+        while line + left > room {
+            left -= room - line;
+            widest = room;
+            (lines, line) = (lines + 1, 0);
+        }
+        line += left;
+        widest = widest.max(line);
+    }
+    (*out_w, *out_h) = (widest as f32 * 10., lines as f32 * 20.);
+}
+
+/// A word that is wider than its box sticks out whole, and the dump counts the lines that the core draws. A text in
+/// a box is an item of its own there: its lines are not those of a host at the width of the box.
+#[test]
+fn a_word_wider_than_its_box_is_on_one_line() {
+    let cases = [
+        // (style of the box, text, lines)
+        ("width: 0", "mina@acme.dev", 1),
+        ("width: 60px", "mina@acme.dev", 1),
+        ("width: 60px", "Acme Workspace", 2),
+        ("width: 60px; padding: 0 10px", "Acme Workspace", 2),
+        ("width: 100px", "aaaa bbbb cccc", 2),
+        // A line counts when its middle is in a box that clips.
+        ("width: 60px; height: 20px; overflow: hidden", "Acme Workspace", 1),
+        ("width: 60px; height: 50px; padding-top: 30px; overflow: hidden", "Acme Workspace", 1),
+        ("width: 60px; height: 20px", "Acme Workspace", 2),
+    ];
+    let mut wrong = Vec::new();
+    for (style, text, want) in cases {
+        for (class, direction) in [("own", ""), ("box", "column"), ("box", "row")] {
+            unsafe {
+                let mut doc = doc_with(&format!(
+                    ".own, .box {{ box-sizing: border-box; font-size: 16px; line-height: 20px; {style} }}
+                     .own {{ display: block }} .box {{ display: flex; flex-shrink: 0; flex-direction: {direction} }}"
+                ));
+                doc.hooks_mut().measure_text = Some(measure_cut);
+                let root = doc.root;
+                // Of a fixed width and height only the box, not the text itself. In a row the item is as wide as its
+                // word, so its host draws it, and such a count does not see a clip that leaves some of its lines.
+                if style.contains("height") && class == "own" || style.contains("hidden") && direction == "row" {
+                    continue;
+                }
+                if class == "own" {
+                    let own = el(&mut doc, root, Tag::Text, class);
+                    doc.set_text(own, text);
+                } else {
+                    let parent = el(&mut doc, root, Tag::View, class);
+                    run(&mut doc, parent, text);
+                }
+                let n = nodes(&mut doc);
+                let got = &node(&n, "0")["lines"];
+                if *got != want {
+                    wrong.push(format!("{text:?} in {class} {direction} {{ {style} }}: {got}, not {want}"));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
 #[test]
@@ -278,5 +374,24 @@ fn a_field_reports_what_it_shows_and_a_textarea_its_lines() {
             assert_eq!(got["field"], json!({ "shows": shows, "text": text }), "{i}");
             assert_eq!(got.get("lines"), Some(lines), "{i}: {got}");
         }
+    }
+}
+
+/// parity5 masks a native field, so the picture does not show a wrong color of its placeholder. The dump does.
+#[test]
+fn a_text_field_reports_the_color_of_its_placeholder() {
+    unsafe {
+        let mut doc = doc_with(".half::placeholder { color: #336699; opacity: 0.5; }");
+        let root = doc.root;
+        let plain = el(&mut doc, root, Tag::TextInput, "f");
+        doc.set_attr(plain, "placeholder", Some("Name"));
+        let half = el(&mut doc, root, Tag::TextInput, "half");
+        doc.set_attr(half, "multiline", Some("true"));
+        doc.set_attr(half, "value", Some("typed"));
+        el(&mut doc, root, Tag::View, "f");
+        let n = nodes(&mut doc);
+        assert_eq!(node(&n, "0")["placeholderColor"], json!("#757575ff"));
+        assert_eq!(node(&n, "1")["placeholderColor"], json!("#33669980"), "also while a value is shown");
+        assert_eq!(node(&n, "2").get("placeholderColor"), None);
     }
 }

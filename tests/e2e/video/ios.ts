@@ -22,6 +22,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentDeviceCommand } from '../agent-device-runner.ts';
+import { iosAppPath } from '../ios-configuration.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
@@ -29,7 +30,7 @@ const udid = process.env.E2E_IOS_DEVICE;
 if (!udid) throw new Error('E2E_IOS_DEVICE is not set (a booted simulator; this test never picks one)');
 const session = process.env.E2E_IOS_SESSION || `e2e-ios-${udid}`;
 const BUNDLE = 'com.bakenative.examples.brownfield';
-const app = join(repo, 'tests/e2e/.out/ios-build/Build/Products/Debug-iphonesimulator/iOSBrownfield.app');
+const app = iosAppPath(join(repo, 'tests/e2e/.out/ios-build'));
 const REMOTE = 'https://interactive-examples.mdn.mozilla.net/media/cc0-videos/flower.mp4';
 
 const ad = (...args) => {

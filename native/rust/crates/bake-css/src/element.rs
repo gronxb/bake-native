@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use std::sync::Arc;
 
-use crate::types::CssElement;
+use crate::types::{CssElement, Side};
 
 /// What JS set on one of the document's own elements (`document.documentElement` /
 /// `document.body`): its id, classes and attributes, which selectors match, and its inline style.
@@ -121,14 +121,23 @@ impl<E: CssElement> El<E> {
             _ => None,
         }
     }
-    /// First element child. The synthetic html / body / `div#root` chain reports none: `:has()`
-    /// on them is a lint error (`css-pseudo-never`), not a silent miss.
     #[inline]
-    pub fn first_child(&self) -> Option<El<E>> {
+    fn host(&self) -> Option<&E> {
         match self {
-            El::Host(e) => e.first_child().map(El::Host),
+            El::Host(e) => Some(e),
             _ => None,
         }
+    }
+    /// [`CssElement::siblings`]. The synthetic html / body / `div#root` chain has none.
+    #[inline]
+    pub fn siblings(&self, side: Side) -> impl Iterator<Item = El<E>> {
+        self.host().into_iter().flat_map(move |e| e.siblings(side)).map(El::Host)
+    }
+    /// The element children. The synthetic html / body / `div#root` chain reports none: `:has()`
+    /// on them is a lint error (`css-pseudo-never`), not a silent miss.
+    #[inline]
+    pub fn children(&self) -> impl Iterator<Item = El<E>> {
+        self.host().into_iter().flat_map(|e| e.children()).map(El::Host)
     }
     /// Interaction state. The synthetic `html` / `body` / `div#root` chain is never
     /// hovered or active: native has no document element to report (a documented difference).
@@ -174,8 +183,11 @@ impl CssElement for NoElement {
     fn next_sibling(&self) -> Option<Self> {
         match *self {}
     }
-    fn first_child(&self) -> Option<Self> {
-        match *self {}
+    fn siblings(&self, _: Side) -> impl Iterator<Item = Self> {
+        std::iter::empty()
+    }
+    fn children(&self) -> impl Iterator<Item = Self> {
+        std::iter::empty()
     }
 }
 

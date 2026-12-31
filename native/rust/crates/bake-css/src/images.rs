@@ -321,7 +321,7 @@ mod tests {
         assert_eq!(p("top 5px"), None);
 
         let math_len = |t: &str| {
-            let ctx = crate::lengths::LenCtx { em: 16.0, rem: 16.0, vw: 800.0, vh: 600.0 };
+            let ctx = crate::lengths::LenCtx::new(16.0, 16.0, 800.0, 600.0);
             crate::lengths::parse_math_len(t).map(|e| ctx.length_expr(&e))
         };
         let pos = parse_position("right min(20px, 10%) bottom max(10px, 5%)", &math_len).unwrap();

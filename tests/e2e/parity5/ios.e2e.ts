@@ -1,3 +1,4 @@
+import { withSimulatorSettings } from '../support/ios-simulator-settings.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -6,8 +7,9 @@ import { expect, test } from 'e2e';
 import { simctlArgs, simctlScreenshot } from '@bake-native/testing/simctl';
 import { ParityError, expectParity } from '@bake-native/testing/parity';
 import { variantOf } from './cell.ts';
+import { isFullWindow, windowFault } from './full-window.ts';
 import { platformChecks } from './platform.ts';
-import { IOS_APP_STAMP, checkInstalled } from './app-stamp.ts';
+import { IOS_APP_STAMP, checkInstalled, stampedConfiguration } from './app-stamp.ts';
 import { ALL, MUTATIONS, VARIANTS, actionCells, onTarget, scrollCells } from './variants.ts';
 
 // parity5, iOS half: every test variant on the booted simulator against Chromium.
@@ -26,12 +28,13 @@ import { ALL, MUTATIONS, VARIANTS, actionCells, onTarget, scrollCells } from './
 const BUNDLE = 'com.bakenative.examples.brownfield';
 const here = dirname(fileURLToPath(import.meta.url));
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
-const simctl = (...args: string[]) =>
-  execFileSync('xcrun', simctlArgs(...args), {
+const runSimctl = (args: string[]) =>
+  execFileSync('xcrun', args, {
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'pipe'],
     timeout: 30000,
   }).trim();
+const simctl = (...args: string[]) => runSimctl(simctlArgs(...args));
 // FLICKER_DISPLAY=<n> names the display; without it, a simulator with several (iPhone Duo) gets the
 // one of the app window's size (simctlScreenshot `pixelSize`).
 const DISPLAY = process.env.FLICKER_DISPLAY ? [`--display=${process.env.FLICKER_DISPLAY}`] : [];
@@ -110,10 +113,11 @@ async function dump(udid: string, dir: string, name: string) {
 // The installed app must be this run's build (app-stamp.ts): checked before every launch. Once
 // another install replaced it, every remaining cell stops at once with the same message.
 let replaced: string | null = null;
+/** Says how that build was made. */
 function guardApp(udid: string) {
   if (replaced) throw new Error(replaced);
   try {
-    checkInstalled(udid, BUNDLE, IOS_APP_STAMP);
+    return stampedConfiguration(checkInstalled(udid, BUNDLE, IOS_APP_STAMP));
   } catch (e) {
     replaced = (e as Error).message;
     throw e;
@@ -147,8 +151,8 @@ for (const cell of selected) {
       const dir = join(here, '../.e2e/parity5', deviceDir, cell.name);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
-      const original = { appearance: simctl('ui', udid, 'appearance'), size: simctl('ui', udid, 'content_size') };
-      guardApp(udid);
+      const configuration = guardApp(udid);
+      const fullWindow = isFullWindow(cell.name);
       const launch = (args: string[]) => {
         guardApp(udid);
         return device.openApp(BUNDLE, {
@@ -160,30 +164,19 @@ for (const cell of selected) {
             'cache',
             '-BakeE2EZeroSafeArea',
             '1',
+            ...(fullWindow ? ['-BakeE2EFullWindow', '1'] : []),
             ...EXTRA_ARGS,
             ...args,
           ],
         });
       };
       const failures: string[] = [];
-      try {
-        simctl(
-          'status_bar',
-          udid,
-          'override',
-          '--time',
-          '9:41',
-          '--batteryState',
-          'charged',
-          '--batteryLevel',
-          '100',
-          '--cellularBars',
-          '4',
-          '--wifiBars',
-          '3',
-        );
-        simctl('ui', udid, 'appearance', cell.scheme);
-        simctl('ui', udid, 'content_size', cell.size);
+      // Keep this cell’s device set even if the lease environment changes during cleanup.
+      const route = simctlArgs();
+      const control = (...args: string[]) => runSimctl([...route, ...args]);
+      await withSimulatorSettings(control, udid, async (set) => {
+        set('appearance', cell.scheme);
+        set('content_size', cell.size);
         const state = () => readJSON(join(docs(udid), 'bake-e2e.json'));
         const scroll = async (inner: Record<string, number[]>) => {
           const seq = state()?.innerScrollSeq ?? 0;
@@ -222,6 +215,8 @@ for (const cell of selected) {
         if (held.phase !== 'frame') failures.push(`no held snapshot (phase ${held.phase}, cache ${held.cache})`);
         await pause(SETTLE_MS);
         const snapshot = held.phase === 'frame' ? await dump(udid, dir, 'snapshot') : undefined;
+        const fault = fullWindow && snapshot && windowFault(snapshot.dump);
+        if (fault) throw new Error(fault);
 
         // 3. Hydrate; the live tree twice.
         simctl('spawn', udid, 'notifyutil', '-p', 'com.bakenative.hydrate');
@@ -264,6 +259,8 @@ for (const cell of selected) {
         }
         await pause(SETTLE_MS);
         const hydrated = await dump(udid, dir, 'hydrated');
+        const hydratedFault = fullWindow && windowFault(hydrated.dump);
+        if (hydratedFault) throw new Error(hydratedFault);
         await pause(400);
         const again = await dump(udid, dir, 'hydrated-again');
         const screenShot = join(dir, 'screen.png');
@@ -290,8 +287,10 @@ for (const cell of selected) {
               device: model,
               udid,
               os: hydrated.dump.os,
+              configuration,
               cell: cell.name,
               contentSize: hydrated.dump.contentSize,
+              ...(fullWindow ? { systemBars: 'hidden', window: hydrated.dump.window } : {}),
               adoptionCheck: check ?? null,
             },
             failures: [...failures],
@@ -335,6 +334,7 @@ for (const cell of selected) {
                 device: model,
                 udid,
                 os: scrolled.dump.os,
+                configuration,
                 cell: `${cell.name}-${suffix}`,
                 innerScrolled,
               },
@@ -342,18 +342,15 @@ for (const cell of selected) {
           );
           failures.push(...sr.failures.map((f: string) => `${suffix}: ${f}`));
         }
-      } catch (e: any) {
+      }, (e) => {
+        if (!e) return;
         failures.push(e.message);
         if (!existsSync(join(dir, 'report.json')))
           writeFileSync(
             join(dir, 'report.json'),
             JSON.stringify({ platform: 'ios', variant: cell.variant, cell: cell.name, failures }, null, 2),
           );
-      } finally {
-        simctl('ui', udid, 'appearance', original.appearance);
-        simctl('ui', udid, 'content_size', original.size);
-        simctl('status_bar', udid, 'clear');
-      }
+      });
       // Self-test cells are red by construction: they pass when every injected difference was
       // reported at its node.
       if (MUTATIONS[cell.variant]) {

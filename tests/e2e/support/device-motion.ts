@@ -20,13 +20,15 @@ import {
   normalizeAnimationScales,
   type Shell,
 } from './animation-scale.ts';
+import { BUNDLES } from '@bake-native/testing/targets';
+import { CONFIGURATION_KEY, describeInstalledApp } from '../ios-configuration.ts';
 import { expectSoftKeyboard } from './ios-keyboard.ts';
 import { expectRealKeyboard } from './test-keyboard.ts';
 
 type Env = Readonly<Record<string, string | undefined>>;
 type Exec = (file: string, args: string[], env?: Record<string, string>) => string;
 
-const csv = (raw: string | undefined) =>
+export const csv = (raw: string | undefined) =>
   (raw ?? '')
     .split(',')
     .map((item) => item.trim())
@@ -130,7 +132,7 @@ const attachedDevices = (server?: string) =>
     .filter((serial) => !RESERVED_ANDROID_SERIALS.includes(serial));
 
 /** The device agent-device recorded for an attached session (no record: undefined). */
-function attachedSessionSerial(session: string): string | undefined {
+export function attachedSessionSerial(session: string): string | undefined {
   const root = process.env.AGENT_DEVICE_STATE_DIR || join(homedir(), '.agent-device');
   try {
     const record = JSON.parse(readFileSync(join(root, 'remote-connections', `${session}.json`), 'utf8'));
@@ -254,6 +256,38 @@ export function iosKeyboardLines(env: Env, run: Exec = exec): string[] {
 /** The start check of the on-screen keyboard, for a run whose tests need one. */
 export function checkIosKeyboard(env: Env = process.env, argv?: readonly string[]): void {
   if (startsRun('ios', argv)) for (const line of iosKeyboardLines(env)) note(line, 'keyboard');
+}
+
+/** How the app on each simulator of the run was built, as the app says it (ios-configuration.ts). Only reads. */
+export function iosAppLines(env: Env, run: Exec = exec): string[] {
+  const plan = iosPlan(env);
+  if ('unread' in plan) return [`ios: NOT READ, ${plan.unread}`];
+  const read = (udid: string): string | undefined => {
+    const set = plan.set ? ['--set', plan.set] : [];
+    let app: string;
+    try {
+      app = run('xcrun', ['simctl', ...set, 'get_app_container', udid, BUNDLES.iosBrownfield, 'app']).trim();
+    } catch {
+      return undefined;
+    }
+    try {
+      return run('plutil', ['-extract', CONFIGURATION_KEY, 'raw', join(app, 'Info.plist')]).trim();
+    } catch {
+      return '';
+    }
+  };
+  return plan.udids.map((udid) => {
+    try {
+      return `ios ${udid}: ${describeInstalledApp(read(udid), env)}`;
+    } catch (error) {
+      throw new Error(`simulator ${udid} ${(error as Error).message}`, { cause: error });
+    }
+  });
+}
+
+/** The start check of the app under test. Its lines are in the summary, so each result names its build. */
+export function checkIosApp(env: Env = process.env, argv?: readonly string[]): void {
+  if (startsRun('ios', argv)) for (const line of iosAppLines(env)) note(`app ${line}`, 'app');
 }
 
 /** For a control layer whose devices this machine never reaches. */

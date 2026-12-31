@@ -129,6 +129,47 @@ final class BakeTextDrawnLinesTests: XCTestCase {
     XCTAssertEqual(try dumped("one")["drawnLines"] as? Int, 1)
   }
 
+  /// A text with texts inside is drawn from the pieces of the core. The dump says so once they are drawn, and gives
+  /// no count of an earlier draw.
+  func testAParagraphSaysThatItDrawsTheLinesOfTheCore() throws {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    window.rootViewController = owner
+    window.makeKeyAndVisible()
+    let root = BakeNativeRootView(frame: CGRect(x: 60, y: 200, width: 120, height: 300))
+    root.ignoresSafeArea = true
+    owner.view.addSubview(root)
+    root.layoutIfNeeded()
+    defer {
+      root.destroy()
+      window.isHidden = true
+    }
+
+    let doc = try XCTUnwrap(root.core)
+    let paragraph = try XCTUnwrap(bake_native_node_create(doc, 1))
+    for piece in ["wwwwww ", "wwwwww wwwwww"] {
+      let child = try XCTUnwrap(bake_native_node_create(doc, 1))
+      bake_native_node_set_text(child, piece, piece.utf8.count)
+      bake_native_node_insert(paragraph, child, nil)
+    }
+    bake_native_node_insert(bake_native_doc_root(doc), paragraph, nil)
+    let css = "body { margin: 0 } bake-text { font-size: 16px; line-height: 20px }"
+    XCTAssertEqual(bake_native_doc_set_stylesheet(doc, "test", 4, css, css.utf8.count), 0)
+    _ = bake_native_doc_commit(doc, 120, 300)
+
+    func dumped() throws -> [String: Any] {
+      let nodes = try XCTUnwrap(root.e2eLayoutDump()?["nodes"] as? [[String: Any]])
+      return try XCTUnwrap(nodes.first { $0["path"] as? String == "0" })
+    }
+    let label = try XCTUnwrap(bakeMountedView(try XCTUnwrap(bake_native_node_view(paragraph))) as? BakeText)
+    label.inlinePaint?.textDirty = true
+    XCTAssertNil(try dumped()["coreLines"], "not drawn yet")
+    draw(label)
+    let drawn = try dumped()
+    XCTAssertEqual(drawn["coreLines"] as? Bool, true, "\(drawn)")
+    XCTAssertNil(drawn["drawnLines"])
+  }
+
   /// A `left` that makes a view of `width` round down at `scale`. The left edge has to round up and the right
   /// one down, so the fraction of the left edge lies from a half up to one and a half less the fraction of the
   /// width, without that end itself. This takes the middle. The core cuts `left` to 1/64 CSS px, so only those count.
@@ -200,10 +241,11 @@ final class BakeTextDrawnLinesTests: XCTestCase {
         { "path": "0/1", "lines": 1, "node_ptr": 4 }
       ] }
       """
-    let out = BakeLayoutDumpLogic.addDrawnLines(jsonString: raw) { [1: 9, 2: 9, 3: 1][$0] }
+    let out = BakeLayoutDumpLogic.addDrawnLines(jsonString: raw, fromCore: { $0 == 1 || $0 == 4 }) { [1: 9, 2: 9, 3: 1][$0] }
     let obj = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any])
     let nodes = try XCTUnwrap(obj["nodes"] as? [[String: Any]])
     XCTAssertEqual(nodes.map { $0["drawnLines"] as? Int }, [nil, 1, nil])
+    XCTAssertEqual(nodes.map { $0["coreLines"] as? Bool }, [true, nil, true])
   }
 }
 #else

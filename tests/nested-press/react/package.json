@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-nested-press",
+  "private": true,
+  "type": "module",
+  "description": "A row that is a button, with a button in it. tests/e2e/scenarios/nested-press drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

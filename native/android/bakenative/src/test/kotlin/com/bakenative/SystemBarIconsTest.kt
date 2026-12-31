@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.graphics.Color
+import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.Looper
 import android.view.View
@@ -131,30 +132,22 @@ class SystemBarIconsTest {
         assertEquals("the host's own again", "status white, navigation dark", icons(window))
     }
 
-    /** The host looks for the colour after each commit: the root's own, a page that fills it, or the canvas. */
+    /** The host asks the core for the colour after each commit. Which box gives it is tested there. */
     @Test
     fun theIconsFollowTheColourThatThePagePaints() {
-        val page = content as BakeView
         root.syncsHostWindowChrome = true
-        ShadowRootWithModal.canvas = Color.WHITE
-        fun seen(paint: Int?): String {
-            if (paint != null) page.applyVisual(paint, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        fun seen(page: Long): String {
+            ShadowRootWithModal.pageBackground = page.toInt()
             root.syncSystemBarsToPageBackground()
             return "%08x, ".format(root.lastSyncedPageBg) + icons(activity.window)
         }
-        val light = 0xFFF0F0F0.toInt()
-        val dark = 0xFF101014.toInt()
-        // Its box holds black, which is no answer.
-        assertEquals("a page that never had a colour", "ffffffff, status dark, navigation dark", seen(null))
-        assertEquals("a light page", "fff0f0f0, status dark, navigation dark", seen(light))
-        assertEquals("a dark page", "ff101014, status white, navigation white", seen(dark))
-        assertEquals("a page without a colour", "ffffffff, status dark, navigation dark", seen(Color.TRANSPARENT))
-        assertEquals("a page that is half black", "ffffffff, status dark, navigation dark", seen(0x80000000.toInt()))
-        ShadowRootWithModal.rootBackground = 0x40000000
-        assertEquals("a root that shows a little, a dark page", "ff101014, status white, navigation white", seen(dark))
-        assertEquals("a root that shows a little", "40000000, status white, navigation white", seen(Color.TRANSPARENT))
-        ShadowRootWithModal.rootBackground = dark
-        assertEquals("a dark root, a light page", "ff101014, status white, navigation white", seen(light))
+        // A view of the page has another colour: the host itself looks at no view.
+        (content as BakeView).applyVisual(Color.RED, 0f, 0f, 0f, 0f, 0f, 0, 1f, false, 0f)
+        assertEquals("a white page", "ffffffff, status dark, navigation dark", seen(0xFFFFFFFF))
+        assertEquals("a light page", "fff0f0f0, status dark, navigation dark", seen(0xFFF0F0F0))
+        assertEquals("a dark page", "ff101014, status white, navigation white", seen(0xFF101014))
+        assertEquals("a page that shows a little", "40000000, status white, navigation white", seen(0x40000000))
+        assertEquals("a white page again", "ffffffff, status dark, navigation dark", seen(0xFFFFFFFF))
     }
 
     /** On Android 9 and 10 one number holds the icons and the layout behind the bars. */
@@ -227,6 +220,41 @@ class SystemBarIconsTest {
         assertEquals("white page", "status dark, navigation dark", icons(modalWindow()))
     }
 
+    /** From Android 15 on, Android makes the buttons of a light window dark by a flag of its own, and that one wins. */
+    private fun androidDarkensTheButtons(window: Window) {
+        window.decorView.background = ColorDrawable(Color.WHITE)
+        setIcons(window, darkStatus = false, darkNavigation = false)
+        window.insetsController!!.setSystemBarsAppearance(FORCED_35, FORCED_35)
+    }
+
+    private fun forced(window: Window) = window.insetsController!!.systemBarsAppearance and FORCED_35 != 0
+
+    @Test
+    @Config(sdk = [35])
+    fun aRootThatOwnsTheWindowDecidesInsteadOfAndroid() {
+        val window = activity.window
+        androidDarkensTheButtons(window)
+        root.syncsHostWindowChrome = true
+        root.syncSystemBarsToPageBackground(Color.BLACK)
+        assertEquals("black page", "status white, navigation white, forced false", icons(window) + ", forced ${forced(window)}")
+        root.syncSystemBarsToPageBackground(Color.WHITE)
+        assertEquals("white page", "status dark, navigation dark, forced false", icons(window) + ", forced ${forced(window)}")
+        root.syncsHostWindowChrome = false
+        assertEquals("the host's dark buttons again", "status white, navigation dark", icons(window))
+    }
+
+    @Test
+    @Config(sdk = [35])
+    fun aModalOfAnEmbeddedRootHasTheButtonsThatAndroidDarkened() {
+        val window = activity.window
+        androidDarkensTheButtons(window)
+        root.syncSystemBarsToPageBackground(Color.BLACK)
+        ShadowRootWithModal.show(root, content)
+        rest()
+        assertEquals("modal", "status white, navigation dark", icons(modalWindow()))
+        assertEquals("the flag in the host's window", true, forced(window))
+    }
+
     /** The window of a sheet dims the page, and Android paints its bars black when it is as tall as the root. */
     @Test
     fun aSheetWithAWindowOfItsOwnKeepsWhiteIcons() {
@@ -249,5 +277,8 @@ class SystemBarIconsTest {
         const val NAVIGATION_26 = View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR
         const val STATUS_30 = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
         const val NAVIGATION_30 = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
+
+        /** Android's `APPEARANCE_FORCE_LIGHT_NAVIGATION_BARS`, which is not in the SDK. */
+        const val FORCED_35 = 1 shl 9
     }
 }

@@ -10,6 +10,8 @@ internal data class DumpNodeViewMetrics(
     val dumpFontFamily: String? = null,
     /** The lines the view really drew. Null: the view has not drawn this text, or keeps no layout of it. */
     val drawnLines: Int? = null,
+    /** The view drew the lines of the core, so there is no count of its own to compare. */
+    val coreLines: Boolean = false,
 )
 
 internal fun enrichLayoutDumpJson(
@@ -26,6 +28,7 @@ internal fun enrichLayoutDumpJson(
         if (metrics != null) {
             // `lines` stays the core's, `null` included. The view's own line breaking goes beside it.
             metrics.drawnLines?.let { n.put("drawnLines", it) }
+            if (metrics.coreLines) n.put("coreLines", true)
             // Keep core's CSS rect. Android view bounds have already been snapped for paint.
             n.put("onScreen", metrics.onScreen)
             if (metrics.dumpFontFamily != null) {

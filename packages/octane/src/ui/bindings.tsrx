@@ -114,6 +114,7 @@ export function Action(p) @{
     >{p.children}</button>
   } @else {
     <bake-container
+      data-bake-button={p.disabled ? 'disabled' : true}
       role="button"
       aria-disabled={p.disabled ? 'true' : 'false'}
       onClick={p.disabled ? undefined : p.onClick}
@@ -140,6 +141,7 @@ export function SliderTrack(p) @{
       style={p.style}
       role={p.role}
       aria-label={p['aria-label']}
+      aria-hidden={p['aria-hidden']}
       aria-valuemin={p['aria-valuemin']}
       aria-valuemax={p['aria-valuemax']}
       aria-valuenow={p['aria-valuenow']}
@@ -157,6 +159,7 @@ export function SliderTrack(p) @{
       style={p.style}
       role={p.role}
       aria-label={p['aria-label']}
+      aria-hidden={p['aria-hidden']}
       aria-valuemin={p['aria-valuemin']}
       aria-valuemax={p['aria-valuemax']}
       aria-valuenow={p['aria-valuenow']}

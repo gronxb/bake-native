@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ANDROID_ABIS, ANDROID_MIN_SDK } from '@bake-native/codegen';
-import { INTL_INSTEAD, intlInstaller, intlSdk, intlSources, type IntlPlan } from '@bake-native/compiler';
+import { INTL_INSTEAD, intlInstaller, intlSdk, intlSources, type IntlLink, type IntlPlan } from '@bake-native/compiler';
 import type { IntlUse } from './build-checks.ts';
 import { INTL_EXPORTS, intlLibraryFiles, intlLibraryName } from './intl-library-files.ts';
 import { intlPlaces } from './missing-intl-library.ts';
@@ -28,7 +28,7 @@ export function featureIntl(
 
 /**
  * `bake build --target android` does not know a feature's name, so its bundle cannot name the feature's library,
- * and the first use throws in the host app. A project that declares a package (`bakenative.package`) is told so
+ * and the APIs are missing in the host app. A project that declares a package (`bakenative.package`) is told so
  * by an error. Any other project may be an app of its own or a feature that is named on the command line only:
  * it gets a warning, which this returns.
  */
@@ -39,12 +39,12 @@ export function unnamedIntl(
   if (!intl || intl.library || target !== 'android' || command !== 'build') return null;
   const apis = intl.apis.map((api) => `Intl.${api}`).join(', ');
   const fix =
-    'Build it with `bake package android` and the same package name, ship dist/android, and run `bake release check` against the AAR you shipped.';
+    '`bake package android` and the same package name, ship dist/android, and run `bake release check` against the AAR you shipped.';
   if (packaged)
     throw new Error(
-      `${apis}: \`bake build\` cannot build this feature for Android, because the bundle would not name the Intl library in the feature's AAR and the first use would throw. ${fix}`,
+      `${apis}: \`bake build\` cannot build this feature for Android, because the bundle would not name the Intl library in the feature's AAR and the APIs would be missing. Build it with ${fix}`,
     );
-  return `${apis}: this bundle does not name an Intl library. As an update of a feature package, its first use would throw. ${fix}`;
+  return `${apis}: this bundle does not name an Intl library. In your own app with the published runtime, and in an update of a feature package, the APIs are undefined. Build a feature with ${fix}`;
 }
 
 /** The folder of the pinned NDK. Without it the build stops, and says which code needs it and how to go on. */
@@ -60,9 +60,28 @@ export function androidNdk(apis: string[], uses: IntlUse[] = [], env: NodeJS.Pro
   throw new Error(
     `${apis.map((api) => `Intl.${api}${intlPlaces(api, uses)}`).join(', ')} needs a C++ library in the Android package, ` +
       `and the Android NDK ${version} that compiles it is not installed. Run sdkmanager "ndk;${version}", or set ` +
-      `ANDROID_NDK_ROOT to that version. To build without it, replace the use. ` +
+      `ANDROID_NDK_ROOT to that version. To build without it, take these names out of \`intl\` in bake.config.ts and replace each use. ` +
       apis.map((api) => `Intl.${api}: ${INTL_INSTEAD[api]}`).join('. '),
   );
+}
+
+/**
+ * What a build with `intl` needs, before the long part of it: first the npm package, because nobody should install a
+ * compiler for a library that cannot be downloaded; then the compiler of a feature's own library.
+ */
+export async function intlTools(
+  {
+    root,
+    target,
+    plan,
+    uses,
+    env,
+  }: { root: string; target: string; plan: IntlPlan; uses?: IntlUse[]; env?: NodeJS.ProcessEnv },
+  link = intlSdk,
+): Promise<IntlLink> {
+  const sdk = await link(root, target, plan);
+  if (plan.library) androidNdk(plan.apis, uses, env);
+  return sdk;
 }
 
 /** The NDK's clang++. It is in a folder named after the build machine, beside files such as macOS' `.DS_Store`. */

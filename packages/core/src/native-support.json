@@ -26,10 +26,10 @@
       "bake-view-video": { "attributes": "*", "internal": "Video custom view" },
       "bake-modal": { "attributes": "*", "internal": "Modal in the React and Octane adapters" },
       "bake-textinput": { "attributes": "*", "internal": "TextInput in the React and Octane adapters" },
-      "swiftui-*": { "attributes": "*", "internal": "the SwiftUI adapters", "targets": ["ios", "mac"],
+      "swiftui-*": { "attributes": "*", "internal": "the SwiftUI adapters", "targets": ["ios"],
                      "kinds": ["host", "vstack", "hstack", "zstack", "arrangementview", "group", "spacer", "divider", "scrollview", "glasseffectcontainer",
                                "text", "label", "contentunavailableview", "labeledcontent", "link", "image", "progressview", "button", "toggle", "slider", "picker", "textfield",
-                               "securefield", "menu", "contextmenu", "contextmenutrigger", "contextmenuitems", "contextmenupreview",
+                               "securefield", "menu", "menulabel", "contextmenu", "contextmenutrigger", "contextmenuitems", "contextmenupreview",
                                "form", "list", "section", "swipeactions", "swipeactiongroup", "navigationstack", "toolbaritem", "bakeview",
                                "bottomsheet", "tabview", "tab"],
                      "unknown": { "why": "the SwiftUI host draws no such component (its registry is the kinds list in native-support.json)",
@@ -326,8 +326,8 @@
       "members": ["setTransform", "setOpacity", "measureInWindow"]
     },
     "elementRefPrimitives": ["TextInput", "Switch", "ActivityIndicator"],
-    "$comment": "Element handles (refs, event targets) on native targets: getComputedStyle answers `computedStyle` (bake_document::element::COMPUTED_STYLE_PROPERTIES; the last eight are properties the CSS lint rejects, so always their initial value) and custom properties through getPropertyValue('--name') (env() replaced; requires.globals `custom-properties`) and addEventListener takes `events` (REF_EVENT_TYPES); anything else throws E_UNSUPPORTED. `members` is the closed allow-list of properties/methods on element handles. The core's tests check computedStyle and events against these.",
-    "computedStyle": ["display", "position", "visibility", "opacity", "overflow", "overflowX", "overflowY", "pointerEvents", "zIndex", "transform", "animationName", "animationDuration", "animationDelay", "animationIterationCount", "animationFillMode", "animationDirection", "transitionProperty", "transitionDuration", "transitionDelay", "width", "height", "boxSizing", "direction", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "translate", "scale", "rotate", "perspective", "containerType", "backdropFilter", "willChange", "contain"],
+    "$comment": "Element handles (refs, event targets) on native targets: getComputedStyle answers `computedStyle` (bake_document::element::COMPUTED_STYLE_PROPERTIES; the build refuses `perspective`, `containerType`, `willChange` and `contain` in CSS, so they read as an empty string) and custom properties through getPropertyValue('--name') (env() replaced; requires.globals `custom-properties`) and addEventListener takes `events` (REF_EVENT_TYPES). The build refuses any other name written in the code: a property read from the getComputedStyle call or from a `const` that holds its result, and an event where the build can follow the element back to a ref, an event or document.activeElement; at run time another property reads as an empty string or as a value, and another event throws E_UNSUPPORTED only when the runtime does not know it. `members` is the closed allow-list of properties/methods on element handles. The core's tests check computedStyle and events against these.",
+    "computedStyle": ["display", "position", "visibility", "opacity", "overflow", "overflowX", "overflowY", "pointerEvents", "zIndex", "transform", "animationName", "animationDuration", "animationDelay", "animationIterationCount", "animationFillMode", "animationDirection", "transitionProperty", "transitionDuration", "transitionDelay", "width", "height", "boxSizing", "direction", "flexDirection", "borderTopWidth", "borderRightWidth", "borderBottomWidth", "borderLeftWidth", "paddingTop", "paddingRight", "paddingBottom", "paddingLeft", "translate", "scale", "rotate", "perspective", "containerType", "backdropFilter", "willChange", "contain"],
     "events": ["click", "change", "pointerdown", "pointerup", "pointermove", "pointercancel", "pointerover", "pointerout", "pointerenter", "pointerleave", "keydown", "keyup", "beforeinput", "focus", "blur", "focusin", "focusout", "wheel", "close", "animationend", "transitionend"],
     "members": ["id", "nodeType", "ownerDocument", "getBoundingClientRect", "getClientRects", "offsetLeft", "offsetTop", "offsetWidth", "offsetHeight", "offsetParent", "clientLeft", "clientTop", "clientWidth", "clientHeight", "scrollLeft", "scrollTop", "scrollWidth", "scrollHeight", "focus", "blur", "contains", "addEventListener", "removeEventListener", "setPointerCapture", "releasePointerCapture", "hasPointerCapture", "scrollTo", "scrollIntoView", "currentTime", "duration", "paused", "ended", "videoWidth", "videoHeight", "error", "play", "pause", "value", "checked", "disabled", "getContext", "width", "height"],
     "unsupportedMembers": {
@@ -382,12 +382,13 @@
                "console"],
     "hermesInternal": ["HermesInternal", "print", "eval", "gc", "$SHBuiltin", "HermesAsyncIteratorsInternal", "TimeoutError", "QuitError"],
     "console": ["log", "debug", "info", "warn", "error", "assert", "count", "countReset", "group", "groupCollapsed", "groupEnd", "table", "time", "timeEnd", "timeLog", "trace", "dir", "clear"],
-    "runtime": ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "Performance", "PerformanceEntry", "PerformanceMark", "PerformanceMeasure", "PerformanceObserver", "PerformanceObserverEntryList", "Event", "CustomEvent", "EventTarget", "structuredClone", "getComputedStyle", "Worker"],
+    "runtime": ["setTimeout", "setInterval", "clearTimeout", "clearInterval", "requestAnimationFrame", "cancelAnimationFrame", "requestIdleCallback", "cancelIdleCallback", "performance", "Performance", "PerformanceEntry", "PerformanceMark", "PerformanceMeasure", "PerformanceObserver", "PerformanceObserverEntryList", "Event", "CustomEvent", "EventTarget", "structuredClone", "getComputedStyle", "Worker", "DOMException", "AbortController", "AbortSignal", "URL", "URLSearchParams"],
     "bundles": {
-      "webFetch": ["fetch", "Request", "Response", "Headers", "AbortController", "AbortSignal", "DOMException", "URL", "URLSearchParams", "Blob", "File", "FileReader", "FormData"],
+      "webFetch": ["fetch", "Request", "Response", "Headers", "Blob", "File", "FileReader", "FormData"],
       "webSocket": ["WebSocket"],
       "webCrypto": ["crypto"],
-      "dialogs": ["alert", "confirm", "prompt"]
+      "dialogs": ["alert", "confirm", "prompt"],
+      "matchMedia": ["matchMedia"]
     },
     "regexpFlags": ["d", "g", "i", "m", "s", "u", "y"],
     "crypto": ["getRandomValues", "randomUUID"],
@@ -439,7 +440,6 @@
       "XMLHttpRequest": { "why": "there is no XMLHttpRequest on native targets", "instead": "fetch" },
       "EventSource": { "why": "there is no EventSource on native targets", "instead": "a native module" },
       "crypto.subtle": { "why": "there is no SubtleCrypto on native targets: crypto has only getRandomValues and randomUUID (from the OS random source)", "instead": "a native module, or branch on import.meta.env.BAKE_TARGET" },
-      "matchMedia": { "why": "there is no matchMedia on native targets", "instead": "CSS @media" },
       "ResizeObserver": { "why": "there are no DOM observers on native targets", "instead": "onLayout" },
       "IntersectionObserver": { "why": "there are no DOM observers on native targets", "instead": { "react": "List from @bake-native/react", "octane": "List from @bake-native/octane" } },
       "MutationObserver": { "why": "there are no DOM observers on native targets", "instead": "update component state when the underlying data changes" },
@@ -464,13 +464,10 @@
     "nodeBuiltins": ["assert", "async_hooks", "buffer", "child_process", "cluster", "console", "constants", "crypto", "dgram", "diagnostics_channel", "dns", "domain", "events", "fs", "http", "http2", "https", "inspector", "module", "net", "os", "path", "perf_hooks", "process", "punycode", "querystring", "readline", "repl", "sqlite", "stream", "string_decoder", "sys", "test", "timers", "tls", "trace_events", "tty", "url", "util", "v8", "vm", "wasi", "worker_threads", "zlib"]
   },
   "modules": {
-    "$comment": "The framework's build units of the system modules that were @bake-native/octane subpaths (now registry modules an app adds with bake add; importing the subpath is a build error, src/build.ts MOVED_MODULES). A bundle that calls one of these names without its own native/<name> links the unit. `targets`: the native targets with a unit. `build`: the module's build unit per host family: apple, the SwiftPM product, the class and its sources; android, the Gradle project, its directory and the class (created with the view's Context); windows, the bake-host-windows cargo feature. An app links a module only when its bundles use it: `bake build` records them in manifest.json `requires.modules` and generates the registration (src/native-link.ts, `bake native link`).",
-    "@bake-native/octane/clipboard": { "native": "Clipboard", "id": "module-clipboard", "targets": ["ios", "mac"], "why": "this target's host does not implement the Clipboard module yet", "instead": "branch on import.meta.env.BAKE_TARGET === 'web' around the call, or register your own native module",
-      "build": { "apple": { "product": "BakeNativeModuleClipboard", "class": "ClipboardModule", "sources": "native/modules/clipboard" } } },
-    "@bake-native/octane/linking": { "native": "Linking", "id": "module-linking", "targets": ["windows", "ios", "mac"], "why": "this target's host does not implement the Linking module yet (Windows, iOS and macOS do)", "instead": "branch on import.meta.env.BAKE_TARGET === 'web' around the call, or use host.props and host.on for incoming URLs",
-      "build": { "apple": { "product": "BakeNativeModuleLinking", "class": "LinkingModule", "sources": "native/modules/linking" }, "windows": { "feature": "module-linking" } } },
-    "@bake-native/octane/share": { "native": "Share", "id": "module-share", "targets": ["android", "ios", "mac"], "why": "this target's host does not implement the Share module yet (iOS, macOS and Android do)", "instead": "branch on import.meta.env.BAKE_TARGET === 'web' around the call, or register your own native module",
-      "build": { "apple": { "product": "BakeNativeModuleShare", "class": "ShareModule", "sources": "native/modules/share" }, "android": { "project": ":modules-share", "dir": "native/android/modules-share", "class": "com.bakenative.modules.share.ShareModule" } } }
+    "$comment": "The system modules that were @bake-native/octane subpaths. They are registry modules now: an app adds one with bake add, and importing the subpath is a build error (src/build.ts MOVED_MODULES). Every host has the three built in, so none has a build unit. `targets`: the native targets of the removed subpath.",
+    "@bake-native/octane/clipboard": { "native": "Clipboard", "id": "module-clipboard", "targets": ["ios", "mac"], "why": "this target's host does not implement the Clipboard module yet", "instead": "branch on import.meta.env.BAKE_TARGET === 'web' around the call, or register your own native module" },
+    "@bake-native/octane/linking": { "native": "Linking", "id": "module-linking", "targets": ["windows", "ios", "mac"], "why": "this target's host does not implement the Linking module yet (Windows, iOS and macOS do)", "instead": "branch on import.meta.env.BAKE_TARGET === 'web' around the call, or use host.props and host.on for incoming URLs" },
+    "@bake-native/octane/share": { "native": "Share", "id": "module-share", "targets": ["android", "ios", "mac"], "why": "this target's host does not implement the Share module yet (iOS, macOS and Android do)", "instead": "branch on import.meta.env.BAKE_TARGET === 'web' around the call, or register your own native module" }
   },
   "customViews": {
     "$comment": "Views BakeNative brings itself as custom views (BUILTIN_VIEWS in views.js) and the native targets whose host has them. A native bundle that uses one on any other target is a build error, unless the app brings its own implementation. The running app names a view that is not registered (requireRegisteredView).",
@@ -488,11 +485,7 @@
     }
   },
   "views": {
-    "$comment": "Built-in views of @bake-native/core (docs/design/native-views.md): one spec (views/<Name>.native.ts) per view. The web implements every one (a custom element); a native target only where its host implements the spec. A native bundle that keeps a view on any other target is a build error (view-<name>). A view with an \"element\" is the player behind that built-in element (Video: the Custom video view, bake_document::media): no JS component; rendering the element links it. An app declares its own views in native/views/<Name>.native.ts (or the older <Name>.view.json) with their implementations in package.json \"bakenative\": { \"views\": { \"<Name>\": { \"apple\" | \"android\": <path> } } }. `build`: the view's build unit per host family, as for modules: an app links a view only when its bundles use it (manifest.json requires.views, BakeNativeAppViews).",
-    "Video": { "spec": "views/Video.native.ts", "element": "bake-view-video", "id": "view-video", "targets": ["windows", "mac", "ios", "android"], "why": "a target whose host has no player behind the Custom video view (Windows: Media Foundation in a child window; iOS and macOS: AVPlayerLayer over Swift/C++ interop; Android: MediaPlayer on a TextureView through kolibri)", "instead": "branch on import.meta.env.BAKE_TARGET around the Custom video view",
-      "build": {
-        "windows": { "feature": "view-video" },
-        "android": { "project": ":views-video", "dir": "native/android/views-video", "class": "com.bakenative.views.video.VideoView", "jsi": "../../../packages/core/src/views/generated", "bridge": "VideoViewAndroid.h", "namespace": "bake::views::video::android" },
-        "apple": { "product": "BakeNativeViewVideo", "class": "VideoView", "sources": "native/views/video" } } }
+    "$comment": "Built-in views of @bake-native/core (docs/design/native-views.md): one spec (views/<Name>.native.ts) per view. The web implements every one (a custom element); a native target only where its host implements the spec. A native bundle that keeps a view on any other target is a build error (view-<name>). A view with an \"element\" is the player behind that built-in element (Video: the Custom video view, bake_document::media): no JS component. An app declares its own views in native/views/<Name>.native.ts (or the older <Name>.view.json) with their implementations in package.json \"bakenative\": { \"views\": { \"<Name>\": { \"apple\" | \"android\": <path> } } }. Every host has its own video player, so Video has no build unit. A binary has every view of the app, rendered or not (BakeNativeAppViews).",
+    "Video": { "spec": "views/Video.native.ts", "element": "bake-view-video", "id": "view-video", "targets": ["windows", "mac", "ios", "android"], "why": "a target whose host has no player behind the Custom video view (Windows: Media Foundation in a child window; iOS and macOS: AVPlayerLayer over Swift/C++ interop; Android: MediaPlayer on a TextureView through kolibri)", "instead": "branch on import.meta.env.BAKE_TARGET around the Custom video view" }
   }
 }

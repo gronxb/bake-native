@@ -59,6 +59,12 @@ final class BakeVideoView: BakeView {
     }
   }
 
+  /// The button is a part of the video, so `pointer-events: none` holds for it too.
+  override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+    guard let hit = super.hitTest(point, with: event) else { return nil }
+    return bakePassesPointerThrough && hit.isDescendant(of: playPauseButton) ? nil : hit
+  }
+
   override func layoutSubviews() {
     super.layoutSubviews()
     layoutVideoLayers()
@@ -267,7 +273,7 @@ final class BakeVideoView: BakeView {
           updateControlGlyph(playing: false)
         }
       } else if !src.isEmpty {
-        emitMediaEvent("error", pausedOverride: true, errorMessage: "Unable to resolve media URL: \(src)")
+        emitMediaEvent("error", pausedOverride: true, errorMessage: BakeFileAddress.refusal(of: src) ?? "Unable to resolve media URL: \(src)")
       }
     } else {
       player?.isMuted = muted

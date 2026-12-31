@@ -13,6 +13,7 @@ use crate::images::{DecodedMedia, SvgImageCache};
 use crate::scene::{BgImagePaint, PaintRecord};
 
 use super::box_paint::paint_with_opacity;
+use super::enlarged_paint::image_for_size;
 use super::geometry::{
     argb_to_hsla, compute_object_fit_box, inset_bounds, inset_corners, svg_bitmap,
 };
@@ -126,14 +127,16 @@ pub(super) fn paint_bg_image(
         }
     }
 
-    let img_opt = match media {
-        DecodedMedia::Raster { image, .. } => Some(image),
+    let img_opt = match &media {
+        DecodedMedia::Raster { .. } => {
+            image_for_size(&media, size(px(draw_w), px(draw_h)), svg_cache, window, cx)
+        }
         DecodedMedia::Svg { xml, .. } => {
             let pw = (draw_w * scale).round().max(1.0) as u32;
             let ph = (draw_h * scale).round().max(1.0) as u32;
             svg_cache
                 .borrow_mut()
-                .get_or_rasterize_image(&xml, draw_w, draw_h, pw, ph)
+                .get_or_rasterize_image(xml, draw_w, draw_h, pw, ph)
         }
     };
     let Some(img) = img_opt else {
@@ -436,14 +439,16 @@ pub(super) fn paint_image_content(
             let _ = window.paint_image(content_bounds, Corners::all(px(0.0)), cropped_img, 0, false);
         });
     } else {
-        let img_opt = match media {
-            DecodedMedia::Raster { image, .. } => Some(image),
+        let img_opt = match &media {
+            DecodedMedia::Raster { .. } => {
+                image_for_size(&media, draw_bounds.size, svg_cache, window, cx)
+            }
             DecodedMedia::Svg { xml, .. } => {
                 let pw = (dw * scale).round().max(1.0) as u32;
                 let ph = (dh * scale).round().max(1.0) as u32;
                 svg_cache
                     .borrow_mut()
-                    .get_or_rasterize_image(&xml, dw, dh, pw, ph)
+                    .get_or_rasterize_image(xml, dw, dh, pw, ph)
             }
         };
         if let Some(img) = img_opt {

@@ -112,9 +112,9 @@ class BakeInlineTextOrderTest {
             PreparedInlineFragment(
                 text = one.text, paint = one.paint,
                 fontRuns = listOf(BakeFontRun(0, 3, Typeface.SANS_SERIF), BakeFontRun(3, 5, Typeface.SERIF)),
-                xPx = one.xPx, baselinePx = one.baselinePx, widthPx = one.widthPx, rtl = one.rtl, argb = one.argb,
-                hasUnderline = false, underlineTopPx = 0f, underlineBottomPx = 0f,
-                hasStrike = false, strikeTopPx = 0f, strikeBottomPx = 0f,
+                xPx = one.xPx, baselinePx = one.baselinePx, ascentPx = one.ascentPx,
+                widthPx = one.widthPx, rtl = one.rtl, argb = one.argb,
+                hasUnderline = false, hasStrike = false,
             ),
         )
         assertEquals("${GD.reversed()} ${AB.reversed()}", draw(view))

@@ -158,6 +158,6 @@ fn scene_control_carries_placeholder_color_and_font_variant_numeric() {
     );
 
     let (ph2, fvn2) = find_ctrl("Default");
-    assert_eq!(ph2, None);
+    assert_eq!(ph2, Some(0xFF75_7575), "the browser's default, not the text color");
     assert_eq!(fvn2, 0);
 }

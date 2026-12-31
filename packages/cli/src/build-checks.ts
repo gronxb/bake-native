@@ -1,10 +1,12 @@
-import { existsSync, readFileSync, realpathSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
 import { FIRST_PARTY_MODULES } from '@bake-native/compiler';
-import { linkNativeImports, nativeApiBindings, nativeBundleUses } from './native-bundle.ts';
+import { coreObjects, coreSource } from './core-objects.ts';
+import { callsOf, linkNativeImports, nativeApiBindings, nativeBundleUses } from './native-bundle.ts';
 import { appModules, parseModuleSpec, readLock, type ModuleSpec } from '@bake-native/codegen';
 import {
   allowed,
+  componentStyleMessage,
   componentDeclarations,
   decodeMappings,
   dialogWarnings,
@@ -23,8 +25,9 @@ import { UI_SCOPE } from '@bake-native/compiler';
 import { nativeTool } from './toolchain.js';
 import { execTool } from './tool-run.js';
 import { HERMES_TARGETS, intlMessage, intlUses } from '@bake-native/compiler';
-import { isExtension } from '@bake-native/compiler';
+import { INTL_EXTENSIONS, isExtension } from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
+import { createFileLookup } from './file-lookup.ts';
 import { CJS_FACTORY_HEAD, DEV_FACTORY_HEAD, DEV_FACTORY_TAIL } from './native-chunks.ts';
 import { validateWorkerProgram } from './native-workers.ts';
 
@@ -50,6 +53,8 @@ export interface CssSource {
   file: string;
   line: number;
   css: string;
+  /** An object in the `style` of a component. */
+  component?: true;
 }
 
 export interface SourcePos {
@@ -58,6 +63,10 @@ export interface SourcePos {
   column: number;
   abs?: string;
 }
+
+/** The package that a source file belongs to, or undefined for a file of the app. */
+export const packageOf = (file: string): string | undefined =>
+  /.*(?:^|[\\/])node_modules[\\/]((?:@[^\\/]+[\\/])?[^\\/]+)/.exec(file)?.[1].replace('\\', '/');
 
 /** A read of an `Intl` API in the source. */
 export interface IntlUse extends SourcePos {
@@ -71,20 +80,47 @@ export function intlExtensionUses({ program, where }: Pick<PreparedBundleCheck, 
     .map(({ name, start }) => ({ ...where(start), api: name }));
 }
 
-/** Check the emitted chunks, including lazy modules, at the same positions as global checks. */
-export function intlLint(
+/** The reads of `Intl` members that neither the engine has nor `named` holds, at the positions of the global checks. */
+export function missingIntlUses(
   { program, where }: Pick<PreparedBundleCheck, 'program' | 'where'>,
   target: string,
-  extensions = false,
-): BuildFinding[] {
+  named: readonly string[] = [],
+): IntlUse[] {
   if (!HERMES_TARGETS.has(target)) return [];
   return intlUses(program)
-    .filter(({ name }) => !extensions || !isExtension(name))
-    .map(({ name, start }) => ({ ...where(start), id: 'intl-unsupported', message: intlMessage(name, target) }));
+    .filter(({ name }) => !named.includes(name))
+    .map(({ name, start }) => ({ ...where(start), api: name }));
 }
 
 /**
- * @bake-native/octane/ui/swift-ui on a target SwiftUI does not draw on (Android, Windows). Its swiftui-* hosts
+ * The errors for these reads of a whole build. `named`: the APIs that `intl` in bake.config.ts names. Each error shows
+ * the list with every API that the app needs, to replace the old one. A package cannot add an API to the app's
+ * binary, so its use needs the app's entry too.
+ */
+export function intlFindings(missing: IntlUse[], target: string, named: readonly string[] = []): BuildFinding[] {
+  const entry = INTL_EXTENSIONS.filter((name) => named.includes(name) || missing.some(({ api }) => api === name));
+  return missing.map(({ api, ...at }) => {
+    const by = packageOf(at.file);
+    const message = intlMessage(api, target, { entry, change: named.length > 0 });
+    return { ...at, id: 'intl-unsupported', message: `${by ? `The package ${by} uses it. ` : ''}${message}` };
+  });
+}
+
+/** Checks the emitted chunks, including lazy modules. */
+export function intlLint(
+  checks: Pick<PreparedBundleCheck, 'program' | 'where'>[],
+  target: string,
+  named: readonly string[] = [],
+): BuildFinding[] {
+  return intlFindings(
+    checks.flatMap((check) => missingIntlUses(check, target, named)),
+    target,
+    named,
+  );
+}
+
+/**
+ * @bake-native/octane/ui/swift-ui on a target SwiftUI does not draw on (macOS, Android, Windows). Its swiftui-* hosts
  * in the bundle are element-target findings inside swift-ui/index.tsrx, one per element, whenever
  * the module is in the bundle. What matters is whether the app renders a SwiftUI component on
  * this target: `uses` are the live reads of its components from app code (checkBundle; reads in
@@ -211,6 +247,8 @@ export function lintCSS({ sources, target, androidMinSdk, preview }: any): any[]
   };
   const out = execTool(nativeTool('bake-css-lint'), [], { input: JSON.stringify(input) });
   const diags: any[] = JSON.parse(out);
+  const ofComponents = new Set(allSources.filter((s) => s.component).map((s) => `${s.file}:${s.line}`));
+  for (const d of diags) if (ofComponents.has(`${d.file}:${d.line}`)) d.message = componentStyleMessage(d.message);
   if (!previewStyles.length) return diags;
   return diags.filter((d) => d.file !== PREVIEW_SHEET_FILE && d.id !== 'css-line-clamp-overflow');
 }
@@ -252,7 +290,9 @@ function nativeSourcePackage(abs: string) {
 function nativeApiLookup() {
   const files = new Map<string, (string | undefined)[] | undefined>();
   return ({ abs, line }: { abs?: string; line: number }): any => {
-    if (!abs || basename(abs) !== 'native.js') return undefined;
+    if (!abs) return undefined;
+    if (basename(abs) === 'platform.js' && coreSource(abs)) return coreObjects().at(line);
+    if (basename(abs) !== 'native.js') return undefined;
     if (!files.has(abs)) {
       const pkg = nativeSourcePackage(abs);
       let declarations: (string | undefined)[] | undefined;
@@ -335,7 +375,10 @@ export function moduleSupport(modules: any[], uses: any[], target: string, locke
       available.push(m);
     } else {
       const noopSpec = specs.get(m.module)?.unsupported === 'noop';
-      const call = uses.find((u) => u.module === m.module && !u.optional && !(noopSpec && (u.viaSpec || u.noop)));
+      // An `open` use is a call that does not name its module, so it is no call of this one.
+      const call = uses.find(
+        (u) => u.module === m.module && !u.open && !u.optional && !(noopSpec && (u.viaSpec || u.noop)),
+      );
       if (!call) {
         required.delete(m.module);
         continue;
@@ -350,7 +393,10 @@ export function moduleSupport(modules: any[], uses: any[], target: string, locke
     }
   }
   const linked = [...mentioned].filter((name) => !absent.has(name)).sort();
-  return { errors, available, linked, required, absent };
+  // What the binary gets: every module with an implementation here, called or not, because an over-the-air
+  // update brings JavaScript only. A called module without one is supplied by its brownfield host.
+  const installed = modules.filter((m) => m.platforms.includes(target) || available.includes(m));
+  return { errors, available, installed, linked, required, absent };
 }
 
 /**
@@ -433,7 +479,10 @@ export function prepareBundleCheck(
   const where = (offset: number) => inChunk(Math.max(0, offset - head.length));
   const errors: BuildFinding[] = [];
   const freeRefs: any[] = [];
-  for (const i of globalIssues(program, renderer, predeclared, freeRefs)) errors.push({ ...where(i.start), ...i });
+  for (const i of globalIssues(program, renderer, predeclared, freeRefs)) {
+    const readAt = i.readStart === undefined ? undefined : where(i.readStart);
+    errors.push({ ...where(i.start), ...i, ...(readAt && { readAt }) });
+  }
   if (HERMES_TARGETS.has(target) && chunk.code.includes('import')) {
     for (const i of unresolvedImportIssues(program)) errors.push({ ...where(i.start), ...i });
   }
@@ -492,25 +541,22 @@ export function prepareBundleCheck(
     swiftUses,
     styles: styles.map((st: any) => {
       const w = where(st.start);
-      return { file: w.file, line: w.line, css: st.css };
+      return { file: w.file, line: w.line, css: st.css, ...(st.component && { component: st.component }) };
     }),
   };
 }
 
 export function finishBundleCheck(prepared: PreparedBundleCheck, moduleNames: string[]) {
+  const uses = callsOf(prepared.program, prepared.where, prepared.nativeApiAt, moduleNames, prepared.bindings);
   return {
     errors: prepared.errors,
     warnings: prepared.warnings,
     events: prepared.events,
     views: prepared.views,
     swiftUses: prepared.swiftUses,
-    nativeUses: nativeBundleUses(
-      prepared.program,
-      prepared.where,
-      prepared.nativeApiAt,
-      moduleNames,
-      prepared.bindings,
-    ),
+    nativeUses: uses.filter((use) => !use.object),
+    /** The calls through core's `Linking`, `Share` and `Keyboard`. */
+    objectUses: uses.filter((use) => use.object),
     styles: prepared.styles,
   };
 }
@@ -555,7 +601,8 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   for (const d of errors) {
     if (d.firstCommit) continue;
     subjects.add(`${d.id}:${d.subject}`.toLowerCase());
-    if (d.id && allowed(text(d.file), d.line, d.id)) continue;
+    // A comment allows a global where it is read too, when the finding stands at a use in another place.
+    if (d.id && [d, d.readAt].some((at) => at && allowed(text(at.file), at.line, d.id!))) continue;
     const k = `${d.file}:${d.line}:${d.id}:${d.message}`;
     if (!seen.has(k)) {
       seen.add(k);
@@ -575,6 +622,7 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   return keep;
 }
 
+const lookup = createFileLookup();
 const realpathCache = new Map<string, string>();
 const MAX_REALPATH_CACHE = 20_000;
 
@@ -584,13 +632,19 @@ export function realpathOr(p: string): string {
   if (hit !== undefined) return hit;
   let resolved: string;
   try {
-    resolved = realpathSync(p);
+    resolved = lookup.realpath(p);
   } catch {
     resolved = p;
   }
   if (realpathCache.size >= MAX_REALPATH_CACHE) realpathCache.clear();
   realpathCache.set(p, resolved);
   return resolved;
+}
+
+/** Before each round of a dev server: a link may lead elsewhere by now. */
+export function forgetRealpaths(): void {
+  lookup.forget();
+  realpathCache.clear();
 }
 
 export function throwErrors(errors: BuildFinding[], target: string): void {

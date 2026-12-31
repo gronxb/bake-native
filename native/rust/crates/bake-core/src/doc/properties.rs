@@ -25,6 +25,19 @@ impl DocCore {
             .unwrap_or(std::ptr::null_mut())
     }
 
+    /// The node of a painted view, by the layout ID in its paint link. The layout knows the node of every box but
+    /// the page's own three, so only a miss looks at the nodes that paint the page.
+    ///
+    /// # Safety
+    /// The document tree must be stable on the calling thread.
+    pub unsafe fn painted_node(&self, id: u64) -> Option<*mut Node> {
+        let id = crate::layout::layout_node_id(bake_host::NodeId::from_bits(id));
+        self.layout.node_context(id).or_else(|| {
+            let root = &*self.root;
+            root.children[..page_boxes(root)].iter().copied().find(|&node| (*node).layout_id == id)
+        })
+    }
+
     /// Tree references also exist inside unmounted subtrees. Follow the parent
     /// chain to distinguish those nodes from descendants of this document.
     ///
@@ -75,6 +88,7 @@ impl DocCore {
         if node.is_null() || (*node).removed {
             return false;
         }
+        let relative_size = (key == StyleKey::FontSize).then(|| (*node).style.relative_font_size());
         let changed = (*node).style.set(key, value, unit);
         if !changed {
             if key.is_transform() && (*node).direct_transform.is_some() {
@@ -133,6 +147,7 @@ impl DocCore {
             {
                 vis.bg_argb = next_bg;
                 (*node).applied.visual = Some(vis);
+                self.page_painted(node, next_bg, vis.opacity, page_background::Change::DirectColor);
                 return true;
             }
             return false;
@@ -158,6 +173,10 @@ impl DocCore {
         }
         if key == StyleKey::LineColor {
             bits |= DIRTY_CUSTOM;
+        }
+        // The children count from another size, also when this element keeps its px.
+        if relative_size.is_some_and(|before| before != (*node).style.relative_font_size()) {
+            bits |= DIRTY_RESTYLE_SUBTREE;
         }
         mark_dirty(node, bits);
         false
@@ -318,6 +337,9 @@ impl<H: NativeHostConfig> Doc<H> {
         let svg = n.effective_view_kind() == VIEW_KIND_SVG;
         let first_override = n.direct_opacity.is_none();
         let crosses_boundary = (n.computed.opacity < 1.0) != (clamped < 1.0);
+        // The glass in a box that was transparent has no picture yet. A commit gives it one.
+        let shows_glass = n.computed.opacity <= glass::UNSEEN_OPACITY && clamped > glass::UNSEEN_OPACITY
+            && self.glasses.any_in(node);
         n.direct_opacity = Some(clamped);
         n.computed.opacity = clamped;
 
@@ -328,12 +350,15 @@ impl<H: NativeHostConfig> Doc<H> {
             && n.computed.display != DISPLAY_NONE && n.computed.inherited.visibility == 0
             && !n.computed.clip_path_empty && !svg
             && !(crosses_boundary && (crate::paint_order::can_lift(n) || !n.children.is_empty()))
+            && !shows_glass
             && self.host.supports_direct_opacity()
             && let Some(vis) = n.applied.visual.as_mut()
         {
             n.paint_span.flat = false;
             self.host.set_opacity_direct(H::view_from_raw(n.view), clamped);
             vis.opacity = clamped;
+            let bg_argb = vis.bg_argb;
+            self.page_painted(node, bg_argb, clamped, page_background::Change::DirectOpacity);
             return;
         }
         // The first override transfers ownership of root SVG opacity to the host.
@@ -347,14 +372,19 @@ impl<H: NativeHostConfig> Doc<H> {
         if node.is_null() || (*node).removed || (*node).text.as_deref() == Some(text) {
             return;
         }
+        let surely_fits = self.surely_fits(node, text);
+        let old = (*node).text.take().filter(|_| !surely_fits);
         (*node).text = Some(text.into());
         (*node).pending_text_width = self.absolute_text_width(node);
-        if self.invalidate_text(node) && self.host.supports(|h| h.set_text.is_some())
+        let keeps_layout = surely_fits || self.text_keeps_layout(node, old.as_deref());
+        if self.invalidate_text(node, keeps_layout) && self.host.supports(|h| h.set_text.is_some())
             && let Some(meta) = (*node).applied.text_meta
         {
             let s = text_breaks::format_host_display_text(&*node, text, meta.text_transform);
             let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-            self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent);
+            // No layout breaks this text into lines.
+            (*node).applied.unbroken = false;
+            self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent, false);
         }
     }
 
@@ -395,40 +425,17 @@ pub enum FloatUpdate {
 }
 
 impl DocCore {
-    unsafe fn invalidate_text(&mut self, node: *mut Node) -> bool {
-        // Fixed-box `<Text>` layout skip: when width is explicit point/percent and height is explicit
-        // logical point with no pending layout change, changing text cannot alter geometry — skip Taffy & measureText!
-        let fixed_box = matches!((*node).computed.width, Dim::Point(_) | Dim::Percent(_))
-            && matches!((*node).computed.height, Dim::Point(_))
-            && ((*node).dirty & DIRTY_LAYOUT) == 0;
-        // Mark interactive/heading/label ancestors so aggregated a11y labels refresh
-        let mut marked_a11y_anc = false;
-        let mut found = false;
-        let mut anc = (*node).parent;
-        while !anc.is_null() && !(*anc).is_root {
-            if crate::a11y::names_another(&*anc) {
-                mark_dirty(anc, DIRTY_A11Y);
-                marked_a11y_anc = true;
-                self.labels_dirty = true;
-            }
-            // The nearest one, and every one further out that is named by the text inside it.
-            if (((*anc).handlers & HANDLER_PRESS) != 0
-                || (*anc).a11y.role_override.is_some()
-                || ((*anc).a11y.heading_level != 0 && AxRole::from_node(&*anc) == AxRole::Heading))
-                && (!found || crate::a11y::named_by_content(anc))
-            {
-                mark_dirty(anc, DIRTY_A11Y);
-                marked_a11y_anc = true;
-                found = true;
-            }
-            anc = (*anc).parent;
-        }
+    /// `keeps_layout`: what [`Doc::text_keeps_layout`] says of the new text.
+    unsafe fn invalidate_text(&mut self, node: *mut Node, keeps_layout: bool) -> bool {
+        (*node).unbroken_from.set(f32::INFINITY);
+        let marked_a11y_anc = self.rename_outer(node);
         // An empty string may resolve to a generic box. Clear the live text
         // view using its applied kind before considering the next view kind.
         // Direct zero-commit fast path for fixed-box `<Text>` ticks: push straight to the live host view
         // when no style/layout/a11y ancestor work is pending. A text that the host got as a name
         // (a heading, a press, `break-all`) takes the commit, which sends the new name.
-        if fixed_box
+        if keeps_layout
+            && (*node).paragraph.is_none()
             && !marked_a11y_anc
             && ((*node).a11y.label.is_some() || crate::a11y::shown_text_is_name(&*node))
             && !(*node).is_root
@@ -444,7 +451,7 @@ impl DocCore {
             (*node).dirty &= !DIRTY_TEXT;
             return true;
         }
-        if fixed_box {
+        if keeps_layout {
             mark_dirty(node, DIRTY_TEXT | DIRTY_A11Y);
         } else {
             // A later viewport or style change must measure the new text.

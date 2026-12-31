@@ -113,3 +113,17 @@ test('without nice, the note says where Windows has it', () => {
   assert.match(noNiceNote('win32'), /Git for Windows' usr\\bin/);
   assert.doesNotMatch(noNiceNote('darwin'), /Git/);
 });
+
+test('Windows pnpm steps run the executable directly and use cmd only for the PATH shim', () => {
+  const options = { platform: 'win32', niceness: 0, nice: false };
+  const args = ['--filter', '@bake-native/compiler', 'build'];
+  const exe = 'C:/Program Files/pnpm/pnpm.exe';
+  assert.deepEqual(niceCommand('pnpm', args, { ...options, npmExecPath: exe }), [exe, args, {}]);
+  for (const npmExecPath of [undefined, 'C:/npm/npm-cli.js', 'C:/bin/pnpm.cmd']) {
+    assert.deepEqual(niceCommand('pnpm', args, { ...options, npmExecPath }), [
+      'cmd.exe',
+      ['/d', '/s', '/c', 'pnpm', ...args],
+      {},
+    ]);
+  }
+});

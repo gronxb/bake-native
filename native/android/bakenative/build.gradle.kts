@@ -23,19 +23,17 @@ android {
                 .split(',').map { it.trim() }.filter { it.isNotEmpty() }
         }
     }
-    testOptions.unitTests {
-        isReturnDefaultValues = true
-        // A phone runs Android's ICU without its own assertions.
-        all { it.enableAssertions = false }
-    }
-    // The font files and the Chromium record of DefaultFontWeightDeviceTest.
+    testOptions { unitTests.isReturnDefaultValues = true }
+    // The font files, the Chromium record of DefaultFontWeightDeviceTest, and native.js for ModuleMemberListDeviceTest.
     sourceSets {
         getByName("androidTest").assets.directories +=
-            listOf("../../../tests/e2e/parity5/fonts", "../../rust/crates/bake-text/corpus").map { file(it).path }
+            listOf("../../../tests/e2e/parity5/fonts", "../../rust/crates/bake-text/corpus", "../../../packages/core/src").map { file(it).path }
         // What only the parity5 test host asks for. No app gets it.
         if (!runtimeAar) getByName("main").kotlin.directories += file("src/parity/kotlin").path
         // ComposeBox, for the host tests and the device tests.
         for (tests in listOf("test", "androidTest")) getByName(tests).java.directories += file("src/sharedTest/java").path
+        // FlatPaintCases, for the same two.
+        for (tests in listOf("test", "androidTest")) getByName(tests).kotlin.directories += file("src/sharedTest/kotlin").path
     }
 }
 
@@ -52,7 +50,8 @@ dependencies {
     implementation(libs.androidx.recyclerview)
     implementation(libs.androidx.profileinstaller)
     implementation(libs.zxing.core)
-    implementation("com.squareup.okhttp3:okhttp:5.3.2")
+    // OkHttp 5.3.2 and its Okio dependency raise the host's Kotlin stdlib to 2.2.
+    implementation("com.squareup.okhttp3:okhttp:4.12.0")
     compileOnly(libs.androidx.annotation)
     androidTestImplementation("androidx.test:runner:1.6.2")
     androidTestImplementation(libs.junit)
@@ -95,8 +94,6 @@ val testDebugAllocation = tasks.register<Test>("testDebugAllocation") {
     systemProperties(host.systemProperties)
     jvmArgs(host.jvmArgs.orEmpty() + "-XX:TieredStopAtLevel=1")
     jvmArgumentProviders.addAll(host.jvmArgumentProviders)
-    // Gradle keeps this one apart from jvmArgs.
-    enableAssertions = host.enableAssertions
     filter.includeTestsMatching(allocationTests)
 }
 // They follow every run of the host tests, except when --tests picks some of these. In doubt they run.

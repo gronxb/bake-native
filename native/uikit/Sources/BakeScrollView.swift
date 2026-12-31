@@ -5,14 +5,16 @@ import UIKit
 // MARK: - BakeScrollView (with Sticky / Fixed Constraints + Scroll Offset Sync)
 
 @MainActor
-final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
+final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, BakePressableView {
   private struct StickyEntry {
     weak var view: UIView?
     var constraint: bake_sticky_constraint
   }
 
   weak var documentHost: BakeUIKitHost?
-  var nodePtr: OpaquePointer?
+  /// How far the content can scroll, from the core. Nil in a scroll view that the core has no range for, as the one of
+  /// the page: that one holds its children.
+  private var coreRange: CGSize?
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
   private var onAdjustedContentInsetChange: (@MainActor () -> Void)?
   private var onScrollDidSettle: (@MainActor () -> Void)?
@@ -23,6 +25,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   private var stickyViewport: CGSize = .zero
   private var contentSizeDirty: Bool = false
   private var lastVisual: bake_applied_visual?
+  private var tapGesture: BakeNativeTapGesture?
 
   override init(frame: CGRect) {
     super.init(frame: frame)
@@ -40,6 +43,18 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   /// Bit 3 (`0x08`) of `visual.border_curve` marks `pointer-events: none` / `box-none`.
   var bakePassesPointerThrough: Bool { ((lastVisual?.border_curve ?? 0) & 0x08) != 0 }
+
+  func setPressHandler(_ handler: (@MainActor () -> Void)?) {
+    if let existing = tapGesture { removeGestureRecognizer(existing) }
+    tapGesture = handler.map { handler in BakeNativeTapGesture { _ in handler() } }
+    if let tapGesture { addGestureRecognizer(tapGesture) }
+  }
+
+  override func accessibilityActivate() -> Bool {
+    guard let tapGesture else { return super.accessibilityActivate() }
+    tapGesture.invoke()
+    return true
+  }
 
   override var accessibilityElements: [Any]? {
     get { super.accessibilityElements ?? bakeOverflowAccessibilityElements }
@@ -78,7 +93,18 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     bakeLayoutOuterRing(of: self)
   }
 
+  /// The core sends a new range by itself. Nil when the view leaves the core.
+  func applyScrollRange(_ range: CGSize?) {
+    coreRange = range
+    if range != nil { needNewContentSize() }
+  }
+
+  /// A child came, or has another frame. That says nothing where the core sends the range.
   func markContentSizeDirty() {
+    if coreRange == nil { needNewContentSize() }
+  }
+
+  private func needNewContentSize() {
     if !contentSizeDirty {
       contentSizeDirty = true
       setNeedsLayout()
@@ -112,7 +138,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
     let sizeChanged = bounds.size != rect.size
     bakeApplyFrame(self, rect)
     if sizeChanged {
-      markContentSizeDirty()
+      needNewContentSize()
     }
     applyStickyOffsets()
   }
@@ -120,6 +146,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
   func applyVisual(_ visual: bake_applied_visual) {
     lastVisual = visual
     bakeApplyLayers(self, visual)
+    bakeLayoutClipBackdrop(of: self)
     if bakeAuxState(for: self, create: false)?.effectsHostLayer != nil {
       suppressNativeBoxPaintForEffects()
       bakeLayoutEffectsHostLayer(of: self)
@@ -154,19 +181,21 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
 
   func clearEffectsBitmap() {
     guard bakeClearSuperlayerEffectsBitmap(of: self) else { return }
-    if let v = lastVisual {
-      bakeApplyLayers(self, v)
-    }
+    if let v = lastVisual { applyVisual(v) }
   }
 
   private func suppressNativeBoxPaintForEffects() {
     backgroundColor = .clear
-    layer.borderWidth = 0
     layer.shadowOpacity = 0
     bakePaddingBoxBackground(of: self)?.isHidden = true
-    for sub in subviews where sub is BakeBorderRing {
-      sub.isHidden = true
+    // The bitmap lies behind the children: an opaque border stays above them.
+    if bakeClipBorder != .above {
+      layer.borderWidth = 0
+      for sub in subviews where sub is BakeBorderRing {
+        sub.isHidden = true
+      }
     }
+    bakeLayoutClipBackdrop(of: self)
     bakeAuxState(for: self, create: false)?.outerRingLayer?.isHidden = true
   }
 
@@ -207,11 +236,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView {
       return
     }
     contentSizeDirty = false
-    if let node = nodePtr {
-      // The layout's scroll range includes trailing padding beyond the last child.
-      var metrics = bake_frame()
-      bake_native_node_get_scroll_size(node, &metrics)
-      let next = CGSize(width: bounds.width + CGFloat(metrics.x), height: bounds.height + CGFloat(metrics.y))
+    if let range = coreRange {
+      let next = CGSize(width: bounds.width + range.width, height: bounds.height + range.height)
       if contentSize != next { contentSize = next }
       return
     }

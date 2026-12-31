@@ -156,7 +156,12 @@ extension BakeNativeRootView {
       self.updateMotionLink()
     }
     host.onSettlePromise = { [weak self] reqId, ok, value, err in
-      guard let self, let rt = self.runtime else { return }
+      guard let self else { return }
+      if self.host.applyingPatch {
+        self.host.enqueueCommand { [weak host = self.host] in host?.onSettlePromise?(reqId, ok, value, err) }
+        return
+      }
+      guard let rt = self.runtime else { return }
       if ok {
         let rawVal = BakeJsiValueCodec.toRaw(value)
         defer { bake_jsi_value_free(rawVal) }
@@ -171,6 +176,8 @@ extension BakeNativeRootView {
     }
     host.onDrainWorkerEvents = { [weak self] in
       guard let self, let rt = self.runtime else { return }
+      // Nodes that Hermes gave back after a trim. A function further out can still use one: then the next commit frees it.
+      if let doc = self.doc, doc.uses == 0 { _ = doc.use { core in bake_native_doc_drain_release_queue(core) } }
       if rt.use({ js in bake_jsi_drain_worker_events(js) }) > 0 {
         self.updateMotionLink()
         self.schedulePostCommitChromeSync()
@@ -249,11 +256,13 @@ extension BakeNativeRootView {
     }
 
     registerEngineNotificationObservers()
+    registerOpenRoot()
     createDocument()
   }
 
   /// Starts an empty document whose views go into `pageContentView`.
   func createDocument() {
+    documentHasBundle = false
     let nativeHost = host.nativeHost
     nativeHost.onEvent = { [weak host] id, type, value, payload in
       host?.afterPatch { [weak host] in
@@ -286,6 +295,7 @@ extension BakeNativeRootView {
     if let doc {
       doc.use { core in bake_native_doc_set_canvas_presenter(core, presentCanvas) }
       doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
+      doc.use { core in bake_native_doc_set_wraps_content(core, fitsContent ? 1 : 0) }
       host.installDocumentHooks(doc: doc)
     }
     host.docPtr = doc
@@ -349,6 +359,8 @@ extension BakeNativeRootView {
   /// Registers a synchronous per-root native module callable as `native.<name>.<method>(...args)`.
   /// Returning `nil` falls through to an async handler registered under the same module name (if any),
   /// or returns `null` otherwise. Throwing raises a synchronous JS Error.
+  /// After the page has started, a new `name` is known only in a new root view. A new handler for a name that the
+  /// page knows counts at once.
   public func registerModule(_ name: String, handler: @escaping @MainActor (String, [Any]) throws -> Any?) {
     host.registerModule(name, handler: handler)
   }
@@ -361,9 +373,9 @@ extension BakeNativeRootView {
     host.registerAsyncModule(name, handler: handler)
   }
 
-  /// Registers readonly constant properties exposed on `native.<name>.<prop>`.
+  /// Registers readonly constant properties exposed on `native.<name>.<prop>`. Their values are read now.
   public func registerModuleConstants(_ name: String, constants: [String: Any]) {
-    host.registerModuleConstants(name, constants: constants)
+    host.setModuleConstants(name, copies: BakeJsiValueCodec.copy(constants))
   }
 
   /// Dispatches a host event (`host.on(name, cb)` in JS) with a native Swift payload (zero JSON across JSI).
@@ -405,6 +417,20 @@ extension BakeNativeRootView {
       rt.use { js in bake_jsi_set_global(js, namePtr, rawModNames) }
     }
 
+    sendModuleMembers(to: rt)
+    host.onModuleMembersChange = { [weak self] in
+      guard let self, let rt = runtime else { return }
+      sendModuleMembers(to: rt)
+    }
+  }
+
+  /// The one place that hands the page what its modules have: at its start, and after each later registration.
+  private func sendModuleMembers(to rt: BakeRuntime) {
+    let rawMembers = BakeJsiValueCodec.toRaw(host.moduleMembers)
+    defer { bake_jsi_value_free(rawMembers) }
+    "__bnAllowedMethods".withCString { namePtr in
+      rt.use { js in bake_jsi_set_global(js, namePtr, rawMembers) }
+    }
     let rawConsts = BakeJsiValueCodec.toRaw(host.allModuleConstants)
     defer { bake_jsi_value_free(rawConsts) }
     "__bnModuleConstants".withCString { namePtr in
@@ -466,14 +492,15 @@ extension BakeNativeRootView {
       let hadBackdrop = host.backdropBlurViews.count > 0
       ticked = d.use { core in bake_native_doc_tick_motion(core, nowMs) }
       // A motion tick may publish a new base visual before the next document commit.
-      if hadBackdrop { host.applyEffects(doc: d) }
+      let behindGlass = ticked & BAKE_MOTION_GLASS_REFRESH != 0
+      if hadBackdrop || behindGlass { host.applyEffects(doc: d) }
       syncFixedWrapperBackdropAlpha()
-      host.refreshBackdropBlurs(in: self)
+      if behindGlass { host.refreshBackdropBlurs(in: self) }
       if fitsContent {
         updateContentHeightIfNeeded()
       }
     }
-    let remaining = ticked & ~BAKE_MOTION_LAYOUT_REPORT
+    let remaining = ticked & ~(BAKE_MOTION_LAYOUT_REPORT | BAKE_MOTION_GLASS_REFRESH)
     if remaining == 0 {
       motionDisplayLink?.invalidate()
       motionDisplayLink = nil
@@ -487,7 +514,7 @@ extension BakeNativeRootView {
       host.onDispatchEvent?(binding.node, type, elapsed, name)
     }
     // Last: a listener can close the page.
-    if ticked != remaining { reportLayoutChange() }
+    if ticked & BAKE_MOTION_LAYOUT_REPORT != 0 { reportLayoutChange() }
     return remaining
   }
 

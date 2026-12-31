@@ -8,6 +8,7 @@
 import { execFileSync } from 'node:child_process';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { iosAppPath, iosBuildArguments, iosHooksConfiguration } from '../ios-configuration.ts';
 import { missingMessage, PARITY5_MAC } from '../support/missing-host.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -26,6 +27,8 @@ if (targets.includes('mac')) throw new Error(missingMessage(PARITY5_MAC));
 if (targets.includes('ios')) {
   const udid = process.env.E2E_IOS_DEVICE;
   if (!udid) throw new Error('set E2E_IOS_DEVICE to a booted simulator you hold (nothing here picks or creates one)');
+  const configuration = iosHooksConfiguration();
+  const derived = join(e2e, '.out/locales-ios');
   const extra = 'locales|tests/first-screen-locales|First screens per locale|en and ko, from locale()';
   run(join(repo, 'examples/ios-brownfield/build-octane.sh'), [], {
     ...process.env,
@@ -38,20 +41,12 @@ if (targets.includes('ios')) {
     join(repo, 'examples/ios-brownfield/iOSBrownfield.xcodeproj'),
     '-scheme',
     'iOSBrownfield',
-    '-configuration',
-    'Debug',
+    ...iosBuildArguments(derived, configuration),
     '-destination',
     `platform=iOS Simulator,id=${udid}`,
-    '-derivedDataPath',
-    join(e2e, '.out/locales-ios'),
     '-jobs',
     '4',
     'build',
   ]);
-  run('xcrun', [
-    'simctl',
-    'install',
-    udid,
-    join(e2e, '.out/locales-ios/Build/Products/Debug-iphonesimulator/iOSBrownfield.app'),
-  ]);
+  run('xcrun', ['simctl', 'install', udid, iosAppPath(derived, configuration)]);
 }

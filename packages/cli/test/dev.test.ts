@@ -346,7 +346,7 @@ export function App() @{
 
 for (const renderer of ['octane', 'react'])
   test(
-    `web (${renderer}): a saved change is a hot update that keeps the component's state; a new file loads the page again`,
+    `web (${renderer}): a saved change is a hot update that keeps the component's state, also when a file is new`,
     { skip: !browser() && 'no Chrome / Edge (set BAKE_TEST_BROWSER)', timeout: 180_000 },
     async (t) => {
       const { file, app, broken } = counted[renderer];
@@ -388,17 +388,29 @@ for (const renderer of ['octane', 'react'])
       assert.equal(r4.hmr, true);
       assert.equal(r4.page, first.page);
 
-      // A new file: the module graph changed, and the page loads again.
-      const reloaded = dev.next(shown('web', 5), 'the reload for the new file');
+      // A new file that the saved component imports: a hot update too.
+      const updatedAgain = dev.next(shown('web', 5), 'the update with the new file');
       await dev.saves(() => {
         writeFileSync(join(root, 'src/more.ts'), `export const more = 'more';\n`);
         write(app('v5', `import { more } from './more';\nconsole.log(more);`));
       });
-      const r5 = await reloaded;
-      assert.equal(r5.text, 'v5 mounts 1', 'a new page load starts over');
-      assert.equal(r5.hmr, false);
-      assert.notEqual(r5.page, first.page, 'the page loaded again');
-      assert.equal(dev.events.filter((e) => e.event === 'build').length, 5, 'one build per save');
+      const r5 = await updatedAgain;
+      assert.equal(r5.text, 'v5 mounts 1', 'the new component with the state it had');
+      assert.equal(r5.hmr, true);
+      assert.equal(r5.page, first.page, 'the page did not load again');
+
+      // A new file that nothing imports: the page stays, and so does the state in the next save.
+      const built = dev.next((e) => e.event === 'build' && e.build === 6, 'the round of the unused file');
+      await dev.saves(() => writeFileSync(join(root, 'src/unused.ts'), `export const unused = 1;\n`));
+      assert.equal((await built).ok, true);
+      const last = dev.next(shown('web', 7), 'the hot update after the unused file');
+      await dev.saves(() => write(app('v7')));
+      const r7 = await last;
+      assert.equal(r7.text, 'v7 mounts 1', 'the state survived the unused file');
+      assert.equal(r7.page, first.page, 'the page did not load again');
+      const loads = dev.events.filter((e) => e.event === 'shown' && !e.hmr);
+      assert.equal(loads.length, 1, 'the page loaded once');
+      assert.equal(dev.events.filter((e) => e.event === 'build').length, 7, 'one build per save');
     },
   );
 

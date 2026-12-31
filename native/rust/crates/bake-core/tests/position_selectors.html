@@ -1,0 +1,80 @@
+<!doctype html>
+<!-- The edits of position_selectors.rs in a browser. Its header tells how to run it. -->
+<style></style>
+<body>
+<script>
+const selectors = [
+  '.a:first-child',
+  '.a:last-child',
+  '.a:only-child',
+  '.a:not(:first-child)',
+  '.list > :not(:last-child)',
+  '.a:nth-child(2n)',
+  '.a:nth-child(3)',
+  '.a:nth-last-child(2)',
+  '.a:nth-last-child(2n + 1)',
+  '.a:first-of-type',
+  '.a:last-of-type',
+  '.a:only-of-type',
+  '.text:first-of-type',
+  '.text:last-of-type',
+  '.text:only-of-type',
+  '.a:nth-child(1 of .b, .a)',
+  '.b + .a',
+  '.b + .a + .a',
+  '.b ~ .a',
+  '.a:first-child .inner',
+  '.a:last-child .inner',
+  '.a:first-child + .a',
+  '.a:nth-child(2) ~ .a .inner',
+  '.a:has(+ .b)',
+  '.a:has(~ .b) .inner',
+  '.a:not(:has(+ .a))',
+  ':is(.b:first-child + .a) + .a',
+];
+// '#s' is a string between the elements.
+const start = ['#s', 'a', 'b', '#s', 'a', 'text', 'a'];
+
+function row(name) {
+  if (name === '#s') return document.createTextNode('string');
+  const node = document.createElement(name === 'text' ? 'p' : 'div');
+  node.className = name;
+  node.append(document.createElement('span'));
+  node.firstChild.className = 'inner';
+  return node;
+}
+
+const edits = {
+  nothing() {},
+  'insert first': (list) => list.prepend(row('b')),
+  'insert a string first': (list) => list.prepend(row('#s')),
+  'remove the first': (list) => list.firstChild.remove(),
+  'remove from the middle': (list) => list.childNodes[Math.floor(list.childNodes.length / 2)].remove(),
+  'remove the last': (list) => list.lastChild.remove(),
+  'last to first': (list) => list.prepend(list.lastChild),
+  'both ends': (list) => {
+    list.prepend(row('a'));
+    list.append(row('a'));
+  },
+};
+
+const faded = (node) => (getComputedStyle(node).opacity === '0.5' ? 1 : 0);
+const lines = [];
+for (const selector of selectors) {
+  for (const [what, edit] of Object.entries(edits)) {
+    document.querySelector('style').textContent = selector + ' { opacity: 0.5 }';
+    const list = document.createElement('div');
+    list.className = 'list';
+    list.append(...start.map(row));
+    document.body.replaceChildren(list);
+    faded(list.children[0]);
+    edit(list);
+    const shown = [...list.childNodes].map((node) =>
+      node.nodeType === Node.TEXT_NODE ? '--' : `${faded(node)}${faded(node.firstChild)}`,
+    );
+    lines.push([selector, what, shown.join(' ')].join('\t'));
+  }
+}
+document.body.textContent = lines.join('\n');
+document.head.replaceChildren();
+</script>

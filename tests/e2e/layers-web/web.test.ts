@@ -2,23 +2,14 @@
 // The laws are in packages/core/src/overlay.oracle.test.ts; this checks them with real focus, keys and removal.
 // Run: pnpm --filter @bake-native/e2e-tests exec vitest run layers-web/web.test.ts
 import assert from 'node:assert/strict';
-import { execFile } from 'node:child_process';
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
-import { dirname, extname, join, resolve, sep } from 'node:path';
-import { fileURLToPath } from 'node:url';
-import { promisify } from 'node:util';
 import { chromium, type Browser, type Page } from 'playwright';
 import { afterAll, beforeAll, describe, test } from 'vitest';
-
-const repo = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
-const renderers = ['react', 'octane'] as const;
+import { type Apps, type Renderer, renderers, serveApps } from './support.ts';
 
 // `beside` and `second` are outside the first modal, `beside` in a part of the page with a button of its own.
 // `inside` is a child of the first modal. `field` is the first
 // control of the page: a layer that forgets its opener would leave the focus there.
-const app = (renderer: (typeof renderers)[number]) => {
+const app = (renderer: Renderer) => {
   const body = `
     <View style={{ gap: 8, padding: 12 }}>
       <TextInput testID="field" accessibilityLabel="field" />
@@ -56,47 +47,17 @@ export function App() ${renderer === 'react' ? `{${state}\n  return (${body}\n  
 `;
 };
 
-let dir: string;
-let server: Server;
+let apps: Apps;
 let browser: Browser;
 
 beforeAll(async () => {
-  const out = join(repo, 'tests/e2e/.out');
-  mkdirSync(out, { recursive: true });
-  dir = mkdtempSync(join(out, 'layers-web-'));
-  const build = async (renderer: (typeof renderers)[number]) => {
-    const root = join(dir, renderer);
-    mkdirSync(join(root, 'src'), { recursive: true });
-    writeFileSync(join(root, 'src', renderer === 'react' ? 'App.tsx' : 'App.tsrx'), app(renderer));
-    const dependencies = { [`@bake-native/${renderer}`]: 'workspace:*' };
-    writeFileSync(
-      join(root, 'package.json'),
-      JSON.stringify({ name: `layers-web-${renderer}`, private: true, type: 'module', dependencies }),
-    );
-    const bake = join(repo, 'packages/cli/dist/bake.js');
-    await promisify(execFile)(process.execPath, [bake, 'build', '--root', root, '--target', 'web'], { cwd: repo });
-  };
-  await Promise.all(renderers.map(build));
-  const types: Record<string, string> = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
-  server = createServer((req, res) => {
-    const path = new URL(req.url ?? '/', 'http://localhost').pathname;
-    const file = resolve(dir, `.${path.endsWith('/') ? path + 'index.html' : path}`);
-    try {
-      if (!file.startsWith(dir + sep)) throw new Error('outside the build');
-      const content = readFileSync(file);
-      res.writeHead(200, { 'Content-Type': types[extname(file)] ?? 'application/octet-stream' }).end(content);
-    } catch {
-      res.writeHead(404).end();
-    }
-  });
-  await new Promise<void>((done) => server.listen(0, '127.0.0.1', done));
+  apps = await serveApps(app);
   browser = await chromium.launch();
 }, 60_000);
 
 afterAll(async () => {
   await browser?.close();
-  server?.close();
-  if (dir) rmSync(dir, { recursive: true, force: true });
+  apps?.close();
 }, 60_000);
 
 /** Changes the layers from outside, as a timer or a reply does: the focus is not touched. */
@@ -131,7 +92,7 @@ describe.each(renderers)('%s', (renderer) => {
       const page = await browser.newPage();
       page.setDefaultTimeout(5000);
       try {
-        await page.goto(`http://127.0.0.1:${(server.address() as AddressInfo).port}/${renderer}/dist/web/`);
+        await page.goto(apps.url(renderer));
         await page.getByTestId('open').click();
         await focusIs(page, 'first-field');
         await run(page);

@@ -16,5 +16,20 @@ final class BakeInstalledFontsCacheTests: XCTestCase {
     }
     XCTAssertEqual(fonts.questions, 2)
   }
+
+  /// An app can make names as it runs. Only the last ones are kept, and a name that is asked again costs nothing.
+  func testTheNamesOfNoFontDoNotAddUp() {
+    var fonts = BakeInstalledFonts()
+    var most = 0
+    for number in 0..<500 {
+      XCTAssertFalse(fonts.isOfTheApp("No Such Font \(number)"))
+      most = max(most, fonts.knownNames)
+    }
+    XCTAssertLessThanOrEqual(most, 64)
+    let before = fonts.knownNames
+    XCTAssertFalse(fonts.isOfTheApp("No Such Font 499"))
+    XCTAssertGreaterThan(before, 0)
+    XCTAssertEqual(fonts.knownNames, before)
+  }
 }
 #endif

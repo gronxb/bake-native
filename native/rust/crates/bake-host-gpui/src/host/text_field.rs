@@ -12,7 +12,7 @@ use bake_core::style::Frame;
 
 use crate::element::FieldFont;
 use crate::text_edit::{TextEditState, utf16_range_to_utf8, word_range_at};
-use crate::text_field::{FieldLines, FieldStyle, ShownText, field_insets, field_line_height};
+use crate::text_field::{FieldLines, FieldStyle, ShownText, field_line_height};
 
 use super::BakeDesktopHost;
 use super::text::estimate_text_width;
@@ -49,7 +49,7 @@ impl BakeDesktopHost {
         let n = &*node;
         let control = n.control.as_ref()?;
         let frame = n.applied.frame.unwrap_or_default();
-        let [top, right, bottom, left] = field_insets(self.doc.layout.content_insets(n.layout_id));
+        let [top, right, bottom, left] = self.doc.layout.content_insets(n.layout_id);
         let text = &n.computed.inherited;
         let font_size = if text.font_size > 0.0 {
             text.font_size

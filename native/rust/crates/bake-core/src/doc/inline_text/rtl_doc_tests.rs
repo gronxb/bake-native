@@ -227,3 +227,73 @@ fn the_order_follows_the_css_direction_of_the_paragraph() {
         }
     }
 }
+
+/// The gaps around a span with a background between two texts: from its box to the text inside, `[left, right]`, and from
+/// its box to the text outside with its spaces.
+unsafe fn edges_of_a_span(direction: &str, around: [&str; 2], edges: &str, text: &str) -> ([f32; 2], [f32; 2]) {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    doc.styled_measure = Some(fixed_measure);
+    doc.load_stylesheet(&format!(
+        ".p {{ width: 300px; font-size: 16px; line-height: 24px; direction: {direction}; }} .span {{ background-color: #ffffff; {edges} }}"
+    ));
+    let p = doc.create_node(Tag::Text);
+    doc.set_class_list(p, "p");
+    doc.insert_node(doc.root, p, std::ptr::null_mut());
+    for (class, text) in [("", around[0]), ("span", text), ("", around[1])] {
+        let n = doc.create_node(Tag::Text);
+        doc.set_class_list(n, class);
+        doc.set_text(n, text);
+        doc.insert_node(p, n, std::ptr::null_mut());
+    }
+    doc.commit(300., 200.);
+    let paint = decoded_paint(&doc, p);
+    assert_eq!(paint.inline_boxes.len(), 1);
+    let [x, _, w, _] = paint.inline_boxes[0].xywh;
+    let pieces = |inside: bool| {
+        paint.inline_texts.iter().filter(move |t| (t.run == 1) == inside).map(|t| (t.xywh[0], t.xywh[0] + t.xywh[2]))
+    };
+    let first = pieces(true).map(|t| t.0).fold(f32::MAX, f32::min);
+    let last = pieces(true).map(|t| t.1).fold(f32::MIN, f32::max);
+    let before = pieces(false).map(|t| t.1).filter(|&end| end <= x).fold(f32::MIN, f32::max);
+    let after = pieces(false).map(|t| t.0).filter(|&start| start >= x + w).fold(f32::MAX, f32::min);
+    ([first - x, x + w - last], [x - before, after - x - w])
+}
+
+/// `border-left`, `padding-left` and `margin-left` are on the left of the span, whatever the direction of the paragraph
+/// and of the text in the span is, as in Chromium 159.0.8154.6. Left out: a span with text in both directions in a
+/// left-to-right paragraph, which Chromium splits in two boxes.
+#[test]
+fn the_left_edge_of_a_span_is_on_its_left_in_every_direction() {
+    let mut wrong = vec![];
+    for direction in ["rtl", "ltr"] {
+        for text in ["RTL", "גד", "12", "גד ab", "ab גד"] {
+            if direction == "ltr" && text.contains(' ') {
+                continue;
+            }
+            for (edges, inside, outside) in [
+                ("border: 0 solid #ff0000; border-left-width: 2px; border-right-width: 10px;", [2., 10.], [0., 0.]),
+                ("padding-left: 2px; padding-right: 10px;", [2., 10.], [0., 0.]),
+                ("margin-left: 2px; margin-right: 10px;", [0., 0.], [2., 10.]),
+            ] {
+                let got = unsafe { edges_of_a_span(direction, ["אב ", " הו"], edges, text) };
+                let near = |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() <= 0.05 && (a[1] - b[1]).abs() <= 0.05;
+                if !near(got.0, inside) || !near(got.1, outside) {
+                    wrong.push(format!("{direction}, {text:?}, {edges} inside {:?}, outside {:?}", got.0, got.1));
+                }
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} of 24 cases are wrong:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// The same for `direction: rtl` on a span between left-to-right texts.
+#[test]
+fn a_right_to_left_span_between_left_to_right_texts_keeps_its_left_edge() {
+    for (edges, inside, outside) in [
+        ("direction: rtl; border: 0 solid #ff0000; border-left-width: 2px; border-right-width: 10px;", [2., 10.], [0., 0.]),
+        ("direction: rtl; padding-left: 2px; padding-right: 10px;", [2., 10.], [0., 0.]),
+        ("direction: rtl; margin-left: 2px; margin-right: 10px;", [0., 0.], [2., 10.]),
+    ] {
+        assert_eq!(unsafe { edges_of_a_span("ltr", ["xy ", " zw"], edges, "ab") }, (inside, outside), "{edges}");
+    }
+}

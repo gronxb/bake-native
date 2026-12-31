@@ -1,5 +1,10 @@
 /* CSS-backed Universal UI components use class selectors on native.
    The native tab bar is fixed to the root viewport. */
+
+/* `matchContents`: a Host is as wide as its content, and never wider than its parent. The limit is for
+   iOS, where the content is one SwiftUI view: layout knows its whole width, not where it can wrap. */
+:where(.bake-ui-host.bake-ui-fit) { width: fit-content; max-width: 100%; }
+
 @supports (-bake-native: true) {
   :where(.bake-ui-host, .bake-ui-column) { display: flex; flex-direction: column; }
   :where(.bake-ui-row) { display: flex; flex-direction: row; }
@@ -41,10 +46,6 @@
   .bake-ui-picker-menu {
     position: absolute; left: 0; top: 0; width: 100%; height: 100%; margin: 0; opacity: 0;
   }
-  .bake-ui-textinput {
-    align-self: stretch; box-sizing: border-box; font-size: 0.9375rem; line-height: 1.25rem;
-    padding: 7px 10px; border: 1px solid rgba(127, 127, 127, 0.32); border-radius: 8px;
-  }
 
   /* React's bake-text has a font of its own (primitives.css). In a bar it takes the bar's, as the web's span does. */
   :where(.bake-ui-header, .bake-ui-tabbar) bake-text {
@@ -76,9 +77,6 @@
 @supports not (-bake-native: true) {
   :where(.bake-ui-host) {
     display: block;
-  }
-  :where(.bake-ui-host.bake-ui-fit) {
-    display: inline-block;
   }
   :where(.bake-ui-host.bake-ui-light) {
     color-scheme: light;
@@ -208,14 +206,11 @@
     opacity: 0;
   }
 
+  /* The browser's own look of a field. Its shared rule is below. */
   input:where(.bake-ui-textinput),
   textarea:where(.bake-ui-textinput) {
-    align-self: stretch;
-    box-sizing: border-box;
-    font-size: 0.9375rem;
-    line-height: 1.25rem;
-    padding: 7px 10px;
-    border-radius: 8px;
+    appearance: none;
+    -webkit-appearance: none;
   }
 
   /* Header and tab bar: only what a browser needs beside the shared rules below. */
@@ -251,10 +246,6 @@
       background-color: #1c1c1e;
       color: #f2f2f7;
     }
-  }
-  /* The web's textarea resize grabber (native text areas have none). */
-  textarea:where(.bake-ui-textinput) {
-    resize: none;
   }
 }
 
@@ -468,6 +459,17 @@ bake-text:where(.bake-ui-badge) {
   padding: 0 10px;
   gap: 10px;
   border: 1px solid rgba(127, 127, 127, 0.32);
+  border-radius: 8px;
+  font-size: 0.9375rem;
+  line-height: 1.25rem;
+}
+
+/* TextInput: one size and shape on every target. Its background, color, font and border are in controls.css. */
+input:where(.bake-ui-textinput),
+textarea:where(.bake-ui-textinput) {
+  align-self: stretch;
+  box-sizing: border-box;
+  padding: 7px 10px;
   border-radius: 8px;
   font-size: 0.9375rem;
   line-height: 1.25rem;

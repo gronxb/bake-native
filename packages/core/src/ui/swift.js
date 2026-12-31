@@ -1,4 +1,4 @@
-// @bake-native/octane/ui on iOS and macOS: the Universal props as SwiftUI modifiers (the data
+// @bake-native/octane/ui on iOS: the Universal props as SwiftUI modifiers (the data
 // @bake-native/octane/ui/swift-ui's modifiers are: `{ $type, ...args }`, applied in order by the host).
 // Used by ui/index.tsrx inside a Host; plain data, no elements.
 
@@ -8,6 +8,18 @@ export const ROW_ALIGN = { start: 'top', center: 'center', end: 'bottom' };
 
 /** Button `variant` -> `buttonStyle`. */
 export const BUTTON_STYLE = { filled: 'borderedProminent', outlined: 'bordered', text: 'borderless' };
+
+/**
+ * Refuses a class on a Picker that SwiftUI draws. The compiler cannot: it does not see the Host, and outside one the
+ * class is drawn with CSS.
+ */
+export function refusePickerClass(props) {
+  const name = props.class ? 'class' : props.className ? 'className' : undefined;
+  if (name)
+    throw new Error(
+      `BakeNative: \`${name}\` on \`<Picker>\` inside a Host does nothing on ios: SwiftUI draws the Picker there. Instead: remove the ${name}, or take the Picker outside the Host.`,
+    );
+}
 
 const WEIGHT = {
   normal: 'regular',
@@ -141,3 +153,24 @@ export const frame = (args) => m('frame', args);
 export const lineLimit = (value, reservesSpace) => m('lineLimit', { value, reservesSpace });
 export const accessibilityLabel = (value) => m('accessibilityLabel', { value });
 export const textFieldStyle = (style) => m('textFieldStyle', { style });
+
+/**
+ * A Slider. SwiftUI builds it anew, and a drag ends, when a modifier comes or goes. So `accessibilityHidden` follows the
+ * presence of `aria-hidden`, and its value follows the prop.
+ */
+export const sliderModifiers = (props) => [
+  ...styleModifiers(props.style),
+  ...common(props, props.disabled),
+  ...(props.accessibilityLabel != null ? [accessibilityLabel(props.accessibilityLabel)] : []),
+  ...('aria-hidden' in props ? [m('accessibilityHidden', { value: String(props['aria-hidden']) === 'true' })] : []),
+];
+
+/**
+ * The content of a BottomSheet. SwiftUI builds the content anew, and its field loses the focus, when a modifier comes
+ * or goes. So `interactiveDismissDisabled` follows the presence of `preventDismiss`, and its value follows the prop.
+ */
+export const sheetModifiers = (props) => [
+  ...styleModifiers({ padding: 20 }),
+  ...('preventDismiss' in props ? [m('interactiveDismissDisabled', { value: !!props.preventDismiss })] : []),
+  ...(props.accessibilityLabel ? [accessibilityLabel(props.accessibilityLabel)] : []),
+];

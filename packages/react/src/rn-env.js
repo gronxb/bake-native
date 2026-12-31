@@ -1,10 +1,11 @@
 import { useLayoutEffect, useRef, useSyncExternalStore } from 'react';
-import { host, hasNative, invoke } from '@bake-native/core';
+import { hasNative, invoke } from '@bake-native/core';
 
-function optional(module, method, ...args) {
-  if (!hasNative(module + '.' + method)) return;
+// The module has its literal name here: with a computed one, the build must count a call to every module.
+function statusBar(method, ...args) {
+  if (!hasNative('StatusBar') || !hasNative('StatusBar.' + method)) return;
   try {
-    return invoke(module, method, ...args);
+    return invoke('StatusBar', method, ...args);
   } catch (error) {
     // Some embedded hosts discover unavailable members only when invoked.
     if (!['E_UNAVAILABLE', 'E_UNKNOWN_MODULE', 'E_UNKNOWN_FUNCTION'].includes(error.code)) throw error;
@@ -12,17 +13,13 @@ function optional(module, method, ...args) {
 }
 
 const listeners = new Set();
-let override, system, disconnect;
-const media = () => globalThis.window?.matchMedia?.('(prefers-color-scheme: dark)');
+let override, disconnect;
+// The browser's matchMedia, or the native one over the engine's `@media`. A server has none.
+const darkQuery = () => globalThis.matchMedia?.('(prefers-color-scheme: dark)');
 const schemeOf = (value) => (value === 'light' || value === 'dark' ? value : null);
 
-function readSystem(query = media()) {
-  if (query) return query.matches ? 'dark' : 'light';
-  return schemeOf(optional('Appearance', 'getColorScheme')) ?? schemeOf(host.props.colorScheme) ?? 'light';
-}
-
 function getColorScheme() {
-  return override ?? system ?? readSystem();
+  return override ?? (darkQuery()?.matches ? 'dark' : 'light');
 }
 
 function notify(previous) {
@@ -31,32 +28,12 @@ function notify(previous) {
 }
 
 function connect() {
-  const query = media();
-  system = readSystem(query);
-  function update(event) {
-    const previous = getColorScheme();
-    system =
-      typeof event?.matches === 'boolean'
-        ? event.matches
-          ? 'dark'
-          : 'light'
-        : (schemeOf(event?.colorScheme ?? event) ?? readSystem(query));
-    notify(previous);
-  }
-  if (query) {
-    if (query.addEventListener) {
-      query.addEventListener('change', update);
-      return () => query.removeEventListener('change', update);
-    }
-    query.addListener(update);
-    return () => query.removeListener(update);
-  }
-  const off = host.on('colorScheme', update);
-  const unsubscribe = optional('Appearance', 'onChange', update);
-  return () => {
-    off();
-    unsubscribe?.();
+  const query = darkQuery();
+  const update = () => {
+    if (!override) notify();
   };
+  query?.addEventListener('change', update);
+  return () => query?.removeEventListener('change', update);
 }
 
 export const Appearance = {
@@ -64,7 +41,6 @@ export const Appearance = {
   setColorScheme(scheme) {
     const previous = getColorScheme();
     override = schemeOf(scheme);
-    optional('Appearance', 'setColorScheme', override);
     notify(previous);
   },
   addChangeListener(callback) {
@@ -75,7 +51,7 @@ export const Appearance = {
       remove() {
         if (listeners.delete(listener) && !listeners.size) {
           disconnect();
-          disconnect = system = undefined;
+          disconnect = undefined;
         }
       },
     };
@@ -87,13 +63,8 @@ function subscribe(callback) {
 }
 
 export function useColorScheme() {
-  // Native baking also uses React's client snapshot. Only the post-commit
-  // subscription may populate the cached system preference from the host.
-  return useSyncExternalStore(
-    subscribe,
-    () => override ?? system ?? 'light',
-    () => override ?? 'light',
-  );
+  // A server rendered light. The browser takes over that page first and shows its own scheme right after.
+  return useSyncExternalStore(subscribe, getColorScheme, () => override ?? 'light');
 }
 
 const stack = [];
@@ -115,8 +86,8 @@ function applyStack() {
     if (next === applied[key]) continue;
     applied[key] = next;
     const animated = !!entry?.animated;
-    if (key === 'translucent') optional('StatusBar', methods[key], next);
-    else optional('StatusBar', methods[key], next, key === 'hidden' ? (animated ? 'fade' : 'none') : animated);
+    if (key === 'translucent') statusBar(methods[key], next);
+    else statusBar(methods[key], next, key === 'hidden' ? (animated ? 'fade' : 'none') : animated);
   }
 }
 
@@ -165,14 +136,14 @@ Object.assign(StatusBar, {
   replaceStackEntry,
   setBarStyle(style, animated = false) {
     defaults.barStyle = applied.barStyle = style;
-    optional('StatusBar', 'setBarStyle', style, animated);
+    statusBar('setBarStyle', style, animated);
   },
   setHidden(hidden, animation = 'none') {
     defaults.hidden = applied.hidden = hidden;
-    optional('StatusBar', 'setHidden', hidden, animation);
+    statusBar('setHidden', hidden, animation);
   },
   setBackgroundColor(color, animated = false) {
     defaults.backgroundColor = applied.backgroundColor = color;
-    optional('StatusBar', 'setBackgroundColor', color, animated);
+    statusBar('setBackgroundColor', color, animated);
   },
 });

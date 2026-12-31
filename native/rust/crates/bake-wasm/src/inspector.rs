@@ -139,7 +139,7 @@ pub(crate) unsafe fn build_tree_dto(
         handlers: decode_handlers(n.applied.handlers.unwrap_or(n.handlers)),
         frame: frame.into(),
         world_frame: world_frame.into(),
-        scroll: [clean_f32(n.scroll_x), clean_f32(n.scroll_y)],
+        scroll: [clean_f32(n.shown_scroll().0), clean_f32(n.shown_scroll().1)],
         scrollable: vk == VIEW_KIND_SCROLL || vk == VIEW_KIND_LIST,
         computed,
         inline_styles,

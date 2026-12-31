@@ -6,6 +6,9 @@
 use std::path::Path;
 use std::sync::Once;
 
+use bake_core::tags::Tag;
+use bake_host_gpui::host::DesktopDoc;
+use bake_host_gpui::native_host::GpuiNativeHost;
 use bake_host_gpui::text_measure::{font_metrics, install_with_faces, measure};
 
 /// The parity5 fonts, and "Regular only": the regular file without its bold one.
@@ -54,5 +57,29 @@ fn font_metrics_are_what_chromium_rounds() {
     let family = Some("Bake Parity Sans");
     for (fs, want) in [(12.0, (14.0, 3.0, 17.0)), (15.0, (17.0, 4.0, 21.0)), (16.0, (19.0, 5.0, 24.0)), (20.0, (23.0, 6.0, 29.0))] {
         assert_eq!(font_metrics(family, fs, 400), Some(want), "{fs}px");
+    }
+}
+
+/// One line in a box narrower than its first word, cut by the core under a clamp. The kept letters are the ones of Chromium
+/// 159.0.8154.6 with this font (`docs/design/cut-words/nowrap.cjs`), which keeps the same ones under `nowrap`.
+#[test]
+fn a_clamped_line_narrower_than_its_first_word_is_cut_as_in_chromium() {
+    install_parity_fonts();
+    for (width, kept) in [(100, "Internation"), (60, "Inter"), (30, "I"), (8, "I")] {
+        let mut doc = DesktopDoc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+        // SAFETY: the node belongs to this document and is used only here.
+        unsafe {
+            doc.set_stylesheet("test", &format!(
+                r#".line {{ width: {width}px; font-family: "Bake Parity Sans"; font-size: 16px; line-height: 24px;
+                overflow: hidden; -webkit-line-clamp: 1; text-overflow: ellipsis }}"#
+            ));
+            let node = doc.create_node(Tag::Text);
+            doc.set_attr(node, "class", Some("line"));
+            doc.set_text(node, "Internationalization of apps");
+            doc.insert_node(doc.root, node, std::ptr::null_mut());
+            doc.commit(390., 844.);
+            let pieces: Vec<&str> = (*node).text_fragments().iter().map(|f| f.text.as_str()).collect();
+            assert_eq!(pieces, [kept, "…"], "{width}px");
+        }
     }
 }

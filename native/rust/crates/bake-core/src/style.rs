@@ -14,7 +14,9 @@ use crate::style_keys::{
 };
 use crate::tags::Tag;
 
+mod aspect_ratio;
 mod specified;
+pub use aspect_ratio::AspectRatio;
 pub use specified::{Dim, ResolveCtx, StyleEntry, StyleSpecified};
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -118,7 +120,7 @@ pub struct StyleComputed {
     pub max_width: Dim,
     pub min_height: Dim,
     pub max_height: Dim,
-    pub aspect_ratio: Option<f32>,
+    pub aspect_ratio: AspectRatio,
     pub flex: Option<f32>,
     pub flex_grow: Option<f32>,
     pub flex_shrink: Option<f32>,
@@ -241,9 +243,11 @@ impl StyleComputed {
             viewport_h,
             root_font_size,
             1.0,
+            None,
         )
     }
 
+    /// `font_size`: the element's own size, where a cascade has decided it.
     pub fn resolve_with_dpr(
         tag: Tag,
         spec: &StyleSpecified,
@@ -252,6 +256,7 @@ impl StyleComputed {
         viewport_h: f32,
         root_font_size: f32,
         dpr: f32,
+        font_size: Option<f32>,
     ) -> Self {
         let defs = tag.defaults();
 
@@ -272,7 +277,8 @@ impl StyleComputed {
             spec.get(k).map(|e| if e.unit == UNIT_AUTO { current } else { e.value as u32 }).unwrap_or(def)
         };
 
-        let font_size = num_px(StyleKey::FontSize, parent_inherited.font_size)
+        let font_size = font_size
+            .or_else(|| num_px(StyleKey::FontSize, parent_inherited.font_size))
             .unwrap_or(parent_inherited.font_size);
 
         let ctx = ResolveCtx {
@@ -398,7 +404,7 @@ impl StyleComputed {
             max_width: Dim::from_entry(spec.get(StyleKey::MaxWidth), Dim::Auto, ctx),
             min_height: Dim::from_entry(spec.get(StyleKey::MinHeight), Dim::Auto, ctx),
             max_height: Dim::from_entry(spec.get(StyleKey::MaxHeight), Dim::Auto, ctx),
-            aspect_ratio: num_px(StyleKey::AspectRatio, font_size),
+            aspect_ratio: num_px(StyleKey::AspectRatio, font_size).map_or(AspectRatio::Auto, AspectRatio::Fixed),
             flex,
             flex_grow: Some(num_px(StyleKey::FlexGrow, font_size).unwrap_or(grow)),
             flex_shrink: Some(num_px(StyleKey::FlexShrink, font_size).unwrap_or(shrink)),
@@ -476,7 +482,7 @@ impl StyleComputed {
             outline_color: color_val(StyleKey::OutlineColor, inherited.color, 0x00000000),
             outline_offset: num_px(StyleKey::OutlineOffset, font_size).unwrap_or(0.0),
             shadow,
-            filter_blur: num_px(StyleKey::FilterBlur, font_size).unwrap_or(0.0),
+            filter_blur: 0.0,
             backdrop_blur: num_px(StyleKey::BackdropBlur, font_size).unwrap_or(0.0),
             appearance_auto: true,
             field_sizing_content: false,
@@ -530,8 +536,11 @@ impl StyleComputed {
             self.border_color_left
         } else if self.border_width_right > 0.0 && ((self.border_color_right >> 24) & 0xFF) != 0 {
             self.border_color_right
-        } else {
+        } else if self.uniform_border_width() > 0.0 {
             self.border_color_top
+        } else {
+            // A borderless visual must stay unchanged when currentColor changes.
+            0
         }
     }
 
@@ -568,12 +577,11 @@ impl StyleComputed {
         self.display == crate::tags::DISPLAY_NONE || self.inherited.visibility == 1
     }
 
-    /// True when CSS `transform` (even `translateX(0px)`), `filter: blur(...)`, or `backdrop-filter: blur(...)`
+    /// True when CSS `transform` (even `translateX(0px)`) or `backdrop-filter: blur(...)`
     /// causes this element to establish a containing block for `position: fixed` descendants.
     pub fn establishes_fixed_cb(&self) -> bool {
         self.has_transform
             || !self.transform.is_identity()
-            || self.filter_blur > 0.0
             || self.backdrop_blur > 0.0
     }
 
@@ -745,21 +753,24 @@ pub struct Applied {
     pub frame: Option<Frame>,
     pub snapped_frame: Option<Frame>,
     pub visual: Option<AppliedVisual>,
+    /// What the page's colour depends on in `visual` (`doc::page_background`).
+    pub(crate) page: crate::page_appearance::PagePaint,
     pub transform: Option<Transform2D>,
     /// The text with the insets of its box. The host got them with `snapped_insets` added.
     pub text_meta: Option<AppliedTextMeta>,
     pub snapped_insets: [f32; 4],
+    pub unbroken: bool,
     pub text_applied: bool,
     pub image_spec: Option<(String, AppliedImageSpec)>,
     pub custom_floats_applied: bool,
     pub custom_payload_applied: bool,
     pub chart_color: Option<u32>,
     pub payload_arg: Option<u32>,
-    pub list_config: Option<(u32, f32, bool, u32)>,
+    pub list_config: Option<(u32, f32, bool, u32, f32, f32)>,
     pub handlers: Option<u32>,
     pub sticky: Option<crate::sticky::StickyConstraint>,
     pub has_lift_candidate: bool,
-    pub snapped_origin: (f32, f32),
+    pub place: crate::place::PagePlace,
     pub lifted: Option<(*mut crate::node::Node, (f32, f32))>,
     pub a11y: Option<crate::a11y::AppliedA11y>,
     pub background_image: Option<(String, AppliedBgImageSpec)>,

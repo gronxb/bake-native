@@ -17,6 +17,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { paddedApp } from '../../../tools/perf/hbc-pad.ts';
 import { checkFreeSimulator } from '../agent-device-runner.ts';
+import { iosAppPath, iosBuildArguments, iosHooksConfiguration } from '../ios-configuration.ts';
 import { FIRST_FRAME_MAC, missingMessage } from '../support/missing-host.ts';
 import { STALE_ROWS, assembleStale, staleSource } from './stale-fixture.ts';
 
@@ -34,6 +35,8 @@ if (o.target !== 'ios') throw new Error(missingMessage(FIRST_FRAME_MAC));
 const udid = process.env.E2E_IOS_DEVICE;
 if (!udid) throw new Error('set E2E_IOS_DEVICE to a booted simulator you hold (nothing here picks or creates one)');
 if (!o['no-install']) checkFreeSimulator(udid);
+const configuration = iosHooksConfiguration();
+const derived = join(e2e, '.out/first-frame/ios-build');
 const run = (cmd, args, env = process.env) => execFileSync(cmd, args, { stdio: 'inherit', env });
 
 /** The bytecode of a bundle: app.hbc starts it, the app's own code is in chunks/. */
@@ -68,20 +71,11 @@ run('xcodebuild', [
   join(repo, 'examples/ios-brownfield/iOSBrownfield.xcodeproj'),
   '-scheme',
   'iOSBrownfield',
-  '-configuration',
-  'Debug',
+  ...iosBuildArguments(derived, configuration),
   '-destination',
   `platform=iOS Simulator,id=${udid}`,
   '-jobs',
   '4',
-  '-derivedDataPath',
-  join(e2e, '.out/first-frame/ios-build'),
   'build',
 ]);
-if (!o['no-install'])
-  run('xcrun', [
-    'simctl',
-    'install',
-    udid,
-    join(e2e, '.out/first-frame/ios-build/Build/Products/Debug-iphonesimulator/iOSBrownfield.app'),
-  ]);
+if (!o['no-install']) run('xcrun', ['simctl', 'install', udid, iosAppPath(derived, configuration)]);

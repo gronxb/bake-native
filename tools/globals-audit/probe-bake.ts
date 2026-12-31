@@ -5,6 +5,7 @@ import { join, resolve } from 'node:path';
 import { build as viteBuild } from 'vite';
 import { buildBakeBareProbeScript, buildBakeEntryScript, extractDumpFromLog } from './probe-script.ts';
 import type { BakeLatestDump, RuntimeSnapshot } from './types.ts';
+import { buildFlagDefines, CAPABILITY_FLAGS } from '../../packages/core/test/build-flags.ts';
 
 export interface ProbeBakeOptions {
   repoRoot: string;
@@ -12,8 +13,9 @@ export interface ProbeBakeOptions {
 }
 
 export function resolveBakeCheckBinary(repoRoot: string, explicit?: string): string {
-  if (explicit) {
-    const p = resolve(explicit);
+  const pinned = explicit || process.env.BAKE_GPUI_CHECK;
+  if (pinned) {
+    const p = resolve(pinned);
     if (!existsSync(p)) throw new Error(`bake_gpui_check binary not found at ${p}`);
     return p;
   }
@@ -21,10 +23,12 @@ export function resolveBakeCheckBinary(repoRoot: string, explicit?: string): str
   const candidates = [
     ...(process.env.CARGO_TARGET_DIR
       ? [
+          join(process.env.CARGO_TARGET_DIR, `unit-perf/bake_gpui_check${ext}`),
           join(process.env.CARGO_TARGET_DIR, `release/bake_gpui_check${ext}`),
           join(process.env.CARGO_TARGET_DIR, `debug/bake_gpui_check${ext}`),
         ]
       : []),
+    join(repoRoot, `native/rust/target/unit-perf/bake_gpui_check${ext}`),
     join(repoRoot, `native/rust/target/release/bake_gpui_check${ext}`),
     join(repoRoot, `native/rust/target/debug/bake_gpui_check${ext}`),
   ];
@@ -43,21 +47,10 @@ function makeBakeDefines(enabled: boolean, label: string): Record<string, string
     __PROBE_LABEL__: JSON.stringify(label),
     __BAKE_TARGET__: JSON.stringify(process.platform === 'darwin' ? 'macos' : process.platform),
     __BAKE_DEV__: 'false',
-    __BAKE_CANVAS__: String(enabled),
-    __BAKE_DIALOGS__: String(enabled),
-    __BAKE_ELEMENT_API__: String(enabled),
-    __BAKE_FRAME_EXCLUDED__: 'false',
-    __BAKE_HMR_RELOAD__: 'false',
     __BAKE_LOCALES__: JSON.stringify(['en']),
-    __BAKE_MEDIA__: String(enabled),
-    __BAKE_PHASE_TIMINGS__: 'false',
     __BAKE_SCREENS__: '[]',
     __BAKE_DEFAULT_SCREEN__: 'null',
-    __BAKE_VIEW_REF__: String(enabled),
-    __BAKE_VISIBILITY__: String(enabled),
-    __BAKE_WEB_CRYPTO__: String(enabled),
-    __BAKE_WEB_FETCH__: String(enabled),
-    __BAKE_WEB_SOCKET__: String(enabled),
+    ...buildFlagDefines(enabled ? CAPABILITY_FLAGS : []),
   };
 }
 

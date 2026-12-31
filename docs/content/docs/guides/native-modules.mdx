@@ -135,7 +135,7 @@ export function showGreeting() {
 
 For missing modules, [`get`](/docs/modules/system#optional) returns `null` and `getEnforcing` throws by default. Neither lookup validates the TypeScript signature. For optional effects such as haptics, a spec can [skip unsupported calls](/docs/modules/system#unsupported).
 
-If you declare `bakenative.package` in `package.json`, include `"Greeter"` in its `requires` array.
+To [package this feature](/docs/guides/binary-distribution#register-modules), name `"Greeter"` in `requires`.
 
 ## Try either module [#try-it]
 

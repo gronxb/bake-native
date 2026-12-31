@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
@@ -106,6 +106,7 @@ test('buildDesktopModulePlugin compiles macOS Swift dylib and caches warm builds
   const first = buildDesktopModulePlugin({
     root,
     target: 'mac',
+    appId: 'com.example.app',
     selectedModules: ['Greeting'],
     minOs: '14.0',
     arch: 'arm64',
@@ -124,6 +125,7 @@ test('buildDesktopModulePlugin compiles macOS Swift dylib and caches warm builds
   const second = buildDesktopModulePlugin({
     root,
     target: 'mac',
+    appId: 'com.example.app',
     selectedModules: ['Greeting'],
     minOs: '14.0',
     arch: 'arm64',
@@ -142,6 +144,7 @@ test('buildDesktopModulePlugin compiles macOS Swift dylib and caches warm builds
   const third = buildDesktopModulePlugin({
     root,
     target: 'mac',
+    appId: 'com.example.app',
     selectedModules: ['Greeting'],
     minOs: '14.0',
     arch: 'arm64',
@@ -175,6 +178,7 @@ test('buildDesktopModulePlugin compiles standalone Windows Rust cdylib without b
   const built = buildDesktopModulePlugin({
     root,
     target: 'windows',
+    appId: 'com.example.app',
     selectedModules: ['Greeting'],
     arch: 'x64',
     runTool: fakeRun,
@@ -200,6 +204,7 @@ test('buildDesktopModulePlugin compiles standalone Windows Rust cdylib without b
   const rebuilt = buildDesktopModulePlugin({
     root,
     target: 'windows',
+    appId: 'com.example.app',
     selectedModules: ['Greeting'],
     arch: 'x64',
     runTool: fakeRun,
@@ -310,13 +315,16 @@ export const SpmMod = NativeModuleRegistry.getEnforcing<SpmMod>('SpmMod');
   assert.match(mac.unsupported[0]!.reason, /SwiftPM/);
 
   // computeDesktopPluginFingerprint tracks source edits.
-  const fp1 = computeDesktopPluginFingerprint({ root, target: 'mac', selectedModules: ['Haptics'] });
+  const fp1 = computeDesktopPluginFingerprint({ root, target: 'mac', appId: 'com.example.app', selectedModules: ['Haptics'] });
   writeFileSync(
     join(root, 'native/haptics/Haptics.mac.swift'),
     'final class HapticsModule: HapticsSpec { func impact() { /* changed */ } }\n',
   );
-  const fp2 = computeDesktopPluginFingerprint({ root, target: 'mac', selectedModules: ['Haptics'] });
+  const fp2 = computeDesktopPluginFingerprint({ root, target: 'mac', appId: 'com.example.app', selectedModules: ['Haptics'] });
   assert.ok(fp1 && fp2 && fp1 !== fp2);
+  // Another id is another plugin: the app's folders have it in their names.
+  const other = computeDesktopPluginFingerprint({ root, target: 'mac', appId: 'com.example.other', selectedModules: ['Haptics'] });
+  assert.notEqual(other, fp2);
 });
 
 test('buildDesktopModulePlugin fails closed without poisoning cache when compiler produces no output binary', () => {
@@ -331,6 +339,7 @@ test('buildDesktopModulePlugin fails closed without poisoning cache when compile
       buildDesktopModulePlugin({
         root,
         target: 'windows',
+        appId: 'com.example.app',
         selectedModules: ['Greeting'],
         runTool: () => '',
       }),
@@ -355,6 +364,7 @@ test.skipIf(process.platform !== 'darwin')(
     const built = buildDesktopModulePlugin({
       root,
       target: 'mac',
+      appId: 'com.example.app',
       selectedModules: ['Crypto'],
       minOs: '14.0',
       arch: process.arch,
@@ -382,3 +392,23 @@ test.skipIf(process.platform !== 'darwin')(
     }
   },
 );
+
+test('a copy of a built-in module goes into the plugin only when it has a member that the host lacks', () => {
+  const root = mkdtempSync(join(tmpdir(), 'bake-plugin-builtins-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const units = () => ['windows', 'mac'].map((t) => resolveDesktopPluginUnits(root, t as any).units.map((u) => u.module));
+  assert.deepEqual(units(), [[], []], 'an app without modules builds no plugin');
+
+  const registry = join(import.meta.dirname, '../../../registry/modules');
+  for (const name of ['clipboard', 'linking', 'share'])
+    cpSync(join(registry, name), join(root, 'native', name), { recursive: true });
+  assert.deepEqual(units(), [['Linking'], ['Linking']]);
+
+  const spec = join(root, 'native/share/Share.native.ts');
+  const text = readFileSync(spec, 'utf8');
+  writeFileSync(spec, text.replace(/(  share\(data[^\n]*\n)/, '$1  /** Is there a target. */\n  canShare(): boolean;\n'));
+  assert.deepEqual(units(), [
+    ['Linking', 'Share'],
+    ['Linking', 'Share'],
+  ]);
+});

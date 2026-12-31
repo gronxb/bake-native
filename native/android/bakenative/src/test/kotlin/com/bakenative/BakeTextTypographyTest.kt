@@ -63,6 +63,20 @@ class BakeTextTypographyTest {
         assertSame(together, measurer.runAdvances("", "one", 16f, 400, false, false, 0))
     }
 
+    /** A pair of letters is measured behind the text it belongs to. It changes nothing in that text. */
+    @Test
+    fun aPairBehindATextDoesNotChangeItsAdvances() {
+        val measurer = BakeTextMeasurer(2.625f)
+        for ((text, pair, rtl) in listOf(
+            Triple("Ve\u0301", "AV", 0), Triple("\u05D1 \u0645\u062D", "\u05D0\u05D1", 1), Triple("W".repeat(3000), "AW", 0),
+        )) {
+            val alone = measurer.runAdvances("", text, 16f, 400, false, rtl == 1, 0).take(text.length)
+            val cuts = listOf(0, 2, 3, 4).map { (text.length + it) * 2 + rtl }.toIntArray()
+            val together = measurer.runAdvances("", text + pair + pair, 16f, 400, false, false, 0, cuts)
+            assertEquals(text.take(9), alone, together.take(text.length))
+        }
+    }
+
     /** A text longer than every one before it, then a short one. */
     @Test
     fun advancesOfALongTextDoNotStayInAShortOne() {
@@ -83,35 +97,6 @@ class BakeTextTypographyTest {
             val plain = measurer.measureFace(text, 16f, face, lines, width)
             assertEquals(plain, measurer.measureFace(text, 16f, face, lines, width, runs = runs))
         }
-    }
-
-    @Test
-    fun computeUnderlineRectCssMatchesChromiumFormula() {
-        // Matches bake_core::text_extras::compute_underline_rect reference cases.
-        assertEquals(BakeUnderlineRect(40f, 1f), computeUnderlineRectCss(39f, 16f, null))
-        assertEquals(BakeUnderlineRect(40f, 1f), computeUnderlineRectCss(39f, 16f, Float.NaN))
-        assertEquals(BakeUnderlineRect(119f, 1f), computeUnderlineRectCss(119f, 16f, 0f))
-        assertEquals(BakeUnderlineRect(282f, 1f), computeUnderlineRectCss(279f, 16f, 3f))
-        assertEquals(BakeUnderlineRect(363f, 1f), computeUnderlineRectCss(359f, 16f, 4f))
-
-        assertEquals(BakeUnderlineRect(50f, 2f), computeUnderlineRectCss(48f, 24f, null))
-        assertEquals(BakeUnderlineRect(171f, 2f), computeUnderlineRectCss(168f, 24f, 3f))
-        assertEquals(BakeUnderlineRect(226f, 2f), computeUnderlineRectCss(228f, 24f, -2f))
-        assertEquals(BakeUnderlineRect(294f, 2f), computeUnderlineRectCss(288f, 24f, 6f))
-    }
-
-    @Test
-    fun computeUnderlineRectPxScalesCleanlyWithDensity() {
-        // 16px CSS font at 2x density (32px physical), baseline 39dp (78px physical), auto offset -> top 40dp (80px), h 1dp (2px)
-        assertEquals(
-            BakeUnderlineRect(80f, 2f),
-            computeUnderlineRectPx(baselinePx = 78f, fontSizePx = 32f, explicitOffsetCssPx = null, density = 2f),
-        )
-        // 24px CSS font at 3x density (72px physical), baseline 48dp (144px physical), offset 3dp -> top 51dp (153px), h 2dp (6px)
-        assertEquals(
-            BakeUnderlineRect(153f, 6f),
-            computeUnderlineRectPx(baselinePx = 144f, fontSizePx = 72f, explicitOffsetCssPx = 3f, density = 3f),
-        )
     }
 
     @Test
@@ -139,25 +124,23 @@ class BakeTextTypographyTest {
     }
 
     @Test
-    fun bakeTextInputPlaceholderColorSetsAndRestoresDefault() {
+    fun bakeTextInputPlaceholderColorSetsAndCanBeTransparent() {
         val ctx = RuntimeEnvironment.getApplication()
         val input = BakeTextInput(ctx)
-        val initialHintColor = input.currentHintTextColor
 
         val customColor = Color.argb(0xCC, 0x12, 0x34, 0x56)
-        input.applyPlaceholderColor(hasColor = true, argb = customColor)
+        input.applyPlaceholderColor(customColor)
         assertEquals(customColor, input.currentHintTextColor)
 
-        input.applyPlaceholderColor(hasColor = false, argb = 0)
-        assertEquals(initialHintColor, input.currentHintTextColor)
+        input.applyPlaceholderColor(0)
+        assertEquals(0, input.currentHintTextColor)
 
         // Also verify BakeTextArea inherits BakeTextInput placeholder + font-variant-numeric behavior.
         val area = BakeTextArea(ctx)
-        val initialAreaHintColor = area.currentHintTextColor
-        area.applyPlaceholderColor(hasColor = true, argb = Color.RED)
+        area.applyPlaceholderColor(Color.RED)
         assertEquals(Color.RED, area.currentHintTextColor)
-        area.applyPlaceholderColor(hasColor = false, argb = 0)
-        assertEquals(initialAreaHintColor, area.currentHintTextColor)
+        area.applyPlaceholderColor(0)
+        assertEquals(0, area.currentHintTextColor)
 
         area.applyFontVariantNumeric(FONT_VARIANT_NUMERIC_TABULAR or FONT_VARIANT_NUMERIC_SLASHED_ZERO)
         assertEquals("\"tnum\" 1, \"zero\" 1", area.fontFeatureSettings)
@@ -165,54 +148,41 @@ class BakeTextTypographyTest {
         assertNull(area.fontFeatureSettings)
     }
 
+    /** The core gives a disabled field its colors, so Android must not dim them again (#1161). */
     @Test
-    fun bakeTextUnderlineOffsetShiftsPaintedUnderlineYForLtrAndRtl() {
+    fun aDisabledFieldKeepsTheColorsOfTheCore() {
         val ctx = RuntimeEnvironment.getApplication()
-
-        fun lowestNonWhiteY(textDirection: Int, offsetDp: Float): Int {
-            val view = BakeText(ctx)
-            view.applyFrame(0, 0, 160, 60)
-            view.applyText(
-                str = "      ",
-                argb = Color.BLACK,
-                fontSizePx = 16f,
-                weight = 400,
-                maxLines = 1,
-                textAlign = 0,
-                textDecoration = 1,
-                direction = textDirection,
-            )
-            view.applyTextExtras(
-                fontFamilyCsv = "",
-                fontSynthesis = FONT_SYNTHESIS_ALL,
-                textShadowSpec = "",
-                fontVariantNumeric = 0,
-                underlineOffsetDp = offsetDp,
-            )
-            val bmp = Bitmap.createBitmap(160, 60, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.WHITE) }
-            view.draw(Canvas(bmp))
-            var maxY = -1
-            for (y in 0 until bmp.height) {
-                for (x in 0 until bmp.width) {
-                    if (bmp.getPixel(x, y) != Color.WHITE && y > maxY) {
-                        maxY = y
-                    }
-                }
-            }
-            return maxY
+        for (field in listOf(BakeTextInput(ctx), BakeTextArea(ctx))) {
+            field.applyTextStyle(0xFF545454.toInt(), 16f, 400, false, 0, 0f, 0f, 0f, 0f)
+            field.applyPlaceholderColor(0xFF757575.toInt())
+            field.applyControlValue("text", true)
+            assertEquals(false, field.isEnabled)
+            val disabled = intArrayOf(-android.R.attr.state_enabled)
+            assertEquals(0xFF545454.toInt(), field.currentTextColor)
+            assertEquals(0xFF545454.toInt(), field.textColors.getColorForState(disabled, 0))
+            assertEquals(0xFF757575.toInt(), field.currentHintTextColor)
+            assertEquals(0xFF757575.toInt(), field.hintTextColors.getColorForState(disabled, 0))
+            assertEquals(1f, field.alpha)
         }
 
-        // LTR: explicit 8dp offset must shift underline significantly below 0dp offset.
-        val ltrZero = lowestNonWhiteY(textDirection = 0, offsetDp = 0f)
-        val ltrEight = lowestNonWhiteY(textDirection = 0, offsetDp = 8f)
-        assertTrue("Expected LTR underline pixels at offset 0 (got $ltrZero)", ltrZero >= 0)
-        assertTrue("Expected LTR underline at offset 8 ($ltrEight) below offset 0 ($ltrZero)", ltrEight >= ltrZero + 6)
-
-        // RTL: explicit 8dp offset must also shift underline significantly below 0dp offset.
-        val rtlZero = lowestNonWhiteY(textDirection = 1, offsetDp = 0f)
-        val rtlEight = lowestNonWhiteY(textDirection = 1, offsetDp = 8f)
-        assertTrue("Expected RTL underline pixels at offset 0 (got $rtlZero)", rtlZero >= 0)
-        assertTrue("Expected RTL underline at offset 8 ($rtlEight) below offset 0 ($rtlZero)", rtlEight >= rtlZero + 6)
+        /** A field in the three colors of a disabled one, over white. */
+        fun picture(disabled: Boolean, textArgb: Int): Bitmap {
+            val field = BakeTextInput(ctx)
+            field.applyFrame(0, 0, 160, 40)
+            field.applyVisual(0x4DEFEFEF, 0f, 0f, 0f, 0f, 2f, 0x4D767676, 1f, false, 0f)
+            field.applyTextStyle(textArgb, 24f, 700, false, 0, 4f, 4f, 4f, 4f)
+            field.applyControlValue("MMMM", disabled)
+            return Bitmap.createBitmap(160, 40, Bitmap.Config.ARGB_8888).apply {
+                eraseColor(Color.WHITE)
+                field.draw(Canvas(this))
+            }
+        }
+        val gray = 0xFF545454.toInt()
+        val enabled = picture(false, gray)
+        assertTrue("text, background and border are drawn alike", picture(true, gray).sameAs(enabled))
+        assertTrue("the picture has the background", enabled.getPixel(150, 6) != Color.WHITE)
+        assertTrue("the picture has the border", enabled.getPixel(150, 0) != enabled.getPixel(150, 6))
+        assertTrue("the picture has the text", !picture(false, Color.RED).sameAs(enabled))
     }
 
     @Test

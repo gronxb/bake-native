@@ -10,7 +10,7 @@ use crate::types::CssElement;
 
 use super::{CACHE_LIMIT, Entry, Match, Signature, StyleResolver};
 
-pub(super) fn is_structural(sel: &ComplexSelector) -> bool {
+pub(crate) fn is_structural(sel: &ComplexSelector) -> bool {
     if sel.combinators.iter().any(|c| matches!(c, Combinator::NextSibling | Combinator::SubsequentSibling)) {
         return true;
     }

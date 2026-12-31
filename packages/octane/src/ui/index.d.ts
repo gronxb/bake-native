@@ -22,6 +22,11 @@ export declare function Host(props: HostProps): unknown;
 export interface BottomSheetProps {
   isPresented: boolean;
   onIsPresentedChange: (isPresented: boolean) => void;
+  /**
+   * While true, a pull, Back, Escape and a press outside leave the sheet open, and `onIsPresentedChange` is not
+   * called. Give the sheet a button that sets `isPresented` to false.
+   */
+  preventDismiss?: boolean;
   accessibilityLabel?: string;
   children?: Children;
 }
@@ -83,6 +88,8 @@ export declare function Checkbox(props: ToggleProps): unknown;
 export interface SliderProps {
   appearance?: 'native';
   accessibilityLabel?: string;
+  /** Hides the slider from screen readers. The Tab key still reaches it. */
+  'aria-hidden'?: boolean | 'true' | 'false';
   value?: number;
   onValueChange?: (value: number) => void;
   min?: number;

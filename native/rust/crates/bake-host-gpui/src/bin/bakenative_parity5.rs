@@ -84,6 +84,15 @@ impl Parity5View {
 
             // Give GPUI 2 frames to paint the held snapshot (or initial frame)
             cx.background_executor().timer(Duration::from_millis(350)).await;
+            // An enlarged picture gets its final edges once its copy is there, and one frame later.
+            for _ in 0..250 {
+                let busy = this.update(cx, |view, _| view.svg_cache.borrow().copies_being_made() > 0);
+                if !matches!(busy, Ok(true)) {
+                    break;
+                }
+                cx.background_executor().timer(Duration::from_millis(20)).await;
+            }
+            cx.background_executor().timer(Duration::from_millis(50)).await;
 
             if has_baked {
                 if let Err(e) = capture_window_png(&args.out, "snapshot", args.external_capture) {
@@ -185,7 +194,10 @@ impl Parity5View {
                     let timers = h.flush_due_timers();
                     let rafs = h.flush_rafs();
                     h.commit_current();
-                    still_busy = timers > 0 || rafs > 0 || h.has_pending_rafs();
+                    still_busy = timers > 0
+                        || rafs > 0
+                        || h.has_pending_rafs()
+                        || view.svg_cache.borrow().copies_being_made() > 0;
                     cx.notify();
                 });
                 if still_busy {

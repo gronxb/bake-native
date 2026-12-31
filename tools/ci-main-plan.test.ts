@@ -139,3 +139,50 @@ test('the lookup reads the train from the title and runs the jobs when anything 
     assert.equal((await planMain(broken)).skip, false, name);
   }
 });
+
+test('a direct-to-main push skips heavy Linux jobs only when every file is non-Linux-heavy and previous main was green', async () => {
+  const appleOnly = ['native/uikit/Sources/BakeImageDecodeAndSvg.swift', 'native/uikit-tests/ImageLoadSizeTests.swift'];
+  assert.deepEqual(
+    decideMainLinuxJobs({ repository: 'o/r', changedFiles: appleOnly, train: null, previousMainGreen: true }),
+    { skip: true, reason: 'no heavy Linux job depends on these files' },
+  );
+  // Fail-closed: previous main not green, mixed Linux file, or cache key file must run heavy jobs.
+  assert.equal(
+    decideMainLinuxJobs({ repository: 'o/r', changedFiles: appleOnly, train: null, previousMainGreen: false }).skip,
+    false,
+  );
+  assert.equal(
+    decideMainLinuxJobs({ repository: 'o/r', changedFiles: [...appleOnly, 'packages/core/src/a.js'], train: null, previousMainGreen: true }).skip,
+    false,
+  );
+  assert.equal(
+    decideMainLinuxJobs({ repository: 'o/r', changedFiles: [...appleOnly, 'pnpm-lock.yaml'], train: null, previousMainGreen: true }).skip,
+    false,
+  );
+
+  // Multi-commit Bakery batch uses `before..HEAD` so an earlier commit touching Linux files is never missed.
+  const before = '1'.repeat(40);
+  const baseLookup = (diff: string, conclusion: string | null = 'success') => ({
+    repository: 'o/r',
+    before,
+    git: (args: string[]) => {
+      const cmd = args.join(' ');
+      if (cmd === `merge-base --is-ancestor ${before} HEAD`) return '';
+      if (cmd === `diff --name-only --no-renames ${before} HEAD`) return diff;
+      if (cmd === 'log -1 --format=%s HEAD') return 'fix(ios): choose an ICO representation\n';
+      if (cmd === `rev-parse ${before}`) return before + '\n';
+      throw new Error('git ' + cmd);
+    },
+    api: async (path: string) => {
+      assert.equal(path, `actions/workflows/parity.yml/runs?head_sha=${before}&per_page=10`);
+      return {
+        workflow_runs: [
+          { event: 'push', head_branch: 'main', head_repository: { full_name: 'o/r' }, status: 'completed', conclusion },
+        ],
+      };
+    },
+  });
+  assert.equal((await planMain(baseLookup(appleOnly.join('\n') + '\n', 'success'))).skip, true);
+  assert.equal((await planMain(baseLookup(appleOnly.join('\n') + '\n', 'failure'))).skip, false);
+  assert.equal((await planMain(baseLookup([...appleOnly, 'packages/cli/src/a.ts'].join('\n') + '\n', 'success'))).skip, false);
+});

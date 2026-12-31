@@ -6,6 +6,7 @@ import { test } from 'vitest';
 import { build as viteBuild } from 'vite';
 import { compile } from 'octane/compiler';
 import { lowerViews } from '../../compiler/lower-views.ts';
+import { stepThroughFields } from '../../../core/test/text-field-focus.ts';
 import { createTestRoot } from '../../test/host-commands.js';
 
 const uiDir = dirname(fileURLToPath(import.meta.url));
@@ -156,6 +157,36 @@ test('Octane Slider forwards style and class/className across Web, Windows, macO
   );
 });
 
+test('Octane Slider passes aria-hidden on to its host element on every target, also through a spread', async () => {
+  for (const [target, more, tag] of [
+    ['web', {}, 'div'],
+    ['web', { appearance: 'native' }, 'input'],
+    ['windows', {}, 'bake-container'],
+    ['mac', {}, 'bake-container'],
+    ['android', {}, 'bake-slider'],
+  ] as const) {
+    const { Slider } = await loadUi(target, 'slider.tsrx');
+    for (const [value, written] of [
+      [true, 'true'],
+      ['true', 'true'],
+      [false, 'false'],
+      ['false', 'false'],
+      [undefined, undefined],
+    ] as const) {
+      const { root, commands } = createTestRoot();
+      try {
+        root.render(Slider, { value: 0.5, accessibilityLabel: 'Volume', ...more, 'aria-hidden': value });
+        const host = commands.find((c) => c.op === 'create');
+        assert.equal(host.type, tag);
+        assert.equal(host.props['aria-hidden'], written, `${target} ${tag} ${value}`);
+        assert.equal(host.props['aria-label'], 'Volume');
+      } finally {
+        root.unmount();
+      }
+    }
+  }
+});
+
 test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic width changes via getBoundingClientRect at press', async () => {
   for (const target of ['windows', 'mac', 'web'] as const) {
     const { Slider: TargetSlider } = await loadUi(target, 'slider.tsrx');
@@ -221,17 +252,98 @@ test('Octane CssSlider remaps 25% and 75% track taps accurately after dynamic wi
   }
 });
 
-test('Octane macOS Slider shares CssSlider outside and inside Host while iOS keeps SwiftSlider/RangeSlider', () => {
+test('Octane Universal UI is SwiftUI inside a Host on iOS only', () => {
+  const indexSrc = readFileSync(new URL('./index.tsrx', import.meta.url), 'utf8');
   const sliderSrc = readFileSync(new URL('./slider.tsrx', import.meta.url), 'utf8');
   const swiftHostSrc = readFileSync(new URL('./swift-host.tsrx', import.meta.url), 'utf8');
   const swiftUiSrc = readFileSync(new URL('../swift-ui/index.tsrx', import.meta.url), 'utf8');
   assert.match(sliderSrc, /BAKE_TARGET === 'windows' \|\| import\.meta\.env\.BAKE_TARGET === 'mac'/);
   assert.match(sliderSrc, /export const Slider = WEB \|\| DESKTOP \? TrackSlider : RangeSlider;/);
-  assert.match(
-    swiftHostSrc,
-    /export function Slider\(props\) @\{\s*@if \(!MAC && useContext\(InHost\)\) \{\s*<SwiftSlider props=\{props\} \/>\s*\} @else \{\s*<E\.Slider \{\.\.\.props\} \/>\s*\}\s*\}/,
-  );
-  assert.match(swiftUiSrc, /@else if \(MAC\) \{\s*<CssSlider\b/);
+  // `false` would turn SwiftUI's measuring off, so it is not passed on.
+  assert.match(swiftHostSrc, /<swiftui-host\b[^>]*matchContents=\{p\.props\.matchContents \|\| undefined\}/);
+  assert.match(indexSrc, /const SWIFT_UI = import\.meta\.env\.BAKE_TARGET === 'ios';/);
+  assert.doesNotMatch(swiftHostSrc, /BAKE_TARGET === |\bMAC\b/);
+  assert.doesNotMatch(swiftUiSrc, /BAKE_TARGET === 'mac'|\bMAC\b/);
+});
+
+test('Octane controls of the shared elements keep their name, state and press action on macOS', async () => {
+  const { Switch, Checkbox, Button } = await loadUi('mac', 'elements.tsrx');
+  for (const [Control, role, props, name] of [
+    [Switch, 'switch', { label: 'Wi-Fi', value: true }, 'Wi-Fi'],
+    [Checkbox, 'checkbox', { label: 'Terms', value: true }, 'Terms'],
+    [Button, 'button', { label: 'Save' }, undefined],
+  ] as const) {
+    const calls: unknown[] = [];
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Control, {
+        ...props,
+        onValueChange: (value: boolean) => calls.push(value),
+        onPress: () => calls.push('press'),
+      });
+      const control = commands.find((c) => c.op === 'create' && c.props.role === role);
+      assert.ok(control, `${role} is on screen`);
+      assert.equal(control.type, 'bake-container');
+      assert.equal(control.props['aria-label'], name);
+      assert.equal(control.props['aria-disabled'], 'false');
+      // The desktop host focuses a box with a press handler and presses it on Space and Enter.
+      const click = commands.find((c) => c.op === 'event' && c.type === 'onClick');
+      root.dispatchEvent(click.listener.id, {});
+      assert.deepEqual(calls, [role === 'button' ? 'press' : false]);
+    } finally {
+      root.unmount();
+    }
+  }
+});
+
+test('A shared Octane Text of two lines ends a word that is too wide in an ellipsis, and a hidden one stays hidden', async () => {
+  const { Text } = await loadUi('mac', 'elements.tsrx');
+  const styles = [false, true].map((hidden) => {
+    const { root, commands } = createTestRoot();
+    try {
+      root.render(Text, { numberOfLines: 2, hidden, children: 'extraordinary' });
+      const { style } = commands.find((c) => c.op === 'create' && c.type === 'bake-text').props;
+      return [style?.WebkitLineClamp, style?.overflow, style?.textOverflow, style?.display];
+    } finally {
+      root.unmount();
+    }
+  });
+  // An inline `display` would show the hidden text.
+  const none = undefined;
+  assert.deepEqual(styles, [
+    [2, 'hidden', 'ellipsis', '-webkit-box'],
+    [none, none, none, none],
+  ]);
+});
+
+test('A multiline Octane TextInput gives its rows by the name of HTML on every target', async () => {
+  for (const target of ['web', 'windows', 'mac', 'android'] as const) {
+    const { TextInput } = await loadUi(target, 'elements.tsrx');
+    for (const rows of [3, undefined]) {
+      const { root, commands } = createTestRoot();
+      try {
+        root.render(TextInput, { multiline: true, rows });
+        const field = commands.find((c) => c.op === 'create');
+        assert.equal(field.type, target === 'web' ? 'textarea' : 'bake-textinput');
+        // The core sizes a text area by `rows`, as a browser does; no target reads another name.
+        assert.equal(field.props.rows, rows, target);
+        assert.ok(!('numberOfLines' in field.props), target);
+      } finally {
+        root.unmount();
+      }
+    }
+  }
+});
+
+test('KeyboardController reaches the text fields inside an Octane Host on macOS', async () => {
+  const { Fields } = await loadUi('mac', '../../test/host-fields.tsrx');
+  const { root, commands } = createTestRoot();
+  try {
+    root.render(Fields, {});
+    stepThroughFields(commands, 'macos', ['Name', 'City']);
+  } finally {
+    root.unmount();
+  }
 });
 
 test('Octane Header and TabBar route web, macOS, and Windows to shared CSS modules while iOS and Android keep native bars', () => {

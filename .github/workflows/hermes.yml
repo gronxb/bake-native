@@ -1,0 +1,119 @@
+name: Hermes prebuilds
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/hermes.yml
+      - packages/core/compat.json
+      - tools/build-hermes/**
+      - tools/android-abis.ts
+      - tools/ci-hermes-inputs.ts
+      - tools/release/hermes-prebuild.ts
+      - tools/release/hermes-notices.ts
+      - native/hermes/**
+
+permissions:
+  contents: read
+
+concurrency: hermes-prebuilds
+
+jobs:
+  plan:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      hosts: ${{ steps.plan.outputs.hosts }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          hosts=$(node tools/release/hermes-prebuild.ts --missing)
+          echo "hosts=$hosts" >> "$GITHUB_OUTPUT"
+
+  build:
+    needs: plan
+    if: needs.plan.outputs.hosts != '[]'
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include: ${{ fromJSON(needs.plan.outputs.hosts) }}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Select Xcode 27.2 for the Apple runtime
+        if: matrix.key == 'darwin-arm64'
+        shell: bash
+        run: |
+          # Use the same SDK used to verify the release archive locally.
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update -q && sudo apt-get install -yq ninja-build
+      - if: runner.os == 'macOS'
+        run: brew install ninja
+      - if: runner.os == 'Windows'
+        run: choco install ninja -y --no-progress
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Build hermesc
+        shell: bash
+        run: node tools/build-hermes/hermesc.ts --out out/toolchain
+      - name: Build the Hermes VM (macOS, static; every Apple runtime slice)
+        if: matrix.key == 'darwin-arm64'
+        run: |
+          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
+            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
+      - name: Build the Hermes VM (Windows, hermesvm.dll)
+        if: matrix.key == 'win32-x64'
+        shell: pwsh
+        run: tools/build-hermes/windows.ps1 -SkipSmoke
+      - uses: actions/setup-java@v4
+        if: matrix.key == 'linux-x64'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        if: matrix.key == 'linux-x64'
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0 ndk;28.2.13676358 cmake;3.22.1'
+      - name: Build the Android VM
+        if: matrix.key == 'linux-x64'
+        run: |
+          export ANDROID_NDK_ROOT="$ANDROID_HOME/ndk/28.2.13676358"
+          BAKE_HERMESC="$PWD/out/toolchain/hermesc" bash tools/build-hermes/android.sh --static
+      - name: Pack the compiler, VM and notices
+        shell: bash
+        run: |
+          node tools/release/hermes-notices.ts ${{ matrix.key }}
+          files=(out/toolchain/hermesc* out/hermes/THIRD_PARTY_NOTICES.*)
+          case "${{ matrix.key }}" in
+            darwin-arm64) files+=(native/hermes/artifacts/{include,static}) ;;
+            linux-x64) files+=(native/hermes/artifacts/android) ;;
+            win32-x64) files+=(native/hermes/artifacts/windows/x64/{include,lib,hermesvm.dll,hermesvm.lib,bakenative_hermes.dll,bakenative_hermes.lib}) ;;
+          esac
+          tar -czf hermes.tar.gz "${files[@]}"
+      - name: Publish the pinned archive
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "${{ matrix.tag }}" hermes.tar.gz --target "$GITHUB_SHA" --prerelease --latest=false --notes "Hermes for ${{ matrix.key }} at $GITHUB_SHA"

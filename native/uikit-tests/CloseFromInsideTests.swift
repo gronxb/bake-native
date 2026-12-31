@@ -63,6 +63,12 @@ final class CloseFromInsideTests: XCTestCase {
       window.rootViewController!.view.addSubview(root)
     }
 
+    /// Closed and freed: what the closing call leaves behind when the last code that used it has returned.
+    var isFreed: Bool { document == nil && runtime == nil }
+
+    /// Nothing can call this page any more. A root that is still open, or closed but still in use, can.
+    @MainActor var isOver: Bool { isFreed && root.doc == nil && root.runtime == nil }
+
     @MainActor func destroy() {
       root.destroy()
       stillInUse = document != nil
@@ -84,6 +90,10 @@ final class CloseFromInsideTests: XCTestCase {
   }
 
   private var window: UIWindow!
+  /// The root calls its page `unowned`, so each page lives to the end of its test.
+  private var pages: [Page] = []
+  /// Pages that a failed test left open. A late call then finds its page, and the other tests still run.
+  private static var unfinished: [Page] = []
 
   override func setUp() async throws {
     window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
@@ -94,11 +104,28 @@ final class CloseFromInsideTests: XCTestCase {
 
   override func tearDown() async throws {
     ResizedView.onResize = nil
+    Self.unfinished += pages.filter { !$0.isOver }
+    pages = []
     window.isHidden = true
     window = nil
   }
 
-  private func page(y: CGFloat = 140) -> Page { Page(window, CGRect(x: 24, y: y, width: 300, height: 260)) }
+  private func page(y: CGFloat = 140) -> Page {
+    let page = Page(window, CGRect(x: 24, y: y, width: 300, height: 260))
+    pages.append(page)
+    return page
+  }
+
+  /// For what has to happen. A slow machine gets more time, and what never happens is a failure.
+  private func wait(for what: String, line: UInt = #line, until done: () -> Bool) {
+    let end = Date().addingTimeInterval(5)
+    while !done() {
+      guard Date() < end else { return XCTFail("not within 5 seconds: \(what)", line: line) }
+      RunLoop.main.run(until: Date().addingTimeInterval(0.01))
+    }
+  }
+
+  /// A fixed time, only for what must not happen.
   private func spin(_ seconds: TimeInterval = 0.1) { RunLoop.main.run(until: Date().addingTimeInterval(seconds)) }
 
   /// A box that calls `pressed()`.
@@ -161,6 +188,9 @@ final class CloseFromInsideTests: XCTestCase {
       try autoreleasepool {
         try page.load(Self.box + after + start)
         if caller == "press" { try press(in: page.root.pageContentView) }
+      }
+      wait(for: "\(caller): the end of the page and both saves") {
+        page.isFreed && page.notes.saved.contains("sync") && page.notes.saved.contains("async")
       }
       spin()
       assertAllGone(page, caller)
@@ -370,6 +400,7 @@ final class CloseFromInsideTests: XCTestCase {
         }
         if cause == "text" { page.root.fontScaleOverride = 2 }
       }
+      wait(for: "\(cause): the listener closes the page") { page.isFreed && !page.logs.isEmpty }
       spin(0.5)
       assertAllGone(page, cause)
       XCTAssertEqual(page.logs, ["end"], cause)
@@ -397,7 +428,8 @@ final class CloseFromInsideTests: XCTestCase {
         __bn.commit();
       }, 5);
       """)
-    spin(0.6)
+    wait(for: "the end of the transition") { page.logs.contains("end") }
+    spin(0.4)
     XCTAssertEqual(page.logs, ["end"])
     page.root.destroy()
     page.root.removeFromSuperview()
@@ -460,11 +492,16 @@ final class CloseFromInsideTests: XCTestCase {
           Self.box + Self.layer(sheet: sheet) + "function pressed() { close(); layer(); console.log('end'); }",
           css: sheet ? "" : Self.fixed)
         page.root.syncOverlayBackdrop()
+        wait(for: "the open layer") { (sheet ? page.root.hoistedSheetView : page.root.hoistedOverlayView) != nil }
         spin()
         let layer = try XCTUnwrap(sheet ? page.root.hoistedSheetView : page.root.hoistedOverlayView)
         try press(in: layer)
       }
       XCTAssertEqual(page.logs.last, "end")
+      wait(for: "the end of the page and its layer") {
+        page.isFreed && page.root.presentedSheetVC == nil && page.root.presentedModalVC == nil
+          && (sheet || window.rootViewController?.presentedViewController == nil)
+      }
       spin(0.3)
       assertAllGone(page, sheet ? "sheet" : "modal")
       XCTAssertNil(page.root.presentedSheetVC)
@@ -520,6 +557,7 @@ final class CloseFromInsideTests: XCTestCase {
       try one.load(Self.box + "function pressed() { close(); } __bn.commit();")
       try press(in: one.root.pageContentView)
     }
+    wait(for: "the modal of the other root") { two.root.hoistedOverlayView?.window != nil }
     spin()
     assertAllGone(one, "the closed root")
     XCTAssertNotNil(two.root.hoistedOverlayView?.window)
@@ -532,6 +570,7 @@ final class CloseFromInsideTests: XCTestCase {
     var late: [() -> Void] = []
     try autoreleasepool {
       try page.load(Self.box + Self.layer(sheet: true) + "function pressed() { close(); console.log('end'); }")
+      wait(for: "the open sheet") { page.root.presentedSheetVC != nil && page.root.hoistedSheetView != nil }
       spin()
       let host = page.root.host
       let sheet = try XCTUnwrap(page.root.presentedSheetVC)
@@ -574,6 +613,7 @@ final class CloseFromInsideTests: XCTestCase {
       try press(in: page.root.pageContentView)
     }
     XCTAssertEqual(page.logs, ["end"])
+    wait(for: "the new build") { page.logs.contains("new build") && page.document == nil }
     spin(0.3)
     XCTAssertEqual(page.logs, ["end", "new build"])
     XCTAssertNil(page.document)

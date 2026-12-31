@@ -1,6 +1,7 @@
 //! Resolve the cascade and propagate inherited styles before syncing each box to Taffy.
 use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
+use crate::node::GeneratedKind;
 
 impl DocCore {
     #[allow(clippy::too_many_arguments)]
@@ -57,7 +58,11 @@ impl DocCore {
             .get_attr("dir")
             .is_some_and(|s| !s.trim().is_empty());
         let use_css = !(*node).is_root
-            && (has_css || parent_css.is_some() || node_has_style_attr || node_has_dir_attr);
+            && (has_css
+                || parent_css.is_some()
+                || node_has_style_attr
+                || node_has_dir_attr
+                || (*node).get_attr("hidden").is_some());
 
         if force_inherit || (dirty & (DIRTY_STYLE | DIRTY_INHERIT)) != 0 {
             let old_computed = (*node).computed;
@@ -74,48 +79,10 @@ impl DocCore {
                     eff_h,
                     eff_root_font_size,
                     self.dpr,
+                    None,
                 );
-                // When CSS stylesheets are active, the document root behaves as a standard block
-                // viewport container so page children (e.g. `<main class="app">`) are never
-                // flex-shrunk to fit the viewport height.
-                if (*node).is_root && has_css {
-                    resolved.display = DISPLAY_BLOCK;
-                    if (*node).style.get(StyleKey::BackgroundColor).is_none() {
-                        let bg = self.css.root_background_argb();
-                        if (bg >> 24) != 0 {
-                            resolved.background_color = bg;
-                        }
-                    }
-                    if (*node).style.get(StyleKey::Overflow).is_none()
-                        && (*node).style.get(StyleKey::OverflowY).is_none()
-                        && let Some(ov_y) = self.css.root_overflow_y()
-                    {
-                        resolved.overflow_y = ov_y;
-                    }
-                    if self.css.root_direction() == 1 {
-                        resolved.inherited.direction = 1;
-                    }
-                    if (*node).style.get(StyleKey::FontSize).is_none()
-                        && let Some(body_fs) = self.css.body_font_size()
-                    {
-                        resolved.inherited.font_size = body_fs;
-                    }
-                    // `body`'s margin: Chromium lays the page out inside it (8px unless reset).
-                    if let Some([t, r, bm, l]) = self.css.body_margin() {
-                        let own = |k| (*node).style.get(k).is_some();
-                        if !own(StyleKey::PaddingTop) {
-                            resolved.padding_top = t;
-                        }
-                        if !own(StyleKey::PaddingRight) {
-                            resolved.padding_right = r;
-                        }
-                        if !own(StyleKey::PaddingBottom) {
-                            resolved.padding_bottom = bm;
-                        }
-                        if !own(StyleKey::PaddingLeft) {
-                            resolved.padding_left = l;
-                        }
-                    }
+                if (*node).is_root {
+                    self.style_page(&mut resolved, eff_w, eff_h, eff_root_font_size);
                 }
                 resolved
             } else {
@@ -139,7 +106,7 @@ impl DocCore {
                     resolved
                 };
                 if let Some(css_ref) = css_arc.as_deref() {
-                    merge_css_and_inline(
+                    let mut style = merge_css_and_inline(
                         (*node).kind,
                         css_ref,
                         &(*node).style,
@@ -148,7 +115,13 @@ impl DocCore {
                         eff_h,
                         eff_root_font_size,
                         self.dpr,
-                    )
+                    );
+                    // A pseudo-element borrows a host tag for drawing. Its flex direction
+                    // comes from CSS (initially row), including after a rule is removed.
+                    if matches!((*node).generated, Some(GeneratedKind::Before | GeneratedKind::After)) {
+                        style.flex_direction = crate::css_bridge::flex_direction_code(css_ref);
+                    }
+                    style
                 } else {
                     StyleComputed::resolve_with_dpr(
                         (*node).kind,
@@ -158,9 +131,13 @@ impl DocCore {
                         eff_h,
                         eff_root_font_size,
                         self.dpr,
+                        None,
                     )
                 }
             };
+
+            let css = (*node).css_computed.as_deref();
+            crate::css_bridge::settle_scroll_overflow(&mut new_computed, (*node).kind, css, &(*node).style);
 
             // Propagate non-inherited clipping, line-clamp, and text-decoration onto inline descendants.
             line_clamp::apply_node_parent_clamp(&*node, &mut new_computed, parent_clamp);
@@ -320,10 +297,11 @@ impl DocCore {
                 if hidden_changed {
                     // Inherited visibility can change without a style mutation on this node.
                     (*node).dirty |= DIRTY_A11Y;
-                    if touches_label((*node).parent, node, true) {
-                        self.labels_dirty = true;
-                    }
+                    self.rename_by_child(node, true);
+                } else if new_computed.inherited.text_transform != old_inherited.text_transform {
+                    self.rename_outer(node);
                 }
+                self.glasses.note_style(node, &(*node).computed, &new_computed);
                 (*node).computed = new_computed;
                 if hidden_changed && !self.banners.is_empty() {
                     self.recompute_visible_banner();
@@ -333,14 +311,23 @@ impl DocCore {
                     (*node).dirty |= DIRTY_LAYOUT;
                     self.layout_state.invalidate();
                 }
-                if parent_align_changed || new_computed.display != old_computed.display {
+                let list_columns_changed = (*node).effective_view_kind() == VIEW_KIND_LIST
+                    && (new_computed.list_flags != old_computed.list_flags
+                        || new_computed.column_gap.or(new_computed.gap) != old_computed.column_gap.or(old_computed.gap));
+                if parent_align_changed || new_computed.display != old_computed.display || list_columns_changed {
                     mark_layout_children_dirty(node);
+                    if list_columns_changed {
+                        self.layout_state.invalidate();
+                    }
                 }
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
+            // The core tells which cursor shows, so a text with a new one is not sent again.
+            let text_inherited_changed = inherited_changed
+                && InheritedStyle { cursor: old_inherited.cursor, ..new_computed.inherited } != old_inherited;
             if (*node).kind.is_text_host()
-                && (inherited_changed
+                && (text_inherited_changed
                     || css_diff.font_family
                     || css_diff.font_synthesis
                     || text_decoration_changed
@@ -349,11 +336,13 @@ impl DocCore {
                 (*node).dirty |= DIRTY_TEXT;
                 let text_metrics_changed =
                     paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family);
-                let fixed_box = matches!(new_computed.width, Dim::Point(_) | Dim::Percent(_))
-                    && matches!(new_computed.height, Dim::Point(_));
-                if text_metrics_changed && !fixed_box {
+                if text_metrics_changed {
+                    (*node).unbroken_from.set(f32::INFINITY);
                     self.layout.mark_dirty((*node).layout_id);
-                    self.layout_state.invalidate();
+                    // Another font can run out of a fixed box by another amount.
+                    if !self.font_keeps_layout(node) {
+                        self.layout_state.invalidate();
+                    }
                 }
             }
             if (*node).kind == Tag::TextInput {
@@ -385,7 +374,13 @@ impl DocCore {
         let my_css = match (*node).css_computed.as_deref() {
             Some(css) => {
                 let with_inline = if !(*node).style.is_empty() {
-                    crate::css_bridge::inherit_inline_style(css, &(*node).style, &my_inherited, parent_css.map(Arc::as_ref))
+                    crate::css_bridge::inherit_inline_style(
+                        css,
+                        &(*node).style,
+                        &my_inherited,
+                        parent_css.map(Arc::as_ref),
+                        self.css.root_css(cx),
+                    )
                 } else {
                     None
                 };
@@ -407,27 +402,15 @@ impl DocCore {
         }
         let dirty_children = ((*node).dirty & DIRTY_CHILDREN) != 0;
         if (*node).kind == Tag::TextInput {
-            let next_ph = my_css.as_deref().and_then(|base_css| {
-                let ph = self.css.resolve_pseudo_style(
-                    node,
-                    bake_css::PseudoElement::Placeholder,
-                    base_css,
-                    cx,
-                )?;
-                let has_color = ph.declared.contains_key("color");
-                let has_opacity = ph.declared.contains_key("opacity");
-                if !has_color && !has_opacity {
-                    return None;
-                }
-                let c = if has_color {
-                    ph.color
-                } else {
-                    // Chromium UA default placeholder gray (#757575) when only opacity is declared.
-                    bake_css::Rgba::from_u8(117.0, 117.0, 117.0, 1.0)
-                };
-                let eff = bake_css::Rgba::new(c.r, c.g, c.b, (c.a * ph.opacity).clamp(0.0, 1.0));
-                Some(crate::text_extras::rgba_to_argb_u32(eff))
+            let rule = my_css.as_deref().and_then(|base_css| {
+                self.css.resolve_pseudo_style(node, bake_css::PseudoElement::Placeholder, base_css, cx)
             });
+            let next_ph = crate::text_extras::resolve_placeholder_argb(
+                (*node).get_attr("placeholdertextcolor"),
+                rule.as_deref(),
+                my_inherited.color,
+                if self.dark_mode { bake_css::ColorScheme::Dark } else { bake_css::ColorScheme::Light },
+            );
             if let Some(ctrl) = (*node).control.as_mut()
                 && ctrl.placeholder_color_argb != next_ph
             {

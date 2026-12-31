@@ -1,7 +1,8 @@
-#if canImport(UIKit)
 import CBakeNativeRust
 import Foundation
+#if canImport(UIKit)
 import UIKit
+#endif
 
 /// The app's language on iOS: what the system and the saved choice say, handed to `bake-core`, which
 /// decides (`bake_resolve_screen`), and the answer handed to the document and to JS.
@@ -22,6 +23,7 @@ struct BakeRootLocale {
     open.map { UInt8(bitPattern: $0.dir.0) == UInt8(ascii: "r") } ?? false
   }
 
+  #if canImport(UIKit)
   /// UIKit's own controls follow the language of the screen as its layout does. Pages and dialogs
   /// are outside the root's view, so they need it too.
   @MainActor
@@ -33,30 +35,15 @@ struct BakeRootLocale {
   func applyDirection(to controller: UIViewController) {
     if #available(iOS 17.0, *) { controller.traitOverrides.layoutDirection = isRightToLeft ? .rightToLeft : .leftToRight }
   }
+  #endif
 }
 
-/// The saved choices this process has read. A choice counts from the next launch on, so every root
-/// of one launch opens in the same language.
-struct BakeSavedLocales {
-  private var seen: [String: String?] = [:]
-
-  mutating func value(for key: String, read: (String) -> String?) -> String? {
-    if let known = seen[key] { return known }
-    let value = read(key)
-    seen[key] = .some(value)
-    return value
-  }
-}
-
+#if canImport(UIKit)
 extension BakeNativeRootView {
-  private static var savedLocales = BakeSavedLocales()
-
   /// This root's languages for the bundle of `manifestData`.
   func languages(manifestData: Data?) -> BakeLanguages {
     locale.savedKey = BakeManifestBridge.savedLocaleKey(manifestData: manifestData)
-    let saved = locale.savedKey.flatMap { key in
-      Self.savedLocales.value(for: key) { UserDefaults.standard.string(forKey: $0) }
-    }
+    let saved = locale.savedKey.flatMap { UserDefaults.standard.string(forKey: $0) }
     return BakeLanguages(host: locale.given, saved: saved, system: Locale.preferredLanguages)
   }
 

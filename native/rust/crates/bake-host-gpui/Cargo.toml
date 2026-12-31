@@ -27,7 +27,22 @@ name = "atlas_pictures"
 harness = false
 
 [[test]]
+name = "blurred_text"
+harness = false
+required-features = ["layout-dump"]
+
+[[test]]
 name = "last_window"
+harness = false
+
+# Only by name: it shows a window and takes a picture of it.
+[[test]]
+name = "text_lines_paint"
+harness = false
+test = false
+
+[[test]]
+name = "picture_edges"
 harness = false
 
 [features]

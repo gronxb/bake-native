@@ -30,11 +30,13 @@ import { stampFramework, stampInputs } from './inputs.ts';
 import { FRAMEWORK_ROOTS, sourceDisk, sourceState } from '../support/source-digest.ts';
 import { acquireIosHost } from '../control/ios-host.ts';
 import { checkFreeSimulator } from '../agent-device-runner.ts';
-import { IOS_APP_STAMP, checkInstalled, writeStamp } from './app-stamp.ts';
+import { iosAppPath, iosBuildArguments, iosHooksConfiguration } from '../ios-configuration.ts';
+import { IOS_APP_STAMP, checkInstalled, newStamp, writeStamp } from './app-stamp.ts';
 import { defaultHermesc } from '../../../packages/cli/dist/internal.js';
 import {
   ALL,
   ANDROID_NOT_APPLICABLE,
+  MAC_NOT_APPLICABLE,
   MUTATIONS,
   WINDOWS_NOT_APPLICABLE,
   makeVariant,
@@ -72,6 +74,7 @@ function stampBuild(root, target) {
   stampFramework(root, target, framework);
 }
 
+const iosForm = targets.includes('ios') ? iosHooksConfiguration() : 'Debug';
 if (targets.includes('ios')) process.once('exit', await acquireIosHost());
 const roots = Object.fromEntries([...variants, ...mutated].map((v) => [v, makeVariant(v)]));
 console.log(`parity5 variants: ${Object.keys(roots).join(', ')}`);
@@ -87,7 +90,7 @@ if (targets.includes('web')) {
 }
 
 if (targets.includes('mac')) {
-  for (const v of [...variants, ...mutated].filter((x) => onTarget(x, 'mac'))) {
+  for (const v of [...variants, ...mutated].filter((x) => !MAC_NOT_APPLICABLE.includes(x) && onTarget(x, 'mac'))) {
     run('node', [bake, 'build', '--root', roots[v], '--target', 'mac', '--hermesc', hermesc]);
     cpSync(join(roots[v], 'fonts'), join(roots[v], 'dist/mac/fonts'), { recursive: true });
     stampBuild(roots[v], 'mac');
@@ -135,7 +138,7 @@ if (targets.includes('ios')) {
   for (const v of [...variants, ...mutated]) if (onTarget(v, 'ios')) stampBuild(roots[v], 'ios');
   // This build's stamp, in the app and next to the build: the iOS leg checks the installed app
   // against it before the run and before every cell (app-stamp.ts).
-  const stamp = writeStamp(join(repo, 'examples/ios-brownfield/App/OctaneBundle'), IOS_APP_STAMP);
+  const stamp = writeStamp(join(repo, 'examples/ios-brownfield/App/OctaneBundle'), IOS_APP_STAMP, newStamp(iosForm));
   const derived = join(out, '../ios-build');
   run('xcodebuild', [
     '-quiet',
@@ -143,17 +146,13 @@ if (targets.includes('ios')) {
     join(repo, 'examples/ios-brownfield/iOSBrownfield.xcodeproj'),
     '-scheme',
     'iOSBrownfield',
-    '-configuration',
-    'Debug',
+    // The hosts' text then says in the layout dump how many lines it drew.
+    ...iosBuildArguments(derived, iosForm, ['BAKE_DRAWN_LINES']),
     '-destination',
     session ? 'generic/platform=iOS Simulator' : `platform=iOS Simulator,id=${udid}`,
-    '-derivedDataPath',
-    derived,
-    // The hosts' text then says in the layout dump how many lines it drew.
-    'SWIFT_ACTIVE_COMPILATION_CONDITIONS=$(inherited) BAKE_DRAWN_LINES',
     'build',
   ]);
-  const app = join(derived, 'Build/Products/Debug-iphonesimulator/iOSBrownfield.app');
+  const app = iosAppPath(derived, iosForm);
   if (session) {
     run('agent-device', ['install', 'com.bakenative.examples.brownfield', app, '--session', session]);
   } else {

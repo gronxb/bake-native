@@ -167,11 +167,12 @@ export function lowerViews(
   if (!jsx) return null;
   const specs = [...imports].map(([name, local]) => (name === local ? name : name + ' as ' + local));
   // Leave file directives and JSX pragmas ahead of all imports.
+  // Nothing here adds a line: that would move the place of every error below it.
   const source = authoring.importSource ?? '@bake-native/react';
   if (specs.length) {
     const first = program.body.find((statement) => !statement.directive);
-    output.appendLeft(first.start, `import { ${specs.join(', ')} } from '${source}';\n`);
+    output.appendLeft(first.start, `import { ${specs.join(', ')} } from '${source}'; `);
   }
-  if (!code.includes('@jsxImportSource')) output.prepend(`/** @jsxImportSource ${source} */\n`);
+  if (!code.includes('@jsxImportSource')) output.prepend(`/** @jsxImportSource ${source} */ `);
   return { code: output.toString(), map: output.generateMap({ hires: true }), count: imports.size };
 }

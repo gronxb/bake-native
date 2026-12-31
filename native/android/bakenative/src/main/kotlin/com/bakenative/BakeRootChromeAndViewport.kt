@@ -2,6 +2,7 @@ package com.bakenative
 
 import android.app.Activity
 import android.content.ContextWrapper
+import android.graphics.Color
 import android.graphics.drawable.ColorDrawable
 import android.graphics.drawable.Drawable
 import android.os.Build
@@ -32,13 +33,9 @@ internal fun BakeNativeRootView.hostActivity(): Activity? {
     return null
 }
 
-private fun hasHostActionBar(act: Activity): Boolean {
-    if (act.actionBar?.isShowing == true) return true
-    return runCatching {
-        val ab = act.javaClass.getMethod("getSupportActionBar").invoke(act) ?: return@runCatching false
-        ab.javaClass.getMethod("isShowing").invoke(ab) == true
-    }.getOrDefault(false)
-}
+// Enforced edge-to-edge windows report a transparent bar. Older targets can still have a colored bar.
+private fun SavedWindowChromeState.canColorStatusBar(): Boolean =
+    Build.VERSION.SDK_INT < 35 || Color.alpha(statusBarColor) != 0
 
 internal fun BakeNativeRootView.restoreWindowChrome() {
     val saved = savedWindowChrome ?: return
@@ -51,85 +48,54 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
         win.decorView.background = saved.decorBackground
     }
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT < 35) {
-        win.statusBarColor = saved.statusBarColor
-        win.navigationBarColor = saved.navigationBarColor
-    }
+    if (saved.canColorStatusBar()) win.statusBarColor = saved.statusBarColor
+    @Suppress("DEPRECATION")
+    win.navigationBarColor = saved.navigationBarColor
     BakeBarIcons.set(win, saved.barIcons)
     syncModalBarIcons()
 }
 
-/** 0: none found, a found colour always has alpha above 128. An `Int?` would be an object on each commit. */
-private fun BakeNativeRootView.detectOpaquePageBackground(
-    group: ViewGroup,
-    depth: Int = 0,
-    offsetY: Int = 0,
-): Int {
-    if (depth > 2 || width <= 0 || height <= 0) return 0
-    val minW = width * 0.9f
-    val minH = height * 0.75f
-    val maxTopPx = 16f * density
-    for (i in 0 until group.childCount) {
-        val child = group.getChildAt(i)
-        if (child.visibility != View.VISIBLE || child.alpha <= 0.01f) continue
-        val childTopInScroll = offsetY + child.top
-        if (childTopInScroll > maxTopPx) continue
-        if (child is BakeView && child.width >= minW && child.height >= minH) {
-            if (child.hasBackground && ((child.backgroundArgb ushr 24) and 0xFF) > 128) {
-                return child.backgroundArgb
-            }
-        }
-        if (child is ViewGroup && child.width >= minW && child.height >= minH) {
-            val nested = detectOpaquePageBackground(child, depth + 1, childTopInScroll)
-            if (nested != 0) return nested
-        }
-    }
-    return 0
-}
-
 internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: Int? = null) {
     if (fitsContent) return
-    val bg: Int
-    if (overrideBg != null) {
-        bg = overrideBg
-    } else {
-        val h = nativeHandle
-        val rootBg = if (h != 0L) jniRootBgArgb(h) else 0
-        val rootAlpha = (rootBg ushr 24) and 0xFF
-        val found = if (rootAlpha > 128) rootBg else detectOpaquePageBackground(pageScrollView)
-        bg = when {
-            found != 0 -> found
-            rootAlpha > 0 -> rootBg
-            // Nothing the page paints: Chromium's canvas (white unless the page opts into
-            // a dark color-scheme), never the system's dark background.
-            h != 0L -> jniCanvasArgb(h)
-            else -> return
-        }
-    }
+    // The core knows the page from its first commit on, before Android has given a view its size.
+    val h = nativeHandle
+    val bg = overrideBg ?: if (h != 0L) jniPageBackgroundArgb(h) else return
+    if (bg == 0) return // A viewport without a page, also between bundles on reload.
     if (bg != lastSyncedPageBg) {
         lastSyncedPageBg = bg
         setBackgroundColor(bg)
         pageScrollView.setBackgroundColor(bg)
     }
+    syncWindowColors(bg)
+}
+
+internal fun BakeNativeRootView.syncWindowColors(bg: Int) {
     if (!syncsHostWindowChrome || !isAttachedToWindow) return
     val act = hostActivity() ?: return
     if (hasHostActionBar(act)) return
-    if (bg == lastSyncedWindowChromeBg && savedWindowChrome != null) return
+    // An opaque bar would hide the page that is under it. The window behind both has the page's color.
+    val barColor = if (ignoresSafeArea) Color.TRANSPARENT else bg
+    val navigation = if (Build.VERSION.SDK_INT < 35 && !ignoresSafeArea) bottomBarColor(bg) else barColor
+    if (bg == lastSyncedWindowChromeBg && barColor == lastSyncedBarColor &&
+        navigation == lastSyncedNavigationBarColor && savedWindowChrome != null
+    ) return
     val win = act.window ?: return
     if (savedWindowChrome == null) {
         val existingBg = win.decorView.background
+        val existingColor = (existingBg as? ColorDrawable)?.color
         @Suppress("DEPRECATION")
         savedWindowChrome = SavedWindowChromeState(
             window = WeakReference(win),
             decorBackground = existingBg,
-            decorBackgroundColor = (existingBg as? ColorDrawable)?.color,
+            decorBackgroundColor = existingColor,
             statusBarColor = win.statusBarColor,
-            navigationBarColor = win.navigationBarColor,
-            barIcons = BakeBarIcons.of(win),
+            navigationBarColor = navigationBarColorOf(win, existingColor),
+            barIcons = BakeBarIcons.shown(win),
         )
     }
     lastSyncedWindowChromeBg = bg
-    val isDark = isDarkLuminance(bg)
+    lastSyncedBarColor = barColor
+    lastSyncedNavigationBarColor = navigation
     // Preserve the existing DecorView background alpha (and drawable instance when possible):
     // Android's Activity Transition framework sets decorView.background.alpha = 0 while an
     // enter/shared-element transition is postponed and fades it 0 -> 255 on start. Replacing
@@ -146,11 +112,9 @@ internal fun BakeNativeRootView.syncSystemBarsToPageBackgroundImpl(overrideBg: I
         }
     }
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT < 35) {
-        win.statusBarColor = bg
-        win.navigationBarColor = bg
-    }
-    BakeBarIcons.set(win, if (isDark) BakeBarIcons.WHITE else BakeBarIcons.DARK)
+    if (savedWindowChrome?.canColorStatusBar() == true) win.statusBarColor = barColor
+    setNavigationBarColor(win, page = bg, bar = navigation)
+    BakeBarIcons.set(win, BakeBarIcons.forColors(bg, if (ignoresSafeArea) bg else navigation))
     syncModalBarIcons()
 }
 
@@ -174,7 +138,12 @@ internal fun extractSafeAreaInsetsPx(insets: WindowInsets?, window: WindowInsets
 
 internal fun BakeNativeRootView.onFitsContentChanged(value: Boolean) {
     val h = nativeHandle
-    if (h != 0L) jniSetExternalChrome(h, !value, !value)
+    if (h != 0L) {
+        jniSetExternalChrome(h, !value, !value)
+        jniSetWrapsContent(h, value)
+        // The size of the root may stay the same, and no layout would follow.
+        scheduleIntrinsicCommit()
+    }
     if (!value) syncAutoSafeAreaInsets()
     screenStack?.syncPageHeaders()
     syncHeaderChrome()
@@ -188,6 +157,7 @@ internal fun BakeNativeRootView.onFitsContentChanged(value: Boolean) {
 
 internal fun BakeNativeRootView.onIgnoresSafeAreaChanged() {
     if (!fitsContent) syncAutoSafeAreaInsets()
+    if (lastSyncedPageBg != 0) syncSystemBarsToPageBackground(lastSyncedPageBg)
     screenStack?.syncPageHeaders()
     requestLayout()
     if (width > 0 && height > 0) {
@@ -477,21 +447,6 @@ private fun BakeNativeRootView.arrangeHeaderChrome() {
     }
 }
 
-private fun findVisibleTabBar(group: ViewGroup): BakeTabBarView? {
-    for (i in 0 until group.childCount) {
-        val c = group.getChildAt(i)
-        if (c is BakeTabBarView) {
-            if (c.visibility == View.VISIBLE) return c
-            continue
-        }
-        if (c is ViewGroup) {
-            val found = findVisibleTabBar(c)
-            if (found != null) return found
-        }
-    }
-    return null
-}
-
 internal fun BakeNativeRootView.setTabBarHostViewImpl(hostView: ViewGroup?) {
     val target = hostView?.takeIf { it !== this }
     val bar = pinnedTabBar
@@ -504,6 +459,8 @@ internal fun BakeNativeRootView.setTabBarHostViewImpl(hostView: ViewGroup?) {
     }
     tabBarHostView = target
     syncPinnedTabBar()
+    // A native push or pop can move the bar without a document commit.
+    refreshTabBarStrip()
 }
 
 private fun BakeNativeRootView.layoutHostedTabBar(w: Int, h: Int, forceLayout: Boolean = false) {
@@ -548,14 +505,17 @@ internal fun BakeNativeRootView.syncPinnedTabBar() {
     if (fitsContent) {
         (tabBarHostView as? BakePageContainer)?.hostedTabBar = null
         tabBarHostView = null
-        pinnedTabBar?.let { bar ->
+        // Also a hidden one that gave its place to another.
+        for (i in host.tabBarViews.indices) {
+            val bar = host.tabBarViews[i]
+            if (!bar.pinnedToRoot) continue
             bar.interactive = true
             bar.pinnedToRoot = false
             restoreUnpinnedTabBarAppearance(bar)
             (bar.parent as? BakePageContainer)?.hostedTabBar = null
             (bar.parent as? ViewGroup)?.removeView(bar)
-            pinnedTabBar = null
         }
+        pinnedTabBar = null
         layoutRootChildren(width, height)
         return
     }
@@ -572,13 +532,7 @@ internal fun BakeNativeRootView.syncPinnedTabBar() {
         restoreUnpinnedTabBarAppearance(current)
         pinnedTabBar = null
     }
-    if (pinnedTabBar == null) {
-        val found = findVisibleTabBar(pageScrollView)
-        if (found != null) {
-            found.pinnedToRoot = true
-            pinnedTabBar = found
-        }
-    }
+    pinnedTabBar = activeTabBar(pinnedTabBar, host.tabBarViews, pageScrollView)
     var hostedReparented = false
     pinnedTabBar?.let { bar ->
         bar.pinnedToRoot = true
@@ -666,4 +620,6 @@ internal fun BakeNativeRootView.layoutRootChildren(w: Int, h: Int) {
     } else if (tabBarHostView != null) {
         layoutHostedTabBar(w, h)
     }
+    // A new window inset can move the strip without changing the page's viewport.
+    if (tabVisible && !viewportRequests.arrangingChrome) refreshTabBarStrip()
 }

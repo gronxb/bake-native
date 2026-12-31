@@ -8,7 +8,7 @@ use selectors::attr::{AttrSelectorOperator, CaseSensitivity, ParsedCaseSensitivi
 
 use crate::element::El;
 use crate::layers::Specificity;
-use crate::types::{CssElement, ElementState};
+use crate::types::{CssElement, ElementState, Side};
 
 pub(crate) use crate::selectors_lint::{SelectorLintIssue, lint_selector_ast};
 pub(crate) use crate::selectors_parse::parse_list;
@@ -176,16 +176,7 @@ fn match_from<E: CssElement>(sel: &ComplexSelector, idx: usize, el: &El<E>) -> b
             false
         }
         Combinator::NextSibling => el.previous_sibling().is_some_and(|s| match_from(sel, idx - 1, &s)),
-        Combinator::SubsequentSibling => {
-            let mut cur = el.previous_sibling();
-            while let Some(s) = cur {
-                if match_from(sel, idx - 1, &s) {
-                    return true;
-                }
-                cur = s.previous_sibling();
-            }
-            false
-        }
+        Combinator::SubsequentSibling => el.siblings(Side::Before).any(|s| match_from(sel, idx - 1, &s)),
     }
 }
 
@@ -271,20 +262,16 @@ fn matches_pseudo<E: CssElement>(p: &PseudoClass, el: &El<E>) -> bool {
             {
                 return false;
             }
-            let mut n: i64 = 1;
-            let mut cur = if *from_end { el.next_sibling() } else { el.previous_sibling() };
             let tag = el.tag();
-            while let Some(s) = cur {
-                let count = match of {
-                    Some(list) => list.iter().any(|sel| matches(sel, &s)),
-                    None => !*of_type || s.tag() == tag,
-                };
-                if count {
-                    n += 1;
-                }
-                cur = if *from_end { s.next_sibling() } else { s.previous_sibling() };
-            }
-            matches_nth_index(*a, *b, n)
+            let counts = |s: &El<E>| match of {
+                Some(list) => list.iter().any(|sel| matches(sel, s)),
+                None => !*of_type || s.tag() == tag,
+            };
+            // Without a positive step no place after `b` matches, so `:first-child` stops at the first one that counts.
+            let most = if *a > 0 { usize::MAX } else { (*b).clamp(0, i64::from(i32::MAX)) as usize };
+            let side = if *from_end { Side::After } else { Side::Before };
+            let outside = el.siblings(side).filter(counts).take(most).count();
+            matches_nth_index(*a, *b, outside as i64 + 1)
         }
         PseudoClass::Not(list) => !list.iter().any(|s| matches(s, el)),
         PseudoClass::Is(list) => list.iter().any(|s| matches(s, el)),
@@ -314,37 +301,10 @@ fn matches_pseudo<E: CssElement>(p: &PseudoClass, el: &El<E>) -> bool {
 /// Calls `f` on each element `comb` reaches from `el` until it returns true.
 fn reached<E: CssElement>(el: &El<E>, comb: Combinator, f: &mut dyn FnMut(&El<E>) -> bool) -> bool {
     match comb {
-        Combinator::Child => {
-            let mut cur = el.first_child();
-            while let Some(c) = cur {
-                if f(&c) {
-                    return true;
-                }
-                cur = c.next_sibling();
-            }
-            false
-        }
-        Combinator::Descendant => {
-            let mut cur = el.first_child();
-            while let Some(c) = cur {
-                if f(&c) || reached(&c, Combinator::Descendant, f) {
-                    return true;
-                }
-                cur = c.next_sibling();
-            }
-            false
-        }
+        Combinator::Child => el.children().any(|c| f(&c)),
+        Combinator::Descendant => el.children().any(|c| f(&c) || reached(&c, Combinator::Descendant, f)),
         Combinator::NextSibling => el.next_sibling().is_some_and(|s| f(&s)),
-        Combinator::SubsequentSibling => {
-            let mut cur = el.next_sibling();
-            while let Some(s) = cur {
-                if f(&s) {
-                    return true;
-                }
-                cur = s.next_sibling();
-            }
-            false
-        }
+        Combinator::SubsequentSibling => el.siblings(Side::After).any(|s| f(&s)),
     }
 }
 

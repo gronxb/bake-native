@@ -5,6 +5,7 @@
 
 use std::collections::HashMap;
 
+use bake_core::doc::HostFontMetrics;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 use bake_host_gpui::host::DesktopDoc as Doc;
@@ -126,5 +127,108 @@ fn inline_ellipsis_uses_block_style_rather_than_cut_span_style() {
         assert_eq!(ell.run.font_size, 16.0);
         assert_eq!(ell.run.weight, 400);
         assert_eq!(ell.run.argb, 0xff11_2233);
+    }
+}
+
+/// The painter draws a line as wide as its piece, also where the core cuts a word. The "…" has none (#442).
+#[test]
+fn each_placed_piece_has_its_line_and_the_ellipsis_has_none() {
+    unsafe {
+        for (css, child, text, want) in [
+            ("width: 10px", false, "Mina Kim", vec![("Mina", 40., 1), ("Kim", 30., 1)]),
+            ("width: 55px; overflow-wrap: anywhere", true, "extraordinary", vec![("extra", 50., 1), ("ordin", 50., 1), ("ary", 30., 1)]),
+            (
+                "width: 85px; overflow: hidden; -webkit-line-clamp: 1; text-overflow: ellipsis",
+                false, "extraordinary", vec![("extraor", 70., 1), ("…", 10., 0)],
+            ),
+        ] {
+            let mut doc = document();
+            // The core places a plain text only when its host says that it needs more than one line.
+            doc.styled_measure = Some(|_, _, text, _, _, _, _, max_width, _, _| {
+                let width = text.chars().count() as f32 * 10.;
+                Some((width.min(max_width), 20. * (width / max_width).ceil().max(1.)))
+            });
+            doc.styled_font_metrics = Some(|_, _, _, _, _| {
+                Some(HostFontMetrics { ascent: 15., descent: 5., normal_line_height: 20., ..Default::default() })
+            });
+            doc.set_stylesheet("test", &format!(
+                ".p {{ font-size: 16px; line-height: 20px; text-decoration: underline; {css} }} .box {{ background-color: red }}"
+            ));
+            let p = doc.create_node(Tag::Text);
+            doc.set_attr(p, "class", Some("p"));
+            doc.insert_node(doc.root, p, std::ptr::null_mut());
+            if child {
+                let part = doc.create_node(Tag::Text);
+                doc.set_attr(part, "class", Some("box"));
+                doc.set_text(part, text);
+                doc.insert_node(p, part, std::ptr::null_mut());
+            } else {
+                doc.set_text(p, text);
+            }
+            doc.commit(320., 480.);
+            let PaintContent::Text { fragments, .. } = content(&doc, p) else { panic!("expected Text") };
+            let pieces: Vec<_> = fragments
+                .iter()
+                .filter(|f| !f.run.text.trim().is_empty())
+                .map(|f| (f.run.text.trim_end(), f.frame.w, f.run.text_decoration & 3))
+                .collect();
+            assert_eq!(pieces, want, "{css}");
+        }
+    }
+}
+
+/// The core sends 2 for a cut text whose font has no "…". The host cuts the text for that value too.
+#[test]
+fn a_text_whose_font_has_no_ellipsis_still_ends_in_a_sign() {
+    unsafe {
+        let mut doc = document();
+        doc.styled_measure = Some(|_, _, text, _, _, _, _, _, _, _| Some((text.chars().count() as f32 * 10., 20.)));
+        doc.ellipsis_width = Some(|_, _, sign, _, _, _, _| (sign == "...").then_some(12.));
+        doc.set_stylesheet("test", ".p { width: 100px; font-family: No Sign; -webkit-line-clamp: 1; overflow: hidden }");
+        let p = doc.create_node(Tag::Text);
+        doc.set_attr(p, "class", Some("p"));
+        doc.set_text(p, "a text that is too long");
+        doc.insert_node(doc.root, p, std::ptr::null_mut());
+        doc.commit(320., 480.);
+        let sent = doc.host.render_state().iter().flatten().filter_map(|v| v.text_runs.as_ref()).any(|r| r.text_overflow == 2);
+        assert!(sent, "SETUP: the core asks for three full stops");
+        let PaintContent::Text { ellipsis, .. } = content(&doc, p) else { panic!("expected Text") };
+        assert!(ellipsis);
+    }
+}
+
+/// A clamp that cuts nothing must not be seen: same places, same runs, no sign.
+#[test]
+fn a_clamp_that_cuts_nothing_paints_the_same_scene() {
+    unsafe {
+        for look in ["", "letter-spacing: 2px", "text-shadow: 2px 2px 0 red", "direction: rtl"] {
+            let scene = |clamp: &str| {
+                let mut doc = document();
+                doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                    Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+                });
+                doc.set_stylesheet("test", &format!(
+                    ".p {{ width: 100px; font-size: 16px; line-height: 24px; overflow: hidden; {look}; {clamp} }}
+                    .link {{ color: red; text-decoration: underline; font-weight: 700 }}"
+                ));
+                let p = doc.create_node(Tag::Text);
+                doc.set_attr(p, "class", Some("p"));
+                doc.insert_node(doc.root, p, std::ptr::null_mut());
+                for (class, text) in [("", "one two "), ("link", "three four"), ("", " five")] {
+                    let part = doc.create_node(Tag::Text);
+                    doc.set_attr(part, "class", Some(class));
+                    doc.set_text(part, text);
+                    doc.insert_node(p, part, std::ptr::null_mut());
+                }
+                doc.commit(320., 480.);
+                let PaintContent::Text { fragments, ellipsis, .. } = content(&doc, p) else { panic!("expected Text") };
+                (fragments, ellipsis)
+            };
+            let (free, free_sign) = scene("");
+            let (clamped, clamped_sign) = scene("-webkit-line-clamp: 6");
+            assert!(free.iter().any(|f| f.frame.y > 20.), "SETUP: more than one line, {look}");
+            assert_eq!(format!("{clamped:?}"), format!("{free:?}"), "{look}");
+            assert_eq!((clamped_sign, free_sign), (false, false), "{look}");
+        }
     }
 }

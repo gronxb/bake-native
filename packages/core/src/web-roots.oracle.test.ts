@@ -52,6 +52,12 @@ function browser() {
   let styles = 0;
   const doc = {
     body: { parentElement: null },
+    defaultView: {
+      MutationObserver: class {
+        observe() {}
+        disconnect() {}
+      },
+    },
     activeElement: null as any,
     elementFromPoint: () => hit,
     head: {
@@ -88,6 +94,12 @@ function browser() {
       isConnected: true,
       closest: () => disabled,
       checkVisibility: (o: any) => !(hidden && o.visibilityProperty),
+      // Every control here is a button, so none is a link without an address. The page answers nothing else.
+      matches(selector: string) {
+        if (selector !== 'a:not([*|href], [tabindex])')
+          throw new Error(`the page cannot answer matches('${selector}')`);
+        return false;
+      },
       focus(opts?: any) {
         doc.activeElement = this;
         calls.push(name + id + (opts?.preventScroll ? '!' : ''));

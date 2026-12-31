@@ -8,11 +8,14 @@ export const callbacks = {
     ['applyEffectsBitmap', '(Landroid/view/View;FFFFIILjava/nio/ByteBuffer;)V'],
     ['clearEffectsBitmap', '(Landroid/view/View;)V'],
     ['applyTextExtras', '(Landroid/view/View;Ljava/lang/String;ILjava/lang/String;IF)V'],
-    ['applyPlaceholderColor', '(Landroid/view/View;ZI)V'],
     ['runAdvances', '(Ljava/lang/String;Ljava/lang/String;FIZZI[I)[F'],
     ['measureStyledText', '(Ljava/lang/String;Ljava/lang/String;FIZIFII)J'],
+    ['signWidth', '(Ljava/lang/String;Ljava/lang/String;FIZI)F'],
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
-    ['applyListPrepend', '(Landroid/view/View;II)V'],
+    ['appliedListRows', '(Landroid/view/View;)I'],
+    ['applyListRows', '(Landroid/view/View;I[III)V'],
+    ['applyListItems', '(Landroid/view/View;[I)V'],
+    ['applyListFullWidthRows', '(Landroid/view/View;[I)V'],
     ['applyListScrollToIndex', '(Landroid/view/View;IIZ)V'],
     ['setBackgroundImage', '(Landroid/view/View;Ljava/lang/String;IIZZFFFFFFFF)V'],
     ['onMotionEnd', '(JZLjava/lang/String;D)V'],
@@ -121,7 +124,8 @@ export const operations: Operation[] = [
               small('t.text_align'),
               small('t.text_overflow'),
               small('t.direction'),
-              small('t.text_transform'),
+              // Bits 0 to 3: text-transform. Bit 4: unbroken lines.
+              small('(t.text_transform | (u8::from(t.unbroken) << 4))'),
             ],
           },
           { quad: 't.insets' },
@@ -131,8 +135,8 @@ export const operations: Operation[] = [
             ints: [
               word('run.argb'),
               small('run.weight'),
-              // Bit 0 is italic. Bits 1 and 2 are `font-synthesis`.
-              small('(run.italic | (run.synthesis << 1))'),
+              // Bit 0 is italic. Bits 1 and 2 are `font-synthesis`. Bit 3: the letters join those of the run before.
+              small('(run.italic | (run.synthesis << 1) | (u8::from(run.joins_previous) << 3))'),
               small('run.text_decoration'),
             ],
           },
@@ -226,7 +230,7 @@ export const operations: Operation[] = [
     args: 'cfg: &ListConfig',
     writes: [
       { ints: [word('cfg.item_count'), small('cfg.horizontal'), word('cfg.flags')] },
-      { floats: ['cfg.item_height'] },
+      { floats: ['cfg.item_height', 'cfg.column_gap', 'cfg.row_gap'] },
     ],
   },
   {
@@ -252,6 +256,13 @@ export const operations: Operation[] = [
       { strings: ['a.label_str', 'a.value_str', 'a.test_id_str', 'a.hint_str'] },
     ],
   },
-  { code: 18, name: 'set_focus', inline: true, args: 'focused: bool', writes: [{ ints: [small('focused')] }] },
-  { code: 19, name: 'set_text_insets', inline: true, args: 'insets: [f32; 4]', writes: [{ quad: 'insets' }] },
+  { code: 18, name: 'set_focus', inline: true, args: 'change: FocusChange', writes: [{ ints: [small('(change as u8)')] }] },
+  {
+    code: 19,
+    name: 'set_text_insets',
+    inline: true,
+    args: 'insets: [f32; 4], unbroken: bool',
+    writes: [{ quad: 'insets' }, { ints: [small('unbroken')] }],
+  },
+  { code: 20, name: 'set_page_height', inline: true, args: 'height: f32', writes: [{ floats: ['height'] }] },
 ];
