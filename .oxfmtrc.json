@@ -27,6 +27,8 @@
     "packages/create-bake-app/templates/**",
     "packages/core/src/views/generated/**",
     "packages/core/src/native-globals.d.ts",
+    "packages/core/src/engine-style.d.ts",
+    "packages/core/src/signal/bake-css-props.js",
     "packages/core/public-api.txt",
     "docs/.source/**",
     "docs/public/**",

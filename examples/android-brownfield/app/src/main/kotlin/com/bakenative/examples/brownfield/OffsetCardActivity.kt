@@ -12,7 +12,7 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import com.bakenative.BakeNativeRootView
 import kotlin.math.roundToInt
 
@@ -20,7 +20,7 @@ import kotlin.math.roundToInt
  * Native Android Views host embedding a fixed-size (`fitsContent = false`) BakeNative card
  * with both left (`32dp`) and top offsets inside a scrollable native parent, beside native views.
  */
-class OffsetCardActivity : ComponentActivity() {
+class OffsetCardActivity : FragmentActivity() {
     private var embeddedRoot: BakeNativeRootView? = null
 
     private val dark: Boolean
@@ -114,6 +114,7 @@ class OffsetCardActivity : ComponentActivity() {
         }
         root.addView(nativeScroll, LinearLayout.LayoutParams(MATCH_PARENT, 0, 1f))
         setContentView(root)
+        bn.installScreenStack(this)
 
         val hbc = runCatching { assets.open("$assetPrefix/app.hbc").readBytes() }.getOrNull()
         val baked = runCatching { assets.open("$assetPrefix/frame.baked").readBytes() }.getOrNull()

@@ -10,17 +10,6 @@ internal struct BakeListRows: Equatable, Sendable {
   var atStart: Bool { oldRow == -2 }
   var keepsRow: Bool { oldRow >= 0 }
 
-  /// The new index of an old row, or nil when it went.
-  func rowAfter(_ row: Int) -> Int? {
-    var now = row
-    for e in stride(from: 0, to: edits.count, by: 3) {
-      if row < edits[e] { break }
-      if row < edits[e] + edits[e + 1] { return nil }
-      now += edits[e + 2] - edits[e + 1]
-    }
-    return now
-  }
-
   /// Whether rows came or went between two old rows, or the `upper` one went. A row that is replaced or
   /// leaves its order went.
   func changeBetween(_ upper: Int, _ kept: Int) -> Bool {

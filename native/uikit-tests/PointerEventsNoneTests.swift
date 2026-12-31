@@ -95,6 +95,7 @@ final class PointerEventsNoneTests: XCTestCase {
     .off { pointer-events: none }
     .on { pointer-events: auto }
     .clips { overflow: hidden }
+    .edged { border: 20px solid rgb(0 0 255) }
     .small { width: 40px; height: 40px }
     .beyond { position: absolute; left: 50px; top: 55px; width: 100px; height: 40px }
     .dialog { width: 280px; height: 420px }
@@ -411,6 +412,47 @@ final class PointerEventsNoneTests: XCTestCase {
     XCTAssertEqual(try hit(["row1", "subject", "around", "behind"]), "row1")
     try setClass("row", on: "row1")
     XCTAssertEqual(try hit(["row1", "subject", "around", "behind"]), "around")
+  }
+
+  /// `overflow` cuts the rows at the padding edge, so a row with `auto` that lies under the border is not hit there.
+  func testTheBorderOfAListWithNoneLetsATouchThrough() throws {
+    let make = Self.list.make.replacingOccurrences(of: #"__bn.className(row, "row")"#, with: #"__bn.className(row, "row on")"#)
+    for (own, border) in [("edged", "subject"), ("edged off", "around")] {
+      try show(Kind(name: "List", make: make), own: own)
+      let list = try XCTUnwrap(try view("subject") as? BakeCollectionList)
+      list.setContentOffset(CGPoint(x: 0, y: 75), animated: false)
+      settle()
+      func touch(_ y: CGFloat) -> UIView? {
+        let at = CGPoint(x: list.bounds.midX, y: list.bounds.minY + y)
+        XCTAssertNotNil(list.indexPathForItem(at: at), "SETUP: a row lies at \(y)")
+        point = list.convert(at, to: surface)
+        return surface.hitTest(point, with: nil)
+      }
+      let inside = try XCTUnwrap(touch(30))
+      XCTAssertTrue(inside !== list && inside.isDescendant(of: list), "\(own): a row inside the border")
+      _ = touch(10)
+      XCTAssertEqual(try hit(), border, "\(own): a row under the border")
+    }
+  }
+
+  /// The same directly in a view of an app. UIKit asks the list there, and no box of ours drops the list from the answer.
+  func testTheBorderOfAListWithNoneLetsATouchThroughInAContainerOfTheApp() throws {
+    let make = Self.list.make.replacingOccurrences(of: #"__bn.className(row, "row")"#, with: #"__bn.className(row, "row on")"#)
+    for (own, border) in [("edged", "mark"), ("edged off", "subject")] {
+      try show(Kind(name: "view of an app", make: make + """
+        var list = s; __bn.handlers(list, hears); hears = 0;
+        __bn.attr(list, "id", "mark"); __bn.className(list, "subject \(own)");
+        s = __bn.createCustom(\(BakeNativeCustomViewRegistry.typeId(for: AppView.name))); __bn.insert(s, list, null);
+        """))
+      let list = try XCTUnwrap(try view("mark") as? BakeCollectionList)
+      XCTAssertTrue(list.superview === (try view("subject")), "SETUP: no box of ours between them")
+      list.setContentOffset(CGPoint(x: 0, y: 75), animated: false)
+      settle()
+      let at = CGPoint(x: list.bounds.midX, y: list.bounds.minY + 10)
+      XCTAssertNotNil(list.indexPathForItem(at: at), "SETUP: a row lies under the border")
+      point = list.convert(at, to: surface)
+      XCTAssertEqual(try hit(["mark", "subject", "around", "behind"]), border, own)
+    }
   }
 
   /// Plain JavaScript can make any view a row. UIKit's cell is around it, not a box of ours.

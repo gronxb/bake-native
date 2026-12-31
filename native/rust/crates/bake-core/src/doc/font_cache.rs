@@ -33,6 +33,11 @@ struct Entry {
     dpr: f32,
     widths: Option<CharWidths>,
     metrics: Option<HostFontMetrics>,
+    /// "W", as wide and as high as it is on a line of its own, without letter spacing.
+    widest_letter: Option<(f32, f32)>,
+    /// The `font-variant-numeric` and the width of the sign of a cut line ("…" or "..."). Which sign it is, is not kept
+    /// here: whoever forgets the signs (`forget_signs`) has to clear this cache too.
+    ellipsis: Option<(u8, f32)>,
 }
 
 impl Entry {
@@ -81,13 +86,31 @@ impl FontCache {
         self.entry(font).metrics = Some(metrics);
     }
 
+    pub(super) fn widest_letter(&self, font: Font) -> Option<(f32, f32)> {
+        self.get(font)?.widest_letter
+    }
+
+    pub(super) fn keep_widest_letter(&mut self, font: Font, size: (f32, f32)) {
+        self.entry(font).widest_letter = Some(size);
+    }
+
+    pub(super) fn ellipsis(&self, font: Font, numeric: u8) -> Option<f32> {
+        self.get(font)?.ellipsis.filter(|kept| kept.0 == numeric).map(|kept| kept.1)
+    }
+
+    pub(super) fn keep_ellipsis(&mut self, font: Font, numeric: u8, width: f32) {
+        self.entry(font).ellipsis = Some((numeric, width));
+    }
+
     fn entry(&mut self, font: Font) -> &mut Entry {
         let Font { families, size, weight, italic, dpr } = font;
         let at = match self.entries.iter().position(|e| e.is(font)) {
             Some(at) => at,
             None if self.entries.len() < CAPACITY => {
                 let families = families.to_vec();
-                self.entries.push(Entry { families, size, weight, italic, dpr, widths: None, metrics: None });
+                self.entries.push(Entry {
+                    families, size, weight, italic, dpr, widths: None, metrics: None, widest_letter: None, ellipsis: None,
+                });
                 self.entries.len() - 1
             }
             None => {
@@ -98,6 +121,7 @@ impl FontCache {
                 families.clone_into(&mut entry.families);
                 (entry.size, entry.weight, entry.italic, entry.dpr) = (size, weight, italic, dpr);
                 (entry.widths, entry.metrics) = (None, None);
+                (entry.widest_letter, entry.ellipsis) = (None, None);
                 at
             }
         };
@@ -148,6 +172,8 @@ mod tests {
         for n in 0..CAPACITY {
             cache.keep_widths(plain(n), avg(1.0));
             cache.keep_metrics(plain(n), ascent(1.0));
+            cache.keep_widest_letter(plain(n), (1.0, 1.0));
+            cache.keep_ellipsis(plain(n), 0, 1.0);
         }
         let new = Font { families: &inter, size: CAPACITY as f32, weight: 700, italic: true, dpr: 2.0 };
         cache.keep_widths(new, avg(9.0));
@@ -156,5 +182,19 @@ mod tests {
         assert!(cache.widths(plain(1)).is_some());
         assert_eq!(cache.widths(new).unwrap().avg, 9.0);
         assert!(cache.metrics(new).is_none(), "the answer for the font that was replaced");
+        assert!(cache.widest_letter(new).is_none() && cache.ellipsis(new, 0).is_none(), "the same for the letters");
+    }
+
+    #[test]
+    fn the_answers_about_one_font_share_an_entry() {
+        let mut cache = FontCache::default();
+        let font = Font { families: &[], size: 14.0, weight: 400, italic: false, dpr: 2.0 };
+        cache.keep_widths(font, avg(7.0));
+        cache.keep_widest_letter(font, (13.0, 17.0));
+        cache.keep_ellipsis(font, 0, 14.0);
+        assert_eq!(cache.entries.len(), 1);
+        assert_eq!(cache.widths(font).unwrap().avg, 7.0);
+        assert_eq!((cache.widest_letter(font), cache.ellipsis(font, 0)), (Some((13.0, 17.0)), Some(14.0)));
+        assert!(cache.ellipsis(font, 1).is_none(), "the sign in other digits");
     }
 }

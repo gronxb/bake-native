@@ -12,12 +12,14 @@
 //                                                     (native/rust/crates/bake-css/src/support.rs)
 // Outputs:  docs/content/docs/reference/support.mdx    the whole page (do not edit it by hand)
 //           packages/core/src/native-globals.d.ts
+//           packages/core/src/engine-style.d.ts, src/signal/bake-css-props.js   the names a style object takes
 //           native/android/.../HeaderIcons.kt              header-icons.json for the Android host
 //           native/uikit/Sources/SwiftUI/SUIKind.swift             the SwiftUI registry (`swiftui-*` kinds) of the Apple hosts
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HEADER_ICONS, SUPPORT, nativeGlobalsDts, runtimeGlobals } from '../packages/compiler/src/index.ts';
+import { engineStyleDts, stylePropertiesJs } from './style-properties.ts';
 import { TAG_NAMES } from '../packages/core/src/signal/schema.js';
 import * as bakeModule from '../packages/cli/dist/internal.js';
 const { execTool, nativeTool } = bakeModule as Record<string, any>;
@@ -25,6 +27,9 @@ const { execTool, nativeTool } = bakeModule as Record<string, any>;
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DOC = join(repo, 'docs/content/docs/reference/support.mdx');
 const DTS = join(repo, 'packages/core/src/native-globals.d.ts');
+const STYLE_DTS = join(repo, 'packages/core/src/style.d.ts');
+const ENGINE_STYLE_DTS = join(repo, 'packages/core/src/engine-style.d.ts');
+const STYLE_PROPS_JS = join(repo, 'packages/core/src/signal/bake-css-props.js');
 const HEADER_ICONS_KT = join(repo, 'native/android/bakenative/src/main/kotlin/com/bakenative/HeaderIcons.kt');
 const SUI_KIND_SWIFT = join(repo, 'native/uikit/Sources/SwiftUI/SUIKind.swift');
 export const FIX = 'pnpm support-list (node tools/native-support.ts)';
@@ -123,9 +128,9 @@ export function supportMarkdown(css) {
 
   out.push('## Elements', '');
   out.push(
-    'The native host has 14 primitives. Renderer components and internal bindings map to these kinds. The host creates ' +
+    'The native host has 14 primitives. Renderer components and bindings map to them. Each tree has a ' +
       code('Root') +
-      ' for each tree.',
+      '.',
     '',
     TAG_NAMES.map(code).join(', ') + '.',
     '',
@@ -133,7 +138,7 @@ export function supportMarkdown(css) {
       code('Svg') +
       ' (the ' +
       code('<svg>') +
-      ' binding) for vector graphics. Its descendants are serialized into a single native view. These tags belong inside that view only.',
+      ' binding) for vector graphics. Its descendants become one native view. These tags belong only in it.',
     '',
     supported
       .filter(([name, e]) => e.svg && name !== 'svg')
@@ -175,7 +180,7 @@ export function supportMarkdown(css) {
 
   out.push('### SVG text', '');
   out.push(
-    'Text inside an SVG in your app code stops the build on every target, the web included. ' +
+    'In your app code, text inside an SVG stops every build, the web included. ' +
       'The rule is `element-text` for inline SVG and `image-svg-text` for SVG files and `data:` URIs in the source. ' +
       'Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).',
     '',
@@ -218,8 +223,8 @@ export function supportMarkdown(css) {
     'In development, an `Image` with such an SVG gives one console warning per source. ' +
       'On the web, inline SVG text that the build did not report does too. A release build does not check images.',
     '',
-    'To read a network SVG, development downloads it a second time, after the image has loaded. ' +
-      'It also does so when the address shows no type, as in `https://example.com/avatar`. ' +
+    'Development downloads a loaded network SVG again to read it. ' +
+      'It does this for any image whose address shows no type, such as `https://example.com/avatar`. ' +
       'Known cases without a warning:',
     '',
     table(
@@ -412,11 +417,33 @@ export function supportMarkdown(css) {
         ['Scrolling', 'scrollLeft, scrollTop, scrollWidth, scrollHeight'],
         ['Focus', 'focus(), blur(), contains(), document.activeElement'],
         ['addEventListener / removeEventListener (capture, once)', s.element.events.map(code).join(', ')],
-        ['getComputedStyle(element)', [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ')],
+        [
+          'getComputedStyle(element)',
+          [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ') +
+            '. `env()` is resolved. On native targets, a listed property that the build refuses in CSS, such as `containerType`, reads as an empty string',
+        ],
       ],
     ),
     '',
-    'Computed styles resolve `env()`. Unsupported properties and events fail at build time for literal names and throw `E_UNSUPPORTED` at runtime.',
+    'On native targets, for a `getComputedStyle` property or an `addEventListener` event name that is not in this list:',
+    '',
+    table(
+      ['When', 'What happens'],
+      [
+        [
+          '`getComputedStyle`: the name is written in the code, and you read the property from the call or from a `const` that holds its result',
+          'Build error',
+        ],
+        [
+          '`addEventListener`: the name is written in the code, and the build can follow the element back to a ref, an event or `document.activeElement`',
+          'Build error',
+        ],
+        [
+          'Anything else, such as a name in a variable, a computed style that you pass to a function, or, for `addEventListener`, an element that is a parameter of a helper function',
+          'No build error. At runtime, a property can read as an empty string or as a value. `addEventListener` can throw `E_UNSUPPORTED`, or accept the name and never call you. Do not rely on it',
+        ],
+      ],
+    ),
     '',
     'A built-in `View` gives you a `ViewRef` with `setTransform(transform)` and `setOpacity(0…1)`. See [Move a view without a render](/docs/concepts/one-engine#move-a-view-without-a-render).',
     '',
@@ -546,12 +573,65 @@ export function supportMarkdown(css) {
     ),
     '',
   );
+  out.push('### Boxes that cut their children [#clipping-boxes]', '');
+  out.push(
+    table(
+      ['Box', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A `List` with a border',
+          'Cuts the rows inside the border',
+          'Android, macOS and Windows can draw the rows over the border',
+          'Set the border on a `View` around the `List`',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, with `border-radius`',
+          'Cuts the children along the round corners',
+          'macOS and Windows round a child only if its edges meet the corner. Android does not round the rows of a `List`',
+          'Set the radius on a `View` around it, with enough `padding` to keep the children out of the corners',
+        ],
+        [
+          'A `ScrollView` or a `List` whose corners have different radii',
+          'Cuts the children along each corner',
+          'iOS cuts every corner with the largest radius',
+          'Set the radii on a `View` with `overflow: hidden` around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, with a see-through border and `opacity` below 1',
+          'Cuts the children inside the border',
+          'iOS also draws them in the border',
+          'Set `opacity` on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a see-through border and `background-image: url(…)`',
+          'Cuts the children inside the border',
+          'iOS also draws them in the border',
+          'Set the image on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, if a `transform` on it or on a box around it rotates, skews or flips it',
+          'Cuts the children inside the border',
+          'macOS and Windows cut them at the upright rectangle around the box',
+          'Keep the children inside the box. Do not rotate, skew or flip a `ScrollView` or a `List`',
+        ],
+        [
+          'A box with `overflow-x: clip` or `overflow-y: clip`, and the other axis `visible`',
+          'Shows the children on the other axis',
+          'Cuts the children on both axes',
+          'Move the children that should show out of the box',
+        ],
+      ],
+    ),
+    '',
+  );
   return out.join('\n').trimEnd() + '\n';
 }
 
 export function cssFeatures() {
   return JSON.parse(execTool(nativeTool('bake-css-lint'), ['--supported-features']));
 }
+
+const lintCss = (input: string) => execTool(nativeTool('bake-css-lint'), [], { input });
 
 /** The Android side of header-icons.json (the host has no JSON of the package). */
 function headerIconsKotlin() {
@@ -590,6 +670,8 @@ export function generated(css = cssFeatures()) {
   return [
     [DOC, supportMarkdown(css)],
     [DTS, nativeGlobalsDts()],
+    [STYLE_PROPS_JS, stylePropertiesJs(css)],
+    [ENGINE_STYLE_DTS, engineStyleDts(css, readFileSync(STYLE_DTS, 'utf8'), lintCss)],
     [HEADER_ICONS_KT, headerIconsKotlin()],
     [SUI_KIND_SWIFT, suiKindSwift()],
   ];

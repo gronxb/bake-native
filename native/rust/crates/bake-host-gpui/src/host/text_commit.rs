@@ -66,6 +66,10 @@ mod tests {
     /// A page with a single-line field and a textarea, logging the events of each as
     /// `<field|area>:<type>:<value>`.
     fn host_with_fields() -> crate::host::BakeDesktopHost {
+        host_with_keydown("")
+    }
+
+    fn host_with_keydown(keydown: &str) -> crate::host::BakeDesktopHost {
         use bake_core::tags::Tag;
         let mut host = crate::host::BakeDesktopHost::new(320.0, 480.0, 1.0);
         let js = format!(
@@ -78,6 +82,7 @@ mod tests {
             __bn.attr(area, "multiline", "true");
             __bn.insert(root, area, null);
             globalThis.__bnDispatch = function(key, type, payload, extra) {{
+                {keydown}
                 if (type !== "change" && type !== "submit" && type !== "input") return 0;
                 console.log("ev=" + (key === __bn.key(field) ? "field" : "area") + ":" + type + ":" + extra);
                 return 1;
@@ -101,6 +106,136 @@ mod tests {
             .collect();
         *seen = logs.len();
         out.join(",")
+    }
+
+    #[test]
+    fn observing_enter_keeps_the_line_break_but_prevent_default_cancels_it() {
+        let mut host = host_with_keydown(
+            r#"if (type === "keydown") {
+                console.log("ev=key:" + extra.key + ":" + extra.repeat);
+                return extra.ctrlKey ? 3 : 1;
+            }"#,
+        );
+        let area = unsafe { (&(*host.doc.root).children)[1] };
+        host.set_focus_with_events(area, false);
+        let mut seen = host.logs().len();
+        host.handle_key_down("enter", false);
+        assert_eq!(take(&host, &mut seen), "key:Enter:false,area:input:\n");
+        host.handle_key_down_with_modifiers("enter", false, true, false, false);
+        assert_eq!(take(&host, &mut seen), "key:Enter:false");
+        host.handle_key_down_with_repeat("enter", false, false, false, false, None, false, true);
+        assert_eq!(take(&host, &mut seen), "key:Enter:true,area:input:\n\n");
+    }
+
+    #[test]
+    fn moving_focus_during_enter_leaves_both_fields_unchanged() {
+        let mut host = host_with_keydown(
+            r#"if (type === "keydown" && extra.key === "Enter") {
+                __bn.focus(field);
+                __bn.commit();
+                return 1;
+            }"#,
+        );
+        let (field, area) = unsafe {
+            let children = &(*host.doc.root).children;
+            (children[0], children[1])
+        };
+        host.set_focus_with_events(area, false);
+        let mut seen = host.logs().len();
+        host.handle_key_down("enter", false);
+        assert_eq!(host.doc.input.focused, field);
+        assert_eq!(take(&host, &mut seen), "");
+        for node in [field, area] {
+            assert!(unsafe { (*node).control.as_ref().unwrap().value.is_empty() });
+        }
+    }
+
+    #[test]
+    fn only_a_listening_root_receives_keys_without_focus() {
+        let mut host = host_with_keydown(
+            r#"if (type === "keydown" || type === "keyup") {
+                console.log("ev=" + type + ":" + (key === __bn.key(root)) + ":" + extra.key);
+                return extra.ctrlKey ? 3 : 1;
+            }"#,
+        );
+        let mut seen = host.logs().len();
+        assert!(host.doc.input.focused.is_null());
+        assert!(!host.handle_key_down("k", false));
+        assert!(!host.handle_key_up("k", None));
+        assert_eq!(take(&host, &mut seen), "");
+
+        let root = host.doc.root;
+        unsafe { (*root).handlers |= bake_core::style_keys::HANDLER_KEY };
+        let plain = host.handle_key_down_outcome("k", false, false, false, false, None, false);
+        assert!(plain.dirty);
+        assert!(!plain.stop_propagation);
+        let shortcut = host.handle_key_down_outcome("k", false, true, false, false, None, false);
+        assert!(shortcut.stop_propagation);
+        assert!(host.handle_key_up("k", None));
+        assert_eq!(take(&host, &mut seen), "keydown:true:k,keydown:true:k,keyup:true:k");
+        assert!(host.doc.input.focused.is_null());
+
+        let field = unsafe { (&(*root).children)[0] };
+        host.set_focus_with_events(field, false);
+        host.handle_key_down_with_modifiers("k", false, true, false, false);
+        host.handle_key_up("k", None);
+        assert_eq!(take(&host, &mut seen), "keydown:false:k,keyup:false:k");
+    }
+
+    #[test]
+    fn keyup_reports_the_modifiers_still_down_at_release() {
+        let mut host = host_with_keydown(
+            r#"if (type === "keyup") {
+                console.log("ev=" + [extra.code, extra.shiftKey, extra.ctrlKey,
+                    extra.altKey, extra.metaKey, extra.repeat].join(":"));
+                return 1;
+            }"#,
+        );
+        let area = unsafe { (&(*host.doc.root).children)[1] };
+        host.set_focus_with_events(area, false);
+        let mut seen = host.logs().len();
+        host.handle_key_up_with_modifiers("1", None, true, false, false, true);
+        assert_eq!(take(&host, &mut seen), "Digit1:true:false:false:true:false");
+        host.handle_key_up_with_modifiers("k", None, false, true, true, false);
+        assert_eq!(take(&host, &mut seen), "KeyK:false:true:true:false:false");
+        host.handle_key_up("k", None);
+        assert_eq!(take(&host, &mut seen), "KeyK:false:false:false:false:false");
+    }
+
+    #[test]
+    fn text_field_tab_focus_survives_typing_but_not_a_click() {
+        use crate::scene::PaintContent;
+        use bake_core::controls::ControlKind::{TextArea, TextInput};
+
+        let mut host = host_with_fields();
+        let check = |host: &mut crate::host::BakeDesktopHost, expected, ring| {
+            let frame = host.build_scene(320.0, 480.0, 1.0);
+            let rec = frame.records.iter().find(|r| matches!(r.content,
+                PaintContent::Control { kind, focused: true, .. } if kind == expected
+            )).expect("focused field with a caret");
+            assert!(rec.focus_visible, "text entries always match :focus-visible");
+            assert_eq!(matches!(rec.content, PaintContent::Control { tab_focus: true, .. }), ring);
+            rec.bounds
+        };
+        for kind in [TextInput, TextArea] {
+            host.handle_key_down("tab", false);
+            let bounds = check(&mut host, kind, true);
+            host.handle_key_down_with_char("a", false, Some("a"));
+            check(&mut host, kind, true);
+            host.handle_pointer_down(bounds.x + 4.0, bounds.y + 4.0);
+            host.handle_pointer_up(bounds.x + 4.0, bounds.y + 4.0);
+            check(&mut host, kind, false);
+            host.handle_key_down_with_char("b", false, Some("b"));
+            check(&mut host, kind, false);
+            assert!(host.focused_text_edit_state().unwrap().0.contains('b'));
+        }
+        host.handle_key_down("tab", true);
+        let field = check(&mut host, TextInput, true);
+        host.handle_key_down("tab", false);
+        check(&mut host, TextArea, true);
+        host.handle_pointer_down(field.x + 4.0, field.y + 4.0);
+        host.handle_pointer_up(field.x + 4.0, field.y + 4.0);
+        check(&mut host, TextInput, false);
     }
 
     #[test]

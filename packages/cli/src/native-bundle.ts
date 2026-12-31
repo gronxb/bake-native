@@ -44,6 +44,8 @@ const exits = (n: any): boolean =>
   n?.type === 'ReturnStatement' ||
   n?.type === 'ThrowStatement' ||
   (n?.type === 'BlockStatement' && exits(n.body.at(-1)));
+/** `Linking`, `Share` and `Keyboard` of core: JavaScript objects over the native modules of the same names. */
+const OBJECT = 'object:';
 const isSpecModuleTag = (tag: string | undefined): boolean =>
   Boolean(tag && (tag.startsWith('module:') || tag.startsWith('enforced-module:')));
 
@@ -512,7 +514,23 @@ export function linkNativeImports(chunks: { file: string; program: any; bindings
   }
 }
 
-export function nativeBundleUses(
+/** The members that `object` is read for, null for one that the code does not name. */
+function membersRead(object: any, parent: any): (string | null)[] {
+  if (parent?.type === 'MemberExpression' && parent.object === object) return [keyOf(parent) ?? null];
+  if (parent?.type !== 'VariableDeclarator' || parent.id.type !== 'ObjectPattern') return [null];
+  return parent.id.properties.map((p: any) => (p.type === 'Property' && propKey(p)) || null);
+}
+
+/** The calls of native modules, without those that go through an object of core (`callsOf`). */
+export function nativeBundleUses(...args: Parameters<typeof callsOf>) {
+  return callsOf(...args).filter((use) => !use.object);
+}
+
+/**
+ * Every call of a native module. `object`: it goes through core's own `Linking`, `Share` or `Keyboard`, and `member` is
+ * a method of that object. `guarded`: `hasNative('<module>.<member>')` holds there.
+ */
+export function callsOf(
   program: any,
   where: (offset: number) => any,
   apiDeclaration: (at: any) => string | undefined,
@@ -607,21 +625,35 @@ export function nativeBundleUses(
     if (n.type === 'LogicalExpression' && n.operator === (truth ? '&&' : '||'))
       return facts(n.right, truth, facts(n.left, truth, known));
     if (!truth) return known;
+    const path =
+      n.type === 'CallExpression' && resolveTag(n.callee) === 'hasNative' ? literal(n.arguments[0]) : undefined;
+    if (path?.includes('.')) known = new Set([...known, path]);
     const name =
       guard(n) ??
       (n.type === 'CallExpression' && resolveTag(n.callee) === 'hasNative' ? names.checked(n.arguments[0]) : undefined);
     return name ? new Set([...known, name]) : known;
   }
+  // What holds at the node that `visit` is at.
+  let holds = new Set<string>();
   function record(
     n: any,
     module: string | null,
     member: string | null | undefined,
     optional: boolean,
     probe = false,
-    extra?: { viaSpec?: boolean; noop?: boolean },
+    /** `open`: the code does not name the module, so this is one of all that it can be (`dynamic`). */
+    extra?: { viaSpec?: boolean; noop?: boolean; open?: boolean; object?: boolean; guarded?: boolean; unused?: boolean },
   ) {
     if (module === null || /^[A-Z][\w$]*$/.test(module))
-      uses.push({ ...where(n.start), module, member, optional, probe, ...extra });
+      uses.push({
+        ...where(n.start),
+        module,
+        member,
+        optional,
+        probe,
+        ...(holds.has(`${module}.${member}`) && { guarded: true }),
+        ...extra,
+      });
   }
   const hasNoopOption = (call: any): boolean => {
     const opts = call?.arguments?.[1];
@@ -630,12 +662,14 @@ export function nativeBundleUses(
       (p: any) => p.type === 'Property' && propKey(p) === 'unsupported' && literal(p.value) === 'noop',
     );
   };
-  function dynamic(n: any, known: Set<string>, optional = false) {
-    record(n, null, null, optional);
-    for (const candidate of moduleNames) record(n, candidate, null, optional || known.has(candidate));
+  function dynamic(n: any, known: Set<string>, optional = false, guarded = false) {
+    record(n, null, null, optional, false, guarded ? { guarded } : undefined);
+    for (const candidate of moduleNames)
+      record(n, candidate, null, optional || known.has(candidate), false, { open: true });
   }
   function visit(n: any, known: Set<string>, parent?: any, grandparent?: any) {
     if (!n || dead.has(n)) return;
+    holds = known;
     // Count invoke at the caller. Its implementation indexes native dynamically.
     if (n.type === 'FunctionDeclaration' && bindings.get(n.id) === 'invoke') return;
     // Skip the spec module's own `const Clipboard = NativeModuleRegistry.getEnforcing('Clipboard')`
@@ -694,6 +728,10 @@ export function nativeBundleUses(
       const member = parent?.type === 'MemberExpression' && parent.object === n ? keyOf(parent) : null;
       record(n, name, member, enforced ? false : known.has(name), false, enforced ? { viaSpec: true } : undefined);
       if (n.type === 'MemberExpression') return;
+    } else if (ref?.startsWith(OBJECT) && !memoCapture) {
+      if (parent?.type !== 'ExportSpecifier')
+        for (const member of membersRead(n, parent)) record(n, ref.slice(OBJECT.length), member, false, false, { object: true });
+      if (n.type === 'MemberExpression') return;
     } else if ((ref === 'invoke' || (isNative(n) && !guard(parent))) && !memoCapture) {
       const args = parent?.type === 'CallExpression' && parent.callee === n ? parent.arguments : undefined;
       const access = parent?.type === 'MemberExpression' && parent.object === n ? parent : null;
@@ -708,7 +746,8 @@ export function nativeBundleUses(
         record(n, name, member, known.has(name));
       } else {
         const called = ref === 'invoke' ? names.called(args) : undefined;
-        dynamic(n, known, called !== undefined && known.has(called));
+        const checked = called !== undefined && known.has(called);
+        dynamic(n, known, checked, checked);
       }
       if (n.type === 'MemberExpression') return;
     }
@@ -726,7 +765,7 @@ export function nativeBundleUses(
           null,
           registryCall(call) === 'get',
           false,
-          hasNoopOption(call) ? { noop: true } : undefined,
+          { unused: true, ...(hasNoopOption(call) && { noop: true }) },
         );
     }
   }

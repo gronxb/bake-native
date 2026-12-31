@@ -15,9 +15,9 @@ export const MODULE_RULES: readonly FailClosedRuleSpec[] = [
     id: 'permission-missing',
     category: 'modules',
     severity: 'error',
-    summary: 'Require bake.config.ts to declare every @permission used by linked modules or views',
-    why: 'iOS Info.plist usage descriptions and Android manifest permissions must be declared explicitly before packaging.',
-    fix: 'Add `permissions: { <name>: "Reason..." }` to `bake.config.ts`.',
+    summary: 'Require bake.config.ts to declare every @permission of the modules and views in the app',
+    why: 'iOS Info.plist usage descriptions and Android manifest permissions must be declared explicitly before packaging, because an update cannot add them.',
+    fix: 'Add `permissions: { <name>: "Reason..." }` to `bake.config.ts`, or `<name>: false` for a part the app does not use.',
     docs: '/docs/guides/native-modules',
   },
 ];

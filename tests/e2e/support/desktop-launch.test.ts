@@ -2,6 +2,8 @@ import assert from 'node:assert/strict';
 import { isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
+import { SCENARIOS } from '../scenarios.ts';
+import { scenarioLaunchPlan } from './scenario-launch.ts';
 import {
   desktopBundleDir,
   desktopLaunchArgs,
@@ -60,6 +62,16 @@ test('a plain launch names the bundle and the scenario window', () => {
     '--height',
     '874',
   ]);
+});
+
+test('both streaming chat renderers launch the desktop host with the overlay title bar', () => {
+  for (const id of ['streaming-chat', 'streaming-chat-octane'] as const) {
+    const request = scenarioLaunchPlan(SCENARIOS[id]).desktop();
+    for (const platform of ['macos', 'windows'] as const) {
+      const args = desktopLaunchArgs(platform, request);
+      assert.deepEqual(args.slice(6), ['--title-bar', 'overlay']);
+    }
+  }
 });
 
 test('screen, params and a fresh state follow the window size', () => {

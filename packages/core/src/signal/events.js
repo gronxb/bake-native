@@ -1,8 +1,9 @@
 import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { createLayoutRounds } from './layout-events.js';
-import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
+import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS, eventDetails } from './event-types.js';
 import { createPressEvents } from './press-events.js';
+import { runRefreshEvent } from './refresh-event.js';
 import { setWritableProp, syncNaturalSize, syncTargetValue } from './element-props.js';
 import { TAG_ID } from './style-keys.js';
 import { watchViewportChange } from './viewport-hook.js';
@@ -14,6 +15,7 @@ import {
   planLabelCheckableActivation,
   resolveCheckableClickState,
   restoreControlledCheckable,
+  restoreControlledSwiftUi,
   restoreControlledTextInput,
   revertCheckableClick,
   syncUncontrolledCheckableChange,
@@ -95,14 +97,14 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return platform === 'ios' || platform === 'android';
   }
 
-  function focusNode(id, committed = false) {
+  function focusNode(id, committed = false, givesBack = false) {
     const rec = nodes.get(id);
     const moved = activeElementId !== id;
     activeElementId = id;
     if (!committed) {
-      if (rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle);
-      // The core only marks the `:focus` styles. The next commit shows them.
-      if (shownFocusId !== id) scheduleDirectCommit();
+      if (rec?.handle && givesBack) bn.focus?.(rec.handle, true);
+      else if (rec?.handle) bn.focus?.(rec.handle);
+      if (shownFocusId !== id) scheduleDirectCommit(); // The core only marks the `:focus` styles.
       shownFocusId = id;
     }
     // Not every host echoes a focus event (macOS / Windows do not): say it here.
@@ -424,7 +426,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (openedModal?.isSheet) return;
     const target = openedModal ? findFirstFocusable(openedModal) : nodes.get(restoreFocusId);
     if (target && isConnectedToRoot(target) && target.id !== activeElementId) {
-      focusNode(target.id);
+      focusNode(target.id, false, !openedModal);
       dispatchSyntheticEvent(boundRoot, boundElementFn, target, 'focus');
     }
   }
@@ -509,20 +511,18 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       }
       return 1;
     }
-    let parsedPayload = null;
-    if (extra !== null && typeof extra === 'object') {
-      parsedPayload = extra;
-    } else if (strPayload.length > 0 && (strPayload[0] === '{' || strPayload[0] === '[')) {
-      try {
-        parsedPayload = JSON.parse(strPayload);
-      } catch {}
-    }
-
     if (type === 'swiftui') {
       const target = nodes.get(Math.round(numPayload));
       if (!isConnectedToRoot(target)) return 0;
-      return dispatchSwiftUiEvent(targetRec, target, parsedPayload, root, elementFn, externalRefListenerRunner);
+      const details = eventDetails(extra, strPayload);
+      try {
+        return dispatchSwiftUiEvent(targetRec, target, details, root, elementFn, externalRefListenerRunner);
+      } finally {
+        restoreControlledSwiftUi(bn, targetRec, target, details, scheduleDirectCommit);
+      }
     }
+
+    let parsedPayload = eventDetails(extra, strPayload);
 
     if (type === 'pressin' || type === 'pressout') {
       return pressEvents.dispatch(type, targetRec, { ...parsedPayload, heldMs: numPayload }, root, elementFn);
@@ -670,7 +670,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', v);
       if (targetEl) syncTargetValue(targetEl, v);
     }
-    if (type === 'beforeinput') {
+    if (type === 'beforeinput' || type === 'keydown' || type === 'keyup') {
       const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
       if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
       if (targetEl) syncTargetValue(targetEl, v);
@@ -679,11 +679,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const v = strPayload !== '' ? strPayload : (targetRec.lastValue ?? '');
       targetRec.lastValue = v;
       targetRec.controlValue = v;
-      if (targetEl) syncTargetValue(targetEl, v);
-    }
-    if (type === 'keydown' || type === 'keyup') {
-      const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
-      if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
       if (targetEl) syncTargetValue(targetEl, v);
     }
     if (type === 'change' || (type === 'input' && toggleable)) {
@@ -1016,7 +1011,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     };
 
     try {
-      runInEventScope(root, runDispatch);
+      const run = () => runInEventScope(root, runDispatch);
+      if (type === 'refresh') runRefreshEvent(bn, targetRec, run, scheduleDirectCommit);
+      else run();
     } finally {
       event.currentTarget = null;
       event.eventPhase = 0;

@@ -6,6 +6,13 @@ use gpui::{
 
 /// Height of the integrated custom desktop titlebar strip in logical pixels.
 pub const TITLEBAR_HEIGHT: f32 = 34.0;
+const BUTTON_WIDTH: f32 = 46.0;
+pub(super) const CONTROLS_WIDTH: f32 = 3.0 * BUTTON_WIDTH;
+
+/// Only the system title bar consumes a row outside the app viewport.
+pub(super) fn page_origin(visible: bool, overlay: bool) -> f32 {
+    if visible && !overlay { TITLEBAR_HEIGHT } else { 0.0 }
+}
 
 /// The safe-area insets (top, right, bottom, left) of the modal layer. It covers the whole window,
 /// title bar included, like an iOS modal under the status bar, so a modal that pads by
@@ -40,6 +47,7 @@ pub(super) fn render_titlebar(
     page_bg: u32,
     bar_bg: Hsla,
     window: &Window,
+    overlay: bool,
 ) -> AnyElement {
     let dark = is_dark_argb(page_bg);
     let light: Hsla = rgb(0xE4E4E7).into();
@@ -90,7 +98,7 @@ pub(super) fn render_titlebar(
 
     let button = || {
         div()
-            .w(px(46.0))
+            .w(px(BUTTON_WIDTH))
             .h_full()
             .flex()
             .items_center()
@@ -128,6 +136,19 @@ pub(super) fn render_titlebar(
         });
     }
 
+    let controls = div()
+        .flex()
+        .flex_row()
+        .h_full()
+        .items_center()
+        .flex_shrink_0()
+        .child(min_btn)
+        .child(max_btn)
+        .child(close_btn);
+    if overlay {
+        return div().h(px(TITLEBAR_HEIGHT)).child(controls).into_any_element();
+    }
+
     bar.child(
         div()
             .flex_1()
@@ -141,23 +162,22 @@ pub(super) fn render_titlebar(
             .window_control_area(WindowControlArea::Drag)
             .child(title),
     )
-    .child(
-        div()
-            .flex()
-            .flex_row()
-            .h_full()
-            .items_center()
-            .flex_shrink_0()
-            .child(min_btn)
-            .child(max_btn)
-            .child(close_btn),
-    )
+    .child(controls)
     .into_any_element()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn titlebar_overlay_leaves_the_origin_at_zero_and_reserves_modal_controls() {
+        assert_eq!(page_origin(true, false), 34.);
+        assert_eq!(page_origin(true, true), 0.);
+        assert_eq!(page_origin(false, false), 0.);
+        assert_eq!(page_origin(false, true), 0.);
+        assert_eq!(desktop_modal_insets(true)[0], 34.);
+    }
 
     #[test]
     fn modal_reserves_only_visible_caption_controls() {

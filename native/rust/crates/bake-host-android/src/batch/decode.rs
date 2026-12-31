@@ -2,7 +2,7 @@
 //! machine without the JVM or the original document and its borrowed buffers.
 use super::wire::{DecodedBatchOp as Op, PackedCommitBatch, tag};
 use bake_host::{
-    ControlKind, Frame, HostNodeKind, ListConfig, MockViewId, NodeId, OwnedA11y, OwnedControlPatch,
+    ControlKind, FocusChange, Frame, HostNodeKind, ListConfig, MockViewId, NodeId, OwnedA11y, OwnedControlPatch,
     OwnedCustomPayload, OwnedImage, OwnedTextRun, OwnedTextRuns, ResolvedVisual, StickyConstraint,
     Transform2D,
 };
@@ -126,6 +126,13 @@ impl Reader<'_> {
         }
     }
 
+    fn focus_change(&mut self) -> FocusChange {
+        match self.int() {
+            v @ 0..=3 => FocusChange::from_u8(v as u8),
+            _ => panic!("invalid focus change"),
+        }
+    }
+
     fn wide(&mut self) -> u64 {
         let lo = self.int() as u32;
         let hi = self.int() as u32;
@@ -244,6 +251,8 @@ impl Reader<'_> {
                     horizontal: self.byte(),
                     flags: self.int() as u32,
                     item_height: self.float(),
+                    column_gap: self.float(),
+                    row_gap: self.float(),
                 },
             },
             tag::LIST_SCROLL_TO => Op::ListScrollTo {
@@ -270,7 +279,7 @@ impl Reader<'_> {
             },
             tag::SET_FOCUS => Op::SetFocus {
                 view,
-                focused: self.flag(),
+                focused: self.focus_change(),
             },
             _ => panic!("unknown Android batch opcode {tag}"),
         }

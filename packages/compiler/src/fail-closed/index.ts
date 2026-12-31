@@ -23,9 +23,16 @@ export {
   VIEW_REF_MEMBERS,
 } from './globals.ts';
 export { HEADER_ICONS, headerIconIssues } from './header-icons.ts';
-export { inlineStyleIssues, type InlineStyleFinding } from './inline-styles.ts';
+export { componentStyleMessage, inlineStyleIssues, type InlineStyleFinding } from './inline-styles.ts';
 export { targetSides } from './target-sides.ts';
-export { alternatives, type AlternativesOptions, bindings, type CallRules, propName } from './source-bindings.ts';
+export {
+  alternatives,
+  type AlternativesOptions,
+  bindings,
+  type CallRules,
+  propName,
+  referencedStyles,
+} from './source-bindings.ts';
 export {
   annotateVendorFindings,
   findImportChain,
@@ -76,7 +83,7 @@ export {
 } from './scope.ts';
 export { isNullishNode } from './guards.ts';
 export { decodeMappings, lineStartsOf, originalPosition, type DecodedSegment } from './source-maps.ts';
-export { builtinViewIssues, type BuiltinViewIssue } from './builtin-views.ts';
+export { builtinViewIssues, customViewUses, type BuiltinViewIssue } from './builtin-views.ts';
 export {
   checkElement,
   importLine,
@@ -86,4 +93,11 @@ export {
   SYSTEM_MODULES,
   VIEW_ELEMENTS,
 } from './support.ts';
-export { hostEmitIssues, swiftClassMessage, swiftUiIssues, swiftUiTargetMessage, uiIssues } from './ui-issues.ts';
+export {
+  hostEmitIssues,
+  MENU_WITH_LABEL,
+  swiftClassMessage,
+  swiftUiIssues,
+  swiftUiTargetMessage,
+  uiIssues,
+} from './ui-issues.ts';

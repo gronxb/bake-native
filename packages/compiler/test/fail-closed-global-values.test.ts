@@ -23,10 +23,10 @@ exports.Response = globalObject.Response;`;
 
 const minified = (code: string): string => minifySync('a.js', code, { module: true }).code;
 /** Both scans must agree: `bake build` uses the first, an update in `bake dev` the second. */
-const names = (code: string): string[] => {
+const names = (code: string, canvas = false): string[] => {
   const program = parseAst(code);
-  const found = [...scanBundleCapabilities([program]).usage.names].sort();
-  expect([...globalUsage([program]).names].sort()).toEqual(found);
+  const found = [...scanBundleCapabilities([program], canvas).usage.names].sort();
+  expect([...globalUsage([program], canvas).names].sort()).toEqual(found);
   return found;
 };
 const CHAIN = "typeof self !== 'undefined' ? self : typeof window !== 'undefined' ? window : globalThis";
@@ -49,6 +49,10 @@ describe('a global read from a variable that may be the global object', () => {
     ['a key in quotes', `const g = ${CHAIN}; use(g['fetch']);`, ['fetch']],
     ['an optional read', `const g = ${CHAIN}; use(g?.fetch);`, ['fetch']],
     ['a read in a function', `const g = ${CHAIN}; use(() => g.fetch('/'));`, ['fetch']],
+    ['a variable with two values', `let g = ${CHAIN}; if (custom) g = client; use(g.fetch);`, ['fetch']],
+    // The next two count too much: the scan does not know the order of the writes, and too little would break the app.
+    ['a variable that is written again', `let g = ${CHAIN}; g = client; use(g.fetch);`, ['fetch']],
+    ['a parameter that is written again', `(function (g) { g = client; use(g.fetch); })(${CHAIN});`, ['fetch']],
     ['crypto', `const g = ${CHAIN}; use(g.crypto);`, ['crypto']],
     ['WebSocket', `const g = ${CHAIN}; use(new g.WebSocket('ws://a'));`, ['WebSocket']],
     ['a dialog', `const g = ${CHAIN}; use(g.confirm('a'));`, ['confirm']],
@@ -64,8 +68,6 @@ describe('a global read from a variable that may be the global object', () => {
     ['an object from elsewhere', 'const api = make(); use(api.fetch);'],
     ['a parameter named `self`', 'function run(self) { use(self.fetch); } run(client); run(other);'],
     ['a parameter named `window`, called at once', '(function (window) { use(window.fetch); })(client);'],
-    ['a variable that is written again', `let g = ${CHAIN}; g = client; use(g.fetch);`],
-    ['a parameter that is written again', `(function (g) { g = client; use(g.fetch); })(${CHAIN});`],
     ['a function that returns something else', 'function get() { return client; } use(get().fetch);'],
     ['what an inner function returns', 'function get() { use(() => globalThis); return client; } use(get().fetch);'],
     ['an inner variable of the same name', `const g = ${CHAIN}; use(g); { const g = client(); use(g.fetch); }`],
@@ -76,6 +78,21 @@ describe('a global read from a variable that may be the global object', () => {
   ])('leaves out %s', (_, code) => {
     expect(names(code)).toEqual([]);
     expect(names(minified(code))).toEqual([]);
+  });
+
+  // canvas.js sets `self` for the libraries that draw.
+  test.each([
+    ['a read from `self`', 'use(self.fetch);', ['fetch']],
+    [
+      'a variable that holds `self`',
+      "if (typeof self !== 'undefined') { const g = self; use(new g.WebSocket(url)); }",
+      ['WebSocket'],
+    ],
+    ['a parameter named `self`', 'function run(self) { use(self.fetch); } run(client); run(other);', []],
+  ])('in an app with a canvas, %s', (_, code, expected) => {
+    expect(names(code, true)).toEqual(expected);
+    expect(names(minified(code), true)).toEqual(expected);
+    expect(names(code)).toEqual([]);
   });
 
   test('adds no build error', () => {

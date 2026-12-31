@@ -221,6 +221,7 @@ export async function loadBakeConfig(
     permissions,
     androidMinSdk,
     locales: config.locales ?? [],
+    intl: config.intl ?? [],
     screens,
     bake: config.bake ?? true,
     prefetch: prefetchConfig.enabled,

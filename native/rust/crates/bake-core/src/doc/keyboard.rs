@@ -31,6 +31,11 @@ impl KeyboardSignal {
         Some((old.layout, old.origin))
     }
 
+    /// Whether the user has the keyboard. One that is on its way out counts as closed.
+    pub(super) fn is_open(&self) -> bool {
+        self.frame.visible && !self.hiding
+    }
+
     fn active(&self, node: *mut Node) -> Option<&Binding> {
         self.bindings.iter().find(|b| b.node == node && !b.suspended)
     }
@@ -57,6 +62,10 @@ impl KeyboardSignal {
 }
 
 impl DocCore {
+    unsafe fn scroll_top(&self, scroller: *const Node) -> f32 {
+        self.scroll_from_start(scroller, ((*scroller).scroll_x, (*scroller).scroll_y)).1
+    }
+
     unsafe fn keyboard_layout_dirty(&mut self, node: *mut Node) {
         mark_dirty(node, DIRTY_LAYOUT);
         self.layout_state.invalidate();
@@ -85,17 +94,18 @@ impl DocCore {
     pub unsafe fn bind_keyboard(&mut self, node: *mut Node, kind: u8, offset: f32, closed: f32) {
         // Opening supplies clearance and a viewport delta. Android can deliver the
         // offset to core without a JS scroll event, so only the node knows the origin.
-        // Dismissal supplies the original absolute destination.
+        // Dismissal supplies the original `scrollTop`.
         if kind == SCROLL_PLAN {
             let phase = self.keyboard.frame.phase;
             if matches!(phase, WILL_SHOW | WILL_HIDE | MOVE) && offset.is_finite() && closed.is_finite() {
                 let (_, (_, max)) = self.node_scroll_metrics(node);
                 let hiding = self.keyboard.hiding;
                 let field = self.input.focused;
+                let from = self.scroll_top(node);
+                let start = (*node).offset_of((0., 0.)).1;
                 if let Some(b) = self.keyboard.bindings.iter_mut().find(|b|
                     b.kind == SCROLL && !b.suspended && (*b.node).parent == node
                 ) {
-                    let from = (*node).scroll_y;
                     let to = if hiding {
                         closed
                     } else if contains_node(b.node, field) && !scrolls_with(field, node) {
@@ -103,7 +113,7 @@ impl DocCore {
                     } else {
                         from + closed
                     };
-                    b.scroll = Some(ScrollPlan { from, to: to.clamp(0., max), clearance: offset, hiding });
+                    b.scroll = Some(ScrollPlan { from, to: to.clamp(-start, max - start), clearance: offset, hiding });
                 }
             }
             return;
@@ -171,10 +181,11 @@ impl<H: NativeHostConfig> Doc<H> {
                     // focus, keyboard target or user scroll may have changed mid-flight.
                     let field = self.input.focused;
                     let current = (*parent).scroll_y;
+                    let planned = (*parent).offset_of((0., plan.to)).1;
                     let y = if next.phase == HIDDEN {
-                        plan.to
+                        planned
                     } else if plan.hiding || !contains_node(node, field) {
-                        plan.to.max(current)
+                        planned.max(current)
                     } else {
                         current + self.reveal(field, parent, next.height, plan.clearance)
                     };

@@ -8,7 +8,9 @@ use std::sync::{Arc, OnceLock};
 
 use crate::backend::{FontMetrics, LineBox, PaintTarget, Paragraph, ShapeRun, TextBackend};
 use crate::counters::{LAYOUTS_CREATED, SHAPE_CALLS};
+use crate::letters::{base_before, char_at, cluster_boundary, extends};
 use crate::line_cache::{Broken, LineCache};
+use crate::line_fit::{ceil_px, past_the_box};
 use crate::style::{BlockStyle, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak};
 
 /// A laid-out paragraph: inline runs in a block. Sizes are CSS px. Cheap to measure repeatedly
@@ -181,8 +183,9 @@ impl TextLayout {
     /// when this is at most `w`. LayoutNG gives each text node's piece of the line its advance
     /// rounded up to the layout unit (`ShapeResult::SnappedWidth`), sums them, and accepts a line up
     /// to one layout unit past the available width (`LineBreaker::AvailableWidthToFit`):
-    /// Σ ceil(piece) − 1/64. One run: ceil(width) − 1/64.
+    /// Σ ceil(piece) − one unit. One run: ceil(width) − one unit.
     pub(crate) fn fit_measure(&self, start: usize, end: usize, width: f64) -> f64 {
+        let scale = self.block.text.scale;
         let ceiled = if self.ranges.len() > 1 && self.tabs_in(start, end).is_empty() {
             let preserve = matches!(self.block.white_space, WhiteSpace::Pre | WhiteSpace::BreakSpaces);
             let trimmed = self.trim_end(start, end, |c| c == 0x0A || (!preserve && hangs(c)));
@@ -194,14 +197,14 @@ impl TextLayout {
                 .peekable();
             match pieces.next() {
                 Some(first) if pieces.peek().is_some() => {
-                    std::iter::once(first).chain(pieces).map(|(a, b)| ceil_px(self.segment_width(a, b))).sum()
+                    std::iter::once(first).chain(pieces).map(|(a, b)| ceil_px(self.segment_width(a, b), scale)).sum()
                 }
-                _ => ceil_px(width),
+                _ => ceil_px(width, scale),
             }
         } else {
-            ceil_px(width)
+            ceil_px(width, scale)
         };
-        ceiled - LAYOUT_UNIT
+        ceiled - past_the_box(scale)
     }
 
     fn trim_end(&self, start: usize, mut end: usize, should_trim: impl Fn(u16) -> bool) -> usize {
@@ -355,7 +358,7 @@ impl TextLayout {
     /// Width a box needs for `line` to fit on one line again: its width, or more when its text
     /// nodes' pieces, each rounded up to the layout unit, add up to more ([`Self::fit_measure`]).
     fn extent(&self, line: &Line) -> f64 {
-        line.width.max(self.fit_measure(line.start, line.end, line.width) + LAYOUT_UNIT)
+        line.width.max(self.fit_measure(line.start, line.end, line.width) + past_the_box(self.block.text.scale))
     }
 
     /// Size of the laid-out text (`(width, height)`); `max_width` None = max-content.
@@ -363,16 +366,19 @@ impl TextLayout {
         let ls = self.cached_lines(max_width);
         let w = ls.iter().map(|l| self.extent(l)).fold(0.0, f64::max);
         let count = ls.len().max(if self.is_empty() { 0 } else { 1 });
-        (ceil_px(w), count as f64 * self.line_height)
+        (ceil_px(w, self.block.text.scale), count as f64 * self.line_height)
     }
 
     /// Width of the widest unbreakable piece (CSS min-content). `overflow-wrap: break-word`
     /// breaks do not count (Chromium); `anywhere` ones do.
     pub fn min_content_width(&self) -> f64 {
-        if self.block.overflow_wrap == OverflowWrap::BreakWord {
-            return ceil_px(self.break_lines_with(Some(0.5), false).lines.iter().map(|l| self.extent(l)).fold(0.0, f64::max));
-        }
-        ceil_px(self.cached_lines(Some(0.5)).iter().map(|l| self.extent(l)).fold(0.0, f64::max))
+        let widest = |lines: &[Line]| lines.iter().map(|l| self.extent(l)).fold(0.0, f64::max);
+        let width = if self.block.overflow_wrap == OverflowWrap::BreakWord {
+            widest(&self.break_lines_with(Some(0.5), false).lines)
+        } else {
+            widest(&self.cached_lines(Some(0.5)))
+        };
+        ceil_px(width, self.block.text.scale)
     }
 
     /// The line `start..` when the piece `start..piece_end` alone is wider than `w`.
@@ -466,7 +472,7 @@ impl TextLayout {
     /// Tab-free lines are reshaped on their own; others use the paragraph's advances.
     pub fn cut_width(&self, start: usize, end: usize) -> f64 {
         // Only a cut after a letter is reshaped (Chromium keeps the shaped advance of punctuation).
-        if end <= start || !self.tabs_in(start, end).is_empty() || !letter(char_before(&self.text, end)) {
+        if end <= start || !self.tabs_in(start, end).is_empty() || !letter(base_before(&self.text, end)) {
             return self.line_width(start, end);
         }
         let runs: Vec<ShapeRun<'_>> = self
@@ -570,11 +576,11 @@ pub fn line_height(block: &BlockStyle, metrics: &FontMetrics) -> f64 {
 /// width, as Blink's `LineTruncator::SetupEllipsis` sets it up: U+2026 when the primary font has
 /// a glyph for it, "..." otherwise ([`TextBackend::primary_has_char`]); shaped on its own
 /// ([`TextStyle::ellipsis`]: no letter-spacing), its width rounded up to the layout unit
-/// (`ShapeResult::SnappedWidth`, 1/64 px).
+/// (`ShapeResult::SnappedWidth`).
 pub fn ellipsis(backend: &dyn TextBackend, style: &TextStyle) -> (&'static str, f64) {
     let text = if backend.primary_has_char(style, '\u{2026}') { "\u{2026}" } else { "..." };
     let style = TextStyle { ellipsis: true, ..style.clone() };
-    (text, ceil_px(single_line_width(backend, text, &style)))
+    (text, ceil_px(single_line_width(backend, text, &style), style.scale))
 }
 
 /// Width of `text` on one line in `style`'s font, without letter-spacing and without wrapping
@@ -643,69 +649,6 @@ pub fn hangs(c: u16) -> bool {
     is_document_space(c) || is_other_space_separator(c)
 }
 
-/// The code point at UTF-16 offset `i` (a lone surrogate as itself).
-fn char_at(text: &[u16], i: usize) -> u32 {
-    let c = text[i] as u32;
-    if (0xD800..0xDC00).contains(&c) && i + 1 < text.len() && (0xDC00..0xE000).contains(&(text[i + 1] as u32)) {
-        0x10000 + ((c - 0xD800) << 10) + (text[i + 1] as u32 - 0xDC00)
-    } else {
-        c
-    }
-}
-
-/// The code point that ends just before UTF-16 offset `i`.
-fn char_before(text: &[u16], i: usize) -> u32 {
-    let c = text[i - 1] as u32;
-    if (0xDC00..0xE000).contains(&c) && i >= 2 && (0xD800..0xDC00).contains(&(text[i - 2] as u32)) {
-        char_at(text, i - 2)
-    } else {
-        c
-    }
-}
-
-/// Characters that extend the grapheme before them (combining marks, joiners, variation
-/// selectors, emoji modifiers and tags, Hangul medial / final jamo, Indic dependent signs).
-pub(crate) fn extends(c: u32) -> bool {
-    matches!(c,
-        0x0300..=0x036F | 0x0483..=0x0489 | 0x0591..=0x05BD | 0x05BF | 0x05C1..=0x05C2 | 0x05C4..=0x05C5 | 0x05C7
-        | 0x0610..=0x061A | 0x064B..=0x065F | 0x0670 | 0x06D6..=0x06DC | 0x06DF..=0x06E4 | 0x06E7..=0x06E8 | 0x06EA..=0x06ED
-        | 0x0900..=0x0903 | 0x093A..=0x094F | 0x0951..=0x0957 | 0x0962..=0x0963 | 0x0981..=0x0983 | 0x09BC..=0x09D7
-        | 0x0E31 | 0x0E34..=0x0E3A | 0x0E47..=0x0E4E | 0x1160..=0x11FF | 0x1AB0..=0x1AFF | 0x1DC0..=0x1DFF
-        | 0x200C..=0x200D | 0x20D0..=0x20FF | 0x302A..=0x302F | 0x3099..=0x309A | 0xD7B0..=0xD7FF | 0xFE00..=0xFE0F
-        | 0xFE20..=0xFE2F | 0x1F3FB..=0x1F3FF | 0xE0020..=0xE007F | 0xE0100..=0xE01EF)
-}
-
-/// A grapheme cluster boundary before UTF-16 offset `i` (0 < i < len) as far as line breaking
-/// needs one: not inside a surrogate pair, a combining sequence, an emoji ZWJ sequence or a
-/// regional indicator pair, nor inside a shaped cluster (a unit with no advance of its own).
-pub fn cluster_boundary(text: &[u16], advances: &[f64], i: usize) -> bool {
-    if i == 0 || i >= text.len() {
-        return false;
-    }
-    let unit = text[i] as u32;
-    if (0xDC00..0xE000).contains(&unit) {
-        return false;
-    }
-    let (prev, cur) = (char_before(text, i), char_at(text, i));
-    if extends(cur) || prev == 0x200D || (prev == 0x0D && cur == 0x0A) {
-        return false;
-    }
-    let ri = |c: u32| (0x1F1E6..=0x1F1FF).contains(&c);
-    if ri(prev) && ri(cur) {
-        // Pairs from the start of the run of indicators.
-        let mut n = 0;
-        let mut j = i;
-        while j >= 2 && ri(char_before(text, j)) {
-            n += 1;
-            j -= 2;
-        }
-        return n % 2 == 0;
-    }
-    // A shaped cluster's later units carry no advance (a ligature, a conjunct); a zero-width
-    // space is a boundary of its own.
-    advances.get(i).is_none_or(|&a| a != 0.0) || cur == 0x200B || prev == 0x200B
-}
-
 /// A letter or digit for `word-break` (a typographic letter unit of any script).
 fn letter(c: u32) -> bool {
     char::from_u32(c).is_some_and(|ch| ch.is_alphanumeric()) && !extends(c)
@@ -731,10 +674,14 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
         WordBreak::Normal => {}
         WordBreak::BreakAll => {
             for i in 1..text.len() {
-                let (prev, cur) = (char_before(text, i), char_at(text, i));
+                // First: inside a letter with many marks each look back would read them all again.
+                if !cluster_boundary(text, advances, i) {
+                    continue;
+                }
+                let (prev, cur) = (base_before(text, i), char_at(text, i));
                 // A hyphen may also start the next line after a letter (Chromium's break-all).
                 let hyphen = cur == 0x2D && letter(prev);
-                if cluster_boundary(text, advances, i) && (letter(cur) && breaks_before_letter(prev) || hyphen) {
+                if letter(cur) && breaks_before_letter(prev) || hyphen {
                     breaks.push(i);
                 }
             }
@@ -742,7 +689,7 @@ fn word_break(text: &[u16], advances: &[f64], mode: WordBreak, breaks: &mut Vec<
             breaks.dedup();
         }
         WordBreak::KeepAll => {
-            breaks.retain(|&p| !(p > 0 && p < text.len() && letter(char_before(text, p)) && letter(char_at(text, p))));
+            breaks.retain(|&p| !(p > 0 && p < text.len() && letter(base_before(text, p)) && letter(char_at(text, p))));
         }
     }
 }
@@ -790,11 +737,3 @@ fn wrap_opportunities(text: &[u16], uax14: Vec<usize>, white_space: WhiteSpace) 
     set.dedup();
     set
 }
-
-/// Rounds up to the layout unit (1/64 px, WebKit's LayoutUnit).
-pub fn ceil_px(v: f64) -> f64 {
-    (v * 64.0).ceil() / 64.0
-}
-
-/// One LayoutUnit (1/64 px).
-pub(crate) const LAYOUT_UNIT: f64 = 1.0 / 64.0;

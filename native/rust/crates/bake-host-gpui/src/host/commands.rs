@@ -85,8 +85,7 @@ impl BakeDesktopHost {
         modal_open
     }
 
-    /// Record that a synchronous main-thread update mutated the scene and the window must repaint.
-    #[cfg(target_os = "macos")]
+    /// Record that the page changed after the window read it for a screen reader, so the window must draw again.
     pub(crate) fn mark_visual_dirty(&mut self) {
         self.visual_dirty = true;
     }
@@ -106,6 +105,10 @@ impl BakeDesktopHost {
         self.modal_insets
     }
 
+    pub(crate) fn surfaces(&self) -> &std::collections::HashMap<u32, crate::surface::Provider> {
+        &self.state.surfaces
+    }
+
     pub(crate) fn views(&self) -> &std::collections::HashMap<u32, crate::ViewDefinition> {
         &self.state.views
     }
@@ -120,6 +123,9 @@ impl BakeDesktopHost {
         if let Some(existing) = self.state.views.get(&id) {
             return Err(format!("native views {} and {} share type ID {id}", existing.name, view.name));
         }
+        if self.state.surfaces.contains_key(&id) {
+            return Err(format!("native view {} conflicts with a plugin surface", view.name));
+        }
         self.state.views.insert(id, view);
         Ok(())
     }
@@ -131,6 +137,13 @@ impl BakeDesktopHost {
         }
         if self.state.modules.contains_key(module.name.as_ref()) {
             return Err(format!("duplicate native module: {}", module.name));
+        }
+        if let Some((name, provider)) = &module.surface {
+            let id = bake_core::custom_view::custom_view_type_id(name);
+            if self.state.views.contains_key(&id) || self.state.surfaces.contains_key(&id) {
+                return Err(format!("plugin surface {name} conflicts with an existing view"));
+            }
+            self.state.surfaces.insert(id, *provider);
         }
         self.state.modules.insert(module.name.clone(), module);
         Ok(())

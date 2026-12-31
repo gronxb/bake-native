@@ -69,13 +69,14 @@ final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     let catalog = CatalogViewController()
     let nav = AppNavigationController(rootViewController: catalog)
     nav.navigationBar.prefersLargeTitles = true
+    var plain: UIViewController?
     if let open = E2E.open, let target = CatalogViewController.screen(for: open) {
-      nav.pushViewController(target, animated: false)
+      if E2E.plainHost { plain = target } else { nav.pushViewController(target, animated: false) }
     } else if let url = options.urlContexts.first?.url,
               let target = CatalogViewController.deepLinkScreen(for: url) {
       nav.pushViewController(target, animated: false)
     }
-    window.rootViewController = nav
+    window.rootViewController = plain ?? nav
     DevSettings.apply(to: window)
     DevSettings.applyBackSwipe(to: window)
     window.makeKeyAndVisible()

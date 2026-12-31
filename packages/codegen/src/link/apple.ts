@@ -8,7 +8,6 @@ import {
   appSources,
   linkHeader,
   type AppModuleUnit,
-  type ModuleUnit,
   type RegistrationView,
 } from './types.ts';
 
@@ -87,8 +86,7 @@ function appleViews(views: RegistrationView[], customViews: AppModuleUnit[] = []
     ? `\n  public static let customViewNames: [String] = [${customViews.map((v) => JSON.stringify(v.module)).join(', ')}]\n  @MainActor public static func registerCustomViews() {\n${customViews.map((v) => `    BakeNativeCustomViewRegistry.shared.register(name: ${JSON.stringify(v.module)}) { ${v.class}() }`).join('\n')}\n  }`
     : '';
   return `
-/// The native views this app's bundles use (manifest.json requires.views): the host registers
-/// each type directly; a view the bundles do not use is not linked.
+/// The native views the app has: the host registers each type directly.
 public enum BakeNativeAppViews {
   public static let names: [String] = [${views.map((v) => JSON.stringify(v.name)).join(', ')}]
   public static func views() -> [any BakeNativeNativeViewType.Type] { [${views.map((v) => `${v.unit.class}.self`).join(', ')}] }${customBlock}
@@ -98,7 +96,6 @@ public enum BakeNativeAppViews {
 
 export function appleFiles(
   target: string,
-  units: ModuleUnit[],
   bakenative: string,
   views: RegistrationView[],
   mods: AppModuleUnit[],
@@ -130,8 +127,6 @@ export function appleFiles(
     : '';
   const products = [
     host,
-    ...units.map((u) => u.unit.product),
-    ...views.filter((v) => !v.unit.app).map((v) => v.unit.product),
     ...(own.length && !prebuilt ? [viewRuntime] : []),
   ];
   // The app modules' and views' native dependencies (<Name>.native.json): the packages and binary
@@ -149,8 +144,8 @@ export function appleFiles(
     )
     .join('');
   const pkg = `// swift-tools-version: 6.0
-${linkHeader('//', target, units)}// The app target depends on the product BakeNativeAppModules and registers BakeNativeBundleModules.entries
-// in its app-layer module registry. A module the bundles do not use is not linked.
+${linkHeader('//', target)}// The app target depends on the product BakeNativeAppModules and registers BakeNativeBundleModules.entries
+// in its app-layer module registry.
 import PackageDescription
 ${hasCommands ? `import Foundation\n\nlet bakeNativePath = ${JSON.stringify(bakenative)}\n${appViewIncludes}` : ''}
 let package = Package(
@@ -165,12 +160,12 @@ ${products.map((p) => `      .product(name: "${p}", package: "BakeNative"),`).jo
   ]${hasCommands ? ',\n  cxxLanguageStandard: .cxx17' : ''}
 )
 `;
-  const swift = `${linkHeader('//', target, units)}${swiftBakeNativeImports([host])}
-${[...units, ...views].map((u) => `import ${u.unit.product}`).join('\n')}${units.length + views.length ? '\n' : ''}
-/// The first-party modules this app's bundles use, one entry each (a fresh instance per root).
+  const swift = `${linkHeader('//', target)}${swiftBakeNativeImports([host])}
+${views.map((u) => `import ${u.unit.product}`).join('\n')}${views.length ? '\n' : ''}
+/// The registry modules the app has, one entry each (a fresh instance per root).
 public enum BakeNativeAppModules: BakeNativeModuleProvider {
-  public static let names: [String] = [${[...units.map((u) => u.name), ...auto.map((m) => m.module)].map((n) => JSON.stringify(n)).join(', ')}]
-  public static var entries: [BakeNativeModuleEntry] { [${[...units.map((u) => `.module { ${u.unit.class}() }`), ...auto.map((m) => `.module { ${m.module}Module() }`)].join(', ')}] }
+  public static let names: [String] = [${auto.map((m) => JSON.stringify(m.module)).join(', ')}]
+  public static var entries: [BakeNativeModuleEntry] { [${auto.map((m) => `.module { ${m.module}Module() }`).join(', ')}] }
 }
 
 /// The registry a screen takes: \`BakeNativeView(..., modules: BakeNativeBundleModules.root())\` (a static

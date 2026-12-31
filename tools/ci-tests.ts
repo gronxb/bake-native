@@ -77,8 +77,8 @@ export interface SharedTest {
 /** Tests that a macOS job names and `unit-tests` runs as well, before the merge. */
 export const ALSO_ON_LINUX: Readonly<Record<string, SharedTest>> = {
   'packages/cli/test/first-screen-bake.test.ts': {
-    reason: 'one test starts the Hermes host, which does not build on Linux',
-    notOnLinux: 'the test that starts the Hermes host is skipped',
+    reason: 'its last tests start the Hermes host, which does not build on Linux',
+    notOnLinux: 'the tests that start the Hermes host are skipped',
   },
   'packages/cli/test/lazy-chunks.test.ts': {
     reason: 'its tests start the built bundles in the Hermes host, which does not build on Linux',
@@ -263,9 +263,9 @@ export function assignmentProblems(
 
 /** Files of 20 s or more, in seconds on a CI runner. Only the proportions matter: they spread the shards. */
 export const SLOW_FILES: Readonly<Record<string, number>> = {
+  'packages/cli/test/swift-ui-target-dev.test.ts': 685,
   'tests/fail-closed/apps-markup.test.ts': 425,
   'packages/cli/test/native-link-builds.test.ts': 341,
-  'packages/cli/test/swift-ui-target-dev.test.ts': 314,
   'tests/fail-closed/filter-shadcn.test.ts': 281,
   'tests/fail-closed/apps-first-screen.test.ts': 241,
   'tests/fail-closed/apps-ui.test.ts': 220,
@@ -277,6 +277,7 @@ export const SLOW_FILES: Readonly<Record<string, number>> = {
   'packages/cli/test/lazy-chunks.test.ts': 156,
   'tests/fail-closed/first-frame.test.ts': 152,
   'tests/fail-closed/platform-files.test.ts': 141,
+  'packages/cli/test/dev-web-changed-files.test.ts': 134,
   'packages/cli/test/native-link-modules.test.ts': 127,
   'tests/fail-closed/renderer-first-screen.test.ts': 119,
   'tests/fail-closed/renderer-output.test.ts': 112,

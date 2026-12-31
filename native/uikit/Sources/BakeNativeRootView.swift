@@ -76,7 +76,23 @@ public final class BakeNativeRootView: UIView {
   var usesPageScrollView: Bool {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
-  var doc: BakeDocument?
+  var doc: BakeDocument? {
+    didSet {
+      pageLooks = BakePageLooks()
+      readHostBarAgain()
+    }
+  }
+  var pageLooks = BakePageLooks()
+  /// Rises when the host's bar is to be read again, also with everything else as it was.
+  var hostBarReads = 0
+  /// What the bars were last made for.
+  var syncedBars: BakeBarInputs?
+  /// Incremented only when the core is asked about a page (tests: zero on other commits).
+  var pageLookCalls = 0
+  /// How often the core was told the page's light or dark style, scale and direction.
+  var environmentCalls = 0
+  /// Incremented when the look of a bar is worked out (tests: zero on commits that change none).
+  var barLookCalls = 0
   let touchStream = BakeTouchStream()
   var runtime: BakeRuntime?
   var viewportSize: CGSize = .zero
@@ -84,6 +100,11 @@ public final class BakeNativeRootView: UIView {
   var pendingHostEvents: [(String, Any?)] = []
   var pendingPreHermesEvents: [(BakeUIKitHost.HandlerBinding, String, Double, Any?)] = []
   var hermesStarted = false
+  /// From just before a bundle's first screen goes into the document until `createDocument` makes an empty one.
+  var documentHasBundle = false
+  var saidOneBundle = false
+  /// Where a warning for the host app goes.
+  var warn: (String) -> Void = { NSLog("[BakeNative] %@", $0) }
   var cssAutoLoaded = false
   var motionDisplayLink: BakeNativeDisplayLink?
   var dismissKeyboardTap: BakeDismissKeyboardTapGesture?
@@ -254,36 +275,32 @@ public final class BakeNativeRootView: UIView {
   struct SavedNavBarState {
     var title: String?
     var largeDisplayMode: UINavigationItem.LargeTitleDisplayMode
-    var tintColor: UIColor?
     var prefersLargeTitles: Bool
     var hidden: Bool
   }
 
   struct SavedSystemChrome {
     weak var viewController: UIViewController?
-    var navBarTintColor: UIColor?
-    var hasSavedNavBarTint: Bool
-    var didMutateNavBarTint: Bool
     var vcBackgroundColor: UIColor?
     var didMutateVcBackgroundColor: Bool
-    var overrideUserInterfaceStyle: UIUserInterfaceStyle
-    var didMutateOverrideUserInterfaceStyle: Bool
-    var standardAppearance: UINavigationBarAppearance?
-    var scrollEdgeAppearance: UINavigationBarAppearance?
-    var compactAppearance: UINavigationBarAppearance?
   }
 
   var savedNavBar: SavedNavBarState?
   var savedSystemChrome: SavedSystemChrome?
-  var windowTraitObservation: AnyObject?
-  weak var observedTraitWindow: UIWindow?
+  /// The style the host gave this view, while a dark page makes it dark (`setDarkTraits`).
+  var styleBeforeDarkPage: UIUserInterfaceStyle?
+  let windowWatch = BakeTraitWatch()
+  let aboveWatch = BakeTraitWatch()
   var chromeSyncSuspended: Bool = false
   var lastAppliedHeaderSpec: BakeHeaderSpec?
-  /// Whether the header's bar last followed a dark page background.
-  var lastAppliedHeaderDarkPage: Bool = false
+  var lastAppliedHeaderStyle: BakeBarStyle = .system
+  /// The system mode it was applied in: the host's look is read again when that changes.
+  var lastAppliedHeaderEnvDark: UInt8?
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()
+  /// Asked for while the core applied a commit. It runs once, after that.
+  var viewportCommitAfterPatch: (scrollSettled: Bool, notifySafeAreaChange: Bool)?
   var hasExplicitSafeAreaInsets: Bool = false
   var hasExplicitIgnoresSafeArea = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
@@ -292,9 +309,10 @@ public final class BakeNativeRootView: UIView {
   var deferredHermesFallback: DispatchWorkItem?
   var deferredHermesDisplayLink: BakeNativeDisplayLink?
   var chromeSyncScheduled: Bool = false
-  var lastSystemBarBgArgb: UInt32 = 0
   var lastSystemBarBg: UIColor?
-  var lastSystemBarIsDark: Bool?
+  /// Whether the background is one this view painted, or the host app's.
+  var background = BakeRootBackground()
+  var lastSystemBarStyle: BakeBarStyle?
   var lastSystemBarExternalHeader: Bool = false
   var lastSystemBarNavVisible: Bool = false
   var systemBarSyncedWithVC: Bool = false
@@ -356,15 +374,20 @@ public final class BakeNativeRootView: UIView {
 
   public var fitsContent: Bool = false {
     didSet {
-      if let doc {
-        doc.use { core in bake_native_doc_set_external_chrome(core, fitsContent ? 0 : 1, fitsContent ? 0 : 1) }
-      }
+      guard fitsContent != oldValue else { return }
       if fitsContent {
         backgroundColor = .clear
         invalidateIntrinsicContentSize()
       }
       syncPageContainerHierarchy()
-      updateSafeAreaAndLayoutIfNeeded()
+      guard doc != nil else { return updateSafeAreaAndLayoutIfNeeded() }
+      // The size of the root may stay the same, and no layout would follow.
+      layOutAgain { root, doc in
+        let fits = root.fitsContent
+        doc.use { core in bake_native_doc_set_external_chrome(core, fits ? 0 : 1, fits ? 0 : 1) }
+        doc.use { core in bake_native_doc_set_wraps_content(core, fits ? 1 : 0) }
+        root.updateSafeAreaAndLayoutIfNeeded()
+      }
     }
   }
   public var scrollsPage: Bool = true {
@@ -390,6 +413,9 @@ public final class BakeNativeRootView: UIView {
     didSet {
       guard oldValue != syncsHostSystemChrome else { return }
       invalidateSystemBarCache()
+      // An open `Header` is styled by the same rule.
+      lastAppliedHeaderSpec = nil
+      schedulePostCommitChromeSync()
       if syncsHostSystemChrome {
         syncSystemBarsToPageBackground()
       } else {
@@ -426,9 +452,10 @@ public final class BakeNativeRootView: UIView {
   public override init(frame: CGRect) {
     super.init(frame: frame)
     // CSS Canvas defaults to white unless the page opts into dark color-scheme or sets a background
-    // (matching Chromium and BakeCore's Doc::canvas_argb; syncSystemBarsToPageBackground updates it
+    // (matching Chromium and `bake_native_doc_canvas_argb`; syncSystemBarsToPageBackground updates it
     // whenever the page paints its own background).
     backgroundColor = .white
+    background = BakeRootBackground(painted: backgroundColor)
     setupEngine()
   }
 
@@ -460,6 +487,7 @@ public final class BakeNativeRootView: UIView {
         chromeSyncSuspended = false
       }
       BakeReadyQueue.shared.drain()
+      askStyleAroundAgain()
       handleEnvironmentFontScaleChange()
       updateSafeAreaAndLayoutIfNeeded()
       if bounds.width > 0 && pendingDeferredHermes {
@@ -469,6 +497,11 @@ public final class BakeNativeRootView: UIView {
     } else {
       restoreSavedSystemChrome()
     }
+  }
+
+  public override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if window != nil { askStyleAroundAgain() }
   }
 
   public override func safeAreaInsetsDidChange() {

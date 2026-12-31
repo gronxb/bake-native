@@ -34,12 +34,18 @@ for (let i = 0; i < STYLE_KEY_NAMES.length; i++) {
 /**
  * Schema keys present in `STYLE_KEY_NAMES` that do NOT have a working direct numeric/enum encoder
  * in `STYLE_KEY` (`justifyItems`, `outlineStyle`, `rotate` are routed cleanly through `extra-css`
- * into `bake-css`; `userSelect` is unsupported by `bake-css`).
+ * into `bake-css`; `userSelect` is unsupported by `bake-css`, and no host draws the blur of `filterBlur`).
  */
-const NON_DIRECT_SCHEMA_KEYS = /* @__PURE__ */ new Set(['justifyItems', 'outlineStyle', 'userSelect', 'rotate']);
+const NON_DIRECT_SCHEMA_KEYS = /* @__PURE__ */ new Set([
+  'justifyItems',
+  'outlineStyle',
+  'userSelect',
+  'rotate',
+  'filterBlur',
+]);
 
 /** Schema keys that cannot be encoded on native targets (neither directly nor via `extra-css`). */
-export const UNENCODABLE_SCHEMA_KEYS = /* @__PURE__ */ new Set(['userSelect']);
+export const UNENCODABLE_SCHEMA_KEYS = /* @__PURE__ */ new Set(['userSelect', 'filterBlur']);
 
 function nullMap(entries) {
   return Object.assign(Object.create(null), entries);

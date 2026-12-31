@@ -5,7 +5,8 @@ use std::time::Instant;
 impl DocCore {
     unsafe fn prepare_commit(&mut self, w: f32, h: f32, stats: &mut CommitStats) -> bool {
         // A host can also write `dpr` alone, as the desktop host does when its window goes to another screen.
-        if self.layout.set_scale(self.dpr) {
+        if let Some(old_pixel) = self.layout.set_scale(self.dpr) {
+            self.drop_old_scale(old_pixel);
             self.clear_measurements();
             self.css.set_environment(w, h, self.dark_mode, self.dpr);
             self.mark_all_dirty();
@@ -21,6 +22,7 @@ impl DocCore {
             && (*self.root).dirty == 0
             && self.overlays.pending_focus.is_none()
             && self.scroll_wishes.is_empty()
+            && self.refresh_writes.is_empty()
         {
             return false;
         }
@@ -50,7 +52,7 @@ impl DocCore {
         self.invalidate_selectors();
 
         // 2. Recompute computed styles (fast direct path or bake-css cascade + inline override)
-        //    and sync changed styles/children to Taffy 0.16.0.
+        //    and sync changed styles/children to Taffy.
         let root = self.root;
         let mut root_inherited = InheritedStyle {
             font_size: self.root_font_size,
@@ -78,6 +80,7 @@ impl DocCore {
 
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn commit(&mut self, w: f32, h: f32) -> CommitStats {
+        let _committing = committing::Committing::enter(std::ptr::from_mut(self).cast_const().cast());
         self.viewport_w = w;
         self.viewport_h = h;
 
@@ -96,7 +99,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let root = self.root;
 
-        // 3. Run Taffy 0.16.0 layout ONLY if layout_dirty or viewport changed
+        // 3. Run Taffy layout ONLY if layout_dirty or viewport changed
         //    (fixed-box `<Text>` updates skip this completely -> layout_ms = 0.0).
         if self.layout_dirty() {
             let field = self.field_in_view();
@@ -114,22 +117,6 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             self.layout_state.finish(w, h);
 
-            // An RTL root whose content overflows to the left (negative x in Taffy) shifts its
-            // document coordinates right by `left_overflow` and advances `root.scroll_x` by the
-            // same delta so the viewport stays pinned to the right end (matching Chromium).
-            let new_rtl_shift = if (*root).computed.inherited.direction == 1 {
-                self.layout.rtl_left_overflow((*root).layout_id)
-            } else {
-                0.0
-            };
-            let shift_delta = new_rtl_shift - self.root_rtl_shift;
-            let mut sync_root_rtl_scroll = false;
-            if shift_delta.abs() > 1e-4 {
-                self.root_rtl_shift = new_rtl_shift;
-                (*root).scroll_x = ((*root).scroll_x + shift_delta).max(0.0);
-                sync_root_rtl_scroll = true;
-            }
-
             // 4. Walk tree to apply frames, visuals, transforms, text, custom views, controls,
             //    sticky constraints, a11y, background images, handlers, and bottom-up attachments.
             self.apply_tree(
@@ -140,13 +127,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
-            // Sync root RTL scroll offset *after* `apply_tree` so native scroll hosts (Android
-            // `BakeScroll`, iOS `UIScrollView`) already have the updated `content_size` and do not
-            // clamp `scroll_x` down to 0.
-            if sync_root_rtl_scroll && !(*root).view.is_null() {
-                self.host.set_scroll_to(H::view_from_raw((*root).view), (*root).scroll_x, (*root).scroll_y, false);
-            }
-            // Also after `apply_tree`: the views have their new heights.
+            // After `apply_tree`: the views have their new heights.
             if let Some(field) = field {
                 self.keep_in_view(field);
             }
@@ -162,6 +143,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
 
         self.settle_scroll_wishes();
+        self.tell_refresh();
         self.tell_scroll_moves();
         self.finish_parked(&mut stats);
         self.sync_host_focus();

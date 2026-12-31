@@ -96,6 +96,21 @@ test.each([
 });
 // The same cases, with the same numbers: `native/rust/crates/bake-core/tests/layout_dump_lines.rs`.
 test.each([
+  ['width: 0', 'mina@acme.dev', 1],
+  ['width: 60px', 'mina@acme.dev', 1],
+  ['width: 60px', 'Acme Workspace', 2],
+  ['width: 60px; padding: 0 10px', 'Acme Workspace', 2],
+  ['width: 100px', 'aaaa bbbb cccc', 2],
+  ['width: 60px; height: 20px; overflow: hidden', 'Acme Workspace', 1],
+  ['width: 60px; height: 50px; padding-top: 30px; overflow: hidden', 'Acme Workspace', 1],
+  ['width: 60px; height: 20px', 'Acme Workspace', 2],
+])('a box with "%s" shows the lines of "%s"', async (style, text, want) => {
+  const box = (display: string) => `<div style="box-sizing: border-box; ${style}; display: ${display}">${text}</div>`;
+  for (const display of ['block', 'flex; flex-direction: column', 'flex; flex-direction: row']) {
+    expect(await lines(box(display)), display).toEqual([want]);
+  }
+});
+test.each([
   ['has one line', '<p>aa <u>bb</u></p>', [1, 1]],
   ['counts its own lines, and its paragraph one', '<p>aa <u>bb\ncc</u></p>', [1, 2]],
   ['counts the lines it wraps into', '<p>aa <u class="narrow">bb cc dd</u></p>', [1, 3]],

@@ -1,5 +1,5 @@
-// FileSystem on Android: sandboxed filesDir/cacheDir I/O, ContentResolver handoff for content://
-// URIs, Base64 encoding and HttpURLConnection downloads. Spec: FileSystem.native.ts next to this file.
+// FileSystem on Android: File I/O in the app's folders and at any path that the app may open,
+// ContentResolver handoff for content:// URIs, Base64 encoding and HttpURLConnection downloads. Spec: FileSystem.native.ts next to this file.
 // Copied into the app by `bake add file-system` (registry/modules/file-system); the app owns it.
 package bakenative.app.filesystem
 
@@ -7,6 +7,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
+import com.bakenative.BakeFileAddress
 import com.bakenative.generated.DeleteOptions
 import com.bakenative.generated.DownloadOptions
 import com.bakenative.generated.DownloadResult
@@ -32,9 +33,9 @@ import kotlin.concurrent.withLock
 class FileSystemModule(private val context: Context) : FileSystemSpec() {
     private val tmpDir: File = File(context.cacheDir, "bakenative-tmp").apply { mkdirs() }
 
-    override val documentDirectory: String = ensureSlash(context.filesDir.toURI().toString())
-    override val cacheDirectory: String = ensureSlash(context.cacheDir.toURI().toString())
-    override val tempDirectory: String = ensureSlash(tmpDir.toURI().toString())
+    override val documentDirectory: String = ensureSlash(uriOf(context.filesDir))
+    override val cacheDirectory: String = ensureSlash(uriOf(context.cacheDir))
+    override val tempDirectory: String = ensureSlash(uriOf(tmpDir))
 
     private val folders = listOf(context.filesDir, context.cacheDir, tmpDir)
 
@@ -57,7 +58,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             val ext = extensionFromString(uri)
             val name = if (ext.isNotEmpty()) "${UUID.randomUUID()}.$ext" else UUID.randomUUID().toString()
             val dest = File(handoffDir, name)
-            val result = downloadFile(uri, dest.toURI().toString(), null)
+            val result = downloadFile(uri, uriOf(dest), null)
             if (result.status < 200 || result.status >= 300) {
                 dest.delete()
                 throw BakeNativeModuleError("E_FAILED", "FileSystem.toTempFile: HTTP ${result.status}")
@@ -179,8 +180,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.delete: \"$uri\" does not exist")
         }
         keepAppFolders(file, "delete", uri)
-        val ok = if (file.isDirectory) file.deleteRecursively() else file.delete()
-        if (!ok) {
+        if (!remove(file)) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.delete: could not delete \"$uri\"")
         }
     }
@@ -192,11 +192,9 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.copy: \"$from\" does not exist")
         }
         try {
-            val srcCanon = src.canonicalPath
-            val dstCanon = dst.canonicalPath
-            if (srcCanon == dstCanon) return
+            if (src.canonicalFile == dst.canonicalFile) return
             keepAppFolders(dst, "copy", to)
-            if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+            if (src.isDirectory && isIn(dst, src)) {
                 throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.copy: cannot copy directory \"$from\" into itself \"$to\"")
             }
             if (isIn(src, dst)) {
@@ -215,12 +213,10 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             throw BakeNativeModuleError("E_NOT_FOUND", "FileSystem.move: \"$from\" does not exist")
         }
         try {
-            val srcCanon = src.canonicalPath
-            val dstCanon = dst.canonicalPath
-            if (srcCanon == dstCanon) return
+            if (src.canonicalFile == dst.canonicalFile) return
             keepAppFolders(src, "move", from)
             keepAppFolders(dst, "move", to)
-            if (src.isDirectory && dstCanon.startsWith(srcCanon + File.separator)) {
+            if (src.isDirectory && isIn(dst, src)) {
                 throw BakeNativeModuleError("E_ARGUMENT", "FileSystem.move: cannot move directory \"$from\" into itself \"$to\"")
             }
             if (isIn(src, dst)) {
@@ -232,7 +228,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             } catch (_: IOException) {
                 // Another disk: no file can be renamed to there.
                 replace(dst) { src.copyRecursively(it) }
-                if (!src.deleteRecursively()) throw IOException("could not delete \"$from\"")
+                if (!remove(src)) throw IOException("could not delete \"$from\"")
             }
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.move: ${e.message ?: e}")
@@ -298,7 +294,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
                     if (k != null && values.isNotEmpty()) put(k, values.joinToString(", "))
                 }
             }
-            return DownloadResult(uri = dest.toURI().toString(), status = status.toLong(), headers = headers)
+            return DownloadResult(uri = uriOf(dest), status = status.toLong(), headers = headers)
         } catch (e: IOException) {
             throw BakeNativeModuleError("E_FAILED", "FileSystem.downloadFile: ${e.message ?: e}")
         } finally {
@@ -354,17 +350,23 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
 
         private fun isSame(a: File, b: File): Boolean = Files.isSameFile(a.toPath(), b.toPath())
 
+        /** Unlike `deleteRecursively`, this takes a link away and leaves what is behind it. */
+        private fun remove(file: File): Boolean {
+            if (!Files.isSymbolicLink(file.toPath())) file.listFiles()?.forEach { remove(it) }
+            return file.delete()
+        }
+
         /** Fills a file or folder beside [file] and then puts it there. A failure leaves what was there. */
         private inline fun replace(file: File, fill: (File) -> Unit) {
             val place = placeOf(file)
             val part = beside(place)
             alone(part) {
-                part.deleteRecursively()
+                remove(part)
                 try {
                     fill(part)
                     put(part, place)
                 } finally {
-                    part.deleteRecursively()
+                    remove(part)
                 }
             }
         }
@@ -380,7 +382,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             if (!place.exists() || isSame(from, place) || (from.isFile && place.isFile)) return rename(from, place)
             // No system call puts something in the place of a full folder.
             val old = beside(place, "-old")
-            old.deleteRecursively()
+            remove(old)
             rename(place, old)
             try {
                 rename(from, place)
@@ -388,7 +390,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
                 rename(old, place)
                 throw e
             }
-            old.deleteRecursively()
+            remove(old)
         }
 
         private fun rename(from: File, to: File) {
@@ -404,6 +406,15 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             status != 204 && status != 304 && (encoding == null || encoding.equals("identity", ignoreCase = true)) &&
                 received < length
 
+        private fun uriOf(file: File): String {
+            val uri = try {
+                BakeFileAddress.addressOrPath(file.absolutePath)
+            } catch (e: IllegalArgumentException) {
+                throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: ${e.message}")
+            }
+            return if (file.isDirectory) ensureSlash(uri) else uri
+        }
+
         private fun ensureSlash(uri: String): String = if (uri.endsWith("/")) uri else "$uri/"
 
         private val SCHEME_RE = Regex("^[A-Za-z][A-Za-z0-9+.-]*:")
@@ -411,13 +422,12 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
         private fun resolveFile(raw: String): File {
             if (raw.isEmpty()) throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: URI must not be empty")
             if (raw.indexOf('\u0000') >= 0) throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: URI must not contain NUL byte")
-            if (raw.startsWith("file://", ignoreCase = true) || raw.startsWith("file:/", ignoreCase = true)) {
-                val parsed = Uri.parse(raw)
-                val path = parsed.path
-                if (path.isNullOrEmpty()) {
-                    throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: invalid file URI \"$raw\"")
+            if (BakeFileAddress.isAddress(raw)) {
+                return try {
+                    File(BakeFileAddress.path(raw))
+                } catch (e: IllegalArgumentException) {
+                    throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: ${e.message}: \"$raw\"")
                 }
-                return File(path)
             }
             if (raw.contains("://") || SCHEME_RE.containsMatchIn(raw)) {
                 throw BakeNativeModuleError("E_ARGUMENT", "FileSystem: unsupported URI scheme in \"$raw\"")
@@ -435,7 +445,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             if (!file.exists()) {
                 return FileInfo(
                     exists = false,
-                    uri = file.toURI().toString(),
+                    uri = uriOf(file),
                     isDirectory = false,
                     size = null,
                     modificationTime = null,
@@ -449,7 +459,7 @@ class FileSystemModule(private val context: Context) : FileSystemSpec() {
             }
             return FileInfo(
                 exists = true,
-                uri = file.toURI().toString(),
+                uri = uriOf(file),
                 isDirectory = isDir,
                 size = if (isDir) null else file.length(),
                 modificationTime = file.lastModified() / 1000.0,

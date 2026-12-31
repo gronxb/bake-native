@@ -139,8 +139,7 @@ pub fn load_source_bytes_ex(
             .or_else(|| std::fs::read(clean).ok())
             .ok_or_else(|| format!("missing asset: {trimmed}"));
     }
-    let clean = trimmed.trim_start_matches("./");
-    let p = Path::new(clean);
+    let p = plain_path(src);
     if !p.is_absolute() {
         let normalized = trimmed.trim_start_matches('/');
         return base_dir
@@ -158,9 +157,22 @@ pub fn load_source_bytes_ex(
     std::fs::read(p).map_err(|e| format!("read {}: {e}", p.display()))
 }
 
+fn plain_path(src: &str) -> &Path {
+    Path::new(src.trim().trim_start_matches("./"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As text only: asking for the file would ask the network.
+    #[test]
+    fn a_file_on_a_network_drive_is_read_by_the_path_that_a_picker_gives() {
+        let picked = Path::new(r"\\nas\photos\a#b.png");
+        let uri = bake_services::file_address::address_or_path(picked).unwrap();
+        assert!(!is_file_address(&uri));
+        assert_eq!(plain_path(&uri), picked);
+    }
 
     #[test]
     fn decode_base64_handles_standard_urlsafe_whitespace_and_invalid() {

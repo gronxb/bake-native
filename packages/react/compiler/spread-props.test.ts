@@ -94,16 +94,22 @@ test('a side that the source does not show still needs written out props', async
 });
 
 test('a style inside a spread choice is checked like a style prop', async () => {
-  const bad = '{ style: { touchAction: "pan-y" } }';
-  const plain = await jsx(`<View style={{ touchAction: "pan-y" }} />`);
-  assert.equal(plain.length, 1);
-  for (const props of [`p.on ? ${bad} : {}`, `p.on ? {} : ${bad}`, `p.on && ${bad}`, `p.on ? ${bad} : p.rest`])
-    assert.deepEqual(await jsx(`<View {...(${props})} />`), plain, props);
+  // A name that the CSS engine does not know, and a value that is not of the property's type.
+  for (const [style, error] of [
+    ['{ backfaceVisibility: "hidden" }', 'react-style backfaceVisibility'],
+    ['{ opacity: true }', 'react-style opacity'],
+  ]) {
+    assert.deepEqual(await jsx(`<View style={${style}} />`), [error]);
+    const bad = `{ style: ${style} }`;
+    for (const props of [`p.on ? ${bad} : {}`, `p.on ? {} : ${bad}`, `p.on && ${bad}`, `p.on ? ${bad} : p.rest`])
+      assert.deepEqual(await jsx(`<View {...(${props})} />`), [error], props);
+  }
   assert.deepEqual(await jsx('<View {...(p.on ? { style: { flex: 1 } } : {})} />'), []);
 });
 
 test('a side for another target is not checked', async () => {
-  const on = (os: string) => jsx(`<View {...(Platform.OS === "${os}" ? { style: { touchAction: "pan-y" } } : {})} />`);
+  const on = (os: string) =>
+    jsx(`<View {...(Platform.OS === "${os}" ? { style: { backfaceVisibility: "hidden" } } : {})} />`);
   assert.deepEqual(await on('web'), []);
   assert.equal((await on('ios')).length, 1);
 });

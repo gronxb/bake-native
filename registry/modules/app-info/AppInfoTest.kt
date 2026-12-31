@@ -14,7 +14,7 @@ import org.junit.Test
 class AppInfoTest {
     private val values = AppInfoModule.Values(
         appVersion = "1.4.2", buildNumber = "17", bundleId = "com.example.app",
-        deviceModel = "Pixel 9", deviceName = "Ada's Pixel", osName = "Android", osVersion = "15",
+        deviceModel = "Pixel 9", deviceName = "Ada's Pixel", osName = "Android", osVersion = "15", androidApiLevel = 35,
     )
 
     @Test fun constantsAreTheValues() {
@@ -26,6 +26,15 @@ class AppInfoTest {
         assertEquals("Ada's Pixel", m.invoke("deviceName"))
         assertEquals("Android", m.invoke("osName"))
         assertEquals("15", m.invoke("osVersion"))
+        assertEquals(35.0, m.invoke("androidApiLevel"))
+    }
+
+    @Test fun android12And12LHaveDistinctApiLevels() {
+        for (sdk in listOf(31, 32)) {
+            val m = AppInfoModule(null, values.copy(osVersion = "12", androidApiLevel = sdk))
+            assertEquals("12", m.invoke("osVersion"))
+            assertEquals(sdk.toDouble(), m.invoke("androidApiLevel"))
+        }
     }
 
     @Test fun missingValuesAreNull() {

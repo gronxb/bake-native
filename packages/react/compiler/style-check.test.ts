@@ -4,7 +4,7 @@ import { validateStyleProperty } from '../src/primitives.contract.js';
 import { bindings, loc } from './source-bindings.ts';
 import { checkReactStyle, literal } from './style-check.ts';
 
-function runCheck(styleCode: string, opts: { component: string | null; native?: boolean; inSvg?: boolean }) {
+function runCheck(styleCode: string, opts: { component: string | null; native?: boolean; svgTag?: string }) {
   const source = `const _s = (${styleCode});`;
   const { program } = parseSync('test.tsx', source);
   const scope = bindings(program);
@@ -25,7 +25,7 @@ function runCheck(styleCode: string, opts: { component: string | null; native?: 
     init,
     opts.component,
     init,
-    opts.inSvg ?? false,
+    opts.svgTag,
   );
   return { errors, styles };
 }
@@ -59,6 +59,20 @@ describe('packages/react/compiler/style-check', () => {
     expect(errors.find((e) => e.subject === 'containerType')?.message).toMatch(/@media.*onLayout/);
   });
 
+  it('gives a container property one error: the linter gets it only where nothing here refuses it', () => {
+    const style = "{ width: 40, containerType: 'inline-size' }";
+    for (const [component, native, errors, css] of [
+      [null, true, ['containerType:inline-style-property'], 'x { width: 40px }'],
+      ['View', true, ['containerType:react-style'], 'x { width: 40px }'],
+      ['View', false, ['containerType:react-style'], 'x { width: 40px }'],
+      [null, false, [], 'x { width: 40px; container-type: inline-size }'],
+    ] as const) {
+      const found = runCheck(style, { component, native });
+      expect(found.errors.map((e) => `${e.subject}:${e.id}`)).toEqual(errors);
+      expect(found.styles.map((s) => s.css)).toEqual([css]);
+    }
+  });
+
   it('takes a custom property on a component and an element, and refuses a value that is no CSS text', () => {
     for (const component of ['View', 'Text', null])
       for (const native of [true, false]) {
@@ -69,6 +83,15 @@ describe('packages/react/compiler/style-check', () => {
         // On the web the browser reads the style of an element.
         expect(errors.map((e) => e.subject)).toEqual(component || native ? ['--bad'] : []);
       }
+  });
+
+  it('reports a spread SVG declaration once and leaves it out of HTML styles', () => {
+    const style = "{ ...{ filter: 'blur(3px)' }, fillOpacity: 0.8 }";
+    for (const native of [true, false]) {
+      const { errors, styles } = runCheck(style, { component: null, native, svgTag: 'path' });
+      expect(styles).toEqual([]);
+      expect(errors.map((e) => [e.id, e.subject])).toEqual(native ? [['svg-css', 'filter']] : []);
+    }
   });
 
   it('accepts valid native intrinsic styles (including bake-css-routed inline CSS) and skips HTML-box checks on SVG and web builds', () => {
@@ -86,7 +109,7 @@ describe('packages/react/compiler/style-check', () => {
       runCheck('{ fillOpacity: 0.8 }', {
         component: null,
         native: true,
-        inSvg: true,
+        svgTag: 'path',
       }).errors,
     ).toEqual([]);
 

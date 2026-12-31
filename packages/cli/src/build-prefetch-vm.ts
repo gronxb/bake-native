@@ -4,6 +4,7 @@
 // tracked prop & storage proxies, and bounded `delay <= 0` macrotask + microtask draining.
 
 import { createContext, runInContext } from 'node:vm';
+import { installVmEncoding } from './vm-encoding.ts';
 import { createMockHost } from '@bake-native/core/host';
 import { WEB_PROBE_ORIGIN, type CapturedFetch, type PrefetchProbeError } from './build-prefetch-template.ts';
 
@@ -59,6 +60,7 @@ export async function runSingleProbe(input: SingleRunInput): Promise<SingleRunOu
     codeGeneration: { strings: false, wasm: false },
   });
 
+  installVmEncoding(context);
   const storageReads = new Set<string>();
   const storageValues = input.storageValues;
 

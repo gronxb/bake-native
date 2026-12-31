@@ -1,4 +1,4 @@
-//! End-to-end host + rasterization checks for inline `<svg>` opacity.
+//! End-to-end host + rasterization checks for inline `<svg>` opacity and display.
 mod support;
 use support::mock_doc;
 use support::MockDoc as Doc;
@@ -35,6 +35,88 @@ fn assert_close(actual: [u8; 4], expected: [u8; 4]) {
             "pixel {actual:?} did not match expected {expected:?}"
         );
     }
+}
+
+#[test]
+fn a_stylesheet_can_hide_an_svg_path_with_opacity_or_display() {
+    for property in ["opacity: 0", "display: none"] {
+        let mut doc = mock_doc();
+        unsafe {
+            doc.load_stylesheet(&format!(".hidden {{ {property} }}"));
+            let svg = doc.create_node(Tag::Svg);
+            doc.set_custom_payload(
+                svg,
+                r##"<svg viewBox="0 0 10 10"><path class="hidden" fill="#e42939" d="M0 0h10v10H0z"/></svg>"##,
+            );
+            doc.insert_node(doc.root, svg, std::ptr::null_mut());
+            doc.commit(100.0, 100.0);
+        }
+        assert_eq!(opacity(&doc), 1.0);
+        assert_eq!(composite_center_rgba(&doc), [0; 4], "{property}");
+    }
+}
+
+#[test]
+fn group_opacity_composes_once_and_shape_rules_override_presentation_attributes() {
+    let mut doc = mock_doc();
+    unsafe {
+        doc.load_stylesheet(
+            ".icon { opacity: .5; --fade: 50% } .group { opacity: var(--fade) }
+             .on .mark { display: initial; opacity: unset }",
+        );
+        let svg = doc.create_node(Tag::Svg);
+        doc.set_class_list(svg, "icon on");
+        doc.set_custom_payload(
+            svg,
+            r##"<svg viewBox="0 0 10 10"><g class="group">
+              <rect class="mark" display="none" opacity="0" width="10" height="10" fill="#ff0000"/>
+            </g></svg>"##,
+        );
+        doc.insert_node(doc.root, svg, std::ptr::null_mut());
+        doc.commit(100.0, 100.0);
+        assert_eq!(opacity(&doc), 0.5);
+        assert_close(composite_center_rgba(&doc), [64, 0, 0, 64]);
+        doc.set_class_list(svg, "icon");
+        doc.commit(100.0, 100.0);
+        assert_eq!(composite_center_rgba(&doc), [0; 4]);
+    }
+}
+
+#[test]
+fn inline_opacity_wins_over_a_class_and_does_not_hide_a_sibling() {
+    let mut doc = mock_doc();
+    unsafe {
+        doc.load_stylesheet(".hide { display: none } .fade { opacity: 0 }");
+        let svg = doc.create_node(Tag::Svg);
+        doc.set_custom_payload(
+            svg,
+            r##"<svg viewBox="0 0 10 10">
+              <g class="hide"><rect width="10" height="10" fill="#0000ff"/></g>
+              <path class="fade" style="opacity: .5" fill="#ff0000" d="M0 0h10v10H0z"/>
+            </svg>"##,
+        );
+        doc.insert_node(doc.root, svg, std::ptr::null_mut());
+        doc.commit(100.0, 100.0);
+    }
+    assert_close(composite_center_rgba(&doc), [128, 0, 0, 128]);
+}
+
+#[test]
+fn dash_attributes_still_draw_on_a_shape_with_css_opacity() {
+    let mut doc = mock_doc();
+    unsafe {
+        doc.load_stylesheet(".dashes { opacity: 0.5 }");
+        let svg = doc.create_node(Tag::Svg);
+        doc.set_custom_payload(
+            svg,
+            r#"<svg viewBox="0 0 10 10"><path class="dashes" d="M0 5h10" stroke="red" stroke-width="2"
+                stroke-dasharray="4 4" stroke-dashoffset="4"/></svg>"#,
+        );
+        doc.insert_node(doc.root, svg, std::ptr::null_mut());
+        doc.commit(100.0, 100.0);
+    }
+    // With no offset the center is in a gap. The offset moves the second dash over it.
+    assert_close(composite_center_rgba(&doc), [128, 0, 0, 128]);
 }
 
 #[test]

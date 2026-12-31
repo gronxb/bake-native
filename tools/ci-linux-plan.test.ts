@@ -71,9 +71,16 @@ test('the scaffold check runs unless every file is known not to matter', () => {
   ])
     assert.equal(needsScaffold(one, ['docs/a.md', file]), true, file);
   for (const files of [null, []]) assert.equal(needsScaffold(one, files), true);
-  // The merge queue needs `Scaffold smoke` as `success` in a train, whatever changed.
-  for (const event of [pr('train/7'), pr('changeset-release/main'), { name: 'push', repository }]) {
-    assert.equal(needsScaffold(event, ['docs/a.md']), true, event.name);
+  // A direct push to main skips scaffold only when every changed file is outside scaffold scope AND previous main was green.
+  assert.equal(needsScaffold({ name: 'push', repository }, ['native/uikit/Sources/A.swift'], true), false);
+  assert.equal(needsScaffold({ name: 'push', repository }, ['docs/a.md'], true), false);
+  assert.equal(needsScaffold({ name: 'push', repository }, ['native/uikit/Sources/A.swift'], false), true);
+  assert.equal(needsScaffold({ name: 'push', repository }, ['docs/a.md']), true);
+  assert.equal(needsScaffold({ name: 'push', repository }, ['packages/core/src/a.js'], true), true);
+  assert.equal(needsScaffold({ name: 'push', repository }, null, true), true);
+  // The merge queue needs `Scaffold smoke` as `success` in a train, whatever changed; manual/daily runs always run.
+  for (const event of [pr('train/7'), pr('changeset-release/main'), { name: 'workflow_dispatch', repository }]) {
+    assert.equal(needsScaffold(event, ['docs/a.md'], true), true, event.name);
   }
 });
 
@@ -117,6 +124,33 @@ const workflows = readdirSync(join(repoRoot, '.github/workflows')).map((file) =>
   file,
   text: readFileSync(join(repoRoot, '.github/workflows', file), 'utf8').replaceAll('\r\n', '\n'),
 }));
+
+test.each(['scaffold', 'support-list', 'fail-closed-and-oracles'])(
+  '%s gives each main commit a result and only cancels older runs of the same pull request',
+  (prefix) => {
+    const { text } = workflows.find(({ file }) => file === `${prefix}.yml`)!;
+    const group = /^  group: (.+)$/m.exec(text)![1]!;
+    const cancel = /^  cancel-in-progress: \$\{\{(.+)\}\}$/m.exec(text)![1]!;
+    const run = (event_name: string, ref: string, sha: string) => {
+      const evaluate = (expression: string) =>
+        new Function('github', `return (${expression});`)({ event_name, ref, sha });
+      return [group.replaceAll(/\$\{\{(.+?)\}\}/g, (_, expression) => evaluate(expression)), evaluate(cancel)];
+    };
+
+    const main = 'refs/heads/main';
+    const commits = ['a', 'b', 'c', 'b'].map((id) => id.repeat(40));
+    assert.deepEqual(
+      commits.map((sha) => run('push', main, sha)),
+      commits.map((sha) => [`${prefix}-${sha}`, false]),
+    );
+    for (const sha of commits) {
+      for (const ref of ['refs/pull/7/merge', 'refs/pull/8/merge'])
+        assert.deepEqual(run('pull_request', ref, sha), [`${prefix}-${ref}`, true]);
+      for (const ref of [main, 'refs/heads/fix'])
+        assert.deepEqual(run('workflow_dispatch', ref, sha), [`${prefix}-${ref}`, false]);
+    }
+  },
+);
 
 test('the version pull request runs every job with a core one version ahead of the toolchain on npm', () => {
   assert.equal(planLinux(pr('changeset-release/main')).heavy, true);

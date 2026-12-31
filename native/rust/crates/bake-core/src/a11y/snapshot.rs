@@ -18,8 +18,10 @@ use crate::style::Frame;
 use crate::style_keys::HANDLER_PRESS;
 use crate::tags::Tag;
 
+/// A box with the role `none` hears a press and has no action of its own: it is no element, so its children stay.
 unsafe fn has_own_press(n: &Node) -> bool {
     n.handlers & HANDLER_PRESS != 0
+        && !n.a11y.has_role_none()
         && (!super::names_another(n) || super::labelled_control(n).is_null())
 }
 
@@ -253,7 +255,7 @@ pub unsafe fn build_a11y_snapshot(
         return None;
     }
     let n = &*node;
-    if n.computed.is_hidden() || n.a11y.hidden || crate::node::is_list_slot_unbound(node) {
+    if n.computed.is_hidden() || n.a11y.hidden || n.page_box().is_some() || crate::node::is_list_slot_unbound(node) {
         return None;
     }
     let f = n.applied.frame.unwrap_or_default();
@@ -335,7 +337,8 @@ pub unsafe fn build_a11y_snapshot(
     let (child_x, child_y) = if n.parent.is_null() {
         (abs_frame.x, abs_frame.y)
     } else {
-        (abs_frame.x - n.scroll_x, abs_frame.y - n.scroll_y)
+        let scroll = n.shown_scroll();
+        (abs_frame.x - scroll.0, abs_frame.y - scroll.1)
     };
     let mut children = Vec::new();
     for &c in crate::reading_order::reading_order(n).iter() {
@@ -761,6 +764,26 @@ mod tests {
             let ev_snap = build_a11y_snapshot(explicit_val, 0.0, 0.0, std::ptr::null()).unwrap();
             assert_eq!(ev_snap.value, "Custom value");
             assert_eq!(ev_snap.value_text, "Custom value");
+        }
+    }
+
+    /// The element of the native control, and the box that `Slider` draws with CSS on desktop.
+    #[test]
+    fn aria_hidden_takes_a_slider_out_of_the_tree() {
+        unsafe {
+            let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::default(), bake_host::MockHostConfig::ROOT_ID);
+            for tag in [crate::tags::Tag::Slider, crate::tags::Tag::View] {
+                let slider = doc.create_node(tag);
+                doc.set_attr(slider, "role", Some("slider"));
+                doc.set_attr(slider, "aria-label", Some("Volume"));
+                doc.insert_node(doc.root, slider, std::ptr::null_mut());
+                for (value, hidden) in [(None, false), (Some("true"), true), (Some("false"), false)] {
+                    doc.set_attr(slider, "aria-hidden", value);
+                    doc.commit(200.0, 200.0);
+                    assert_eq!(compute_applied_a11y(slider).flags & BAKE_A11Y_HIDDEN != 0, hidden);
+                    assert_eq!(build_a11y_snapshot(slider, 0.0, 0.0, std::ptr::null()).is_none(), hidden);
+                }
+            }
         }
     }
 }

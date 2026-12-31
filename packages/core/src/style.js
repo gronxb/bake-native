@@ -6,6 +6,7 @@ import { setStyleOverlay } from './direct-style.js';
 import { pixelScale } from './platform.js';
 import { checkInlineStyle } from './signal/inline-style-check.js';
 import { COLOR_KEYS } from './signal/style-color.js';
+import { takesStyleName } from './signal/style-names.js';
 import { addDeclarations, addLonghands, addWhole, overlapsStyle, webSourceOrder } from './style-order.js';
 import { Transform } from './transform.js';
 
@@ -21,8 +22,8 @@ const AS_IS = 0,
 
 // A property's rule by its name. No prototype: a name such as `constructor` has no rule.
 const rules = Object.create(null);
-function register(name, write, text = false) {
-  rules[name] = { write, text };
+function register(name, write) {
+  rules[name] = write;
 }
 for (const name of (
   'width height minWidth maxWidth minHeight maxHeight aspectRatio inset top right bottom left ' +
@@ -34,14 +35,14 @@ for (const name of (
   'borderRadius borderTopLeftRadius borderTopRightRadius borderBottomRightRadius borderBottomLeftRadius'
 ).split(' '))
   register(name, AS_IS);
-// `text`: a property of Text and TextInput only.
+// These hold for a View too: the text inside it inherits them.
 for (const name of ['color', 'fontStyle', 'fontWeight', 'letterSpacing', 'textTransform', 'whiteSpace'])
-  register(name, AS_IS, true);
-register('fontSize', REM, true);
-register('lineHeight', REM, true);
-register('fontFamily', FONT_FAMILY, true);
-register('textAlign', TEXT_ALIGN, true);
-register('textDecorationLine', TEXT_DECORATION, true);
+  register(name, AS_IS);
+register('fontSize', REM);
+register('lineHeight', REM);
+register('fontFamily', FONT_FAMILY);
+register('textAlign', TEXT_ALIGN);
+register('textDecorationLine', TEXT_DECORATION);
 
 const edges = ['Top', 'Right', 'Bottom', 'Left'];
 // A margin / padding property is expanded to its edges, flex to grow, shrink and basis.
@@ -51,8 +52,8 @@ for (const kind of ['margin', 'padding']) {
 register('flex', FLEX);
 for (const name of ['shadowColor', 'shadowOffset', 'shadowRadius', 'shadowOpacity', 'elevation'])
   register(name, SHADOW);
-// A CSS variable (`--name`) is written as it is on every component, as the opacity is.
-const ruleOf = (name) => rules[name] ?? (name.startsWith('--') ? rules.opacity : undefined);
+// A CSS variable (`--name`) and every other property of the CSS engine are written as they are.
+const ruleOf = (name) => rules[name] ?? (name.startsWith('--') || takesStyleName(name) ? AS_IS : undefined);
 
 export const ABSOLUTE_FILL_OBJECT = Object.freeze({
   position: 'absolute',
@@ -63,15 +64,12 @@ export const ABSOLUTE_FILL_OBJECT = Object.freeze({
 });
 
 /** Throws for a property or value the adapter does not support, and returns the property's rule. */
-function checkStyleProperty(key, value, component) {
+function checkStyleProperty(key, value) {
   const rule = ruleOf(key);
-  if (!rule)
+  if (rule === undefined)
     throw new Error(
-      `Unsupported React Native style "${key}". Use a supported style property or move the rule to a className stylesheet.`,
+      `Unsupported React Native style "${key}". It is not a CSS property that native draws, in a className neither.`,
     );
-  if (rule.text && component && component !== 'Text' && component !== 'TextInput') {
-    throw new Error(`Unsupported ${component} style "${key}". Apply this property to a Text child.`);
-  }
   // Values of the signal encoder that a React Native style does not have.
   if (key === 'transform' && Array.isArray(value)) {
     throw new Error(
@@ -85,8 +83,8 @@ function checkStyleProperty(key, value, component) {
   return rule;
 }
 
-export function validateStyleProperty(key, value, component) {
-  checkStyleProperty(key, value, component);
+export function validateStyleProperty(key, value) {
+  checkStyleProperty(key, value);
 }
 
 /**
@@ -95,8 +93,7 @@ export function validateStyleProperty(key, value, component) {
  * as an object (host-calls.ts).
  */
 export function passesThrough(component, name) {
-  const rule = ruleOf(name);
-  return rule !== undefined && rule.write === AS_IS && (!rule.text || component === 'Text');
+  return ruleOf(name) === AS_IS;
 }
 
 /** A font size or line height: a number is dp, text has a unit of its own. */
@@ -200,7 +197,6 @@ export function createStyleEngine(checked) {
   }
 
   function convert(kind, flat) {
-    const text = kind.name === 'Text';
     const defaults = kind.defaults;
     const result = {};
     const names = Object.keys(flat);
@@ -210,11 +206,11 @@ export function createStyleEngine(checked) {
       const value = flat[name];
       let rule;
       if (checked) {
-        rule = checkStyleProperty(name, value, kind.name);
+        rule = checkStyleProperty(name, value);
         if (value == null) continue;
       } else {
         rule = ruleOf(name);
-        if (rule === undefined || (rule.text && !text)) continue;
+        if (rule === undefined) continue;
         if (name === 'shadowOffset') {
           if (value == null || typeof value !== 'object' || Array.isArray(value)) continue;
         } else if (name === 'transform' && value instanceof Transform) {
@@ -224,7 +220,7 @@ export function createStyleEngine(checked) {
           if (type !== 'number' && type !== 'string') continue;
         }
       }
-      switch (rule.write) {
+      switch (rule) {
         case AS_IS:
           result[name] = value;
           break;
@@ -310,7 +306,6 @@ export function createStyleEngine(checked) {
           if (typeof second === 'object' && !Array.isArray(second)) {
             const base = sheetHostStyle(kind, first);
             if (base !== undefined) {
-              const text = kind.name === 'Text';
               let result = null;
               let fallback = false;
               let patchCount = 0;
@@ -318,10 +313,9 @@ export function createStyleEngine(checked) {
               let patchVal;
               for (const name in second) {
                 const value = second[name];
-                const rule = ruleOf(name);
-                if (rule === undefined || (rule.text && !text)) continue;
+                const write = ruleOf(name);
+                if (write === undefined) continue;
                 const type = typeof value;
-                const write = rule.write;
                 // An omitted value can erase a sheet declaration. Object-valued
                 // patches (in particular shadowOffset) also need the full conversion.
                 if (

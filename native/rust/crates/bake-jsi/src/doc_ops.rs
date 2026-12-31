@@ -2,7 +2,7 @@
 //! requiring a concrete host, including immediate updates to already mounted views.
 
 use crate::{BakeJsiRuntimeRaw, JsiEnvC};
-use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate};
+use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate, ReleaseWake, StartsAtAnEnd, Trim, TrimScreen};
 use bake_core::node::Node;
 use bake_core::style::Transform2D;
 use bake_core::style_keys::StyleKey;
@@ -134,6 +134,32 @@ pub unsafe extern "C" fn bake_jsi_core_init_viewport(ctx: Ctx, w: f32, h: f32) {
     }
 }
 
+/// `DocCore::begin_trim`: 0 wait, 1 nothing to collect, 2 collect.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_begin_trim(
+    ctx: Ctx,
+    screen: u8,
+    wake: Option<unsafe extern "C" fn(*mut c_void)>,
+    wake_ctx: *mut c_void,
+) -> u8 {
+    let Some(doc) = ctx.cast::<DocCore>().as_mut() else {
+        return 1;
+    };
+    let wake = wake.map(|call| ReleaseWake { call, ctx: wake_ctx });
+    match doc.begin_trim(TrimScreen::from_u8(screen), wake) {
+        Trim::Wait => 0,
+        Trim::Nothing => 1,
+        Trim::Collect => 2,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_end_trim(ctx: Ctx) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
+        doc.end_trim();
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_is_live(ctx: Ctx, node: *mut Node) -> u8 {
     u8::from(
@@ -153,6 +179,16 @@ pub unsafe extern "C" fn bake_jsi_core_root(ctx: Ctx) -> *mut Node {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_font_scale(ctx: Ctx) -> f32 {
     ctx.cast::<DocCore>().as_ref().map_or(1., |d| d.font_scale)
+}
+
+/// `Call` of `bake_jsi_c.cpp` asks before every entry into JavaScript. Debug and test builds only.
+#[cfg(debug_assertions)]
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_jsi_core_check_entry(ctx: Ctx) {
+    assert!(
+        !bake_core::doc::is_committing(ctx.cast_const().cast()),
+        "JavaScript was entered while its document commits. The host has to hold the event back until the commit returns."
+    );
 }
 
 #[unsafe(no_mangle)]
@@ -482,17 +518,22 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
             [f.x, f.y, f.w, f.h]
         }
         1 => {
-            let ((w, h), (mx, my)) = doc.node_scroll_metrics(node);
-            [mx, my, w, h]
-        }
-        2 => {
             let f = doc.node_layout_frame(node);
             [f.x, f.y, f.w, f.h]
         }
-        3 => [f32::from(u8::from(doc.is_in_modal_overlay(node))), 0.0, 0.0, 0.0],
+        2 => [f32::from(u8::from(doc.is_in_modal_overlay(node))), 0.0, 0.0, 0.0],
         _ => return,
     };
     out.cast::<[f32; 4]>().write(values);
+}
+
+/// `scrollWidth`, `scrollHeight`, `scrollLeft`, `scrollTop`, and `scrollLeft` and `scrollTop` at the far end.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_scroll_state(ctx: Ctx, node: *mut Node, out: *mut f32) {
+    let Some(doc) = core_owner(ctx, node) else { return };
+    let ((w, h), range) = doc.node_scroll_metrics(node);
+    let ((left, top), end) = (doc.scroll_offset(node), doc.scroll_end(node, range));
+    out.cast::<[f32; 6]>().write([w, h, left, top, end.0, end.1]);
 }
 
 #[unsafe(no_mangle)]
@@ -581,6 +622,7 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
+        0 if flag != 0 => _ = doc.give_focus_back(node),
         0 => _ = doc.focus_node_from_script(node),
         1 if doc.input.focused == node => _ = doc.focus_node(null_mut(), false),
         2 => doc.focus_reported(node, flag != 0),
@@ -657,6 +699,29 @@ pub unsafe extern "C" fn bake_jsi_core_note_key_down(ctx: Ctx, shortcut: u8) {
     if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
         doc.note_key_down(shortcut != 0);
     }
+}
+
+/// Where C++ reads whether `bake_jsi_core_scroll_from_start` can change a number. The place stays as long as the document.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_starts_at_an_end(ctx: Ctx) -> *const StartsAtAnEnd {
+    if ctx.is_null() { std::ptr::null() } else { &raw const (*ctx.cast::<DocCore>()).starts_at_an_end }
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    /// How often C++ asked for the way from the start. An event of what starts at its upper left corner asks nothing.
+    pub static SCROLL_START_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Makes `scrollLeft` and `scrollTop` of an offset that a host reports.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_scroll_from_start(ctx: Ctx, node: *mut Node, offset: *mut f64) {
+    #[cfg(debug_assertions)]
+    SCROLL_START_CALLS.set(SCROLL_START_CALLS.get() + 1);
+    let Some(doc) = core_owner(ctx, node) else { return };
+    let offset = &mut *offset.cast::<[f64; 2]>();
+    let (left, top) = doc.scroll_from_start(node, (offset[0] as f32, offset[1] as f32));
+    *offset = [left.into(), top.into()];
 }
 
 unsafe extern "C" fn bind_keyboard<H: NativeHostConfig>(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {

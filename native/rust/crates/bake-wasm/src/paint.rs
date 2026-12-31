@@ -663,13 +663,14 @@ pub(crate) unsafe fn visit_paint(
             effective_clip
         };
 
+    let scroll = n.shown_scroll();
     let next_acc = if is_vp_fixed {
-        (n.scroll_x, n.scroll_y)
+        scroll
     } else {
-        (inherit.acc_scroll.0 + n.scroll_x, inherit.acc_scroll.1 + n.scroll_y)
+        (inherit.acc_scroll.0 + scroll.0, inherit.acc_scroll.1 + scroll.1)
     };
     let next_nearest = if vk == VIEW_KIND_SCROLL || vk == VIEW_KIND_LIST {
-        (n.scroll_x, n.scroll_y)
+        scroll
     } else {
         inherit.nearest_scroll
     };
@@ -686,8 +687,8 @@ pub(crate) unsafe fn visit_paint(
             b: 0.0,
             c: 0.0,
             d: 1.0,
-            tx: -n.scroll_x,
-            ty: -n.scroll_y,
+            tx: -scroll.0,
+            ty: -scroll.1,
         },
     );
 

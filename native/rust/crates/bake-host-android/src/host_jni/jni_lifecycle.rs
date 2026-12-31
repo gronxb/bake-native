@@ -9,6 +9,8 @@ use std::{
 
 use bake_core::baked::load_baked_with_params;
 #[cfg(feature = "hermes")]
+use bake_core::doc::TrimScreen;
+#[cfg(feature = "hermes")]
 use bake_jsi::{BakeRuntime, JsiValue};
 use jni::JNIEnv;
 use jni::objects::{JByteArray, JClass, JObject, JString};
@@ -163,6 +165,10 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
         let inst_ptr: *mut AndroidDirectInstance = inst;
         let jsi_env = build_jsi_env(inst_ptr, wake_ctx, c"android".as_ptr());
         inst.starting = Some(BakeRuntime::new::<AndroidHost>(&mut *inst.doc, &jsi_env, w_dp, h_dp, dpr));
+        let pre_globals = std::mem::take(&mut inst.pre_eval_globals);
+        let pre_scripts = std::mem::take(&mut inst.pre_eval_scripts);
+        // The page's calls come back to the instance until its bundle returns, so only a shared reference is used here.
+        let (_page, inst) = hold(handle);
         let rt = inst.starting.as_ref().unwrap();
         if let Some(ref screen) = inst.screen {
             rt.set_screen(Some(screen));
@@ -186,11 +192,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
             }
         }
         let t1 = Instant::now();
-        let pre_globals = std::mem::take(&mut inst.pre_eval_globals);
         for (name, val) in pre_globals {
             rt.set_global(&name, &val);
         }
-        let pre_scripts = std::mem::take(&mut inst.pre_eval_scripts);
         for (code, url) in pre_scripts {
             let _ = rt.eval_bundle(code.as_bytes(), &url);
         }
@@ -205,6 +209,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
             }
         }
         let t2 = Instant::now();
+        let (_done, inst) = hold_mut(handle);
         inst.runtime = inst.starting.take();
         (
             t1.duration_since(t0).as_micros() as jlong,
@@ -220,17 +225,33 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
     stats_array(&env, [create_us, eval_us, baked_nodes])
 }
 
+/// Memory is short. False when this is a bad moment (`bake_jsi_trim_memory`), or when a function further out uses the
+/// document: Kotlin asks again in the next frame.
 #[unsafe(no_mangle)]
 pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeTrimMemory<'local>(
     _env: JNIEnv<'local>,
     _thiz: JClass<'local>,
     handle: jlong,
-) {
+    screen: jint,
+) -> jboolean {
     if handle == 0 {
-        return;
+        return JNI_TRUE;
     }
-    let (_held, inst) = hold_mut(handle);
+    let (held, inst) = hold_mut(handle);
+    if held.is_shared() {
+        return JNI_FALSE;
+    }
     inst.doc.drain_release_queue();
+    #[cfg(feature = "hermes")]
+    if let Some(rt) = &inst.runtime {
+        if !rt.trim_memory(TrimScreen::from_u8(screen as u8)) {
+            return JNI_FALSE;
+        }
+        inst.doc.drain_release_queue();
+    }
+    #[cfg(not(feature = "hermes"))]
+    let _ = screen;
+    JNI_TRUE
 }
 
 /// Nothing enters the JavaScript runtime any more. Code that already runs in it goes on to its end.
@@ -433,7 +454,9 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetGl
     }
     #[cfg(feature = "hermes")]
     {
-        let (_held, inst) = hold_mut(handle);
+        // A call of a page can come here while a function further out uses the instance. The hold keeps the instance, but
+        // is no exclusive access, so a page that runs is reached through a shared reference.
+        let (_held, inst) = hold(handle);
         let _fonts = inst.services.enter();
         let Ok(name_j) = env.get_string(&name_str) else {
             return;
@@ -442,11 +465,12 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeSetGl
         let Ok(val) = jobject_to_jsi_value(&mut env, &value_obj, 0) else {
             return;
         };
-        if let Some(rt) = &inst.runtime {
+        if let Some(rt) = inst.live() {
             rt.set_global(&name, &val);
-        } else {
-            inst.pre_eval_globals.push((name, val));
+            return;
         }
+        let (_queued, inst) = hold_mut(handle);
+        inst.pre_eval_globals.push((name, val));
     }
     #[cfg(not(feature = "hermes"))]
     {

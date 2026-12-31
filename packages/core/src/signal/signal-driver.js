@@ -34,6 +34,7 @@ import { insertNative, reportRefused, restoreViewState } from './host-tree.js';
 import { swiftUiTag } from './swift-ui.js';
 import { svgLeftOut } from './svg-left-out.js';
 import { defaultHandlers, nativeDispatch } from './native-events.js';
+import { syncRefreshListener } from './refresh-event.js';
 
 export { composeBakeTransformMatrix };
 
@@ -329,6 +330,7 @@ export function createSignalSession(bn, opts = {}) {
       } else if (rec.customTypeId >= 100 && typeof bn.handlers === 'function') {
         bn.handlers(claimed, HANDLER_LAYOUT);
       }
+      syncRefreshListener(bn, rec);
       if (!isNew && leafText && !collapseLeafText && rec.lastInlineText === undefined) {
         // A baked leaf stores text on the parent itself. Pruning children cannot clear it.
         setText(rec.handle, '');
@@ -467,12 +469,11 @@ export function createSignalSession(bn, opts = {}) {
     ) {
       mask |= HANDLER_LAYOUT;
     }
-    // Keep the scroll bit for legacy hosts. Opt out of native unbind only for a
-    // plain onBind list, and restore both callbacks as soon as listeners change.
+    // Visibility is driven by a separate list flag. It needs neither scroll nor unbind callbacks.
     if (
       rec.kind === TAG_ID.List &&
-      rec.listeners?.size === 1 &&
-      rec.listeners.has('bind') &&
+      rec.listeners?.has('bind') &&
+      rec.listeners.size === (rec.listeners.has('visibleitemschange') ? 2 : 1) &&
       !rec.refListeners?.size &&
       !rec.refListenerKeys?.size
     ) {
@@ -485,6 +486,7 @@ export function createSignalSession(bn, opts = {}) {
         scheduleDirectCommit();
       }
     }
+    if (syncRefreshListener(bn, rec)) scheduleDirectCommit();
   }
 
   function retireNode(rec) {

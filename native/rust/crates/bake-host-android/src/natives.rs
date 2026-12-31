@@ -15,8 +15,26 @@ pub(crate) struct Class {
 
 // Defined with #[no_mangle] across the host crates; declared here only for their addresses.
 unsafe extern "system" {
+    fn Java_com_bakenative_BakeDecorationLines_nativeLines();
     fn Java_com_bakenative_BakeFontMatch_nativeChain();
     fn Java_com_bakenative_BakeFontMatch_nativeMatch();
+    fn Java_com_bakenative_BakeListGoalRule_nativeAfterRows();
+    fn Java_com_bakenative_BakeListGoalRule_nativeIsOver();
+    fn Java_com_bakenative_BakeListGoalRule_nativeStart();
+    fn Java_com_bakenative_BakeListGoalRule_nativeViewEdge();
+    fn Java_com_bakenative_BakeListSlotNeedRule_nativeAsk();
+    fn Java_com_bakenative_BakeMasonryRule_nativeApplyEdits();
+    fn Java_com_bakenative_BakeMasonryRule_nativeColumnWidth();
+    fn Java_com_bakenative_BakeMasonryRule_nativeCreate();
+    fn Java_com_bakenative_BakeMasonryRule_nativeDestroy();
+    fn Java_com_bakenative_BakeMasonryRule_nativeIsMeasured();
+    fn Java_com_bakenative_BakeMasonryRule_nativeItemFrame();
+    fn Java_com_bakenative_BakeMasonryRule_nativeItemsInBand();
+    fn Java_com_bakenative_BakeMasonryRule_nativeSetFullWidthRows();
+    fn Java_com_bakenative_BakeMasonryRule_nativeSetMeasured();
+    fn Java_com_bakenative_BakeMasonryRule_nativeSyncConfig();
+    fn Java_com_bakenative_BakeMasonryRule_nativeTopAnchor();
+    fn Java_com_bakenative_BakeMasonryRule_nativeTotalHeight();
     fn Java_com_bakenative_BakeNativeRootView_nativeBlurBackdropMirror();
     fn Java_com_bakenative_BakeNativeRootView_nativeClearModalViewport();
     fn Java_com_bakenative_BakeNativeRootView_nativeClose();
@@ -35,6 +53,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion();
     fn Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame();
     fn Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson();
+    fn Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadBaked();
     fn Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown();
@@ -73,6 +92,7 @@ unsafe extern "system" {
     fn Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet();
     fn Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize();
+    fn Java_com_bakenative_BakeNativeRootView_nativeSetWrapsContent();
     fn Java_com_bakenative_BakeNativeRootView_nativeSettlePromise();
     fn Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate();
     fn Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber();
@@ -86,10 +106,48 @@ unsafe extern "system" {
 
 pub(crate) static CLASSES: &[Class] = &[
     Class {
+        name: c"com/bakenative/BakeDecorationLines",
+        methods: &[
+            (c"nativeLines", c"(FFFFF)J", Java_com_bakenative_BakeDecorationLines_nativeLines),
+        ],
+    },
+    Class {
         name: c"com/bakenative/BakeFontMatch",
         methods: &[
             (c"nativeChain", c"([Ljava/lang/String;[I[Ljava/lang/String;IZ)[I", Java_com_bakenative_BakeFontMatch_nativeChain),
             (c"nativeMatch", c"([IIZ)I", Java_com_bakenative_BakeFontMatch_nativeMatch),
+        ],
+    },
+    Class {
+        name: c"com/bakenative/BakeListGoalRule",
+        methods: &[
+            (c"nativeAfterRows", c"(I[IIZ)I", Java_com_bakenative_BakeListGoalRule_nativeAfterRows),
+            (c"nativeIsOver", c"(IZFZ)Z", Java_com_bakenative_BakeListGoalRule_nativeIsOver),
+            (c"nativeStart", c"(IZFF)I", Java_com_bakenative_BakeListGoalRule_nativeStart),
+            (c"nativeViewEdge", c"(F)F", Java_com_bakenative_BakeListGoalRule_nativeViewEdge),
+        ],
+    },
+    Class {
+        name: c"com/bakenative/BakeListSlotNeedRule",
+        methods: &[
+            (c"nativeAsk", c"([II[IIII)[I", Java_com_bakenative_BakeListSlotNeedRule_nativeAsk),
+        ],
+    },
+    Class {
+        name: c"com/bakenative/BakeMasonryRule",
+        methods: &[
+            (c"nativeApplyEdits", c"(J[IIFFII)F", Java_com_bakenative_BakeMasonryRule_nativeApplyEdits),
+            (c"nativeColumnWidth", c"(JF)F", Java_com_bakenative_BakeMasonryRule_nativeColumnWidth),
+            (c"nativeCreate", c"(IFZIFF)J", Java_com_bakenative_BakeMasonryRule_nativeCreate),
+            (c"nativeDestroy", c"(J)V", Java_com_bakenative_BakeMasonryRule_nativeDestroy),
+            (c"nativeIsMeasured", c"(JI)Z", Java_com_bakenative_BakeMasonryRule_nativeIsMeasured),
+            (c"nativeItemFrame", c"(JIF[F)V", Java_com_bakenative_BakeMasonryRule_nativeItemFrame),
+            (c"nativeItemsInBand", c"(JFFF[I[F)I", Java_com_bakenative_BakeMasonryRule_nativeItemsInBand),
+            (c"nativeSetFullWidthRows", c"(J[IFFF)F", Java_com_bakenative_BakeMasonryRule_nativeSetFullWidthRows),
+            (c"nativeSetMeasured", c"(JIFFFF[F)Z", Java_com_bakenative_BakeMasonryRule_nativeSetMeasured),
+            (c"nativeSyncConfig", c"(JIFZIFFFFF)F", Java_com_bakenative_BakeMasonryRule_nativeSyncConfig),
+            (c"nativeTopAnchor", c"(JFFF)I", Java_com_bakenative_BakeMasonryRule_nativeTopAnchor),
+            (c"nativeTotalHeight", c"(J)F", Java_com_bakenative_BakeMasonryRule_nativeTotalHeight),
         ],
     },
     Class {
@@ -113,6 +171,7 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeHasActiveMotion", c"(J)Z", Java_com_bakenative_BakeNativeRootView_nativeHasActiveMotion),
             (c"nativeKeyboardFrame", c"(JDDDDDDIZ)Z", Java_com_bakenative_BakeNativeRootView_nativeKeyboardFrame),
             (c"nativeLayoutDumpJson", c"(J)Ljava/lang/String;", Java_com_bakenative_BakeNativeRootView_nativeLayoutDumpJson),
+            (c"nativeListEmptyRows", c"([I[FI[IIFFFZFI[I)I", Java_com_bakenative_BakeNativeRootView_nativeListEmptyRows),
             (c"nativeLoadBaked", c"(J[B[B)I", Java_com_bakenative_BakeNativeRootView_nativeLoadBaked),
             (c"nativeLoadStylesheet", c"(JLjava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeLoadStylesheet),
             (c"nativeNoteKeyDown", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeNoteKeyDown),
@@ -151,12 +210,13 @@ pub(crate) static CLASSES: &[Class] = &[
             (c"nativeSetScrollOffset", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetScrollOffset),
             (c"nativeSetStylesheet", c"(JLjava/lang/String;Ljava/lang/String;)Z", Java_com_bakenative_BakeNativeRootView_nativeSetStylesheet),
             (c"nativeSetViewIntrinsicSize", c"(JJFF)V", Java_com_bakenative_BakeNativeRootView_nativeSetViewIntrinsicSize),
+            (c"nativeSetWrapsContent", c"(JZ)V", Java_com_bakenative_BakeNativeRootView_nativeSetWrapsContent),
             (c"nativeSettlePromise", c"(JJZLjava/lang/Object;)V", Java_com_bakenative_BakeNativeRootView_nativeSettlePromise),
             (c"nativeStartHermesAndHydrate", c"(J[BFFF)[J", Java_com_bakenative_BakeNativeRootView_nativeStartHermesAndHydrate),
             (c"nativeTakeGlobalNumber", c"(JLjava/lang/String;D)D", Java_com_bakenative_BakeNativeRootView_nativeTakeGlobalNumber),
             (c"nativeTickMotion", c"(JD)I", Java_com_bakenative_BakeNativeRootView_nativeTickMotion),
             (c"nativeTouch", c"(JFFIJ)I", Java_com_bakenative_BakeNativeRootView_nativeTouch),
-            (c"nativeTrimMemory", c"(J)V", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
+            (c"nativeTrimMemory", c"(JI)Z", Java_com_bakenative_BakeNativeRootView_nativeTrimMemory),
             (c"nativeViewById", c"(JLjava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewById),
             (c"nativeViewByIdWithin", c"(JLjava/lang/String;Ljava/lang/String;)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewByIdWithin),
             (c"nativeViewForNode", c"(JJ)Landroid/view/View;", Java_com_bakenative_BakeNativeRootView_nativeViewForNode),

@@ -23,7 +23,7 @@ export function Overlay() @{
     </Layer>
     <style>
       .overlay-demo { gap: 12px; }
-      .ov-clip { position: relative; overflow: hidden; width: 300px; height: 44px; background-color: #f2f2f7; }
+      .ov-clip { position: relative; overflow: hidden; z-index: 1; transform: translateX(0px); width: 300px; height: 44px; background-color: #f2f2f7; }
       .ov-trigger { anchor-name: --ov-menu; margin: 6px 0 0 16px; width: 120px; height: 32px; font-size: 13px; background-color: #e8f0fe; }
       .ov-menu { z-index: 10000; position: fixed; inset: auto; margin: 0; padding: 4px; border: 1px solid #c7c7cc; position-anchor: --ov-menu;
         top: calc(anchor(bottom) + 4px); left: anchor(left); width: 200px; font-size: 12px; color: #1d1d1f; background-color: #ffffff; }
@@ -34,9 +34,6 @@ export function Overlay() @{
       .ov-flip { z-index: 10000; position: fixed; inset: auto; margin: 0; padding: 0; border: 0; position-anchor: --ov-flip; top: calc(anchor(bottom) + 6px); left: anchor(left);
         width: anchor-size(width); height: 48px; position-try-fallbacks: flip-block; font-size: 12px; color: #1d1d1f; background-color: #e5e5ea; }
       .ov-center { z-index: 10001; position: fixed; inset: 0; margin: auto; width: fit-content; height: fit-content; border: solid; padding: 0.25em; background-color: Canvas; color: CanvasText; font-size: 14px; }
-      @supports (-bake-native: true) {
-        .ov-clip { z-index: 1; transform: translateX(0px); }
-      }
     </style>
   </view>
 }

@@ -243,6 +243,7 @@ export async function resolveDevOptions(input: InferValue<typeof dev>) {
     package: androidPackage,
     /** The desktop window title, as `bake package desktop` names the app. */
     appName: desktopDisplayName(appConfig?.name, packageName(root)),
+    desktopTitleBar: appConfig?.desktop?.window?.titleBar,
     styles: input.styles.map((s) => resolveStyleArg(root, s)),
     // Two build slots: a rebuild never deletes the files the running app has open.
     out: resolve(root, '.bake/dev'),

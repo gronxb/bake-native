@@ -38,18 +38,25 @@ fn eval(rt: &BakeRuntime, source: &str) {
     rt.eval_bundle(source.as_bytes(), "history.js").unwrap();
 }
 
-fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
+/// The document as it is in memory now. Use the answer at once, and keep it over no call into JavaScript.
+fn now<'a, H: NativeHostConfig>(doc: *mut Doc<H>) -> &'a Doc<H> {
+    unsafe { &*doc }
+}
+
+/// JavaScript changes the document through a pointer of its own. So this holds no reference to it over a call into
+/// JavaScript: beside one, the compiler can take an old value for the current one.
+fn history<H: NativeHostConfig>(doc: *mut Doc<H>) {
     assert_eq!(std::mem::offset_of!(Doc<H>, core), 0);
     assert_eq!(
         JsiDocHandle::new(doc).ctx,
-        std::ptr::from_mut(&mut doc.core).cast()
+        unsafe { &raw mut (*doc).core }.cast()
     );
-    load_baked(doc, &snapshot(), Some(42)).unwrap();
+    load_baked(unsafe { &mut *doc }, &snapshot(), Some(42)).unwrap();
     unsafe {
-        doc.set_font_scale(1.25);
-        doc.commit(320., 480.);
+        (&mut *doc).set_font_scale(1.25);
+        (&mut *doc).commit(320., 480.);
     }
-    let adopted = unsafe { (&(*doc.root).children)[0] };
+    let adopted = unsafe { (&(*now(doc).root).children)[0] };
     let original_view = unsafe { (*adopted).view };
     assert!(!original_view.is_null());
 
@@ -72,8 +79,8 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
     "#,
     );
     assert_eq!(unsafe { (*adopted).view }, original_view);
-    assert_eq!(doc.live_nodes, 2);
-    let layouts = doc.layout_runs;
+    assert_eq!(now(doc).live_nodes, 2);
+    let layouts = now(doc).layout_runs;
     eval(
         &rt,
         r#"
@@ -85,7 +92,7 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
         check(b.commit().layoutMs === 0, "GPU relayout");
     "#,
     );
-    assert_eq!(doc.layout_runs, layouts);
+    assert_eq!(now(doc).layout_runs, layouts);
     let matrix = unsafe { (*adopted).direct_transform.unwrap() };
     assert_eq!((matrix.tx, matrix.ty), (11., -9.));
     assert_eq!(unsafe { (*adopted).direct_opacity }, Some(0.5));
@@ -118,10 +125,10 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
         check(__bakeMeasureText("16px Arial", "test") > 0, "measurement");
     "#,
     );
-    let scroll = unsafe { (&(*doc.root).children)[0] };
+    let scroll = unsafe { (&(*now(doc).root).children)[0] };
     let tile = unsafe { (&(*scroll).children)[0] };
     assert_eq!(unsafe { (*scroll).scroll_y }, 17.);
-    assert_eq!(doc.input.focused, tile);
+    assert_eq!(now(doc).input.focused, tile);
     assert_eq!(unsafe { (*tile).handlers }, 5);
     assert_eq!(unsafe { (*tile).get_attr("data-empty") }, Some(""));
 
@@ -140,17 +147,17 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
         check(b.customFloats(custom, new Float32Array([0, 7, 9]).subarray(1)), "floats");
     "#,
     );
-    assert!(doc.input.focused.is_null());
+    assert!(now(doc).input.focused.is_null());
     assert_eq!(unsafe { (*tile).get_attr("data-empty") }, None);
 
     // What the host did (#638), told by JavaScript through the C++ binding.
     eval(&rt, "b.focusReport(tile, true);");
-    assert_eq!(doc.input.focused, tile);
+    assert_eq!(now(doc).input.focused, tile);
     eval(&rt, "b.focusReport(tile);"); // No answer is not a blur.
-    assert_eq!(doc.input.focused, tile);
+    assert_eq!(now(doc).input.focused, tile);
     eval(&rt, "b.focusReport(tile, false);");
-    assert!(doc.input.focused.is_null());
-    let custom = unsafe { (&(*doc.root).children)[2] };
+    assert!(now(doc).input.focused.is_null());
+    let custom = unsafe { (&(*now(doc).root).children)[2] };
     let data = unsafe { (*custom).custom.as_ref().unwrap() };
     assert_eq!(data.floats.as_deref(), Some([7., 9.].as_slice()));
     assert_eq!(data.payload.as_deref(), Some("demo"));
@@ -174,15 +181,15 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
     eval(&rt, "b.commit();");
     assert!(commits.is_empty(), "idle commits must stay silent");
     eval(&rt, "b.style(mover, opacity, 0.9, unit); b.commit();");
-    assert!(!doc.motion.is_empty());
+    assert!(!now(doc).motion.is_empty());
     assert_eq!(commits.len(), 1);
     assert_eq!(commits[0].layout_ms, 0.);
     assert_eq!(commits[0].host_calls, 0);
 
     eval(&rt, "if (b.showPopover !== undefined) throw Error('unexpected popover API'); b.showModal(custom);");
-    assert_eq!(doc.overlays.top_modal(), Some(custom));
+    assert_eq!(now(doc).overlays.top_modal(), Some(custom));
     eval(&rt, "b.hideOverlay(custom);");
-    assert!(!doc.overlays.is_open(custom));
+    assert!(!now(doc).overlays.is_open(custom));
 
     eval(
         &rt,
@@ -197,19 +204,19 @@ fn history<H: NativeHostConfig>(doc: &mut Doc<H>) {
         box = scroll = tile = custom = mover = null;
     "#,
     );
-    assert!(doc.input.focused.is_null());
-    assert!(unsafe { (*doc.root).children.is_empty() });
+    assert!(now(doc).input.focused.is_null());
+    assert!(unsafe { (*now(doc).root).children.is_empty() });
     assert!(unsafe { (*adopted).removed });
     assert_eq!(unsafe { (*adopted).direct_transform.unwrap() }, matrix);
     let deadline = Instant::now() + Duration::from_secs(3);
     // Hades may finish finalizers on another thread. The bound function retains box.
     let mut freed = 0;
     for remaining in [2, 1] {
-        while doc.live_nodes > remaining && Instant::now() < deadline {
+        while now(doc).live_nodes > remaining && Instant::now() < deadline {
             rt.collect_garbage();
-            freed += unsafe { doc.drain_release_queue() };
+            freed += unsafe { (&mut *doc).drain_release_queue() };
         }
-        assert_eq!(doc.live_nodes, remaining);
+        assert_eq!(now(doc).live_nodes, remaining);
         if remaining == 2 {
             eval(&rt, "check(!move(8, 9), 'detached setter'); move = null;");
         }
@@ -254,7 +261,7 @@ fn legacy_history() {
         create_view: Some(create),
         ..Default::default()
     };
-    history(&mut Doc::new(host, ROOT));
+    history(&raw mut *Doc::new(host, ROOT));
     assert_eq!(created, 5, "one view per node including the adopted view");
 }
 
@@ -291,14 +298,14 @@ fn check_native(host: &MockHostConfig) {
 #[test]
 fn mock_history() {
     let mut doc = Doc::new_with_host(MockHostConfig::new(), MockHostConfig::ROOT_ID);
-    history(&mut doc);
+    history(&raw mut *doc);
     check_native(&doc.host);
 }
 
 #[test]
 fn c_vtable_history() {
     let mut host = MockHostConfig::new();
-    host.with_c_vtable(|table| history(&mut Doc::new_with_host(*table, ROOT)));
+    host.with_c_vtable(|table| history(&raw mut *Doc::new_with_host(*table, ROOT)));
     check_native(&host);
 }
 
@@ -406,13 +413,13 @@ fn reject_foreign_nodes_including_secondary_arguments() {
     }
 }
 
-fn collect_until(rt: &BakeRuntime, doc: &mut Doc<MockHostConfig>, count: u32) {
+fn collect_until(rt: &BakeRuntime, doc: *mut Doc<MockHostConfig>, count: u32) {
     let deadline = Instant::now() + Duration::from_secs(3);
-    while doc.live_nodes > count && Instant::now() < deadline {
+    while now(doc).live_nodes > count && Instant::now() < deadline {
         rt.collect_garbage();
-        unsafe { doc.drain_release_queue() };
+        unsafe { (&mut *doc).drain_release_queue() };
     }
-    assert_eq!(doc.live_nodes, count);
+    assert_eq!(now(doc).live_nodes, count);
 }
 
 fn runtime(doc: &mut Doc<MockHostConfig>) -> BakeRuntime {
@@ -466,7 +473,7 @@ fn repeated_style_writes_keep_handles_weak_and_publish_live_backgrounds() {
         n = null;
     "#,
     );
-    collect_until(&rt, &mut doc, 1);
+    collect_until(&rt, &raw mut *doc, 1);
     eval(
         &rt,
         r#"
@@ -517,7 +524,7 @@ fn snapshot_index_handles_and_bound_setters_have_independent_lifetimes() {
                 &rt,
                 "if (move(5, 6)) throw Error('detached setter'); move = null;",
             );
-            collect_until(&rt, &mut doc, 1);
+            collect_until(&rt, &raw mut *doc, 1);
         } else {
             eval(&rt, "move = null;");
             rt.collect_garbage();
@@ -551,7 +558,7 @@ fn disconnected_nodes_cannot_take_focus_or_open_overlays() {
     );
     assert!(doc.input.focused.is_null());
     assert!(doc.overlays.entries.is_empty());
-    collect_until(&rt, &mut doc, 1);
+    collect_until(&rt, &raw mut *doc, 1);
     eval(
         &rt,
         "var next = b.create(0); b.insert(b.root(), next); b.focus(next, true);",
@@ -573,7 +580,7 @@ fn overlay_dismissal_forgets_collected_focus_target() {
             b.remove(root, n); n = null;
         "#,
         );
-        collect_until(&rt, &mut doc, 2);
+        collect_until(&rt, &raw mut *doc, 2);
         assert!(doc.overlays.entries[0].prev_focus.is_null());
         if close {
             unsafe { doc.request_close() };
@@ -862,4 +869,397 @@ fn script_focus_shows_by_the_last_input_the_core_saw() {
     keydown(false);
     eval(&rt, "b.focus(two)");
     assert!(doc.input.focus_visible, "after a key");
+}
+
+/// `scrollLeft` counts from the start of the content, in a right-to-left box from 0 to minus the range (CSSOM View §6). A
+/// host counts from the left end, and what it reports becomes `scrollLeft` on its way to JavaScript.
+#[test]
+fn a_scroll_of_the_host_reaches_javascript_as_scroll_left() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, heard = [], box = b.create(3), row = b.create(0);
+        function check(ok, what) { if (!ok) throw Error(what + " " + JSON.stringify(heard)); }
+        function direction(value) {
+            b.attr(box, "style", "overflow:scroll;width:200px;height:100px;flex-shrink:0;direction:" + value);
+            b.commit();
+        }
+        b.attr(row, "style", "width:600px;height:50px;flex-shrink:0");
+        b.insert(b.root(), box);
+        b.insert(box, row);
+        globalThis.__bnDispatch = function (key, type, y, extra) {
+            heard.push(extra && typeof extra === "object" ? [type, y, extra.x, extra.y] : [type, y, extra]);
+            return 1;
+        };
+        direction("ltr");
+    "#,
+    );
+    let node = unsafe { (&(*doc.root).children)[0] };
+    let at = |x: f64| JsiValue::Object(vec![("x".into(), JsiValue::Number(x)), ("y".into(), JsiValue::Number(7.))]);
+    let send = |kind: &str, extra: &JsiValue| rt.dispatch_event(node, kind, 7., Some(extra));
+    send("scroll", &at(150.));
+    eval(&rt, r#"check(heard.pop() + "" === "scroll,7,150,7", "left-to-right"); direction("rtl");"#);
+    for x in [400., 300., 0.] {
+        send("scroll", &at(x));
+    }
+    // A host rounds to its pixels, and the start is the start.
+    send("scroll", &at(400.2));
+    // Other events have an `x` of their own, and a List sends a text.
+    send("pointermove", &at(300.));
+    send("scroll", &JsiValue::String("{\"x\":300}".into()));
+    eval(
+        &rt,
+        r#"
+        check(heard.join(" ") === "scroll,7,0,7 scroll,7,-100,7 scroll,7,-400,7 scroll,7,0,7 pointermove,7,300,7 scroll,7,{\"x\":300}", "right-to-left");
+        check(b.scrollSize(box).left === -400, "the far end");
+        direction("ltr");
+        check(b.scrollSize(box).left === undefined, "the far end is what does not fit");
+    "#,
+    );
+}
+
+/// The same way back: the app gives a `scrollLeft`, and the host gets its offset.
+#[test]
+fn a_scroll_left_of_javascript_reaches_the_host_as_its_offset() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, box = b.create(3), row = b.create(0);
+        b.attr(box, "style", "overflow:scroll;width:200px;height:100px;flex-shrink:0;direction:rtl");
+        b.attr(row, "style", "width:600px;height:50px;flex-shrink:0");
+        b.insert(b.root(), box);
+        b.insert(box, row);
+        b.commit();
+    "#,
+    );
+    for (to, offset) in [(-100, 300.), (-9999, 0.), (50, 400.)] {
+        eval(&rt, &format!("b.scrollTo(box, {to}, 0, false)"));
+        assert_eq!(unsafe { (*(&(*doc.root).children)[0]).scroll_x }, offset, "scrollTo {to}");
+    }
+}
+
+/// The same up and down: `scrollTop` of a `column-reverse` box goes from 0 to minus the range, and both axes at once.
+#[test]
+fn a_reversed_box_counts_scroll_top_from_its_lower_end() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, heard = [], box = b.create(3), line = b.create(0);
+        function check(ok, what) { if (!ok) throw Error(what + " " + JSON.stringify(heard)); }
+        function flow(more) {
+            b.attr(box, "style", "overflow:scroll;width:200px;height:100px;flex-shrink:0;" + more);
+            b.commit();
+        }
+        b.attr(line, "style", "width:600px;height:400px;flex-shrink:0");
+        b.insert(b.root(), box);
+        b.insert(box, line);
+        globalThis.__bnDispatch = function (key, type, y, extra) { heard.push([type, y, extra.x, extra.y]); return 1; };
+        flow("flex-direction:column-reverse");
+    "#,
+    );
+    let node = unsafe { (&(*doc.root).children)[0] };
+    let send = |x: f64, y: f64| {
+        let at = JsiValue::Object(vec![("x".into(), JsiValue::Number(x)), ("y".into(), JsiValue::Number(y))]);
+        rt.dispatch_event(node, "scroll", y, Some(&at));
+    };
+    // The third one is the start after the rounding of a host.
+    for (x, y) in [(7., 300.), (7., 200.), (7., 300.2), (7., 0.)] {
+        send(x, y);
+    }
+    eval(
+        &rt,
+        r#"
+        check(heard.join(" ") === "scroll,0,7,0 scroll,-100,7,-100 scroll,0,7,0 scroll,-300,7,-300", "reversed");
+        var size = b.scrollSize(box);
+        check(size.top === -300 && size.left === undefined && size.y === 0, "the far end " + JSON.stringify(size));
+        heard = [];
+        flow("flex-direction:column-reverse;direction:rtl");
+    "#,
+    );
+    send(300., 200.);
+    eval(
+        &rt,
+        r#"
+        check(heard.join(" ") === "scroll,-100,-100,-100", "both ends");
+        size = b.scrollSize(box);
+        check(size.top === -300 && size.left === -400, "both far ends " + JSON.stringify(size));
+    "#,
+    );
+    for (to, offset) in [("-100, -50", (300., 250.)), ("-9999, -9999", (0., 0.)), ("50, 50", (400., 300.))] {
+        eval(&rt, &format!("b.scrollTo(box, {to}, false)"));
+        let node = unsafe { &*(&(*doc.root).children)[0] };
+        assert_eq!((node.scroll_x, node.scroll_y), offset, "scrollTo {to}");
+    }
+    eval(&rt, r#"flow("flex-direction:column"); size = b.scrollSize(box); check(size.top === undefined, "a plain column");"#);
+}
+
+/// `pageX` is `clientX` plus `scrollX` (CSSOM View §7), and `scrollX` of a right-to-left page is 0 at its right end. A host
+/// adds its own offset, which counts from the left.
+#[test]
+fn page_x_counts_from_the_start_of_a_right_to_left_page() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, heard = [], wide = b.create(0);
+        b.stylesheet("body { margin: 0 }", "page");
+        b.attr(wide, "style", "width:1000px;height:50px;flex-shrink:0");
+        b.insert(b.root(), wide);
+        b.commit();
+        globalThis.__bnDispatch = function (key, type, payload, extra) { heard.push(extra.clientX + "/" + extra.pageX); return 1; };
+    "#,
+    );
+    let page = &raw mut *doc;
+    let tap = || {
+        let root = now(page).root;
+        let (node, offset) = unsafe { ((&(*root).children)[0], f64::from((*root).scroll_x)) };
+        let at = JsiValue::Object(vec![
+            ("clientX".into(), JsiValue::Number(20.)),
+            ("pageX".into(), JsiValue::Number(20. + offset)),
+        ]);
+        rt.dispatch_event(node, "pointerdown", 1., Some(&at));
+        offset
+    };
+    assert_eq!(tap(), 0.);
+    eval(&rt, r#"b.stylesheet("html { direction: rtl } body { margin: 0 }", "page"); b.commit();"#);
+    // 1000 px in 320.
+    assert_eq!(tap(), 680.);
+    eval(&rt, r#"if (heard.join(" ") !== "20/20 20/20") throw Error(heard.join(" "));"#);
+}
+
+/// A pointer that leaves everything is over no node, and the box that it left gets this `pageX` (CSSOM View §7).
+#[test]
+fn page_x_is_right_when_the_pointer_leaves() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, heard = [], wide = b.create(0);
+        b.stylesheet("html { direction: rtl } body { margin: 0 }", "page");
+        b.attr(wide, "style", "width:1000px;height:50px;flex-shrink:0");
+        b.insert(b.root(), wide);
+        b.commit();
+        globalThis.__bnDispatch = function (key, type, payload, extra) { heard.push(key + ":" + extra.pageX); return 1; };
+    "#,
+    );
+    let page = &raw mut *doc;
+    // The range is 680. Chromium 159.0.8154.6: at the start `pageX` is `clientX`, and 20 less when scrolled by -20.
+    for left in [0., 20.] {
+        let root = now(page).root;
+        unsafe { (&mut *page).set_scroll_offset(root, 680. - left, 0.) };
+        let at = JsiValue::Object(vec![
+            ("clientX".into(), JsiValue::Number(60.)),
+            ("pageX".into(), JsiValue::Number(60. + f64::from(680. - left))),
+        ]);
+        rt.dispatch_event(null_mut(), "pointerover", 1., Some(&at));
+    }
+    eval(&rt, r#"if (heard.join(" ") !== "0:60 0:40") throw Error(heard.join(" "));"#);
+    // The start lies between two pixels, and the host stands on the one beside it. The page is not scrolled then.
+    eval(&rt, r#"heard = []; b.attr(wide, "style", "width:420.375px;height:50px;flex-shrink:0"); b.commit();"#);
+    let root = now(page).root;
+    unsafe {
+        assert_eq!(now(page).scroll_from_start(root, (0., 0.)).0, -100.375);
+        (&mut *page).set_scroll_offset(root, 100., 0.);
+    }
+    let at = JsiValue::Object(vec![("clientX".into(), JsiValue::Number(60.)), ("pageX".into(), JsiValue::Number(160.))]);
+    rt.dispatch_event(null_mut(), "pointerover", 1., Some(&at));
+    eval(&rt, r#"if (heard.join(" ") !== "0:60") throw Error(heard.join(" "));"#);
+}
+
+/// The way of a pointer or of a scroll sends many events. One of a left-to-right page asks the core nothing.
+#[cfg(debug_assertions)]
+#[test]
+fn an_event_of_a_left_to_right_page_asks_for_no_scroll_left() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, box = b.create(0), wide = b.create(0);
+        b.attr(box, "style", "width:200px;height:50px;overflow:scroll");
+        b.attr(wide, "style", "width:600px;height:50px;flex-shrink:0");
+        b.insert(box, wide);
+        b.insert(b.root(), box);
+        b.commit();
+        globalThis.__bnDispatch = function () { return 1; };
+    "#,
+    );
+    let node = unsafe { (&(*doc.root).children)[0] };
+    let number = |name: &str| (name.to_owned(), JsiValue::Number(20.));
+    let pointer = JsiValue::Object(vec![number("clientX"), number("pageX")]);
+    let scroll = JsiValue::Object(vec![number("x"), number("y")]);
+    let calls = ["pointermove", "pointerover", "scroll"].map(|event| {
+        let before = doc_ops::SCROLL_START_CALLS.get();
+        rt.dispatch_event(node, event, 1., Some(if event == "scroll" { &scroll } else { &pointer }));
+        doc_ops::SCROLL_START_CALLS.get() - before
+    });
+    assert_eq!(calls, [0; 3]);
+}
+
+/// Only a page that starts at its right end changes `pageX`. A reversed box on it, also one that is gone, costs a pointer
+/// nothing, and neither does a page that turned back. The scroll of another box asks once.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pointer_asks_only_on_a_page_that_starts_at_its_right_end() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, other = b.create(0), box = b.create(0), tall = b.create(0), wide = b.create(0);
+        b.attr(other, "style", "width:100px;height:50px;flex-shrink:0");
+        b.attr(box, "style", "width:100px;height:100px;flex-shrink:0;overflow:scroll;display:flex;flex-direction:column-reverse");
+        b.attr(tall, "style", "width:100px;height:500px;flex-shrink:0");
+        b.attr(wide, "style", "width:1000px;height:50px;flex-shrink:0");
+        b.insert(box, tall);
+        b.insert(b.root(), other);
+        b.commit();
+        globalThis.__bnDispatch = function () { return 1; };
+    "#,
+    );
+    let other = unsafe { (&(*doc.root).children)[0] };
+    let page = &raw mut *doc;
+    let number = |name: &str| (name.to_owned(), JsiValue::Number(20.));
+    let pointer = JsiValue::Object(vec![number("clientX"), number("pageX")]);
+    let scroll = JsiValue::Object(vec![number("x"), number("y")]);
+    let mut asked = |change: &str| {
+        eval(&rt, &format!("{change}; b.commit();"));
+        let calls = ["pointermove", "scroll"].map(|event| {
+            let before = doc_ops::SCROLL_START_CALLS.get();
+            rt.dispatch_event(other, event, 1., Some(if event == "scroll" { &scroll } else { &pointer }));
+            doc_ops::SCROLL_START_CALLS.get() - before
+        });
+        (calls, unsafe { now(page).root.as_ref().unwrap().scroll_x })
+    };
+    let is = [
+        asked(""),
+        asked("b.insert(b.root(), box)"),
+        asked("b.remove(b.root(), box)"),
+        asked(r#"b.insert(b.root(), wide); b.stylesheet("html { direction: rtl } body { margin: 0 }", "page")"#),
+        asked(r#"b.stylesheet("html { direction: ltr } body { margin: 0 }", "page")"#),
+    ];
+    // 1000 px in 320: the page stands at 680 as long as it starts at its right end.
+    assert_eq!(is, [([0, 0], 0.), ([0, 1], 0.), ([0, 1], 0.), ([1, 1], 680.), ([0, 1], 0.)]);
+}
+
+/// The offset that the document has, whoever moved the box, and zero for what has no box or does not scroll (CSSOM View §6).
+/// Chromium 159.0.8154.6, a box of 200 by 100 px with 600 by 400 px of content.
+#[test]
+fn an_element_tells_the_offset_of_the_document() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    eval(
+        &rt,
+        r#"
+        var b = __bn, wrong = [];
+        var BOX = "width:200px;height:100px;flex-shrink:0;overflow:auto;";
+        var BIG = "width:600px;height:400px;flex-shrink:0";
+        var last;
+        function read(node) { var s = b.scrollSize(node); return s.x + "/" + s.y; }
+        function row(what, change, ltr, rtl) {
+            [["ltr", 1, ltr], ["rtl", -1, rtl]].forEach(function (c) {
+                var around = b.create(0), box = b.create(0), big = b.create(0), dir = "direction:" + c[0] + ";";
+                b.attr(box, "style", BOX + dir);
+                b.attr(big, "style", BIG);
+                b.insert(box, big); b.insert(around, box); b.insert(b.root(), around);
+                b.commit();
+                change({ to: function (x, y) { b.scrollTo(box, x * c[1], y, false); b.commit(); },
+                    box: function (style) { b.attr(box, "style", BOX + dir + style); b.commit(); },
+                    around: function (style) { b.attr(around, "style", style); b.commit(); },
+                    big: function (style) { b.attr(big, "style", style); b.commit(); },
+                    turn: function () { b.attr(box, "style", BOX + "direction:" + (c[1] > 0 ? "rtl" : "ltr")); b.commit(); } });
+                if (read(box) !== c[2]) wrong.push(what + ", " + c[0] + ": " + read(box) + ", Chromium " + c[2]);
+                last = box;
+            });
+        }
+        row("past the end", function (s) { s.to(9999, 9999); }, "400/300", "-400/300");
+        row("before the start", function (s) { s.to(-25, -25); }, "0/0", "0/0");
+        row("visible", function (s) { s.to(50, 60); s.box("overflow:visible"); }, "0/0", "0/0");
+        row("hidden", function (s) { s.to(50, 60); s.box("overflow:hidden"); }, "50/60", "-50/60");
+        row("visible and back", function (s) { s.to(50, 60); s.box("overflow:visible"); s.box(""); }, "50/60", "-50/60");
+        row("display none", function (s) { s.to(50, 60); s.box("display:none"); }, "0/0", "0/0");
+        row("none around it", function (s) { s.to(50, 60); s.around("display:none"); }, "0/0", "0/0");
+        row("none and back", function (s) { s.to(50, 60); s.box("display:none"); s.box(""); }, "50/60", "-50/60");
+        row("less content", function (s) { s.to(50, 60); s.big("width:220px;height:110px;flex-shrink:0"); }, "20/10", "-20/10");
+        row("a turn", function (s) { s.to(9999, 60); s.turn(); }, "0/60", "0/60");
+        if (wrong.length) throw Error(wrong.length + " of 20:\n" + wrong.join("\n"));
+        // A scroll that waits for the commit of another change is told at once.
+        b.scrollTo(last, 0, 0, false);
+        var more = b.create(0);
+        b.insert(b.root(), more);
+        b.scrollTo(last, 30, 40, false);
+        if (read(last) !== "30/40") throw Error("a scroll that waits: " + read(last));
+        b.commit();
+        if (read(last) !== "30/40") throw Error("after its commit: " + read(last));
+    "#,
+    );
+    // The finger, on a host that sends no event because nobody listens.
+    unsafe {
+        let around = *(&(*doc.root).children).iter().rev().nth(1).unwrap();
+        let node = (&(*around).children)[0];
+        doc.set_scroll_offset(node, 70., 80.);
+    }
+    eval(&rt, r#"if (read(last) !== "70/80") throw Error("the finger: " + read(last));"#);
+}
+
+/// `scrollIntoView` of packages/core over the bridge of an app, so it has nothing that only a mock of the bridge gives.
+/// The box has 200 by 200 px with a border of 20 px at its top and 10 px at the other sides. Chromium 159.0.8154.6.
+#[test]
+fn scroll_into_view_keeps_an_item_inside_the_border() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    let module = |source: &str| {
+        let lines = source.lines().filter(|line| !line.starts_with("import "));
+        lines.map(|line| line.strip_prefix("export ").unwrap_or(line)).collect::<Vec<_>>().join("\n")
+    };
+    eval(&rt, &format!(
+        "{}\n{}\nglobalThis.commandsOf = createElementCommands;",
+        module(include_str!("../../../../../packages/core/src/signal/geometry.js")),
+        module(include_str!("../../../../../packages/core/src/signal/element-commands.js")),
+    ));
+    eval(
+        &rt,
+        r#"
+        var b = __bn, wrong = [];
+        var BOX = "width:200px;height:200px;flex-shrink:0;overflow:scroll;border:10px solid red;";
+        function rows(what, style, item, read, wants) {
+            var nodes = new Map(), box = { id: 1, handle: b.create(0), parent: null };
+            nodes.set(1, box);
+            b.attr(box.handle, "style", BOX + style);
+            [300, 100, 300].forEach(function (size, i) {
+                var rec = { id: i + 2, handle: b.create(0), parent: box };
+                nodes.set(rec.id, rec);
+                b.attr(rec.handle, "style", "flex-shrink:0;" + item(size));
+                b.insert(box.handle, rec.handle);
+            });
+            b.insert(b.root(), box.handle);
+            b.commit();
+            var commands = commandsOf({ bn: b, nodes: nodes, byKey: new Map(), rootRec: null, scheduleDirectCommit: function () { b.commit(); } });
+            wants.forEach(function (want) {
+                b.scrollTo(box.handle, 0, 0, false);
+                commands.scrollIntoView(want[0], { block: want[1], inline: want[1] });
+                var is = read(b.scrollSize(box.handle));
+                if (is !== want[2]) wrong.push(what + ", item " + want[0] + " " + want[1] + ": " + is + ", Chromium " + want[2]);
+            });
+        }
+        rows("down", "border-top-width:20px", function (size) { return "width:50px;height:" + size + "px"; },
+            function (s) { return s.y; }, [[3, "start", 300], [3, "end", 230], [4, "end", 530], [4, "nearest", 400]]);
+        rows("right-to-left", "flex-direction:row;direction:rtl", function (size) { return "height:50px;width:" + size + "px"; },
+            function (s) { return s.x; }, [[3, "start", -300], [3, "end", -220], [4, "end", -520], [4, "nearest", -400]]);
+        // A width in another unit, and one that the border style takes away.
+        rows("thin", "border-top-width:1.25em;font-size:16px;border-bottom-style:none", function (size) { return "width:50px;height:" + size + "px"; },
+            function (s) { return s.y; }, [[4, "end", 520]]);
+        rows("ring", "border:none;box-shadow:0 0 0 10px red", function (size) { return "width:50px;height:" + size + "px"; },
+            function (s) { return s.y; }, [[4, "end", 500]]);
+        if (wrong.length) throw Error(wrong.length + " of 10:\n" + wrong.join("\n"));
+    "#,
+    );
 }

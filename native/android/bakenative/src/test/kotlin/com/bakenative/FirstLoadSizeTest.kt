@@ -154,6 +154,37 @@ class FirstLoadSizeTest {
         assertEquals(210f to 70f, root.viewportDpForTest)
     }
 
+    /** The core has to know that this height comes from the page: a page height that follows the window would follow itself. */
+    @Test
+    fun theCoreHearsThatTheRootWrapsItsContent() {
+        showInWindow()
+        newRoot()
+        load(baked = ByteArray(1))
+        layout(420, 260)
+        assertEquals(emptyList<Boolean>(), NativeCalls.wrapsContent)
+        for (wraps in listOf(true, false)) {
+            shadowOf(Looper.getMainLooper()).idle()
+            NativeCalls.wrapsContent.clear()
+            NativeCalls.take()
+            root.fitsContent = wraps
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(listOf(wraps), NativeCalls.wrapsContent)
+            assertTrue("no layout after wraps = $wraps", calls("commit").isNotEmpty())
+        }
+    }
+
+    /** A reload empties the document, and the new one knows nothing of the root. */
+    @Test
+    fun theCoreHearsItAgainAfterAReload() {
+        showInWindow()
+        newRoot(fitsContent = true)
+        load(baked = ByteArray(1))
+        shadowOf(Looper.getMainLooper()).idle()
+        NativeCalls.wrapsContent.clear()
+        root.resetForReload(root.nativeHandle)
+        assertEquals(listOf(true), NativeCalls.wrapsContent)
+    }
+
     /** Nothing waits for the content height of such a root, so its first frame is not skipped. */
     @Test
     fun aRootOfAFixedSizeDrawsItsFirstFrame() {

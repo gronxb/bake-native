@@ -387,32 +387,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(BakeRootLayoutLogic.deviceMedia(reducedMotion: true), 8 | 64 | 1)
   }
 
-  func testDarkPageLuminanceAndScrimMetrics() {
-    XCTAssertTrue(BakeRootLayoutLogic.isDarkPageColor(red: 0.05, green: 0.06, blue: 0.09))
-    XCTAssertFalse(BakeRootLayoutLogic.isDarkPageColor(red: 0.96, green: 0.96, blue: 0.98))
-
-    XCTAssertTrue(
-      BakeRootLayoutLogic.isOpaquePageBackgroundCandidate(
-        frameInPage: CGRect(x: 0, y: 0, width: 390, height: 785),
-        viewportWidth: 390,
-        viewportHeight: 785
-      )
-    )
-    XCTAssertFalse(
-      BakeRootLayoutLogic.isOpaquePageBackgroundCandidate(
-        frameInPage: CGRect(x: 0, y: 40, width: 390, height: 700),
-        viewportWidth: 390,
-        viewportHeight: 785
-      )
-    )
-    XCTAssertFalse(
-      BakeRootLayoutLogic.isOpaquePageBackgroundCandidate(
-        frameInPage: CGRect(x: 0, y: 0, width: 390, height: 785),
-        viewportWidth: 0,
-        viewportHeight: 785
-      )
-    )
-
+  func testFixedScrimMetrics() {
     let scrim = BakeRootLayoutLogic.matchesFixedScrimMetrics(
       frame: CGRect(x: 0, y: 0, width: 390, height: 785),
       layoutFrame: .zero,
@@ -844,7 +819,7 @@ final class BakeRootLayoutLogicTests: XCTestCase {
       windowBounds: CGRect(x: 0, y: 0, width: 390, height: 844),
       ancestors: [
         BakeLayoutDumpAncestorClip(
-          frameInWindow: CGRect(x: 40, y: 239, width: 200, height: 4),
+          clipInWindow: CGRect(x: 40, y: 239, width: 200, height: 4),
           clipsToBounds: true,
           isHidden: false,
           alpha: 1.0,

@@ -1,6 +1,7 @@
 //! Resolve the cascade and propagate inherited styles before syncing each box to Taffy.
 use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
+use crate::node::GeneratedKind;
 
 impl DocCore {
     #[allow(clippy::too_many_arguments)]
@@ -57,7 +58,11 @@ impl DocCore {
             .get_attr("dir")
             .is_some_and(|s| !s.trim().is_empty());
         let use_css = !(*node).is_root
-            && (has_css || parent_css.is_some() || node_has_style_attr || node_has_dir_attr);
+            && (has_css
+                || parent_css.is_some()
+                || node_has_style_attr
+                || node_has_dir_attr
+                || (*node).get_attr("hidden").is_some());
 
         if force_inherit || (dirty & (DIRTY_STYLE | DIRTY_INHERIT)) != 0 {
             let old_computed = (*node).computed;
@@ -76,47 +81,8 @@ impl DocCore {
                     self.dpr,
                     None,
                 );
-                // When CSS stylesheets are active, the document root behaves as a standard block
-                // viewport container so page children (e.g. `<main class="app">`) are never
-                // flex-shrunk to fit the viewport height.
-                if (*node).is_root && has_css {
-                    resolved.display = DISPLAY_BLOCK;
-                    if (*node).style.get(StyleKey::BackgroundColor).is_none() {
-                        let bg = self.css.root_background_argb();
-                        if (bg >> 24) != 0 {
-                            resolved.background_color = bg;
-                        }
-                    }
-                    if (*node).style.get(StyleKey::Overflow).is_none()
-                        && (*node).style.get(StyleKey::OverflowY).is_none()
-                        && let Some(ov_y) = self.css.root_overflow_y()
-                    {
-                        resolved.overflow_y = ov_y;
-                    }
-                    if self.css.root_direction() == 1 {
-                        resolved.inherited.direction = 1;
-                    }
-                    if (*node).style.get(StyleKey::FontSize).is_none()
-                        && let Some(body_fs) = self.css.body_font_size()
-                    {
-                        resolved.inherited.font_size = body_fs;
-                    }
-                    // `body`'s margin: Chromium lays the page out inside it (8px unless reset).
-                    if let Some([t, r, bm, l]) = self.css.body_margin() {
-                        let own = |k| (*node).style.get(k).is_some();
-                        if !own(StyleKey::PaddingTop) {
-                            resolved.padding_top = t;
-                        }
-                        if !own(StyleKey::PaddingRight) {
-                            resolved.padding_right = r;
-                        }
-                        if !own(StyleKey::PaddingBottom) {
-                            resolved.padding_bottom = bm;
-                        }
-                        if !own(StyleKey::PaddingLeft) {
-                            resolved.padding_left = l;
-                        }
-                    }
+                if (*node).is_root {
+                    self.style_page(&mut resolved, eff_w, eff_h, eff_root_font_size);
                 }
                 resolved
             } else {
@@ -140,7 +106,7 @@ impl DocCore {
                     resolved
                 };
                 if let Some(css_ref) = css_arc.as_deref() {
-                    merge_css_and_inline(
+                    let mut style = merge_css_and_inline(
                         (*node).kind,
                         css_ref,
                         &(*node).style,
@@ -149,7 +115,13 @@ impl DocCore {
                         eff_h,
                         eff_root_font_size,
                         self.dpr,
-                    )
+                    );
+                    // A pseudo-element borrows a host tag for drawing. Its flex direction
+                    // comes from CSS (initially row), including after a rule is removed.
+                    if matches!((*node).generated, Some(GeneratedKind::Before | GeneratedKind::After)) {
+                        style.flex_direction = crate::css_bridge::flex_direction_code(css_ref);
+                    }
+                    style
                 } else {
                     StyleComputed::resolve_with_dpr(
                         (*node).kind,
@@ -163,6 +135,9 @@ impl DocCore {
                     )
                 }
             };
+
+            let css = (*node).css_computed.as_deref();
+            crate::css_bridge::settle_scroll_overflow(&mut new_computed, (*node).kind, css, &(*node).style);
 
             // Propagate non-inherited clipping, line-clamp, and text-decoration onto inline descendants.
             line_clamp::apply_node_parent_clamp(&*node, &mut new_computed, parent_clamp);
@@ -326,6 +301,7 @@ impl DocCore {
                 } else if new_computed.inherited.text_transform != old_inherited.text_transform {
                     self.rename_outer(node);
                 }
+                self.glasses.note_style(node, &(*node).computed, &new_computed);
                 (*node).computed = new_computed;
                 if hidden_changed && !self.banners.is_empty() {
                     self.recompute_visible_banner();
@@ -335,8 +311,14 @@ impl DocCore {
                     (*node).dirty |= DIRTY_LAYOUT;
                     self.layout_state.invalidate();
                 }
-                if parent_align_changed || new_computed.display != old_computed.display {
+                let list_columns_changed = (*node).effective_view_kind() == VIEW_KIND_LIST
+                    && (new_computed.list_flags != old_computed.list_flags
+                        || new_computed.column_gap.or(new_computed.gap) != old_computed.column_gap.or(old_computed.gap));
+                if parent_align_changed || new_computed.display != old_computed.display || list_columns_changed {
                     mark_layout_children_dirty(node);
+                    if list_columns_changed {
+                        self.layout_state.invalidate();
+                    }
                 }
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;

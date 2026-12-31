@@ -14,6 +14,7 @@ const { ActivityIndicator, CustomView, ScrollView, Switch, TextInput, defineCust
   await import('./components.js');
 const { createMockHost, createSignalSession, HANDLER_BUTTON, HANDLER_PRESS, HANDLER_PRESS_STATE } =
   await import('@bake-native/core/host');
+const { STYLE_KEY, encodeExtraInlineCss, encodePropsStyles } = await import('../../core/src/signal/style-keys.js');
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
@@ -172,6 +173,64 @@ test('View and Text send their own style and no defaults', () => {
   root.dispose();
 });
 
+// One word that is wider than the box has no further line to hide, so only `text-overflow` gives it a "…".
+test('numberOfLines ends a word that is too wide in an ellipsis, unless the app chose its own end', () => {
+  const { root, batches } = nativeRoot();
+  root.render(
+    () =>
+      h(
+        View,
+        null,
+        ...[1, 2].flatMap((numberOfLines) =>
+          [undefined, { textOverflow: 'clip' }].map((style) => h(Text, { numberOfLines, style }, 'extraordinary')),
+        ),
+      ),
+    {},
+  );
+  const texts = created(batches[0]).filter(([type]) => type === 'bake-text');
+  assert.deepEqual(
+    texts.map(([, props]) => [props.numberOfLines, props.style.overflow, props.style.textOverflow]),
+    [
+      [1, 'hidden', 'ellipsis'],
+      [1, 'hidden', 'clip'],
+      [2, 'hidden', 'ellipsis'],
+      [2, 'hidden', 'clip'],
+    ],
+  );
+  // Every such row of a list pays for this, so it goes to the host as numbers and not as CSS text to parse.
+  assert.deepEqual(
+    texts.map(([, props]) => [
+      encodeExtraInlineCss(props.style),
+      encodePropsStyles({ style: props.style }).get(STYLE_KEY.textOverflow)?.value,
+    ]),
+    [
+      ['', 1],
+      ['', 0],
+      ['', 1],
+      ['', 0],
+    ],
+  );
+  root.dispose();
+});
+
+test('numberOfLines sends no display, which would show a hidden text', () => {
+  const { root, batches } = nativeRoot();
+  root.render(
+    () =>
+      h(View, null, h(Text, { numberOfLines: 2 }, 'a'), h(Text, { numberOfLines: 2, style: { display: 'none' } }, 'b')),
+    {},
+  );
+  const texts = created(batches[0]).filter(([type]) => type === 'bake-text');
+  assert.deepEqual(
+    texts.map(([, props]) => [props.numberOfLines, props.style.display, props.style.WebkitLineClamp]),
+    [
+      [2, undefined, undefined],
+      [2, 'none', undefined],
+    ],
+  );
+  root.dispose();
+});
+
 test('every Pressable stands for a <button>; a View does not, whatever its role', () => {
   const { root, batches } = nativeRoot();
   const onPress = () => {};
@@ -248,12 +307,9 @@ test('a StyleSheet.create style is frozen and converted once for each primitive'
     flexBasis: 0,
   });
   assert.equal(hostStyle(view, styles.card), card);
-  // Another primitive checks the style for itself: a Text-only property on a View still fails.
+  // The text inside a View inherits its font size.
   assert.deepEqual(hostStyle(text, styles.title), { fontSize: '1.125rem' });
-  assert.throws(
-    () => hostStyle(view, styles.title),
-    /Unsupported View style "fontSize". Apply this property to a Text child\./,
-  );
+  assert.deepEqual(hostStyle(view, styles.title), { fontSize: '1.125rem' });
   // A style the sheet did not make is converted on each render, with what it holds then.
   const inline = { width: 10 };
   assert.notEqual(hostStyle(view, inline), hostStyle(view, inline));
@@ -295,8 +351,8 @@ test('unsupported input fails on a native target as on the web', (t) => {
   t.onTestFinished(() => vi.unstubAllGlobals());
   const { root } = nativeRoot();
   assert.throws(
-    () => root.render(() => h(View, { style: { fontSize: 22 } }), {}),
-    /Unsupported View style "fontSize". Apply this property to a Text child\./,
+    () => root.render(() => h(View, { style: { backfaceVisibility: 'hidden' } }), {}),
+    /Unsupported React Native style "backfaceVisibility"/,
   );
   assert.throws(
     () => root.render(() => h(Text, { style: { margin: 'wide' } }, 'x'), {}),
@@ -307,7 +363,10 @@ test('unsupported input fails on a native target as on the web', (t) => {
   root.dispose();
   // `bake build` calls these in the place of the components (host-calls.ts). A view it read in
   // full is checked first, by the same function, and then hands React its props.
-  assert.throws(() => View.$$bakeHost({ style: { fontSize: 22 } }), /Unsupported View style "fontSize"/);
+  assert.throws(
+    () => View.$$bakeHost({ style: { backfaceVisibility: 'hidden' } }),
+    /Unsupported React Native style "backfaceVisibility"/,
+  );
   assert.throws(
     () => View.$$bakeAsWritten({ style: { width: 'wide' } }),
     /Invalid inline style `width: "wide"`: `width: wide` is refused/,
@@ -889,4 +948,77 @@ test('native View, Text, and Pressable refs expose measureInWindow on mount with
     root.dispose();
     delete globalThis.__bakeViewRefs;
   }
+});
+
+test('a style that an app component hands on keeps its CSS properties, also when they come later', () => {
+  const Wrapper = ({ style, ...props }) => h(View, { ...props, style });
+  const { root, batches } = nativeRoot();
+  const styles = StyleSheet.create({ card: { flex: 1 } });
+  /** The CSS text that the host gets for the last style. */
+  const drawn = () => {
+    const styled = batches.at(-1).commands.filter((c) => c.props?.style);
+    return styled.map((c) => encodeExtraInlineCss(c.props.style));
+  };
+  const render = (on) =>
+    root.render(
+      () => h(Wrapper, { style: [styles.card, on && { touchAction: 'pan-y', boxShadow: '0 1px 2px red' }] }),
+      {},
+    );
+  render(false);
+  assert.deepEqual(drawn(), ['']);
+  render(true);
+  assert.deepEqual(drawn(), ['touch-action:pan-y;box-shadow:0 1px 2px red;']);
+  render(false);
+  assert.deepEqual(drawn(), ['']);
+});
+
+test('a Pressable with accessible={false} is a box with the role none, and no button', () => {
+  const props = (type, given) => {
+    const { root, batches } = nativeRoot();
+    root.render(() => h(type, given), {});
+    const host = created(batches[0])[0][1];
+    root.dispose();
+    return host;
+  };
+  const onPress = () => {};
+  for (const given of [{ accessible: false }, { role: 'none' }, { accessibilityRole: 'presentation' }]) {
+    const host = props(Pressable, { ...given, onPress });
+    assert.equal(host.role, given.role ?? given.accessibilityRole ?? 'none');
+    assert.equal(host['data-bake-button'], undefined);
+    // A View with a press listener takes no focus from a press either, so no tab index stands in for the mark.
+    assert.equal(host.tabIndex, undefined);
+  }
+  // Disabled, it still takes the press from a button around it.
+  const disabled = props(Pressable, { accessible: false, disabled: true, onPress });
+  assert.equal(disabled.role, 'none');
+  assert.ok(disabled['data-bake-button']);
+  // A written role wins, and what is accessible anyway stays what it is.
+  assert.equal(props(Pressable, { accessible: false, role: 'link', onPress }).role, 'link');
+  assert.equal(props(Pressable, { accessible: true, onPress }).role, 'button');
+  assert.equal(props(View, { accessible: false }).role, 'none');
+  assert.equal(props(Text, { accessible: false }).role, 'none');
+  assert.equal(props(View, {}).role, undefined);
+});
+
+test('accessible that changes at run time gives the host what a fresh mount gives', () => {
+  const run = (steps) => {
+    const { root, batches } = nativeRoot();
+    const host = createMockHost();
+    const last: any = {};
+    const session = createSignalSession({
+      ...host,
+      attr: (node, name, value) => ((last[name] = value), host.attr(node, name, value)),
+      handlers: (node, mask) => ((last.mask = mask), host.handlers(node, mask)),
+    });
+    for (const accessible of steps) {
+      root.render(() => h(Pressable, { accessible, onPress() {} }), {});
+      session.applyBatch(batches.at(-1), root, (id) => ({ id }));
+    }
+    root.dispose();
+    return last;
+  };
+  assert.deepEqual([run([false]).role, run([false]).mask], ['none', HANDLER_PRESS]);
+  assert.deepEqual([run([true]).role, run([true]).mask], ['button', HANDLER_PRESS | HANDLER_BUTTON]);
+  assert.deepEqual(run([false, true]), run([true]));
+  assert.deepEqual(run([true, false]), run([false]));
 });

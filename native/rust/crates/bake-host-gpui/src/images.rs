@@ -57,6 +57,7 @@ pub(crate) struct CachedFontLine {
 
 pub struct SvgImageCache {
     pub(crate) pictures: Pictures,
+    pub(crate) surfaces: crate::element::SurfaceCache,
     /// What the painters drew in the last frame, for the parity layout dump.
     pub drawn_text: crate::drawn_text::DrawnText,
     /// The lines the page drew in this frame, for the copy behind a blur.
@@ -66,6 +67,8 @@ pub struct SvgImageCache {
     pub(crate) decorations: crate::decorations::DecorationCache,
     #[cfg(target_os = "macos")]
     pub(crate) glyphs: crate::mac_glyphs::GlyphCache,
+    /// The one that the pictures with text were drawn with.
+    default_font: Option<String>,
     pub(crate) font_lines: HashMap<crate::fonts::FontLineKey, Option<CachedFontLine>>,
     pub(crate) text_shadows: crate::text_shadows::TextShadows,
     canvases: HashMap<usize, (std::sync::Weak<bake_core::custom_view::CanvasFrame>, Picture)>,
@@ -97,8 +100,10 @@ impl SvgImageCache {
             page_backdrop_snapshot: None,
             decorations: crate::decorations::DecorationCache::new(pictures.clone()),
             canvases: HashMap::new(),
+            surfaces: Default::default(),
             #[cfg(target_os = "macos")]
             glyphs: crate::mac_glyphs::GlyphCache::new(pictures.clone()),
+            default_font: None,
             font_lines: HashMap::new(),
             text_shadows: crate::text_shadows::TextShadows::new(pictures.clone()),
             svg_entries: HashMap::new(),
@@ -124,6 +129,18 @@ impl SvgImageCache {
         };
     }
 
+    /// Before a layer paints: the app's default font, which can draw a part of every text. The keys of the
+    /// pictures do not name it, so another one lets go of all pictures with text.
+    pub(crate) fn use_default_font(&mut self, family: Option<&str>) {
+        if self.default_font.as_deref() == family {
+            return;
+        }
+        self.default_font = family.map(str::to_owned);
+        self.font_lines.clear();
+        self.text_shadows = crate::text_shadows::TextShadows::new(self.pictures.clone());
+        self.backdrops = crate::backdrop::BackdropCache::new(self.pictures.clone());
+    }
+
     /// How many pictures the painters of this window made and did not drop from its atlas yet.
     /// GPUI has no public way to count them. For `tests/atlas_pictures.rs`.
     #[doc(hidden)]
@@ -143,16 +160,14 @@ impl SvgImageCache {
         self.enlarged.started()
     }
 
-    /// The enlarged copy to draw for `media` at `drawn` device pixels, and one to make.
+    /// The enlarged copy to draw for `image` at `drawn` device pixels, and one to make.
     pub(crate) fn enlarged(
         &mut self,
-        media: &DecodedMedia,
+        image: &Arc<RenderImage>,
         drawn: [f32; 2],
     ) -> (Option<Arc<RenderImage>>, Option<CopyJob>) {
-        let DecodedMedia::Raster { image, bgra_pixels, width, height } = media else {
-            return (None, None);
-        };
-        let source = Source { id: image.id, pixels: bgra_pixels, size: [*width, *height] };
+        let size = image.size(0);
+        let source = Source { image, size: [size.width.0 as u32, size.height.0 as u32] };
         self.enlarged.show(source, drawn)
     }
 

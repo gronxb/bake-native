@@ -182,3 +182,52 @@ fn grid_item_justify_self_aligns_in_ltr_rtl_inline_and_contents() {
         assert_eq!(rect(ib)[0], 0.0, "inline-block in block container ignores justify-self");
     }
 }
+
+#[test]
+fn fractional_grid_tracks_carry_subpixel_remainders_past_gaps_and_minima() {
+    // Chromium, in 1/64 px. The carry can bring the next share exactly to its minimum.
+    for (width, minima, expected) in [
+        (105, [Some(33.671875), None], &[2154, 2155, 2154][..]),
+        (
+            332,
+            [Some(62.75), Some(73.484375)],
+            &[4005, 4016, 4006, 4006, 4703],
+        ),
+        (762, [None, None], &[9651, 9651, 9651, 9651, 9652]),
+    ] {
+        let count = expected.len();
+        unsafe {
+            let mut doc = mock_doc();
+            doc.load_stylesheet(&format!(
+                "body {{ margin: 0 }}
+                 .grid {{ display: grid; width: {width}px; grid-template-columns: repeat({count}, 1fr); gap: 2px }}
+                 .cell {{ width: 100%; height: 10px }}"
+            ));
+            let grid = doc.create_node(Tag::View);
+            doc.set_class_list(grid, "grid");
+            doc.insert_node(doc.root, grid, std::ptr::null_mut());
+            let cells = (0..count)
+                .map(|i| {
+                    let cell = doc.create_node(Tag::View);
+                    doc.set_class_list(cell, "cell");
+                    if let Some(min) = match i {
+                        1 => minima[0],
+                        4 => minima[1],
+                        _ => None,
+                    } {
+                        doc.set_attr(cell, "style", Some(&format!("min-width: {min}px")));
+                    }
+                    doc.insert_node(grid, cell, std::ptr::null_mut());
+                    cell
+                })
+                .collect::<Vec<_>>();
+            doc.commit(820., 480.);
+            let mut edge = 0;
+            for (cell, units) in cells.into_iter().zip(expected.iter().copied()) {
+                let frame = doc.node_layout_frame(cell);
+                assert_eq!([frame.x * 64., frame.w * 64.], [edge as f32, units as f32]);
+                edge += units + 128;
+            }
+        }
+    }
+}

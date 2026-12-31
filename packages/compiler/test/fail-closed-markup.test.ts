@@ -468,6 +468,62 @@ describe('fail-closed/markup, list, primitives, and header-icons', () => {
     const ids = listIssues(ast).map((i) => i.id);
     assert.ok(ids.includes('list-grid'));
     assert.ok(ids.includes('list-variable-height'));
+
+    // isFullWidth: allowed on masonry with style, rejected on list or when non-function
+    const validMasonry = parseAst(`
+      const List = defineUniversalComponent('native', function BakeList(p) { return p; });
+      universalComponent('native', List, props([
+        ['set', 'data', rows],
+        ['set', 'renderItem', renderRow],
+        ['set', 'layout', 'masonry'],
+        ['set', 'estimatedItemHeight', 150],
+        ['set', 'isFullWidth', (item) => item.type !== 'card'],
+        ['set', 'style', { flex: 1 }],
+      ]));
+    `);
+    assert.deepEqual(listIssues(validMasonry), []);
+
+    const listOnly = parseAst(`
+      const List = defineUniversalComponent('native', function BakeList(p) { return p; });
+      universalComponent('native', List, props([
+        ['set', 'data', rows],
+        ['set', 'renderItem', renderRow],
+        ['set', 'itemHeight', 48],
+        ['set', 'isFullWidth', (item) => item.type !== 'card'],
+        ['set', 'style', { flex: 1 }],
+      ]));
+    `);
+    assert.deepEqual(
+      listIssues(listOnly).map((i) => [i.id, i.subject]),
+      [['list-grid', 'isFullWidth']],
+    );
+
+    const nonFn = parseAst(`
+      const List = defineUniversalComponent('native', function BakeList(p) { return p; });
+      universalComponent('native', List, props([
+        ['set', 'data', rows],
+        ['set', 'renderItem', renderRow],
+        ['set', 'layout', 'masonry'],
+        ['set', 'estimatedItemHeight', 150],
+        ['set', 'isFullWidth', true],
+        ['set', 'style', { flex: 1 }],
+      ]));
+    `);
+    assert.deepEqual(
+      listIssues(nonFn).map((i) => [i.id, i.subject]),
+      [['list-prop-unknown', 'isFullWidth']],
+    );
+
+    const undefinedFw = parseAst(`
+      const List = defineUniversalComponent('native', function BakeList(p) { return p; });
+      universalComponent('native', List, props([
+        ['set', 'data', rows],
+        ['set', 'renderItem', renderRow],
+        ['set', 'itemHeight', 48],
+        ['set', 'isFullWidth', undefined],
+      ]));
+    `);
+    assert.deepEqual(listIssues(undefinedFw), []);
   });
 
   test('checks Header icons on every target but iOS', () => {

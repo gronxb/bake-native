@@ -1,11 +1,13 @@
 // The CI gate rule (`tools/ci-gate.ts`) and its wiring in `.github/workflows/parity.yml`.
 import assert from 'node:assert/strict';
-import { readdirSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
 import { decideGate, GATED_JOBS, type JobNeed } from './ci-gate.ts';
-import { type CiEvent, planLinux } from './ci-linux-plan.ts';
+import { type CiEvent, FAST_ONLY, planLinux } from './ci-linux-plan.ts';
 
 const workflows = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), '.github/workflows');
 const EVENTS = ['pull_request', 'push', 'schedule', 'workflow_dispatch'];
@@ -220,7 +222,11 @@ test('a pull request and a run by hand of its branch share a group, main and the
   const of = (github: object) => [evaluate(expression, github), evaluate(cancel, github)];
   assert.deepEqual(of(pr('o/r', 'fix/x')), ['o/r:fix/x', true]);
   assert.deepEqual(of(other('workflow_dispatch', 'fix/x')), ['o/r:fix/x', true]);
-  assert.deepEqual(of(other('push', 'main')), ['main', false]);
+  const commits = ['a'.repeat(40), 'b'.repeat(40)];
+  assert.deepEqual(
+    commits.map((sha) => of({ ...other('push', 'main'), sha })),
+    commits.map((sha) => [`main-${sha}`, false]),
+  );
   assert.deepEqual(of(other('workflow_dispatch', 'main')), ['main', false]);
   assert.deepEqual(of(other('schedule', 'main')), ['daily', false]);
   // The branch `main` of a fork must not stop the run of our main.
@@ -267,4 +273,68 @@ test('the workflow gate always runs, needs every other job, and its name is used
     [...readFileSync(join(workflows, file), 'utf8').matchAll(/^ {4}name: (.+?)\r?$/gm)].map((match) => match[1]!),
   );
   assert.equal(names.filter((name) => name === 'CI gate').length, 1);
+});
+
+test('only the download step reads the token and requests the workflow SHA, including PR merges', () => {
+  const gate = bodies.get('ci-gate')!;
+  assert.match(ci, /^permissions:\n  contents: read\n  actions: read\n\n/m);
+  assert.match(gate, /^    timeout-minutes: 5$/m);
+  assert.doesNotMatch(gate, /checkout|permissions:|--retry/);
+  const [download, execution] = gate.split('      - name: Check every job result');
+  assert.match(download!, /GH_TOKEN: \$\{\{ github\.token \}\}/);
+  assert.doesNotMatch(execution!, /token|secret/i);
+  const script = /node --input-type=module <<'NODE'\n([\s\S]+?)\n          NODE/.exec(download!)![1]!;
+  const sha = 'a'.repeat(40);
+  const cwd = mkdtempSync(join(tmpdir(), 'gate-fetch-'));
+  try {
+    const fetchSource = (ref: string, status: number, body: string) =>
+      spawnSync(process.execPath, ['--input-type=module'], {
+        cwd,
+        env: { GH_TOKEN: 'test-only', GITHUB_SHA: ref, GITHUB_REPOSITORY: 'o/r', GITHUB_API_URL: 'https://example.test' },
+        encoding: 'utf8',
+        input: `globalThis.fetch = async (url, options) => {
+          if (String(url) !== 'https://example.test/repos/o/r/contents/tools/ci-gate.ts?ref=${sha}') throw Error('wrong ref');
+          if (options.redirect !== 'error') throw Error('unexpected redirect policy');
+          if (options.headers.Accept !== 'application/vnd.github.raw+json') throw Error('wrong media type');
+          if (options.headers.Authorization !== 'Bearer test-only') throw Error('missing authorization');
+          return new Response(${JSON.stringify(body)}, { status: ${status} });
+        };\n${script}`,
+      });
+    for (const status of [206, 404, 500]) assert.equal(fetchSource(sha, status, 'partial').status, 1);
+    assert.equal(fetchSource(sha, 200, '').status, 1);
+    assert.match(fetchSource('main', 200, 'branch').stderr, /Invalid workflow SHA/);
+    const ok = fetchSource(sha, 200, 'export const value = 1;');
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.equal(readFileSync(join(cwd, 'ci-gate.mts'), 'utf8'), 'export const value = 1;');
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
+});
+
+test('the standalone workflow command requires a working gate and reports its decision', () => {
+  const command = /run: node --input-type=module -e "(.+)"/.exec(bodies.get('ci-gate')!)![1]!;
+  const cwd = mkdtempSync(join(tmpdir(), 'gate-run-'));
+  try {
+    const run = (needs = allPassed()) => spawnSync(process.execPath, ['--input-type=module', '-e', command], {
+      cwd,
+      encoding: 'utf8',
+      env: { NEEDS: JSON.stringify(needs), EVENT: 'pull_request', GITHUB_STEP_SUMMARY: join(cwd, 'summary') },
+    });
+    const file = join(cwd, 'ci-gate.mts');
+    assert.equal(run().status, 1);
+    for (const invalid of ['', 'invalid syntax', 'export function runGate() {}']) {
+      writeFileSync(file, invalid);
+      assert.equal(run().status, 1);
+    }
+    writeFileSync(file, readFileSync(join(workflows, '../../tools/ci-gate.ts')));
+    const green = run();
+    assert.equal(green.status, 0, green.stderr);
+    assert.match(green.stdout, /CI gate: every job passed\./);
+    const red = run(fastOnly());
+    assert.equal(red.status, 1);
+    assert.ok(red.stdout.includes('::error::CI gate: ' + FAST_ONLY));
+    assert.ok(readFileSync(join(cwd, 'summary'), 'utf8').includes(FAST_ONLY));
+  } finally {
+    rmSync(cwd, { recursive: true, force: true });
+  }
 });

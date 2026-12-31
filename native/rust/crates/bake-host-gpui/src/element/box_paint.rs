@@ -246,8 +246,6 @@ pub(super) fn paint_box_surface(
                 background_clip: rec.background_clip,
                 css_background: rec.css_background.clone(),
                 css_effects: rec.css_effects.clone(),
-                children: Vec::new(),
-                clip_children: rec.content_clip.is_some(),
                 ua_focus_ring: false,
             };
             let raw_fx_bounds = Bounds {
@@ -716,15 +714,18 @@ pub(super) fn paint_box_overlays(
         ));
     }
 
-    // Keyboard accessibility focus-visible ring on non-control interactive nodes (buttons, links, tabs)
-    if rec.focus_visible
-        && rec.ring_width <= 0.0
-        && !rec.border_is_ring
-        && !matches!(rec.content, PaintContent::Control { .. })
-    {
+    // Text entries match :focus-visible even after a click. Only Tab needs a default ring.
+    let tab_field = matches!(rec.content, PaintContent::Control { tab_focus: true, .. });
+    let show_ring = if tab_field {
+        super::focus_ring::needs_field_ring(&rec.css_effects, rec.text_color_argb, surface.painted_effects)
+    } else {
+        rec.focus_visible && !matches!(rec.content, PaintContent::Control { .. })
+    };
+    if show_ring && rec.ring_width <= 0.0 && !rec.border_is_ring {
         let scale = window.scale_factor();
         let (snapped, borders) = (snapped_box(bounds, scale), rec.drawn_border_widths());
-        let windows = cfg!(target_os = "windows");
+        // Use the two-tone neutral palette for fields on both desktop platforms.
+        let windows = tab_field || cfg!(target_os = "windows");
         let offset = rec.css_effects.outline_offset as f32;
         for ring in focus_ring_quads(snapped, clamped_r, borders, offset, scale, windows, rec.dark_mode) {
             let stroke = argb_to_hsla(ring.argb, rec.opacity);

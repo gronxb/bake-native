@@ -25,33 +25,14 @@ internal class RootLocale {
  */
 internal fun <T> systemLanguages(root: T, application: T, system: T): T = if (root != application) root else system
 
-/**
- * The saved choices this process has read. A choice counts from the next launch on, so every root
- * of one launch opens in the same language.
- */
-internal class SavedLocales(private val read: (String) -> String?) {
-    private val seen = HashMap<String, String?>()
-
-    @Synchronized
-    fun get(key: String): String? {
-        // Not `getOrPut`: "no choice" (null) is an answer to keep too.
-        if (!seen.containsKey(key)) seen[key] = read(key)
-        return seen[key]
-    }
-}
-
 private fun localePrefs(context: Context) = context.getSharedPreferences("bakenative.locale", Context.MODE_PRIVATE)
 
-@Volatile private var savedLocales: SavedLocales? = null
-
-private fun savedLocale(context: Context, key: String): String? {
+internal fun savedLocale(context: Context, key: String): String? {
     val app = context.applicationContext ?: context
-    val saved = savedLocales
-        ?: SavedLocales { name -> runCatching { localePrefs(app).getString(name, null) }.getOrNull() }.also { savedLocales = it }
-    return saved.get(key)
+    return runCatching { localePrefs(app).getString(key, null) }.getOrNull()
 }
 
-private fun saveLocale(context: Context, key: String, tag: String) {
+internal fun saveLocale(context: Context, key: String, tag: String) {
     runCatching {
         val editor = localePrefs(context).edit()
         if (tag.isEmpty()) editor.remove(key) else editor.putString(key, tag)

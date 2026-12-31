@@ -142,6 +142,11 @@ size_t bake_jsi_drain_worker_events(bake_jsi_runtime *rt);
 // otherwise. A host reads what a script it evaluated left for it (HMR: __bakeHmrLastLevel).
 double bake_jsi_take_global_number(bake_jsi_runtime *rt, const char *name, double fallback);
 void bake_jsi_collect_garbage(bake_jsi_runtime *rt);
+// Memory is short: collects garbage when a node was removed since the last time. `screen`: 0 nobody sees the root,
+// 1 visible, 2 a finger is down or a scroll moves. Returns 0 when the user would see the pause: ask again in the next
+// frame. Call it outside every other call into the document. Hermes gives the nodes back on its own thread, after the
+// return, and `wake_main` then asks for the main thread: drain the document's release queue there.
+uint8_t bake_jsi_trim_memory(bake_jsi_runtime *rt, uint8_t screen);
 void bake_jsi_get_finalizer_stats(const bake_jsi_runtime *rt, bake_jsi_finalizer_stats *out);
 uint32_t bake_jsi_bytecode_version(void);
 

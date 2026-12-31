@@ -1,8 +1,8 @@
 import { Modal } from '../components.js';
 import { useNativeHost } from '../host-target.js';
 import { createContext, createElement as h, useContext, useRef } from 'react';
-import { CUSTOM_TYPE, submitOnKey } from '@bake-native/core/host';
-import { sliderKeyValue, snap } from './slider-values.js';
+import { CUSTOM_TYPE, lineClampStyle, submitOnKey } from '@bake-native/core/host';
+import { ariaBoolean, sliderKeyValue, snap } from './slider-values.js';
 
 const PickerContext = createContext(null);
 const align = { start: 'flex-start', center: 'center', end: 'flex-end' };
@@ -72,14 +72,7 @@ export function Text(p) {
         letterSpacing: px(t.letterSpacing),
         lineHeight: lineHeight(t),
         textAlign: t.textAlign,
-        // An inline `display` would show a hidden text.
-        ...(lines > 1 &&
-          !p.hidden && {
-            display: '-webkit-box',
-            WebkitBoxOrient: 'vertical',
-            WebkitLineClamp: lines,
-            overflow: 'hidden',
-          }),
+        ...(lines > 1 && lineClampStyle(undefined, lines, false, p.hidden)),
         ...p.style,
       },
     },
@@ -152,6 +145,7 @@ function RangeSlider(p) {
     className: cls('bake-ui-range', p.className, p.class),
     style: p.style,
     'aria-label': p.accessibilityLabel,
+    'aria-hidden': ariaBoolean(p['aria-hidden']),
     min: String(p.min ?? 0),
     max: String(p.max ?? 1),
     step: p.step == null ? 'any' : String(p.step),
@@ -189,6 +183,7 @@ function CssSlider(p) {
       style: p.style,
       role: 'slider',
       'aria-label': p.accessibilityLabel,
+      'aria-hidden': ariaBoolean(p['aria-hidden']),
       // The value a range input has of its own: read by assistive technology, moved by its keys.
       'aria-valuemin': min,
       'aria-valuemax': max,

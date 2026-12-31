@@ -46,7 +46,7 @@ final class CatalogViewController: UITableViewController {
       items: [
         NativeModuleItem(slug: "permissions", title: "Permissions", subtitle: "Query and request runtime OS permissions", icon: "checkmark.shield.fill"),
         NativeModuleItem(slug: "activity-result", title: "ActivityResult", subtitle: "Pick photos, files, and documents from the OS", icon: "folder.badge.plus"),
-        NativeModuleItem(slug: "file-system", title: "FileSystem", subtitle: "Read, write, list, and manage sandboxed files", icon: "doc.text.fill"),
+        NativeModuleItem(slug: "file-system", title: "FileSystem", subtitle: "Read, write, list, and manage files", icon: "doc.text.fill"),
         NativeModuleItem(slug: "lifecycle", title: "Lifecycle", subtitle: "Observe app foreground, background, and memory events", icon: "arrow.triangle.2.circlepath"),
       ]
     ),

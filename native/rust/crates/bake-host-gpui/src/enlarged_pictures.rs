@@ -30,15 +30,14 @@ pub(crate) struct EnlargedPictures {
 
 /// A decoded picture: straight BGRA, four bytes a pixel.
 pub(crate) struct Source<'a> {
-    pub id: ImageId,
-    pub pixels: &'a Arc<Vec<u8>>,
+    pub image: &'a Arc<RenderImage>,
     pub size: [u32; 2],
 }
 
 /// A copy to make. It may run on any thread.
 pub(crate) struct CopyJob {
     id: ImageId,
-    pixels: Arc<Vec<u8>>,
+    image: Arc<RenderImage>,
     size: [u32; 2],
     factor: Factor,
 }
@@ -51,7 +50,7 @@ pub(crate) struct MadeCopy {
 
 impl CopyJob {
     pub fn run(self) -> Option<MadeCopy> {
-        let image = new_image(enlarge(&self.pixels, self.size, self.factor)?);
+        let image = new_image(enlarge(self.image.as_bytes(0)?, self.size, self.factor)?);
         Some(MadeCopy {
             id: self.id,
             factor: self.factor,
@@ -72,7 +71,7 @@ impl EnlargedPictures {
             return (None, None);
         };
         let mut shown = None;
-        if let Some(copy) = self.copies.get_mut(&source.id) {
+        if let Some(copy) = self.copies.get_mut(&source.image.id) {
             shown = Some(copy.picture.show());
             factor = factor.max(copy.factor);
             if factor == copy.factor || !factor.fits(source.size) {
@@ -80,14 +79,14 @@ impl EnlargedPictures {
             }
         }
         let bytes = factor.bytes(source.size);
-        if self.being_made.contains_key(&source.id) || !self.budget.take(bytes) {
+        if self.being_made.contains_key(&source.image.id) || !self.budget.take(bytes) {
             return (shown, None);
         }
-        self.being_made.insert(source.id, bytes);
+        self.being_made.insert(source.image.id, bytes);
         self.started += 1;
         let job = CopyJob {
-            id: source.id,
-            pixels: source.pixels.clone(),
+            id: source.image.id,
+            image: source.image.clone(),
             size: source.size,
             factor,
         };
@@ -142,12 +141,11 @@ mod tests {
         enlarged: EnlargedPictures,
     }
 
-    struct Decoded(Arc<RenderImage>, Arc<Vec<u8>>, u32);
+    struct Decoded(Arc<RenderImage>, u32);
 
     fn decoded(side: u32) -> Decoded {
         let pixels = image::RgbaImage::new(side, side);
-        let raw = Arc::new(pixels.as_raw().clone());
-        Decoded(new_image(pixels), raw, side)
+        Decoded(new_image(pixels), side)
     }
 
     impl Window {
@@ -165,10 +163,9 @@ mod tests {
             self.pictures.next_frame(|_| {});
             let mut widths = Vec::new();
             let mut jobs = Vec::new();
-            for (Decoded(image, pixels, side), scale) in drawn {
+            for (Decoded(image, side), scale) in drawn {
                 let source = Source {
-                    id: image.id,
-                    pixels,
+                    image,
                     size: [*side; 2],
                 };
                 let (shown, job) = self.enlarged.show(source, [*side as f32 * scale; 2]);
@@ -184,6 +181,23 @@ mod tests {
                     .put(job.run().expect("a copy"), &self.pictures);
             }
         }
+    }
+
+    #[test]
+    fn a_copy_job_keeps_its_own_frame_when_the_provider_has_moved_on() {
+        let mut window = Window::new();
+        let pixel = [51, 85, 238, 255];
+        let old = Decoded(new_image(image::RgbaImage::from_pixel(2, 2, image::Rgba(pixel))), 2);
+        let (_, mut jobs) = window.frame(&[(&old, 4.)]);
+        drop(old);
+        let next = decoded(2);
+        let (_, more) = window.frame(&[(&next, 4.)]);
+        let made = jobs.pop().unwrap().run().unwrap();
+        assert_eq!(made.image.as_bytes(0).unwrap(), pixel.repeat(100));
+        window.enlarged.put(made, &window.pictures);
+        assert_eq!(window.frame(&[(&next, 4.)]).0, [0]);
+        window.finish(more);
+        assert_eq!(window.frame(&[(&next, 4.)]).0, [10]);
     }
 
     #[test]
