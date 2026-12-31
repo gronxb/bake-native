@@ -1,6 +1,7 @@
 // Source-level fail-closed checks for @bake-native/octane/ui, SwiftUI, and removed host.emit.
 import { parseSync } from '@tsrx/oxc/parser';
 import { unusedPropIssue } from '@bake-native/core/host';
+import { bindings } from './source-bindings.ts';
 
 /** Source with comments blanked (same length, newlines kept); strings and templates untouched. */
 function blankComments(text: string): string {
@@ -151,11 +152,11 @@ function tagParts(name: any): string[] | undefined {
  * a tag from the same characters in a string, or an apostrophe in the text of an element from a quote.
  * Lowercase tags inside an `<svg>` are SVG's own. A module that does not parse has none: its build fails anyway.
  */
-function openingTags(text: string, names: Set<string>, tsrx: boolean): any[] {
+function openingTags(text: string, names: Set<string>, tsrx: boolean) {
   const out: any[] = [];
-  if (![...text.matchAll(/<([A-Za-z_$][\w$]*)/g)].some((m) => names.has(m[1]))) return out;
+  if (![...text.matchAll(/<([A-Za-z_$][\w$]*)/g)].some((m) => names.has(m[1]))) return;
   const parsed = tsrx ? parseSync('module.tsrx', text, { lang: 'tsrx' }) : parseSync('module.tsx', text);
-  if (parsed.errors?.length) return out;
+  if (parsed.errors?.length) return;
   const visit = (node: any, inSvg: boolean): void => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
@@ -170,8 +171,10 @@ function openingTags(text: string, names: Set<string>, tsrx: boolean): any[] {
     for (const key in node) if (key !== 'parent') visit(node[key], inSvg);
   };
   visit(parsed.program, false);
-  return out.sort((a, b) => a.start - b.start);
+  return { program: parsed.program, tags: out.sort((a, b) => a.start - b.start) };
 }
+
+type UiIssue = { id: string; subject: string; index: number; message: string; severity?: 'warning' };
 
 /**
  * @bake-native/octane/ui v0.1 fail closed (every target): an import of something @bake-native/octane/ui does not
@@ -186,9 +189,9 @@ export function uiIssues(
   scope: any,
   target = 'web',
   tsrx = false,
-): { id: string; subject: string; index: number; message: string }[] {
+): UiIssue[] {
   const code = blankComments(text);
-  const out: { id: string; subject: string; index: number; message: string }[] = [];
+  const out: UiIssue[] = [];
   const add = (id: string, subject: string, index: number, message: string): void => {
     out.push({ id, subject, index, message: `${message} (${id}).` });
   };
@@ -247,7 +250,10 @@ export function uiIssues(
   }
   out.push(...swiftUiIssues(text, scope, code).issues);
   if (!named.size && !spaces.size && !rootNames.size) return out;
-  for (const opening of openingTags(text, new Set([...named.keys(), ...spaces, ...rootNames]), tsrx)) {
+  const parsed = openingTags(text, new Set([...named.keys(), ...spaces, ...rootNames]), tsrx);
+  if (!parsed) return out;
+  let locals: ReturnType<typeof bindings>;
+  for (const opening of parsed.tags) {
     const parts = tagParts(opening.name)!;
     const root = rootNames.has(parts[0]);
     let comp: string;
@@ -308,6 +314,17 @@ export function uiIssues(
           `${root ? `\`<${comp}>\` has no prop \`${name}\`` : `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet`}${(hinted && later(name, scope.UI_PROPS_LATER)) || `. Instead: one of ${entry.props.join(', ')}`}`,
         );
         continue;
+      }
+      if (target !== 'web' && name === 'appearance' && value === 'native' && (comp === 'Picker' || comp === 'Slider')) {
+        // A parameter or local component can shadow an imported control. Lowercase tags are intrinsic.
+        if (parts[0] !== 'slider' && !(locals ??= bindings(parsed.program)).at(opening).imports.has(parts[0])) continue;
+        out.push({
+          id: 'ui-web-appearance',
+          severity: 'warning',
+          subject: name,
+          index: at,
+          message: `\`appearance="native"\` on \`<${comp}>\` selects a browser control on the web only. Remove this prop on ${target}, where it has no effect.`,
+        });
       }
       const values = entry.values?.[name];
       if (values && value !== null && !values.includes(value)) {

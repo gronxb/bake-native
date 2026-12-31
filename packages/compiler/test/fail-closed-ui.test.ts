@@ -313,3 +313,33 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     );
   });
 });
+
+test('only Octane browser controls warn about native appearance on native targets', () => {
+  const source = `import { Picker as Choose, Slider as Range } from '@bake-native/octane/ui';
+import { Slider } from '@bake-native/octane';
+const controls = <>
+  <Choose appearance="native" />
+  <Range appearance={'native'} />
+  <Slider appearance="native" />
+  <slider appearance="native" />
+  <Choose appearance="menu" /><Choose appearance="wheel" /><Choose />
+  <slider /><Range appearance={mode} />
+</>;`;
+  assert.deepEqual(uiIssues(source, UI_SCOPE, 'web', true), []);
+  for (const target of ['ios', 'android', 'mac', 'windows']) {
+    const warnings = uiIssues(source, UI_SCOPE, target, true);
+    const locations = [...source.matchAll(/appearance=(?:"native"|\{'native'\})/g)].map((m) => m.index);
+    assert.deepEqual(warnings.map((w) => w.index), locations);
+    for (const [index, warning] of warnings.entries()) {
+      assert.equal(warning.severity, 'warning');
+      assert.ok(warning.message.includes(index === 0 ? 'Picker' : 'Slider'));
+      assert.match(warning.message, /appearance="native".*web.*remove/i);
+    }
+    const local = `import { Picker, Slider } from './controls';
+      const c = <Picker appearance='native'><Slider appearance='native'/></Picker>;`;
+    assert.deepEqual(uiIssues(local, UI_SCOPE, target, true), []);
+    const shadowed = `import { Slider as Range } from '@bake-native/octane';
+      function demo(Range) { return <Range appearance="native" />; }`;
+    assert.deepEqual(uiIssues(shadowed, UI_SCOPE, target, true), []);
+  }
+});
