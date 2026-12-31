@@ -1,6 +1,6 @@
 import CoreGraphics
 
-/// Snapshot at finger-down. Offsets are in the scroll view's coordinates, including content insets.
+/// Offsets are in the scroll view's coordinates, including content insets.
 struct BakeScrollSnap {
   var interval: CGFloat = 0
   var paging = false
@@ -29,6 +29,13 @@ struct BakeScrollDrag {
     snap = options
     phase = .dragging
     return snap.reportsDrag ? "scrollbegindrag" : nil
+  }
+
+  // Keep the gesture's axis and event lifecycle, but use the grid in effect at lift.
+  mutating func updateGrid(_ options: BakeScrollSnap) {
+    guard phase == .dragging else { return }
+    snap.interval = options.interval
+    snap.paging = options.paging
   }
 
   mutating func lift() -> String? {

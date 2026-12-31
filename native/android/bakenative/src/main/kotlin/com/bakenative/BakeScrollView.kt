@@ -87,7 +87,6 @@ class BakeScroll(context: Context) : BakeView(context) {
             }
         }
 
-    private var snapStep = 0f
     private var emitsDrag = false
     private var waitingForRest = false
     private var heldMotion = false
@@ -96,11 +95,6 @@ class BakeScroll(context: Context) : BakeView(context) {
         isDragging = true
         dragHorizontal = horizontal
         heldMotion = false
-        snapStep = when {
-            intervalDp > 0 -> intervalDp * density
-            pagingEnabled -> (if (horizontal) width else height).toFloat()
-            else -> 0f
-        }
         emitsDrag = reportsDrag
         if (emitsDrag) emitPhase("scrollbegindrag")
         dismissKeyboardForUserInteraction(this)
@@ -129,6 +123,11 @@ class BakeScroll(context: Context) : BakeView(context) {
         heldMotion = false
         isDragging = false
         if (hasVelocity) scroller.fling(scrollX, scrollY, vx, vy, 0, maxScrollX(), 0, maxScrollY())
+        val snapStep = when {
+            intervalDp > 0 -> intervalDp * density
+            pagingEnabled -> (if (dragHorizontal) width else height).toFloat()
+            else -> 0f
+        }
         if (settling && snapStep > 0f) {
             val x = if (hasVelocity) scroller.finalX else scrollX
             val y = if (hasVelocity) scroller.finalY else scrollY

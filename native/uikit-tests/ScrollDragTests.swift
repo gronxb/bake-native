@@ -21,6 +21,19 @@ final class ScrollDragTests: XCTestCase {
     XCTAssertEqual(BakeScrollSnap().target(147, viewport: 300, content: 900, start: 0, end: 0), 147)
   }
 
+  func testChangingTheIntervalWhileDraggingUsesTheNewGridAtLift() {
+    var drag = BakeScrollDrag()
+    var options = BakeScrollSnap(interval: 240, paging: true, horizontal: true, reportsDrag: true)
+    XCTAssertEqual(drag.begin(options), "scrollbegindrag")
+    options.interval = 200
+    drag.updateGrid(options)
+    XCTAssertEqual(drag.lift(), "scrollenddrag")
+    XCTAssertEqual(drag.snap.target(155, viewport: 300, content: 1050, start: 0, end: 0), 200)
+    XCTAssertNil(drag.lift())
+    XCTAssertEqual(drag.settle(), "momentumscrollend")
+    XCTAssertNil(drag.settle())
+  }
+
   func testApplicationScrollSupersedesReleaseAndLeavesTheNextDragIntact() {
     var drag = BakeScrollDrag()
     let reporting = BakeScrollSnap(interval: 80, reportsDrag: true)
@@ -60,6 +73,28 @@ import UIKit
 
 @MainActor
 final class ScrollDragDelegateTests: XCTestCase {
+  func testIntervalChangeUpdatesBothProjectedAndNonDeceleratingOffsets() {
+    let view = BakeScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
+    view.contentSize = CGSize(width: 1050, height: 200)
+    view.dragOptions = BakeScrollSnap(interval: 240, paging: true, horizontal: true, reportsDrag: true)
+    var events: [String] = []
+    var offsets: [CGFloat] = []
+    view.onDragEvent = { name, point in
+      events.append(name)
+      offsets.append(point.x)
+    }
+    view.scrollViewWillBeginDragging(view)
+    view.contentOffset = CGPoint(x: 155, y: 0)
+    view.dragOptions.interval = 200
+    var target = view.contentOffset
+    view.scrollViewWillEndDragging(view, withVelocity: .zero, targetContentOffset: &target)
+    XCTAssertEqual(target.x, 200)
+    view.scrollViewDidEndDragging(view, willDecelerate: false)
+    view.scrollViewDidEndDecelerating(view)
+    XCTAssertEqual(events, ["scrollbegindrag", "scrollenddrag", "momentumscrollend"])
+    XCTAssertEqual(offsets, [0, 155, 200])
+  }
+
   func testProjectionUsesTheSelectedAxisAndInterruptedDecayCannotReportRest() {
     let view = BakeScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 200))
     view.contentSize = CGSize(width: 1000, height: 600)

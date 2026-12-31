@@ -82,6 +82,23 @@ class BakeScrollSnapTest {
         assertEquals(expected + expected, phases)
     }
 
+    @Test fun changingTheIntervalWhileDraggingUsesTheNewGridAtLift() {
+        show(interval = 240f)
+        touch(MotionEvent.ACTION_DOWN, 270f)
+        touch(MotionEvent.ACTION_MOVE, 190f)
+        touch(MotionEvent.ACTION_MOVE, 115f)
+        assertEquals(155, scroll.scrollX)
+        scroll.setScrollOptions(200f, true, true)
+        touch(MotionEvent.ACTION_MOVE, 115f, 250)
+        assertEquals(expected.take(1), phases)
+        touch(MotionEvent.ACTION_UP, 115f, 100)
+        assertEquals(155, scroll.scrollX)
+        assertEquals(expected.take(2), phases)
+        settle()
+        assertEquals(200, scroll.scrollX)
+        assertEquals(expected, phases)
+    }
+
     @Test fun verticalIntervalOverridesPagingAndIncludesThePartialLastStep() {
         show(horizontal = false, interval = 140f)
         drag(180f, 65f)

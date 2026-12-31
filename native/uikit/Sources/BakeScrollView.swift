@@ -16,7 +16,9 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
   /// the page: that one holds its children.
   private var coreRange: CGSize?
   private var drag = BakeScrollDrag()
-  var dragOptions = BakeScrollSnap()
+  var dragOptions = BakeScrollSnap() {
+    didSet { drag.updateGrid(dragOptions) }
+  }
   var onDragEvent: (@MainActor (String, CGPoint) -> Void)?
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
   private var onAdjustedContentInsetChange: (@MainActor () -> Void)?
