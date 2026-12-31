@@ -335,6 +335,24 @@ export declare function encodeListFlags(props: {
   layout?: 'list' | 'masonry';
   numColumns?: number;
 }): number;
+export declare function attachScrollMotion(
+  element: HTMLElement,
+  read: () => ScrollMotionProps,
+  cancelRef?: { current: (() => void) | null },
+): () => void;
+export declare function scrollMotionProps(props: ScrollMotionProps): Record<string, unknown>;
+export interface ScrollMotionEvent {
+  readonly nativeEvent: { readonly contentOffset: { readonly x: number; readonly y: number } };
+}
+interface ScrollMotionProps {
+  horizontal?: boolean;
+  pagingEnabled?: boolean;
+  snapToInterval?: number;
+  onScroll?: (event: unknown) => void;
+  onScrollBeginDrag?: (event: ScrollMotionEvent) => void;
+  onScrollEndDrag?: (event: ScrollMotionEvent) => void;
+  onMomentumScrollEnd?: (event: ScrollMotionEvent) => void;
+}
 /** Pull to refresh in a browser. `commit(run)` calls `run` and commits every update that it made before it returns. */
 export declare function attachWebRefresh(
   box: HTMLElement,

@@ -425,6 +425,12 @@ impl DocCore {
         }
 
         if (*node).set_attr(name, value) {
+            // Options travel with the handler binding even when the listener mask stays the same.
+            if (*node).kind == Tag::ScrollView && [
+                "data-bake-snap-interval", "data-bake-paging", "data-bake-scroll-horizontal", "data-bake-scroll-drag",
+            ].iter().any(|key| name.eq_ignore_ascii_case(key)) {
+                mark_dirty(node, DIRTY_HANDLERS);
+            }
             if (*node).kind == Tag::List && name.eq_ignore_ascii_case(crate::list_place::FULL_WIDTH_ROWS) {
                 self.layout_state.invalidate();
                 for &slot in &(*node).children {

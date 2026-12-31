@@ -125,6 +125,8 @@ export const SCENARIOS = {
   'keyboard-chat-react': scenario('react/keyboard-chat', animated),
   'keyboard-focus': scenario('octane/keyboard-focus', english),
 
+  'offer-carousel': scenario('octane/offer-carousel', animated),
+  'offer-carousel-react': scenario('react/offer-carousel', animated),
   scroll: scenario('octane/scroll'),
   'scroll-react': scenario('react/scroll'),
   sticky: scenario('octane/sticky'),

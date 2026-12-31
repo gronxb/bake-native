@@ -3576,7 +3576,7 @@ test('each event requests its exact native handler bits', () => {
   let id = 0;
   for (const [mask, names] of [
     [HANDLER_PRESS, 'click press dblclick itempress'],
-    [HANDLER_SCROLL, 'scroll bind unbind'],
+    [HANDLER_SCROLL, 'scroll scrollbegindrag scrollenddrag momentumscrollend bind unbind'],
     [HANDLER_CHANGE, 'change isonchange valuechange selectionchange tabselect'],
     [HANDLER_INPUT, 'input textchange'],
     [HANDLER_INPUT | HANDLER_KEY, 'beforeinput compositionstart compositionupdate compositionend'],

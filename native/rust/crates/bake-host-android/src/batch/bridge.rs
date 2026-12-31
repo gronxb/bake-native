@@ -268,6 +268,12 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
         self.batch.set_handlers(view, node_id, mask);
     }
 
+    fn set_scroll_handlers(
+        &mut self, view: AndroidViewId, node_id: NodeId, mask: u32, interval: f32, paging: bool, events: bool,
+    ) {
+        self.batch.set_scroll_handlers(view, node_id, mask, interval, paging, events);
+    }
+
     fn set_a11y(&mut self, view: AndroidViewId, a11y: &ResolvedA11y) {
         unsafe { self.batch.set_a11y(view, a11y) }
     }

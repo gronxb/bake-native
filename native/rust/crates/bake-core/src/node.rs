@@ -329,6 +329,13 @@ impl Node {
         }
     }
 
+    pub fn scroll_snap_interval(&self) -> f32 {
+        self.get_attr("data-bake-snap-interval")
+            .and_then(|s| s.parse::<f32>().ok())
+            .filter(|v| v.is_finite() && *v > 0.)
+            .unwrap_or(0.)
+    }
+
     pub fn get_attr(&self, name: &str) -> Option<&str> {
         self.attributes
             .iter()

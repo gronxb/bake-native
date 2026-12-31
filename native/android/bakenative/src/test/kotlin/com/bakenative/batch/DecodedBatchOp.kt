@@ -51,6 +51,9 @@ internal sealed interface DecodedBatchOp {
     data class SetScrollTo(val view: Long, val x: Float, val y: Float, val animated: Boolean) : DecodedBatchOp
     data class SetPageHeight(val view: Long, val height: Float) : DecodedBatchOp
     data class SetHandlers(val view: Long, val nodeId: Long, val mask: Int) : DecodedBatchOp
+    data class SetScrollHandlers(
+        val view: Long, val nodeId: Long, val mask: Int, val interval: Float, val paging: Boolean, val events: Boolean,
+    ) : DecodedBatchOp
     data class SetA11y(val view: Long, val a11y: DecodedA11y) : DecodedBatchOp
     data class SetFocus(val view: Long, val focused: Boolean, val keyboard: Boolean = true) : DecodedBatchOp
     data class ShowKeyboard(val view: Long) : DecodedBatchOp
@@ -139,6 +142,10 @@ internal class RecordingBatchSink(private val calls: MutableList<DecodedBatchOp>
 
     override fun setHandlers(view: Long, nodeId: Long, mask: Int) {
         calls.add(DecodedBatchOp.SetHandlers(view, nodeId, mask))
+    }
+
+    override fun setScrollHandlers(view: Long, nodeId: Long, mask: Int, interval: Float, paging: Boolean, events: Boolean) {
+        calls.add(DecodedBatchOp.SetScrollHandlers(view, nodeId, mask, interval, paging, events))
     }
 
     override fun setA11y(view: Long, a11y: DecodedA11y) {

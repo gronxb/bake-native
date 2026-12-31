@@ -70,6 +70,8 @@ impl BakeDesktopHost {
             press_start: None,
             pointer_over: None,
             touch_action_lock: 0,
+            wheels: Vec::new(),
+            wheel_contact_started: false,
             visibility_sent: true,
             pending_host_events: Vec::new(),
             separate_modal_layer: false,
@@ -190,6 +192,8 @@ impl BakeDesktopHost {
             doc.set_root_insets(insets[0], insets[1], insets[2], insets[3]);
         }
         self.doc = doc;
+        self.wheels.clear();
+        self.wheel_contact_started = false;
 
         self.active_screen = None;
         self.active_screen_group = None;

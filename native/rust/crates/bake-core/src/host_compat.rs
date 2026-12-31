@@ -86,7 +86,16 @@ pub(crate) trait HostExtras: NativeHostConfig {
         } else {
             crate::layout::host_node_id((*node).layout_id)
         };
-        self.set_handlers(Self::view_from_raw((*node).view), id, mask);
+        let view = Self::view_from_raw((*node).view);
+        if (*node).kind == crate::tags::Tag::ScrollView {
+            let interval = (*node).scroll_snap_interval();
+            let paging = (*node).get_attr("data-bake-paging") == Some("true");
+            let events = (*node).get_attr("data-bake-scroll-drag") == Some("true");
+            if interval > 0. || paging || events {
+                return self.set_scroll_handlers(view, id, mask, interval, paging, events);
+            }
+        }
+        self.set_handlers(view, id, mask);
     }
 }
 impl<H: NativeHostConfig> HostExtras for H {}

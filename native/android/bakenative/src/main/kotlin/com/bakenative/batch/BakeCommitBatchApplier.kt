@@ -22,6 +22,7 @@ internal interface BakeViewMutations {
     /** The height of the page in dp, with the bottom padding of the root. Comes only when it changed. */
     fun setPageHeight(view: Long, height: Float)
     fun setHandlers(view: Long, nodeId: Long, mask: Int)
+    fun setScrollHandlers(view: Long, nodeId: Long, mask: Int, interval: Float, paging: Boolean, events: Boolean)
     fun setA11y(view: Long, a11y: DecodedA11y)
     /** [keyboard] is false when a layer gives the focus back that opened while the keyboard was closed. */
     fun setFocus(view: Long, focused: Boolean, keyboard: Boolean = true)
