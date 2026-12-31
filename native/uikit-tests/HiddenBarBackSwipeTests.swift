@@ -54,6 +54,8 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     case hiddenHeader
     /// The controller that BakeNative makes for a stack, with `<Header hidden>` in the page.
     case hiddenHeaderInOurStack
+    /// The same controller, with no `<Header>` in any page.
+    case noHeaderInOurStack
   }
 
   @MainActor private final class Stage {
@@ -66,7 +68,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
 
     init(_ place: Place, barOfTheHostHidden: Bool? = nil,
          beforeInstall: ((UINavigationController) -> Void)? = nil) {
-      ours = place == .hiddenHeaderInOurStack
+      ours = place == .hiddenHeaderInOurStack || place == .noHeaderInOurStack
       hosts = UINavigationController(rootViewController: owner)
       hosts.isNavigationBarHidden = barOfTheHostHidden ?? (place == .hiddenByTheHost)
       owner.view.addSubview(root)
@@ -115,7 +117,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
         if (OURS) {
           const tab = page("bn-tab-home");
           const first = page("bn-root-home");
-          header(first, "first", true);
+          if (\(place == .hiddenHeaderInOurStack)) header(first, "first", true);
           __bn.insert(tab, first, null);
           __bn.insert(__bn.root(), tab, null);
           __bn.commit();
@@ -166,7 +168,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     }
     /// A page of ours whose bar is hidden, in the way of `place`.
     func pushHidden(_ key: String, _ place: Place) {
-      push(place == .hiddenByTheHost ? key : key + " hidden")
+      push(place == .hiddenByTheHost || place == .noHeaderInOurStack ? key : key + " hidden")
       XCTAssertTrue(nav.isNavigationBarHidden, "SETUP: \(place) has a bar")
     }
     func pop() {
@@ -301,7 +303,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
 
   func testTheFirstPageDoesNotGo() throws {
     for place in Place.allCases {
-      let ours = place == .hiddenHeaderInOurStack
+      let ours = place == .hiddenHeaderInOurStack || place == .noHeaderInOurStack
       let reference = ours ? nil : try uikitRoots(place)
       var original: [ObjectIdentifier?] = []
       let stage = Stage(place) { nav in
@@ -362,7 +364,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     for place in Place.allCases {
       let stage = Stage(place)
       defer { stage.close() }
-      let look = place == .hiddenByTheHost ? "-" : "hidden"
+      let look = place == .hiddenByTheHost || place == .noHeaderInOurStack ? "-" : "hidden"
       stage.pushHidden("note", place)
       stage.start(pages: 3, "\(place): push") { stage.root.sendEvent("push", payload: "photo \(look) default") }
       XCTAssertTrue(stage.nav.isNavigationBarHidden, "SETUP: \(place) has a bar")
@@ -462,6 +464,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
 
   /// A page that is off the screen can still be on top, as under a full-screen modal. It hears nothing when it goes then.
   /// The test runner has no scene, so UIKit never ends a presentation there. The host shows another screen instead.
+  /// This is about the delegate only: the test shows the bar itself, so it says nothing about who gives the bar back.
   func testTheHostReplacesACoveredPage() throws {
     for place in [Place.hiddenByTheHost, .hiddenHeader] {
       let stage = Stage(place)

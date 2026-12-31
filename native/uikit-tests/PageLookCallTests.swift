@@ -75,7 +75,7 @@ final class PageLookCallTests: PageAppearanceTestCase {
         view.addSubview(header)
         view.removeFromSuperview()
         let destination = BakePageController()
-        destination.install(view, from: screen.root, in: screen.nav)
+        destination.install(view, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
         screen.nav.pushViewController(destination, animated: false)
       }
       for _ in 0..<3 { await screen.settle() }
@@ -149,7 +149,7 @@ final class PageLookCallTests: PageAppearanceTestCase {
     let destination = BakePageController()
     let pushed = try await calls(screen) {
       next.removeFromSuperview()
-      destination.install(next, from: screen.root, in: screen.nav)
+      destination.install(next, from: screen.root, in: screen.nav, barWithoutHeader: BakeBarState(of: screen.nav))
       screen.nav.pushViewController(destination, animated: false)
     }
     XCTAssertEqual(pushed, 1, "push")
