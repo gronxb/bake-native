@@ -2,6 +2,7 @@
 // pushes over a fake adb, the display settle, and the uiautomator tree the a11y test reads.
 //   node --test tests/e2e/android/android.test.ts
 import assert from 'node:assert/strict';
+import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -9,6 +10,7 @@ import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { createAdb } from '@bake-native/testing/adb';
 import { androidLines, openSheet, parseUiautomator, providerVisibility, rangeProblems } from '../a11y/android-tree.ts';
+import { withHiddenErrorDialogs } from './hide-error-dialogs.ts';
 import { focusedWindow, isTestApp } from './focus.ts';
 import { EmulatorFault, extras, parity5Host } from '../parity5/android-host.ts';
 
@@ -236,4 +238,185 @@ test('provider checks: visibility, RangeInfo against the core, the open sheet', 
   const dialog = { role: 'dialog', states: { modal: true }, children: [] };
   assert.equal(openSheet({ children: [{ role: 'main', children: [dialog] }] }), dialog);
   assert.equal(openSheet({ children: [{ role: 'dialog', children: [] }] }), null);
+});
+
+const getDialogs = 'settings get global hide_error_dialogs';
+const hideDialogs = 'settings put global hide_error_dialogs 1';
+const showDialogs = 'settings put global hide_error_dialogs 0';
+const deleteDialogs = 'settings delete global hide_error_dialogs';
+
+function dialogWorker(initial: string, before = async (_command: string) => {}) {
+  const calls: string[] = [];
+  const signals = Object.assign(new EventEmitter(), {
+    pid: 42,
+    kill(pid: number, signal?: string | number) {
+      calls.push(`kill ${pid} ${signal}`);
+      return true;
+    },
+  });
+  let value = initial;
+  const adb = {
+    async shell(command: string) {
+      calls.push(command);
+      await before(command);
+      if (command === getDialogs) return value;
+      if (command === hideDialogs) value = '1';
+      else if (command === showDialogs) value = '0';
+      else if (command === deleteDialogs) value = 'null';
+      else assert.fail(command);
+      return '';
+    },
+  };
+  const host = {
+    async stop() {
+      calls.push('stop');
+      await before('stop');
+    },
+    async resetDisplay() {
+      calls.push('reset');
+      await before('reset');
+    },
+  };
+  const run = (use = async () => {}) =>
+    withHiddenErrorDialogs(
+      adb,
+      host,
+      async () => {
+        calls.push('use');
+        assert.equal(value, '1');
+        await use();
+      },
+      signals,
+    );
+  return { run, calls, signals, value: () => value };
+}
+
+for (const original of ['0', '1', 'null']) {
+  test(`parity worker restores hide_error_dialogs=${original} after success and failure`, async () => {
+    for (const fail of [false, true]) {
+      const worker = dialogWorker(original);
+      const error = new Error('cell failed');
+      const run = worker.run(async () => {
+        if (fail) throw error;
+      });
+      if (fail) await assert.rejects(run, (e) => e === error);
+      else await run;
+      assert.equal(worker.value(), original);
+      assert.deepEqual(
+        worker.calls,
+        original === '1'
+          ? [getDialogs, 'use', 'stop', 'reset']
+          : [getDialogs, hideDialogs, 'use', 'stop', original === 'null' ? deleteDialogs : showDialogs, 'reset'],
+      );
+      assert.deepEqual(worker.signals.eventNames(), []);
+    }
+  });
+}
+
+test('a failed or unrecognized dialog read never authorizes a write', async () => {
+  for (const original of ['0', '', 'not a setting']) {
+    const worker = dialogWorker(original, async (cmd) => {
+      if (cmd === getDialogs && original === '0') throw new Error('read failed');
+    });
+    await assert.rejects(worker.run(), /read failed|Unexpected hide_error_dialogs/);
+    assert.deepEqual(worker.calls, [getDialogs, 'stop', 'reset']);
+    assert.deepEqual(worker.signals.eventNames(), []);
+  }
+});
+
+function barrier() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((done) => (resolve = done));
+  return { promise, resolve };
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  for (const phase of ['write', 'use']) {
+    test(`${signal} during ${phase} waits for the write and restores once before terminating`, async () => {
+      const entered = barrier();
+      const pending = barrier();
+      const restoring = barrier();
+      const release = barrier();
+      const pause = () => {
+        entered.resolve();
+        return pending.promise;
+      };
+      const worker = dialogWorker('0', async (cmd) => {
+        if (phase === 'write' && cmd === hideDialogs) await pause();
+        if (cmd === showDialogs) {
+          restoring.resolve();
+          await release.promise;
+        }
+      });
+      const run = worker.run(pause);
+      await entered.promise;
+      worker.signals.emit(signal);
+      if (phase === 'write') {
+        await new Promise<void>((resolve) => setImmediate(resolve));
+        assert.deepEqual(worker.calls, [getDialogs, hideDialogs]);
+        pending.resolve();
+      }
+      await restoring.promise;
+      worker.signals.emit(signal === 'SIGINT' ? 'SIGTERM' : 'SIGINT');
+      pending.resolve();
+      release.resolve();
+      await run;
+      assert.equal(worker.value(), '0');
+      assert.deepEqual(worker.calls, [
+        getDialogs,
+        hideDialogs,
+        ...(phase === 'use' ? ['use'] : []),
+        'stop',
+        showDialogs,
+        'reset',
+        `kill 42 ${signal}`,
+      ]);
+      assert.deepEqual(worker.signals.eventNames(), []);
+    });
+  }
+}
+
+test('another listener controls termination and survives parity cleanup', async () => {
+  const worker = dialogWorker('null');
+  let calls = 0;
+  const listener = () => calls++;
+  worker.signals.on('SIGINT', listener);
+  await worker.run(async () => {
+    worker.signals.emit('SIGINT');
+  });
+  assert.equal(calls, 1);
+  assert.deepEqual(worker.signals.listeners('SIGINT'), [listener]);
+  assert.equal(worker.signals.listenerCount('SIGTERM'), 0);
+  assert.deepEqual(worker.calls, [getDialogs, hideDialogs, 'use', 'stop', deleteDialogs, 'reset']);
+});
+
+test('a failed initial write still restores and resets the display even if stopping fails', async () => {
+  const worker = dialogWorker('0', async (cmd) => {
+    if (cmd === hideDialogs || cmd === 'stop') throw new Error(cmd);
+  });
+  await assert.rejects(worker.run(), /settings put global hide_error_dialogs 1/);
+  assert.deepEqual(worker.calls, [getDialogs, hideDialogs, 'stop', showDialogs, 'reset']);
+  assert.deepEqual(worker.signals.eventNames(), []);
+});
+
+test('dialog restoration errors surface alongside a cell failure without skipping display cleanup', async () => {
+  for (const fail of [false, true]) {
+    const worker = dialogWorker('null', async (cmd) => {
+      if (cmd === deleteDialogs) throw new Error('offline');
+    });
+    const run = worker.run(async () => {
+      if (fail) throw new Error('cell failed');
+    });
+    await assert.rejects(run, (error) => {
+      const errors = error instanceof AggregateError ? error.errors : [error];
+      assert.deepEqual(
+        errors.map((e) => e.message),
+        [...(fail ? ['cell failed'] : []), 'Failed to restore hide_error_dialogs'],
+      );
+      assert.equal(errors.at(-1).cause.message, 'offline');
+      return true;
+    });
+    assert.deepEqual(worker.calls, [getDialogs, hideDialogs, 'use', 'stop', deleteDialogs, 'reset']);
+    assert.deepEqual(worker.signals.eventNames(), []);
+  }
 });
