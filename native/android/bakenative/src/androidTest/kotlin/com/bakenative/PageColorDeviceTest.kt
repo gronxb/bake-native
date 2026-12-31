@@ -7,12 +7,14 @@ import android.graphics.drawable.ColorDrawable
 import android.os.Build
 import android.os.SystemClock
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 
 /** The window of an app whose root colours it, and which box of a page gives the colour (#1099). Needs the JNI libraries. */
@@ -121,6 +123,60 @@ class PageColorDeviceTest {
         assertEquals("the page has $page of $whole dp", DARK, "#" + Integer.toHexString(found).takeLast(6))
     }
 
+    /**
+     * The icons stand on the page itself, so they have to fit the box that is painted there and not the one behind it: a box
+     * before `body`, and an inner box before the outer one.
+     */
+    @Test fun theIconsOfTheBarsFitTheBoxBehindThem() {
+        assumeTrue("Android draws the page behind its bars from Android 15 on", Build.VERSION.SDK_INT >= 35)
+        fun page(colour: String, inside: String = "") = box("root", "$WHOLE; $colour", inside = inside)
+        for ((name, body, page, icons) in listOf(
+            IconCase("dark on a white body", WHITE, page(ON_DARK), BakeBarIcons.WHITE),
+            IconCase("white on a dark body", DARK, page(ON_WHITE), BakeBarIcons.DARK),
+            IconCase("dark in a white box", WHITE, page(ON_WHITE, box("it", "$WHOLE; $ON_DARK")), BakeBarIcons.WHITE),
+            IconCase("white in a dark box", DARK, page(ON_DARK, box("it", "$WHOLE; $ON_WHITE")), BakeBarIcons.DARK),
+        )) {
+            lateinit var root: BakeNativeRootView
+            main {
+                BakeBarIcons.set(activity.window, if (icons == BakeBarIcons.WHITE) BakeBarIcons.DARK else BakeBarIcons.WHITE)
+                root = BakeNativeRootView(activity)
+                root.syncsHostWindowChrome = true
+                root.ignoresSafeArea = true
+                activity.setContentView(root)
+            }
+            settle()
+            // In px of the page the root got: a percentage of the height counts nothing here, because the root box has no fixed one.
+            main {
+                root.loadStylesheet("body { background-color: $body }")
+                val sizes = "var W = ${root.viewportWDp}, H = ${root.viewportHDp};\n"
+                root.loadBundle(null, (sizes + BOX + page + "\n__bn.commit();").toByteArray(), root.viewportWDp, root.viewportHDp)
+                root.hydrate()
+            }
+            settle()
+            var found = -1
+            var colour = 0
+            var high = 0
+            var wanted = 0
+            main {
+                found = BakeBarIcons.of(activity.window)
+                colour = root.lastSyncedPageBg
+                high = heightOfBox(root, Color.parseColor(if (icons == BakeBarIcons.WHITE) DARK else WHITE))
+                wanted = (root.viewportHDp * density).toInt()
+                root.destroy()
+            }
+            val what = "$name: page colour #${Integer.toHexString(colour)}, box $high px high, page $wanted px"
+            assertTrue("SETUP: the box fills the page. $what", wanted > 0 && kotlin.math.abs(high - wanted) <= 1)
+            assertEquals(what, icons, found)
+        }
+    }
+
+    /** The height in px of the box that has this colour, or 0. Nothing else in a case has it: `body` has the other one. */
+    private fun heightOfBox(view: View, colour: Int): Int =
+        if (view is BakeView && view.backgroundArgb == colour) view.height
+        else (view as? ViewGroup)?.let { g -> (0 until g.childCount).maxOfOrNull { heightOfBox(g.getChildAt(it), colour) } } ?: 0
+
+    private data class IconCase(val name: String, val body: String, val page: String, val icons: Int)
+
     /** Which box gives the colour. The sizes stay 1 dp off a limit. Each page commits a second time, which must change nothing. */
     @Test fun theFirstBoxThatFillsThePageGivesTheColour() = everyPageHasItsColour(PAGES)
 
@@ -152,9 +208,13 @@ class PageColorDeviceTest {
         const val SCROLL_VIEW = 3
         const val DARK = "#101014"
         const val WHITE = "#ffffff"
+        /** The size of the page, from `W` and `H` of its script. */
+        const val WHOLE = "width: \" + W + \"px; height: \" + H + \"px; flex-shrink: 0"
         const val FULL = "width: 280px; height: 160px; flex-shrink: 0"
         const val ON_DARK = "background-color: $DARK"
-        const val ON_RED = "background-color: #ff0000"
+        const val ON_WHITE = "background-color: $WHITE"
+        const val RED = "#ff0000"
+        const val ON_RED = "background-color: $RED"
 
         val BOX = """
             var root = __bn.root();
@@ -202,15 +262,15 @@ class PageColorDeviceTest {
                 box("root", "width: 280px; height: 150px; margin-top: 10px", inside = box("it", "width: 280px; height: 130px; margin-top: 10px; flex-shrink: 0; $ON_DARK")),
             ),
             Triple("alpha 128", WHITE, box("root", "$FULL; background-color: #10101480")),
-            Triple("alpha 129", "#81101014", box("root", "$FULL; background-color: #10101481")),
+            Triple("alpha 129", WHITE, box("root", "$FULL; background-color: #10101481")),
             Triple("on the third level", DARK, nested(2, "$FULL; $ON_DARK")),
             Triple("on the fourth level", WHITE, nested(3, "$FULL; $ON_DARK")),
-            Triple("in a box with a colour", DARK, box("root", "$FULL; $ON_DARK", inside = box("it", "$FULL; $ON_RED"))),
+            Triple("in a box with a colour", RED, box("root", "$FULL; $ON_DARK", inside = box("it", "$FULL; $ON_RED"))),
             Triple("after a small box", DARK, box("root", "width: 280px; height: 10px; $ON_RED") + box("root", "width: 280px; height: 150px; flex-shrink: 0; $ON_DARK")),
             Triple("before another that fills the page", DARK, box("root", "$FULL; $ON_DARK") + box("root", "$FULL; position: absolute; top: 0; left: 0; $ON_RED")),
             Triple("after one without a colour", DARK, box("root", FULL) + box("root", "$FULL; position: absolute; top: 0; left: 0; $ON_DARK")),
             Triple("opacity 0.005", WHITE, box("root", "$FULL; opacity: 0.005; $ON_DARK")),
-            Triple("opacity 0.05", DARK, box("root", "$FULL; opacity: 0.05; $ON_DARK")),
+            Triple("opacity 0.05", WHITE, box("root", "$FULL; opacity: 0.05; $ON_DARK")),
             Triple("display: none", WHITE, box("root", "$FULL; display: none; $ON_DARK")),
             Triple("visibility: hidden", WHITE, box("root", "$FULL; visibility: hidden; $ON_DARK")),
             Triple(
@@ -219,7 +279,7 @@ class PageColorDeviceTest {
             ),
             Triple("a scroll view with a colour", DARK, box("root", "$FULL; $ON_DARK", tag = SCROLL_VIEW)),
             Triple("in a scroll view", DARK, box("root", FULL, tag = SCROLL_VIEW, inside = box("it", "$FULL; $ON_DARK"))),
-            Triple("a text with a background", WHITE, box("root", "$FULL; $ON_DARK", tag = TEXT)),
+            Triple("a text with a background", DARK, box("root", "$FULL; $ON_DARK", tag = TEXT)),
             Triple("an image with a background", WHITE, box("root", "$FULL; $ON_DARK", tag = IMAGE)),
             Triple("no background", WHITE, box("root", FULL)),
         )

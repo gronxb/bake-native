@@ -103,6 +103,7 @@ interface KeyboardEventLike {
   readonly altKey?: boolean;
   readonly metaKey?: boolean;
   readonly isComposing?: boolean;
+  readonly repeat?: boolean;
   readonly defaultPrevented?: boolean;
   preventDefault?: () => void;
   stopPropagation?: () => void;
@@ -180,6 +181,8 @@ export interface ViewProps extends StandardProps {
   'aria-valuetext'?: string;
   /** Hides the view and its subtree from VoiceOver, TalkBack and other assistive technology, as on a `div`. */
   'aria-hidden'?: boolean | 'true' | 'false';
+  /** Takes the element out of the page, as in HTML. A `display` of the app wins over it. */
+  hidden?: boolean | '' | 'hidden';
 }
 
 export interface TextProps extends Omit<ViewProps, 'onLayout'> {
@@ -188,12 +191,19 @@ export interface TextProps extends Omit<ViewProps, 'onLayout'> {
   onPress?: (event: PressEvent) => void;
 }
 
+/** The event of `onLoad` and `onError` of an `<Image>`. As in HTML, the size of the file belongs to the image. */
+export interface ImageLoadEvent {
+  readonly type: 'load' | 'error';
+  /** The size of the file in CSS px. It is 0 when the image failed or its size is not known. */
+  readonly target: { readonly naturalWidth: number; readonly naturalHeight: number };
+}
+
 export interface ImageProps extends Omit<ViewProps, 'children' | 'onLayout' | 'onKeyDown' | 'ref' | 'aria-hidden'> {
   source?: string | { uri: string } | null;
   resizeMode?: 'cover' | 'contain' | 'stretch' | 'center';
   alt?: string;
-  onLoad?: (event: unknown) => void;
-  onError?: (event: unknown) => void;
+  onLoad?: (event: ImageLoadEvent) => void;
+  onError?: (event: ImageLoadEvent) => void;
 }
 
 export interface ImageBackgroundProps extends ViewProps {
@@ -212,6 +222,8 @@ export interface PressEvent {
     readonly pageY?: number;
     readonly timestamp?: number;
   };
+  /** Keeps the press, or the long press, from the elements around this one. */
+  stopPropagation(): void;
 }
 
 export interface PressableStateCallbackType {
@@ -303,7 +315,7 @@ export interface ActivityIndicatorProps extends Omit<ViewProps, 'children' | 're
   color?: string;
 }
 
-export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'onLayout'> {
+export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'hidden' | 'onLayout'> {
   level?: number;
   passThrough?: boolean;
   trapFocus?: boolean;
@@ -316,7 +328,7 @@ export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'onL
   onKeyDown?: (event: KeyboardEventLike) => void;
 }
 
-export interface ChartProps extends ViewProps {
+export interface ChartProps extends Omit<ViewProps, 'hidden'> {
   points?: Float32Array | readonly number[];
   lineColor?: string;
 }
@@ -349,7 +361,7 @@ export interface DefineCustomViewSpec<Props extends ViewProps = ViewProps> {
   readonly serializePayload?: (props: Props) => unknown;
   /** Handle typed native events emitted by `onCustomEvent` / `setCustomEventEmitter`. */
   readonly onEvent?: (event: CustomViewEvent<Record<string, unknown> | null>, props: Props) => void;
-  /** Render the web implementation when running on `web`. */
+  /** Render the web implementation when running on `web`. It gets every prop: put `hidden` on its element. */
   readonly renderWeb?: (props: Props, ref: unknown) => ReactElement | string | null;
 }
 
@@ -410,9 +422,22 @@ export function useWindowDimensions(): {
   readonly fontScale: number;
 };
 export { List } from './list.js';
-export type { ListHandle, ListProps, ListRenderItem, ListScrollEvent } from './list.js';
+export type {
+  ListHandle,
+  ListLayout,
+  ListProps,
+  ListRenderItem,
+  ListScrollEvent,
+} from './list.js';
 export { Slider, type SliderProps } from './ui/index.js';
 export const Svg: 'svg';
 export type WebViewProps = import('@bake-native/core/host').WebViewProps &
   Pick<ViewProps, 'style' | 'className' | 'nativeID' | 'testID' | 'accessibilityLabel'>;
 export function WebView(props: WebViewProps): ReactElement;
+
+/** Mount first in an overlay window. The desktop host keeps the window controls. */
+export type WindowTitleBarProps = Pick<ViewProps, 'children' | 'style' | 'className' | 'testID'>;
+type TitleBarSection = (props: WindowTitleBarProps) => ReactElement;
+export const Window: {
+  TitleBar: TitleBarSection & { Leading: TitleBarSection; Center: TitleBarSection; Trailing: TitleBarSection };
+};

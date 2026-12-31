@@ -292,6 +292,64 @@ fn external_chrome_keeps_its_view_without_a_page_box() {
     }
 }
 
+/// A host puts native chrome outside the page, so the bar does not leave with the parent that is not displayed.
+/// The core takes it out itself, once, and puts it back when the parent returns.
+#[test]
+fn native_chrome_leaves_with_a_parent_that_is_not_displayed() {
+    use bake_core::custom_view::{CUSTOM_TYPE_HEADER, CUSTOM_TYPE_TABBAR};
+    use bake_core::tags::{DISPLAY_FLEX, DISPLAY_NONE};
+    use bake_core::style_keys::{StyleKey, UNIT_POINT};
+    use bake_host::{HostCall, MockViewId};
+
+    unsafe {
+        for (kind, depth) in [(CUSTOM_TYPE_HEADER, 1), (CUSTOM_TYPE_TABBAR, 1), (CUSTOM_TYPE_TABBAR, 6)] {
+            let mut doc = mock_doc();
+            doc.set_external_chrome(true, true);
+            let outer = doc.create_node(Tag::View);
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let mut parent = outer;
+            for _ in 1..depth {
+                let view = doc.create_node(Tag::View);
+                doc.insert_node(parent, view, std::ptr::null_mut());
+                parent = view;
+            }
+            let bar = doc.create_custom_node(kind);
+            doc.set_custom_payload(bar, r#"{"title":"Home"}"#);
+            doc.insert_node(parent, bar, std::ptr::null_mut());
+            doc.commit(390., 844.);
+            let (view, home) = (MockViewId((*bar).view as usize), MockViewId((*parent).view as usize));
+            assert!(doc.host.views[&home].children.contains(&view), "SETUP: the bar is not in the page");
+
+            // What a commit asks the host to do with the place of the bar.
+            let mut moves = |doc: &mut bake_core::doc::Doc<bake_host::MockHostConfig>, display: Option<u8>| {
+                doc.host.calls.clear();
+                if let Some(display) = display {
+                    doc.update_style(outer, StyleKey::Display, display as f64, UNIT_POINT);
+                }
+                doc.commit(390., 844.);
+                doc.host.calls.iter().fold((0, 0), |(out, back), call| match call {
+                    HostCall::RemoveChild { child, .. } if *child == view => (out + 1, back),
+                    HostCall::InsertChild { child, .. } if *child == view => (out, back + 1),
+                    _ => (out, back),
+                })
+            };
+            let at = format!("custom type {kind} under {depth} views");
+            for _ in 0..2 {
+                assert_eq!(moves(&mut doc, Some(DISPLAY_NONE)), (1, 0), "{at}: the parent goes");
+                assert!(!doc.host.views[&home].children.contains(&view), "{at}: still there");
+                assert_eq!(moves(&mut doc, None), (0, 0), "{at}: a commit while it is away");
+                doc.set_custom_payload(bar, r#"{"title":"Later"}"#);
+                assert_eq!(moves(&mut doc, None), (0, 0), "{at}: a new payload while it is away");
+                assert_eq!(moves(&mut doc, Some(DISPLAY_FLEX)), (0, 1), "{at}: the parent returns");
+                assert!(doc.host.views[&home].children.contains(&view), "{at}: not back");
+                assert_eq!(moves(&mut doc, None), (0, 0), "{at}: a commit after it");
+                doc.set_custom_payload(bar, r#"{"title":"Home"}"#);
+                assert_eq!(moves(&mut doc, None), (0, 0), "{at}: a new payload");
+            }
+        }
+    }
+}
+
 #[test]
 fn display_none_clears_nested_inline_boxes() {
     unsafe {

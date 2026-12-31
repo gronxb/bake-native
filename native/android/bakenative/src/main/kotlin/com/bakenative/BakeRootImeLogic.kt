@@ -14,11 +14,15 @@ internal class ImeInsetsGate {
     private var settledPx: Int? = 0
     private var started = false
     private var awaitingLayout = false
+
+    /** The animation that ended last without having started: it told nobody the height that it left. */
+    private var unheard: Any? = null
     val isAnimating get() = animation != null
 
     fun prepare(owner: Any = this) {
         animation = owner
         awaitingLayout = false
+        unheard = null
     }
 
     fun start(owner: Any, targetPx: Int): Boolean {
@@ -36,15 +40,27 @@ internal class ImeInsetsGate {
         if (animation !== owner || awaitingLayout) return false
         if (!started) {
             animation = null
+            unheard = owner
             return false
         }
         awaitingLayout = true
         return true
     }
 
+    /**
+     * Whether [owner] ended without a start and left another height than the settled one. The height came while it was
+     * prepared, so nobody told it. With another window in front that happens: that window hears of the keyboard only after
+     * the start, or after the end. The height is then measured once, after the next layout.
+     */
+    fun awaitUnheardLayout(owner: Any, currentPx: Int) = unheard === owner && currentPx != settledPx
+
+    /** Whether the page has to hear of [currentPx], measured for [owner]. Null if something newer has replaced the measurement. */
+    fun settleUnheard(owner: Any, currentPx: Int): Boolean? = if (unheard === owner) end(currentPx = currentPx) else null
+
     fun end(owner: Any? = animation, currentPx: Int? = null): Boolean {
         if (animation !== owner) return false
         animation = null
+        unheard = null
         awaitingLayout = false
         // A cancelled prepare can deliver onEnd before onStart. Its transient
         // height is not a settled resize and must not synthesize a JS phase.

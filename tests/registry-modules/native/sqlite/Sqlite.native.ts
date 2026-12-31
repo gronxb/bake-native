@@ -37,7 +37,10 @@ export interface SqliteQueryResult {
  * @throws E_UNAVAILABLE SQLite is not available on this host
  */
 export interface Sqlite extends NativeModule {
-  /** Opens (or creates) a database by name (or `":memory:"`) and resolves with its handle. */
+  /**
+   * Opens (or creates) a database by name (or `":memory:"`) and resolves with its handle.
+   * The file is in a folder of this app: on a desktop its path has the app id.
+   */
   open(name: string): Promise<string>;
   /** Closes an open database handle. Calling `close` on an already-closed or unknown handle is a no-op. */
   close(handle: string): Promise<void>;

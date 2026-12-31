@@ -92,6 +92,54 @@ class BakeRootImeLogicTest {
         assertTrue(gate.reportsChange(640, 720))
     }
 
+    /** A keyboard of 600 that the page knows, and an animation that starts at that height, so it is refused. */
+    private fun endsWithoutAStart(gate: ImeInsetsGate): Any {
+        assertTrue(gate.end(currentPx = 600))
+        val quiet = Any()
+        gate.prepare(quiet)
+        assertFalse(gate.start(quiet, 600))
+        assertFalse(gate.awaitFinalLayout(quiet))
+        return quiet
+    }
+
+    @Test
+    fun aHeightThatAnUnstartedAnimationLeftIsToldOnce() {
+        val gate = ImeInsetsGate()
+        val quiet = endsWithoutAStart(gate)
+        assertTrue(gate.awaitUnheardLayout(quiet, 0))
+        assertFalse("another animation has nothing to do with it", gate.awaitUnheardLayout(Any(), 0))
+        assertEquals(true, gate.settleUnheard(quiet, 0))
+        assertEquals("told", null, gate.settleUnheard(quiet, 0))
+        assertFalse(gate.awaitUnheardLayout(quiet, 0))
+        assertFalse(gate.reportsChange(600, 0))
+    }
+
+    @Test
+    fun theHeightThatThePageKnowsIsNotToldAgain() {
+        val gate = ImeInsetsGate()
+        val quiet = endsWithoutAStart(gate)
+        assertFalse(gate.awaitUnheardLayout(quiet, 600))
+        // The other window has not heard yet: the look finds the old height, and the insets that follow are a change.
+        assertEquals(false, gate.settleUnheard(quiet, 600))
+        assertTrue(gate.reportsChange(600, 0))
+    }
+
+    @Test
+    fun aNewerAnimationOrReportTakesTheLookAway() {
+        val gate = ImeInsetsGate()
+        val quiet = endsWithoutAStart(gate)
+        val next = Any()
+        gate.prepare(next)
+        assertEquals(null, gate.settleUnheard(quiet, 0))
+        assertTrue("the newer one still reports", gate.start(next, 0))
+        assertTrue(gate.end(next, 0))
+
+        val reported = ImeInsetsGate()
+        val first = endsWithoutAStart(reported)
+        assertTrue(reported.end(currentPx = 0))
+        assertEquals(null, reported.settleUnheard(first, 0))
+    }
+
     @Test
     fun imeInsetsGateSuppressesChangesWhileAnimating() {
         val gate = ImeInsetsGate()

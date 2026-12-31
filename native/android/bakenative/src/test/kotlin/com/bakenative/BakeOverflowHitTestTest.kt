@@ -135,6 +135,68 @@ class BakeOverflowHitTestTest {
         assertEquals("sibling behind must receive tap when child is clipped", 1, siblingClicks)
     }
 
+    /** The child fills the place of the tap, and its box has no height or no width there. */
+    @Test
+    fun anEmptyClippedBoxGivesNoTouchToItsChild() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        fun clipped() = BakeView(activity).apply {
+            applyVisual(0, 0f, 0f, 0f, 0f, 0f, 0, 1f, overflowClip = true, elevationPx = 0f)
+        }
+        val boxes = listOf(
+            Triple("no height", clipped(), 100 to 0),
+            Triple("no width", clipped(), 0 to 100),
+            Triple("a ScrollView without a height", BakeScroll(activity), 100 to 0),
+        )
+        for ((name, box, size) in boxes) {
+            val root = BakeView(activity)
+            val behind = BakeView(activity)
+            val child = BakeView(activity)
+            var behindClicks = 0
+            var childClicks = 0
+            behind.setOnClickListener { behindClicks++ }
+            child.setOnClickListener { childClicks++ }
+            box.addView(child)
+            root.addView(behind)
+            root.addView(box)
+            activity.setContentView(root)
+            root.applyFrame(0, 0, 300, 300)
+            behind.applyFrame(0, 0, 200, 80)
+            box.applyFrame(0, 0, size.first, size.second)
+            child.applyFrame(0, 0, 120, 60)
+            tap(root, 50f, 30f)
+            assertEquals("$name: the child", 0, childClicks)
+            assertEquals("$name: what is behind", 1, behindClicks)
+        }
+    }
+
+    /** `overflow` clips at the padding edge: the border takes its touches, as in Chromium. */
+    @Test
+    fun aTouchOnTheBorderOfAClippingBoxDoesNotReachItsChild() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
+        val root = BakeView(activity)
+        val clip = BakeView(activity)
+        val child = BakeView(activity)
+        var childClicks = 0
+        child.isClickable = true
+        child.setOnClickListener { childClicks++ }
+        clip.addView(child)
+        root.addView(clip)
+        activity.setContentView(root)
+
+        root.applyFrame(0, 0, 300, 300)
+        clip.applyFrame(0, 100, 100, 140)
+        clip.applyVisual(0, 0f, 0f, 0f, 0f, 4f, -0x1000000, 1f, overflowClip = true, elevationPx = 0f)
+        // The child covers the box and its border.
+        child.applyFrame(0, 0, 100, 40)
+
+        for ((i, point) in listOf(50f to 102f, 50f to 138f, 2f to 120f, 98f to 120f).withIndex()) {
+            tap(root, point.first, point.second, startTime = 1000L * (i + 1))
+            assertEquals("the border at $point", 0, childClicks)
+        }
+        tap(root, 50f, 120f, startTime = 9000L)
+        assertEquals("inside the border", 1, childClicks)
+    }
+
     @Test
     fun siblingInFrontOfOverflowingChildStillWinsInReversePaintOrder() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()

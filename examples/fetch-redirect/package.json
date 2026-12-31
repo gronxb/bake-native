@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/example-fetch-redirect",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

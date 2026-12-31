@@ -221,7 +221,7 @@ class TwoRootStacksTest : StackTestBase() {
     fun bothRootsCanPushAfterTheActivityIsCreatedAgain() {
         Screen(viewId = FIRST).show().pushed(KEY)
         val saved = stage.stopAndSaveState()
-        stage.controller.destroy()
+        stage.destroy()
         val next = Stage(saved)
         val first = Screen(next, FIRST)
         val second = Screen(next, SECOND)
@@ -240,7 +240,7 @@ class TwoRootStacksTest : StackTestBase() {
     fun aRestoredPageWithoutItsRootDoesNotStay() {
         Screen(viewId = FIRST).show().pushed(KEY)
         val saved = stage.stopAndSaveState()
-        stage.controller.destroy()
+        stage.destroy()
         val next = Stage(saved)
         val second = Screen(next, SECOND)
         next.start()

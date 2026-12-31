@@ -31,6 +31,28 @@ export function detectPrChangedFiles(git: GitRunner): string[] | null {
   }
 }
 
+const ZERO_SHA = /^0+$/;
+const FULL_SHA = /^[0-9a-f]{40}$/i;
+
+/**
+ * The changed files of a push event (`before..HEAD`, or `HEAD^1..HEAD` when `before` is omitted).
+ * Fails closed (`null`) if `before` is an unknown/non-ancestor commit or git fails, so multi-commit pushes
+ * never silently drop earlier commits in the push range.
+ */
+export function detectPushChangedFiles(git: GitRunner, before?: string): string[] | null {
+  try {
+    const trimmed = before?.trim();
+    if (trimmed) {
+      if (!FULL_SHA.test(trimmed) || ZERO_SHA.test(trimmed)) return null;
+      git(['merge-base', '--is-ancestor', trimmed, 'HEAD']);
+      return lines(git(['diff', '--name-only', '--no-renames', trimmed, 'HEAD']));
+    }
+    return lines(git(['diff', '--name-only', '--no-renames', 'HEAD^1', 'HEAD']));
+  } catch {
+    return null;
+  }
+}
+
 /** The head commit of the pull request that the squash commit `HEAD` names in its title, or null. */
 export function mergedPullHead(git: GitRunner): { readonly number: number; readonly head: string } | null {
   const number = Number(/\(#(\d+)\)$/.exec(git(['log', '-1', '--format=%s', 'HEAD']).trim())?.[1] ?? 0);

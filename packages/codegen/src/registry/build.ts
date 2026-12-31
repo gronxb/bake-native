@@ -41,6 +41,9 @@ export function readModuleMeta(dir: string, name: string): ModuleMeta {
   if (meta.bake !== undefined && meta.oct !== undefined)
     throw new Error(`${where}: use only the bake version range; remove the legacy oct key`); // bake-legacy-name
   satisfies('0.0.0', meta.bake ?? meta.oct);
+  for (const [v, note] of Object.entries(meta.upgradeNotes ?? {}))
+    if (!parseVersion(v) || compareVersions(v, meta.version) > 0 || typeof note !== 'string' || !note)
+      throw new Error(`${where}: "upgradeNotes" has a text for each version up to ${meta.version}, not for ${v}`);
   const unknown = Object.keys(meta).filter(
     (k) =>
       ![
@@ -52,11 +55,12 @@ export function readModuleMeta(dir: string, name: string): ModuleMeta {
         'bake',
         /* bake-legacy-name */ 'oct',
         'dependencies',
+        'upgradeNotes',
       ].includes(k),
   );
   if (unknown.length)
     throw new Error(
-      `${where}: unknown key ${unknown.join(', ')} (name, version, description, kind, bake, dependencies)`,
+      `${where}: unknown key ${unknown.join(', ')} (name, version, description, kind, bake, dependencies, upgradeNotes)`,
     );
   return meta;
 }
@@ -103,6 +107,7 @@ export function moduleItem(
     description: meta.description,
     [format === 1 ? 'oct' : 'bake']: meta.bake ?? meta.oct ?? '*', // bake-legacy-name
     dependencies: [...(meta.dependencies ?? [])].sort(),
+    ...(meta.upgradeNotes ? { upgradeNotes: meta.upgradeNotes } : {}),
     platforms: platformsOf(files),
     files,
   } as RegistryItem;

@@ -34,6 +34,21 @@ unsafe fn has_own_text(n: &Node) -> bool {
         })
 }
 
+/// The text run that holds the whole text of `n`. It is an item in `n`, with a box and lines of its own.
+unsafe fn only_run(n: &Node) -> Option<&Node> {
+    let shown = |c: &&Node| !c.removed && is_text_run(c) && c.text.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let mut runs = n.children.iter().filter(|c| !c.is_null()).map(|&c| &*c).filter(shown);
+    let run = runs.next()?;
+    runs.next().is_none().then_some(run)
+}
+
+fn paragraph_lines(paragraph: &inline_text::ParagraphState, bottom: f64) -> LineCount {
+    match paragraph.line_count(bottom) {
+        Some(count) => LineCount::Lines(count as u32),
+        None => LineCount::Failed("paragraph without layout"),
+    }
+}
+
 /// The lowest line middle a clipping paragraph shows, from its content box top.
 fn clip_bottom(p: &Node, inset_top: f32, h: f32) -> f64 {
     if p.computed.overflow_y == 0 { f64::INFINITY } else { f64::from(h - inset_top) }
@@ -62,12 +77,20 @@ impl DocCore {
                 return LineCount::NotText;
             }
             let bottom = clip_bottom(n, self.layout.content_insets(n.layout_id)[0], h);
-            return match paragraph.line_count(bottom) {
-                Some(count) => LineCount::Lines(count as u32),
-                None => LineCount::Failed("paragraph without layout"),
-            };
+            return paragraph_lines(paragraph, bottom);
         }
-        self.text_line_count(n, text, w, h)
+        let run = if text.trim().is_empty() { None } else { only_run(n) };
+        let Some(run) = run else {
+            return self.text_line_count(n, text, w, h);
+        };
+        // The item can stick out of `n`, and its lines break at its own width.
+        let item = run.applied.frame.unwrap_or_default();
+        if let Some(paragraph) = &run.paragraph {
+            let top = item.y + self.layout.content_insets(run.layout_id)[0];
+            return paragraph_lines(paragraph, clip_bottom(n, top, h));
+        }
+        let [_, right, _, left] = self.layout.content_insets(n.layout_id);
+        self.text_line_count(n, text, w.max(item.w + left + right), h)
     }
 
     /// The lines laid out for one text drawn on its own: a text run or generated content beside others.
@@ -124,26 +147,17 @@ impl DocCore {
         if one <= 0.0 {
             return Err("no line height");
         }
-        if content_w <= 0.0 {
-            return Err("no content width");
+        // The box less its insets has noise in the last bits of its `f32`, far below half a layout unit.
+        if content_w < -0.5 / (64.0 * self.dpr) {
+            return Err("negative content width");
         }
+        let content_w = content_w.max(0.0);
         let fs = n.computed.inherited.font_size;
         let weight = n.computed.inherited.font_weight;
         let italic = n.computed.inherited.font_style != 0;
         let families = super::text_measure::node_font_families(n);
         let letter_spacing = n.computed.inherited.letter_spacing;
-        let extra_w = if letter_spacing.abs() > 0.001 {
-            (text.chars().count() as f32) * letter_spacing
-        } else {
-            0.0
-        };
-        let eff_max_w = if !wraps {
-            f32::INFINITY
-        } else if extra_w < 0.0 {
-            content_w - extra_w
-        } else {
-            content_w
-        };
+        let room = if wraps { content_w } else { f32::INFINITY };
         let fvn = crate::text_extras::inherited_font_variant_numeric(n as *const Node);
         let measure_with = |s: &str, mw: f32| -> (f32, f32) {
             if let Some(sm) = self.styled_measure {
@@ -166,12 +180,10 @@ impl DocCore {
             }
             self.measure_text_readonly(s, fs, weight, max_lines, mw)
         };
-        let (out_w, mut h) = measure_with(text, eff_max_w);
-        if eff_max_w.is_finite() && extra_w > 0.0 && out_w > 0.0 && out_w + extra_w > eff_max_w {
-            let scaled_w = (eff_max_w * (out_w / (out_w + extra_w))).max(1.0);
-            let (_, wrap_h) = measure_with(text, scaled_w);
-            h = wrap_h.max(h);
-        }
+        let (_, h) = super::letter_spacing::spaced_size(text, letter_spacing, max_lines, room, self.dpr, |room| {
+            Some(measure_with(text, room))
+        })
+        .unwrap_or_default();
         Ok((h / one).round().max(1.0) as u32)
     }
 

@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { isAbsolute, posix, relative } from 'node:path';
 import { chunkManifest } from '@bake-native/compiler';
+import { lowerRouteLoaders } from './route-loaders.ts';
 
 export { chunkManifest };
 
@@ -18,7 +19,7 @@ export const DEV_FACTORY_TAIL = '\n})';
 export type ResumableWake = 'frame' | 'interaction';
 
 export const LAZY_CHUNK_RUNTIME =
-  'globalThis.__bnChunk=(function(){var f={},c={};function r(id){if(c[id])return c[id].exports;if(!f[id]){var p="chunks/"+id+"-"+__bnChunk.m[id]+".hbc";if(!globalThis.__bn||typeof globalThis.__bn.evalChunk!=="function")throw new Error("lazy chunk loader unavailable: "+p);globalThis.__bn.evalChunk(p);if(!f[id])throw new Error("chunk did not register: "+id);}var mod=c[id]={exports:{}};f[id](r,mod,mod.exports);return mod.exports;}return{d:function(id,fn){f[id]=fn;},r:r,f:f,c:c};})();';
+  'globalThis.__bnChunk=(function(){var f={},c={};function r(id){if(c[id]){if(Object.prototype.hasOwnProperty.call(c[id],"error"))throw c[id].error;return c[id].exports;}if(!f[id]){var p="chunks/"+id+"-"+__bnChunk.m[id]+".hbc";if(!globalThis.__bn||typeof globalThis.__bn.evalChunk!=="function")throw new Error("lazy chunk loader unavailable: "+p);globalThis.__bn.evalChunk(p);if(!f[id])throw new Error("chunk did not register: "+id);}var mod=c[id]={exports:{}};try{f[id](r,mod,mod.exports);}catch(e){c[id]={error:e};throw e;}return mod.exports;}return{d:function(id,fn){f[id]=fn;},r:r,f:f,c:c};})();';
 
 function resumableBootShell(mainLogicalId: string, wakeAfterFrame: boolean): string {
   // The runtime chains the previous host listener. Restore it before loading the runtime to avoid recursion.
@@ -323,16 +324,7 @@ export function splitNativeChunks(
         return id === undefined ? all : `require(${JSON.stringify(id)})`;
       },
     );
-    // Lower route lazy loaders (`__bnLoad` / `lazy`) to direct synchronous `require(...)` on native
-    // because `__bn.evalChunk` evaluates local `.hbc` chunks synchronously with zero Suspense flash.
-    // Preserve newline count so downstream lines keep exact source map line alignment.
-    return withLogicalIds.replace(
-      /(\b(?:__bnLoad|lazy)\s*:\s*\(\)\s*=>\s*)Promise\.resolve\(\)\.then\(\s*(?:\(\)\s*=>\s*|function\s*\(\)\s*\{\s*return\s+)((?:\/\*[^*]*\*\/\s*)?(?:__toESM\()?require\(["'][^"']+["']\)\)?)\s*;?\s*\}?\s*\)/g,
-      (match: string, p1: string, p2: string) => {
-        const newlines = (match.match(/\n/g) ?? []).length;
-        return p1 + p2 + (newlines > 0 ? '\n'.repeat(newlines) : '');
-      },
-    );
+    return lowerRouteLoaders(withLogicalIds);
   };
   const extraChunks: NativeExtraChunk[] = [];
   const lazyChunkCode = new Map<string, string>();

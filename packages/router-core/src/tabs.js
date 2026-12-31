@@ -96,6 +96,9 @@ export function tabHistory(items, initial, createRoot) {
       }
       return false;
     },
+    mapStacks(change) {
+      for (const [id, screens] of stacks) stacks.set(id, change(screens));
+    },
     layout() {
       const current = this.screens;
       return {

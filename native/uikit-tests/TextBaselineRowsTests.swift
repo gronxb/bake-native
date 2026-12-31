@@ -79,6 +79,45 @@ final class TextBaselineRowsTests: XCTestCase {
     }
   }
 
+  /// A paragraph that moves by a fraction of a pixel gets only its new insets: no paint, no text. The offset is the
+  /// one of the test above, now in the inset instead of in the piece.
+  func testThePiecesFollowTheInsetsAndAreNotPreparedAgain() throws {
+    for scale in [2.0, 3.0] {
+      let label = BakeText(frame: CGRect(x: 0, y: 0, width: 100, height: 60))
+      label.contentScaleFactor = CGFloat(scale)
+      label.applyInlinePaint(boxes: [], fragments: [
+        BakeInlineTextFragment(
+          rect: CGRect(x: 0, y: 4, width: 20, height: 24), runIndex: 0, rtl: false, isEllipsis: false,
+          baseline: 24, ascent: 18, descent: 5, utf16Start: 0, utf16End: 1, line: 0
+        ),
+      ])
+      label.applyInlineRuns([
+        BakeInlineRun(
+          text: "H", fontFamily: "", argb: 0xFF00_0000, fontSize: 20, weight: 700, italic: false,
+          textDecoration: 0, letterSpacing: 0, lineHeight: 26
+        ),
+      ])
+      var meta = bake_text_meta()
+      meta.argb = 0xFF00_0000
+      meta.font_size = 20
+      meta.weight = 700
+      meta.inset_top = 4
+      label.applyText("H", meta: meta)
+      let first = try XCTUnwrap(try baselines(label, scale: scale).first)
+      XCTAssertEqual(first, 28 * scale, accuracy: 0.05, "\(scale)x: the inset of the text")
+      let inline = try XCTUnwrap(label.inlinePaint)
+      let count = inline.textPrepareCount
+
+      for (offset, want) in [(-0.5, 0.0), (0.25, 0), (0.5, 1), (0.75, 1), (0, 0)] {
+        BakeHostText.applyInsets((Float(4 + offset / scale), 0, 0, 0), to: label)
+        let drawn = try baselines(label, scale: scale)
+        XCTAssertEqual(drawn.count, 1)
+        XCTAssertEqual(drawn[0], 28 * scale + want, accuracy: 0.05, "\(scale)x, the inset \(offset) px off")
+      }
+      XCTAssertEqual(inline.textPrepareCount, count, "the pieces stay")
+    }
+  }
+
   /// Chromium 159 at 2x (`--force-device-scale-factor=2`): with a 24 px font and a baseline half a device pixel below
   /// an even row, the feet end on the next row, 3 empty rows follow, and the underline fills 4.
   func testAnUnderlineIsNotRoundedTwiceAtTwoPixelsPerPoint() throws {

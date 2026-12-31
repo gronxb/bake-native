@@ -118,17 +118,14 @@ export function Slider(p) {
     min: p.min ?? 0,
     max: p.max ?? 1,
     step: p.step,
-    modifiers: [
-      ...S.styleModifiers(p.style),
-      ...S.common(p, p.disabled),
-      ...(p.accessibilityLabel != null ? [S.accessibilityLabel(p.accessibilityLabel)] : []),
-    ],
+    modifiers: S.sliderModifiers(p),
     onValueChange: p.onValueChange && ((e) => p.onValueChange(e.value)),
   });
 }
 
 export function Picker(p) {
   if (!useContext(InHost)) return h(E.Picker, p);
+  S.refusePickerClass(p);
   const values = new Map();
   return h(
     'swiftui-picker',
@@ -200,10 +197,7 @@ export function BottomSheet(p) {
     h(
       'swiftui-vstack',
       {
-        modifiers: [
-          ...S.styleModifiers({ padding: 20 }),
-          ...(p.accessibilityLabel ? [S.accessibilityLabel(p.accessibilityLabel)] : []),
-        ],
+        modifiers: S.sheetModifiers(p),
       },
       p.children,
     ),

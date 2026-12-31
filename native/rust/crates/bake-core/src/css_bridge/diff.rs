@@ -2,7 +2,7 @@
 
 use std::sync::Arc;
 
-use bake_css::ComputedStyle as CssComputed;
+use bake_css::{ComputedStyle as CssComputed, CssBorderCollapse, CssCaptionSide, CssFontSmoothing};
 use bake_host::FONT_SYNTHESIS_ALL;
 
 use crate::text_extras::font_synthesis_bits;
@@ -17,13 +17,14 @@ pub(crate) struct CssDiff {
     pub font_synthesis: bool,
     pub font_size_share: bool,
     pub svg: bool,
+    pub other_inherited: bool,
 }
 
 impl CssDiff {
     /// True when any inherited CSS property tracked here changed and descendants must restyle.
     #[inline]
     pub(crate) fn propagates_to_children(self) -> bool {
-        self.custom_props || self.font_family || self.font_synthesis || self.font_size_share || self.svg
+        self.custom_props || self.font_family || self.font_synthesis || self.font_size_share || self.svg || self.other_inherited
     }
 }
 
@@ -41,6 +42,7 @@ pub(crate) fn diff_css_computed(
         font_synthesis: css_font_synthesis_changed(prev, next),
         font_size_share: css_font_size_share_changed(prev, next),
         svg: css_svg_changed(prev, next),
+        other_inherited: css_other_inherited_changed(prev, next),
     }
 }
 
@@ -145,6 +147,36 @@ pub(crate) fn css_svg_changed(
     }
 }
 
+/// Whether an inherited property changed that neither `InheritedStyle` nor another function here has.
+#[inline]
+pub(crate) fn css_other_inherited_changed(
+    prev: Option<&CssComputed>,
+    next: Option<&CssComputed>,
+) -> bool {
+    match (prev, next) {
+        (Some(a), Some(b)) => {
+            !std::ptr::eq(a, b)
+                && (a.color_scheme != b.color_scheme
+                    || a.font_smoothing != b.font_smoothing
+                    || a.list_style_type != b.list_style_type
+                    || a.fx.accent_color != b.fx.accent_color
+                    || a.fx.text_shadow != b.fx.text_shadow
+                    || a.c1.border_collapse != b.c1.border_collapse
+                    || a.c1.caption_side != b.c1.caption_side)
+        }
+        // The colour scheme of a new style is the page's, whose change restyles every element.
+        (None, Some(x)) | (Some(x), None) => {
+            x.font_smoothing != CssFontSmoothing::Auto
+                || x.list_style_type != "disc"
+                || x.fx.accent_color.is_some()
+                || !x.fx.text_shadow.is_empty()
+                || x.c1.border_collapse != CssBorderCollapse::Separate
+                || x.c1.caption_side != CssCaptionSide::Top
+        }
+        (None, None) => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::HashMap;
@@ -153,8 +185,8 @@ mod tests {
     use bake_css::{ComputedStyle, Rgba};
 
     use super::{
-        css_font_family_changed, css_font_size_share_changed, css_font_synthesis_changed, css_grid_changed, css_svg_changed,
-        css_visual_changed, custom_props_changed,
+        css_font_family_changed, css_font_size_share_changed, css_font_synthesis_changed, css_grid_changed, css_other_inherited_changed,
+        css_svg_changed, css_visual_changed, custom_props_changed,
     };
 
     fn with_custom(entries: &[(&str, &str)]) -> ComputedStyle {
@@ -256,6 +288,13 @@ mod tests {
         assert!(css_font_size_share_changed(Some(&def), Some(&absolute)));
         assert!(css_font_size_share_changed(Some(&absolute), None));
         assert!(!css_font_size_share_changed(Some(&absolute), Some(&absolute)));
+
+        // the inherited properties without a function of their own
+        assert!(!css_other_inherited_changed(None, Some(&def)));
+        assert!(css_other_inherited_changed(Some(&def), Some(&accented)));
+        assert!(css_other_inherited_changed(None, Some(&accented)));
+        assert!(!css_other_inherited_changed(Some(&accented), Some(&accented.clone())));
+        assert!(!css_other_inherited_changed(Some(&def), Some(&masked)));
 
         // inherited SVG paint properties (including non-normalized Rare<SvgStyle>)
         assert!(!css_svg_changed(None, None));

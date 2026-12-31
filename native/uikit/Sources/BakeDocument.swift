@@ -10,6 +10,7 @@ final class BakeDocument {
   nonisolated(unsafe) private let pointer: OpaquePointer
   private let host: BakeUIKitHost
   private let content: UIView
+  private let lookVersion: UnsafePointer<UInt64>
   /// How many functions use the document or its runtime right now.
   private(set) var uses = 0
   /// Runs once, when the outermost of these functions has returned.
@@ -22,7 +23,12 @@ final class BakeDocument {
     self.pointer = pointer
     self.host = host
     self.content = content
+    lookVersion = bake_native_doc_page_look_version(pointer)
   }
+
+  /// The document's own number, read in place without a call (`bake_native_doc_page_look_version`).
+  /// It lives as long as the document, which only `deinit` frees: whoever can read this still holds it.
+  var pageLookVersion: UInt64 { withExtendedLifetime(self) { lookVersion.pointee } }
 
   func use<T>(_ work: (OpaquePointer) throws -> T) rethrows -> T {
     uses += 1

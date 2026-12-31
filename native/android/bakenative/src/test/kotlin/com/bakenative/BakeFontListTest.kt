@@ -37,10 +37,10 @@ class BakeFontListTest {
     @get:Rule val folder = TemporaryFolder()
 
     // A registered family keeps its place in the process, so every test has names of its own.
-    private val turn = turns++
+    private val turn = "${javaClass.simpleName} ${turns++}"
     private val latin = "Latin $turn"
     private val korean = "Korean $turn"
-    // A copy, like the Korean font: a font whose file is gone is no fallback in the tests that run later.
+    // A copy, like the Korean font: it is gone after the test.
     private val latinFile by lazy {
         repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf").copyTo(folder.root.resolve("latin.ttf"))
     }
@@ -65,6 +65,8 @@ class BakeFontListTest {
 
     @Before
     fun openBundle() {
+        // Robolectric on API 34 needs the system fonts initialized before the first FontFamily.Builder.
+        checkNotNull(Typeface.DEFAULT)
         BakeFontRegistry.replaceManifestFontFaces(listOf(rule(latin, latinFile), rule(korean, koreanFile)))
     }
 
@@ -106,7 +108,7 @@ class BakeFontListTest {
         assertEquals(listOf("H", "국\u200d규"), parts(listOf(latin, korean), "H국\u200d규"))
     }
 
-    /** Until a later change: such a character is drawn as before, with the first font and its fallbacks. */
+    /** Android then looks for it in the system's fonts. */
     @Test
     fun aCharacterThatNoFontHasStaysInTheFirstFont() {
         assertNull(resolve(listOf(latin, korean), "I \u16a0")!!.runs)
@@ -169,6 +171,21 @@ class BakeFontListTest {
         assertEquals(listOf("I ", "국"), parts(listOf(latin, own), "I 국"))
         BakeTypefaceCache.setDefaultFamily(null)
         assertNotNull(resolve(listOf(own), "국"))
+    }
+
+    /** Names are compared without their case, but a font keeps the name it was given. */
+    @Test
+    fun aFontIsReportedWithTheCaseOfItsName() {
+        val own = "Own $turn"
+        BakeTypefaceCache.registerFont(own, latinFile)
+        assertEquals("a registered font", own, resolve(listOf(own, korean), "I 국")!!.family)
+        BakeTypefaceCache.setDefaultFamily(own)
+        for (name in listOf(own, own.uppercase())) {
+            assertEquals("the default font", own, resolve(listOf(name, korean), "I 국")!!.family)
+        }
+        BakeTypefaceCache.setDefaultFamily(latin)
+        BakeTypefaceCache.registerFont(latin, latinFile, byApp = false)
+        assertEquals("a declared font that is the default one", latin, resolve(listOf(latin, korean), "I 국")!!.family)
     }
 
     /** The core sends every text again after a new font. The values are equal, but not what they are drawn with. */
@@ -235,14 +252,14 @@ class BakeFontListTest {
         for (width in listOf(90, 120, 160, 220)) {
             val size = measurer.measureStyled("$latin, $korean", text, SIZE, 400, false, 0, width.toFloat(), FONT_SYNTHESIS_ALL)
             val lines = (Float.fromBits(size.toInt()) / natural).toInt()
-            assertEquals("lines at $width", lines, view(text, width).ensureLayout(width).lineCount)
+            assertEquals("lines at $width", lines, view(text, width).ensureLayout(width.toFloat()).lineCount)
         }
-        assertTrue("SETUP: the text breaks", view(text, 90).ensureLayout(90).lineCount > 1)
+        assertTrue("SETUP: the text breaks", view(text, 90).ensureLayout(90f).lineCount > 1)
     }
 
     /** A `line-height` of half the font's own height moves the lines together and changes nothing else. */
     @Test
-    fun aSmallLineHeightKeepsTheLinesAndTheEllipsis() {
+    fun aSmallLineHeightKeepsTheLinesAndTheThreeFullStopsOfTheFirstFont() {
         val text = "HI 국규 12 국규 HI 국 34 HI 국규"
         fun drawn(lineHeight: Float, maxLines: Int): Triple<Int, String, Int> {
             val view = view(text, 120, 600)
@@ -250,8 +267,10 @@ class BakeFontListTest {
             view.insetTopPx = 50f
             view.lineHeightPx = lineHeight
             view.maxLines = maxLines
+            // The first font has a space and no "…", so the core asks for three full stops.
+            view.textOverflow = if (maxLines > 0) 2 else 0
             view.layoutDirty = true
-            val layout = view.ensureLayout(120)
+            val layout = view.ensureLayout(120f)
             val bitmap = Bitmap.createBitmap(120, 600, Bitmap.Config.ARGB_8888)
             view.drawBakeText(Canvas(bitmap))
             val rows = (0 until 600).filter { y -> (0 until 120).any { x -> Color.alpha(bitmap.getPixel(x, y)) > 64 } }
@@ -265,7 +284,7 @@ class BakeFontListTest {
             assertEquals("text with a limit of $maxLines", large.second, small.second)
             assertEquals("each line is 40px higher up", 40 * (small.first - 1), large.third - small.third)
         }
-        assertTrue("SETUP: the second one is cut", drawn(20f, 2).second.endsWith("…"))
+        assertTrue("SETUP: the second one is cut", drawn(20f, 2).second.endsWith("..."))
     }
 
     private fun view(text: String, width: Int, height: Int = 100): BakeText {
@@ -277,9 +296,14 @@ class BakeFontListTest {
         return view
     }
 
+    /**
+     * The view is higher than its line and has no `line-height`. The first line box starts at the top of the content
+     * box (CSS Inline 3, section 2) and is as high as the text, so nothing is above the ascent. `TextLineBoxTest` has
+     * a number of Chromium for this rule: ink down to 43 px below the top of the box, at 2.625x.
+     */
     private fun drawnBaseline(view: BakeText, fm: Paint.FontMetrics): Float {
-        val ascent = kotlin.math.round(-fm.ascent)
-        return chromiumBaseline(0f, view.height.toFloat(), ascent, ascent + kotlin.math.round(fm.descent))
+        assertEquals("SETUP: line-height is normal", 0f, view.lineHeightPx, 0f)
+        return kotlin.math.round(-fm.ascent)
     }
 
     /** The first and the last column with ink, and how many there are. */

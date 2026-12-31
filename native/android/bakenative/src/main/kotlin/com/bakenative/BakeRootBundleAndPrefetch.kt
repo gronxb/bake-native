@@ -49,6 +49,20 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
     return frameRelPath
 }
 
+/**
+ * Whether this root's document has a bundle. A root view takes one bundle: another one would add its first screen to the
+ * page of the first. So each way to load asks this before anything else, and does nothing then. A bundle that still waits
+ * for the first layout ([PendingFirstLoad]) is not in the document, so a later one of the same form replaces it.
+ */
+private fun BakeNativeRootView.alreadyHasABundle(): Boolean {
+    if (nativeHandle == 0L || !documentHasBundle) return false
+    if (!saidOneBundle) {
+        saidOneBundle = true
+        Log.w("BakeNative", "This root view already has a bundle. Create a new root view to load another one.")
+    }
+    return true
+}
+
 internal fun BakeNativeRootView.loadBundleDirectoryImpl(
     directory: File,
     initialWidthDp: Float,
@@ -56,6 +70,7 @@ internal fun BakeNativeRootView.loadBundleDirectoryImpl(
     screen: String?,
     params: Map<String, String>?,
 ) {
+    if (alreadyHasABundle()) return
     val h = nativeHandle
     if (h == 0L) return
     bundleDir = directory
@@ -72,6 +87,7 @@ internal fun BakeNativeRootView.loadBundleDirectoryImpl(
     val manifestJson = runCatching {
         if (manifestFile.isFile) manifestFile.readText(Charsets.UTF_8) else null
     }.getOrNull()
+    applyViewportFit(manifestJson)
     val frameRelPath = resolveScreenAndPrefetch(h, manifestJson, screen, params)
 
     var bakedBytes: ByteArray? = null
@@ -95,6 +111,7 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
     screen: String?,
     params: Map<String, String>?,
 ) {
+    if (alreadyHasABundle()) return
     val h = nativeHandle
     if (h == 0L) return
     val prefix = assetPrefix.trimEnd('/')
@@ -110,6 +127,7 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
     val manifestJson = runCatching {
         context.assets.open("$prefix/manifest.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
     }.getOrNull()
+    applyViewportFit(manifestJson)
     val frameRelPath = resolveScreenAndPrefetch(h, manifestJson, screen, params)
 
     var bakedBytes: ByteArray? = null
@@ -182,6 +200,7 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
     initialWidthDp: Float,
     initialHeightDp: Float,
 ) {
+    if (alreadyHasABundle()) return
     val h = nativeHandle
     if (h == 0L) return
     devState.pendingPreHermesEvents.clear()
@@ -278,6 +297,8 @@ private fun BakeNativeRootView.layoutAgainBeforeDraw() {
 }
 
 private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad) {
+    documentHasBundle = true
+    host.waitsForJs = true
     val bakedBytes = first.baked
     val bakedRc = if (bakedBytes != null) {
         jniLoadBaked(h, bakedBytes, first.hbc)
@@ -414,10 +435,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
 
 private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long, props: Map<String, Any?>?) {
     if (!props.isNullOrEmpty()) jniSetGlobal(handle, "__bakeInitialProps", props)
-    val knownModules = collectAllowedModules(host.registeredModuleNames(), moduleConstants.keys)
-    jniSetGlobal(handle, "__bnAllowedModules", knownModules)
-    jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
-    if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
+    host.moduleMembers.start(host::registeredModuleNames) { name, value -> jniSetGlobal(nativeHandle, name, value) }
 }
 
 internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = initialProps) {
@@ -471,6 +489,13 @@ internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = 
     }
     flushPendingHostEvents()
     replayPendingPreHermesEvents()
+    host.earlyImages.tell()
+    host.waitsForJs = false
+    host.activeLists.measureEach { list ->
+        // The page can have taken it away in the event of an earlier one.
+        if (list.isActive) list.jsListens()
+        false
+    }
     noteDevShown("hydrated")
 
     val pssSuffix = if (measureHermesPss) {

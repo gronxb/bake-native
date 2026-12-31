@@ -295,6 +295,9 @@ enum E2E {
   /// Allow landscape rotation (`-BakeE2ERotates YES`).
   static var rotates: Bool { boolFlag(["BakeE2ERotates"]) }
 
+  /// Show the opened screen as the window's own controller, without a navigation controller (`-BakeE2EPlainHost 1`).
+  static var plainHost: Bool { boolFlag(["BakeE2EPlainHost"]) }
+
   /// Optional video source prop for `video` (`-BakeVideoSrc <src>`).
   static var videoSrc: String? { argValue(["BakeVideoSrc"]) }
 
@@ -329,6 +332,17 @@ enum E2E {
   /// Report zero safe-area insets to the document (`-BakeE2EZeroSafeArea 1`), used by parity5
   /// so iOS compares apples-to-apples against Chromium's 0 safe-area inset.
   static var zeroSafeArea: Bool { boolFlag(["BakeE2EZeroSafeArea"]) }
+
+  /// A Modal has a controller of its own, which takes the window's insets: takes them off again.
+  @MainActor
+  static func clearSafeArea(of modal: UIViewController, in window: UIWindow?) {
+    guard zeroSafeArea, modal.modalPresentationStyle == .overFullScreen, let insets = window?.safeAreaInsets else { return }
+    modal.additionalSafeAreaInsets = UIEdgeInsets(
+      top: -insets.top, left: -insets.left, bottom: -insets.bottom, right: -insets.right)
+  }
+
+  /// Hide the navigation bar, so that the root is as large as the window (`-BakeE2EFullWindow 1`).
+  static var fullWindow: Bool { boolFlag(["BakeE2EFullWindow"]) }
 
   /// Explicit text-size multiplier override (`-BakeE2EFontScale <float>`).
   static var fontScale: Float? {

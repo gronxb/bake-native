@@ -105,9 +105,10 @@ Choose **Large** again. The text now reads **Size large**.
 | `children` | `Picker.Item` elements | none | One item per choice. |
 | `selectedValue` | `string \| number` | none | The value of the chosen item. Start with an existing item’s value. |
 | `onValueChange` | `(value) => void` | none | Receives the chosen item’s value. Store it and pass it back as `selectedValue`. |
-| `appearance` | `'menu' \| 'wheel'` | `'menu'` | `'wheel'` draws a wheel inside an iOS `Host`. Other targets keep the menu. |
+| `appearance` | `'menu' \| 'wheel'` | `'menu'` | `'wheel'` draws a wheel inside an iOS `Host`. Other targets keep the menu. Octane also takes `'native'`: the browser’s own select on the web, the menu elsewhere. |
 | `enabled` | `boolean` | `true` | Set `false` to prevent changes. |
 | `accessibilityLabel` | `string` | none | Names the field for assistive technology, such as `"Size"`. |
+| `class` | `string` | none | CSS classes for a `Picker` outside a `Host`. Inside one, iOS [refuses it](#platforms). `className` is a build error on every target. |
 | `testID` | `string` | none | Identifies the picker in a UI test. |
 
 ### Picker.Item [#item]
@@ -123,7 +124,11 @@ Choose **Large** again. The text now reads **Size large**.
 
 ## Platform differences [#platforms]
 
-Inside `Host`, iOS draws a SwiftUI picker.
+Inside `Host`, iOS draws a SwiftUI picker, which takes no CSS class. A `class` there throws an error when the picker draws.
+
+`bake build` draws the first frame of your app and of every other [baked route](/docs/guides/screens#first-frame), so the error stops the build there. With `bake: false`, or when the picker appears later, the error happens in the running app.
+
+Remove the class, or move the `Picker` outside the `Host`. There, iOS draws the same styled menu as the other targets, without the wheel.
 
 Android, macOS, Windows and web share one styled `select` menu that shows the selected label. Only iOS draws the wheel.
 

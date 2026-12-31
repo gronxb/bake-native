@@ -10,14 +10,17 @@ pub use effects::*;
 type Ptr = *mut c_void;
 type Str = *const c_char;
 type Measure = unsafe extern "C" fn(Ptr, Str, usize, Str, usize, f32, u16, u8, u8, f32, u8, *mut f32, *mut f32) -> bool;
-type EllipsisWidth = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, u8, *mut f32) -> bool;
+type EllipsisWidth = unsafe extern "C" fn(Ptr, Str, usize, Str, usize, f32, u16, u8, u8, *mut f32) -> bool;
 type Metrics = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, *mut f32, *mut f32, *mut f32) -> bool;
 type Advances = unsafe extern "C" fn(Ptr, Str, usize, f32, u16, u8, *mut f32, *mut f32) -> bool;
+type WordAdvances =
+    unsafe extern "C" fn(Ptr, Str, usize, Str, usize, f32, u16, u8, u8, *mut f32, usize) -> bool;
 pub struct NativeStyle {
     ctx: Ptr,
     measure: Option<Measure>,
     metrics: Option<Metrics>,
     advances: Option<Advances>,
+    word_advances: Option<WordAdvances>,
     ellipsis: Option<EllipsisWidth>,
     paint: PaintCache,
 }
@@ -38,6 +41,7 @@ pub unsafe extern "C" fn bake_native_doc_set_styled_text_hooks(
         measure,
         metrics,
         advances: None,
+        word_advances: None,
         ellipsis,
         paint: PaintCache::default(),
     }));
@@ -59,6 +63,18 @@ pub unsafe extern "C" fn bake_native_doc_set_char_advances_hook(
     state.advances = advances;
     doc.char_advances = advances.map(|_| char_advances as _);
     doc.invalidate_font_metrics();
+}
+
+/// The advance of each UTF-16 unit of a word that is cut, for a host that measures its texts.
+/// # Safety
+/// Pass a live, idle document and the handle installed on it, or null.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_set_word_advances_hook(
+    doc: *mut NativeDoc, state: *mut NativeStyle, advances: Option<WordAdvances>,
+) {
+    let (Some(doc), Some(state)) = (doc.as_mut(), state.as_mut()) else { return };
+    state.word_advances = advances;
+    doc.word_advances = advances.map(|_| word_advances as _);
 }
 
 /// # Safety
@@ -122,14 +138,29 @@ unsafe fn char_advances(
         .then_some((x, zero))
 }
 
+unsafe fn word_advances(
+    ctx: Ptr, families: &[String], word: &str, size: f32, weight: u16, italic: bool, numeric: u8,
+) -> Option<Vec<f32>> {
+    let s = ctx.cast::<NativeStyle>().as_ref()?;
+    let advances = s.word_advances?;
+    let csv = families.join(",");
+    let mut out = vec![0.; word.encode_utf16().count()];
+    advances(
+        s.ctx, csv.as_ptr().cast(), csv.len(), word.as_ptr().cast(), word.len(),
+        size, weight, italic.into(), numeric, out.as_mut_ptr(), out.len(),
+    ).then_some(out)
+}
+
 unsafe fn ellipsis_width(
-    ctx: Ptr, families: &[String], size: f32, weight: u16, italic: bool, numeric: u8,
+    ctx: Ptr, families: &[String], sign: &str, size: f32, weight: u16, italic: bool, numeric: u8,
 ) -> Option<f32> {
     let s = ctx.cast::<NativeStyle>().as_ref()?;
     let ellipsis = s.ellipsis?;
     let csv = families.join(",");
     let mut width = 0.;
-    ellipsis(s.ctx, csv.as_ptr().cast(), csv.len(), size, weight, italic.into(), numeric, &mut width).then_some(width)
+    let (families, text) = (csv.as_ptr().cast(), sign.as_ptr().cast());
+    ellipsis(s.ctx, families, csv.len(), text, sign.len(), size, weight, italic.into(), numeric, &mut width)
+        .then_some(width)
 }
 
 #[cfg(test)]

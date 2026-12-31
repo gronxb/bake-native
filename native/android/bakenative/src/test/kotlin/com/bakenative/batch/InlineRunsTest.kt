@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.text.Spanned
 import android.text.TextPaint
 import android.text.style.CharacterStyle
+import android.text.style.MetricAffectingSpan
 import com.bakenative.BakeInlineBoxPaint
 import com.bakenative.BakeInlineTextFragment
 import com.bakenative.BakeText
@@ -72,8 +73,9 @@ class InlineRunsTest {
 
     /** What the layout draws: the text and the color of each run. */
     private fun laidOut(): Pair<String, List<Int>> {
-        val source = text.ensureLayout(1000).text as Spanned
+        val source = text.ensureLayout(1000f).text as Spanned
         val colors = source.getSpans(0, source.length, CharacterStyle::class.java)
+            .filter { it !is MetricAffectingSpan }
             .sortedBy(source::getSpanStart)
             .map { TextPaint().also(it::updateDrawState).color }
         return source.toString() to colors
@@ -142,7 +144,7 @@ class InlineRunsTest {
         paint()
         send("plain" to Color.BLACK)
         assertNull(text.styledText)
-        assertEquals("plain", text.ensureLayout(1000).text.toString())
+        assertEquals("plain", text.ensureLayout(1000f).text.toString())
     }
 
     /** One paint record with one box and one piece, each `w` wide. */

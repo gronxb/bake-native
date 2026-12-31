@@ -14,6 +14,7 @@ import { spawnSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { formatScales, readAnimationScales } from '../../tests/e2e/support/animation-scale.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const bake = join(here, '../../packages/cli/dist/bake.js');
@@ -28,6 +29,22 @@ const where = [
   ...(opt('--pid') ? ['--pid', opt('--pid')] : []),
   ...(opt('--device') ? ['--device', opt('--device')] : []),
 ];
+const deviceArgs = opt('--device') ? ['-s', opt('--device')] : [];
+if (opt('--target') === 'android') {
+  const scales = readAnimationScales((command) => {
+    const result = spawnSync('adb', [...deviceArgs, 'shell', command], {
+      encoding: 'utf8',
+      maxBuffer: 256 << 20,
+      timeout: 60000,
+    });
+    if (result.error) throw result.error;
+    if (result.status !== 0) throw new Error(`adb shell ${command}: ${result.stderr || result.stdout}`);
+    return result.stdout;
+  });
+  console.error(`Android animation scales: ${formatScales(scales)}`);
+  if (Object.values(scales).some((scale) => scale !== 1)) throw new Error('Expected all animation scales to be 1');
+}
+
 /** Process memory from the OS: Windows private bytes, Android total PSS. */
 function memoryMB() {
   const target = opt('--target', 'windows');
@@ -43,13 +60,7 @@ function memoryMB() {
     if (target === 'android') {
       const out = spawnSync(
         'adb',
-        [
-          ...(opt('--device') ? ['-s', opt('--device')] : []),
-          'shell',
-          'dumpsys',
-          'meminfo',
-          opt('--package', 'com.bakenative.example'),
-        ],
+        [...deviceArgs, 'shell', 'dumpsys', 'meminfo', opt('--package', 'com.bakenative.example')],
         { encoding: 'utf8' },
       ).stdout;
       const kb = Number(out.match(/TOTAL PSS:s+(d+)/)?.[1] ?? out.match(/TOTALs+(d+)/)?.[1]);

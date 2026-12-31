@@ -7,6 +7,7 @@ import {
   useContext,
   useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
 } from 'react';
@@ -34,6 +35,19 @@ export function useRouterState(selector) {
 export function useIsFocused() {
   const key = useContext(VisitContext);
   return useRouterState((state) => state.current.key === key);
+}
+
+export function usePreventDismiss(when, onPrevented) {
+  const router = useRouter();
+  const key = useContext(VisitContext);
+  if (key === null) throw new Error('usePreventDismiss must be called inside a screen of the router.');
+  const latest = useRef(onPrevented);
+  useLayoutEffect(() => {
+    latest.current = onPrevented;
+  });
+  useLayoutEffect(() => {
+    if (when) return router.preventDismiss(key, () => latest.current());
+  }, [router, key, when]);
 }
 
 const Page = memo(function Page({ screen: { entry, route } }) {
@@ -74,6 +88,7 @@ export function RouterProvider({ router }) {
           screens,
           renderScreen,
           onDismiss: router.dismiss,
+          onDismissPrevented: router.dismissPrevented,
         }),
       ),
       createElement(TabBar, {
@@ -87,6 +102,11 @@ export function RouterProvider({ router }) {
   return createElement(
     RouterContext.Provider,
     { value: router },
-    createElement(ScreenStack, { screens, renderScreen, onDismiss: router.dismiss }),
+    createElement(ScreenStack, {
+      screens,
+      renderScreen,
+      onDismiss: router.dismiss,
+      onDismissPrevented: router.dismissPrevented,
+    }),
   );
 }

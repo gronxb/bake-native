@@ -51,7 +51,11 @@ impl PagePlace {
 /// The offset of `node` in its parent in device pixels, if both have a place in the page.
 pub(crate) unsafe fn offset(node: *const Node) -> Option<(f64, f64)> {
     let parent = (*node).parent;
-    if parent.is_null() || (*parent).effective_view_kind() == VIEW_KIND_LIST {
+    // Rows of a List count from their own corner, and a top layer in a row from the page.
+    if parent.is_null()
+        || (*parent).effective_view_kind() == VIEW_KIND_LIST
+        || (*node).element_state.contains(bake_css::ElementState::MODAL)
+    {
         return None;
     }
     let (place, of_parent) = ((*node).applied.place, (*parent).applied.place);

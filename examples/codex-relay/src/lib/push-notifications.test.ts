@@ -11,9 +11,12 @@ const device = {
   development: true,
 };
 const getDevicePushToken = vi.fn(async () => device);
-vi.mock("@bake-native/core", () => ({
-  native: { Notifications: { getDevicePushToken: () => getDevicePushToken() } },
-}));
+vi.mock("@bake-native/core", async () => {
+  const { mockRegistry } = await import("./mock-native-modules");
+  return {
+    NativeModuleRegistry: mockRegistry({ Notifications: { getDevicePushToken: () => getDevicePushToken() } }),
+  };
+});
 afterEach(() => {
   vi.unstubAllGlobals();
   vi.clearAllMocks();

@@ -7,7 +7,6 @@ import android.os.Bundle
 import android.util.Log
 import android.view.ContextThemeWrapper
 import android.view.Gravity
-import android.view.WindowInsets
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -45,9 +44,9 @@ class Parity5WebActivity : Activity() {
         window.decorView.setBackgroundColor(if (dark) 0xff000000.toInt() else 0xffffffff.toInt())
         val frame = FrameLayout(this)
         frame.setOnApplyWindowInsetsListener { v, insets ->
-            val b = insets.getInsets(WindowInsets.Type.systemBars() or WindowInsets.Type.displayCutout())
-            v.setPadding(b.left, b.top, b.right, b.bottom)
-            WindowInsets.CONSUMED
+            val (left, top, right, bottom) = barInsets(insets)
+            v.setPadding(left, top, right, bottom)
+            allConsumed(insets)
         }
         val view = WebView(ctx)
         view.settings.apply {

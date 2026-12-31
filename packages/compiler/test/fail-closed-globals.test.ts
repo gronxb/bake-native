@@ -35,6 +35,11 @@ describe('fail-closed/globals and support', () => {
     const usage = globalUsage([parseAst('crypto.randomUUID(); alert("hi");')]);
     assert.equal(usage.bundles.has('webCrypto'), true);
     assert.equal(usage.bundles.has('dialogs'), true);
+    assert.equal(usage.bundles.has('matchMedia'), false);
+    for (const code of ["matchMedia('print').matches", "globalThis.matchMedia?.('print')"]) {
+      assert.equal(globalUsage([parseAst(code)]).bundles.has('matchMedia'), true, code);
+      assert.deepEqual(globalIssues(parseAst(code)), []);
+    }
   });
 
   test('reports unsupported globals, console, crypto, events, computedStyle, and dialog issues/warnings', () => {
@@ -134,4 +139,29 @@ describe('fail-closed/globals and support', () => {
     assert.equal(svgCssIssues(`${unsupportedSvgProp}: 10px`, 'rect')[0]?.id, 'svg-css');
     assert.deepEqual(svgCssIssues(`${unsupportedSvgProp}: none`, 'rect'), []);
   });
+});
+
+test('native computed style diagnostics follow global members and their static aliases', () => {
+  for (const renderer of ['react', 'octane']) {
+    const diagnostics = (source: string) =>
+      globalIssues(parseAst(source), renderer)
+        .map((finding) => finding.id)
+        .filter((id) => id.startsWith('element-computed-style'));
+    for (const [setup, read] of [
+      ['', 'getComputedStyle'],
+      ['', 'globalThis.getComputedStyle'],
+      ['', 'globalThis["getComputedStyle"]'],
+      ['const g = globalThis;', 'g.getComputedStyle'],
+      ['const read = globalThis.getComputedStyle;', 'read'],
+    ]) {
+      const call = setup + read;
+      assert.deepEqual(diagnostics(call + '(el).boxShadow'), ['element-computed-style'], call);
+      assert.deepEqual(diagnostics(call + '(el, "::before").opacity'), ['element-computed-style-pseudo'], call);
+      assert.deepEqual(diagnostics(call + '(el).opacity'), []);
+      assert.deepEqual(diagnostics(call + '(el).getPropertyValue("--accent")'), []);
+    }
+    assert.deepEqual(diagnostics('function local(globalThis) {return globalThis.getComputedStyle(el).color}'), []);
+    assert.deepEqual(diagnostics('other[getComputedStyle](el).color'), []);
+  }
+  assert.equal(usesCustomProperties(parseAst('globalThis.getComputedStyle(el).getPropertyValue("--accent")')), true);
 });

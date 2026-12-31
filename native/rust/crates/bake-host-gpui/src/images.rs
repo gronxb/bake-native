@@ -4,9 +4,12 @@
 
 mod decode;
 mod media_cache;
+mod placement;
 mod resample;
 mod source;
 mod svg_rasters;
+#[cfg(test)]
+mod turned_picture_tests;
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -31,7 +34,8 @@ pub use source::{
 };
 
 use media_cache::Viewer;
-use resample::{crop_rounded_hash, resample_transformed_bgra, transform_cache_hash};
+use placement::Placement;
+use resample::resample_transformed_bgra;
 use svg_rasters::{SvgKey, SvgRasters};
 
 /// Above this many, the ones the last frame did not show go. `Pictures` limits their bytes too, but
@@ -48,10 +52,12 @@ pub(crate) struct CachedFontLine {
     pub advance: f32,
     pub ascent: f32,
     pub descent: f32,
+    pub fonts: crate::drawn_text::DrawnFonts,
 }
 
 pub struct SvgImageCache {
     pub(crate) pictures: Pictures,
+    pub(crate) surfaces: crate::element::SurfaceCache,
     /// What the painters drew in the last frame, for the parity layout dump.
     pub drawn_text: crate::drawn_text::DrawnText,
     /// The lines the page drew in this frame, for the copy behind a blur.
@@ -61,13 +67,15 @@ pub struct SvgImageCache {
     pub(crate) decorations: crate::decorations::DecorationCache,
     #[cfg(target_os = "macos")]
     pub(crate) glyphs: crate::mac_glyphs::GlyphCache,
+    /// The one that the pictures with text were drawn with.
+    default_font: Option<String>,
     pub(crate) font_lines: HashMap<crate::fonts::FontLineKey, Option<CachedFontLine>>,
     pub(crate) text_shadows: crate::text_shadows::TextShadows,
     canvases: HashMap<usize, (std::sync::Weak<bake_core::custom_view::CanvasFrame>, Picture)>,
-    svg_entries: HashMap<(String, u32, u32, u32, u32, u32, u64), Picture>,
+    svg_entries: HashMap<(String, u32, u32, u32, u32, u32, Placement), Picture>,
     svg_rasters: SvgRasters,
     svg_draws: usize,
-    transformed_raster: HashMap<(String, u32, u32, u64), Picture>,
+    transformed_raster: HashMap<(String, u32, u32, Placement), Picture>,
     media: SharedMediaCache,
     viewer: Viewer,
     /// Remote images that were to be painted and are not in `media`.
@@ -92,8 +100,10 @@ impl SvgImageCache {
             page_backdrop_snapshot: None,
             decorations: crate::decorations::DecorationCache::new(pictures.clone()),
             canvases: HashMap::new(),
+            surfaces: Default::default(),
             #[cfg(target_os = "macos")]
             glyphs: crate::mac_glyphs::GlyphCache::new(pictures.clone()),
+            default_font: None,
             font_lines: HashMap::new(),
             text_shadows: crate::text_shadows::TextShadows::new(pictures.clone()),
             svg_entries: HashMap::new(),
@@ -119,6 +129,18 @@ impl SvgImageCache {
         };
     }
 
+    /// Before a layer paints: the app's default font, which can draw a part of every text. The keys of the
+    /// pictures do not name it, so another one lets go of all pictures with text.
+    pub(crate) fn use_default_font(&mut self, family: Option<&str>) {
+        if self.default_font.as_deref() == family {
+            return;
+        }
+        self.default_font = family.map(str::to_owned);
+        self.font_lines.clear();
+        self.text_shadows = crate::text_shadows::TextShadows::new(self.pictures.clone());
+        self.backdrops = crate::backdrop::BackdropCache::new(self.pictures.clone());
+    }
+
     /// How many pictures the painters of this window made and did not drop from its atlas yet.
     /// GPUI has no public way to count them. For `tests/atlas_pictures.rs`.
     #[doc(hidden)]
@@ -138,16 +160,14 @@ impl SvgImageCache {
         self.enlarged.started()
     }
 
-    /// The enlarged copy to draw for `media` at `drawn` device pixels, and one to make.
+    /// The enlarged copy to draw for `image` at `drawn` device pixels, and one to make.
     pub(crate) fn enlarged(
         &mut self,
-        media: &DecodedMedia,
+        image: &Arc<RenderImage>,
         drawn: [f32; 2],
     ) -> (Option<Arc<RenderImage>>, Option<CopyJob>) {
-        let DecodedMedia::Raster { image, bgra_pixels, width, height } = media else {
-            return (None, None);
-        };
-        let source = Source { id: image.id, pixels: bgra_pixels, size: [*width, *height] };
+        let size = image.size(0);
+        let source = Source { image, size: [size.width.0 as u32, size.height.0 as u32] };
         self.enlarged.show(source, drawn)
     }
 
@@ -158,6 +178,12 @@ impl SvgImageCache {
     /// Before the page paints: lets go of the pictures that are not needed any more and drops them
     /// from the atlas. The modal layer paints later in the same frame, from the same cache.
     pub(crate) fn begin_frame(&mut self, window: &mut gpui::Window) {
+        self.forget_unused();
+        self.pictures.start_frame(window);
+        self.viewer.start_frame();
+    }
+
+    fn forget_unused(&mut self) {
         #[cfg(target_os = "macos")]
         self.glyphs.forget_unused();
         self.decorations.forget_unused();
@@ -180,8 +206,6 @@ impl SvgImageCache {
             self.transformed_raster
                 .retain(|_, picture| picture.shown_in_last_frame());
         }
-        self.pictures.start_frame(window);
-        self.viewer.start_frame();
     }
 
     /// The remote images the last paint did not find: loaded once, and thrown out since. The host
@@ -192,6 +216,7 @@ impl SvgImageCache {
 
     pub(crate) fn get_or_raster_font_line(
         &mut self,
+        node: usize,
         key: crate::fonts::FontLineKey,
         raster: impl FnOnce() -> Option<crate::fonts::RasterizedLine>,
     ) -> Option<(Arc<RenderImage>, f32, f32, f32, f32, f32, f32, f32)> {
@@ -206,9 +231,11 @@ impl SvgImageCache {
                 advance: r.advance,
                 ascent: r.ascent,
                 descent: r.descent,
+                fonts: r.fonts,
             })
         });
         let line = slot.as_mut()?;
+        self.drawn_text.fonts(node, &line.fonts);
         Some((
             line.picture.show(),
             line.offset_x,
@@ -328,8 +355,8 @@ impl SvgImageCache {
         }
         let ow = out_w.min(2048);
         let oh = out_h.min(2048);
-        let th = transform_cache_hash(Some(linear_2x2));
-        let key = (cache_key.to_owned(), ow, oh, th);
+        let placement = Placement::turned(linear_2x2, src_w as f32, src_h as f32)?;
+        let key = (cache_key.to_owned(), ow, oh, placement);
         if let Some(img) = self.transformed_raster.get_mut(&key) {
             return Some(img.show());
         }
@@ -373,8 +400,8 @@ impl SvgImageCache {
         }
         let ow = out_w.min(2048);
         let oh = out_h.min(2048);
-        let h = crop_rounded_hash(cw, ch, dx, dy, dw, dh, radii_px, false, false);
-        let key = (cache_key.to_owned(), ow, oh, h);
+        let placement = Placement::cropped([cw, ch], [dx, dy], [dw, dh], radii_px, [false, false])?;
+        let key = (cache_key.to_owned(), ow, oh, placement);
         if let Some(img) = self.transformed_raster.get_mut(&key) {
             return Some(img.show());
         }
@@ -419,8 +446,8 @@ impl SvgImageCache {
         }
         let ow = out_w.min(2048);
         let oh = out_h.min(2048);
-        let h = crop_rounded_hash(cw, ch, dx, dy, dw, dh, radii_px, rep_x, rep_y);
-        let key = (cache_key.to_owned(), ow, oh, h);
+        let placement = Placement::cropped([cw, ch], [dx, dy], [dw, dh], radii_px, [rep_x, rep_y])?;
+        let key = (cache_key.to_owned(), ow, oh, placement);
         if let Some(img) = self.transformed_raster.get_mut(&key) {
             return Some(img.show());
         }
@@ -496,6 +523,10 @@ impl SvgImageCache {
         if xml.is_empty() || px_w == 0 || px_h == 0 || css_w <= 0.0 || css_h <= 0.0 {
             return None;
         }
+        let placement = match extra_transform {
+            Some(matrix) => Placement::turned(matrix, css_w, css_h)?,
+            None => Placement::Stretched,
+        };
         let key = (
             xml.to_owned(),
             css_w.to_bits(),
@@ -503,7 +534,7 @@ impl SvgImageCache {
             px_w,
             px_h,
             current_color_argb,
-            transform_cache_hash(extra_transform),
+            placement,
         );
         if let Some(img) = self.svg_entries.get_mut(&key) {
             return Some(img.show());

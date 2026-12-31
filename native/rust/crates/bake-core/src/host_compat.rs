@@ -47,6 +47,7 @@ pub(crate) trait HostExtras: NativeHostConfig {
         text: &str,
         (family, synthesis): (&str, u8),
         m: AppliedTextMeta,
+        unbroken: bool,
     ) {
         let run = ResolvedTextRun::from_str(
             text,
@@ -60,10 +61,10 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.line_height,
         )
         .with_synthesis(synthesis);
-        self.apply_runs(view, std::slice::from_ref(&run), m);
+        self.apply_runs(view, std::slice::from_ref(&run), m, unbroken);
     }
 
-    fn apply_runs(&mut self, view: *mut c_void, runs: &[ResolvedTextRun], m: AppliedTextMeta) {
+    fn apply_runs(&mut self, view: *mut c_void, runs: &[ResolvedTextRun], m: AppliedTextMeta, unbroken: bool) {
         let runs = ResolvedTextRuns::from_slice(
             runs,
             m.max_lines,
@@ -72,7 +73,8 @@ pub(crate) trait HostExtras: NativeHostConfig {
             m.direction,
             m.text_transform,
             [m.inset_top, m.inset_right, m.inset_bottom, m.inset_left],
-        );
+        )
+        .with_unbroken(unbroken);
         self.set_text(Self::view_from_raw(view), &runs);
     }
 
@@ -223,9 +225,9 @@ impl NativeHostConfig for HostCallbacks {
             unsafe { f(self.ctx, view, node.bits() as usize as *mut Node, mask) }
         }
     }
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
+    fn set_focus(&mut self, view: Self::View, change: FocusChange) {
         if let Some(f) = self.set_focus {
-            unsafe { f(self.ctx, view, focused.into()) }
+            unsafe { f(self.ctx, view, change as u8) }
         }
     }
     fn set_transform_direct(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32) {

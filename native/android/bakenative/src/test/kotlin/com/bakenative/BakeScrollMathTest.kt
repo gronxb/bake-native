@@ -87,4 +87,11 @@ class BakeScrollMathTest {
         assertEquals(0 to 0, BakeScrollMath.computeFlingVelocity(dragHorizontal = true, vx = 50f, vy = 800f, minFlingVelocity = 100))
         assertEquals(0 to 400, BakeScrollMath.computeFlingVelocity(dragHorizontal = false, vx = 800f, vy = -400f, minFlingVelocity = 100))
     }
+
+    @Test
+    fun onlyAFlingAwayFromTheNewEndKeepsItsSpeed() {
+        assertEquals("to the start", -900, BakeScrollMath.velocityFromNewEnd(offset = 2500, target = 1800, speed = 900.4f))
+        assertEquals("to the end", 0, BakeScrollMath.velocityFromNewEnd(offset = 2500, target = 2700, speed = 900f))
+        assertEquals("not on this axis", 0, BakeScrollMath.velocityFromNewEnd(offset = 0, target = 0, speed = 900f))
+    }
 }

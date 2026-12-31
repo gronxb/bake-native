@@ -1,6 +1,6 @@
 {
   "format": 1,
-  "runtime": "0.13.0",
+  "runtime": "0.15.0",
   "hostProtocol": 4,
   "minHostProtocol": 4,
   "batch": {
@@ -439,10 +439,12 @@
     "crypto",
     "websocket",
     "dialogs",
+    "match-media",
     "visibility",
     "custom-properties",
     "lazy-chunks",
     "worker",
-    "resumable-qrl"
+    "resumable-qrl",
+    "intl-apis"
   ]
 }

@@ -51,6 +51,18 @@ describe('createWebBuildConfig', () => {
     assert.equal(limit('/images/logo.png'), undefined);
   });
 
+  test('puts what has to run first, with everything it imports, into a file of its own', () => {
+    const params = { root: '/tmp/gen', publicDir: false, outDir: '/tmp/out', isReact: true, plugins: [], define: {} } as const;
+    const output = (loadFirst?: (id: string) => boolean): any =>
+      createWebBuildConfig({ ...params, plugins: [], loadFirst }).build?.rolldownOptions?.output;
+    const loadFirst = (id: string) => id === '/app/native/echo/Echo.web.ts';
+    assert.deepEqual(output(loadFirst).codeSplitting.groups, [
+      { name: 'web-modules', test: loadFirst, includeDependenciesRecursively: true },
+    ]);
+    // An app without such modules is split as the bundler does it.
+    assert.equal(output(), undefined);
+  });
+
   test('buildWebBundle passes generated config to injected build function', async () => {
     let received: any = null;
     const result = await buildWebBundle(

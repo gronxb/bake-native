@@ -19,6 +19,7 @@ import {
   HANDLER_FOCUS,
   HANDLER_INPUT,
   HANDLER_KEY,
+  HANDLER_BUTTON,
   HANDLER_LIST_BIND_ONLY,
   HANDLER_SCROLL,
   HANDLER_POINTER,
@@ -933,9 +934,41 @@ test('signal-driver chains __bnOnViewportChange for onLayout', () => {
   }
 });
 
-test('dialog autofocus follows the last input method across reopens', async () => {
+test('a view that stands for a <button> says so in its handler mask, whatever its role, at no extra call', () => {
+  const attrs = [];
+  const masks = [];
+  const host = createMockHost();
+  const bn = {
+    ...host,
+    attr: (h, name, value) => (attrs.push(name), host.attr(h, name, value)),
+    handlers: (h, mask) => (masks.push(mask), host.handlers(h, mask)),
+  };
+  const session = createSignalSession(bn);
+  const root = { dispatchEvent() {} };
+  const mask = (props, ...events) => {
+    attrs.length = masks.length = 0;
+    const commands = [
+      { op: 'create', id: 1, type: 'bake-container', props },
+      ...events.map((type, i) => ({ op: 'event', id: 1, type, listener: { id: i + 1 } })),
+      { op: 'insert', id: 1, parent: null },
+    ];
+    session.applyBatch({ commands }, root, (id) => ({ id }));
+    session.applyBatch({ commands: [{ op: 'remove', id: 1, parent: null }] }, root, (id) => ({ id }));
+    assert.ok(!attrs.includes('data-bake-button'));
+    assert.ok(masks.length <= 1);
+    return masks[0] ?? 0;
+  };
+  assert.equal(mask({ 'data-bake-button': true, role: 'button' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
+  assert.equal(mask({ 'data-bake-button': true, role: 'tab' }, 'press'), HANDLER_BUTTON | HANDLER_PRESS);
+  assert.equal(mask({ 'data-bake-button': true, role: 'button', 'aria-disabled': 'true' }), HANDLER_BUTTON);
+  assert.equal(mask({ role: 'button' }, 'press'), HANDLER_PRESS);
+  assert.equal(mask({}, 'press'), HANDLER_PRESS);
+  assert.equal(mask({ role: 'button' }), 0);
+});
+
+test('dialog autofocus leaves :focus-visible to the core across reopens', async () => {
   const focused = [];
-  const bn = { ...createMockHost(), focus: (h, visible) => focused.push([h._key, visible]) };
+  const bn = { ...createMockHost(), focus: (h, ...rest) => focused.push([h._key, ...rest]) };
   const session = createSignalSession(bn);
   const root = { dispatchEvent() {} };
   const element = (id) => ({ id });
@@ -951,7 +984,7 @@ test('dialog autofocus follows the last input method across reopens', async () =
   );
   await Promise.resolve();
   const closeKey = session.getHandle(3)._key;
-  assert.deepEqual(focused, [[closeKey, true]]);
+  assert.deepEqual(focused, [[closeKey]]);
   for (const type of ['pointerdown', 'keydown']) {
     apply({ op: 'update', id: 2, props: modal(false) });
     await Promise.resolve();
@@ -960,7 +993,7 @@ test('dialog autofocus follows the last input method across reopens', async () =
     session.dispatchFromNative(root, element, null, trigger, 'press', 0, type === 'keydown' ? { detail: 0 } : '');
     apply({ op: 'update', id: 2, props: modal(true) });
     await Promise.resolve();
-    assert.deepEqual(focused.at(-1), [closeKey, type === 'keydown']);
+    assert.deepEqual(focused.at(-1), [closeKey]);
   }
 });
 
@@ -1990,6 +2023,7 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
   const bn = createMockHost();
   const session = createSignalSession(bn);
   const trace = [];
+  const keys = [];
   let preventMode = null;
   const elements = new Map();
   const elementFn = (id) => {
@@ -1998,6 +2032,7 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
   };
   const root = {
     dispatchEvent(lid, ev) {
+      if (lid === 3 || lid === 6) keys.push([ev.type, ev.repeat, ev.ctrlKey, ev.metaKey]);
       if (lid === 1) {
         trace.push(`cap:keydown:${ev.eventPhase}:${ev.key}`);
       } else if (lid === 2) {
@@ -2102,7 +2137,7 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
     inputKey,
     'keydown',
     65,
-    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65 }),
+    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65, repeat: true, ctrlKey: true }),
   );
   assert.equal(kd2, 3);
 
@@ -2147,9 +2182,14 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
     inputKey,
     'keyup',
     65,
-    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65 }),
+    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65, ctrlKey: true }),
   );
   assert.equal(ku, 1);
+  assert.deepEqual(keys, [
+    ['keydown', false, false, false],
+    ['keydown', true, true, false],
+    ['keyup', false, true, false],
+  ]);
   assert.deepEqual(trace, ['keyup:a:false']);
 
   // 6. compositionstart / compositionupdate / compositionend
@@ -3674,4 +3714,22 @@ test('object and JSON animation and transition payloads preserve names and elaps
       assert.deepEqual([event[key], event.elapsedTime], [value, 0.25]);
     }
   }
+});
+
+test('visibility alone keeps bind-only recycling and reports the data indices', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const events = [];
+  const root = { dispatchEvent: (id, event) => events.push([id, event.indices]) };
+  const element = (id) => ({ id });
+  session.applyBatch({ commands: [
+    { op: 'create', id: 1, type: 'bake-list', props: { listFlags: 1 << 11 } },
+    { op: 'insert', id: 1, parent: null },
+    { op: 'event', id: 1, type: 'bind', listener: { id: 7 } },
+    { op: 'event', id: 1, type: 'visibleitemschange', listener: { id: 8 } },
+  ] }, root, element);
+  const list = bn.root().children[0];
+  assert.equal(list.handlers, HANDLER_SCROLL | HANDLER_LIST_BIND_ONLY);
+  session.dispatchFromNative(root, element, null, bn.key(list), 'visibleitemschange', 0, '{"indices":[1,4]}');
+  assert.deepEqual(events, [[8, [1, 4]]]);
 });

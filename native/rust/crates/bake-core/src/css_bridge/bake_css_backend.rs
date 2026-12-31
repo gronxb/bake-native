@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use bake_css::{
     ComputedStyle as CssComputed, CssElement, ElementState, InvalidationIndex, MediaEnvironment,
-    PseudoElement, Rgba, SafeAreaInsets, StyleResolver, StyleSheet,
+    PseudoElement, Rgba, SafeAreaInsets, Side, StyleResolver, StyleSheet,
 };
 use roxmltree::Node as XmlNode;
 
@@ -169,6 +169,14 @@ impl<'a, 'input> Part<'a, 'input> {
             .collect();
         Self::Xml { node, classes, host_svg }
     }
+
+    /// The XML node with the svg around it, or the host's node.
+    fn split(&self) -> (Option<(XmlNode<'a, 'input>, Option<NodeCssHandle>)>, Option<&NodeCssHandle>) {
+        match self {
+            Self::Xml { node, host_svg, .. } => (Some((*node, *host_svg)), None),
+            Self::Host(h) => (None, Some(h)),
+        }
+    }
 }
 
 impl CssElement for Part<'_, '_> {
@@ -237,11 +245,22 @@ impl CssElement for Part<'_, '_> {
         }
     }
 
-    fn first_child(&self) -> Option<Self> {
-        match self {
-            Self::Xml { node, host_svg, .. } => node.first_element_child().map(|n| Self::xml(n, *host_svg)),
-            Self::Host(h) => h.first_child().map(Self::Host),
-        }
+    fn siblings(&self, side: Side) -> impl Iterator<Item = Self> {
+        let (own, host) = self.split();
+        let xml = own.into_iter().flat_map(move |(own, host_svg)| {
+            let list = own.parent().into_iter().flat_map(|parent| parent.children());
+            let before = side.from_outside(list).take_while(move |n| *n != own);
+            before.filter(|n| n.is_element()).map(move |n| Self::xml(n, host_svg))
+        });
+        xml.chain(host.into_iter().flat_map(move |h| h.siblings(side)).map(Self::Host))
+    }
+
+    fn children(&self) -> impl Iterator<Item = Self> {
+        let (own, host) = self.split();
+        let xml = own.into_iter().flat_map(|(own, host_svg)| {
+            own.children().filter(|n| n.is_element()).map(move |n| Self::xml(n, host_svg))
+        });
+        xml.chain(host.into_iter().flat_map(|h| h.children()).map(Self::Host))
     }
 
     fn state(&self) -> ElementState {
@@ -255,6 +274,29 @@ impl CssElement for Part<'_, '_> {
         match self {
             Self::Xml { host_svg, .. } => host_svg.and_then(|h| h.container_query_size(name)),
             Self::Host(h) => h.container_query_size(name),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn names<'a, 'input: 'a>(parts: impl Iterator<Item = Part<'a, 'input>>) -> String {
+        parts.map(|p| p.tag().to_owned()).collect()
+    }
+
+    #[test]
+    fn the_parts_of_an_svg_have_only_elements_beside_them() {
+        let doc = roxmltree::Document::parse("<svg>text<a/><!-- no element --><b/>text<c/><d/></svg>").unwrap();
+        let svg = Part::xml(doc.root_element(), None);
+        assert_eq!(names(svg.children()), "abcd");
+        assert_eq!(names(svg.siblings(Side::Before)), "");
+        // The outermost first on both sides.
+        for (tag, before, after) in [("a", "", "dcb"), ("b", "a", "dc"), ("c", "ab", "d"), ("d", "abc", "")] {
+            let part = svg.children().find(|p| p.tag() == tag).unwrap();
+            assert_eq!(names(part.siblings(Side::Before)), before, "before {tag}");
+            assert_eq!(names(part.siblings(Side::After)), after, "after {tag}");
         }
     }
 }

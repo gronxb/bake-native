@@ -30,29 +30,51 @@ export {
 } from './view-defaults.js';
 export { keyboardPhaseListener, revealFieldDelta, settledKeyboardHeight } from './platform.js';
 export { activateOnKey, submitOnKey } from './submit-key.js';
+export { INNER_BUTTON, defineInnerButton } from './inner-button.js';
+export { pressEvent, startLongPress } from './press.js';
+export { beginsPress, holdWebPress } from './web-press.js';
+export { boxRole, hasNoRole, mapRole } from './role.js';
+export { hiddenAttribute, hiddenValueError } from './hidden.js';
+export { scrollLeftAt } from './scroll-start.js';
 export { spinWebElement, webSpinnerStyle } from './activity-indicator.js';
 export { isSafeAreaEdge, safeAreaEdgesGuide, safeAreaStyle } from './safe-area.js';
 export { BUILTIN_VIEWS, customViewBindings } from './views.js';
 export { IMAGE_BACKGROUND_STYLE, imageFit, imageSource } from './image-props.js';
+export { lineClampStyle } from './line-clamp.js';
 export { transformFunctions, unitOpacity, viewRef, viewRefCallback, writtenStyle } from './view-ref.js';
 export { createLayoutEvent, listPageTop } from './layout-event.js';
 export { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
 export {
+  LIST_COLUMNS_MASK,
+  LIST_COLUMNS_SHIFT,
   LIST_FLAG_ALIGN_END,
   LIST_FLAG_DYNAMIC_HEIGHT,
   LIST_FLAG_INVERTED,
+  LIST_FLAG_MASONRY,
   LIST_FLAG_STICKY_BOTTOM,
+  LIST_MAX_COLUMNS,
   OCTANE_EXTRA_LIST_PROPS,
   SHARED_LIST_PROPS,
   STICKY_BOTTOM_THRESHOLD,
+  decodeListColumns,
+  encodeFullWidthRows,
   encodeListFlags,
+  isMasonryLayout,
+  isMasonryListFlags,
   requiredListProps,
+  resolveListColumns,
+  resolveListGaps,
   usesTimelineScrollport,
   validateListProp,
   validateListProps,
 } from './list-contract.js';
+export { refreshProps } from './signal/refresh-event.js';
+export { attachWebRefresh } from './web-refresh.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
-export { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
+export { createLater } from './signal/commit-reports.js';
+export { createMeasureRounds } from './list-measure-rounds.js';
+export { createHeightIndex, createTimelineLayout } from './virtual-list-engine.js';
+export { createMasonryLayout } from './masonry-layout.js';
 export {
   checkElement,
   issue,
@@ -61,9 +83,11 @@ export {
   svgImageTextMessage,
   svgTextIssue,
   unsentEventIssue,
+  unusedPropIssue,
   valueChecked,
 } from './markup-support.js';
 export { checkRuntimeCssVar, validateInlineCssVarValue } from './css-var-validation.js';
+export { isUnitless } from './signal/extra-css.js';
 export {
   BAKED_PARAM_END,
   BAKED_PARAM_SEP,
@@ -91,6 +115,7 @@ export {
   createHydrationDiagnostics,
 } from './signal/hydration-diagnostics.js';
 export {
+  BAKED_FLAG_LIGHT_ONLY,
   BAKED_MAGIC,
   BAKED_VERSION,
   HEADER_SIZE,

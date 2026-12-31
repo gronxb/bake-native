@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { checkUses, type IntlLink } from '@bake-native/compiler';
 import {
@@ -14,15 +14,20 @@ import {
   checkoutRelative,
   greenfieldHost,
   greenfieldModuleFiles,
+  installedViews,
+  readViewSpec,
   registrationFiles,
   specsSchema,
   writeRegistration,
   type ResolvedPermissions,
 } from '@bake-native/codegen';
+import type { GreenfieldAppleDeps } from './ios-greenfield-deps.ts';
+import { desktopAppId, type AppIds } from './app-id.ts';
 import { materializeAppleRuntime } from './apple-runtime.ts';
 import { intlLibraryFiles } from './intl-library-files.ts';
 import { repo } from './toolchain.js';
 import { throwErrors } from './build-checks.ts';
+import { appViews } from './build-plugins.ts';
 
 /**
  * Targets `bake package` produces (`ios` XCFramework and `android` feature AAR). Each Android AAR
@@ -35,7 +40,7 @@ export function bakeNativeCheckout(): string | null {
 }
 
 /**
- * <root>/.bake/native/<target>: the registration of the first-party modules `names` (unchanged
+ * <root>/.bake/native/<target>: the registration of the app's native modules and views (unchanged
  * files are not rewritten). Null for Apple and Windows outside an BakeNative checkout: run
  * `bake native link --bakenative <path>` there.
  */
@@ -65,6 +70,7 @@ export function linkModules(
   iosMinimumOSVersion?: string,
   permissions?: ResolvedPermissions,
   intl?: IntlLink,
+  appIds?: AppIds,
 ) {
   const dir = join(root, '.bake/native', target);
   const specs = appModuleSpecs(root);
@@ -73,8 +79,15 @@ export function linkModules(
   const app = appModuleSources(own, root, target);
   const customViews = appModuleSources(appViewModules(root), root, target);
   const host = greenfieldHost(root, target);
+  let appleDeps: GreenfieldAppleDeps | null = null;
   if (host === 'mobile' || host === 'prebuilt-ios') {
     const registry = greenfieldModuleFiles(target, app, specs, customViews);
+    // The staged settings need this build's dependencies while disk still holds the last release.
+    if (target === 'ios') {
+      const manifest = registry.find((file) => file.path === 'deps.json');
+      if (!manifest) throw new Error('Missing generated iOS dependency manifest');
+      appleDeps = JSON.parse(manifest.text);
+    }
     const write = () => {
       if (host === 'prebuilt-ios' && process.platform === 'darwin') materializeAppleRuntime(root);
       writeRegistration(join(dir, 'greenfield'), registry);
@@ -82,8 +95,8 @@ export function linkModules(
     if (pending) pending.push(write);
     else write();
   }
-  if (!bakenative && (FAMILY as Record<string, string>)[target] !== 'android') return null;
-  const files = registrationFiles(target, names, {
+  if (!bakenative && (FAMILY as Record<string, string>)[target] !== 'android') return { registration: null, appleDeps };
+  const files = registrationFiles(target, {
     desktopHost: host === 'desktop',
     intl,
     intlLibrary: intlLibraryFiles,
@@ -97,6 +110,7 @@ export function linkModules(
     appModules,
     specs,
     out: dir,
+    appId: target === 'mac' || target === 'windows' ? desktopAppId(target, appIds, root) : undefined,
   });
   const result: Record<string, any> = {
     dir,
@@ -107,16 +121,69 @@ export function linkModules(
   const write = () => Object.assign(result, writeRegistration(dir, files));
   if (pending) pending.push(write);
   else write();
-  return result;
+  return { registration: result, appleDeps };
 }
 
-/** The build units of the used views on `target`'s host family: [{ name, unit }]. */
-export function viewUnits(root: string, catalog: any[], used: string[], target: string) {
-  return used
-    .map((name) => {
-      const entry = catalog.find((v) => v.name === name);
-      return { name, signature: entry?.signature, unit: entry && appViewUnit(root, entry, target) };
-    })
+/** The names of the app's own views in a binary for `target`, rendered or not. */
+export function ownViewNames(root: string, catalog: ReturnType<typeof appViews>, target: string): string[] {
+  return installedViews(root, catalog, target)
+    .filter((v) => v.source === 'app')
+    .map((v) => v.name);
+}
+
+/**
+ * The views in a binary for `target`, rendered or not, the host's and the app's own: { name: signature }.
+ * No desktop host registers the app's `native/views`, so none is promised there.
+ */
+export function linkedViewSignatures(root: string, target: string): Record<string, string> {
+  const views = installedViews(root, appViews(root), target).filter((v) => v.source !== 'app' || target !== 'mac');
+  return Object.fromEntries(views.map((v) => [v.name, v.signature]));
+}
+
+/** Every view in a binary for `target`, as its package manifest lists them. */
+export const binaryViews = (root: string, target: string) => ({
+  linkedViews: linkedViewSignatures(root, target),
+  registryViews: registryViewNames(root, target),
+});
+
+/** A view with the `@permission` names of its spec. `label` is how a message names it. */
+export interface ViewPermissions {
+  name: string;
+  label: string;
+  permissions: string[];
+}
+
+/** Registry views that every iOS and Android host has built in. */
+export const BUILT_IN_VIEWS = ['CameraView', 'WebView'];
+
+/** The views of `native/<name>` that a binary for `target` has. The ones its host brings are in `requires`. */
+export function registryViewNames(root: string, target: string): string[] {
+  const builtIn = target === 'ios' || target === 'android' ? BUILT_IN_VIEWS : [];
+  return [...new Set([...builtIn, ...viewModulePermissions(root, target).map(({ name }) => name)])].sort();
+}
+
+/** The registry views the app has on `target` (`kind: 'view'`), with the `@permission` names of their specs. */
+export function viewModulePermissions(root: string, target: string): ViewPermissions[] {
+  return appViewModules(root).flatMap((m) => {
+    const spec = m.files.find((f) => f.role === 'spec');
+    if (!spec || !m.platforms.includes(target)) return [];
+    const { name, permissions } = readViewSpec(
+      readFileSync(join(m.dir, spec.path), 'utf8'),
+      `native/${m.name}/${spec.path}`,
+    );
+    return [{ name, label: `the view ${name}`, permissions }];
+  });
+}
+
+/** The build units of the app's own views on `target`, rendered or not: [{ name, signature, permissions, unit }]. */
+export function viewUnits(root: string, catalog: any[], rendered: string[], target: string) {
+  return installedViews(root, catalog, target, rendered)
+    .map((entry) => ({
+      name: entry.name as string,
+      signature: entry.signature,
+      permissions: (entry.spec?.permissions ?? []) as string[],
+      unit: appViewUnit(root, entry, target),
+    }))
     .filter((v) => v.unit);
 }
 

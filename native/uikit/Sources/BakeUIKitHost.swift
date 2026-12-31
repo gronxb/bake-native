@@ -39,6 +39,8 @@ final class BakeUIKitHost {
     let itemHeight: CGFloat
     let horizontal: Bool
     let flags: UInt32
+    let columnGap: CGFloat
+    let rowGap: CGFloat
   }
 
   struct PendingSlotMeasurement {
@@ -110,7 +112,8 @@ final class BakeUIKitHost {
   /// Views created before they were registered: those nodes are empty boxes. See `BakeViews.isRegistered`.
   /// No lock: this class is `@MainActor`, so views are created and the question is answered on main.
   var missingViewTypes: Set<UInt32> = []
-  var tabBarViewCount: Int = 0
+  /// The mounted `<TabBar>`s, the first one first. The root shows one of them.
+  var tabBars: [BakeTabBarView] = []
   var headerViewCount: Int = 0
   var fixedViewCount: Int = 0
   /// Device pixels per CSS pixel. Rust keys measured sizes by this scale.
@@ -198,14 +201,26 @@ final class BakeUIKitHost {
   var handlerBindings: [OpaquePointer: HandlerBinding] = [:]
   let trackedBundleViews = NSHashTable<UIView>.weakObjects()
   var pendingCustomEvents: [PendingCustomEvent] = []
+  /// Images that loaded or failed before JavaScript could hear it. Asked again when it can.
+  let earlyImages = NSHashTable<BakeImageView>.weakObjects()
   /// Managed by `BakeNativeRootView`: false while baked Frame 0 is displayed prior to Hermes
   /// hydration so custom view events emitted on Frame 0 (e.g. `contentSizeChange`) are buffered
   /// and replayed once JS adopts the views.
   var isRuntimeReady: Bool = true
 
-  static let builtinModuleNames: [String] = [
-    "Platform", "Clipboard", "Linking", "Share", "Storage", "Haptics", "BakeDialogs", "HttpStream", "Crypto", "Keyboard",
-  ]
+  /// By module, the members that it names. A module that is only a handler cannot name its own, so it is not here.
+  var moduleMembers = BakeBuiltinModules.members
+  /// A page runs that has the lists and constants. It hears of a registration once, after the last step.
+  /// Registration is on the main actor, as the page is, so nobody reads a list halfway.
+  var onModuleMembersChange: (() -> Void)?
+  private var registrationDepth = 0
+
+  func registering(_ work: () -> Void) {
+    registrationDepth += 1
+    work()
+    registrationDepth -= 1
+    if registrationDepth == 0 { onModuleMembersChange?() }
+  }
 
   // Overlap CoreText's first font lookup and shaping with root setup and bundle I/O.
   // Only system font data is touched here. The host's font caches stay on the main actor.
@@ -277,19 +292,32 @@ final class BakeUIKitHost {
   // MARK: - Module Registration
 
   func registerModule(_ name: String, handler: @escaping SyncModuleHandler) {
-    syncModules[name] = handler
+    registering {
+      syncModules[name] = handler
+      moduleMembers[name] = nil
+    }
   }
 
   func registerAsyncModule(_ name: String, handler: @escaping AsyncModuleHandler) {
-    asyncModules[name] = handler
+    registering {
+      asyncModules[name] = handler
+      moduleMembers[name] = nil
+    }
   }
 
-  func registerModuleConstants(_ name: String, constants: [String: Any]) {
-    moduleConstants[name] = constants
+  /// `copies`: from `BakeJsiValueCodec.copy`, so that reading them runs no code of the app.
+  func setModuleConstants(_ name: String, copies: [String: Any]) {
+    registering {
+      moduleConstants[name] = copies
+      // Only a handler knows its methods. The built-in module of this name still answers beside the constants.
+      if syncModules[name] == nil, asyncModules[name] == nil, BakeBuiltinModules.members[name] == nil {
+        moduleMembers[name] = Array(copies.keys)
+      }
+    }
   }
 
   var registeredModuleNames: [String] {
-    var set = Set(Self.builtinModuleNames)
+    var set = Set(BakeBuiltinModules.members.keys)
     for k in syncModules.keys { set.insert(k) }
     for k in asyncModules.keys { set.insert(k) }
     for k in moduleConstants.keys { set.insert(k) }

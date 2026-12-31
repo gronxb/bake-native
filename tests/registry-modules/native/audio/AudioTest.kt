@@ -39,6 +39,7 @@ class AudioTest {
     }
 
     private var lastPlayer: FakePlayer? = null
+    private var lastSource: String? = null
     private var lastRecorder: FakeRecorder? = null
     private val cacheDir = File(System.getProperty("java.io.tmpdir") ?: "/tmp")
 
@@ -46,7 +47,10 @@ class AudioTest {
         onRecord: ((File) -> AudioModule.RecorderHandle)? = null,
     ): AudioModule = AudioModule(
         context = null,
-        playerFactory = { _, vol, loop -> FakePlayer(vol, loop).also { lastPlayer = it } },
+        playerFactory = { source, vol, loop ->
+            lastSource = source
+            FakePlayer(vol, loop).also { lastPlayer = it }
+        },
         recorderFactory = { file ->
             onRecord?.invoke(file) ?: FakeRecorder().also { lastRecorder = it }
         },
@@ -124,6 +128,23 @@ class AudioTest {
         }
     }
 
+    @Test fun thePlayerGetsThePathOfAFileAddress() {
+        val m = module()
+        for ((uri, source) in listOf(
+            "file:///r/a%23b%3Fc%25d%20%C3%A9%20%ED%95%9C.m4a" to "/r/a#b?c%d é 한.m4a",
+            "file:/r/a b.m4a" to "/r/a b.m4a",
+            "/r/a#b.m4a" to "/r/a#b.m4a",
+            " https://example.com/a#b.mp3 " to "https://example.com/a#b.mp3",
+            "content://media/1" to "content://media/1",
+        )) {
+            m.invokeAsync("load", uri)
+            assertEquals(source, lastSource)
+        }
+        for (bad in listOf("file:///r/a#b.m4a", "file:///r/a.m4a ", "file://host/a.m4a")) {
+            assertEquals(bad, "E_ARGUMENT", code { m.invokeAsync("load", bad) })
+        }
+    }
+
     @Test fun recordingLifecycleAndPermissionDenied() {
         val m = module()
         m.invokeAsync("startRecording")
@@ -131,7 +152,7 @@ class AudioTest {
         val rec = m.invokeAsync("stopRecording") as Map<String, Any?>
         assertTrue(lastRecorder!!.stopped)
         assertTrue(lastRecorder!!.released)
-        assertTrue((rec["uri"] as String).startsWith("file:"))
+        assertTrue((rec["uri"] as String).startsWith("file:///"))
         assertTrue((rec["durationSeconds"] as Double) >= 0.0)
         assertEquals("E_FAILED", code { m.invokeAsync("stopRecording") })
 

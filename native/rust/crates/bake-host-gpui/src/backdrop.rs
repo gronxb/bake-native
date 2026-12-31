@@ -7,6 +7,8 @@
 
 mod box_composite;
 mod canvas;
+#[cfg(test)]
+mod default_font_tests;
 mod text_composite;
 
 use std::cell::RefCell;
@@ -16,8 +18,8 @@ use std::sync::Arc;
 use bake_core::paint_effects::blur_premul_rgba_mirror;
 use gpui::{App, Bounds, Corners, Pixels, RenderImage, Window, point, px, size};
 
-use crate::drawn_text::DrawnText;
-use crate::element::{compute_object_fit_box, paint_with_opacity, snapped_box};
+use crate::drawn_text::{DrawnFonts, DrawnText};
+use crate::element::{clip_mask, compute_object_fit_box, paint_with_opacity, snapped_box};
 use crate::fonts::AppFontRegistry;
 use crate::images::{DecodedMedia, SvgImageCache};
 use crate::pictures::{Picture, Pictures};
@@ -129,6 +131,7 @@ pub(crate) fn paint_backdrop_blur(
                 .unwrap_or(scissor);
             match &bg.content {
                 PaintContent::Text { .. } => {
+                    let mut fonts = DrawnFonts::default();
                     let lines = composite_record_text(
                         &mut canvas,
                         bg,
@@ -141,7 +144,9 @@ pub(crate) fn paint_backdrop_blur(
                         app_fonts,
                         svg_cache,
                         window,
+                        &mut fonts,
                     );
+                    drawn_text.fonts(bg.node_ptr, &fonts);
                     if lines > 0 {
                         drawn_text.lines(bg.node_ptr, lines);
                     }
@@ -306,11 +311,7 @@ pub(crate) fn paint_backdrop_blur(
         });
     };
     if let Some(c) = target.clip_rect {
-        let mask_bounds = Bounds {
-            origin: point(origin.x + px(c.x), origin.y + px(c.y)),
-            size: size(px(c.w.max(0.0)), px(c.h.max(0.0))),
-        };
-        window.with_content_mask(Some(gpui::ContentMask { bounds: mask_bounds }), |window| {
+        window.with_content_mask(Some(clip_mask(c, origin, scale)), |window| {
             draw_blur(window, cx);
         });
     } else {

@@ -24,7 +24,11 @@
 /** Rules, first match wins. `test` is a RegExp on the repo-relative path with forward slashes. */
 export const RULES = [
   // The gate itself: a change to how stages are chosen or run is checked by running all of them.
-  { test: /^tools\/check(-plan|-process|-cache|-cargo-dirs)?(\.test)?\.ts$/, areas: ['full'], why: 'the check itself' },
+  {
+    test: /^tools\/check(-plan|-process|-cache|-cargo-dirs|-options|-program-notes)?(\.test)?\.ts$/,
+    areas: ['full'],
+    why: 'the check itself',
+  },
   // The rust stage runs it against the Rust workspace's manifests.
   { test: /^tools\/check-cargo-outputs(\.test)?\.ts$/, areas: ['js', 'rust'], why: 'run by the rust stage' },
   // The Windows Rust embedding and consumer C API list, its checker and the C headers it reads:
@@ -101,6 +105,12 @@ export const RULES = [
   { test: /^packages\/core\/src\/ui\/ui\.css$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
   // The app locale cases: packages/core/src/locale.js and the Rust tests both pass them.
   { test: /^tests\/locale\/cases\.json$/, areas: ['js', 'rust'], why: 'read by the Rust tests' },
+  // The `file:` addresses: the Rust, Kotlin and Swift readers and the tests of the URL standard all take them.
+  {
+    test: /^tests\/conformance\/file-address\/cases\.json$/,
+    areas: ['js', 'rust', 'android', 'apple'],
+    why: 'read by the native tests',
+  },
   // Read by the Apple host tests (fingerprint parity, the norrow module schema).
   {
     test: /^(packages\/cli\/src\/fingerprint\.ts|packages\/core\/package\.json|packages\/cli\/package\.json|examples\/norrow\/native-modules\.json)$/,

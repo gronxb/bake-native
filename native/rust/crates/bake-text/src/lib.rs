@@ -30,6 +30,7 @@
 //! ```
 
 mod backend;
+mod breaks;
 mod cache;
 mod counters;
 pub mod face_match;
@@ -38,7 +39,10 @@ pub mod ffi;
 mod fixed;
 pub mod inline;
 mod layout;
+mod letter_marks;
+mod letters;
 pub mod line_cache;
+mod line_fit;
 mod style;
 mod system;
 
@@ -48,6 +52,8 @@ pub use counters::{TextCounters, caching, counters, reset_counters, set_caching}
 pub use backend::{FontMetrics, GlyphMask, LineBox, LineWidth, OutlineVerb, PaintTarget, Paragraph, ShapeRun, Shaped, TextBackend};
 pub use faces::{ChainEntry, FaceSource, FontFace, FontFaceSet};
 pub use fixed::FixedBackend;
-pub use layout::{Line, TAB_SIZE, TextLayout, TruncPiece, ceil_px, cluster_boundary, ellipsis, hangs, line_height, single_line_width, soft_wrap_opportunities};
+pub use letters::cluster_boundary;
+pub use line_fit::{ceil_px, host_room, layout_unit, line_fits, snapped_width};
+pub use layout::{Line, TAB_SIZE, TextLayout, TruncPiece, ellipsis, hangs, line_height, single_line_width, soft_wrap_opportunities};
 pub use style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak, baseline_offset, line_breaking, round_device};
 pub use system::TextSystem;

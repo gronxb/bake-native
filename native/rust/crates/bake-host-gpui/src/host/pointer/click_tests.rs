@@ -1,10 +1,53 @@
 //! A click whose page changes between the press and the release (#790). Chromium is the reference for each case.
 use bake_core::doc::Doc;
 use bake_core::node::Node;
-use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
+use bake_core::style_keys::{HANDLER_BUTTON, HANDLER_POINTER, HANDLER_PRESS};
 use bake_core::tags::Tag;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::cell::Cell;
+use std::ptr::null_mut;
 
 use crate::host::BakeDesktopHost;
+
+/// Gives the next [`Node`] of a thread the memory of the one that it freed. The system does that when it likes.
+struct KeepsPlace;
+
+#[global_allocator]
+static ALLOCATOR: KeepsPlace = KeepsPlace;
+
+thread_local! {
+    /// The node whose memory is kept, and whether it is free by now. Null in every test that does not ask for it.
+    static KEPT: Cell<(*mut u8, bool)> = const { Cell::new((null_mut(), false)) };
+}
+
+// SAFETY: every call goes to System with its pointer and layout, but for one block. The thread that names a live node
+// keeps the block of it from System when it is freed, and hands it out once, for a `Node` again: so with its own layout.
+unsafe impl GlobalAlloc for KeepsPlace {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        let (place, is_free) = KEPT.get();
+        if is_free && layout == Layout::new::<Node>() {
+            KEPT.set((null_mut(), false));
+            return place;
+        }
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if KEPT.get() == (ptr, false) {
+            KEPT.set((ptr, true));
+            return;
+        }
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        unsafe { System.alloc_zeroed(layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, size: usize) -> *mut u8 {
+        unsafe { System.realloc(ptr, layout, size) }
+    }
+}
 
 /// `body` runs with `add(parent, tag, name, class)`, which logs `<type>@<name>` of its events.
 fn page(body: &str) -> BakeDesktopHost {
@@ -19,6 +62,8 @@ fn page(body: &str) -> BakeDesktopHost {
         r#"
         var root = __bn.root(), names = {{}}, on = {{}};
         var VIEW = {view}, FIELD = {field}, MODAL = {modal}, CHECKBOX = {checkbox}, PRESS = {press}, POINTER = {pointer};
+        // What a `<Pressable>` sends: a press focuses a `<button>`, but not a `<div role="button">` (Chromium 159).
+        var BUTTON = PRESS | {stands_for_button};
         function add(parent, tag, name, cls, handlers) {{
             return place(parent, __bn.create(tag), name, cls, handlers);
         }}
@@ -45,6 +90,7 @@ fn page(body: &str) -> BakeDesktopHost {
         checkbox = bake_core::custom_view::CUSTOM_TYPE_CHECKBOX,
         press = HANDLER_PRESS,
         pointer = HANDLER_POINTER,
+        stands_for_button = HANDLER_BUTTON,
     );
     host.boot_hermes_and_eval(js.as_bytes(), "click.js").expect("eval");
     host.build_scene(320.0, 480.0, 1.0);
@@ -115,7 +161,7 @@ fn a_layout_change_during_a_press_leaves_the_focus_in_the_field() {
 
 #[test]
 fn a_button_that_comes_under_the_pointer_is_not_pressed() {
-    let body = r#"var a = add(root, FIELD, "a", "box"), b = add(root, VIEW, "b", "box", PRESS);
+    let body = r#"var a = add(root, FIELD, "a", "box"), b = add(root, VIEW, "b", "box", BUTTON);
         on["focus@a"] = () => __bn.className(b, "box up");"#;
     let mut host = page(body);
     assert_eq!(click(&mut host, 20.0, 20.0), "focus@a");
@@ -125,14 +171,14 @@ fn a_button_that_comes_under_the_pointer_is_not_pressed() {
 
 #[test]
 fn a_button_that_moves_away_after_the_press_is_not_pressed() {
-    let mut host = page(r#"var a = add(root, VIEW, "a", "box", PRESS | POINTER);
+    let mut host = page(r#"var a = add(root, VIEW, "a", "box", BUTTON | POINTER);
         on["pointerdown@a"] = () => __bn.className(a, "box down");"#);
     assert_eq!(click(&mut host, 20.0, 20.0), "focus@a");
 }
 
 #[test]
 fn a_press_and_release_on_two_children_of_a_button_press_it_once() {
-    let mut host = page(r#"var a = add(root, VIEW, "a", "", PRESS); add(a, VIEW, "x", "half"); add(a, VIEW, "y", "half");"#);
+    let mut host = page(r#"var a = add(root, VIEW, "a", "", BUTTON); add(a, VIEW, "x", "half"); add(a, VIEW, "y", "half");"#);
     assert_eq!(click(&mut host, 18.0, 22.0), "focus@a,press@a");
 }
 
@@ -148,14 +194,14 @@ fn a_checkbox_answers_only_to_its_own_press() {
 #[test]
 fn a_pressed_node_that_leaves_the_tree_makes_no_click() {
     // Its parent would be the common ancestor, and Chromium does not click it either.
-    let mut host = page(r#"var a = add(root, VIEW, "a", "box", PRESS), x = add(a, VIEW, "x", "half", POINTER);
+    let mut host = page(r#"var a = add(root, VIEW, "a", "box", BUTTON), x = add(a, VIEW, "x", "half", POINTER);
         on["pointerdown@x"] = () => { __bn.remove(a, x); };"#);
     assert_eq!(click(&mut host, 10.0, 10.0), "focus@a");
 }
 
 #[test]
 fn a_press_on_plain_content_and_a_release_on_a_button_press_nothing() {
-    let mut host = page(r#"add(root, VIEW, "plain", "box"); add(root, VIEW, "b", "box", PRESS);"#);
+    let mut host = page(r#"add(root, VIEW, "plain", "box"); add(root, VIEW, "b", "box", BUTTON);"#);
     assert_eq!(click(&mut host, 38.0, 42.0), "");
 }
 
@@ -163,7 +209,7 @@ fn a_press_on_plain_content_and_a_release_on_a_button_press_nothing() {
 fn a_pressed_button_whose_row_the_page_moves_makes_no_click() {
     // Measured in Chromium with `insertBefore` and `moveBefore`: the button is under the pointer all the time.
     let body = |moved: &str, before: &str| format!(r#"
-        var ra = add(root, VIEW, "ra", "box"), a = add(ra, VIEW, "a", "box", PRESS | POINTER), rb = add(root, VIEW, "rb", "");
+        var ra = add(root, VIEW, "ra", "box"), a = add(ra, VIEW, "a", "box", BUTTON | POINTER), rb = add(root, VIEW, "rb", "");
         on["pointerdown@a"] = () => __bn.insert(root, {moved}, {before});"#);
     assert_eq!(click(&mut page(&body("ra", "null")), 20.0, 20.0), "focus@a");
     // Another row that moves around it changes nothing.
@@ -210,7 +256,7 @@ fn a_new_sheet_in_the_memory_of_the_pressed_one_stays_open() {
         let mut show = |host: &mut BakeDesktopHost, sheet| {
             host.doc.set_attr(sheet, "class", Some("sheet"));
             host.doc.set_attr(sheet, "open", Some(""));
-            host.doc.insert_node(root, sheet, std::ptr::null_mut());
+            host.doc.insert_node(root, sheet, null_mut());
             host.commit_current();
         };
         let sheet = host.doc.create_node(Tag::Modal);
@@ -220,10 +266,10 @@ fn a_new_sheet_in_the_memory_of_the_pressed_one_stays_open() {
 
         host.doc.remove_node(root, sheet);
         Doc::release_node_async(sheet);
+        KEPT.set((sheet.cast(), false));
         assert_eq!(host.doc.drain_release_queue(), 1);
-        // The allocator gives the memory back at once or after a few nodes. Without that the test proves nothing.
-        let next = (0..10_000).map(|_| host.doc.create_node(Tag::Modal)).find(|&node| node == sheet);
-        let next = next.expect("a node in the memory of the freed sheet");
+        let next = host.doc.create_node(Tag::Modal);
+        assert_eq!(next, sheet, "a node in the memory of the freed sheet");
         show(&mut host, next);
         assert!(backdrop(&host, next));
         host.handle_pointer_up(300.0, 470.0);

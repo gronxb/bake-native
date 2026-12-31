@@ -415,7 +415,7 @@ impl NativeHostConfig for ExactHost {
         self.views + 1
     }
     fn set_text(&mut self, _: usize, runs: &ResolvedTextRuns) { self.texts.push(runs.insets); }
-    fn set_text_insets(&mut self, _: usize, _: [f32; 4]) -> bool { panic!("this host has no snapped edges") }
+    fn set_text_insets(&mut self, _: usize, _: [f32; 4], _: bool) -> bool { panic!("this host has no snapped edges") }
     fn measure_text(&mut self, _: &TextMeasureReq) -> Size { Size::new(30., 20.) }
     fn insert_child(&mut self, _: usize, _: usize, _: u32) {}
     fn remove_child(&mut self, _: usize, _: usize) {}
@@ -434,7 +434,7 @@ impl NativeHostConfig for ExactHost {
     fn list_scroll_to(&mut self, _: usize, _: f32, _: bool) {}
     fn set_handlers(&mut self, _: usize, _: NodeId, _: u32) {}
     fn set_a11y(&mut self, _: usize, _: &ResolvedA11y) {}
-    fn set_focus(&mut self, _: usize, _: bool) {}
+    fn set_focus(&mut self, _: usize, _: FocusChange) {}
     fn on_commit_end(&mut self) {}
     fn request_frame(&mut self) {}
     fn start_http(&mut self, _: &HttpReq) {}

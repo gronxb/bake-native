@@ -5,7 +5,7 @@ use std::ffi::c_void;
 use crate::config::NativeHostConfig;
 use crate::paint::{PaintItem, PaintSpan};
 use crate::types::{
-    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, FocusChange, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -124,6 +124,7 @@ pub struct CHostVTable {
     pub set_text_insets: Option<
         unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, top: f32, right: f32, bottom: f32, left: f32),
     >,
+    pub set_scroll_range: Option<unsafe extern "C" fn(ctx: *mut c_void, view: *mut c_void, x: f32, y: f32)>,
 }
 
 impl Default for CHostVTable {
@@ -157,6 +158,7 @@ impl Default for CHostVTable {
             invoke_module: None,
             apply_paint: None,
             set_text_insets: None,
+            set_scroll_range: None,
         }
     }
 }
@@ -310,7 +312,13 @@ impl NativeHostConfig for CHostVTable {
     }
 
     #[inline(always)]
-    fn set_text_insets(&mut self, view: Self::View, [top, right, bottom, left]: [f32; 4]) -> bool {
+    fn set_text_insets(
+        &mut self,
+        view: Self::View,
+        [top, right, bottom, left]: [f32; 4],
+        // No C host breaks lines, so there is nothing to pass.
+        _: bool,
+    ) -> bool {
         let Some(f) = self.set_text_insets else { return false };
         unsafe { f(self.ctx, view, top, right, bottom, left) };
         true
@@ -352,6 +360,13 @@ impl NativeHostConfig for CHostVTable {
     fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool) {
         if let Some(f) = self.set_scroll_to {
             unsafe { f(self.ctx, view, x, y, u8::from(animated)) };
+        }
+    }
+
+    #[inline(always)]
+    fn set_scroll_range(&mut self, view: Self::View, x: f32, y: f32) {
+        if let Some(f) = self.set_scroll_range {
+            unsafe { f(self.ctx, view, x, y) };
         }
     }
 
@@ -398,9 +413,9 @@ impl NativeHostConfig for CHostVTable {
     }
 
     #[inline(always)]
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
+    fn set_focus(&mut self, view: Self::View, change: FocusChange) {
         if let Some(f) = self.set_focus {
-            unsafe { f(self.ctx, view, u8::from(focused)) };
+            unsafe { f(self.ctx, view, change as u8) };
         }
     }
 

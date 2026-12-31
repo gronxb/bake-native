@@ -539,7 +539,7 @@ test('@bake-native/octane/ui: components and props outside v0.1 fail, the v0.1 s
 <Switch value label="s" onValueChange={(v) => set(v)} /><Checkbox value={false} /><Slider value={1} min={0} max={2} step={1} />
 <Picker selectedValue="a" appearance="wheel"><Picker.Item label="A" value="a" /><PickerItem label="B" value="b" key="b" /></Picker>
 <TextInput value={t} onChangeText={set} secureTextEntry inputMode="email" /></Row></Column></Host>
-<BottomSheet isPresented={open} onIsPresentedChange={setOpen} accessibilityLabel="Edit"><TextInput /></BottomSheet>
+<BottomSheet isPresented={open} onIsPresentedChange={setOpen} preventDismiss={dirty} accessibilityLabel="Edit"><TextInput /></BottomSheet>
 <Header title="T" /><TabBar tabs={[]} minimizeBehavior="never" />`),
     [],
   );
@@ -563,12 +563,12 @@ test('@bake-native/octane/ui: namespaces, literal values, spreads; comments, oth
     ui(`import * as UI from "@bake-native/octane/ui";
 import { Button } from '@bake-native/octane/ui/swift-ui';
 // <UI.Button bogus />
-/* <UI.List /> */
+/* <UI.List /> */ const page = <>
 <UI.Button variant="ghost" />
 <UI.Column alignment={'stretch'} {...rest} />
 <UI.ScrollView />
 <Button anything="goes" />
-<UI.Picker><UI.Picker.Item label="a" value={1} title="t" /></UI.Picker>`),
+<UI.Picker><UI.Picker.Item label="a" value={1} title="t" /></UI.Picker></>;`),
     [
       'ui-prop-value:variant@5',
       'ui-prop-value:alignment@6',

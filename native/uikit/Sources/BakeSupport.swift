@@ -301,61 +301,45 @@ public enum BakeNativeLinking {
 
 @MainActor
 enum BakeResourceLoader {
-  private static var registeredFontFamiliesByPath: [String: String] = [:]
+  private static var registeredFonts: Set<String> = []
 
-  /// Registers all `.ttf` and `.otf` font files in `<bundleDir>/fonts/` via CoreText and records
-  /// their family names as fallback cascade faces for the active bundle (e.g. Hebrew/Arabic).
+  /// Registers all `.ttf` and `.otf` font files in `<bundleDir>/fonts/` via CoreText, so that a `font-family` or
+  /// `setDefaultFontFamily` can name them. No text uses one that is not named.
   static func registerBundleFonts(in bundleDirectory: URL?) {
-    guard let bundleDirectory else {
-      BakeFontRegistry.setFallbackFamilies([])
-      return
-    }
+    guard let bundleDirectory else { return }
     let fontsDir = bundleDirectory.appendingPathComponent("fonts", isDirectory: true)
     guard let entries = try? FileManager.default.contentsOfDirectory(
       at: fontsDir,
       includingPropertiesForKeys: nil,
       options: [.skipsHiddenFiles]
-    ) else {
-      BakeFontRegistry.setFallbackFamilies([])
-      return
-    }
+    ) else { return }
 
-    var bundleFamilies: [String] = []
     var registered = false
     for url in entries.sorted(by: { $0.lastPathComponent < $1.lastPathComponent }) {
       let ext = url.pathExtension.lowercased()
       guard ext == "ttf" || ext == "otf" else { continue }
       let path = url.standardizedFileURL.path
-      let familyName: String
-      if let cached = registeredFontFamiliesByPath[path] {
-        familyName = cached
-      } else {
-        guard let provider = CGDataProvider(url: url as CFURL),
-              let cgFont = CGFont(provider) else { continue }
-        var cfErr: Unmanaged<CFError>?
-        _ = CTFontManagerRegisterGraphicsFont(cgFont, &cfErr)
-        let ct = CTFontCreateWithGraphicsFont(cgFont, 12, nil, nil)
-        familyName = CTFontCopyFamilyName(ct) as String
-        registeredFontFamiliesByPath[path] = familyName
-        registered = true
-      }
-      if !familyName.isEmpty && !bundleFamilies.contains(familyName) {
-        bundleFamilies.append(familyName)
-      }
+      guard !registeredFonts.contains(path),
+            let provider = CGDataProvider(url: url as CFURL),
+            let cgFont = CGFont(provider) else { continue }
+      var cfErr: Unmanaged<CFError>?
+      _ = CTFontManagerRegisterGraphicsFont(cgFont, &cfErr)
+      registeredFonts.insert(path)
+      registered = true
     }
     if registered { BakeFontRegistry.invalidateCaches() }
-    BakeFontRegistry.setFallbackFamilies(bundleFamilies)
   }
 
   /// Resolves an `asset://`, `file://`, relative (`assets/...`), or `http(s)://` URI to a URL.
   static func resolveURL(_ src: String, bundleDirectory: URL?) -> URL? {
+    // Before the trim: the reader refuses a space at the end instead of naming another file.
+    if BakeFileAddress.isAddress(src) {
+      return (try? BakeFileAddress.path(of: src)).map { URL(fileURLWithPath: $0, isDirectory: false) }
+    }
     let trimmed = src.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty else { return nil }
     if trimmed.hasPrefix("http://") || trimmed.hasPrefix("https://") {
       return URL(string: trimmed)
-    }
-    if trimmed.hasPrefix("file://") {
-      return URL(string: trimmed) ?? URL(fileURLWithPath: String(trimmed.dropFirst(7)))
     }
     if trimmed.hasPrefix("asset://") {
       let name = String(trimmed.dropFirst(8)).trimmingCharacters(in: CharacterSet(charactersIn: "/"))

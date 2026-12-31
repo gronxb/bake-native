@@ -1,4 +1,5 @@
 use super::*;
+use crate::layout::PlacedFrom;
 
 impl DocCore {
     /// The size and insets of the scrollport of a sticky box in `parent`, and the place in it of the
@@ -45,9 +46,11 @@ impl<H: NativeHostConfig> Doc<H> {
     // consuming pending style/content updates needed when the subtree returns.
     unsafe fn clear_hidden_frames(&mut self, node: *mut Node, stats: &mut CommitStats) {
         let lifted = (*node).applied.lifted.is_some();
-        if lifted {
+        // A host puts native chrome outside the page, so it does not leave with the view over it either.
+        if lifted || (*node).is_chrome() {
             stats.host_calls += self.detach_view(node);
         }
+        self.end_overscroll(node);
         (*node).applied.place = PagePlace::ORIGIN;
         // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
         // back empty is drawn again.
@@ -84,6 +87,7 @@ impl<H: NativeHostConfig> Doc<H> {
             snapped_origin,
             scroll_origin,
             parent_in_scroll,
+            (0., 0.),
             stats,
         );
     }
@@ -96,6 +100,7 @@ impl<H: NativeHostConfig> Doc<H> {
         snapped_origin: (f32, f32),
         scroll_origin: (f32, f32),
         parent_in_scroll: Frame,
+        parent_shift: (f64, f64),
         stats: &mut CommitStats,
     ) {
         let mut dirty = (*node).dirty;
@@ -136,6 +141,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // parent-relative, but the host frame and scroll origin start at the window.
         let window_modal = self.overlays.modal_viewport().is_some() && self.overlays.in_window(node);
         let snapped_origin = if window_modal { (0., 0.) } else { snapped_origin };
+        let is_top_layer = self.overlays.is_open(node);
         // The parent has its place already.
         let place_at = |offset| if is_list_slot { PagePlace::ORIGIN } else { (*(*node).parent).applied.place.at(offset) };
         let (my_frame, my_place, my_snapped_origin, emit_frame) = if (*node).is_root {
@@ -146,26 +152,27 @@ impl<H: NativeHostConfig> Doc<H> {
                 h: self.viewport_h,
             };
             (*node).applied.frame = Some(rf);
+            let n = &(*node).computed;
+            self.page_painted(node, n.background_color, n.opacity, page_background::Change::Paint);
             (rf, PagePlace::ORIGIN, (0.0, 0.0), rf)
         } else if hidden {
             (Frame::default(), PagePlace::ORIGIN, (0., 0.), Frame::default())
         } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
-            let is_top_layer = self.overlays.is_open(node);
             let (mut raw, from_block) = self.layout.placed((*node).layout_id);
             if !layout_ran && let Some(width) = text_width {
                 raw.w = width;
             }
-            let mut offset = offset_in_parent(node, from_block, is_top_layer, grid);
-            if !(*node).parent.is_null()
-                && (*(*node).parent).is_root
-                && (*node).computed.position != POSITION_FIXED
-                && !is_top_layer
-                && self.root_rtl_shift > 0.0
-            {
-                offset.0 += f64::from(grid.device(self.root_rtl_shift));
-            }
+            let mut offset = offset_in_parent(node, from_block, self.page_offset_of(node, is_top_layer), is_top_layer, grid);
+            let shift = match (*node).computed.position {
+                _ if is_top_layer => (0., 0.),
+                POSITION_ABSOLUTE | POSITION_FIXED => self.shift_of(node),
+                _ => parent_shift,
+            };
+            offset = (offset.0 + shift.0, offset.1 + shift.1);
             let rel = Frame { x: grid.exact(offset.0) as f32, y: grid.exact(offset.1) as f32, ..raw };
-            let place = place_at(offset);
+            // A row of a List counts from its own corner, so the place of the parent cannot lead to the page.
+            // A top layer needs no parent: its containing block is the page or the window.
+            let place = if is_top_layer { PagePlace::ORIGIN.at(from_block) } else { place_at(offset) };
             if is_list_slot {
                 let sw = snap_edge(rel.w, self.dpr).max(0.0);
                 let sh = snap_edge(rel.h, self.dpr).max(0.0);
@@ -183,7 +190,14 @@ impl<H: NativeHostConfig> Doc<H> {
                     ((snap::snap_sum(ax + f64::from(rel.w), self.dpr) - sx).max(0.0),
                      (snap::snap_sum(ay + f64::from(rel.h), self.dpr) - sy).max(0.0))
                 };
-                let ef = Frame { x: sx - snapped_origin.0, y: sy - snapped_origin.1, w, h };
+                // The view of a layer without a window starts in its parent.
+                let (vx, vy) = if is_top_layer && !window_modal {
+                    let (x, y) = place_at(offset).css(grid);
+                    (snap::snap_sum(x, self.dpr), snap::snap_sum(y, self.dpr))
+                } else {
+                    (sx, sy)
+                };
+                let ef = Frame { x: vx - snapped_origin.0, y: vy - snapped_origin.1, w, h };
                 (rel, place, (sx, sy), ef)
             }
         } else {
@@ -192,9 +206,14 @@ impl<H: NativeHostConfig> Doc<H> {
             if is_list_slot {
                 (uf, old_place, (0.0, 0.0), sf)
             } else {
-                let sx = snapped_origin.0 + sf.x;
-                let sy = snapped_origin.1 + sf.y;
-                (uf, old_place, (sx, sy), sf)
+                // A lifted view is relative to another host parent. Adding the rounded local
+                // displacement back to its parent can lose bits before we subtract that host origin.
+                let corner = if is_top_layer || crate::paint_order::can_lift(&*node) {
+                    self.snapped_origin(node)
+                } else {
+                    (snapped_origin.0 + sf.x, snapped_origin.1 + sf.y)
+                };
+                (uf, old_place, corner, sf)
             }
         };
 
@@ -217,6 +236,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
         let args = host_values::view_args((*node).kind, vk, (*node).control.as_ref(), (*node).custom_type_id());
         let mut recreated_view = false;
+        let mut new_view = false;
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).applied.view_kind.is_some_and(|prev_vk| prev_vk != vk)
@@ -235,8 +255,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
             (*node).view = std::ptr::null_mut();
+            self.page_box_changed(node, page_background::Change::Kind);
             (*node).applied = Applied::default();
-            self.page_background_changed(page_background::Change::Kind);
+            self.end_overscroll(node);
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
             recreated_view = true;
@@ -253,7 +274,11 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).host_view_args = Some(args);
                 // A first view still needs its frame when it opens at zero size.
                 (*node).applied.snapped_frame = None;
+                new_view = true;
                 stats.host_calls += 1;
+                if (*node).kind.is_scroll_or_list() {
+                    self.note_new_scroller(node);
+                }
             }
             (*node).applied.view_kind = Some(vk);
         }
@@ -341,7 +366,12 @@ impl<H: NativeHostConfig> Doc<H> {
         };
 
         let mut inline_changed = false;
+        if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+            self.settle_narrow_text(node, vk, my_frame, &mut dirty);
+        }
         if (*node).paragraph.is_some() {
+            // The core breaks these lines. Balanced ones are of a wider box, and Chromium balances no text that overflows.
+            (*node).balanced_text = None;
             let changes = if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
                 self.place_paragraph(node, my_frame, stats)
             } else if dirty & (DIRTY_VISUAL | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
@@ -367,9 +397,10 @@ impl<H: NativeHostConfig> Doc<H> {
             };
             let old_insets = std::mem::replace(&mut (*node).applied.snapped_insets, snapped_insets);
             let insets_moved = old_insets != snapped_insets;
-            // The inline items are placed from the snapped corner, so they follow its top and left.
+            // Inline boxes are rounded from the snapped corner, so they follow its top and left. Pieces of text do
+            // not: the host adds the insets, which it gets anyway.
             inline_changed |= insets_moved
-                && (*node).inline_items != 0
+                && (*node).paragraph.as_ref().is_some_and(|p| !p.box_paint.is_empty())
                 && (old_insets[0], old_insets[3]) != (snapped_insets[0], snapped_insets[3]);
             // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
             // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
@@ -393,12 +424,8 @@ impl<H: NativeHostConfig> Doc<H> {
                     &(*node).computed, in_port(my_in_scroll), in_port(sticky_limit), size, insets,
                 )
             };
-            if sticky.is_none() && (*node).applied.sticky.is_some() {
-                if self.host.supports(|h| h.set_sticky.is_some()) {
-                    self.host.set_sticky(H::view_from_raw(view), None);
-                    stats.host_calls += 1;
-                }
-                (*node).applied.sticky = None;
+            if sticky.is_none() {
+                stats.host_calls += self.clear_sticky(node);
             }
 
             if dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_INHERIT | DIRTY_A11Y |
@@ -477,6 +504,10 @@ impl<H: NativeHostConfig> Doc<H> {
             if vk == VIEW_KIND_SCROLL && self.keyboard.scrolls(node) {
                 eff_handlers |= crate::style_keys::HANDLER_KEYBOARD_SCROLL;
             }
+            eff_handlers &= !crate::style_keys::HANDLER_BUTTON;
+            if vk == VIEW_KIND_SCROLL && (*node).holds_scroll() {
+                eff_handlers |= crate::style_keys::HOST_SCROLL_HELD;
+            }
             if (dirty & (DIRTY_HANDLERS | DIRTY_STYLE | DIRTY_VISUAL)) != 0
                 || (*node).applied.handlers != Some(eff_handlers)
             {
@@ -540,7 +571,13 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
+        let hidden = hidden || (*node).is_root && self.layout.page_hidden();
         if hidden || (*node).paragraph.is_some() {
+            if (*node).is_root {
+                for idx in 0..(*node).children.len() {
+                    stats.host_calls += self.detach_view(*(*node).children.as_ptr().add(idx));
+                }
+            }
             self.clear_skipped_children(node, hidden, stats);
             (*node).dirty = 0;
             return;
@@ -550,7 +587,11 @@ impl<H: NativeHostConfig> Doc<H> {
         // using the scrollable content extent as the sticky limit box so sticky headers/labels remain
         // stuck across the full scrollable range (not clipped to the viewport box).
         let (child_scroll_origin, child_parent_in_scroll) =
-            if (*node).is_root || matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            if (*node).is_root {
+                let mut page = self.layout.page_frame(PlacedFrom::Flow, (self.viewport_w, self.viewport_h));
+                page.x += self.layout.grid().exact(self.content_shift(node).0) as f32;
+                ((0.0, 0.0), page)
+            } else if matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
                 let (content_w, content_h) = self.layout.scrollable_size((*node).layout_id);
                 (
                     (0.0, 0.0),
@@ -565,6 +606,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 ((my_in_scroll.x, my_in_scroll.y), my_in_scroll)
             };
 
+        let child_shift = if (*node).is_root || vk == VIEW_KIND_SCROLL { self.content_shift(node) } else { (0., 0.) };
         let child_len = (*node).children.len();
         let child_recheck_lifts = recheck_lifts
             || recreated_view
@@ -580,12 +622,29 @@ impl<H: NativeHostConfig> Doc<H> {
                 my_snapped_origin,
                 child_scroll_origin,
                 child_parent_in_scroll,
+                child_shift,
                 stats,
             );
             has_candidate |= (*c).applied.has_lift_candidate || crate::paint_order::can_lift(&*c);
         }
         (*node).applied.has_lift_candidate = has_candidate;
         self.attach_host_children(node, stats);
+        // The children have their new places, so the host knows its content too.
+        if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
+            self.limit_scroll(node, new_view);
+        } else if new_view && vk == VIEW_KIND_SCROLL {
+            self.tell_scroll_range(node, None);
+        }
+        // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
+        if recreated_view
+            && vk == VIEW_KIND_SCROLL
+            && !(*node).view.is_null()
+            && ((*node).scroll_x, (*node).scroll_y) != (0.0, 0.0)
+            && !self.will_move_host(node)
+        {
+            self.host.restore_scroll(H::view_from_raw((*node).view), (*node).scroll_x, (*node).scroll_y);
+            stats.host_calls += 1;
+        }
 
         (*node).dirty = 0;
     }

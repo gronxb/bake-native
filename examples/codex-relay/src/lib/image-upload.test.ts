@@ -6,10 +6,13 @@ const readAsString = vi.hoisted(() => vi.fn());
 const chooseImages = vi.hoisted(() => vi.fn());
 vi.mock("codex-relay/api-schema", () => import("./api-schema"));
 vi.mock("@/lib/kv", () => import("./kv"));
-vi.mock("@bake-native/react", () => ({
-  hasNative: (path: string) => path === "BakeDialogs.pickImages",
-  native: { BakeDialogs: { pickImages: chooseImages }, FileSystem: { readAsString } },
-}));
+vi.mock("@bake-native/react", async () => {
+  const { mockRegistry } = await import("./mock-native-modules");
+  return {
+    hasNative: (path: string) => path === "BakeDialogs.pickImages",
+    NativeModuleRegistry: mockRegistry({ BakeDialogs: { pickImages: chooseImages }, FileSystem: { readAsString } }),
+  };
+});
 
 afterEach(() => {
   vi.unstubAllGlobals();

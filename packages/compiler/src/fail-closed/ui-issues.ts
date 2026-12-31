@@ -1,4 +1,8 @@
 // Source-level fail-closed checks for @bake-native/octane/ui, SwiftUI, and removed host.emit.
+import { parseSync } from '@tsrx/oxc/parser';
+import { unusedPropIssue } from '@bake-native/core/host';
+import { lit, unwrapExpr } from './ast-utils.ts';
+import { bindings } from './source-bindings.ts';
 
 /** Source with comments blanked (same length, newlines kept); strings and templates untouched. */
 function blankComments(text: string): string {
@@ -132,121 +136,149 @@ function swiftStyleIssues(raw: string | null, scope: any): { key: string; what: 
   return out;
 }
 
+/** A class on a control of /ui that the root of the package (`root`) exports too: SwiftUI draws no CSS class. */
+export function swiftClassMessage(name: string, prop: string, target: string, root: string): string {
+  return `\`${prop}\` on \`<${name}>\` does nothing on ${target}: inside a Host, SwiftUI draws ${root}/ui. Instead: \`style\`, or \`${name}\` from the root of the package (${root}) outside a Host`;
+}
+
+/** The names of a tag, `['Bake', 'Slider']` for `<Bake.Slider>`, or undefined for a computed one. */
+function tagParts(name: any): string[] | undefined {
+  if (name?.type === 'JSXIdentifier') return [name.name];
+  const object = name?.type === 'JSXMemberExpression' ? tagParts(name.object) : undefined;
+  return object && [...object, name.property.name];
+}
+
+/**
+ * Opening tags from the parsed module, in source order. Lowercase tags inside an <svg> are SVG's own.
+ */
+function openingTags(program: any, names: Set<string>) {
+  const out: any[] = [];
+  const visit = (node: any, inSvg: boolean): void => {
+    if (!node || typeof node !== 'object') return;
+    if (Array.isArray(node)) {
+      for (const item of node) visit(item, inSvg);
+      return;
+    }
+    if (node.type === 'JSXElement') {
+      const parts = tagParts(node.openingElement.name);
+      if (parts && names.has(parts[0]) && !(inSvg && /^[a-z]/.test(parts[0]))) out.push(node.openingElement);
+      inSvg ||= parts?.length === 1 && parts[0] === 'svg';
+    }
+    for (const key in node) if (key !== 'parent') visit(node[key], inSvg);
+  };
+  visit(program, false);
+  return out.sort((a, b) => a.start - b.start);
+}
+
+type UiIssue = { id: string; subject: string; index: number; message: string; severity?: 'warning' };
+
 /**
  * @bake-native/octane/ui v0.1 fail closed (every target): an import of something @bake-native/octane/ui does not
  * have, and on its components a prop it does not take, a literal value it does not know, or a
  * spread (its keys cannot be checked). Reads the module source: `scope` is ui-scope.
+ * A control of the root of the package (`UI_ROOT`) takes its own props there, and any CSS and spreads, as the
+ * other primitives of the root do. In a .tsrx module (`tsrx`) a lowercase tag such as `<slider>` is that control.
  * Returns [{ id, subject, message, index }] (`index`: offset in `text`).
  */
 export function uiIssues(
   text: string,
   scope: any,
   target = 'web',
-): { id: string; subject: string; index: number; message: string }[] {
+  tsrx = false,
+): UiIssue[] {
   const code = blankComments(text);
-  const out: { id: string; subject: string; index: number; message: string }[] = [];
+  const out: UiIssue[] = [];
   const add = (id: string, subject: string, index: number, message: string): void => {
     out.push({ id, subject, index, message: `${message} (${id}).` });
   };
   const later = (name: string | undefined, table: Record<string, string>): string =>
     name && table[name] ? `. Instead: ${table[name]}` : '';
-  const named = new Map<string, string>();
-  const spaces = new Set<string>();
-  for (const m of code.matchAll(/\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])@bake-native\/octane\/ui\2/g)) {
-    const clause = m[1];
-    const base = m.index + m[0].indexOf(clause);
-    const star = /\*\s*as\s+([\w$]+)/.exec(clause);
-    if (star) spaces.add(star[1]);
-    const def = /^([\w$]+)\s*(,|$)/.exec(clause);
-    if (def)
-      add(
-        'ui-component',
-        'default',
-        base,
-        '@bake-native/octane/ui has no default export: import its components by name',
-      );
-    const braces = /\{([^}]*)\}/.exec(clause);
-    if (!braces) continue;
-    let at = base + braces.index + 1;
-    for (const part of braces[1].split(',')) {
-      const spec = /^\s*(?:type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part);
-      const index = at + (part.length - part.trimStart().length);
-      at += part.length + 1;
-      if (!spec || /^\s*type\s/.test(part)) continue;
-      const [, name, local] = spec;
-      named.set(local ?? name, name);
-      const known = scope.UI_COMPONENTS[name] || scope.UI_EXPORTS.includes(name) || name === 'PickerItem';
-      if (!known)
-        add(
-          'ui-component',
-          name,
-          index,
-          `\`${name}\` is not in @bake-native/octane/ui yet${later(name, scope.UI_LATER)}`,
-        );
+  const parsed = tsrx ? parseSync('module.tsrx', text, { lang: 'tsrx' }) : parseSync('module.tsx', text);
+  if (!parsed.program) return swiftUiIssues(text, scope, code).issues;
+  const intrinsic = new Map<string, string>();
+  if (tsrx)
+    for (const [name, { tag }] of Object.entries<{ tag: string }>(scope.UI_ROOT)) intrinsic.set(tag, name);
+
+  const names = new Set(intrinsic.keys());
+  for (const statement of parsed.program.body) {
+    if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue;
+    const root = statement.source.value === '@bake-native/octane';
+    if (!root && statement.source.value !== '@bake-native/octane/ui') continue;
+    for (const spec of statement.specifiers) {
+      if (spec.type === 'ImportDefaultSpecifier') {
+        if (!root)
+          add(
+            'ui-component',
+            'default',
+            spec.start,
+            '@bake-native/octane/ui has no default export: import its components by name',
+          );
+        continue;
+      }
+      if (spec.type === 'ImportSpecifier') {
+        if (spec.importKind === 'type') continue;
+        const name = spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value;
+        if (root && !scope.UI_ROOT[name]) continue;
+        if (!root && !scope.UI_COMPONENTS[name] && !scope.UI_EXPORTS.includes(name) && name !== 'PickerItem')
+          add(
+            'ui-component',
+            name,
+            spec.start,
+            `\`${name}\` is not in @bake-native/octane/ui yet${later(name, scope.UI_LATER)}`,
+          );
+      }
+      names.add(spec.local.name);
     }
   }
   out.push(...swiftUiIssues(text, scope, code).issues);
-  if (!named.size && !spaces.size) return out;
-  for (const m of code.matchAll(/<([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*)(?=[\s/>])/g)) {
-    const parts = m[1].split('.');
+  if (parsed.errors?.length || !names.size) return out;
+  let locals: ReturnType<typeof bindings>;
+  for (const opening of openingTags(parsed.program, names)) {
+    const [local, ...rest] = tagParts(opening.name)!;
+    const tag = rest.length === 0 ? intrinsic.get(local) : undefined;
+    let root = Boolean(tag);
     let comp: string;
-    if (spaces.has(parts[0]) && parts.length > 1) comp = parts.slice(1).join('.');
-    else if (named.has(parts[0])) comp = [named.get(parts[0]), ...parts.slice(1)].join('.');
-    else continue;
+    if (tag) comp = tag;
+    else {
+      const origin = (locals ??= bindings(parsed.program)).at(opening).imports.get(local);
+      if (!origin || origin.defaultImport) continue;
+      root = origin.module === '@bake-native/octane';
+      if (!root && origin.module !== '@bake-native/octane/ui') continue;
+      comp = origin.name === '*' ? rest.join('.') : [origin.name, ...rest].join('.');
+      if (!comp || (root && !scope.UI_ROOT[comp])) continue;
+    }
     if (comp === 'PickerItem') comp = 'Picker.Item';
-    const entry = scope.UI_COMPONENTS[comp];
+    const entry = (root ? scope.UI_ROOT : scope.UI_COMPONENTS)[comp];
     if (!entry) {
       if (!scope.UI_EXPORTS.includes(comp))
         add(
           'ui-component',
           comp,
-          m.index,
+          opening.start,
           `\`<${comp}>\` is not in @bake-native/octane/ui yet${later(comp.split('.').pop(), scope.UI_LATER)}`,
         );
       continue;
     }
-    let i = m.index + m[0].length;
-    for (;;) {
-      while (/\s/.test(code[i] ?? '')) i++;
-      if (i >= code.length || code[i] === '>' || code.startsWith('/>', i)) break;
-      if (code[i] === '{') {
-        const end = braceEnd(code, i);
-        if (/^\{\s*\.\.\./.test(code.slice(i, end))) {
+    for (const attr of opening.attributes) {
+      const at = attr.start;
+      if (attr.type === 'JSXSpreadAttribute') {
+        if (!root)
           add(
             'ui-spread',
             'spread',
-            i,
+            at,
             `a spread of props onto \`<${comp}>\`: its keys are not known at build time, so they cannot be checked. Instead: pass the props one by one`,
           );
-        }
-        i = end;
         continue;
       }
-      const a = /^[A-Za-z_$][\w$:.-]*/.exec(code.slice(i, i + 200));
-      if (!a) break;
-      const name = a[0],
-        at = i;
-      i += name.length;
-      while (/\s/.test(code[i] ?? '')) i++;
-      let value: string | null = null,
-        raw: string | null = null;
-      if (code[i] === '=') {
-        i++;
-        while (/\s/.test(code[i] ?? '')) i++;
-        if (code[i] === '"' || code[i] === "'") {
-          const end = stringEnd(code, i);
-          value = code.slice(i + 1, end - 1);
-          i = end;
-        } else if (code[i] === '{') {
-          const end = braceEnd(code, i);
-          raw = code.slice(i, end);
-          const lit = /^\{\s*(['"])([^'"\\]*)\1\s*\}$/.exec(raw);
-          if (lit) value = lit[2];
-          i = end;
-        } else break;
-      }
+      if (attr.type !== 'JSXAttribute') continue;
+      const name = text.slice(attr.name.start, attr.name.end);
+      const literal = attr.value?.type === 'JSXExpressionContainer' ? attr.value.expression : attr.value;
+      const value = typeof literal?.value === 'string' ? literal.value : null;
+      const raw = literal === attr.value ? null : blankComments(text.slice(attr.value.start, attr.value.end));
       if (name === 'key' || name === 'ref') continue;
-      if (name === 'style' && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target)) {
+      const swift = !root && comp !== 'Host' && scope.SWIFT_UI_TARGETS.includes(target);
+      if (swift && name === 'style') {
         for (const f of swiftStyleIssues(raw, scope))
           add(
             'ui-style',
@@ -255,14 +287,33 @@ export function uiIssues(
             `\`style\` ${f.what} on \`<${comp}>\` is not drawn on ${target}: inside a Host, SwiftUI draws @bake-native/octane/ui and takes ${scope.UI_SWIFT_STYLE_KEYS.join(', ')} (lengths in px). Instead: ${f.instead}`,
           );
       }
+      if (swift && scope.UI_ROOT[comp] && entry.props.includes(name) && /^class(?:Name)?$/.test(name))
+        add('ui-style', name, at, swiftClassMessage(comp, name, target, '@bake-native/octane'));
+      if (root && ((entry.attributes && /^(?:aria|data)-/.test(name)) || unusedPropIssue(comp, name))) continue;
       if (!entry.props.includes(name)) {
+        // Not every component has an accessibilityLabel to send an aria-label to.
+        const hinted = name !== 'aria-label' || entry.props.includes('accessibilityLabel');
         add(
           'ui-prop',
           name,
           at,
-          `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet${later(name, scope.UI_PROPS_LATER)}`,
+          `${root ? `\`<${comp}>\` has no prop \`${name}\`` : `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet`}${(hinted && later(name, scope.UI_PROPS_LATER)) || `. Instead: one of ${entry.props.join(', ')}`}`,
         );
         continue;
+      }
+      if (
+        target !== 'web' &&
+        name === 'appearance' &&
+        (comp === 'Picker' || comp === 'Slider') &&
+        lit(unwrapExpr(literal)) === 'native'
+      ) {
+        out.push({
+          id: 'ui-web-appearance',
+          severity: 'warning',
+          subject: name,
+          index: at,
+          message: `\`appearance="native"\` on \`<${comp}>\` selects a browser control on the web only. Remove this prop on ${target}, where it has no effect.`,
+        });
       }
       const values = entry.values?.[name];
       if (values && value !== null && !values.includes(value)) {
@@ -306,6 +357,7 @@ export function swiftUiIssues(
       if (spec) named.set(spec[2] ?? spec[1], spec[1]);
     }
   }
+  if (imports.length) issues.push(...menuLabelIssues(code, named, spaces));
   const later = scope.SWIFT_UI_PROPS_LATER ?? {};
   if (!imports.length || !Object.keys(later).length) return { imports, issues };
   for (const m of code.matchAll(/<([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)?)(?=[\s/>])/g)) {
@@ -314,12 +366,7 @@ export function swiftUiIssues(
       spaces.has(parts[0]) && parts.length > 1 ? parts[1] : parts.length === 1 ? named.get(parts[0]) : undefined;
     const props = comp && later[comp];
     if (!props) continue;
-    let end = m.index + m[0].length;
-    for (; end < code.length && code[end] !== '>'; end++) {
-      if (code[end] === '{') end = braceEnd(code, end) - 1;
-      else if (code[end] === '"' || code[end] === "'") end = stringEnd(code, end) - 1;
-    }
-    const opening = code.slice(m.index, end);
+    const opening = code.slice(m.index, tagEnd(code, m.index + m[0].length));
     for (const [name, instead] of Object.entries(props)) {
       const a = new RegExp(String.raw`(^|\s)${name}(?=[\s=/>]|$)`).exec(opening);
       if (!a) continue;
@@ -333,6 +380,96 @@ export function swiftUiIssues(
     }
   }
   return { imports, issues };
+}
+
+/** What a SwiftUI `Menu` with a `<Menu.Label>` must keep to, in every renderer: a message for each prop. */
+export const MENU_WITH_LABEL = {
+  label:
+    'A <Menu> with a <Menu.Label> needs a label that is not empty: a screen reader reads it as the name of the menu, and SwiftUI takes no name from the views in the <Menu.Label>. Write what the menu is for, such as <Menu label="Chat options">',
+  systemImage:
+    'A <Menu> with a <Menu.Label> shows only that label, so its systemImage would not be seen. Put an Image with systemName in the <Menu.Label>, or remove one of the two',
+};
+
+/** `<Menu>`s that have a `<Menu.Label>` and break `MENU_WITH_LABEL`. A label belongs to the innermost open menu. */
+function menuLabelIssues(code: string, named: Map<string, string>, spaces: Set<string>) {
+  const issues: { id: string; subject: string; message: string; index: number }[] = [];
+  const id = 'ui-swift-ui-prop';
+  const open: { subject: keyof typeof MENU_WITH_LABEL; index: number }[][] = [];
+  for (const m of code.matchAll(/<(\/?)([A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*){0,2})(?=[\s/>])/g)) {
+    const [first, ...rest] = m[2].split('.');
+    const component = (spaces.has(first) ? rest : [named.get(first), ...rest]).join('.');
+    if (component === 'Menu' && m[1]) open.pop();
+    else if (component === 'Menu') {
+      const from = m.index + m[0].length;
+      if (code[tagEnd(code, from) - 1] === '/') continue;
+      const props = tagProps(code, from);
+      const wrong: (typeof open)[number] = [];
+      const symbol = props.get('systemImage');
+      if (symbol) wrong.push({ subject: 'systemImage', index: symbol.index });
+      // The build cannot see what a spread brings.
+      const name = props.get('label');
+      if (name ? isEmptyText(name.value) : !props.has('...')) {
+        wrong.push({ subject: 'label', index: name?.index ?? m.index });
+      }
+      open.push(wrong);
+    } else if (!m[1] && (component === 'Menu.Label' || component === 'MenuLabel')) {
+      for (const { subject, index } of open.at(-1)?.splice(0) ?? []) {
+        issues.push({ id, subject, index, message: `${MENU_WITH_LABEL[subject]} (${id}).` });
+      }
+    }
+  }
+  return issues;
+}
+
+/** Whether the source of a prop's value, without its outer braces, is written as no text at all. */
+function isEmptyText(value: string): boolean {
+  return /^(?:(["'`])\s*\1|undefined|null|true|false|)$/.test(value.trim());
+}
+
+/** The props of an opening tag by name, with the source of each value. A spread is named `...`. */
+function tagProps(code: string, from: number): Map<string, { index: number; value: string }> {
+  const props = new Map<string, { index: number; value: string }>();
+  const end = tagEnd(code, from);
+  const name = /[A-Za-z_$][\w$:-]*/y;
+  for (let at = from; at < end; at++) {
+    if (code[at] === '{') {
+      // `{...rest}`, or `{label}` for `label={label}`.
+      const stop = braceEnd(code, at);
+      const value = code.slice(at + 1, stop - 1).trim();
+      props.set(value.startsWith('...') ? '...' : value, { index: at, value });
+      at = stop - 1;
+      continue;
+    }
+    name.lastIndex = at;
+    const found = name.exec(code)?.[0];
+    if (!found) continue;
+    const index = at;
+    at += found.length;
+    const equals = /\s*=\s*/y;
+    equals.lastIndex = at;
+    const sign = equals.exec(code);
+    if (!sign) {
+      props.set(found, { index, value: 'true' });
+      at--;
+      continue;
+    }
+    at += sign[0].length;
+    const braced = code[at] === '{';
+    const stop = braced ? braceEnd(code, at) : stringEnd(code, at);
+    props.set(found, { index, value: braced ? code.slice(at + 1, stop - 1) : code.slice(at, stop) });
+    at = stop - 1;
+  }
+  return props;
+}
+
+/** The index of the `>` that ends the opening tag, from a place behind its name. */
+function tagEnd(code: string, from: number): number {
+  let end = from;
+  for (; end < code.length && code[end] !== '>'; end++) {
+    if (code[end] === '{') end = braceEnd(code, end) - 1;
+    else if (code[end] === '"' || code[end] === "'") end = stringEnd(code, end) - 1;
+  }
+  return end;
 }
 
 /** The ui-swift-ui-target message: a component of @bake-native/octane/ui/swift-ui rendered on `target`. */

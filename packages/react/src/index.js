@@ -35,3 +35,4 @@ export { Appearance, useColorScheme, StatusBar } from './rn-env.js';
 export { Slider } from './ui/index.js';
 export const Svg = 'svg';
 export { WebView } from './web-view.js';
+export { Window } from './window-title-bar.js';

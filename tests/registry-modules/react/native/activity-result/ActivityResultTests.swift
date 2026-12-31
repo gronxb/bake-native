@@ -21,6 +21,21 @@ final class ActivityResultTests: XCTestCase {
     }
   }
 
+  func testAPickedFileHasItsAddress() throws {
+    let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bakenative-test-\(UUID().uuidString)", isDirectory: true)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    // The é and the 한 in one letter, and in parts. Each address comes back as it was, byte for byte.
+    for letters in ["%C3%A9%20%ED%95%9C", "e%CC%81%20%E1%84%92%E1%85%A1%E1%86%AB"] {
+      let address = "file://\(folder.path)/a%23b%3Fc%25d%20\(letters).txt"
+      // Not `appendingPathComponent`: it writes the letters in parts before the module sees the file.
+      let signs = try XCTUnwrap(URL(string: address))
+      try "hello".write(to: signs, atomically: true, encoding: .utf8)
+      XCTAssertEqual(ActivityResultModule.asset(from: signs).uri, address)
+      XCTAssertEqual(try ActivityResultModule.document(from: signs, copyToCache: false).uri, address)
+    }
+  }
+
   func testUrlAndRedirectValidationFailClosed() async {
     let m = ActivityResultModule(handlers: .init(
       openBrowser: { _, _ in .opened }
@@ -107,6 +122,9 @@ final class ActivityResultTests: XCTestCase {
     XCTAssertTrue(copied.uri.hasPrefix("file://"))
     XCTAssertNotEqual(copied.uri, src.absoluteString)
     XCTAssertEqual(copied.size, 5)
+    #if os(macOS)
+    XCTAssertTrue(copied.uri.hasPrefix(AppDirectories.current.temporary.absoluteString), copied.uri)
+    #endif
     if let copiedURL = URL(string: copied.uri) { try? FileManager.default.removeItem(at: copiedURL) }
 
     let missing = FileManager.default.temporaryDirectory.appendingPathComponent("does-not-exist-\(UUID().uuidString).txt")

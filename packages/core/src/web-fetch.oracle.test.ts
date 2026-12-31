@@ -1241,7 +1241,7 @@ const reqConstructed = [
 
 oracleProperty<RequestHistory, RequestExpected>({
   id: 'web-fetch-request-parity',
-  owns: ['packages/core/src/web-fetch.js'],
+  owns: ['packages/core/src/web-fetch.js', 'packages/core/src/web-fetch-globals.js'],
   law: {
     statement:
       'For every Request construction, header mutation, clone, Request copy, and body consumption sequence, BakeNative Request produces the exact same URL, normalized method, guarded headers, bodyUsed transitions, body read outputs, and TypeError outcomes required by WHATWG Fetch §5.4.',
@@ -1898,7 +1898,7 @@ const resConstructed = [
 
 oracleProperty<ResponseHistory, ResponseExpected>({
   id: 'web-fetch-response-parity',
-  owns: ['packages/core/src/web-fetch.js'],
+  owns: ['packages/core/src/web-fetch.js', 'packages/core/src/web-fetch-globals.js'],
   law: {
     statement:
       'For every Response construction (new Response, Response.json, Response.redirect, Response.error), header mutation, clone, and body consumption sequence, BakeNative Response produces the exact same status, ok, statusText, type, headers, immutable guard errors, bodyUsed transitions, body read outputs, and error outcomes as Node native WHATWG Response.',

@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { checkCardNavigation } from '../../support/card-navigation.ts';
 import { cssBox, cssScale } from '../../support/css-box.ts';
 import { expectKeyboardWindow, keyboardTop } from '../../support/keyboard/frame.ts';
 import { only } from '../../support/platform.ts';
@@ -22,14 +23,15 @@ async function scrollNativePage(screen: Fixtures['screen']) {
 test(
   'fixed-size offset Brownfield card measures in window coordinates, aligns Modal cover within 0.5px, and tracks native parent scroll',
   {
-    tags: scenarioTags('offset-card-react'),
+    tags: [...scenarioTags('offset-card-react'), 'a11y', 'input'],
+    timeout: 120000,
     ...only(
       ['ios', 'android'],
       'hosts a fixed-size BakeNative card with left and top offsets inside a scrollable native parent on iOS and Android',
     ),
   },
-  async ({ device, platform, screen }: Fixtures) => {
-    await openScenario({ device, platform }, 'offset-card-react');
+  async ({ app, browser, desktop, device, platform, screen }: Fixtures) => {
+    await openScenario({ app, device, platform }, 'offset-card-react');
     const scale = await cssScale(platform, device);
 
     // 1. Before scrolling the native parent: target sits inside the 280x360 card at non-zero x (> 24) and y (> 100).
@@ -41,10 +43,12 @@ test(
     expect(beforeBox.x, 'offset card target x > 24').toBeGreaterThan(24);
     expect(beforeBox.y, 'offset card target y > 100').toBeGreaterThan(100);
 
+    await app.screenshot('card-start');
     await target.tap();
     const cover = screen.getByTestId('offset-card-cover');
     await expect(cover).toBeVisible();
 
+    await app.screenshot('card-modal');
     const beforeCoverBox = cssBox(await cover.boundingBox(), scale);
     for (const key of ['x', 'y', 'width', 'height'] as const) {
       expect(
@@ -67,11 +71,13 @@ test(
     await scrollNativePage(screen);
     await expect(target).toBeVisible();
     const afterBox = cssBox(await target.boundingBox(), scale);
+    await app.screenshot('card-scrolled');
     const movedY = beforeBox.y - afterBox.y;
     expect(movedY, 'native parent scroll moved card upward').toBeGreaterThan(40);
 
     await target.tap();
     await expect(cover).toBeVisible();
+    await app.screenshot('card-scrolled-modal');
     const afterCoverBox = cssBox(await cover.boundingBox(), scale);
     for (const key of ['x', 'y', 'width', 'height'] as const) {
       expect(
@@ -89,6 +95,64 @@ test(
       movedY,
       0,
     );
+    await app.screenshot('card-modal-closed');
+    const input = screen.getByTestId('offset-card-input');
+    await input.tap();
+    await expectKeyboardWindow(device!, 'the card after the parent scroll');
+    await typeFocused(input, 'tea', { browser, desktop, device });
+    await expect(input).toHaveValue('tea');
+    await app.screenshot('card-keyboard-open');
+    if (platform === 'android') await device!.back();
+    else await screen.getByRole('button', 'Focus then blur').tap();
+    await expect.poll(() => device!.isKeyboardShown()).toBe(false);
+    await expect(screen.getByTestId('offset-card-keyboard')).toHaveText('Keyboard 0');
+    await expect(input).toHaveValue('tea');
+    await app.screenshot('card-keyboard-closed');
+    await checkCardNavigation({ app, device, platform, screen });
+    await expect(input).toHaveValue('tea');
+    await expect.poll(async () => cssBox(await target.boundingBox(), scale).y).toBeCloseTo(afterBox.y, 0);
+    await expect(screen.getByRole('button', 'Scroll native host')).toBeVisible();
+  },
+);
+
+test(
+  "100vh is the card's height on its page and the window's height in its Modal",
+  {
+    tags: scenarioTags('offset-card-react'),
+    ...only(['ios', 'android'], 'a card that is smaller than the window exists only in the iOS and Android host apps'),
+  },
+  async ({ device, platform, screen }: Fixtures) => {
+    await openScenario({ device, platform }, 'offset-card-react');
+    const scale = await cssScale(platform, device);
+    const height = async (testId: string) => {
+      const reading = screen.getByTestId(testId);
+      await expect(reading).toHaveText(/^100vh \d+\.\d\d$/);
+      return Number(((await reading.textContent()) ?? '').trim().slice('100vh '.length));
+    };
+
+    // The dark layer has the exact box of the card.
+    await screen.getByRole('button', 'Show dark layer').tap();
+    const layer = screen.getByTestId('offset-card-layer');
+    const card = cssBox(await layer.boundingBox(), scale);
+    await layer.tap();
+    await expect(layer).toBeHidden();
+    const windowHeight = (await device!.viewport()).height / scale;
+    expect(windowHeight - card.height, 'the card is much smaller than the window').toBeGreaterThan(100);
+
+    const onPage = async () => Math.abs((await height('offset-card-vh')) - card.height);
+    expect(await onPage(), "100vh on the page is the card's height").toBeLessThanOrEqual(1);
+
+    await screen.getByTestId('offset-card-target').tap();
+    await expect(screen.getByTestId('offset-card-cover')).toBeVisible();
+    const inModal = await height('offset-card-modal-vh');
+    expect(
+      Math.abs(inModal - windowHeight),
+      `100vh in the Modal, ${inModal}, is the window's ${windowHeight}`,
+    ).toBeLessThanOrEqual(1);
+
+    await screen.getByRole('button', 'Close modal').tap();
+    await expect(screen.getByTestId('offset-card-vh')).toBeVisible();
+    expect(await onPage(), "100vh on the page is the card's height after the Modal").toBeLessThanOrEqual(1);
   },
 );
 

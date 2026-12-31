@@ -27,16 +27,18 @@ function pairRows(slots, oldKey, newKey, first, count) {
   return rows;
 }
 
-/** `create` makes a slot for a row whose key was not in the window. */
-export function keepSlots(slots, oldKey, newKey, first, count, create) {
+/** Whether the document has the rows turned round now. */
+const isTurned = (slots) => slots.some((slot, i) => i > 0 && slot.index < slots[i - 1].index);
+
+/** `create` makes a slot for a row whose key was not in the window. `inUse` tells whether the user is busy
+ * in a row, and no element may move now. */
+export function keepSlots(slots, oldKey, newKey, first, count, create, inUse) {
   const rows = pairRows(slots, oldKey, newKey, first, count);
   let start = 0;
   // At the top the document starts with the first row. Elsewhere it goes on starting with the
-  // slot it starts with now.
-  if (first > 0) {
-    const lead = rows.indexOf(slots.find((slot) => rows.includes(slot)));
-    if (lead > rows.findIndex(Boolean)) start = lead;
-  }
+  // slot it starts with now, and so does a turned list at the top while a row is in use.
+  const lead = rows.indexOf(slots.find((slot) => rows.includes(slot)));
+  if (lead > rows.findIndex(Boolean) && (first > 0 || (isTurned(slots) && inUse()))) start = lead;
   const next = [];
   for (let i = 0; i < count; i++) next.push(rows[(start + i) % count] ?? create());
   return { slots: next, turn: count ? (first + start) % count : 0 };

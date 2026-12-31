@@ -1,17 +1,24 @@
 import { WebSlotBox, WebListBox, WebListSpacer } from './list-web.tsrx';
 import { useState, useEffect, useLayoutEffect, useMemo, useRef } from 'octane';
+import { useWebRefresh } from './hooks.tsrx';
 import { octaneStyle, withDefaults } from './style.js';
 import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
+  createMasonryLayout,
+  createMeasureRounds,
   createTimelineLayout,
   createWebListViewportObserver,
   defaultListKey,
-  detectPrependDelta,
   listRowKey,
+  encodeFullWidthRows,
   encodeListFlags,
+  isMasonryLayout,
   listPageTop,
+  refreshProps,
+  resolveListColumns,
+  resolveListGaps,
   usesTimelineScrollport,
   validateListProps,
 } from '@bake-native/core/host';
@@ -110,31 +117,40 @@ function VirtualSlot(props) @{
   }
 }
 
+function masonryFallbackRect(col, numColumns, columnGap, fullWidth) {
+  if (fullWidth || numColumns <= 1) return { left: '0px', width: '100%' };
+  const totalGap = (numColumns - 1) * columnGap;
+  const width = `calc((100% - ${totalGap}px) / ${numColumns})`;
+  const left = col === 0 ? '0px' : `calc(${col} * ((100% - ${totalGap}px) / ${numColumns} + ${columnGap}px))`;
+  return { left, width };
+}
+
 function TimelineWebRow(props) @{
   const rowEl = useRef(null);
   const index = props.index;
   const item = props.item;
   const dynamic = props.dynamic;
+  const layout = props.layout;
   const itemKey = listRowKey(props.keyExtractor, item, index, props.recycleItems);
   useLayoutEffect(() => {
     if (!dynamic) return;
     const node = rowEl.current;
     if (!node) return;
-    const measure = () => {
-      const rectH = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect().height : 0;
-      const hVal = rectH > 0 ? rectH : node.offsetHeight || 0;
-      if (hVal > 0) props.onMeasure(index, itemKey, hVal);
-    };
+    const measure = () => props.onMeasure(index, itemKey, node);
     measure();
     if (typeof ResizeObserver === 'function') {
       const ro = new ResizeObserver(measure);
       ro.observe(node);
       return () => ro.disconnect();
     }
-  }, [dynamic, index, itemKey, item]);
-  const style = dynamic
-    ? { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px' }
-    : { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px', height: props.itemHeight + 'px' };
+  }, [dynamic, index, itemKey, item, layout, props.itemHeight, props.numColumns, props.fullWidth]);
+  const style = props.width !== undefined
+    ? dynamic
+      ? { position: 'absolute', left: props.left, top: props.top + 'px', width: props.width }
+      : { position: 'absolute', left: props.left, top: props.top + 'px', width: props.width, height: props.itemHeight + 'px' }
+    : dynamic
+      ? { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px' }
+      : { position: 'absolute', left: '0px', right: '0px', top: props.top + 'px', height: props.itemHeight + 'px' };
   const keyedList = !props.recycleItems ? [itemKey] : null;
   <SlotBox ref={rowEl} data-bake-slot={index} style={style}>
     @if (keyedList) {
@@ -258,64 +274,87 @@ export function BakeList(props) @{
   const stickyToBottom = props.stickyToBottom === true;
   const alignToEnd = props.alignToEnd === true;
   const inverted = props.inverted === true;
+  const layoutMode = props.layout ?? 'list';
+  const masonry = isMasonryLayout(props);
+  const numColumns = resolveListColumns(props);
+  const style = octaneStyle(props.style);
+  const { columnGap, rowGap } = resolveListGaps(style);
   const keyExtractor = props.keyExtractor ?? defaultListKey;
   const recycleItems = props.recycleItems === true;
   const recycleViews = WEB || props.recycleViews !== false;
   const listFlags = encodeListFlags({
+    onVisibleItemsChange: props.onVisibleItemsChange,
     estimatedItemHeight: props.estimatedItemHeight,
     stickyToBottom,
     alignToEnd,
     inverted,
+    layout: layoutMode,
+    numColumns,
   });
-  const initialPool = props.initialCount ?? props.poolSize ?? 24;
+  const defaultPool = !WEB && masonry ? Math.max(24, numColumns * 16) : 24;
+  const initialPool = props.initialCount ?? props.poolSize ?? defaultPool;
   const [, renderWindow] = useState(0);
   const [, setTimelineTick] = useState(0);
   const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
-  const scrollIndexSeq = useRef(0);
-  const style = octaneStyle(props.style);
+  // An index waits from the call to its render. A later offset drops it; without one an offset renders nothing.
+  const indexWaits = useRef(false);
+  useLayoutEffect(() => {
+    indexWaits.current = false;
+  }, [scrollIndexAttr]);
+  const dropWaitingIndex = () => {
+    if (!indexWaits.current) return;
+    indexWaits.current = false;
+    setScrollIndexAttr(undefined);
+  };
   const useNativeList = !WEB && style != null;
+  const fullWidthRows = useNativeList && masonry ? encodeFullWidthRows(props.data, props.isFullWidth) : undefined;
+  const refresh = useNativeList ? refreshProps(props) : null;
   const win = useMemo(() => createListSlotPool(initialPool, useNativeList), [useNativeList]);
   const top = useRef(0);
   const view = useRef({ y: 0, height: 0 });
   const el = useRef(null);
+  const visibilityRef = useRef({});
   const onScrollRef = useRef(null);
   useLayoutEffect(() => { onScrollRef.current = props.onScroll; }, [props.onScroll]);
+  // Without a style the page scrolls, not the List.
+  if (WEB) useWebRefresh(el, style == null ? {} : { refreshing: props.refreshing, onRefresh: props.onRefresh });
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
-  const prependState = useRef(null);
-  let prepend = prependState.current ?? { data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined };
-
-  // M4: Detect prepend-at-index-0 idempotently for native hosts.
-  if (props.data !== prepend.data) {
-    const prev = prepend;
-    const delta = detectPrependDelta(props.data, prev.count, prev.firstKey, keyExtractor);
-    const nextSeq = delta > 0 ? prev.seq + 1 : prev.seq;
-    const nextAttr = delta > 0 ? `${nextSeq}:${delta}` : prev.attr;
-    const nextFirstKey = n > 0 ? keyExtractor(props.data[0], 0) : undefined;
-    prepend = { data: props.data, count: n, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
-  }
-
-  useLayoutEffect(() => { prependState.current = prepend; }, [prepend]);
   const useTimelineWeb = WEB && style != null && usesTimelineScrollport(props);
-  const slotWindow = useTimelineWeb ? null : win.prepare(props.data, win.capacity, keyExtractor, recycleItems);
+  const slotWindow = useTimelineWeb ? null : win.prepare(props.data, Math.max(win.capacity, initialPool), keyExtractor, recycleItems);
   useLayoutEffect(() => {
-    if (slotWindow) win.commit(slotWindow);
+    if (slotWindow && win.commit(slotWindow)) renderWindow(bump);
   }, [win, slotWindow]);
+  const handleBind = useMemo(() => (event) => {
+    if (win.onBind(event)) renderWindow(bump);
+  }, [win]);
   const scrollInside = WEB && style != null && !useTimelineWeb;
   const className = props.class ?? props.className;
 
   const timelineRef = useRef(null);
+  const timelineModeRef = useRef(masonry);
   if (useTimelineWeb) {
-    if (!timelineRef.current) {
-      timelineRef.current = createTimelineLayout({
-        count: n,
-        estimatedHeight: h,
-        dynamic,
-        stickyToBottom,
-        alignToEnd,
-        inverted,
-        overscan,
-      });
+    if (!timelineRef.current || timelineModeRef.current !== masonry) {
+      timelineModeRef.current = masonry;
+      timelineRef.current = masonry
+        ? createMasonryLayout({
+            count: n,
+            estimatedHeight: h,
+            dynamic,
+            numColumns,
+            columnGap,
+            rowGap,
+            overscan,
+          })
+        : createTimelineLayout({
+            count: n,
+            estimatedHeight: h,
+            dynamic,
+            stickyToBottom,
+            alignToEnd,
+            inverted,
+            overscan,
+          });
     }
     timelineRef.current.syncConfig({
       data: props.data,
@@ -325,6 +364,8 @@ export function BakeList(props) @{
       stickyToBottom,
       alignToEnd,
       inverted,
+      numColumns,
+      isFullWidth: props.isFullWidth,
       overscan,
     });
   }
@@ -333,7 +374,11 @@ export function BakeList(props) @{
     if (import.meta.env.BAKE_TARGET === 'web') {
       const node = el.current;
       if (!node) return;
-      if (smoothTargetRef.current !== null) return;
+      // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
+      if (smoothTargetRef.current !== null) {
+        smoothTargetRef.current = timelineRef.current.moveSmoothScroll(node, smoothTargetRef.current, targetY);
+        return;
+      }
       if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
         programmaticScrollRef.current = { target: targetY, time: Date.now() };
         node.scrollTop = targetY;
@@ -341,15 +386,29 @@ export function BakeList(props) @{
     }
   };
 
-  const onTimelineMeasure = (row, key, measuredH) => {
-    const tl = timelineRef.current;
-    if (!tl) return;
-    const res = tl.measureRow(row, key, measuredH);
-    if (res.changed) {
-      syncDomScroll(res.scrollY);
-      setTimelineTick((t) => t + 1);
-    }
-  };
+  const [rounds] = useState(() =>
+    WEB
+      ? createMeasureRounds({
+          hasRow: (row, key) => timelineRef.current.hasRow(row, key),
+          // The offset goes to the page with the render, in the layout effect below.
+          apply(row, key, height) {
+            const { changed } = timelineRef.current.measureRow(row, key, height);
+            if (changed) setTimelineTick((t) => t + 1);
+            return changed;
+          },
+        })
+      : null,
+  );
+  useLayoutEffect(() => rounds?.stop, [rounds]);
+
+  // Inline gaps seed the first render. After commit the DOM resolves both axes,
+  // including class gaps and explicit zero, independently of data/column updates.
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!useTimelineWeb || !masonry || !node || typeof getComputedStyle !== 'function') return;
+    const gaps = resolveListGaps(null, getComputedStyle(node));
+    if (timelineRef.current.setGaps(gaps.columnGap, gaps.rowGap)) setTimelineTick((t) => t + 1);
+  }, [useTimelineWeb, masonry, className, style]);
 
   const update = () => {
     const v = view.current;
@@ -393,40 +452,50 @@ export function BakeList(props) @{
             const node = el.current;
             if (!node || typeof node.scrollTo !== 'function') return;
             const offset = Math.max(0, Number(options?.offset ?? 0));
+            dropWaitingIndex();
             node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
           },
           scrollToEnd(options) {
-            const node = el.current;
-            if (!node || typeof node.scrollTo !== 'function') return;
-            const target = Math.max(Number(node.scrollHeight) || 0, n * h);
-            node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
+            if (n === 0) return;
+            // Not as an offset: the end moves when rows get their heights, and only the host knows where it is.
+            indexWaits.current = true;
+            setScrollIndexAttr(win.scrollCommand('end', options?.animated));
           },
           scrollToIndex(options) {
             if (n === 0) return;
             const idx = Math.max(0, Math.min(n - 1, Number(options?.index ?? 0) | 0));
-            const animated = options?.animated ? 1 : 0;
-            scrollIndexSeq.current += 1;
-            setScrollIndexAttr(`${scrollIndexSeq.current}:${idx}:${animated}`);
+            indexWaits.current = true;
+            setScrollIndexAttr(win.scrollCommand(idx, options?.animated));
           },
         };
     assignRef(props.ref, handle);
     return () => assignRef(props.ref, null);
-  }, [props.ref, useTimelineWeb, n, h]);
+  }, [props.ref, useTimelineWeb, n]);
 
   useLayoutEffect(() => {
-    if (!useTimelineWeb) return;
+    if (!useTimelineWeb) {
+      visibilityRef.current.report = undefined;
+      timelineRef.current?.reportVisibility(undefined, undefined, visibilityRef.current);
+      return;
+    }
     const node = el.current;
     const tl = timelineRef.current;
     if (!node || !tl) return;
     const vh = node.clientHeight || 0;
-    if (vh !== tl.viewportHeight) {
-      tl.setViewport(vh);
+    const vw = node.clientWidth || 0;
+    const widthChanged = (vw > 0) !== (tl.viewportWidth > 0) || (masonry && Math.abs(vw - tl.viewportWidth) > 0.5);
+    if (vh !== tl.viewportHeight || widthChanged) {
+      tl.setViewport(vh, vw);
       syncDomScroll(tl.scrollY);
       setTimelineTick((t) => t + 1);
     } else {
       syncDomScroll(tl.scrollY);
     }
-  });
+    visibilityRef.current.report = props.onVisibleItemsChange;
+    tl.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
+    rounds.rendered();
+    // `null`: after every render. Without it Octane infers a list, which new data does not change.
+  }, null);
 
   // H3: Attach Web timeline listeners in useLayoutEffect (no 1-frame flash, stable across appends).
   useLayoutEffect(() => {
@@ -434,11 +503,14 @@ export function BakeList(props) @{
     const node = el.current;
     const tl = timelineRef.current;
     if (!node || !tl) return;
-    const cancelSmoothOnUserInput = () => {
+    // The scroll of the app ends where the browser has it now.
+    const stopReaderInput = tl.onReaderInput(node, () => {
+      if (smoothTargetRef.current === null) return;
       smoothTargetRef.current = null;
-    };
-    const onScroll = () => {
-      const curTop = node.scrollTop || 0;
+      tl.onUserScroll(node.scrollTop || 0);
+      setTimelineTick((t) => t + 1);
+    });
+    const applyScroll = (curTop) => {
       const smoothTarget = smoothTargetRef.current;
       if (smoothTarget !== null) {
         if (Math.abs(curTop - smoothTarget) <= 2) smoothTargetRef.current = null;
@@ -463,25 +535,35 @@ export function BakeList(props) @{
       if (typeof onScrollRef.current === 'function') onScrollRef.current(ev);
       setTimelineTick((t) => t + 1);
     };
+    const onScroll = () => {
+      applyScroll(node.scrollTop || 0);
+      // An observer may issue another scroll. Finish the incoming one first.
+      if (visibilityRef.current.report) tl.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
+    };
     const onResize = () => {
-      tl.setViewport(node.clientHeight || 0);
+      if (masonry && typeof getComputedStyle === 'function') {
+        const computed = resolveListGaps(null, getComputedStyle(node));
+        tl.setGaps(computed.columnGap, computed.rowGap);
+      }
+      tl.setViewport(node.clientHeight || 0, node.clientWidth || 0);
       syncDomScroll(tl.scrollY);
       setTimelineTick((t) => t + 1);
     };
     onResize();
     node.addEventListener('scroll', onScroll, { passive: true });
-    node.addEventListener('wheel', cancelSmoothOnUserInput, { passive: true });
-    node.addEventListener('pointerdown', cancelSmoothOnUserInput, { passive: true });
-    node.addEventListener('touchstart', cancelSmoothOnUserInput, { passive: true });
     window.addEventListener('resize', onResize);
+    let ro = null;
+    if ((stickyToBottom || masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(onResize);
+      ro.observe(node);
+    }
     return () => {
       node.removeEventListener('scroll', onScroll);
-      node.removeEventListener('wheel', cancelSmoothOnUserInput);
-      node.removeEventListener('pointerdown', cancelSmoothOnUserInput);
-      node.removeEventListener('touchstart', cancelSmoothOnUserInput);
+      stopReaderInput();
       window.removeEventListener('resize', onResize);
+      ro?.disconnect();
     };
-  }, [useTimelineWeb]);
+  }, [useTimelineWeb, masonry, stickyToBottom, !!props.onVisibleItemsChange]);
 
   const updateRef = useRef(null);
   updateRef.current = update;
@@ -493,7 +575,7 @@ export function BakeList(props) @{
       top.current = nextTop;
       view.current = { y, height };
       updateRef.current();
-    });
+    }, win);
     webObserver.current = observer;
     return () => {
       if (webObserver.current === observer) webObserver.current = null;
@@ -503,8 +585,8 @@ export function BakeList(props) @{
 
   useLayoutEffect(() => {
     if (!WEB || useNativeList || useTimelineWeb) return;
-    webObserver.current?.sync();
-  }, [useNativeList, useTimelineWeb, scrollInside, h, overscan, n]);
+    webObserver.current?.showRows(props.data, keyExtractor, h);
+  }, [useNativeList, useTimelineWeb, scrollInside, h, overscan, props.data]);
 
   useEffect(() => {
     if (WEB || useNativeList || useTimelineWeb) return;
@@ -527,15 +609,26 @@ export function BakeList(props) @{
   if (useTimelineWeb && timelineRef.current) {
     const tl = timelineRef.current;
     timelineContentH = tl.contentHeight();
-    const range = tl.slotRange(initialPool);
-    const keys = tl.slotKeys(range, keyExtractor, recycleItems);
-    for (let i = range.start; i < range.end; i++) {
-      timelineRows.push({
-        index: i,
-        top: tl.rowTop(i),
-        key: keys[i - range.start],
-      });
-    }
+    const rows = tl.slotRows(initialPool);
+    const keys = tl.slotKeys(rows, keyExtractor, recycleItems);
+    const hasViewportW = masonry && tl.viewportWidth > 0;
+    const activeColGap = masonry ? tl.columnGap : columnGap;
+    rows.forEach((index, place) => {
+      let left;
+      let width;
+      const fullWidth = masonry && tl.isFullWidthRow(index);
+      if (masonry) {
+        if (hasViewportW) {
+          left = tl.itemLeft(index) + 'px';
+          width = tl.itemWidth(index) + 'px';
+        } else {
+          const fb = masonryFallbackRect(tl.itemColumn(index), numColumns, activeColGap, fullWidth);
+          left = fb.left;
+          width = fb.width;
+        }
+      }
+      timelineRows.push({ index, top: tl.rowTop(index), left, width, fullWidth, key: keys[place] });
+    });
   }
 
   @if (useNativeList) {
@@ -544,18 +637,23 @@ export function BakeList(props) @{
       listItemCount={n}
       listItemHeight={h}
       listFlags={listFlags}
-      data-bake-list-prepend={prepend.attr}
+      data-bake-list-rows={slotWindow.rows}
+      data-bake-list-changed={slotWindow.items}
+      data-bake-list-full-width={fullWidthRows}
       data-bake-scroll-index={scrollIndexAttr}
       style={style}
       class={className}
-      onBind={win.onBind}
+      onBind={handleBind}
+      onVisibleItemsChange={props.onVisibleItemsChange ? (event) => props.onVisibleItemsChange({ indices: event.indices }) : undefined}
       onScroll={onNativeScroll}
+      data-bake-refreshing={refresh['data-bake-refreshing']}
+      onRefresh={refresh.onRefresh}
     >
       @for (const slot of slotWindow.slots; key slot.id) {
         @if (props.renderSlot) {
           <NativeSignalSlot
             slot={slot}
-            view={slotWindow}
+            view={slotWindow.forSlots}
             itemHeight={h}
             dynamic={dynamic}
             renderSlot={props.renderSlot}
@@ -566,7 +664,7 @@ export function BakeList(props) @{
             data={props.data}
             itemHeight={h}
             dynamic={dynamic}
-            view={slotWindow}
+            view={slotWindow.forSlots}
             recycleViews={recycleViews}
             renderItem={props.renderItem}
           />
@@ -587,12 +685,17 @@ export function BakeList(props) @{
           index={row.index}
           item={props.data[row.index]}
           top={row.top}
+          left={row.left}
+          width={row.width}
           itemHeight={h}
           dynamic={dynamic}
           keyExtractor={keyExtractor}
           recycleItems={recycleItems}
           renderItem={props.renderItem}
-          onMeasure={onTimelineMeasure}
+          onMeasure={rounds?.measure}
+          numColumns={numColumns}
+          fullWidth={row.fullWidth}
+          layout={timelineRef.current}
         />
       }
     </ListBox>

@@ -327,10 +327,11 @@ test('fail-closed: RN primitive contract rejects unsupported props, roles, state
     () => validatePrimitiveProp('Modal', 'presentationStyle', 'pageSheet'),
     /Unsupported Modal prop "presentationStyle"/,
   );
-  assert.throws(
-    () => validatePrimitiveProp('Switch', 'ios_backgroundColor', '#333'),
-    /Unsupported Switch prop "ios_backgroundColor"/,
-  );
+  for (const color of ['trackColor', 'thumbColor', 'ios_backgroundColor'])
+    assert.throws(
+      () => validatePrimitiveProp('Switch', color, '#333'),
+      new RegExp(`${color}.*each platform draws the switch in its own colors.*remove ${color}`),
+    );
 
   // C1.2 RN & ARIA accessibility props: positive & negative validation
   assert.doesNotThrow(() => validatePrimitiveProp('View', 'accessible', true));
@@ -365,31 +366,34 @@ test('fail-closed: RN StyleSheet and checked style engine reject unsupported sty
 
   // Unsupported CSS/RN keys
   for (const [key, val] of [
-    ['backdropFilter', 'blur(8px)'],
-    ['cursor', 'pointer'],
+    ['backfaceVisibility', 'hidden'],
+    ['writingDirection', 'rtl'],
+    ['containerType', 'inline-size'],
+    ['textDecorationColor', 'red'],
     ['userSelect', 'none'],
-    ['gridTemplateColumns', '1fr 1fr'],
-    ['boxShadow', '0 2px 4px black'],
+    ['maskImage', 'none'],
+    ['borderCurve', 'continuous'],
+    ['resizeMode', 'cover'],
+    ['constructor', 'x'],
   ] as const) {
-    assert.throws(() => validateStyleProperty(key, val, 'View'), new RegExp(`Unsupported React Native style "${key}"`));
+    assert.throws(() => validateStyleProperty(key, val), new RegExp(`Unsupported React Native style "${key}"`));
     assert.throws(
       () => StyleSheet.create({ bad: { [key]: val } }),
       new RegExp(`Unsupported React Native style "${key}"`),
     );
   }
 
-  // Text-only styles applied to View must fail closed
+  // Every property of the CSS engine is one, and the text inside a View inherits what is set there.
   for (const [key, val] of [
+    ['backdropFilter', 'blur(8px)'],
+    ['cursor', 'pointer'],
+    ['gridTemplateColumns', '1fr 1fr'],
+    ['boxShadow', '0 2px 4px black'],
     ['color', '#111111'],
-    ['fontSize', 14],
     ['fontWeight', '700'],
-    ['lineHeight', 20],
-    ['textAlign', 'center'],
   ] as const) {
-    assert.throws(() => hostStyle(viewKind, { [key]: val }), new RegExp(`Unsupported View style "${key}"`));
-    // Same property succeeds on Text and TextInput
-    assert.doesNotThrow(() => hostStyle(textKind, { [key]: val }));
-    assert.doesNotThrow(() => hostStyle(textInputKind, { [key]: val }));
+    for (const kind of [viewKind, textKind, textInputKind])
+      assert.deepEqual(hostStyle(kind, { [key]: val }), { [key]: val });
   }
 
   // Invalid values for supported keys: the tables of the encoder refuse these without a host.

@@ -1,4 +1,4 @@
-// bake build with `locales`: an Android and an iOS app name everything inside the FormatJS library in their notices.
+// bake build with `intl`: an Android and an iOS app name everything inside the FormatJS library in their notices.
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -72,18 +72,18 @@ async function installFormatjs(root: string, families: Record<string, object[] |
   await intlSdk(root, 'ios', plan);
 }
 
-function app(locales: string) {
+function app(intl: string) {
   const root = mkdtempSync(join(tmpdir(), 'bake-intl-app-'));
   onTestFinished(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'src'));
   writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'intl-app', private: true, type: 'module' }));
   writeFileSync(
     join(root, 'bake.config.ts'),
-    `export default { targets: ["ios", "android"], bake: false, ${locales} };\n`,
+    `export default { targets: ["ios", "android"], bake: false, ${intl} };\n`,
   );
   writeFileSync(
     join(root, 'src/App.tsrx'),
-    `export function App() @{\n  <text>{${locales ? "new Intl.PluralRules('ko').select(1)" : "'one'"}}</text>\n}\n`,
+    `export function App() @{\n  <text>{${intl ? "new Intl.PluralRules('ko').select(1)" : "'one'"}}</text>\n}\n`,
   );
   symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
   return root;
@@ -100,8 +100,8 @@ function build(root: string, target: string) {
   });
 }
 
-test('Android and iOS apps with `locales` name every part of the library, with its license text', async () => {
-  const root = app("locales: ['ko', 'en']");
+test('Android and iOS apps with `intl` name every part of the library, with its license text', async () => {
+  const root = app("locales: ['ko', 'en'], intl: ['PluralRules']");
   await installFormatjs(root, { android: [...COMMON, LIBCXX], apple: COMMON });
   const result = build(root, 'android,ios');
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -118,7 +118,7 @@ test('Android and iOS apps with `locales` name every part of the library, with i
   }
 }, 120_000);
 
-test('an app without `locales` names none of it', () => {
+test('an app without `intl` names none of it', () => {
   const root = app('');
   const result = build(root, 'android,ios');
   assert.equal(result.status, 0, result.stdout + result.stderr);
@@ -127,7 +127,7 @@ test('an app without `locales` names none of it', () => {
 }, 120_000);
 
 test('a FormatJS package without its notices stops the build', async () => {
-  const root = app("locales: ['ko', 'en']");
+  const root = app("locales: ['ko', 'en'], intl: ['PluralRules']");
   await installFormatjs(root, { android: null, apple: COMMON });
   const result = build(root, 'android');
   assert.notEqual(result.status, 0);

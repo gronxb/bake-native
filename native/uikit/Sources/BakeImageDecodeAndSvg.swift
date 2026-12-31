@@ -208,6 +208,26 @@ private func bakeRasterDecodedImage(from img: UIImage) -> BakeDecodedImage {
   return BakeDecodedImage(image: img, naturalSize: CGSize(width: img.size.width * s, height: img.size.height * s))
 }
 
+/// ICO entries are alternative resolutions. With no requested size, use the largest.
+private func bakeRasterImageIndex(_ src: CGImageSource, maxPixelSize: Int) -> Int {
+  guard CGImageSourceGetType(src) as String? == "com.microsoft.ico" else { return 0 }
+  let target = maxPixelSize > 0 ? maxPixelSize : Int.max
+  var best = 0
+  var bestSize = 0
+  for index in 0..<CGImageSourceGetCount(src) {
+    guard let props = CGImageSourceCopyPropertiesAtIndex(src, index, nil) as? [CFString: Any],
+          let width = props[kCGImagePropertyPixelWidth] as? Int,
+          let height = props[kCGImagePropertyPixelHeight] as? Int else { continue }
+    let size = max(width, height)
+    if size == target { return index }
+    if bestSize < target ? size > bestSize : (size >= target && size < bestSize) {
+      best = index
+      bestSize = size
+    }
+  }
+  return best
+}
+
 /// Decodes and pre-decompresses a local raster or SVG file off the main thread via ImageIO.
 func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int, decodeAnimated: Bool = true) -> BakeDecodedImage? {
   if url.pathExtension.lowercased() == "svg" {
@@ -216,10 +236,11 @@ func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int, dec
     return BakeDecodedImage(image: svgImg, naturalSize: svgImg.size)
   }
   if let src = CGImageSourceCreateWithURL(url as CFURL, nil) {
+    let index = bakeRasterImageIndex(src, maxPixelSize: maxPixelSize)
     var natW: CGFloat = 0
     var natH: CGFloat = 0
     var exifOri = 1
-    if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+    if let props = CGImageSourceCopyPropertiesAtIndex(src, index, nil) as? [CFString: Any] {
       let rawW = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
       let rawH = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
       exifOri = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
@@ -250,7 +271,7 @@ func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int, dec
         kCGImageSourceShouldCacheImmediately: true,
         kCGImageSourceThumbnailMaxPixelSize: capPx,
       ]
-      if let cg = CGImageSourceCreateThumbnailAtIndex(src, 0, opts as CFDictionary) {
+      if let cg = CGImageSourceCreateThumbnailAtIndex(src, index, opts as CFDictionary) {
         let img = UIImage(cgImage: cg, scale: 1.0, orientation: .up)
         let nat = (natW > 0 && natH > 0) ? CGSize(width: natW, height: natH) : CGSize(width: cg.width, height: cg.height)
         return BakeDecodedImage(image: img, naturalSize: nat)
@@ -260,7 +281,7 @@ func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int, dec
       kCGImageSourceShouldCache: true,
       kCGImageSourceShouldCacheImmediately: true,
     ]
-    if let cg = CGImageSourceCreateImageAtIndex(src, 0, opts as CFDictionary) {
+    if let cg = CGImageSourceCreateImageAtIndex(src, index, opts as CFDictionary) {
       let uiOri = bakeUIImageOrientation(fromExif: exifOri)
       let img = UIImage(cgImage: cg, scale: 1.0, orientation: uiOri)
       let nat = (natW > 0 && natH > 0) ? CGSize(width: natW, height: natH) : CGSize(width: cg.width, height: cg.height)
@@ -284,10 +305,11 @@ func bakeDecodeFileImageOffMain(url: URL, scale: CGFloat, maxPixelSize: Int, dec
 /// Decodes an image (raster or SVG) from raw HTTP response bytes off the main thread.
 func bakeDecodeNetworkImageOffMain(_ data: Data, scale: CGFloat, maxPixelSize: Int = 0, decodeAnimated: Bool = true) -> BakeDecodedImage? {
   if let src = CGImageSourceCreateWithData(data as CFData, nil) {
+    let index = bakeRasterImageIndex(src, maxPixelSize: maxPixelSize)
     var natW: CGFloat = 0
     var natH: CGFloat = 0
     var exifOri = 1
-    if let props = CGImageSourceCopyPropertiesAtIndex(src, 0, nil) as? [CFString: Any] {
+    if let props = CGImageSourceCopyPropertiesAtIndex(src, index, nil) as? [CFString: Any] {
       let rawW = (props[kCGImagePropertyPixelWidth] as? NSNumber)?.doubleValue ?? 0
       let rawH = (props[kCGImagePropertyPixelHeight] as? NSNumber)?.doubleValue ?? 0
       exifOri = (props[kCGImagePropertyOrientation] as? NSNumber)?.intValue ?? 1
@@ -310,7 +332,7 @@ func bakeDecodeNetworkImageOffMain(_ data: Data, scale: CGFloat, maxPixelSize: I
         return animated
       }
     }
-    if let cg = CGImageSourceCreateImageAtIndex(src, 0, nil) {
+    if let cg = CGImageSourceCreateImageAtIndex(src, index, nil) {
       let uiOri = bakeUIImageOrientation(fromExif: exifOri)
       let rawImg = UIImage(cgImage: cg, scale: 1.0, orientation: uiOri)
       let img = rawImg.preparingForDisplay() ?? rawImg
@@ -362,8 +384,6 @@ func bakeDecodeLocalOrDataImage(src: String, bundleDirectory: URL?, scale: CGFlo
   let fileURL: URL?
   if let resolved = BakeResourceLoader.resolveURL(src, bundleDirectory: bundleDirectory), resolved.isFileURL {
     fileURL = resolved
-  } else if src.hasPrefix("file://") {
-    fileURL = URL(string: src) ?? URL(fileURLWithPath: String(src.dropFirst(7)))
   } else if FileManager.default.fileExists(atPath: src) {
     fileURL = URL(fileURLWithPath: src)
   } else {

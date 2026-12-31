@@ -66,8 +66,19 @@ export function app(renderer: Renderer, files: Record<string, string>, source: s
   return root;
 }
 
+/** A failed build names each finding: Vitest prints the list of the error as `[Object]` only. */
+function named(error: Error & { errors?: { message: string; loc: { file: string; line: number } }[] }): never {
+  const findings = (error.errors ?? []).map(({ message, loc }) => `${loc.file}:${loc.line} ${message}`);
+  throw new Error([error.message, ...findings].join('\n'), { cause: error });
+}
+
 /** Builds the app and returns the native stylesheet; the web app is in `.bake/out/web`. */
-export async function build(root: string, renderer: Renderer, mode = 'production'): Promise<string> {
+export async function build(
+  root: string,
+  renderer: Renderer,
+  mode = 'production',
+  targets = ['web', 'windows'],
+): Promise<string> {
   const before = process.env.NODE_ENV;
   onTestFinished(() => {
     if (before === undefined) delete process.env.NODE_ENV;
@@ -75,7 +86,7 @@ export async function build(root: string, renderer: Renderer, mode = 'production
   });
   process.env.NODE_ENV = mode;
   let css = '';
-  for (const target of ['web', 'windows']) {
+  for (const target of targets) {
     const opts = {
       command: 'build',
       root,
@@ -96,7 +107,7 @@ export async function build(root: string, renderer: Renderer, mode = 'production
     assert.equal(pre.report.ok, true, JSON.stringify(pre.report));
     const all = { ...opts, ...pre.opts };
     if (target === 'web') await buildWeb(all, pre.gen, pre.tools);
-    else css = (await buildNativeSources(all, pre.gen, target, pre.tools)).css;
+    else css = (await buildNativeSources(all, pre.gen, target, pre.tools).catch(named)).css;
   }
   return css;
 }

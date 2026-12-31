@@ -107,7 +107,9 @@ const PASSTHROUGH_ATTRS = new Set([
   'data-bake-slot',
   'data-bake-recycle',
   'data-bake-row-change',
-  'data-bake-list-prepend',
+  'data-bake-list-rows',
+  'data-bake-list-changed',
+  'data-bake-list-full-width',
   'data-bake-scroll-index',
   'data-state',
   'data-side',
@@ -144,6 +146,9 @@ function isDataOrAriaAttr(k) {
   const c0 = k.charCodeAt(0);
   return (c0 === 100 && k.startsWith('data-')) || (c0 === 97 && k.startsWith('aria-'));
 }
+
+/** What `data-bake-attrs` carries: the attributes that a template has no binding for. */
+const isBagAttr = (k) => k === 'hidden' || isDataOrAriaAttr(k);
 
 function writeSingleAttr(bn, h, rec, prevAttrs, attrName, rawVal) {
   const s =
@@ -189,7 +194,7 @@ function removeStaleAttrs(bn, h, rec, props, prevAttrs, isSvgRoot) {
           dataOrAria;
       keep = eligible && v !== undefined && v !== null && (dataOrAria || v !== false);
     }
-    if (!keep && hasBag && dataOrAria && Object.hasOwn(bag, k)) {
+    if (!keep && hasBag && isBagAttr(k) && Object.hasOwn(bag, k)) {
       const bv = bag[k];
       keep = bv !== undefined && bv !== null;
     }
@@ -231,6 +236,8 @@ export function resetHandleProps(rec) {
   rec.lastExtraStyle = '';
   rec.lastCustomPayload = undefined;
   rec.lastSwiftUiPayload = undefined;
+  rec.swiftUiAnswered = 0;
+  rec.swiftUiTold = false;
   rec.lastInlineText = undefined;
   rec.lastInputPayload = '';
   rec.multiline = false;
@@ -648,6 +655,8 @@ export function createPropertyWriter(bn, subtrees, onModalOpen = null, activeHan
       for (const k in props) {
         const v = props[k];
         if (v === undefined || v === null) continue;
+        // Sent as HANDLER_BUTTON in the handler mask.
+        if (k === 'data-bake-button') continue;
         if (
           k === 'style' ||
           k === 'children' ||
@@ -664,7 +673,7 @@ export function createPropertyWriter(bn, subtrees, onModalOpen = null, activeHan
           if (typeof v === 'object') {
             for (const bk in v) {
               const bv = v[bk];
-              if (bv === undefined || bv === null || Object.hasOwn(props, bk) || !isDataOrAriaAttr(bk)) continue;
+              if (bv === undefined || bv === null || Object.hasOwn(props, bk) || !isBagAttr(bk)) continue;
               seenExisting += writeSingleAttr(bn, h, rec, prevAttrs, bk, bv);
             }
           }

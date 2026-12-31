@@ -73,8 +73,9 @@ extension BakeUIKitHost {
       headerViewCount += 1
       return BakeHeaderView()
     case BAKE_VIEW_KIND_TABBAR:
-      tabBarViewCount += 1
-      return BakeTabBarView()
+      let bar = BakeTabBarView()
+      tabBars.append(bar)
+      return bar
     case BAKE_VIEW_KIND_VIDEO:
       let vv = BakeVideoView()
       vv.bundleDirectory = bundleDirectory
@@ -361,6 +362,7 @@ extension BakeUIKitHost {
       }
       updateStickyOwners(in: child)
     }
+    bakeRestoreClipBackdrops(around: child, in: parent)
     if !(parent is BakeText) && parent.accessibilityTraits == .staticText && parent.isAccessibilityElement {
       parent.isAccessibilityElement = false
     }
@@ -406,6 +408,8 @@ extension BakeUIKitHost {
     }
     child.bakeIsHoistedOverlay = false
     child.bakeHoistedOriginOffset = nil
+    // A native bar that comes back goes into the page first, as a new one does.
+    if child.bakeIsPinnedChrome { child.bakeIsPinnedChrome = false }
     child.removeFromSuperview()
     updateStickyOwners(in: child)
     if let sui = portalHosts[ObjectIdentifier(parent)]?.host {

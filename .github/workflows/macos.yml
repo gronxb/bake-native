@@ -18,10 +18,8 @@ on:
     - cron: '17 19 * * *'
 
 concurrency:
-  # Pushes: one run at a time, the newest waits, and GitHub drops an older waiting one (cancelled, without
-  # jobs). Its files are not lost: the next plan compares with the last green commit. The daily run and runs
-  # by hand have groups of their own, so that no push drops them.
-  group: macos-${{ github.event_name }}-${{ github.ref }}
+  # Give each main commit its own verdict even when an earlier push is still waiting for a runner.
+  group: macos-${{ github.event_name }}-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: false
 
 permissions:
@@ -110,6 +108,9 @@ jobs:
       (needs.hermes.result == 'success' || needs.hermes.result == 'skipped')
     runs-on: xcode-27
     timeout-minutes: 60
+    env:
+      # picture_edges opens a window and reads the screen. On a person's computer it is skipped.
+      BAKE_CHECK_DESKTOP_TESTS: '1'
     steps:
       - uses: actions/checkout@v4
       - name: Select Xcode 27.2
@@ -160,6 +161,11 @@ jobs:
           path: ~/Library/Caches/ms-playwright
           key: playwright-chromium-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: pnpm check (signal-engine + live conformance:hermes)
+        env:
+          # Share the `unit-perf` profile with the workspace Rust test step below so the 4 largest
+          # Rust crates are not compiled and unit-tested twice (once cold in `debug`, then discarded).
+          BAKE_SIGNAL_RUST_PROFILE: unit-perf
+          BAKE_SIGNAL_SKIP_RUST_UNIT: '1'
         run: pnpm check --only signal-engine --no-cache
       - name: Reclaim debug/tools targets before Rust workspace tests
         run: |
@@ -217,8 +223,29 @@ jobs:
         with:
           path: .build
           key: swiftpm-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Package.swift', 'Package.resolved') }}
+      - name: Rust Apple xcframework cache key
+        id: rust-apple-key
+        run: |
+          digest=$(node -e 'import("./tools/check-cargo-dirs.ts").then(m => console.log(m.rustAppleDigest(process.cwd())))')
+          echo "key=rust-apple-${{ runner.os }}-${{ runner.arch }}-$digest" >> "$GITHUB_OUTPUT"
+      - name: Restore Rust Apple xcframework
+        id: rust-apple-cache
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            native/rust/artifacts/BakeNativeRust.xcframework
+            .bake-check/bake-rust-apple.stamp
+          key: ${{ steps.rust-apple-key.outputs.key }}
       - name: Build Rust Apple xcframework (rust-apple)
         run: pnpm check --only rust-apple --no-cache
+      - name: Save Rust Apple xcframework
+        if: env.SAVE_CACHES == 'true' && steps.rust-apple-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            native/rust/artifacts/BakeNativeRust.xcframework
+            .bake-check/bake-rust-apple.stamp
+          key: ${{ steps.rust-apple-key.outputs.key }}
       - name: Reclaim Apple xcframework cargo target before Swift/Xcode tests
         run: |
           rm -rf native/rust/target/apple-xcframework

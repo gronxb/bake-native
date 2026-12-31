@@ -1,0 +1,49 @@
+# The own tests of registry modules on Windows itself: started by hand, one run for the modules you name.
+#
+# Everywhere else these tests are only compiled for Windows. Some reach a store of the user, such as Credential
+# Manager. A hosted runner has no user, so BAKE_TEST_USER_SECRETS is set here and in no other file: a test that needs
+# such a store says SKIPPED without it. The run has no secret and keeps no file; its log is the result.
+#
+#   gh workflow run registry-module-tests.yml --ref <branch> -f modules="secure-storage file-system"
+name: Registry module tests (Windows)
+
+on:
+  workflow_dispatch:
+    inputs:
+      modules:
+        description: Names of modules in registry/modules, with spaces between them
+        type: string
+        required: true
+        default: secure-storage
+
+permissions:
+  contents: read
+
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile # builds @bake-native/compiler, which the test tool loads
+      - name: Rust
+        shell: bash
+        run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
+      - name: The modules' own tests
+        shell: bash
+        env:
+          MODULES: ${{ inputs.modules }}
+          BAKE_TEST_USER_SECRETS: '1'
+        run: |
+          set -f
+          args=()
+          for name in $MODULES; do args+=(--module "$name"); done
+          [ ${#args[@]} -gt 0 ] || { echo "name at least one module"; exit 1; }
+          node tools/registry-module-tests.ts --target windows "${args[@]}"

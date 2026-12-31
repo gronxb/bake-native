@@ -116,6 +116,20 @@ export const Box = NativeModuleRegistry.getEnforcing<Box>('Box');`,
     assert.match(kt, /put\("size", this@File\.size\.toDouble\(\)\)/);
   });
 
+  test('nullIfMissing only accepts names of nullable constants', () => {
+    const parse = (option: string) =>
+      parseModuleSpec(
+        `import { NativeModuleRegistry, type NativeModule } from '@bake-native/core';
+export interface Info extends NativeModule { readonly sdk: number | null; readonly release: string; read(): number | null; }
+export const Info = NativeModuleRegistry.getEnforcing<Info>('Info', { nullIfMissing: ${option} });`,
+        'Info.native.ts',
+      );
+    assert.deepEqual(parse("['sdk']").nullIfMissing, ['sdk']);
+    for (const bad of ["'sdk'", '[42]', "['missing']", "['release']", "['read']"]) {
+      assert.throws(() => parse(bad), /nullIfMissing/);
+    }
+  });
+
   test('validates unsupported: noop and rejects invalid specs fail-closed', () => {
     const noopOk = parseModuleSpec(
       `import type { NativeModule } from '@bake-native/core';

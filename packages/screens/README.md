@@ -41,6 +41,8 @@ import { ScreenStack } from '@bake-native/react/screens';
 시스템 뒤로 가기가 완료되면 `onDismiss(key)`에서 해당 방문을 제거합니다.
 제스처를 취소했거나 앱이 먼저 배열을 줄였을 때는 기록을 다시 수정하지 않습니다.
 
+저장하지 않은 입력이 있는 화면은 항목에 `preventDismiss: true`를 넣습니다. 네이티브 뒤로 가기는 그 화면을 제거하지 않고, 시도할 때마다 `onDismissPrevented(key)`를 한 번 호출합니다. 앱이 배열에서 항목을 빼면 바로 닫힙니다. 첫 화면과 웹, 데스크톱에는 적용되지 않습니다.
+
 서드파티 라우터는 기본 라우터를 설치할 필요가 없습니다. 예를 들어 React 어댑터는 `@bake-native/screens`, `@bake-native/react`, `react`를 peer로 선언하고 `@bake-native/react/screens`의 `ScreenStack`에 방문 배열을 전달합니다.
 
 Screens의 유일한 peer는 `@bake-native/core`입니다. 각 렌더러가 훅과 화면 뷰를 담당합니다. 새 렌더러도 `createScreenHost`를 사용하면 네이티브 전환과 뒤로 가기 동기화를 그대로 쓸 수 있습니다.

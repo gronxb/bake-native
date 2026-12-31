@@ -2,9 +2,11 @@
 //! directly onto Metal (macOS) / DirectX 11 (Windows) WITHOUT duplicating GPUI's Taffy layout.
 
 mod box_paint;
+mod clip;
 mod control_opacity;
 mod controls_paint;
 mod enlarged_paint;
+mod focus_ring;
 mod geometry;
 mod inline_paint;
 mod media_chrome_paint;
@@ -12,6 +14,8 @@ mod pointer;
 #[cfg(test)]
 pub(crate) use pointer::release_primary;
 mod sided_box;
+mod surface_paint;
+pub(crate) use surface_paint::SurfaceCache;
 mod text_field_paint;
 pub(crate) use text_field_paint::FieldFont;
 mod text_paint;
@@ -21,7 +25,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use gpui::{
-    App, BorderStyle, Bounds, ContentMask, Corners, Edges, Element, ElementId, FocusHandle,
+    App, BorderStyle, Bounds, Corners, Edges, Element, ElementId, FocusHandle,
     GlobalElementId, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId, Pixels,
     Point, SharedString, Size, Style, Window, point, px, quad, size,
 };
@@ -34,6 +38,7 @@ pub use geometry::{
 };
 #[allow(unused_imports)]
 pub(crate) use box_paint::paint_with_opacity;
+pub(crate) use clip::{clip_mask, clip_px};
 #[allow(unused_imports)]
 pub(crate) use geometry::{
     argb_to_hsla, compute_object_fit_box, font_weight_for_gpui_family,
@@ -74,10 +79,15 @@ impl IntoElement for BakeGpuiRootElement {
     }
 }
 
+enum PreparedView {
+    Element(gpui::AnyElement),
+    Surface(crate::surface::Provider),
+}
+
 pub struct BakePrepaintState {
     pub scene: SceneFrame,
     pub hitbox: Hitbox,
-    views: HashMap<usize, gpui::AnyElement>,
+    views: HashMap<usize, PreparedView>,
 }
 
 impl BakePrepaintState {
@@ -90,16 +100,17 @@ impl BakePrepaintState {
         cx: &mut App,
     ) -> Self {
         let mut views = HashMap::new();
-        if !host.views().is_empty() {
+        if !host.views().is_empty() || !host.surfaces().is_empty() {
             for rec in &scene.records {
+                if let PaintContent::Custom { type_id, .. } = &rec.content
+                    && let Some(provider) = host.surfaces().get(type_id)
+                {
+                    views.insert(rec.node_ptr, PreparedView::Surface(*provider));
+                    continue;
+                }
                 let Some(mut element) = host.view_element(rec) else { continue };
                 let bounds = rec.world_aabb();
-                let mask = rec.content_clip.or(rec.clip_rect).map(|clip| ContentMask {
-                    bounds: Bounds {
-                        origin: point(origin.x + px(clip.x), origin.y + px(clip.y)),
-                        size: size(px(clip.w), px(clip.h)),
-                    },
-                });
+                let mask = rec.content_clip.or(rec.clip_rect).map(|clip| clip_mask(clip, origin, window.scale_factor()));
                 window.with_content_mask(mask, |window| {
                     element.prepaint_as_root(
                         point(origin.x + px(bounds.x), origin.y + px(bounds.y)),
@@ -108,7 +119,7 @@ impl BakePrepaintState {
                         cx,
                     );
                 });
-                views.insert(rec.node_ptr, element);
+                views.insert(rec.node_ptr, PreparedView::Element(element));
             }
         }
         Self { scene, hitbox, views }
@@ -118,7 +129,7 @@ impl BakePrepaintState {
 #[allow(clippy::too_many_arguments)]
 fn paint_record(
     rec: &PaintRecord,
-    view: Option<&mut gpui::AnyElement>,
+    view: Option<&mut PreparedView>,
     origin: Point<Pixels>,
     default_font: Option<&str>,
     ellipsis_cmap_glyph: Option<u32>,
@@ -197,7 +208,7 @@ fn paint_record(
                 disabled,
                 secure,
                 focused,
-                focus_visible: _,
+                tab_focus: _,
                 cursor_utf8,
                 selection_utf8,
                 marked_utf8,
@@ -289,20 +300,21 @@ fn paint_record(
                     let _ = window.paint_image(bounds, corners, image, 0, false);
                 });
             }
-            PaintContent::Custom { .. } => {
-                if let Some(element) = view {
-                    paint_with_opacity(rec.opacity, bounds, window, cx, |window, cx| {
-                        element.paint(window, cx);
+            PaintContent::Custom { layout_id, type_id, payload, .. } => {
+                if let Some(view) = view {
+                    paint_with_opacity(rec.opacity, bounds, window, cx, |window, cx| match view {
+                        PreparedView::Element(element) => element.paint(window, cx),
+                        PreparedView::Surface(provider) => surface_paint::paint(
+                            svg_cache, (*layout_id, *type_id), *provider, payload,
+                            bounds, corners, window, cx,
+                        ),
                     });
                 }
             }
         };
         if let Some(c) = rec.content_clip {
-            let mask_bounds = Bounds {
-                origin: point(origin.x + px(c.x), origin.y + px(c.y)),
-                size: size(px(c.w.max(0.0)), px(c.h.max(0.0))),
-            };
-            window.with_content_mask(Some(ContentMask { bounds: mask_bounds }), |window| {
+            let mask = clip_mask(c, origin, window.scale_factor());
+            window.with_content_mask(Some(mask), |window| {
                 paint_content(window, cx)
             });
         } else {
@@ -314,11 +326,8 @@ fn paint_record(
     };
 
     if let Some(c) = rec.clip_rect {
-        let mask_bounds = Bounds {
-            origin: point(origin.x + px(c.x), origin.y + px(c.y)),
-            size: size(px(c.w.max(0.0)), px(c.h.max(0.0))),
-        };
-        window.with_content_mask(Some(ContentMask { bounds: mask_bounds }), |window| {
+        let mask = clip_mask(c, origin, window.scale_factor());
+        window.with_content_mask(Some(mask), |window| {
             draw_inner(window, cx);
         });
     } else {
@@ -394,6 +403,7 @@ impl Element for BakeGpuiRootElement {
         cx: &mut App,
     ) {
         self.svg_cache.borrow_mut().begin_frame(window);
+        self.svg_cache.borrow_mut().surfaces.begin_page();
         drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, true);
         let origin = bounds.origin;
         let (default_font, ellipsis_gid, app_fonts, root_bg_argb, separate_modals, cursor_style) = {
@@ -407,6 +417,7 @@ impl Element for BakeGpuiRootElement {
                 h.hovered_cursor_style(),
             )
         };
+        self.svg_cache.borrow_mut().use_default_font(default_font.as_deref());
         // A dialog in its own layer may blur the whole page.
         let blurred =
             separate_modals || prepaint.scene.records.iter().any(|r| crate::backdrop::backdrop_blur_css_px(r).is_some());
@@ -460,6 +471,7 @@ impl Element for BakeGpuiRootElement {
             self.svg_cache.borrow_mut().page_backdrop_snapshot =
                 Some((origin, prepaint.scene.records.clone()));
         } else {
+            self.svg_cache.borrow_mut().surfaces.finish();
             self.svg_cache.borrow_mut().page_backdrop_snapshot = None;
             if let Some(register) = &self.ime_register {
                 if self.host.borrow().focused_is_text_input() {
@@ -570,6 +582,7 @@ impl Element for BakeGpuiModalOverlayElement {
             )
         };
         window.set_cursor_style(cursor_style, &prepaint.hitbox);
+        self.svg_cache.borrow_mut().use_default_font(default_font.as_deref());
         drawn_text::begin(&self.svg_cache, &prepaint.scene.left_out, false);
         self.svg_cache.borrow_mut().page_lines.begin_layer();
         let shifted_page_records = if prepaint
@@ -623,6 +636,7 @@ impl Element for BakeGpuiModalOverlayElement {
                 cx,
             );
         }
+        self.svg_cache.borrow_mut().surfaces.finish();
         load_missing_images(&self.host, &self.svg_cache);
 
         if let Some(register) = &self.ime_register {

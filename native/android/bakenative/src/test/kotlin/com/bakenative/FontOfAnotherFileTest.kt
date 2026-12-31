@@ -9,7 +9,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
-import org.junit.rules.TemporaryFolder
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
@@ -32,7 +31,7 @@ import javax.management.ObjectName
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class FontOfAnotherFileTest {
     @get:Rule val core = CoreFontAnswers()
-    @get:Rule val folder = TemporaryFolder()
+    @get:Rule val folder = FontTestFolder()
 
     private val files = listOf(parityFontFile("Sans"), repositoryFile("native/rust/crates/bake-text/corpus/fonts/BakeCorpusSans-Regular.ttf"))
     private val ascents by lazy { files.map { ascent(Typeface.createFromFile(it)) } }
@@ -135,7 +134,8 @@ class FontOfAnotherFileTest {
 
     /** The app registers [file] under the name of a default font from before, and deletes that one's file. */
     private fun replacedDefaultFont(name: Int, file: File): Typeface {
-        val copy = File(folder.root, "default-$name.ttf").also { it.delete() }
+        val copy = File(folder.fonts, "default-$name.ttf")
+        if (copy.exists()) assertTrue(folder.deleteFont(copy))
         // The names stay registered, so another test uses others.
         val family = "Brand ${folder.root.name} $name"
         BakeTypefaceCache.registerFont(family, file.copyTo(copy))

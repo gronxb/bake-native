@@ -24,6 +24,18 @@ class BakeHitTestLogicTest {
     }
 
     @Test
+    fun aBorderEndsAtItsInnerEdgeOnEachSide() {
+        fun inside(x: Float, y: Float) =
+            BakeHitTestLogic.isInsideBorder(x, y, 100, 40, left = 1f, top = 2f, right = 3f, bottom = 4f)
+        assertTrue(inside(1f, 2f))
+        assertTrue(inside(96.9f, 35.9f))
+        assertFalse(inside(0.9f, 20f))
+        assertFalse(inside(50f, 1.9f))
+        assertFalse(inside(97f, 20f))
+        assertFalse(inside(50f, 36f))
+    }
+
+    @Test
     fun reversePaintOrderSortsDescendingByZAndPreservesReverseIndexOrderForTies() {
         assertArrayEquals(intArrayOf(), BakeHitTestLogic.reversePaintOrderIndices(floatArrayOf()))
         assertArrayEquals(intArrayOf(0), BakeHitTestLogic.reversePaintOrderIndices(floatArrayOf(0f)))

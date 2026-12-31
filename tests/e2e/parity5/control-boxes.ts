@@ -29,6 +29,8 @@ export const isRectDifference = (r: Pick<ControlRect, 'platform' | 'byPlatformCo
 const parentOf = (path: string) => path.slice(0, Math.max(0, path.lastIndexOf('/')));
 const changeOf = ({ native, web }: Boxes) => native.map((v, i) => v - web[i]!);
 const NONE = [0, 0, 0, 0];
+/** The size of a `<Switch>` in CSS px: what `controls.css` gives it on the web, and what iOS 26 draws. */
+const SWITCH = { web: [51, 31], system: [63, 28] } as const;
 
 export interface Page {
   /** The box of any node on both sides. */
@@ -48,7 +50,14 @@ export function explainControlBoxes(rects: ControlRect[], page: Page, tol: numbe
   };
   const controls = rects
     .filter((r) => r.platform && !r.emptyBox)
-    .map((r) => ({ path: r.path, x: r.web[0]!, d: changes.get(r.path)! }));
+    .map((r) => ({
+      path: r.path,
+      x: r.web[0]!,
+      d: changes.get(r.path)!,
+      isSystemSwitch: [0, 1].every(
+        (i) => near(r.web[i + 2]!, SWITCH.web[i]!) && near(r.native[i + 2]!, SWITCH.system[i]!),
+      ),
+    }));
   const resized = controls.filter((c) => !near(c.d[2]!, 0) || !near(c.d[3]!, 0));
   for (const r of rects) r.contains = rects.some((x) => x.path.startsWith(r.path + '/'));
 
@@ -87,6 +96,7 @@ export function explainControlBoxes(rects: ControlRect[], page: Page, tol: numbe
   /**
    * A label beside a larger control, in a row that centers both: one control pushes it by exactly its
    * added width, away from itself, and it stays in the center of the row that this control made taller.
+   * The system switch of iOS 26 is wider and lower, so only that one may make the row lower.
    */
   function pushedAndCentered(r: ControlRect) {
     const d = changes.get(r.path)!;
@@ -97,9 +107,12 @@ export function explainControlBoxes(rects: ControlRect[], page: Page, tol: numbe
     if (inRow.length !== 1 || parentOf(control!.path) !== p || !near(d[2]!, 0) || !near(d[3]!, 0)) return false;
     const [, , wider, taller] = control!.d as [number, number, number, number];
     const away = control!.x < r.web[0]! ? 1 : -1;
-    // The row grew because of this control: never by more than the control did.
+    // The row follows this control: never by more than the control changed.
     const rowGrew = row[3]! > tol && row[3]! <= taller + tol;
-    return wider > tol && rowGrew && near(d[0]! - row[0]!, away * wider) && near(d[1]! - row[1]!, row[3]! / 2);
+    const rowShrank = control!.isSystemSwitch && row[3]! < -tol && row[3]! >= taller - tol;
+    return (
+      wider > tol && (rowGrew || rowShrank) && near(d[0]! - row[0]!, away * wider) && near(d[1]! - row[1]!, row[3]! / 2)
+    );
   }
 
   // A box whose differing descendants are all platform controls (or sized by one) only grew

@@ -15,10 +15,13 @@ mod element;
 mod engine;
 mod inherit;
 mod merge;
+mod page_look;
 mod scope;
 mod svg;
 mod svg_xml;
 
+#[cfg(test)]
+mod sibling_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -43,3 +46,5 @@ pub(crate) use inherit::{
     re_resolve_node_current_color, sync_current_color_on_color_change,
 };
 pub use merge::merge_css_and_inline;
+pub(crate) use merge::{flex_direction_code, page_box_style, settle_scroll_overflow};
+pub(crate) use page_look::{PageLooks, page_looks};

@@ -8,15 +8,38 @@ final class BakePageController: UIViewController {
   var isRightToLeft: Bool { root?.locale.isRightToLeft ?? false }
   var key: String?
   var hidesTabBar = false
+  /// The page is outside the root, so a bar in it cannot be at the bottom of the root.
+  var showsOwnTabBar = false
+  private weak var tabBar: BakeTabBarView?
+  /// What the look of that bar was last made for.
+  private var tabBarInputs: BakePageTabBarInputs?
   var suppressesAnimation = false
   var entered: (() -> Void)?
   var popped: (() -> Void)?
+  /// The user tried to leave this page, and `preventsDismiss` kept it.
+  var prevented: (() -> Void)?
+  var preventsDismiss = false
+  /// The stack that shows this page and the page under it, for `releaseBackButtons`.
+  weak var stack: UINavigationController?
+  weak var below: UIViewController?
   var animator: ((UINavigationController.Operation, UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
   var pendingReplaceAnimator: ((UIViewController, UIViewController) -> (any UIViewControllerAnimatedTransitioning)?)?
 
   private weak var header: BakeHeaderView?
-  private var appliedSpec: BakeHeaderSpec?
-  private var originalTint: UIColor?
+  private(set) var appliedSpec: BakeHeaderSpec?
+  private var appliedStyle: BakeBarStyle = .system
+  private var appliedEnvDark: UInt8?
+  /// What this page's bar was last made for, and how it looks. Nil before the first header sync.
+  private var synced: BakePageBarInputs?
+  private(set) var look: BakeBarLook?
+  /// Whether text over this page needs light colors.
+  var pageIsDark: Bool? { look?.pageIsDark }
+  private(set) weak var pageView: UIView?
+  private var backgroundArgb: UInt32?
+  /// The bar this page gets, known before the push puts the page under it.
+  private weak var bar: UINavigationBar?
+  /// The tint of the page this one was pushed from.
+  private var previousTint: UIColor?
   private var originalLargeTitles = false
   private var originalHidden = false
 
@@ -25,11 +48,14 @@ final class BakePageController: UIViewController {
     root.locale.applyDirection(to: self)
     view.isMultipleTouchEnabled = true
     viewport.isMultipleTouchEnabled = true
-    view.backgroundColor = root.backgroundColor ?? .systemBackground
     viewport.frame = CGRect(origin: root.pageViewportOrigin, size: page.bounds.size)
     view.addSubview(viewport)
     viewport.addSubview(page)
-    originalTint = nav.navigationBar.tintColor
+    pageView = page
+    // The first page of a tab is the tab's own page; every later one is pushed over another.
+    if nav.topViewController != nil { root.setOnOwnScreen(page) }
+    bar = nav.navigationBar
+    previousTint = BakeHostBar.pageTint(of: nav.navigationBar)
     originalLargeTitles = nav.navigationBar.prefersLargeTitles
     originalHidden = nav.isNavigationBarHidden
     syncHeader()
@@ -39,12 +65,41 @@ final class BakePageController: UIViewController {
   func syncHeader() {
     guard let root else { return }
     let next = root.findHeaderView(in: viewport)
-    guard next !== header || next?.spec != appliedSpec else { return }
+    let inputs = BakePageBarInputs(
+      look: root.lookInputs, header: next?.specNumber ?? 0,
+      navBarIsHidden: navigationController?.isNavigationBarHidden,
+      barIsAtTop: bar.map { BakeHostBar.reachesWindowTop($0) } ?? false
+    )
+    guard inputs != synced else { return }
+    synced = inputs
+    let look = root.barLook(
+      over: pageView, spec: next?.spec, on: self, in: next == nil && originalHidden ? nil : bar
+    )
+    self.look = look
+    let style = look.style
+    // iOS 26 blurs the page under the bar into this color, and the title stands on it.
+    if look.pageArgb == 0 {
+      let hosts = root.hostsBackground ?? .systemBackground
+      if view.backgroundColor != hosts { view.backgroundColor = hosts }
+    } else if look.pageArgb != backgroundArgb {
+      view.backgroundColor = bakeColor(look.pageArgb)
+    }
+    backgroundArgb = look.pageArgb
+    let statusBarStyle: UIStatusBarStyle = look.statusBarIsDark ? .lightContent : .darkContent
+    if statusBarStyle != statusStyle {
+      statusStyle = statusBarStyle
+      setNeedsStatusBarAppearanceUpdate()
+    }
+    guard next !== header || next?.spec != appliedSpec || style != appliedStyle
+      || root.lastEnvDark != appliedEnvDark
+    else { return }
     header = next
     appliedSpec = next?.spec
+    appliedStyle = style
+    appliedEnvDark = root.lastEnvDark
     if let next, let spec = appliedSpec {
       next.hostedExternally = true
-      root.applyHeader(spec, from: next, to: self, isDarkPage: root.preferredStatusBarStyle == .lightContent)
+      root.applyHeader(spec, from: next, to: self, in: bar, style: style)
     } else {
       navigationItem.title = nil
       navigationItem.titleView = nil
@@ -53,18 +108,22 @@ final class BakePageController: UIViewController {
       navigationItem.rightBarButtonItems = nil
       navigationItem.backButtonTitle = nil
       navigationItem.largeTitleDisplayMode = .automatic
-      navigationItem.standardAppearance = nil
-      navigationItem.scrollEdgeAppearance = nil
-      navigationItem.compactAppearance = nil
+      let hostKeepsItsBar = !root.syncsHostSystemChrome && BakeHostBar.isStyled(navigationItem, in: bar)
+      BakeNativeRootView.setPlainBar(
+        hostKeepsItsBar ? .system : style, tint: root.hostTint(of: bar, over: style), on: navigationItem
+      )
     }
     if navigationController?.topViewController === self {
       updateBar(appliedSpec, animated: false)
     }
   }
 
+  private var statusStyle: UIStatusBarStyle = .default
+  override var preferredStatusBarStyle: UIStatusBarStyle { statusStyle }
+
   private func updateBar(_ spec: BakeHeaderSpec?, animated: Bool) {
     guard let nav = navigationController else { return }
-    nav.navigationBar.tintColor = spec?.tintColor ?? originalTint
+    BakeHostBar.setTint(spec?.tintColor ?? previousTint, on: nav.navigationBar)
     nav.navigationBar.prefersLargeTitles = originalLargeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? originalHidden
     if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
@@ -73,6 +132,7 @@ final class BakePageController: UIViewController {
   override func viewWillAppear(_ animated: Bool) {
     super.viewWillAppear(animated)
     view.accessibilityElementsHidden = false
+    root?.readHostBarAgain()
     syncHeader()
     updateBar(appliedSpec, animated: animated)
   }
@@ -85,7 +145,18 @@ final class BakePageController: UIViewController {
         if ctx.isCancelled { self?.view.accessibilityElementsHidden = false }
       }
     }
-    if isMovingFromParent { updateBar(nil, animated: animated) }
+    if isMovingFromParent {
+      updateBar(nil, animated: animated)
+      root?.paintAroundOwnPageIfSeen()
+    }
+  }
+
+  /// The root under this page is out of the window, where UIKit tells it nothing of a system switch.
+  override func traitCollectionDidChange(_ previousTraitCollection: UITraitCollection?) {
+    super.traitCollectionDidChange(previousTraitCollection)
+    if traitCollection.hasDifferentColorAppearance(comparedTo: previousTraitCollection) {
+      root?.handleEnvironmentColorAppearanceChange()
+    }
   }
 
   override func viewSafeAreaInsetsDidChange() {
@@ -100,6 +171,28 @@ final class BakePageController: UIViewController {
     let insets = root?.ignoresSafeArea == true ? .zero : view.safeAreaInsets
     viewport.frame = view.bounds.inset(by: UIEdgeInsets(top: insets.top, left: insets.left, bottom: 0, right: insets.right))
     root?.layoutHostedTabBar(in: view)
+    layoutTabBar()
+  }
+
+  /// A bar in this page sits at its bottom and moves with it. The content ends above the bar.
+  func layoutTabBar() {
+    guard showsOwnTabBar, let root, !root.fitsContent else { return }
+    tabBar = root.activeTabBar(tabBar, in: viewport, page: self)
+    var top = CGFloat.infinity
+    if let tabBar, !tabBar.isHidden {
+      tabBar.isUserInteractionEnabled = true
+      tabBar.autoresizingMask = [.flexibleWidth, .flexibleTopMargin]
+      root.pin(tabBar, in: view, page: self, safeBottom: view.safeAreaInsets.bottom)
+      let inputs = BakePageTabBarInputs(look: root.lookInputs, bar: BakeSameObject(tabBar), color: tabBar.barColor)
+      if inputs != tabBarInputs {
+        tabBarInputs = inputs
+        tabBar.follow(pageIsDark: root.pageIsDark(pageView, bar: tabBar.barColor))
+      }
+      if !root.ignoresSafeArea { top = tabBar.frame.minY }
+    }
+    for case let content as BakeScrollView in viewport.subviews {
+      BakeNativeRootView.syncBottomInset(of: content, tabBar: max(0, viewport.convert(content.frame, to: view).maxY - top))
+    }
   }
 
   override func viewDidAppear(_ animated: Bool) {
@@ -107,9 +200,15 @@ final class BakePageController: UIViewController {
     view.accessibilityElementsHidden = false
     pendingReplaceAnimator = nil
     syncTabBarOwnership()
+    if let navigationController { syncBackButtons(in: navigationController) }
     entered?()
     entered = nil
   }
+
+  /// The two-finger Z of VoiceOver.
+  override func accessibilityPerformEscape() -> Bool { preventBack() || super.accessibilityPerformEscape() }
+
+  func isPage(of root: BakeNativeRootView) -> Bool { self.root === root }
 
   func syncTabBarOwnership() {
     guard let root, let nav = navigationController, nav.topViewController === self, root.isActiveTabNavigation(nav) else { return }
@@ -124,6 +223,9 @@ final class BakePageController: UIViewController {
   override func didMove(toParent parent: UIViewController?) {
     super.didMove(toParent: parent)
     if parent == nil {
+      // The root must not find them while JavaScript has not removed the page yet.
+      for tabBar in root?.host.tabBars ?? [] where tabBar.page === self { tabBar.removeFromSuperview() }
+      releaseBackButtons()
       popped?()
       popped = nil
     }
@@ -135,12 +237,20 @@ final class BakeScreenStack {
   private weak var root: BakeNativeRootView?
   private weak var owner: UIViewController?
   private var pending: Enter?
-  private var pendingPop = false
+  /// The page that a `pop` of the app waits to remove, while another transition runs.
+  private weak var pendingPop: UIViewController?
+  private var protectedKeys = Set<String>()
   private var waitingForTransition = false
   private var tabs: BakeTabStacks?
   private var interactivePop: BakeScreenInteractivePop?
   var hostsTabs: Bool { tabs?.isMounted == true }
+  /// The pushed page the user sees; nil while that is the root's own.
+  var frontPage: BakePageController? {
+    (tabs?.activeNavigation ?? owner?.navigationController)?.topViewController as? BakePageController
+  }
   private let templates: [String: BakeScreenTemplate]
+  private let embedded: Bool
+  private var hadTabBars = false
 
   private final class Enter {
     let key: String
@@ -161,6 +271,7 @@ final class BakeScreenStack {
   init(root: BakeNativeRootView, owner: UIViewController, templates: [String: BakeScreenTemplate], embedded: Bool = false) {
     self.root = root
     self.owner = owner
+    self.embedded = embedded
     self.templates = BakeScreenTemplate.builtIns.merging(templates) { _, custom in custom }
     if embedded { return }
     tabs = BakeTabStacks(root: root, owner: owner, templates: templates)
@@ -182,7 +293,7 @@ final class BakeScreenStack {
   }
 
   private func ensureInteractivePop(on nav: UINavigationController, root: BakeNativeRootView) {
-    guard interactivePop == nil, nav.delegate === root else { return }
+    guard interactivePop == nil else { return }
     interactivePop = BakeScreenInteractivePop(navigationController: nav, root: root)
   }
 
@@ -196,7 +307,7 @@ final class BakeScreenStack {
     case "push", "replace":
       guard pending == nil, args.count == 3,
             let key = args[0] as? String else { return false }
-      pendingPop = false
+      pendingPop = nil
       let context = (args[2] as? [String: Any])?["context"] as? [String: Any]
       let name = args[1] as? String ?? "default"
       let enter = Enter(
@@ -223,16 +334,26 @@ final class BakeScreenStack {
       else {
         guard nav.topViewController !== owner else { return false }
         if nav.transitionCoordinator != nil {
-          pendingPop = true
+          // The user can be taking this page away at the same moment. Then it goes once, and not the one below too.
+          pendingPop = leavingPage(of: nav) ?? nav.topViewController
           scheduleAfterTransition(nav)
           return true
         }
         let animated = !((nav.topViewController as? BakePageController)?.suppressesAnimation ?? false)
         return nav.popViewController(animated: animated) != nil
       }
+    case "preventDismiss":
+      guard args.count > 1, let key = args[0] as? String, let on = args[1] as? Bool else { return false }
+      if on { protectedKeys.insert(key) } else { protectedKeys.remove(key) }
+      let pages = nav.viewControllers + [leavingPage(of: nav)].compactMap { $0 }
+      guard let root, let page = pages.lazy.compactMap({ $0 as? BakePageController }).first(where: { $0.key == key })
+      else { return nil }
+      if on { ensureInteractivePop(on: nav, root: root) }
+      page.setPreventsDismiss(on, in: nav)
     case "reset":
+      protectedKeys = []
       pending = nil
-      pendingPop = false
+      pendingPop = nil
       nav.popToViewController(owner, animated: false)
       (nav.topViewController as? BakePageController)?.syncTabBarOwnership()
     default: break
@@ -263,7 +384,16 @@ final class BakeScreenStack {
   func detachPendingPage() {
     tabs?.detachPendingPages()
     guard let enter = pending else { return }
-    root?.transitionSource(id: enter.key)?.removeFromSuperview()
+    guard let page = root?.transitionSource(id: enter.key) else { return }
+    root?.setOnOwnScreen(page)
+    page.removeFromSuperview()
+  }
+
+  /// The page that a running pop takes away. UIKit has it out of the list from the start of the transition.
+  private func leavingPage(of nav: UINavigationController) -> UIViewController? {
+    guard let from = nav.transitionCoordinator?.viewController(forKey: .from),
+          !nav.viewControllers.contains(from) else { return nil }
+    return from
   }
 
   private func scheduleAfterTransition(_ nav: UINavigationController) {
@@ -277,21 +407,29 @@ final class BakeScreenStack {
   private func resumeAfterTransition() {
     waitingForTransition = false
     guard let owner, let nav = owner.navigationController else {
-      pendingPop = false
+      pendingPop = nil
       return
     }
     if nav.transitionCoordinator != nil {
       scheduleAfterTransition(nav)
       return
     }
-    if pendingPop {
-      pendingPop = false
-      guard nav.topViewController !== owner else { return }
+    if let page = pendingPop {
+      pendingPop = nil
+      guard nav.topViewController !== owner, nav.topViewController === page else { return }
       let animated = !((nav.topViewController as? BakePageController)?.suppressesAnimation ?? false)
       _ = nav.popViewController(animated: animated)
       return
     }
     mount()
+  }
+
+  /// The pages of a tab are in the root, and their bar is the root's.
+  func layoutTabBars() {
+    let hasTabBars = root?.host.tabBars.isEmpty == false
+    guard hasTabBars || hadTabBars else { return }
+    hadTabBars = hasTabBars
+    for page in owner?.navigationController?.viewControllers ?? [] { (page as? BakePageController)?.layoutTabBar() }
   }
 
   func mount() {
@@ -309,11 +447,16 @@ final class BakeScreenStack {
     let destination = BakePageController()
     destination.key = enter.key
     destination.hidesTabBar = enter.context["hideTabBar"] as? Bool == true
+    destination.showsOwnTabBar = !embedded
     destination.install(page, from: root, in: nav)
     destination.entered = { [weak root] in
       DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.entered", payload: enter.key) }
     }
-    destination.popped = { [weak nav, weak root] in
+    destination.prevented = { [weak root] in
+      DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.prevented", payload: enter.key) }
+    }
+    destination.popped = { [weak nav, weak root, weak self] in
+      self?.protectedKeys.remove(enter.key)
       if let nav, nav.transitionCoordinator == nil {
         (nav.topViewController as? BakePageController)?.syncTabBarOwnership()
       }
@@ -332,7 +475,7 @@ final class BakeScreenStack {
       if resolves {
         destination.animator = { operation, from, to in make(operation, from, to, enter.context) }
         if nav.delegate == nil { nav.delegate = root }
-        ensureInteractivePop(on: nav, root: root)
+        if nav.delegate === root { ensureInteractivePop(on: nav, root: root) }
       }
     }
     let atomicReplace = enter.isReplace && nav.viewControllers.count > 1 && nav.topViewController !== owner
@@ -353,7 +496,8 @@ final class BakeScreenStack {
       let outgoing = nav.topViewController as? BakePageController
       let replaceAnimation = enter.context["replaceAnimation"] as? String ?? "pop"
       if let outgoingKey = outgoing?.key {
-        outgoing?.popped = { [weak root] in
+        outgoing?.popped = { [weak root, weak self] in
+          self?.protectedKeys.remove(outgoingKey)
           DispatchQueue.main.async { root?.sendEvent("BakeNativeScreen.popped", payload: outgoingKey) }
         }
       } else {
@@ -390,6 +534,11 @@ final class BakeScreenStack {
     } else {
       nav.pushViewController(destination, animated: !destination.suppressesAnimation)
     }
+    if protectedKeys.contains(enter.key) {
+      ensureInteractivePop(on: nav, root: root)
+      destination.setPreventsDismiss(true, in: nav)
+    }
+    destination.syncBackButtons(in: nav)
   }
 }
 

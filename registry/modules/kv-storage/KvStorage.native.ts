@@ -18,7 +18,7 @@
 //
 // The spec for KvStorage.swift (iOS and macOS: UserDefaults, one suite per id), KvStorage.kt
 // (Android: SharedPreferences, one file per id), kv_storage.rs (Windows: one JSON file per id in
-// %LOCALAPPDATA%) and KvStorage.web.ts (localStorage, keys prefixed by the id). Values are strings
+// %LOCALAPPDATA%\BakeNative\apps\<app id>\kv-storage) and KvStorage.web.ts (localStorage, keys prefixed by the id). Values are strings
 // only: store numbers and booleans as text, objects as JSON.
 //
 // Every member is synchronous and runs on the JS thread; none waits for the main thread. Never

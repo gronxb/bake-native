@@ -6,6 +6,7 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
     when (view) {
         is BakeRecyclerList -> {
             activeLists.add(view)
+            view.emptyRows.choice = chooseEmptyRows
             view.onSlotRow = { slotIdx, row -> onSetListSlotRow(nodePtr, slotIdx, row) }
             view.onSlotLayout = { slotIdx, row, xDp, yDp ->
                 val layoutCb = onSetListSlotLayout
@@ -20,6 +21,7 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
             }
             view.onScrollOffset = { xDp, yDp -> onSetScrollOffset(nodePtr, xDp, yDp) }
             if (hasHandlerFlag(mask, HANDLER_SCROLL)) {
+                view.onVisibleItemsChange = { json -> onDispatchEvent(nodePtr, "visibleitemschange", 0.0, json) }
                 view.setBindHandlers(
                     onBind = { slotIdx, rowPos ->
                         onDispatchEvent(nodePtr, "bind", packListBindPayload(slotIdx, rowPos), null)
@@ -28,7 +30,7 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
                         onDispatchEvent(nodePtr, "unbind", slotIdx.toDouble(), null)
                     },
                 )
-                view.onScrollEvent = { xDp, yDp, contentW, contentH, viewportW, viewportH, isAtEnd ->
+                view.onScrollEvent = if (hasHandlerFlag(mask, HANDLER_LIST_BIND_ONLY)) null else { xDp, yDp, contentW, contentH, viewportW, viewportH, isAtEnd ->
                     val payloadJson = buildListScrollEventPayloadJson(
                         xDp, yDp, contentW, contentH, viewportW, viewportH, isAtEnd,
                     )
@@ -37,6 +39,7 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
             } else {
                 view.setBindHandlers(null, null)
                 view.onScrollEvent = null
+                view.onVisibleItemsChange = null
             }
         }
         is BakeScroll -> {
@@ -203,8 +206,9 @@ internal fun BakeViewHost.bindViewSpecificHandlers(view: View, nodePtr: Long, ma
                         onDispatchEvent(nodePtr, type, 0.0, detail)
                     }
                 }
+                view.earlyImages = earlyImages
                 view.setLoadHandlers(
-                    onLoad = { dispatch("load", null) },
+                    onLoad = { dispatch("load", view.naturalSizeJson()) },
                     onError = { msg -> dispatch("error", msg) },
                 )
             } else {

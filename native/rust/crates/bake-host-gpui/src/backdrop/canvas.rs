@@ -4,6 +4,7 @@
 use bake_core::style::Frame;
 use bake_css::CssFilterOp;
 
+use crate::element::clip_px;
 use crate::images::straight_bgra;
 use crate::scene::PaintRecord;
 
@@ -144,13 +145,11 @@ impl BackdropCanvas {
         ]
     }
 
-    pub(super) fn intersect_scissor(&self, clip: Option<Frame>, scale: f32) -> Option<[i32; 4]> {
+    pub(crate) fn intersect_scissor(&self, clip: Option<Frame>, scale: f32) -> Option<[i32; 4]> {
         let [mut l, mut t, mut r, mut b] = self.full_scissor();
         if let Some(c) = clip {
-            l = l.max((c.x * scale).floor() as i32);
-            t = t.max((c.y * scale).floor() as i32);
-            r = r.min(((c.x + c.w) * scale).ceil() as i32);
-            b = b.min(((c.y + c.h) * scale).ceil() as i32);
+            let [left, top, right, bottom] = clip_px(c, scale);
+            (l, t, r, b) = (l.max(left), t.max(top), r.min(right), b.min(bottom));
         }
         (r > l && b > t).then_some([l, t, r, b])
     }

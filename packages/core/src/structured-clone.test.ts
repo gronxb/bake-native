@@ -1054,4 +1054,22 @@ describe('structuredClone: SharedArrayBuffer, resizable buffers, Float16Array, g
     expect(clonedFile.lastModified).toBe(1700000000000);
     expect(await clonedFile.text()).toBe('file body');
   });
+
+  test('a Blob or File whose constructor the realm lacks throws DataCloneError', () => {
+    const files: Record<string, any> = {};
+    installWebFetch(files, null);
+    const realm: Record<string, any> = {};
+    installStructuredClone(realm, { force: true });
+    for (const value of [new files.Blob(['hi']), new files.File(['hi'], 'a.txt'), new Blob(['hi'])]) {
+      expect(() => realm.structuredClone({ value })).toThrow(expect.objectContaining({ name: 'DataCloneError' }));
+    }
+    // An app's own class of that name is a plain object to the algorithm.
+    class File {
+      size = 1;
+      get [Symbol.toStringTag]() {
+        return 'File';
+      }
+    }
+    expect(realm.structuredClone(new File())).toEqual({ size: 1 });
+  });
 });

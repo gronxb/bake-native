@@ -28,6 +28,9 @@ extension BakeUIKitHost {
   func flushPendingCustomEvents() {
     isRuntimeReady = true
     for list in trackedLists.allObjects { list.finishAdoption() }
+    // Each tells it in a later turn of the main loop, so after the replay of the early input.
+    for image in earlyImages.allObjects { image.tellLoadAgain() }
+    earlyImages.removeAllObjects()
     guard !pendingCustomEvents.isEmpty else { return }
     let queued = pendingCustomEvents
     pendingCustomEvents.removeAll()
@@ -40,6 +43,17 @@ extension BakeUIKitHost {
   func clearPendingCustomEvents() {
     isRuntimeReady = false
     pendingCustomEvents.removeAll()
+    earlyImages.removeAllObjects()
+  }
+
+  /// Whether JavaScript got the event. An image of the first screen can load before Hermes starts.
+  private func sendImageEvent(_ node: OpaquePointer, _ type: String, _ extra: String?, from image: BakeImageView?) -> Bool {
+    guard isRuntimeReady else {
+      if let image { earlyImages.add(image) }
+      return false
+    }
+    onDispatchEvent?(node, type, 0, extra)
+    return true
   }
 
   private func dispatchEventFlags(
@@ -133,8 +147,12 @@ extension BakeUIKitHost {
       handlerBindings[node] = HandlerBinding(node)
     }
     view.bakeTouchActionMask = flags.touchActionMask
+    if let scroll = view as? BakeScrollView {
+      let scrolls = mask & UInt32(BAKE_HOST_SCROLL_HELD) == 0
+      if scroll.isScrollEnabled != scrolls { scroll.isScrollEnabled = scrolls }
+    }
 
-    // 1. Press gesture (BakeView, BakeText, BakeImageView, BakeSvgView)
+    // 1. Press gesture (BakeView, BakeScrollView, BakeText, BakeImageView, BakeSvgView)
     if let text = view as? BakeText, flags.wantsPress {
       text.setTextPressHandler { [weak self] gesture in
         guard let self else { return }
@@ -185,20 +203,33 @@ extension BakeUIKitHost {
             "isAtEnd": ev.isAtEnd,
           ])
         }
+        if previous != node { list.onVisibleItemsChange = nil }
+        list.onVisibleItemsChange = { [weak self, weak list] indices in
+          guard let self, let list, self.viewToNode[ObjectIdentifier(list)] == node else { return }
+          self.onDispatchEvent?(node, "visibleitemschange", 0, ["indices": indices])
+        }
         list.setBindHandlers(
-          onBind: { [weak self] slotIdx, pos in
+          onBind: { [weak self, weak list] slotIdx, pos in
+            guard let self else { return }
             let packed = BakeEventFlagDecoder.packListBindPayload(slotIdx: slotIdx, position: pos)
-            self?.onDispatchEvent?(node, "bind", packed, nil)
+            // `onDispatchEvent` keeps an event of a patch until the patch is over.
+            if self.applyingPatch, let list { self.enqueueCommand(list.bindWaits(slot: slotIdx, row: pos)) }
+            self.onDispatchEvent?(node, "bind", packed, nil)
           },
           onUnbind: flags.isListBindOnly ? nil : unbind,
-          onScroll: flags.isListBindOnly ? nil : scroll
+          onScroll: flags.isListBindOnly ? nil : scroll,
+          // For JavaScript that is a bind of a slot that it has to make.
+          onAskForSlot: { [weak self] slotIdx, pos in
+            let packed = BakeEventFlagDecoder.packListBindPayload(slotIdx: slotIdx, position: pos)
+            self?.onDispatchEvent?(node, "bind", packed, nil)
+          }
         )
       } else {
+        list.onVisibleItemsChange = nil
         list.setBindHandlers(onBind: nil, onUnbind: nil, onScroll: nil)
       }
     } else if let sv = view as? BakeScrollView {
       sv.documentHost = self
-      sv.nodePtr = node
       // Always deliver node scroll offsets so JS element handles keep live scrollTop / scrollLeft
       // (used by KeyboardAwareScrollView restoration and scrollIntoView) even without an onScroll
       // listener. JS updates cached offsets and invokes user listeners only if registered.
@@ -282,11 +313,11 @@ extension BakeUIKitHost {
     } else if let iv = view as? BakeImageView {
       if flags.wantsLoad {
         iv.setLoadHandlers(
-          onLoad: { [weak self] in
-            self?.onDispatchEvent?(node, "load", 0, nil)
+          onLoad: { [weak self, weak iv] in
+            self?.sendImageEvent(node, "load", iv?.naturalSizeJson, from: iv) ?? false
           },
-          onError: { [weak self] msg in
-            self?.onDispatchEvent?(node, "error", 0, msg)
+          onError: { [weak self, weak iv] msg in
+            self?.sendImageEvent(node, "error", msg, from: iv) ?? false
           }
         )
       } else {

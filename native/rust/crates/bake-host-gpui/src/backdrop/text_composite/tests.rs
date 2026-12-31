@@ -80,6 +80,7 @@ fn bake_text_backend_glyph_mask_blits_onto_backdrop_canvas() {
         1.0,
         1.0,
         sc,
+        &mut Default::default(),
     );
     assert_eq!(lines, 2);
     // Baseline = y(6) + ascent(8) = 14 -> mask covers x=[4..8), y=[10..14).
@@ -175,9 +176,83 @@ fn bake_text_backend_backdrop_shapes_an_rtl_line_of_the_page_once() {
         1.0,
         1.0,
         sc,
+        &mut Default::default(),
     );
     let calls = backend.calls.lock().unwrap();
     assert_eq!(*calls, [("שלום".to_owned(), true)], "the page has broken, trimmed and placed the line");
+}
+
+/// CSS Inline 3: the first line starts at the top of the content. The page gives its lines, and no height of a box.
+#[test]
+fn the_first_line_starts_at_the_top_of_the_content() {
+    use std::sync::Mutex;
+
+    struct BaselineBackend(Mutex<Vec<f64>>);
+    impl bake_text::TextBackend for BaselineBackend {
+        fn font_metrics(&self, style: &bake_text::TextStyle) -> bake_text::FontMetrics {
+            bake_text::FontMetrics {
+                ascent: (0.8 * style.font_size).round(),
+                descent: (0.2 * style.font_size).round(),
+                leading: 0.0,
+                normal_line_height: style.font_size.round(),
+                space_advance: 4.0,
+            }
+        }
+        fn shape(&self, text: &[u16], _: &[bake_text::ShapeRun<'_>]) -> bake_text::Shaped {
+            bake_text::Shaped {
+                advances: vec![6.0; text.len()],
+                paragraph: bake_text::Paragraph::none(),
+            }
+        }
+        fn line_breaks(&self, _: &[u16]) -> Vec<usize> {
+            Vec::new()
+        }
+        fn draw(&self, _: &bake_text::Paragraph, _: &[bake_text::LineBox], _: (f64, f64), _: bake_text::PaintTarget) {}
+        fn glyph_mask(
+            &self,
+            _: &bake_text::Paragraph,
+            origin: (f64, f64),
+            _: f64,
+            _: [f64; 4],
+        ) -> Option<Vec<bake_text::GlyphMask>> {
+            self.0.lock().unwrap().push(origin.1);
+            Some(Vec::new())
+        }
+    }
+
+    // The line box is 20 high with 5 above the text: 6 + 5 + ascent 8. `normal` has nothing above it.
+    for (line_height, want) in [(20.0, 19.0), (0.0, 14.0)] {
+        for rtl in [false, true] {
+            let backend = Arc::new(BaselineBackend(Mutex::new(Vec::new())));
+            let mut canvas = BackdropCanvas::new(0, 0, 32, 80, 0xFFFF_FFFF);
+            let sc = canvas.full_scissor();
+            let lines = composite_text_with_bake_text(
+                &mut canvas,
+                &bake_text::TextCache::new(backend.clone()),
+                [line("Hi")].into_iter(),
+                &["system-ui".to_owned()],
+                10.0,
+                400,
+                false,
+                false,
+                false,
+                line_height,
+                rtl,
+                0,
+                0.0,
+                4.0,
+                6.0,
+                0xFF00_0000,
+                0xFF00_0000,
+                1.0,
+                1.0,
+                sc,
+                &mut Default::default(),
+            );
+            assert_eq!(lines, 1);
+            assert_eq!(*backend.0.lock().unwrap(), [want], "line-height {line_height}, rtl {rtl}");
+        }
+    }
 }
 
 /// Light text at 0.45 over a dark page: (its own color, the color it is painted in).
@@ -191,7 +266,7 @@ fn hi(cache: &bake_text::TextCache, families: &[&str], paint: u32, ink: u32) -> 
     let families: Vec<_> = families.iter().map(|f| f.to_string()).collect();
     let lines = composite_text_with_bake_text(
         &mut canvas, cache, [line("Hi")].into_iter(), &families, 14.0, 400, false, false, false, 20.0, false, 0, 0.0, 4.0, 4.0,
-        paint, ink, 1.0, 1.0, scissor,
+        paint, ink, 1.0, 1.0, scissor, &mut Default::default(),
     );
     assert_eq!(lines, 1);
     canvas.rgba
@@ -271,7 +346,7 @@ fn lines_behind_a_blur(width: f32, spacing: f32) -> u32 {
     let count = composite_text_with_bake_text(
         &mut canvas, &bake_text::TextCache::new(backend.clone()), page.iter().map(|(text, _)| line(text)),
         &["system-ui".to_owned()], 10.0, 400, false, false, false, 10.0, false, 0, spacing, 0.0, 0.0, 0xFF00_0000,
-        0xFF00_0000, 1.0, 1.0, scissor,
+        0xFF00_0000, 1.0, 1.0, scissor, &mut Default::default(),
     );
     let drawn: Vec<_> = page.iter().map(|(text, _)| text.clone()).collect();
     assert_eq!(*backend.0.lock().unwrap(), drawn, "each line of the page is shaped once, and nothing else is");

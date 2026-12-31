@@ -314,6 +314,9 @@ export async function upgradeModules(
         `    ${f.op.padEnd(6)} ${MODULES_DIR}/${n}/${f.path}  (${f.stat})${f.note ? `  ${f.note}` : ''}${f.conflicts ? `  ${f.conflicts} conflict${f.conflicts === 1 ? '' : 's'}` : ''}`,
       );
     }
+    for (const [version, note] of Object.entries(next.upgradeNotes ?? {}).sort(([a], [b]) => compareVersions(a, b)))
+      if (compareVersions(version, entry.version) > 0 && compareVersions(version, target) <= 0)
+        log(`    note  ${n}@${version}: ${note}`);
   }
   const conflicted = out.filter((m) => m.conflicts);
   if (conflicted.length) {

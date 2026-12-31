@@ -33,4 +33,37 @@ final class BakeListSlotsTests: XCTestCase {
     XCTAssertTrue(pool.take(for: 1) === c)
     XCTAssertNil(pool.take(for: 2))
   }
+
+  func testARowGetsTheSlotThatWasMadeForIt() {
+    var pool = BakeListSlots<Slot>()
+    let slots = (0..<4).map { _ in Slot() }
+    for (i, slot) in slots.enumerated() { pool.insert(slot, at: i) }
+    XCTAssertTrue(pool.take(for: 9, named: 2) === slots[2])
+    XCTAssertTrue(pool.take(for: 10, named: 2) === slots[0], "another row has it")
+    XCTAssertTrue(pool.take(for: 11, named: 7) === slots[1], "it is not there")
+    XCTAssertTrue(pool.hasFree)
+    XCTAssertTrue(pool.take(for: 12) === slots[3])
+    XCTAssertFalse(pool.hasFree)
+  }
+
+  func testASlotWaitsUntilJavaScriptHearsOfItsLastBind() throws {
+    var pool = BakeListSlots<Slot>()
+    let slots = (0..<3).map { _ in Slot() }
+    for slot in slots { pool.insert(slot, at: -1) }
+    XCTAssertFalse(pool.isWaiting(slots[1]))
+    let first = try XCTUnwrap(pool.wait(at: 1, row: 7))
+    XCTAssertTrue(first === slots[1])
+    _ = pool.wait(at: 1, row: 8)
+    pool.told(first, row: 7)
+    XCTAssertTrue(pool.isWaiting(slots[1]), "row 8 still waits")
+    XCTAssertFalse(pool.isWaiting(slots[2]))
+    pool.remove(slots[0])
+    pool.told(first, row: 8)
+    XCTAssertFalse(pool.isWaiting(slots[1]), "also when the slot has another number now")
+    _ = pool.wait(at: 0, row: 9)
+    pool.remove(slots[1])
+    pool.insert(slots[1], at: 0)
+    XCTAssertFalse(pool.isWaiting(slots[1]), "a slot that is made again")
+    XCTAssertNil(pool.wait(at: 5, row: 1))
+  }
 }

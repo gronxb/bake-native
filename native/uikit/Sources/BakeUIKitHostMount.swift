@@ -12,7 +12,7 @@ extension BakeUIKitHost {
     if let removedNode = viewToNode.removeValue(forKey: ObjectIdentifier(v)) {
       handlerBindings.removeValue(forKey: removedNode)
     }
-    (v as? BakeScrollView)?.nodePtr = nil
+    (v as? BakeScrollView)?.applyScrollRange(nil)
     let key = ObjectIdentifier(v)
     if stickyPlacements[key] != nil { setSticky(view: v, constraint: nil) }
     if let sui = portalHosts.removeValue(forKey: key)?.host {
@@ -34,10 +34,11 @@ extension BakeUIKitHost {
     pendingListScrollTos.removeValue(forKey: key)
     pendingSlotMeasurements.removeValue(forKey: key)
     if let list = v as? BakeCollectionList {
+      list.onVisibleItemsChange = nil
       trackedLists.remove(list)
     }
     if v is BakeTabBarView {
-      tabBarViewCount = max(0, tabBarViewCount - 1)
+      tabBars.removeAll { $0 === v }
     } else if v is BakeHeaderView {
       headerViewCount = max(0, headerViewCount - 1)
     }
@@ -160,7 +161,10 @@ extension BakeUIKitHost {
       let maxY = max(0, sv.contentSize.height - sv.bounds.height + sv.adjustedContentInset.top + sv.adjustedContentInset.bottom)
       let cx = min(max(0, CGFloat(x)), maxX) - sv.adjustedContentInset.left
       let cy = min(max(0, CGFloat(y)), maxY) - sv.adjustedContentInset.top
-      sv.setContentOffset(CGPoint(x: cx, y: cy), animated: animated != 0)
+      let place = CGPoint(x: cx, y: cy)
+      // UIKit has moved the content to a new end by itself. The core's command for that end must not stop a scroll that runs.
+      if animated == 0 && sv.contentOffset == place { return }
+      sv.setContentOffset(place, animated: animated != 0)
     }
     if docPtr == nil { apply() } else { enqueueCommand(apply) }
   }

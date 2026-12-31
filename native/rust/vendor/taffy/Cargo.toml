@@ -13,7 +13,7 @@
 edition = "2024"
 rust-version = "1.85"
 name = "taffy"
-version = "0.16.1"
+version = "0.17.0"
 authors = [
     "Alice Cecile <alice.i.cecile@gmail.com>",
     "Johnathan Kelley <jkelleyrtp@gmail.com>",
@@ -78,6 +78,7 @@ flexbox = []
 flexbox_balance = ["flexbox"]
 float_layout = []
 grid = ["dep:smallvec"]
+grid_lanes = ["grid"]
 parse = ["dep:cssparser"]
 parse_faster = [
     "parse",

@@ -5,6 +5,7 @@
 // Zero third-party shims, zero C ABI changes: uses the existing `__bn.fetchStart`,
 // `__bn.invokeModule('HttpStream', ...)`, and `__bnHostListeners` channels.
 
+import { redirectError, redirectRefusal } from './fetch-redirect.js';
 import { createFetchedResponse, installWebFetch, readRequestBody, stripUrlFragment } from './web-fetch.js';
 
 function headersToRecord(headers) {
@@ -331,7 +332,7 @@ export function installSignalFetch(g) {
     });
   }
 
-  function streamFetch(url, method, headersObj, body, signal, stream, credentials) {
+  function streamFetch(url, method, headersObj, body, signal, stream, credentials, redirect) {
     return new Promise((resolve, reject) => {
       let streamId = null;
       let opened = false;
@@ -379,6 +380,14 @@ export function installSignalFetch(g) {
 
       function handleOpen(ev) {
         if (finished || opened) return;
+        const redirected = redirectError(redirect, Number(ev?.status));
+        if (redirected) {
+          finished = true;
+          cleanup();
+          abortHost();
+          reject(redirected);
+          return;
+        }
         opened = true;
         if (ev?.prefetched === true) {
           const stats = (g.__bakePrefetchStats ??= { claimed: 0 });
@@ -464,6 +473,12 @@ export function installSignalFetch(g) {
         signal.addEventListener('abort', onAbort, { once: true });
       }
 
+      // The buffered transport cannot carry `redirect`, so it would follow.
+      const useBuffered = () =>
+        redirect === 'follow'
+          ? bufferedFetch(url, method, headersObj, body, signal)
+          : Promise.reject(new TypeError("Failed to fetch: redirect: 'error' requires native HttpStream"));
+
       let rawId;
       const previousEvents = openingEvents;
       openingEvents = pendingEvents;
@@ -477,13 +492,14 @@ export function installSignalFetch(g) {
             binary: true,
             stream,
             ...(credentials !== 'same-origin' ? { credentials } : {}),
+            ...(redirect !== 'follow' ? { redirect } : {}),
           },
         ]);
       } catch (e) {
         cleanup();
         const msg = String(e?.message || e || '');
         if (/unknown .*module|HttpStream/i.test(msg)) {
-          bufferedFetch(url, method, headersObj, body, signal).then(resolve, reject);
+          useBuffered().then(resolve, reject);
           return;
         }
         reject(e instanceof Error ? e : new TypeError(msg));
@@ -495,7 +511,7 @@ export function installSignalFetch(g) {
       const parsedId = Number(rawId);
       if (!Number.isFinite(parsedId) || parsedId <= 0) {
         cleanup();
-        bufferedFetch(url, method, headersObj, body, signal).then(resolve, reject);
+        useBuffered().then(resolve, reject);
         return;
       }
       streamId = parsedId;
@@ -515,9 +531,10 @@ export function installSignalFetch(g) {
       let headersObj = Object.create(null);
       try {
         // Web probes have a page origin. The native Request constructor requires an absolute URL.
-        const url = g.__bnPlatform === 'web' && typeof input === 'string' && g.location
-          ? new g.URL(input, g.location.href).href
-          : input;
+        const url =
+          g.__bnPlatform === 'web' && typeof input === 'string' && g.location
+            ? new g.URL(input, g.location.href).href
+            : input;
         req = new g.Request(url, init);
         headersObj = headersToRecord(req.headers);
         if (req.redirect === 'manual' || req.redirect === 'error') {
@@ -571,6 +588,9 @@ export function installSignalFetch(g) {
     const method = req.method;
     const headersObj = headersToRecord(req.headers);
     const credentials = req.credentials;
+    const redirect = req.redirect;
+    const refusal = redirectRefusal(redirect, bn);
+    if (refusal) return Promise.reject(refusal);
 
     let body;
     try {
@@ -585,7 +605,7 @@ export function installSignalFetch(g) {
 
     // Even a plain GET can return arbitrary bytes. fetchStart's C string ABI is text-only.
     if (typeof bn.invokeModule === 'function') {
-      return streamFetch(url, method, headersObj, body, signal, wantsStream, credentials);
+      return streamFetch(url, method, headersObj, body, signal, wantsStream, credentials, redirect);
     }
     return bufferedFetch(url, method, headersObj, body, signal);
   };

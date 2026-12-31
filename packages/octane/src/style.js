@@ -9,13 +9,15 @@ import {
   addWhole,
   createStyleEngine,
   passesThrough,
+  pressEvent,
   validateStyleProperty,
   encoderOrder,
+  mapRole,
   mergeStyle,
   webSourceOrder,
 } from '@bake-native/core/host';
 
-const checked =
+export const checked =
   typeof __BAKE_DEV__ === 'undefined' ||
   __BAKE_DEV__ ||
   globalThis.__bakeBaking === true ||
@@ -24,13 +26,12 @@ const checked =
 const engine = createStyleEngine(checked);
 
 export const StyleSheet = engine.StyleSheet;
-export { passesThrough, validateStyleProperty };
+export { mapRole, passesThrough, validateStyleProperty };
 
 const WEB = import.meta.env?.BAKE_TARGET === 'web';
 // On native the encoder does this once more, after all merges (core style-keys.js).
 export const inOrder = WEB ? webSourceOrder : encoderOrder;
 const write = WEB ? addWhole : addLonghands;
-const ROLE_NAMES = { header: 'heading', image: 'img', adjustable: 'slider' };
 
 function isPlainObject(v) {
   if (v == null || typeof v !== 'object' || Array.isArray(v)) return false;
@@ -203,10 +204,6 @@ export function looseStyle(style, defaults) {
   return keepMark(result, style);
 }
 
-export function mapRole(role) {
-  return typeof role === 'string' ? (ROLE_NAMES[role] ?? role) : undefined;
-}
-
 export function mapAriaHidden(value) {
   return typeof value === 'boolean' || value === 'true' || value === 'false' ? String(value) : undefined;
 }
@@ -219,19 +216,7 @@ export function mapAriaFlag(state, key) {
 
 export function wrapPressHandler(onPress, disabled) {
   if (disabled === true || typeof onPress !== 'function') return undefined;
-  return (event) => {
-    const native = event?.nativeEvent ?? event;
-    onPress({
-      type: 'press',
-      nativeEvent: {
-        locationX: native?.offsetX,
-        locationY: native?.offsetY,
-        pageX: native?.pageX,
-        pageY: native?.pageY,
-        timestamp: native?.timeStamp,
-      },
-    });
-  };
+  return (event) => onPress(pressEvent(event));
 }
 
 export function wrapNativeLayoutHandler(onLayout) {

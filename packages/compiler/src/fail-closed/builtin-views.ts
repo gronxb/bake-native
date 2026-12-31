@@ -120,31 +120,31 @@ function indexChunk({ file, program }: BundleChunk): ChunkIndex {
   return index;
 }
 
+export interface CustomViewUse<Chunk extends BundleChunk = BundleChunk> {
+  view: string;
+  chunk: Chunk;
+  start: number;
+}
+
 /**
- * Live uses of built-in views that `target` has no implementation of. A finding is at each use
- * outside the source file that defines the view, or at the definition when every use is in that
- * file. `own` holds the names the app implements itself.
+ * Live uses of the `defineCustomView` views with these names: each use outside the source file that defines the
+ * view, or the definition when every use is in that file.
  */
-export function builtinViewIssues<Chunk extends BundleChunk>(
+export function customViewUses<Chunk extends BundleChunk>(
   chunks: readonly Chunk[],
-  target: string,
-  own: ReadonlySet<string> = new Set(),
-): BuiltinViewIssue<Chunk>[] {
+  names: ReadonlySet<string>,
+): CustomViewUse<Chunk>[] {
   const indexes = new Map<Chunk, ChunkIndex>();
   const indexOf = (chunk: Chunk) => {
     if (!indexes.has(chunk)) indexes.set(chunk, indexChunk(chunk));
     return indexes.get(chunk)!;
   };
-  const missing = Object.entries(BUILTIN_VIEW_SUPPORT).filter(
-    ([name, v]) => !v.targets.includes(target) && !own.has(name),
-  );
-  const issues: BuiltinViewIssue<Chunk>[] = [];
+  const found: CustomViewUse<Chunk>[] = [];
   for (const home of chunks) {
-    if (!missing.length || !home.code.includes('defineCustomView')) continue;
+    if (!names.size || !home.code.includes('defineCustomView')) continue;
     for (const { binding, init } of indexOf(home).definitions) {
       const view = specName(init.arguments[0], indexOf(home).objects);
-      const entry = missing.find(([name]) => name === view)?.[1];
-      if (!entry) continue;
+      if (!view || !names.has(view)) continue;
       const source = home.sourceOf(init.start);
       const uses: { chunk: Chunk; start: number }[] = [];
       let used = false;
@@ -178,14 +178,28 @@ export function builtinViewIssues<Chunk extends BundleChunk>(
         }
       }
       if (!used && !uses.length) continue;
-      for (const use of uses.length ? uses : [{ chunk: home, start: init.start }])
-        issues.push({
-          ...use,
-          id: entry.id,
-          subject: view!,
-          message: `${view} is not available on ${target}: ${entry.why}. Instead: ${entry.instead} (${entry.id}).`,
-        });
+      for (const use of uses.length ? uses : [{ chunk: home, start: init.start }]) found.push({ view, ...use });
     }
   }
-  return issues;
+  return found;
+}
+
+/** Live uses of built-in views that `target` has no implementation of. `own` holds the names the app implements itself. */
+export function builtinViewIssues<Chunk extends BundleChunk>(
+  chunks: readonly Chunk[],
+  target: string,
+  own: ReadonlySet<string> = new Set(),
+): BuiltinViewIssue<Chunk>[] {
+  const missing = Object.keys(BUILTIN_VIEW_SUPPORT).filter(
+    (name) => !BUILTIN_VIEW_SUPPORT[name]!.targets.includes(target) && !own.has(name),
+  );
+  return customViewUses(chunks, new Set(missing)).map(({ view, ...use }) => {
+    const { id, why, instead } = BUILTIN_VIEW_SUPPORT[view]!;
+    return {
+      ...use,
+      id,
+      subject: view,
+      message: `${view} is not available on ${target}: ${why}. Instead: ${instead} (${id}).`,
+    };
+  });
 }

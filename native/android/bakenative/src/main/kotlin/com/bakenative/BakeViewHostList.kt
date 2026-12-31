@@ -18,25 +18,49 @@ internal fun BakeViewHost.setListConfigImpl(
     itemCount: Int,
     itemHeightDp: Float,
     horizontal: Boolean,
+    columnGapDp: Float = 0f,
+    rowGapDp: Float = 0f,
 ) {
     val list = view as? BakeRecyclerList ?: return
     activeLists.add(list)
     if (deferListSync) {
-        list.queueListConfig(itemCount, itemHeightDp, horizontal)
+        list.queueListConfig(itemCount, itemHeightDp, horizontal, columnGapDp, rowGapDp)
         pendingListSyncs.add(list)
     } else {
-        list.setListConfig(itemCount, itemHeightDp, horizontal)
+        list.setListConfigInternal(itemCount, itemHeightDp, horizontal, columnGapDp, rowGapDp)
     }
 }
 
-internal fun BakeViewHost.applyListPrependImpl(view: View, seq: Int, delta: Int) {
+internal fun BakeViewHost.applyListRowsImpl(view: View, rows: BakeListRows) {
     val list = view as? BakeRecyclerList ?: return
     activeLists.add(list)
     if (deferListSync) {
-        list.queuePrepend(seq, delta)
+        list.queueRows(rows)
         pendingListSyncs.add(list)
     } else {
-        list.applyPrepend(seq, delta)
+        list.applyRows(rows)
+    }
+}
+
+internal fun BakeViewHost.applyListFullWidthRowsImpl(view: View, rows: IntArray) {
+    val list = view as? BakeRecyclerList ?: return
+    activeLists.add(list)
+    if (deferListSync) {
+        list.queueFullWidthRows(rows)
+        pendingListSyncs.add(list)
+    } else {
+        list.applyFullWidthRows(rows)
+    }
+}
+
+internal fun BakeViewHost.applyListItemsImpl(view: View, rows: IntArray) {
+    val list = view as? BakeRecyclerList ?: return
+    activeLists.add(list)
+    if (deferListSync) {
+        list.queueItems(rows)
+        pendingListSyncs.add(list)
+    } else {
+        list.applyItems(rows)
     }
 }
 
@@ -63,7 +87,10 @@ internal fun BakeViewHost.flushPendingListUpdates() {
         var pass = 0
         while (pass < 8) {
             pass++
-            val anyMeasured = activeLists.measureEach { it.syncDynamicSlotMeasurements() }
+            val anyMeasured = activeLists.measureEach {
+                if (pass == 1) it.beginTurn()
+                it.syncDynamicSlotMeasurements()
+            }
             if (pendingListSyncs.isEmpty()) {
                 if (!anyMeasured || pass >= 2) break
                 continue

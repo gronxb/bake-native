@@ -10,13 +10,15 @@
 
 use std::ffi::c_void;
 
+use bake_core::doc::DocCore;
 use bake_core::node::Node;
 use bake_core::tags::{
     DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_LIST, VIEW_KIND_TEXT,
     VIEW_KIND_TEXTAREA,
 };
 use bake_core::text_extras::{
-    font_synthesis_bits, inherited_font_variant_numeric, inherited_underline_offset, rgba_to_argb_u32,
+    font_synthesis_bits, inherited_font_variant_numeric, inherited_text_shadow, inherited_underline_offset,
+    rgba_to_argb_u32,
 };
 use bake_css::{CssFilterOp, CssShadow};
 use bake_core::tags::VIEW_KIND_VIEW;
@@ -69,26 +71,18 @@ unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
         ..Default::default()
     };
     // A field draws no underline and no shadow.
-    if !input {
+    if !input && let Some(n) = node.as_ref() {
         text.underline = canonical_underline_offset_bits(inherited_underline_offset(node));
+        text.shadows = format_text_shadows(inherited_text_shadow(n));
     }
-    // Synthesis comes from the nearest style, family and shadows from
-    // their nearest nonempty declarations (which can be different nodes).
+    // Synthesis comes from the nearest style, family from the nearest one that names a family.
     let mut styles = std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
         .filter_map(|n| n.css_computed.as_deref());
-    if let Some(cs) = styles.next() {
-        text.synthesis = font_synthesis_bits(cs);
-        for style in std::iter::once(cs).chain(styles) {
-            if text.family.is_empty() && !style.font_family.is_empty() {
-                text.family = style.font_family.join(",");
-            }
-            if !input && text.shadows.is_empty() && !style.fx.text_shadow.is_empty() {
-                text.shadows = format_text_shadows(&style.fx.text_shadow);
-            }
-            if !text.family.is_empty() && (input || !text.shadows.is_empty()) {
-                break;
-            }
-        }
+    if let Some(nearest) = styles.clone().next() {
+        text.synthesis = font_synthesis_bits(nearest);
+    }
+    if let Some(style) = styles.find(|style| !style.font_family.is_empty()) {
+        text.family = style.font_family.join(",");
     }
     text
 }
@@ -118,7 +112,9 @@ pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
         inst.backdrop_blur_cache.borrow_mut().remove(&id);
         inst.effects_cache.borrow_mut().remove(&id);
         inst.text_extras_cache.borrow_mut().remove(&id);
-        inst.list_prepend_seq_cache.borrow_mut().remove(&id);
+        inst.list_rows_seq_cache.borrow_mut().remove(&id);
+        inst.list_full_width_cache.borrow_mut().remove(&id);
+        inst.list_items_seq_cache.borrow_mut().remove(&id);
         inst.list_scroll_index_seq_cache.borrow_mut().remove(&id);
     }
     let root = inst.doc.root;
@@ -146,12 +142,32 @@ unsafe fn walk_node(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: *mut N
         sync_text_extras(inst, env, node);
         if n.effective_view_kind() == VIEW_KIND_LIST {
             sync_list_commands_for_view(inst, env, n);
+            sync_list_items(inst, env, n);
         }
     }
 
     for &child in &n.children {
         walk_node(inst, env, child, dpr);
     }
+}
+
+/// The radius of the glass in dp. 0: the box has none, or it needs no picture.
+unsafe fn glass_radius(doc: &DocCore, n: &Node) -> f32 {
+    if n.computed.inherited.visibility == 1 || n.computed.clip_path_empty {
+        return 0.0;
+    }
+    let mut radius_dp: f32 = 0.0;
+    if let Some(cs) = n.css_computed.as_deref() {
+        for op in &cs.fx.backdrop_filter {
+            if let CssFilterOp::Blur(r) = *op {
+                let rf = r as f32;
+                if rf.is_finite() && rf > 0.05 {
+                    radius_dp = radius_dp.hypot(rf);
+                }
+            }
+        }
+    }
+    if radius_dp > 0. && doc.in_unseen_box(n) { 0.0 } else { radius_dp }
 }
 
 unsafe fn sync_backdrop_blur(
@@ -164,20 +180,7 @@ unsafe fn sync_backdrop_blur(
         return;
     }
     let view_key = n.view as usize;
-    let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
-    let mut radius_dp: f32 = 0.0;
-    if !hidden {
-        if let Some(cs) = n.css_computed.as_deref() {
-            for op in &cs.fx.backdrop_filter {
-                if let CssFilterOp::Blur(r) = *op {
-                    let rf = r as f32;
-                    if rf.is_finite() && rf > 0.05 {
-                        radius_dp = radius_dp.hypot(rf);
-                    }
-                }
-            }
-        }
-    }
+    let radius_dp = glass_radius(&inst.doc.core, n);
     let bits = radius_dp.to_bits();
     {
         let cache = inst.backdrop_blur_cache.borrow();
@@ -356,40 +359,127 @@ unsafe fn sync_text_extras(inst: &AndroidDirectInstance, env: &mut JNIEnv, node:
     }
 }
 
+/// The rows that got another item, after the rows that came or went: they count in the new rows.
+unsafe fn sync_list_items(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node) {
+    let newest = bake_core::list_empty_rows::newest_items_seq(node);
+    let sent = *inst.list_items_seq_cache.borrow_mut().entry(node.view as usize).or_insert(newest);
+    if newest <= sent {
+        return;
+    }
+    let number = |row: u32| jint::try_from(row).unwrap_or(jint::MAX);
+    let rows: Vec<jint> = bake_core::list_empty_rows::changed_items(node, sent)
+        .flat_map(|rows| [number(rows.start), number(rows.end)])
+        .collect();
+    let view_obj = inst.view(env, node.view);
+    if view_obj.is_null() {
+        return;
+    }
+    let v = env.auto_local(view_obj);
+    let Ok(array) = env.new_int_array(rows.len() as jint) else { return };
+    let array = env.auto_local(array);
+    let _ = env.set_int_array_region(&array, 0, &rows);
+    let _ = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        METHODS.get().unwrap().apply_list_items,
+        ReturnType::Primitive(Primitive::Void),
+        &[JValue::Object(&v).as_jni(), JValue::Object(&array).as_jni()],
+    );
+    inst.list_items_seq_cache.borrow_mut().insert(node.view as usize, newest);
+}
+
+fn needs_span_sync(previous: &[i32], rows: &[i32], first_edit: Option<u32>) -> bool {
+    // The core moves old spans with row edits. A suffix after the last span leaves
+    // every index intact, but edits at or before it need the authoritative snapshot.
+    previous != rows || first_edit.zip(rows.last()).is_some_and(|(at, &last)| at <= last as u32)
+}
+
+unsafe fn sync_full_width_rows(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node, first_edit: Option<u32>) {
+    let key = node.view as usize;
+    let rows = bake_core::list_place::full_width_rows(node);
+    let send = needs_span_sync(
+        inst.list_full_width_cache.borrow().get(&key).map_or(&[][..], Box::as_ref),
+        rows,
+        first_edit,
+    );
+    if !send {
+        return;
+    }
+    let view = inst.view(env, node.view);
+    if view.is_null() {
+        return;
+    }
+    let v = env.auto_local(view);
+    let Ok(array) = env.new_int_array(rows.len() as jint) else { return };
+    let array = env.auto_local(array);
+    if !rows.is_empty() && env.set_int_array_region(&array, 0, rows).is_err() {
+        return;
+    }
+    let snapshot = Box::<[i32]>::from(rows);
+    let sent = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        METHODS.get().unwrap().apply_list_full_width_rows,
+        ReturnType::Primitive(Primitive::Void),
+        &[JValue::Object(&v).as_jni(), JValue::Object(&array).as_jni()],
+    );
+    if sent.is_ok() {
+        inst.list_full_width_cache.borrow_mut().insert(key, snapshot);
+    }
+}
+
 unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node) {
     let view = node.view;
     let view_key = view as usize;
     let m = METHODS.get().unwrap();
-    if let Some((seq, delta)) = bake_core::node::parse_list_prepend_attr(node) {
-        let prev = inst.list_prepend_seq_cache.borrow().get(&view_key).copied();
-        if prev != Some(seq) {
-            let view_obj = inst.view(env, view);
-            if view_obj.is_null() {
-                return;
-            }
-            let v = env.auto_local(view_obj);
-            let _ = env.call_method_unchecked(
-                inst.host_ref.as_obj(),
-                m.apply_list_prepend,
-                ReturnType::Primitive(Primitive::Void),
-                &[
-                    JValue::Object(&v).as_jni(),
-                    JValue::Int(seq as jint).as_jni(),
-                    JValue::Int(delta as jint).as_jni(),
-                ],
-            );
-            inst.list_prepend_seq_cache
-                .borrow_mut()
-                .insert(view_key, seq);
+    let newest = bake_core::list_place::newest_rows_seq(node);
+    let (first, sent) = *inst.list_rows_seq_cache.borrow_mut().entry(view_key).or_insert((newest, newest));
+    let new_rows = newest > sent;
+    let mut first_edit = None;
+    if new_rows {
+        let view_obj = inst.view(env, view);
+        if view_obj.is_null() {
+            return;
         }
+        let v = env.auto_local(view_obj);
+        // JavaScript can commit twice before the view applies the first change. Then this one has both.
+        let applied = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.applied_list_rows,
+            ReturnType::Primitive(Primitive::Int),
+            &[JValue::Object(&v).as_jni()],
+        );
+        let applied = applied.and_then(|seq| seq.i()).unwrap_or(0) as u32;
+        let Some(rows) = bake_core::list_place::list_rows_command(node, applied.max(first)) else { return };
+        first_edit = rows.edits.iter().map(|edit| edit.at).min();
+        let numbers: Vec<jint> =
+            rows.edits.iter().flat_map(|e| [e.at as jint, e.removed as jint, e.added as jint]).collect();
+        let Ok(edits) = env.new_int_array(numbers.len() as jint) else { return };
+        let edits = env.auto_local(edits);
+        let _ = env.set_int_array_region(&edits, 0, &numbers);
+        let (old_row, new_row) = rows.keep.as_pair();
+        let _ = env.call_method_unchecked(
+            inst.host_ref.as_obj(),
+            m.apply_list_rows,
+            ReturnType::Primitive(Primitive::Void),
+            &[
+                JValue::Object(&v).as_jni(),
+                JValue::Int(rows.seq as jint).as_jni(),
+                JValue::Object(&edits).as_jni(),
+                JValue::Int(old_row).as_jni(),
+                JValue::Int(new_row).as_jni(),
+            ],
+        );
+        inst.list_rows_seq_cache.borrow_mut().insert(view_key, (first, rows.seq));
     }
-    if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
+    sync_full_width_rows(inst, env, node, first_edit);
+    if let Some((seq, request, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
         let prev = inst
             .list_scroll_index_seq_cache
             .borrow()
             .get(&view_key)
             .copied();
-        if prev != Some(seq) {
+        // With new rows also a command that the view has not taken yet: its row can have another index now.
+        // The view takes each number once.
+        if new_rows || prev != Some(seq) {
             let view_obj = inst.view(env, view);
             if view_obj.is_null() {
                 return;
@@ -402,7 +492,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
                 &[
                     JValue::Object(&v).as_jni(),
                     JValue::Int(seq as jint).as_jni(),
-                    JValue::Int(index as jint).as_jni(),
+                    JValue::Int(request.number()).as_jni(),
                     JValue::Bool(if animated { JNI_TRUE } else { JNI_FALSE }).as_jni(),
                 ],
             );
@@ -416,6 +506,19 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_edits_reaching_a_span_resend_an_unchanged_snapshot() {
+        let spans = &[0, 3, 10];
+        assert!(!needs_span_sync(spans, spans, Some(11)));
+        assert!(!needs_span_sync(spans, spans, None));
+        assert!(!needs_span_sync(&[], &[], Some(0)));
+        assert!(needs_span_sync(spans, spans, Some(10)));
+        assert!(needs_span_sync(spans, spans, Some(0)));
+        assert!(needs_span_sync(spans, &[], None));
+        assert!(needs_span_sync(&[], spans, Some(11)));
+        assert!(needs_span_sync(spans, &[0, 3, 12], Some(11)));
+    }
 
     #[test]
     fn family_and_shadow_inherit_independently_from_synthesis() {
@@ -448,6 +551,60 @@ mod tests {
             let field = text_extras(child, true);
             assert_eq!((field.family.as_str(), field.synthesis), ("Outer", 2));
             assert_eq!((field.shadows.as_str(), field.underline), ("", f32::NAN.to_bits()));
+        }
+    }
+
+    /// Chromium 159: `text-shadow` is inherited, and `none` ends it.
+    #[test]
+    fn a_text_has_the_shadow_of_its_own_style() {
+        use bake_core::{doc::Doc, tags::Tag};
+        use bake_host::MockHostConfig;
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        unsafe {
+            doc.load_stylesheet(".outer { text-shadow: 1px 2px 3px black } .flat { text-shadow: none }");
+            let outer = doc.create_node(Tag::View);
+            doc.set_class_list(outer, "outer");
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let texts = ["", "flat"].map(|class| {
+                let text = doc.create_node(Tag::Text);
+                doc.set_class_list(text, class);
+                doc.insert_node(outer, text, std::ptr::null_mut());
+                text
+            });
+            doc.commit(320., 480.);
+            assert_eq!(texts.map(|text| text_extras(text, false).shadows), ["1.000,2.000,3.000,4278190080", ""]);
+        }
+    }
+
+    /// A closed menu that stays mounted at opacity 0 has no glass. The opacity of the glass itself is its view's own.
+    #[test]
+    fn a_glass_in_a_transparent_box_has_no_radius() {
+        use bake_core::{doc::Doc, tags::Tag};
+        use bake_host::MockHostConfig;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.load_stylesheet(".glass { backdrop-filter: blur(3px) blur(4px) }");
+            let [menu, inner, glass] = std::array::from_fn(|_| doc.create_node(Tag::View));
+            doc.insert_node(doc.root, menu, std::ptr::null_mut());
+            doc.insert_node(menu, inner, std::ptr::null_mut());
+            doc.insert_node(inner, glass, std::ptr::null_mut());
+            doc.set_class_list(glass, "glass");
+            for (row, node, style, radius) in [
+                ("open", menu, "opacity: 1", 5.),
+                ("closed", menu, "opacity: 0", 0.),
+                ("the last opacity that counts as closed", menu, "opacity: 0.01", 0.),
+                ("the first frame that shows", menu, "opacity: 0.02", 5.),
+                ("open again", menu, "", 5.),
+                ("closed further in", inner, "opacity: 0", 0.),
+                ("open further in", inner, "", 5.),
+                ("the glass itself", glass, "opacity: 0", 5.),
+                ("hidden", glass, "visibility: hidden", 0.),
+            ] {
+                doc.set_attr(node, "style", Some(style));
+                doc.commit(320., 480.);
+                assert_eq!(glass_radius(&doc.core, &*glass), radius, "{row}");
+            }
+            assert_eq!(glass_radius(&doc.core, &*inner), 0., "a box without a glass");
         }
     }
 

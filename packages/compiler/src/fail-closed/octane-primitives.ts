@@ -1,14 +1,17 @@
 // Octane primitive syntax checks (View, Text, Image, SafeAreaView) and shared syntax validators.
 import {
+  hiddenValueError,
   imageFit,
   imageSource,
   isSafeAreaEdge,
   issue,
   safeAreaEdgesGuide,
   unsentEventIssue,
+  unusedPropIssue,
 } from '@bake-native/core/host';
 import { isPropsCall, lit, walkAst } from './ast-utils.ts';
 import { walkLive } from './dead-branches.ts';
+import { freeReferences, staticPropName } from './scope.ts';
 import { isNullishNode } from './guards.ts';
 
 const OCTANE_ARIA_PROPS = [
@@ -61,6 +64,7 @@ const OCTANE_EVENT_PROPS = [
   'onClick',
 ];
 const OCTANE_PRIMITIVE_PROPS = new Set([
+  'hidden',
   'children',
   'class',
   'className',
@@ -175,11 +179,37 @@ export function octanePrimitiveIssues(
   program: any,
   dead: Set<any>,
   bakeTarget: string,
-  addStyle: (slot: any) => void,
+  addStyle: (slot: any, tag: string) => void,
   addInlineStyle?: (slot: any, tag: string) => void,
+  /** The style of any other component. */
+  addComponentStyle?: (slot: any) => void,
 ): any[] {
   const components = new Map<string, string>();
   const styleOnlyComponents = new Map<string, string>();
+  // The web build checks each module alone: there a primitive is an import, not its definition.
+  const imported = new Map<string, string>();
+  const namespaces = new Set<string>();
+  const locals = new Set<any>();
+  for (const node of program.body) {
+    if (node.type !== 'ImportDeclaration' || node.source.value !== '@bake-native/octane') continue;
+    for (const { type, imported: from, local } of node.specifiers) {
+      if (type === 'ImportNamespaceSpecifier') namespaces.add(local.name);
+      else if (from) imported.set(local.name, from.name ?? from.value);
+      else continue;
+      locals.add(local);
+    }
+  }
+  // Treat only these imports as free so parameters and local bindings still shadow them.
+  const references = new Set(locals.size ? freeReferences(program, locals).map((ref) => ref.node) : []);
+  function importedPrimitive(component: any) {
+    if (component.type === 'Identifier' && references.has(component)) return imported.get(component.name);
+    if (
+      component.type === 'MemberExpression' &&
+      namespaces.has(component.object.name) &&
+      references.has(component.object)
+    )
+      return staticPropName(component.property, component.computed);
+  }
   walkAst(program, (node) => {
     if (node.type === 'VariableDeclarator' && node.id.type === 'Identifier' && node.init?.type === 'Identifier') {
       const tag = components.get(node.init.name);
@@ -209,13 +239,29 @@ export function octanePrimitiveIssues(
     if (found && !isNullishNode(value)) out.push({ ...found, start, tag, nth: 0 });
     return Boolean(found);
   };
-  if (components.size === 0 && styleOnlyComponents.size === 0) return out;
+  // Whether the component refuses the prop, or this written value of `hidden`.
+  const reportUnused = (tag: string, name: unknown, value: any, start: number): boolean => {
+    const found = unusedPropIssue(tag, String(name));
+    if (found) out.push({ ...found, start, tag, nth: 0 });
+    if (found || name !== 'hidden') return Boolean(found);
+    const message = hiddenValueError(lit(value));
+    if (message) out.push({ id: 'hidden-value', subject: 'hidden', message, start, tag, nth: 0 });
+    return Boolean(message);
+  };
   walkLive(
     program,
     (node) => {
       if (node.type !== 'CallExpression' || node.arguments.length !== 3) return;
       const [target, component, props] = node.arguments;
-      if (lit(target) !== 'native' || component.type !== 'Identifier' || !isPropsCall(props)) return;
+      if (lit(target) !== 'native' || !isPropsCall(props)) return;
+      const importedTag = importedPrimitive(component);
+      if (importedTag) {
+        for (const entry of props.arguments[0].elements) {
+          const [op, key, value] = entry.elements;
+          if (lit(op) !== 'spread') reportUnused(importedTag, lit(key), value, entry.start);
+        }
+        return;
+      }
       const styleOnlyTag = styleOnlyComponents.get(component.name);
       if (styleOnlyTag) {
         for (const entry of props.arguments[0].elements) {
@@ -223,15 +269,22 @@ export function octanePrimitiveIssues(
           if (lit(op) === 'spread') continue;
           const name = lit(key);
           if (reportUnsentEvent(styleOnlyTag, name, value, entry.start)) continue;
+          reportUnused(styleOnlyTag, name, value, entry.start);
           if (typeof name === 'string' && STYLE_PROP_NAMES.has(name)) {
-            addStyle(value);
+            addStyle(value, styleOnlyTag);
             addInlineStyle?.(value, styleOnlyTag);
           }
         }
         return;
       }
       const tag = components.get(component.name);
-      if (!tag) return;
+      if (!tag) {
+        for (const entry of props.arguments[0].elements) {
+          const [op, key, value] = entry.elements;
+          if (lit(op) !== 'spread' && lit(key) === 'style') addComponentStyle?.(value);
+        }
+        return;
+      }
       const allowed =
         tag === 'Image'
           ? OCTANE_IMAGE_PROPS
@@ -244,6 +297,7 @@ export function octanePrimitiveIssues(
         const [op, key, value] = entry.elements;
         const name = lit(key);
         if (lit(op) !== 'spread' && reportUnsentEvent(tag, name, value, entry.start)) continue;
+        if (name === 'hidden' && reportUnused(tag, name, value, entry.start)) continue;
         if (lit(op) === 'spread') {
           out.push({
             ...issue(
@@ -281,7 +335,7 @@ export function octanePrimitiveIssues(
             out.push({ id: 'safe-area-edges', subject: name, message: e.message, start: entry.start, tag, nth: 0 });
           }
         } else if (name === 'style') {
-          addStyle(value);
+          addStyle(value, tag);
           addInlineStyle?.(value, tag);
         } else if (tag === 'Image') {
           try {

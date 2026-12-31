@@ -33,6 +33,10 @@ export interface DesktopLaunchRequest {
   clearState?: boolean;
   /** Explicit system text-size multiplier override (`--font-scale`). */
   fontScale?: number;
+  /** Desktop shell mode for examples that draw their own caption content. */
+  titleBar?: 'system' | 'hidden' | 'overlay';
+  /** The color scheme of this window, whatever the system has (`--color-scheme`). */
+  colorScheme?: 'light' | 'dark';
 }
 
 function buildTarget(platform: DesktopPlatform): 'mac' | 'windows' {
@@ -90,10 +94,12 @@ export function desktopLaunchArgs(
     String(VIEWPORT.width),
     '--height',
     String(VIEWPORT.height),
+    ...(request.titleBar ? ['--title-bar', request.titleBar] : []),
     ...(request.screen ? ['--screen', request.screen] : []),
     ...(params ? ['--params', params] : []),
     ...(request.clearState ? ['--fresh-state'] : []),
     ...(request.fontScale !== undefined ? ['--font-scale', String(request.fontScale)] : []),
+    ...(request.colorScheme ? ['--color-scheme', request.colorScheme] : []),
   ];
 }
 

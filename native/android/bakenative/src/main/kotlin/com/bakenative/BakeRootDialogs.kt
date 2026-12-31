@@ -27,6 +27,11 @@ private open class BakeInputDialog(
     theme: Int,
     private val root: BakeNativeRootView,
 ) : Dialog(activity, theme) {
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        root.noteKeyDown(event)
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun onStart() {
         super.onStart()
         // A window of its own would take the direction of the device.
@@ -51,6 +56,7 @@ private open class BakeInputDialog(
 
 internal class ModalOverlayState {
     var dialog: Dialog? = null
+    var stripWatch: ModalStripWatch? = null
     var container: ViewGroup? = null
     var backdropView: View? = null
     val hoistedModals = ArrayList<HoistedOverlayRecord>(4)
@@ -476,6 +482,11 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             }
         }
         val newDialog = object : BakeInputDialog(act, android.R.style.Theme_Translucent_NoTitleBar, this) {
+            override fun onStop() {
+                if (modalState.dialog === this) modalState.stopStripWatch()
+                super.onStop()
+            }
+
             @Suppress("DEPRECATION")
             override fun onBackPressed() {
                 handleBackPress()
@@ -544,6 +555,11 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
         dlg = newDialog
         container = newContainer
         backdrop = newBackdrop
+        if (Build.VERSION.SDK_INT < 35) {
+            newDialog.window?.let { window ->
+                modalState.stripWatch = ModalStripWatch(modalState, density) { BakeBarIcons.set(window, it) }
+            }
+        }
         syncModalBarIcons()
         val decor = act.window?.decorView
         val seedW = if (decor != null && decor.width > 0) decor.width else width
@@ -558,6 +574,7 @@ internal fun BakeNativeRootView.presentOrUpdateModalDialog(
             if (entries === modalState.activeScratch) collectActiveOverlaysIntoScratch(h)
         }
         newDialog.show()
+        modalState.stripWatch?.observe(newContainer)
         newContainer.requestApplyInsets()
     }
     if (!modalState.hasBackdropArgb || modalState.lastBackdropArgb != backdropArgb) {
@@ -586,6 +603,7 @@ internal fun BakeNativeRootView.dismissModalDialog(clearNativeViewport: Boolean)
         modalState.retainedScratch.clear()
     }
     val dlg = modalState.dialog
+    modalState.stopStripWatch()
     modalState.dialog = null
     modalState.container = null
     modalState.backdropView = null

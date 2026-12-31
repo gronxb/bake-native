@@ -1,6 +1,6 @@
 //! WebAssembly bridge for BakeNative Studio (`bake-wasm`).
 //!
-//! Runs the real `bake-core` document tree, `bake-css` cascade, `Taffy 0.16` layout engine,
+//! Runs the real `bake-core` document tree, `bake-css` cascade, `Taffy` layout engine,
 //! and binary `.baked` fail-closed loader inside the browser via `wasm32-unknown-unknown`.
 //!
 //! Browser hosts provide proportional text measurement via the imported `env.env_measure_text`
