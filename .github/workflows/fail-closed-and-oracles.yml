@@ -10,7 +10,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: fail-closed-and-oracles-${{ github.ref }}
+  group: fail-closed-and-oracles-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

@@ -12,7 +12,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: scaffold-${{ github.ref }}
+  group: scaffold-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

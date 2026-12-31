@@ -125,6 +125,33 @@ const workflows = readdirSync(join(repoRoot, '.github/workflows')).map((file) =>
   text: readFileSync(join(repoRoot, '.github/workflows', file), 'utf8').replaceAll('\r\n', '\n'),
 }));
 
+test.each(['scaffold', 'support-list', 'fail-closed-and-oracles'])(
+  '%s gives each main commit a result and only cancels older runs of the same pull request',
+  (prefix) => {
+    const { text } = workflows.find(({ file }) => file === `${prefix}.yml`)!;
+    const group = /^  group: (.+)$/m.exec(text)![1]!;
+    const cancel = /^  cancel-in-progress: \$\{\{(.+)\}\}$/m.exec(text)![1]!;
+    const run = (event_name: string, ref: string, sha: string) => {
+      const evaluate = (expression: string) =>
+        new Function('github', `return (${expression});`)({ event_name, ref, sha });
+      return [group.replaceAll(/\$\{\{(.+?)\}\}/g, (_, expression) => evaluate(expression)), evaluate(cancel)];
+    };
+
+    const main = 'refs/heads/main';
+    const commits = ['a', 'b', 'c', 'b'].map((id) => id.repeat(40));
+    assert.deepEqual(
+      commits.map((sha) => run('push', main, sha)),
+      commits.map((sha) => [`${prefix}-${sha}`, false]),
+    );
+    for (const sha of commits) {
+      for (const ref of ['refs/pull/7/merge', 'refs/pull/8/merge'])
+        assert.deepEqual(run('pull_request', ref, sha), [`${prefix}-${ref}`, true]);
+      for (const ref of [main, 'refs/heads/fix'])
+        assert.deepEqual(run('workflow_dispatch', ref, sha), [`${prefix}-${ref}`, false]);
+    }
+  },
+);
+
 test('the version pull request runs every job with a core one version ahead of the toolchain on npm', () => {
   assert.equal(planLinux(pr('changeset-release/main')).heavy, true);
   const next = { ...COMPAT, '@bake-native/core': '999.0.0' };

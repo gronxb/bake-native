@@ -11,7 +11,7 @@ on:
   workflow_dispatch:
 
 concurrency:
-  group: support-list-${{ github.ref }}
+  group: support-list-${{ github.event_name == 'push' && github.sha || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
