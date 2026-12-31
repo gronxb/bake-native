@@ -1,5 +1,6 @@
 @supports (-bake-native: true) {
   bake-image { object-fit: cover; }
+  :where(.bake-textinput) { padding: 0; }
 }
 
 :where(.bake-textinput) {
