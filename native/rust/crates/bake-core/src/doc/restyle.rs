@@ -251,6 +251,7 @@ impl DocCore {
             // Wire CSS transitions & `@keyframes` animations into MotionEngine
             self.sync_node_motion(
                 node,
+                cx,
                 prev_css.as_deref(),
                 &old_computed,
                 &mut new_computed,
