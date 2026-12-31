@@ -2,10 +2,12 @@
 // pushes over a fake adb, the display settle, and the uiautomator tree the a11y test reads.
 //   node --test tests/e2e/android/android.test.ts
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { EventEmitter } from 'node:events';
 import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { createAdb } from '@bake-native/testing/adb';
@@ -15,8 +17,8 @@ import { focusedWindow, isTestApp } from './focus.ts';
 import { EmulatorFault, extras, parity5Host } from '../parity5/android-host.ts';
 
 /** A fake adb: records every call, answers `answer(args)` (a string, Buffer or Error). */
-function fakeAdb(answer = () => '') {
-  const calls = [];
+function fakeAdb(answer: (args: string[]) => string | Buffer | Error = () => '') {
+  const calls: string[] = [];
   const exec = async (_file, args) => {
     calls.push(args.slice(2).join(' '));
     const a = answer(args.slice(2));
@@ -57,6 +59,8 @@ test('parity5 host: a picture of another size than the display was set to is not
     let size = [3, 4];
     const { adb } = fakeAdb((args) => {
       if (args[0] === 'exec-out') return PNG.sync.write(new PNG({ width: size[0], height: size[1] }));
+      if (args[1] === 'wm size') return 'Physical size: 1080x2400';
+      if (args[1] === 'wm density') return 'Physical density: 420';
       if (args.join(' ').includes('wm size; wm density')) return 'Override size: 3x4\nPhysical density: 420';
       return 'mCurrentFocus=Window{12 u0 com.bakenative.demo/.Parity5Activity}';
     });
@@ -67,6 +71,7 @@ test('parity5 host: a picture of another size than the display was set to is not
     // Android 9: the whole screen, which is large enough to cut the page's rect out of the wrong place.
     size = [6, 9];
     await assert.rejects(p5.capture(page, [0, 0, 3, 4]), /not judged: the picture is 6×9, the display was set to 3×4/);
+    await p5.resetDisplay();
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
@@ -166,21 +171,154 @@ test('parity5 host: start, next, waitFile and an error.json from the activity', 
   await assert.rejects(p5.waitFile('parity5/out/c', 'hydrated.json', 1000), /host: no bundle/);
 });
 
+const tablet = { display: [1640, 2600], density: 320 };
+const overrides = { size: '900x1800', density: '360' };
+const defaults = { size: null, density: null };
+
+function fakeDisplay(initial: { size: string | null; density: string | null }) {
+  const state = { ...initial };
+  const failures = new Map<string, Error>();
+  const report = (key: 'size' | 'density') =>
+    `Physical ${key}: ${key === 'size' ? '1080x2400' : '420'}` +
+    (state[key] ? `\nOverride ${key}: ${state[key]}` : '');
+  let polls = 0;
+  const { adb, calls } = fakeAdb(([, cmd]) => {
+    if (failures.has(cmd)) return failures.get(cmd);
+    if (cmd === 'wm size; wm density') {
+      // One stale report must restart the count of consecutive matches.
+      if (++polls === 2) return 'Physical size: 1080x2400\nPhysical density: 420';
+      return report('size') + '\n' + report('density');
+    }
+    if (cmd === getDialogs) return '0';
+    if (cmd === hideDialogs || cmd === showDialogs || cmd.startsWith('am force-stop')) return '';
+    const [, key, value] = cmd.split(' ');
+    assert.ok(key === 'size' || key === 'density', cmd);
+    if (!value) return report(key);
+    state[key] = value === 'reset' ? null : value;
+    return '';
+  });
+  return { adb, calls, state, failures, polls: () => polls };
+}
+
 test("parity5 host: a display change waits until the window manager reports it, else it is the emulator's fault", async () => {
-  let report = 'Physical size: 1080x2400\nOverride size: 1640x2600\nPhysical density: 420\nOverride density: 320';
-  const { adb, calls } = fakeAdb((args) => (args.join(' ').includes('wm size; wm density') ? report : ''));
+  const { adb, calls, state, polls } = fakeDisplay(overrides);
   const p5 = parity5Host(adb);
   assert.ok((await p5.setDisplay({ display: [1640, 2600], density: 320 })) >= 0);
+  assert.equal(polls(), 5);
   assert.ok(calls.includes('shell wm size 1640x2600') && calls.includes('shell wm density 320'));
   // The same display again: nothing to do.
   const n = calls.length;
   assert.equal(await p5.setDisplay({ display: [1640, 2600], density: 320 }), 0);
   assert.equal(calls.length, n);
   // Back to the AVD's own display: no override may be left.
-  report = 'Physical size: 1080x2400\nPhysical density: 420';
+  p5.forgetDisplay();
+  await p5.setDisplay(tablet);
+  assert.equal(polls(), 8);
   await p5.setDisplay({ display: null, density: null });
+  assert.deepEqual(state, defaults);
   assert.ok(calls.includes('shell wm size reset') && calls.includes('shell wm density reset'));
+  await p5.resetDisplay();
+  assert.deepEqual(state, overrides);
+  assert.equal(calls.filter((cmd) => cmd === 'shell wm size').length, 1);
+  assert.equal(calls.filter((cmd) => cmd === 'shell wm density').length, 1);
   assert.ok(new EmulatorFault('x') instanceof Error);
+});
+
+for (const initial of [overrides, defaults]) {
+  test(`host and fixture restore ${initial.size ?? 'physical defaults'} once and leave untouched settings alone`, async () => {
+    const { adb, calls, state } = fakeDisplay(initial);
+    const host = parity5Host(adb);
+    await host.resetDisplay();
+    assert.deepEqual(calls, []);
+    await host.setDisplay(tablet);
+    await host.resetDisplay();
+    const count = calls.length;
+    assert.deepEqual(await adb.reset(), []);
+    assert.deepEqual(state, initial);
+    assert.equal(calls.length, count);
+  });
+}
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  test(`${signal} drains the display write before restoring and terminating once`, () => {
+    // Only the child emits signals. Record re-delivery instead of killing any process.
+    const child = spawnSync(process.execPath, ['--input-type=module'], {
+      cwd: fileURLToPath(new URL('.', import.meta.url)),
+      encoding: 'utf8',
+      timeout: 10000,
+      input: `
+        import assert from 'node:assert/strict';
+        import { createAdb } from '@bake-native/testing/adb';
+        import { parity5Host } from '../parity5/android-host.ts';
+        const writes = [];
+        process.kill = (pid, signal) => {
+          assert.equal(pid, process.pid);
+          writes.push('relay ' + signal);
+          return true;
+        };
+        const entered = Promise.withResolvers();
+        const release = Promise.withResolvers();
+        const adb = createAdb({ serial: 'fixture', env: {}, exec: async (_, args) => {
+          const command = args[3];
+          if (command === 'wm size') return { stdout: 'Override size: 900x1800' };
+          if (command === 'wm density') return { stdout: 'Override density: 360' };
+          if (command === 'wm size 1640x2600') {
+            entered.resolve();
+            await release.promise;
+          }
+          writes.push(command);
+          return { stdout: '' };
+        }});
+        const host = parity5Host(adb);
+        const change = host.setDisplay({ display: [1640, 2600], density: 320 });
+        await entered.promise;
+        process.emit('${signal}', '${signal}');
+        process.emit('${signal}', '${signal}');
+        const cleanup = host.resetDisplay();
+        assert.deepEqual(writes, []);
+        release.resolve();
+        await Promise.all([change, cleanup]);
+        assert.deepEqual(await adb.reset(), []);
+        assert.deepEqual(writes, ['wm size 1640x2600', 'wm size 900x1800', 'relay ${signal}']);
+        for (const name of ['SIGINT', 'SIGTERM']) assert.equal(process.listenerCount(name), 0);
+      `,
+    });
+    assert.equal(child.status, 0, child.error?.message ?? child.stderr);
+  });
+}
+
+test('a failed density snapshot leaves density untouched and restores size', async () => {
+  const { adb, calls, failures, state } = fakeDisplay(overrides);
+  failures.set('wm density', new Error('cannot read density'));
+  const host = parity5Host(adb);
+  await assert.rejects(host.setDisplay(tablet), /cannot read density/);
+  await host.resetDisplay();
+  assert.deepEqual(await adb.reset(), []);
+  assert.deepEqual(state, overrides);
+  assert.deepEqual(calls, ['shell wm size', 'shell wm size 1640x2600', 'shell wm density', 'shell wm size 900x1800']);
+});
+
+test('a density failure and a failed size restore keep both errors and only retry size', async () => {
+  const { adb, calls, state, failures } = fakeDisplay(overrides);
+  failures.set('wm density 320', new Error('density write failed'));
+  failures.set('wm size 900x1800', new Error('size restore failed'));
+  const host = parity5Host(adb);
+  await assert.rejects(withHiddenErrorDialogs(adb, host, async () => {
+    await host.setDisplay(tablet);
+  }), (error) => {
+    assert.ok(error instanceof AggregateError);
+    assert.equal(error.errors.length, 2);
+    assert.match(error.errors[0].message, /density write failed/);
+    assert.match(error.errors[1].message, /size restore failed/);
+    return true;
+  });
+  assert.ok(calls.includes('shell ' + showDialogs));
+  assert.deepEqual(calls.slice(-2), ['shell wm size 900x1800', 'shell wm density 360']);
+  failures.clear();
+  const count = calls.length;
+  assert.deepEqual(await adb.reset(), []);
+  assert.deepEqual(calls.slice(count), ['shell wm size 900x1800']);
+  assert.deepEqual(state, overrides);
 });
 
 const DUMP = `<?xml version='1.0' encoding='UTF-8' standalone='yes' ?><hierarchy rotation="0">
