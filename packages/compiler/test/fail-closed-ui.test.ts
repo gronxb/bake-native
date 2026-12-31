@@ -313,3 +313,59 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     );
   });
 });
+
+test('only Octane browser controls warn about native appearance on native targets', () => {
+  const source = `import { Picker as Choose, Slider as Range } from '@bake-native/octane/ui';
+import { Slider } from '@bake-native/octane';
+const controls = <>
+  <Choose appearance="native" />
+  <Range appearance={'native'} />
+  <Slider appearance="native" />
+  <slider appearance="native" />
+  <Choose appearance="menu" /><Choose appearance="wheel" /><Choose />
+  <slider /><Range appearance={mode} />
+</>;`;
+  assert.deepEqual(uiIssues(source, UI_SCOPE, 'web', true), []);
+  for (const target of ['ios', 'android', 'mac', 'windows']) {
+    const warnings = uiIssues(source, UI_SCOPE, target, true);
+    const locations = [...source.matchAll(/appearance=(?:"native"|\{'native'\})/g)].map((m) => m.index);
+    assert.deepEqual(warnings.map((w) => w.index), locations);
+    for (const [index, warning] of warnings.entries()) {
+      assert.equal(warning.severity, 'warning');
+      assert.ok(warning.message.includes(index === 0 ? 'Picker' : 'Slider'));
+      assert.match(warning.message, /appearance="native".*web.*remove/i);
+    }
+    const local = `import { Picker, Slider } from './controls';
+      const c = <Picker appearance='native'><Slider appearance='native'/></Picker>;`;
+    assert.deepEqual(uiIssues(local, UI_SCOPE, target, true), []);
+    const shadowed = `import { Slider as Range } from '@bake-native/octane';
+      function demo(Range) { return <Range appearance="native" />; }`;
+    assert.deepEqual(uiIssues(shadowed, UI_SCOPE, target, true), []);
+  }
+});
+
+test('an import in a string cannot turn a different binding into an Octane control', () => {
+  for (const actual of ["import { Picker } from './local';", "import { Button as Picker } from '@bake-native/octane/ui';"]) {
+    const code = `${actual}
+      const example = "import { Picker } from '@bake-native/octane/ui';";
+      const p = <Picker appearance="native" />;`;
+    assert.deepEqual(uiIssues(code, UI_SCOPE, 'ios', true).filter((issue) => issue.severity === 'warning'), []);
+  }
+});
+
+test('parentheses and static templates preserve a web-only appearance, interpolations do not', () => {
+  const code = [
+    "import { Picker } from '@bake-native/octane/ui';",
+    "import * as UI from '@bake-native/octane/ui';",
+    'const a = <Picker appearance={("native")} />;',
+    'const b = <UI.Picker appearance={`native`} />;',
+    'const c = <slider appearance={`nati${suffix}`} />;',
+  ].join('\n');
+  for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+    const issues = uiIssues(code, UI_SCOPE, target, true);
+    assert.deepEqual(
+      issues.map((i) => [i.severity, code.slice(0, i.index).split('\n').length]),
+      target === 'web' ? [] : [['warning', 3], ['warning', 4]],
+    );
+  }
+});
