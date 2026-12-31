@@ -159,4 +159,24 @@ enum BakeHostBar {
     return argb(color) == argb(.systemBlue) ? nil : color
   }
 }
+
+/// The state of a navigation bar that a `<Header>` can change.
+@MainActor
+struct BakeBarState {
+  var hidden: Bool
+  /// The tint of a page. Without one the bar has the host's.
+  var tint: UIColor?
+  var largeTitles: Bool
+
+  init(of nav: UINavigationController) {
+    hidden = nav.isNavigationBarHidden
+    tint = BakeHostBar.pageTint(of: nav.navigationBar)
+    largeTitles = nav.navigationBar.prefersLargeTitles
+  }
+
+  init(_ saved: BakeNativeRootView.SavedNavBarState) {
+    hidden = saved.hidden
+    largeTitles = saved.prefersLargeTitles
+  }
+}
 #endif
