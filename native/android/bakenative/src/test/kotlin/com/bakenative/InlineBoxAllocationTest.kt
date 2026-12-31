@@ -100,7 +100,7 @@ class InlineBoxAllocationTest {
     }
 
     private companion object {
-        /** The object itself: a header of 12 B, 30 fields of 4 B and 11 of 1 B, in steps of 8 B. */
-        const val VISUAL = 144
+        /** The object itself: a header of 12 B, 31 fields of 4 B and 11 of 1 B, in steps of 8 B. */
+        const val VISUAL = 152
     }
 }
