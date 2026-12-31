@@ -5,7 +5,7 @@
 
 mod support;
 use bake_core::{node::Node, tags::Tag};
-use std::{cell::RefCell, ffi::c_void, ptr::null_mut};
+use std::{cell::{Cell, RefCell}, ffi::c_void, ptr::null_mut};
 use support::{MockDoc, mock_doc};
 
 const LINE: f32 = 20.0;
@@ -14,15 +14,21 @@ const KOREAN_TWO: &str = "다람쥐\n헌 쳇바퀴에 타고파 오늘 저녁에
 const LATIN: &str = "the quick brown fox jumps over a lazy";
 const LATIN_TWO: &str = "the\nquick brown fox jumps over a lazy";
 
-thread_local!(static ROOMS: RefCell<Vec<f32>> = const { RefCell::new(vec![]) });
+thread_local! {
+    static ROOMS: RefCell<Vec<f32>> = const { RefCell::new(vec![]) };
+    /// How often the host was asked for "W". It is a question about the font, not about a text.
+    static WIDE_LETTERS: Cell<usize> = const { Cell::new(0) };
+}
 
 fn hangul(c: char) -> bool {
     ('가'..='힣').contains(&c)
 }
 
 fn font(text: &str, max_lines: u8, room: f32) -> (f32, f32) {
-    if text != "Ag" {
-        ROOMS.with_borrow_mut(|rooms| rooms.push(room));
+    match text {
+        "Ag" => {}
+        "W" => WIDE_LETTERS.set(WIDE_LETTERS.get() + 1),
+        _ => ROOMS.with_borrow_mut(|rooms| rooms.push(room)),
     }
     let korean = text.contains(hangul);
     let advance = |c: char| match c {
@@ -69,16 +75,26 @@ unsafe fn laid_out(value: &str, own: bool, class: &str, style: &str) -> (Box<Moc
     doc.load_stylesheet("body { margin: 0 } .one { -webkit-line-clamp: 1; overflow: hidden }");
     doc.hooks_mut().measure_text = Some(system_font);
     doc.styled_measure = Some(|_, _, text, _, _, _, max_lines, room, _, _| Some(font(text, max_lines, room)));
-    let node = doc.create_node(Tag::Text);
+    let node = add_text(&mut doc, value, own, class, style);
+    ROOMS.with_borrow_mut(Vec::clear);
+    WIDE_LETTERS.set(0);
+    doc.commit(800., 900.);
+    (doc, node)
+}
+
+fn full_style(own: bool, style: &str) -> String {
     let family = if own { "font-family: Own; " } else { "" };
-    doc.set_attr(node, "style", Some(&format!("display: block; font-size: 16px; white-space: pre-wrap; {family}{style}")));
+    format!("display: block; font-size: 16px; white-space: pre-wrap; {family}{style}")
+}
+
+unsafe fn add_text(doc: &mut MockDoc, value: &str, own: bool, class: &str, style: &str) -> *mut Node {
+    let node = doc.create_node(Tag::Text);
+    doc.set_attr(node, "style", Some(&full_style(own, style)));
     doc.set_class_list(node, class);
     let root = doc.root;
     doc.insert_node(root, node, null_mut());
     doc.set_text(node, value);
-    ROOMS.with_borrow_mut(Vec::clear);
-    doc.commit(800., 900.);
-    (doc, node)
+    node
 }
 
 /// (text, spacing, width of the box, lines in Chromium)
@@ -129,6 +145,7 @@ fn a_text_in_the_system_font_has_the_lines_of_chromium() {
 }
 
 /// One call for a text that fits and for one without spacing, and one more only for a text that has to break.
+/// "W" is asked once for the font: not again for a second text, and not again in a later commit with another width.
 #[test]
 fn only_a_spaced_text_that_does_not_fit_is_measured_twice() {
     for own in [true, false] {
@@ -141,9 +158,23 @@ fn only_a_spaced_text_that_does_not_fit_is_measured_twice() {
             // Cut to one line, it is one line high at every width.
             ("one", "letter-spacing: 1px; width: 102px", 1),
         ] {
-            unsafe { laid_out(LATIN, own, class, style) };
-            let rooms = ROOMS.with_borrow(Vec::clone);
-            assert_eq!(rooms.len(), calls, "own font {own}, {class} {style}: measured for {rooms:?}");
+            unsafe {
+                let (mut doc, node) = laid_out(LATIN, own, class, style);
+                let rooms = ROOMS.with_borrow(Vec::clone);
+                assert_eq!(rooms.len(), calls, "own font {own}, {class} {style}: measured for {rooms:?}");
+                let wide_letters = |step: &str| {
+                    assert_eq!(WIDE_LETTERS.get(), 1, "own font {own}, {class} {style}: \"W\" after {step}");
+                };
+                wide_letters("the first text");
+                add_text(&mut doc, LATIN_TWO, own, class, style);
+                doc.commit(800., 900.);
+                wide_letters("a second text");
+                let asked = ROOMS.with_borrow(Vec::len);
+                doc.set_attr(node, "style", Some(&full_style(own, &format!("{style}; width: 95px"))));
+                doc.commit(800., 900.);
+                assert!(ROOMS.with_borrow(Vec::len) > asked || class == "one", "SETUP: the text is measured again");
+                wide_letters("a second width");
+            }
         }
     }
 }

@@ -12,6 +12,7 @@
 // --app examples/stress-views --release --no-run (the tap point is the stage centre on a 1080 x 2340 screen).
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { formatScales, readAnimationScales } from '../../tests/e2e/support/animation-scale.ts';
 
 const argv = process.argv.slice(2);
 const opt = (n, d?: any) => (argv.includes(n) ? argv[argv.indexOf(n) + 1] : d);
@@ -21,7 +22,6 @@ const runs = Number(opt('--runs', 3));
 const out = opt('--out', '.out/shockwave');
 const tapX = Number(opt('--x', 538)),
   tapY = Number(opt('--y', 1480));
-mkdirSync(out, { recursive: true });
 const PKG = 'com.bakenative.example';
 const ADB = process.env.ADB ?? 'adb';
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -80,6 +80,10 @@ const presents = (raw) =>
     .map((r) => r[1])
     .sort((a, b) => a - b);
 
+const scales = readAnimationScales(sh);
+console.error(`Android animation scales: ${formatScales(scales)}`);
+if (Object.values(scales).some((scale) => scale !== 1)) throw new Error('Expected all animation scales to be 1');
+mkdirSync(out, { recursive: true });
 if (apk) adb('install', '-r', apk);
 const results = [];
 for (let r = 0; r < runs; r++) {

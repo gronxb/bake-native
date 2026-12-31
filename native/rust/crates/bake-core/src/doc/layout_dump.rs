@@ -242,6 +242,9 @@ impl DocCore {
                     json_escape(kind, out);
                 }
                 out.push(']');
+                if let Some((width, offset)) = doc.dump_outline(n) {
+                    let _ = write!(out, ",\"outline\":[{},{}]", r3(width as f32), r3(offset as f32));
+                }
                 let _ = write!(
                     out,
                     ",\"fontSize\":{},\"fontWeight\":{},\"lineHeight\":",

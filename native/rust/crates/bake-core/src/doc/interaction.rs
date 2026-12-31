@@ -1,4 +1,5 @@
 use super::*;
+use bake_host::FocusChange;
 
 impl DocCore {
     /// Apply all list settings through the same style path as declarative updates.
@@ -10,6 +11,20 @@ impl DocCore {
         self.update_style(list, StyleKey::ListItemHeight, cfg.item_height.into(), UNIT_POINT);
         self.update_style(list, StyleKey::ListHorizontal, cfg.horizontal.into(), UNIT_POINT);
         self.update_style(list, StyleKey::ListFlags, cfg.flags.into(), UNIT_POINT);
+        self.update_style(list, StyleKey::ColumnGap, cfg.column_gap.into(), UNIT_POINT);
+        self.update_style(list, StyleKey::RowGap, cfg.row_gap.into(), UNIT_POINT);
+    }
+
+    unsafe fn bind_slot(&mut self, slot: *mut Node, binding: crate::node::ListSlotBinding) {
+        let parent = (*slot).parent;
+        let spans = |slot: *mut Node| !parent.is_null() && crate::list_place::slot_spans(&*parent, &*slot);
+        let old = spans(slot);
+        (*slot).list_slot_binding = binding;
+        if old != spans(slot) {
+            self.layout_state.invalidate();
+            mark_dirty(slot, DIRTY_LAYOUT);
+        }
+        self.refresh_keyboard_slots();
     }
 
     /// The row a virtualized `<List>`'s slot shows, as the host's recycler bound it (`None` marks
@@ -22,11 +37,10 @@ impl DocCore {
         if let Some(row) = row {
             self.rebind_pressed_row(slot, row);
         }
-        (*slot).list_slot_binding = match row {
+        self.bind_slot(slot, match row {
             Some(r) => crate::node::ListSlotBinding::Bound { row: r, offset: None },
             None => crate::node::ListSlotBinding::Unbound,
-        };
-        self.refresh_keyboard_slots();
+        });
     }
 
     /// The row and exact content-space origin `(x, y)` a virtualized `<List>`'s slot occupies
@@ -38,14 +52,13 @@ impl DocCore {
         if let Some(row) = row {
             self.rebind_pressed_row(slot, row);
         }
-        (*slot).list_slot_binding = match row {
+        self.bind_slot(slot, match row {
             Some(r) => crate::node::ListSlotBinding::Bound {
                 row: r,
                 offset: (x.is_finite() && y.is_finite()).then_some((x, y)),
             },
             None => crate::node::ListSlotBinding::Unbound,
-        };
-        self.refresh_keyboard_slots();
+        });
     }
 
     /// Virtualized content extent `(width, height)` of a `<List>` scrollport reported by its host.
@@ -190,12 +203,23 @@ impl DocCore {
         )
     }
 
-    /// Last committed border box relative to the immediate parent, before paint transforms.
+    /// Last committed border box relative to the immediate parent, before paint transforms, where a parent that
+    /// scrolls stands at its start.
     pub unsafe fn node_layout_frame(&self, node: *const Node) -> Frame {
         if node.is_null() || (*node).removed {
             return Frame::default();
         }
-        (*node).applied.frame.unwrap_or_default()
+        let mut frame = (*node).applied.frame.unwrap_or_default();
+        if let Some((x, y)) = crate::place::offset(node) {
+            let (shift, grid) = (self.shift_in_parent(node), self.layout.grid());
+            if shift.0 != 0. {
+                frame.x = grid.exact(x - shift.0) as f32;
+            }
+            if shift.1 != 0. {
+                frame.y = grid.exact(y - shift.1) as f32;
+            }
+        }
+        frame
     }
 
     /// `node`'s `scrollWidth` / `scrollHeight` (CSSOM View: its client size plus how far its
@@ -221,7 +245,12 @@ impl DocCore {
             let sh = ch.max(vh);
             return ((sw, sh), ((sw - vw).max(0.0), (sh - vh).max(0.0)));
         }
-        self.layout.scroll_metrics(n.layout_id)
+        let mut metrics = self.layout.scroll_metrics(n.layout_id);
+        if n.is_root && n.computed.inherited.direction == 1 {
+            // A right-to-left page overflows to the left. The layout does not count that as a range.
+            metrics.1.0 = self.layout.grid().exact(self.content_shift(node).0) as f32;
+        }
+        metrics
     }
 }
 
@@ -233,8 +262,20 @@ impl<H: NativeHostConfig> Doc<H> {
         change
     }
 
-    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows.
+    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows. A text field that has
+    /// the focus already opens its keyboard again when it is closed, as in Chromium. Nothing else changes then.
     pub unsafe fn focus_node_from_script(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
+        let has_focus = !node.is_null() && self.input.focused == node && self.input.host_focused == node;
+        let change = self.give_focus_back(node);
+        if has_focus && crate::events::is_text_entry(node) && !(*node).view.is_null() && !self.keyboard.is_open() {
+            self.host.set_focus(H::view_from_raw((*node).view), FocusChange::ShowKeyboard);
+        }
+        change
+    }
+
+    /// The JavaScript runtime gives the focus back from a dialog. The app did not ask for the keyboard, so a field
+    /// that has the focus already gets no call.
+    pub unsafe fn give_focus_back(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
         let visible = self.shows_script_focus();
         self.focus_node(node, visible)
     }
@@ -272,11 +313,18 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         self.input.host_focused = new;
+        let stays_closed = std::mem::take(&mut self.input.keyboard_stays_closed);
         if !old.is_null() && !(*old).view.is_null() {
-            self.host.set_focus(H::view_from_raw((*old).view), false);
+            self.host.set_focus(H::view_from_raw((*old).view), FocusChange::Blur);
         }
         if !new.is_null() {
-            self.host.set_focus(H::view_from_raw((*new).view), true);
+            // Only a text field has something to do with the keyboard.
+            let change = if stays_closed && crate::events::is_text_entry(new) {
+                FocusChange::FocusWithoutKeyboard
+            } else {
+                FocusChange::Focus
+            };
+            self.host.set_focus(H::view_from_raw((*new).view), change);
         }
     }
 }
@@ -412,7 +460,7 @@ impl DocCore {
             }
             // A scroll container that the hit box was lifted out of does not scroll it.
             if n.is_root
-                || (host.is_null() && matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST))
+                || (host.is_null() && n.takes_scroll())
             {
                 let (_, (x, y)) = self.node_scroll_metrics(node);
                 axes.x &= x > 0.;

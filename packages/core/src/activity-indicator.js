@@ -1,10 +1,13 @@
 // ActivityIndicator on the web, for both renderers: a three-quarter ring in the indicator's
 // `color`, turning once every 0.8 s, as the macOS and Windows hosts draw it (controls_paint.rs).
 
-/** The ring's style for a `side`-pixel indicator: its stroke is a tenth of the side, at least 1.5. */
-export function webSpinnerStyle(side) {
+/**
+ * The ring's style for a `side`-pixel indicator: its stroke is a tenth of the side, at least 1.5. A hidden one has
+ * no `display` here, which would win over the browser's `[hidden]`.
+ */
+export function webSpinnerStyle(side, hidden) {
   return {
-    display: 'inline-block',
+    ...(hidden ? null : { display: 'inline-block' }),
     boxSizing: 'border-box',
     borderRadius: '50%',
     borderStyle: 'solid',

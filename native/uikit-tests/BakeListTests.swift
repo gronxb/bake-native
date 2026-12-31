@@ -586,9 +586,9 @@ final class BakeListUIKitTests: XCTestCase {
 
     var bindEvents: [(Int, Int)] = []
     var unbindEvents: [Int] = []
-    let originalOnSlotLayout = list.onSlotLayout
+    let originalOnSlotLayout = list.coreReports.onSlotLayout
     var unboundReports = 0
-    list.onSlotLayout = { slot, row, origin in
+    list.coreReports.onSlotLayout = { slot, row, origin in
       if row < 0 { unboundReports += 1 }
       originalOnSlotLayout?(slot, row, origin)
     }
@@ -1000,15 +1000,15 @@ final class BakeListUIKitTests: XCTestCase {
     guard let list = findDescendants(in: rootView, matching: { $0 is BakeCollectionList }).first as? BakeCollectionList else {
       return XCTFail("expected BakeCollectionList")
     }
-    let origSlotLayout = list.onSlotLayout
-    list.onSlotLayout = { v, row, origin in
+    let origSlotLayout = list.coreReports.onSlotLayout
+    list.coreReports.onSlotLayout = { v, row, origin in
       if inCommit { slotLayoutCallsDuringCommit += 1 }
       origSlotLayout?(v, row, origin)
     }
-    let origContentSize = list.onContentSize
-    list.onContentSize = { v, size in
+    let origContentSize = list.coreReports.onContentSize
+    list.coreReports.onContentSize = { size in
       if inCommit { contentSizeCallsDuringCommit += 1 }
-      origContentSize?(v, size)
+      origContentSize?(size)
     }
     let origScrollOffset = list.onScrollOffset
     list.onScrollOffset = { v, pt in

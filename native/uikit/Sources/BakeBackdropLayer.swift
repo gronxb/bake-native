@@ -62,7 +62,9 @@ func bakeLayoutBackdropBlurLayer(of view: UIView) {
   if let effects = state.effectsHostLayer {
     parent.layer.insertSublayer(effects, below: view.layer)
   }
-  parent.layer.insertSublayer(blurLayer, below: state.effectsHostLayer ?? view.layer)
+  let backdrop = state.clipBackdrop?.layer
+  if let backdrop { parent.layer.insertSublayer(backdrop, below: state.effectsHostLayer ?? view.layer) }
+  parent.layer.insertSublayer(blurLayer, below: backdrop ?? state.effectsHostLayer ?? view.layer)
   blurLayer.anchorPoint = resolved.anchorPoint
   blurLayer.bounds = resolved.bounds
   blurLayer.position = resolved.position
@@ -73,7 +75,7 @@ func bakeLayoutBackdropBlurLayer(of view: UIView) {
   blurLayer.cornerCurve = view.layer.cornerCurve
   blurLayer.masksToBounds = resolved.masksToBounds
   blurLayer.isHidden = resolved.isHidden
-  if let path = (view.layer.mask as? CAShapeLayer)?.path {
+  if let path = ((backdrop ?? view.layer).mask as? CAShapeLayer)?.path {
     let mask = (blurLayer.mask as? CAShapeLayer) ?? CAShapeLayer()
     mask.frame = blurLayer.bounds
     mask.path = path
@@ -96,6 +98,7 @@ func bakeAuxSuperlayerDecorations(of view: UIView) -> [CALayer] {
   guard let state = bakeAuxState(for: view, create: false) else { return [] }
   var out: [CALayer] = []
   if let l = state.effectsHostLayer { out.append(l) }
+  if let l = state.clipBackdrop?.layer, l.superlayer != nil { out.append(l) }
   if let l = state.outerRingLayer, l.superlayer !== view.layer { out.append(l) }
   if let l = state.backdropBlurLayer { out.append(l) }
   return out

@@ -329,8 +329,6 @@ fn a_masked_box_paints_its_sides_along_the_round_corners() {
         background_clip: 0,
         css_background: Default::default(),
         css_effects: Default::default(),
-        children: Vec::new(),
-        clip_children: false,
         ua_focus_ring: false,
     };
     let sides = Some(([4.; 4], [RED, GREEN, BLUE, BLACK]));

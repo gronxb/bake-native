@@ -90,7 +90,7 @@ impl NativeHostConfig for StudioHost {
     fn list_scroll_to(&mut self, _: Self::View, _: f32, _: bool) {}
     fn set_handlers(&mut self, _: Self::View, _: NodeId, _: u32) {}
     fn set_a11y(&mut self, _: Self::View, _: &ResolvedA11y) {}
-    fn set_focus(&mut self, _: Self::View, _: bool) {}
+    fn set_focus(&mut self, _: Self::View, _: FocusChange) {}
     fn on_commit_end(&mut self) {}
     fn request_frame(&mut self) {}
     fn start_http(&mut self, _: &HttpReq) {}

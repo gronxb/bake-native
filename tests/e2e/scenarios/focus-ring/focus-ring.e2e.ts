@@ -36,7 +36,12 @@ for (const id of ['focus-ring', 'focus-ring-react'] as const) {
     async ({ app, device, platform, screen }: Fixtures) => {
       await openScenario({ app, device, platform }, id);
       const ring = reader(app);
-      await screen.getByRole('button', 'Open dialog').tap();
+      // UI Automation Invoke can focus the button before dispatching the click.
+      // This case needs the pointer itself to move focus.
+      const trigger = screen.getByRole('button', 'Open dialog');
+      await expect(trigger).toBeVisible();
+      const { x, y, width, height } = await trigger.boundingBox();
+      await screen.tapAt({ x: x + width / 2, y: y + height / 2 });
       // The line changes in a commit after the one that moved the focus, so a ring would be in the picture by now.
       await expect(screen.getByTestId('focused')).toHaveText('focused First');
       expect(await ring('dialog'), 'the ring of "First" after a press').toBe('no ring');

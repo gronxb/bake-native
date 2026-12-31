@@ -393,6 +393,16 @@ pub struct BackgroundStyle {
     pub mask: crate::mask::CssMaskStyle,
 }
 
+impl BackgroundStyle {
+    /// Whether an image or a gradient is painted over the background color.
+    pub fn has_image(&self) -> bool {
+        self.background_image.is_some()
+            || self.background_gradient.is_some()
+            || self.background_radial.is_some()
+            || self.background_conic.is_some()
+    }
+}
+
 impl RareGroup for BackgroundStyle {
     fn initial() -> &'static Self {
         static INITIAL: std::sync::LazyLock<BackgroundStyle> = std::sync::LazyLock::new(|| BackgroundStyle {
@@ -639,9 +649,9 @@ impl ComputedStyle {
         if self.fx.outline_style == CssOutlineStyle::None { 0.0 } else { self.fx.outline_width.max(0.0) }
     }
 
-    /// Any paint effect (shadow, outline, filter) is set.
+    /// Any paint effect (shadow, outline) is set.
     pub fn has_effects(&self) -> bool {
-        !self.fx.box_shadow.is_empty() || !self.fx.text_shadow.is_empty() || self.used_outline_width() > 0.0 || !self.fx.filter.is_empty()
+        !self.fx.box_shadow.is_empty() || !self.fx.text_shadow.is_empty() || self.used_outline_width() > 0.0
     }
 
     /// Convenience: `overflow_x`/`overflow_y` combined (x, y).

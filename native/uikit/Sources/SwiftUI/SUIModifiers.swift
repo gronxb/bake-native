@@ -152,6 +152,7 @@ import AppKit
         return AnyView(v.accessibilityElement(children: .contain).accessibilityLabel(label))
       }
       return AnyView(v.accessibilityLabel(label))
+    case "accessibilityHidden": return AnyView(v.accessibilityHidden(m["value"]?.bool == true))
     case "kerning":
       guard let k = cg(m["value"]) else { return v }
       return AnyView(v.kerning(k))

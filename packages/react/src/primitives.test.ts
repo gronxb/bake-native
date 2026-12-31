@@ -55,6 +55,22 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /Hello <span style="font-weight:bold">reader<\/span>/);
 });
 
+// One word that is wider than the box has no further line to hide, so only `text-overflow` gives it a "…".
+test('web numberOfLines ends a word that is too wide in an ellipsis, unless the app chose its own end', () => {
+  for (const lines of [1, 2]) {
+    const html = (style) => renderToStaticMarkup(h(Text, { numberOfLines: lines, style }, 'extraordinary'));
+    const clamp = `display:-webkit-box;-webkit-line-clamp:${lines};-webkit-box-orient:vertical`;
+    assert.ok(html(undefined).includes(`style="overflow:hidden;text-overflow:ellipsis;${clamp}"`), html(undefined));
+    assert.ok(html({ textOverflow: 'clip' }).includes(`style="text-overflow:clip;overflow:hidden;${clamp}"`));
+  }
+});
+
+test("web numberOfLines keeps the app's display: none", () => {
+  const html = renderToStaticMarkup(h(Text, { numberOfLines: 2, style: { display: 'none' } }, 'hidden'));
+  assert.match(html, /display:none/);
+  assert.doesNotMatch(html, /display:-webkit-box/);
+});
+
 test('web Text infers heading levels 1 through 6 and respects explicit roles', () => {
   for (const level of [0, 1, 2, 3, 4, 5, 6, 7, 1.5]) {
     const html = renderToStaticMarkup(h(Text, { 'aria-level': level }, 'Shipping'));
@@ -115,7 +131,7 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   assert.deepEqual([...native.keys()], ['bake-image', inputSelector, 'bake-text', 'bake-text bake-text']);
   assert.deepEqual(native.get('bake-image'), ['box-sizing:border-box', 'object-fit:cover']);
   assert.deepEqual(rules.get(':where(.bake-image)'), [...native.get('bake-image'), 'display:block'].sort());
-  assert.deepEqual(native.get(inputSelector), rules.get(inputSelector));
+  assert.deepEqual(native.get(inputSelector), ['border:none', 'box-sizing:border-box', 'margin:0', 'padding:0']);
   assert.deepEqual(
     native.get('bake-text'),
     rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)')?.filter((d) => d !== 'display:block'),
@@ -137,7 +153,14 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
       ':where(bake-container, .bake-view, .bn-view)',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
       ':where(bake-textinput, .bake-textinput)',
+      ':where(.bake-image, .bake-pressable, bake-container, .bake-view, .bn-view, bake-text, .bake-text):where([hidden])',
     ],
+  );
+  assert.deepEqual(
+    rules.get(
+      ':where(.bake-image, .bake-pressable, bake-container, .bake-view, .bn-view, bake-text, .bake-text):where([hidden])',
+    ),
+    ['display:none'],
   );
   assert.deepEqual(rules.get(':where(.bake-modal)'), ['outline:none']);
   assert.deepEqual(rules.get(':where(.bake-pressable)'), [
@@ -177,9 +200,10 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   ]);
   // A TextInput's box is its border box with no margin, padding or border of its own (React
   // Native: `height: 36` is 36 tall), not a browser input's.
-  assert.deepEqual(rules.get(':where(bake-textinput, .bake-textinput)'), [
+  assert.deepEqual(rules.get(inputSelector), [
     'border:none',
     'box-sizing:border-box',
+    'font-family:system-ui',
     'margin:0',
     'padding:0',
   ]);

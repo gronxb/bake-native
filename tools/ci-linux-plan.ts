@@ -8,10 +8,11 @@
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { detectPrChangedFiles, githubApi, runGit } from './ci-github.ts';
-import { type MainDecision, planMain } from './ci-main-plan.ts';
+import { FAST_ONLY } from './ci-gate.ts';
+import { detectPrChangedFiles, detectPushChangedFiles, githubApi, runGit } from './ci-github.ts';
+import { type MainDecision, planMain, readMainWorkflowGreen } from './ci-main-plan.ts';
 
-export const FAST_ONLY = 'fast checks only, the train runs the rest';
+export { FAST_ONLY };
 
 export interface CiEvent {
   readonly name: string;
@@ -49,8 +50,15 @@ export function planLinux(event: CiEvent, main?: MainDecision): LinuxPlan {
 const NOT_IN_SCAFFOLD =
   /^(?:docs|examples|native\/(?:android|uikit|uikit-tests|rust\/apple)|tests\/e2e|\.changeset|\.agents|\.claude)\/|^[^/]+\.md$/;
 
-export function needsScaffold(event: CiEvent, changedFiles: readonly string[] | null): boolean {
-  if (event.name !== 'pull_request' || isFullPullRequest(event) || !changedFiles?.length) return true;
+export function needsScaffold(
+  event: CiEvent,
+  changedFiles: readonly string[] | null,
+  previousMainGreen = false,
+): boolean {
+  if ((event.name !== 'pull_request' && event.name !== 'push') || isFullPullRequest(event) || !changedFiles?.length) {
+    return true;
+  }
+  if (event.name === 'push' && !previousMainGreen) return true;
   return changedFiles.some((file) => !NOT_IN_SCAFFOLD.test(file));
 }
 
@@ -63,11 +71,26 @@ async function main(only: string | undefined): Promise<void> {
   };
   let output: string;
   if (only === 'scaffold') {
-    output = `scaffold=${needsScaffold(event, detectPrChangedFiles(runGit))}\n`;
+    const before = process.env.PUSH_BEFORE;
+    const changed =
+      event.name === 'push' ? detectPushChangedFiles(runGit, before) : detectPrChangedFiles(runGit);
+    let previousMainGreen = false;
+    if (event.name === 'push' && changed?.length && changed.every((file) => NOT_IN_SCAFFOLD.test(file))) {
+      try {
+        const baseRef = before?.trim() || 'HEAD^1';
+        const baseSha = runGit(['rev-parse', baseRef]).trim();
+        previousMainGreen = await readMainWorkflowGreen(githubApi(event.repository), event.repository, 'scaffold.yml', baseSha);
+      } catch {
+        previousMainGreen = false;
+      }
+    }
+    output = `scaffold=${needsScaffold(event, changed, previousMainGreen)}\n`;
   } else {
     const { repository } = event;
     const main =
-      event.name === 'push' ? await planMain({ repository, git: runGit, api: githubApi(repository) }) : undefined;
+      event.name === 'push'
+        ? await planMain({ repository, git: runGit, api: githubApi(repository), before: process.env.PUSH_BEFORE })
+        : undefined;
     const { heavy, reason } = planLinux(event, main);
     output = `heavy=${heavy}\nreason=${reason.replaceAll('\n', ' ')}\n`;
   }

@@ -164,6 +164,8 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
     internal var onChangeListener: ((String) -> Unit)? = null
     private var onFocusListener: (() -> Unit)? = null
     private var onBlurListener: (() -> Unit)? = null
+    /** Counts what was asked of the keyboard for this field (see [showKeyboardSoon]). */
+    internal var keyboardWishes = 0
     internal var onKeyDownListener: ((Map<String, Any?>) -> Unit)? = null
     internal var onSubmitListener: ((String) -> Unit)? = null
 
@@ -428,7 +430,9 @@ open class BakeTextInput(context: Context, multiline: Boolean = false) : EditTex
         revealsCaret = focused
         // A new measure makes TextView call onPreDraw, after the touch that gave the focus has placed the caret.
         forceLayout()
-        settleLayout()
+        // Up to Android 13 the end of a word's classification asks also a removed field for the focus, and then uses
+        // the selection's controller. A layout outside of the window drops that. The next frame in a window has it.
+        if (isAttachedToWindow) settleLayout()
     }
 
     /** Scrolls as Chromium does: to the caret when asked, a line without the focus to its start, else it stays. */

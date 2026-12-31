@@ -12,6 +12,12 @@ fn image_ratio_uses_the_constrained_cross_size_for_intrinsic_flex_sizing() {
             "width:120px;max-width:100%;height:auto",
             (90., 60.),
         ),
+        // Clamp the source first, then truncate the transferred height to 1/64 px.
+        (
+            "width:100px",
+            "width:120px;max-width:100%",
+            (100., 4266. / 64.),
+        ),
         ("width:120px", "width:120px;max-width:100%", (120., 80.)),
         ("width:90px", "width:60px;min-width:90px", (90., 60.)),
         (

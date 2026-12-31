@@ -2,7 +2,7 @@
 //!
 //! Combines:
 //! - Stable-address `Box<Node>` tree with atomic refcounts & thread-safe `release_queue`
-//! - Vendored Taffy 0.16.0 layout (`disable_rounding()`, 13 Blink patches) + fixed-box `<Text>` skip
+//! - Vendored Taffy layout (`disable_rounding()`) + fixed-box `<Text>` skip
 //! - Numeric `StyleKey` fast path (RN + Web) + zero-clone `bake-css` cascade (inline wins)
 //! - Extensible `CustomView(type_id)` registry (charts, video, SVG, controls, native views)
 //! - Binary `.baked` fail-closed reader/writer
@@ -26,7 +26,11 @@ mod host_compat;
 mod host_values;
 pub use doc::NativeDoc;
 pub mod layout;
+pub mod list_empty_rows;
+pub mod list_goal;
+pub mod list_masonry;
 pub mod list_place;
+pub mod list_slot_need;
 pub mod locale;
 pub(crate) mod line_height;
 pub mod motion;
@@ -36,6 +40,7 @@ pub mod node;
 mod node_contents;
 mod node_release;
 pub mod overlay;
+pub(crate) mod page_appearance;
 pub mod paint_effects;
 pub mod paint_order;
 pub mod place;

@@ -18,7 +18,6 @@ import {
   greenfieldMacFiles,
   greenfieldModuleFiles,
   greenfieldWindowsFiles,
-  moduleUnits,
   parseModuleSpec,
   registrationFiles,
   resolvePermissions,
@@ -82,10 +81,7 @@ describe('native linking and greenfield generation', () => {
     );
   });
 
-  test('moduleUnits and registrationFiles generate Apple, Android, and Windows outputs', () => {
-    assert.equal(moduleUnits('ios', ['Clipboard'])[0]!.name, 'Clipboard');
-    assert.throws(() => moduleUnits('ios', ['NonExistent']), /is not a first-party module/);
-
+  test('registrationFiles generate Apple, Android, and Windows outputs', () => {
     const perms = resolvePermissions({ shared: { camera: 'Scan QR codes' }, targets: ['ios', 'android'] });
     const specs = new Map([['Demo', DEMO_SPEC]]);
     const app = [
@@ -104,15 +100,15 @@ describe('native linking and greenfield generation', () => {
       },
     ];
 
-    const ios = registrationFiles('ios', [], { bakenative: '../..', app, specs, permissions: perms });
+    const ios = registrationFiles('ios', { bakenative: '../..', app, specs, permissions: perms });
     assert.ok(ios.some((f) => f.path === 'Package.swift'));
     assert.ok(ios.some((f) => f.path === 'Info.plist.fragment' && f.text.includes('NSCameraUsageDescription')));
 
-    const android = registrationFiles('android', [], { app, specs, permissions: perms, minSdk: 30 });
+    const android = registrationFiles('android', { app, specs, permissions: perms, minSdk: 30 });
     assert.ok(android.some((f) => f.path === 'build.gradle.kts' && f.text.includes('minSdk = 30')));
     assert.ok(android.some((f) => f.path === 'src/main/AndroidManifest.xml' && f.text.includes('CAMERA')));
 
-    const win = registrationFiles('windows', [], { bakenative: '../..', app, specs, desktopHost: true });
+    const win = registrationFiles('windows', { bakenative: '../..', app, specs, desktopHost: true });
     assert.ok(win.some((f) => f.path === 'Cargo.toml'));
     assert.ok(win.some((f) => f.path === 'gpui/modules.rs'));
     assert.ok(win.some((f) => f.path === 'gpui/registry.rs'));
@@ -186,6 +182,28 @@ describe('native linking and greenfield generation', () => {
     );
     assert.doesNotMatch(portable[0]!.text, /definition/);
     assert.equal(readFileSync(join(root, 'ios/project.yml'), 'utf8').includes('greenfield'), true);
+  });
+
+  test('Android passes Context through explicit Kotlin constructors, including an injected factory', () => {
+    for (const modifier of ['internal ', 'public ', '']) {
+      const text = `package com.acme
+class DemoModule ${modifier}constructor(
+    context: Context,
+    makePlayer: () -> Player,
+) : DemoSpec() {
+    constructor(context: Context) : this(context, ::Player)
+}`;
+      const app = [{ name: 'demo', module: 'Demo', locked: true, files: [{ path: 'Demo.kt', text }] }];
+      const specs = new Map([['Demo', DEMO_SPEC]]);
+      const files = greenfieldModuleFiles('android', app, specs);
+      const embedded = registrationFiles('android', { bakenative: '../..', app, specs });
+      const call = /com\.acme\.DemoModule\(context\)/;
+      assert.match(files.find((f) => f.path === 'Registry.kt')!.text, call);
+      assert.match(embedded.find((f) => f.path.endsWith('/BakeNativeAppModules.kt'))!.text, call);
+    }
+    const text = 'class DemoModule internal constructor() : DemoSpec() { fun attach(context: Context) {} }';
+    const [unit] = appUnits('android', [{ name: 'demo', module: 'Demo', files: [{ path: 'Demo.kt', text }] }]);
+    assert.equal(unit!.context, false);
   });
 
   test('appUnits, appCustomViewUnits, appViewUnit, targetNativeDeps, and desktop greenfield outputs', () => {
@@ -341,3 +359,21 @@ export interface Box extends NativeView { ping(): Promise<void>; }\n`,
     );
   });
 });
+
+for (const target of ['mac', 'windows']) {
+  test(target + ' links an opted-in frame provider into the source host', () => {
+    const path = target === 'mac' ? 'Demo.swift' : 'demo.rs';
+    const registry = (text: string) => {
+      const units = appUnits(target, [{ name: 'demo', module: 'Demo', files: [{ path, text }] }]);
+      return greenfieldDesktopFiles(target, units, new Map([['Demo', DEMO_SPEC]])).find(
+        (file) => file.path === 'gpui/registry.rs',
+      )!.text;
+    };
+    assert.doesNotMatch(registry('// no frames'), /linked_surface/);
+    const linked = registry('// bake:desktop-surface-v1\n');
+    assert.match(linked, /bake_host_gpui::plugin::linked_surface/);
+    for (const part of ['name', 'open', 'read', 'close']) {
+      assert.ok(linked.includes('bake_surface_Demo_v1_' + part), part);
+    }
+  });
+}

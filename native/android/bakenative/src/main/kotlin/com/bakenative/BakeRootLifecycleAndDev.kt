@@ -56,7 +56,6 @@ internal class RootDevState {
 internal fun BakeNativeRootView.onAfterNativeMutation() {
     scheduleMotionFrameIfNeeded()
     updateFitsContentIfNeeded()
-    syncSystemBarsToPageBackground()
     arrangeChrome {
         if (host.headerViewCount > 0 || activeHeader != null) {
             syncHeaderChrome()
@@ -64,6 +63,8 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
         if (host.tabBarViewCount > 0 || pinnedTabBar != null) {
             syncPinnedTabBar()
         }
+        // A hidden bar can give its place to a different bar in this very commit.
+        syncSystemBarsToPageBackground()
     }
     syncOverlayAndScrollLock()
     invalidateBackdropBlurs()
@@ -104,13 +105,14 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
 internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
     devState.motionCallbackPosted = false
     val nowMs = frameTimeNanos.toDouble() / 1_000_000.0
-    val remaining = devState.tickMotionForTest?.invoke(nowMs) ?: run {
+    val ticked = devState.tickMotionForTest?.invoke(nowMs) ?: run {
         val h = nativeHandle
         if (h == 0L) return
         jniTickMotion(h, nowMs)
     }
+    val remaining = ticked and MOTION_GLASS_REFRESH.inv()
     updateFitsContentIfNeeded()
-    invalidateBackdropBlurs()
+    if (ticked != remaining) invalidateBackdropBlurs()
     if (remaining > 0) {
         if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
             syncDecorOuterScrim(motionActive = true)
@@ -166,6 +168,7 @@ internal fun BakeNativeRootView.sendHostEventValueImpl(name: String, payload: An
         devState.pendingHostEvents.enqueue(name, payload)
         return
     }
+    if (heldUntilTheBatchEnds { sendHostEventValueImpl(name, payload) }) return
     jniDispatchHostEvent(h, name, payload)
     onAfterNativeMutation()
 }
@@ -244,7 +247,9 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
                 updateVisibility("hidden")
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
+            override fun onActivityDestroyed(activity: Activity) {
+                if (activity === act) modalState.stopStripWatch()
+            }
         }
         devState.activityLifecycleCallbacks = cb
         devState.registeredLifecycleApp = app
@@ -438,7 +443,7 @@ private fun BakeNativeRootView.applyDevFrame(frame: BakeDevFrame) {
  * instance, which is emptied in place (the JS runtime first, then the document and its views), and
  * the observers of the window this root stays in.
  */
-private fun BakeNativeRootView.resetForReload(h: Long) {
+internal fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
     if (nativeHandle != h) return // a subscription of the app closed the root
     jniReset(h)
@@ -457,7 +462,10 @@ private fun BakeNativeRootView.resetForReload(h: Long) {
     // The new document starts with what this root told the old one.
     syncEnvironmentFromContext()
     jniSetExternalChrome(h, !fitsContent, !fitsContent)
+    jniSetWrapsContent(h, fitsContent)
     jniSetInsets(h, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp)
+    // Last: a module that lets go above can call the host, and a load of the host must not take this root.
+    documentHasBundle = false
 }
 
 /** Ends what the mounted document holds outside its own views: dialogs, scrims, chrome, timers. */

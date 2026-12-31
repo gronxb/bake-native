@@ -19,6 +19,35 @@ pub(crate) unsafe fn utf8_from_raw<'a>(ptr: *const u8, len: usize) -> &'a str {
     std::str::from_utf8(bytes).unwrap_or("")
 }
 
+/// What [`crate::NativeHostConfig::set_focus`] tells a view. Every value but [`Self::Blur`] gives it the focus.
+#[repr(u8)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum FocusChange {
+    Blur = 0,
+    /// A text field also opens the keyboard.
+    Focus = 1,
+    /// A layer that closes gives the focus back, and the keyboard was closed when it opened. It stays closed.
+    FocusWithoutKeyboard = 2,
+    /// The view has the focus already. The app calls `focus()` on it again while the keyboard is closed.
+    ShowKeyboard = 3,
+}
+
+impl FocusChange {
+    pub const fn has_focus(self) -> bool {
+        !matches!(self, Self::Blur)
+    }
+
+    /// The value of the C interface. An unknown one gives the focus, as each host does.
+    pub const fn from_u8(v: u8) -> Self {
+        match v {
+            0 => Self::Blur,
+            2 => Self::FocusWithoutKeyboard,
+            3 => Self::ShowKeyboard,
+            _ => Self::Focus,
+        }
+    }
+}
+
 /// Core native host view primitives.
 #[repr(u8)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -292,6 +321,12 @@ impl ResolvedTextRun {
     }
 }
 
+/// The bit of [`ResolvedTextRuns::text_overflow`] that says where a text that does not fit is cut. Set (`white-space:
+/// nowrap`): the text is one line, cut behind the last letter that has room beside the sign, and that line starts at
+/// the start edge whatever `text-align` says. Not set (a line clamp): the last line ends where it would have ended
+/// without a clamp, and the sign follows. The first letter stays in both, also when the sign has no room then.
+pub const CUT_AT_LETTER: u8 = 4;
+
 /// Collection of styled text runs plus paragraph-level layout metadata.
 #[repr(C)]
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -301,7 +336,8 @@ pub struct ResolvedTextRuns {
     pub max_lines: u8,
     pub text_align: u8,
     /// The sign a cut text ends in: 0 none, 1 "…", 2 "..." (the font has no "…"). A paragraph the core
-    /// lays out has one only when it is cut. The host cuts any other text and draws this sign then.
+    /// lays out has one only when it is cut. The host cuts any other text and draws this sign then. With a sign,
+    /// [`CUT_AT_LETTER`] can be added.
     pub text_overflow: u8,
     pub direction: u8,
     pub text_transform: u8,

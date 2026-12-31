@@ -263,7 +263,7 @@ export function OneEngineStackDiagram() {
             <div className="rounded-md bg-emerald-500/12 px-3 py-2 text-xs">
               <span className="font-semibold text-emerald-700 dark:text-emerald-300">Shared Rust Engine (bake-core)</span>
               <span className="ml-2 text-fd-muted-foreground">
-                Zero-clone CSS cascade · Taffy 0.16.1 layout · Blink defaults · unified a11y.rs · 14-bit dirty mask
+                Zero-clone CSS cascade · Taffy layout · Blink defaults · unified a11y.rs · 14-bit dirty mask
               </span>
             </div>
 
@@ -379,7 +379,7 @@ export function FailClosedPillarsCard() {
           <Pill tone="emerald">3. Safe OTA contracts</Pill>
           <div className="mt-2 text-xs font-semibold text-fd-foreground">requires ⊆ provides</div>
           <p className="mt-1 text-xs text-fd-muted-foreground">
-            Hosts verify manifest.json capabilities and frame.baked pairing before activating updates (bake release check).
+            bake release check compares an update with the app you shipped. The phone does not, so run it before you publish.
           </p>
         </div>
       </div>

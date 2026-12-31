@@ -6,8 +6,10 @@ import {
   devAppSources as bundlerDevAppSources,
   stripJsonc,
   tsconfigPathsPlugin,
+  type PlainFileNotice,
 } from '@bake-native/bundler-vite';
-import { directReport } from '@bake-native/compiler';
+import { directReport, newMembers } from '@bake-native/compiler';
+import { moduleBrings } from './module-owners.ts';
 import { canvasDependencies } from '@bake-native/compiler';
 import { imageAssets } from './assets.ts';
 import { markupIssues, scanBundleCapabilities } from '@bake-native/compiler';
@@ -23,7 +25,7 @@ import {
   nativeWorkersPlugin,
   type CompiledWorkerChunk,
 } from './native-workers.ts';
-import { failClosed, throwErrors, type BuildFinding, sourcePosition, realpathOr } from './build-checks.ts';
+import { failClosed, throwErrors, type BuildFinding, realpathOr } from './build-checks.ts';
 import { toBundlerPlugins } from './plugin.ts';
 import {
   appViews,
@@ -115,6 +117,17 @@ export function defines(target: string, opts: Record<string, any>) {
   };
 }
 
+/** `__BAKE_NEW_MEMBERS__`, which a bundle asks in an app from 0.13.0. Most bundles need none. */
+export function newMembersDefine(
+  target: string,
+  opts: Record<string, any>,
+  since?: Parameters<typeof newMembers>[2],
+): Record<string, string> {
+  if (!Object.keys(newMembers(target, () => false, since)).length) return {};
+  const members = newMembers(target, moduleBrings(target, opts as { root: string }), since);
+  return Object.keys(members).length ? { __BAKE_NEW_MEMBERS__: JSON.stringify(members) } : {};
+}
+
 export interface NativeCapabilities {
   webFetch: boolean;
   elementApi: boolean;
@@ -137,6 +150,7 @@ export function nativeDefines(
 ): Record<string, string> {
   return {
     ...defines(target, opts),
+    ...newMembersDefine(target, opts),
     // For packages; app code is refused (node-global.ts).
     global: 'globalThis',
     __BAKE_WEB_FETCH__: JSON.stringify(caps.webFetch),
@@ -199,6 +213,7 @@ export async function bundleNative(
   let builtins: ReturnType<typeof nodeBuiltinImports> | null = null;
   let nodeGlobal: ReturnType<typeof nodeGlobalPlugin> | null = null;
   let moduleGraph: ReturnType<typeof moduleGraphPlugin> | null = null;
+  let plainFiles: PlainFileNotice[] = [];
   let loadedModules = new Set<string>();
   // bake dev: each loaded module's static and dynamic imports (swift-ui-dev.ts reaching).
   let moduleImports = new Map<string, string[]>();
@@ -229,6 +244,7 @@ export async function bundleNative(
     moduleGraph = moduleGraphPlugin(opts.root);
     platform = platformFiles(opts.root, target);
     workers = nativeWorkersPlugin(opts.root, parseAst);
+    plainFiles = [];
     loadedModules = new Set<string>();
     moduleImports = new Map<string, string[]>();
     return withPlatformFindings(
@@ -295,6 +311,7 @@ export async function bundleNative(
               moduleGraph!.plugin,
             ],
             define: nativeDefines(target, opts, caps, direct, isHmr),
+            onPlainFile: (notice) => plainFiles.push(notice),
           }),
         ),
     );
@@ -337,25 +354,16 @@ export async function bundleNative(
   }
   const canvas = startCaps.canvas || renderedViews.has('canvas');
   const media = startCaps.media || renderedViews.has('bake-view-video');
-  // Decode a source map only when the renderer asks where a global came from.
-  const positions: ReturnType<typeof sourcePosition>[] = [];
-  const scanned = scanBundleCapabilities(programs, (ref, i) => {
-    if (!react) return true;
-    const chunk = initialChunks[i];
-    return react.needsWebGlobal(ref, (offset: number) => {
-      const locate = (positions[i] ??= sourcePosition(
-        chunk,
-        opts.root,
-        dirname(resolve(opts.root, 'dist', chunk.fileName)),
-      ));
-      return locate(offset);
-    });
-  });
+  const scanned = scanBundleCapabilities(
+    programs,
+    canvas,
+    initialChunks.map((o: any) => o.fileName),
+  );
   const elementApi = startCaps.elementApi || canvas || scanned.elementApi;
   const viewRef = startCaps.viewRef || scanned.viewRef;
   const usage = scanned.usage;
   const webSocket = startCaps.webSocket || usage.bundles.has('webSocket');
-  if (webSocket) webFetch = true; // WebSocket shares URL, DOMException and Blob with fetch.
+  if (webSocket) webFetch = true; // WebSocket shares Blob with fetch.
   else if (forced !== '1' && forced !== '0') webFetch = startWebFetch || usage.bundles.has('webFetch');
   const webCrypto = startCaps.webCrypto || usage.bundles.has('webCrypto');
   const dialogs = startCaps.dialogs || usage.bundles.has('dialogs');
@@ -441,6 +449,7 @@ export async function bundleNative(
             ? programs
             : outputs.filter((o) => o.type === 'chunk' && /\bIntl\b/.test(o.code!)).map((o) => parseAst(o.code!)),
           opts.locales,
+          opts.intl ?? [],
         )
       : undefined,
     images,
@@ -450,11 +459,12 @@ export async function bundleNative(
     swiftImports: ui.swiftImports,
     capabilities: finalCaps,
     direct,
+    plainFiles,
     loadedModules,
     moduleImports,
     getImportersOf: (moduleGraph as ReturnType<typeof moduleGraphPlugin> | null)?.getImportersOf,
     webFetch,
-    binaryFetch: webFetch && usage.names.has('fetch'),
+    binaryFetch: webFetch && (usage.everything || usage.names.has('fetch')),
     elementApi,
     media,
     viewRef,

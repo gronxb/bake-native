@@ -13,6 +13,9 @@ internal object Insets30 {
     private const val LIGHT_STATUS = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
     private const val LIGHT_NAVIGATION = WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS
 
+    /** Android's `APPEARANCE_FORCE_LIGHT_NAVIGATION_BARS` (API 35). It is not in the SDK, but the public getter reports it. */
+    private const val FORCED_LIGHT_NAVIGATION = 1 shl 9
+
     @JvmStatic
     fun imeBottom(insets: WindowInsets): Int = insets.getInsets(WindowInsets.Type.ime()).bottom
 
@@ -38,6 +41,10 @@ internal object Insets30 {
         val status = if (bars and LIGHT_STATUS != 0) View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR else 0
         return if (bars and LIGHT_NAVIGATION != 0) status or View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR else status
     }
+
+    @JvmStatic
+    fun forcedDarkNavigation(window: Window): Boolean =
+        (window.insetsController?.systemBarsAppearance ?: 0) and FORCED_LIGHT_NAVIGATION != 0
 
     /** Takes the bits that [darkIcons] gives. */
     @JvmStatic

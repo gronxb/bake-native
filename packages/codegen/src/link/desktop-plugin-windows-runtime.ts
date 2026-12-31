@@ -57,11 +57,11 @@ pub enum MemberEntry {
     },
     Sync {
         name: &'static str,
-        call: Box<dyn Fn(&[Any]) -> Result<Any, String> + Send + Sync>,
+        call: Box<dyn Fn(&[Any]) -> Result<Any, ModuleError> + Send + Sync>,
     },
     Async {
         name: &'static str,
-        call: Arc<dyn Fn(&[Any]) -> Result<Any, String> + Send + Sync>,
+        call: Arc<dyn Fn(&[Any]) -> Result<Any, ModuleError> + Send + Sync>,
     },
     Event {
         name: &'static str,
@@ -104,6 +104,34 @@ impl PluginModule {
     }
 }
 
+// App tests exercise the very same member table and argument decoders as the DLL.
+#[cfg(test)]
+impl PluginModule {
+    pub fn invoke(&self, method: &str, args: &[Any]) -> Result<Any, ModuleError> {
+        for member in &self.members {
+            match member {
+                MemberEntry::Constant { name, value } if *name == method && args.is_empty() => {
+                    return Ok(value.clone());
+                }
+                MemberEntry::Sync { name, call } if *name == method => return call(args),
+                _ => {}
+            }
+        }
+        Err(ModuleError::new("E_ARGUMENT", format!("invalid call to {method}")))
+    }
+
+    pub fn invoke_async(&self, method: &str, args: &[Any]) -> Result<Any, ModuleError> {
+        for member in &self.members {
+            if let MemberEntry::Async { name, call } = member {
+                if *name == method {
+                    return call(args);
+                }
+            }
+        }
+        Err(ModuleError::new("E_ARGUMENT", format!("invalid call to {method}")))
+    }
+}
+
 impl Drop for PluginModule {
     fn drop(&mut self) {
         self.cancel_all();
@@ -119,9 +147,9 @@ pub fn function(
 ) -> PluginModule {
     let wrapped = move |args: &[Any]| {
         if !count.contains(&args.len()) {
-            return Err(format!("E_ARGUMENT: {name} expects {count:?} arguments"));
+            return Err(ModuleError::new("E_ARGUMENT", format!("{name} expects {count:?} arguments")));
         }
-        call(args).map_err(|e| e.to_string())
+        call(args)
     };
     if worker {
         def.members.push(MemberEntry::Async {
@@ -386,12 +414,12 @@ pub extern "C" fn bake_desktop_plugin_call(
         };
         match member {
             MemberEntry::Constant { value, .. } => Ok(Some(value.clone())),
-            MemberEntry::Sync { call, .. } => call(&args).map(Some),
+            MemberEntry::Sync { call, .. } => call(&args).map(Some).map_err(|e| e.to_string()),
             MemberEntry::Async { call, .. } => {
                 let call = call.clone();
                 if let Some(cb) = callback {
                     let _ = worker_pool().send(Box::new(move || {
-                        let res = catch_unwind(AssertUnwindSafe(|| call(&args)))
+                        let res = catch_unwind(AssertUnwindSafe(|| call(&args).map_err(|e| e.to_string())))
                             .unwrap_or_else(|_| Err("E_NATIVE: native module panicked".into()));
                         match res {
                             Ok(val) => cb.send_ok(&val),

@@ -50,6 +50,29 @@ final class BakeOverflowHitTestTests: XCTestCase {
     XCTAssertTrue(root.hitTest(CGPoint(x: 50, y: 45), with: nil) === siblingBehind)
   }
 
+  /// The child fills the place of the touch, and its box has no height or no width there.
+  func testAnEmptyClippedBoxGivesNoTouchToItsChild() {
+    func clipped() -> BakeView {
+      let view = BakeView(frame: .zero)
+      view.applyVisual(makeVisual(overflowClip: 1))
+      return view
+    }
+    let boxes: [(String, UIView, CGSize)] = [
+      ("no height", clipped(), CGSize(width: 100, height: 0)),
+      ("no width", clipped(), CGSize(width: 0, height: 100)),
+      ("a ScrollView without a height", BakeScrollView(frame: .zero), CGSize(width: 100, height: 0)),
+    ]
+    for (name, box, size) in boxes {
+      let root = BakeView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
+      let behind = BakeView(frame: CGRect(x: 0, y: 0, width: 200, height: 80))
+      box.frame = CGRect(origin: .zero, size: size)
+      box.addSubview(BakeView(frame: CGRect(x: 0, y: 0, width: 120, height: 60)))
+      root.addSubview(behind)
+      root.addSubview(box)
+      XCTAssertTrue(root.hitTest(CGPoint(x: 50, y: 30), with: nil) === behind, name)
+    }
+  }
+
   func testTranslatedAndNestedOverflowingChildInsideScrollViewHonorsZOrder() {
     let scroll = BakeScrollView(frame: CGRect(x: 0, y: 0, width: 300, height: 300))
     let grandParent = BakeView(frame: CGRect(x: 0, y: 120, width: 100, height: 40))

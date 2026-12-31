@@ -190,7 +190,7 @@ pub(crate) fn mask_block(
     rtl: bool,
     has_ell: bool,
 ) -> bake_text::TextBlock {
-    let block = bake_text::BlockStyle { text: style.clone(), rtl, ..Default::default() };
+    let block = crate::text_measure::block_style(style.clone(), rtl);
     let mut runs = vec![bake_text::TextRun::new(line, style.clone())];
     if has_ell {
         let (ellipsis, _) = cache.ellipsis(style);
@@ -296,15 +296,15 @@ pub(crate) fn measure_wrapped_with_backend(
     if text.is_empty() {
         return (0.0, line_h);
     }
-    let measured = crate::host::measure_lines(text, max_w, max_lines, word_break, |s| {
+    let measured = crate::host::measure_lines(text, max_w, max_lines, word_break, scale, |s| {
         Some(measure_line_width_with_backend(
             cache, s, families, default_font, font_size, weight, italic, font_variant_numeric, scale,
         ))
     });
     let (width, lines) = measured.unwrap_or_default();
-    // Ceil the advance to Blink's 1/64 px LayoutUnit (matching `text_measure::measure`), preventing
+    // Ceil the advance to Blink's LayoutUnit, 1/64 device px (matching `text_measure::measure`), preventing
     // fractional under-allocation that would trigger spurious wrapping at paint time.
-    let width = bake_text::ceil_px(f64::from(width)) as f32;
+    let width = bake_text::ceil_px(f64::from(width), scale) as f32;
     (crate::host::fit_content(width, max_w), lines as f32 * line_h)
 }
 

@@ -19,6 +19,17 @@ import {
   HANDLER_WHEEL,
 } from './style-keys.js';
 
+/** The details of an event: an object of the host, or the JSON of one in its text. */
+export function eventDetails(extra, text) {
+  if (extra !== null && typeof extra === 'object') return extra;
+  if (text[0] !== '{' && text[0] !== '[') return null;
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+}
+
 export const MEDIA_EVENTS = new Set(['loadedmetadata', 'play', 'pause', 'timeupdate', 'ended', 'error']);
 
 export const EVENT_TO_MASK = {
@@ -28,6 +39,7 @@ export const EVENT_TO_MASK = {
   itempress: HANDLER_PRESS,
   tabselect: HANDLER_CHANGE,
   scroll: HANDLER_SCROLL,
+  visibleitemschange: HANDLER_SCROLL,
   bind: HANDLER_SCROLL,
   unbind: HANDLER_SCROLL,
   input: HANDLER_INPUT,

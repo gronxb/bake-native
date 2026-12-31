@@ -13,6 +13,7 @@ const PACKAGE = 'com.bakenative';
 const ANDROID_9 = [28];
 const ANDROID_9_AND_10 = [28, 29];
 const BEFORE_ANDROID_14 = [28, 29, 30, 31, 32, 33];
+const ANDROID_15_AND_LATER = [35, 36, 37];
 
 /** The API levels a test runs on, or 'all'. On any other level it has to be skipped, by an assumption that says why. */
 export type Levels = 'all' | readonly number[];
@@ -79,6 +80,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aButtonInAnOpenLayerClosesAndNoLayerComesBack: 'all',
     theOtherRootKeepsItsOpenModal: 'all',
   },
+  DecorationLinesDeviceTest: { theLibraryGivesTheRowsChromiumDrew: 'all' },
   CommitAllocationDeviceTest: {
     aCommitOfJavaScriptAllocatesNothing: 'all',
     aFrameOfAnAnimationAllocatesNothing: 'all',
@@ -137,16 +139,54 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListThatScrollsLeavesTheOwnerAlone: 'all',
     directTransformsLeaveTheOwnerAlone: 'all',
     directOpacityRecordsTheOwnerOnceAFrameAtMost: 'all',
+    aBoxFirstRecordedAtZeroCanAppear: 'all',
+    aClippedBoxFirstRecordedAtZeroCanAppearAtHalfOpacity: 'all',
+    aScrollFirstRecordedAtZeroCanAppear: 'all',
+    aListFirstRecordedAtZeroCanAppear: 'all',
+    textFirstRecordedAtZeroCanAppear: 'all',
+    anImageFirstRecordedAtZeroCanAppear: 'all',
+    aTransitionCanRevealTheInitialRecording: 'all',
+    aParentRevealsTheLatestChildPaint: 'all',
+    aDirectOpacityWriteCanRevealTheInitialRecording: 'all',
+    anOpacityOnlyPaintCanFadeInFromZero: 'all',
+    aClippedFadeUsesOneRecordingForThirtyFrames: 'all',
   },
   HanLanguageDeviceTest: { theFormsAreThoseAndroidDrawsWithTheSameLanguages: 'all' },
   HostHearsEachDragDeviceTest: { aPagerAroundTheRootStaysInThreeDrags: 'all' },
+  HostEventInCommitDeviceTest: {
+    aFieldThatATurnHidesTellsChangeAndBlurAndThePageWorksOn: 'all',
+    aFieldThatJavaScriptRemovesSaysNothing: 'all',
+    aPromiseIsSettledBehindAHandlerAndAScriptThatThrow: 'all',
+  },
   ImeMovementCheckTest: { whatAndroidDidIsAccepted: 'all', wrongAnswersAreRejected: 'all' },
   JoinedWordWidthDeviceTest: {
     anArabicWordIsAsWideAsTheOneTextThatIsMeasured: 'all',
     aLatinWordIsAsWideAsItsParts: 'all',
   },
   InnerDragAllocationDeviceTest: { aMoveThatNoScrollerInsideFollowsMakesNoObject: 'all' },
+  KeyboardOffsetRootDeviceTest: {
+    theScrollViewOfABarGoesWithItToTheKeyboard: 'all',
+    theFieldOfAShorterScrollViewEndsAtTheKeyboard: 'all',
+  },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  ModuleMemberListDeviceTest: {
+    javaScriptReadsTheMembersOfTheBuiltinModules: 'all',
+    javaScriptOfEachRootReadsTheMembersOfItsOwnModules: 'all',
+    aModuleRegisteredAfterTheStartChangesTheListOfItsRootAtOnce: 'all',
+    aNewNameAfterTheStartStaysUnknown: 'all',
+    aModuleRegisteredByACallOfTheStartingPageIsInItsListWhenTheCallReturns: 'all',
+    aModuleRegisteredOnAnotherThreadIsInTheListAfterTheNextTurn: 'all',
+    aModuleRegisteredAgainReplacesConstantsAndMethodsForTheRegistry: 'all',
+    constantsRegisteredAgainReplaceTheOldOnesForTheRegistry: 'all',
+    aConstantCanWaitForAThreadThatRegistersAModule: 'all',
+    aConstantThatRegistersAModuleIsReadOnlyWhenItIsRegistered: 'all',
+    aConstantChangedAfterItsRegistrationKeepsItsValue: 'all',
+  },
+  NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
+  OwnWidthDeviceTest: {
+    aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+    aWordInTheSystemFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
+  },
   LinesOfTheCoreDeviceTest: {
     aSpacedTextInABoxOfFixedSizeBreaksAsOneWithoutSpacing: 'all',
     aTextHasTheLinesOfTheCoreAlsoWhenTheBoxDoesNotTell: 'all',
@@ -165,6 +205,24 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
   },
   MemoryWarningDeviceTest: { aWarningOfTheSystemCollectsARemovedPage: BEFORE_ANDROID_14 },
   MemoryWarningInBackgroundDeviceTest: { leavingTheScreenCollectsARemovedPage: 'all' },
+  ModalFocusKeyboardDeviceTest: {
+    aClosedKeyboardStaysClosed: 'all',
+    anOpenKeyboardComesBack: 'all',
+    theAppsOwnFocusCallOpensTheKeyboardAfterwards: 'all',
+    aTapOnTheFieldOpensTheKeyboardAfterwards: 'all',
+    aHardwareKeyboardGetsItsFieldBack: 'all',
+  },
+  NavigationButtonsDeviceTest: {
+    theButtonsFollowAPageThatChangesBetweenLightAndDark: ANDROID_15_AND_LATER,
+    anAppThatStartsDarkHasWhiteButtons: ANDROID_15_AND_LATER,
+    soHasAPageWithAGradientInADarkBox: ANDROID_15_AND_LATER,
+    aPageThatFadesToDarkEndsWithWhiteButtons: ANDROID_15_AND_LATER,
+    aWindowThatFadesInKeepsItsAlphaAndHasWhiteButtons: ANDROID_15_AND_LATER,
+    aModalHasTheButtonsOfThePageBehindIt: ANDROID_15_AND_LATER,
+    anEmbeddedRootLeavesTheButtonsToTheHost: ANDROID_15_AND_LATER,
+    theHostGetsItsButtonsBack: ANDROID_15_AND_LATER,
+  },
+  NavigationStripDeviceTest: { inALightWindow: ANDROID_15_AND_LATER, inADarkWindow: ANDROID_15_AND_LATER },
   NestedStackBackDeviceTest: {
     theInnerStackGoesFirstThenTheOuterOneThenTheHost: 'all',
     anInnerStackAtItsFirstPageLeavesBackToTheOuterOne: 'all',
@@ -172,12 +230,14 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theOuterStackUnmountsWhileTheInnerOneIsOpen: 'all',
     aPageThatCoversTheInnerStackGoesFirst: 'all',
   },
+  OffsetCutoutDeviceTest: { onlyTheCutoutOverTheCardCounts: ANDROID_9 },
   PageColorDeviceTest: {
     aDarkPageColoursTheWindowAfterItsFirstCommit: 'all',
     soDoesOneInARootThatIsSmallerThanTheWindow: 'all',
     soDoesOneInAScrollView: 'all',
     aPageWithoutABackgroundLeavesTheWindowWhite: 'all',
     theBarsOverTheRootAreNotPartOfThePage: 'all',
+    theIconsOfTheBarsFitTheBoxBehindThem: ANDROID_15_AND_LATER,
     theFirstBoxThatFillsThePageGivesTheColour: 'all',
     aListThatFillsThePageGivesItsColour: 'all',
     aRowOfAListDoesNot: 'all',
@@ -202,9 +262,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aListWithNewRowsReachesItsNewEnd: 'all',
     aNewListTakesASmoothScrollOfItsFirstEvent: 'all',
     theLastOfScrollToAndScrollToIndexWins: 'all',
+    aScrollToTheTopEndsTheRowOfAnEarlierCommit: 'all',
   },
   ScrollLimitDeviceTest: {
     aTallerBoxAndShorterContentMoveTheOffsetToTheNewEnd: 'all',
+    aWiderBoxAndNarrowerContentMoveARowToItsNewEnd: 'all',
     anOffsetThatIsStillInsideStays: 'all',
     aPageInATallerRootAndAShorterPageEndAtTheNewEnd: 'all',
     aFlingAwayFromTheNewEndGoesOnAndOneIntoItStops: 'all',
@@ -228,6 +290,7 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aColorAloneMovesNoLetter: 'all',
     aTextHasTheSameAdvancesWithANewPairAndWithAKnownOne: 'all',
   },
+  SplitKeyboardDeviceTest: { lowerCardReportsThePartTheKeyboardStillCovers: ANDROID_9 },
   TextColorDeviceTest: { everyColorHasTheSamePixels: 'all' },
   TextFieldFontDeviceTest: {
     theValueTakesTheFontsOfTheList: 'all',
@@ -251,6 +314,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aClampKeepsItsLinesInsideTheBox: 'all',
     aTextWithLetterSpacingStaysOnItsLine: 'all',
     aRightToLeftTextWithLetterSpacingBreaksInABoxOfTwoLines: 'all',
+  },
+  TextCutAtLetterDeviceTest: {
+    aTextOnOneLineIsCutAtALetter: 'all',
+    anEmojiStaysWholeAtTheCut: 'all',
+    aHundredCutTitlesAreDrawn: 'all',
   },
   TextSignBreaksDeviceTest: {
     theTextOfTheIssue: 'all',

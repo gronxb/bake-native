@@ -12,6 +12,17 @@ const fail = (where: string, what: string): never => {
 const ROOT = resolve('/virtual/app');
 
 describe('validateTargets (in-memory ConfigFs)', () => {
+  test('only enables microphone use on explicit macOS opt-in', () => {
+    const fs = createMemoryFs({ root: ROOT });
+    const mac = (options: object) =>
+      validateTargets([{ target: 'mac', ...options }], ROOT, '', fail, fs).desktopPackages.mac;
+    assert.equal(mac({})?.microphoneUsageDescription, undefined);
+    assert.equal(mac({ microphoneUsageDescription: 'Record a note' })?.microphoneUsageDescription, 'Record a note');
+    for (const value of [true, 42, '', '  ']) {
+      assert.throws(() => mac({ microphoneUsageDescription: value }), /microphoneUsageDescription/);
+    }
+  });
+
   test('defaults to DEFAULT_CONFIG_TARGETS when omitted and validates string target arrays', () => {
     const fs = createMemoryFs({ root: ROOT });
     assert.deepEqual(validateTargets(undefined, ROOT, '', fail, fs), {

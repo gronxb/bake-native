@@ -84,6 +84,14 @@ describe('uploads against the list', () => {
     assert.deepEqual(findUploadViolations('.github/workflows/release.yml', '- run: gh release create v1', []), []);
   });
 
+  test('the Hermes release can publish only its archive', () => {
+    const file = '.github/workflows/hermes.yml';
+    const workflow = readFileSync(new URL('../' + file, import.meta.url), 'utf8');
+    assert.deepEqual(findUploadViolations(file, workflow), []);
+    const extra = workflow.replace('hermes.tar.gz --target', 'hermes.tar.gz other.zip --target');
+    assert.equal(findUploadViolations(file, extra).length, 1);
+  });
+
   test('reads the inputs of one step only', () => {
     const lines = good.split('\n');
     const inputs = readStepInputs(

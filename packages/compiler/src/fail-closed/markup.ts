@@ -15,7 +15,7 @@ import {
 import { deadBranches, walkLive } from './dead-branches.ts';
 import type { HostProp, HostProps } from './host-handler-props.ts';
 import { hostStyleChecks } from './host-styles.ts';
-import { inlineStyleIssues } from './inline-styles.ts';
+import { componentStyleMessage, inlineStyleIssues } from './inline-styles.ts';
 import { alternatives, bindings, type CallRules, referencedStyles } from './source-bindings.ts';
 import { listIssues } from './list.ts';
 import { octanePrimitiveIssues } from './octane-primitives.ts';
@@ -234,6 +234,9 @@ const isBundledPlatform = (node: any, scope: any): boolean =>
     .values.get(node.name)
     ?.properties?.some((p: any) => p.kind === 'get' && p.key.name === 'OS');
 
+/** The CSS of a style object, and whether a component has it as its `style`. */
+type InlineCss = { css: string; start: number; component?: true };
+
 /**
  * Markup findings of a native bundle: every host plan the bundle still references, with the
  * slot values of its uses. Returns { issues: [{..., start}], styles: [{ css, start }], events: Set, views: Set }.
@@ -242,7 +245,7 @@ export function markupIssues(
   program: any,
   target: string,
   opts?: { code?: string; renderer?: string; postcss?: PostcssLoader },
-): { issues: any[]; styles: { css: string; start: number }[]; events: Set<string>; views: Set<string> } {
+): { issues: any[]; styles: InlineCss[]; events: Set<string>; views: Set<string> } {
   const code = opts?.code;
   const hasBakeList = !code || code.includes('bake-list');
   const views = new Set<string>();
@@ -264,7 +267,7 @@ export function markupIssues(
   const uses = new Map<string, any[]>();
   const refs = new Map<string, number>();
   const out: any[] = [],
-    styles: { css: string; start: number }[] = [],
+    styles: InlineCss[] = [],
     events = new Set<string>();
   const viewPlans: [string, string][] = [];
   const sheets: string[] = [];
@@ -285,19 +288,26 @@ export function markupIssues(
   const reading = { resolve: (expr: any): any[] => follow(expr, false), sides: names.sides };
   // A style object used by several elements is one place in the source: it is read and reported once.
   const cssOf = new Map<any, string | null>();
+  const checkedCssOf = new Map<any, string | null>();
   const reported = new Set<string>();
   const once = (key: string): boolean => !reported.has(key) && !!reported.add(key);
-  const addStyle = (slot: any): void => {
+  /** Whether a style on this element is one the engine reads: the browser reads the others, and SVG has its own check. */
+  const inlineChecked = (tag: string, inSvg: boolean): boolean =>
+    target !== 'web' && !inSvg && tag !== 'svg' && !SUPPORT.elements.supported[tag]?.svg;
+  /** `tag` is null for the style of a component. */
+  const addStyle = (slot: any, tag: string | null, inSvg = false): void => {
+    const checked = tag === null || inlineChecked(tag, inSvg);
+    const known = checked ? checkedCssOf : cssOf;
     const values = rowMembers.get(slot) ?? [slot];
     // The value itself, and each style it reaches by name: a finding then points to that object.
     for (const val of values.flatMap((v) => [v, ...referencedStyles(v, follow, names.sides)])) {
-      if (!cssOf.has(val)) cssOf.set(val, styleCss(val, reading));
-      const css = cssOf.get(val);
-      if (css) styles.push({ css, start: val.start });
+      if (!known.has(val)) known.set(val, styleCss(val, reading, checked));
+      const css = known.get(val);
+      if (css) styles.push({ css, start: val.start, ...(tag === null && { component: true as const }) });
     }
   };
   const checkInlineStyle = (slot: any, tag: string, nth = 0, inSvg = false): void => {
-    if (target === 'web' || inSvg || tag === 'svg' || SUPPORT.elements.supported[tag]?.svg) return;
+    if (!inlineChecked(tag, inSvg)) return;
     for (const val of rowMembers.get(slot) ?? [slot]) {
       for (const finding of inlineStyleIssues(val, reading)) {
         // A style reached by name has its own place in the source. One in the slot is looked up from its element.
@@ -305,6 +315,20 @@ export function markupIssues(
         if (!byName) out.push({ ...finding, tag, nth });
         else if (once(`${finding.start}:${finding.id}:${finding.subject}`)) out.push(finding);
       }
+    }
+  };
+  /**
+   * The `style` prop of a component of the app. Its elements get the object as a value the build cannot follow, so
+   * the object is checked where it is written. Any other value of the prop is left to the component.
+   */
+  const checkComponentStyle = (slot: any): void => {
+    if (target === 'web') return;
+    for (const val of follow(slot)) {
+      if (val?.type !== 'ObjectExpression') continue;
+      addStyle(val, null);
+      for (const finding of inlineStyleIssues(val, reading))
+        if (once(`${finding.start}:${finding.id}:${finding.subject}`))
+          out.push({ ...finding, message: componentStyleMessage(finding.message) });
     }
   };
   const inits = new Map<string, any>();
@@ -450,7 +474,7 @@ export function markupIssues(
           props.push([k, same ? lit(vals[0]) : null]);
           if (k === 'style') {
             vals.forEach((slot) => {
-              addStyle(slot);
+              addStyle(slot, h.type, inSvg);
               checkInlineStyle(slot, h.type, nth, inSvg);
             });
           }
@@ -483,7 +507,7 @@ export function markupIssues(
                   const name = p.key.name ?? lit(p.key);
                   props.push([name, typeof lit(p.value) === 'string' ? lit(p.value) : null]);
                   if (name === 'style') {
-                    addStyle(p.value);
+                    addStyle(p.value, h.type, inSvg);
                     checkInlineStyle(p.value, h.type, nth, inSvg);
                   }
                 }
@@ -503,7 +527,7 @@ export function markupIssues(
                 props.push([key, typeof lit(val) === 'string' ? lit(val) : null]);
               }
               if (key === 'style') {
-                addStyle(val);
+                addStyle(val, h.type, inSvg);
                 checkInlineStyle(val, h.type, nth, inSvg);
               }
             }
@@ -530,10 +554,10 @@ export function markupIssues(
           }
         }
         if (h.props?.style) {
-          const css = typeof h.props.style === 'string' ? `x { ${h.props.style} }` : null;
-          if (css) styles.push({ css, start: at });
           if (typeof h.props.style === 'string') {
-            checkInlineStyle({ type: 'Literal', value: h.props.style, start: at }, h.type, nth, inSvg);
+            const style = { type: 'Literal', value: h.props.style, start: at };
+            addStyle(style, h.type, inSvg);
+            checkInlineStyle(style, h.type, nth, inSvg);
           }
         }
         if (inSvg) {
@@ -568,7 +592,14 @@ export function markupIssues(
   out.push(
     ...(hostBindings.length ? elementRefIssues(program, dead, [], undefined, undefined, hostBindings) : []),
     ...(hasBakeList ? listIssues(program) : []),
-    ...octanePrimitiveIssues(program, dead, target, addStyle, (slot, tag) => checkInlineStyle(slot, tag, 0, false)),
+    ...octanePrimitiveIssues(
+      program,
+      dead,
+      target,
+      addStyle,
+      (slot, tag) => checkInlineStyle(slot, tag, 0, false),
+      checkComponentStyle,
+    ),
   );
   return { issues: out, styles: styles.filter(({ css, start }) => once(`${start}:${css}`)), events, views };
 }

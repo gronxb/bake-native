@@ -29,6 +29,17 @@ function keydown(init: { key: string; keyCode: number; isComposing?: boolean }, 
   return e;
 }
 
+test('a wrapped keydown keeps the browser composition flags and the field on the wrapper', () => {
+  const texts: string[] = [];
+  for (const nativeEvent of [{ isComposing: true }, { keyCode: 229 }, { isComposing: false, keyCode: 13 }]) {
+    const e = Object.assign(keydown({ key: 'Enter', keyCode: 13 }, '서울'), { nativeEvent });
+    const submits = nativeEvent.isComposing === false;
+    assert.equal(submitOnKey(e, (text) => texts.push(text)), submits);
+    assert.equal(e.defaultPrevented, submits);
+  }
+  assert.deepEqual(texts, ['서울']);
+});
+
 test('a submitting Enter is consumed, so its keypress cannot click what the submit focuses', () => {
   const texts: string[] = [];
   const e = keydown({ key: 'Enter', keyCode: 13 });

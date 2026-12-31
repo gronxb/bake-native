@@ -18,7 +18,8 @@ impl DocCore {
         for pass in 0..5 {
             {
                 let mut metrics = measurement::Measurement {
-                    hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
+                    hooks: self.hooks, run_advances: self.run_advances, word_advances: self.word_advances, host,
+                    cache: &mut self.text_cache, dpr,
                     char_advances: self.char_advances, fonts: &self.fonts, signs: &mut self.signs,
                     kerning: &mut self.kerning,
                 };
@@ -59,7 +60,8 @@ impl DocCore {
         items.sort_unstable();
         items.dedup();
         let mut metrics = measurement::Measurement {
-            hooks: self.hooks, run_advances: self.run_advances, host, cache: &mut self.text_cache, dpr,
+            hooks: self.hooks, run_advances: self.run_advances, word_advances: self.word_advances, host,
+            cache: &mut self.text_cache, dpr,
             char_advances: self.char_advances, fonts: &self.fonts, signs: &mut self.signs,
             kerning: &mut self.kerning,
         };
@@ -124,15 +126,19 @@ impl DocCore {
         eff_w: f32,
         eff_h: f32,
     ) {
+        if (*node).page_box().is_some() {
+            return;
+        }
         let paragraph = inline_text::is_paragraph(&*node);
-        let changed = paragraph != (*node).paragraph.is_some();
+        let changed = paragraph != (*node).paragraph.as_ref().is_some_and(|p| !p.plain);
         if paragraph {
             let needs_layout = changed
                 || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN) != 0
                 || subtree_needs_paragraph_layout(node)
                 || (*node).paragraph.as_ref().is_some_and(|p| p.joined_word_is_stale(node));
             if needs_layout {
-                (*node).paragraph.get_or_insert_with(Box::default).refresh = true;
+                let state = (*node).paragraph.get_or_insert_with(Box::default);
+                (state.refresh, state.plain) = (true, false);
                 (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
                 self.layout.mark_dirty((*node).layout_id);
                 self.layout_state.invalidate();
@@ -145,6 +151,8 @@ impl DocCore {
             }
             (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
             self.layout_state.invalidate();
+        } else if (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT) != 0 {
+            narrow_text::refresh(node);
         }
         // Flex and grid order depends on each child's computed style.
         let children_relaid = (*node)
@@ -208,10 +216,26 @@ impl DocCore {
             // Recycled slots of a `<List>` are positioned independently by the host recycler;
             // Taffy must lay out each slot at its natural (or declared) main-axis size without
             // flex-shrinking sibling slots to fit inside the list's finite viewport height.
+            // In masonry mode with multiple columns, each slot receives the exact column width
+            // `calc((100% - (cols - 1) * columnGap) / cols)` so images and wrapped text measure
+            // at the true column width on the first pass.
             if !(*node).parent.is_null()
                 && (*(*node).parent).effective_view_kind() == VIEW_KIND_LIST
             {
                 computed_for_layout.flex_shrink = Some(0.0);
+                let parent_flags = (*(*node).parent).computed.list_flags;
+                let cols = crate::style_keys::list_flags_columns(parent_flags);
+                if crate::style_keys::list_flags_is_masonry(parent_flags) && cols > 1 {
+                    let style = &(*(*node).parent).computed;
+                    let col_gap = style.column_gap.or(style.gap).unwrap_or(0.0).max(0.0);
+                    let pct = 100.0 / cols as f32;
+                    let px = -((cols - 1) as f32 * col_gap) / cols as f32;
+                    computed_for_layout.width = if crate::list_place::slot_spans(&*(*node).parent, &*node) {
+                        Dim::Percent(100.0)
+                    } else {
+                        Dim::Calc(px, pct)
+                    };
+                }
             }
             let is_top_layer = self.overlays.is_open(node);
             self.layout.set_style(

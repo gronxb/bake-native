@@ -77,6 +77,17 @@ describe('the support list and the events that native code sends', () => {
 });
 
 describe('reading the senders', () => {
+  test('desktop key events require both the host phase and the matching JSI dispatch', () => {
+    const bridge = 'flags = bridge.dispatchEvent(node, event->down ? "keydown" : "keyup", code, nullptr, event);';
+    const press = 'rt.dispatch_key_event(target, KeyEvent { key, down: true, ..Default::default() });';
+    const release = press.replace('true', 'false');
+    expect([...sentByHost(press, bridge)]).toEqual(['keydown']);
+    expect([...sentByHost(release, bridge)]).toEqual(['keyup']);
+    expect([...sentByHost(press, bridge.replace('keydown', 'planted'))]).toEqual(['planted']);
+    expect([...sentByHost(press, '// ' + bridge)]).toEqual([]);
+    expect([...sentByHost('// ' + release, bridge)]).toEqual([]);
+  });
+
   test('a host source: calls, names chosen first, constants, and what is not an event of a node', () => {
     const kotlin = `
       val evType = when (ev.actionMasked) {

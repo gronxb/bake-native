@@ -1,3 +1,5 @@
+import { existsSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { INTL_INSTEAD } from '@bake-native/compiler';
 import type { ZipEntry } from './aar-check.ts';
 import type { IntlUse } from './build-checks.ts';
@@ -12,7 +14,7 @@ export interface MissingIntl {
 }
 
 /**
- * A bundle that uses the FormatJS `Intl` APIs loads a library at the first use, and throws there when the package
+ * A bundle whose app names FormatJS `Intl` APIs loads a library at the first use, and has none of them when the package
  * does not have it: `libbakeapp-intl.so` for an app, or the library that a feature package's bundle names. Says
  * which APIs need it and on which ABIs it is missing; null when nothing is.
  *
@@ -50,11 +52,26 @@ export function intlPlaces(api: string, uses: IntlUse[]): string {
   return places.length ? ` (${places.slice(0, 3).join(', ')}${more})` : '';
 }
 
+/**
+ * Stops a command whose iOS output links no Intl library, when the bundle's manifest names an API: it would be
+ * missing on the phone. `output`: what cannot hold the APIs.
+ */
+export function refuseIosIntl(command: string, output: string, bundleDir: string, uses: IntlUse[] = []): void {
+  const file = join(bundleDir, 'manifest.json');
+  const apis: string[] = (existsSync(file) && JSON.parse(readFileSync(file, 'utf8')).intl?.apis) || [];
+  if (!apis.length) return;
+  const names = apis.map((api) => `Intl.${api}${intlPlaces(api, uses)}`).join(', ');
+  throw new Error(
+    `${command}: \`intl\` in bake.config.ts names ${names}, and ${output} cannot hold these APIs yet. ` +
+      `Take the names out of \`intl\` and replace each use, or keep a fallback after a \`typeof\` check. ${intlInstead(apis)}`,
+  );
+}
+
 /** The build error for the app's developer: one line per API, with where the app reads it and what to write instead. */
 export function missingIntlMessage({ apis, library }: MissingIntl, uses: IntlUse[] = []): string {
   const lines = apis.map(
     (api) =>
       `Intl.${api}${intlPlaces(api, uses)} does not work in an Android package yet. Instead: ${INTL_INSTEAD[api]}.`,
   );
-  return `${lines.join('\n')}\nThe first use would throw on the phone, because bake cannot add the app's Intl library to the package (${library}).`;
+  return `${lines.join('\n')}\nThe API would be missing on the phone, because bake cannot add the app's Intl library to the package (${library}).`;
 }

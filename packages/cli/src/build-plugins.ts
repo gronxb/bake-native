@@ -14,7 +14,7 @@ import {
 } from '@bake-native/compiler';
 import { parseModuleSpec, viewCatalog } from '@bake-native/codegen';
 import { coreSource as here } from './toolchain.js';
-import { nativeRuntimeTransform } from './octane-runtime.ts';
+import { nativeRuntimeTransform, octaneClientFile } from './octane-runtime.ts';
 import { failClosed, throwErrors, type BuildFinding, type SwiftImport, realpathOr } from './build-checks.ts';
 
 export const octaneRenderer = '@bake-native/octane/renderer';
@@ -125,6 +125,7 @@ const UI_SOURCE = new RegExp(`@bake-native/octane/(?:ui|swift-ui)\\b|(?:${fromRo
  *  components it does not have, props it does not take, unknown literal values, prop spreads.
  *  Reads each app module that imports @bake-native/octane/ui from disk, so positions are the source's. */
 export function uiScope(root: string, target = 'web') {
+  const warnings = new Set<string>();
   const errors: BuildFinding[] = [];
   const swiftImports: SwiftImport[] = []; // app import sites of @bake-native/octane/ui/swift-ui (see swiftUiTarget)
   return {
@@ -182,10 +183,18 @@ export function uiScope(root: string, target = 'web') {
           }
           for (const i of uiIssues(text, UI_SCOPE, target, file.endsWith('.tsrx'))) {
             const before = text.slice(0, i.index);
+            const line = before.split('\n').length;
+            const column = i.index - before.lastIndexOf('\n');
+            if (i.severity === 'warning') {
+              const message = `${rel}:${line}:${column}: warning: ${i.message}`;
+              if (!warnings.has(message)) console.warn(message);
+              warnings.add(message);
+              continue;
+            }
             errors.push({
               file: rel,
-              line: before.split('\n').length,
-              column: i.index - before.lastIndexOf('\n'),
+              line,
+              column,
               id: i.id,
               subject: i.subject,
               message: i.message,
@@ -312,7 +321,11 @@ export function nativeSpecModules(root: string, { dev = false }: { dev?: boolean
         const parsed = readModuleSpec(id.split('?')[0]);
         if (!parsed) return null;
         const name = JSON.stringify(parsed.spec.name);
-        const opts = parsed.spec.unsupported ? `, { unsupported: ${JSON.stringify(parsed.spec.unsupported)} }` : '';
+        const { unsupported, nullIfMissing } = parsed.spec;
+        const options = [];
+        if (unsupported) options.push(`unsupported: ${JSON.stringify(unsupported)}`);
+        if (nullIfMissing) options.push(`nullIfMissing: ${JSON.stringify(nullIfMissing)}`);
+        const opts = options.length ? `, { ${options.join(', ')} }` : '';
         return {
           code: [
             `import { NativeModuleRegistry } from ${JSON.stringify(parsed.specPkg)};`,
@@ -364,9 +377,11 @@ export const rendererModule = {
   enforce: 'pre',
   resolveId: {
     order: 'pre' as const,
-    filter: { id: /^bake:renderer$/ },
-    handler(id: string) {
+    filter: { id: /^(?:bake:renderer$|#octane\/)/ },
+    handler(this: any, id: string, importer?: string) {
       if (id === 'bake:renderer') return '\0bake:renderer';
+      const file = importer && octaneClientFile(id, importer);
+      return file ? this.resolve(file, importer, { skipSelf: true }) : null;
     },
   },
   load: {

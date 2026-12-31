@@ -22,7 +22,12 @@ for (const id of ['list-place', 'list-place-react'] as const) {
       };
       const more = (count: number) => expect(screen.getByTestId('more')).toHaveText(`More ${count}`);
 
+      // Five 50px rows and 10px of the sixth intersect the 260px viewport.
+      const visible = (first: number) =>
+        expect(screen.getByTestId('feed-edge')).toHaveText(Array.from({ length: 6 }, (_, i) => first + i).join(','));
+      await visible(0);
       await press('Row 8');
+      await visible(8);
       await expect.poll(() => place('chat', 'r7')).toBe(0);
       await expect.poll(() => place('feed', 'r8')).toBe(0);
       for (const [name, count] of [
@@ -32,6 +37,7 @@ for (const id of ['list-place', 'list-place-react'] as const) {
       ] as const) {
         await press(name);
         await more(count);
+        await visible(8 + count);
         expect(await place('chat', 'r7'), `chat after ${name}`).toBe(0);
         expect(await place('feed', 'r8'), `feed after ${name}`).toBe(0);
         expect(await place('chat', 'r8'), `the next row after ${name}`).toBe(40);
@@ -91,4 +97,41 @@ for (const id of ['list-place', 'list-place-react'] as const) {
         await expect.poll(place).toBe(expected);
       },
     );
+
+  // Four rows of 60 with an estimate of 20, in a List of 160 x 120. It scrolls to its end before they have heights.
+  test(
+    `${id} opens a short chat at its end, and it follows a new row`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const scale = await cssScale(platform, device);
+      const place = async (row: string) => {
+        const edge = await screen.getByTestId('note-edge').boundingBox();
+        return Math.round(((await screen.getByTestId('answer-' + row).boundingBox()).y - edge.y - edge.height) / scale);
+      };
+      await screen.getByRole('button', 'Open answers').tap();
+      await expect(screen.getByTestId('answer-a3'), 'the last row is there').toBeVisible();
+      await expect.poll(() => place('a3')).toBe(60);
+      await screen.getByRole('button', 'Add note').tap();
+      await expect(screen.getByTestId('answer-a4'), 'the new row is there').toBeVisible();
+      await expect.poll(() => place('a4')).toBe(60);
+    },
+  );
+
+  // An app hides its "Scroll to end" by this, and nobody touches the list.
+  test(
+    `${id} hears in onScroll of a scroll that the app made`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      const atEnd = screen.getByTestId('notes-at-end');
+      await expect(atEnd).toHaveText('Not at the end');
+      for (const button of ['Last note now', 'Last note']) {
+        await screen.getByRole('button', button).tap();
+        await expect(atEnd, button).toHaveText('At the end');
+        await screen.getByRole('button', 'Note 20').tap();
+        await expect(atEnd, 'Note 20').toHaveText('Not at the end');
+      }
+    },
+  );
 }

@@ -414,7 +414,7 @@ function hermesWhere(key) {
   ];
 }
 
-function hermesComponents(where, problems, notes, strict) {
+export function hermesComponents(where, problems, notes, strict) {
   const src = hermesSource();
   const head = existsSync(join(src, '.git'))
     ? spawnSync('git', ['-C', src, 'rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout?.trim()
@@ -564,7 +564,7 @@ function hostIconsComponent(where) {
 }
 
 /** The NDK's libc++, linked statically into the Android runtime's libbakenative.so (ANDROID_STL=c++_static). */
-function libcxxComponent(where) {
+export function libcxxComponent(where) {
   return {
     name: 'LLVM libc++ (C++ standard library)',
     version: '(Android NDK 28.2.13676358)',

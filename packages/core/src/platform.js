@@ -7,7 +7,17 @@ import { detectOs, readDimensions } from './dimensions.js';
 export { Dimensions, PixelRatio, pixelScale, syncDimensions } from './dimensions.js';
 export { BackHandler } from './back-handler.js';
 import { NativeModuleRegistry } from './native.js';
-const nativeFn = (mod, fn) => { const m = NativeModuleRegistry.get(mod); return m && fn in m && typeof m[fn] === 'function' ? m[fn] : null; };
+// Each caller names its module literally: with a computed name, the build must count a call to every module.
+const nativeFn = (m, fn) => (m && fn in m && typeof m[fn] === 'function' ? m[fn] : null);
+
+const WEB = typeof __BAKE_TARGET__ === 'undefined' || __BAKE_TARGET__ === 'web';
+const silent = new Set();
+/** A call that ends without effect must not look like one that worked. Once for each member in a root. */
+function doesNothing(member) {
+  if (WEB || silent.has(member)) return;
+  silent.add(member);
+  console.warn(`${member} does nothing: this app has no native part for it. Ask hasNative('${member}') first.`);
+}
 
 export const Platform = {
   get OS() {
@@ -61,23 +71,25 @@ ensureLinkingBridge();
 
 export const Linking = {
   async openURL(url) {
-    const fn = nativeFn('Linking', 'openURL');
+    const fn = nativeFn(NativeModuleRegistry.get('Linking'), 'openURL');
     if (fn) return fn(url);
     if (typeof globalThis.window !== 'undefined' && globalThis.window.open) globalThis.window.open(url, '_blank');
+    else doesNothing('Linking.openURL');
   },
   async canOpenURL(url) {
-    const fn = nativeFn('Linking', 'canOpenURL');
+    const fn = nativeFn(NativeModuleRegistry.get('Linking'), 'canOpenURL');
     if (fn) return fn(url);
     return /^https?:\/\//i.test(String(url));
   },
   async getInitialURL() {
-    const fn = nativeFn('Linking', 'getInitialURL');
+    const fn = nativeFn(NativeModuleRegistry.get('Linking'), 'getInitialURL');
     if (fn) return fn();
     return typeof globalThis.window !== 'undefined' ? (globalThis.window.location?.href ?? null) : null;
   },
   async openSettings() {
-    const fn = nativeFn('Linking', 'openSettings');
+    const fn = nativeFn(NativeModuleRegistry.get('Linking'), 'openSettings');
     if (fn) return fn();
+    doesNothing('Linking.openSettings');
   },
   addEventListener(type, handler) {
     if (type === 'url' && typeof handler === 'function') {
@@ -107,12 +119,15 @@ export const Share = {
   sharedAction: 'sharedAction',
   dismissedAction: 'dismissedAction',
   async share(content) {
-    const fn = nativeFn('Share', 'share');
+    const fn = nativeFn(NativeModuleRegistry.get('Share'), 'share');
     if (fn) {
       const res = await fn(content);
       return { action: res?.action === 'dismissed' ? 'dismissedAction' : 'sharedAction' };
     }
-    return { action: 'sharedAction' };
+    doesNothing('Share.share');
+    const error = new Error('Share.share is unavailable in this app');
+    error.code = 'E_UNAVAILABLE';
+    throw error;
   },
 };
 
@@ -124,7 +139,7 @@ export const Keyboard = {
   ...keyboardBridge,
   dismiss() {
     try {
-      const dismissFn = nativeFn('Keyboard', 'dismiss');
+      const dismissFn = nativeFn(NativeModuleRegistry.get('Keyboard'), 'dismiss');
       if (dismissFn) { dismissFn(); return; }
     } catch {
       // Ignore host dismissal errors.

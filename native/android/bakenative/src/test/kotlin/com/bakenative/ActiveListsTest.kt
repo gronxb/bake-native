@@ -2,8 +2,11 @@ package com.bakenative
 
 import java.lang.ref.WeakReference
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -14,6 +17,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
 class ActiveListsTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val host = BakeViewHost(
         context = RuntimeEnvironment.getApplication(),
         onDispatchEvent = { _, _, _, _ -> },
@@ -76,6 +81,44 @@ class ActiveListsTest {
         assertEquals("the next walk", listOf(second, third, late), turns)
     }
 
+    /** The page can commit in its turn, and a commit walks the lists. */
+    @Test
+    fun aWalkInsideAWalkTakesNoTurnFromTheOuterOne() {
+        val lists = BakeActiveLists()
+        val (first, second, third, late) = List(4) { BakeRecyclerList(RuntimeEnvironment.getApplication()) }
+        for (list in listOf(first, second, third)) lists.add(list)
+        val outer = ArrayList<BakeRecyclerList>()
+        val inner = ArrayList<List<BakeRecyclerList>>()
+        val any = lists.measureEach {
+            outer.add(it)
+            if (it === second) {
+                lists.remove(third)
+                lists.add(late)
+            }
+            val turns = ArrayList<BakeRecyclerList>()
+            assertTrue("the answer of the inner walk", lists.measureEach { list -> turns.add(list) })
+            inner.add(turns)
+            false
+        }
+        assertEquals("the outer walk", listOf(first, second, third), outer)
+        assertEquals("the inner walks", listOf(listOf(first, second, third), listOf(first, second, late), listOf(first, second, late)), inner)
+        assertFalse("the answer of the outer walk", any)
+    }
+
+    @Test
+    fun anInnerWalkThatFailsLeavesTheOuterOneAsItWas() {
+        val lists = BakeActiveLists()
+        val all = List(3) { BakeRecyclerList(RuntimeEnvironment.getApplication()) }
+        all.forEach(lists::add)
+        val outer = ArrayList<BakeRecyclerList>()
+        lists.measureEach {
+            outer.add(it)
+            assertThrows(IllegalStateException::class.java) { lists.measureEach { error("the page fails") } }
+            false
+        }
+        assertEquals(all, outer)
+    }
+
     @Test
     fun aWalkDoesNotKeepAList() {
         val lists = BakeActiveLists()
@@ -93,5 +136,19 @@ class ActiveListsTest {
         assertNull("the list is gone when nobody else has it", list.get())
         lists.add(BakeRecyclerList(RuntimeEnvironment.getApplication()))
         assertEquals("the next one takes its place", 1, lists.size)
+    }
+
+    @get:Rule val coreMasonry = CoreMasonryRule()
+
+    @Test
+    fun releasingAListClosesItsMasonryStorage() {
+        val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+        list.metrics.setFlags(masonryListFlags(columns = 2))
+        list.metrics.setConfig(6, 100f)
+        val layout = requireNotNull(list.metrics.masonryLayout)
+        assertTrue(layout.totalExtentDp > 0f)
+        host.releaseViewResources(list)
+        assertEquals(0f, layout.totalExtentDp, 0f)
+        assertNull(list.metrics.masonryLayout)
     }
 }

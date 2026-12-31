@@ -62,6 +62,7 @@ export interface ModuleSpec {
   throws: string[];
   permissions?: string[];
   unsupported?: 'throw' | 'noop';
+  nullIfMissing?: string[];
   members: ModuleSpecMember[];
   records: ModuleSpecRecord[];
   enums: ModuleSpecEnum[];

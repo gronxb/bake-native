@@ -3,6 +3,7 @@ package com.bakenative.batch
 import android.util.LongSparseArray
 import android.view.View
 import com.bakenative.BakeView
+import com.bakenative.setListConfigImpl
 import com.bakenative.setVisualImpl
 import com.bakenative.BakeBoxDrawable
 import com.bakenative.BakeImageView
@@ -48,9 +49,11 @@ import com.bakenative.VIEW_KIND_VIEW
 import com.bakenative.flushPendingListUpdates
 import com.bakenative.releaseViewResources
 import com.bakenative.setA11yImpl
+import com.bakenative.setFocusImpl
 import com.bakenative.setListFlags
 import com.bakenative.setTextInsets
 import com.bakenative.setTransformMatrix
+import com.bakenative.showKeyboardSoon
 
 /** One registry per host. Rust allocates monotonically from 2, reserving 1 for the supplied root. */
 internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRegistry {
@@ -187,7 +190,14 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         override fun setListConfig(view: Long, config: DecodedListConfig) {
             val target = list(view)
             host.setListFlags(target, config.flags)
-            host.setListConfig(target, config.itemCount, config.itemHeight, config.horizontal != 0)
+            host.setListConfigImpl(
+                target,
+                config.itemCount,
+                config.itemHeight,
+                config.horizontal != 0,
+                config.columnGap,
+                config.rowGap,
+            )
         }
 
         override fun listScrollTo(view: Long, offset: Float, animated: Boolean) {
@@ -352,5 +362,8 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         with(a11y) { host.setA11yImpl(resolve(view), role, headingLevel, flags, label, value, testId, hint) }
     }
 
-    override fun setFocus(view: Long, focused: Boolean) = command(view) { host.setFocus(it, focused) }
+    override fun setFocus(view: Long, focused: Boolean, keyboard: Boolean) =
+        command(view) { host.setFocusImpl(it, focused, keyboard) }
+
+    override fun showKeyboard(view: Long) = command(view) { showKeyboardSoon(it) }
 }

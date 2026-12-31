@@ -61,7 +61,7 @@ class TextFieldFontTest {
 
     @Before
     fun openBundle() {
-        // A font from `registerFont` stays for the whole process, and from Android 10 on every text can fall back to it.
+        // A font from `registerFont` stays for the whole process.
         // Another default font makes the cache forget the files of earlier tests, which are deleted.
         BakeTypefaceCache.setDefaultFamily("Field none $turn")
         BakeTypefaceCache.setDefaultFamily(null)

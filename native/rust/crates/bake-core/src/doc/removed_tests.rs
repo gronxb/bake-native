@@ -6,6 +6,8 @@ use std::ptr::null_mut;
 
 type MockDoc = Doc<MockHostConfig>;
 
+const ROOT_BOXES: usize = 4; // window, html, body and #root
+
 const CSS: &str = "
 .row { padding: 4px; background-color: #eef6ff; }
 .label { font-size: 16px; font-family: One, Two; color: #0a84ff; }
@@ -75,6 +77,7 @@ unsafe fn build(doc: &mut MockDoc) -> Page {
     let field = add(top, Tag::TextInput, "label");
     let chart = add(top, Tag::Custom, "");
     let list = add(top, Tag::List, "");
+    doc.set_attr(list, crate::list_place::FULL_WIDTH_ROWS, Some("1:3"));
     doc.set_text(word, "Hello ");
     doc.set_text(span, "world");
     // Only the tree holds this one.
@@ -103,6 +106,7 @@ unsafe fn contents(node: *const Node) -> Vec<&'static str> {
     let applied = &n.applied;
     [
         ("children", n.children.capacity() > 0),
+        ("full width rows", !n.full_width_rows.is_empty()),
         ("style", n.style.entries.capacity() > 0),
         ("id", n.id.is_some()),
         ("classes", n.classes.capacity() > 0),
@@ -135,7 +139,7 @@ fn a_removed_page_gives_its_contents_back_while_javascript_holds_it() {
         unsafe {
             let page = open(&mut doc);
             let before: std::collections::BTreeSet<_> = page.nodes().into_iter().flat_map(|n| contents(n)).collect();
-            assert_eq!(before.len(), 14, "SETUP: something of each kind, {before:?}");
+            assert_eq!(before.len(), 15, "SETUP: something of each kind, {before:?}");
             if clear {
                 doc.clear_children(doc.root);
             } else {
@@ -146,12 +150,12 @@ fn a_removed_page_gives_its_contents_back_while_javascript_holds_it() {
                 assert!((*node).removed);
                 assert_eq!(contents(node), [""; 0], "node {i}, clear {clear}");
             }
-            assert_eq!(doc.layout.entries(), 1, "only the root");
+            assert_eq!(doc.layout.entries(), ROOT_BOXES, "only the root");
             assert_eq!(doc.live_nodes, 9, "the root and what JavaScript holds");
 
             release(&page.nodes());
             assert_eq!(doc.drain_release_queue(), 8);
-            assert_eq!((doc.live_nodes, doc.layout.entries()), (1, 1));
+            assert_eq!((doc.live_nodes, doc.layout.entries()), (1, ROOT_BOXES));
         }
     }
 }
@@ -165,12 +169,12 @@ fn one_held_inner_node_keeps_nothing_of_the_page() {
         release(&others);
         doc.commit(320., 480.);
         doc.remove_node(doc.root, page.top);
-        assert_eq!((doc.live_nodes, doc.layout.entries()), (2, 1));
+        assert_eq!((doc.live_nodes, doc.layout.entries()), (2, ROOT_BOXES));
         assert_eq!(contents(page.label), [""; 0]);
         assert!((*page.label).parent.is_null());
         release(&[page.label]);
         doc.commit(320., 480.);
-        assert_eq!((doc.live_nodes, doc.layout.entries()), (1, 1));
+        assert_eq!((doc.live_nodes, doc.layout.entries()), (1, ROOT_BOXES));
     }
 }
 
@@ -217,10 +221,10 @@ fn a_child_of_an_unmounted_node_gives_its_contents_back_with_the_parent() {
             assert!((*node).removed);
             assert_eq!(contents(node), [""; 0]);
         }
-        assert_eq!((doc.live_nodes, doc.layout.entries()), (4, 1));
+        assert_eq!((doc.live_nodes, doc.layout.entries()), (4, ROOT_BOXES));
         release(&kept);
         doc.commit(320., 480.);
-        assert_eq!((doc.live_nodes, doc.layout.entries()), (1, 1));
+        assert_eq!((doc.live_nodes, doc.layout.entries()), (1, ROOT_BOXES));
     }
 }
 
@@ -349,7 +353,7 @@ fn a_write_to_a_removed_node_does_nothing() {
         release(&page.nodes());
         doc.commit(320., 480.);
         assert!(doc.tick_motion(1000.).is_empty());
-        assert_eq!((doc.live_nodes, doc.layout.entries()), (2, 2));
+        assert_eq!((doc.live_nodes, doc.layout.entries()), (2, ROOT_BOXES + 1));
     }
 }
 
@@ -383,6 +387,6 @@ fn a_page_can_go_while_it_moves_has_the_focus_and_is_a_layer() {
         for node in page.nodes().into_iter().chain([modal, button]) {
             assert_eq!(contents(node), [""; 0]);
         }
-        assert_eq!(doc.layout.entries(), 1);
+        assert_eq!(doc.layout.entries(), ROOT_BOXES);
     }
 }

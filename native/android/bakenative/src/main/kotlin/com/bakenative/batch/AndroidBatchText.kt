@@ -104,7 +104,7 @@ private fun styledText(value: String, runs: List<DecodedTextRun>, density: Float
             parseCssFamilyList(run.fontFamily), run.weight, run.italic != 0, run.synthesis, run.text,
         )
         val face = font?.primaryTypeface
-            ?: BakeTypefaceCache.getForText(run.text, run.weight, run.italic != 0, run.synthesis)
+            ?: BakeTypefaceCache.get(run.weight, run.italic != 0, run.synthesis)
         val spacing = if (run.fontSize > 0f) run.letterSpacing / run.fontSize else 0f
         val parts = font?.runs
         if (parts == null) {

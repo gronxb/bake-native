@@ -94,13 +94,22 @@ pub(super) fn to_lpa(d: Dim, grid: DeviceGrid) -> LengthPercentageAuto {
 }
 
 fn css_sizing_keyword_dim(css: Option<&CssComputed>, prop: &str) -> Option<Dimension> {
-    let raw = css?.declared.get(prop)?;
-    match raw.trim().to_ascii_lowercase().as_str() {
-        "fit-content" | "-webkit-fit-content" => Some(Dimension::fit_content()),
-        "min-content" | "-webkit-min-content" => Some(Dimension::min_content()),
-        "max-content" | "-webkit-max-content" => Some(Dimension::max_content()),
-        _ => None,
+    let raw = css?.declared.get(prop)?.trim();
+    let is = |keyword: &str, prefixed: &str| raw.eq_ignore_ascii_case(keyword) || raw.eq_ignore_ascii_case(prefixed);
+    if is("fit-content", "-webkit-fit-content") {
+        Some(Dimension::fit_content())
+    } else if is("min-content", "-webkit-min-content") {
+        Some(Dimension::min_content())
+    } else if is("max-content", "-webkit-max-content") {
+        Some(Dimension::max_content())
+    } else {
+        None
     }
+}
+
+/// `width: min-content`, which the computed style has as `auto`.
+pub(crate) fn is_min_content_wide(css: Option<&CssComputed>) -> bool {
+    css_sizing_keyword_dim(css, "width") == Some(Dimension::min_content())
 }
 
 /// Maps `StyleComputed::justify_self` to a Taffy `AlignSelf`, resolving physical
@@ -142,24 +151,12 @@ pub(super) fn to_taffy_style(
         } else {
             Direction::Ltr
         };
-        if s.display == DISPLAY_BLOCK {
-            ts.display = Display::Block;
-            ts.size = Size {
-                width: Dimension::length(root_w),
-                height: Dimension::auto(),
-            };
-            ts.min_size = Size {
-                width: LengthPercentageAuto::length(root_w),
-                height: LengthPercentageAuto::length(root_h),
-            };
-        } else {
-            ts.display = Display::Flex;
-            ts.flex_direction = FlexDirection::Column;
-            ts.size = Size {
-                width: Dimension::length(root_w),
-                height: Dimension::length(root_h),
-            };
-        }
+        // The window. What the page adds to it lies in the boxes of `page_root`.
+        ts.display = Display::Block;
+        ts.size = Size {
+            width: Dimension::length(root_w),
+            height: Dimension::length(root_h),
+        };
         ts.padding = Rect {
             top: to_lp(s.padding_top, grid),
             right: to_lp(s.padding_right, grid),
@@ -298,6 +295,8 @@ pub(super) fn to_taffy_style(
         5 => AlignContent::SPACE_AROUND,
         6 => AlignContent::SPACE_EVENLY,
         7 => AlignContent::STRETCH,
+        8 => AlignContent::START,
+        9 => AlignContent::END,
         _ => AlignContent::NORMAL,
     };
 

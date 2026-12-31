@@ -12,7 +12,7 @@ use bake_core::custom_view::CUSTOM_TYPE_CHART;
 mod support;
 use support::{mock_doc, MockDoc};
 use bake_core::doc::Doc;
-use bake_host::{HostCall, HostNodeKind, MockHostConfig, MockViewId};
+use bake_host::{FocusChange, HostCall, HostNodeKind, MockHostConfig, MockViewId};
 use bake_core::motion::{ActiveTransition, Easing, MotionProp};
 use bake_core::overlay::{position_anchored, CloseAction};
 use bake_core::sticky::POSITION_STICKY;
@@ -650,7 +650,7 @@ fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_
 
         doc.commit(390.0, 844.0);
 
-        // 1. Gradient, border-style, filter blur, transform, safe-area env(), object-fit
+        // 1. Gradient, border-style, transform, safe-area env(), object-fit
         let hc = (*hero).computed;
         assert!(hc.gradient.is_active());
         assert_eq!(hc.gradient.stop_count, 2);
@@ -658,19 +658,18 @@ fn css_gradients_transforms_filters_safe_area_transitions_keyframes_and_content_
         assert_eq!(hc.gradient.colors[0], 0xffff0000);
         assert_eq!(hc.gradient.colors[1], 0xff0000ff);
         assert_eq!(hc.border_style, 1); // dashed
-        assert!((hc.filter_blur - 6.0).abs() < 0.01);
         assert!((hc.transform.tx - 10.0).abs() < 0.01);
         assert!((hc.transform.ty - 20.0).abs() < 0.01);
         assert!((hc.transform.a - 2.0).abs() < 0.01);
         assert_eq!(hc.padding_top, bake_core::style::Dim::Point(44.0));
         assert_eq!((*pic).computed.object_fit, 1); // contain
 
-        // AppliedVisual carries appended gradient / border_style / filter_blur
+        // AppliedVisual carries appended gradient / border_style. No filter reaches a host.
         let hero_vis = (*hero).applied.visual.expect("hero applied visual");
         assert_eq!(hero_vis.gradient.stop_count, 2);
         assert_eq!(hero_vis.border_style & 0x0F, 1);
         assert_eq!(hero_vis.border_style >> 4, 0x0F);
-        assert!((hero_vis.filter_blur - 6.0).abs() < 0.01);
+        assert_eq!(hero_vis.filter_blur, 0.0);
 
         // 2. Brownfield content height via C ABI (RC-14: root does NOT add double safe-area padding!):
         //    (120 + 44 padding-top + 4 border = 168 hero, content-box)
@@ -1021,9 +1020,9 @@ fn rc6_rc12_rc13_rc14_rc15_rc17_calc_sticky_fixed_a11y_focus_svg_bg_and_motion_e
 
         // Verify RC-17 set_focus callback
         doc.focus_node(btn, true);
-        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: true }));
+        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: FocusChange::Focus }));
         doc.focus_node(std::ptr::null_mut(), false);
-        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: false }));
+        assert!(doc.host.calls.contains(&HostCall::SetFocus { view: MockViewId((*btn).view as usize), focused: FocusChange::Blur }));
 
         // Verify animationend fired via bake_doc_tick_motion -> on_motion_end
         doc.tick_motion_and_flush(1000.0);
@@ -1076,8 +1075,8 @@ fn round2_a11y_env_line_height_overlays_root_bg_and_sticky() {
               --safe-bottom: env(safe-area-inset-bottom);
             }
             body { background: #0f172a; color: #e2e8f0; }
-            .chat { font-size: 15px; line-height: 20px; width: 90px; }
-            .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; -webkit-line-clamp: 2; }
+            .chat { font-size: 15px; line-height: 20px; width: 90px; overflow-wrap: anywhere; }
+            .chat-clamped { font-size: 15px; line-height: 20px; width: 90px; overflow-wrap: anywhere; -webkit-line-clamp: 2; }
             bake-modal.styled { background-color: rgba(10, 20, 30, 0.5); }
             .strip { display: flex; flex-direction:row; gap: 8px; overflow-x: auto; height: 72px; width: 358px; }
             .strip-label { position: sticky; left: 0; flex: 0 0 72px; height: 64px; }
@@ -2900,7 +2899,8 @@ fn rtl_root_shifts_left_overflow_and_starts_scrolled_to_right_edge() {
         doc.commit(400.0, 800.0);
 
         // 1000px RTL row in a 400px viewport overflows 600px to the left.
-        assert!((doc.root_rtl_shift - 600.0).abs() < 0.5, "shift={}", doc.root_rtl_shift);
+        let range = doc.node_scroll_metrics(doc.root).1.0;
+        assert!((range - 600.0).abs() < 0.5, "range={range}");
         assert!(((*doc.root).scroll_x - 600.0).abs() < 0.5, "scroll_x={}", (*doc.root).scroll_x);
         let app_f = (*app).applied.frame.unwrap();
         assert!((app_f.x - 600.0).abs() < 0.5, "app.x={}", app_f.x);

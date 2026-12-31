@@ -1,7 +1,8 @@
 // Standard WHATWG AbortController and AbortSignal for native targets (Hermes has none).
 // AbortSignal extends BakeEventTarget, supports `onabort` in spec registration order,
 // `throwIfAborted()`, `AbortSignal.abort()`, `AbortSignal.timeout()`, and `AbortSignal.any()`.
-import { DOMExceptionPolyfill, installDOMException } from './dom-exception.js';
+import { installDOMException } from './dom-exception.js';
+import { REALM, realmOf } from './realm.js';
 import {
   ATTACH_ABORT_ALGORITHM,
   BakeEventTarget,
@@ -11,8 +12,8 @@ import {
   getEventHandler,
   installWebEvents,
   setEventHandler,
-  setTargetGlobal,
   setTargetListenerObserver,
+  setTargetRealm,
 } from './web-events.js';
 
 const SIGNAL_STATE = new WeakMap();
@@ -23,12 +24,6 @@ const SIGNAL_CONSTRUCT_KEY = Symbol('bake.abortSignal.construct');
 const MAX_TIMEOUT_CHUNK = 0x7fffffff;
 
 const HAS_WEAK_REF = typeof WeakRef === 'function';
-
-function resolveDOMException(g) {
-  if (g && typeof g.DOMException === 'function') return g.DOMException;
-  if (typeof globalThis.DOMException === 'function') return globalThis.DOMException;
-  return DOMExceptionPolyfill;
-}
 
 function isAbortSignal(value) {
   return SIGNAL_STATE.has(value);
@@ -112,18 +107,7 @@ function clearSignalTimer(st) {
   if (!handle) return;
   st.timerHandle = null;
   st.timerRefed = false;
-  const g = st.globalObj;
-  const clearTimer =
-    g && typeof g.clearTimeout === 'function'
-      ? (id) => g.clearTimeout(id)
-      : typeof globalThis.clearTimeout === 'function'
-        ? (id) => globalThis.clearTimeout(id)
-        : null;
-  if (clearTimer) {
-    clearTimer(handle);
-  } else if (typeof handle.unref === 'function') {
-    handle.unref();
-  }
+  st.realm.clearTimeout(handle);
 }
 
 function runAbortSteps(signal) {
@@ -152,8 +136,7 @@ function signalAbort(signal, reason) {
 
   clearSignalTimer(st);
 
-  const DOMEx = resolveDOMException(st.globalObj);
-  const abortReason = reason === undefined ? new DOMEx('The operation was aborted.', 'AbortError') : reason;
+  const abortReason = reason === undefined ? st.realm.exception('The operation was aborted.', 'AbortError') : reason;
 
   st.aborted = true;
   st.reason = abortReason;
@@ -209,12 +192,7 @@ function scheduleTimeout(signal, remainingMs) {
   if (!st || st.aborted) return;
   const chunk = remainingMs > MAX_TIMEOUT_CHUNK ? MAX_TIMEOUT_CHUNK : remainingMs;
   const nextRemaining = remainingMs - chunk;
-  const g = st.globalObj;
-  const setTimer =
-    g && typeof g.setTimeout === 'function'
-      ? (fn, ms) => g.setTimeout(fn, ms)
-      : (fn, ms) => globalThis.setTimeout(fn, ms);
-  const timer = setTimer(() => {
+  const timer = st.realm.setTimeout(() => {
     st.timerHandle = null;
     st.timerRefed = false;
     if (st.aborted) return;
@@ -222,8 +200,7 @@ function scheduleTimeout(signal, remainingMs) {
       scheduleTimeout(signal, nextRemaining);
       return;
     }
-    const DOMEx = resolveDOMException(st.globalObj);
-    signalAbort(signal, new DOMEx('The operation timed out.', 'TimeoutError'));
+    signalAbort(signal, st.realm.exception('The operation timed out.', 'TimeoutError'));
   }, chunk);
   st.timerHandle = timer;
   if (isObserved(st)) {
@@ -255,23 +232,20 @@ function makeEnumerableMethods(obj, names) {
   }
 }
 
-function createSignalForGlobal(globalObj) {
+function createSignalInRealm(realm) {
   const signal = new BakeAbortSignal(SIGNAL_CONSTRUCT_KEY);
-  const st = SIGNAL_STATE.get(signal);
-  const g = globalObj || globalThis;
-  st.globalObj = g;
-  setTargetGlobal(signal, g);
+  SIGNAL_STATE.get(signal).realm = realm;
+  setTargetRealm(signal, realm);
   return signal;
 }
 
-function defineAbortSignalStatics(targetCtor, globalObj) {
+function defineAbortSignalStatics(targetCtor, realm) {
   const statics = {
     abort(reason = undefined) {
-      const signal = createSignalForGlobal(globalObj);
+      const signal = createSignalInRealm(realm);
       const st = SIGNAL_STATE.get(signal);
-      const DOMEx = resolveDOMException(globalObj);
       st.aborted = true;
-      st.reason = reason === undefined ? new DOMEx('The operation was aborted.', 'AbortError') : reason;
+      st.reason = reason === undefined ? realm.exception('The operation was aborted.', 'AbortError') : reason;
       return signal;
     },
     timeout(milliseconds) {
@@ -291,7 +265,7 @@ function defineAbortSignalStatics(targetCtor, globalObj) {
           "Failed to execute 'timeout' on 'AbortSignal': Value is outside the 'unsigned long long' value range.",
         );
       }
-      const signal = createSignalForGlobal(globalObj);
+      const signal = createSignalInRealm(realm);
       scheduleTimeout(signal, ms === 0 ? 0 : ms);
       return signal;
     },
@@ -321,7 +295,7 @@ function defineAbortSignalStatics(targetCtor, globalObj) {
         list.push(item);
       }
 
-      const result = createSignalForGlobal(globalObj);
+      const result = createSignalInRealm(realm);
       const resSt = SIGNAL_STATE.get(result);
 
       for (let i = 0; i < list.length; i++) {
@@ -393,7 +367,7 @@ export class BakeAbortSignal extends BakeEventTarget {
       dependentObserverCount: 0,
       timerHandle: null,
       timerRefed: false,
-      globalObj: globalThis,
+      realm: REALM,
     };
     SIGNAL_STATE.set(this, st);
     setTargetListenerObserver(this, (type, count) => {
@@ -454,11 +428,11 @@ Object.defineProperties(BakeAbortSignal.prototype, {
 });
 setWebIdlName(BakeAbortSignal, 'AbortSignal');
 makeEnumerableMethods(BakeAbortSignal.prototype, ['throwIfAborted']);
-defineAbortSignalStatics(BakeAbortSignal, globalThis);
+defineAbortSignalStatics(BakeAbortSignal, REALM);
 
 export class BakeAbortController {
   constructor() {
-    const signal = createSignalForGlobal(globalThis);
+    const signal = createSignalInRealm(REALM);
     CTRL_STATE.set(this, signal);
   }
 
@@ -510,6 +484,7 @@ export function installWebAbort(g, { force = false } = {}) {
   let ControllerCtor = BakeAbortController;
 
   if (g !== globalThis) {
+    const realm = realmOf(g);
     function ScopedAbortSignal() {
       throw new TypeError('Illegal constructor');
     }
@@ -534,7 +509,7 @@ export function installWebAbort(g, { force = false } = {}) {
         configurable: false,
       },
     });
-    defineAbortSignalStatics(ScopedAbortSignal, g);
+    defineAbortSignalStatics(ScopedAbortSignal, realm);
 
     const ScopedAbortController = new Proxy(BakeAbortController, {
       construct(_target, args, newTarget) {
@@ -542,8 +517,8 @@ export function installWebAbort(g, { force = false } = {}) {
         const signal = CTRL_STATE.get(controller);
         if (signal) {
           const st = SIGNAL_STATE.get(signal);
-          if (st) st.globalObj = g;
-          setTargetGlobal(signal, g);
+          if (st) st.realm = realm;
+          setTargetRealm(signal, realm);
         }
         return controller;
       },

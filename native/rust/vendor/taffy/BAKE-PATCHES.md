@@ -1,4 +1,7 @@
-# Local patches on taffy 0.16.0
+# Local patches on taffy 0.17.0
+
+Numbers are stable across imports. The measurements below identify their original test versions.
+Patch 12 remains removed. See [the vendor record](BAKE-VENDOR.md) for the current comparison.
 
 ## 1. Fit-content width of a single-line row flex container
 
@@ -43,7 +46,7 @@ available height).
 
 ### Upstream issue / PR draft
 
-Upstream #1298 is this fix; drop this patch when a taffy release contains it (see `OCT-VENDOR.md`
+Upstream #1298 is this fix; drop this patch when a taffy release contains it (see `BAKE-VENDOR.md`
 for the order relative to patch 6). The draft below is kept for reference.
 
 > **Single-line row flex container ignores the available width when sized as fit-content**
@@ -125,7 +128,7 @@ inlines by it. No other algorithm reads `Baselines::last`.
 `src/tree/taffy_tree.rs`: `coalesce_block_size_constraint`, applied in `TaffyView::compute_child_layout`
 (before the cache lookup, so the inline hook of patch 4 sees it too) and to the root's available
 space in `compute_layout_with_measure_and_inline`. A min-content available height is passed on as
-max-content for every node. `src/tree/cache.rs` is the 0.16.0 original (9 measure entries).
+max-content for every node. `src/tree/cache.rs` is unchanged from upstream.
 
 This is a layout change, not only a cache change. Browsers lay out a box under a min-content
 block-size constraint exactly as under a max-content one, and `TaffyTree` has no writing modes, so
@@ -151,7 +154,7 @@ and so is the exemption (see Layout changes).
 
 **Numbers** (`oct-layout/tests/fit_content_depth.rs`, release, taffy node layouts computed):
 
-| depth | 9 entries (0.16.0 + patch 1) | 16 entries (first patch 6) | 9 entries + coalescing (this patch) |
+| depth | 9 entries (0.16.0 + patch 1) | 16 entries (first patch 6) | 9 entries + coalescing (0.16.0) |
 | ---: | ---: | ---: | ---: |
 | 8 | 996 (124.5 / level) | 283 (35.4) | 196 (24.5) |
 | 16 | 2917 (182.3) | 539 (33.7) | 372 (23.2) |
@@ -441,3 +444,58 @@ content lets the row shrink to its parent's 90px width and squeezes the label to
 
 Drop this change when upstream sizing preserves the 100px row and 60px label without it.
 Verify both the WPT layout suite and the Chromium layout differential before removal.
+
+## 21. The item lists of blocks are used again
+
+A `TaffyTree` keeps the emptied `Vec<BlockItem>`s of the blocks it has laid out (`BlockItemLists` in
+[`src/compute/block.rs`](src/compute/block.rs)). `generate_item_list` fills one of them, and `compute_inner`
+gives it back on every way out. `LayoutBlockContainer::block_item_lists` hands them out; a tree without them
+allocates as before. A tree keeps at most 16 lists with room for 16 items each. Neither function is inlined:
+`compute_inner` is recursive, so what it holds counts for each nested block.
+
+**Why.** The page of an app is a chain of blocks: the window, `html` and `body`. Each took one heap
+allocation in every layout, so three in every commit that runs one. An item inside the recursive function
+(`SmallVec<[BlockItem; 1]>`) takes 576 bytes more stack for each nested block.
+
+**Verification.** `bake-core` `tests/page_root_allocations.rs`.
+
+## 22. A stretched flex item is never smaller than its padding and border
+
+In `src/compute/flexbox.rs`, `determine_used_cross_size` floors the cross size of a stretched item
+by its padding and border (CSS Sizing 3 §5.2). The item itself always got this size, but the
+container aligned it by the smaller one.
+
+**Why.** In a right-to-left column of 13px, a child with 11px of padding on each side stood at 0
+instead of -9px (Chromium 159.0.8154.6), so a scroll container had nothing to scroll.
+
+**Verification.** `bake-core` `tests/rtl_scroll_box.rs`,
+`a_stretched_child_that_does_not_fit_starts_at_the_start`.
+
+## 23. Flex item margins and column bases during intrinsic sizing
+
+In `src/compute/flexbox.rs`, `compute_intrinsic_main_size` clamps the box before adding
+its margin. Otherwise a negative margin can increase the content contribution.
+For a column child with a specified height, use the hypothetical outer main size.
+The flex basis already accounts for that height when the basis is auto.
+
+Remove when upstream matches the Chromium margin and nested basis cases in
+`bake-core/tests/flex_margins.rs` without this change.
+
+## 24. Distribute flex space in layout units
+
+In `src/compute/flexbox.rs`, split the remaining 1/64 units by unfrozen grow or
+scaled shrink weights from the last item back. Round cumulative gap offsets
+separately from the leading inset and snap centered cross-axis offsets.
+The floating-point path remains available when layout units are disabled.
+
+Remove when upstream matches the Chromium widths and offsets in
+`bake-core/tests/flex_units.rs` and the column stability cases in `flex_columns.rs`.
+
+## 25. Fractional grid tracks
+
+In `src/compute/grid/track_sizing.rs`, carry the fractional part of each growing
+track to the next growing track in layout units. A track consumes the carry if the
+result reaches its minimum. Fixed gaps and shares below the minimum leave it intact.
+
+Remove when upstream passes the fractional track cases in
+`bake-core/tests/grid_placement.rs` without this change.

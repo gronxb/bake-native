@@ -1,7 +1,7 @@
 //! Owned snapshot types, call log enum, and view state records for [`crate::mock::MockHostConfig`].
 
 use crate::types::{
-    ControlKind, ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
+    ControlKind, ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall,
     NodeId, ResolvedA11y, ResolvedImage, ResolvedTextRun, ResolvedTextRuns, ResolvedVisual, Size,
     StickyConstraint, TextMeasureReq, Transform2D,
 };
@@ -372,7 +372,7 @@ pub enum HostCall {
     },
     SetFocus {
         view: MockViewId,
-        focused: bool,
+        focused: FocusChange,
     },
     OnCommitEnd,
     MeasureText {
@@ -386,6 +386,15 @@ pub enum HostCall {
     InvokeModule {
         call: OwnedModuleCall,
     },
+}
+
+/// A range that the host heard of, and how many of its `calls` came before it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MockScrollRange {
+    pub view: MockViewId,
+    pub x: f32,
+    pub y: f32,
+    pub calls_before: usize,
 }
 
 /// Retained state of a single mock host view.

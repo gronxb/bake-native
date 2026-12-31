@@ -7,6 +7,7 @@ import type { BuildTools } from './build-bundle.ts';
 import { devOnlyRead, sourceLookups } from './build-hmr.ts';
 import type { NativeSources } from './build-sources.ts';
 import { createContext, runInContext } from 'node:vm';
+import { installVmEncoding } from './vm-encoding.ts';
 import { createMockHost } from '@bake-native/core/host';
 import { type BuildFinding, failClosed, throwErrors, firstScreenBakeError, lintCSS } from './build-checks.ts';
 import { bakePreludeSource } from './build-hermes.ts';
@@ -40,6 +41,7 @@ export function previewCommit(
       codeGeneration: { strings: false, wasm: false },
       microtaskMode: 'afterEvaluate',
     });
+    installVmEncoding(context);
     const mockBn = createMockHost({
       platform: target,
       lintInlineStyle,

@@ -503,7 +503,9 @@ impl InlineParagraph {
             let x0 = match (width, self.block.text_align.physical(rtl)) {
                 // Too long for the box: start-aligned, overflowing on the left in rtl.
                 (Some(w), _) if rtl && line_width > w => w - line_width,
-                (Some(w), TextAlign::Center) => layout_unit_div((w - line_width).max(0.0), 2.0),
+                (Some(w), TextAlign::Center) => {
+                    at_scale(self.block.text.scale, (w - line_width).max(0.0), |rest| layout_unit_div(rest, 2.0))
+                }
                 (Some(w), TextAlign::Right) => (w - line_width).max(0.0),
                 _ => 0.0,
             };

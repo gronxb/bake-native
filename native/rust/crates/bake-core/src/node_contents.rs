@@ -31,6 +31,7 @@ impl Node {
             ref mut paragraph,
             ref mut a11y,
             ref mut applied,
+            ref mut full_width_rows,
 
             // Its identity.
             doc: _,
@@ -43,6 +44,9 @@ impl Node {
             removed: _,
             generated: _,
             // Values in the node itself, which own nothing.
+            on_own_screen: _,
+            page_asked: _,
+            narrow_below: _,
             parent: _,
             walk_index: _,
             is_virtual_list: _,
@@ -103,5 +107,6 @@ impl Node {
         *paragraph = None;
         *a11y = A11yProps::default();
         *applied = Applied::default();
+        *full_width_rows = Box::default();
     }
 }

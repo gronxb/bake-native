@@ -227,7 +227,7 @@ unsafe fn build_text_content(
         max_lines: runs.max_lines,
         ellipsis: runs.text_overflow != 0,
         preserve_spaces: matches!(n.computed.inherited.white_space, 2 | 3),
-        nowrap: n.computed.inherited.white_space == 1,
+        nowrap: runs.text_overflow & bake_host::CUT_AT_LETTER != 0,
         word_break: n.computed.inherited.word_break,
         rtl: n.computed.inherited.direction == 1,
         bg_argb: effective_bg_argb,
@@ -314,7 +314,7 @@ unsafe fn build_control_content(
         disabled: ctrl.disabled,
         secure: ctrl.secure,
         focused,
-        focus_visible: focused && doc.input.focus_visible,
+        tab_focus: focused && edit.is_some_and(|ed| ed.view.tab_focus),
         cursor_utf8,
         selection_utf8,
         marked_utf8,
@@ -377,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_box_shadows_and_filter_chains() {
+    fn keeps_box_shadows_and_the_blur_of_a_glass() {
         unsafe {
             let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
             doc.set_stylesheet("test", ".box { box-shadow: 0 2px 3px red; filter: blur(5px); backdrop-filter: blur(4px); }");
@@ -387,7 +387,7 @@ mod tests {
             doc.commit(320., 480.);
             let fx = paint_effects(&*node, &PaintContent::Box);
             assert_eq!(fx.box_shadow.len(), 1);
-            assert_eq!(fx.filter, [bake_css::CssFilterOp::Blur(5.0)]);
+            assert!(fx.filter.is_empty(), "a filter that would draw is no declaration");
             assert_eq!(fx.backdrop_filter, [bake_css::CssFilterOp::Blur(4.0)]);
         }
     }

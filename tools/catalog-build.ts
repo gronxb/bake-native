@@ -407,7 +407,7 @@ const results = [
   buildInteractiveScreen({
     id: 'starter',
     title: 'BakeNative Starter',
-    subtitle: 'Direct Hermes JSI NativeState + Taffy 0.16 layout + fixed-box zero-layout text updates.',
+    subtitle: 'Direct Hermes JSI NativeState + Taffy layout + fixed-box zero-layout text updates.',
     bg: 0xffffffff,
     cardBg: 0xfff4f4f5,
     accent: 0xff111111,

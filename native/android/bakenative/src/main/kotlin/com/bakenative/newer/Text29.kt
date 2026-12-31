@@ -1,7 +1,6 @@
 package com.bakenative.newer
 
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.text.MeasuredText
 import android.text.TextPaint
 import androidx.annotation.RequiresApi
@@ -28,13 +27,4 @@ internal object Text29 {
     fun draw(canvas: Canvas, line: Any, end: Int, x: Float, y: Float, paint: TextPaint) {
         canvas.drawTextRun(line as MeasuredText, 0, end, 0, end, x, y, false, paint)
     }
-
-    /** The top of a line through the text, from the baseline. */
-    @JvmStatic
-    fun strikePosition(paint: Paint): Float = paint.strikeThruPosition
-
-    /** A font may give no thickness for it (0): then the one of its underline. */
-    @JvmStatic
-    fun strikeThickness(paint: Paint): Float =
-        paint.strikeThruThickness.let { if (it > 0f) it else paint.underlineThickness }
 }

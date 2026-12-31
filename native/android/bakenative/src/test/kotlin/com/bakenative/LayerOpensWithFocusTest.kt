@@ -28,7 +28,7 @@ import org.robolectric.util.ReflectionHelpers.ClassParameter
 
 /** As Android: a window without the focus gets no keyboard. */
 @Implements(InputMethodManager::class)
-class ShadowKeyboardOfTheFocusedWindow : ShadowInputMethodManager() {
+open class ShadowKeyboardOfTheFocusedWindow : ShadowInputMethodManager() {
     @Implementation
     public override fun showSoftInput(view: View, flags: Int): Boolean =
         view.hasWindowFocus() && super.showSoftInput(view, flags)
