@@ -149,6 +149,20 @@ test('hidden is taken by the primitives, until-found is refused, and a component
   }
 });
 
+test('ScrollView accepts paging and drag handlers while other snap props remain unsupported', async () => {
+  for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+    const props =
+      'horizontal pagingEnabled snapToInterval={200} onScrollBeginDrag={start} onScrollEndDrag={lift} onMomentumScrollEnd={end}';
+    assert.deepEqual(await check(`<ScrollView ${props} />`, target), [], target);
+    const errors = await check(`<ScrollView ${props} snapToOffsets={offsets} />`, target);
+    assert.deepEqual(
+      errors.map((e) => [e.id, e.subject]),
+      [['react-prop', 'snapToOffsets']],
+      target,
+    );
+  }
+});
+
 test('List isFullWidth is accepted on masonry and rejected outside masonry or with non-function values', async () => {
   for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
     const valid = await check(

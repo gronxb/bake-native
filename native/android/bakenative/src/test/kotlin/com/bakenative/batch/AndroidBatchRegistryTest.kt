@@ -21,6 +21,8 @@ import com.bakenative.HANDLER_FOCUS
 import com.bakenative.HANDLER_BLUR
 import com.bakenative.BakeControlView
 import com.bakenative.BakeRecyclerList
+import com.bakenative.BakeScroll
+import com.bakenative.HANDLER_SCROLL
 import com.bakenative.BakeScrollLimit
 import com.bakenative.BakeText
 import com.bakenative.BakeTextInput
@@ -372,6 +374,32 @@ class AndroidBatchRegistryTest {
         text.applyRunFamily("cursive")
         assertEquals(listOf("cursive"), families.get(text))
         assertEquals(3f, text.underlineOffsetDp, 0f)
+    }
+
+    @Test
+    fun scrollOptionChangesKeepListenersOnlyForTheSameNodeAndMask() {
+        val registry = host.batchRegistry
+        registry.createView(2, HostNodeKind.ScrollView, 0)
+        val scroll = registry.lookup(2) as BakeScroll
+        registry.setScrollHandlers(2, 17, HANDLER_SCROLL, 72.5f, false, true)
+        val phase = requireNotNull(scroll.onScrollPhase)
+        val binding = requireNotNull(host.nodeViews[17L])
+        registry.setScrollHandlers(2, 17, HANDLER_SCROLL, 80f, true, false)
+        assertSame(phase, scroll.onScrollPhase)
+        registry.setHandlers(2, 17, HANDLER_SCROLL)
+        assertSame(phase, scroll.onScrollPhase)
+        assertSame(binding, host.nodeViews[17L])
+
+        registry.setScrollHandlers(2, 17, 0, 80f, false, false)
+        assertNull(scroll.onScrollPhase)
+        registry.setHandlers(2, 17, HANDLER_SCROLL)
+        val rebound = requireNotNull(scroll.onScrollPhase)
+        registry.setScrollHandlers(2, 0x100000011L, HANDLER_SCROLL, 80f, false, true)
+        assertNotSame(rebound, scroll.onScrollPhase)
+        assertEquals(0x100000011L, scroll.scrollLimitNode)
+        registry.releaseView(2)
+        assertNull(scroll.onScrollPhase)
+        assertEquals(0L, scroll.scrollLimitNode)
     }
 
     @Test

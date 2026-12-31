@@ -23,6 +23,8 @@ mod keyboard;
 mod locale;
 mod pointer;
 mod pointer_stream;
+mod wheel;
+mod wheel_events;
 mod press_events;
 #[cfg(test)]
 mod role_none_tests;
@@ -114,6 +116,8 @@ pub struct BakeDesktopHost {
     /// Generational ID of the last pointerover recipient.
     pointer_over: Option<u64>,
     touch_action_lock: u8,
+    wheels: Vec<wheel::Wheel>,
+    wheel_contact_started: bool,
     visibility_sent: bool,
     pending_host_events: Vec<(String, JsiValue)>,
     separate_modal_layer: bool,

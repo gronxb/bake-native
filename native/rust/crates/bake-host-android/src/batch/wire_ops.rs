@@ -21,6 +21,7 @@ pub(super) mod tag {
     pub const SET_FOCUS: u8 = 18;
     pub const SET_TEXT_INSETS: u8 = 19;
     pub const SET_PAGE_HEIGHT: u8 = 20;
+    pub const SET_SCROLL_HANDLERS: u8 = 21;
 }
 
 impl PackedCommitBatch {
@@ -215,5 +216,13 @@ impl PackedCommitBatch {
     pub(super) fn set_page_height(&mut self, view: AndroidViewId, height: f32) {
         self.begin(tag::SET_PAGE_HEIGHT, view);
         self.floats.push(height);
+    }
+
+    #[inline(always)]
+    pub(super) fn set_scroll_handlers(&mut self, view: AndroidViewId, node_id: NodeId, mask: u32, interval: f32, paging: bool, events: bool) {
+        self.begin(tag::SET_SCROLL_HANDLERS, view);
+        self.wide(node_id.bits());
+        self.ints.extend([mask as i32, paging.into(), events.into()]);
+        self.floats.push(interval);
     }
 }

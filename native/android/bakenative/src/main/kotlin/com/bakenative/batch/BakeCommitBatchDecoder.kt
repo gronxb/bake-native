@@ -237,6 +237,14 @@ internal class BakeCommitBatchDecoder(
                     val mask = int()
                     sink?.setHandlers(view, node, mask)
                 }
+                OP_SET_SCROLL_HANDLERS -> {
+                    val node = wide()
+                    val mask = int()
+                    val paging = flag()
+                    val events = flag()
+                    val interval = input.float(takeFloats(1))
+                    sink?.setScrollHandlers(view, node, mask, interval, paging, events)
+                }
                 OP_SET_A11Y -> {
                     val role = byte()
                     val level = byte()

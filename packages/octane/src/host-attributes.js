@@ -80,7 +80,15 @@ export const NATIVE_TEXT_EXPLICIT_ATTRS = new Set(COMMON_TEXT_EXPLICIT);
 export const NATIVE_BOX_EXPLICIT_ATTRS = new Set([...COMMON_TEXT_EXPLICIT, 'data-bake-ime', 'data-bake-button']);
 export const NATIVE_IMAGE_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-description']);
 export const NATIVE_SVG_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-hidden']);
-export const NATIVE_SCROLL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-hidden', 'data-bake-refreshing']);
+export const NATIVE_SCROLL_EXPLICIT_ATTRS = new Set([
+  'data-testid',
+  'aria-hidden',
+  'data-bake-refreshing',
+  'data-bake-paging',
+  'data-bake-snap-interval',
+  'data-bake-scroll-horizontal',
+  'data-bake-scroll-drag',
+]);
 export const NATIVE_CONTROL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label']);
 export const NATIVE_MODAL_EXPLICIT_ATTRS = new Set([
   'data-testid',

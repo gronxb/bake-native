@@ -8,6 +8,15 @@ import org.junit.Test
 class BakeScrollMathTest {
 
     @Test
+    fun roundsOnlyTheFinalPixelAndTreatsTheShortLastPageAsAStop() {
+        assertEquals(503, BakeScrollMath.snapTarget(500, 900, 100.5f))
+        assertEquals(600, BakeScrollMath.snapTarget(674, 750, 300f))
+        assertEquals(750, BakeScrollMath.snapTarget(675, 750, 300f))
+        assertEquals(0, BakeScrollMath.snapTarget(-20, 750, 300f))
+        assertEquals(750, BakeScrollMath.snapTarget(900, 750, 300f))
+    }
+
+    @Test
     fun touchActionAllowedAxesMapsMasks() {
         assertEquals(3, BakeScrollMath.touchActionAllowedAxes(0))
         assertEquals(0, BakeScrollMath.touchActionAllowedAxes(HANDLER_TOUCH_ACTION_NONE))

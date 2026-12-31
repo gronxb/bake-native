@@ -230,6 +230,13 @@ extension BakeUIKitHost {
       }
     } else if let sv = view as? BakeScrollView {
       sv.documentHost = self
+      if previous != node { sv.resetScrollDrag() }
+      sv.onDragEvent = { [weak self, weak sv] event, offset in
+        self?.afterPatch { [weak self, weak sv] in
+          guard let self, let sv, self.viewToNode[ObjectIdentifier(sv)] == node else { return }
+          self.onDispatchEvent?(node, event, Double(offset.y), ["x": Double(offset.x), "y": Double(offset.y)])
+        }
+      }
       // Always deliver node scroll offsets so JS element handles keep live scrollTop / scrollLeft
       // (used by KeyboardAwareScrollView restoration and scrollIntoView) even without an onScroll
       // listener. JS updates cached offsets and invokes user listeners only if registered.

@@ -461,6 +461,8 @@ const uint64_t *bake_native_doc_page_look_version(const BakeNativeDoc *doc);
 /* The host shows this page on a screen of its own, so it no longer answers for the page under it. */
 void     bake_native_node_set_on_own_screen(bake_node *page);
 uint8_t  bake_native_doc_root_scroll_locked(const BakeNativeDoc *doc);
+void    *bake_native_node_scroll_view(const bake_node *node, float *interval, bool *paging,
+                                      bool *horizontal, bool *drag_events);
 uint32_t bake_native_doc_overlay_backdrop_argb(const BakeNativeDoc *doc);
 void    *bake_native_doc_top_overlay_view(const BakeNativeDoc *doc);
 uint8_t  bake_native_doc_has_modal(const BakeNativeDoc *doc);
