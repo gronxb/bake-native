@@ -10,6 +10,7 @@ final class BakeTransparentMask: CALayer {}
 
 @MainActor
 final class BakeControlContainer: UIView, BakeFramedView {
+  var fonts = BakeRootFonts.unopened
   /// The size that this iOS draws a switch in, which it does not change: read once per process.
   static let platformSwitchSize: CGSize = {
     let toggle = UISwitch()
@@ -537,6 +538,7 @@ final class BakeControlContainer: UIView, BakeFramedView {
       cfg.background.backgroundColor = .clear
       btn.configuration = cfg
       let label = BakeText()
+      label.fonts = fonts
       // The button is the select for VoiceOver: its label, and the selected option as its value.
       label.isAccessibilityElement = false
       label.accessibilityElementsHidden = true

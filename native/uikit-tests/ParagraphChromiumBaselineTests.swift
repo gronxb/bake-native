@@ -31,10 +31,9 @@ final class ParagraphChromiumBaselineTests: XCTestCase {
 
   /// The device rows from the top of the line to the end of the dark and of the red ink.
   private func feet(scale: Int) throws -> (dark: Int?, red: Int?) {
-    BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
-    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     // Smaller than a window and away from its corner.
     let root = BakeNativeRootView(frame: CGRect(x: 60, y: 200, width: 240, height: 120))
+    root.host.fonts.bundle = try loadFontManifest([("Probe", "400")])
     defer { root.destroy() }
     let doc = try XCTUnwrap(root.core)
     root.host.textScale = CGFloat(scale)

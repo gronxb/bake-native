@@ -152,9 +152,9 @@ final class BakeNativeUIKitHost {
       }
     }
     table.set_text = { ctx, ptr, runs in
-      withPayload(ctx, ptr, runs) { _, v, runs in
+      withPayload(ctx, ptr, runs) { owner, v, runs in
         guard let runs else { return }
-        BakeHostText.apply(runs.pointee, to: v)
+        BakeHostText.apply(runs.pointee, to: v, fonts: owner.services.fonts)
       }
     }
     table.set_text_insets = { ctx, ptr, top, right, bottom, left in
@@ -261,7 +261,7 @@ final class BakeNativeUIKitHost {
           )
           return BakeHostSize(width: w, height: h)
         }
-        return BakeHostText.measure(r)
+        return BakeHostText.measure(r, fonts: owner.services.fonts)
       }
     }
     // Leave on_commit_end nil. List measurements and bindings flush after Rust returns.

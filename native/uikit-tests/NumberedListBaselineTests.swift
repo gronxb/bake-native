@@ -38,8 +38,6 @@ final class NumberedListBaselineTests: XCTestCase {
   func testTheNumberStandsBesideAPlainLineAsInChromium() throws { try check(code: false) }
 
   private func check(code: Bool) throws {
-    BakeBundleFonts.use(try fonts())
-    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     for weight in [400, 500] {
       for (scale, foot, height) in Self.feet {
         let name = "number \(weight), scale \(scale)"
@@ -64,6 +62,7 @@ final class NumberedListBaselineTests: XCTestCase {
     window.makeKeyAndVisible()
     // Smaller than the window and away from its corner.
     let root = BakeNativeRootView(frame: CGRect(x: 60, y: 200, width: 240, height: 120))
+    root.host.fonts.bundle = try fonts()
     root.ignoresSafeArea = true
     owner.view.addSubview(root)
     root.layoutIfNeeded()

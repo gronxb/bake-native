@@ -45,13 +45,12 @@ final class ParagraphOffsetRootTests: XCTestCase {
   }
 
   private func draw(at origin: CGPoint) throws -> Drawn {
-    BakeBundleFonts.use(try loadFontManifest([("Probe", "400")]))
-    defer { BakeBundleFonts.use(BakeBundleFonts(rules: [])) }
     let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
     let owner = UIViewController()
     window.rootViewController = owner
     window.makeKeyAndVisible()
     let root = BakeNativeRootView(frame: CGRect(origin: origin, size: size))
+    root.host.fonts.bundle = try loadFontManifest([("Probe", "400")])
     root.ignoresSafeArea = true
     owner.view.addSubview(root)
     root.layoutIfNeeded()

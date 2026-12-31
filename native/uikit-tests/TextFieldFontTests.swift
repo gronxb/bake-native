@@ -16,20 +16,19 @@ final class TextFieldFontTests: XCTestCase {
   private static let mixed = "HI 국규"
   private let size: CGFloat = 40
   private var folder: URL!
-  private var before: BakeBundleFonts!
+  private var bundle: BakeBundleFonts!
   private var pages: [Page] = []
 
   override func setUp() async throws {
     folder = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    before = BakeBundleFonts.current
-    BakeBundleFonts.use(BakeBundleFonts(rules: [try rule("Latin", latin, 0), try rule("Korean", korean(), 1)]))
+    bundle = BakeBundleFonts(rules: [try rule("Latin", latin, 0), try rule("Korean", korean(), 1)])
   }
 
   override func tearDown() async throws {
     pages.forEach { $0.close() }
     pages = []
-    BakeBundleFonts.use(before)
+    bundle = nil
     try FileManager.default.removeItem(at: folder)
   }
 
@@ -72,7 +71,8 @@ final class TextFieldFontTests: XCTestCase {
     private let doc: OpaquePointer
     private(set) var fields: [Field] = []
 
-    init(_ families: String, css extra: String = "") throws {
+    init(_ families: String, css extra: String, bundle: BakeBundleFonts) throws {
+      root.host.fonts.bundle = bundle
       doc = try XCTUnwrap(root.core)
       root.ignoresSafeArea = true
       window.addSubview(root)
@@ -140,7 +140,7 @@ final class TextFieldFontTests: XCTestCase {
   }
 
   private func open(_ families: String, css: String = "") throws -> Page {
-    let page = try Page(families, css: css)
+    let page = try Page(families, css: css, bundle: bundle)
     pages.append(page)
     return page
   }
@@ -173,8 +173,8 @@ final class TextFieldFontTests: XCTestCase {
   }
 
   private func textWidth(_ families: String, _ text: String, italic: Bool = false) throws -> CGFloat {
-    let fallback = bakeFont(size: size, weight: 400, italic: italic)
-    let string = BakeBundleFonts.current.buildAttributedString(
+    let fallback = bundle.defaults.font(size: size, weight: 400, italic: italic)
+    let string = bundle.buildAttributedString(
       text: text, familiesCSV: families, size: size, weight: 400, italic: italic, synthesis: bakeFontSynthesisAll,
       fallbackFont: fallback as CTFont
     )?.attributed ?? NSMutableAttributedString(string: text, attributes: [.font: fallback])
@@ -232,7 +232,7 @@ final class TextFieldFontTests: XCTestCase {
   /// set on a font or on its fallbacks (`kCTFontCharacterSetAttribute`), so a field would also draw the characters outside
   /// `unicode-range` that the file has. `testATextDrawsOnlyItsUnicodeRange` has the rule without this limit.
   func testACharacterTheFirstFileLacksTakesTheNextFont() throws {
-    BakeBundleFonts.use(BakeBundleFonts(rules: [try rule("Wide", latin, 0, [0x0...0x24F]), try rule("Korean", korean(), 1)]))
+    bundle = BakeBundleFonts(rules: [try rule("Wide", latin, 0, [0x0...0x24F]), try rule("Korean", korean(), 1)])
     for name in ["value", "placeholder"] {
       let page = try open("Wide, Korean")
       page.set(name, Self.mixed)
@@ -246,9 +246,9 @@ final class TextFieldFontTests: XCTestCase {
   func testATextDrawsOnlyItsUnicodeRange() throws {
     let wide = Self.fonts.appendingPathComponent("BakeCorpusSans-Regular.ttf")
     let text = "국규국규"
-    BakeBundleFonts.use(BakeBundleFonts(rules: [
+    bundle = BakeBundleFonts(rules: [
       try rule("Ranged", wide, 0, [0x0...0x24F]), try rule("Whole", wide, 1), try rule("Korean", korean(), 2),
-    ]))
+    ])
     let korean = try textWidth("Korean", text)
     XCTAssertGreaterThan((try textWidth("Whole, Korean", text)) - korean, 3, "SETUP: the file has the characters")
     XCTAssertEqual(try textWidth("Ranged, Korean", text), korean, accuracy: 1)

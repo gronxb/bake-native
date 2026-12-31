@@ -19,16 +19,18 @@ final class NamedFontsOnlyTests: XCTestCase {
   private static let systemFamily = "Menlo"
 
   private var bundle: URL!
+  private var registered: CGFont?
   private var defaultBefore: String?
 
   override func setUp() async throws {
     defaultBefore = BakeFontRegistry.defaultFamily
     bundle = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-    let folder = bundle.appendingPathComponent("fonts")
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    try FileManager.default.copyItem(at: Self.hebrew, to: folder.appendingPathComponent("hebrew.ttf"))
+    try FileManager.default.createDirectory(at: bundle, withIntermediateDirectories: true)
     try Self.iconFont().write(to: bundle.appendingPathComponent("icons.ttf"))
-    BakeResourceLoader.registerBundleFonts(in: bundle)
+    let font = try XCTUnwrap(CGDataProvider(url: Self.hebrew as CFURL).flatMap { CGFont($0) })
+    XCTAssertTrue(CTFontManagerRegisterGraphicsFont(font, nil))
+    registered = font
+    BakeFontRegistry.invalidateCaches()
   }
 
   /// A copy of the Latin font whose only character is U+E001, drawn with the glyph 5 of the file.
@@ -47,6 +49,7 @@ final class NamedFontsOnlyTests: XCTestCase {
   }
 
   override func tearDown() async throws {
+    if let registered { CTFontManagerUnregisterGraphicsFont(registered, nil) }
     BakeFontRegistry.setDefaultFamily(defaultBefore)
     try FileManager.default.removeItem(at: bundle)
   }
@@ -68,7 +71,7 @@ final class NamedFontsOnlyTests: XCTestCase {
   private func drawn(_ text: String, _ families: String, default defaultFamily: String?) -> [String] {
     BakeFontRegistry.setDefaultFamily(defaultFamily)
     let fonts = fonts()
-    let fallback = bakeFont(size: 16, weight: 400)
+    let fallback = BakeRootFonts.unopened.font(size: 16, weight: 400)
     var line = NSAttributedString(string: text, attributes: [.font: fallback])
     if fonts.hasCustomMatch(familiesCSV: families, defaultFamily: defaultFamily, text: text),
        let built = fonts.buildAttributedString(
@@ -166,11 +169,11 @@ final class NamedFontsOnlyTests: XCTestCase {
     let digits = BakeFontVariantNumeric.supportedMask
     for (weight, italic, numeric) in [(400, false, 0), (700, false, 0), (400, true, 0), (400, false, digits)] as [(UInt16, Bool, UInt8)] {
       BakeFontRegistry.setDefaultFamily(nil)
-      let want = bakeFont(size: 16, weight: weight, italic: italic, fontVariantNumeric: numeric)
+      let want = BakeRootFonts.unopened.font(size: 16, weight: weight, italic: italic, fontVariantNumeric: numeric)
       BakeFontRegistry.setDefaultFamily(Self.systemFamily)
       let built = try XCTUnwrap(fonts().firstAvailableFont(
         familiesCSV: "system-ui", size: 16, weight: weight, italic: italic, synthesis: bakeFontSynthesisAll,
-        fallbackFont: bakeFont(size: 16, weight: weight, italic: italic, fontVariantNumeric: numeric) as CTFont,
+        fallbackFont: BakeRootFonts.unopened.font(size: 16, weight: weight, italic: italic, fontVariantNumeric: numeric) as CTFont,
         fontVariantNumeric: numeric
       ))
       func look(_ font: UIFont) -> String {
@@ -202,12 +205,12 @@ final class NamedFontsOnlyTests: XCTestCase {
       return CTFontCopyPostScriptName(attributes[kCTFontAttributeName as String] as! CTFont) as String
     }
     func system(_ weight: UInt16) throws -> String {
-      try drawn(NSAttributedString(string: "\u{AD6D}", attributes: [.font: bakeFont(size: 16, weight: weight)]))
+      try drawn(NSAttributedString(string: "\u{AD6D}", attributes: [.font: BakeRootFonts.unopened.font(size: 16, weight: weight)]))
     }
     XCTAssertNotEqual(try system(400), try system(700), "SETUP: the system has one weight")
     let built = try XCTUnwrap(bold.buildAttributedString(
       text: "\u{AD6D}", familiesCSV: "Bold", size: 16, weight: 700, italic: false, synthesis: bakeFontSynthesisAll,
-      fallbackFont: bakeFont(size: 16, weight: 700) as CTFont
+      fallbackFont: BakeRootFonts.unopened.font(size: 16, weight: 700) as CTFont
     ))
     XCTAssertEqual(try drawn(built.attributed), try system(700))
   }
@@ -226,7 +229,7 @@ final class NamedFontsOnlyTests: XCTestCase {
       BakeFontRegistry.setDefaultFamily(defaultFamily)
       let font = fonts().fieldFont(
         familiesCSV: families, size: 16, weight: 400, italic: false, synthesis: bakeFontSynthesisAll,
-        defaultFamily: defaultFamily, fallbackFont: bakeFont(size: 16, weight: 400) as CTFont
+        defaultFamily: defaultFamily, fallbackFont: BakeRootFonts.unopened.font(size: 16, weight: 400) as CTFont
       )
       return names(NSAttributedString(string: Self.word, attributes: [.font: font as UIFont]))
     }
@@ -243,7 +246,7 @@ final class NamedFontsOnlyTests: XCTestCase {
     BakeFontRegistry.setDefaultFamily(Self.hebrewFamily)
     let measured = try XCTUnwrap(fonts().measureStyledText(
       familiesCSV: "Latin", text: Self.word, fontSize: 16, weight: 400, italic: false, maxLines: 1, maxW: .infinity, scale: 3,
-      defaultFamily: Self.hebrewFamily, fallbackFont: bakeFont(size: 16, weight: 400) as CTFont
+      defaultFamily: Self.hebrewFamily, fallbackFont: BakeRootFonts.unopened.font(size: 16, weight: 400) as CTFont
     )).0
     let own = NSAttributedString(string: Self.word, attributes: [.font: try XCTUnwrap(UIFont(name: "BakeParityHebrew-Regular", size: 16))])
     XCTAssertEqual(CGFloat(measured), own.size().width, accuracy: 0.5)

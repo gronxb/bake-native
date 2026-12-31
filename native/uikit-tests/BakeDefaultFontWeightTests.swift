@@ -52,7 +52,7 @@ final class BakeDefaultFontWeightTests: XCTestCase {
     let record = try record()
     for family in record.families {
       try register(family.faces)
-      let drawn = record.asked.map { bakeFont(size: 16, weight: $0).fontName }
+      let drawn = record.asked.map { BakeRootFonts.unopened.font(size: 16, weight: $0).fontName }
       XCTAssertEqual(drawn, family.drawn.map { "BakeParitySans-\(Self.styles[$0]!)" }, "\(family.faces)")
     }
   }
@@ -63,7 +63,7 @@ final class BakeDefaultFontWeightTests: XCTestCase {
       if faces.isEmpty { BakeFontRegistry.setDefaultFamily(nil) } else { try register(faces) }
       var most = 0
       for weight in 1...1000 {
-        _ = bakeCTFontAttrs(size: 16, weight: UInt16(weight))
+        _ = BakeRootFonts.unopened.ctAttributes(size: 16, weight: UInt16(weight))
         most = max(most, BakeFontRegistry.cachedFonts)
       }
       XCTAssertEqual(most, 512, "\(faces)")
@@ -74,7 +74,7 @@ final class BakeDefaultFontWeightTests: XCTestCase {
     let record = try record()
     try register([400, 700])
     for size in [16, 16, 24] as [CGFloat] {
-      for weight in record.asked { _ = bakeFont(size: size, weight: weight) }
+      for weight in record.asked { _ = BakeRootFonts.unopened.font(size: size, weight: weight) }
       XCTAssertEqual(BakeFontRegistry.defaultFaces?.questions, record.asked.count, "size \(size)")
     }
   }
