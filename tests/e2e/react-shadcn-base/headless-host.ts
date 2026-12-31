@@ -31,8 +31,11 @@ export type Step = Record<string, unknown> & { op: string };
 
 /** The cargo-built host (the check's signal-engine stage builds it); built here when missing. */
 export function hostBinary(): string {
+  if (process.env.BAKE_GPUI_CHECK && existsSync(process.env.BAKE_GPUI_CHECK)) {
+    return process.env.BAKE_GPUI_CHECK;
+  }
   const targetDir = process.env.CARGO_TARGET_DIR ? resolve(process.env.CARGO_TARGET_DIR) : join(repo, 'native/rust/target');
-  const candidates = ['debug', 'release'].map((profile) => join(targetDir, profile, `bake_gpui_check${exe}`));
+  const candidates = ['unit-perf', 'debug', 'release'].map((profile) => join(targetDir, profile, `bake_gpui_check${exe}`));
   const found = candidates.find((c) => existsSync(c));
   if (found) return found;
   const res = spawnSync('cargo', ['build', '-p', 'bake-host-gpui', '--bin', 'bake_gpui_check'], {
@@ -41,7 +44,7 @@ export function hostBinary(): string {
     timeout: 1_200_000,
   });
   if (res.status !== 0) throw new Error(`cargo build -p bake-host-gpui --bin bake_gpui_check failed:\n${res.stderr}`);
-  return candidates[0];
+  return join(targetDir, 'debug', `bake_gpui_check${exe}`);
 }
 
 /** `bake build --target <desktop>` of examples/react-shadcn (or another app root) into a new

@@ -4,8 +4,7 @@ import { NOTICES, NOTICES_JSON, placedAt, readNoticesJson } from './notices.ts';
 import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
-import { intlSdk } from '@bake-native/compiler';
-import { androidNdk, featureIntl, intlNotices, unnamedIntl } from './android-intl-library.ts';
+import { featureIntl, intlNotices, intlTools, unnamedIntl } from './android-intl-library.ts';
 import {
   buildMultiScreenResumableQrlBundle,
   buildResumableQrlBootShell,
@@ -48,6 +47,9 @@ import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';
 import { prebuiltHostWarning } from './desktop-installed.ts';
 import { permissionFindings } from './permission-findings.ts';
+import { coreObjects, coreSource } from './core-objects.ts';
+import { memberFindings } from './host-member-calls.ts';
+import { moduleBrings } from './module-owners.ts';
 import { specPermissions } from './installed-permissions.ts';
 import { hermescCompile, compileNative } from './build-hermes.ts';
 import {
@@ -180,6 +182,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     events,
     support,
     calls,
+    objectCalls,
     linkedViews,
     shownViews,
     views,
@@ -245,6 +248,14 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         [...new Set(activeCalls.filter((u) => u.module === name).map((u) => u.member ?? '*'))].sort(),
       ]),
   );
+  // Core's own calls stand behind its objects, which `objectCalls` holds.
+  const members = memberFindings(
+    target,
+    [...calls.filter((u: any) => !u.abs || !coreSource(u.abs)), ...objectCalls],
+    moduleBrings(target, opts as { root: string }, 'update'),
+    coreObjects().methods,
+  );
+  if (!dev) sourceWarnings.push(...members.warnings);
   const moduleRequirements = {
     nativeModules: appNames.filter((m) => support.required.has(m)),
     optionalNativeModules: appNames.filter((m) => !support.required.has(m)),
@@ -331,7 +342,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       viewTags,
       customViewWrappers: bundle.jsx?.wrappers ? [...bundle.jsx.wrappers.keys()] : [],
       swiftUiReach: inputs.swiftUiReach,
-      hasIntl: Boolean(intl),
+      intl: intl?.apis,
       hasWorkers: (bundle.workerChunks?.length ?? 0) > 0,
       assetEntries: images.assets,
       loadedModules: bundle.loadedModules,
@@ -467,9 +478,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (!fontsFinished) {
     ({ css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir));
   }
-  // The compiler of a feature's Intl library: missing, it stops the build here and not after the long part of it.
-  if (intl?.library) androidNdk(intl.apis, intlUses);
-  const intlLink = intl && (await intlSdk(opts.root, target, intl));
+  const intlLink = intl && (await intlTools({ root: opts.root, target, plan: intl, uses: intlUses }));
   const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
   const seenWorkerHbc = new Set<string>();
   const uniqueWorkerChunks = (inputs.bundle.workerChunks ?? [])
@@ -580,8 +589,12 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(emittedChunks.length ? ['lazy-chunks'] : []),
       ...(uniqueWorkerChunks.length ? ['worker'] : []),
       ...(qrlChunkCount > 0 ? ['resumable-qrl'] : []),
+      // The start call names APIs that the binary may not have. A 0.13 binary has the call and throws for them.
+      ...(intlPrefix ? ['intl-apis'] : []),
     ],
     modules: runtimeModules,
+    moduleMembers: members.moduleMembers,
+    unclearMembers: members.unclearMembers,
     ...moduleRequirements,
     views: viewRequires(views, viewList),
     ...(requiredPermissions.length ? { permissions: requiredPermissions } : {}),
@@ -651,6 +664,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         ...manifestViewportFit(target, opts.viewportFit),
         frame,
         requires,
+        // The views of `native/<name>` on screen, for `bake release check`.
+        ...(shownViews.size ? { registryViews: [...shownViews.keys()].sort() } : {}),
         // For `bake release check`, which can only warn about them.
         ...(permissions.unclear.length ? { unclearPermissions: permissions.unclear } : {}),
         ...screenMetadata,
@@ -666,7 +681,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (bakeWarnings.length) res.warnings = [...(res.warnings ?? []), ...bakeWarnings];
   if (frameNotes.length) res.warnings = [...(res.warnings ?? []), ...frameNotes];
   if (opts.verifyAdoption) verifyFrames(frameInput, plan);
-  res.registration = linkModules(
+  const { registration, appleDeps } = linkModules(
     opts.root,
     target,
     requires.modules!,
@@ -680,6 +695,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     intlLink,
     opts.appIds,
   );
+  res.registration = registration;
   failUnpinned();
   // The third-party notices of what the bundle contains (the packages of its modules, the fonts
   // it carries, bake.config.ts notices), next to app.hbc: the host ships them with the bundle.
@@ -716,7 +732,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   );
   // Android: the APK asset directory the host's BakeNativeBundle.Asset(path) reads (examples/android).
   if (target === 'android') res.assetPath = 'bakenative/app';
-  opts.writeNativeApp?.(join(outDir, 'native-app'), target);
+  opts.writeNativeApp?.(join(outDir, 'native-app'), target, appleDeps);
   if (devState)
     Object.assign(res, {
       kind: 'full',

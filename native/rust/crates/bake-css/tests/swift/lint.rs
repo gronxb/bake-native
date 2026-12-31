@@ -619,17 +619,21 @@ fn svg_properties_validate_values_fail_closed() {
     assert_eq!(tested, expected, "test table must cover every property in SVG_PROPERTIES");
 
     for (prop, ok_values, bad_values) in table {
-        // CSS-wide keywords and undeclared custom properties always pass.
+        // Dash values have a grammar in SVG, but even valid ones need an SVG attribute.
+        let expected: &[&str] = match *prop {
+            "stroke-dasharray" | "stroke-dashoffset" => &["css-property"],
+            _ => &[],
+        };
         for wide in ["inherit", "initial", "unset", "revert", "revert-layer", "var(--runtime-svg)"] {
             let css = format!(".icon {{ {prop}: {wide}; }}");
-            assert!(lint(&css).is_empty(), "{css}: {:?}", lint(&css));
+            assert_eq!(ids(&css), expected, "{css}");
         }
-        // Supported values pass directly and through var().
+        // Check the same rule directly and through var().
         for val in *ok_values {
             let css = format!(".icon {{ {prop}: {val}; }}");
-            assert!(lint(&css).is_empty(), "{css}: {:?}", lint(&css));
+            assert_eq!(ids(&css), expected, "{css}");
             let via_var = format!(":root {{ --v: {val}; }} .icon {{ {prop}: var(--v); }}");
-            assert!(lint(&via_var).is_empty(), "{via_var}: {:?}", lint(&via_var));
+            assert_eq!(ids(&via_var), expected, "{via_var}");
         }
         // Unsupported/invalid values fail closed directly and through var().
         for (val, want_id) in *bad_values {

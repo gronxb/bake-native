@@ -15,7 +15,9 @@
 // authenticates with the workflow's OIDC token through npm trusted publishing, no token secret);
 // --stage runs `npm stage publish <tarball>` for manual approval; --dry-run runs `npm publish --dry-run`
 // (packs, uploads nothing). A version already on the registry is skipped, so re-running a release is safe.
-// A prerelease version (x.y.z-rc.1) goes to the `next` dist-tag. Writes <out>/summary.json.
+// A nightly prerelease (`x.y.z-nightly-YYYYMMDD.N`) goes to the `nightly` dist-tag, any other
+// prerelease (`x.y.z-rc.1`) goes to `next`, and stable goes to `latest` (override with `--tag`).
+// Writes <out>/summary.json.
 import { execFileSync, spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join, relative, resolve } from 'node:path';
@@ -24,6 +26,7 @@ import { parseArgs } from 'node:util';
 import { gunzipSync } from 'node:zlib';
 import { workspaceDirs } from '../check-deps.ts';
 import { beyondZero, versionIssues } from '../check-versions.ts';
+import { resolveDistTag } from './nightly-version.ts';
 import { appleFiles, expectedFiles, verify as verifyToolchain } from './stage-toolchain.ts';
 import { inventory, NOTICES, render } from './third-party.ts';
 
@@ -36,6 +39,7 @@ const { values } = parseArgs({
     screens: { type: 'boolean', default: false },
     independent: { type: 'string' },
     provenance: { type: 'boolean', default: false },
+    tag: { type: 'string' },
     only: { type: 'string' },
     out: { type: 'string', default: join(repo, 'out/release') },
   },
@@ -117,7 +121,7 @@ if (values.only) {
   packages = packages.filter(({ pkg }) => only.includes(pkg.name));
 }
 const version = selected ? packages[0].pkg.version : compat['@bake-native/core'];
-const distTag = version.includes('-') ? 'next' : 'latest';
+const distTag = resolveDistTag(version, values.tag);
 
 // 2. Preconditions per package.
 const problems = [];
@@ -147,9 +151,15 @@ for (const { dir, pkg } of packages) {
         problems.push(`@bake-native/codegen: ${f} missing (pnpm --filter @bake-native/codegen build)`);
   }
   if (pkg.name === 'bake-native') {
-    for (const f of ['dist/bake.js', 'dist/config.js', 'dist/config.d.ts', 'dist/compiler.js', 'dist/fingerprint.js', 'dist/fingerprint.d.ts'])
-      if (!existsSync(join(dir, f)))
-        problems.push(`bake-native: ${f} missing (pnpm --filter bake-native build)`);
+    for (const f of [
+      'dist/bake.js',
+      'dist/config.js',
+      'dist/config.d.ts',
+      'dist/compiler.js',
+      'dist/fingerprint.js',
+      'dist/fingerprint.d.ts',
+    ])
+      if (!existsSync(join(dir, f))) problems.push(`bake-native: ${f} missing (pnpm --filter bake-native build)`);
   }
   if (pkg.name === 'create-bake-app') {
     const screensDir = join(dir, 'dist/screens');
@@ -252,9 +262,13 @@ for (const { dir, pkg } of packages) {
     }
   }
   if (
-    ['bake-native', '@bake-native/compiler', '@bake-native/codegen', '@bake-native/react', '@bake-native/octane'].includes(
-      pkg.name,
-    ) &&
+    [
+      'bake-native',
+      '@bake-native/compiler',
+      '@bake-native/codegen',
+      '@bake-native/react',
+      '@bake-native/octane',
+    ].includes(pkg.name) &&
     published.dependencies?.['@bake-native/core'] !== version
   )
     tarIssues.push(`${pkg.name} must depend on @bake-native/core@${version}`);

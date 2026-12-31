@@ -9,7 +9,7 @@ import { string } from '@optique/core/valueparser';
 import { bundleFilesCheck } from '../src/bundle-files.ts';
 import { releaseCheck } from '@bake-native/compiler';
 import { aarPackageManifest } from '../src/aar-check.js';
-import { releaseWarnings } from '../src/release-warnings.ts';
+import { hostSupplied, missingViews, packagedTarget, releaseWarnings } from '../src/release-warnings.ts';
 import { releaseFingerprint, releaseFingerprintCommand } from './fingerprint.ts';
 
 const releaseCheckCmd = command(
@@ -98,7 +98,7 @@ function readPackageManifest(path: string, packageId?: string): Record<string, a
 /**
  * bake release check <bundle dir> --against <package>: the CI gate before an OTA release. The
  * bundle's `requires` against the package's `provides` (its native modules and the runtime it
- * was packaged with), by the rules the device applies (compat.ts, bake-runtime compat.rs). Given
+ * was packaged with; the rules are in bundle-compat.ts of the compiler). Given
  * the bundle directory, also that its files are one build's (bundle-files.ts): app.hbc, app.baked
  * and app.css as manifest.json lists them, and app.baked baked from this app.hbc.
  */
@@ -110,15 +110,27 @@ export function releaseCommand(o: InferValue<typeof release>) {
   const manifestFile = isDir ? join(bundlePath, 'manifest.json') : bundlePath;
   if (!existsSync(manifestFile)) throw new Error(`bake release check: manifest.json not found in ${o.bundle}`);
   const bundle = parseJsonObject(readFileSync(manifestFile, 'utf8'), manifestFile);
-  const pkg = readPackageManifest(
+  const installed = readPackageManifest(
     o.against,
     typeof bundle.requires?.package === 'string' ? bundle.requires.package : undefined,
   );
+  const platform = packagedTarget(o.against, installed);
+  const pkg: Record<string, any> = { ...installed, platform };
   const compat = releaseCheck(bundle, pkg);
   const files = isDir ? bundleFilesCheck(bundlePath, bundle) : [];
-  const reasons = [...compat.reasons, ...files];
+  const reasons = [...compat.reasons, ...missingViews(bundle, pkg), ...files];
   const warnings = releaseWarnings(bundle, pkg);
-  const result = { ok: reasons.length === 0, reasons, ...(warnings.length ? { warnings } : {}) };
+  if (bundle.target && !platform)
+    warnings.push(
+      `cannot compare the target: ${o.against} does not say which one it is for. Check that it is the ${bundle.target} app`,
+    );
+  const fromHost = hostSupplied(bundle, pkg);
+  const result = {
+    ok: reasons.length === 0,
+    reasons,
+    ...(warnings.length ? { warnings } : {}),
+    ...(fromHost.length ? { hostSupplied: fromHost } : {}),
+  };
   const pkgLabel = [pkg.name ?? pkg.id ?? '(unknown package)', pkg.version ?? ''].filter(Boolean).join(' ');
   if (o.json) {
     process.stdout.write(
@@ -130,10 +142,14 @@ export function releaseCommand(o: InferValue<typeof release>) {
     );
   } else {
     console.log(
-      `✗ ${relative(process.cwd(), manifestFile)} must not ship to ${pkgLabel} (the device would reject it and run the embedded bundle):`,
+      `✗ ${relative(process.cwd(), manifestFile)} must not ship to ${pkgLabel} (it could call something that this app does not have):`,
     );
     for (const r of result.reasons) console.log(`    ${r}`);
   }
+  if (!o.json && fromHost.length)
+    console.log(
+      `  The host app must have registered ${fromHost.join(', ')}. The package does not hold their native code.`,
+    );
   if (!o.json) for (const w of warnings) console.log(`  ! ${w}`);
   process.exitCode = result.ok ? 0 : 1;
 }

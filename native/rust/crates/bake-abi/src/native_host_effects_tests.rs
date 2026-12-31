@@ -424,10 +424,12 @@ fn null_callbacks_and_null_style_context_are_ignored_safely() {
     });
 }
 
+/// A `filter` reaches no picture: not one that would draw, and not one that changes no pixel. The children stay live.
 #[test]
-fn filter_chain_reaches_paint_as_premultiplied_pixels_and_clears_once() {
+fn a_filter_makes_no_picture() {
     use crate::native_host::*;
     use bake_core::tags::Tag;
+    use bake_host::HostCall;
     let mut host = bake_host::MockHostConfig::new();
     let root = host.root_view().0 as Ptr;
     host.with_c_vtable(|table| unsafe {
@@ -435,43 +437,37 @@ fn filter_chain_reaches_paint_as_premultiplied_pixels_and_clears_once() {
         let doc = bake_native_doc_new(table, root);
         bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
         let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
-        let node = (*doc).create_node(Tag::View);
-        (*doc).insert_node((*doc).core.root, node, std::ptr::null_mut());
-        let commit = |filter: &str| {
+        let panel = (*doc).create_node(Tag::View);
+        let child = (*doc).create_node(Tag::View);
+        (*doc).set_class_list(panel, "panel");
+        (*doc).insert_node((*doc).core.root, panel, std::ptr::null_mut());
+        (*doc).insert_node(panel, child, std::ptr::null_mut());
+        for filter in ["blur(4px)", "brightness(0.5)", "drop-shadow(6px 0 0 blue)", "sepia(1)", "blur(0)", "brightness(1)", "none"] {
             (*doc).set_stylesheet("test", &format!(
-                "bake-container {{width:32px;height:32px;background-color:red;filter:{filter}}}"
+                "bake-container {{width:32px;height:32px;background-color:red}} .panel {{filter:{filter}}}"
             ));
             bake_native_doc_commit(doc, 100., 100.);
-            for _ in 0..2 {
-                bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
-            }
-        };
-        for (filter, pixel) in [
-            ("brightness(0.5)", [128, 0, 0, 255]),
-            ("contrast(0)", [128, 128, 128, 255]),
-            ("grayscale(1)", [54, 54, 54, 255]),
-            ("opacity(0.5)", [128, 0, 0, 128]),
-            ("saturate(0)", [54, 54, 54, 255]),
-        ] {
-            commit(filter);
-            assert_eq!(events.bitmaps.len(), 1, "{filter}");
-            let (_, _, bytes) = events.bitmaps.pop().unwrap();
-            assert_eq!(bytes[0..4], pixel, "{filter}");
+            bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
+            assert_eq!((events.bitmaps.len(), events.clears), (0, 0), "{filter}");
         }
-        commit("blur(4px)");
-        let (w, h, bytes) = events.bitmaps.pop().unwrap();
-        assert!(w > 32 && h > 32);
-        let edge = ((h / 2 * w + (w - 32) / 2 - 1) * 4) as usize;
-        assert!((1..128).contains(&bytes[edge + 3]));
-        commit("grayscale(1) drop-shadow(6px 0 0 blue)");
-        let (_, _, bytes) = events.bitmaps.pop().unwrap();
-        assert!(bytes.chunks_exact(4).any(|p| p == [0, 0, 255, 255]));
-        assert!(bytes.chunks_exact(4).any(|p| p == [54, 54, 54, 255]));
-        commit("none");
-        assert_eq!(events.clears, 1);
+        (*doc).set_stylesheet("test", "@keyframes soften {from {filter:blur(0)} to {filter:blur(8px)}} \
+            bake-container {width:32px;height:32px;background-color:red} \
+            .panel {opacity:0.99;filter:blur(0);transition:filter 100ms linear} .panel.moved {filter:blur(8px)} \
+            .panel.animated {animation:soften 100ms linear forwards}");
+        bake_native_doc_commit(doc, 100., 100.);
+        for (start, class) in [(0., "panel moved"), (1000., "panel animated")] {
+            (*doc).set_class_list(panel, class);
+            bake_native_doc_commit(doc, 100., 100.);
+            for step in [0., 50., 100., 150.] {
+                bake_native_doc_tick_motion(doc, start + step);
+                bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
+                assert_eq!((events.bitmaps.len(), events.clears), (0, 0), "{class} at {step}");
+            }
+        }
         bake_native_doc_free(doc);
         bake_native_style_free(state);
     });
+    assert!(host.calls.iter().all(|c| !matches!(c, HostCall::SetVisual { visual, .. } if visual.filter_blur != 0.)));
 }
 
 #[test]
@@ -505,77 +501,58 @@ fn backdrop_only_changes_reach_the_visual_callback_and_reset() {
     assert_eq!(radii, [0., 8., 4., 0.]);
 }
 
+/// The bit of the tick is what a host draws its glasses again for. A closed menu that stays mounted at opacity 0 has no
+/// glass, and the first frame in which it shows has one.
 #[test]
-fn filtered_gradient_child_keeps_its_color_stops_in_the_group() {
+fn a_glass_follows_what_is_behind_it_and_what_it_is_in() {
     use crate::native_host::*;
     use bake_core::tags::Tag;
+    use bake_host::HostCall;
+    const REFRESH: u32 = 1 << 30;
     let mut host = bake_host::MockHostConfig::new();
     let root = host.root_view().0 as Ptr;
+    let mut glass_view = 0;
     host.with_c_vtable(|table| unsafe {
-        let mut events = Events::default();
         let doc = bake_native_doc_new(table, root);
-        bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
         let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
-        let panel = (*doc).create_node(Tag::View);
-        let child = (*doc).create_node(Tag::View);
-        (*doc).set_class_list(panel, "panel");
-        (*doc).insert_node((*doc).core.root, panel, std::ptr::null_mut());
-        (*doc).insert_node(panel, child, std::ptr::null_mut());
-        (*doc).load_stylesheet("
-            bake-container { width:40px; height:40px }
-            .panel { filter:grayscale(1) }
-            .panel > bake-container { background-image:radial-gradient(circle, white, black) }
-        ");
-        bake_native_doc_commit(doc, 100., 100.);
-        bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
-        let (w, h, bytes) = &events.bitmaps[0];
-        assert_eq!((*w, *h), (40, 40));
-        assert_eq!(bytes[3], 255);
-        assert!(bytes[0] < 20 && bytes[(20 * 40 + 20) * 4] > 230);
+        let menu = (*doc).create_node(Tag::View);
+        let glass = (*doc).create_node(Tag::View);
+        let inside = (*doc).create_node(Tag::View);
+        (*doc).insert_node((*doc).core.root, menu, std::ptr::null_mut());
+        (*doc).insert_node(menu, glass, std::ptr::null_mut());
+        (*doc).insert_node(glass, inside, std::ptr::null_mut());
+        (*doc).set_stylesheet("test", ".menu {opacity:0;transition:opacity 100ms linear} .open {opacity:1} \
+            .glass {width:32px;height:32px;backdrop-filter:blur(8px)} \
+            .dot {transition:transform 100ms linear} .moved {transform:translateX(9px)}");
+        let frame = move |now: f64| {
+            let ticked = bake_native_doc_tick_motion(doc, now);
+            bake_native_doc_apply_effects(doc, state, 1., None, None, None);
+            ticked
+        };
+        let commit = move || {
+            bake_native_doc_commit(doc, 100., 100.);
+            bake_native_doc_apply_effects(doc, state, 1., None, None, None);
+        };
+        (*doc).set_class_list(menu, "menu");
+        (*doc).set_class_list(glass, "glass");
+        (*doc).set_class_list(inside, "dot");
+        commit();
+        glass_view = (*glass).view as usize;
+        (*doc).set_class_list(menu, "menu open");
+        commit();
+        assert_eq!([0., 50., 100., 150.].map(frame), [1, 1 | REFRESH, REFRESH, 0], "the menu opens");
+        (*doc).set_class_list(inside, "dot moved");
+        commit();
+        assert_eq!([1000., 1050., 1100., 1150.].map(frame), [1, 1, 0, 0], "a movement in the glass");
         bake_native_doc_free(doc);
         bake_native_style_free(state);
     });
-}
-
-/// `onLayout` on a child does not change how a filtered group is drawn (#901), and neither does a `<Pressable>`
-/// without a listener.
-#[test]
-fn a_child_that_hears_no_input_stays_in_the_filtered_group() {
-    use crate::native_host::*;
-    use bake_core::style_keys::{HANDLER_BUTTON, HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_PRESS};
-    use bake_core::tags::Tag;
-    let bitmaps = |handlers: u32| {
-        let mut events = Events::default();
-        let mut host = bake_host::MockHostConfig::new();
-        let root = host.root_view().0 as Ptr;
-        host.with_c_vtable(|table| unsafe {
-            let doc = bake_native_doc_new(table, root);
-            bake_native_doc_set_hooks(doc, std::ptr::from_mut(&mut events).cast(), None, None, None);
-            let state = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
-            let panel = (*doc).create_node(Tag::View);
-            let child = (*doc).create_node(Tag::View);
-            (*doc).set_class_list(panel, "panel");
-            (*doc).set_handlers(child, handlers);
-            (*doc).insert_node((*doc).core.root, panel, std::ptr::null_mut());
-            (*doc).insert_node(panel, child, std::ptr::null_mut());
-            (*doc).load_stylesheet("
-                bake-container { width:40px; height:40px }
-                .panel { filter:grayscale(1) }
-                .panel > bake-container { background-image:radial-gradient(circle, white, black) }
-            ");
-            bake_native_doc_commit(doc, 100., 100.);
-            bake_native_doc_apply_effects(doc, state, 1., Some(paint), Some(clear), None);
-            bake_native_doc_free(doc);
-            bake_native_style_free(state);
-        });
-        events.bitmaps
-    };
-    let group = bitmaps(0);
-    assert_eq!(group.len(), 1);
-    for silent in [HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT, HANDLER_BUTTON] {
-        assert!(bitmaps(silent) == group, "{silent}: the same picture of the whole group");
-        assert!(bitmaps(silent | HANDLER_PRESS) != group, "{silent}: a child that can be pressed is drawn by itself");
-    }
+    let mut radii: Vec<_> = host.calls.iter().filter_map(|c| match c {
+        HostCall::SetVisual { view, visual, .. } if view.0 as usize == glass_view => Some(visual.backdrop_blur),
+        _ => None,
+    }).collect();
+    radii.dedup();
+    assert_eq!(radii, [0., 8.], "none while the menu is closed, then one");
 }
 
 #[test]

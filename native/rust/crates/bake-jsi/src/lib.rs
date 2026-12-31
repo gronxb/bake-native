@@ -4,6 +4,9 @@
 
 pub mod doc_ops;
 mod gpu;
+mod keyboard;
+
+pub use keyboard::KeyEvent;
 
 pub use doc_ops::{
     JsiDocHandle, JsiDocOps, bake_jsi_runtime_new, bake_jsi_runtime_new_with_ops, ops_for,

@@ -36,6 +36,17 @@ const ASYNC_MODULE_METHODS = {
 let cachedSignalBn = null;
 let cachedSignalModules = new Map();
 
+/**
+ * Whether the host has `key`. A module that is only a handler in the app has no list, so it has every name. A phone app
+ * from 0.13.0 has no lists at all; for that one the build says which members came later.
+ */
+function hostHas(name, key) {
+  if (globalThis.__bnAllowUnregisteredModules === true) return true;
+  const lists = globalThis.__bnAllowedMethods;
+  if (!lists) return typeof __BAKE_NEW_MEMBERS__ === 'undefined' || !__BAKE_NEW_MEMBERS__[name]?.includes(key);
+  return !Array.isArray(lists[name]) || lists[name].includes(key);
+}
+
 function signalHostModule(name) {
   const bn = globalThis.__bn;
   if (!bn || typeof bn.invokeModule !== 'function') return undefined;
@@ -56,11 +67,7 @@ function signalHostModule(name) {
     if (modConsts && Object.prototype.hasOwnProperty.call(modConsts, key)) return true;
     const failed = globalThis.__bnFailedConstants?.[name];
     if (Array.isArray(failed) && failed.includes(key)) return true;
-    if (globalThis.__bnAllowUnregisteredModules !== true) {
-      const allowedMethods = globalThis.__bnAllowedMethods?.[name];
-      if (Array.isArray(allowedMethods)) return allowedMethods.includes(key);
-    }
-    return true;
+    return hostHas(name, key);
   };
   mod = new Proxy(Object.create(null), {
     get(_, key) {
@@ -69,10 +76,7 @@ function signalHostModule(name) {
       if (modConsts && Object.prototype.hasOwnProperty.call(modConsts, key)) return modConsts[key];
       const failed = globalThis.__bnFailedConstants?.[name];
       if (Array.isArray(failed) && failed.includes(key)) return bn.invokeModule(name, key, []);
-      if (globalThis.__bnAllowUnregisteredModules !== true) {
-        const allowedMethods = globalThis.__bnAllowedMethods?.[name];
-        if (Array.isArray(allowedMethods) && !allowedMethods.includes(key)) return undefined;
-      }
+      if (!hostHas(name, key)) return undefined;
       if (!methodCache[key]) {
         const isAsync = Boolean(ASYNC_MODULE_METHODS[name]?.[key]);
         methodCache[key] = function () {
@@ -201,9 +205,15 @@ function missingModule(name) {
 const hasMember = (name, module, key) =>
   key in Object.prototype && webModules.has(name) && !hostModule(name) ? Object.hasOwn(module, key) : key in module;
 
+/** For the text of an error. `Object.keys` would read every constant, and one can throw its own error. */
+const memberNames = (module) =>
+  Reflect.ownKeys(module)
+    .filter((key) => typeof key === 'string')
+    .join(', ') || 'nothing';
+
 const moduleProxies = new Map();
-function moduleProxy(name) {
-  let proxy = moduleProxies.get(name);
+function moduleProxy(name, nullIfMissing) {
+  let proxy = nullIfMissing ? undefined : moduleProxies.get(name);
   if (!proxy) {
     proxy = new Proxy(
       {},
@@ -215,11 +225,14 @@ function moduleProxy(name) {
           if (recordRead(`native.${name}.${String(key)}`)) return () => undefined;
           const m = lookup(name);
           if (!m) throw missingModule(name);
+          // Older signal hosts without a method list synthesize a callable for any unknown key.
+          if (nullIfMissing?.includes(key)) {
+            if (!hasMember(name, m, key)) return null;
+            const value = m[key];
+            return typeof value === 'function' ? null : (value ?? null);
+          }
           if (!hasMember(name, m, key)) {
-            throw error(
-              `native.${name} has no member "${String(key)}" (has: ${Object.keys(m).join(', ') || 'nothing'})`,
-              'E_UNKNOWN_FUNCTION',
-            );
+            throw error(`native.${name} has no member "${String(key)}" (has: ${memberNames(m)})`, 'E_UNKNOWN_FUNCTION');
           }
           if (EVENT.test(key) && typeof m[key] === 'function') return eventMember(name, key);
           return m[key];
@@ -240,7 +253,7 @@ function moduleProxy(name) {
         },
       },
     );
-    moduleProxies.set(name, proxy);
+    if (!nullIfMissing) moduleProxies.set(name, proxy);
   }
   return proxy;
 }
@@ -419,6 +432,10 @@ export const NativeModuleRegistry = {
   },
   getEnforcing(name, options) {
     const unsupported = options?.unsupported;
+    const nullIfMissing = options?.nullIfMissing;
+    if (nullIfMissing !== undefined && !Array.isArray(nullIfMissing)) {
+      throw error('nullIfMissing requires an array of constant names', 'E_ARGUMENT');
+    }
     if (unsupported !== undefined && unsupported !== 'throw' && unsupported !== 'noop') {
       throw error(
         `NativeModuleRegistry.getEnforcing('${name}'): unsupported must be 'throw' or 'noop', got ${JSON.stringify(unsupported)}`,
@@ -433,7 +450,7 @@ export const NativeModuleRegistry = {
       if (globalThis.__bakePrefetchProbe) return moduleProxy(name);
       throw missingModule(name);
     }
-    return moduleProxy(name);
+    return moduleProxy(name, nullIfMissing);
   },
 };
 

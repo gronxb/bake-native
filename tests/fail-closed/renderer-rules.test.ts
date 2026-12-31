@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'vitest';
+import { describe, test } from 'vitest';
 import { app, created, deviceRun, firstFrame, mainSource, repo, withEnv } from './renderer-app.ts';
 
 for (const renderer of ['octane', 'react']) {
@@ -209,6 +209,40 @@ export function App() { return <><bake-text>Palette</bake-text><Swatch /></>; }`
   );
 });
 
+for (const renderer of ['react', 'octane']) {
+  test(`the style of a generated view is checked as CSS where the app uses it: ${renderer}`, (t) => {
+    const { root, source, run } = app(t, renderer);
+    writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['ios'] };");
+    const views = join(root, 'native/views');
+    mkdirSync(views, { recursive: true });
+    for (const file of ['Swatch.native.ts', 'Swatch.web.js', 'apple'])
+      cpSync(join(repo, 'examples/native-view/native/views', file), join(views, file), { recursive: true });
+    const manifest = join(root, 'package.json');
+    const pkg = JSON.parse(readFileSync(manifest, 'utf8'));
+    pkg.bakenative = { views: { Swatch: { apple: 'native/views/apple' } } };
+    writeFileSync(manifest, JSON.stringify(pkg));
+    const extension = renderer === 'react' ? 'js' : 'tsrx';
+    writeFileSync(
+      join(root, 'src/views.ts'),
+      `export { Swatch as Paint } from '../native/views/generated/Swatch.${extension}';`,
+    );
+    const use = `<Paint color="#fff" side={48} style={{ filter: 'blur(3px)', userSelect: 'none' }} />`;
+    source(
+      `import { Paint } from './views';\nexport function App() ${renderer === 'react' ? `{ return ${use}; }` : `@{ ${use} }`}`,
+    );
+    // The generator writes for the renderer that the app uses.
+    const generated = run('native', 'view', 'gen', 'native/views/Swatch.native.ts');
+    assert.equal(generated.status, 0, generated.stderr);
+    const { stdout, stderr } = run('check', '--target', 'ios', '--json');
+    const { errors } = JSON.parse(stdout || JSON.stringify({ stderr })).targets.ios;
+    for (const id of ['css-filter-function', 'inline-style-property'])
+      assert.ok(
+        errors?.some((e) => e.id === id && e.line === 2 && e.file.startsWith('src/App.')),
+        `${id}: ${stdout}`,
+      );
+  });
+}
+
 test('React SwiftUI bakes on iOS and reports the universal alternative at its use site elsewhere', (t) => {
   const { root, build, source } = app(t, 'react');
   writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['ios', 'android', 'mac'] };");
@@ -299,40 +333,69 @@ export function App() {
 // Host elements the build cannot read (component libraries: shadcn/ui, Radix) are checked when
 // they are created, with the build's own support table. The first render is the bake, so a
 // failing site on the first screen is a build error at that site.
-test('React checks props spread onto a host when the element is created', (t) => {
-  const { build, source } = app(t, 'react');
-  const screen = (use) =>
+// Each use builds the app twice, so it is a test of its own with its own time limit.
+describe('React checks props spread onto a host when the element is created', () => {
+  const screen = (source, use) =>
     source(`function Row(props: any) { return <bake-container data-slot="row" {...props} />; }
-export function App() { return ${use}; }`);
-  screen('<Row role="status" aria-label="State"><bake-text>Ready</bake-text></Row>');
-  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
-  screen(`<Row style={{ pointerEvents: 'none', marginTop: 8 }} onClick={() => {}}><bake-text>Ready</bake-text></Row>`);
-  assert.equal(build('android').ok, true);
-  for (const [use, rule, alternative] of [
-    ['<Row title="tip"><bake-text>Ready</bake-text></Row>', 'attribute-title', /Instead: visible text or aria-label/],
+export function App() { return ${use}; }
+function wide() { return 'wide'; }`);
+  test('props that native takes build', (t) => {
+    const { build, source } = app(t, 'react');
+    screen(source, '<Row role="status" aria-label="State"><bake-text>Ready</bake-text></Row>');
+    assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
+    screen(
+      source,
+      `<Row style={{ pointerEvents: 'none', marginTop: 8 }} onClick={() => {}}><bake-text>Ready</bake-text></Row>`,
+    );
+    assert.equal(build('android').ok, true);
+  });
+  const created = [1, 71];
+  test.for([
+    [
+      '<Row title="tip"><bake-text>Ready</bake-text></Row>',
+      'attribute-title',
+      created,
+      /Instead: visible text or aria-label/,
+    ],
+    // A value that the build reads is refused where it is written, before anything is created.
     [
       '<Row style={{ marginTop: "wide" }}><bake-text>Ready</bake-text></Row>',
+      'css-value',
+      [2, 5],
+      /`margin-top: wide` is not supported on native targets.* An object in the `style` of a component is checked as CSS/,
+    ],
+    // One that comes from a function is found when the element is created.
+    [
+      '<Row style={{ marginTop: wide() }}><bake-text>Ready</bake-text></Row>',
       'react-host-props',
+      created,
       /Instead: a class, or write a supported style on the element itself/,
     ],
-    ['<Row onClick="open"><bake-text>Ready</bake-text></Row>', 'react-host-props', /Pass a function for onClick/],
+    [
+      '<Row onClick="open"><bake-text>Ready</bake-text></Row>',
+      'react-host-props',
+      created,
+      /Pass a function for onClick/,
+    ],
     [
       '<Row src="/a.png"><bake-text>Ready</bake-text></Row>',
       'react-host-props',
+      created,
       /Instead: write src on the element itself/,
     ],
-  ] as Array<[string, string, RegExp]>) {
-    screen(use);
+  ] as Array<[string, string, number[], RegExp]>)('%s is an error', ([use, rule, place, alternative], t) => {
+    const { build, source } = app(t, 'react');
+    screen(source, use);
     for (const target of ['ios', 'android']) {
       const report = build(target);
       assert.equal(report.ok, false, use);
       const error = report.errors?.find((e) => e.id === rule);
       assert.ok(error, JSON.stringify(report));
-      const place = [error.file, error.line, error.column];
-      assert.deepEqual(place, ['src/App.tsx', 1, 71], `the error for a spread prop points to ${place.join(':')}`);
+      const found = [error.file, error.line, error.column];
+      assert.deepEqual(found, ['src/App.tsx', ...place], `the error for ${use} points to ${found.join(':')}`);
       assert.match(error.message, alternative);
     }
-  }
+  });
 });
 
 test('React checks an element type chosen at run time and cloneElement against the real host', (t) => {

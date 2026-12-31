@@ -7,7 +7,14 @@
 import { createHash } from 'node:crypto';
 import { readFileSync, statSync } from 'node:fs';
 import { basename } from 'node:path';
-import { FIRST_PARTY_MODULES, RUNTIME_PROVIDES, defaultRuntimeRange } from '@bake-native/compiler';
+import {
+  FIRST_PARTY_MODULES,
+  hostMembers,
+  RUNTIME_PROVIDES,
+  defaultRuntimeRange,
+  heldIntl,
+  type IntlPlan,
+} from '@bake-native/compiler';
 import { COMPAT } from './compat.js';
 import type { DesktopTarget } from './desktop-host-plan.ts';
 import { RUNTIME_VERSION } from './package.js';
@@ -27,6 +34,7 @@ export interface DesktopBundleManifestInput {
   hostProtocol?: number;
   batchDigest?: string;
   hermesBytecode?: number;
+  intl?: IntlPlan;
   requires?: {
     modules?: string[];
     nativeModules?: string[];
@@ -51,8 +59,12 @@ export interface DesktopPackageManifest {
     native: Record<string, string>;
     hermesBytecode: number;
     modules: string[];
+    /** The members of the built-in modules of this host. */
+    moduleMembers: Record<string, string[]>;
     views: Record<string, string>;
+    registryViews: readonly string[];
     permissions?: string[];
+    intl: IntlPlan;
     runtime: typeof RUNTIME_PROVIDES;
   };
 }
@@ -71,6 +83,7 @@ export function buildDesktopPackageManifest({
   bundleManifest,
   linkedNative = {},
   linkedViews = {},
+  registryViews = [],
   nativeBuild = 0,
 }: {
   id: string;
@@ -83,6 +96,8 @@ export function buildDesktopPackageManifest({
   linkedNative?: Readonly<Record<string, string>>;
   /** The spec signatures of every view in the binary, rendered by the bundle or not. */
   linkedViews?: Readonly<Record<string, string>>;
+  /** The views of `native/<name>` in the binary. */
+  registryViews?: readonly string[];
   nativeBuild?: number;
 }): DesktopPackageManifest {
   const perms = [...new Set(bundleManifest?.requires?.permissions ?? [])].sort();
@@ -106,10 +121,14 @@ export function buildDesktopPackageManifest({
       ),
       hermesBytecode: bundleManifest?.hermesBytecode ?? COMPAT.hermes.bytecode,
       modules: [...FIRST_PARTY_MODULES],
+      moduleMembers: hostMembers(target),
       views: Object.fromEntries(
         Object.entries({ ...linkedViews, ...bundleManifest?.requires?.views }).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)),
       ),
+      registryViews,
       ...(perms.length ? { permissions: perms } : {}),
+      // The Intl APIs and languages compiled into the app, also when there are none.
+      intl: heldIntl(bundleManifest?.intl),
       runtime: RUNTIME_PROVIDES,
     },
   };

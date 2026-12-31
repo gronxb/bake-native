@@ -289,7 +289,7 @@ function merge(target, patch) {
   return out;
 }
 
-test('shared cases (tests/compat/cases.json, also run by the Rust core)', () => {
+test('the cases of tests/compat/cases.json', () => {
   const all = JSON.parse(readFileSync(join(repo, 'tests/compat/cases.json'), 'utf8'));
   assert.ok(all.cases.length >= 20);
   for (const c of all.cases) {
@@ -308,7 +308,7 @@ const config = (schema, extra = {}) => ({
   name: 'Norrow',
   id: 'com.bakenative.example.norrow',
   version: '1.0.0',
-  modulesDir: null,
+  modulesDirs: [],
   schemaPath: '',
   schema,
   requires: [],
@@ -439,7 +439,7 @@ test('release check: first-party modules and native views the package compiles i
   assert.deepEqual(pkg.provides.views, { Video: VIDEO });
   assert.deepEqual(releaseCheck(bundle, pkg), { ok: true, reasons: [] });
   // A view that is in the binary and that the packaged bundle does not render: an update can render it.
-  const linked = packageManifest(config(SHARE), ABI, undefined, { Video: VIDEO });
+  const linked = packageManifest(config(SHARE), ABI, undefined, { linkedViews: { Video: VIDEO } });
   assert.deepEqual(linked.provides.views, { Video: VIDEO });
   assert.deepEqual(releaseCheck(bundle, linked), { ok: true, reasons: [] });
   // A shipped package without them, as an older bake made it: the module and the view are missing.

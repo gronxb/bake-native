@@ -38,6 +38,7 @@ mod shaping;
 #[cfg(test)]
 mod tests;
 pub use boxes::InlineBoxPaint;
+pub use ellipsis::{PROBE_SLACK, fit_piece};
 pub(crate) use image::{paragraph_of_image, visit_images};
 pub(super) use image::{has_new_opacity, image_insets, opacity_of_spans};
 use geometry::Space;

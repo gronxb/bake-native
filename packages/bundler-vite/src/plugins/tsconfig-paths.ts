@@ -1,5 +1,5 @@
 import { existsSync, readFileSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { dirname, isAbsolute, resolve } from 'node:path';
 import type { TsconfigPathRule } from '../types.ts';
 
 /** Strip JSONC comments (`//`, `/* ... *\/`) and trailing commas outside string literals. */
@@ -71,16 +71,16 @@ export function stripJsonc(input: string): string {
 
 /** Parses `compilerOptions.paths` rules from raw JSONC text relative to `root`. */
 export function parseTsconfigPathRules(rawJsonc: string, root: string): TsconfigPathRule[] {
-  const rules: TsconfigPathRule[] = [];
-  let cfg: any;
   try {
-    cfg = JSON.parse(stripJsonc(rawJsonc));
+    const co = JSON.parse(stripJsonc(rawJsonc))?.compilerOptions;
+    return pathRules(co?.paths, co?.baseUrl ? resolve(root, co.baseUrl) : root);
   } catch {
-    return rules;
+    return [];
   }
-  const co = cfg?.compilerOptions;
-  const base = co?.baseUrl ? resolve(root, co.baseUrl) : root;
-  const paths = co?.paths;
+}
+
+function pathRules(paths: unknown, base: string): TsconfigPathRule[] {
+  const rules: TsconfigPathRule[] = [];
   if (!paths || typeof paths !== 'object') return rules;
   for (const [pattern, rawTargets] of Object.entries(paths)) {
     if (!Array.isArray(rawTargets) || rawTargets.length === 0) continue;
@@ -127,14 +127,42 @@ export function tsconfigPathsPlugin(
 ) {
   const exists = io.exists ?? existsSync;
   const readFile = io.readFile ?? ((path: string) => readFileSync(path, 'utf8'));
-  const tsconfigPath = join(root, 'tsconfig.json');
   const read = (): TsconfigPathRule[] => {
-    try {
-      return exists(tsconfigPath) ? parseTsconfigPathRules(readFile(tsconfigPath), root) : [];
-    } catch {
-      // Ignore unreadable tsconfig.json; the bundler will report unresolved imports normally.
-      return [];
+    // Each option inherits independently. A child paths table replaces the whole parent table.
+    type Options = { paths?: unknown; pathsRoot?: string; baseUrl?: string };
+    const configs = new Map<string, Options>();
+    function load(file: string): Options {
+      if (!exists(file)) {
+        if (file.endsWith('.json') || !exists(file + '.json')) return {};
+        file += '.json';
+      }
+      const cached = configs.get(file);
+      if (cached) return cached;
+      const options: Options = {};
+      configs.set(file, options);
+      let config;
+      try {
+        config = JSON.parse(stripJsonc(readFile(file)));
+      } catch {
+        // An unreadable parent should not discard the child's own aliases.
+        return options;
+      }
+      const dir = dirname(file);
+      for (const parent of Array.isArray(config?.extends) ? config.extends : [config?.extends]) {
+        if (typeof parent === 'string' && (isAbsolute(parent) || /^\.{1,2}[\\/]/.test(parent))) {
+          Object.assign(options, load(resolve(dir, parent)));
+        }
+      }
+      const co = config?.compilerOptions;
+      if (typeof co?.baseUrl === 'string') options.baseUrl = resolve(dir, co.baseUrl);
+      if (co?.paths) {
+        options.paths = co.paths;
+        options.pathsRoot = dir;
+      }
+      return options;
     }
+    const { paths, pathsRoot, baseUrl } = load(resolve(root, 'tsconfig.json'));
+    return pathRules(paths, baseUrl ?? pathsRoot ?? root);
   };
   let rules = read();
 

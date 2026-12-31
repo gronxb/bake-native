@@ -18,6 +18,7 @@ import {
   SUPPORT,
   targetSides,
   SWIFT_UI_TARGETS,
+  MENU_WITH_LABEL,
   swiftClassMessage,
   UI_SWIFT_STYLE_KEYS,
   VIEW_ELEMENTS,
@@ -33,13 +34,14 @@ import {
   isPlatform,
   rootParams,
 } from './source-bindings.ts';
-import { unsentEventIssue } from '@bake-native/core/host';
+import { hiddenValueError, unsentEventIssue, unusedPropIssue } from '@bake-native/core/host';
 import { modifierEntries, spreadProps } from './spread-props.ts';
-import { checkReactStyle, literal } from './style-check.ts';
+import { checkComponentStyle, checkReactStyle, literal } from './style-check.ts';
 import { REACT_UI, REACT_UI_ROOT } from './ui-table.ts';
 import * as contract from '../src/primitives.contract.js';
 import { reactViewWrapper } from './native-view-codegen.ts';
 export { reactViewFiles, reactViewFiles as viewFiles } from './native-view-codegen.ts';
+import { menuLabelIssues } from './swift-menu.ts';
 import { jsxAttributes, inputIssue, intrinsicBinding, lowerViews, intrinsicComponent } from './intrinsics.ts';
 import { jsxRuntime } from './host-calls.ts';
 export { hostCalls } from './host-calls.ts';
@@ -158,24 +160,22 @@ function checkSource(
   const shared = native || !/(?:^|\/)node_modules\/|\.web\.[^.]+$/.test(file);
   const hostProps: any[] = [];
   // The pass that looks for places to instrument reports nothing, so it reads no styles.
-  const checkStyle = (node: any, component: string | null, at: any, inSvg = false) =>
-    instrument ||
-    checkReactStyle(
-      {
-        scope,
-        native,
-        file,
-        source,
-        loc,
-        report,
-        validateStyleProperty: contract.validateStyleProperty,
-        styles: result.styles,
-      },
-      node,
-      component,
-      at,
-      inSvg,
-    );
+  const styleContext = () => ({
+    scope,
+    native,
+    file,
+    source,
+    loc,
+    report,
+    validateStyleProperty: contract.validateStyleProperty,
+    styles: result.styles,
+  });
+  const checkStyle = (node: any, component: string | null, at: any, svgTag?: string) =>
+    instrument || checkReactStyle(styleContext(), node, component, at, svgTag);
+  const componentStyle = (attributes: any[]) => {
+    if (instrument || !native) return;
+    for (const { name, value } of attributes) if (name === 'style') checkComponentStyle(styleContext(), value);
+  };
 
   function host(tagNode, attributes, use = tagNode, call?: any) {
     const binding = (shared && intrinsicBinding(tagNode)) || reference(tagNode, scope);
@@ -185,10 +185,18 @@ function checkSource(
     const isReactPkg = isReactModule(binding?.module);
     if (isReactPkg && name === 'List') {
       checkReactList(tagNode, attributes, scope, literal, report);
+      componentStyle(attributes);
       result.events.add('layout');
       return;
     }
     const primitive = isReactPkg && Object.hasOwn(contract.primitiveProps, name);
+    // A primitive's own check says the same. The others would lose the prop without a word.
+    if (isReactPkg && !primitive)
+      for (const { name: key, value, node: at } of attributes) {
+        const refused =
+          key && (unusedPropIssue(name, key)?.message ?? (key === 'hidden' && hiddenValueError(literal(value))));
+        if (refused) report(at, 'react-prop', refused, key);
+      }
     const view = binding && importedView?.(binding.module, binding.defaultImport ? 'default' : binding.name);
     // The root exports it too, with the same props. Its style and spreads are those of a primitive there.
     const uiFromRoot = isReactPkg && !primitive && Boolean(REACT_UI_ROOT[name]);
@@ -196,7 +204,7 @@ function checkSource(
     const swift = binding?.module === '@bake-native/react/ui/swift-ui';
     const intrinsic =
       !binding && (tagNode.type === 'Literal' || (tagNode.type === 'JSXIdentifier' && /^[a-z]/.test(name)));
-    if (!(view || primitive || universal || swift || (shared && intrinsic))) return;
+    if (!(view || primitive || universal || swift || (shared && intrinsic))) return componentStyle(attributes);
     if (view) {
       result.views.add(view.tag);
       result.viewLocations.set(view.name, loc(file, source, use.start));
@@ -218,6 +226,11 @@ function checkSource(
         name,
       );
       return;
+    }
+    if (swift && name === 'Menu') {
+      const written = attributes.flatMap((a) => spreadProps(a, scope));
+      for (const { subject, node } of menuLabelIssues(written, (tag) => reference(tag, scope)?.name))
+        report(node ?? tagNode, 'ui-prop', `${MENU_WITH_LABEL[subject]}.`, subject);
     }
     const props = [],
       handlers = [];
@@ -354,6 +367,7 @@ function checkSource(
         const drawnBySwift = universal && !uiFromRoot && SWIFT_UI_TARGETS.includes(target) && name !== 'Host';
         if (drawnBySwift && REACT_UI_ROOT[name] && supported?.includes(key) && /^class(?:Name)?$/.test(key))
           report(at, 'ui-style', `${swiftClassMessage(name, key, target, '@bake-native/react')}.`, key);
+        if (key === 'style' && supported?.includes(key) && !drawnBySwift) componentStyle([{ name: key, value }]);
         if (drawnBySwift && key === 'style') {
           for (const val of alternatives(value, scope))
             if (
@@ -373,7 +387,12 @@ function checkSource(
         }
       }
       if (key === 'style' && (primitive || intrinsic)) {
-        checkStyle(value, primitive ? name : null, at, !primitive && Boolean(SUPPORT.elements.supported[name]?.svg));
+        checkStyle(
+          value,
+          primitive ? name : null,
+          at,
+          !primitive && SUPPORT.elements.supported[name]?.svg ? name : undefined,
+        );
       }
     }
     if ((primitive || intrinsic) && attributes.some((a) => !a.name || a.name === 'ref' || /^on[A-Z]/.test(a.name)))
@@ -404,6 +423,7 @@ function checkSource(
         continue;
       }
       if (shared && tag.type !== 'Literal' && !reference(tag, scope)) {
+        componentStyle(attrs);
         // Keep web component props and explicit JSX members such as <Dialog.Root />.
         if (!native) {
           if (tag.type === 'JSXMemberExpression') continue;

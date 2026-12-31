@@ -1,11 +1,13 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { cssScale } from '../../support/css-box.ts';
+import { cssBox, cssScale } from '../../support/css-box.ts';
 
 // Issue 1162: a List of 260 with three sections of 100 rows. A closed section has rows that render nothing.
 // A header is 40 high with its text at 10, a row is 30 high with its text at 4.5.
 const HEAD = 10;
 const ROW = 4.5;
+/** Of the page, below the List. */
+const PADDING = 12;
 for (const id of ['list-sections', 'list-sections-react'] as const) {
   const open = async ({ app, device, platform, screen }: Pick<Fixtures, 'app' | 'device' | 'platform' | 'screen'>) => {
     await openScenario({ app, device, platform }, id);
@@ -25,7 +27,8 @@ for (const id of ['list-sections', 'list-sections-react'] as const) {
           { message: when },
         )
         .toBe('there');
-    return { isAt, press: (name: string) => screen.getByRole('button', name).tap() };
+    const box = async (testId: string) => cssBox(await screen.getByTestId(testId).boundingBox(), scale);
+    return { isAt, box, press: (name: string) => screen.getByRole('button', name).tap() };
   };
 
   test(
@@ -92,6 +95,37 @@ for (const id of ['list-sections', 'list-sections-react'] as const) {
       await press('Top');
       await isAt('a', 0, 'at the top');
       await isAt('b', 40, 'at the top');
+    },
+  );
+
+  // `html`, `body` and `#root` fill the window, and the List gets the height that the page leaves. A row lies at the
+  // lower end of the window only when the List is that high and has a slot for each row in view.
+  test(
+    `${id} fills the rest of a page that is as high as the window`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      const { isAt, box, press } = await open({ app, device, platform, screen });
+      await press('Fill');
+      const [edge, corner] = [await box('edge'), await box('corner')];
+      const height = corner.y + corner.height - PADDING - (edge.y + edge.height);
+      expect(height, 'height of the List').toBeGreaterThan(100);
+      /** The last row that is wholly in view when its section starts at the top. */
+      const last = Math.floor((height - 1 - 40) / 30) - 1;
+      const end = 40 + 30 * last;
+      await isAt('b', 40, 'all closed');
+      await isAt('c', 80, 'all closed');
+      await press('A');
+      await isAt('a0', 40, 'A open');
+      await isAt('a' + last, end, 'A open');
+      await press('A');
+      await press('B');
+      await press('To B');
+      await isAt('b', 0, 'at B');
+      await isAt('b' + last, end, 'at B');
+      expect(Math.abs((await box('edge')).y - edge.y), 'the page itself does not scroll').toBeLessThanOrEqual(1);
+      await press('Top');
+      await isAt('a', 0, 'at the top');
+      await isAt('b0', 80, 'at the top');
     },
   );
 }

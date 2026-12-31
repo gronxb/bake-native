@@ -104,9 +104,9 @@ fn a_shadow_is_paint_and_a_ring_is_a_shadow() {
 }
 
 #[test]
-fn filters_are_paint() {
-    assert_eq!(view_paints("filter: blur(2px)"), ["filter"]);
-    assert_eq!(view_paints("filter: brightness(0.5)"), ["filter"]);
+fn a_backdrop_filter_is_paint_and_a_filter_is_none() {
+    assert_eq!(view_paints("filter: blur(2px)"), NOTHING);
+    assert_eq!(view_paints("filter: brightness(0.5)"), NOTHING);
     assert_eq!(view_paints("backdrop-filter: blur(4px)"), ["backdrop-filter"]);
 }
 
@@ -128,11 +128,11 @@ fn inline_styles_are_paint_too() {
         let tinted = add(&mut doc, root, Tag::View, "");
         doc.set_style(tinted, StyleKey::BackgroundColor, f64::from(0x03ff_0000u32), UNIT_POINT);
         let blurred = add(&mut doc, root, Tag::View, "");
-        doc.set_style(blurred, StyleKey::FilterBlur, 2.0, UNIT_POINT);
+        doc.set_style(blurred, StyleKey::BackdropBlur, 2.0, UNIT_POINT);
         add(&mut doc, root, Tag::View, "");
         let dump = dump(&mut doc);
         assert_eq!(paints(&dump, "0"), ["background"]);
-        assert_eq!(paints(&dump, "1"), ["filter"]);
+        assert_eq!(paints(&dump, "1"), ["backdrop-filter"]);
         assert_eq!(paints(&dump, "2"), NOTHING);
     }
 }

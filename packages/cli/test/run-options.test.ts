@@ -384,6 +384,22 @@ test('bake run CLI validates desktop and web targets and macos alias before buil
   assert.equal(existsSync(join(root, 'dist')), false);
 }, 30_000);
 
+test('desktop dev forwards the configured title bar and leaves an existing host alone when omitted', async () => {
+  const { resolveDevOptions, runDevInput } = await import('../cli/dev.ts');
+  for (const titleBar of [undefined, 'system', 'hidden', 'overlay']) {
+    const root = tempDir('bake-dev-titlebar-');
+    const app = { appId: 'com.example.receipts', desktop: { window: { titleBar } } };
+    writeFileSync(
+      join(root, 'bake.config.ts'),
+      'export default ' + JSON.stringify({ targets: ['mac', 'windows'], app }),
+    );
+    for (const target of ['mac', 'windows'] as const) {
+      const opts = await resolveDevOptions(runDevInput({ root, targets: [target], json: false }));
+      assert.equal(opts.desktopTitleBar, titleBar);
+    }
+  }
+});
+
 test('bake run hands its DevTools flags to the dev runner, which resolves them as bake dev does', async () => {
   const { resolveDevOptions, runDevInput } = await import('../cli/dev.ts');
   const root = tempDir('bake-run-devtools-');

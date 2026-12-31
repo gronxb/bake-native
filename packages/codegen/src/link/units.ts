@@ -150,7 +150,8 @@ export function appUnits(target: string, app: readonly AppModuleSource[]): AppMo
       const pkg = /^\s*package\s+([\w.]+)/m.exec(file.text)?.[1];
       unit.class = pkg ? `${pkg}.${m.module}Module` : `${m.module}Module`;
       // A constructor that takes the view's Context gets it.
-      unit.context = new RegExp(`\\bclass\\s+${m.module}Module\\s*\\([^)]*\\bContext\\b`).test(file.text);
+      const parameters = /(?:\s+(?:(?:public|internal)\s+)?constructor)?\s*\([^)]*\bContext\b/;
+      unit.context = new RegExp(decl.source + parameters.source).test(file.text);
     }
     if (target === 'windows') {
       if (files.length !== 1)

@@ -130,7 +130,7 @@ export declare function within(
 export declare const fireEvent: import('./test-harness/types.js').FireEventFn;
 
 /** ActivityIndicator's web ring for a `side`-pixel indicator: a three-quarter border in `currentColor`. */
-export declare function webSpinnerStyle(side: number): Record<string, string | number>;
+export declare function webSpinnerStyle(side: number, hidden?: boolean): Record<string, string | number>;
 /** Turns `el` once every 0.8 s; the result stops it. */
 export declare function spinWebElement(el: unknown): () => void;
 /** What `onPress` and `onLongPress` get. */
@@ -163,6 +163,10 @@ export declare function mapRole(role: unknown): string | undefined;
 export declare function boxRole(props: object): string | undefined;
 /** Whether a Pressable with this role is no button: `none` or `presentation`. */
 export declare function hasNoRole(role: string | undefined): boolean;
+/** The `hidden` attribute for a prop: `true`, `""` and `"hidden"` hide. Anything else leaves it out. */
+export declare function hiddenAttribute(value: unknown): true | undefined;
+/** Why this value of `hidden` is refused, or undefined. */
+export declare function hiddenValueError(value: unknown): string | undefined;
 /** The press event for a click, or for the event that began the press. */
 export declare function pressEvent(event: unknown): PressEvent;
 /**
@@ -185,6 +189,7 @@ export declare function submitOnKey(
     | {
         key?: string;
         keyCode?: number;
+        nativeEvent?: { isComposing?: boolean; keyCode?: number } | null;
         isComposing?: boolean;
         defaultPrevented?: boolean;
         preventDefault(): void;
@@ -223,7 +228,12 @@ export declare const IMAGE_BACKGROUND_STYLE: Readonly<{
 export declare function imageFit(mode?: string | null): string;
 export declare function imageSource(source: unknown): string | undefined;
 /** The style of a Text with `numberOfLines`. `hostClamps`: the element also gets `numberOfLines` itself. */
-export declare function lineClampStyle(style: unknown, numberOfLines: unknown, hostClamps?: boolean): any;
+export declare function lineClampStyle(
+  style: unknown,
+  numberOfLines: unknown,
+  hostClamps?: boolean,
+  hidden?: boolean,
+): any;
 export declare function checkElement(tag: string, props: unknown, handlers: unknown, target?: string): any[];
 export declare function unsentEventIssue(
   handler: string,
@@ -296,15 +306,34 @@ export declare const LIST_FLAG_DYNAMIC_HEIGHT: number;
 export declare const LIST_FLAG_STICKY_BOTTOM: number;
 export declare const LIST_FLAG_ALIGN_END: number;
 export declare const LIST_FLAG_INVERTED: number;
+export declare const LIST_FLAG_MASONRY: number;
+export declare const LIST_COLUMNS_SHIFT: number;
+export declare const LIST_COLUMNS_MASK: number;
+export declare const LIST_MAX_COLUMNS: number;
 export declare const STICKY_BOTTOM_THRESHOLD: number;
 export declare const SHARED_LIST_PROPS: readonly string[];
 export declare const OCTANE_EXTRA_LIST_PROPS: readonly string[];
 export declare const requiredListProps: readonly string[];
+export declare function isMasonryLayout(props: { layout?: 'list' | 'masonry' }): boolean;
+export declare function resolveListColumns(props: { layout?: 'list' | 'masonry'; numColumns?: number }): number;
+export declare function resolveListGaps(
+  style: unknown,
+  computedStyle?: { columnGap?: string; rowGap?: string } | null,
+): { columnGap: number; rowGap: number };
+export declare function decodeListColumns(flags: number): number;
+export declare function encodeFullWidthRows<T>(
+  data: readonly T[],
+  isFullWidth?: (item: T, index: number) => boolean,
+): string | undefined;
+export declare function isMasonryListFlags(flags: number): boolean;
 export declare function encodeListFlags(props: {
+  onVisibleItemsChange?: (event: { indices: number[] }) => void;
   estimatedItemHeight?: number;
   stickyToBottom?: boolean;
   alignToEnd?: boolean;
   inverted?: boolean;
+  layout?: 'list' | 'masonry';
+  numColumns?: number;
 }): number;
 /** Pull to refresh in a browser. `commit(run)` calls `run` and commits every update that it made before it returns. */
 export declare function attachWebRefresh(
@@ -328,6 +357,8 @@ export interface ListSlot {
   subscribe(listener: (index: number) => void, shown?: number, view?: ListWindow): () => void;
 }
 export interface ListWindow<T = unknown> {
+  /** What each slot of a native list gets. More slots alone leave it as it is. */
+  readonly forSlots: ListWindow<T>;
   readonly slots: readonly ListSlot[];
   readonly data: readonly T[];
   readonly count: number;
@@ -361,18 +392,27 @@ export declare function createListSlotPool(
 ): {
   readonly capacity: number;
   prepare: PrepareListWindow;
-  commit(view: ListWindow): void;
+  /** True when the native host needs more slots than `view` has: render again. */
+  commit(view: ListWindow): boolean;
   update: PrepareListWindow;
   scroll(y: number, top: number, height: number, itemHeight: number, overscan: number): boolean;
   waitWhile(inUse?: () => boolean): void;
-  bind(slot: number, index: number, endPress?: () => void): void;
-  onBind(event: { slot: number; position: number; endPress?: () => void }): void;
+  /** True when the native host needs more slots than the list has: render again. */
+  bind(slot: number, index: number, endPress?: () => void): boolean;
+  /**
+   * For the `bind` event of a native list. A page with its own slots has to know: a `slot` at or past its slot count
+   * asks for `slot + 1` slots, the new one for row `position`. Slot 65535 is news about empty rows, not a slot.
+   */
+  onBind(event: { slot: number; position: number; endPress?: () => void }): boolean;
   /** `data-bake-scroll-index` for a row of the data that the list shows now, or for its end. */
   scrollCommand(index: number | 'end', animated?: boolean): string;
   dispose(): void;
 };
+/** The `scrollLeft` that lies `distance` from the start of the content: below 0 in a right-to-left box. */
+export declare function scrollLeftAt(node: unknown, distance: number): number;
 export declare function createHeightIndex(count: number, defaultHeight: number): any;
 export declare function createTimelineLayout(options?: Record<string, unknown>): any;
+export declare function createMasonryLayout(options?: Record<string, unknown>): any;
 /** Work that waits for the end of the running commit: call `enter` and `leave` around each commit. */
 export declare function createLater(): {
   enter(): void;

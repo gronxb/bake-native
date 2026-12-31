@@ -1,9 +1,10 @@
-// Bundle compatibility (OTA): the build and CI side of native/rust/crates/bake-runtime/src/compat.rs.
+// Bundle compatibility (OTA): what a bundle requires, what a package provides, and whether they fit.
 // Pure functions, no build tools: used by `bake build` (the manifest's `requires` and the build
 // check of the native module API the JS uses), `bake package` (the package's `provides`) and
-// `bake release check <bundle> --against <package>` (CI). The device runs the same rules in the
-// Rust core (`bake_bundle_check`); tests/compat/cases.json pins both to the same answers.
+// `bake release check <bundle> --against <package>` (CI). The phone does not compare them.
+// tests/compat/cases.json holds the answers.
 
+import { missingMembers } from './host-members.ts';
 import { readCoreJson } from './package-root.ts';
 
 /** Built-in modules every BakeNative runtime registers (part of the core). */
@@ -216,6 +217,8 @@ export function bundleRequires({
   style = [],
   globals = [],
   modules,
+  moduleMembers,
+  unclearMembers,
   nativeModules,
   optionalNativeModules,
   runtimeCalls,
@@ -240,6 +243,9 @@ export function bundleRequires({
     ...(nativeBuild ? { nativeBuild } : {}),
     ...(runtime ? { runtime } : {}),
     ...(modules ? { modules: [...new Set<string>(modules)].sort() } : {}),
+    // The built-in members that the code calls, and the calls that do not name theirs (host-members.ts).
+    ...(moduleMembers && Object.keys(moduleMembers).length ? { moduleMembers } : {}),
+    ...(unclearMembers?.length ? { unclearMembers } : {}),
     ...(nativeModules ? { nativeModules: [...new Set<string>(nativeModules)].sort() } : {}),
     ...(runtimeCalls ? { runtimeCalls } : {}),
     ...(optionalNativeModules?.length
@@ -250,7 +256,7 @@ export function bundleRequires({
   };
 }
 
-// ---------------------------------------------------------------- the check (compat.rs)
+// ---------------------------------------------------------------- the check
 
 const strings = (v: unknown): string[] => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : []);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
@@ -313,6 +319,7 @@ function checkRequires(manifest: any, req: any, runtime: any, pkg: any, reasons:
   if (pkg) {
     checkPackage(str(req.package), req.native, req.nativeBuild, pkg, reasons);
     checkModules(req.modules, pkg, reasons);
+    reasons.push(...missingMembers(manifest.target, req, pkg.moduleMembers));
     checkViews(req.views, pkg, reasons);
     checkPermissions(req.permissions, pkg, reasons);
   }
@@ -430,23 +437,37 @@ function checkPackage(wantPkg: string | undefined, native: any, build: any, pkg:
   }
 }
 
-/** An Android update takes these `Intl` APIs from the library inside the package it runs in. */
+/**
+ * An update takes these `Intl` APIs from the binary it runs in. `want.uses`: those its code calls; an older bake did
+ * not write it, so every named one counts. So it does for a package that does not say what it has.
+ * Version and languages must fit even when nothing is called: the binary compares them at the first read of a named
+ * API, also of one that it does not have, and throws. A `typeof` check is such a read.
+ */
 function checkIntl(want: any, have: any, reasons: string[]) {
-  const apis = want.apis.map((api: string) => `Intl.${api}`);
-  if (!have) {
-    reasons.push(`${apis.join(', ')}: the package has no Intl library`);
+  const called = have ? strings(want.uses ?? want.apis) : strings(want.apis);
+  const asks = strings(want.apis).length > 0 && have?.apis.length > 0 && want.library === have.library;
+  if (!called.length && !asks) return;
+  const apis = called.map((api) => `Intl.${api}`).join(', ');
+  if (!have?.apis.length) {
+    reasons.push(
+      have
+        ? `${apis}: the package has none of these APIs. Name them in \`intl\` of bake.config.ts and ship a new version of the app`
+        : `${apis}: the package does not say which Intl APIs it has (packaged by an older bake): repackage it with this bake`,
+    );
     return;
   }
   if (want.library !== have.library)
     reasons.push(
-      `${apis.join(', ')}: the bundle ${want.library ? `loads ${want.library}` : 'does not name its library'}, the package has ${have.library}. Build the update with \`bake package android\` and the package's name, and ship dist/android`,
+      `${apis}: the bundle ${want.library ? `loads ${want.library}` : 'does not name its library'}, the package has ${have.library}. Build the update with \`bake package android\` and the package's name, and ship dist/android`,
     );
   if (want.version !== have.version)
-    reasons.push(`Intl: the bundle needs FormatJS ${want.version}, the package has ${have.version}`);
-  for (const api of want.apis)
-    if (!have.apis.includes(api)) reasons.push(`Intl.${api}: the package's Intl library does not have it`);
+    reasons.push(
+      `Intl: the bundle needs FormatJS ${want.version}, the package has ${have.version}. Ship a new version of the app`,
+    );
+  for (const api of called) if (!have.apis.includes(api)) reasons.push(`Intl.${api}: the package does not have it`);
   for (const tag of want.locales)
-    if (!have.locales.includes(tag)) reasons.push(`Intl: the package's Intl library has no data for ${tag}`);
+    if (!have.locales.includes(tag))
+      reasons.push(`Intl: the package has no data for ${tag}. Ship a new version of the app`);
 }
 
 /**
@@ -462,11 +483,15 @@ export function releaseCheck(bundle: any, pkg: any): { ok: boolean; reasons: str
       reasons: ['the package manifest has no `provides` (packaged by an older bake): repackage it with this bake'],
     };
   }
+  // Nothing else can be compared between two targets.
+  const [target, platform] = [str(bundle?.target), str(pkg.platform)];
+  if (target && platform && target !== platform)
+    return { ok: false, reasons: [`target: the bundle is for ${target}, the package is for ${platform}`] };
   const reasons: string[] = [];
   if (p.hermesBytecode !== undefined && bundle?.hermesBytecode !== p.hermesBytecode) {
     reasons.push(`app.hbc is Hermes bytecode v${bundle?.hermesBytecode}, this runtime runs v${p.hermesBytecode}`);
   }
   reasons.push(...check(bundle, p.runtime, p).reasons);
-  if (bundle?.target === 'android' && bundle.intl) checkIntl(bundle.intl, p.intl, reasons);
+  if (bundle?.intl) checkIntl(bundle.intl, p.intl, reasons);
   return { ok: reasons.length === 0, reasons };
 }

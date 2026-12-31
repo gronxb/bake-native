@@ -1,4 +1,5 @@
 use super::*;
+use bake_core::style_keys::BAKE_LIST_FLAG_DYNAMIC_HEIGHT;
 use bake_core::list_place::{RowEdit, row_that_stays};
 
 #[test]
@@ -11,6 +12,7 @@ fn dynamic_height_update_above_viewport_preserves_scroll_anchor() {
         sticky_to_bottom: false,
         align_to_end: false,
         inverted: false,
+        ..Default::default()
     };
     let mut vl = GpuiVirtualListState::new_with_config(cfg, 12);
     vl.scroll_to(300.0, 200.0); // Viewing rows 6..10 (row 6 at content y=300, screen y=0)
@@ -38,6 +40,7 @@ fn sticky_to_bottom_follows_streaming_append_and_pauses_on_scroll_up() {
         sticky_to_bottom: true,
         align_to_end: true,
         inverted: false,
+        ..Default::default()
     };
     let mut vl = GpuiVirtualListState::new_with_config(cfg, 12);
     let _ = vl.sync_config_with_viewport(cfg, 12, 200.0);
@@ -86,6 +89,7 @@ fn align_to_end_and_inverted_place_rows_at_bottom_edge() {
         sticky_to_bottom: false,
         align_to_end: true,
         inverted: false,
+        ..Default::default()
     };
     let mut vl = GpuiVirtualListState::new_with_config(cfg_align, 4);
     let _ = vl.sync_config_with_viewport(cfg_align, 4, 300.0);
@@ -101,6 +105,7 @@ fn align_to_end_and_inverted_place_rows_at_bottom_edge() {
         sticky_to_bottom: true,
         align_to_end: false,
         inverted: true,
+        ..Default::default()
     };
     let mut inv = GpuiVirtualListState::new_with_config(cfg_inv, 4);
     let _ = inv.sync_config_with_viewport(cfg_inv, 4, 300.0);
@@ -135,6 +140,7 @@ fn rows_at_the_front_shift_heights_and_scroll_to_index_uses_measured_offsets() {
         sticky_to_bottom: false,
         align_to_end: false,
         inverted: false,
+        ..Default::default()
     };
     let mut vl = GpuiVirtualListState::new_with_config(cfg, 4);
     vl.update_measured_size(0, 120.0, 200.0);
@@ -172,6 +178,7 @@ fn rows_at_the_front_shift_heights_and_scroll_to_index_uses_measured_offsets() {
         sticky_to_bottom: false,
         align_to_end: false,
         inverted: true,
+        ..Default::default()
     };
     let mut inv = GpuiVirtualListState::new_with_config(inv_cfg, 4);
     let _ = inv.sync_config_with_viewport(inv_cfg, 4, 150.0);
@@ -217,6 +224,7 @@ fn rows_that_get_their_height_after_scroll_to_index_leave_that_row_where_it_is()
             sticky_to_bottom: !inverted,
             align_to_end: false,
             inverted,
+            ..Default::default()
         };
         let mut list = GpuiVirtualListState::new_with_config(cfg, 14);
         let _ = list.sync_config_with_viewport(cfg, 14, 200.0);
@@ -251,6 +259,7 @@ fn list_of_41(inverted: bool) -> (GpuiListConfig, GpuiVirtualListState) {
         sticky_to_bottom: false,
         align_to_end: false,
         inverted,
+        ..Default::default()
     };
     let mut list = GpuiVirtualListState::new_with_config(cfg, 12);
     let _ = list.sync_config_with_viewport(cfg, 12, 120.0);
@@ -484,6 +493,7 @@ fn the_hold_ends_when_rows_come_or_go_between_the_upper_row_and_the_kept_one() {
             sticky_to_bottom: true,
             align_to_end: false,
             inverted: false,
+        ..Default::default()
         };
         let mut list = GpuiVirtualListState::new_with_config(cfg, 14);
         let _ = list.sync_config_with_viewport(cfg, 14, viewport);
@@ -655,7 +665,7 @@ fn a_scroll_to_a_row_is_over_when_a_row_in_view_is_measured_and_empty() {
     assert_eq!(list.scroll_offset, list.max_scroll(120.0));
 }
 
-/// 15 headers and 15 closed sections on the screen, and 24 slots.
+/// 15 headers and 15 closed sections on the screen, and 24 slots. The list asks for the other 6.
 #[test]
 fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
     let height = |row: usize| if row % 101 == 0 { 40.0 } else { 0.0 };
@@ -663,16 +673,28 @@ fn a_header_on_the_screen_has_a_slot_before_any_closed_section() {
     settle(&mut list, 600.0, &height);
     let headers: Vec<_> = (0..15).map(|section| (section * 101, section as f32 * 40.0)).collect();
     assert_eq!(on_screen(&list, 600.0), headers);
-    assert_eq!(list.news_of_empty_rows().collect::<Vec<_>>(), [0, 2], "JavaScript hears of the missing slots");
-    assert_eq!(list.news_of_empty_rows().count(), 0, "once");
+    let asked = |list: &mut GpuiVirtualListState| -> Vec<(usize, usize)> {
+        let bind = |event| match event {
+            SlotEvent::Bind { slot_index, row_pos } => (slot_index, row_pos),
+            SlotEvent::Unbind { slot_index } => panic!("slot {slot_index} loses its row"),
+        };
+        list.ask_for_slots(600.0).into_iter().map(bind).collect()
+    };
+    let named = asked(&mut list);
+    assert!(named.iter().map(|&(slot, _)| slot).eq((24..30).rev()), "the last slot first: {named:?}");
+    assert!(asked(&mut list).is_empty(), "once");
+    assert!(named.iter().all(|&(_, row)| row % 101 == 1), "a row of a closed section: {named:?}");
+    let _ = list.sync_config_with_viewport(GpuiListConfig::from_node_fields(15 * 101, 177.0, false, BAKE_LIST_FLAG_DYNAMIC_HEIGHT), 38, 600.0);
+    assert!(named.iter().all(|&(slot, row)| list.slot_to_row[slot] == Some(row)), "each new slot shows its row");
+    assert!(asked(&mut list).is_empty(), "enough");
     let mut enough = list_of(15 * 101, 30);
     settle(&mut enough, 600.0, &height);
-    assert_eq!(enough.news_of_empty_rows().collect::<Vec<_>>(), [0]);
+    assert!(asked(&mut enough).is_empty());
 }
 
-/// The public docs say which `initialCount` a screen of 20 headers needs, with more sections above and below it.
+/// A screen of 20 headers, with more sections above and below it.
 #[test]
-fn a_slot_for_each_closed_section_near_the_screen_is_enough() {
+fn a_list_with_a_slot_for_each_closed_section_near_the_screen_asks_for_none() {
     for (pool, enough) in [(40, false), (120, true)] {
         let height = |open: Option<usize>| {
             move |row: usize| match row % 101 {
@@ -683,11 +705,11 @@ fn a_slot_for_each_closed_section_near_the_screen_is_enough() {
         };
         let mut list = list_of(60 * 101, pool);
         settle(&mut list, 600.0, &height(None));
-        let mut told = list.news_of_empty_rows().any(|news| news == LIST_NEWS_NO_SLOT);
+        let mut asked = !list.ask_for_slots(600.0).is_empty();
         list.scroll_to(600.0, 600.0);
         settle(&mut list, 600.0, &height(None));
-        told |= list.news_of_empty_rows().any(|news| news == LIST_NEWS_NO_SLOT);
-        assert_eq!(told, !enough, "{pool} slots");
+        asked |= !list.ask_for_slots(600.0).is_empty();
+        assert_eq!(asked, !enough, "{pool} slots");
         if enough {
             // Section 39 is the last one on the screen.
             settle(&mut list, 600.0, &height(Some(39)));
@@ -744,6 +766,7 @@ fn not_as_chromium(table: &str) -> Vec<String> {
             sticky_to_bottom: case["start"] == "end",
             align_to_end: false,
             inverted: case["start"] == "inverted",
+        ..Default::default()
         };
         let mut list = GpuiVirtualListState::new_with_config(cfg, 14);
         let _ = list.sync_config_with_viewport(cfg, 14, viewport);
@@ -778,6 +801,7 @@ fn a_scroll_over_all_rows_binds_only_the_rows_it_arrives_at() {
         sticky_to_bottom: false,
         align_to_end: false,
         inverted: false,
+        ..Default::default()
     };
     let mut vl = GpuiVirtualListState::new_with_config(cfg, 12);
     let _ = vl.sync_config_with_viewport(cfg, 12, 200.0);

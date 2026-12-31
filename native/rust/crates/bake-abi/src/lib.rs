@@ -16,5 +16,6 @@ pub use bake_text;
 #[cfg(any(target_vendor = "apple", test))]
 pub mod svg;
 pub mod fonts;
+pub mod list_masonry_ffi;
 pub mod native_host;
 pub mod prefetch;

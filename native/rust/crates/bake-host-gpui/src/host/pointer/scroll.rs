@@ -157,6 +157,27 @@ impl BakeDesktopHost {
         told
     }
 
+    /// A list can change its visible rows without moving or subscribing to scroll events.
+    pub(in crate::host) fn report_visible_items(&mut self, watching: &[u64]) -> bool {
+        let Some(rt) = &self.runtime else { return false };
+        let mut mutated = false;
+        for &id in watching {
+            // A bind or an earlier observer can remove another list.
+            let Some(node) = self.live_node(id) else { continue };
+            if !unsafe { has_scroll_box(node) } {
+                continue;
+            }
+            let frame = unsafe { (*node).applied.frame.unwrap_or_default() };
+            let Some(slot) = self.doc.host.list_slot(unsafe { (*node).view }) else { continue };
+            let Some(list) = &mut slot.list else { continue };
+            let Some(rows) = list.changed_visible_rows(list.viewport_len(frame.w, frame.h)) else { continue };
+            let indices = rows.iter().map(|&row| JsiValue::Number(row as f64)).collect();
+            let extra = JsiValue::Object(vec![("indices".into(), JsiValue::Array(indices))]);
+            mutated |= rt.dispatch_event(node, "visibleitemschange", 0., Some(&extra));
+        }
+        mutated
+    }
+
     /// The `scroll` event of a `List` or `ScrollView`, with the values of now. Returns whether JavaScript was called.
     unsafe fn notify_scroll(&self, node: *mut Node) -> bool {
         let Some(rt) = &self.runtime else { return false };
@@ -166,7 +187,13 @@ impl BakeDesktopHost {
         let is_list = (*node).effective_view_kind() == VIEW_KIND_LIST;
         // Without a scroll box it has no offset, as in browsers. The document keeps the offset for its return.
         let has_box = has_scroll_box(node);
-        let (x, y) = if has_box { ((*node).scroll_x, (*node).scroll_y) } else { (0., 0.) };
+        // The bridge makes `scrollLeft` and `scrollTop` of them, so without a box this is the start of the content.
+        let (x, y) = if has_box {
+            ((*node).scroll_x, (*node).scroll_y)
+        } else {
+            let to_zero = self.doc.scroll_from_start(node, (0., 0.));
+            (0. - to_zero.0, 0. - to_zero.1)
+        };
         let mut payload = vec![
             ("x".to_owned(), JsiValue::Number(x as f64)),
             ("y".to_owned(), JsiValue::Number(y as f64)),
@@ -204,7 +231,7 @@ impl BakeDesktopHost {
                 let prev_y = unsafe { (*root).scroll_y };
                 let next_y = (prev_y + delta_y).clamp(0.0, max_y);
                 if (next_y - prev_y).abs() > 0.01 {
-                    unsafe { self.set_live_scroll(root, 0.0, next_y) };
+                    unsafe { self.set_live_scroll(root, (*root).scroll_x, next_y) };
                     return true;
                 }
             }

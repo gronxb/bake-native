@@ -152,7 +152,7 @@ pub fn key(request: &Request) -> Reply {
     let system = modifiers.alt && !modifiers.control;
     let (down, up) = if system { (WM_SYSKEYDOWN, WM_SYSKEYUP) } else { (WM_KEYDOWN, WM_KEYUP) };
     let (pressed, released) = (key_lparam(scan, extended, false, system), key_lparam(scan, extended, true, system));
-    if modifiers.any() {
+    if modifiers.needs_keyboard_state(vk) {
         settle(hwnd)?;
         with_modifiers(hwnd, modifiers, || {
             send(hwnd, down, usize::from(vk), pressed)?;
@@ -209,17 +209,18 @@ fn with_modifiers(hwnd: HWND, modifiers: Modifiers, keys: impl FnOnce() -> Resul
         let mut message = MSG::default();
         let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
         if !AttachThreadInput(this_thread, window_thread, true).as_bool() {
-            return Err("could not attach to the window's input to hold a modifier key".to_owned());
+            return Err("could not attach to the window's input to set modifiers".to_owned());
         }
         let mut before = [0u8; 256];
-        let _ = GetKeyboardState(&mut before);
-        let mut held = before;
-        for vk in modifiers.virtual_keys() {
-            held[usize::from(vk)] |= 0x80;
+        let result = GetKeyboardState(&mut before).map_err(|e| format!("could not save keyboard state: {e}")).and_then(|()| {
+            SetKeyboardState(&modifiers.keyboard_state(before)).map_err(|e| format!("could not set modifiers: {e}"))?;
+            let sent = keys();
+            SetKeyboardState(&before).map_err(|e| format!("could not restore keyboard state: {e}"))?;
+            sent
+        });
+        if !AttachThreadInput(this_thread, window_thread, false).as_bool() {
+            return Err("could not detach from the window's input".to_owned());
         }
-        let result = SetKeyboardState(&held).map_err(|e| format!("could not hold the modifier keys: {e}")).and_then(|()| keys());
-        let _ = SetKeyboardState(&before);
-        let _ = AttachThreadInput(this_thread, window_thread, false);
         result
     }
 }

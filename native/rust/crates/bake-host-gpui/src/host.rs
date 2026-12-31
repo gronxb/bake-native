@@ -117,6 +117,7 @@ pub struct BakeDesktopHost {
     visibility_sent: bool,
     pending_host_events: Vec<(String, JsiValue)>,
     separate_modal_layer: bool,
+    pub(crate) titlebar_overlay: bool,
     /// Safe-area insets (top, right, bottom, left) of the full-window modal layer.
     modal_insets: [f32; 4],
     pub views_before_hermes: u32,

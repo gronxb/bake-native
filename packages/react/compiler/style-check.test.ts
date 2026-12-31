@@ -4,7 +4,7 @@ import { validateStyleProperty } from '../src/primitives.contract.js';
 import { bindings, loc } from './source-bindings.ts';
 import { checkReactStyle, literal } from './style-check.ts';
 
-function runCheck(styleCode: string, opts: { component: string | null; native?: boolean; inSvg?: boolean }) {
+function runCheck(styleCode: string, opts: { component: string | null; native?: boolean; svgTag?: string }) {
   const source = `const _s = (${styleCode});`;
   const { program } = parseSync('test.tsx', source);
   const scope = bindings(program);
@@ -25,7 +25,7 @@ function runCheck(styleCode: string, opts: { component: string | null; native?: 
     init,
     opts.component,
     init,
-    opts.inSvg ?? false,
+    opts.svgTag,
   );
   return { errors, styles };
 }
@@ -85,6 +85,15 @@ describe('packages/react/compiler/style-check', () => {
       }
   });
 
+  it('reports a spread SVG declaration once and leaves it out of HTML styles', () => {
+    const style = "{ ...{ filter: 'blur(3px)' }, fillOpacity: 0.8 }";
+    for (const native of [true, false]) {
+      const { errors, styles } = runCheck(style, { component: null, native, svgTag: 'path' });
+      expect(styles).toEqual([]);
+      expect(errors.map((e) => [e.id, e.subject])).toEqual(native ? [['svg-css', 'filter']] : []);
+    }
+  });
+
   it('accepts valid native intrinsic styles (including bake-css-routed inline CSS) and skips HTML-box checks on SVG and web builds', () => {
     expect(
       runCheck(
@@ -100,7 +109,7 @@ describe('packages/react/compiler/style-check', () => {
       runCheck('{ fillOpacity: 0.8 }', {
         component: null,
         native: true,
-        inSvg: true,
+        svgTag: 'path',
       }).errors,
     ).toEqual([]);
 

@@ -142,6 +142,45 @@ describe('ActivityResult registry module on web', () => {
     });
   });
 
+  test('single-file pickers keep one selection even when the browser returns more', async () => {
+    installMockFileInput([new File(['a'], 'a.png'), new File(['b'], 'b.png')]);
+    for (const method of ['pickMedia', 'pickDocument', 'captureMedia']) {
+      const result = await arMod[method]();
+      assert.deepEqual(result.assets.map((asset: File) => asset.name), ['a.png']);
+    }
+  });
+
+  test('a single remaining slot opens a single-file chooser', async () => {
+    const inputs = installMockFileInput([new File(['one'], 'one.png')]);
+    await arMod.pickMedia({ multiple: true, selectionLimit: 1 });
+    await arMod.pickMedia({ multiple: true, selectionLimit: 2 });
+    await arMod.pickMedia({ multiple: true });
+    assert.deepEqual(inputs.map((input) => input.multiple), [false, true, true]);
+  });
+
+  for (const method of ['pickMedia', 'pickDocument']) {
+    test(method + ' releases only URLs created by a failed selection', async () => {
+      const inputs = installMockFileInput([new File(['a'], 'a.png'), new File(['b'], 'b.png')]);
+      const revoke = URL.revokeObjectURL;
+      const released: string[] = [];
+      let count = 0;
+      URL.createObjectURL = () => {
+        if (++count === 4) throw new Error('URL unavailable');
+        return 'blob:pick-' + count;
+      };
+      URL.revokeObjectURL = (url) => released.push(url);
+      try {
+        const first = await arMod[method]({ multiple: true });
+        assert.equal(first.assets.length, 2);
+        assert.equal(inputs[0].removed, true);
+        await assert.rejects(() => arMod[method]({ multiple: true }), /URL unavailable/);
+        assert.deepEqual(released, ['blob:pick-3']);
+      } finally {
+        URL.revokeObjectURL = revoke;
+      }
+    });
+  }
+
   test('pickMedia, captureMedia, and pickDocument handle selection, selectionLimit, and cancel', async () => {
     const f1 = new File(['abc'], 'one.png', { type: 'image/png' });
     const f2 = new File(['defg'], 'two.png', { type: 'image/png' });

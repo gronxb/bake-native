@@ -50,6 +50,9 @@ internal class BakeBackdropBlurState(var radiusDp: Float) {
     }
 }
 
+/** In the answer of a motion tick: something behind a glass changed (`bake_core::doc::MOTION_GLASS_REFRESH`). */
+internal const val MOTION_GLASS_REFRESH = 1 shl 30
+
 /** Maximum Gaussian blur sigma in physical pixels, matching `bake-core::paint_effects`. */
 internal const val MAX_BACKDROP_BLUR_SIGMA_PX = 64f
 

@@ -105,13 +105,14 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
 internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
     devState.motionCallbackPosted = false
     val nowMs = frameTimeNanos.toDouble() / 1_000_000.0
-    val remaining = devState.tickMotionForTest?.invoke(nowMs) ?: run {
+    val ticked = devState.tickMotionForTest?.invoke(nowMs) ?: run {
         val h = nativeHandle
         if (h == 0L) return
         jniTickMotion(h, nowMs)
     }
+    val remaining = ticked and MOTION_GLASS_REFRESH.inv()
     updateFitsContentIfNeeded()
-    invalidateBackdropBlurs()
+    if (ticked != remaining) invalidateBackdropBlurs()
     if (remaining > 0) {
         if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
             syncDecorOuterScrim(motionActive = true)
@@ -463,6 +464,8 @@ internal fun BakeNativeRootView.resetForReload(h: Long) {
     jniSetExternalChrome(h, !fitsContent, !fitsContent)
     jniSetWrapsContent(h, fitsContent)
     jniSetInsets(h, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp)
+    // Last: a module that lets go above can call the host, and a load of the host must not take this root.
+    documentHasBundle = false
 }
 
 /** Ends what the mounted document holds outside its own views: dialogs, scrims, chrome, timers. */

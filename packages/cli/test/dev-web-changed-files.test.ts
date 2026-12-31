@@ -132,6 +132,7 @@ async function startServer(files: Record<string, string>) {
   let output = '';
   let rest = '';
   const builds: any[] = [];
+  const notices: string[] = [];
   let wake = () => {};
   child.stderr.on('data', (chunk) => (output += chunk));
   child.stdout.on('data', (chunk) => {
@@ -143,6 +144,7 @@ async function startServer(files: Record<string, string>) {
       const event = JSON.parse(line);
       if (event.event === 'serve') url = event.url;
       if (event.event === 'build') builds.push(event);
+      if (event.event === 'notice') notices.push(event.message);
     }
     wake();
   });
@@ -151,6 +153,10 @@ async function startServer(files: Record<string, string>) {
     const missing = new Set(changed);
     const end = Date.now() + 60_000;
     for (;;) {
+      for (const file of missing) {
+        const notice = notices.find((message) => message.startsWith(file + ' is native code'));
+        if (notice) throw new Error(notice);
+      }
       while (builds.length) {
         const build = builds.shift();
         for (const file of build.files) missing.delete(file);
@@ -394,6 +400,51 @@ function randomHistory(renderer: Renderer, seed: number, length: number): Step[]
 }
 
 for (const renderer of ['react', 'octane'] as const) {
+  test(`${renderer}: web plugin inputs with native extensions reload on edit`, async () => {
+    const files = appFiles(renderer);
+    const inputs = ['title.swift', 'title.kt', 'title.rs'];
+    for (const input of inputs) files[input] = 'original';
+    files['unrelated.swift'] = 'original';
+    files['bake.config.ts'] = `import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+export default {
+  vite: { plugins: [{
+    name: 'native-label',
+    transform(code: string, id: string) {
+      if (!id.endsWith('/src/label.ts') || !code.includes('label')) return;
+      const label = ${JSON.stringify(inputs)}.map(name => {
+        const file = resolve(name);
+        this.addWatchFile(file);
+        return readFileSync(file, 'utf8');
+      }).join('-');
+      return code.replace('label', label);
+    }
+  }] }
+};`;
+    const server = await startServer(files);
+    const first = await server.round([]);
+    assert.equal(first.ok, true, JSON.stringify(first));
+    assert.match((await served(server))['/src/label.ts']!, /original-original-original/);
+    for (const input of inputs) {
+      files[input] = 'edited';
+      write(server.root, { [input]: 'edited' });
+      assert.equal((await server.round([input])).ok, true);
+      const now = await served(server);
+      assert.match(now['/src/label.ts']!, /edited/);
+      await assertFresh(now, files, input);
+    }
+    write(server.root, { 'unrelated.swift': 'edited' });
+    await assert.rejects(server.round(['unrelated.swift']), /unrelated\.swift is native code: rebuild the host app/);
+    // Once the transform stops reading these inputs, the normal native notice returns.
+    write(server.root, { 'src/label.ts': word('plain') });
+    assert.equal((await server.round(['src/label.ts'])).ok, true);
+    assert.match((await served(server))['/src/label.ts']!, /plain/);
+    write(server.root, { 'title.swift': 'detached' });
+    await assert.rejects(server.round(['title.swift']), /title\.swift is native code: rebuild the host app/);
+    await server.close();
+    assert.equal(existsSync(server.root), false);
+  }, 120_000);
+
   test(
     `${renderer}: a new or deleted file compiles only what it touches`,
     () => play(renderer, steps(renderer)),

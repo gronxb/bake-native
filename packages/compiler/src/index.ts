@@ -27,6 +27,8 @@ export {
   satisfies,
 } from './bundle-compat.ts';
 
+export { hostMembers, joinMembers, MEMBERS_0_13_0, newMembers, type ModuleMembers, type UnclearMember } from './host-members.ts';
+
 export { canvasDependencies, guardCanvasOperations } from './canvas-dependencies.ts';
 
 export { mixColors, parseColor, serializeColor, type Color } from './css/color.ts';
@@ -96,6 +98,8 @@ export {
   type AlternativesOptions,
   bindings,
   type CallRules,
+  componentStyleMessage,
+  referencedStyles,
   inlineStyleIssues,
   isNodeBuiltin,
   type InlineStyleFinding,
@@ -129,6 +133,7 @@ export {
   targetSides,
   SUPPORT,
   svgCssIssues,
+  MENU_WITH_LABEL,
   swiftUiIssues,
   swiftClassMessage,
   swiftUiTargetMessage,
@@ -163,6 +168,8 @@ export {
 export { download, intlSdk, member, npmArchive } from './formatjs/assets.ts';
 export {
   formatjsEnabled,
+  heldIntl,
+  INTL_EXTENSIONS,
   intlBootstrap,
   intlPlan,
   intlSources,

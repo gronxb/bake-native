@@ -54,6 +54,16 @@ test('the props of Slider, any style and a spread stay allowed from the root', a
   }
 });
 
+test('aria-hidden is a prop of Slider on every target, from the root as from /ui', async () => {
+  for (const from of ['@bake-native/react', '@bake-native/react/ui'])
+    for (const target of ['ios', 'android', 'mac', 'windows', 'web'])
+      assert.deepEqual(
+        await check('<Slider value={1} aria-hidden={props.x} />', target, from),
+        [],
+        `${from} ${target}`,
+      );
+});
+
 test('the browser control of the shared table is refused, because React does not draw it', async () => {
   const subjects = async (jsx: string, from: string) =>
     (await check(jsx, 'web', from)).map((e: any) => [e.id, e.subject]);

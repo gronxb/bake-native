@@ -85,7 +85,10 @@ interface SelectionProps<T extends Selection> extends Container {
   selection?: T;
   onSelectionChange?: (selection: T) => void;
 }
-export declare function Picker<T extends Selection>(props: SelectionProps<T> & { label?: string }): ReactElement;
+/** `selection: null` is no choice. Without `selection` the picker keeps its own value. */
+export declare function Picker<T extends Selection>(
+  props: Omit<SelectionProps<T>, 'selection'> & { label?: string; selection?: T | null },
+): ReactElement;
 type FieldProps = Styled &
   Pick<TextInputProps, 'placeholder' | 'autoCapitalize' | 'autoCorrect' | 'inputMode' | 'enterKeyHint'> & {
     text?: string;
@@ -94,7 +97,12 @@ type FieldProps = Styled &
   };
 export const TextField: Component<FieldProps & { axis?: 'horizontal' | 'vertical' }>;
 export const SecureField: Component<FieldProps>;
-export const Menu: Component<Container & { label?: string; systemImage?: string }>;
+export const MenuLabel: Component<Container>;
+/**
+ * With a `Menu.Label`, `label` is what a screen reader reads and nothing shows it. The build requires it then, which
+ * the type cannot say.
+ */
+export const Menu: Component<Container & { label?: string; systemImage?: string }> & { Label: typeof MenuLabel };
 export const ContextMenuTrigger: Component<Container>;
 export const ContextMenuItems: Component<{ children?: ReactNode }>;
 export const ContextMenuPreview: Component<Container>;

@@ -15,6 +15,7 @@ import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 
 /** A root that ends tells each of its modules, whatever the app's JavaScript did (#715). */
@@ -53,6 +54,36 @@ class ModuleReleaseTest {
         } finally {
             BakeNativeRootView.skipNativeInitForTest = false
         }
+    }
+
+    @Test fun concurrentRegistrationReleasesEveryDistinctModuleOnceOnMain() {
+        val log = mutableListOf<String>()
+        val installed = InstalledModules({ it() }, { _, failure -> throw failure })
+        val shared = Device("Shared", log)
+        val groups = List(8) { group -> List(32) { Device("Device${group}_$it", log) } }
+        val start = CountDownLatch(1)
+        val ready = CountDownLatch(groups.size)
+        val workers = Executors.newFixedThreadPool(groups.size)
+        try {
+            val registrations = groups.map { group ->
+                workers.submit {
+                    ready.countDown()
+                    start.await()
+                    installed.add(shared)
+                    group.forEach { installed.add(it) }
+                }
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS))
+            start.countDown()
+            registrations.forEach { it.get(10, TimeUnit.SECONDS) }
+        } finally {
+            workers.shutdownNow()
+        }
+
+        installed.releaseAll()
+        val expected = groups.flatten() + shared
+        assertEquals(expected.map { it.name }.sorted(), log.sorted())
+        expected.forEach { assertSame(Looper.getMainLooper().thread, it.thread) }
     }
 
     @Test fun aModuleThatFailsDoesNotStopTheNextOne() {

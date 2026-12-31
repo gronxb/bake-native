@@ -149,6 +149,11 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
     if properties::wide(&t).is_some() {
         return None;
     }
+    // Both transition syntaxes reach this longhand after shorthand expansion.
+    if prop == Prop::TransitionProperty {
+        return crate::motion::unsupported_transition(&t)
+            .map(|p| ("css-transition-property", format!("a transition of `{p}`")));
+    }
     let name = prop.name();
     let decl = || format!("`{name}: {}`", text::trim(value));
     if let Some(unit) = bad_unit(&t) {

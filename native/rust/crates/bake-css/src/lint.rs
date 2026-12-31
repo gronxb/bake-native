@@ -25,6 +25,7 @@ use crate::shorthands;
 use crate::stylesheet::CssParser;
 use crate::types::SafeAreaInsets;
 use crate::support::{self, rule};
+use crate::supports::{backdrop_supported, native_gate};
 use crate::text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,10 +70,8 @@ pub const IGNORED_HINTS: [&str; 6] = [
     "-webkit-tap-highlight-color", "-webkit-text-size-adjust", "text-size-adjust",
 ];
 
-/// SVG presentation properties supported by inline SVG (`bake-svg`; the core hands each SVG
-/// element the app rules that match it, while HTML boxes ignore them as Chromium does). Values are
-/// validated against the subset `bake-svg` parses and renders; `bake-document`'s tests keep this
-/// list within `bake-svg`'s `CSS_PROPERTIES`.
+/// SVG presentation names whose values we validate against the grammar in `bake-svg`.
+/// Some names, such as stroke dashes, work only as attributes.
 pub const SVG_PROPERTIES: [&str; 17] = [
     "clip-rule", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "mask-type", "stop-color", "stop-opacity",
     "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
@@ -146,41 +145,6 @@ fn lint_with_refs(
     l.android_min_sdk = android_min_sdk;
     l.rules(0, bytes.len());
     l.out
-}
-
-/// A backdrop can only be sampled by the blur compositor. Use the declaration
-/// parser for length validation, including the ban on negative radii and percentages.
-fn backdrop_supported(value: &str) -> bool {
-    let value = text::trim(value);
-    if properties::wide(&text::lower(value)).is_some() || value.eq_ignore_ascii_case("none") {
-        return true;
-    }
-    !value.is_empty()
-        && properties::parse(Prop::BackdropFilter, value).is_some()
-        && text::split_top_level(value, b' ').iter().filter(|op| !op.is_empty()).all(|op| {
-            text::function(op).is_some_and(|(name, _)| name.eq_ignore_ascii_case("blur"))
-        })
-}
-
-/// `@supports` conditions that gate on the native host. None: any other condition.
-pub(crate) fn native_gate(condition: &str) -> Option<bool> {
-    let c: String = text::lower(condition).chars().filter(|c| !c.is_whitespace()).collect();
-    if c == "(-bake-native:true)" {
-        return Some(true);
-    }
-    if c == "not(-bake-native:true)" {
-        return Some(false);
-    }
-    let lower = text::lower(text::trim(condition));
-    let query = lower.strip_prefix("not ").unwrap_or(&lower).trim();
-    let (name, value) = query.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
-    if !matches!(name.trim(), "backdrop-filter" | "-webkit-backdrop-filter") {
-        return None;
-    }
-    let probe = text::function(value.trim()).is_some_and(|(func, args)| {
-        func == "var" && args.trim().starts_with("--") && args.trim().len() > 2
-    });
-    Some((probe || backdrop_supported(value)) != lower.starts_with("not "))
 }
 
 struct Linter<'a> {
@@ -658,6 +622,13 @@ impl<'a> Linter<'a> {
                 return;
             }
         }
+        // Keep the more precise value/unit diagnostics above. Even with a valid
+        // value or an unresolved variable, the CSS cascade drops these declarations.
+        if matches!(name.as_str(), "stroke-dasharray" | "stroke-dashoffset") {
+            let what = format!("the CSS property `{name}` (use the SVG attribute `{name}`)");
+            self.report(DiagnosticKind::Property, "css-property", at, what);
+            return;
+        }
         if let Some(finding) = self.filters.remove(&at) {
             self.report_filter(at, finding);
         }
@@ -666,23 +637,6 @@ impl<'a> Linter<'a> {
     /// The first problem with `name: value` (no var() left in `value`).
     fn check_value(&self, name: &str, value: &str) -> Option<(DiagnosticKind, &'static str, String)> {
         let decl = || format!("`{name}: {value}`");
-        if Prop::by_name(name) == Some(Prop::TransitionProperty) || name == "transition" {
-            let props: Vec<String> = if name == "transition" {
-                motion::expand_transition(value)
-                    .and_then(|v| v.into_iter().next())
-                    .map(|(_, l)| motion::list(&l))
-                    .unwrap_or_default()
-            } else {
-                motion::list(value)
-            };
-            for p in props.iter().map(|p| text::lower(p)) {
-                if !motion::transition_accepted(&p)
-                    || (!matches!(p.as_str(), "none" | "all") && !p.starts_with("--") && support::property_rule(&p).is_some())
-                {
-                    return Some((DiagnosticKind::Value, "css-transition-property", format!("a transition of `{p}`")));
-                }
-            }
-        }
         if name == "-webkit-line-clamp" && text::lower(text::trim(value)) != "none" && self.line_clamp_idiom() && !self.block_clips() {
             return Some((DiagnosticKind::Value, "css-line-clamp-overflow", decl()));
         }

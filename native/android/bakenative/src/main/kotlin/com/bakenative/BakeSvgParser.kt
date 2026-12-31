@@ -123,11 +123,14 @@ internal object BakeSvgParser {
 
     fun parseSvgDim(raw: String?): Float? {
         if (raw.isNullOrBlank() || raw.endsWith("%")) return null
-        val cleaned = raw.lowercase(Locale.US)
-            .removeSuffix("px")
-            .removeSuffix("pt")
-            .trim()
-        return cleaned.toFloatOrNull()?.takeIf { it.isFinite() && it > 0f }
+        val dimension = raw.trim().lowercase(Locale.US)
+        val pixels = if (dimension.endsWith("pt")) {
+            val points = dimension.removeSuffix("pt").toDoubleOrNull() ?: return null
+            (points * 4.0 / 3.0).toFloat()
+        } else {
+            dimension.removeSuffix("px").toFloatOrNull() ?: return null
+        }
+        return pixels.takeIf { it.isFinite() && it > 0f }
     }
 
     fun percentDecodeUtf8(input: String): String {

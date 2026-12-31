@@ -203,6 +203,11 @@ extension BakeUIKitHost {
             "isAtEnd": ev.isAtEnd,
           ])
         }
+        if previous != node { list.onVisibleItemsChange = nil }
+        list.onVisibleItemsChange = { [weak self, weak list] indices in
+          guard let self, let list, self.viewToNode[ObjectIdentifier(list)] == node else { return }
+          self.onDispatchEvent?(node, "visibleitemschange", 0, ["indices": indices])
+        }
         list.setBindHandlers(
           onBind: { [weak self, weak list] slotIdx, pos in
             guard let self else { return }
@@ -212,9 +217,15 @@ extension BakeUIKitHost {
             self.onDispatchEvent?(node, "bind", packed, nil)
           },
           onUnbind: flags.isListBindOnly ? nil : unbind,
-          onScroll: flags.isListBindOnly ? nil : scroll
+          onScroll: flags.isListBindOnly ? nil : scroll,
+          // For JavaScript that is a bind of a slot that it has to make.
+          onAskForSlot: { [weak self] slotIdx, pos in
+            let packed = BakeEventFlagDecoder.packListBindPayload(slotIdx: slotIdx, position: pos)
+            self?.onDispatchEvent?(node, "bind", packed, nil)
+          }
         )
       } else {
+        list.onVisibleItemsChange = nil
         list.setBindHandlers(onBind: nil, onUnbind: nil, onScroll: nil)
       }
     } else if let sv = view as? BakeScrollView {

@@ -3,18 +3,7 @@ package com.bakenative
 import org.json.JSONObject
 import java.util.Locale
 
-internal val BUILTIN_MODULES: Set<String> = setOf(
-    "Platform",
-    "Clipboard",
-    "Linking",
-    "Storage",
-    "Share",
-    "Haptics",
-    "BakeDialogs",
-    "HttpStream",
-    "Crypto",
-    "Keyboard",
-)
+internal val BUILTIN_MODULES: Set<String> = BUILTIN_MEMBERS.keys
 
 internal class BakeHostEventQueue {
     private val pending = ArrayList<Pair<String, Any?>>()

@@ -9,6 +9,9 @@ describe('fail-closed/ui-issues and ui-scope', () => {
     const check = (attrs: string, target = 'windows') =>
       uiIssues(`import { Slider } from '@bake-native/octane/ui'; const s = <Slider ${attrs} />;`, UI_SCOPE, target);
     assert.deepEqual(check('accessibilityLabel="Volume"'), []);
+    for (const target of ['ios', 'android', 'mac', 'windows', 'web'])
+      for (const attr of ['aria-hidden', 'aria-hidden={true}', 'aria-hidden="true"', 'aria-hidden={x}'])
+        assert.deepEqual(check(attr, target), [], `${target} ${attr}`);
     assert.deepEqual(check('style={{ width: "100%" }} class="custom" className="alt"', 'web'), []);
     assert.deepEqual(check('style={{ width: "100%" }} class="custom" className="alt"', 'windows'), []);
     assert.deepEqual(check('style={{ width: 240 }}', 'ios'), []);
@@ -46,6 +49,7 @@ describe('fail-closed/ui-issues and ui-scope', () => {
             [['ui-prop', prop]],
             `${line} ${target}`,
           );
+        assert.deepEqual(check('aria-hidden={x}'), [], `${line} ${target}`);
         assert.match(check('minimumValue={1}')[0].message, /Instead: min \(ui-prop\)/);
         assert.match(check('thumbTintColor="red"')[0].message, /each platform draws the slider in its own colors/);
         assert.match(check('aria-label="Volume"')[0].message, /Instead: accessibilityLabel \(ui-prop\)/);
@@ -88,7 +92,7 @@ describe('fail-closed/ui-issues and ui-scope', () => {
         assert.deepEqual(check('trackColor={x}'), []);
         assert.deepEqual(
           check(
-            'onValueChange={set} disabled name="a" formValue="b" class="c" style={{ margin: 4 }} nativeID="n" testID="t" accessibilityLabel="l" accessibilityRole="checkbox" aria-label="m" aria-describedby="d" data-kind="k" key="1" {...rest}',
+            'onValueChange={set} disabled hidden name="a" formValue="b" class="c" style={{ margin: 4 }} nativeID="n" testID="t" accessibilityLabel="l" accessibilityRole="checkbox" aria-label="m" aria-describedby="d" data-kind="k" key="1" {...rest}',
           ),
           [],
         );
@@ -219,6 +223,75 @@ describe('fail-closed/ui-issues and ui-scope', () => {
       );
   });
 
+  test('a systemImage beside a Menu.Label is an error, for the menu that has both', () => {
+    const symbols = (jsx: string, names = '{ Menu, MenuLabel, Button }') =>
+      swiftUiIssues(`import ${names} from '@bake-native/octane/ui/swift-ui';\n${jsx}`, UI_SCOPE).issues;
+    const both = '<Menu label="More" systemImage="ellipsis"><Menu.Label><Button label=">" /></Menu.Label></Menu>';
+    const [issue, ...rest] = symbols(both);
+    assert.deepEqual([issue.id, issue.subject, rest.length], ['ui-swift-ui-prop', 'systemImage', 0]);
+    assert.match(issue.message, /shows only that label.*Image with systemName/);
+    assert.equal(symbols(both.replaceAll('Menu.Label', 'MenuLabel')).length, 1);
+    assert.equal(symbols(both.replaceAll('Menu', 'S.Menu'), '* as S').length, 1);
+    assert.equal(symbols(both.replaceAll('Menu', 'M'), '{ Menu as M, Button }').length, 1);
+    for (const fine of [
+      '<Menu systemImage="ellipsis"><Button label="Mute" /></Menu>',
+      '<Menu label="More"><Menu.Label><Button label="a" /></Menu.Label></Menu>',
+      '<Menu label="a"><Menu.Label>a</Menu.Label><Menu systemImage="bell"><Button label="b" /></Menu></Menu>',
+      '<Menu systemImage="bell" /><Menu label="a"><Menu.Label>a</Menu.Label></Menu>',
+    ])
+      assert.deepEqual(symbols(fine), [], fine);
+    assert.deepEqual(
+      swiftUiIssues(`import { Menu } from './mine';\n${both}`, UI_SCOPE).issues,
+      [],
+      'a component of the app',
+    );
+  });
+
+  test('a Menu with a Menu.Label needs a label that is not empty', () => {
+    const missing = (jsx: string, names = '{ Menu, MenuLabel, Button }') =>
+      swiftUiIssues(`import ${names} from '@bake-native/octane/ui/swift-ui';\n${jsx}`, UI_SCOPE).issues;
+    const menu = (props: string, label = 'Menu.Label') =>
+      `<Menu ${props}><${label}><Button label="a" /></${label}></Menu>`;
+    for (const label of ['Menu.Label', 'MenuLabel'])
+      for (const props of [
+        '',
+        'label=""',
+        "label=' '",
+        "label={''}",
+        'label={``}',
+        'label={undefined}',
+        'modifiers={[name({ label: "a" }, on && label == "b")]}',
+        'title="a label=b"',
+      ]) {
+        const source = menu(props, label);
+        assert.deepEqual(
+          missing(source).map((i) => [i.id, i.subject]),
+          [['ui-swift-ui-prop', 'label']],
+          source,
+        );
+      }
+    assert.match(missing(menu(''))[0].message, /screen reader reads it as the name.*<Menu label="Chat options">/);
+    assert.equal(missing(menu('').replaceAll('Menu', 'S.Menu'), '* as S').length, 1);
+    assert.deepEqual(
+      missing(menu('systemImage="bell"')).map((i) => i.subject),
+      ['systemImage', 'label'],
+    );
+    for (const props of [
+      'label="More"',
+      'label={name}',
+      "label={on ? 'a' : 'b'}",
+      '{label}',
+      '{...rest}',
+      'disabled label="a"',
+    ])
+      assert.deepEqual(missing(menu(props)), [], props);
+    assert.deepEqual(
+      missing('<Menu systemImage="ellipsis"><Button label="Mute" /></Menu>'),
+      [],
+      'without a Menu.Label',
+    );
+  });
+
   test('the targets of SwiftUI are those of its elements in the support table', () => {
     assert.deepEqual(SWIFT_UI_TARGETS, SUPPORT.elements.supported['swiftui-*'].targets);
   });
@@ -239,4 +312,102 @@ describe('fail-closed/ui-issues and ui-scope', () => {
       ],
     );
   });
+});
+
+test('only Octane browser controls warn about native appearance on native targets', () => {
+  const source = `import { Picker as Choose, Slider as Range } from '@bake-native/octane/ui';
+import { Slider } from '@bake-native/octane';
+const controls = <>
+  <Choose appearance="native" />
+  <Range appearance={'native'} />
+  <Slider appearance="native" />
+  <slider appearance="native" />
+  <Choose appearance="menu" /><Choose appearance="wheel" /><Choose />
+  <slider /><Range appearance={mode} />
+</>;`;
+  assert.deepEqual(uiIssues(source, UI_SCOPE, 'web', true), []);
+  for (const target of ['ios', 'android', 'mac', 'windows']) {
+    const warnings = uiIssues(source, UI_SCOPE, target, true);
+    const locations = [...source.matchAll(/appearance=(?:"native"|\{'native'\})/g)].map((m) => m.index);
+    assert.deepEqual(warnings.map((w) => w.index), locations);
+    for (const [index, warning] of warnings.entries()) {
+      assert.equal(warning.severity, 'warning');
+      assert.ok(warning.message.includes(index === 0 ? 'Picker' : 'Slider'));
+      assert.match(warning.message, /appearance="native".*web.*remove/i);
+    }
+    const local = `import { Picker, Slider } from './controls';
+      const c = <Picker appearance='native'><Slider appearance='native'/></Picker>;`;
+    assert.deepEqual(uiIssues(local, UI_SCOPE, target, true), []);
+    const shadowed = `import { Slider as Range } from '@bake-native/octane';
+      function demo(Range) { return <Range appearance="native" />; }`;
+    assert.deepEqual(uiIssues(shadowed, UI_SCOPE, target, true), []);
+  }
+});
+
+test('an import in a string cannot turn a different binding into an Octane control', () => {
+  for (const actual of ["import { Picker } from './local';", "import { Button as Picker } from '@bake-native/octane/ui';"]) {
+    const code = `${actual}
+      const example = "import { Picker } from '@bake-native/octane/ui';";
+      const p = <Picker appearance="native" />;`;
+    assert.deepEqual(uiIssues(code, UI_SCOPE, 'ios', true).filter((issue) => issue.severity === 'warning'), []);
+  }
+});
+
+test('parentheses and static templates preserve a web-only appearance, interpolations do not', () => {
+  const code = [
+    "import { Picker } from '@bake-native/octane/ui';",
+    "import * as UI from '@bake-native/octane/ui';",
+    'const a = <Picker appearance={("native")} />;',
+    'const b = <UI.Picker appearance={`native`} />;',
+    'const c = <slider appearance={`nati${suffix}`} />;',
+  ].join('\n');
+  for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+    const issues = uiIssues(code, UI_SCOPE, target, true);
+    assert.deepEqual(
+      issues.map((i) => [i.severity, code.slice(0, i.index).split('\n').length]),
+      target === 'web' ? [] : [['warning', 3], ['warning', 4]],
+    );
+  }
+});
+
+test('example imports inside strings never rename or replace a Picker binding', () => {
+  for (const local of ['Picker', 'Choose']) {
+    const specifier = local === 'Picker' ? 'Picker' : 'Picker as Choose';
+    const source = [
+      `import { ${specifier} } from '@bake-native/octane/ui';`,
+      `const demo = "import { Slider as ${local} } from '@bake-native/octane/ui';";`,
+      `const other = "import { Slider as ${local} } from '@bake-native/octane';";`,
+      `const unknown = "import { Missing } from '@bake-native/octane/ui';";`,
+      `const p = <${local} appearance="native" />;`,
+    ].join('\n');
+    for (const target of ['ios', 'android', 'mac', 'windows']) {
+      const issues = uiIssues(source, UI_SCOPE, target, true);
+      assert.deepEqual(issues.map((i) => [i.severity, i.index]), [['warning', source.indexOf('appearance')]]);
+      assert.match(issues[0].message, /<Picker>/);
+    }
+    assert.deepEqual(uiIssues(source, UI_SCOPE, 'web', true), []);
+  }
+});
+
+test('a namespace named slider is distinct from the bare slider tag', () => {
+  const source = `import * as slider from '@bake-native/octane/ui';
+    const wheel = <slider.Picker appearance="wheel" />;
+    const browser = <slider.Picker appearance="native" />;
+    function demo(slider) { return <slider.Picker appearance="native" />; }
+    const invalid = <slider appearance="wheel" />;`;
+  for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+    const issues = uiIssues(source, UI_SCOPE, target, true);
+    const invalid = source.lastIndexOf('appearance');
+    const warning = source.indexOf('appearance="native"');
+    assert.deepEqual(
+      issues.map((issue) => [issue.id, issue.index]),
+      target === 'web' ? [['ui-prop-value', invalid]] : [['ui-web-appearance', warning], ['ui-prop-value', invalid]],
+    );
+    if (target !== 'web') assert.match(issues[0].message, /<Picker>/);
+    const local = source.replace('@bake-native/octane/ui', './local');
+    assert.deepEqual(
+      uiIssues(local, UI_SCOPE, target, true).map((issue) => [issue.id, issue.index]),
+      [['ui-prop-value', local.lastIndexOf('appearance')]],
+    );
+  }
 });

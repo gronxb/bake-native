@@ -21,32 +21,23 @@
 // --embed-runtime compiles the runtime into <Product>.xcframework instead (one binary, no
 // BakeNative.xcframework): simplest for a single feature, but every embedded feature carries its own
 // copy of the runtime and Hermes.
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
 import { performance } from 'node:perf_hooks';
-import { loadBuildTools, loadRendererCompiler, selectRenderer } from './build-tools.js';
-import { appModules, readLock } from '@bake-native/codegen';
+import { writeEntry } from './write-entry.ts';
+import { loadBuildTools, selectRenderer } from './build-tools.js';
 import { coreSource as here, NATIVE_RENDERER } from './toolchain.js';
-import { resolveAppPackageConfig, RUNTIME_VERSION } from './package.js';
+import { packageConfig, resolveAppPackageConfig, RUNTIME_VERSION } from './package.js';
 import { COMPAT, assertCompatible, hermescBytecode, hermescPackage } from './compat.js';
 import { sha256 } from './native-chunks.ts';
 import { packageXCFramework, writeAppPackages, applePackageRuntime } from './build-package.ts';
-import { unavailableModules } from './build-checks.ts';
+import { absentModules } from './module-owners.ts';
 import { octaneRenderer, type BuildTools } from './build-bundle.ts';
 import { reporter, terminalColor } from './terminal.ts';
 import { printReport } from './build-report.ts';
+import { updateCheckLines } from './update-check-line.ts';
 import { errorLines, failureResult } from './build-errors.ts';
-import { runAppTypecheck, type TypecheckResult } from './typecheck-pass.ts';
+import type { TypecheckResult } from './typecheck-pass.ts';
 import { buildWeb } from './build-web.ts';
 import { webModules } from './web-modules.ts';
 import { BUILD_FAVICON_FILE } from './web-favicon.ts';
@@ -105,19 +96,6 @@ export interface BuildReport {
 }
 
 // ---------------------------------------------------------------- project
-
-/** Writes `file` only when its content differs, through a rename: builds of the same root for
- *  different targets run in parallel (pnpm check) and must never read a half-written entry. */
-function writeEntry(file: string, content: string | Buffer): void {
-  if (
-    existsSync(file) &&
-    (typeof content === 'string' ? readFileSync(file, 'utf8') === content : readFileSync(file).equals(content))
-  )
-    return;
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, content);
-  renameSync(tmp, file);
-}
 
 /** Stage app-owned fonts under URL-safe names. Both renderers then use the usual CSS asset pipeline. */
 function configuredFontStyles(gen: string, settings: any[]): string[] {
@@ -225,8 +203,9 @@ export function prepare(
     join(gen, 'native-entry.js'),
     [
       css,
-      entryImports,
+      // The renderer installs host globals before app dependencies capture them at module evaluation.
       `import { mount } from ${JSON.stringify(react ? '@bake-native/react/renderer' : octaneRenderer)};`,
+      entryImports,
       pickComponent,
       `mount(C);`,
     ].join('\n'),
@@ -329,11 +308,7 @@ export async function packageCommand(opts: Record<string, any>): Promise<void> {
       target,
       resolveAppPackageConfig(
         opts.root,
-        unavailableModules(
-          appModules(opts.root).filter((m) => m.kind !== 'view'),
-          target,
-          readLock(opts.root).modules,
-        ),
+        absentModules(opts.root, target),
         { appId: opts.appIds?.(target) ?? opts.defaultAppId, name: opts.name },
       ),
     ]),
@@ -350,6 +325,7 @@ export async function packageCommand(opts: Record<string, any>): Promise<void> {
     }
   }
   printReport(report, ui, opts.json);
+  if (report.ok && !opts.json) for (const line of updateCheckLines(opts.targets, opts.out)) console.log(line);
   process.exitCode = report.ok ? 0 : 1;
 }
 
@@ -366,7 +342,7 @@ export async function buildCommand(opts: Record<string, any>): Promise<BuildRepo
   if (xcTargets.length && report.ok) {
     try {
       const runtime = opts.embedRuntime ? '' : await applePackageRuntime(opts);
-      for (const t of xcTargets) packaged[t] = await packageXCFramework(opts, t, runtime, report.targets[t]);
+      for (const t of xcTargets) packaged[t] = await packageXCFramework(opts, t, runtime, report.targets[t].intlUses);
     } catch (e: any) {
       report.ok = false;
       report.diagnostics.push(`spm: ${e.message}`);
@@ -394,6 +370,8 @@ export async function buildCommand(opts: Record<string, any>): Promise<BuildRepo
   }
 
   printReport(report, ui, opts.json);
+  if (report.ok && !opts.json && opts.command === 'build' && packageConfig(opts.root))
+    for (const line of updateCheckLines(opts.targets, opts.out)) console.log(line);
   process.exitCode = report.ok ? 0 : 1;
   return report;
 }
@@ -707,156 +685,4 @@ export async function buildTargets(
   }
 
   return report;
-}
-
-/**
- * bake check [--target ...] [--root .] [--json]: the fail-closed checks of bake build (the AOT fast
- * path, then per target the system modules, markup, globals, UI scope, images, fonts and
- * CSS) for every target the app declares in bake.config.ts (every target without one), without
- * hermesc, a bake or anything in dist/: the web bundle goes to a temporary directory, native
- * targets stop after their checks.
- */
-export async function checkCommand({
-  root,
-  locales,
-  targets,
-  styles = [],
-  json,
-  strictAot,
-  androidMinSdk,
-  iosMinimumOSVersion,
-  permissions,
-  renderer,
-  screens,
-  compiler,
-  vite,
-  fontSettings,
-  direct,
-  css,
-  notices,
-  unbaked,
-  prefetch,
-  prefetchTokenRefresh,
-  resumable,
-  resumableWake,
-  config,
-  from,
-  verbose = false,
-  typecheck = false,
-}: Record<string, any>): Promise<void> {
-  const out = mkdtempSync(join(tmpdir(), 'bake-check-'));
-  try {
-    const ui = reporter(json);
-    const heading = `bake check  ${targets.join(', ')}  (${from})`;
-    ui.title('BakeNative v' + RUNTIME_VERSION, heading);
-    const report = await ui.task('Preparing project', (update) =>
-      buildTargets(
-        {
-          root,
-          locales,
-          out,
-          targets,
-          styles,
-          json,
-          strictAot,
-          androidMinSdk,
-          iosMinimumOSVersion,
-          permissions,
-          renderer,
-          screens,
-          compiler,
-          vite,
-          fontSettings,
-          direct,
-          css,
-          notices,
-          unbaked,
-          prefetch,
-          prefetchTokenRefresh,
-          resumable,
-          resumableWake,
-          aotCheck: true,
-          checkOnly: true,
-          hermesc: null,
-          hermescFlags: '',
-          bake: true,
-          viewport: '800x600',
-        },
-        update,
-      ),
-    );
-    report.config = config;
-    if (typecheck) {
-      const tc = runAppTypecheck(root);
-      report.typecheck = tc;
-      if (!tc.ok) report.ok = false;
-    }
-    // Nothing was written: no output directory to report (the web build's was temporary).
-    for (const r of Object.values(report.targets))
-      if (r.ok) {
-        delete r.dir;
-        delete r.entry;
-        r.checked = true;
-      }
-    printReport(report, ui, json, heading, { root, verbose });
-    process.exitCode = report.ok ? 0 : 1;
-  } finally {
-    rmSync(out, { recursive: true, force: true });
-  }
-}
-
-/** bake check --aot [--root .] [--json] [--strict-aot | --no-strict-aot] [--direct]: the AOT fast-path check
- *  alone (strict by default: exit 1 when it finds something; never with strict off). `--direct`
- *  adds the direct updates report (direct-report.ts), which never fails. */
-export async function aotCommand({
-  root,
-  json,
-  strictAot,
-  renderer,
-  screens,
-  direct = false,
-}: Record<string, any>): Promise<void> {
-  if (!existsSync(root)) throw new Error(`Project directory not found: ${root}`);
-  if (selectRenderer(root, renderer, screens) === 'react') {
-    const message = 'The template AOT report applies to Octane .tsrx. Run bake check or bake build for React .tsx.';
-    if (json)
-      process.stdout.write(
-        JSON.stringify({ ok: true, skipped: true, renderer: 'react', diagnostics: [message] }) + '\n',
-      );
-    else console.log(message);
-    return;
-  }
-  const compiler = await loadRendererCompiler(root, 'octane');
-  const mode = compiler.resolveStrictAot(root, strictAot);
-  let result;
-  try {
-    result = compiler.checkProject(root, mode);
-  } catch (e: any) {
-    const msg = mode.strict ? `strict AOT: the check failed: ${e.message}` : `aot check: ${e.message}`;
-    if (json) {
-      process.stdout.write(
-        JSON.stringify({
-          ok: !mode.strict,
-          strict: mode.strict,
-          diagnostics: [msg, ...(mode.strict ? [compiler.strictOptOut()] : [])],
-        }) + '\n',
-      );
-    } else {
-      (mode.strict ? console.error : console.log)(mode.strict ? `${msg}\n${compiler.strictOptOut()}` : msg);
-    }
-    if (mode.strict) process.exitCode = 1;
-    return;
-  }
-  const report = direct ? (await import('@bake-native/compiler')).directReport(root) : null;
-  const failed = result.strict && result.findings.length > 0;
-  if (json)
-    process.stdout.write(
-      JSON.stringify(report ? { ...compiler.jsonReport(result), direct: report } : compiler.jsonReport(result)) + '\n',
-    );
-  else {
-    const say = failed ? console.error : console.log;
-    say(compiler.formatReport(result, root, { color: terminalColor(failed ? process.stderr : process.stdout) }));
-    if (report) console.log('\n' + (await import('@bake-native/compiler')).formatDirectReport(report));
-  }
-  if (failed) process.exitCode = 1;
 }

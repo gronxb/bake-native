@@ -46,3 +46,36 @@ test('the compact notation and the parts are those of V8', () => {
     );
   }
 });
+
+for (const locale of ['en-US', 'ko-KR', 'zh-CN', 'zh-Hant-TW', 'sr-RS']) {
+  for (const compactDisplay of ['short', 'long'] as const) {
+    test(`${locale} ${compactDisplay} compact scales and parts agree with ICU`, () => {
+      const g = poorIntl();
+      installIntlNumberFormatPolyfill(g);
+      const options = { notation: 'compact', compactDisplay } as const;
+      const actual = new g.Intl.NumberFormat(locale, options);
+      const expected = new Intl.NumberFormat(locale, options);
+      for (const value of [999, 1000, 9999, 10000, 12345678, 1234567890, -12345678, -1234567890]) {
+        const parts = actual.formatToParts(value);
+        expect(parts.map((part: Intl.NumberFormatPart) => part.value).join('')).toBe(actual.format(value));
+        expect.soft(actual.format(value), String(value)).toBe(expected.format(value));
+        expect.soft(parts, String(value)).toEqual(expected.formatToParts(value));
+      }
+    });
+  }
+}
+
+test('compact affixes follow rounded scale boundaries and Serbian plural forms', () => {
+  const g = poorIntl();
+  installIntlNumberFormatPolyfill(g);
+  for (const [locale, values] of [
+    ['ko-KR', [9_949, 9_950, 99_995_000]],
+    ['zh-TW', [9_999, 10_000, 100_000_000, 1e12]],
+    ['sr-RS', [1e9, 2e9, 5e9, 11e9, 21e9, 1.1e9, 1.3e9, 1.5e9]],
+  ] as const) {
+    const options = { notation: 'compact', compactDisplay: 'long' } as const;
+    const actual = new g.Intl.NumberFormat(locale, options);
+    const expected = new Intl.NumberFormat(locale, options);
+    for (const value of values) expect(actual.formatToParts(value)).toEqual(expected.formatToParts(value));
+  }
+});

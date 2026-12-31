@@ -108,7 +108,7 @@ unsafe fn visit_slot(
     let scale = PaintScale::new(scale_x, scale_y);
     let content = build_node_content(doc, node, view, &paint, vk, env.text_edits, scale, backdrop.color);
     let mut css_effects = paint_effects(n, &content);
-    paint.apply_effects(&mut css_effects, layer.filter_blur);
+    paint.apply_effects(&mut css_effects);
     let focus_visible = doc.input.focused == node && doc.input.focus_visible;
     let subpixel_transform = has_subpixel_transform(node, doc.dpr);
     let mut record = PaintRecord {
