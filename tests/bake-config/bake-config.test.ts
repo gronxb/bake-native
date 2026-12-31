@@ -135,7 +135,7 @@ test('a bad config is an error that names the file, line and column', (t) => {
     ],
     [
       "export default { tragets: ['web'] };\n",
-      /bake\.config\.ts:1:18: unknown key "tragets"; bake\.config\.ts has: renderer, targets, app, android/,
+      /bake\.config\.ts:1:18: unknown key "tragets"; bake\.config\.ts has: renderer, reactNativeCompat, vite, targets, app, viewportFit, android, permissions, registries, direct, locales, intl, screens, bake, prefetch, resumable, compiler, fonts, css, notices, sourcemap, devtools, plugins\r?\n?$/,
     ],
     [
       'export default { android: { minSdk: 27 } };\n',
@@ -372,8 +372,9 @@ test(
       fonts: ['geist', { family: 'Brand Sans', src: './assets/Brand (한글)#.ttf', style: 'italic', weight: [200, 800] }]
     };`,
       'assets/Brand (한글)#.ttf': readFileSync(join(core, 'fonts/Geist-Italic-Variable.ttf')),
-      'src/App.tsrx': 'export function App() @{ <p>Typeset</p> }',
-      'src/styles.css': 'p { font-family: "Brand Sans"; }',
+      'src/App.tsrx': `import { Text } from '@bake-native/octane';
+export function App() @{ <Text class="brand">Typeset</Text> }`,
+      'src/styles.css': '.brand { font-family: "Brand Sans"; font-style: italic; }',
     });
     symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
     const build = run(['build', '--root', root, '--json']);
@@ -383,8 +384,8 @@ test(
     assert.deepEqual(
       fonts.map((f) => [f.family, f.style, f.weight]),
       [
-        ['Geist', 'normal', [100, 900]],
-        ['Brand Sans', 'italic', [200, 800]],
+        ['Geist', 'normal', '100 900'],
+        ['Brand Sans', 'italic', '200 800'],
       ],
     );
     const face = fonts[1].sources[0].url;
@@ -692,6 +693,7 @@ test('targets accepts configured ios and android entries with permissions SSOT a
               biometrics: { usage: 'Unlock your vault' },
             },
             infoPlist: {
+              BadKey: 123,
               ITSAppUsesNonExemptEncryption: false,
               LSApplicationQueriesSchemes: ['mailto', 'tel'],
             },
@@ -730,6 +732,7 @@ test('targets accepts configured ios and android entries with permissions SSOT a
     minimumOSVersion: '17.2',
     minimumOSVersionExplicit: true,
     infoPlist: {
+      BadKey: 123,
       ITSAppUsesNonExemptEncryption: false,
       LSApplicationQueriesSchemes: ['mailto', 'tel'],
     },
@@ -749,6 +752,7 @@ test('targets accepts configured ios and android entries with permissions SSOT a
     'photos',
   ]);
   assert.deepEqual(loaded.permissions.iosInfoPlist, {
+    BadKey: 123,
     ITSAppUsesNonExemptEncryption: false,
     LSApplicationQueriesSchemes: ['mailto', 'tel'],
     NSCameraUsageDescription: 'Scan QR codes & capture receipts',
@@ -814,8 +818,8 @@ test('targets accepts configured ios and android entries with permissions SSOT a
       /targets\[0\]\.minimumOSVersion must be an iOS version such as '16\.0'/,
     ],
     [
-      "export default { targets: [{ target: 'ios', infoPlist: { BadKey: 123 } }] };\n",
-      /targets\[0\]\.infoPlist\.BadKey must be a string, boolean, or array of strings/,
+      "export default { targets: [{ target: 'ios', infoPlist: { BadKey: null } }] };\n",
+      /targets\[0\]\.infoPlist\.BadKey must be a string, boolean, finite number, array, or dictionary\r?\n?$/,
     ],
     [
       "export default { targets: [{ target: 'android', minSdk: 27 }] };\n",
@@ -847,6 +851,7 @@ test('targets accepts configured ios and android entries with permissions SSOT a
     const r = run(['build', '--root', dir]);
     assert.equal(r.status, 2, `expected exit 2 for: ${src}\nstderr: ${r.stderr}`);
     assert.match(r.stderr, pattern, `for: ${src}`);
+    assert.doesNotMatch(r.stderr, NO_ENTRY, src);
   }
 });
 

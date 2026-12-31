@@ -1,5 +1,7 @@
-import { NativeModuleRegistry } from '@bake-native/octane';
+import { NativeModuleRegistry, Pressable, Text } from '@bake-native/octane';
 
 export function App() @{
-  <button onClick={() => NativeModuleRegistry.getEnforcing('Linking').openURL('https://example.com')}>Open</button>
+  <Pressable onPress={() => NativeModuleRegistry.getEnforcing('Linking').openURL('https://example.com')}>
+    <Text>Open</Text>
+  </Pressable>
 }
