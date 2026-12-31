@@ -1,6 +1,8 @@
 // Source-level fail-closed checks for @bake-native/octane/ui, SwiftUI, and removed host.emit.
 import { parseSync } from '@tsrx/oxc/parser';
 import { unusedPropIssue } from '@bake-native/core/host';
+import { lit, unwrapExpr } from './ast-utils.ts';
+import { bindings } from './source-bindings.ts';
 
 /** Source with comments blanked (same length, newlines kept); strings and templates untouched. */
 function blankComments(text: string): string {
@@ -147,15 +149,10 @@ function tagParts(name: any): string[] | undefined {
 }
 
 /**
- * The opening tags in `text` whose first name is in `names`, in source order. From the parser: only it can tell
- * a tag from the same characters in a string, or an apostrophe in the text of an element from a quote.
- * Lowercase tags inside an `<svg>` are SVG's own. A module that does not parse has none: its build fails anyway.
+ * Opening tags from the parsed module, in source order. Lowercase tags inside an <svg> are SVG's own.
  */
-function openingTags(text: string, names: Set<string>, tsrx: boolean): any[] {
+function openingTags(program: any, names: Set<string>) {
   const out: any[] = [];
-  if (![...text.matchAll(/<([A-Za-z_$][\w$]*)/g)].some((m) => names.has(m[1]))) return out;
-  const parsed = tsrx ? parseSync('module.tsrx', text, { lang: 'tsrx' }) : parseSync('module.tsx', text);
-  if (parsed.errors?.length) return out;
   const visit = (node: any, inSvg: boolean): void => {
     if (!node || typeof node !== 'object') return;
     if (Array.isArray(node)) {
@@ -169,9 +166,11 @@ function openingTags(text: string, names: Set<string>, tsrx: boolean): any[] {
     }
     for (const key in node) if (key !== 'parent') visit(node[key], inSvg);
   };
-  visit(parsed.program, false);
+  visit(program, false);
   return out.sort((a, b) => a.start - b.start);
 }
+
+type UiIssue = { id: string; subject: string; index: number; message: string; severity?: 'warning' };
 
 /**
  * @bake-native/octane/ui v0.1 fail closed (every target): an import of something @bake-native/octane/ui does not
@@ -186,75 +185,68 @@ export function uiIssues(
   scope: any,
   target = 'web',
   tsrx = false,
-): { id: string; subject: string; index: number; message: string }[] {
+): UiIssue[] {
   const code = blankComments(text);
-  const out: { id: string; subject: string; index: number; message: string }[] = [];
+  const out: UiIssue[] = [];
   const add = (id: string, subject: string, index: number, message: string): void => {
     out.push({ id, subject, index, message: `${message} (${id}).` });
   };
   const later = (name: string | undefined, table: Record<string, string>): string =>
     name && table[name] ? `. Instead: ${table[name]}` : '';
-  const named = new Map<string, string>();
-  const spaces = new Set<string>();
-  const rootNames = new Set<string>(); // local names that come from the root of the package
+  const parsed = tsrx ? parseSync('module.tsrx', text, { lang: 'tsrx' }) : parseSync('module.tsx', text);
+  if (!parsed.program) return swiftUiIssues(text, scope, code).issues;
+  const intrinsic = new Map<string, string>();
   if (tsrx)
-    for (const [name, { tag }] of Object.entries<{ tag: string }>(scope.UI_ROOT)) {
-      named.set(tag, name);
-      rootNames.add(tag);
-    }
-  for (const m of code.matchAll(/\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])@bake-native\/octane\2/g)) {
-    const star = /\*\s*as\s+([\w$]+)/.exec(m[1]);
-    if (star) rootNames.add(star[1]);
-    for (const part of /\{([^}]*)\}/.exec(m[1])?.[1].split(',') ?? []) {
-      const [, name, local = name] = /^\s*([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part) ?? [];
-      if (!name || !scope.UI_ROOT[name]) continue;
-      named.set(local, name);
-      rootNames.add(local);
-    }
-  }
-  for (const m of code.matchAll(/\bimport\s+(?!type\b)([^'";]*?)\s*from\s*(['"])@bake-native\/octane\/ui\2/g)) {
-    const clause = m[1];
-    const base = m.index + m[0].indexOf(clause);
-    const star = /\*\s*as\s+([\w$]+)/.exec(clause);
-    if (star) spaces.add(star[1]);
-    const def = /^([\w$]+)\s*(,|$)/.exec(clause);
-    if (def)
-      add(
-        'ui-component',
-        'default',
-        base,
-        '@bake-native/octane/ui has no default export: import its components by name',
-      );
-    const braces = /\{([^}]*)\}/.exec(clause);
-    if (!braces) continue;
-    let at = base + braces.index + 1;
-    for (const part of braces[1].split(',')) {
-      const spec = /^\s*(?:type\s+)?([\w$]+)(?:\s+as\s+([\w$]+))?\s*$/.exec(part);
-      const index = at + (part.length - part.trimStart().length);
-      at += part.length + 1;
-      if (!spec || /^\s*type\s/.test(part)) continue;
-      const [, name, local] = spec;
-      named.set(local ?? name, name);
-      const known = scope.UI_COMPONENTS[name] || scope.UI_EXPORTS.includes(name) || name === 'PickerItem';
-      if (!known)
-        add(
-          'ui-component',
-          name,
-          index,
-          `\`${name}\` is not in @bake-native/octane/ui yet${later(name, scope.UI_LATER)}`,
-        );
+    for (const [name, { tag }] of Object.entries<{ tag: string }>(scope.UI_ROOT)) intrinsic.set(tag, name);
+
+  const names = new Set(intrinsic.keys());
+  for (const statement of parsed.program.body) {
+    if (statement.type !== 'ImportDeclaration' || statement.importKind === 'type') continue;
+    const root = statement.source.value === '@bake-native/octane';
+    if (!root && statement.source.value !== '@bake-native/octane/ui') continue;
+    for (const spec of statement.specifiers) {
+      if (spec.type === 'ImportDefaultSpecifier') {
+        if (!root)
+          add(
+            'ui-component',
+            'default',
+            spec.start,
+            '@bake-native/octane/ui has no default export: import its components by name',
+          );
+        continue;
+      }
+      if (spec.type === 'ImportSpecifier') {
+        if (spec.importKind === 'type') continue;
+        const name = spec.imported.type === 'Identifier' ? spec.imported.name : spec.imported.value;
+        if (root && !scope.UI_ROOT[name]) continue;
+        if (!root && !scope.UI_COMPONENTS[name] && !scope.UI_EXPORTS.includes(name) && name !== 'PickerItem')
+          add(
+            'ui-component',
+            name,
+            spec.start,
+            `\`${name}\` is not in @bake-native/octane/ui yet${later(name, scope.UI_LATER)}`,
+          );
+      }
+      names.add(spec.local.name);
     }
   }
   out.push(...swiftUiIssues(text, scope, code).issues);
-  if (!named.size && !spaces.size && !rootNames.size) return out;
-  for (const opening of openingTags(text, new Set([...named.keys(), ...spaces, ...rootNames]), tsrx)) {
-    const parts = tagParts(opening.name)!;
-    const root = rootNames.has(parts[0]);
+  if (parsed.errors?.length || !names.size) return out;
+  let locals: ReturnType<typeof bindings>;
+  for (const opening of openingTags(parsed.program, names)) {
+    const [local, ...rest] = tagParts(opening.name)!;
+    const tag = rest.length === 0 ? intrinsic.get(local) : undefined;
+    let root = Boolean(tag);
     let comp: string;
-    if (spaces.has(parts[0]) && parts.length > 1) comp = parts.slice(1).join('.');
-    else if (root && scope.UI_ROOT[parts[1]]) comp = parts[1];
-    else if (named.has(parts[0])) comp = [named.get(parts[0]), ...parts.slice(1)].join('.');
-    else continue;
+    if (tag) comp = tag;
+    else {
+      const origin = (locals ??= bindings(parsed.program)).at(opening).imports.get(local);
+      if (!origin || origin.defaultImport) continue;
+      root = origin.module === '@bake-native/octane';
+      if (!root && origin.module !== '@bake-native/octane/ui') continue;
+      comp = origin.name === '*' ? rest.join('.') : [origin.name, ...rest].join('.');
+      if (!comp || (root && !scope.UI_ROOT[comp])) continue;
+    }
     if (comp === 'PickerItem') comp = 'Picker.Item';
     const entry = (root ? scope.UI_ROOT : scope.UI_COMPONENTS)[comp];
     if (!entry) {
@@ -308,6 +300,20 @@ export function uiIssues(
           `${root ? `\`<${comp}>\` has no prop \`${name}\`` : `the prop \`${name}\` of \`<${comp}>\` is not in @bake-native/octane/ui yet`}${(hinted && later(name, scope.UI_PROPS_LATER)) || `. Instead: one of ${entry.props.join(', ')}`}`,
         );
         continue;
+      }
+      if (
+        target !== 'web' &&
+        name === 'appearance' &&
+        (comp === 'Picker' || comp === 'Slider') &&
+        lit(unwrapExpr(literal)) === 'native'
+      ) {
+        out.push({
+          id: 'ui-web-appearance',
+          severity: 'warning',
+          subject: name,
+          index: at,
+          message: `\`appearance="native"\` on \`<${comp}>\` selects a browser control on the web only. Remove this prop on ${target}, where it has no effect.`,
+        });
       }
       const values = entry.values?.[name];
       if (values && value !== null && !values.includes(value)) {

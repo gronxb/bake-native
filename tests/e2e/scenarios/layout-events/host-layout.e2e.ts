@@ -45,3 +45,32 @@ for (const id of ['host-layout', 'host-layout-react'] as const)
       expect(Math.abs(y - INSET - (seen.y - Number(at[2])))).toBeLessThanOrEqual(1);
     },
   );
+
+// Three 20px lines leave 120px to distribute in each 180px stack.
+const lineTops = {
+  between: [0, 80, 160],
+  around: [20, 80, 140],
+  evenly: [30, 80, 130],
+  start: [40, 20, 0],
+  end: [160, 140, 120],
+  baseline: [160, 140, 120],
+};
+for (const id of ['host-layout', 'host-layout-react'] as const)
+  test(
+    `${id} distributes wrapped lines and preserves logical edges in wrap-reverse`,
+    { tags: scenarioTags(id) },
+    async ({ app, device, platform, screen }: Fixtures) => {
+      await openScenario({ app, device, platform }, id);
+      // Wait for the delayed image above the stacks to take its final place.
+      await screen.getByText(/^Image told \d+x\d+$/).waitFor();
+      const unit = await cssScale(platform, device);
+      const top = async (name: string) => cssBox((await screen.getByTestId(name).boundingBox())!, unit).y;
+      const origin = await top('between-1');
+      for (const [mode, positions] of Object.entries(lineTops)) {
+        for (const [index, y] of positions.entries()) {
+          const marker = `${mode}-${index + 1}`;
+          expect(Math.abs((await top(marker)) - origin - y), marker).toBeLessThanOrEqual(1);
+        }
+      }
+    },
+  );

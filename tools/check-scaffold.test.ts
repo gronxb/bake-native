@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import {
   parseScaffoldArgs,
   rewriteScaffoldPackageJson,
+  runScaffoldCases,
   scaffoldMatrix,
   verifyScaffoldFiles,
 } from './check-scaffold.ts';
@@ -96,4 +97,40 @@ test('verifyScaffoldFiles flags missing navbar hide, leaked placeholders, and mi
     'ignoresSafeArea = true\nregisterBakeViews()\n',
   );
   assert.deepEqual(verifyScaffoldFiles(dir, routerCase), []);
+});
+
+test('scaffold pairs overlap with isolated HMR state and drain a failed pair before cleanup', async () => {
+  const workRoot = mkdtempSync(join(tmpdir(), 'scaffold-pairs-'));
+  onTestFinished(() => rmSync(workRoot, { recursive: true, force: true }));
+  const worker = join(workRoot, 'case.mjs');
+  writeFileSync(worker, `
+    import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+    import { join } from 'node:path';
+    import { setTimeout as delay } from 'node:timers/promises';
+    const { entry, workRoot } = JSON.parse(process.argv[3]);
+    const mark = (name) => join(workRoot, name);
+    process.env.NODE_ENV = entry.id;
+    const state = join(process.env.TMPDIR, 'hmr');
+    writeFileSync(state, process.env.NODE_ENV);
+    writeFileSync(mark(entry.id), String(process.pid));
+    const peer = entry.id === 'react-blank' ? 'react-router' : 'react-blank';
+    for (let i = 0; i < 100 && !existsSync(mark(peer)); i++) await delay(10);
+    if (!existsSync(mark(peer))) throw Error('missing concurrent peer');
+    if (readFileSync(state, 'utf8') !== entry.id) throw Error('shared HMR state');
+    if (entry.id === 'react-blank') throw Error('standalone bake dev HMR failed');
+    await delay(80);
+    writeFileSync(mark('finished'), readFileSync(state));
+  `);
+  const env = process.env.NODE_ENV;
+  await assert.rejects(
+    runScaffoldCases(scaffoldMatrix(), { workRoot, createBin: '', tarballs: {} }, worker),
+    /react-blank.*standalone bake dev HMR/s,
+  );
+  assert.equal(process.env.NODE_ENV, env);
+  assert.equal(readFileSync(join(workRoot, 'finished'), 'utf8'), 'react-router');
+  assert.ok(!existsSync(join(workRoot, 'react-shadcn')));
+  for (const id of ['react-blank', 'react-router']) {
+    const pid = Number(readFileSync(join(workRoot, id), 'utf8'));
+    assert.throws(() => process.kill(pid, 0), { code: 'ESRCH' });
+  }
 });

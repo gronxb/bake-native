@@ -7,7 +7,7 @@ use bake_core::doc::CommitStats;
 use bake_core::list_empty_rows::{changed_items, newest_items_seq};
 use bake_core::list_goal::Request;
 use bake_core::node::{GeneratedKind, Node};
-use bake_core::style_keys::{HANDLER_LIST_BIND_ONLY, LIST_ASKS_FOR_ITEMS};
+use bake_core::style_keys::{BAKE_LIST_FLAG_VISIBLE_ITEMS, HANDLER_LIST_BIND_ONLY, LIST_ASKS_FOR_ITEMS};
 use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use bake_host::NativeHostConfig;
 use bake_jsi::JsiValue;
@@ -58,12 +58,13 @@ impl BakeDesktopHost {
         let w = self.doc.viewport_w;
         let h = self.doc.viewport_h;
         let mut last_stats = CommitStats::default();
+        let mut watching = Vec::new();
         for pass in 0..3 {
             // First what happened before there was a runtime to hear it.
             let mut img_events = std::mem::take(&mut self.early_images);
             img_events.append(&mut self.sync_images());
             last_stats = unsafe { self.doc.commit(w, h) };
-            let list_mutated = self.sync_virtual_lists();
+            let list_mutated = self.sync_lists(&mut watching);
             if img_events.is_empty() && !list_mutated {
                 break;
             }
@@ -77,7 +78,7 @@ impl BakeDesktopHost {
             }
             if !mutated || pass == 2 {
                 last_stats = unsafe { self.doc.commit(w, h) };
-                self.sync_lists_for_this_frame();
+                self.sync_lists_for_this_frame(&mut watching);
                 break;
             }
         }
@@ -85,13 +86,13 @@ impl BakeDesktopHost {
         // Handing focus back runs the page's blur and focus handlers, which may change the page.
         if self.return_focus_after_sheet() {
             last_stats = unsafe { self.doc.commit(w, h) };
-            self.sync_lists_for_this_frame();
+            self.sync_lists_for_this_frame(&mut watching);
         }
         // Focus the page moved itself (`element.focus()`, `blur()`, a dialog handing it back) or
         // that a commit took from a hidden node reaches its blur and focus handlers too, which may change the page.
         if self.report_focus() {
             last_stats = unsafe { self.doc.commit(w, h) };
-            self.sync_lists_for_this_frame();
+            self.sync_lists_for_this_frame(&mut watching);
         }
         // An `onLayout` handler may change the page too. If that changes another observed box in the
         // host's commit, the next commit reports it.
@@ -100,7 +101,11 @@ impl BakeDesktopHost {
         {
             rt.dispatch_layout();
             last_stats = unsafe { self.doc.commit(w, h) };
-            self.sync_lists_for_this_frame();
+            self.sync_lists_for_this_frame(&mut watching);
+        }
+        // Report only the last pass. Changes made by observers settle in the next frame.
+        if self.report_visible_items(&watching) {
+            self.doc.host.request_frame();
         }
         let doc = &self.doc;
         self.text_edits.retain(|&id, _| unsafe {
@@ -140,8 +145,8 @@ impl BakeDesktopHost {
 
     /// The last look at the lists in a commit. Rows that got a slot in it are measured in the next frame, also
     /// when nobody touches the page.
-    fn sync_lists_for_this_frame(&mut self) {
-        if self.sync_virtual_lists() {
+    fn sync_lists_for_this_frame(&mut self, watching: &mut Vec<u64>) {
+        if self.sync_lists(watching) {
             self.doc.host.request_frame();
         }
     }
@@ -149,8 +154,15 @@ impl BakeDesktopHost {
     /// Synchronize every live `<List>` (`VIEW_KIND_LIST`) with `GpuiVirtualListState`, apply
     /// programmatic `scrollTo`, measure dynamic Taffy slot heights, report exact slot `(row, x, y)`
     /// and virtual content size back to `bake-core`, and dispatch any `(Bind | Unbind)` events.
-    /// Returns `true` if any slot event mutated the JS document and requires another commit pass.
+    /// Returns `true` if a slot or visibility event mutated the JS document and requires another commit pass.
     pub fn sync_virtual_lists(&mut self) -> bool {
+        let mut watching = Vec::new();
+        let mutated = self.sync_lists(&mut watching);
+        self.report_visible_items(&watching) || mutated
+    }
+
+    fn sync_lists(&mut self, watching: &mut Vec<u64>) -> bool {
+        watching.clear();
         #[cfg(test)]
         LIST_WALKS.set(LIST_WALKS.get() + 1);
         unsafe fn collect_lists(
@@ -190,27 +202,37 @@ impl BakeDesktopHost {
                 // Temporarily move the retained controller out while updating Doc geometry.
                 let is_new = slot.list.is_none();
                 let mut vl = slot.list.take().unwrap_or_else(|| Box::new(GpuiVirtualListState::new_with_config(cfg, pool)));
+                vl.viewport_width = frame.w;
 
                 let mut events = Vec::new();
 
-                // C2: Measure currently bound slots BEFORE applying any scroll/config rebinding so
-                // Taffy frames always belong to the row currently rendered in each slot (never
-                // poisoning a newly bound row with the previous row's height).
-                // Not when rows came or went: a slot has the height of its new row, but still its old index.
+                // A row edit gives slots new content while the controller still has their old indices.
                 let last_seq = vl.last_rows_seq.replace(bake_core::list_place::newest_rows_seq(node));
                 let rows = last_seq.and_then(|seq| bake_core::list_place::list_rows_command(node, seq));
-                if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
+                // Row edits can move a span even when the final set of indices is identical.
+                // On scroll, reuse the layout without rebuilding the per-row flags.
+                let spans = bake_core::list_place::full_width_rows(&*node);
+                let changed = spans != vl.last_full_width_rows.as_ref();
+                let moved = !spans.is_empty() && (rows.is_some() || cfg.item_count != vl.item_count);
+                let full_width = (cfg.masonry && (changed || moved)).then_some(spans);
+                if cfg.masonry && changed {
+                    vl.last_full_width_rows = spans.into();
+                }
+                let frames = || {
+                    (*node).children.iter().enumerate().filter_map(|(slot, &child)| {
+                        // A missing frame has no measurement. A frame of height zero does.
+                        let frame = (*child).applied.frame?;
+                        Some((slot, if horiz { frame.w } else { frame.h }))
+                    })
+                };
+                let measure_masonry = cfg.masonry && rows.is_none();
+                if measure_masonry {
+                    events.extend(vl.sync_with_masonry_frames(cfg, pool, vp_len, full_width, frames()));
+                } else if rows.is_none() && vl.dynamic_height && vp_len > 0.0 {
                     let mut any_resized = false;
-                    for (slot_idx, &slot_child) in (*node).children.iter().enumerate() {
-                        if let Some(row) = vl.slot_to_row.get(slot_idx).copied().flatten() {
-                            if row < vl.item_count {
-                                // Without a frame the slot was never laid out. A frame that is 0 high is a height.
-                                let Some(sf) = (*slot_child).applied.frame else { continue };
-                                let measured = if horiz { sf.w } else { sf.h };
-                                if vl.update_measured_size(row, measured, vp_len) {
-                                    any_resized = true;
-                                }
-                            }
+                    for (slot, size) in frames() {
+                        if let Some(row) = vl.slot_to_row.get(slot).copied().flatten() {
+                            any_resized |= vl.update_measured_size(row, size, vp_len);
                         }
                     }
                     if any_resized {
@@ -238,7 +260,11 @@ impl BakeDesktopHost {
                     events.extend(vl.scroll_to(node_scroll, vp_len));
                 }
 
-                events.extend(vl.sync_config_with_viewport(cfg, pool, vp_len));
+                if !measure_masonry {
+                    events.extend(vl.sync_with_masonry_frames(
+                        cfg, pool, vp_len, full_width, std::iter::empty(),
+                    ));
+                }
 
                 if let Some((offset, _)) = requested {
                     events.extend(vl.scroll_to(offset, vp_len));
@@ -264,6 +290,13 @@ impl BakeDesktopHost {
                     }
                 }
 
+                if self.runtime.is_some() && config.flags & BAKE_LIST_FLAG_VISIBLE_ITEMS != 0 {
+                    if frame.w > 0.0 && frame.h > 0.0 {
+                        watching.push(u64::from((*node).layout_id));
+                    }
+                } else {
+                    vl.last_visible = None;
+                }
                 self.sync_list_geometry(node, &mut vl, frame);
                 let mut events = vl.events_for_javascript(events, self.runtime.is_some());
                 if self.runtime.is_some() {
@@ -292,6 +325,7 @@ impl BakeDesktopHost {
         list: &mut GpuiVirtualListState,
         frame: bake_core::style::Frame,
     ) -> (f32, f32) {
+        list.viewport_width = frame.w;
         let viewport = list.viewport_len(frame.w, frame.h);
         let (w, h) = list.content_extent(frame.w, frame.h);
         self.doc.set_list_content_size(node, w, h);

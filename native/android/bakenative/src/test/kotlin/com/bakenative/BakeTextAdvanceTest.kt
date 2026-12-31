@@ -1,7 +1,10 @@
 package com.bakenative
 
 import android.text.TextPaint
+import java.util.concurrent.FutureTask
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotSame
+import org.junit.Assert.assertSame
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -33,6 +36,37 @@ class BakeTextAdvanceTest {
             asked += "measure"
             return super.measureText(text, start, end)
         }
+    }
+
+    @Test
+    fun aLongRtlRunDoesNotReplaceEitherThreadsShortLabelBuffer() {
+        val long = "א".repeat(1_000_000)
+        val tasks = List(2) {
+            FutureTask {
+                val paint = object : TextPaint() {
+                    lateinit var buffer: FloatArray
+
+                    override fun getTextWidths(text: CharSequence, start: Int, end: Int, widths: FloatArray): Int {
+                        buffer = widths
+                        if (text !== long) return super.getTextWidths(text, start, end, widths)
+                        widths.fill(1f, 0, end - start)
+                        return end - start
+                    }
+                }
+                fun measure(text: String) = paint.drawnAdvance(text, 0, text.length)
+                val hebrew = measure("שלום")
+                val mixed = measure("a שלום b")
+                val before = paint.buffer
+                assertEquals(long.length.toFloat(), measure(long), 0f)
+                assertEquals(hebrew, measure("שלום"), 0f)
+                assertEquals(mixed, measure("a שלום b"), 0f)
+                before to paint.buffer
+            }.also { Thread(it).start() }
+        }
+        val buffers = tasks.map { it.get() }
+        assertNotSame(buffers[0].second, buffers[1].second)
+        assertEquals(buffers.map { it.first.size }, buffers.map { it.second.size })
+        for ((before, after) in buffers) assertSame(before, after)
     }
 
     private fun asked(text: String): List<String> {

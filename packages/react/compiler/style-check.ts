@@ -1,5 +1,5 @@
 // Pure React inline style & static literal extraction shared by `packages/react/compiler/compiler.ts`.
-// Validates primitive styles via `validateStyleProperty` (names of `StyleSheet`, values of the shared contract) and non-SVG intrinsic styles via
+// Validates primitive styles via `validateStyleProperty` (names of `StyleSheet`, values of the shared contract) and intrinsic styles via
 // `@bake-native/compiler`'s `inlineStyleIssues` (the single source of truth shared with runtime).
 
 import { componentStyleMessage, inlineStyleIssues, referencedStyles, styleCss } from 'bake-native/compiler';
@@ -44,7 +44,7 @@ export function checkReactStyle(
   node: any,
   component: string | null,
   at: any,
-  inSvg = false,
+  svgTag?: string,
 ): void {
   const { scope, native, file, source, loc, report, validateStyleProperty, styles } = ctx;
   const reading = { resolve: (expr: any) => alternatives(expr, scope, new Set(), false), sides: scope.sides };
@@ -72,7 +72,7 @@ export function checkReactStyle(
       }
     }
     if (component === 'Pressable' && (val?.type === 'ArrowFunctionExpression' || val?.type === 'FunctionExpression')) {
-      if (val.body && val.body.type !== 'BlockStatement') checkReactStyle(ctx, val.body, component, at, inSvg);
+      if (val.body && val.body.type !== 'BlockStatement') checkReactStyle(ctx, val.body, component, at, svgTag);
       continue;
     }
     if (val?.type !== 'ObjectExpression') {
@@ -85,7 +85,7 @@ export function checkReactStyle(
     }
     for (const p of val.properties) {
       if (p.type === 'SpreadElement') {
-        checkReactStyle(ctx, p.argument, component, p, inSvg);
+        checkReactStyle(ctx, p.argument, component, p, svgTag);
         continue;
       }
       if (p.type !== 'Property' || typeof propName(p) !== 'string') {
@@ -103,16 +103,20 @@ export function checkReactStyle(
         }
       }
     }
-    if (!inSvg) {
+    if (!svgTag) {
       const css = styleCss(val, reading, component !== null || native);
       if (css) styles.push({ ...loc(file, source, val.start), css });
     }
-    if (component === null) {
-      if (native && !inSvg) {
-        for (const err of inlineStyleIssues(val, reading)) {
-          report({ start: err.start || val.start }, err.id, err.message, err.subject);
-        }
-      }
+    if (component === null && native) {
+      // A spread was checked at its own declaration above.
+      const findings = svgTag
+        ? inlineStyleIssues(
+            { ...val, properties: val.properties.filter((p: any) => p.type !== 'SpreadElement') },
+            reading,
+            { svgTag },
+          )
+        : inlineStyleIssues(val, reading);
+      for (const err of findings) report({ start: err.start || val.start }, err.id, err.message, err.subject);
     }
   }
 }

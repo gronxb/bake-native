@@ -157,6 +157,27 @@ impl BakeDesktopHost {
         told
     }
 
+    /// A list can change its visible rows without moving or subscribing to scroll events.
+    pub(in crate::host) fn report_visible_items(&mut self, watching: &[u64]) -> bool {
+        let Some(rt) = &self.runtime else { return false };
+        let mut mutated = false;
+        for &id in watching {
+            // A bind or an earlier observer can remove another list.
+            let Some(node) = self.live_node(id) else { continue };
+            if !unsafe { has_scroll_box(node) } {
+                continue;
+            }
+            let frame = unsafe { (*node).applied.frame.unwrap_or_default() };
+            let Some(slot) = self.doc.host.list_slot(unsafe { (*node).view }) else { continue };
+            let Some(list) = &mut slot.list else { continue };
+            let Some(rows) = list.changed_visible_rows(list.viewport_len(frame.w, frame.h)) else { continue };
+            let indices = rows.iter().map(|&row| JsiValue::Number(row as f64)).collect();
+            let extra = JsiValue::Object(vec![("indices".into(), JsiValue::Array(indices))]);
+            mutated |= rt.dispatch_event(node, "visibleitemschange", 0., Some(&extra));
+        }
+        mutated
+    }
+
     /// The `scroll` event of a `List` or `ScrollView`, with the values of now. Returns whether JavaScript was called.
     unsafe fn notify_scroll(&self, node: *mut Node) -> bool {
         let Some(rt) = &self.runtime else { return false };

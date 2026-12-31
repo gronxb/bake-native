@@ -2,7 +2,8 @@ package com.bakenative
 
 import android.graphics.Paint
 
-/** Kept between the calls and only grown. Texts can be measured and drawn on different threads. */
+// Keep at most 16 KiB of advances on each measuring or drawing thread.
+private const val MAX_CACHED_WIDTHS = 4096
 private val widthsOfThread = ThreadLocal<FloatArray>()
 
 /**
@@ -36,7 +37,7 @@ internal fun Paint.drawnAdvance(text: CharSequence, start: Int, end: Int): Float
     if (!text.canRunFromRightToLeft(start, end)) return getRunAdvance(text, start, end, start, end, false, end)
     val count = end - start
     val widths = widthsOfThread.get()?.takeIf { it.size >= count }
-        ?: FloatArray(maxOf(count, 64)).also { widthsOfThread.set(it) }
+        ?: FloatArray(maxOf(count, 64)).also { if (count <= MAX_CACHED_WIDTHS) widthsOfThread.set(it) }
     getTextWidths(text, start, end, widths)
     var advance = 0f
     for (i in 0 until count) advance += widths[i]

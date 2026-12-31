@@ -1,5 +1,5 @@
 //! Document tree, atomic refcount + thread-safe release queue, CSS cascade + direct numeric
-//! inline style resolution, Taffy 0.16 layout with fixed-box `<Text>` skip, CustomView registry,
+//! inline style resolution, Taffy layout with fixed-box `<Text>` skip, CustomView registry,
 //! controls, overlays, sticky constraints, a11y, motion, and direct host commits.
 
 mod animation;
@@ -31,7 +31,7 @@ mod child_positions;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
-pub use inline_text::{PaintFragment, RunDirection};
+pub use inline_text::{PROBE_SLACK, PaintFragment, RunDirection, fit_piece};
 mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;

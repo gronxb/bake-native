@@ -41,3 +41,37 @@ test.concurrent.each([
   },
   120_000,
 );
+
+// Nobody can ask an app from 0.13.0 which members such a module has, so `hasNative` is no guard for it.
+test.concurrent('`hasNative` on a phone counts for our own members, not for a module that the app brings', async () => {
+  const phones = ['ios', 'android'] as const;
+  const guarded = (name: string) => {
+    const [module, member] = name.split('.');
+    return `if (hasNative('${name}')) NativeModuleRegistry.getEnforcing<any>('${module}').${member}();`;
+  };
+  const built = await build(phones, {
+    'src/App.tsx': app(
+      'NativeModuleRegistry, hasNative',
+      ['Share.share', 'Linking.openShop', 'Shop.open'].map(guarded).join('\n'),
+    ),
+    // The app's copy of `Linking`. `Shop` is only a handler in the native app.
+    'native/linking/Linking.native.ts':
+      "import type { NativeModule } from '@bake-native/core';\nexport interface Linking extends NativeModule { openURL(url: string): void; openShop(): void }\n",
+    'native/linking/LinkingModule.swift':
+      'final class LinkingModule: LinkingSpec {\n  func openURL(url: String) throws {}\n  func openShop() throws {}\n}\n',
+    'native/linking/LinkingModule.kt':
+      'class LinkingModule : LinkingSpec() {\n  override fun openURL(url: String) {}\n  override fun openShop() {}\n}\n',
+  });
+  for (const target of phones) {
+    const { manifest, warnings } = built[target];
+    expect(manifest.requires.moduleMembers).toBeUndefined();
+    expect(warnings.filter((line) => /Share|Linking|Shop/.test(line))).toEqual([]);
+    const pkg = packageFor(target, null);
+    pkg.provides.native = { ...manifest.requires.native };
+    pkg.provides.nativeModules = ['Shop'];
+    const refusals = () => releaseCheck({ ...manifest, hermesBytecode: 1 }, pkg).reasons;
+    expect(refusals()).toEqual([]);
+    delete pkg.provides.native['Linking.openShop'];
+    expect(refusals()).toEqual(['native.Linking.openShop: the package no longer provides it']);
+  }
+}, 120_000);

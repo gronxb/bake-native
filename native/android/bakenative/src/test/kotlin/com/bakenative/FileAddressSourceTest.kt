@@ -36,12 +36,13 @@ class FileAddressSourceTest {
     )
 
     private fun picture(): File {
-        val file = File(folder.root, "a#b?c%d é 한.png")
+        // Windows forbids a literal '?' in a file name. Keep it on Unix and use a literal escape on Windows.
+        val file = File(folder.root, if (File.separatorChar == '\\') "a#b%3Fc%d é 한.png" else "a#b?c%d é 한.png")
         file.outputStream().use { Bitmap.createBitmap(6, 4, Bitmap.Config.ARGB_8888).compress(Bitmap.CompressFormat.PNG, 100, it) }
         return file
     }
 
-    private fun address(file: File) = "file://" + Uri.encode(file.path, "/")
+    private fun address(file: File) = "file://" + Uri.encode(file.toURI().path, "/")
 
     private fun show(source: String) {
         val view = host.createView(VIEW_KIND_IMAGE) as BakeImageView
@@ -76,7 +77,15 @@ class FileAddressSourceTest {
     @Test
     fun aVideoPlaysTheFileOfItsAddress() {
         val file = File(folder.root, "a#b.mp4")
-        assertEquals(file.path, play(address(file)).first?.path)
+        val (uri, error) = play(address(file))
+        assertEquals(null, error)
+        assertEquals(Uri.fromFile(file), uri)
+        // Robolectric stores only the string. A Windows drive becomes the authority on API 28
+        // and a path with a leading slash on API 34 when that string is parsed again.
+        val path = if (File.separatorChar == '\\') {
+            uri?.schemeSpecificPart?.removePrefix("//")?.removePrefix("/")
+        } else uri?.path
+        assertEquals(file.path, path)
     }
 
     @Test

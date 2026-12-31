@@ -180,6 +180,17 @@ describe('css/lower', () => {
     return css.includes(`@supports ${condition} {`) ? 'as written' : 'applies';
   };
 
+  test('discards a negation with trailing tokens unless the negation is grouped', () => {
+    for (const tail of ['and (display: flex)', 'or (display: flex)', 'junk']) {
+      assert.equal(answered(`not (display: nope) ${tail}`), 'goes', tail);
+      const guard = `not (-bake-native: true) ${tail}`;
+      assert.equal(hostOf(guard), null, guard);
+      assert.equal(answered(guard), 'goes', guard);
+    }
+    assert.equal(answered('(not (display: nope)) and (display: flex)'), 'applies');
+    assert.equal(answered('not ((display: nope) or (display: nope))'), 'applies');
+  });
+
   test('leaves a query for the native host to the engine, also in brackets', () => {
     for (const condition of [
       '(-bake-native: true)',

@@ -36,7 +36,7 @@ strip = true
 [profile.release.build-override]
 strip = false
 
-# taffy 0.16.1 with local fixes (see vendor/taffy/BAKE-VENDOR.md and BAKE-PATCHES.md).
+# taffy 0.17.0 with local fixes (see vendor/taffy/BAKE-VENDOR.md and BAKE-PATCHES.md).
 [patch.crates-io]
 taffy = { path = "vendor/taffy" }
 

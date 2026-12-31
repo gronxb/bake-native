@@ -16,7 +16,7 @@ use bake_text::{TextSystem, cluster_boundary, hangs};
 use std::ops::Range;
 
 /// How much wider than its room a part may be when it was measured alone: each measure has a rounding of its own.
-const PROBE_SLACK: f32 = 0.05;
+pub const PROBE_SLACK: f32 = 0.05;
 
 /// The sign a cut line of `n` ends in and its width, as Blink sets it up: the font's glyphs for it
 /// without the forms of a script, and no letter spacing.
@@ -403,8 +403,8 @@ fn line_items(
 /// The longest part of `text` (`width` wide) from its first letter on, or up to its last one with
 /// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_boundary`, the rule line breaking
 /// uses) and no wider than `avail` and `slack`: its bytes and its width. When not even one grapheme fits, that
-/// grapheme if `keep_one`, else `None`.
-fn fit_piece(
+/// grapheme if `keep_one`, else `None`. A host that cuts a line itself uses it too.
+pub fn fit_piece(
     text: &str,
     width: f32,
     avail: f32,

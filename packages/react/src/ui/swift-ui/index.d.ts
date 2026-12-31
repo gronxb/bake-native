@@ -85,7 +85,10 @@ interface SelectionProps<T extends Selection> extends Container {
   selection?: T;
   onSelectionChange?: (selection: T) => void;
 }
-export declare function Picker<T extends Selection>(props: SelectionProps<T> & { label?: string }): ReactElement;
+/** `selection: null` is no choice. Without `selection` the picker keeps its own value. */
+export declare function Picker<T extends Selection>(
+  props: Omit<SelectionProps<T>, 'selection'> & { label?: string; selection?: T | null },
+): ReactElement;
 type FieldProps = Styled &
   Pick<TextInputProps, 'placeholder' | 'autoCapitalize' | 'autoCorrect' | 'inputMode' | 'enterKeyHint'> & {
     text?: string;

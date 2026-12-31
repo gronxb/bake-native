@@ -38,6 +38,7 @@ export default function App() {
   const [open, setOpen] = useState(false);
   const [notesAtEnd, setNotesAtEnd] = useState(false);
   const [more, setMore] = useState(0);
+  const [visibleRows, setVisibleRows] = useState('Waiting');
   const [seen, setSeen] = useState('Still');
   const motion = useRef<Motion>({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, called: null, back: 0 });
   const quiet = useRef<ReturnType<typeof setTimeout>>(undefined);
@@ -142,7 +143,7 @@ export default function App() {
         </View>
         <View>
           <Text className="edge" testID="feed-edge">
-            Feed
+            {visibleRows}
           </Text>
           <List
             ref={feed}
@@ -152,6 +153,7 @@ export default function App() {
             keyExtractor={(item) => item}
             itemHeight={FEED_ROW}
             onScroll={onScroll}
+            onVisibleItemsChange={({ indices }) => setVisibleRows(indices.join(','))}
             renderItem={row('feed', () => FEED_ROW)}
           />
         </View>

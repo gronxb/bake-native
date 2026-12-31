@@ -262,6 +262,7 @@ extension BakeNativeRootView {
 
   /// Starts an empty document whose views go into `pageContentView`.
   func createDocument() {
+    documentHasBundle = false
     let nativeHost = host.nativeHost
     nativeHost.onEvent = { [weak host] id, type, value, payload in
       host?.afterPatch { [weak host] in
@@ -358,6 +359,8 @@ extension BakeNativeRootView {
   /// Registers a synchronous per-root native module callable as `native.<name>.<method>(...args)`.
   /// Returning `nil` falls through to an async handler registered under the same module name (if any),
   /// or returns `null` otherwise. Throwing raises a synchronous JS Error.
+  /// After the page has started, a new `name` is known only in a new root view. A new handler for a name that the
+  /// page knows counts at once.
   public func registerModule(_ name: String, handler: @escaping @MainActor (String, [Any]) throws -> Any?) {
     host.registerModule(name, handler: handler)
   }
@@ -370,9 +373,9 @@ extension BakeNativeRootView {
     host.registerAsyncModule(name, handler: handler)
   }
 
-  /// Registers readonly constant properties exposed on `native.<name>.<prop>`.
+  /// Registers readonly constant properties exposed on `native.<name>.<prop>`. Their values are read now.
   public func registerModuleConstants(_ name: String, constants: [String: Any]) {
-    host.registerModuleConstants(name, constants: constants)
+    host.setModuleConstants(name, copies: BakeJsiValueCodec.copy(constants))
   }
 
   /// Dispatches a host event (`host.on(name, cb)` in JS) with a native Swift payload (zero JSON across JSI).
@@ -414,6 +417,20 @@ extension BakeNativeRootView {
       rt.use { js in bake_jsi_set_global(js, namePtr, rawModNames) }
     }
 
+    sendModuleMembers(to: rt)
+    host.onModuleMembersChange = { [weak self] in
+      guard let self, let rt = runtime else { return }
+      sendModuleMembers(to: rt)
+    }
+  }
+
+  /// The one place that hands the page what its modules have: at its start, and after each later registration.
+  private func sendModuleMembers(to rt: BakeRuntime) {
+    let rawMembers = BakeJsiValueCodec.toRaw(host.moduleMembers)
+    defer { bake_jsi_value_free(rawMembers) }
+    "__bnAllowedMethods".withCString { namePtr in
+      rt.use { js in bake_jsi_set_global(js, namePtr, rawMembers) }
+    }
     let rawConsts = BakeJsiValueCodec.toRaw(host.allModuleConstants)
     defer { bake_jsi_value_free(rawConsts) }
     "__bnModuleConstants".withCString { namePtr in

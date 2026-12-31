@@ -103,6 +103,7 @@ interface KeyboardEventLike {
   readonly altKey?: boolean;
   readonly metaKey?: boolean;
   readonly isComposing?: boolean;
+  readonly repeat?: boolean;
   readonly defaultPrevented?: boolean;
   preventDefault?: () => void;
   stopPropagation?: () => void;
@@ -421,9 +422,22 @@ export function useWindowDimensions(): {
   readonly fontScale: number;
 };
 export { List } from './list.js';
-export type { ListHandle, ListProps, ListRenderItem, ListScrollEvent } from './list.js';
+export type {
+  ListHandle,
+  ListLayout,
+  ListProps,
+  ListRenderItem,
+  ListScrollEvent,
+} from './list.js';
 export { Slider, type SliderProps } from './ui/index.js';
 export const Svg: 'svg';
 export type WebViewProps = import('@bake-native/core/host').WebViewProps &
   Pick<ViewProps, 'style' | 'className' | 'nativeID' | 'testID' | 'accessibilityLabel'>;
 export function WebView(props: WebViewProps): ReactElement;
+
+/** Mount first in an overlay window. The desktop host keeps the window controls. */
+export type WindowTitleBarProps = Pick<ViewProps, 'children' | 'style' | 'className' | 'testID'>;
+type TitleBarSection = (props: WindowTitleBarProps) => ReactElement;
+export const Window: {
+  TitleBar: TitleBarSection & { Leading: TitleBarSection; Center: TitleBarSection; Trailing: TitleBarSection };
+};

@@ -168,6 +168,19 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     theFieldOfAShorterScrollViewEndsAtTheKeyboard: 'all',
   },
   LayoutReportAllocationDeviceTest: { tellingOfAChangedBoxInEachFrameAllocatesNothing: 'all' },
+  ModuleMemberListDeviceTest: {
+    javaScriptReadsTheMembersOfTheBuiltinModules: 'all',
+    javaScriptOfEachRootReadsTheMembersOfItsOwnModules: 'all',
+    aModuleRegisteredAfterTheStartChangesTheListOfItsRootAtOnce: 'all',
+    aNewNameAfterTheStartStaysUnknown: 'all',
+    aModuleRegisteredByACallOfTheStartingPageIsInItsListWhenTheCallReturns: 'all',
+    aModuleRegisteredOnAnotherThreadIsInTheListAfterTheNextTurn: 'all',
+    aModuleRegisteredAgainReplacesConstantsAndMethodsForTheRegistry: 'all',
+    constantsRegisteredAgainReplaceTheOldOnesForTheRegistry: 'all',
+    aConstantCanWaitForAThreadThatRegistersAModule: 'all',
+    aConstantThatRegistersAModuleIsReadOnlyWhenItIsRegistered: 'all',
+    aConstantChangedAfterItsRegistrationKeepsItsValue: 'all',
+  },
   NarrowTextMeasureDeviceTest: { narrowLinesBreakAsInChromium: 'all' },
   OwnWidthDeviceTest: {
     aWordInAnAppFontIsOnOneLineInABoxOfItsOwnWidth: 'all',
@@ -297,6 +310,11 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aClampKeepsItsLinesInsideTheBox: 'all',
     aTextWithLetterSpacingStaysOnItsLine: 'all',
     aRightToLeftTextWithLetterSpacingBreaksInABoxOfTwoLines: 'all',
+  },
+  TextCutAtLetterDeviceTest: {
+    aTextOnOneLineIsCutAtALetter: 'all',
+    anEmojiStaysWholeAtTheCut: 'all',
+    aHundredCutTitlesAreDrawn: 'all',
   },
   TextSignBreaksDeviceTest: {
     theTextOfTheIssue: 'all',

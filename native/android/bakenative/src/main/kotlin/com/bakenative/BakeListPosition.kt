@@ -9,6 +9,7 @@ import androidx.recyclerview.widget.RecyclerView
 internal class BakeListPosition(
     private val list: RecyclerView,
     private val layout: BakeListLayoutManager,
+    private val masonry: BakeMasonryLayoutManager,
     private val metrics: BakeListMetrics,
     private val frame: BakeListFrame,
 ) {
@@ -20,6 +21,7 @@ internal class BakeListPosition(
     /** The offset that the rows on the screen say, NaN when none is laid out. */
     fun laidOutDp(): Float {
         if (metrics.itemCount <= 0) return 0f
+        if (metrics.masonry) return masonry.scrollOffsetDp()
         val first = layout.firstInView() ?: return Float.NaN
         val position = list.getChildAdapterPosition(first)
         if (position == RecyclerView.NO_POSITION) return Float.NaN

@@ -142,6 +142,8 @@ export interface BakeMacTarget {
   target: 'mac';
   /** Also build `<Product>_<version>_<arch>.dmg` during `bake package desktop`. */
   dmg?: boolean | BakeDmgInstaller;
+  /** Explain why this macOS app needs microphone input. Enables audio input with default hardened signing. */
+  microphoneUsageDescription?: string | false;
   /** Minimum macOS version (e.g. `'14.0'`). Sets `LSMinimumSystemVersion` and `MACOSX_DEPLOYMENT_TARGET`. Default: `'14.0'`. */
   minimumSystemVersion?: string;
   /** Extra files or directories copied to `Contents/Resources/<dest>` before signing. */
@@ -326,7 +328,9 @@ export interface BakeConfig {
    * Native permissions declared by the app (single source of truth for iOS Info.plist usage
    * descriptions, AndroidManifest.xml `<uses-permission>` / `<uses-feature>` entries, and bundle
    * compatibility checks). Per-target overrides can also be set on `{ target: 'ios', permissions }`
-   * and `{ target: 'android', permissions }`.
+   * and `{ target: 'android', permissions }`. A standalone macOS app also uses the shared
+   * microphone description (string or `usage`) for Info.plist and default hardened signing.
+   * Set `microphoneUsageDescription` on the mac target to override it or `false` to opt out.
    */
   permissions?: BakePermissionsConfig;
   /**
@@ -501,7 +505,8 @@ interface BakeAppConfig extends BakeMobileBranding {
 interface BakeDesktopShell {
   window?: {
     startVisible?: boolean;
-    titleBar?: 'system' | 'hidden';
+    /** Overlay draws app content behind the desktop window controls. Defaults to system. */
+    titleBar?: 'system' | 'hidden' | 'overlay';
     showInTaskbar?: boolean;
     alwaysOnTop?: boolean;
   };

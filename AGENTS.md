@@ -6,6 +6,13 @@ run `pnpm check` (it picks the checks your change needs; `--quick` runs the fast
 Call the first-screen snapshot a binary `.baked` file and its magic number `BAKED_MAGIC`. Never use the
 magic's four ASCII letters as a name in code, comments, tests, output or docs (`tools/check-legacy-names.ts`).
 
+## Decisions
+
+For a design decision, a new request or a choice between approaches, use the three skills in `.agents/skills/`:
+[`design-principles`](.agents/skills/design-principles/SKILL.md) (how to decide),
+[`project-goals`](.agents/skills/project-goals/SKILL.md) (how success is measured) and
+[`empirical-research`](.agents/skills/empirical-research/SKILL.md) (decide with evidence).
+
 ## Code structure (modular, unit-testable by default)
 
 - **Hard 800-line cap; split proactively at 500–600 lines.** Every production source file under `packages/`, `native/`, `tools/`, and `tests/e2e/support/` is capped at **800 lines** (`MAX_PROD_FILE_LINES = 800`, enforced mechanically by `file-size-ratchet` in `tools/check-repo-rules.ts` across `pnpm check` and `pnpm check:quick`). Do not wait until a file reaches 800 lines: split proactively around **500–600 lines** or as soon as a second distinct responsibility emerges.

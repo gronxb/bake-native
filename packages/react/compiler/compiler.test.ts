@@ -73,6 +73,26 @@ describe('react compiler fail-closed checks', () => {
     }
   });
 
+  test.each(['ios', 'android', 'macos', 'windows', 'web'])('SVG inline style declarations on %s', async (target) => {
+    const lines = [
+      "export const icon = <svg style={{ fillOpacity: 0.8, filter: 'blur(3px)' }}>",
+      '  <path d="M0 0" style={{ filter: \'blur(3px)\' }} />',
+      "  <g style={{ fillOpacity: 0.5, filter: 'none' }} />",
+      '</svg>',
+    ];
+    const { errors, styles } = await checkJsx(lines.join('\n'), 'src/Icon.tsx', target);
+    assert.deepEqual(styles, []);
+    assert.deepEqual(
+      errors.map(({ line, column, id, subject }) => [line, column, id, subject]),
+      target === 'web' ? [] : [0, 1].map((i) => [i + 1, lines[i].indexOf('filter') + 1, 'svg-css', 'filter']),
+      target,
+    );
+    if (target !== 'web') {
+      assert.match(errors[0].message, /SVG <svg>/);
+      assert.match(errors[1].message, /SVG <path>/);
+    }
+  });
+
   test('SVG diagnostics point at the authored attributes and handlers', async () => {
     const { errors } = await checkJsx(`export const icon = <svg viewBox="0 0 8 8" onClick={() => {}}>
   <title numberOfLines="2" />

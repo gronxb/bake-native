@@ -206,7 +206,9 @@ impl<H: NativeHostConfig> Doc<H> {
             if is_list_slot {
                 (uf, old_place, (0.0, 0.0), sf)
             } else {
-                let corner = if is_top_layer {
+                // A lifted view is relative to another host parent. Adding the rounded local
+                // displacement back to its parent can lose bits before we subtract that host origin.
+                let corner = if is_top_layer || crate::paint_order::can_lift(&*node) {
                     self.snapped_origin(node)
                 } else {
                     (snapped_origin.0 + sf.x, snapped_origin.1 + sf.y)

@@ -12,16 +12,29 @@ impl GpuiVirtualListState {
             return Vec::new();
         }
         let mut need = std::mem::take(&mut self.slot_need);
-        let in_view = self.window(viewport_len, 0);
-        let (start, end) = self.window(viewport_len, self.overscan);
-        let rows = (start..end).filter(|&row| self.row_height(row) > 0.0).map(|row| LaidOutRow {
-            row: row as u32,
-            has_slot: self.row_to_slot.contains_key(&row),
-            beside: !(in_view.0..in_view.1).contains(&row),
-            ..LaidOutRow::default()
-        });
-        let runs = &self.runs_without_slot;
-        let asks = need.ask(rows, runs.iter().copied(), runs.len(), slots, || self.bound_rows_are_measured());
+        let asks = if let Some(layout) = &self.masonry {
+            let top = self.scroll_offset;
+            let bottom = top + viewport_len;
+            let rows = super::masonry::rows_in_band(layout, top, bottom).into_iter().map(|row| LaidOutRow {
+                row: row as u32,
+                has_slot: self.row_to_slot.contains_key(&row),
+                ..LaidOutRow::default()
+            });
+            need.ask(rows, [], 0, slots, || {
+                !self.dynamic_height || self.slot_to_row.iter().flatten().all(|&row| layout.is_measured(row))
+            })
+        } else {
+            let in_view = self.window(viewport_len, 0);
+            let (start, end) = self.window(viewport_len, self.overscan);
+            let rows = (start..end).filter(|&row| self.row_height(row) > 0.0).map(|row| LaidOutRow {
+                row: row as u32,
+                has_slot: self.row_to_slot.contains_key(&row),
+                beside: !(in_view.0..in_view.1).contains(&row),
+                ..LaidOutRow::default()
+            });
+            let runs = &self.runs_without_slot;
+            need.ask(rows, runs.iter().copied(), runs.len(), slots, || self.bound_rows_are_measured())
+        };
         let bind = |&(slot, row): &(u32, u32)| SlotEvent::Bind { slot_index: slot as usize, row_pos: row as usize };
         let events = asks.iter().map(bind).collect();
         self.slot_need = need;

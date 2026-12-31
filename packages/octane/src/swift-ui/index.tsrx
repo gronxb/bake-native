@@ -290,7 +290,7 @@ export function Button(props) @{
   }
 }
 
-/** SwiftUI `Toggle(label, isOn:)`. Controlled: `isOn` + `onIsOnChange(isOn)`. */
+/** SwiftUI `Toggle(label, isOn:)`. Controlled: `isOn` + `onIsOnChange(isOn)`. Without `isOn` it keeps its own value. */
 export function Toggle(props) @{
   @if (WEB) {
     <label class="sui-row" style={webStyle(props.modifiers)}>
@@ -298,7 +298,7 @@ export function Toggle(props) @{
       <input class="native" type="checkbox" switch checked={props.isOn} onChange={(e) => props.onIsOnChange?.(e.target.checked)} />
     </label>
   } @else {
-    <swiftui-toggle label={props.label} systemImage={props.systemImage} isOn={props.isOn ?? false} modifiers={props.modifiers}
+    <swiftui-toggle label={props.label} systemImage={props.systemImage} isOn={props.isOn} modifiers={props.modifiers}
       onIsOnChange={(e) => props.onIsOnChange?.(e.isOn)}></swiftui-toggle>
   }
 }

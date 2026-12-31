@@ -263,9 +263,9 @@ export function assignmentProblems(
 
 /** Files of 20 s or more, in seconds on a CI runner. Only the proportions matter: they spread the shards. */
 export const SLOW_FILES: Readonly<Record<string, number>> = {
+  'packages/cli/test/swift-ui-target-dev.test.ts': 685,
   'tests/fail-closed/apps-markup.test.ts': 425,
   'packages/cli/test/native-link-builds.test.ts': 341,
-  'packages/cli/test/swift-ui-target-dev.test.ts': 314,
   'tests/fail-closed/filter-shadcn.test.ts': 281,
   'tests/fail-closed/apps-first-screen.test.ts': 241,
   'tests/fail-closed/apps-ui.test.ts': 220,

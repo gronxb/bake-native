@@ -1,3 +1,4 @@
+import { macInfoPlist } from '../src/mac-info-plist.ts';
 import {
   chmodSync,
   cpSync,
@@ -43,7 +44,7 @@ import {
   macNotarytoolSubmitArgs,
   macStaplerArgs,
   redactSigningArgs,
-  renderDefaultMacEntitlementsPlist,
+  macAppEntitlements,
   resolveMacNotarizeAuth,
   resolveMacSigningPlan,
   resolveWindowsSigningPlan,
@@ -482,7 +483,7 @@ export function desktopPackager(
 
   return async (artifacts: Record<string, string>) => {
     const bundleManifest = readBundleManifest(artifacts);
-    const pluginResolution = resolveDesktopPluginUnits(root, target);
+    const pluginResolution = resolveDesktopPluginUnits(root, target, undefined, { arch, runTool, env });
     const availablePluginModules = pluginResolution.units.map((u) => u.module);
     const jsiInclude =
       target === 'mac' && arch === 'arm64'
@@ -653,6 +654,9 @@ export function desktopPackager(
         writeFileSync(join(resources, 'BakeNativePackage.json'), JSON.stringify(packageManifestObj, null, 2) + '\n');
         if (app.icon) writeFileSync(join(resources, 'AppIcon.icns'), app.icon);
         const strings = {
+          ...(macPackage?.microphoneUsageDescription && {
+            NSMicrophoneUsageDescription: macPackage.microphoneUsageDescription,
+          }),
           CFBundleIdentifier: app.appId,
           CFBundleName: name,
           CFBundleDisplayName: name,
@@ -663,15 +667,7 @@ export function desktopPackager(
           ...(app.copyright && { NSHumanReadableCopyright: app.copyright }),
           ...(app.icon && { CFBundleIconFile: 'AppIcon.icns' }),
         };
-        writeFileSync(
-          join(contents, 'Info.plist'),
-          `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>${Object.entries(strings)
-            .map(([key, value]) => `<key>${key}</key><string>${xml(value)}</string>`)
-            .join('')}${app.window.showInTaskbar ? '' : '<key>LSUIElement</key><true/>'}</dict></plist>
-`,
-        );
+        writeFileSync(join(contents, 'Info.plist'), macInfoPlist(strings, app.window.showInTaskbar));
 
         if (macPackage?.resources.length) {
           stageResources(
@@ -708,7 +704,7 @@ export function desktopPackager(
           let entitlementsFile = signPlan.entitlementsPath;
           if (!entitlementsFile) {
             entitlementsFile = join(work, 'entitlements.plist');
-            writeFileSync(entitlementsFile, renderDefaultMacEntitlementsPlist(), 'utf8');
+            writeFileSync(entitlementsFile, macAppEntitlements(macPackage?.microphoneUsageDescription), 'utf8');
           }
           for (const nested of macNestedSignTargets(appBundlePath)) {
             runTool('codesign', macCodesignArgs({ targetPath: nested, plan: signPlan }));

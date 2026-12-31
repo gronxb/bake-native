@@ -7,6 +7,18 @@ internal struct BakeListReports {
   private var slots: [ObjectIdentifier: (row: Int, origin: CGPoint)] = [:]
   private var event: BakeListScrollEvent?
 
+  private var visibleItems: [Int]?
+
+  mutating func changedVisibleItems(in metrics: BakeListMetrics, at offset: CGFloat) -> [Int]? {
+    guard metrics.viewportWidth > 0, metrics.viewportHeight > 0 else { return nil }
+    let next = metrics.visibleItems(at: offset)
+    guard visibleItems != next else { return nil }
+    visibleItems = next
+    return next
+  }
+
+  mutating func forgetVisibleItems() { visibleItems = nil }
+
   /// Whether `next` is another offset. The list has it from now on.
   mutating func offsetChanged(to next: CGPoint) -> Bool {
     defer { offset = next }

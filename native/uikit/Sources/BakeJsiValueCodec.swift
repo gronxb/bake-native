@@ -49,6 +49,13 @@ enum BakeJsiValueCodec {
     }
   }
 
+  /// What JavaScript sees of an app's constants, as they are now. Later reads of the copy run no code of the app.
+  static func copy(_ constants: [String: Any]) -> [String: Any] {
+    let raw = toRaw(constants)
+    defer { bake_jsi_value_free(raw) }
+    return toSwift(raw) as? [String: Any] ?? [:]
+  }
+
   static func toRaw(_ value: Any?) -> OpaquePointer? {
     guard let value else { return bake_jsi_value_new_null() }
     if value is NSNull { return bake_jsi_value_new_null() }

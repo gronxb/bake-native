@@ -2,7 +2,7 @@
 // node tools/ci-hermes-inputs.ts apple|windows|android
 //
 // The files of this repository that a Hermes build depends on, and their hash for the key of a cached build.
-// This is the only list: macos.yml (through ci-parity-plan.ts), e2e.yml and release.yml get their keys from here.
+// This is the only list: macos.yml (through ci-parity-plan.ts), e2e.yml and hermes-prebuild.ts get their keys from here.
 // Hermes' own source is not in it, the pinned commit stands in each key. Only files that Git tracks count, so
 // that a build does not change the key that its result is saved under.
 import { createHash } from 'node:crypto';

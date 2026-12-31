@@ -28,6 +28,8 @@ export function createNodeStore(bn, rootHandle, updateHandlerMask) {
       lastChartPts: null,
       lastCustomPayload: undefined,
       lastSwiftUiPayload: undefined,
+      swiftUiAnswered: 0,
+      swiftUiTold: false,
       lastExtraStyle: '',
       lastInlineText: undefined,
       lastInputPayload: '',

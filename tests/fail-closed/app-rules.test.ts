@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'vitest';
+import { test, type TestContext } from 'vitest';
 import { bake, buildApp, buildFixture, repo } from './fixtures.ts';
 
 test('an unsupported Intl member points to the source relative to a linked app root', async () => {
@@ -168,7 +168,7 @@ test('an iOS package omits signatures for its guarded Android-only module', (t) 
   assert.deepEqual(build.targets.ios.registration.appModules, []);
 });
 
-test('a library with its own installed core retains native module checks and registration', (t) => {
+function installedCoreApp(t: TestContext) {
   const { root, source, run } = buildApp(t);
   const feature = join(root, 'src/node_modules/gallery-feature');
   const core = join(feature, 'node_modules/@bake-native/core');
@@ -211,6 +211,11 @@ export function scan() { return NativeModuleRegistry.getEnforcing('Scanner').sca
     `export const NativeModuleRegistry = { get: () => ({ route: 'local' }) };
 export function hasNative(name) { return name === 'Preview'; }`,
   );
+  return { source, run, nativeFile, core, pkg };
+}
+
+test('an installed core registers only the optional gallery module on iOS', (t) => {
+  const { source, run } = installedCoreApp(t);
   source(`import { gallery, scan } from 'gallery-feature';
 import { NativeModuleRegistry } from './native.js';
 export function App() @{ <view onClick={() => {
@@ -223,15 +228,30 @@ export function App() @{ <view onClick={() => {
   assert.deepEqual(ios.targets.ios.requires.optionalNativeModules, ['GalleryScreen']);
   assert.deepEqual(ios.targets.ios.requires.nativeModules, []);
   assert.deepEqual(ios.targets.ios.registration.appModules, ['GalleryScreen']);
+});
 
-  source(`import { scan } from 'gallery-feature';
+function scannerApp(t: TestContext) {
+  const app = installedCoreApp(t);
+  app.source(`import { scan } from 'gallery-feature';
 export function App() @{ <view onClick={scan}>Scan</view> }`);
+  return app;
+}
+
+test('an installed core reports the Android-only scanner on iOS and web', (t) => {
+  const { run } = scannerApp(t);
   const unsupported = run('check', 'ios,web');
   for (const target of ['ios', 'web']) assert.equal(unsupported.targets[target].errors[0]?.id, 'module-scanner');
+});
+
+test('an installed core with changed native exports is rejected', (t) => {
+  const { run, nativeFile } = scannerApp(t);
   const runtime = readFileSync(nativeFile, 'utf8');
   writeFileSync(nativeFile, runtime.replace('export function hasNative(', 'export { hasNative }; function hasNative('));
   assert.match(run('check', 'ios').targets.ios.diagnostics.join(' '), /Cannot identify the native exports/);
-  writeFileSync(nativeFile, runtime);
+});
+
+test('an installed core with a mismatched version is rejected', (t) => {
+  const { run, core, pkg } = scannerApp(t);
   writeFileSync(join(core, 'package.json'), JSON.stringify({ ...pkg, version: '9.9.9' }));
   assert.match(run('check', 'ios').targets.ios.diagnostics.join(' '), /@bake-native\/core 9\.9\.9.*Install the same/);
 });

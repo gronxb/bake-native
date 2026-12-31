@@ -22,7 +22,12 @@ for (const id of ['list-place', 'list-place-react'] as const) {
       };
       const more = (count: number) => expect(screen.getByTestId('more')).toHaveText(`More ${count}`);
 
+      // Five 50px rows and 10px of the sixth intersect the 260px viewport.
+      const visible = (first: number) =>
+        expect(screen.getByTestId('feed-edge')).toHaveText(Array.from({ length: 6 }, (_, i) => first + i).join(','));
+      await visible(0);
       await press('Row 8');
+      await visible(8);
       await expect.poll(() => place('chat', 'r7')).toBe(0);
       await expect.poll(() => place('feed', 'r8')).toBe(0);
       for (const [name, count] of [
@@ -32,6 +37,7 @@ for (const id of ['list-place', 'list-place-react'] as const) {
       ] as const) {
         await press(name);
         await more(count);
+        await visible(8 + count);
         expect(await place('chat', 'r7'), `chat after ${name}`).toBe(0);
         expect(await place('feed', 'r8'), `feed after ${name}`).toBe(0);
         expect(await place('chat', 'r8'), `the next row after ${name}`).toBe(40);

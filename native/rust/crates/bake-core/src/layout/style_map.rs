@@ -295,6 +295,8 @@ pub(super) fn to_taffy_style(
         5 => AlignContent::SPACE_AROUND,
         6 => AlignContent::SPACE_EVENLY,
         7 => AlignContent::STRETCH,
+        8 => AlignContent::START,
+        9 => AlignContent::END,
         _ => AlignContent::NORMAL,
     };
 

@@ -186,20 +186,27 @@ class BakeViewHost(
         return 0
     }
 
-    fun registerModule(name: String, handler: (method: String, args: List<Any?>) -> Any?) {
+    internal val moduleMembers = ModuleMemberLists(BUILTIN_MEMBERS) { mainHandler.post(it) }
+
+    fun registerModule(name: String, handler: (method: String, args: List<Any?>) -> Any?): Unit = moduleMembers.change { members ->
         customModules[name] = handler
+        members.lists.remove(name)
+        members.failed.remove(name)
     }
 
     fun registerAsyncModule(
         name: String,
         handler: (method: String, args: List<Any?>, resolve: (Any?) -> Unit, reject: (String) -> Unit) -> Unit,
-    ) {
+    ): Unit = moduleMembers.change { members ->
         customAsyncModules[name] = handler
+        members.lists.remove(name)
     }
 
-    fun unregisterModule(name: String) {
+    fun unregisterModule(name: String): Unit = moduleMembers.change { members ->
         customModules.remove(name)
         customAsyncModules.remove(name)
+        val builtin = BUILTIN_MEMBERS[name]
+        if (builtin == null) members.lists.remove(name) else members.lists[name] = builtin
     }
 
     internal fun registeredModuleNames(): Set<String> = customModules.keys + customAsyncModules.keys
@@ -364,6 +371,9 @@ class BakeViewHost(
     @JvmName("applyListRows")
     internal fun applyListRows(view: View, seq: Int, edits: IntArray, oldRow: Int, newRow: Int) =
         applyListRowsImpl(view, BakeListRows(seq, edits, oldRow, newRow))
+
+    @JvmName("applyListFullWidthRows")
+    internal fun applyListFullWidthRows(view: View, rows: IntArray) = applyListFullWidthRowsImpl(view, rows)
 
     @JvmName("applyListItems")
     internal fun applyListItems(view: View, rows: IntArray) = applyListItemsImpl(view, rows)
