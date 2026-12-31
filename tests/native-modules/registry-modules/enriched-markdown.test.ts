@@ -6,7 +6,8 @@ import React from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { describe, test } from 'vitest';
 import { readViewSpec } from '../../../packages/codegen/src/index.ts';
-import { MarkdownBlocks } from '../../../registry/modules/enriched-markdown/markdown.portable.tsx';
+import { MarkdownBlocks } from '../../../registry/modules/enriched-markdown/markdown.web.tsx';
+import { MarkdownBlocks as PortableMarkdownBlocks } from '../../../registry/modules/enriched-markdown/markdown.portable.tsx';
 import {
   isSafeLinkUrl,
   parseInline,
@@ -213,6 +214,14 @@ describe('enriched-markdown registry view: spec, GFM parser, URL sanitization, a
     assert.ok(!html.includes('javascript:'), 'rendered HTML must never contain javascript: URI');
     assert.equal((html.match(/<a\b/g) ?? []).length, 1, 'only the safe link should render an <a> tag');
     assert.ok(html.includes('bad') && html.includes('good'));
+    assert.match(html, /<a\b[^>]*href="https:\/\/bake-native\.com"[^>]*>good<\/a>/);
+
+    // Desktop exposes interactive text runs instead of HTML anchors.
+    const desktop = renderToStaticMarkup(React.createElement(PortableMarkdownBlocks, { blocks: craftedBlocks }));
+    assert.ok(!desktop.includes('javascript:'));
+    assert.ok(desktop.includes('bad'));
+    assert.equal((desktop.match(/role="link"/g) ?? []).length, 1);
+    assert.match(desktop, /<bake-text\b[^>]*role="link"[^>]*>good<\/bake-text>/);
   });
 
   test('empty, nullish, and malformed streaming inputs never throw', () => {
