@@ -142,7 +142,7 @@ class BakeInlinePaintTest {
             .map { File(it, "native/rust/crates/bake-host/fixtures/inline-paint-items.txt") }.first { it.isFile }
         val words = file.readLines().filter { !it.startsWith("#") }
             .flatMap { line -> line.trim().split(" ").map { it.toUInt(16).toInt() } }
-        assertEquals(5 * 16, words.size)
+        assertEquals(8 * 16, words.size)
 
         // One OP_APPLY_PAINT (6) for view 7, as in the test above.
         val end = 8 + 32 + words.size * 4
@@ -151,7 +151,7 @@ class BakeInlinePaintTest {
         buf.putInt(4, end)
         buf.putInt(8 + 4, 6)
         buf.putInt(8 + 8, 7)
-        buf.putInt(8 + 16, 5)
+        buf.putInt(8 + 16, 8)
         buf.putFloat(8 + 24, 1f)
         words.forEachIndexed { i, word -> buf.putInt(8 + 32 + i * 4, word) }
         val calls = mutableListOf<DecodedBatchOp>()
@@ -182,7 +182,13 @@ class BakeInlinePaintTest {
             radiusTl = 1f, radiusTr = 2f, radiusBr = 3f, radiusBl = 4f,
             opacity = 1f, backgroundClip = 0, borderIsRing = false,
         )
-        assertEquals(listOf(split, plain), visual.inlineBoxes)
+        val joined = split.copy(
+            x = 70f, y = 8f, w = 48f, h = 40f, bgArgb = INSIDE, borderStyle = 0,
+            opacity = 1f, backgroundClip = 0, borderIsRing = false,
+            joinTlX = 1.0382025f, joinTlY = 2.076405f, joinTrX = 2.0245502f, joinTrY = 1.3497001f,
+            joinBrX = 1.5684884f, joinBrY = 2.091318f, joinBlX = 0.94718945f, joinBlY = 3.7887578f,
+        )
+        assertEquals(listOf(split, plain, joined), visual.inlineBoxes)
         val text = BakeInlineTextFragment(
             x = 20f, y = 6f, w = 25f, h = 18f, runIndex = 3, rtl = true, isEllipsis = false,
             baseline = 19f, ascent = 14f, descent = 4f, utf16Start = 1, utf16End = 5, line = 7,
