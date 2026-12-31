@@ -8,10 +8,11 @@
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { FAST_ONLY } from './ci-gate.ts';
 import { detectPrChangedFiles, detectPushChangedFiles, githubApi, runGit } from './ci-github.ts';
 import { type MainDecision, planMain, readMainWorkflowGreen } from './ci-main-plan.ts';
 
-export const FAST_ONLY = 'fast checks only, the train runs the rest';
+export { FAST_ONLY };
 
 export interface CiEvent {
   readonly name: string;

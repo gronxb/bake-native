@@ -10,7 +10,9 @@
 import { appendFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { FAST_ONLY } from './ci-linux-plan.ts';
+
+// The final job downloads only this file. Keep its imports limited to Node built-ins.
+export const FAST_ONLY = 'fast checks only, the train runs the rest';
 
 export interface JobNeed {
   readonly result: string;
@@ -86,7 +88,7 @@ export function decideGate(
   return { passed: parts.length === 0, summary: `CI gate: ${parts.join(' ') || 'every job passed.'}`, lines };
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+export function runGate(): boolean {
   const { NEEDS, EVENT, REF } = process.env;
   const { passed, summary, lines } = decideGate(JSON.parse(NEEDS ?? '{}'), EVENT, REF);
   console.log(lines.join('\n'));
@@ -94,5 +96,9 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   if (process.env.GITHUB_STEP_SUMMARY) {
     appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${summary}\n\n\`\`\`\n${lines.join('\n')}\n\`\`\`\n`);
   }
-  if (!passed) process.exitCode = 1;
+  return passed;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  if (!runGate()) process.exitCode = 1;
 }

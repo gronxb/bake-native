@@ -340,13 +340,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # GITHUB_SHA is the merge commit on pull requests. Never execute the source with the read token.
+      - name: Download the gate at the workflow commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from 'node:fs';
+          const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GH_TOKEN } = process.env;
+          if (!/^[0-9a-f]{40}$/.test(GITHUB_SHA)) throw Error('Invalid workflow SHA');
+          const url = `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/contents/tools/ci-gate.ts?ref=${GITHUB_SHA}`;
+          const response = await fetch(url, {
+            redirect: 'error',
+            headers: { Accept: 'application/vnd.github.raw+json', Authorization: `Bearer ${GH_TOKEN}` },
+          });
+          if (response.status !== 200) throw Error(`Gate download failed: HTTP ${response.status}`);
+          const source = await response.text();
+          if (!source.trim()) throw Error('Empty gate source');
+          writeFileSync('ci-gate.mts', source, { flag: 'wx' });
+          NODE
       - name: Check every job result
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-        run: node tools/ci-gate.ts
+        run: node --input-type=module -e "import { runGate } from './ci-gate.mts'; if (runGate() !== true) process.exitCode = 1;"
