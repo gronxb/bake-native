@@ -69,6 +69,7 @@ export {
   validateListProps,
 } from './list-contract.js';
 export { refreshProps } from './signal/refresh-event.js';
+export { attachScrollMotion, scrollMotionProps } from './scroll-motion.js';
 export { attachWebRefresh } from './web-refresh.js';
 export { createListSlotPool, defaultListKey, listRowKey } from './list-slot-pool.js';
 export { createLater } from './signal/commit-reports.js';

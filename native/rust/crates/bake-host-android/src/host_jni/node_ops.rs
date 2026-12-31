@@ -134,6 +134,33 @@ mod tests {
     }
 
     #[test]
+    fn scroll_options_rebind_with_a_stable_mask_and_clear_on_removal() {
+        use crate::batch::{DecodedBatchOp as Op, decode_packed_batch};
+        unsafe {
+            let (mut doc, node, id, old_id) = replaced(Tag::ScrollView);
+            assert!(live_node(&doc, old_id).is_null());
+            let mask = (*node).handlers;
+            doc.set_attr(node, "data-bake-paging", Some("true"));
+            doc.set_attr(node, "data-bake-scroll-drag", Some("true"));
+            for value in ["72.5", "84", "NaN", "inf", "-30", "0", ""] {
+                doc.set_attr(node, "data-bake-snap-interval", Some(value));
+                doc.commit(320., 480.);
+                let ops = decode_packed_batch(doc.host.sink.batches.last().unwrap());
+                let want = match value { "72.5" => 72.5, "84" => 84., _ => 0. };
+                assert!(ops.iter().any(|op| matches!(op, Op::SetScrollHandlers {
+                    node_id, mask: m, interval, paging: true, events: true, ..
+                } if node_id.bits() == id as u64 && *m == mask && *interval == want)));
+            }
+            doc.set_attr(node, "data-bake-paging", None);
+            doc.set_attr(node, "data-bake-scroll-drag", Some("false"));
+            doc.commit(320., 480.);
+            let ops = decode_packed_batch(doc.host.sink.batches.last().unwrap());
+            assert!(ops.iter().any(|op| matches!(op, Op::SetHandlers { node_id, mask: m, .. }
+                if node_id.bits() == id as u64 && *m == mask)));
+        }
+    }
+
+    #[test]
     fn a_scroll_limit_is_the_hidden_part_of_the_content() {
         unsafe {
             let (doc, _, id, old_id) = replaced(Tag::ScrollView);

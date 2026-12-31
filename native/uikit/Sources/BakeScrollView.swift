@@ -15,6 +15,9 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
   /// How far the content can scroll, from the core. Nil in a scroll view that the core has no range for, as the one of
   /// the page: that one holds its children.
   private var coreRange: CGSize?
+  private var drag = BakeScrollDrag()
+  var dragOptions = BakeScrollSnap()
+  var onDragEvent: (@MainActor (String, CGPoint) -> Void)?
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
   private var onAdjustedContentInsetChange: (@MainActor () -> Void)?
   private var onScrollDidSettle: (@MainActor () -> Void)?
@@ -301,7 +304,35 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
     }
   }
 
+  func resetScrollDrag() {
+    drag = BakeScrollDrag()
+    dragOptions = BakeScrollSnap()
+    onDragEvent = nil
+  }
+
+  private func emitDrag(_ event: String?) {
+    if let event { onDragEvent?(event, contentOffset) }
+  }
+
+  private func snapped(_ proposed: CGPoint) -> CGPoint {
+    let inset = adjustedContentInset
+    let snap = drag.snap
+    if snap.horizontal {
+      let x = snap.target(proposed.x, viewport: bounds.width, content: contentSize.width, start: inset.left, end: inset.right)
+      return CGPoint(x: x, y: proposed.y)
+    }
+    let y = snap.target(proposed.y, viewport: bounds.height, content: contentSize.height, start: inset.top, end: inset.bottom)
+    return CGPoint(x: proposed.x, y: y)
+  }
+
+  func scrollViewWillEndDragging(
+    _ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>
+  ) {
+    targetContentOffset.pointee = snapped(targetContentOffset.pointee)
+  }
+
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
+    emitDrag(drag.begin(dragOptions))
     if keyboardDismissMode == .onDrag {
       window?.endEditing(true)
     }
@@ -313,12 +344,21 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
   }
 
   func scrollViewDidEndDragging(_ scrollView: UIScrollView, willDecelerate decelerate: Bool) {
+    emitDrag(drag.lift())
     if !decelerate {
-      onScrollDidSettle?()
+      // Without a fling UIKit may never move to the proposed target.
+      let target = snapped(contentOffset)
+      if target != contentOffset { super.setContentOffset(target, animated: false) }
+      reportRest()
     }
   }
 
   func scrollViewDidEndDecelerating(_ scrollView: UIScrollView) {
+    reportRest()
+  }
+
+  private func reportRest() {
+    emitDrag(drag.settle())
     onScrollDidSettle?()
   }
 
@@ -330,11 +370,20 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
     settleIfIdle()
   }
 
+  /// An outer scroll took the touch. Finish this gesture even if UIKit already cleared isDecelerating.
+  func stopCoasting() {
+    super.setContentOffset(contentOffset, animated: false)
+    settleWhenIdle()
+  }
+
   /// A programmatic offset stops a coasting scroll view without `scrollViewDidEndDecelerating`.
   override func setContentOffset(_ contentOffset: CGPoint, animated: Bool) {
     let interruptsDeceleration = isDecelerating
+    let waitsForAnimation = animated && drag.snap.reportsDrag
+    // A lift listener can scroll before UIKit raises isDecelerating. Cancel before delegate reentry.
+    drag.cancelPendingRest()
     super.setContentOffset(contentOffset, animated: animated)
-    if interruptsDeceleration { settleWhenIdle() }
+    if interruptsDeceleration && (!waitsForAnimation || contentOffset == self.contentOffset) { settleWhenIdle() }
   }
 
   /// Disabling scrolling (a modal locks the page) also ends a drag or a fling.
@@ -346,12 +395,15 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
 
   /// UIKit clears its scroll flags after the callback that ends the scroll.
   private func settleWhenIdle() {
-    guard onScrollDidSettle != nil else { return }
+    guard onScrollDidSettle != nil || drag.snap.reportsDrag else { return }
     DispatchQueue.main.async { [weak self] in self?.settleIfIdle() }
   }
 
   private func settleIfIdle() {
-    if !isUserScrolling { onScrollDidSettle?() }
+    if !isUserScrolling {
+      if !isScrollEnabled { emitDrag(drag.lift()) }
+      reportRest()
+    }
   }
 }
 #endif

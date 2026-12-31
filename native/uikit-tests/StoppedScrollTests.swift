@@ -129,15 +129,24 @@ final class StoppedScrollTests: XCTestCase {
     XCTAssertFalse(BakeCoasting.hostCanScroll(around: child))
   }
 
-  func testAnInnerScrollStopsWithTheOuterOne() {
+  func testAnInnerScrollStopsWithTheOuterOne() async {
     let (outer, content) = scrollerWithContent()
     let (inner, innerContent) = scrollerWithContent()
     content.addSubview(inner)
     coasting = [outer, inner]
     inner.contentSize = CGSize(width: 200, height: 1000)
     inner.setContentOffset(CGPoint(x: 0, y: 50), animated: true)
+    var events: [String] = []
+    inner.dragOptions = BakeScrollSnap(reportsDrag: true)
+    inner.onDragEvent = { name, _ in events.append(name) }
+    inner.scrollViewWillBeginDragging(inner)
+    inner.scrollViewDidEndDragging(inner, willDecelerate: true)
     BakeCoasting.stopInner(from: innerContent, upTo: outer)
     XCTAssertEqual(inner.layer.animationKeys() ?? [], [])
+    await drainMainQueue()
+    XCTAssertEqual(events, ["scrollbegindrag", "scrollenddrag", "momentumscrollend"])
+    inner.scrollViewDidEndDecelerating(inner)
+    XCTAssertEqual(events.count, 3)
   }
 
   func testAPressOnAroundOrUnderTheScrollerDoesNotLand() {

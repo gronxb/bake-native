@@ -72,7 +72,12 @@ enum BakeCoasting {
     guard let content, let taker, content.isDescendant(of: taker) else { return }
     for scroller in scrollers(from: content) {
       if scroller === taker { return }
-      if isCoasting(scroller) || took(scroller, at: time) { scroller.setContentOffset(scroller.contentOffset, animated: false) }
+      guard isCoasting(scroller) || took(scroller, at: time) else { continue }
+      if let scroll = scroller as? BakeScrollView {
+        scroll.stopCoasting()
+      } else {
+        scroller.setContentOffset(scroller.contentOffset, animated: false)
+      }
     }
   }
 

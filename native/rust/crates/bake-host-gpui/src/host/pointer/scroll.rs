@@ -66,7 +66,7 @@ impl BakeDesktopHost {
             return true;
         };
         while !cur.is_null() {
-            if self.scroll_field_by(cur, delta_x, delta_y) || self.scroll_container_by(cur, delta_x, delta_y) {
+            if self.scroll_field_by(cur, delta_x, delta_y) || self.move_container(cur, delta_x, delta_y, true) {
                 return true;
             }
             if self.doc.overlays.is_modal(cur) || unsafe { (*cur).effective_view_kind() } == VIEW_KIND_MODAL {
@@ -85,6 +85,10 @@ impl BakeDesktopHost {
         delta_x: f32,
         delta_y: f32,
     ) -> bool {
+        self.move_container(cur, delta_x, delta_y, false)
+    }
+
+    fn move_container(&mut self, cur: *mut Node, delta_x: f32, delta_y: f32, wheel: bool) -> bool {
         if unsafe { (*cur).holds_scroll() } {
             return false;
         }
@@ -115,6 +119,9 @@ impl BakeDesktopHost {
             let next_x = (cur_x + delta_x).clamp(0.0, max_x.max(0.0));
             let next_y = (cur_y + delta_y).clamp(0.0, max_y.max(0.0));
             if next_x != cur_x || next_y != cur_y {
+                if wheel && !self.begin_wheel(cur, (next_x, next_y)) {
+                    return true;
+                }
                 unsafe { self.set_live_scroll(cur, next_x, next_y) };
                 self.commit_current();
                 return true;
@@ -150,7 +157,7 @@ impl BakeDesktopHost {
                 self.notify_page_scroll(unsafe { (*node).scroll_y });
                 told = true;
             } else {
-                told |= unsafe { self.notify_scroll(node) };
+                told |= unsafe { self.notify_scroll(node, "scroll") };
             }
         }
         self.doc.host.scrolled.give_back(moved);
@@ -179,7 +186,7 @@ impl BakeDesktopHost {
     }
 
     /// The `scroll` event of a `List` or `ScrollView`, with the values of now. Returns whether JavaScript was called.
-    unsafe fn notify_scroll(&self, node: *mut Node) -> bool {
+    pub(in crate::host) unsafe fn notify_scroll(&self, node: *mut Node, event: &str) -> bool {
         let Some(rt) = &self.runtime else { return false };
         if !hears_of_scrolls(node) {
             return false;
@@ -213,7 +220,7 @@ impl BakeDesktopHost {
                 ("isAtEnd".to_owned(), JsiValue::Bool(at_end)),
             ]);
         }
-        rt.dispatch_event(node, "scroll", y as f64, Some(&JsiValue::Object(payload)));
+        rt.dispatch_event(node, event, y as f64, Some(&JsiValue::Object(payload)));
         true
     }
 

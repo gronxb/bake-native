@@ -140,6 +140,13 @@ pub trait NativeHostConfig {
 
     // -- Input / A11y / Focus / Commit --
     fn set_handlers(&mut self, view: Self::View, node_id: NodeId, mask: u32);
+    /// Android binds gesture settings in the same record as the scroll listener.
+    /// Other hosts can resolve them from the tree when consuming the binding.
+    fn set_scroll_handlers(
+        &mut self, view: Self::View, node_id: NodeId, mask: u32, _interval: f32, _paging: bool, _events: bool,
+    ) {
+        self.set_handlers(view, node_id, mask);
+    }
     fn set_a11y(&mut self, view: Self::View, a11y: &ResolvedA11y);
     fn set_focus(&mut self, view: Self::View, change: FocusChange);
     /// Returns `true` when the host buffers out-of-band updates (e.g. fixed-box `set_text`,

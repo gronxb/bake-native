@@ -52,6 +52,12 @@ class BatchAllocationTest {
                 check(visual.slot == 8 && visual.slotId == view && visual.box.fourth == 80f)
             }
         }
+        override fun setScrollHandlers(
+            view: Long, nodeId: Long, mask: Int, interval: Float, paging: Boolean, events: Boolean,
+        ) {
+            check(view == 2L && nodeId == 0x100000011L && mask == 7 && paging != events)
+            total += interval
+        }
         override fun setScrollTo(view: Long, x: Float, y: Float, animated: Boolean) { total += y }
         override fun setA11y(view: Long, a11y: DecodedA11y) { total += a11y.label.length }
     }
@@ -171,6 +177,21 @@ class BatchAllocationTest {
         }
         println("bytes per commit = ${bytes / 1000.0}")
         assertEquals("Expected 0 B allocated over 1,000 commits", 0L, bytes)
+    }
+
+    @Test
+    fun scrollOptionChangesAllocateNothingInTheDecoder() {
+        val applier = BakeCommitBatchApplier(registry)
+        val tags = byteArrayOf(21)
+        val words = intArrayOf(2, 0, 17, 1, 7, 0, 1)
+        val buffer = fixtureBuffer(tags, words, FloatArray(1), emptyArray())
+        val bytes = measure {
+            buffer.putInt(4 + 5 * 4, it % 2)
+            buffer.putInt(4 + 6 * 4, 1 - it % 2)
+            buffer.putFloat(4 + words.size * 4, it + 5f)
+            applier.flushCommitBatch(buffer, tags.size, words.size, 1, 0, 0, null)
+        }
+        assertEquals("Expected 0 B allocated over 1,000 scroll option commits", 0L, bytes)
     }
 
     @Test

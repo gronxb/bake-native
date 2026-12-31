@@ -49,6 +49,7 @@ describe('Android JNI bindings', () => {
       'SET_FOCUS',
       'SET_TEXT_INSETS',
       'SET_PAGE_HEIGHT',
+      'SET_SCROLL_HANDLERS',
     ];
     expect(operations).toHaveLength(names.length);
     names.forEach((name, i) => {

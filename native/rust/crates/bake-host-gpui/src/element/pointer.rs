@@ -285,7 +285,7 @@ pub(super) fn register_pointer_handlers(
                 return;
             }
             let (dx, dy) = scroll_delta_to_px(ev.delta);
-            if host_scroll.borrow_mut().handle_scroll(x, y, -dx, -dy) {
+            if host_scroll.borrow_mut().handle_wheel(ev.touch_phase, x, y, -dx, -dy) {
                 window.refresh();
             }
         }

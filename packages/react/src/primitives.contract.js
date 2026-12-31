@@ -92,6 +92,11 @@ export const primitiveProps = {
     ...view,
     'horizontal',
     'contentContainerStyle',
+    'pagingEnabled',
+    'snapToInterval',
+    'onScrollBeginDrag',
+    'onScrollEndDrag',
+    'onMomentumScrollEnd',
     'onScroll',
     'showsHorizontalScrollIndicator',
     'showsVerticalScrollIndicator',
@@ -321,6 +326,10 @@ export function validatePrimitiveProp(name, key, value) {
     throw new Error(`${key} must be a finite number.`);
   } else if (key.startsWith('on') && typeof value !== 'function') {
     throw new Error(`${key} must be a function. Pass an event handler such as ${key}={handle${key.slice(2)}}.`);
+  } else if (key === 'snapToInterval' && (!Number.isFinite(value) || value <= 0)) {
+    throw new Error('snapToInterval must be a positive finite number.');
+  } else if (key === 'pagingEnabled' && typeof value !== 'boolean') {
+    throw new Error('pagingEnabled must be a boolean.');
   } else if (key === 'delayLongPress' && (typeof value !== 'number' || !Number.isFinite(value) || value < 0)) {
     throw new Error('delayLongPress must be a non-negative finite number.');
   } else if (key === 'numberOfLines' && (typeof value !== 'number' || !Number.isInteger(value) || value < 0)) {
