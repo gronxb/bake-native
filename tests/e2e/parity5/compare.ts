@@ -37,6 +37,7 @@ import { PNG } from 'pngjs';
 import { comparePixels, DEFAULTS } from '../../parity/lib/compare.ts';
 import { layerCuts } from './layer-paint.ts';
 import { clipMasks, withoutMargin } from './mask-clip.ts';
+import { INNER_BUTTON } from '../../../packages/core/src/inner-button.js';
 import { NATIVE_CONTAINER, containerMasks, withNativeContainers } from './native-container.ts';
 import { shownPage, visibleParts } from './page-view.ts';
 
@@ -227,7 +228,8 @@ function sameElement(n, w, inArticle) {
   const classes = (w.sel?.split(' > ').at(-1) ?? '').replace(/:.*/, '').split('.').slice(1);
   if (SHARED_UI_TAGS.some(([native, web, name]) => n.tag === native && w.tag === web && classes.includes(name)))
     return true;
-  if (n.tag === 'bake-container' && w.tag === 'button') return classes.includes('bake-pressable');
+  if (n.tag === 'bake-container' && (w.tag === 'button' || w.tag === INNER_BUTTON))
+    return classes.includes('bake-pressable');
   if (n.tag === 'bake-textinput')
     return w.tag === 'textarea' || (w.tag === 'input' && TEXT_INPUT_TYPES.has(w.inputType ?? 'text'));
   if (n.tag === 'bake-switch') return w.tag === 'input' && w.inputType === 'checkbox';

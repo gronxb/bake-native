@@ -140,3 +140,28 @@ describe('fail-closed/globals and support', () => {
     assert.deepEqual(svgCssIssues(`${unsupportedSvgProp}: none`, 'rect'), []);
   });
 });
+
+test('native computed style diagnostics follow global members and their static aliases', () => {
+  for (const renderer of ['react', 'octane']) {
+    const diagnostics = (source: string) =>
+      globalIssues(parseAst(source), renderer)
+        .map((finding) => finding.id)
+        .filter((id) => id.startsWith('element-computed-style'));
+    for (const [setup, read] of [
+      ['', 'getComputedStyle'],
+      ['', 'globalThis.getComputedStyle'],
+      ['', 'globalThis["getComputedStyle"]'],
+      ['const g = globalThis;', 'g.getComputedStyle'],
+      ['const read = globalThis.getComputedStyle;', 'read'],
+    ]) {
+      const call = setup + read;
+      assert.deepEqual(diagnostics(call + '(el).boxShadow'), ['element-computed-style'], call);
+      assert.deepEqual(diagnostics(call + '(el, "::before").opacity'), ['element-computed-style-pseudo'], call);
+      assert.deepEqual(diagnostics(call + '(el).opacity'), []);
+      assert.deepEqual(diagnostics(call + '(el).getPropertyValue("--accent")'), []);
+    }
+    assert.deepEqual(diagnostics('function local(globalThis) {return globalThis.getComputedStyle(el).color}'), []);
+    assert.deepEqual(diagnostics('other[getComputedStyle](el).color'), []);
+  }
+  assert.equal(usesCustomProperties(parseAst('globalThis.getComputedStyle(el).getPropertyValue("--accent")')), true);
+});

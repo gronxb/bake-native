@@ -1,5 +1,4 @@
-// The saved servers. The document goes into the settings store without its credentials; each
-// credential is one secret, so that none reaches the 2,560 bytes Windows holds in one value.
+// Settings hold the saved servers and credential IDs. Each credential lives in the secure store.
 import { ConnectionTransientError } from '@t3tools/client-runtime/connection';
 import {
   ConnectionCatalogDocument,
@@ -15,7 +14,11 @@ export const CATALOG_KEY = 'connections.v1';
 export const credentialKey = (connectionId: string) => `credential.${connectionId}`;
 
 const StoredCatalog = Schema.fromJsonString(
-  Schema.Struct({ document: ConnectionCatalogDocument, credentialIds: Schema.Array(Schema.String) }),
+  Schema.Struct({
+    document: ConnectionCatalogDocument,
+    credentialIds: Schema.Array(Schema.String),
+    pendingDeletes: Schema.optionalKey(Schema.Array(Schema.String)),
+  }),
 );
 const StoredCredential = Schema.fromJsonString(StoredConnectionCredential);
 const decodeCatalog = Schema.decodeEffect(StoredCatalog);
@@ -40,11 +43,28 @@ export function makeCatalogStore(host: Pick<Host, 'settings' | 'secrets'>): Cata
   const lock = Semaphore.makeUnsafe(1);
   let current: ConnectionCatalogDocument | null = null;
 
+  const write = (catalog: typeof StoredCatalog.Type) =>
+    Effect.gen(function* () {
+      const raw = yield* encodeCatalog(catalog).pipe(Effect.mapError(failure('write')));
+      yield* Effect.try({ try: () => host.settings.set(CATALOG_KEY, raw), catch: failure('save') });
+    });
+
+  const finishDeletes = (catalog: typeof StoredCatalog.Type) =>
+    Effect.gen(function* () {
+      if (!catalog.pendingDeletes?.length) return;
+      for (const id of catalog.pendingDeletes) {
+        yield* Effect.tryPromise({ try: () => host.secrets.delete(credentialKey(id)), catch: failure('delete') });
+      }
+      yield* write({ document: catalog.document, credentialIds: catalog.credentialIds });
+    });
+
   const load = Effect.gen(function* () {
     if (current !== null) return current;
     const raw = yield* Effect.try({ try: () => host.settings.get(CATALOG_KEY), catch: failure('load') });
     if (raw === null) return (current = EMPTY_CONNECTION_CATALOG_DOCUMENT);
-    const { document, credentialIds } = yield* decodeCatalog(raw).pipe(Effect.mapError(failure('read')));
+    const catalog = yield* decodeCatalog(raw).pipe(Effect.mapError(failure('read')));
+    yield* finishDeletes(catalog);
+    const { document, credentialIds } = catalog;
     const credentials: StoredConnectionCredential[] = [];
     for (const id of credentialIds) {
       const secret = yield* Effect.tryPromise({
@@ -68,17 +88,15 @@ export function makeCatalogStore(host: Pick<Host, 'settings' | 'secrets'>): Cata
           catch: failure('save'),
         });
       }
-      const raw = yield* encodeCatalog({
-        document: { ...next, credentials: [] },
-        credentialIds: next.credentials.map((entry) => entry.connectionId),
-      }).pipe(Effect.mapError(failure('write')));
-      yield* Effect.try({ try: () => host.settings.set(CATALOG_KEY, raw), catch: failure('save') });
+      const credentialIds = next.credentials.map((entry) => entry.connectionId);
+      const kept = new Set(credentialIds);
+      const pendingDeletes = [...before.keys()].filter((id) => !kept.has(id));
+      const catalog = { document: { ...next, credentials: [] }, credentialIds, pendingDeletes };
+      // Persist removed IDs separately so a failed deletion is retried on the next read or restart.
+      yield* write(catalog);
+      current = null;
+      yield* finishDeletes(catalog);
       current = next;
-      const kept = new Set(next.credentials.map((entry) => entry.connectionId));
-      for (const id of before.keys()) {
-        if (kept.has(id)) continue;
-        yield* Effect.tryPromise({ try: () => host.secrets.delete(credentialKey(id)), catch: failure('delete') });
-      }
     });
 
   return {

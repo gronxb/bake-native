@@ -1,3 +1,4 @@
+import { macInfoPlist } from '../src/mac-info-plist.ts';
 import {
   chmodSync,
   cpSync,
@@ -21,6 +22,8 @@ import {
   WINDOWS_VC_DLLS,
   type DesktopManifestSummary,
 } from '../src/desktop-host-plan.ts';
+import { customViewCandidates } from '../src/desktop-installed.ts';
+import { binaryViews } from '../src/build-modules.ts';
 import {
   buildDesktopIntlPlugin,
   resolveDesktopJsiInclude,
@@ -28,6 +31,7 @@ import {
 } from '../src/desktop-intl-build.ts';
 import {
   buildDesktopModulePlugin,
+  linkedMemberSignatures,
   resolveDesktopPluginUnits,
   WINDOWS_DESKTOP_PLUGIN_FILE,
   type DesktopPluginBuildResult,
@@ -40,7 +44,7 @@ import {
   macNotarytoolSubmitArgs,
   macStaplerArgs,
   redactSigningArgs,
-  renderDefaultMacEntitlementsPlist,
+  macAppEntitlements,
   resolveMacNotarizeAuth,
   resolveMacSigningPlan,
   resolveWindowsSigningPlan,
@@ -63,7 +67,7 @@ import {
   type NoticeComponent,
 } from '../src/notices.ts';
 import { packageRoot } from '../src/package-root.js';
-import { appModules, appViewModules } from '@bake-native/codegen';
+import { appModules } from '@bake-native/codegen';
 import { isCompiledJsSource } from '../src/bundle-files.ts';
 import { desktopDisplayName } from '../src/desktop-launch.ts';
 import { commitDesktopPublish, planDesktopPublish } from '../src/desktop-publish.ts';
@@ -479,12 +483,7 @@ export function desktopPackager(
 
   return async (artifacts: Record<string, string>) => {
     const bundleManifest = readBundleManifest(artifacts);
-    const customViewCandidates = appViewModules(root).map((v) => ({
-      name: v.name,
-      viewName: v.module ?? v.name,
-      files: v.files.map((f) => ({ path: f.path, text: readFileSync(join(v.dir, f.path), 'utf8') })),
-    }));
-    const pluginResolution = resolveDesktopPluginUnits(root, target);
+    const pluginResolution = resolveDesktopPluginUnits(root, target, undefined, { arch, runTool, env });
     const availablePluginModules = pluginResolution.units.map((u) => u.module);
     const jsiInclude =
       target === 'mac' && arch === 'arm64'
@@ -500,7 +499,7 @@ export function desktopPackager(
       appModules: appModules(root),
       availablePluginModules,
       unsupportedPluginModules: pluginResolution.unsupported,
-      customViews: customViewCandidates,
+      customViews: customViewCandidates(root),
       supportsDynamicIntl: Boolean(jsiInclude),
     });
 
@@ -578,6 +577,8 @@ export function desktopPackager(
         target,
         arch: desktopArch,
         bundleManifest,
+        linkedNative: linkedMemberSignatures(root, target),
+        ...binaryViews(root, target),
       });
 
       const bundleFilePath = artifacts['app.hbc'] ?? artifacts['app.js'];
@@ -653,6 +654,9 @@ export function desktopPackager(
         writeFileSync(join(resources, 'BakeNativePackage.json'), JSON.stringify(packageManifestObj, null, 2) + '\n');
         if (app.icon) writeFileSync(join(resources, 'AppIcon.icns'), app.icon);
         const strings = {
+          ...(macPackage?.microphoneUsageDescription && {
+            NSMicrophoneUsageDescription: macPackage.microphoneUsageDescription,
+          }),
           CFBundleIdentifier: app.appId,
           CFBundleName: name,
           CFBundleDisplayName: name,
@@ -663,15 +667,7 @@ export function desktopPackager(
           ...(app.copyright && { NSHumanReadableCopyright: app.copyright }),
           ...(app.icon && { CFBundleIconFile: 'AppIcon.icns' }),
         };
-        writeFileSync(
-          join(contents, 'Info.plist'),
-          `<?xml version="1.0" encoding="UTF-8"?>
-<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-<plist version="1.0"><dict>${Object.entries(strings)
-            .map(([key, value]) => `<key>${key}</key><string>${xml(value)}</string>`)
-            .join('')}${app.window.showInTaskbar ? '' : '<key>LSUIElement</key><true/>'}</dict></plist>
-`,
-        );
+        writeFileSync(join(contents, 'Info.plist'), macInfoPlist(strings, app.window.showInTaskbar));
 
         if (macPackage?.resources.length) {
           stageResources(
@@ -708,7 +704,7 @@ export function desktopPackager(
           let entitlementsFile = signPlan.entitlementsPath;
           if (!entitlementsFile) {
             entitlementsFile = join(work, 'entitlements.plist');
-            writeFileSync(entitlementsFile, renderDefaultMacEntitlementsPlist(), 'utf8');
+            writeFileSync(entitlementsFile, macAppEntitlements(macPackage?.microphoneUsageDescription), 'utf8');
           }
           for (const nested of macNestedSignTargets(appBundlePath)) {
             runTool('codesign', macCodesignArgs({ targetPath: nested, plan: signPlan }));

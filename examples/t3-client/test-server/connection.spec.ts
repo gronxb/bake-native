@@ -1,8 +1,10 @@
 // The app's connection code against the test server, over real HTTP and WebSocket, in Node.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { CATALOG_KEY } from '../src/connection/catalog-store.ts';
-import { type ServerStatus, startClient } from '../src/connection/client.ts';
+import * as Effect from 'effect/Effect';
+import * as AtomRegistry from 'effect/reactivity/AtomRegistry';
+import { CATALOG_KEY, makeCatalogStore } from '../src/connection/catalog-store.ts';
+import { minuteAtom, type ServerStatus, startClient } from '../src/connection/client.ts';
 import { wakeupAfter } from '../src/connection/wakeup.ts';
 import type { ThreadSection } from '../src/state/thread-list.ts';
 import { memoryHost } from './memory-host.ts';
@@ -113,4 +115,44 @@ test('a return to the app probes, and a long absence resynchronises', () => {
   assert.equal(wakeupAfter(null, 5), null);
   assert.equal(wakeupAfter(0, 9_999), 'application-active-probe');
   assert.equal(wakeupAfter(0, 10_000), 'application-active-long');
+});
+
+test('retries a failed credential deletion after restart without restoring the credential', async (t) => {
+  const server = await startTestServer();
+  t.after(() => server.close());
+  const device = memoryHost();
+  const client = await startClient(device);
+  try {
+    await client.pair(server.pairingUrl);
+    await until(client.servers, connected);
+  } finally {
+    await client.close();
+  }
+
+  device.secrets.delete = async () => {
+    throw new Error('store unavailable');
+  };
+  const catalog = makeCatalogStore(device);
+  await assert.rejects(Effect.runPromise(catalog.update((doc) => ({ ...doc, credentials: [] }))), /store unavailable/);
+  assert.equal(device.secretsMap.size, 1);
+
+  const restarted = makeCatalogStore(memoryHost(device));
+  assert.deepEqual((await Effect.runPromise(restarted.read)).credentials, []);
+  assert.equal(device.secretsMap.size, 0);
+});
+
+test('the visible thread list clock advances at every minute boundary', (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'], now: 59_000 });
+  const registry = AtomRegistry.make();
+  const release = registry.subscribe(minuteAtom, () => {});
+  try {
+    assert.equal(registry.get(minuteAtom), 59_000);
+    t.mock.timers.tick(1_000);
+    assert.equal(registry.get(minuteAtom), 60_000);
+    t.mock.timers.tick(60_000);
+    assert.equal(registry.get(minuteAtom), 120_000);
+  } finally {
+    release();
+    registry.dispose();
+  }
 });

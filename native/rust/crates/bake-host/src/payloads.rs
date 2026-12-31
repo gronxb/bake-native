@@ -143,6 +143,8 @@ pub struct ListConfig {
     pub item_height: f32,
     pub horizontal: u8,
     pub flags: u32,
+    pub column_gap: f32,
+    pub row_gap: f32,
 }
 
 /// Resolved accessibility metadata for a native view.

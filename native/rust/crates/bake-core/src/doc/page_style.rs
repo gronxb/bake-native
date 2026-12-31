@@ -1,8 +1,10 @@
 //! The styles of the page: the cascaded styles of `html`, `body` and `#root` as three boxes for the layout, and what
-//! of them the root node carries itself (the window's background, scrolling, and how its children lie).
+//! of them the root node carries itself (the window's background, scrolling, and how its children lie). What the three
+//! paint themselves are up to three generated boxes, the first children of the root node.
 use super::*;
-use crate::css_bridge::page_box_style;
+use crate::css_bridge::{PageLooks, page_box_style, page_looks};
 use crate::layout::{PageStyles, page_holder};
+use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
 
 /// The last styles of the page, and all that they were made from.
@@ -11,6 +13,7 @@ pub(super) struct PageStyle {
     /// `wraps_content`.
     from: (Option<u32>, InheritedStyle, (f32, f32), f32, f32, bool),
     styles: PageStyles,
+    looks: PageLooks,
 }
 
 /// The three boxes. Without a stylesheet each fills the one around it, or is as high as its content in a root that
@@ -72,6 +75,7 @@ impl DocCore {
     pub(super) unsafe fn style_page(&mut self, resolved: &mut StyleComputed, w: f32, h: f32, root_font_size: f32) {
         let page = if self.css.is_empty() { None } else { self.css.page_css() };
         let from = (page.map(|(_, build)| build), resolved.inherited, (w, h), root_font_size, self.dpr, self.wraps_content);
+        let has_page = page.is_some();
         // Every commit that styles a node styles the root as well. Its boxes are made again only from something else.
         if self.page_style.as_ref().is_none_or(|last| last.from != from) {
             let css = page.map(|(css, _)| css);
@@ -81,9 +85,17 @@ impl DocCore {
                 self.layout_state.invalidate();
                 (*self.root).dirty |= DIRTY_LAYOUT;
             }
-            self.page_style = Some(PageStyle { from, styles });
+            let looks = css.map_or([None, None, None], page_looks);
+            self.sync_page_boxes(&looks);
+            self.page_style = Some(PageStyle { from, styles, looks });
+        } else if page_boxes(&*self.root) == 0
+            && let Some(looks) = self.page_style.as_ref().map(|page| &page.looks).filter(|looks| looks.iter().any(Option::is_some))
+        {
+            // `clear_children` took them away.
+            let looks = looks.clone();
+            self.sync_page_boxes(&looks);
         }
-        if page.is_some() && let Some(PageStyle { styles, .. }) = &self.page_style {
+        if has_page && let Some(PageStyle { styles, .. }) = &self.page_style {
             let own = |key| (*self.root).style.get(key).is_some();
             let holder = &styles[page_holder(styles)];
             resolved.display = holder.display;
@@ -107,6 +119,48 @@ impl DocCore {
             if !own(StyleKey::FontSize) && let Some(size) = self.css.body_font_size() {
                 resolved.inherited.font_size = size;
             }
+        }
+    }
+
+    /// Makes, changes and removes the boxes that paint `looks`. Each is a leaf with the layout box that the page has
+    /// already, so none takes space.
+    unsafe fn sync_page_boxes(&mut self, looks: &PageLooks) {
+        let root = self.root;
+        let (mut at, mut changed) = (0, false);
+        for (i, look) in looks.iter().enumerate() {
+            let found = (&(*root).children).get(at).copied().filter(|&node| (*node).page_box() == Some(i));
+            match (found, look) {
+                (Some(node), Some(look)) => {
+                    let last = (*node).pending_pseudo_css.as_ref().or((*node).css_computed.as_ref());
+                    if last != Some(look) {
+                        (*node).pending_pseudo_css = Some(look.clone());
+                        (*node).dirty |= DIRTY_STYLE | DIRTY_VISUAL;
+                    }
+                }
+                (None, Some(look)) => {
+                    let Some(id) = self.layout.page_box_id(i) else { return };
+                    let node = self.create_baked_node(Tag::View);
+                    self.layout.remove(std::mem::replace(&mut (*node).layout_id, id));
+                    (*node).generated = Some(GeneratedKind::Page(i as u8));
+                    (*node).parent = root;
+                    (*node).pending_pseudo_css = Some(look.clone());
+                    (*node).dirty |= DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL;
+                    (*root).children.insert(at, node);
+                    changed = true;
+                }
+                (Some(node), None) => {
+                    (*root).children.remove(at);
+                    self.retired_pseudos.push(node);
+                    self.page_background_changed(page_background::Change::Generated);
+                    changed = true;
+                }
+                (None, None) => {}
+            }
+            at += usize::from(look.is_some());
+        }
+        if changed {
+            (*root).dirty |= DIRTY_CHILDREN | DIRTY_LAYOUT;
+            self.layout_state.invalidate();
         }
     }
 }

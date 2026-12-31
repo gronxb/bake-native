@@ -45,6 +45,7 @@ pub mod text_measure;
 mod text_ink;
 mod text_lines;
 mod text_shadows;
+mod surface;
 mod views;
 pub mod virtual_list;
 pub mod visibility;

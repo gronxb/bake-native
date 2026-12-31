@@ -11,7 +11,7 @@ const { chromium } = createRequire(join(import.meta.dirname, '../e2e/package.jso
 
 const ROW = 50;
 const list = `<List {...p.list} data={p.data} keyExtractor={(row) => row}
-  style={{ height: 200, width: 300 }} renderItem={({ item }) => <Row name={item}/>}/>`;
+  style={{ height: 200, width: 300 }} renderItem={({ item }) => <Row name={item} height={p.list.itemHeight ?? ${ROW}}/>}/>`;
 const update = `globalThis.show = (props) => {
   const box = document.body.appendChild(document.createElement('div')), root = createRoot(box), handle = { current: null };
   const list = { ...props.list, ...(props.onScroll && { onScroll() {} }), ...(props.handle && { ref: handle }) };
@@ -21,12 +21,12 @@ const update = `globalThis.show = (props) => {
 };`;
 const APPS = {
   react: `import { createRoot } from 'react-dom/client'; import { flushSync } from 'react-dom'; import { List, Text, View } from '@bake-native/react';
-const Row = ({ name }) => <View testID={name} style={{ height: ${ROW} }}><Text>{name}</Text></View>;
+const Row = ({ name, height }) => <View testID={name} style={{ height }}><Text>{name}</Text></View>;
 const App = (p) => ${list};
 ${update.replace('RENDER(', 'show(root, ')}
 const show = (root, props) => root.render(<App {...props}/>);`,
   octane: `import { createRoot, flushSync } from 'octane'; import { List, Text, View } from '@bake-native/octane';
-function Row(p) @{ <View testID={p.name} style={{ height: ${ROW} }}><Text>{p.name}</Text></View> }
+function Row(p) @{ <View testID={p.name} style={{ height: p.height }}><Text>{p.name}</Text></View> }
 function App(p) @{ ${list} }
 ${update.replace('RENDER(', 'root.render(App, ')}`,
 };
@@ -59,6 +59,52 @@ for (const name of ['react', 'octane'] as const)
       await page.waitForFunction(() => (globalThis as any).show, null, { timeout: 10_000 });
     });
     afterAll(() => browser?.close());
+
+    test('a sticky List follows the end through composer resizes unless the reader scrolled away', async () => {
+      const result = await page.evaluate(async (data: string[]) => {
+        const settle = async () => {
+          for (let i = 0; i < 3; i++) await new Promise(requestAnimationFrame);
+        };
+        const errors: string[] = [];
+        const onError = (e: ErrorEvent) => errors.push(e.message);
+        window.addEventListener('error', onError);
+        const app = (globalThis as any).show({ data, list: { itemHeight: 40, stickyToBottom: true } });
+        app.box.style.cssText = 'display:flex;flex-direction:column;height:240px';
+        const list = app.box.querySelector('[role=list]');
+        const composer = app.box.appendChild(document.createElement('textarea'));
+        composer.style.cssText = 'flex:none;box-sizing:border-box;height:40px';
+        await settle();
+        const heights: number[] = [];
+        const gaps: number[] = [];
+        const offsets: number[] = [];
+        for (const pinned of [true, false]) {
+          list.scrollTop = pinned ? list.scrollHeight : 400;
+          await settle();
+          for (const height of [140, 40, null, null]) {
+            if (height === null) {
+              data = [...data, 'r' + data.length];
+              app.data(data);
+            } else {
+              composer.style.height = height + 'px';
+            }
+            await settle();
+            heights.push(list.clientHeight);
+            if (pinned) {
+              const last = list.querySelector('[data-testid="' + data.at(-1) + '"]');
+              gaps.push(last.getBoundingClientRect().bottom - list.getBoundingClientRect().bottom);
+            } else offsets.push(list.scrollTop);
+          }
+        }
+        app.end();
+        await settle();
+        window.removeEventListener('error', onError);
+        return { heights, gaps, offsets, errors };
+      }, rows);
+      assert.deepEqual(result.heights, [100, 200, 200, 200, 100, 200, 200, 200]);
+      assert.deepEqual(result.errors, []);
+      assert.deepEqual(result.offsets, [400, 400, 400, 400]);
+      assert.ok(result.gaps.every((gap: number) => Math.abs(gap) <= 1), JSON.stringify(result));
+    });
 
     for (const [kind, props] of Object.entries(KINDS)) {
       for (const [change, data, from, to, first] of CHANGES)

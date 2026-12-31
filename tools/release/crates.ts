@@ -107,22 +107,46 @@ const unproven = new Map<string, string>();
 /** Why a crate's notice has no `source`. */
 export const sourceMissing = (c: { name: string; version: string | null }) => unproven.get(`${c.name}@${c.version}`);
 
-/** The third-party crates `builds` link (first-party: inside one of `roots`, not under vendor/). */
+/** Third-party data inside one of our own crates: a table made from it is in every build that links the crate. */
+export function crateData(crate: string, where: string[]): NoticeComponent[] {
+  if (crate !== 'bake-text') return [];
+  return [
+    {
+      name: 'Unicode Character Database: grapheme marks (in bake-text)',
+      // The one of tools/codegen/letter-marks.ts, written here: this file is part of the digest of the notices.
+      version: '17.0.0',
+      license: 'Unicode-3.0',
+      url: 'https://www.unicode.org/copyright.html',
+      where,
+      texts: [canonical('Unicode-3.0')],
+    },
+  ];
+}
+
+/**
+ * The third-party crates `builds` link (first-party: inside one of `roots`, not under vendor/), and the third-party data
+ * in our own ones.
+ */
 export function crateComponents(builds: any[], roots = [repo]): NoticeComponent[] {
   const crates = new Map<string, { p: any; manifest: string; where: Set<string> }>();
+  const own = new Map<string, Set<string>>();
   for (const build of builds) {
     const meta = cargoMetadata(build.manifest);
     for (const triple of build.triples) {
       for (const id of cargoTree(build, triple)) {
         const p = meta.get(id);
         if (!p) throw new Error(`cargo tree lists ${id}, cargo metadata does not (${build.manifest})`);
-        if (firstParty(p, roots)) continue;
+        if (firstParty(p, roots)) {
+          (own.get(p.name) ?? own.set(p.name, new Set()).get(p.name)).add(build.where);
+          continue;
+        }
         const c = crates.get(id) ?? crates.set(id, { p, manifest: build.manifest, where: new Set() }).get(id);
         c.where.add(build.where);
       }
     }
   }
-  return [...crates.values()].map(({ p, manifest, where }) => {
+  const data = [...own].flatMap(([name, where]) => crateData(name, [...where].sort()));
+  const linked = [...crates.values()].map(({ p, manifest, where }) => {
     const dir = dirname(p.manifest_path);
     const vendored =
       p.source == null
@@ -175,6 +199,7 @@ export function crateComponents(builds: any[], roots = [repo]): NoticeComponent[
       texts,
     };
   });
+  return [...linked, ...data];
 }
 
 /**

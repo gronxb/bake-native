@@ -209,13 +209,15 @@ class ViewportFitTest {
         assertEquals(COVERS.copy(env = listOf(24f, 0f, 15f, 0f)), page())
     }
 
-    /** `bake dev` and an update load the next bundle into the same root. */
+    /** `bake dev` empties the root and loads the next bundle into it. */
     @Test
     fun theNextBundleDecidesAgain() {
         appRoot("cover")
+        root.resetForReload(root.nativeHandle)
         load(null)
         change(bars)
         assertEquals(BETWEEN_THE_BARS, page())
+        root.resetForReload(root.nativeHandle)
         load("cover")
         change(bars)
         assertEquals(COVERS, page())
@@ -246,8 +248,10 @@ class ViewportFitTest {
         assertEquals("another page color", listOf(0, 0), colors())
         assertEquals("the icons follow the page", BakeBarIcons.DARK, BakeBarIcons.of(activity.window))
 
+        root.resetForReload(root.nativeHandle)
         load(null)
         assertEquals("the next bundle does not cover", listOf(Color.WHITE, Color.WHITE), colors())
+        root.resetForReload(root.nativeHandle)
         load("cover")
         assertEquals("the next one covers again", listOf(0, 0), colors())
         root.ignoresSafeArea = false

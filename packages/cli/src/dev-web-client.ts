@@ -651,7 +651,7 @@ ${opts.webDevPreamble?.trim() ? `// ---- BakePlugin dev preambles ----\n${opts.w
 // ---- BakeNative Web HMR + Shown Reporting ----
 const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
 const frames = (then) => requestAnimationFrame(() => requestAnimationFrame(then));
-const report = (hmr) => {
+const report = (build, hmr) => {
   const root = document.getElementById(APP_ROOT_ID) || document.body;
   fetch('/__bake/shown', {
     method: 'POST',
@@ -659,7 +659,8 @@ const report = (hmr) => {
   });
 };
 // Top-level await (for example, an Intl polyfill) can defer the entry past window.load.
-const reportInitial = () => frames(() => report(false));
+const loadedBuild = build;
+const reportInitial = () => frames(() => report(loadedBuild, false));
 const loaded = () => typeof window.__bakeRenderApp === 'function'
   ? reportInitial() : addEventListener('bake:render', reportInitial, { once: true });
 if (document.readyState === 'complete') loaded();
@@ -672,12 +673,14 @@ if (import.meta.hot) {
   const settle = () => {
     if (!released || applied < released.updates) return;
     clearTimeout(timer);
+    // A newer build can come while the frames of this one are pending. They cannot report it: it is not drawn yet.
+    const round = released;
     timer = setTimeout(
       () =>
         frames(() => {
-          if (!released) return;
+          if (released !== round) return;
           released = null;
-          report(true);
+          report(round.build, true);
         }),
       40,
     );

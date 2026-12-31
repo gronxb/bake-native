@@ -206,3 +206,19 @@ test('nativeSpecModules dev loader emits a lazy Proxy guarding inert keys and fo
   assert.equal(proxy.impact('light'), 'hit:light');
   assert.equal(enforcingCalls, 1);
 });
+
+test('nativeSpecModules dev loader preserves nullIfMissing for an older AppInfo implementation', () => {
+  const plugin = nativeSpecModules(repo, { dev: true });
+  const loaded = plugin.load.handler(join(repo, 'registry/modules/app-info/AppInfo.native.ts'));
+  assert.ok(loaded && typeof loaded === 'object' && 'code' in loaded);
+  const body = loaded.code.replace(/^import .*$/m, '').replace(/^export const AppInfo = /m, 'return ');
+  const proxy = new Function('NativeModuleRegistry', body)({
+    getEnforcing(name: string, options?: { nullIfMissing?: string[] }) {
+      assert.equal(name, 'AppInfo');
+      assert.deepEqual(options?.nullIfMissing, ['androidApiLevel']);
+      return { osVersion: '14', androidApiLevel: null };
+    },
+  });
+  assert.equal(proxy.androidApiLevel, null);
+  assert.equal(proxy.osVersion, '14');
+});

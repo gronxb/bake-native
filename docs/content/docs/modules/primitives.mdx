@@ -66,6 +66,8 @@ export async function pickPhoto() {
 }
 ```
 
+From the next release, an iOS app that only picks files sets [`camera: false`](/docs/reference/config-platforms#check-the-prompt), because the module can also [take photos](#permissions).
+
 Select a photo to get a temporary file with a local `uri`. Cancel the picker to get `null`.
 This also handles Android `content://` URIs before upload.
 

@@ -67,7 +67,12 @@ Subscribe with `watchLinks` and call its return value to unsubscribe.
 | --- | --- |
 | Read the launch URL synchronously | `getInitialURLSync()` returns a URL or `null` |
 | Check whether a URL can open | `await Linking.canOpenURL(url)`. On web, a `true` result cannot confirm that an external app is installed. |
+| Open a link | `await Linking.openURL(url)` |
+| Links that are refused | Refuses `javascript:`, `data:`, `blob:` and `about:` links with `E_ARGUMENT`, and from `linking` 2.2.0 also `file:`; `canOpenURL` answers `false` for them. |
 | Open app or notification settings | `openSettings()` or `openNotificationSettings()`. Both reject with `E_UNAVAILABLE` on web. |
+
+{/* Remove this paragraph when registry/published.json names linking 2.2.0. */}
+`bake add` still gives 2.1.7, which does not refuse `file:` links. `bake-modules.json` shows yours.
 
 <Accordions type="single">
 <Accordion title="Forward links from an existing iOS or Android app">
@@ -169,6 +174,34 @@ export function tryFeedback() {
 ```
 
 The type-only import avoids a required lookup at startup. Use the result to choose a fallback. A `true` result confirms registration but cannot confirm vibration.
+
+### Check for a method [#has-native]
+
+```ts title="settings.ts"
+import { hasNative } from '@bake-native/core';
+import { Linking } from '@bake-native/react';
+
+export async function openAppSettings() {
+  if (hasNative('Linking.openSettings')) await Linking.openSettings();
+}
+```
+
+`hasNative` asks the installed app. An [over-the-air update](/docs/guides/updates#built-in-apis) can run in an older app that lacks the method.
+
+macOS and Windows answer exactly. On iOS and Android, it depends on the installed app:
+
+| Module in the installed app | `hasNative` for its methods |
+| --- | --- |
+| Next release: built-in, or registered as an object, such as `registerModule(GreeterModule())` | Exact |
+| Next release: only a handler, such as `registerModule("Greeter") { … }` | Always `true` |
+| Next release: only `registerModuleConstants`, under a name of your own | `true` only for the constants |
+| Version 0.13.0, any module | `true`. An update built with the next release answers `false` for built-in methods added after 0.13.0 |
+
+So a 0.13.0 app answers `true` for misspelled names, and for `Storage.keys`, which iOS never had. From the next release, `bake build` warns with the file and line when a target has a built-in module but not the method. Put such a call behind [`import.meta.env.BAKE_TARGET`](/docs/guides/web-apis).
+
+A 0.13.0 app can register its own `Linking` handler without a contract in `native/linking`. Methods added after 0.13.0 then answer `false`, even when the handler has them.
+
+To call such a method, ship a new app version first. Adding a contract to the update does not help: the check then refuses the update, because the installed app has no contract.
 
 ### Allow a missing implementation [#unsupported]
 

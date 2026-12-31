@@ -31,6 +31,7 @@ internal class BakeBackgroundImageDrawer {
     private var naturalHDp: Float = 0f
 
     val hasBitmap: Boolean get() = bitmap != null
+    val hasSource: Boolean get() = url.isNotEmpty()
 
     fun apply(
         hostView: View,
@@ -102,8 +103,7 @@ internal class BakeBackgroundImageDrawer {
                     val decoded = BakeImageLoader.decodeBytes(bytes, url, targetW, targetH, density, decodeAnimated = false)
                     val bmp = decoded?.bitmap
                     if (decoded != null && bmp != null) {
-                        BakeImageLoader.bitmapCache.put(cacheKey, bmp)
-                        BakeImageLoader.naturalSizeCache[cacheKey] = decoded.naturalWidthDp to decoded.naturalHeightDp
+                        cacheBackground(cacheKey, decoded, bmp)
                         BakeImageLoader.mainHandler.post {
                             if (this.url == url) {
                                 bitmap = bmp
@@ -121,8 +121,7 @@ internal class BakeBackgroundImageDrawer {
         val decoded = BakeImageLoader.decodeLocal(hostView.context, url, bundleAssetPrefix, bundleDir, targetW, targetH, density, decodeAnimated = false)
         val bmp = decoded?.bitmap
         if (decoded != null && bmp != null) {
-            BakeImageLoader.bitmapCache.put(cacheKey, bmp)
-            BakeImageLoader.naturalSizeCache[cacheKey] = decoded.naturalWidthDp to decoded.naturalHeightDp
+            cacheBackground(cacheKey, decoded, bmp)
             bitmap = bmp
             naturalWDp = decoded.naturalWidthDp
             naturalHDp = decoded.naturalHeightDp
@@ -130,6 +129,13 @@ internal class BakeBackgroundImageDrawer {
             bitmap = null
         }
         onUpdated()
+    }
+
+    private fun cacheBackground(key: String, decoded: BakeDecodedImage, bitmap: Bitmap) {
+        // An image view can reuse this URL at a different size and needs the original SVG.
+        decoded.svgXml?.let { BakeImageLoader.svgXmlCache.put(key, it) }
+        BakeImageLoader.naturalSizeCache[key] = decoded.naturalWidthDp to decoded.naturalHeightDp
+        BakeImageLoader.bitmapCache.put(key, bitmap)
     }
 
     fun draw(canvas: Canvas, box: BakeBoxVisual, w: Float, h: Float, density: Float) {

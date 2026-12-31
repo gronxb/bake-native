@@ -6,14 +6,23 @@ import android.text.TextPaint
 /** What the core sends as `text_overflow` for a text that ends in three full stops when it is cut. */
 private const val FULL_STOPS = 2
 
+/** Added to `text_overflow` for a text that is one line and is cut at a letter: `CUT_AT_LETTER` in `bake-host`. */
+private const val CUT_AT_LETTER = 4
+
 internal const val ELLIPSIS = "\u2026"
 
 /** The sign that a cut text ends in. Null when the core sends that it has none. */
-internal fun signOf(textOverflow: Int): String? = when (textOverflow) {
+internal fun signOf(textOverflow: Int): String? = when (textOverflow and CUT_AT_LETTER.inv()) {
     0 -> null
     FULL_STOPS -> "..."
     else -> ELLIPSIS
 }
+
+/**
+ * True when the core sends that a text that does not fit is cut behind its last letter that has room, as
+ * `white-space: nowrap` cuts it. Otherwise it is cut where its last line ends.
+ */
+internal fun cutsAtLetter(textOverflow: Int): Boolean = (textOverflow and CUT_AT_LETTER) != 0
 
 /** The font of the [sign] of a text. It does not depend on the letters that the sign replaces. */
 internal fun signTypeface(sign: String, families: List<String>, weight: Int, italic: Boolean, synthesis: Int): Typeface =

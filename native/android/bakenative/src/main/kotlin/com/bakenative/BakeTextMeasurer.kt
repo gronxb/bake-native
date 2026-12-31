@@ -32,7 +32,7 @@ internal class BakeTextMeasurer(
         maxLines: Int,
         maxWidthDp: Float,
     ): Long {
-        val face = BakeTypefaceCache.getForText(text, weight)
+        val face = BakeTypefaceCache.get(weight)
         return measureFace(text, fontSizeDp, face, maxLines, maxWidthDp)
     }
 
@@ -89,13 +89,12 @@ internal class BakeTextMeasurer(
         if (maxLines == 1) 1 else BakeTextLayoutMath.countHardBreakLines(text, maxLines)
 
     /**
-     * The font [measure] lays `text` out in at `fontSizeDp` / `weight`: its ascent, descent and
+     * The font [measure] lays a text out in at `fontSizeDp` / `weight`: its ascent, descent and
      * `line-height: normal` (dp), ascent and descent each rounded to a device pixel, as Chromium
      * rounds them (15px Bake Parity Sans at 2x: 17.5 + 4.5 = 22, not 17 + 4). Leaves the paint at that
-     * font. The core's `font_metrics` (with no text) and every measured line use it.
+     * font. The core's `font_metrics` and every measured line use it.
      */
-    fun lineMetrics(text: String, fontSizeDp: Float, weight: Int): FloatArray =
-        lineMetrics(BakeTypefaceCache.getForText(text, weight), fontSizeDp)
+    fun lineMetrics(fontSizeDp: Float, weight: Int): FloatArray = lineMetrics(BakeTypefaceCache.get(weight), fontSizeDp)
 
     // Kept between the calls of runAdvances and only grown.
     private var advanceChars = CharArray(64)
@@ -120,10 +119,8 @@ internal class BakeTextMeasurer(
         }
         text.toCharArray(advanceChars, 0, 0, length)
         val resolved = BakeFontRegistry.resolve(parseCssFamilyList(families), weight, italic, FONT_SYNTHESIS_ALL, text)
-        // Fonts by character range are found for each character, so they are the same for the whole text as for
-        // its parts. Only an icon character decides about the font of all the text it is in.
-        val facePerPart = parts != null && resolved == null && BakeTextLayoutMath.firstPrivateUseCodePoint(text) >= 0
-        var face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
+        // Fonts are found for each character, so they are the same for the whole text as for its parts.
+        val face = resolved?.primaryTypeface ?: BakeTypefaceCache.get(weight, italic)
         paint.textSize = size * density
         paint.fontFeatureSettings = fontFeatureSettingsForNumeric(numeric)
         try {
@@ -137,7 +134,6 @@ internal class BakeTextMeasurer(
                     end = part ushr 1
                     partRtl = part and 1 != 0
                 }
-                if (facePerPart) face = BakeTypefaceCache.getForText(text.substring(start, end), weight, italic)
                 shapePart(start, end, partRtl, face, resolved?.runs)
                 start = end
             }
@@ -180,7 +176,7 @@ internal class BakeTextMeasurer(
         // Canvas has no mutable host fallback when the styled query declines.
         if (families.isEmpty() && fontVariantNumeric == 0) return 0L
         val resolved = BakeFontRegistry.resolve(families, weight, italic, fontSynthesis, text)
-        val face = resolved?.primaryTypeface ?: BakeTypefaceCache.getForText(text, weight, italic)
+        val face = resolved?.primaryTypeface ?: BakeTypefaceCache.get(weight, italic)
         return measureFace(
             text, fontSizeDp, face, maxLines, maxWidthDp, fontVariantNumeric, resolved?.runs,
         )

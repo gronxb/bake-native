@@ -114,11 +114,11 @@ Use `env(safe-area-inset-*)` for padding around cutouts and home indicators. Bot
 .composer { padding-bottom: max(env(safe-area-inset-bottom), 12px); }
 ```
 
-You can also [draw behind the status bar](/docs/reference/api-safe-area-view#viewport-fit).
+You can [draw behind the status bar](/docs/reference/api-safe-area-view#viewport-fit).
 
 ### Custom fonts [#fonts]
 
-Put the font in `src/fonts/` and declare it in the app stylesheet. You can also [enable bundled Geist](/docs/reference/config#fonts).
+Put the font in `src/fonts/` and declare it in the app stylesheet, or [enable bundled Geist](/docs/reference/config#fonts).
 
 ```css title="src/styles.css"
 @font-face {
@@ -130,11 +130,15 @@ Put the font in `src/fonts/` and declare it in the app stylesheet. You can also 
 
 Use TTF or OTF for all targets. Android rejects WOFF2 and `local()`.
 
+Name [every font you use](/docs/reference/config-styles#name-every-font) in `font-family`, also an icon font.
+
 Import the stylesheet from JavaScript. A nested CSS `@import` causes `css-font-face-import`, and `@font-face` in a component `<style>` causes `css-font-face-scoped`.
 
-From the next release, text fields on iOS and Android also use `font-family`. Without `font-family`, a field there uses the system font and Chromium uses a different one, so set `font-family: inherit` to use the font around the field.
+From the next release, text fields on iOS and Android use `font-family`. `font-family: inherit` takes the font around the field. Without it, an `<input>` uses the system's font on iOS and Android, and the font around it on the web.
 
-An iOS text field does not limit a font to its `unicode-range`: it can draw every character that the font file has. To keep a character out of a font, remove it from the font file. The field then draws it with the next font in `font-family`.
+On macOS and Windows, a field always uses the system font.
+
+An iOS text field ignores `unicode-range`. To give a character to the next font, remove it from the font file.
 
 ## Choose a native control [#controls]
 

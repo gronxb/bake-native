@@ -1,3 +1,6 @@
+import { boxRole, hiddenAttribute, hiddenValueError, mapRole } from '@bake-native/core/host';
+import { checked } from './checked.js';
+
 export const hostEvents = [
   'onPointerDown',
   'onPointerMove',
@@ -17,15 +20,14 @@ export const hostEvents = [
   'onClick',
 ];
 
-const roleNames = { header: 'heading', image: 'img', adjustable: 'slider' };
 const eventNames = new Set(hostEvents);
 
-export function applyA11yProps(host, props, standard = false) {
-  let value;
+export function applyA11yProps(host, props, standard = false, box = standard) {
+  // Only a box or an image can leave the tree: a control keeps its role.
+  let value = box ? boxRole(props) : mapRole(props.accessibilityRole ?? props.role);
+  if (value !== undefined) host.role = value;
   if (typeof (value = props.accessibilityLabel) === 'string') host['aria-label'] = value;
   if (typeof (value = props.accessibilityHint) === 'string') host['aria-description'] = value;
-  if (typeof (value = props.accessibilityRole) === 'string') host.role = roleNames[value] ?? value;
-  else if (typeof (value = props.role) === 'string') host.role = roleNames[value] ?? value;
   if ((value = props.accessibilityState) != null && typeof value === 'object') {
     for (const key of Object.keys(value)) {
       const flag = value[key];
@@ -54,7 +56,16 @@ export function applyA11yProps(host, props, standard = false) {
   if (typeof (value = props.testID) === 'string') host['data-testid'] = value;
 }
 
+/** The sheet of the target hides the element. */
+export function applyHidden(host, props) {
+  if (props.hidden == null) return;
+  const refused = checked ? hiddenValueError(props.hidden) : undefined;
+  if (refused) throw new Error(refused);
+  if (hiddenAttribute(props.hidden)) host.hidden = true;
+}
+
 export function applyHostProps(host, props) {
   applyA11yProps(host, props, true);
+  applyHidden(host, props);
   if (Number.isInteger(props.tabIndex)) host.tabIndex = props.tabIndex;
 }

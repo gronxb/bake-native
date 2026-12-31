@@ -1,4 +1,4 @@
-//! WPT-aligned CSS Layout conformance runner for `bake-core` (Taffy 0.16 + `bake-css`).
+//! WPT-aligned CSS Layout conformance runner for `bake-core` (Taffy + `bake-css`).
 //!
 //! Runs fixtures from `tests/conformance/wpt/css/css-layout.json` through `Doc::commit` and
 //! `Doc::layout_dump_json` (which matches Chromium `getBoundingClientRect`), enforcing a

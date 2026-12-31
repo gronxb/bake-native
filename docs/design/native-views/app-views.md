@@ -1,6 +1,6 @@
 # App-declared views, the build and the manifest
 
-> **TL;DR** An app declares a view in `native/views/<Name>.native.ts`. `bake build` links only the views a bundle renders, fails with `view-<name>` where a target has none, and signs them into `requires.views`. Windows refuses app views; Android refuses their commands.
+> **TL;DR** An app declares a view in `native/views/<Name>.native.ts`. `bake build` links every view the app has, rendered or not, fails with `view-<name>` where a target has none, and signs them into `requires.views`. Windows refuses app views; Android refuses their commands.
 
 Status: Build side done; native app views do not compile against today's hosts · Owner: gronxb · Date: 2026-12-12 · Type: reference
 
@@ -19,7 +19,7 @@ We will treat a used view like a native module: found in the live markup, checke
 | Check | a used view with no implementation on the target is `view-<name>`, naming the target, the spec and the reason | `build.ts:1252-1257`, `native-views.ts:2006-2038` |
 | Sign | `requires.views: { "<Name>": "<signature>" }` in `manifest.json` | `build.ts:1510`, `viewRequires` |
 | Register | `BakeNativeAppViews` (Swift enum, Kotlin object, `VIEWS` in the Rust crate) with each view's build unit | `native-link.ts:623`, `:728`, `:869` |
-| Package | `bake package` writes `provides.views`, but it packages only `ios` and refuses any bundle with views, `<video>` included | `package.ts:136-138`, `build.ts:2385`, `build-package.ts:35-38` |
+| Package | `bake package` writes `provides.views`: the host's views and the app's own, rendered or not. `ios` and `spm` refuse an app with views of its own | `package.ts` `packageManifest`, `build-package.ts` `refuseOwnViews` |
 | Match | a bundle's `requires.views` must be in `provides.views` with the same signature; a package without `views` has none | `packages/core/compat.ts:365-378`, `tests/compat/cases.json:140-148` |
 
 Hand-written `data-bake-view` or `data-bake-props` on a native intrinsic tag is the `view-marker` error (`packages/react/compiler.ts:472-475`).
@@ -27,8 +27,8 @@ Importing the removed `@bake-native/octane/video` is `view-video-removed` (`pack
 
 ### First-party views
 
-`native-support.json` `views` lists only `Video`: targets windows, mac, ios and android, `element: "video"`, id `view-video`.
-Its `build` units still name `:views-video` and `native/views/video`, which are no longer tracked.
+`native-support.json` `views` lists only `Video`: targets windows, mac, ios and android, `element: "bake-view-video"`, id `view-video`.
+It has no `build` unit: the player is part of every host.
 `BlurView`, `CameraView`, `LottieView`, `MapView` and `WebView` have a spec and a web element in `packages/core/views/`, but no `views` entry.
 
 ### App views

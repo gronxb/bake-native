@@ -5,6 +5,7 @@ const rows = Array.from({ length: 40 }, (_, i) => 'r' + i);
 const FEED_ROW = 50;
 const HEIGHT = rows.length * FEED_ROW;
 const NOTE_ROW = 50;
+const ANSWER_ROW = 60;
 const chatRow = (row) => (Number(row.slice(1)) % 2 ? 40 : 56);
 
 function Button({ label, onPress }) @{
@@ -20,8 +21,12 @@ export function App() @{
   const chat = useRef(null);
   const feed = useRef(null);
   const notes = useRef(null);
+  const answers = useRef(null);
   const [noteCount, setNoteCount] = useState(40);
+  const [open, setOpen] = useState(false);
+  const [notesAtEnd, setNotesAtEnd] = useState(false);
   const [more, setMore] = useState(0);
+  const [visibleRows, setVisibleRows] = useState('Waiting');
   const [seen, setSeen] = useState('Still');
   const motion = useRef({ arms: null, place: 0, height: HEIGHT, start: 0, from: null, called: null, back: 0 });
   const quiet = useRef(undefined);
@@ -98,24 +103,35 @@ export function App() @{
           renderItem={({ item }) => <Row name="chat" item={item} height={chatRow(item)} />} />
       </View>
       <View>
-        <Text class="edge" testID="feed-edge">Feed</Text>
+        <Text class="edge" testID="feed-edge">{visibleRows}</Text>
         <List ref={feed} class="list" style={{}} data={[...extra, ...rows]} keyExtractor={(item) => item}
           itemHeight={FEED_ROW} onScroll={onScroll}
+          onVisibleItemsChange={({ indices }) => setVisibleRows(indices.join(','))}
           renderItem={({ item }) => <Row name="feed" item={item} height={FEED_ROW} />} />
       </View>
     </View>
     <View class="lists">
       <View>
         <Text class="edge" testID="note-edge">Notes</Text>
-        <List ref={notes} class="notes" style={{}} data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
-          keyExtractor={(item) => item} estimatedItemHeight={40}
-          renderItem={({ item }) => <Row name="note" item={item} height={NOTE_ROW} />} />
+        @if (open) {
+          <View onLayout={() => answers.current?.scrollToEnd({ animated: false })}>
+            <List ref={answers} class="notes" style={{}} data={Array.from({ length: noteCount - 36 }, (_, i) => 'a' + i)}
+              keyExtractor={(item) => item} estimatedItemHeight={20} stickyToBottom
+              renderItem={({ item }) => <Row name="answer" item={item} height={ANSWER_ROW} />} />
+          </View>
+        } @else {
+          <List ref={notes} class="notes" style={{}} data={Array.from({ length: noteCount }, (_, i) => 'n' + i)}
+            keyExtractor={(item) => item} estimatedItemHeight={40} onScroll={({ isAtEnd }) => setNotesAtEnd(isAtEnd)}
+            renderItem={({ item }) => <Row name="note" item={item} height={NOTE_ROW} />} />
+        }
+        <Button label="Open answers" onPress={() => setOpen(true)} />
       </View>
       <View class="beside">
         <Button label="Note 20" onPress={toNote(20, true)} />
         <Button label="Add note" onPress={() => setNoteCount((n) => n + 1)} />
         <Button label="Last note" onPress={toNote(noteCount - 1, true)} />
         <Button label="Last note now" onPress={toNote(noteCount - 1, false)} />
+        <Text testID="notes-at-end">{notesAtEnd ? 'At the end' : 'Not at the end'}</Text>
       </View>
     </View>
   </View>

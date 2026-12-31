@@ -401,6 +401,8 @@ final class BakeTabBarView: UIView, UITabBarDelegate, BakeFramedView {
   private let tabBar = UITabBar()
   private var tabIds: [String] = []
   private var lastBgColorStr: String?
+  /// The page of the host's navigation controller that a pinned bar is in. Without one it is the root's.
+  weak var page: BakePageController?
   /// The background the app gave the bar.
   private(set) var barColor: UIColor?
   var onTabSelect: (@MainActor (String) -> Void)?

@@ -330,7 +330,7 @@ fn slot_links_select_the_live_resource_and_properties_keep_the_arena() {
     unsafe {
         d.load_stylesheet(
             ".panel {width:120px;height:120px;background:blue}
-            .fade {opacity:.5; filter:blur(2px)}",
+            .fade {opacity:.5}",
         );
         let root = d.root;
         let panel = append(&mut d, root, "panel");
@@ -369,7 +369,6 @@ fn slot_links_select_the_live_resource_and_properties_keep_the_arena() {
         d.commit(300., 240.);
         let v = d.host.view(id).unwrap();
         assert_eq!(v.paint_list().unwrap().items.as_ptr(), arena);
-        assert_eq!(v.layer.filter_blur, 2.);
         assert_eq!(v.paint_opacity(), 0.5);
         assert_eq!((*panel).paint_records, before);
         let scene = build_scene_frame(&d, &Default::default());

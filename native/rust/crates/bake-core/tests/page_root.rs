@@ -66,7 +66,8 @@ unsafe fn rects(doc: &MockDoc) -> Vec<[f32; 4]> {
         let r = doc.node_rect(node);
         [r.x, r.y, r.w, r.h]
     };
-    (*doc.root).children.iter().map(rect).collect()
+    // Not what the page paints itself (`page_draw.rs`).
+    (*doc.root).children.iter().filter(|&&node| !(*node).is_generated()).map(rect).collect()
 }
 
 fn same(a: &[[f32; 4]], b: &[[f32; 4]]) -> bool {

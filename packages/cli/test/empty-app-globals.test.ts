@@ -39,6 +39,8 @@ async function carried(
   assert.equal(report.ok, true, JSON.stringify(report.errors));
   const { requires } = JSON.parse(readFileSync(join(root, 'dist/mac/manifest.json'), 'utf8'));
   const has = (name: string) => requires.globals.includes(name);
+  // An app that reads `fetch` asks for a host that can answer with binary data.
+  assert.equal(has('binary-fetch'), report.webFetch);
   return { fetch: report.webFetch, dialogs: has('dialogs'), matchMedia: has('match-media') };
 }
 
@@ -59,6 +61,15 @@ for (const renderer of ['react', 'octane'] as const)
     assert.deepEqual(always, { fetch: false, dialogs: false, matchMedia: false });
     assert.deepEqual(used, { fetch: true, dialogs: true, matchMedia: false });
   }, 60_000);
+
+test('an app that hands the global object on carries what is read from it, or everything', async () => {
+  const [followed, stored] = await Promise.all([
+    carried('react', `const load = (g) => g.fetch('https://example.com'); load(globalThis); load(globalThis);`),
+    carried('octane', `const env = {}; env.root = globalThis; console.log(env);`),
+  ]);
+  assert.deepEqual(followed, { fetch: true, dialogs: false, matchMedia: false });
+  assert.deepEqual(stored, { fetch: true, dialogs: true, matchMedia: true });
+}, 60_000);
 
 test('react: useColorScheme() brings matchMedia, which answers it', async () => {
   const used = await carried('react', '', 'useColorScheme');

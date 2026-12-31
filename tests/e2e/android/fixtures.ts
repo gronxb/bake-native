@@ -10,6 +10,7 @@
 // class (each change is a configuration change of the whole system), as in the old scripts.
 import { test as base } from 'e2e';
 import { createAdb } from '@bake-native/testing/adb';
+import { withHiddenErrorDialogs } from './hide-error-dialogs.ts';
 import { parity5Host } from '../parity5/android-host.ts';
 
 export const test = base.extend({
@@ -31,33 +32,7 @@ export const test = base.extend({
     async ({ adb }, use) => {
       const host = parity5Host(adb);
       console.log(`[android] ${await host.install()}`);
-      // No crash / ANR dialog over the page while the cells run.
-      let hideDialogs = 'null';
-      try {
-        hideDialogs = await adb.shell('settings get global hide_error_dialogs');
-      } catch {
-        /* keep null */
-      }
-      await adb.shell('settings put global hide_error_dialogs 1');
-      try {
-        await use(host);
-      } finally {
-        try {
-          await host.stop();
-        } catch {
-          /* device gone */
-        }
-        try {
-          await adb.shell(
-            hideDialogs === 'null'
-              ? 'settings delete global hide_error_dialogs'
-              : `settings put global hide_error_dialogs ${hideDialogs}`,
-          );
-        } catch {
-          /* device gone */
-        }
-        await host.resetDisplay();
-      }
+      await withHiddenErrorDialogs(adb, host, () => use(host));
     },
     { scope: 'worker' },
   ],

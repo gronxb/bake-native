@@ -1,3 +1,4 @@
+import { linkedSurface } from './linked-surface.ts';
 import { rustFieldType, rustId, rustTrait } from '../specs/rust.ts';
 import { snake, upperCamel, type ModuleSpec, type ModuleSpecField } from '../specs/types.ts';
 import { desktopModuleFiles } from './app-directories.ts';
@@ -10,7 +11,9 @@ export function greenfieldWindowsFiles(auto: readonly AppModuleUnit[], specs: Ma
     (m) =>
       `#[path = ${JSON.stringify(`../app/${m.name}/${m.files[0]!.path}`)}] mod ${m.rust};\nmod ${snake(m.module)}_spec;`,
   );
-  const entries = auto.map((m) => `${snake(m.module)}_spec::definition(${m.rust}::${m.module}Module::default())`);
+  const entries = auto.map((m) =>
+    linkedSurface(m, `${snake(m.module)}_spec::definition(${m.rust}::${m.module}Module::default())`),
+  );
   return [
     { path: 'gpui/modules.rs', text: WINDOWS_MODULES_RS },
     ...desktopModuleFiles('windows', 'gpui/', auto, appId),

@@ -58,13 +58,13 @@ class TextCutWidthTest {
     fun systemFont() = BakeTypefaceCache.setDefaultFamily(null)
 
     /** What each line shows in a box that is [narrower] steps narrower than Chromium's. */
-    private fun shown(row: Row, narrower: Int): String {
+    private fun shown(row: Row, narrower: Int, overflow: Int): String {
         RuntimeEnvironment.setQualifiers("+${row.dpi}dpi")
         val view = BakeText(RuntimeEnvironment.getApplication())
         assertEquals("SETUP: the density", row.dpi / 160f, view.density, 0f)
         view.applyText(
             str = text, argb = Color.BLACK, fontSizePx = row.sizePx, weight = 400, maxLines = 1, textAlign = 0,
-            textOverflow = 1,
+            textOverflow = overflow,
         )
         val layout = view.ensureLayout((row.units - narrower) / 64f)
         return (0 until layout.lineCount).joinToString("|") {
@@ -73,8 +73,8 @@ class TextCutWidthTest {
     }
 
     /** One line for each row that differs. */
-    private fun wrong(narrower: Int, expected: (Row) -> String) = rows.mapNotNull { row ->
-        val lines = shown(row, narrower)
+    private fun wrong(narrower: Int, overflow: Int = 1, expected: (Row) -> String) = rows.mapNotNull { row ->
+        val lines = shown(row, narrower, overflow)
         if (lines == expected(row)) null
         else "${row.sizePx} px, ${row.units - narrower} steps: \"$lines\", Chromium \"${expected(row)}\""
     }.joinToString("\n")
@@ -84,4 +84,13 @@ class TextCutWidthTest {
 
     @Test
     fun oneStepLessDropsOneLetter() = assertEquals("", wrong(narrower = 1) { "${it.kept.dropLast(1)}…" })
+
+    /** The same boxes for `white-space: nowrap`. Two steps are 2/64 device px: iOS drops the letter too, the desktop keeps it. */
+    @Test
+    fun aTextOnOneLineHasTheSameLimit() {
+        for (narrower in 0..2) {
+            val dropped = if (narrower == 0) 0 else 1
+            assertEquals("$narrower steps", "", wrong(narrower, overflow = 5) { "${it.kept.dropLast(dropped)}…" })
+        }
+    }
 }

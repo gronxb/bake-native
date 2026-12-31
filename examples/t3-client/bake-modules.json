@@ -21,17 +21,17 @@
     "kv-storage": {
       "registry": "bakenative",
       "module": "KvStorage",
-      "version": "1.0.2",
-      "sha256": "50432ffcbcd7374a98bce79fad5d97b8da1428f55f2abf963e7cc9f2578fcd0a",
+      "version": "1.1.0",
+      "sha256": "b8a425300ca3c521d56dafe3b06fc776a8b6544e731ec5f380bc21d1b06abe02",
       "files": {
         "KvStorage.kt": "976ce26fc0302fc74ff719406116879088c333d31b4e9dfc77cc520f6ed47eca",
-        "KvStorage.native.ts": "071bbafa7c9eb726b650731d021384c501fb1554c43f56f3002d2124d9d36c51",
-        "KvStorage.swift": "d0555dc160ae85a9c5e305df6f06bfb198b46f7e52b46cf92c2eaa1138f33503",
+        "KvStorage.native.ts": "b74e34080128a73be609e0963e79967e939f1a5796426d1a5be0227b24b5898b",
+        "KvStorage.swift": "9bfd96aff6057a42cf47a38efef04cbf69e411b671ad894f6ce0eed5769d91fb",
         "KvStorage.web.ts": "fc950534692c32e8a99b5f5b67aa0e7369da7777d449c7747c2c46684fe03689",
         "KvStorageTest.kt": "064a5832faaa3bbe194b85ae06e16d75438f64bc3a53489af8d38c0c21ca5969",
-        "KvStorageTests.swift": "c94d8b60338a1ef1484e7bc46fcc7b0f9f487b3449a76437d50f2fca6ec834ae",
+        "KvStorageTests.swift": "9b15d37fb9b1f537f3ca9a865e93bcf085ae7f17d73b77fe5588a62c2158ef11",
         "createKvStorage.ts": "09c09ef819c518ca654e4fffef7484808a160b6b6497e2b2df1edb86bbbc6705",
-        "kv_storage.rs": "0f9ff714e0ead3a6799981060c06bede1341833d494a0bb98a2e39f8cf57c279"
+        "kv_storage.rs": "8f46415dfef8e4c54dfdaa3e7686cd495b7d392f8a87909360dbc3519807d034"
       }
     },
     "lifecycle": {
@@ -68,16 +68,16 @@
     "secure-storage": {
       "registry": "bakenative",
       "module": "SecureStorage",
-      "version": "1.0.4",
-      "sha256": "634d39fd48d0dabbbb4838a7f9ad15d66a4fd607384fab7d1bea6514339ff69d",
+      "version": "2.0.0",
+      "sha256": "32b933fb9e38bfec9db55600d9b343b46025aca51aa97f35b01e93a918a8f789",
       "files": {
-        "SecureStorage.kt": "e7030bdcb5fec028c2877c6a915bd230481a271a62a12234c580069129ed3ffd",
-        "SecureStorage.native.ts": "898bc72340e94af5c812e1745b78ec578a721088b933506cede5257d6d697c34",
-        "SecureStorage.swift": "6dcb7f981a665c7d73b5cee9e000f7aedd3902b62221946f07049cc644c978d1",
+        "SecureStorage.kt": "b823ebee966147bda872efc95d93e59f775b72cc457defdadf6217f53532fd6b",
+        "SecureStorage.native.ts": "67e6630a2d0a9789a6eb14e1b0fc555d9e97058482f84923b291306f1277a0af",
+        "SecureStorage.swift": "18d9f559a32502b91a050508f246e679c3f896ea78277b21858e8cf7559d1194",
         "SecureStorage.web.ts": "c87fd29080c0b012f6fa97450f5389826b97c352d60613ea4b1f9b0140fba368",
-        "SecureStorageTest.kt": "af18b183ed00bcfba54a18e0b3ca3d0e295462d422049b623d05b23f30906c92",
-        "SecureStorageTests.swift": "ce8006848c0925d76455b5ba25006d2be857cc986f79625aa14a31d0f46c5016",
-        "secure_storage.rs": "ac3d84880546849588a102943a100d1ba21b59437b09c11b6efa7e6b66d1fb5b"
+        "SecureStorageTest.kt": "ac078bb91fd31990de9a5140ec8ca8279b908bd6dc5b6045175ab755558cd44f",
+        "SecureStorageTests.swift": "abbfe3cb367ba0696a662448719f454896e6410c98728ce05ecb278a87ab8275",
+        "secure_storage.rs": "28d2e0f1e64bafca4619df5e3c56399930b271bd84ac5856eba5ab342b34286f"
       }
     }
   }

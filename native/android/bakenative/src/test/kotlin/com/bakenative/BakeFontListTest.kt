@@ -37,10 +37,10 @@ class BakeFontListTest {
     @get:Rule val folder = TemporaryFolder()
 
     // A registered family keeps its place in the process, so every test has names of its own.
-    private val turn = turns++
+    private val turn = "${javaClass.simpleName} ${turns++}"
     private val latin = "Latin $turn"
     private val korean = "Korean $turn"
-    // A copy, like the Korean font: a font whose file is gone is no fallback in the tests that run later.
+    // A copy, like the Korean font: it is gone after the test.
     private val latinFile by lazy {
         repositoryFile("native/rust/crates/bake-text/corpus/fonts/face/BakeFace-Regular.ttf").copyTo(folder.root.resolve("latin.ttf"))
     }
@@ -65,6 +65,8 @@ class BakeFontListTest {
 
     @Before
     fun openBundle() {
+        // Robolectric on API 34 needs the system fonts initialized before the first FontFamily.Builder.
+        checkNotNull(Typeface.DEFAULT)
         BakeFontRegistry.replaceManifestFontFaces(listOf(rule(latin, latinFile), rule(korean, koreanFile)))
     }
 
@@ -106,7 +108,7 @@ class BakeFontListTest {
         assertEquals(listOf("H", "국\u200d규"), parts(listOf(latin, korean), "H국\u200d규"))
     }
 
-    /** Until a later change: such a character is drawn as before, with the first font and its fallbacks. */
+    /** Android then looks for it in the system's fonts. */
     @Test
     fun aCharacterThatNoFontHasStaysInTheFirstFont() {
         assertNull(resolve(listOf(latin, korean), "I \u16a0")!!.runs)

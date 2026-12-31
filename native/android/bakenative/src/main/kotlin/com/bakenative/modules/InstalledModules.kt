@@ -10,7 +10,7 @@ internal class InstalledModules(
     /** Stands for the document of now. Written on the main thread, read where a call settles. */
     @Volatile private var document = Any()
 
-    fun add(module: BakeNativeModule) {
+    fun add(module: BakeNativeModule) = synchronized(modules) {
         if (modules.none { it === module }) modules.add(module)
     }
 

@@ -1,6 +1,7 @@
 import {
   ariaHidden,
   extraHostAttrs,
+  hideableAttrs,
   hostAttributes,
   NATIVE_BOX_EXPLICIT_ATTRS,
   NATIVE_IMAGE_EXPLICIT_ATTRS,
@@ -9,8 +10,8 @@ import {
   textAttributes,
 } from './host-attributes.js';
 import { ForwardedViewWeb, BakeNativeSafeAreaViewWeb, BakeNativeContainerWeb, BakeNativeImageWeb, BakeNativeTextWeb } from './view-web.tsrx';
-import { imageFit, imageSource, lineClampStyle, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import { keepMark, mapRole, octaneStyle, wrapNativeLayoutHandler } from './style.js';
+import { boxRole, imageFit, imageSource, lineClampStyle, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
+import { keepMark, octaneStyle, wrapNativeLayoutHandler } from './style.js';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 
@@ -222,8 +223,8 @@ function BakeNativeImageNative(props) @{
     data-testid={props.testID}
     aria-label={props['aria-label'] ?? props.accessibilityLabel}
     aria-description={props['aria-description'] ?? props.accessibilityHint}
-    data-bake-attrs={extraHostAttrs(props, NATIVE_IMAGE_EXPLICIT_ATTRS)}
-    role={mapRole(props.accessibilityRole ?? props.role)}
+    data-bake-attrs={hideableAttrs(props, NATIVE_IMAGE_EXPLICIT_ATTRS)}
+    role={boxRole(props)}
     src={imageSource(props.source)}
     alt={props.alt ?? props.accessibilityLabel ?? ''}
     onLoad={props.onLoad}

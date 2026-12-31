@@ -270,7 +270,7 @@ fn hermes_hydration_tree_includes_utf8_baked_text_and_omits_empty() {
 
 #[cfg(any(target_os = "windows", target_os = "macos"))]
 #[test]
-fn desktop_intl_installer_is_lazy_and_retries_failed_loads() {
+fn desktop_intl_is_lazy_retries_a_failed_load_and_is_absent_without_a_library() {
     let mut env = TestEnv::default();
     let jsi_env = make_jsi_env(&mut env);
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
@@ -281,13 +281,22 @@ fn desktop_intl_installer_is_lazy_and_retries_failed_loads() {
         br#"
           var originalNumberFormat = Intl.NumberFormat;
           __bnPrepareIntl('invalid-version', ['en'], ['PluralRules']);
+          var logged = [];
+          console.warn = function (text) { logged.push(text); };
+          globalThis.installerFound = 0;
           for (var i = 0; i < 2; ++i) {
-            if (typeof Object.getOwnPropertyDescriptor(Intl, 'PluralRules').get !== 'function')
-              throw new Error('expected a lazy getter');
+            var property = Object.getOwnPropertyDescriptor(Intl, 'PluralRules');
+            if (!property) break;
+            if (typeof property.get !== 'function') throw new Error('expected a lazy getter');
             var failure = '';
             try { Intl.PluralRules; } catch (error) { failure = String(error); }
-            if (!failure.includes('Rebuild')) throw new Error('expected host error: ' + failure);
-            globalThis.installerFound = Number(failure.includes('FormatJS version'));
+            if (failure) globalThis.installerFound = Number(failure.includes('FormatJS version'));
+          }
+          if (!installerFound) {
+            if (i !== 1 || 'PluralRules' in Intl || typeof Intl.PluralRules !== 'undefined')
+              throw new Error('expected no PluralRules after the first read: ' + failure);
+            if (logged.length !== 1 || !logged[0].includes('Rebuild the native host'))
+              throw new Error('expected one line in the log: ' + logged);
           }
           if (originalNumberFormat !== Intl.NumberFormat) throw new Error('replaced OS Intl');
         "#,

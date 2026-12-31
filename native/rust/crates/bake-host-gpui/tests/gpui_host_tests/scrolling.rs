@@ -403,6 +403,29 @@ fn gpui_wheel_reaches_the_nearest_listener_before_the_scroll_and_can_be_canceled
     assert!(scroll_y(&host) > before);
 }
 
+/// A right-to-left page that is wider than the window shows its right end. The wheel moves it down, and not to its left end.
+#[test]
+fn gpui_a_wheel_leaves_a_right_to_left_page_at_its_right_end() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    host.load_stylesheet("html { direction: rtl; } body { margin: 0; } .wide { width: 1000px; height: 2000px; }");
+    let js = format!(
+        r#"
+        var wide = __bn.create({div});
+        __bn.className(wide, "wide");
+        __bn.insert(__bn.root(), wide, null);
+        globalThis.__bnDispatch = function() {{ return 0; }};
+        __bn.commit();
+        "#,
+        div = Tag::View as u32,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "gpui_wheel_rtl.js").expect("eval");
+    host.build_scene(320.0, 480.0, 1.0);
+    let offset = |host: &BakeDesktopHost| unsafe { ((*host.document().root).scroll_x, (*host.document().root).scroll_y) };
+    assert_eq!(offset(&host), (680.0, 0.0));
+    assert!(host.handle_scroll(20.0, 20.0, 0.0, 40.0));
+    assert_eq!(offset(&host), (680.0, 40.0));
+}
+
 /// CSS Overflow 3 §3: a scroller that does not contain a box does not cut it, move it, or scroll
 /// under a wheel over it. The page around it does.
 #[test]
@@ -521,6 +544,29 @@ fn programmatic_inner_scroll_stops_at_the_end_of_the_padding_box() {
     host.commit_current();
     assert_eq!(host.scroll_container_for_test(Some("list"), 150.0, 500.0), Some((0.0, 500.0)));
     assert_eq!(host.scroll_container_for_test(Some("list"), 0.0, 700.0), Some((0.0, 504.0)));
+}
+
+#[test]
+fn a_test_scrolls_a_reversed_box_by_its_scroll_top() {
+    let mut host = BakeDesktopHost::new(390.0, 844.0, 1.0);
+    host.load_stylesheet(
+        "body { margin: 0 }
+         .chat { display: flex; flex-direction: column-reverse; height: 200px; overflow: auto; }
+         .rows { height: 680px; flex-shrink: 0; }",
+    );
+    unsafe {
+        let doc = host.document_mut();
+        let chat = doc.create_node(Tag::View);
+        let rows = doc.create_node(Tag::View);
+        doc.set_attr(chat, "data-testid", Some("chat"));
+        doc.set_class_list(chat, "chat");
+        doc.set_class_list(rows, "rows");
+        doc.insert_node(chat, rows, std::ptr::null_mut());
+        doc.insert_node(doc.root, chat, std::ptr::null_mut());
+    }
+    host.commit_current();
+    assert_eq!(host.scroll_container_for_test(Some("chat"), 0.0, -120.0), Some((0.0, -120.0)));
+    assert_eq!(host.scroll_container_for_test(Some("chat"), 0.0, -700.0), Some((0.0, -480.0)));
 }
 
 #[test]

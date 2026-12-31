@@ -46,8 +46,12 @@ export interface Client {
 const MINUTE = 60_000;
 
 /** The time of day for relative labels, renewed each minute while a screen shows one. */
-const minuteAtom = Atom.make((get) => {
-  const timer = setTimeout(() => get.setSelf(Date.now()), MINUTE - (Date.now() % MINUTE));
+export const minuteAtom = Atom.make((get) => {
+  const tick = () => {
+    timer = setTimeout(tick, MINUTE - (Date.now() % MINUTE));
+    get.setSelf(Date.now());
+  };
+  let timer = setTimeout(tick, MINUTE - (Date.now() % MINUTE));
   get.addFinalizer(() => clearTimeout(timer));
   return Date.now();
 });

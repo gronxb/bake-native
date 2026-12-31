@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
@@ -392,3 +392,23 @@ test.skipIf(process.platform !== 'darwin')(
     }
   },
 );
+
+test('a copy of a built-in module goes into the plugin only when it has a member that the host lacks', () => {
+  const root = mkdtempSync(join(tmpdir(), 'bake-plugin-builtins-'));
+  onTestFinished(() => rmSync(root, { recursive: true, force: true }));
+  const units = () => ['windows', 'mac'].map((t) => resolveDesktopPluginUnits(root, t as any).units.map((u) => u.module));
+  assert.deepEqual(units(), [[], []], 'an app without modules builds no plugin');
+
+  const registry = join(import.meta.dirname, '../../../registry/modules');
+  for (const name of ['clipboard', 'linking', 'share'])
+    cpSync(join(registry, name), join(root, 'native', name), { recursive: true });
+  assert.deepEqual(units(), [['Linking'], ['Linking']]);
+
+  const spec = join(root, 'native/share/Share.native.ts');
+  const text = readFileSync(spec, 'utf8');
+  writeFileSync(spec, text.replace(/(  share\(data[^\n]*\n)/, '$1  /** Is there a target. */\n  canShare(): boolean;\n'));
+  assert.deepEqual(units(), [
+    ['Linking', 'Share'],
+    ['Linking', 'Share'],
+  ]);
+});

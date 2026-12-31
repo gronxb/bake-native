@@ -133,6 +133,7 @@ describe('createDevRoundRunner (isolated in-memory)', () => {
     const fakePre = { report: { ok: true, diagnostics: [], targets: {} } } as unknown as Preflight;
     const web: WebRunner = {
       url: 'http://localhost:5180/',
+      isImported: vi.fn(() => false),
       hold: vi.fn(),
       build: vi.fn(async () => ({ ok: true, ms: 5 })),
       show: vi.fn(() => ({ shown: Promise.resolve(true), given: Promise.resolve() })),

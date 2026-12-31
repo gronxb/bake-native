@@ -1,4 +1,5 @@
-import { mapAriaFlag, mapAriaHidden, mapRole, wrapPressHandler } from './style.js';
+import { boxRole, hiddenAttribute, hiddenValueError } from '@bake-native/core/host';
+import { checked, mapAriaFlag, mapAriaHidden, wrapPressHandler } from './style.js';
 
 const hostEvents = new Set([
   'onPointerDown',
@@ -79,7 +80,7 @@ export const NATIVE_TEXT_EXPLICIT_ATTRS = new Set(COMMON_TEXT_EXPLICIT);
 export const NATIVE_BOX_EXPLICIT_ATTRS = new Set([...COMMON_TEXT_EXPLICIT, 'data-bake-ime', 'data-bake-button']);
 export const NATIVE_IMAGE_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-description']);
 export const NATIVE_SVG_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label', 'aria-hidden']);
-export const NATIVE_SCROLL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-hidden']);
+export const NATIVE_SCROLL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-hidden', 'data-bake-refreshing']);
 export const NATIVE_CONTROL_EXPLICIT_ATTRS = new Set(['data-testid', 'aria-label']);
 export const NATIVE_MODAL_EXPLICIT_ATTRS = new Set([
   'data-testid',
@@ -124,14 +125,21 @@ const hides = (props) => props.accessibilityElementsHidden || props.importantFor
 /** The `aria-hidden` of a template that writes this attribute itself. */
 export const ariaHidden = (props) => (hides(props) ? 'true' : mapAriaHidden(props['aria-hidden']));
 
+/** The `hidden` attribute, checked where the renderer checks styles: in development and while a build bakes. */
+function hiddenOf(props) {
+  const refused = checked ? hiddenValueError(props.hidden) : undefined;
+  if (refused) throw new Error(refused);
+  return hiddenAttribute(props.hidden);
+}
+
 // Only standard host props cross the template spread. Component props such as
 // style, ref, onLayout and onPress have their own conversions.
 // When `explicit` is supplied (native templates), `data-*`/`aria-*` props not forwarded
-// directly by the template are folded into `host['data-bake-attrs']` in this single pass
+// directly by the template, and `hidden`, are folded into `host['data-bake-attrs']` in this single pass
 // (zero extra loop and zero allocation when no extra attributes are present).
 export function hostAttributes(props, explicit) {
   const host = {};
-  const role = mapRole(props.accessibilityRole ?? props.role);
+  const role = boxRole(props);
   if (role != null) host.role = role;
   if (Number.isInteger(props.tabIndex)) host.tabIndex = props.tabIndex;
   mappedAttributes(props, host);
@@ -155,6 +163,10 @@ export function hostAttributes(props, explicit) {
     } else if (c0 === 111 && hostEvents.has(key) && typeof props[key] === 'function') {
       host[key] = props[key];
     }
+  }
+  if (hiddenOf(props)) {
+    if (explicit === undefined) host.hidden = true;
+    else (extra ??= {}).hidden = true;
   }
   if (extra !== undefined) host['data-bake-attrs'] = extra;
   if (hides(props)) host['aria-hidden'] = 'true';
@@ -180,6 +192,10 @@ export function extraHostAttrs(source, explicit) {
   }
   return hides(source) ? put(extra, explicit, 'aria-hidden', 'true') : extra;
 }
+
+/** `extraHostAttrs` of a component that takes `hidden`. The sheet of the target hides the element. */
+export const hideableAttrs = (source, explicit) =>
+  put(extraHostAttrs(source, explicit), undefined, 'hidden', hiddenOf(source));
 
 export function textAttributes(props, explicit) {
   const host = hostAttributes(props, explicit);
