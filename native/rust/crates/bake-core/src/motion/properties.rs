@@ -290,9 +290,15 @@ impl MotionEngine {
             .map(|p| p.motion.individual_transforms)
             .unwrap_or_default();
         let channels = self.animated_channels(node);
+        // Start a CSS transform on its own channel even before a translate, rotate
+        // or scale joins it. Switching engines mid-flight loses its reversal history.
+        let own = prev.map_or(&[][..], |p| p.own_transform());
+        let transition_own =
+            own != css.own_transform() && find_transition(specs, "transform").is_some();
         let separate = !blocked
             && !crate::css_bridge::inline_has_transform(&(*node).style)
-            && (channels[..3].contains(&true)
+            && (transition_own
+                || channels[..3].contains(&true)
                 || !ind.is_none()
                 || !prior.is_none()
                 || self
@@ -315,8 +321,7 @@ impl MotionEngine {
                     frame,
                 );
             }
-            let own = prev.map_or(&[][..], |p| p.own_transform());
-            if (own != css.own_transform() && find_transition(specs, "transform").is_some())
+            if transition_own
                 || self
                     .properties
                     .iter()

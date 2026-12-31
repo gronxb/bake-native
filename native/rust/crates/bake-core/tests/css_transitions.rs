@@ -61,6 +61,47 @@ fn chromium_reversal() {
 }
 
 #[test]
+fn adding_translate_preserves_the_running_transform_and_its_reversal() {
+    unsafe {
+        let (mut d, n) = example(
+            ".box{transition:transform 800ms linear,translate 800ms linear,opacity 800ms linear;opacity:0}.on{transform:translateX(80px);opacity:1}.add{translate:0px 80px}",
+        );
+        d.tick_motion_and_flush(0.);
+        d.tick_motion_and_flush(400.);
+        close((*n).computed.transform.tx, 40.);
+        d.set_class_list(n, "box on add");
+        d.commit(320., 480.);
+        close((*n).computed.transform.tx, 40.);
+        close((*n).computed.transform.ty, 0.);
+        d.tick_motion_and_flush(400.);
+        d.tick_motion_and_flush(600.);
+        close((*n).computed.transform.tx, 60.);
+        close((*n).computed.transform.ty, 20.);
+        d.set_class_list(n, "box add");
+        d.commit(320., 480.);
+        d.tick_motion_and_flush(600.);
+        d.tick_motion_and_flush(900.);
+        close((*n).computed.transform.tx, 30.);
+        close((*n).computed.transform.ty, 50.);
+        close((*n).computed.opacity, 0.375);
+        assert!(d.tick_motion(1199.).is_empty());
+        let mut done = d.tick_motion(1200.);
+        done.sort_by(|a, b| a.name.cmp(&b.name));
+        let events: Vec<_> = done
+            .iter()
+            .map(|c| (c.name.as_str(), c.elapsed_ms))
+            .collect();
+        assert_eq!(
+            events,
+            [("opacity", 600.), ("transform", 600.), ("translate", 800.)]
+        );
+        close((*n).computed.transform.tx, 0.);
+        close((*n).computed.transform.ty, 80.);
+        assert!(d.motion.is_empty());
+    }
+}
+
+#[test]
 fn chromium_individual_transforms() {
     unsafe {
         let (mut d, n) = example(
