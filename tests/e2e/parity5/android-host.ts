@@ -55,7 +55,7 @@ export function parity5Host(adb, { log = () => {} } = {}) {
   const runAs = (cmd) => adb.runAs(PKG, cmd);
   let installed = false;
   const pushedWeb = new Set();
-  let display = 'unset';
+  let display: string | symbol = 'unset';
   let displaySize: readonly number[] | null = null;
 
   const host = {
@@ -247,11 +247,13 @@ export function parity5Host(adb, { log = () => {} } = {}) {
     async setDisplay({ display: size = null, density = null }) {
       const key = `${size ?? '-'}@${density ?? '-'}`;
       if (key === display) return 0;
-      display = 'unset';
+      // Worker teardown can start while the fixture is draining an interrupted write.
+      const change = Symbol();
+      display = change;
       const t0 = Date.now();
-      await sh(size ? `wm size ${size.join('x')}` : 'wm size reset', { timeoutMs: 150000 });
-      await sh(density ? `wm density ${density}` : 'wm density reset', { timeoutMs: 150000 });
-      await settleDisplay({ size, density });
+      await adb.display({ size, density });
+      await settleDisplay({ size, density }, change);
+      if (display !== change) throw new EmulatorFault('display change cancelled');
       display = key;
       displaySize = size;
       return Date.now() - t0;
@@ -280,28 +282,26 @@ export function parity5Host(adb, { log = () => {} } = {}) {
     async resetDisplay() {
       display = 'unset';
       displaySize = null;
-      try {
-        await sh('wm size reset', { timeoutMs: 150000 });
-        await sh('wm density reset', { timeoutMs: 150000 });
-      } catch {
-        /* device gone */
-      }
+      const errors = await adb.reset();
+      if (errors.length) throw new Error(`Failed to restore Android display: ${errors.join('; ')}`);
     },
     log,
   };
 
   /** Until `wm size` / `wm density` report the override, three times in a row within 1.5 s each. */
-  async function settleDisplay({ size, density }, ms = 180000) {
+  async function settleDisplay({ size, density }, change: symbol, ms = 180000) {
     const end = Date.now() + ms;
     let prompt = 0;
     let last = '';
     while (Date.now() < end) {
+      if (display !== change) return;
       const t0 = Date.now();
       try {
         last = await sh('wm size; wm density', { timeoutMs: 30000 });
       } catch (e) {
         last = String(e.message);
       }
+      if (display !== change) return;
       const s = /Override size: (\S+)/.exec(last)?.[1] ?? null;
       const d = /Override density: (\d+)/.exec(last)?.[1] ?? /Physical density: (\d+)/.exec(last)?.[1];
       const ok =

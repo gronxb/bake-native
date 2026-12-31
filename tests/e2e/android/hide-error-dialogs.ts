@@ -3,10 +3,14 @@ interface Signals {
   pid: number;
   prependListener(signal: StopSignal, callback: () => void): void;
   off(signal: StopSignal, callback: () => void): void;
-  listenerCount(signal: StopSignal): number;
+  listeners(signal: StopSignal): Function[];
   kill(pid: number, signal: StopSignal): void;
 }
 type Host = { stop(): Promise<unknown>; resetDisplay(): Promise<void> };
+
+const adbDrain = Symbol.for('bake.testing.adbDrain');
+const workers = new WeakSet<Function>();
+const isAdb = (fn: Function): fn is Function & { [adbDrain]: () => Promise<void> | undefined } => adbDrain in fn;
 
 /** Hide crash and ANR dialogs only for the lifetime of the parity worker. */
 export async function withHiddenErrorDialogs(
@@ -15,17 +19,25 @@ export async function withHiddenErrorDialogs(
   use: () => Promise<void>,
   signals: Signals = process,
 ): Promise<void> {
-  let signal: { name: StopSignal; unhandled: boolean } | undefined;
+  let signal: { name: StopSignal; unhandled: boolean; drains: (() => Promise<void> | undefined)[] } | undefined;
   let wake!: () => void;
   const interrupted = new Promise<void>((resolve) => (wake = resolve));
   const interrupt = (name: StopSignal) => {
     // Run first so a once listener still counts before it removes itself.
     // Only the first signal decides whether to resume default termination.
-    signal ??= { name, unhandled: signals.listenerCount(name) === 1 };
+    if (signal) return;
+    const others = signals.listeners(name).filter((fn) => !workers.has(fn));
+    signal = {
+      name,
+      unhandled: others.every(isAdb),
+      drains: others.filter(isAdb).map((fn) => fn[adbDrain]),
+    };
     wake();
   };
   const onInt = () => interrupt('SIGINT');
   const onTerm = () => interrupt('SIGTERM');
+  workers.add(onInt);
+  workers.add(onTerm);
   signals.prependListener('SIGINT', onInt);
   signals.prependListener('SIGTERM', onTerm);
 
@@ -65,9 +77,11 @@ export async function withHiddenErrorDialogs(
       errors.push(error);
     }
   } finally {
+    // The last worker to finish relays the first unhandled signal.
+    if (signal) await Promise.all(signal.drains.map((drain) => drain()));
     signals.off('SIGINT', onInt);
     signals.off('SIGTERM', onTerm);
-    if (signal?.unhandled && signals.listenerCount(signal.name) === 0) {
+    if (signal?.unhandled && signals.listeners(signal.name).every(isAdb)) {
       for (const error of errors) console.error(error);
       signals.kill(signals.pid, signal.name);
     }
