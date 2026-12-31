@@ -3,6 +3,17 @@
 
 use crate::letter_marks::LETTER_MARKS;
 
+#[cfg(test)]
+thread_local! {
+    pub(crate) static RI_CHECKS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+fn ri(c: u32) -> bool {
+    #[cfg(test)]
+    RI_CHECKS.set(RI_CHECKS.get() + 1);
+    (0x1F1E6..=0x1F1FF).contains(&c)
+}
+
 /// Whether `c` belongs to the letter before it: a combining mark, a dependent vowel sign, a joiner, a variation selector,
 /// an emoji modifier or tag, or a vowel or final consonant of a Hangul syllable.
 pub(crate) fn extends(c: u32) -> bool {
@@ -55,6 +66,33 @@ pub(crate) fn base_before(text: &[u16], mut i: usize) -> u32 {
 /// needs one: not inside a surrogate pair, a combining sequence, an emoji ZWJ sequence or a
 /// regional indicator pair, nor inside a shaped cluster (a unit with no advance of its own).
 pub fn cluster_boundary(text: &[u16], advances: &[f64], i: usize) -> bool {
+    boundary(text, advances, i, || {
+        let mut n = 0;
+        let mut j = i;
+        while j >= 2 && ri(char_before(text, j)) {
+            n += 1;
+            j -= 2;
+        }
+        n % 2 == 0
+    })
+}
+
+/// At adjacent indicators, allow a break only where the previous pair ends.
+pub(crate) fn cluster_boundaries(text: &[u16], advances: &[f64]) -> impl Iterator<Item = usize> {
+    let mut flag_end = 0;
+    (1..text.len()).filter(move |&i| {
+        boundary(text, advances, i, || {
+            if i == flag_end {
+                return true;
+            }
+            // The second regional indicator always occupies two UTF-16 units.
+            flag_end = i + 2;
+            false
+        })
+    })
+}
+
+fn boundary(text: &[u16], advances: &[f64], i: usize, between_flags: impl FnOnce() -> bool) -> bool {
     if i == 0 || i >= text.len() {
         return false;
     }
@@ -66,18 +104,27 @@ pub fn cluster_boundary(text: &[u16], advances: &[f64], i: usize) -> bool {
     if extends(cur) || prev == 0x200D || (prev == 0x0D && cur == 0x0A) {
         return false;
     }
-    let ri = |c: u32| (0x1F1E6..=0x1F1FF).contains(&c);
     if ri(prev) && ri(cur) {
-        // Pairs from the start of the run of indicators.
-        let mut n = 0;
-        let mut j = i;
-        while j >= 2 && ri(char_before(text, j)) {
-            n += 1;
-            j -= 2;
-        }
-        return n % 2 == 0;
+        return between_flags();
     }
     // A shaped cluster's later units carry no advance (a ligature, a conjunct); a zero-width
     // space is a boundary of its own.
     advances.get(i).is_none_or(|&a| a != 0.0) || cur == 0x200B || prev == 0x200B
+}
+
+#[test]
+fn forward_scan_matches_random_access_at_every_utf16_offset() {
+    for sample in [
+        "🇰🇷🇯🇵🇦",
+        "🇦🇧🇨x🇩🇪🇫🇬",
+        "😀🇦🇧\u{301}🇨🇩",
+        "a\r\nb👩‍🚀🇦🇧🇨",
+        "fi\u{200B}🇰🇷🇰🇷",
+    ] {
+        let text: Vec<_> = sample.encode_utf16().collect();
+        for advances in [vec![], vec![0.0; text.len()], vec![1.0; text.len()]] {
+            let expected: Vec<_> = (1..text.len()).filter(|&i| cluster_boundary(&text, &advances, i)).collect();
+            assert_eq!(cluster_boundaries(&text, &advances).collect::<Vec<_>>(), expected, "{sample:?}");
+        }
+    }
 }
