@@ -1,7 +1,7 @@
 import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { createLayoutRounds } from './layout-events.js';
-import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS, eventDetails } from './event-types.js';
+import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS, SCROLL_EVENTS, eventDetails } from './event-types.js';
 import { createPressEvents } from './press-events.js';
 import { runRefreshEvent } from './refresh-event.js';
 import { setWritableProp, syncNaturalSize, syncTargetValue } from './element-props.js';
@@ -709,7 +709,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         if (targetEl) syncTargetValue(targetEl, v);
       }
     }
-    if (type === 'scroll') {
+    if (SCROLL_EVENTS.has(type)) {
       const sy = parsedPayload?.y !== undefined ? Number(parsedPayload.y) : numPayload;
       const sx = Number(parsedPayload?.x ?? 0);
       targetRec.scrollTop = sy;
@@ -847,8 +847,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
           : (toggleClick?.nextChecked ?? basePayload.isOn),
       selection: type === 'change' ? valStr : basePayload.selection,
       id: type === 'headeritem' || type === 'itempress' || type === 'tabselect' ? valStr : basePayload.id,
-      scrollTop: type === 'scroll' ? targetRec.scrollTop : undefined,
-      scrollLeft: type === 'scroll' ? targetRec.scrollLeft : undefined,
+      scrollTop: SCROLL_EVENTS.has(type) ? targetRec.scrollTop : undefined,
+      scrollLeft: SCROLL_EVENTS.has(type) ? targetRec.scrollLeft : undefined,
       ...(isKeyEvent
         ? {
             key: keyVal,
@@ -901,7 +901,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       persist() {},
       nativeEvent: null,
     };
-    if (type === 'scroll') {
+    if (SCROLL_EVENTS.has(type)) {
       const ch = parsedPayload?.contentHeight;
       const vh = parsedPayload?.viewportHeight;
       event.nativeEvent = {

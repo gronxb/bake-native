@@ -1,3 +1,4 @@
+import type { ScrollMotionEvent } from '@bake-native/core/host';
 import type { ReactElement, ReactNode, Ref } from 'react';
 import type {
   KeyboardState,
@@ -264,6 +265,11 @@ export interface ScrollViewProps extends Omit<ViewProps, 'ref'> {
   horizontal?: boolean;
   contentContainerStyle?: StyleProp<ViewStyle>;
   onScroll?: (event: unknown) => void;
+  pagingEnabled?: boolean;
+  snapToInterval?: number;
+  onScrollBeginDrag?: (event: ScrollMotionEvent) => void;
+  onScrollEndDrag?: (event: ScrollMotionEvent) => void;
+  onMomentumScrollEnd?: (event: ScrollMotionEvent) => void;
   showsHorizontalScrollIndicator?: boolean;
   showsVerticalScrollIndicator?: boolean;
 }

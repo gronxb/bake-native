@@ -32,6 +32,8 @@ export function eventDetails(extra, text) {
 
 export const MEDIA_EVENTS = new Set(['loadedmetadata', 'play', 'pause', 'timeupdate', 'ended', 'error']);
 
+export const SCROLL_EVENTS = new Set(['scroll', 'scrollbegindrag', 'scrollenddrag', 'momentumscrollend']);
+
 export const EVENT_TO_MASK = {
   click: HANDLER_PRESS,
   press: HANDLER_PRESS,
@@ -40,6 +42,9 @@ export const EVENT_TO_MASK = {
   tabselect: HANDLER_CHANGE,
   scroll: HANDLER_SCROLL,
   visibleitemschange: HANDLER_SCROLL,
+  scrollbegindrag: HANDLER_SCROLL,
+  scrollenddrag: HANDLER_SCROLL,
+  momentumscrollend: HANDLER_SCROLL,
   bind: HANDLER_SCROLL,
   unbind: HANDLER_SCROLL,
   input: HANDLER_INPUT,

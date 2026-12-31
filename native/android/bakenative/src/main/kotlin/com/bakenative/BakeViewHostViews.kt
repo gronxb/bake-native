@@ -18,6 +18,10 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
         view.end()
     }
     if (view is BakeScroll) {
+        view.scrollLimitNode = 0L
+        view.boundHandlerMask = 0
+        view.setScrollOptions(0f, false, false)
+        view.onScrollPhase = null
         view.scrollLimit = null
         view.canReport = null
         view.setScrollDetailHandler(null)

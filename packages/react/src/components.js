@@ -18,6 +18,8 @@ import {
   syncOverlay,
   customViewBindings,
   refreshProps,
+  attachScrollMotion,
+  scrollMotionProps,
   scrollLeftAt,
   spinWebElement,
   submitOnKey,
@@ -126,6 +128,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
   validateComponentProps('ScrollView', props);
   const { contentContainerStyle, horizontal, children, onScroll } = props;
   const innerRef = useRef(null);
+  const cancelMotion = useRef(null);
   useImperativeHandle(
     ref,
     () => ({
@@ -135,6 +138,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
         const left = typeof options?.x === 'number' ? options.x : 0;
         const top = typeof options?.y === 'number' ? options.y : 0;
         const behavior = options?.animated === false ? 'auto' : 'smooth';
+        cancelMotion.current?.();
         node.scrollTo({ left, top, behavior });
       },
       scrollToEnd(options) {
@@ -143,6 +147,7 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
         const behavior = options?.animated === false ? 'auto' : 'smooth';
         const left = horizontal ? scrollLeftAt(node, node.scrollWidth ?? 1e6) : 0;
         const top = horizontal ? 0 : (node.scrollHeight ?? 1e6);
+        cancelMotion.current?.();
         node.scrollTo({ left, top, behavior });
       },
       getScrollableNode() {
@@ -160,8 +165,22 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
   applyHidden(hostProps, props);
   useHostLayout(hostProps, props.onLayout);
   if (onScroll) hostProps.onScroll = onScroll;
-  if (isNative) Object.assign(hostProps, refreshProps(props));
+  if (isNative) Object.assign(hostProps, refreshProps(props), scrollMotionProps(props));
   useWebRefresh(innerRef, props);
+  const current = useRef(props);
+  const listen = Boolean(
+    props.pagingEnabled ||
+    props.snapToInterval ||
+    props.onScrollBeginDrag ||
+    props.onScrollEndDrag ||
+    props.onMomentumScrollEnd,
+  );
+  useLayoutEffect(() => {
+    current.current = props;
+  });
+  useLayoutEffect(() => {
+    if (!isNative && listen) return attachScrollMotion(innerRef.current, () => current.current, cancelMotion);
+  }, [listen, props.horizontal, isNative]);
   if (contentContainerStyle) {
     return createElement(
       tag,

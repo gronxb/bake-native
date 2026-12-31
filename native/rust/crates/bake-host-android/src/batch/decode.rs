@@ -265,6 +265,14 @@ impl Reader<'_> {
                 node_id: NodeId::from_bits(self.wide()),
                 mask: self.int() as u32,
             },
+            tag::SET_SCROLL_HANDLERS => Op::SetScrollHandlers {
+                view,
+                node_id: NodeId::from_bits(self.wide()),
+                mask: self.int() as u32,
+                interval: self.float(),
+                paging: self.flag(),
+                events: self.flag(),
+            },
             tag::SET_A11Y => Op::SetA11y {
                 view,
                 a11y: OwnedA11y {

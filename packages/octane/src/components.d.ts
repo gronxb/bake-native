@@ -1,3 +1,4 @@
+import type { ScrollMotionEvent } from '@bake-native/core/host';
 import type { Ref } from 'octane';
 import type { JSX } from 'octane/jsx-runtime';
 import type { StyleProp, TextStyle, ViewStyle } from '@bake-native/core';
@@ -62,6 +63,11 @@ export interface ScrollViewProps extends ViewProps {
   horizontal?: boolean;
   contentContainerStyle?: OctaneStyle<ViewStyle>;
   onScroll?: (event: unknown) => void;
+  pagingEnabled?: boolean;
+  snapToInterval?: number;
+  onScrollBeginDrag?: (event: ScrollMotionEvent) => void;
+  onScrollEndDrag?: (event: ScrollMotionEvent) => void;
+  onMomentumScrollEnd?: (event: ScrollMotionEvent) => void;
   showsHorizontalScrollIndicator?: boolean;
   showsVerticalScrollIndicator?: boolean;
 }

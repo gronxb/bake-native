@@ -30,6 +30,7 @@ class BakeScroll(context: Context) : BakeView(context) {
     internal var scrollsForKeyboard = false
     internal var scrollLimit: BakeScrollLimit? = null
     internal var scrollLimitNode = 0L
+    internal var boundHandlerMask = 0
     /** The height of the page as the core counts it. Only in the scroll view of the root; `NaN` before its first layout. */
     internal var pageHeightDp = Float.NaN
     /** False while Rust holds the document: a scroll reports its offset to it. */
@@ -59,6 +60,17 @@ class BakeScroll(context: Context) : BakeView(context) {
 
     private var scrollListener: ((Double) -> Unit)? = null
     private var scrollDetailListener: ((xDp: Float, yDp: Float, heightDp: Float) -> Unit)? = null
+    private var intervalDp = 0f
+    private var pagingEnabled = false
+    private var reportsDrag = false
+
+    internal fun setScrollOptions(interval: Float, paging: Boolean, events: Boolean) {
+        intervalDp = interval
+        pagingEnabled = paging
+        reportsDrag = events
+    }
+
+    internal var onScrollPhase: ((String, Float, Float) -> Unit)? = null
     private var frameCallbackPosted = false
     private var lastDispatchedScrollX = Int.MIN_VALUE
     private var lastDispatchedScrollY = Int.MIN_VALUE
@@ -75,9 +87,62 @@ class BakeScroll(context: Context) : BakeView(context) {
             }
         }
 
-    private fun stopScroll() {
+    private var emitsDrag = false
+    private var waitingForRest = false
+    private var heldMotion = false
+
+    private fun beginDrag(horizontal: Boolean) {
+        isDragging = true
+        dragHorizontal = horizontal
+        heldMotion = false
+        emitsDrag = reportsDrag
+        if (emitsDrag) emitPhase("scrollbegindrag")
+        dismissKeyboardForUserInteraction(this)
+    }
+
+    private fun emitPhase(name: String) {
+        onScrollPhase?.invoke(name, scrollX / density, scrollY / density)
+    }
+
+    private fun stopScroll(hold: Boolean = false) {
+        heldMotion = hold && (heldMotion || waitingForRest)
+        waitingForRest = false
+        stopFling()
+    }
+
+    private fun stopFling() {
         if (!scroller.isFinished) scroller.abortAnimation()
         flinging = false
+    }
+
+    /** Use OverScroller's projected resting place for a fling and the current position for a slow lift. */
+    private fun releaseDrag(vx: Int, vy: Int) {
+        val dragged = isDragging
+        val settling = dragged || heldMotion
+        val hasVelocity = vx != 0 || vy != 0
+        heldMotion = false
+        isDragging = false
+        if (hasVelocity) scroller.fling(scrollX, scrollY, vx, vy, 0, maxScrollX(), 0, maxScrollY())
+        val snapStep = when {
+            intervalDp > 0 -> intervalDp * density
+            pagingEnabled -> (if (dragHorizontal) width else height).toFloat()
+            else -> 0f
+        }
+        if (settling && snapStep > 0f) {
+            val x = if (hasVelocity) scroller.finalX else scrollX
+            val y = if (hasVelocity) scroller.finalY else scrollY
+            val dx = if (dragHorizontal) BakeScrollMath.snapTarget(x, maxScrollX(), snapStep) - scrollX else 0
+            val dy = if (dragHorizontal) 0 else BakeScrollMath.snapTarget(y, maxScrollY(), snapStep) - scrollY
+            if (hasVelocity) scroller.abortAnimation()
+            if (dx != 0 || dy != 0) scroller.startScroll(scrollX, scrollY, dx, dy, 250)
+        }
+        waitingForRest = settling && (emitsDrag || snapStep > 0f)
+        flinging = !scroller.isFinished
+        if (dragged && emitsDrag) {
+            dispatchScrollIfChanged()
+            emitPhase("scrollenddrag")
+        }
+        if (flinging) scheduleFrameStep() else stepFlingAndDispatch()
     }
 
     internal val coaster: BakeCoaster = object : BakeCoaster {
@@ -90,7 +155,9 @@ class BakeScroll(context: Context) : BakeView(context) {
 
         override val dragsTouch: Boolean get() = isDragging
 
-        override fun stop() = stopScroll()
+        // A coasting ancestor takes the touch. The child's pending frame still owes
+        // a rest event at the stopped offset unless a new command supersedes it.
+        override fun stop() = stopFling()
 
         override fun takeTouch() {
             takesTouch = true
@@ -161,6 +228,8 @@ class BakeScroll(context: Context) : BakeView(context) {
         val newEnd = !animated && (tx < scrollX || ty < scrollY) && tx == clampScrollX(scrollX) && ty == clampScrollY(scrollY)
         if (newEnd && flinging) return coastFromNewEnd(tx, ty)
         if (newEnd && animatesToAPlaceInside()) return jumpTo(tx, ty)
+        waitingForRest = false
+        heldMotion = false
         flinging = false
         if (animated) {
             scroller.startScroll(scrollX, scrollY, tx - scrollX, ty - scrollY, 250)
@@ -324,6 +393,10 @@ class BakeScroll(context: Context) : BakeView(context) {
         }
         if (scroller.isFinished) flinging = false
         dispatchScrollIfChanged()
+        if (waitingForRest && scroller.isFinished) {
+            waitingForRest = false
+            if (emitsDrag) emitPhase("momentumscrollend")
+        }
     }
 
     private var downAllowedAxes = 3
@@ -382,11 +455,12 @@ class BakeScroll(context: Context) : BakeView(context) {
         }
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                stopScroll()
+                stopScroll(hold = true)
+                if (heldMotion) takesTouch = true
                 downX = ev.x; lastX = ev.x
                 downY = ev.y; lastY = ev.y
                 isDragging = false
-                dragHorizontal = false
+                if (!heldMotion) dragHorizontal = false
                 viewUnderDown = null
                 val hit = hitAllowedTouchAxes(this, ev.x, ev.y, 3)
                 innerDrag.down(ev.x, ev.y, viewUnderDown)
@@ -410,19 +484,15 @@ class BakeScroll(context: Context) : BakeView(context) {
                 val canV = (downAllowedAxes and 2) != 0 && maxScrollY() > 0
                 when (BakeScrollMath.decideDragAxis(adx, ady, touchSlop, canH, canV)) {
                     BakeDragAxis.HORIZONTAL -> {
-                        isDragging = true
-                        dragHorizontal = true
+                        beginDrag(true)
                         lastX = ev.x
                         lastY = ev.y
-                        dismissKeyboardForUserInteraction(this)
                         return true
                     }
                     BakeDragAxis.VERTICAL -> {
-                        isDragging = true
-                        dragHorizontal = false
+                        beginDrag(false)
                         lastX = ev.x
                         lastY = ev.y
-                        dismissKeyboardForUserInteraction(this)
                         return true
                     }
                     BakeDragAxis.NONE -> Unit
@@ -446,7 +516,8 @@ class BakeScroll(context: Context) : BakeView(context) {
         velocityTracker?.addMovement(ev)
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
-                stopScroll()
+                stopScroll(hold = true)
+                if (heldMotion) takesTouch = true
                 downX = ev.x; lastX = ev.x
                 downY = ev.y; lastY = ev.y
                 if (takesTouch) return true
@@ -468,20 +539,16 @@ class BakeScroll(context: Context) : BakeView(context) {
                     val canV = (axes and 2) != 0 && maxScrollY() > 0
                     when (BakeScrollMath.decideDragAxis(adx, ady, touchSlop, canH, canV)) {
                         BakeDragAxis.HORIZONTAL -> {
-                            isDragging = true
-                            dragHorizontal = true
-                            dismissKeyboardForUserInteraction(this)
+                            beginDrag(true)
                         }
                         BakeDragAxis.VERTICAL -> {
-                            isDragging = true
-                            dragHorizontal = false
-                            dismissKeyboardForUserInteraction(this)
+                            beginDrag(false)
                         }
                         BakeDragAxis.NONE -> Unit
                     }
                 }
-                // The finger that stopped a fling holds the content until it drags, as in a browser.
-                if (takesTouch && !isDragging) return true
+                // A tap must not displace the page before the gesture crosses touch slop.
+                if (!isDragging) return true
                 val nextX = if (dragHorizontal || maxScrollY() == 0) clampScrollX(scrollX + dx.roundToInt()) else scrollX
                 val nextY = if (!dragHorizontal || maxScrollX() == 0) clampScrollY(scrollY + dy.roundToInt()) else scrollY
                 if (nextX != scrollX || nextY != scrollY) {
@@ -496,22 +563,14 @@ class BakeScroll(context: Context) : BakeView(context) {
                 val vx = velocityTracker?.xVelocity ?: 0f
                 val vy = velocityTracker?.yVelocity ?: 0f
                 val (flingX, flingY) = BakeScrollMath.computeFlingVelocity(dragHorizontal, vx, vy, minFlingVelocity)
-                val mayFling = isDragging || !takesTouch
                 takesTouch = false
-                if (mayFling && (flingX != 0 || flingY != 0)) {
-                    scroller.fling(scrollX, scrollY, flingX, flingY, 0, maxScrollX(), 0, maxScrollY())
-                    flinging = true
-                    scheduleFrameStep()
-                } else {
-                    stepFlingAndDispatch()
-                }
-                isDragging = false
+                releaseDrag(if (isDragging) flingX else 0, if (isDragging) flingY else 0)
                 velocityTracker?.recycle()
                 velocityTracker = null
                 return true
             }
             MotionEvent.ACTION_CANCEL -> {
-                isDragging = false
+                if (isDragging || heldMotion) releaseDrag(0, 0)
                 takesTouch = false
                 velocityTracker?.recycle()
                 velocityTracker = null
@@ -527,8 +586,8 @@ class BakeScroll(context: Context) : BakeView(context) {
             Choreographer.getInstance().removeFrameCallback(frameCallback)
             frameCallbackPosted = false
         }
-        scroller.abortAnimation()
-        flinging = false
+        stopScroll()
+        isDragging = false
         takesTouch = false
         velocityTracker?.recycle()
         velocityTracker = null

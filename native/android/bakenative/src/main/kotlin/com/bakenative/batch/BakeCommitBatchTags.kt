@@ -21,4 +21,5 @@ internal const val OP_SET_A11Y = 17
 internal const val OP_SET_FOCUS = 18
 internal const val OP_SET_TEXT_INSETS = 19
 internal const val OP_SET_PAGE_HEIGHT = 20
-internal const val OP_LAST = 20
+internal const val OP_SET_SCROLL_HANDLERS = 21
+internal const val OP_LAST = 21
