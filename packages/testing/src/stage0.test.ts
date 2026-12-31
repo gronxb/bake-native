@@ -326,11 +326,12 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     if (process.platform !== 'win32') assert.equal(child.signal, signal);
   });
 
-  test.each([1, 2])(`adb: ${signal} × %i during a second device's first read blocks late writes`, (count) => {
+  const cases = [[1, 'on'], [2, 'on'], [2, 'once']] as const;
+  test.each(cases)(`adb: ${signal} × %i with %s during a second device's first read blocks late writes`, (count, mode) => {
     const child = signalChild(`
       const signal = '${signal}';
       const other = () => console.log('other');
-      process.on(signal, other);
+      process[${JSON.stringify(mode)}](signal, other);
       const release = Promise.withResolvers();
       const first = createAdb({ serial: 'A', exec: async (_, args) => {
         if (args[3] === 'wm density') return { stdout: 'Physical density: 420\\nOverride density: 300' };
@@ -357,9 +358,9 @@ for (const signal of ['SIGINT', 'SIGTERM'] as const) {
     assert.equal(child.status, 0, child.stderr);
     assert.deepEqual(child.stdout.trim().split(/\r?\n/), [
       'wm density 200',
-      ...Array(count).fill('other'),
+      ...Array(mode === 'once' ? 1 : count).fill('other'),
       'wm density 300',
-      'true 1 0',
+      mode === 'once' ? 'false 0 0' : 'true 1 0',
     ]);
   });
 }
