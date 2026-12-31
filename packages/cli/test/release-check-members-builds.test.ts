@@ -130,3 +130,64 @@ test('a phone package with its own Linking offers only the methods in its host s
     }
   }
 }, 120_000);
+
+test.for(['toString', 'constructor'])(
+  'an unused host module named %s does not add a built-in requirement',
+  { timeout: 120_000 },
+  async (name) => {
+    const phones = ['ios', 'android'] as const;
+    const read = { name: 'read', kind: 'function', parameters: [], returns: 'void' };
+    const built = await build(phones, {
+      'native-modules.json': JSON.stringify({ version: 1, modules: [{ name, members: [read] }] }),
+      'src/App.tsx': app('', ''),
+    });
+    for (const target of phones) expect(built[target].manifest.requires.moduleMembers, target).toBeUndefined();
+  },
+);
+
+test.for(['host.json', 'native-modules.json'])(
+  'a host declaration in %s cannot hide an update call',
+  { timeout: 120_000 },
+  async (file, t) => {
+    const phones = ['ios', 'android'] as const;
+    function files(method?: 'openURL' | 'openSettings'): Record<string, string> {
+      const bakenative =
+        file === 'host.json' ? { package: { schema: file, id: 'com.bakenative.app.probe' } } : undefined;
+      const files: Record<string, string> = {
+        'package.json': JSON.stringify({ name: 'probe', version: '1.0.0', private: true, type: 'module', bakenative }),
+      };
+      if (method) {
+        const parameters = method === 'openURL' ? [{ name: 'url', type: 'string' }] : [];
+        const member = { name: method, kind: 'function', parameters, returns: 'void' };
+        files[file] = JSON.stringify({ version: 1, modules: [{ name: 'Linking', members: [member] }] });
+      }
+      return files;
+    }
+    function config(method?: 'openURL' | 'openSettings') {
+      const root = tmp(t);
+      for (const [path, text] of Object.entries(files(method))) writeFileSync(join(root, path), text);
+      return resolveAppPackageConfig(root);
+    }
+
+    const control = await build(phones, { ...files('openURL'), 'src/App.tsx': app('', '') });
+    const update = await build(phones, {
+      ...files('openURL'),
+      'src/App.tsx': app('Linking', "void Linking.openURL('https://a.b');"),
+    });
+    for (const target of phones) {
+      const { manifest, warnings } = update[target];
+      const idle = control[target].manifest;
+      const restricted = packageManifest(config('openSettings'), idle, { target });
+      const available = packageManifest(config('openURL'), idle, { target });
+      const standard = packageManifest(config(), idle, { target });
+      expect(idle.requires.moduleMembers).toBeUndefined();
+      const result = releaseCheck(manifest, restricted);
+      expect(result, target).toEqual({ ok: false, reasons: ['`Linking.openURL`: the package does not have it'] });
+      expect(manifest.requires.moduleMembers, target).toEqual({ Linking: ['openURL'] });
+      expect(releaseCheck(manifest, available)).toEqual({ ok: true, reasons: [] });
+      expect(releaseCheck(manifest, standard)).toEqual({ ok: true, reasons: [] });
+      expect(releaseCheck(idle, restricted)).toEqual({ ok: true, reasons: [] });
+      expect(warnings.filter((line) => line.includes('Linking'))).toEqual([]);
+    }
+  },
+);
