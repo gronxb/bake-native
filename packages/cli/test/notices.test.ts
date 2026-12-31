@@ -10,6 +10,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { test, onTestFinished } from 'vitest';
 import { fileURLToPath } from 'node:url';
+import { writeBundleNotices } from '../src/build-notices.ts';
 import {
   appEntries,
   ASSETS,
@@ -48,6 +49,71 @@ const component = (name, extra = {}) => ({
   where: ['x'],
   texts: [{ title: 'LICENSE', text: mit(name) }],
   ...extra,
+});
+
+test('bundle notices keep the supplied license and source when a private package has no text', (t) => {
+  const root = tempDir(t);
+  const name = '@scope/local';
+  const pkg = join(root, 'node_modules', name);
+  put(pkg, 'package.json', JSON.stringify({ name, private: true }));
+  const entry = put(pkg, 'index.js');
+  put(root, 'LICENSE', mit('Local'));
+  const url = 'https://example.org/local';
+  const notices = appEntries([{ name, license: 'MIT', file: 'LICENSE', url }], root);
+  const build = () => writeBundleNotices({ root, notices }, root, 'web', 'app.js', [entry]);
+  const first = build();
+  assert.deepEqual(first.warnings, []);
+  assert.equal(first.components.length, 1);
+  assert.equal(first.components[0].license, 'MIT');
+  assert.equal(first.components[0].url, url);
+  assert.ok(readFileSync(join(root, NOTICES), 'utf8').includes(`- ${name} [MIT]:`));
+
+  put(pkg, 'package.json', JSON.stringify({ name, license: 'ISC' }));
+  assert.equal(build().components[0].license, 'ISC');
+
+  put(pkg, 'package.json', JSON.stringify({ name, version: '1.0.0', license: 'ISC' }));
+  const other = build();
+  assert.equal(other.warnings.length, 1);
+  const versioned = other.components.find((c) => c.version === '1.0.0');
+  assert.equal(versioned.license, 'ISC');
+  assert.notEqual(versioned.url, url);
+});
+
+test('an unversioned workspace package needs a matching notice with license text', (t) => {
+  const root = tempDir(t);
+  const name = '@scope/private';
+  const pkg = join(root, 'node_modules', name);
+  put(pkg, 'package.json', JSON.stringify({ name, private: true }));
+  const entry = put(pkg, 'index.js');
+  put(root, 'LICENSE', mit('Workspace'));
+  const build = (entries) =>
+    writeBundleNotices({ root, notices: appEntries(entries, root) }, root, 'web', 'app.js', [entry]);
+  const notice = { name, license: 'MIT', file: 'LICENSE' };
+  assert.equal(build([]).warnings.length, 1);
+  assert.equal(build([{ ...notice, version: '1.0.0' }]).warnings.length, 1);
+  const result = build([notice]);
+  assert.deepEqual(result.warnings, []);
+  assert.equal(result.components.length, 1);
+  assert.equal(result.components[0].texts[0].text, mit('Workspace'));
+  put(pkg, 'package.json', JSON.stringify({ name, version: '1.0.0' }));
+  assert.equal(build([notice]).warnings.length, 1);
+  assert.deepEqual(build([{ ...notice, version: '1.0.0' }]).warnings, []);
+});
+
+test('a version in the notice name cannot hide a missing license for a different component', (t) => {
+  const root = tempDir(t);
+  const name = '@scope/versioned';
+  const pkg = join(root, 'node_modules', name);
+  put(pkg, 'package.json', JSON.stringify({ name, version: '1.0.0' }));
+  const entry = put(pkg, 'index.js');
+  put(root, 'LICENSE', mit('Workspace'));
+  const build = (entries) =>
+    writeBundleNotices({ root, notices: appEntries(entries, root) }, root, 'web', 'app.js', [entry]);
+  const notice = { name, license: 'MIT', file: 'LICENSE' };
+  const collision = build([{ ...notice, name: name + '@1.0.0' }]);
+  assert.equal(collision.warnings.length, 1);
+  assert.equal(collision.components.find((c) => c.name === name)?.texts.length, 0);
+  assert.deepEqual(build([{ ...notice, version: '1.0.0' }]).warnings, []);
 });
 
 test('a bundle lists the packages its modules come from, not the app itself', (t) => {

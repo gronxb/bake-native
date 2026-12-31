@@ -717,7 +717,7 @@ fn asked() -> (u64, u64) {
 #[test]
 fn a_changed_screen_shows_what_a_new_one_shows() {
     let (first, count) = asked();
-    let (seen, failed) = try_all(first, count, |seed| random(seed, 30));
+    let (seen, failed) = try_all(first, count, |seed| random_with_resets(seed, 30));
     assert_eq!(problems(&seen, &failed, count), [""; 0]);
 }
 
@@ -765,7 +765,7 @@ fn a_scrolled_screen_with_reversed_boxes_shows_what_a_new_one_shows() {
 #[test]
 fn a_changed_screen_in_a_page_as_high_as_the_window_shows_what_a_new_one_shows() {
     let (first, count) = asked();
-    let (seen, failed) = try_all(first, count, |seed| [vec![Step::FullPage], random(seed, 30)].concat());
+    let (seen, failed) = try_all(first, count, |seed| [vec![Step::FullPage], random_with_resets(seed, 30)].concat());
     assert_eq!(problems(&seen, &failed, count), [""; 0]);
 }
 
@@ -786,15 +786,6 @@ fn other_words_in_a_box_of_fixed_size_show_what_a_new_screen_shows() {
     assert_eq!(red, [""; 0]);
 }
 
-const LAST_BIT: &str = "item  frame, x";
-
-/// Histories out of the first 2,000 of each kind that fail for a known reason (#1160), by class. Remove a line when its
-/// repair lands: a listed seed that no longer fails in this way is red, so the list cannot outlive the fault.
-const KNOWN: [(u64, &str); 4] = [
-    // The place of a box differs in the last bit of its number.
-    (77, LAST_BIT), (404, LAST_BIT), (1668, LAST_BIT), (1839, LAST_BIT),
-];
-
 /// A seed names one history on every target. The sum (FNV-1a) was calculated outside Rust, by the same generator written in
 /// JavaScript with 64-bit numbers.
 #[test]
@@ -804,19 +795,20 @@ fn a_seed_gives_the_same_history_on_every_target() {
     assert_eq!(sum, 0x9fa2_fcec_c366_aa9e, "{text}");
 }
 
-/// The seeds of `known` that do not fail as listed.
-fn repaired(known: &[(u64, &'static str)], history: impl Fn(u64) -> Vec<Step>) -> Vec<String> {
-    let fails_as = |seed| check(&history(seed), None).map_or_else(|error| class(&error), |_| "nothing".into());
-    let now = known.iter().map(|&(seed, listed)| (seed, listed, fails_as(seed)));
-    now.filter(|(_, listed, now)| now != listed).map(|(seed, listed, now)| format!("seed {seed}: listed {listed:?}, now {now:?}")).collect()
-}
-
+/// A lifted view keeps the same device-pixel origin across a paint-only commit (#1160).
+/// The first four seeds used to be listed as known failures. The others cover both axes at 2.625x.
 #[test]
-fn the_known_failures_still_fail() {
-    assert_eq!(repaired(&KNOWN, |seed| random(seed, 30)), [""; 0], "random pages");
-    assert_eq!(repaired(&KNOWN, |seed| with_scrolls(seed, random(seed, 30))), [""; 0], "random pages that scroll");
-    // The first history fails nowhere, so a line for it has to be told.
-    assert_eq!(repaired(&[(1, LAST_BIT)], |seed| random(seed, 30)).len(), 1, "a seed that does not fail");
+fn lifted_frames_keep_their_last_bit() {
+    for seed in [77, 404, 1668, 1839, 351000000, 351000745, 351000892] {
+        let page = random(seed, 30);
+        let full = [vec![Step::FullPage], page.clone()].concat();
+        let scrolled = with_scrolls(seed, page.clone());
+        for (kind, history) in [("plain", page), ("full", full), ("scrolled", scrolled)] {
+            if let Err(error) = check(&history, None) {
+                panic!("{kind} seed {seed}: {error}");
+            }
+        }
+    }
 }
 
 /// The two histories that found what another scale of the screen left behind: an inline box and the end of a scroll box.

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer as createHttpServer } from 'node:http';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, sep } from 'node:path';
 import { afterEach, describe, test } from 'vitest';
 import { createWebDevServerConfig, createWebDevSession } from '../src/dev-server.ts';
 import type { WebDevServerSession } from '../src/types.ts';
@@ -77,8 +77,10 @@ describe('createWebDevSession.walkModules with PostCSS dependencies', () => {
       errors.map((e) => String(e?.message ?? e)),
       [],
     );
-    assert.deepEqual([...ids].sort(), [join(root, 'src/main.js'), join(root, 'src/styles.css')]);
-    assert.ok(!ids.has(swift));
+    const base = root.split(sep).join('/');
+    assert.deepEqual([...ids].sort(), [`${base}/src/main.js`, `${base}/src/styles.css`]);
+    assert.ok(!ids.has(swift.split(sep).join('/')));
+    assert.equal(session.isImported(join(root, 'src/styles.css')), true);
   });
 
   test('recompiles and hot-updates the stylesheet when a scanned source changes', async () => {

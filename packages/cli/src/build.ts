@@ -21,18 +21,10 @@
 // --embed-runtime compiles the runtime into <Product>.xcframework instead (one binary, no
 // BakeNative.xcframework): simplest for a single feature, but every embedded feature carries its own
 // copy of the runtime and Hermes.
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { basename, extname, join, relative, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
+import { writeEntry } from './write-entry.ts';
 import { loadBuildTools, selectRenderer } from './build-tools.js';
 import { coreSource as here, NATIVE_RENDERER } from './toolchain.js';
 import { packageConfig, resolveAppPackageConfig, RUNTIME_VERSION } from './package.js';
@@ -104,19 +96,6 @@ export interface BuildReport {
 }
 
 // ---------------------------------------------------------------- project
-
-/** Writes `file` only when its content differs, through a rename: builds of the same root for
- *  different targets run in parallel (pnpm check) and must never read a half-written entry. */
-function writeEntry(file: string, content: string | Buffer): void {
-  if (
-    existsSync(file) &&
-    (typeof content === 'string' ? readFileSync(file, 'utf8') === content : readFileSync(file).equals(content))
-  )
-    return;
-  const tmp = `${file}.${process.pid}.tmp`;
-  writeFileSync(tmp, content);
-  renameSync(tmp, file);
-}
 
 /** Stage app-owned fonts under URL-safe names. Both renderers then use the usual CSS asset pipeline. */
 function configuredFontStyles(gen: string, settings: any[]): string[] {
@@ -224,8 +203,9 @@ export function prepare(
     join(gen, 'native-entry.js'),
     [
       css,
-      entryImports,
+      // The renderer installs host globals before app dependencies capture them at module evaluation.
       `import { mount } from ${JSON.stringify(react ? '@bake-native/react/renderer' : octaneRenderer)};`,
+      entryImports,
       pickComponent,
       `mount(C);`,
     ].join('\n'),

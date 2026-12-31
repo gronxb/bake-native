@@ -284,6 +284,8 @@ fn list_config_and_programmatic_scroll_are_retained() {
             item_height: 34.,
             horizontal: 0,
             flags: 1,
+            column_gap: 0.,
+            row_gap: 0.,
         };
         doc.set_style(list, StyleKey::Width, 200., UNIT_POINT);
         doc.set_style(list, StyleKey::Height, 68., UNIT_POINT);
@@ -390,7 +392,7 @@ fn fractional_layout_is_reported_while_retained_paint_stays_pixel_aligned() {
         assert_eq!(measured.x.to_bits(), 162.609375_f32.to_bits());
         assert_eq!(measured.w.to_bits(), 64.796875_f32.to_bits());
         let x = f64::from(doc.node_rect(cells[2]).x);
-        assert_eq!(x, f64::from(162.6_f32));
+        assert_eq!(x, 162.609375);
         let dump: serde_json::Value = serde_json::from_str(&host.layout_dump_json()).unwrap();
         assert_eq!(dump["nodes"][4]["rect"][0].as_f64(), Some(x));
         let rect = &dump["nodes"][0]["rect"];

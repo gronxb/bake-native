@@ -140,9 +140,17 @@ pub unsafe extern "C" fn bake_resolve_screen(
             .collect(),
         _ => Vec::new(),
     };
+    let saved = crate::locale::saved_for_launch(
+        manifest_opt.and_then(crate::screen::saved_locale_key),
+        || {
+            languages
+                .filter(|l| !l.saved.is_null())
+                .map(|l| str_or_empty(l.saved).to_owned())
+        },
+    );
     let languages = crate::locale::Languages {
         host: languages.map_or("", |l| str_or_empty(l.host)),
-        saved: languages.map_or("", |l| str_or_empty(l.saved)),
+        saved: saved.as_deref().unwrap_or(""),
         system: &system,
     };
     let resolved =

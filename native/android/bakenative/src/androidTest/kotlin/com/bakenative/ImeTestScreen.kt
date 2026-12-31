@@ -38,18 +38,31 @@ open class ImeTestActivity : Activity() {
 /** The same without an action bar, from its theme in the manifest. */
 class ImeTestPlainActivity : ImeTestActivity()
 
+/** A secure setting of the device that has [value] until [restore]. */
+internal class SecureSetting(private val name: String, value: String) {
+    private val before = shell("settings get secure $name")
+
+    init {
+        shell("settings put secure $name $value")
+    }
+
+    fun restore() {
+        shell(if (before == "null" || before.isEmpty()) "settings delete secure $name" else "settings put secure $name $before")
+    }
+
+    private fun shell(command: String): String {
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand(command)
+        return ParcelFileDescriptor.AutoCloseInputStream(output).bufferedReader().use { it.readText().trim() }
+    }
+}
+
 /** Android's "Viewing full screen" has the focus while it is there, so no keyboard comes up on the page behind it. */
 internal fun withoutTheFullScreenMessage(test: () -> Unit) {
-    val automation = InstrumentationRegistry.getInstrumentation().uiAutomation
-    fun shell(command: String) =
-        ParcelFileDescriptor.AutoCloseInputStream(automation.executeShellCommand(command)).bufferedReader().use { it.readText().trim() }
-    val message = "immersive_mode_confirmations"
-    val before = shell("settings get secure $message")
-    shell("settings put secure $message confirmed")
+    val confirmed = SecureSetting("immersive_mode_confirmations", "confirmed")
     try {
         test()
     } finally {
-        shell(if (before == "null" || before.isEmpty()) "settings delete secure $message" else "settings put secure $message $before")
+        confirmed.restore()
     }
 }
 
@@ -91,8 +104,10 @@ internal class ImeTestScreen(
     lateinit var field: BakeTextInput
     val decor: View get() = activity.window.decorView
 
+    /** The keyboard comes up also where the device has a hardware one, until [close]. */
+    private val keyboardSetting = if (startedActivity == null) SecureSetting("show_ime_with_hard_keyboard", "1") else null
+
     init {
-        if (startedActivity == null) shell("settings put secure show_ime_with_hard_keyboard 1")
         Log.i(TAG, START)
         activity = startedActivity ?: instrumentation.startActivitySync(
             Intent(instrumentation.targetContext, activityClass).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
@@ -131,7 +146,10 @@ internal class ImeTestScreen(
             root.pageScrollView.addView(field)
             field.applyFrame(0, 0, 400, 120)
         }
-        waitFor("the page is laid out and has the focus") { root.isLaidOut && decor.hasWindowFocus() }
+        val ready = comes(8000) { root.isLaidOut && decor.hasWindowFocus() }
+        // No test has this screen yet, so none closes it.
+        if (!ready) keyboardSetting?.restore()
+        assertTrue("the page is laid out and has the focus", ready)
     }
 
     /** The field ends where the root ends, so an open keyboard would cover it. */
@@ -402,8 +420,12 @@ internal class ImeTestScreen(
     fun leakWarnings() = shell("logcat -d -v raw").substringAfterLast(START).lines().filter { "has leaked window" in it }
 
     fun close() {
-        main { activity.finish() }
-        waitFor("the activity is destroyed") { activity.isDestroyed }
+        try {
+            main { activity.finish() }
+            waitFor("the activity is destroyed") { activity.isDestroyed }
+        } finally {
+            keyboardSetting?.restore()
+        }
     }
 
     companion object {

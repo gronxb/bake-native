@@ -1,5 +1,14 @@
 import { normalizeKeyboardPayload, webKeyboardFrame } from './keyboard-frame.js';
 
+// Register on the existing Signal root so focused events follow the usual propagation rules.
+export function rootKeyListener(session) {
+  return (type, handler, capture) => {
+    const name = capture ? type + 'capture' : type;
+    session.registerRefListener(0, name, handler);
+    return { remove: () => session.unregisterRefListener(0, name, handler) };
+  };
+}
+
 export function createKeyboardBridge({ readDimensions, detectOs }) {
   const KEYBOARD_HOST_EVENT = '__bakeKeyboard';
   const KEYBOARD_STATE_TO_EVENT = {
@@ -105,6 +114,17 @@ export function createKeyboardBridge({ readDimensions, detectOs }) {
     },
     getState() {
       return currentKeyboard();
+    },
+    addKeyListener(type, handler, options) {
+      if ((type !== 'keydown' && type !== 'keyup') || typeof handler !== 'function') {
+        throw new TypeError('Expected keydown or keyup and a keyboard event handler');
+      }
+      const capture = !!options?.capture;
+      const listen = globalThis.__bakeTextFields?.listenKey;
+      if (listen) return listen(type, handler, capture);
+      const target = globalThis.window;
+      target?.addEventListener?.(type, handler, capture);
+      return { remove: () => target?.removeEventListener?.(type, handler, capture) };
     },
     addListener(eventName, handler) {
       if (typeof eventName !== 'string' || typeof handler !== 'function') {

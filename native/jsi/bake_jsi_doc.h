@@ -86,6 +86,17 @@ void bake_jsi_core_watch_media(void *, uint8_t);
 uint8_t bake_jsi_core_take_media_report(void *);
 void bake_jsi_core_overlay(JsiDocHandle, bake_node *, uint8_t, bake_node *);
 
+// Both UTF-8 spans are borrowed for this call. Mirrors RawKeyEvent in bake-jsi/src/keyboard.rs.
+typedef struct bake_jsi_key_event {
+  const uint8_t *key;
+  size_t key_len;
+  const uint8_t *code;
+  size_t code_len;
+  uint32_t key_code;
+  uint8_t down, shift, ctrl, alt, meta, is_composing, repeat;
+} bake_jsi_key_event;
+int bake_jsi_dispatch_key_event(bake_jsi_runtime *rt, bake_node *node, const bake_jsi_key_event *event);
+
 // The document and callback context must outlive the runtime.
 bake_jsi_runtime *bake_jsi_runtime_new_with_ops(JsiDocHandle doc, const bake_jsi_env_c *env,
                                                 float viewport_w, float viewport_h, float dpr);

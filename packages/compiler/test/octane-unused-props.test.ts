@@ -170,3 +170,27 @@ it('hidden on an Octane Slider is refused exactly once, however the app names it
   expect(Object.keys(refusals)).toHaveLength(39);
   expect(Object.entries(refusals).filter(([, ids]) => ids.join() !== 'ui-prop')).toEqual([]);
 });
+
+it('checks web Octane props at the same entry for named, renamed and namespace imports', () => {
+  for (const [name, refused, supported] of [
+    ['Modal', 'hidden', 'visible'],
+    ['Switch', 'trackColor', 'disabled'],
+  ]) {
+    for (const [binding, tag, local] of [
+      ['* as Bake', `Bake.${name}`, 'Bake'],
+      ['* as Bake', `Bake['${name}']`, 'Bake'],
+      [`{ ${name} }`, name, name],
+      [`{ ${name} as Unit }`, 'Unit', 'Unit'],
+    ]) {
+      const code = `import ${binding} from '@bake-native/octane';
+        function App() {render('native', ${tag}, props([['set', '${supported}', true], ['set', '${refused}', true]]));}
+        function Local(${local}) {render('native', ${tag}, props([['set', '${refused}', true]]));}`;
+      const found = markupIssues(parseSync('App.tsrx.ts', code).program, 'web', { code }).issues;
+      expect(found.map((i) => [i.id, i.subject, i.start])).toEqual([
+        ['prop-unused', refused, code.indexOf(`['set', '${refused}'`)],
+      ]);
+    }
+  }
+  const code = "import * as Bake from './controls'; render('native', Bake.Modal, props([['set', 'hidden', true]]));";
+  expect(markupIssues(parseSync('App.tsrx.ts', code).program, 'web', { code }).issues).toEqual([]);
+});

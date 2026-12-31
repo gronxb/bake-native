@@ -31,6 +31,13 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   let appScroll = BakeListAppScroll()
   let cells = BakeListCells()
   private var reports = BakeListReports()
+  private var observesVisibleItems = false
+  private var observationGeneration = 0
+  var onVisibleItemsChange: (@MainActor ([Int]) -> Void)? {
+    didSet {
+      if (oldValue == nil) != (onVisibleItemsChange == nil) { resetVisibleItems() }
+    }
+  }
   var coreReports: BakeListCoreReports { cells.coreReports }
   private let emptyCells = BakeListEmptyCells()
   var slotNeed = BakeListSlotNeed()
@@ -309,33 +316,54 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
       onScrollOffset?(self, offset)
       emitScrollEventIfNeeded(offset: offset)
     }
-    if pendingScrollOffset == nil && !needsPostLayoutPass { appScroll.endIfDone(metrics) }
+    if pendingScrollOffset == nil && !needsPostLayoutPass {
+      appScroll.endIfDone(metrics)
+      reportVisibleItems()
+    }
+  }
+
+  private func resetVisibleItems() {
+    observationGeneration &+= 1
+    reports.forgetVisibleItems()
+    if observesVisibleItems && onVisibleItemsChange != nil { setNeedsLayout() }
+  }
+
+  private func reportVisibleItems() {
+    guard observesVisibleItems, onVisibleItemsChange != nil, !cells.slots.isBaked,
+          !isInLayoutPass, !isInCellForItem, !needsReload,
+          configuredItemCount == 0 || (hasPerformedInitialLoad && !cells.slots.isEmpty),
+          let indices = reports.changedVisibleItems(in: metrics, at: currentAlongAxisOffset) else { return }
+    // JS can edit the list. Leave collection layout before delivering, and discard old subscriptions.
+    let generation = observationGeneration
+    DispatchQueue.main.async { [weak self] in
+      guard let self, self.observationGeneration == generation else { return }
+      self.onVisibleItemsChange?(indices)
+    }
   }
 
   func setListConfig(
     itemCount: Int,
     itemHeight: CGFloat,
     horizontal: Bool = false,
-    flags: BakeListFlags = []
+    flags: BakeListFlags = [],
+    columnGap: CGFloat = 0,
+    rowGap: CGFloat = 0
   ) {
-    let nextCount = max(0, itemCount)
-    let nextH = max(1, itemHeight)
-    let oldCount = configuredItemCount
-    let oldH = metrics.estimatedItemExtent
-    let oldHorizontal = metrics.horizontal
-    let oldFlags = metrics.flags
-
-    let changed = oldCount != nextCount
-      || abs(oldH - nextH) > 0.01
-      || oldHorizontal != horizontal
-      || oldFlags != flags
-
-    guard changed else { return }
+    if observesVisibleItems != flags.contains(.visibleItemsChange) {
+      observesVisibleItems = flags.contains(.visibleItemsChange)
+      resetVisibleItems()
+    }
+    // An observer change alone must not reload cells or reset the scroll anchor.
+    let flags = flags.subtracting(.visibleItemsChange)
+    let nextCount = max(0, itemCount), nextH = max(1, itemHeight)
+    let nextColGap = max(0, columnGap), nextRowGap = max(0, rowGap)
+    let oldCount = configuredItemCount, oldFlags = metrics.flags
+    let orientationOrModeChanged = metrics.horizontal != horizontal || oldFlags != flags
+      || abs(metrics.estimatedItemExtent - nextH) > 0.01
+      || abs(metrics.columnGap - nextColGap) > 0.01
+      || abs(metrics.rowGap - nextRowGap) > 0.01
+    guard oldCount != nextCount || orientationOrModeChanged else { return }
     if nextCount != oldCount { appScroll.rowsChanged(nil, count: nextCount, in: metrics) }
-
-    let orientationOrModeChanged = oldHorizontal != horizontal
-      || oldFlags != flags
-      || abs(oldH - nextH) > 0.01
 
     if oldFlags.contains(.dynamicHeight) != flags.contains(.dynamicHeight) {
       cells.setDynamicHeight(flags.contains(.dynamicHeight))
@@ -359,11 +387,8 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     syncMetricsViewportIfNeeded()
     let currentAlong = effectiveAlongAxisOffset
     let targetAlong = metrics.syncConfig(
-      itemCount: nextCount,
-      itemHeight: nextH,
-      horizontal: horizontal,
-      flags: flags,
-      currentScrollOffset: currentAlong
+      itemCount: nextCount, itemHeight: nextH, horizontal: horizontal, flags: flags,
+      currentScrollOffset: currentAlong, columnGap: nextColGap, rowGap: nextRowGap
     )
 
     configuredItemCount = nextCount
@@ -478,14 +503,30 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
     cells.forgetRows()
     listLayout.invalidateLayout()
     syncContentSizeToCoreIfNeeded()
+    restoreRowAnchor(from: current, to: target)
+    if !cells.slots.isEmpty {
+      scheduleReload()
+    }
+  }
+
+  private func restoreRowAnchor(from current: CGFloat, to target: CGFloat) {
     if pendingScrollOffset != nil || !hasPerformedInitialLoad || bounds.width <= 0 || bounds.height <= 0 {
       pendingScrollOffset = pointForAlongAxis(target)
     } else if appScroll.goal != nil || abs(target - current) > 0.01 {
       moveContentOffset(by: target - current)
     }
-    if !cells.slots.isEmpty {
-      scheduleReload()
-    }
+  }
+
+  func applyFullWidthRows(_ rows: [Int32]) {
+    syncMetricsViewportIfNeeded()
+    endAppScrollIfMoved()
+    let current = effectiveAlongAxisOffset
+    let target = metrics.setFullWidthRows(rows, currentScrollOffset: current)
+    listLayout.invalidateLayout()
+    syncContentSizeToCoreIfNeeded()
+    cells.reportPlaces(of: self)
+    restoreRowAnchor(from: current, to: target)
+    setNeedsLayout()
   }
 
   /// The host tells JavaScript of a bind later, so the slot still shows its old row. The host calls the
@@ -497,6 +538,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   /// Called by `BakeUIKitHost` when Taffy computes a slot child's frame in dynamic-height mode.
   func onSlotMeasuredExtent(_ slotView: UIView, size: CGSize, mayChange: Bool = false) {
     guard metrics.dynamicHeight, let row = cells.measurableRow(of: slotView, rowCount: configuredItemCount) else { return }
+    guard metrics.acceptsSlotWidth(size.width, at: row) else { return }
     let measured = metrics.horizontal ? size.width : size.height
     // Without a size the slot was never laid out.
     guard measured.isFinite && measured >= 0 && size != .zero else { return }
@@ -635,6 +677,7 @@ public final class BakeCollectionList: UICollectionView, UICollectionViewDataSou
   func finishAdoption() {
     guard cells.slots.isBaked else { return }
     cells.finishAdoption()
+    if observesVisibleItems { setNeedsLayout() }
     emptyCells.tell(metrics, cells.onBind)
     // Scrolling beyond the baked pool left empty cells.
     bindCellsWithoutSlot()

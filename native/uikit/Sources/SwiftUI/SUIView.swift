@@ -8,8 +8,10 @@ import SwiftUI
   @Published package var root: SUINode
   /// Sends `type` with `payload` to the listener of host node `id` (the renderer's event path).
   package var send: @MainActor (_ id: Int, _ type: String, _ payload: [String: Any]) -> Void = { _, _, _ in }
-  /// Values set by the user that JS has not echoed yet, by node id and prop.
-  var pending: [Int: [String: SUIValue]] = [:]
+  /// Values set by the user that JS has not answered yet, by node id and prop, each with the number of its change.
+  var pending: [Int: [String: (value: SUIValue, change: Int)]] = [:]
+  /// The number of the last value change. It goes to JS with the event, and a tree says which one it `answered`.
+  private(set) var change = 0
   /// The renderer's page content for `BakeView`s (nil where there is none).
   package weak var portals: SUIPortalProvider?
   /// True during off-screen `SUIMeasure` passes so `SUIBakeView` queries sizes without stealing
@@ -23,10 +25,27 @@ import SwiftUI
 
   package init(root: SUINode) { self.root = root }
 
-  /// A new tree from JS: its props are the truth again.
-  package func update(_ root: SUINode) {
-    pending.removeAll()
-    guard root != self.root else { return }
+  /// A tree from JS: its props are the truth again. The value of a switch or a choice waits for the tree that has
+  /// `answered` its own change. If the app does not give `isOn` or `selection`, the value belongs to the control and
+  /// stays. An equal tree comes only to refuse a value, so it leaves text, numbers and sheets alone. A tree without a
+  /// number is one of a bundle of version 0.13.0: it answers everything, as it did there.
+  package func update(_ root: SUINode, answered: Int? = nil) {
+    let same = root == self.root
+    var wentBack = false
+    for (id, values) in pending {
+      let node = root.node(id)
+      let kept = values.filter { key, set in
+        guard let answered else { return false }
+        guard key == "isOn" || key == "selection" else { return same }
+        return node.map { $0[key] == nil || set.change > answered } ?? false
+      }
+      if kept.count != values.count { wentBack = true }
+      pending[id] = kept.isEmpty ? nil : kept
+    }
+    guard !same else {
+      if wentBack { objectWillChange.send() }
+      return
+    }
     let oldStructures = Self.listStructures(in: self.root)
     let newStructures = Self.listStructures(in: root)
     if !oldStructures.isEmpty && oldStructures != newStructures {
@@ -67,10 +86,11 @@ import SwiftUI
     return out
   }
 
-  func value(_ n: SUINode, _ key: String) -> SUIValue? { pending[n.id]?[key] ?? n[key] }
+  func value(_ n: SUINode, _ key: String) -> SUIValue? { pending[n.id]?[key]?.value ?? n[key] }
 
   func set(_ n: SUINode, _ key: String, _ v: SUIValue, event: String, payload: [String: Any]) {
-    pending[n.id, default: [:]][key] = v
+    change += 1
+    pending[n.id, default: [:]][key] = (v, change)
     objectWillChange.send()
     send(n.id, event, payload)
   }
@@ -207,9 +227,7 @@ struct SUIElement: View {
     case .button:
       SUIButton(node: node, model: model)
     case .toggle:
-      Toggle(isOn: model.binding(node, "isOn", event: "isonchange", get: { $0?.bool ?? false }, put: { .bool($0) })) {
-        SUILabel(title: node.string("label") ?? node.text, systemImage: node.string("systemImage"))
-      }
+      SUIToggle(node: node, model: model)
     case .slider:
       SUISlider(node: node, model: model)
     case .picker:
@@ -463,9 +481,21 @@ struct SUISlider: View {
   }
 }
 
+// A refused change can leave the entire node tree equal. Observe the model where
+// each binding is made so SwiftUI refreshes the control even after the tap was drawn.
+private struct SUIToggle: View {
+  let node: SUINode
+  @ObservedObject var model: SUIModel
+  var body: some View {
+    Toggle(isOn: model.binding(node, "isOn", event: "isonchange", get: { $0?.bool ?? false }, put: { .bool($0) })) {
+      SUILabel(title: node.string("label") ?? node.text, systemImage: node.string("systemImage"))
+    }
+  }
+}
+
 struct SUIPicker: View {
   let node: SUINode
-  let model: SUIModel
+  @ObservedObject var model: SUIModel
   var body: some View {
     let selection = Binding<SUIValue>(
       get: { model.value(node, "selection") ?? .null },
@@ -559,7 +589,7 @@ struct SUINavigationStack: View {
 /// `TabView(selection:)` with `Tab`s: the system tab bar.
 struct SUITabView: View {
   let node: SUINode
-  let model: SUIModel
+  @ObservedObject var model: SUIModel
   var body: some View {
     let tabs = node.children.filter { $0.kind == SUIKind.tab.rawValue }
     let selection = Binding<SUIValue>(

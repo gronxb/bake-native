@@ -1,7 +1,7 @@
 import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { createLayoutRounds } from './layout-events.js';
-import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
+import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS, eventDetails } from './event-types.js';
 import { createPressEvents } from './press-events.js';
 import { runRefreshEvent } from './refresh-event.js';
 import { setWritableProp, syncNaturalSize, syncTargetValue } from './element-props.js';
@@ -15,6 +15,7 @@ import {
   planLabelCheckableActivation,
   resolveCheckableClickState,
   restoreControlledCheckable,
+  restoreControlledSwiftUi,
   restoreControlledTextInput,
   revertCheckableClick,
   syncUncontrolledCheckableChange,
@@ -510,20 +511,18 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       }
       return 1;
     }
-    let parsedPayload = null;
-    if (extra !== null && typeof extra === 'object') {
-      parsedPayload = extra;
-    } else if (strPayload.length > 0 && (strPayload[0] === '{' || strPayload[0] === '[')) {
-      try {
-        parsedPayload = JSON.parse(strPayload);
-      } catch {}
-    }
-
     if (type === 'swiftui') {
       const target = nodes.get(Math.round(numPayload));
       if (!isConnectedToRoot(target)) return 0;
-      return dispatchSwiftUiEvent(targetRec, target, parsedPayload, root, elementFn, externalRefListenerRunner);
+      const details = eventDetails(extra, strPayload);
+      try {
+        return dispatchSwiftUiEvent(targetRec, target, details, root, elementFn, externalRefListenerRunner);
+      } finally {
+        restoreControlledSwiftUi(bn, targetRec, target, details, scheduleDirectCommit);
+      }
     }
+
+    let parsedPayload = eventDetails(extra, strPayload);
 
     if (type === 'pressin' || type === 'pressout') {
       return pressEvents.dispatch(type, targetRec, { ...parsedPayload, heldMs: numPayload }, root, elementFn);

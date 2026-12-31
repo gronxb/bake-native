@@ -3,7 +3,7 @@
 import type { OpenScenarioOptions, ScenarioSpec } from '../scenarios.ts';
 import { ANDROID_NO_TRANSITIONS, type LaunchPlan, unsupportedOnDesktop } from './launch.ts';
 
-type Launchable = Pick<ScenarioSpec, 'screen' | 'webPath' | 'example' | 'iosArgs'>;
+type Launchable = Pick<ScenarioSpec, 'screen' | 'webPath' | 'example' | 'iosArgs' | 'titleBar'>;
 
 function webPath(spec: Launchable, options: OpenScenarioOptions): string {
   const query: string[] = [];
@@ -64,6 +64,7 @@ export function scenarioLaunchPlan(spec: Launchable, options: OpenScenarioOption
       if (options.holdHydration) throw unsupportedOnDesktop('holdHydration');
       return {
         example: spec.example,
+        ...(spec.titleBar ? { titleBar: spec.titleBar } : {}),
         screen: options.screen,
         params: options.screenParams,
         clearState: Boolean(options.clearScreen),

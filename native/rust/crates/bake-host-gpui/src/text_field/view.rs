@@ -5,6 +5,8 @@ use super::{FieldLines, Scroll};
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FieldView {
     scroll: Scroll,
+    /// Tab brought focus here. Typing and IME edits leave the indicator alone.
+    pub(crate) tab_focus: bool,
     /// The caret has moved since the last [`FieldView::settle`], so it must come into view.
     reveal: bool,
     /// Where the first of several Up and Down keys began.
@@ -72,6 +74,7 @@ impl FieldView {
 
     /// The field lost focus. One with a single line shows its start again, as in Chromium.
     pub fn blurred(&mut self, multiline: bool) {
+        self.tab_focus = false;
         self.reveal = false;
         self.goal_x = None;
         if !multiline {

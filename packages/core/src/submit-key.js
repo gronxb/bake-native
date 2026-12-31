@@ -4,7 +4,10 @@
 
 /** True when the keydown `e` submits a single-line field. */
 export function isSubmitKey(e) {
-  return !!e && e.key === 'Enter' && !e.defaultPrevented && !e.isComposing && e.keyCode !== 229;
+  if (!e || e.key !== 'Enter' || e.defaultPrevented || e.isComposing || e.keyCode === 229) return false;
+  // A renderer may leave composition state on the original browser event.
+  const original = e.nativeEvent;
+  return !original?.isComposing && original?.keyCode !== 229;
 }
 
 /**

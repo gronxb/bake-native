@@ -14,7 +14,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { onTestFinished, test } from 'vitest';
+import { LAZY_CHUNK_RUNTIME } from '../src/native-chunks.ts';
 import { bundleFilesCheck } from '../src/bundle-files.ts';
 import { RUNTIME_PROVIDES, check } from '@bake-native/compiler';
 import { copyBundleFiles } from '../src/xcframework.ts';
@@ -147,6 +149,88 @@ export function App() @{
     assert.equal(manifest.resumable, undefined);
   },
 );
+
+test('lazy factories expose in-progress exports to cycles and cache even falsy failures', () => {
+  const loader = runInNewContext(LAZY_CHUNK_RUNTIME);
+  let calls = 0;
+  loader.d('a', (require: typeof loader.r, _module: unknown, exports: { b?: unknown }) => {
+    exports.b = require('b');
+  });
+  loader.d('b', (require: typeof loader.r, module: { exports: unknown }) => {
+    module.exports = require('a');
+  });
+  loader.d('broken', () => {
+    calls++;
+    throw undefined;
+  });
+  const a = loader.r('a');
+  assert.equal(a.b, a);
+  for (let i = 0; i < 2; i++)
+    assert.throws(
+      () => loader.r('broken'),
+      (error) => error === undefined,
+    );
+  assert.equal(calls, 1);
+  assert.equal(loader.r('a'), a);
+});
+
+test('host load failures do not create a cached module', () => {
+  const failure = new Error('missing file');
+  const loader = runInNewContext(LAZY_CHUNK_RUNTIME, {
+    __bn: {
+      evalChunk() {
+        throw failure;
+      },
+    },
+  });
+  loader.m = { missing: 'hash' };
+  assert.throws(
+    () => loader.r('missing'),
+    (error) => error === failure,
+  );
+  assert.equal(Object.hasOwn(loader.c, 'missing'), false);
+});
+
+test('repeated imports reject with the original evaluation error in Hermes', { timeout: 60_000 }, () => {
+  const { distDir, manifest } = buildProject(
+    {
+      'package.json': JSON.stringify({
+        name: 'lazy-failure',
+        type: 'module',
+        dependencies: { '@bake-native/octane': 'workspace:*', octane: '*' },
+      }),
+      'src/App.tsrx': `import { useState } from 'octane';
+import { counter } from './counter.js';
+export function App() @{
+  const [label, setLabel] = useState('Idle');
+  const run = async () => {
+    const load = () => import('./broken.js').then(m => m.partial, error => error);
+    const first = await load();
+    const second = await load();
+    const other = await import('./other.js');
+    setLabel([first.message, first === second, counter.runs, other.value].join('-'));
+  };
+  <view><text>{label}</text><view onClick={run}>Run</view></view>
+}
+`,
+      'src/counter.js': 'export const counter = { runs: 0 };',
+      'src/broken.js': `import { counter } from './counter.js';
+counter.runs++;
+export const partial = true;
+throw new Error('broken');`,
+      'src/other.js': "export const value = 'ok';",
+    },
+    false,
+  );
+  assert.ok(manifest.chunks.length >= 2);
+  if (!existsSync(headlessBin)) return;
+  const run = spawnSync(headlessBin, ['--bundle', join(distDir, 'app.hbc'), '--tap-text', 'Run'], {
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const { postTapTexts } = JSON.parse(run.stdout);
+  assert.ok(postTapTexts.includes('broken-true-1-ok'), JSON.stringify(postTapTexts));
+});
 
 test('dynamic import() splits into lazy chunks/*.hbc and evaluates on demand in Hermes', { timeout: 60_000 }, () => {
   const { distDir, manifest } = buildProject({
@@ -619,10 +703,10 @@ export function App() @{
   },
 );
 
-test(
-  'a default baked build wakes right after the baked frame, so a mount effect runs with no tap (Octane and React)',
+test.each(['octane', 'react'] as const)(
+  'a default baked build wakes right after the baked frame, so a mount effect runs with no tap (%s)',
   { timeout: 60_000 },
-  () => {
+  (kind) => {
     const app = {
       octane: {
         'src/App.tsrx': `import { useEffect, useState } from 'octane';
@@ -645,7 +729,7 @@ export function App() {
         deps: { '@bake-native/react': 'workspace:*', react: '*' },
       },
     };
-    const files = (kind: 'octane' | 'react'): Record<string, string> => {
+    const files = (): Record<string, string> => {
       const { deps, ...src } = app[kind];
       return {
         'package.json': JSON.stringify({ name: `resumable-default-${kind}`, type: 'module', dependencies: deps }),
@@ -658,28 +742,26 @@ export function App() {
       assert.equal(run.status, 0, run.stderr);
       return JSON.parse(run.stdout.trim());
     };
-    for (const kind of ['octane', 'react'] as const) {
-      const eager = existsSync(headlessBin) ? settled(buildProject(files(kind), false).distDir).postIdleTexts : null;
-      // A screen with nothing to press would never wake on input, so 'interaction' fails the build.
-      assert.throws(
-        () => buildProject(files(kind), 'interaction'),
-        /resumable: 'interaction' needs an interactive element on every baked screen, but the first screen for mac has no element with a press/,
-        kind,
-      );
-      // No `resumable` in bake.config.ts and `resumable: true` are the same.
-      for (const resumable of [undefined, true] as const) {
-        const { distDir, manifest } = buildProject(files(kind), resumable);
-        const what = `${kind} resumable: ${resumable ?? '(default)'}`;
-        assert.equal(manifest.resumable, resumable ?? true, what);
-        assert.ok(statSync(join(distDir, 'app.hbc')).size < 4096, `${what}: the boot shell stays small`);
-        if (!eager) continue;
-        const out = settled(distDir);
-        assert.equal(out.bakedLoaded, true, what);
-        assert.equal(out.chunksLoadedOnBoot, 0, `${what}: the baked frame is shown before the runtime is evaluated`);
-        assert.equal(out.viewsCreatedOnIdleAdopt, 0, `${what}: waking adopts the baked views`);
-        assert.ok(out.chunksLoadedAfterIdle >= 1, `${what}: wakes after the baked frame`);
-        assert.deepEqual(out.postIdleTexts, eager, `${what}: settles like resumable: false`);
-      }
+    const eager = existsSync(headlessBin) ? settled(buildProject(files(), false).distDir).postIdleTexts : null;
+    // A screen with nothing to press would never wake on input, so 'interaction' fails the build.
+    assert.throws(
+      () => buildProject(files(), 'interaction'),
+      /resumable: 'interaction' needs an interactive element on every baked screen, but the first screen for mac has no element with a press/,
+      kind,
+    );
+    // No `resumable` in bake.config.ts and `resumable: true` are the same.
+    for (const resumable of [undefined, true] as const) {
+      const { distDir, manifest } = buildProject(files(), resumable);
+      const what = `${kind} resumable: ${resumable ?? '(default)'}`;
+      assert.equal(manifest.resumable, resumable ?? true, what);
+      assert.ok(statSync(join(distDir, 'app.hbc')).size < 4096, `${what}: the boot shell stays small`);
+      if (!eager) continue;
+      const out = settled(distDir);
+      assert.equal(out.bakedLoaded, true, what);
+      assert.equal(out.chunksLoadedOnBoot, 0, `${what}: the baked frame is shown before the runtime is evaluated`);
+      assert.equal(out.viewsCreatedOnIdleAdopt, 0, `${what}: waking adopts the baked views`);
+      assert.ok(out.chunksLoadedAfterIdle >= 1, `${what}: wakes after the baked frame`);
+      assert.deepEqual(out.postIdleTexts, eager, `${what}: settles like resumable: false`);
     }
   },
 );

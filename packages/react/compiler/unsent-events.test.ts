@@ -148,3 +148,65 @@ test('hidden is taken by the primitives, until-found is refused, and a component
     );
   }
 });
+
+test('List isFullWidth is accepted on masonry and rejected outside masonry or with non-function values', async () => {
+  for (const target of ['ios', 'android', 'mac', 'windows', 'web']) {
+    const valid = await check(
+      '<List data={rows} layout="masonry" numColumns={2} estimatedItemHeight={150} isFullWidth={(item) => item.header} style={{ flex: 1 }} renderItem={row} />',
+      target,
+    );
+    assert.deepEqual(valid, [], `valid masonry isFullWidth on ${target}`);
+
+    const validSingleCol = await check(
+      '<List data={rows} layout="masonry" numColumns={1} itemHeight={48} isFullWidth={checkFn} style={{ flex: 1 }} renderItem={row} />',
+      target,
+    );
+    assert.deepEqual(validSingleCol, [], `valid 1-col masonry isFullWidth on ${target}`);
+
+    const explicitUndef = await check(
+      '<List data={rows} itemHeight={48} isFullWidth={undefined} renderItem={row} />',
+      target,
+    );
+    assert.deepEqual(explicitUndef, [], `explicit undefined isFullWidth on ${target}`);
+
+    const nonMasonry = await check(
+      '<List data={rows} itemHeight={48} isFullWidth={(item) => item.header} style={{ flex: 1 }} renderItem={row} />',
+      target,
+    );
+    assert.deepEqual(
+      nonMasonry.map((e) => [e.id, e.subject]),
+      [['list-grid', 'isFullWidth']],
+      `non-masonry isFullWidth on ${target}`,
+    );
+
+    const listLayout = await check(
+      '<List data={rows} layout="list" itemHeight={48} isFullWidth={checkFn} style={{ flex: 1 }} renderItem={row} />',
+      target,
+    );
+    assert.deepEqual(
+      listLayout.map((e) => [e.id, e.subject]),
+      [['list-grid', 'isFullWidth']],
+      `layout="list" isFullWidth on ${target}`,
+    );
+
+    const badType = await check(
+      '<List data={rows} layout="masonry" estimatedItemHeight={150} isFullWidth={true} style={{ flex: 1 }} renderItem={row} />',
+      target,
+    );
+    assert.deepEqual(
+      badType.map((e) => [e.id, e.subject]),
+      [['list-prop', 'isFullWidth']],
+      `non-function isFullWidth on ${target}`,
+    );
+
+    const missingStyle = await check(
+      '<List data={rows} layout="masonry" estimatedItemHeight={150} isFullWidth={(item) => item.header} renderItem={row} />',
+      target,
+    );
+    assert.deepEqual(
+      missingStyle.map((e) => [e.id, e.subject]),
+      [['list-nested-scroll', 'style']],
+      `masonry isFullWidth without style on ${target}`,
+    );
+  }
+});

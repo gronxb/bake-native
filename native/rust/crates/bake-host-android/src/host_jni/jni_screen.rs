@@ -11,6 +11,13 @@ use bake_core::locale::{AppLocale, Languages};
 #[cfg(feature = "hermes")]
 use bake_jsi::JsiValue;
 
+fn launch_language(manifest: Option<&str>, saved: Option<String>) -> Option<String> {
+    bake_core::locale::saved_for_launch(
+        manifest.and_then(bake_core::screen::saved_locale_key),
+        || saved,
+    )
+}
+
 fn optional_string(env: &mut JNIEnv, value: &JString) -> jni::errors::Result<Option<String>> {
     if value.is_null() {
         return Ok(None);
@@ -205,6 +212,7 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
         return std::ptr::null_mut();
     };
     let system: Vec<&str> = system.as_deref().unwrap_or("").split(',').collect();
+    let saved = launch_language(manifest.as_deref(), saved);
     let (quad, locale) = resolve_screen_quad(
         manifest.as_deref(),
         explicit.as_deref(),
@@ -317,4 +325,18 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeResol
     env.new_string(json)
         .map(|s| s.into_raw())
         .unwrap_or(std::ptr::null_mut())
+}
+
+#[test]
+fn a_saved_choice_is_read_once_per_process_and_app() {
+    let shop = r#"{"app":"android-shop","locales":["ko","en"]}"#;
+    let bank = r#"{"app":"android-bank","locales":["ko","en"]}"#;
+    let read =
+        |manifest, value: Option<&str>| launch_language(Some(manifest), value.map(str::to_owned));
+    assert_eq!(read(shop, Some("ko")).as_deref(), Some("ko"));
+    assert_eq!(read(bank, None), None);
+    assert_eq!(read(shop, Some("en")).as_deref(), Some("ko"));
+    assert_eq!(read(bank, Some("en")), None);
+    bake_core::locale::forget_saved_locale(&bake_core::screen::saved_locale_key(shop).unwrap());
+    assert_eq!(read(shop, Some("en")).as_deref(), Some("en"));
 }

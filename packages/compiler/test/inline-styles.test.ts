@@ -8,6 +8,22 @@ function parseExpr(exprCode: string) {
 }
 
 describe('inlineStyleIssues (build-time SSOT)', () => {
+  it('checks SVG declarations at their authored offsets only with explicit SVG context', () => {
+    const style = parseExpr("{ opacity: 1, filter: 'blur(3px)' }");
+    expect(inlineStyleIssues(style)).toEqual([]);
+    expect(inlineStyleIssues(style, {})).toEqual([]);
+    const errors = inlineStyleIssues(style, {}, { svgTag: 'path' });
+    expect(errors).toEqual([
+      {
+        id: 'svg-css',
+        subject: 'filter',
+        message: expect.stringContaining('SVG <path>'),
+        start: 'const _x = ({ opacity: 1, '.length,
+      },
+    ]);
+    expect(inlineStyleIssues(parseExpr("{ fillOpacity: 0.8, filter: 'none' }"), {}, { svgTag: 'svg' })).toEqual([]);
+  });
+
   it('accepts encodable inline objects, CSS strings, Transform calls, and CSS function template prefixes', () => {
     expect(
       inlineStyleIssues(

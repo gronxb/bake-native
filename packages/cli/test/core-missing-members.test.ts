@@ -44,7 +44,14 @@ async function quietMembers(target: string): Promise<string[]> {
       );
       for (const [method] of methods) {
         warn.mockClear();
-        await core[module][method]('https://a.b');
+        if (module === 'Share' && method === 'share') {
+          await expect(core.Share.share({ message: 'Hello' })).rejects.toMatchObject({
+            code: 'E_UNAVAILABLE',
+            message: expect.stringContaining('Share.share'),
+          });
+        } else {
+          await core[module][method]('https://a.b');
+        }
         const said = warn.mock.calls.some(([text]) => String(text).startsWith(`${module}.${method} does nothing: `));
         if (!said) quiet.push(path);
       }

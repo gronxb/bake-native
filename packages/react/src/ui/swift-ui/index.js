@@ -110,8 +110,8 @@ export function Button({ onPress, ...props }) {
   return useSwiftElement('swiftui-button', { ...props, onPress: action(onPress) });
 }
 
-export function Toggle({ isOn = false, onIsOnChange, ...props }) {
-  return useSwiftElement('swiftui-toggle', { ...props, isOn, onIsOnChange: field(onIsOnChange, 'isOn') });
+export function Toggle({ onIsOnChange, ...props }) {
+  return useSwiftElement('swiftui-toggle', { ...props, onIsOnChange: field(onIsOnChange, 'isOn') });
 }
 
 export function Slider({ value = 0, min = 0, max = 1, onValueChange, ...props }) {

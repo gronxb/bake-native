@@ -113,6 +113,7 @@ pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
         inst.effects_cache.borrow_mut().remove(&id);
         inst.text_extras_cache.borrow_mut().remove(&id);
         inst.list_rows_seq_cache.borrow_mut().remove(&id);
+        inst.list_full_width_cache.borrow_mut().remove(&id);
         inst.list_items_seq_cache.borrow_mut().remove(&id);
         inst.list_scroll_index_seq_cache.borrow_mut().remove(&id);
     }
@@ -386,6 +387,45 @@ unsafe fn sync_list_items(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: 
     inst.list_items_seq_cache.borrow_mut().insert(node.view as usize, newest);
 }
 
+fn needs_span_sync(previous: &[i32], rows: &[i32], first_edit: Option<u32>) -> bool {
+    // The core moves old spans with row edits. A suffix after the last span leaves
+    // every index intact, but edits at or before it need the authoritative snapshot.
+    previous != rows || first_edit.zip(rows.last()).is_some_and(|(at, &last)| at <= last as u32)
+}
+
+unsafe fn sync_full_width_rows(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node, first_edit: Option<u32>) {
+    let key = node.view as usize;
+    let rows = bake_core::list_place::full_width_rows(node);
+    let send = needs_span_sync(
+        inst.list_full_width_cache.borrow().get(&key).map_or(&[][..], Box::as_ref),
+        rows,
+        first_edit,
+    );
+    if !send {
+        return;
+    }
+    let view = inst.view(env, node.view);
+    if view.is_null() {
+        return;
+    }
+    let v = env.auto_local(view);
+    let Ok(array) = env.new_int_array(rows.len() as jint) else { return };
+    let array = env.auto_local(array);
+    if !rows.is_empty() && env.set_int_array_region(&array, 0, rows).is_err() {
+        return;
+    }
+    let snapshot = Box::<[i32]>::from(rows);
+    let sent = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        METHODS.get().unwrap().apply_list_full_width_rows,
+        ReturnType::Primitive(Primitive::Void),
+        &[JValue::Object(&v).as_jni(), JValue::Object(&array).as_jni()],
+    );
+    if sent.is_ok() {
+        inst.list_full_width_cache.borrow_mut().insert(key, snapshot);
+    }
+}
+
 unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node) {
     let view = node.view;
     let view_key = view as usize;
@@ -393,6 +433,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
     let newest = bake_core::list_place::newest_rows_seq(node);
     let (first, sent) = *inst.list_rows_seq_cache.borrow_mut().entry(view_key).or_insert((newest, newest));
     let new_rows = newest > sent;
+    let mut first_edit = None;
     if new_rows {
         let view_obj = inst.view(env, view);
         if view_obj.is_null() {
@@ -408,6 +449,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
         );
         let applied = applied.and_then(|seq| seq.i()).unwrap_or(0) as u32;
         let Some(rows) = bake_core::list_place::list_rows_command(node, applied.max(first)) else { return };
+        first_edit = rows.edits.iter().map(|edit| edit.at).min();
         let numbers: Vec<jint> =
             rows.edits.iter().flat_map(|e| [e.at as jint, e.removed as jint, e.added as jint]).collect();
         let Ok(edits) = env.new_int_array(numbers.len() as jint) else { return };
@@ -428,6 +470,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
         );
         inst.list_rows_seq_cache.borrow_mut().insert(view_key, (first, rows.seq));
     }
+    sync_full_width_rows(inst, env, node, first_edit);
     if let Some((seq, request, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
         let prev = inst
             .list_scroll_index_seq_cache
@@ -463,6 +506,19 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_edits_reaching_a_span_resend_an_unchanged_snapshot() {
+        let spans = &[0, 3, 10];
+        assert!(!needs_span_sync(spans, spans, Some(11)));
+        assert!(!needs_span_sync(spans, spans, None));
+        assert!(!needs_span_sync(&[], &[], Some(0)));
+        assert!(needs_span_sync(spans, spans, Some(10)));
+        assert!(needs_span_sync(spans, spans, Some(0)));
+        assert!(needs_span_sync(spans, &[], None));
+        assert!(needs_span_sync(&[], spans, Some(11)));
+        assert!(needs_span_sync(spans, &[0, 3, 12], Some(11)));
+    }
 
     #[test]
     fn family_and_shadow_inherit_independently_from_synthesis() {

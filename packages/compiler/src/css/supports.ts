@@ -9,6 +9,8 @@ export interface SupportsCondition {
   or?: SupportsCondition[];
 }
 
+class InvalidNegation extends Error {}
+
 /** The condition as a tree: { not }, { and: [] }, { or: [] }, { test: 'prop: value' } or { unknown }. */
 export function parseCondition(text: string): SupportsCondition {
   let i = 0;
@@ -38,7 +40,12 @@ export function parseCondition(text: string): SupportsCondition {
     if (/^(?:\(|not[\s(])/i.test(body) || !/^-{0,2}[a-z][\w-]*\s*:/i.test(body)) return parseCondition(body);
     return { test: body };
   }
-  if (word('not')) return { not: inner() };
+  if (word('not')) {
+    const operand = inner();
+    space();
+    if (i < text.length) throw new InvalidNegation('Unexpected tokens after @supports negation');
+    return { not: operand };
+  }
   const first = inner(),
     rest: SupportsCondition[] = [];
   let op: 'and' | 'or' | null = null;
@@ -97,7 +104,8 @@ export function lowerSupports(root: any, supports: (declarations: string[]) => b
     let condition: SupportsCondition;
     try {
       condition = parseCondition(rule.params);
-    } catch {
+    } catch (error) {
+      if (error instanceof InvalidNegation) rule.remove();
       return;
     }
     collectTests(condition, asked);

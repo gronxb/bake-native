@@ -397,6 +397,23 @@ pub unsafe extern "C" fn bake_native_doc_node_view(
     find_view(doc_ref.root, node_ptr)
 }
 
+/// Returns the required capacity. An undersized buffer is left untouched.
+/// # Safety
+/// The list must be null or live and out must be writable for capacity entries.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_node_list_full_width_rows(
+    list: *const Node,
+    out: *mut i32,
+    capacity: usize,
+) -> usize {
+    if list.is_null() || (*list).removed { return 0 }
+    let rows = bake_core::list_place::full_width_rows(&*list);
+    if !out.is_null() && rows.len() <= capacity {
+        std::ptr::copy_nonoverlapping(rows.as_ptr(), out, rows.len());
+    }
+    rows.len()
+}
+
 /// The rows of a `<bake-list>` that came or went since the command `last_seq`. Writes the number of the
 /// newest command, which is where a new view starts (it asks with `UINT32_MAX`), the old and the new index
 /// of the row that keeps its place (-1 for none, -2 when the list stays at its start), and

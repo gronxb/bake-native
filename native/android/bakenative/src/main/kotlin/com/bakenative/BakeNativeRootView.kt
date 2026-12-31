@@ -155,6 +155,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
+    /** From just before a bundle's first screen goes into the document, or its JavaScript starts, until [resetForReload] is done. */
+    internal var documentHasBundle = false
+    internal var saidOneBundle = false
     internal var pendingHbc: ByteArray? = null
     internal var pendingFirstLoad: PendingFirstLoad? = null
 
@@ -482,6 +485,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
      * Loads a bundle at a size the host knows. With 0 x 0 the first screen waits for this root's
      * first layout and gets the width laid out there, so no other size is ever rendered. The app
      * does not run before that. Events, scripts and stylesheets sent until then follow in order.
+     *
+     * A root view takes one bundle. Once its first screen shows, or its JavaScript starts, another load does nothing
+     * and logs a warning. To load another bundle, create a new root view.
      */
     fun loadBundle(
         directory: File, initialWidthDp: Float, initialHeightDp: Float,
@@ -494,6 +500,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         screen: String? = null, params: Map<String, String>? = null,
     ) { loadBundleFromAssetsImpl(assetPrefix, initialWidthDp, initialHeightDp, screen, params) }
 
+    /** Like the other [loadBundle], from bytes that the host has read. */
     fun loadBundle(bakedBytes: ByteArray?, hbcBytes: ByteArray, initialWidthDp: Float, initialHeightDp: Float) {
         loadBundleBytesImpl(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
     }
