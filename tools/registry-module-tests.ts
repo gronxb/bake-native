@@ -304,6 +304,7 @@ let package = Package(
 function runIos(allModules: DiscoveredModule[], device: string, outOverride?: string): void {
   const modules = allModules.filter((m) => m.kind === 'module' && m.spec && m.files.some((f) => /Tests\.swift$/.test(f.path)));
   if (!modules.length) {
+    if (!o.module?.length) throw new Error('no iOS test modules found in the registry');
     console.log('no registry module has ios tests');
     return;
   }
