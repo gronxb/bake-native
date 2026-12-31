@@ -88,6 +88,16 @@ internal object BakeScrollMath {
         else -> 0
     }
 
+    /** An incomplete last page is a snap point too. Round only the final offset, not each interval. */
+    fun snapTarget(projected: Int, maximum: Int, step: Float): Int {
+        val end = maximum.coerceAtLeast(0)
+        val x = projected.coerceIn(0, end)
+        if (step < 1f || !step.isFinite()) return x
+        val low = kotlin.math.floor(x / step) * step
+        val high = min(low + step, end.toFloat())
+        return (if (x - low < high - x) low else high).roundToInt().coerceIn(0, end)
+    }
+
     fun computeFlingVelocity(
         dragHorizontal: Boolean,
         vx: Float,

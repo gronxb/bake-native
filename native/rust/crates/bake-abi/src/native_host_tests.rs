@@ -589,3 +589,30 @@ fn native_control_subtypes_survive_generic_host_patches() {
         bake_native_doc_free(doc);
     }
 }
+
+#[test]
+fn scroll_snap_reads_the_current_drag_options() {
+    unsafe {
+        let doc = bake_native_doc_new(&CHostVTable::default(), null_mut());
+        let scroll = append(doc, Tag::ScrollView);
+        let read = || {
+            let (mut interval, mut paging, mut horizontal, mut events) = (1., true, true, true);
+            let view = bake_native_node_scroll_view(scroll, &mut interval, &mut paging, &mut horizontal, &mut events);
+            assert_eq!(view, bake_native_node_view(scroll));
+            (interval, paging, horizontal, events)
+        };
+        assert_eq!(read(), (0., false, false, false));
+        (*doc).set_attr(scroll, "data-bake-snap-interval", Some("72.5"));
+        (*doc).set_attr(scroll, "data-bake-paging", Some("true"));
+        (*doc).set_attr(scroll, "data-bake-scroll-horizontal", Some("true"));
+        (*doc).set_attr(scroll, "data-bake-scroll-drag", Some("true"));
+        assert_eq!(read(), (72.5, true, true, true));
+        (*doc).set_attr(scroll, "data-bake-scroll-horizontal", None);
+        (*doc).set_attr(scroll, "data-bake-scroll-drag", Some("false"));
+        for invalid in ["-10", "NaN", "inf", "2px"] {
+            (*doc).set_attr(scroll, "data-bake-snap-interval", Some(invalid));
+            assert_eq!(read(), (0., true, false, false));
+        }
+        bake_native_doc_free(doc);
+    }
+}

@@ -12,7 +12,10 @@ extension BakeUIKitHost {
     if let removedNode = viewToNode.removeValue(forKey: ObjectIdentifier(v)) {
       handlerBindings.removeValue(forKey: removedNode)
     }
-    (v as? BakeScrollView)?.applyScrollRange(nil)
+    if let scroll = v as? BakeScrollView {
+      scroll.resetScrollDrag()
+      scroll.applyScrollRange(nil)
+    }
     let key = ObjectIdentifier(v)
     if stickyPlacements[key] != nil { setSticky(view: v, constraint: nil) }
     if let sui = portalHosts.removeValue(forKey: key)?.host {
@@ -208,11 +211,21 @@ extension BakeUIKitHost {
     pendingBindings.removeAll(keepingCapacity: true)
     guard let doc = docPtr else { return }
     for (_, (box, id, mask)) in bindings {
-      guard let original = box.view, let node = doc.use({ core in bake_native_doc_node_by_id(core, id) }),
-            let ptr = bake_native_node_view(node) else { continue }
+      guard let original = box.view, let node = doc.use({ core in bake_native_doc_node_by_id(core, id) }) else { continue }
+      var options = BakeScrollSnap()
+      let ptr: UnsafeMutableRawPointer?
+      if original is BakeScrollView {
+        var interval: Float = 0
+        ptr = bake_native_node_scroll_view(node, &interval, &options.paging, &options.horizontal, &options.reportsDrag)
+        options.interval = CGFloat(interval)
+      } else {
+        ptr = bake_native_node_view(node)
+      }
+      guard let ptr else { continue }
       let view = bakeMountedView(ptr)
       guard view === original || (original as? BakeHostLeaf)?.mounted === view else { continue }
       setHandlers(view: view, node: node, mask: mask)
+      (view as? BakeScrollView)?.dragOptions = options
       if view is UISwitch || view is UIDatePicker || view is UIColorWell {
         nativeHost.bind(view, id: id, mask: mask)
       }

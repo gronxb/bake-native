@@ -161,6 +161,26 @@ pub unsafe extern "C" fn bake_native_doc_root_scroll_locked(doc: *const NativeDo
     u8::from((*doc).root_scroll_locked())
 }
 
+/// Return the bound view and its options in a single lookup. A zero interval leaves paging in control.
+/// # Safety
+/// The node must be live or null. Each output must be writable. Use on the document thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_node_scroll_view(
+    node: *const Node,
+    interval: *mut f32,
+    paging: *mut bool,
+    horizontal: *mut bool,
+    drag_events: *mut bool,
+) -> *mut c_void {
+    let scroll = node.as_ref().filter(|n| !n.removed);
+    let attr = |name: &str| scroll.and_then(|n| n.get_attr(name));
+    *interval = scroll.map_or(0., Node::scroll_snap_interval);
+    *paging = attr("data-bake-paging") == Some("true");
+    *horizontal = attr("data-bake-scroll-horizontal") == Some("true");
+    *drag_events = attr("data-bake-scroll-drag") == Some("true");
+    bake_native_node_view(node)
+}
+
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.

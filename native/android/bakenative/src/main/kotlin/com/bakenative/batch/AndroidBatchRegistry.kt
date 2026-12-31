@@ -356,7 +356,23 @@ internal class AndroidBatchRegistry(private val host: BakeViewHost) : BakeViewRe
         }
     }
 
-    override fun setHandlers(view: Long, nodeId: Long, mask: Int) = host.setHandlers(resolve(view), nodeId, mask)
+    override fun setHandlers(view: Long, nodeId: Long, mask: Int) {
+        val target = resolve(view)
+        if (target is BakeScroll) bindScroll(target, nodeId, mask, 0f, false, false)
+        else host.setHandlers(target, nodeId, mask)
+    }
+
+    override fun setScrollHandlers(view: Long, nodeId: Long, mask: Int, interval: Float, paging: Boolean, events: Boolean) {
+        bindScroll(resolve(view) as BakeScroll, nodeId, mask, interval, paging, events)
+    }
+
+    private fun bindScroll(scroll: BakeScroll, nodeId: Long, mask: Int, interval: Float, paging: Boolean, events: Boolean) {
+        // An option-only commit carries the same binding. Keep its listeners and native node reference.
+        if (nodeId == 0L || scroll.scrollLimitNode != nodeId || scroll.boundHandlerMask != mask) {
+            host.setHandlers(scroll, nodeId, mask)
+        }
+        scroll.setScrollOptions(interval, paging, events)
+    }
 
     override fun setA11y(view: Long, a11y: DecodedA11y) {
         with(a11y) { host.setA11yImpl(resolve(view), role, headingLevel, flags, label, value, testId, hint) }

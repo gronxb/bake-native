@@ -97,6 +97,19 @@ class BakeCommitBatchDecoderTest {
     }
 
     @Test
+    fun scrollOptionsShareTheBindingAndPlainBindingsClearThem() {
+        val id = 0x12345678_90abcdefL
+        assertEquals(listOf(
+            SetScrollHandlers(2, id, -1, 72.5f, true, false),
+            SetHandlers(2, id, -1),
+        ), decodeCommitBatchToList(
+            byteArrayOf(21, 16),
+            intArrayOf(2, 0, id.toInt(), 0x12345678, -1, 1, 0, 2, 0, id.toInt(), 0x12345678, -1),
+            floatArrayOf(72.5f), emptyArray(),
+        ))
+    }
+
+    @Test
     fun wireLayoutForRecycledListsAndHandlers() {
         assertEquals(listOf(
             CreateView(2, HostNodeKind.List, 0),

@@ -14,6 +14,8 @@ import {
   beginsPress,
   holdWebPress,
   refreshProps,
+  attachScrollMotion,
+  scrollMotionProps,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
@@ -246,7 +248,17 @@ export function ScrollView(props) @{
   const cls = props.class ?? props.className;
   const hasContentStyle = props.contentContainerStyle != null;
   const refresh = WEB ? null : refreshProps(props);
+  const motion = WEB ? null : scrollMotionProps(props);
   if (WEB) useWebRefresh(elRef, props);
+  const current = useRef(props);
+  const listen = Boolean(props.pagingEnabled || props.snapToInterval || props.onScrollBeginDrag ||
+    props.onScrollEndDrag || props.onMomentumScrollEnd);
+  useLayoutEffect(() => {
+    current.current = props;
+  });
+  useLayoutEffect(() => {
+    if (WEB && listen) return attachScrollMotion(elRef.current, () => current.current);
+  }, [listen, props.horizontal]);
   @if (WEB) {
     <div
       ref={elRef}
@@ -277,7 +289,14 @@ export function ScrollView(props) @{
       data-bake-attrs={hideableAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       data-bake-refreshing={refresh['data-bake-refreshing']}
       onRefresh={refresh.onRefresh}
-      onScroll={props.onScroll}
+      data-bake-paging={motion['data-bake-paging']}
+      data-bake-snap-interval={motion['data-bake-snap-interval']}
+      data-bake-scroll-horizontal={motion['data-bake-scroll-horizontal']}
+      data-bake-scroll-drag={motion['data-bake-scroll-drag']}
+      onScroll={motion.onScroll}
+      onScrollBeginDrag={motion.onScrollBeginDrag}
+      onScrollEndDrag={motion.onScrollEndDrag}
+      onMomentumScrollEnd={motion.onMomentumScrollEnd}
       onParentLayout={wrapNativeLayoutHandler(props.onLayout)}
     >
       @if (hasContentStyle) {

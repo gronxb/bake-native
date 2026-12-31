@@ -366,6 +366,14 @@ pub enum HostCall {
         node_id: NodeId,
         mask: u32,
     },
+    SetScrollHandlers {
+        view: MockViewId,
+        node_id: NodeId,
+        mask: u32,
+        interval: f32,
+        paging: bool,
+        events: bool,
+    },
     SetA11y {
         view: MockViewId,
         a11y: OwnedA11y,

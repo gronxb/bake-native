@@ -265,4 +265,11 @@ export const operations: Operation[] = [
     writes: [{ quad: 'insets' }, { ints: [small('unbroken')] }],
   },
   { code: 20, name: 'set_page_height', inline: true, args: 'height: f32', writes: [{ floats: ['height'] }] },
+  {
+    code: 21,
+    name: 'set_scroll_handlers',
+    inline: true,
+    args: 'node_id: NodeId, mask: u32, interval: f32, paging: bool, events: bool',
+    writes: [{ nodeId: 'node_id' }, { ints: [word('mask'), small('paging'), small('events')] }, { floats: ['interval'] }],
+  },
 ];

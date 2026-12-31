@@ -454,14 +454,18 @@ impl BakeDesktopHost {
         if self.a_told_list_still_has_to_move() {
             self.commit_current();
         }
+        let settled = self.settle_wheels(self.state.now_ms());
         // Before the app hears: what it scrolls then asks for the next frame.
         let requested = self.doc.host.take_frame_request();
         if self.tell_scrolls() {
             self.commit_current();
         }
+        for stop in &settled {
+            self.finish_wheel(stop);
+        }
         let now = self.state.now_ms();
         let rafs = self.state.timers.drain_frames();
-        let count = rafs.len() + usize::from(requested);
+        let count = rafs.len() + usize::from(requested || !settled.is_empty());
         if let Some(rt) = &self.runtime {
             for (_, id) in rafs {
                 rt.fire_raf(id, now);
@@ -524,11 +528,14 @@ impl BakeDesktopHost {
     }
 
     pub fn has_pending_timers_or_rafs(&self) -> bool {
-        self.state.timers.next_deadline().is_some() || self.has_pending_rafs()
+        !self.wheels.is_empty() || self.state.timers.next_deadline().is_some() || self.has_pending_rafs()
     }
 
     pub fn ms_until_next_timer(&self) -> Option<f64> {
-        self.state.timers.next_deadline().map(|due| (due - self.state.now_ms()).max(0.))
+        self.state.timers.next_deadline().into_iter()
+            .chain(self.wheels.iter().map(|wheel| wheel.due))
+            .reduce(f64::min)
+            .map(|due| (due - self.state.now_ms()).max(0.))
     }
 
     /// Auto-detect the page's top background color (ARGB) so the integrated custom titlebar

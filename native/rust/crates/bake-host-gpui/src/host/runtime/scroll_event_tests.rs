@@ -658,3 +658,131 @@ fn an_inverted_list_tells_the_offset_from_its_top() {
     assert_eq!(frame(&mut host), ["0 250 of 500 end false"]);
     assert_event(&mut host, "__bn.scrollTo(scroll, 0, 350, false)", "0 350 of 500 end true");
 }
+
+#[test]
+fn wheel_snap_uses_interval_before_page_and_reports_final_offset_once() {
+    let mut host = boot(Tag::ScrollView, 0);
+    eval(&host, "
+        __bn.attr(scroll, 'data-bake-paging', 'true');
+        __bn.attr(scroll, 'data-bake-snap-interval', '100');
+        __bn.attr(scroll, 'data-bake-scroll-drag', 'true');
+        __bnDispatch = function(key, type, n, extra) {
+            if (type.indexOf('scroll') >= 0) console.log(type + ' ' + extra.x + ' ' + extra.y);
+            return 1;
+        };
+        __bn.commit()");
+    let before = host.logs().len();
+    assert!(host.handle_scroll(100., 100., 0., 55.));
+    assert!(host.handle_scroll(100., 100., 0., 25.));
+    frame(&mut host);
+    assert_eq!(host.logs()[before..].iter().map(|(_, line)| line.as_str()).collect::<Vec<_>>(),
+        ["scrollbegindrag 0 0", "scroll 0 80"]);
+    host.wheels.last_mut().unwrap().due = 0.;
+    assert_eq!(frame(&mut host), ["scrollenddrag 0 80", "scroll 0 100", "momentumscrollend 0 100"]);
+    assert!(frame(&mut host).is_empty());
+}
+
+#[test]
+fn wheel_snap_momentum_extends_the_drag_and_removal_cancels_settle() {
+    let mut host = boot(Tag::ScrollView, 0);
+    eval(&host, "
+        __bn.attr(scroll, 'data-bake-paging', 'true');
+        __bn.attr(scroll, 'data-bake-scroll-drag', 'true');
+        __bnDispatch = function(key, type, n, extra) {
+            if (type.indexOf('scroll') >= 0) console.log(type + ' ' + extra.y);
+            return 1;
+        };
+        __bn.commit()");
+    let before = host.logs().len();
+    assert!(host.handle_scroll(100., 100., 0., 65.));
+    frame(&mut host);
+    host.end_wheel_drag();
+    assert!(host.handle_scroll(100., 100., 0., 30.));
+    frame(&mut host);
+    host.wheels.last_mut().unwrap().due = 0.;
+    frame(&mut host);
+    assert_eq!(host.logs()[before..].iter().map(|(_, line)| line.as_str()).collect::<Vec<_>>(),
+        ["scrollbegindrag 0", "scroll 65", "scrollenddrag 65", "scroll 95", "scroll 150", "momentumscrollend 150"]);
+
+    assert!(host.handle_scroll(100., 100., 0., 40.));
+    eval(&host, "__bn.remove(page, scroll); __bn.commit()");
+    host.wheels.last_mut().unwrap().due = 0.;
+    assert!(frame(&mut host).is_empty());
+    assert!(host.wheels.is_empty());
+}
+
+#[test]
+fn wheel_snap_does_not_override_a_programmatic_scroll() {
+    let mut host = boot(Tag::ScrollView, 0);
+    wheel_pending::observe_paging(&host);
+    assert!(host.handle_scroll(100., 100., 0., 80.));
+    assert_eq!(frame(&mut host), ["scroll 0 80"]);
+    host.end_wheel_drag();
+    eval(&host, "__bn.scrollTo(scroll, 0, 235, false); __bn.commit()");
+    host.wheels.last_mut().unwrap().due = 0.;
+    assert_eq!(frame(&mut host), ["scroll 0 235"]);
+    assert!(frame(&mut host).is_empty());
+}
+
+#[test]
+fn wheel_snap_pages_horizontally_without_drag_handlers() {
+    let mut host = boot(Tag::ScrollView, 0);
+    eval(&host, "
+        __bn.attr(scroll, 'style', 'width: 200px; height: 150px; flex-direction: row; flex-shrink: 0');
+        __bn.attr(scroll, 'data-bake-scroll-horizontal', 'true');
+        __bn.attr(scroll, 'data-bake-paging', 'true');
+        __bn.commit()");
+    frame(&mut host);
+    assert!(host.handle_scroll(100., 100., 130., 0.));
+    host.wheels.last_mut().unwrap().due = 0.;
+    assert_eq!(frame(&mut host), ["200 0"]);
+}
+
+#[test]
+fn wheel_snap_begin_can_remove_the_target() {
+    let mut host = boot(Tag::ScrollView, 0);
+    eval(&host, "
+        __bn.attr(scroll, 'data-bake-scroll-drag', 'true');
+        __bnDispatch = function(key, type) {
+            if (type === 'scrollbegindrag') {
+                __bn.remove(page, scroll);
+                __bn.commit();
+                console.log('removed');
+            }
+            return 1;
+        };
+        __bn.commit()");
+    assert!(host.handle_scroll(100., 100., 0., 70.));
+    assert_eq!(host.logs().last().unwrap().1, "removed");
+    assert!(frame(&mut host).is_empty());
+}
+
+#[test]
+fn wheel_snap_reversal_cancels_the_first_settlement() {
+    use gpui::TouchPhase::{Ended, Moved, Started};
+    let mut host = boot(Tag::ScrollView, 0);
+    eval(&host, "
+        __bn.attr(scroll, 'data-bake-snap-interval', '100');
+        __bn.attr(scroll, 'data-bake-scroll-drag', 'true');
+        __bnDispatch = function(key, type, n, extra) {
+            if (type.indexOf('scroll') >= 0) console.log(type + ' ' + extra.y);
+            return 1;
+        };
+        __bn.commit()");
+    let before = host.logs().len();
+    for (phase, dy) in [(Started, 130.), (Ended, 0.), (Moved, 40.), (Started, -55.), (Ended, 0.)] {
+        host.handle_wheel(phase, 100., 100., 0., dy);
+        host.wheels.last_mut().unwrap().due = f64::INFINITY;
+        frame(&mut host);
+    }
+    host.wheels.last_mut().unwrap().due = 0.;
+    frame(&mut host);
+    assert_eq!(host.logs()[before..].iter().map(|(_, line)| line.as_str()).collect::<Vec<_>>(), [
+        "scrollbegindrag 0", "scroll 130", "scrollenddrag 130", "scroll 170",
+        "scrollbegindrag 170", "scroll 115", "scrollenddrag 115",
+        "scroll 100", "momentumscrollend 100",
+    ]);
+    assert!(frame(&mut host).is_empty());
+}
+
+mod wheel_pending;
