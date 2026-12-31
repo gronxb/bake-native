@@ -5,7 +5,7 @@ use super::{
 };
 use crate::{
     css_bridge::{extract_box_shadow_and_ring, rgba_to_argb, transform_from_css_ops},
-    motion_interp::{interpolate_transform_ops, lerp_argb, sampled_transform_ops},
+    motion_interp::{interpolate_transform_ops, lerp_argb, sample_transform_list},
     motion_policy::find_transition,
     node::{DIRTY_TRANSFORM, DIRTY_VISUAL, Node},
     style::{Frame, StyleComputed, Transform2D},
@@ -27,7 +27,7 @@ enum Value {
     Color(u32),
     Shadows(Vec<CssShadow>),
     Op(TransformOp),
-    List(Vec<TransformOp>),
+    List(Vec<TransformOp>, Option<Transform2D>),
     Matrix(Transform2D),
 }
 
@@ -35,7 +35,10 @@ impl Value {
     fn matrix(&self, f: Frame) -> Transform2D {
         match self {
             Self::Op(op) => transform_from_css_ops(std::slice::from_ref(op), f.w, f.h),
-            Self::List(ops) => transform_from_css_ops(ops, f.w, f.h),
+            Self::List(ops, tail) => {
+                let prefix = transform_from_css_ops(ops, f.w, f.h);
+                tail.map_or(prefix, |m| Transform2D::multiply(prefix, m))
+            }
             Self::Matrix(m) => *m,
             _ => unreachable!(),
         }
@@ -48,19 +51,8 @@ impl Value {
             (Op(TransformOp::Rotate(a)), Op(TransformOp::Rotate(b))) => {
                 Op(TransformOp::Rotate(a + (b - a) * t as f64))
             }
-            _ => {
-                let by_op = match (self, to) {
-                    (List(a), List(b)) => interpolate_transform_ops(a, b, t, f.w, f.h),
-                    _ => None,
-                };
-                Matrix(by_op.unwrap_or_else(|| {
-                    if matches!(to, List(_)) {
-                        Transform2D::interpolate_decomposed(self.matrix(f), to.matrix(f), t)
-                    } else {
-                        Transform2D::lerp(self.matrix(f), to.matrix(f), t)
-                    }
-                }))
-            }
+            (List(a, tail), List(b, None)) => Matrix(interpolate_transform_ops(a, *tail, b, t, f)),
+            _ => Matrix(Transform2D::lerp(self.matrix(f), to.matrix(f), t)),
         })
     }
 }
@@ -109,13 +101,15 @@ impl PropertyTransition {
     }
     fn retarget_from(&self, now: f64, frame: Frame) -> Value {
         // A matrix cannot distinguish a partial turn from its shorter equivalent.
-        if let (Value::List(a), Value::List(b)) = (&self.from, &self.to)
+        if let (Value::List(a, tail), Value::List(b, None)) = (&self.from, &self.to)
             && self.is_intermediate(now)
-            && let Some(ops) =
-                sampled_transform_ops(a, b, self.progress(now) as f32, frame.w, frame.h)
-                    .collect::<Option<Vec<_>>>()
         {
-            return Value::List(ops);
+            let mut ops = Vec::new();
+            let suffix =
+                sample_transform_list(a, *tail, b, self.progress(now) as f32, frame, |op| {
+                    ops.push(op)
+                });
+            return Value::List(ops, suffix);
         }
         self.current(now, frame)
     }
@@ -346,8 +340,8 @@ impl MotionEngine {
                     node,
                     "transform",
                     if channels[3] { &[] } else { specs },
-                    Value::List(own.to_vec()),
-                    Value::List(css.own_transform().to_vec()),
+                    Value::List(own.to_vec(), None),
+                    Value::List(css.own_transform().to_vec(), None),
                     frame,
                 );
             }

@@ -490,8 +490,7 @@ impl MotionEngine {
             let frame = node.applied.frame.unwrap_or_default();
             let sampled = match (&tr.from_ops, &tr.to_ops) {
                 (Some(f_ops), Some(t_ops)) => {
-                    interpolate_transform_ops(f_ops, t_ops, eased, frame.w, frame.h)
-                        .unwrap_or_else(|| Transform2D::interpolate_decomposed(tr.from, tr.to, eased))
+                    interpolate_transform_ops(f_ops, None, t_ops, eased, frame)
                 }
                 _ => Transform2D::interpolate_decomposed(tr.from, tr.to, eased),
             };

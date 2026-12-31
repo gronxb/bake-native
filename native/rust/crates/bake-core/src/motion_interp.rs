@@ -6,7 +6,7 @@ use bake_css::TransformOp;
 use crate::css_bridge::transform_from_css_ops;
 use crate::motion::{Easing, MotionCompletion};
 use crate::node::Node;
-use crate::style::{Dim, Transform2D};
+use crate::style::{Dim, Frame, Transform2D};
 
 /// Active CSS `<length-percentage>` transition (currently used for `height`).
 #[derive(Debug, Clone)]
@@ -123,28 +123,28 @@ pub(crate) unsafe fn tick_height_transitions(
 
 pub(crate) fn interpolate_transform_ops(
     from: &[TransformOp],
+    tail: Option<Transform2D>,
     to: &[TransformOp],
     t: f32,
-    box_w: f32,
-    box_h: f32,
-) -> Option<Transform2D> {
-    if from.is_empty() && to.is_empty() {
-        return None;
-    }
-    sampled_transform_ops(from, to, t, box_w, box_h).try_fold(Transform2D::IDENTITY, |matrix, op| {
-        Some(Transform2D::multiply(matrix, transform_from_css_ops(&[op?], box_w, box_h)))
-    })
+    frame: Frame,
+) -> Transform2D {
+    let mut prefix = Transform2D::IDENTITY;
+    let suffix = sample_transform_list(from, tail, to, t, frame, |op| {
+        prefix = Transform2D::multiply(prefix, transform_from_css_ops(&[op], frame.w, frame.h));
+    });
+    suffix.map_or(prefix, |m| Transform2D::multiply(prefix, m))
 }
 
-// CSS Transforms §11: pad the shorter list with matching identities. A tick
-// folds directly into a matrix, while an interruption needs the original functions.
-pub(crate) fn sampled_transform_ops<'a>(
-    from: &'a [TransformOp],
-    to: &'a [TransformOp],
+// CSS Transforms §11: preserve matching functions, then interpolate only
+// the remaining suffix as a matrix. An interrupted list can already have one.
+pub(crate) fn sample_transform_list(
+    from: &[TransformOp],
+    tail: Option<Transform2D>,
+    to: &[TransformOp],
     t: f32,
-    box_w: f32,
-    box_h: f32,
-) -> impl Iterator<Item = Option<TransformOp>> + 'a {
+    frame: Frame,
+    mut emit: impl FnMut(TransformOp),
+) -> Option<Transform2D> {
     use TransformOp::*;
     use bake_css::Length;
     let identity = |op| match op {
@@ -157,16 +157,28 @@ pub(crate) fn sampled_transform_ops<'a>(
         let px = |v: Length| v.resolve(Some(size as f64)).unwrap_or(0.);
         Length::Px(mix(px(a), px(b)))
     };
-    (0..from.len().max(to.len())).map(move |i| {
+    let mut i = 0;
+    while i < from.len().max(to.len()) {
+        if i == from.len() && tail.is_some() {
+            break;
+        }
         let a = from.get(i).copied().unwrap_or_else(|| identity(to[i]));
         let b = to.get(i).copied().unwrap_or_else(|| identity(from[i]));
-        Some(match (a, b) {
-            (Translate(ax, ay), Translate(bx, by)) => Translate(length(ax, bx, box_w), length(ay, by, box_h)),
+        emit(match (a, b) {
+            (Translate(ax, ay), Translate(bx, by)) => Translate(length(ax, bx, frame.w), length(ay, by, frame.h)),
             (Scale(ax, ay), Scale(bx, by)) => Scale(mix(ax, bx), mix(ay, by)),
             (Rotate(a), Rotate(b)) => Rotate(mix(a, b)),
-            _ => return None,
-        })
-    })
+            _ => break,
+        });
+        i += 1;
+    }
+    if tail.is_none() && i == from.len().max(to.len()) {
+        return None;
+    }
+    let remaining = |ops: &[TransformOp]| transform_from_css_ops(ops.get(i..).unwrap_or_default(), frame.w, frame.h);
+    let start = remaining(from);
+    let start = tail.map_or(start, |m| Transform2D::multiply(start, m));
+    Some(Transform2D::interpolate_decomposed(start, remaining(to), t))
 }
 
 pub fn lerp_argb(a: u32, b: u32, t: f32) -> u32 {
@@ -196,27 +208,32 @@ mod tests {
         use bake_css::{Length, TransformOp::*};
         let m = super::interpolate_transform_ops(
             &[Rotate(0.)],
+            None,
             &[Rotate(180.), Translate(Length::Percent(50.), Length::Px(0.))],
             0.5,
-            80.,
-            40.,
-        )
-        .unwrap();
+            super::Frame { w: 80., h: 40., ..Default::default() },
+        );
         assert!(m.tx.abs() < 1e-4);
         assert!((m.ty - 20.).abs() < 1e-4);
     }
 
     #[test]
-    fn interrupted_lists_keep_turns_and_reject_mismatched_functions() {
+    fn interrupted_lists_keep_turns_and_compose_the_matrix_suffix() {
         use bake_css::TransformOp::*;
-        let sample = |a: &[_], b: &[_]| {
-            super::sampled_transform_ops(a, b, 0.75, 80., 40.).collect::<Option<Vec<_>>>()
-        };
-        assert_eq!(
-            sample(&[Scale(1., 1.)], &[Scale(3., 5.), Rotate(720.)]),
-            Some(vec![Scale(2.5, 4.), Rotate(540.)])
+        let mut ops = Vec::new();
+        let tail = super::sample_transform_list(
+            &[Scale(1., 1.)], None, &[Scale(3., 5.), Rotate(720.)], 0.75,
+            Default::default(), |op| ops.push(op),
         );
-        assert_eq!(sample(&[Scale(1., 1.)], &[Rotate(360.)]), None);
+        assert_eq!(ops, [Scale(2.5, 4.), Rotate(540.)]);
+        assert!(tail.is_none());
+        ops.clear();
+        let tail = super::sample_transform_list(
+            &[Scale(1., 1.)], None, &[Rotate(90.)], 0.5,
+            Default::default(), |op| ops.push(op),
+        );
+        assert!(ops.is_empty());
+        assert!((tail.unwrap().b - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
     }
 
     #[test]

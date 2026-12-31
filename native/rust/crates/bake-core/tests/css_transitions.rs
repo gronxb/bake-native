@@ -141,6 +141,65 @@ fn full_turn_reversal_preserves_rotation_with_translate() {
     reverse_full_turn("translate:0px 80px");
 }
 
+fn reverse_mixed_list(scale: f32, extra: &str) {
+    unsafe {
+        let (mut d, n) = example(&format!(
+            ".box{{transition:transform 800ms linear,translate 800ms linear,opacity 800ms linear;transform:rotate(0deg) scale({scale});opacity:0}}.on{{transform:rotate(360deg) translateX(20px);opacity:1}}.add{{{extra}}}",
+        ));
+        d.tick_motion_and_flush(0.);
+        d.tick_motion_and_flush(400.);
+        d.set_class_list(n, "box on add");
+        d.commit(320., 480.);
+        d.tick_motion_and_flush(400.);
+        let m = (*n).computed.transform;
+        close(m.a, -(scale + 1.) / 2.);
+        close(m.b, 0.);
+        close(m.tx, -10.);
+        d.tick_motion_and_flush(600.);
+        let m = (*n).computed.transform;
+        close(m.a, 0.);
+        close(m.b, -(scale + 3.) / 4.);
+        close(m.tx, 0.);
+        d.set_class_list(n, "box add");
+        d.commit(320., 480.);
+        d.tick_motion_and_flush(600.);
+        d.tick_motion_and_flush(900.);
+        let m = (*n).computed.transform;
+        let diagonal = std::f32::consts::FRAC_1_SQRT_2;
+        let reversed_scale = (5. * scale + 3.) / 8.;
+        close(m.a, -reversed_scale * diagonal);
+        close(m.b, reversed_scale * diagonal);
+        close(m.tx, -7.5 * diagonal);
+        assert!(d.tick_motion(1199.).is_empty());
+        let done = d.tick_motion(1200.);
+        assert!(
+            done.iter()
+                .any(|c| c.name == "transform" && c.elapsed_ms == 600.)
+        );
+        assert!(d.motion.is_empty());
+    }
+}
+
+#[test]
+fn mixed_list_preserves_rotation_before_an_identity_scale() {
+    reverse_mixed_list(1., "");
+}
+
+#[test]
+fn mixed_list_preserves_rotation_before_scale() {
+    reverse_mixed_list(2., "");
+}
+
+#[test]
+fn mixed_list_with_translate_preserves_rotation_before_an_identity_scale() {
+    reverse_mixed_list(1., "translate:0px 80px");
+}
+
+#[test]
+fn mixed_list_with_translate_preserves_rotation_before_scale() {
+    reverse_mixed_list(2., "translate:0px 80px");
+}
+
 #[test]
 fn chromium_individual_transforms() {
     unsafe {

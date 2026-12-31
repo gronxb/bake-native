@@ -209,15 +209,7 @@ fn sample_keyframe_pair_into(
         let empty = Vec::new();
         let f_ops = k0.transform.as_deref().unwrap_or(&empty);
         let t_ops = k1.transform.as_deref().unwrap_or(&empty);
-        let sampled = interpolate_transform_ops(f_ops, t_ops, t, frame.w, frame.h).unwrap_or_else(|| {
-            if f_ops.is_empty() && t_ops.is_empty() {
-                Transform2D::IDENTITY
-            } else {
-                let m0 = transform_from_css_ops(f_ops, frame.w, frame.h);
-                let m1 = transform_from_css_ops(t_ops, frame.w, frame.h);
-                Transform2D::interpolate_decomposed(m0, m1, t)
-            }
-        });
+        let sampled = interpolate_transform_ops(f_ops, None, t_ops, t, frame);
         computed.transform = sampled;
         computed.has_transform = true;
         flags.transform = true;
@@ -411,15 +403,7 @@ impl MotionEngine {
                     continue;
                 }
                 let (from, to) = (ops(a, i, prefixed), ops(b, i, prefixed));
-                parts[i] = Some(
-                    interpolate_transform_ops(from, to, t, f.w, f.h).unwrap_or_else(|| {
-                        Transform2D::interpolate_decomposed(
-                            transform_from_css_ops(from, f.w, f.h),
-                            transform_from_css_ops(to, f.w, f.h),
-                            t,
-                        )
-                    }),
-                );
+                parts[i] = Some(interpolate_transform_ops(from, None, to, t, f));
             }
         }
     }
