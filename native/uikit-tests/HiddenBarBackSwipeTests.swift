@@ -364,7 +364,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     for place in Place.allCases {
       let stage = Stage(place)
       defer { stage.close() }
-      let look = place == .hiddenByTheHost ? "-" : "hidden"
+      let look = place == .hiddenByTheHost || place == .noHeaderInOurStack ? "-" : "hidden"
       stage.pushHidden("note", place)
       stage.start(pages: 3, "\(place): push") { stage.root.sendEvent("push", payload: "photo \(look) default") }
       XCTAssertTrue(stage.nav.isNavigationBarHidden, "SETUP: \(place) has a bar")
