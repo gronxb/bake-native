@@ -49,24 +49,6 @@
       "issue": 536
     },
     {
-      "file": "tests/built-in-views/built-in-views.test.ts",
-      "test": "a built-in view mounts the tree its component mounts, with the ops of its host element",
-      "reason": "its app uses <div>, which the build refuses since #235",
-      "issue": 487
-    },
-    {
-      "file": "tests/built-in-views/built-in-views.test.ts",
-      "test": "on the web a built-in view compiles to the template of its div or span",
-      "reason": "its app uses <div>, which the build refuses since #235",
-      "issue": 487
-    },
-    {
-      "file": "tests/built-in-views/built-in-views.test.ts",
-      "test": "a finding on a rewritten line is reported at the line the author wrote",
-      "reason": "its app uses <div>, which the build refuses since #235",
-      "issue": 487
-    },
-    {
       "file": "tests/e2e/element-api/react-web-commit.test.ts",
       "test": "the web React layout effect sees the changed DOM and sibling layout on the same commit",
       "reason": "its app uses <button>, which the build refuses since #235",

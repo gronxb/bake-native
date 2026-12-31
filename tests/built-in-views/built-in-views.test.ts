@@ -45,12 +45,19 @@ function nativeUnavailable() {
   return null;
 }
 
+function prepareApp(dir: string) {
+  symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
+  const src = join(here, 'app/src');
+  // Only the renderer-side control uses private host tags. Keep it outside the authored app.
+  symlinkSync(src, join(dir, 'hosts'), 'junction');
+  cpSync(src, join(dir, 'src'), { recursive: true, filter: (file) => file !== join(src, 'Hosts.tsrx') });
+}
+
 /** Builds the app for a native target and returns the commands of its first commit. */
 function firstCommit() {
   const dir = mkdtempSync(join(tmpdir(), 'bake-built-in-views-'));
   try {
-    symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
-    cpSync(join(here, 'app/src'), join(dir, 'src'), { recursive: true });
+    prepareApp(dir);
     // Host elements mount from templates and components by create only with host templates on
     // (opt-in since f3f6cc676): that difference is how the test tells the two paths apart.
     const built = spawnSync(process.execPath, [bake, 'build', '--root', dir, '--target', 'windows', '--json'], {
@@ -74,6 +81,21 @@ function firstCommit() {
       performance: { now: () => 0 },
     });
     context.globalThis = context;
+    // Register the emitted JS factories before the entry runs. This host exercises
+    // post(), so installing a fake JSI bridge for evalChunk would change the driver.
+    const chunks = join(dir, 'dist/windows/chunks');
+    if (existsSync(chunks)) {
+      Object.defineProperty(context, '__bnChunk', {
+        configurable: true,
+        set(registry) {
+          Object.defineProperty(context, '__bnChunk', { value: registry, writable: true });
+          for (const filename of readdirSync(chunks)) {
+            if (filename.endsWith('.js'))
+              runInContext(readFileSync(join(chunks, filename), 'utf8'), context, { filename });
+          }
+        },
+      });
+    }
     runInContext(readFileSync(join(dir, 'dist/windows/app.js'), 'utf8'), context, { filename: 'app.js' });
     return batches[0]?.commands ?? [];
   } finally {
@@ -186,8 +208,7 @@ test('a built-in view mounts the tree its component mounts, with the ops of its 
 test('on the web a built-in view compiles to the template of its div or span', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bake-built-in-views-web-'));
   try {
-    symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
-    cpSync(join(here, 'app/src'), join(dir, 'src'), { recursive: true });
+    prepareApp(dir);
     const built = spawnSync(process.execPath, [bake, 'build', '--root', dir, '--target', 'web', '--json'], {
       encoding: 'utf8',
     });
@@ -204,7 +225,8 @@ test('on the web a built-in view compiles to the template of its div or span', (
       '<div class=head><span class=name></span>',
       '<div class=row><span class=label></span><div class=bar></div><span class=count>',
     ]) {
-      assert.ok(js.includes(template), `no ${template} in the web bundle`);
+      const web = template.replaceAll('<div ', '<div data-bn-view ');
+      assert.ok(js.includes(web), `no ${web} in the web bundle`);
       assert.ok(
         js.includes(template.replaceAll('div', 'bake-container').replaceAll('span', 'bake-text')),
         `no ${template} with the native element names`,
@@ -225,36 +247,42 @@ test('a finding on a rewritten line is reported at the line the author wrote', (
   try {
     symlinkSync(join(repo, 'node_modules'), join(dir, 'node_modules'), 'junction');
     mkdirSync(join(dir, 'src'));
-    writeFileSync(
-      join(dir, 'src/App.tsrx'),
-      `import { Text, View } from '@bake-native/octane';
+    function diagnostics(tail: string) {
+      writeFileSync(
+        join(dir, 'src/App.tsrx'),
+        `import { Text, View } from '@bake-native/octane';
 
 export function App() @{
   <View class="screen" nativeID="screen" accessibilityLabel="Screen">
     <Text class="title" testID="title">Title</Text>
     <View class="card" testID="card" accessibilityLabel="Card" style={{ columnCount: 2 }}><Text accessibilityLabel="label" style={{ float: 'left' }}>Card</Text></View>
-    <div class="card" style={{ columnCount: 2 }}><span style={{ float: 'left' }}>Card</span></div>
-    <View class="tail" testID="tail"><iframe /></View>
+    <view class="card" style={{ columnCount: 2 }}><text style={{ float: 'left' }}>Card</text></view>
+${tail}
   </View>
 }
 `,
-    );
-    const built = spawnSync(process.execPath, [bake, 'build', '--root', dir, '--target', 'windows', '--json'], {
-      encoding: 'utf8',
-    });
-    const errors = JSON.parse(built.stdout)
-      .targets.windows.errors.map(
+      );
+      const built = spawnSync(process.execPath, [bake, 'build', '--root', dir, '--target', 'windows', '--json'], {
+        encoding: 'utf8',
+      });
+      assert.equal(built.status, 1, built.stderr);
+      return JSON.parse(built.stdout).targets.windows.errors.map(
         (e) =>
-          `${e.file}:${e.line}:${e.column} ${e.id} ${/\`([\w-]+)\`|<(\w+)>/.exec(e.message).slice(1).find(Boolean)}`,
-      )
-      .sort();
+          `${e.file}:${e.line}:${e.column} ${e.id} ${/\`([\w-]+)(?::[^\`]+)?\`|<(\w+)>/.exec(e.message).slice(1).find(Boolean)}`,
+      );
+    }
+    // An invalid element stops authoring checks before the compiler can report styles.
+    assert.deepEqual(diagnostics('<iframe />'), ['src/App.tsrx:8:1 element-iframe iframe']);
     // The views on line 6 are reported as the elements on line 7 are.
-    assert.deepEqual(errors, [
+    assert.deepEqual(diagnostics('').sort(), [
+      'src/App.tsrx:6:137 inline-style-property float',
       'src/App.tsrx:6:5 css-property column-count',
       'src/App.tsrx:6:5 css-property float',
+      'src/App.tsrx:6:80 inline-style-property columnCount',
+      'src/App.tsrx:7:43 inline-style-property columnCount',
       'src/App.tsrx:7:5 css-property column-count',
       'src/App.tsrx:7:5 css-property float',
-      'src/App.tsrx:8:1 element-iframe iframe',
+      'src/App.tsrx:7:81 inline-style-property float',
     ]);
   } finally {
     rmSync(dir, { recursive: true, force: true });
