@@ -21,6 +21,7 @@ import {
   runOptions,
 } from './mobile.js';
 import { modulesCommand, modulesParser } from './modules.js';
+import type { GreenfieldAppleDeps } from '../src/ios-greenfield-deps.js';
 import { writeMobileApp } from './standalone-app.js';
 import { desktopPackager } from './desktop-app.js';
 import { native, view, nativeLink, nativeGen, nativeNew, nativeTypes, nativeViewGen } from './native.js';
@@ -437,9 +438,9 @@ async function resolveBuildOptions(input: BuildLikeInput) {
     // Standalone app branding (`native-app/`) only applies to greenfield host builds, never embedded packages.
     writeNativeApp:
       (input.command === 'build' || standalone) && app
-        ? (dir: string, target: Target) => {
+        ? (dir: string, target: Target, appleDeps: GreenfieldAppleDeps | null) => {
             if (target === 'ios' || target === 'android')
-              writeMobileApp(dir, target, app.resolveTarget(target), configFields.permissions, root);
+              writeMobileApp(dir, target, app.resolveTarget(target), configFields.permissions, root, appleDeps);
           }
         : undefined,
     out,
@@ -468,7 +469,10 @@ const parser = or(
     object({
       command: constant('migrate-primitives'),
       root: withDefault(option('--root', path, { description: message`File or directory to scan recursively.` }), '.'),
-      write: withDefault(flag('--write', { description: message`Write safe conversions in place. Defaults to a dry run.` }), false),
+      write: withDefault(
+        flag('--write', { description: message`Write safe conversions in place. Defaults to a dry run.` }),
+        false,
+      ),
     }),
     { brief: message`Convert HTML and imported primitives to lowercase tags and report manual migration steps.` },
   ),
@@ -636,7 +640,7 @@ export async function main() {
           );
         if (input.styles.length)
           throw new Error('bake check --aot checks Octane .tsrx sources and does not take --style.');
-        return (await import('../src/build.ts')).aotCommand({
+        return (await import('../src/check-command.ts')).aotCommand({
           root,
           renderer: config?.config.renderer,
           screens: config?.screens,
@@ -646,7 +650,7 @@ export async function main() {
         });
       }
       const targets = resolveTargets(input.targets, config, [...platforms]);
-      return (await import('../src/build.ts')).checkCommand({
+      return (await import('../src/check-command.ts')).checkCommand({
         root,
         targets,
         styles: input.styles.map((s) => resolveStyleArg(root, s)),

@@ -120,6 +120,8 @@ A count of zero means hydration created no extra views.
 
 You can also call `root.destroy()` from a native module method. It empties the root; pop or dismiss the controller yourself. See [what JavaScript can still do](/docs/guides/native-modules#release).
 
+A root view takes one bundle. To load another one, create a new root view.
+
 ### When memory is short [#memory-warnings]
 
 From the next release, each open root listens for the system's memory warnings itself. On a warning, and when the app goes to the background, it frees the memory of the views your page has removed. You add no code.
@@ -168,6 +170,22 @@ override var childForStatusBarStyle: UIViewController? { topViewController }
 See [the status bar when the page changes](/docs/reference/swift-api#system-bars), and [what happens to a bar you styled](/docs/reference/swift-api#host-bar).
 
 Follow [native transitions](/docs/guides/transitions) for built-in presets and zoom, or [custom native transitions](/docs/guides/custom-transitions#ios) to register custom Swift animations.
+
+## Add more `Intl` APIs [#intl]
+
+From the next release, [`intl`](/docs/guides/web-apis#intl-list) can name more APIs. The FormatJS packages they come from are not on npm yet. Until they are, `bake build` stops when `intl` names an API.
+
+After that, link one more package. It needs a [BakeNative checkout with Hermes and the Rust runtime built](/docs/installation#build-from-source): without `--bakenative`, a `bake` from npm stops at the second command.
+
+```npm
+npx bake build --target ios
+npx bake native link --target ios --bakenative ../bakenative
+```
+
+1. In Xcode, add `.bake/native/ios` as a local package and link **BakeNativeAppModules** to your app target.
+2. Link **BakeNativeKit** from the same checkout, not from `.bake/native/bakenative`.
+
+With BakeNativeKit alone, the app builds and the APIs are `undefined`.
 
 ## Connect the screen to the rest of your app
 

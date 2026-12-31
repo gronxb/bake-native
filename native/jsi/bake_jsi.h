@@ -102,7 +102,8 @@ public:
 
   // Native -> JS event dispatch: calls __bnDispatch(key, type, payload, extra) + drainMicrotasks().
   // Returns bitmask: bit 0 (1) = handled, bit 1 (2) = preventDefault() called.
-  int dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra = nullptr);
+  int dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra = nullptr,
+                    const bake_jsi_key_event *key = nullptr);
 
   // Native -> JS host event: calls __bnHostEvent(name, value) + drainMicrotasks().
   void dispatchHostEvent(const char *name, const bake_jsi_value *payload);
@@ -148,6 +149,7 @@ private:
 
   facebook::jsi::Runtime &rt_;
   JsiDocHandle doc_;
+  const JsiStartsAtAnEnd *const starts_at_an_end_ = bake_jsi_core_starts_at_an_end(doc_.ctx);
   JsiEnv env_;
   bool hydration_taken_ = false;
   bool baked_index_built_ = false;

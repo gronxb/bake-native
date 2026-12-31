@@ -14,6 +14,8 @@ export const callbacks = {
     ['styledFontMetrics', '(Ljava/lang/String;FIZI)[F'],
     ['appliedListRows', '(Landroid/view/View;)I'],
     ['applyListRows', '(Landroid/view/View;I[III)V'],
+    ['applyListItems', '(Landroid/view/View;[I)V'],
+    ['applyListFullWidthRows', '(Landroid/view/View;[I)V'],
     ['applyListScrollToIndex', '(Landroid/view/View;IIZ)V'],
     ['setBackgroundImage', '(Landroid/view/View;Ljava/lang/String;IIZZFFFFFFFF)V'],
     ['onMotionEnd', '(JZLjava/lang/String;D)V'],
@@ -228,7 +230,7 @@ export const operations: Operation[] = [
     args: 'cfg: &ListConfig',
     writes: [
       { ints: [word('cfg.item_count'), small('cfg.horizontal'), word('cfg.flags')] },
-      { floats: ['cfg.item_height'] },
+      { floats: ['cfg.item_height', 'cfg.column_gap', 'cfg.row_gap'] },
     ],
   },
   {

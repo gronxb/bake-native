@@ -458,6 +458,56 @@ export function App() {
       );
   }
 
+  const menu = (props, children) => `import * as S from '@bake-native/react/ui/swift-ui';
+import { Menu, MenuLabel, Host, Text } from '@bake-native/react/ui/swift-ui';
+import { createElement } from 'react';
+export const App = ({ on }) => (
+  <Host>
+    <Menu ${props}>
+      ${children}
+    </Menu>
+  </Host>
+);
+`;
+  for (const [i, label] of [
+    '<Menu.Label><Text>Chat</Text></Menu.Label>',
+    '<><MenuLabel><Text>Chat</Text></MenuLabel></>',
+    '{on ? <S.Menu.Label><Text>Chat</Text></S.Menu.Label> : null}',
+    '{createElement(Menu.Label, null, "Chat")}',
+  ].entries()) {
+    const errors = await runCheck('ios', `Both${i}.tsx`, menu('label="More" systemImage="ellipsis"', label));
+    assert.deepEqual(
+      errors.map((e) => [e.id, e.subject]),
+      [['ui-prop', 'systemImage']],
+      label,
+    );
+    assert.deepEqual(await runCheck('ios', `Label${i}.tsx`, menu('label="More"', label)), [], label);
+    const nameless = await runCheck('ios', `NoName${i}.tsx`, menu('', label));
+    assert.deepEqual(
+      nameless.map((e) => [e.id, e.subject]),
+      [['ui-prop', 'label']],
+      label,
+    );
+  }
+  const inner = '<Menu.Label><Text>a</Text></Menu.Label><Menu label="b" systemImage="bell"><Text>c</Text></Menu>';
+  assert.deepEqual(await runCheck('ios', 'Inner.tsx', menu('label="a"', inner)), [], 'the symbol of the menu inside');
+  const own = '<Menu.Label><Text>a</Text></Menu.Label>';
+  for (const [i, empty] of [
+    'label=""',
+    "label={' '}",
+    'label={``}',
+    'label={undefined}',
+    "{...{ label: '' }}",
+  ].entries())
+    assert.deepEqual(
+      (await runCheck('ios', `Empty${i}.tsx`, menu(empty, own))).map((e) => e.subject),
+      ['label'],
+      empty,
+    );
+  for (const [i, given] of ["label={on ? 'a' : 'b'}", 'label={on}', "{...{ label: 'a' }}"].entries())
+    assert.deepEqual(await runCheck('ios', `Given${i}.tsx`, menu(given, own)), [], given);
+  assert.deepEqual(await runCheck('ios', 'Plain.tsx', menu('', '<Text>Mute</Text>')), [], 'without a Menu.Label');
+
   const badSource = `import { Host, ContextMenu } from '@bake-native/react/ui/swift-ui';
 export function Bad() {
   return (
@@ -529,4 +579,31 @@ test('ContextMenu slots throw ui-swift-ui-host when rendered outside a Host', ()
     const root = reactRenderer.createRoot({ id: 'native' });
     assert.throws(() => root.prepare(Outside, {}), /ui-swift-ui-host/);
   }
+});
+
+test('Menu.Label is a slot of its own, and the other children stay the items', () => {
+  assert.equal(SwiftUI.Menu.Label, SwiftUI.MenuLabel);
+  const root = reactRenderer.createRoot({
+    id: 'native',
+    events: { classify: (name) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
+    updates: { classify: () => 'update' },
+    prepareBatch: () => ({ apply() {} }),
+  });
+  onTestFinished(() => root.dispose());
+  const Chat = () =>
+    h(
+      Host,
+      null,
+      h(
+        SwiftUI.Menu,
+        { label: 'More' },
+        h(SwiftUI.Menu.Label, { modifiers: [padding({ all: 4 })] }, h(Text, null, 'Chat')),
+        h(SwiftUI.Button, { label: 'Mute' }),
+      ),
+    );
+  const made = root.prepare(Chat, {}).batch.commands.filter((c) => c.op === 'create');
+  assert.deepEqual(
+    made.map((c) => c.type).filter((type) => /menu|button/.test(type)),
+    ['swiftui-menu', 'swiftui-menulabel', 'swiftui-button'],
+  );
 });

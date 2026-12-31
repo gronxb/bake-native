@@ -1,6 +1,6 @@
 import { Box, SliderTrack } from './bindings.tsrx';
 import { useRef } from 'octane';
-import { sliderKeyValue, snap } from './slider-values.js';
+import { ariaBoolean, sliderKeyValue, snap } from './slider-values.js';
 
 // @bake-native/octane/ui's Slider on web and Windows (ui/slider.tsrx picks it): a CSS track and thumb
 // driven by pointer events and by the keys of a range input (slider-values.js). A module of its
@@ -33,6 +33,7 @@ export function CssSlider(props) @{
     style={props.style}
     role="slider"
     aria-label={props.accessibilityLabel}
+    aria-hidden={ariaBoolean(props['aria-hidden'])}
     aria-valuemin={min}
     aria-valuemax={max}
     aria-valuenow={value}

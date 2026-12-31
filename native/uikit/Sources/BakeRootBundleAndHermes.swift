@@ -4,9 +4,23 @@ import Foundation
 import UIKit
 
 extension BakeNativeRootView {
+  /// Whether this root's document has a bundle. A root view takes one bundle: another one would add its first screen
+  /// to the page of the first. So each way to load asks this before anything else, and does nothing then.
+  private func alreadyHasABundle() -> Bool {
+    guard doc != nil, documentHasBundle else { return false }
+    if !saidOneBundle {
+      saidOneBundle = true
+      warn("This root view already has a bundle. Create a new root view to load another one.")
+    }
+    return true
+  }
+
   /// Loads a Signal Engine bundle directory containing `app.hbc` (or `app.js`), optional
   /// `manifest.json` + `frames/<screen>.baked` / `frame.baked`, optional `app.css`, and optional
   /// `assets/` + `fonts/` subdirectories.
+  ///
+  /// A root view takes one bundle. Another load after it does nothing and logs a warning. To load another
+  /// bundle, create a new root view.
   public func loadBundle(
     at directory: URL,
     initialSize: CGSize? = nil,
@@ -27,7 +41,7 @@ extension BakeNativeRootView {
     deferHermes: Bool = true
   ) {
     // A closed root reads nothing: not the bundle, not the saved language.
-    guard doc != nil else { return }
+    guard doc != nil, !alreadyHasABundle() else { return }
     bundleDirectory = directory
     host.bundleDirectory = directory
     bundleScreen = screen
@@ -139,6 +153,7 @@ extension BakeNativeRootView {
     initialSize: CGSize? = nil,
     deferHermes: Bool = true
   ) {
+    guard doc != nil, !alreadyHasABundle() else { return }
     let dir = hbcURL.deletingLastPathComponent()
     bundleDirectory = dir
     host.bundleDirectory = dir
@@ -154,7 +169,8 @@ extension BakeNativeRootView {
     initialSize: CGSize? = nil,
     deferHermes: Bool = true
   ) {
-    guard let doc else { return }
+    guard let doc, !alreadyHasABundle() else { return }
+    documentHasBundle = true
     pendingPreHermesEvents.removeAll()
     bundleInitialSize = initialSize
     #if (DEBUG || targetEnvironment(simulator)) && canImport(Network)

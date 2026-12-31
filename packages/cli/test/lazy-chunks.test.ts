@@ -14,7 +14,9 @@ import {
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { runInNewContext } from 'node:vm';
 import { onTestFinished, test } from 'vitest';
+import { LAZY_CHUNK_RUNTIME } from '../src/native-chunks.ts';
 import { bundleFilesCheck } from '../src/bundle-files.ts';
 import { RUNTIME_PROVIDES, check } from '@bake-native/compiler';
 import { copyBundleFiles } from '../src/xcframework.ts';
@@ -147,6 +149,88 @@ export function App() @{
     assert.equal(manifest.resumable, undefined);
   },
 );
+
+test('lazy factories expose in-progress exports to cycles and cache even falsy failures', () => {
+  const loader = runInNewContext(LAZY_CHUNK_RUNTIME);
+  let calls = 0;
+  loader.d('a', (require: typeof loader.r, _module: unknown, exports: { b?: unknown }) => {
+    exports.b = require('b');
+  });
+  loader.d('b', (require: typeof loader.r, module: { exports: unknown }) => {
+    module.exports = require('a');
+  });
+  loader.d('broken', () => {
+    calls++;
+    throw undefined;
+  });
+  const a = loader.r('a');
+  assert.equal(a.b, a);
+  for (let i = 0; i < 2; i++)
+    assert.throws(
+      () => loader.r('broken'),
+      (error) => error === undefined,
+    );
+  assert.equal(calls, 1);
+  assert.equal(loader.r('a'), a);
+});
+
+test('host load failures do not create a cached module', () => {
+  const failure = new Error('missing file');
+  const loader = runInNewContext(LAZY_CHUNK_RUNTIME, {
+    __bn: {
+      evalChunk() {
+        throw failure;
+      },
+    },
+  });
+  loader.m = { missing: 'hash' };
+  assert.throws(
+    () => loader.r('missing'),
+    (error) => error === failure,
+  );
+  assert.equal(Object.hasOwn(loader.c, 'missing'), false);
+});
+
+test('repeated imports reject with the original evaluation error in Hermes', { timeout: 60_000 }, () => {
+  const { distDir, manifest } = buildProject(
+    {
+      'package.json': JSON.stringify({
+        name: 'lazy-failure',
+        type: 'module',
+        dependencies: { '@bake-native/octane': 'workspace:*', octane: '*' },
+      }),
+      'src/App.tsrx': `import { useState } from 'octane';
+import { counter } from './counter.js';
+export function App() @{
+  const [label, setLabel] = useState('Idle');
+  const run = async () => {
+    const load = () => import('./broken.js').then(m => m.partial, error => error);
+    const first = await load();
+    const second = await load();
+    const other = await import('./other.js');
+    setLabel([first.message, first === second, counter.runs, other.value].join('-'));
+  };
+  <view><text>{label}</text><view onClick={run}>Run</view></view>
+}
+`,
+      'src/counter.js': 'export const counter = { runs: 0 };',
+      'src/broken.js': `import { counter } from './counter.js';
+counter.runs++;
+export const partial = true;
+throw new Error('broken');`,
+      'src/other.js': "export const value = 'ok';",
+    },
+    false,
+  );
+  assert.ok(manifest.chunks.length >= 2);
+  if (!existsSync(headlessBin)) return;
+  const run = spawnSync(headlessBin, ['--bundle', join(distDir, 'app.hbc'), '--tap-text', 'Run'], {
+    encoding: 'utf8',
+  });
+  assert.equal(run.status, 0, run.stderr);
+  const { postTapTexts } = JSON.parse(run.stdout);
+  assert.ok(postTapTexts.includes('broken-true-1-ok'), JSON.stringify(postTapTexts));
+});
 
 test('dynamic import() splits into lazy chunks/*.hbc and evaluates on demand in Hermes', { timeout: 60_000 }, () => {
   const { distDir, manifest } = buildProject({
@@ -619,10 +703,10 @@ export function App() @{
   },
 );
 
-test(
-  'a default baked build wakes right after the baked frame, so a mount effect runs with no tap (Octane and React)',
+test.each(['octane', 'react'] as const)(
+  'a default baked build wakes right after the baked frame, so a mount effect runs with no tap (%s)',
   { timeout: 60_000 },
-  () => {
+  (kind) => {
     const app = {
       octane: {
         'src/App.tsrx': `import { useEffect, useState } from 'octane';
@@ -645,7 +729,7 @@ export function App() {
         deps: { '@bake-native/react': 'workspace:*', react: '*' },
       },
     };
-    const files = (kind: 'octane' | 'react'): Record<string, string> => {
+    const files = (): Record<string, string> => {
       const { deps, ...src } = app[kind];
       return {
         'package.json': JSON.stringify({ name: `resumable-default-${kind}`, type: 'module', dependencies: deps }),
@@ -658,28 +742,26 @@ export function App() {
       assert.equal(run.status, 0, run.stderr);
       return JSON.parse(run.stdout.trim());
     };
-    for (const kind of ['octane', 'react'] as const) {
-      const eager = existsSync(headlessBin) ? settled(buildProject(files(kind), false).distDir).postIdleTexts : null;
-      // A screen with nothing to press would never wake on input, so 'interaction' fails the build.
-      assert.throws(
-        () => buildProject(files(kind), 'interaction'),
-        /resumable: 'interaction' needs an interactive element on every baked screen, but the first screen for mac has no element with a press/,
-        kind,
-      );
-      // No `resumable` in bake.config.ts and `resumable: true` are the same.
-      for (const resumable of [undefined, true] as const) {
-        const { distDir, manifest } = buildProject(files(kind), resumable);
-        const what = `${kind} resumable: ${resumable ?? '(default)'}`;
-        assert.equal(manifest.resumable, resumable ?? true, what);
-        assert.ok(statSync(join(distDir, 'app.hbc')).size < 4096, `${what}: the boot shell stays small`);
-        if (!eager) continue;
-        const out = settled(distDir);
-        assert.equal(out.bakedLoaded, true, what);
-        assert.equal(out.chunksLoadedOnBoot, 0, `${what}: the baked frame is shown before the runtime is evaluated`);
-        assert.equal(out.viewsCreatedOnIdleAdopt, 0, `${what}: waking adopts the baked views`);
-        assert.ok(out.chunksLoadedAfterIdle >= 1, `${what}: wakes after the baked frame`);
-        assert.deepEqual(out.postIdleTexts, eager, `${what}: settles like resumable: false`);
-      }
+    const eager = existsSync(headlessBin) ? settled(buildProject(files(), false).distDir).postIdleTexts : null;
+    // A screen with nothing to press would never wake on input, so 'interaction' fails the build.
+    assert.throws(
+      () => buildProject(files(), 'interaction'),
+      /resumable: 'interaction' needs an interactive element on every baked screen, but the first screen for mac has no element with a press/,
+      kind,
+    );
+    // No `resumable` in bake.config.ts and `resumable: true` are the same.
+    for (const resumable of [undefined, true] as const) {
+      const { distDir, manifest } = buildProject(files(), resumable);
+      const what = `${kind} resumable: ${resumable ?? '(default)'}`;
+      assert.equal(manifest.resumable, resumable ?? true, what);
+      assert.ok(statSync(join(distDir, 'app.hbc')).size < 4096, `${what}: the boot shell stays small`);
+      if (!eager) continue;
+      const out = settled(distDir);
+      assert.equal(out.bakedLoaded, true, what);
+      assert.equal(out.chunksLoadedOnBoot, 0, `${what}: the baked frame is shown before the runtime is evaluated`);
+      assert.equal(out.viewsCreatedOnIdleAdopt, 0, `${what}: waking adopts the baked views`);
+      assert.ok(out.chunksLoadedAfterIdle >= 1, `${what}: wakes after the baked frame`);
+      assert.deepEqual(out.postIdleTexts, eager, `${what}: settles like resumable: false`);
     }
   },
 );
@@ -1119,3 +1201,48 @@ ${component(
     assert.ok(replacement.postTapTexts.includes('Photo 7'));
   },
 );
+
+test.each([
+  ['as the last option', "lazy: () => import('./About')", 'export default function About()', true],
+  [
+    'that picks a named export',
+    "bake: false, lazy: () => import('./About').then((m) => ({ default: m.About }))",
+    'export function About()',
+    false,
+  ],
+])('a route with `lazy` %s builds and opens', { timeout: 60_000 }, (_, options, about, baked) => {
+  const { manifest, distDir } = buildProject({
+    'package.json': JSON.stringify({
+      name: 'lazy-route',
+      type: 'module',
+      dependencies: { '@bake-native/react': '*', '@bake-native/react-router': '*', '@bake-native/screens': '*', react: '*' },
+    }),
+    'src/App.tsx': `import { createRouter, route, RouterProvider, useRouter } from '@bake-native/react-router';
+function Home() {
+  const router = useRouter();
+  return <view onClick={() => router.replace('/about')}><text>Open about</text></view>;
+}
+const router = createRouter([route('/', { component: Home }), route('/about', { ${options} })]);
+export default function App() { return <RouterProvider router={router} />; }
+`,
+    'src/About.tsx': `${about} { return <text>About ready</text>; }
+`,
+  }, false);
+  const chunk = manifest.chunks?.find((path: string) => path.startsWith('chunks/About-'));
+  assert.ok(chunk, 'About must be a separate native chunk');
+  assert.equal(Boolean(manifest.screens?.['/about']?.file), baked);
+  if (!existsSync(headlessBin)) return;
+  // The texts after the tap, once the timers of up to `ms` have run.
+  const open = (ms: number) => {
+    const args = ['--bundle', join(distDir, 'app.hbc'), '--tap-text', 'Open about', '--post-tap-advance-ms', String(ms)];
+    const p = spawnSync(headlessBin, args, { encoding: 'utf8' });
+    assert.equal(p.status, 0, p.stderr);
+    const opened = JSON.parse(p.stdout);
+    assert.equal(opened.tapHandled, true);
+    assert.ok(opened.chunksLoaded.includes(chunk));
+    return opened.postTapTexts;
+  };
+  // A loader that stays a promise shows the Suspense fallback first. React then holds the next commit back until
+  // 300 ms after the fallback, so the text is not there at once. A chunk that is loaded directly shows at once.
+  assert.deepEqual({ at0: open(0).includes('About ready'), at500: open(500).includes('About ready') }, { at0: baked, at500: true });
+});

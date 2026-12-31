@@ -3,6 +3,7 @@ import { Pressable, Text, View, host } from '@bake-native/react';
 import { Clipboard } from '../native/clipboard/Clipboard.native';
 import { Linking } from '../native/linking/Linking.native';
 import { Share } from '../native/share/Share.native';
+import { FrameSamplePanel } from './FrameSamplePanel';
 import './styles.css';
 
 // The React version of tests/system-modules-app (src/App.tsrx): the registry modules in native/
@@ -90,6 +91,7 @@ export default function App() {
       </View>
       <Text className="out">{'initial ' + initial}</Text>
       <Text className="out">{'incoming ' + incoming}</Text>
+      <FrameSamplePanel />
     </View>
   );
 }

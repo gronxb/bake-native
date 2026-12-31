@@ -1,6 +1,7 @@
 //! Resolve the cascade and propagate inherited styles before syncing each box to Taffy.
 use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
+use crate::node::GeneratedKind;
 
 impl DocCore {
     #[allow(clippy::too_many_arguments)]
@@ -57,7 +58,11 @@ impl DocCore {
             .get_attr("dir")
             .is_some_and(|s| !s.trim().is_empty());
         let use_css = !(*node).is_root
-            && (has_css || parent_css.is_some() || node_has_style_attr || node_has_dir_attr);
+            && (has_css
+                || parent_css.is_some()
+                || node_has_style_attr
+                || node_has_dir_attr
+                || (*node).get_attr("hidden").is_some());
 
         if force_inherit || (dirty & (DIRTY_STYLE | DIRTY_INHERIT)) != 0 {
             let old_computed = (*node).computed;
@@ -101,7 +106,7 @@ impl DocCore {
                     resolved
                 };
                 if let Some(css_ref) = css_arc.as_deref() {
-                    merge_css_and_inline(
+                    let mut style = merge_css_and_inline(
                         (*node).kind,
                         css_ref,
                         &(*node).style,
@@ -110,7 +115,13 @@ impl DocCore {
                         eff_h,
                         eff_root_font_size,
                         self.dpr,
-                    )
+                    );
+                    // A pseudo-element borrows a host tag for drawing. Its flex direction
+                    // comes from CSS (initially row), including after a rule is removed.
+                    if matches!((*node).generated, Some(GeneratedKind::Before | GeneratedKind::After)) {
+                        style.flex_direction = crate::css_bridge::flex_direction_code(css_ref);
+                    }
+                    style
                 } else {
                     StyleComputed::resolve_with_dpr(
                         (*node).kind,
@@ -124,6 +135,9 @@ impl DocCore {
                     )
                 }
             };
+
+            let css = (*node).css_computed.as_deref();
+            crate::css_bridge::settle_scroll_overflow(&mut new_computed, (*node).kind, css, &(*node).style);
 
             // Propagate non-inherited clipping, line-clamp, and text-decoration onto inline descendants.
             line_clamp::apply_node_parent_clamp(&*node, &mut new_computed, parent_clamp);
@@ -287,6 +301,7 @@ impl DocCore {
                 } else if new_computed.inherited.text_transform != old_inherited.text_transform {
                     self.rename_outer(node);
                 }
+                self.glasses.note_style(node, &(*node).computed, &new_computed);
                 (*node).computed = new_computed;
                 if hidden_changed && !self.banners.is_empty() {
                     self.recompute_visible_banner();
@@ -296,8 +311,14 @@ impl DocCore {
                     (*node).dirty |= DIRTY_LAYOUT;
                     self.layout_state.invalidate();
                 }
-                if parent_align_changed || new_computed.display != old_computed.display {
+                let list_columns_changed = (*node).effective_view_kind() == VIEW_KIND_LIST
+                    && (new_computed.list_flags != old_computed.list_flags
+                        || new_computed.column_gap.or(new_computed.gap) != old_computed.column_gap.or(old_computed.gap));
+                if parent_align_changed || new_computed.display != old_computed.display || list_columns_changed {
                     mark_layout_children_dirty(node);
+                    if list_columns_changed {
+                        self.layout_state.invalidate();
+                    }
                 }
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;

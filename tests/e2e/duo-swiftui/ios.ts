@@ -16,6 +16,7 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
+import { setTimeout as delay } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { agentDeviceCommand } from '../agent-device-runner.ts';
 import { encodePropsStyles } from '../../../packages/core/src/signal/style-keys.js';
@@ -24,8 +25,7 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../../..');
 const outRoot = join(repo, 'tests/e2e/.out/duo-swiftui');
 const buildRoot = join(repo, 'tests/e2e/.out/duo-swiftui-build');
-const udid = process.env.E2E_IOS_DEVICE;
-if (!udid) throw new Error('E2E_IOS_DEVICE is not set (booted iPhone Duo simulator UDID)');
+const udid = process.env.E2E_IOS_DEVICE ?? '';
 
 const BUNDLE_ID = 'com.bakenative.e2e.duo-swiftui';
 const session = process.env.E2E_IOS_SESSION || `duo-swiftui-${process.pid}`;
@@ -146,15 +146,107 @@ ${encodedStyles}
   ok('built DuoSwiftUIE2E.app');
 }
 
-const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const sizes = new Set([
+  'extra-small', 'small', 'medium', 'large', 'extra-large', 'extra-extra-large', 'extra-extra-extra-large',
+  'accessibility-medium', 'accessibility-large', 'accessibility-extra-large',
+  'accessibility-extra-extra-large', 'accessibility-extra-extra-extra-large',
+]);
+
+type StopSignal = 'SIGINT' | 'SIGTERM';
+
+interface Controls {
+  simctl(command: string, device: string, ...args: string[]): string;
+  app(...args: string[]): void;
+  host: {
+    pid: number;
+    prependListener(signal: StopSignal, listener: () => void): void;
+    off(signal: StopSignal, listener: () => void): void;
+    listenerCount(signal: StopSignal): number;
+    kill(pid: number, signal: StopSignal): void;
+  };
+}
+
+export async function withDuoApp(
+  device: string,
+  { simctl, app, host }: Controls,
+  run: (signal: AbortSignal) => Promise<void>,
+) {
+  const size = (...args: string[]) => simctl('ui', device, 'content_size', ...args);
+  const original = size().trim();
+  if (!sizes.has(original)) throw new Error(`Unexpected simctl content_size: ${JSON.stringify(original)}`);
+
+  const stop = new AbortController();
+  let relay: StopSignal | undefined;
+  // A synchronous write may still be in progress. Only the finally block may undo it.
+  const cancel = (signal: StopSignal) => {
+    if (stop.signal.aborted) return;
+    // Run first so a once listener still counts before it removes itself.
+    if (host.listenerCount(signal) === 1) relay = signal;
+    stop.abort(new Error(`Interrupted by ${signal}`));
+  };
+  const interrupt = () => cancel('SIGINT');
+  const terminate = () => cancel('SIGTERM');
+  const errors: unknown[] = [];
+  const attempt = (action: () => void) => {
+    try {
+      action();
+    } catch (error) {
+      errors.push(error);
+    }
+  };
+  let installed = false;
+  host.prependListener('SIGINT', interrupt);
+  host.prependListener('SIGTERM', terminate);
+  try {
+    if (original !== 'large') size('large');
+    stop.signal.throwIfAborted();
+    simctl('install', device, appPath);
+    installed = true;
+    stop.signal.throwIfAborted();
+    await run(stop.signal);
+  } catch (error) {
+    errors.push(error);
+  } finally {
+    if (installed) {
+      attempt(() => app('fold', 'closed'));
+      attempt(() => app('close'));
+      attempt(() => simctl('uninstall', device, BUNDLE_ID));
+    }
+    if (original !== 'large') {
+      try {
+        size(original);
+      } catch (cause) {
+        errors.push(new Error(`Failed to restore content_size to ${original} on ${device}`, { cause }));
+      }
+    }
+    host.off('SIGINT', interrupt);
+    host.off('SIGTERM', terminate);
+    if (relay && !host.listenerCount(relay)) {
+      for (const error of errors) {
+        if (error === stop.signal.reason || (error instanceof Error && error.cause === stop.signal.reason)) continue;
+        console.error(error);
+      }
+      host.kill(host.pid, relay);
+    }
+  }
+  if (errors.length > 1) throw new AggregateError(errors, 'Duo SwiftUI run and cleanup failed');
+  if (errors.length) throw errors[0];
+  stop.signal.throwIfAborted();
+}
 
 async function main() {
+  if (!udid) throw new Error('E2E_IOS_DEVICE is not set (booted iPhone Duo simulator UDID)');
   buildFixtureAndApp();
 
-  execFileSync('xcrun', ['simctl', 'ui', udid, 'content_size', 'large'], { stdio: 'ignore' });
-  execFileSync('xcrun', ['simctl', 'install', udid, appPath], { stdio: 'inherit' });
-
-  try {
+  await withDuoApp(udid, {
+    host: process,
+    app: ad,
+    simctl: (...args) => execFileSync('xcrun', ['simctl', ...args], {
+      encoding: 'utf8',
+      stdio: args[0] === 'install' ? 'inherit' : 'pipe',
+    }),
+  }, async (signal) => {
+    const pause = (ms: number) => delay(ms, undefined, { signal });
     const opened = ad('open', BUNDLE_ID);
     if (!opened.ok) throw new Error(`open failed: ${opened.out}`);
 
@@ -243,11 +335,7 @@ async function main() {
         fail(`unfolded Settings button pushed into status rail (right=${(openSettings.x + openSettings.width).toFixed(1)} / ${openApp.width})`);
       }
     }
-  } finally {
-    ad('fold', 'closed');
-    ad('close');
-    execFileSync('xcrun', ['simctl', 'uninstall', udid, BUNDLE_ID], { stdio: 'ignore' });
-  }
+  });
 
   if (failures.length > 0) {
     throw new Error(`Duo SwiftUI E2E failed (${failures.length}):\n  - ${failures.join('\n  - ')}`);
@@ -255,7 +343,9 @@ async function main() {
   console.log('✓ All iPhone Duo SwiftUI E2E regression checks passed.');
 }
 
-main().catch((err) => {
-  console.error(err);
-  process.exit(1);
-});
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((err) => {
+    console.error(err);
+    process.exitCode = 1;
+  });
+}

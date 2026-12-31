@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'vitest';
+import { test, type TestContext } from 'vitest';
 import { bake, buildApp, buildFixture, repo } from './fixtures.ts';
 
 test('an unsupported Intl member points to the source relative to a linked app root', async () => {
@@ -29,6 +29,46 @@ test('both adapters report invalid SafeAreaView edges where the array is written
     );
   }
 });
+
+// The author of an app cannot rename the prop of a package's component, so a wrapper has to be a way out.
+for (const [adapter, extension, at, wrap] of [
+  ['react', 'tsx', '', (markup) => `return ${markup};`],
+  ['octane', 'tsrx', '@', (markup) => markup],
+] as const) {
+  test(`a ${adapter} component of a package that takes no CSS as its style gets it through a wrapper`, (t) => {
+    const { root, run } = buildApp(t);
+    const kit = join(root, 'node_modules/card-kit');
+    mkdirSync(kit, { recursive: true });
+    writeFileSync(
+      join(kit, 'package.json'),
+      JSON.stringify({ name: 'card-kit', version: '1.0.0', type: 'module', exports: `./index.${extension}` }),
+    );
+    writeFileSync(
+      join(kit, `index.${extension}`),
+      `import { Text } from '@bake-native/${adapter}';
+export function Card(props) ${at}{ ${wrap('<Text>{props.style.cornerRadius}</Text>')} }
+`,
+    );
+    writeFileSync(
+      join(root, 'src', `App.${extension}`),
+      `import { Card } from 'card-kit';
+function LookCard(props) ${at}{ ${wrap('<Card style={props.look} />')} }
+function Direct() ${at}{ ${wrap('<Card style={{ cornerRadius: 8 }} />')} }
+function Wrapped() ${at}{ ${wrap('<LookCard look={{ cornerRadius: 8 }} />')} }
+export ${adapter === 'react' ? 'default ' : ''}function App() ${at}{ ${wrap('<><Direct /><Wrapped /></>')} }
+`,
+    );
+    const { mac } = run('check', 'mac').targets;
+    assert.deepEqual(
+      mac.errors?.map((e) => [e.id, e.line]),
+      [
+        ['inline-style-property', 3],
+        ['css-property', 3],
+      ],
+      JSON.stringify(mac),
+    );
+  });
+}
 
 for (const [renderer, file, component] of [
   ['octane', 'App.tsrx', 'export function App() @{ <text>{dir()}</text> }'],
@@ -128,7 +168,7 @@ test('an iOS package omits signatures for its guarded Android-only module', (t) 
   assert.deepEqual(build.targets.ios.registration.appModules, []);
 });
 
-test('a library with its own installed core retains native module checks and registration', (t) => {
+function installedCoreApp(t: TestContext) {
   const { root, source, run } = buildApp(t);
   const feature = join(root, 'src/node_modules/gallery-feature');
   const core = join(feature, 'node_modules/@bake-native/core');
@@ -171,6 +211,11 @@ export function scan() { return NativeModuleRegistry.getEnforcing('Scanner').sca
     `export const NativeModuleRegistry = { get: () => ({ route: 'local' }) };
 export function hasNative(name) { return name === 'Preview'; }`,
   );
+  return { source, run, nativeFile, core, pkg };
+}
+
+test('an installed core registers only the optional gallery module on iOS', (t) => {
+  const { source, run } = installedCoreApp(t);
   source(`import { gallery, scan } from 'gallery-feature';
 import { NativeModuleRegistry } from './native.js';
 export function App() @{ <view onClick={() => {
@@ -183,15 +228,30 @@ export function App() @{ <view onClick={() => {
   assert.deepEqual(ios.targets.ios.requires.optionalNativeModules, ['GalleryScreen']);
   assert.deepEqual(ios.targets.ios.requires.nativeModules, []);
   assert.deepEqual(ios.targets.ios.registration.appModules, ['GalleryScreen']);
+});
 
-  source(`import { scan } from 'gallery-feature';
+function scannerApp(t: TestContext) {
+  const app = installedCoreApp(t);
+  app.source(`import { scan } from 'gallery-feature';
 export function App() @{ <view onClick={scan}>Scan</view> }`);
+  return app;
+}
+
+test('an installed core reports the Android-only scanner on iOS and web', (t) => {
+  const { run } = scannerApp(t);
   const unsupported = run('check', 'ios,web');
   for (const target of ['ios', 'web']) assert.equal(unsupported.targets[target].errors[0]?.id, 'module-scanner');
+});
+
+test('an installed core with changed native exports is rejected', (t) => {
+  const { run, nativeFile } = scannerApp(t);
   const runtime = readFileSync(nativeFile, 'utf8');
   writeFileSync(nativeFile, runtime.replace('export function hasNative(', 'export { hasNative }; function hasNative('));
   assert.match(run('check', 'ios').targets.ios.diagnostics.join(' '), /Cannot identify the native exports/);
-  writeFileSync(nativeFile, runtime);
+});
+
+test('an installed core with a mismatched version is rejected', (t) => {
+  const { run, core, pkg } = scannerApp(t);
   writeFileSync(join(core, 'package.json'), JSON.stringify({ ...pkg, version: '9.9.9' }));
   assert.match(run('check', 'ios').targets.ios.diagnostics.join(' '), /@bake-native\/core 9\.9\.9.*Install the same/);
 });

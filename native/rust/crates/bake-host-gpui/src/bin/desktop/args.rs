@@ -1,7 +1,8 @@
 //! The desktop runner's command line, parsed without touching the process or the disk.
 //!
 //! The grammar is lenient on purpose: an unknown `--flag` and a flag that lacks its value are
-//! skipped, because the OS and launchers add arguments of their own.
+//! skipped, because the OS and launchers add arguments of their own. Explicit title bar
+//! modes and argument files are validated before opening the window.
 
 use std::io;
 use std::path::PathBuf;
@@ -15,6 +16,7 @@ pub(crate) struct Options {
     pub screen: Option<String>,
     pub params: Option<String>,
     pub title: Option<String>,
+    pub title_bar: Option<String>,
     pub width: Option<f32>,
     pub height: Option<f32>,
     pub font_scale: Option<f32>,
@@ -36,7 +38,7 @@ pub(crate) fn parse_args(
     args: &[String],
     read_file: &dyn Fn(&str) -> io::Result<String>,
 ) -> Result<Options, String> {
-    Ok(parse_expanded(&expand_args_files(args, read_file)?))
+    parse_expanded(&expand_args_files(args, read_file)?)
 }
 
 fn expand_args_files(
@@ -68,7 +70,11 @@ fn is_cocoa_default(arg: &str) -> bool {
     arg.len() > 1 && arg.starts_with('-') && !arg.starts_with("--")
 }
 
-fn parse_expanded(args: &[String]) -> Options {
+pub(crate) fn is_title_bar_mode(mode: &str) -> bool {
+    matches!(mode, "system" | "hidden" | "overlay")
+}
+
+fn parse_expanded(args: &[String]) -> Result<Options, String> {
     let mut o = Options::default();
     let mut i = 0;
     while i < args.len() {
@@ -81,6 +87,11 @@ fn parse_expanded(args: &[String]) -> Options {
             ("--screen", Some(v)) => o.screen = Some(v.clone()),
             ("--params", Some(v)) => o.params = Some(v.clone()),
             ("--title", Some(v)) => o.title = Some(v.clone()),
+            ("--title-bar", Some(v)) if is_title_bar_mode(v) => o.title_bar = Some(v.clone()),
+            ("--title-bar", _) => return Err("--title-bar requires system, overlay or hidden".into()),
+            (flag, _) if flag.starts_with("--title-bar=") => {
+                return Err("use --title-bar system, --title-bar overlay or --title-bar hidden".into());
+            }
             ("--width", Some(v)) => o.width = v.parse().ok().or(o.width),
             ("--height", Some(v)) => o.height = v.parse().ok().or(o.height),
             ("--font-scale", Some(v)) => {
@@ -109,7 +120,7 @@ fn parse_expanded(args: &[String]) -> Options {
         }
         i += if used_value { 2 } else { 1 };
     }
-    o
+    Ok(o)
 }
 
 #[cfg(test)]
@@ -132,6 +143,7 @@ mod tests {
     fn every_option_is_read_and_the_last_one_wins() {
         let o = parse(&[
             "--bundle", "a", "--baked", "f.baked", "--screen", "home", "--params", "{\"id\":1}",
+            "--title-bar", "system",
             "--title", "T", "--width", "402", "--height", "874", "--font-scale", "1.5", "--color-scheme", "dark",
             "--dev-server", "127.0.0.1:9",
             "--launch-report", "r.json", "--plugin", "p1", "--plugin", "p2", "--fresh-state",
@@ -145,6 +157,7 @@ mod tests {
                 screen: Some("home".into()),
                 params: Some("{\"id\":1}".into()),
                 title: Some("T".into()),
+                title_bar: Some("system".into()),
                 width: Some(500.0),
                 height: Some(874.0),
                 font_scale: Some(1.5),
@@ -156,6 +169,25 @@ mod tests {
             }
         );
         assert_eq!(parse(&[]), Options::default());
+    }
+
+    #[test]
+    fn title_bar_uses_argument_order_and_rejects_missing_or_invalid_modes() {
+        let file = |_: &str| Ok(r#"["--title-bar","overlay"]"#.to_owned());
+        let mut args = strings(&["--title-bar", "system", "--args-file", "launch.json"]);
+        assert_eq!(parse_args(&args, &file).unwrap().title_bar.as_deref(), Some("overlay"));
+        args.extend(strings(&["--title-bar", "hidden"]));
+        assert_eq!(parse_args(&args, &file).unwrap().title_bar.as_deref(), Some("hidden"));
+        for args in [
+            strings(&["--title-bar"]),
+            strings(&["--title-bar", "wrong"]),
+            strings(&["--title-bar=wrong"]),
+            strings(&["--title-bar", "--fresh-state"]),
+        ] {
+            assert!(parse_args(&args, &no_files).unwrap_err().contains("--title-bar"));
+        }
+        let invalid = |_: &str| Ok(r#"["--title-bar","wrong"]"#.to_owned());
+        assert!(parse_args(&args, &invalid).unwrap_err().contains("--title-bar"));
     }
 
     #[test]

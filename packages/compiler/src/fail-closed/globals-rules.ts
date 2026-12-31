@@ -35,12 +35,19 @@ function computedStyleReads(
   reads: { name: string; node: any }[];
   pseudo: { value: string; node: any }[];
 } {
-  const isFree = new Set(
-    (refs ?? freeReferences(program)).filter((r) => r.name === 'getComputedStyle' && !r.member).map((r) => r.node),
-  );
-  if (!isFree.size) return { reads: [], pseudo: [] };
+  const identifiers = new Set<any>();
+  const members = new Set<any>();
+  for (const ref of refs ?? freeReferences(program)) {
+    if (ref.name !== 'getComputedStyle') continue;
+    (ref.member ? members : identifiers).add(ref.node);
+    for (const use of ref.uses ?? []) {
+      if (!use.unknown && use.parent?.callee === use.node) identifiers.add(use.node);
+    }
+  }
+  if (!identifiers.size && !members.size) return { reads: [], pseudo: [] };
   const isCall = (n: any): boolean =>
-    n?.type === 'CallExpression' && n.callee.type === 'Identifier' && isFree.has(n.callee);
+    n?.type === 'CallExpression' &&
+    (identifiers.has(n.callee) || (n.callee.type === 'MemberExpression' && members.has(n.callee.property)));
   const scopes: { map: Map<string, boolean>; hoistTarget: boolean }[] = [{ map: new Map(), hoistTarget: true }];
   const currentHoistMap = (): Map<string, boolean> => {
     for (let i = scopes.length - 1; i >= 0; i--) {

@@ -307,7 +307,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
           changed([file], true);
           return;
         }
-        if (kind === 'native-source') {
+        if (kind === 'native-source' && !web?.isImported(file)) {
           emit({
             event: 'notice',
             message: `${file} is native code: rebuild the host app (bake dev reloads JS, CSS and assets)`,

@@ -117,6 +117,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     css: config?.css ?? { webOnly: [] },
     notices: config?.notices ?? [],
     locales: config?.locales ?? [],
+    intl: config?.intl ?? [],
     screens: config?.screens,
     unbaked: config ? !config.bake : false,
     prefetch: config?.prefetch ?? true,

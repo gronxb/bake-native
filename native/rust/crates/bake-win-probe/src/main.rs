@@ -73,8 +73,8 @@
 //! Input is window messages posted to the window, never `SendInput`: the window need not be in
 //! front, and the real pointer and keyboard are left alone. While that pointer is over the window,
 //! `click`, `move`, `drag` and `wheel` fail with code `pointer-over`: Windows sends the window its
-//! moves too. A key with modifiers is sent rather than posted, because the modifier state it is read
-//! with must still be set when it arrives; it waits for the window to take what was posted before it.
+//! moves too. Shortcuts and nonprinting keys wait for earlier posts and are sent synchronously
+//! so the window sees exactly the requested modifiers, including none for a plain Enter.
 
 #![cfg_attr(not(windows), allow(dead_code))]
 

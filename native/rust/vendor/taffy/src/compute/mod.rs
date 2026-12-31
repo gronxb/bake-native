@@ -41,13 +41,18 @@ pub use leaf::compute_leaf_layout;
 pub use oof::{OofLayoutResult, compute_oof_layout, compute_oof_layout_for_area, resolve_static_offset};
 
 #[cfg(feature = "block_layout")]
-pub use self::block::{BlockContext, BlockFormattingContext, compute_block_align_content_offset, compute_block_layout};
+pub use self::block::{
+    BlockContext, BlockFormattingContext, BlockItemLists, compute_block_align_content_offset, compute_block_layout,
+};
 
 #[cfg(feature = "flexbox")]
 pub use self::flexbox::compute_flexbox_layout;
 
 #[cfg(feature = "grid")]
 pub use self::grid::compute_grid_layout;
+
+#[cfg(feature = "grid_lanes")]
+pub use self::grid::compute_grid_lanes_layout;
 
 #[cfg(feature = "float_layout")]
 pub use self::block::FloatMark;
@@ -491,6 +496,8 @@ pub mod detailed_info {
     pub use super::grid::{
         DetailedGridInfo, DetailedGridItemsInfo, DetailedGridTracksInfo, GridLineNames, GridLineNamesIter,
     };
+    #[cfg(feature = "grid_lanes")]
+    pub use super::grid::{DetailedGridLanesInfo, DetailedGridLanesItemInfo};
 }
 
 #[cfg(test)]

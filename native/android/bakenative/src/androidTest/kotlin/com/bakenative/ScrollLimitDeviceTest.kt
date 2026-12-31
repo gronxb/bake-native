@@ -119,6 +119,31 @@ class ScrollLimitDeviceTest {
         ),
     ) { (what, change, to) -> aChangeInOneCommit(what, "$change __bn.commit();", to) }
 
+    /** The same on the other axis: a row of 300 dp in a box of 150 dp, at its end. */
+    @Test
+    fun aWiderBoxAndNarrowerContentMoveARowToItsNewEnd() = everyCase(
+        listOf(
+            Triple("the box from 150 to 200 dp", "box(200);", 100),
+            Triple("two of six cells leave", "__bn.remove(scroll, lines[4]); __bn.remove(scroll, lines[5]);", 50),
+            Triple("four of six cells leave", "for (var i = 2; i < 6; i++) __bn.remove(scroll, lines[i]);", 0),
+        ),
+    ) { (what, change, to) ->
+        heard.clear()
+        show(ROW, "$change __bn.commit();")
+        val scroll = scrollView()
+        main {
+            scroll.scrollToDp(10_000f, 0f, animated = false)
+            assertEquals("SETUP, $what: the end", px(150), scroll.scrollX)
+            heard.clear()
+            press()
+            assertEquals("$what, right after the commit", px(to), scroll.scrollX)
+        }
+        SystemClock.sleep(300)
+        main { assertEquals(what, px(to), scroll.scrollX) }
+        assertEquals("$what: the app hears it once", listOf(to), heard)
+        main { root.destroy() }
+    }
+
     @Test
     fun anOffsetThatIsStillInsideStays() {
         show(LINES, "box(100); __bn.commit();")
@@ -235,6 +260,20 @@ class ScrollLimitDeviceTest {
             box(150);
             for (var i = 0; i < 6; i++)
               lines.push(node(scroll, VIEW, (i ? "" : "position: sticky; top: 0; width: ${STICKY}px; ") + "flex-shrink: 0; height: 50px"));
+        """
+
+        /** Six cells of 50 dp beside each other. The app hears `x`. */
+        const val ROW = """
+            var scroll = node(__bn.root(), SCROLL, "");
+            __bn.handlers(scroll, $HANDLER_SCROLL);
+            __bnDispatch = function (key, type, payload, extra) {
+              if (type === "scroll") __bn.invokeModule("Heard", "save", [Math.round(extra.x)]);
+              if (type === "press") change();
+              return 0;
+            };
+            function box(width) { __bn.attr(scroll, "style", "position: relative; flex-direction: row; height: 60px; flex-shrink: 0; width: " + width + "px"); }
+            box(150);
+            for (var i = 0; i < 6; i++) lines.push(node(scroll, VIEW, "flex-shrink: 0; width: 50px; height: 50px"));
         """
 
         /** The same six lines in the page itself. */

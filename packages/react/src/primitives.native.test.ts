@@ -971,3 +971,54 @@ test('a style that an app component hands on keeps its CSS properties, also when
   render(false);
   assert.deepEqual(drawn(), ['']);
 });
+
+test('a Pressable with accessible={false} is a box with the role none, and no button', () => {
+  const props = (type, given) => {
+    const { root, batches } = nativeRoot();
+    root.render(() => h(type, given), {});
+    const host = created(batches[0])[0][1];
+    root.dispose();
+    return host;
+  };
+  const onPress = () => {};
+  for (const given of [{ accessible: false }, { role: 'none' }, { accessibilityRole: 'presentation' }]) {
+    const host = props(Pressable, { ...given, onPress });
+    assert.equal(host.role, given.role ?? given.accessibilityRole ?? 'none');
+    assert.equal(host['data-bake-button'], undefined);
+    // A View with a press listener takes no focus from a press either, so no tab index stands in for the mark.
+    assert.equal(host.tabIndex, undefined);
+  }
+  // Disabled, it still takes the press from a button around it.
+  const disabled = props(Pressable, { accessible: false, disabled: true, onPress });
+  assert.equal(disabled.role, 'none');
+  assert.ok(disabled['data-bake-button']);
+  // A written role wins, and what is accessible anyway stays what it is.
+  assert.equal(props(Pressable, { accessible: false, role: 'link', onPress }).role, 'link');
+  assert.equal(props(Pressable, { accessible: true, onPress }).role, 'button');
+  assert.equal(props(View, { accessible: false }).role, 'none');
+  assert.equal(props(Text, { accessible: false }).role, 'none');
+  assert.equal(props(View, {}).role, undefined);
+});
+
+test('accessible that changes at run time gives the host what a fresh mount gives', () => {
+  const run = (steps) => {
+    const { root, batches } = nativeRoot();
+    const host = createMockHost();
+    const last: any = {};
+    const session = createSignalSession({
+      ...host,
+      attr: (node, name, value) => ((last[name] = value), host.attr(node, name, value)),
+      handlers: (node, mask) => ((last.mask = mask), host.handlers(node, mask)),
+    });
+    for (const accessible of steps) {
+      root.render(() => h(Pressable, { accessible, onPress() {} }), {});
+      session.applyBatch(batches.at(-1), root, (id) => ({ id }));
+    }
+    root.dispose();
+    return last;
+  };
+  assert.deepEqual([run([false]).role, run([false]).mask], ['none', HANDLER_PRESS]);
+  assert.deepEqual([run([true]).role, run([true]).mask], ['button', HANDLER_PRESS | HANDLER_BUTTON]);
+  assert.deepEqual(run([false, true]), run([true]));
+  assert.deepEqual(run([true, false]), run([false]));
+});

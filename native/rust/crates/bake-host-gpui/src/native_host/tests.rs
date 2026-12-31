@@ -45,7 +45,8 @@ fn desktop_loop_drains_frames_timers_and_owned_requests() {
     let mut host = GpuiNativeHost::new();
     host.request_frame();
     host.timers.set_timeout(5, 2, 42);
-    assert_eq!(host.timers.drain_frames()[0].1, 0);
+    assert!(host.take_frame_request());
+    assert!(!host.take_frame_request(), "one frame");
     assert_eq!(host.timers.tick(7)[0].payload, 42);
     let name = String::from("tasks");
     host.invoke_module(&ModuleCall {

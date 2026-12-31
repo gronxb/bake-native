@@ -156,12 +156,13 @@ pub(super) fn paint_custom_face_text(
             line.as_str()
         };
         let paint_str = crate::fonts::line_paint_slice(line.as_str(), p.text_align, *has_ell, p.preserve_spaces, p.rtl);
-        // Only a line that is not at the left edge, or has a decoration, needs its width.
-        let line_w = LazyCell::new(|| measure(align_str) + if *has_ell { ellipsis_width() } else { 0. });
-        let x_off = match p.text_align {
-            1 => ((content_w - *line_w) * 0.5).max(0.0),
-            2 => (content_w - *line_w).max(0.0),
-            _ => 0.0,
+        let text_w = LazyCell::new(|| measure(align_str));
+        let sign_w = has_ell.then(&ellipsis_width);
+        // A left-aligned field piece without decorations needs no width measurement.
+        let x_off = if *has_ell || matches!(p.text_align, 1 | 2) {
+            p.place(content_w, *text_w, sign_w).line
+        } else {
+            0.0
         };
         p.keep_line(svg_cache, paint_str, *has_ell, x_off);
         let x_pos = f32::from(text_bounds.origin.x) + x_off;
@@ -203,7 +204,7 @@ pub(super) fn paint_custom_face_text(
             let color = argb_to_hsla(eff_argb, eff_opacity);
             let decorated = DecoratedLine {
                 x: x_pos,
-                width: *line_w,
+                width: *text_w + sign_w.unwrap_or(0.0),
                 baseline: placement.decoration_baseline,
                 font_size: p.font_size,
                 ascent: asc_r,

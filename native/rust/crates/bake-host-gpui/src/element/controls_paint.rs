@@ -211,7 +211,10 @@ pub(super) fn paint_control_content(
         _ => lines = paint_text_control(p, ctrl_opacity, svg_cache, window, cx),
     }
 
-    if p.focused && p.rec.ring_width <= 0.0 && !p.rec.border_is_ring {
+    // Text fields get their Tab indicator around the box, outside the authored border.
+    if p.focused && !matches!(p.kind, ControlKind::TextInput | ControlKind::TextArea)
+        && p.rec.ring_width <= 0.0 && !p.rec.border_is_ring
+    {
         let focus_r = if matches!(p.kind, ControlKind::Toggle | ControlKind::Radio) {
             Corners::all(px(p.rec.bounds.h.min(p.rec.bounds.w).max(0.0) * 0.5))
         } else {

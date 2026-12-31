@@ -3,7 +3,13 @@ package com.bakenative
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
 
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [28, 34])
 class BakeRootLocaleTest {
     @Test
     fun theLanguagesOfAnUntouchedContextAreTheSystems() {
@@ -15,15 +21,19 @@ class BakeRootLocaleTest {
     }
 
     @Test
-    fun aSavedChoiceIsReadOncePerProcessAndApp() {
-        val store = hashMapOf<String, String?>("shop" to "ko")
-        val saved = SavedLocales(store::get)
-        assertEquals("ko", saved.get("shop"))
-        assertNull(saved.get("bank"))
-        store["shop"] = "en"
-        store["bank"] = "en"
-        assertEquals("ko", saved.get("shop"))
-        assertNull(saved.get("bank"))
-        assertEquals("en", SavedLocales(store::get).get("shop"))
+    fun theHostReadsTheLatestStoredChoiceForEachAppAndClearsIt() {
+        val context = RuntimeEnvironment.getApplication()
+        val shop = "BakeNativeAppLocale.shop"
+        val bank = "BakeNativeAppLocale.bank"
+        saveLocale(context, shop, "ko")
+        assertEquals("ko", savedLocale(context, shop))
+        assertNull(savedLocale(context, bank))
+        saveLocale(context, shop, "en")
+        saveLocale(context, bank, "en")
+        assertEquals("en", savedLocale(context, shop))
+        assertEquals("en", savedLocale(context, bank))
+        saveLocale(context, shop, "")
+        assertNull(savedLocale(context, shop))
+        assertEquals("en", savedLocale(context, bank))
     }
 }

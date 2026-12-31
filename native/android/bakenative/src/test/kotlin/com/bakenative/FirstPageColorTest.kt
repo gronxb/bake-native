@@ -134,7 +134,7 @@ class FirstPageColorTest {
         load(dark)
         draw()
         colors("old page", dark)
-        root.jniReset(root.nativeHandle)
+        root.resetForReload(root.nativeHandle)
         ShadowRootWithModal.pageBackground = 0
         root.syncSystemBarsToPageBackground()
         draw()

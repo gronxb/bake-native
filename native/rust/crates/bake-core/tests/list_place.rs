@@ -3,10 +3,12 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
+use bake_core::list_empty_rows::{changed_items, newest_items_seq};
 use bake_core::list_place::{
     Keep, RowEdit, RowsCommand, list_rows_command, move_with_rows, newest_rows_seq, row_after_edits, row_that_stays,
     rows_change_between,
 };
+use bake_core::list_goal::Request;
 use bake_core::node::{Node, parse_list_scroll_index_attr};
 use bake_core::style_keys::{
     BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_INVERTED, BAKE_LIST_FLAG_STICKY_BOTTOM, StyleKey, UNIT_POINT,
@@ -30,7 +32,11 @@ struct Case {
 
 /// The size of the viewport and the cases with edits. The others send no command.
 fn table() -> (f32, Vec<Case>) {
-    let table: Value = serde_json::from_str(include_str!("../../../../../docs/design/list-place/cases.json")).unwrap();
+    let read = |text: &str| -> Value { serde_json::from_str(text).unwrap() };
+    let table = read(include_str!("../../../../../docs/design/list-place/cases.json"));
+    // The same for rows that are 0 high.
+    let zero = read(include_str!("../../../../../docs/design/list-place/zero.json"));
+    assert_eq!(table["viewport"], zero["viewport"]);
     let number = |value: &Value| value.as_f64().unwrap() as f32;
     let numbers = |value: &Value| value.as_array().unwrap().iter().map(number).collect::<Vec<_>>();
     let case = |case: &Value| Case {
@@ -44,7 +50,7 @@ fn table() -> (f32, Vec<Case>) {
         keep: (number(&case["keep"][0]) as i32, number(&case["keep"][1]) as i32),
         expected: number(&case["expected"]),
     };
-    let cases = table["cases"].as_array().unwrap().iter().map(case).filter(|case| !case.edits.is_empty());
+    let cases = [&table, &zero].into_iter().flat_map(|table| table["cases"].as_array().unwrap()).map(case).filter(|case| !case.edits.is_empty());
     (number(&table["viewport"]), cases.collect())
 }
 
@@ -178,12 +184,13 @@ fn the_index_of_a_scroll_counts_in_the_rows_that_javascript_had() {
             doc.set_attr(list, "data-bake-scroll-index", Some(command));
             parse_list_scroll_index_attr(list).unwrap()
         };
-        assert_eq!(index("1:20:1:6"), (1, 20, true), "nothing came after it");
-        assert_eq!(index("2:20:0:5"), (2, 19, false));
-        assert_eq!(index("3:20:1:4"), (3, 21, true), "two changes came after it");
-        assert_eq!(index("4:1:1:5"), (4, 1, true), "the row went, and another is in its place");
-        assert_eq!(index("5:20:1:2"), (5, 20, true), "a change is missing");
-        assert_eq!(index("6:20:1"), (6, 20, true), "it does not say which rows");
+        assert_eq!(index("1:20:1:6"), (1, Request::Row(20), true), "nothing came after it");
+        assert_eq!(index("2:20:0:5"), (2, Request::Row(19), false));
+        assert_eq!(index("3:20:1:4"), (3, Request::Row(21), true), "two changes came after it");
+        assert_eq!(index("4:1:1:5"), (4, Request::Row(1), true), "the row went, and another is in its place");
+        assert_eq!(index("5:20:1:2"), (5, Request::Row(20), true), "a change is missing");
+        assert_eq!(index("7:end:1:6"), (7, Request::End, true));
+        assert_eq!(index("6:20:1"), (6, Request::Row(20), true), "it does not say which rows");
     }
 }
 
@@ -198,9 +205,39 @@ fn rows_between_the_upper_row_and_the_kept_one_end_the_hold() {
         let edits: Vec<_> =
             numbers("edits").chunks(3).map(|e| RowEdit { at: e[0], removed: e[1], added: e[2] }).collect();
         let (old, new) = (numbers("keep")[0], numbers("keep")[1]);
-        assert_eq!(row_that_stays(&edits, upper, upper + 3, true), Keep::Row { old, new }, "{}", case["name"]);
+        assert_eq!(row_that_stays(&edits, upper..=upper + 3, true), Keep::Row { old, new }, "{}", case["name"]);
         assert_eq!(!rows_change_between(&edits, upper, old), case["holds"] == true, "{}", case["name"]);
     }
+}
+
+/// 40 rows of 50 in a viewport of 200. `stickyToBottom` goes off in the commit that adds a row between visible ones.
+/// The rows are measured by the new flags too, so another row would let the list jump by the new one.
+#[test]
+fn the_flags_of_the_same_commit_choose_the_row() {
+    let commit = |offset: f32, at: u32, flags: u32| unsafe {
+        let case = Case {
+            name: String::new(),
+            start: "end".into(),
+            offset,
+            edits: vec![at, 0, 1],
+            rows: vec![50.; 40],
+            added: vec![50.],
+            changed: Value::Null,
+            keep: (0, 0),
+            expected: 0.,
+        };
+        let mut doc = mock_doc();
+        let list = show(&mut doc, &case, 200., false);
+        doc.set_style(list, StyleKey::ListFlags, f64::from(flags), UNIT_POINT);
+        doc.set_style(list, StyleKey::ListItemCount, 41., UNIT_POINT);
+        doc.commit(200., 200.);
+        list_rows_command(list, 3).unwrap().keep.as_pair()
+    };
+    let (plain, sticky) = (BAKE_LIST_FLAG_DYNAMIC_HEIGHT, BAKE_LIST_FLAG_DYNAMIC_HEIGHT | BAKE_LIST_FLAG_STICKY_BOTTOM);
+    assert_eq!(commit(800., 18, sticky), (19, 20), "scrolled up, stays sticky: the lowest visible row");
+    assert_eq!(commit(800., 18, plain), (16, 16), "scrolled up, goes off: the highest one");
+    assert_eq!(commit(1800., 39, sticky), Keep::Start.as_pair(), "at the end, stays sticky: it follows");
+    assert_eq!(commit(1800., 39, plain), (36, 36), "at the end, goes off");
 }
 
 #[test]
@@ -237,6 +274,20 @@ fn a_slot_that_the_host_never_bound_is_no_row_that_stays() {
                 assert_eq!(keep, before, "{}, an estimate of {estimate}", case.name);
             }
         }
+    }
+}
+
+#[test]
+fn a_list_hears_once_which_rows_got_another_item() {
+    unsafe {
+        let mut doc = mock_doc();
+        let list = doc.create_node(Tag::List);
+        assert_eq!((newest_items_seq(list), changed_items(list, 0).count()), (0, 0));
+        doc.set_attr(list, "data-bake-list-changed", Some("3:1:2:40:1"));
+        assert_eq!(newest_items_seq(list), 3);
+        assert_eq!(changed_items(list, 2).collect::<Vec<_>>(), [1..3, 40..41]);
+        assert_eq!(changed_items(list, 3).count(), 0, "once");
+        assert_eq!(changed_items(list, 1).collect::<Vec<_>>(), [0..u32::MAX], "change 2 is missing");
     }
 }
 
