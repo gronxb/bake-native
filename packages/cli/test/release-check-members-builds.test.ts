@@ -1,7 +1,11 @@
 // An over-the-air update brings JavaScript only. When it calls a member of a built-in module that the installed app
 // does not have, `bake release check` must refuse it. Real apps, built for every native target.
+import { writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { releaseCheck } from '@bake-native/compiler';
 import { expect, test } from 'vitest';
+import { packageManifest, resolveAppPackageConfig } from '../src/package.ts';
+import { tmp } from './native-link-support.ts';
 import { app, build, type Built, type NativeTarget, packageFor, TARGETS } from './update-members-support.ts';
 
 /** The installed app: its binary can open a link and nothing else of these modules. */
@@ -88,5 +92,41 @@ test.concurrent('the manifest of an app gains nothing beyond what it calls', asy
     expect(manifest.requires).not.toHaveProperty('unclearMembers');
     expect(warnings.filter((line) => line.includes('Linking'))).toEqual([]);
     expect(refusals(target, manifest, null)).toEqual([]);
+  }
+}, 120_000);
+
+test('a phone package with its own Linking offers only the methods in its host schema', async (t) => {
+  const phones = ['ios', 'android'] as const;
+  const url = await build(phones, { 'src/App.tsx': app('Linking', "void Linking.openURL('https://a.b');") });
+  const settings = await build(phones, { 'src/App.tsx': app('Linking', 'void Linking.openSettings();') });
+  const openURL = { name: 'openURL', kind: 'function', parameters: [{ name: 'url', type: 'string' }], returns: 'void' };
+  const schema = JSON.stringify({ version: 1, modules: [{ name: 'Linking', members: [openURL] }] });
+
+  function config(file?: string) {
+    const root = tmp(t);
+    const bakenative = file === 'host.json' ? { package: { schema: file } } : undefined;
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'probe', bakenative }));
+    if (file) writeFileSync(join(root, file), schema);
+    return resolveAppPackageConfig(root);
+  }
+
+  for (const target of phones) {
+    const installed = url[target].manifest;
+    const update = settings[target].manifest;
+    expect(installed.requires.moduleMembers).toEqual({ Linking: ['openURL'] });
+    expect(update.requires.moduleMembers).toEqual({ Linking: ['openSettings'] });
+    const standard = packageManifest(config(), installed, { target });
+    expect(releaseCheck(installed, standard)).toEqual({ ok: true, reasons: [] });
+    expect(releaseCheck(update, standard)).toEqual({ ok: true, reasons: [] });
+
+    for (const file of ['host.json', 'native-modules.json']) {
+      const pkg = packageManifest(config(file), installed, { target });
+      expect(releaseCheck(installed, pkg)).toEqual({ ok: true, reasons: [] });
+      expect(releaseCheck(update, pkg), target + ' ' + file).toEqual({
+        ok: false,
+        reasons: ['`Linking.openSettings`: the package does not have it'],
+      });
+      expect(pkg.provides.moduleMembers).toEqual({ ...standard.provides.moduleMembers, Linking: ['openURL'] });
+    }
   }
 }, 120_000);
