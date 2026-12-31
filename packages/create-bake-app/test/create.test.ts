@@ -240,6 +240,19 @@ test('create-bake-app scaffolds blank (default) with every placeholder filled', 
   );
 });
 
+test('Android checks the bundle before Gradle can skip an empty Sync task', () => {
+  const parent = tempDir('create-bake-android-');
+  const result = runCreate(['missing-bundle', '--targets', 'android'], parent);
+  assert.equal(result.status, 0, result.stderr);
+  const build = readFileSync(join(parent, 'missing-bundle/android/app/build.gradle.kts'), 'utf8');
+  const checkBundle = build.match(/tasks\.register\("checkBakeNativeBundle"\) \{[\s\S]*?^\}/m)?.[0];
+  assert.ok(checkBundle);
+  assert.ok(checkBundle.includes('bundleDir.resolve("app.hbc")'));
+  assert.match(checkBundle, /doLast \{[\s\S]*check\(hbc\.isFile\).*pnpm build:android.*project root/);
+  assert.match(build, /tasks\.register<Sync>\("copyBakeNativeBundle"\) \{\s*dependsOn\(checkBundle\)/);
+  assert.ok(build.includes('tasks.named("preBuild") { dependsOn(copyBundle) }'));
+});
+
 test('Android can resolve the pinned Maven runtime independently of the checkout', () => {
   const parent = tempDir('create-bake-android-');
   // Like the npm tarball, this copy has no workspace node_modules, core or native checkout.
