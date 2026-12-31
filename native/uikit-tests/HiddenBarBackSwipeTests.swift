@@ -64,7 +64,8 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     let ours: Bool
     var heard: [String] = []
 
-    init(_ place: Place, barOfTheHostHidden: Bool? = nil) {
+    init(_ place: Place, barOfTheHostHidden: Bool? = nil,
+         beforeInstall: ((UINavigationController) -> Void)? = nil) {
       ours = place == .hiddenHeaderInOurStack
       hosts = UINavigationController(rootViewController: owner)
       hosts.isNavigationBarHidden = barOfTheHostHidden ?? (place == .hiddenByTheHost)
@@ -72,6 +73,7 @@ final class HiddenBarBackSwipeTests: XCTestCase {
       window.rootViewController = hosts
       window.isHidden = false
       window.layoutIfNeeded()
+      beforeInstall?(hosts)
       root.installScreenStack(in: owner)
       root.onJsLog = { [weak self] _, message in self?.heard.append(message) }
       let js = """
@@ -230,18 +232,113 @@ final class HiddenBarBackSwipeTests: XCTestCase {
     }
   }
 
-  /// A swipe on the first page has nowhere to go. UIKit freezes when it begins there.
-  func testTheFirstPageDoesNotGo() {
+  /// UIKit can keep a root in place without answering every optional delegate question.
+  /// Preserve the distinction between an absent method, an explicit yes and an explicit no.
+  private struct RootAnswer: Equatable {
+    let enabled: Bool
+    let event: Bool?
+    let touch: Bool?
+    let begin: Bool?
+  }
+
+  private func rootAnswers(_ nav: UINavigationController, root: UIViewController) throws -> [RootAnswer] {
+    XCTAssertTrue(nav.isNavigationBarHidden)
+    XCTAssertEqual(nav.viewControllers.count, 1)
+    XCTAssertTrue(nav.topViewController === root)
+    XCTAssertNil(nav.transitionCoordinator)
+    let gestures = nav.backGestures
+    XCTAssertFalse(gestures.isEmpty)
+    XCTAssertNotNil(nav.interactivePopGestureRecognizer)
+    if #available(iOS 26.0, *) { XCTAssertNotNil(nav.interactiveContentPopGestureRecognizer) }
+    let touch = Touch(root.view)
+    let event = Event(touch)
+    let answers = try gestures.map { gesture in
+      let delegate = try XCTUnwrap(gesture.delegate)
+      return RootAnswer(
+        enabled: gesture.isEnabled,
+        event: delegate.gestureRecognizer?(gesture, shouldReceive: event),
+        touch: delegate.gestureRecognizer?(gesture, shouldReceive: touch),
+        begin: delegate.gestureRecognizerShouldBegin?(gesture))
+    }
+    XCTAssertNil(nav.popViewController(animated: false))
+    XCTAssertEqual(nav.viewControllers.count, 1)
+    XCTAssertTrue(nav.topViewController === root)
+    return answers
+  }
+
+  /// An independent host with the same card and bar history, without installing a BakeNative stack.
+  private func uikitRoots(_ place: Place) throws -> (before: [RootAnswer], after: [RootAnswer]) {
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 390, height: 844))
+    let owner = UIViewController()
+    let nav = UINavigationController(rootViewController: owner)
+    nav.isNavigationBarHidden = place == .hiddenByTheHost
+    owner.view.addSubview(UIView(frame: CGRect(x: 24, y: 180, width: 300, height: 400)))
+    window.rootViewController = nav
+    window.isHidden = false
+    defer {
+      window.isHidden = true
+      window.rootViewController = nil
+    }
+    func settle() {
+      RunLoop.main.run(until: Date().addingTimeInterval(0.05))
+      window.layoutIfNeeded()
+    }
+    window.layoutIfNeeded()
+    settle()
+    nav.setNavigationBarHidden(true, animated: false)
+    settle()
+    let before = try rootAnswers(nav, root: owner)
+    let note = UIViewController()
+    nav.pushViewController(note, animated: false)
+    settle()
+    XCTAssertTrue(nav.topViewController === note)
+    XCTAssertTrue(nav.popViewController(animated: false) === note)
+    settle()
+    nav.setNavigationBarHidden(true, animated: false)
+    settle()
+    return (before, try rootAnswers(nav, root: owner))
+  }
+
+  func testTheFirstPageDoesNotGo() throws {
     for place in Place.allCases {
-      let stage = Stage(place)
+      let ours = place == .hiddenHeaderInOurStack
+      let reference = ours ? nil : try uikitRoots(place)
+      var original: [ObjectIdentifier?] = []
+      let stage = Stage(place) { nav in
+        original = nav.backGestures.map { $0.delegate.map(ObjectIdentifier.init) }
+      }
       defer { stage.close() }
-      stage.nav.setNavigationBarHidden(true, animated: false)
-      XCTAssertEqual(stage.nav.viewControllers.count, 1)
-      XCTAssertFalse(stage.refusals().contains("none"), "\(place): before the first push")
+      let nav = stage.nav
+      let first = try XCTUnwrap(nav.topViewController)
+      if ours {
+        XCTAssertTrue(first is BakePageController)
+      } else {
+        XCTAssertTrue(first === stage.owner)
+      }
+      func checkRoot(_ expected: [RootAnswer]?, _ when: String) throws {
+        XCTAssertTrue(stage.nav === nav)
+        nav.setNavigationBarHidden(true, animated: false)
+        stage.settle()
+        let answers = try rootAnswers(nav, root: first)
+        if let expected {
+          XCTAssertEqual(stage.delegates, original, "\(place): \(when)")
+          XCTAssertEqual(stage.areUIKits, all(stage, true), "\(place): \(when)")
+          XCTAssertEqual(answers, expected, "\(place): \(when)")
+        } else {
+          for gesture in nav.backGestures { XCTAssertTrue(gesture.delegate === first) }
+          for answer in answers { XCTAssertEqual(answer.begin, false, "\(place): \(when)") }
+          XCTAssertFalse(stage.refusals().contains("none"), "\(place): \(when)")
+        }
+      }
+      try checkRoot(reference?.before, "before the first push")
+      let enabled = nav.backGestures.map(\.isEnabled)
       stage.pushHidden("note", place)
+      XCTAssertFalse(nav.backGestures.isEmpty)
+      for gesture in nav.backGestures { XCTAssertTrue(gesture.delegate === nav.topViewController) }
+      XCTAssertEqual(stage.refusals(), all(stage, "none"), "\(place): pushed page")
       stage.pop()
-      stage.nav.setNavigationBarHidden(true, animated: false)
-      XCTAssertFalse(stage.refusals().contains("none"), "\(place): after a back")
+      try checkRoot(reference?.after, "after a back")
+      XCTAssertEqual(nav.backGestures.map(\.isEnabled), enabled, "\(place): after a back")
     }
   }
 
