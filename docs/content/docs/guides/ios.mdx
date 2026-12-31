@@ -120,6 +120,8 @@ A count of zero means hydration created no extra views.
 
 You can also call `root.destroy()` from a native module method. It empties the root; pop or dismiss the controller yourself. See [what JavaScript can still do](/docs/guides/native-modules#release).
 
+A root view takes one bundle. To load another one, create a new root view.
+
 ### When memory is short [#memory-warnings]
 
 From the next release, each open root listens for the system's memory warnings itself. On a warning, and when the app goes to the background, it frees the memory of the views your page has removed. You add no code.

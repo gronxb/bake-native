@@ -67,6 +67,8 @@ export interface NativeModuleOptions {
    * - `'noop'`: return a safe no-op proxy on unsupported targets (only valid for specs with sync `void` methods and `onX` events).
    */
   readonly unsupported?: 'throw' | 'noop';
+  /** Nullable constants absent from older hosts read as null on this handle. */
+  readonly nullIfMissing?: readonly string[];
 }
 
 /** T describes the host API for TypeScript. Neither lookup validates its signatures. */

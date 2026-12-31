@@ -26,13 +26,14 @@ on:
     - cron: '17 19 * * *'
 
 concurrency:
-  # The daily run has its own group: in main's, a push would replace it while it waits. A pull request and a
-  # run by hand of its branch share one: both write the gate of the same commit, and the newer one counts.
+  # Each main push needs a verdict for its own commit. Keep the daily and manual main groups separate.
+  # A pull request and a manual run on its branch share a group so the newer gate counts.
   group: >-
     ci-${{
       github.event_name == 'schedule' && 'daily' ||
       github.event_name == 'pull_request' && format('{0}:{1}', github.event.pull_request.head.repo.full_name, github.head_ref) ||
       github.ref != 'refs/heads/main' && format('{0}:{1}', github.repository, github.ref_name) ||
+      github.event_name == 'push' && format('main-{0}', github.sha) ||
       'main'
     }}
   # main: let every push finish (its caches are the ones PRs restore); branches: newest wins.
@@ -73,6 +74,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR_HEAD_REPOSITORY: ${{ github.event.pull_request.head.repo.full_name }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: node tools/ci-linux-plan.ts
 
   js-and-rules:
@@ -148,7 +150,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1/6, 2/6, 3/6, 4/6, 5/6, 6/6]
+        shard: [1/8, 2/8, 3/8, 4/8, 5/8, 6/8, 7/8, 8/8]
     steps:
       - uses: actions/checkout@v4
         with:
@@ -196,9 +198,11 @@ jobs:
       - name: Build the CSS checker
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
         run: |
-          cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint
-          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/release/bake-css-lint" >> "$GITHUB_ENV"
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/$host/release/bake-css-lint" >> "$GITHUB_ENV"
       - name: Unit tests
         run: node tools/ci-tests-cli.ts run --shard ${{ matrix.shard }}
 
@@ -336,13 +340,31 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: 24
+      # GITHUB_SHA is the merge commit on pull requests. Never execute the source with the read token.
+      - name: Download the gate at the workflow commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          node --input-type=module <<'NODE'
+          import { writeFileSync } from 'node:fs';
+          const { GITHUB_API_URL, GITHUB_REPOSITORY, GITHUB_SHA, GH_TOKEN } = process.env;
+          if (!/^[0-9a-f]{40}$/.test(GITHUB_SHA)) throw Error('Invalid workflow SHA');
+          const url = `${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/contents/tools/ci-gate.ts?ref=${GITHUB_SHA}`;
+          const response = await fetch(url, {
+            redirect: 'error',
+            headers: { Accept: 'application/vnd.github.raw+json', Authorization: `Bearer ${GH_TOKEN}` },
+          });
+          if (response.status !== 200) throw Error(`Gate download failed: HTTP ${response.status}`);
+          const source = await response.text();
+          if (!source.trim()) throw Error('Empty gate source');
+          writeFileSync('ci-gate.mts', source, { flag: 'wx' });
+          NODE
       - name: Check every job result
         env:
           NEEDS: ${{ toJSON(needs) }}
           EVENT: ${{ github.event_name }}
           REF: ${{ github.ref }}
-        run: node tools/ci-gate.ts
+        run: node --input-type=module -e "import { runGate } from './ci-gate.mts'; if (runGate() !== true) process.exitCode = 1;"

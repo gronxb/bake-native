@@ -74,6 +74,7 @@ interface KeyboardEventLike {
   readonly altKey?: boolean;
   readonly metaKey?: boolean;
   readonly isComposing?: boolean;
+  readonly repeat?: boolean;
   readonly defaultPrevented?: boolean;
   preventDefault?: () => void;
   stopPropagation?: () => void;

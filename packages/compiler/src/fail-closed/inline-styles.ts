@@ -8,7 +8,17 @@ import {
   validateInlineStyleEntry,
   validateInlineStyleKey,
 } from '@bake-native/core/host';
-import { bothSides, isChoice, isUndefined, lit, literalPrefix, type StyleReading, styleKeyOf } from './ast-utils.ts';
+import {
+  bothSides,
+  isChoice,
+  isUndefined,
+  lit,
+  literalPrefix,
+  type StyleReading,
+  styleCss,
+  styleKeyOf,
+} from './ast-utils.ts';
+import { svgCssIssues } from './support.ts';
 
 export interface InlineStyleFinding {
   id: 'inline-style-property' | 'inline-style-unencodable' | 'inline-style-value';
@@ -135,14 +145,23 @@ function collectReturnExpressions(block: any, out: any[]): void {
   }
 }
 
+type SvgStyleFinding = Omit<InlineStyleFinding, 'id'> & { id: 'svg-css' };
+
+/** Check what the SVG renderer draws instead of applying HTML box style rules. */
+export function inlineStyleIssues(
+  node: any,
+  opts: StyleReading | undefined,
+  context: { svgTag: string },
+): SvgStyleFinding[];
 /**
  * Inspect an inline `style` AST node (object literal, style array, CSS string literal,
  * conditional/logical expression, or Pressable/Octane getter function) and return every
  * unsupported or unencodable inline declaration according to `@bake-native/core`'s single
  * source of truth.
  */
-export function inlineStyleIssues(node: any, opts: StyleReading = {}): InlineStyleFinding[] {
-  const out: InlineStyleFinding[] = [];
+export function inlineStyleIssues(node: any, opts?: StyleReading): InlineStyleFinding[];
+export function inlineStyleIssues(node: any, opts: StyleReading = {}, context?: { svgTag: string }) {
+  const out: (InlineStyleFinding | SvgStyleFinding)[] = [];
   const seenNodes = new Set<any>();
   const seenFindings = new Set<string>();
 
@@ -176,12 +195,21 @@ export function inlineStyleIssues(node: any, opts: StyleReading = {}): InlineSty
     }
   };
 
+  const checkSvg = (expr: any, start: number) => {
+    const css = styleCss(expr, opts);
+    if (!css || !context) return;
+    for (const { subject, message } of svgCssIssues(css, context.svgTag)) {
+      out.push({ id: 'svg-css', subject, message, start });
+    }
+  };
+
   const visitStyleExpr = (expr: any) => {
     const n = unwrapExpr(expr);
     if (!n || seenNodes.has(n)) return;
     seenNodes.add(n);
 
     if (n.type === 'Literal' || (n.type === 'TemplateLiteral' && !n.expressions.length)) {
+      if (context) return checkSvg(n, n.start ?? 0);
       const raw = lit(n);
       if (typeof raw === 'string' && raw.trim()) {
         const parsed = parseCssInlineString(raw);
@@ -201,6 +229,10 @@ export function inlineStyleIssues(node: any, opts: StyleReading = {}): InlineSty
           continue;
         }
         if (p.type !== 'Property') continue;
+        if (context) {
+          checkSvg({ type: 'ObjectExpression', properties: [p] }, p.start ?? n.start ?? 0);
+          continue;
+        }
         const rawKey = styleKeyOf(p, opts.resolve);
         if (typeof rawKey !== 'string') continue;
         checkProp(rawKey, p.value, p.start ?? n.start ?? 0);

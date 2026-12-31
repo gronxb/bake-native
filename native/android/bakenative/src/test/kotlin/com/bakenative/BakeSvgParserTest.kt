@@ -37,8 +37,21 @@ class BakeSvgParserTest {
     }
 
     @Test
+    fun pointsBecomeCssPixelsBeforeRasterDensityIsApplied() {
+        val svg = """<svg width="24px" height="18pt"></svg>"""
+        assertEquals(24f to 24f, BakeSvgParser.parseSvgNaturalSize(svg))
+        val dims = BakeSvgParser.computeSvgRasterDimensions(svg, 0, 0, density = 2f)
+        assertEquals(48, dims.widthPx)
+        assertEquals(48, dims.heightPx)
+        assertEquals(10f to 5f, BakeSvgParser.parseSvgNaturalSize("""<svg width="7.5pt" height="5"></svg>"""))
+        assertNull(BakeSvgParser.parseSvgDim("-2pt"))
+        assertNull(BakeSvgParser.parseSvgDim("1e39pt"))
+        assertNull(BakeSvgParser.parseSvgDim("12ptpx"))
+    }
+
+    @Test
     fun parsesNaturalSizeDimensionsAndRasterBounds() {
-        assertEquals(24f to 32f, BakeSvgParser.parseSvgNaturalSize("<svg width=\"24px\" height=\"32pt\"></svg>"))
+        assertEquals(24f to (128f / 3f), BakeSvgParser.parseSvgNaturalSize("<svg width=\"24px\" height=\"32pt\"></svg>"))
         assertEquals(100f to 50f, BakeSvgParser.parseSvgNaturalSize("<svg width=\"100%\" height=\"100%\" viewBox=\"0 0 100,50\"></svg>"))
         assertNull(BakeSvgParser.parseSvgNaturalSize("<svg></svg>"))
         assertNull(BakeSvgParser.parseSvgDim("50%"))

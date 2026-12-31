@@ -11,6 +11,9 @@ export function dispatchSwiftUiEvent(host, suiTarget, parsedPayload, root, eleme
   if (host?.type !== 'swiftui-host' || (suiTarget.subtreeRoot || suiTarget) !== host) return 0;
   const evName = String(parsedPayload?.event || '').toLowerCase();
   if (!evName) return 0;
+  // Before the listeners run: a tree that one of them causes is the answer already.
+  if (parsedPayload.change > 0) host.swiftUiAnswered = parsedPayload.change;
+  host.swiftUiTold = false;
   const evPayload =
     parsedPayload && typeof parsedPayload.payload === 'object' && parsedPayload.payload !== null
       ? parsedPayload.payload
@@ -95,7 +98,12 @@ export function dispatchSwiftUiEvent(host, suiTarget, parsedPayload, root, eleme
   return (handledSui ? 1 : 0) | (prevented ? 2 : 0);
 }
 
-function serializeSwiftUiProps(props) {
+/** Whether the app gives a prop: one that is left out belongs to the control. A `Picker` at `null` has no choice. */
+export function givesSwiftUiProp(type, key, value) {
+  return value === null ? type === 'swiftui-picker' && key === 'selection' : value !== undefined;
+}
+
+function serializeSwiftUiProps(type, props) {
   const out = {};
   if (!props) return out;
   for (const k in props) {
@@ -103,7 +111,7 @@ function serializeSwiftUiProps(props) {
       continue;
     }
     const v = props[k];
-    if (v === undefined || v === null || typeof v === 'function' || typeof v === 'symbol') continue;
+    if (!givesSwiftUiProp(type, k, v) || typeof v === 'function' || typeof v === 'symbol') continue;
     out[k] = v;
   }
   return out;
@@ -115,7 +123,7 @@ function isExplicitFixedDim(entry) {
 
 function serializeSwiftUiNode(rec) {
   const kind = rec.type.startsWith('swiftui-') ? rec.type.slice(8) : rec.type;
-  const props = serializeSwiftUiProps(rec.props);
+  const props = serializeSwiftUiProps(rec.type, rec.props);
   if (kind === 'bakeview') {
     const contentChild = rec.children.length === 1 && rec.children[0].type !== '#text' ? rec.children[0] : null;
     if (
@@ -145,12 +153,18 @@ export function flushDirtySwiftUis(bn, dirtySwiftUis) {
   if (dirtySwiftUis.size === 0) return;
   for (const suiRec of dirtySwiftUis) {
     if (!suiRec.handle || suiRec.destroyed) continue;
-    const tree = serializeSwiftUiNode(suiRec);
-    const json = JSON.stringify(tree);
-    if (json !== suiRec.lastSwiftUiPayload) {
-      bn.customPayload(suiRec.handle, json);
-      suiRec.lastSwiftUiPayload = json;
-    }
+    const json = JSON.stringify(serializeSwiftUiNode(suiRec));
+    if (json !== suiRec.lastSwiftUiPayload) sendSwiftUiTree(bn, suiRec, json);
   }
   dirtySwiftUis.clear();
+}
+
+/**
+ * Sends a host its tree with `answered`, the number of the last value change that the app has heard, 0 before the
+ * first one. The host keeps the value of a later change. A tree without the number is one of version 0.13.0.
+ */
+export function sendSwiftUiTree(bn, host, json = JSON.stringify(serializeSwiftUiNode(host))) {
+  bn.customPayload(host.handle, `${json.slice(0, -1)},"answered":${host.swiftUiAnswered}}`);
+  host.lastSwiftUiPayload = json;
+  host.swiftUiTold = true;
 }

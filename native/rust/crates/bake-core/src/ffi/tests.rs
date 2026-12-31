@@ -184,3 +184,57 @@ fn a_long_message_is_cut_between_two_characters() {
     let text = unsafe { CStr::from_ptr(locale.host_unmatched.as_ptr()) };
     assert_eq!(text.to_str(), Ok("한".repeat(170).as_str()));
 }
+
+#[test]
+fn saved_language_is_the_first_read_for_each_app_in_this_launch() {
+    fn resolve(app: &str, saved: Option<&CStr>, host: Option<&CStr>) -> String {
+        let manifest = format!(r#"{{"app":"{app}","locales":["en","ko"]}}"#);
+        let system = [c"ko".as_ptr()];
+        let languages = BakeLanguages {
+            host: host.map_or(null(), CStr::as_ptr),
+            saved: saved.map_or(null(), CStr::as_ptr),
+            system: system.as_ptr(),
+            system_count: system.len(),
+        };
+        let mut out = std::mem::MaybeUninit::<BakeAppLocale>::uninit();
+        unsafe {
+            assert_eq!(
+                bake_resolve_screen(
+                    manifest.as_ptr().cast(),
+                    manifest.len(),
+                    null(),
+                    null(),
+                    null(),
+                    &languages,
+                    null_mut(),
+                    0,
+                    null_mut(),
+                    0,
+                    null_mut(),
+                    0,
+                    null_mut(),
+                    0,
+                    out.as_mut_ptr(),
+                ),
+                0
+            );
+            CStr::from_ptr(out.assume_init().tag.as_ptr())
+                .to_str()
+                .unwrap()
+                .to_owned()
+        }
+    }
+
+    let first = resolve("ffi-shop", Some(c"ko"), None);
+    let next = resolve("ffi-shop", Some(c"en"), None);
+    let absent = resolve("ffi-bank", None, None);
+    let later = resolve("ffi-bank", Some(c"en"), None);
+    assert_eq!([first, next, absent, later], ["ko", "ko", "ko", "ko"]);
+    assert_eq!(resolve("ffi-books", Some(c"en"), None), "en");
+    assert_eq!(resolve("ffi-shop", None, Some(c"en")), "en");
+    assert_eq!(resolve("", Some(c"ko"), None), "ko");
+    assert_eq!(resolve("", Some(c"en"), None), "en");
+    crate::locale::forget_saved_locale("BakeNativeAppLocale.ffi-shop");
+    assert_eq!(resolve("ffi-shop", Some(c"en"), None), "en");
+    assert_eq!(resolve("ffi-bank", Some(c"en"), None), "ko");
+}

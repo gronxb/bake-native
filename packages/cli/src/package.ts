@@ -188,6 +188,17 @@ export function packageProvides(pkg: PackageConfig) {
   return { package: pkg.id, nativeBuild: pkg.nativeBuild, native: memberSignatures(pkg.schema, owned) };
 }
 
+// A host that replaces a built-in module supplies its own member list, not the runtime's.
+function packageMembers(target: string, schema: NativeSchema) {
+  const members = hostMembers(target);
+  for (const mod of schema.modules ?? []) {
+    if (Object.hasOwn(members, mod.name)) {
+      members[mod.name] = [...new Set((mod.members ?? []).map((member) => member.name))].sort();
+    }
+  }
+  return members;
+}
+
 /** BakeNativePackage.json: what a package provides (`bake release check` reads it). */
 export function packageManifest(
   pkg: PackageConfig,
@@ -221,7 +232,7 @@ export function packageManifest(
       hermesBytecode: bundleManifest.hermesBytecode,
       // The built-in modules: every host has all of them.
       modules: [...FIRST_PARTY_MODULES],
-      ...(config ? { moduleMembers: hostMembers(config.target) } : {}),
+      ...(config ? { moduleMembers: packageMembers(config.target, pkg.schema) } : {}),
       // The native views the binary has (name -> spec signature), rendered by its bundle or not.
       views: Object.fromEntries(
         Object.entries({ ...linkedViews, ...bundleManifest.requires?.views }).sort(([a], [b]) =>

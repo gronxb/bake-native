@@ -42,6 +42,11 @@ where
 
 static LAYOUT_UNITS: core::sync::atomic::AtomicBool = core::sync::atomic::AtomicBool::new(true);
 
+#[inline]
+pub(crate) fn layout_units_enabled() -> bool {
+    LAYOUT_UNITS.load(core::sync::atomic::Ordering::Relaxed)
+}
+
 /// OCT patch 9: whether resolved percentages are LayoutUnits (default on). Off only for tests that
 /// compare with an engine without them (the frozen Swift-core goldens).
 pub fn set_layout_units(on: bool) {
@@ -121,7 +126,7 @@ pub fn resolve_length_percentage_calc(handle: crate::style::CalcHandle, basis: f
 /// Public (OCT patch 14) for the layout algorithms the caller runs through the inline hook.
 #[inline]
 pub fn layout_unit(v: f32) -> f32 {
-    if !LAYOUT_UNITS.load(core::sync::atomic::Ordering::Relaxed) {
+    if !layout_units_enabled() {
         return v;
     }
     const EPS: f32 = 0.004;

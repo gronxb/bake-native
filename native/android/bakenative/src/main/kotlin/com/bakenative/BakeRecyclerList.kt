@@ -28,7 +28,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) =
         boxBackground.applyBorderWidths(top, right, bottom, left)
 
-    private val frame = BakeListFrame(context.resources.displayMetrics.density)
+    private val density = context.resources.displayMetrics.density
+    private val frame = BakeListFrame(density)
 
     /** [frame] has a size. The constructor of View asks for a layout before there is a [frame], and finds false. */
     private var hasViewport = false
@@ -75,6 +76,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal var onContentSize by reports::onContentSize
     internal var onScrollOffset by reports::onScrollOffset
     internal var onScrollEvent by reports::onScrollEvent
+    private val visibleItems = BakeListVisibility(metrics, { hasViewport && isAttachedToWindow && !waitsForJs }, { post(it) })
+    internal var onVisibleItemsChange by visibleItems::send
     private val binder = BakeListBinder(pool, metrics, reports, emptyRows, ::showInContainer, ::isOffscreen)
 
     internal val coast = BakeListCoast(this)
@@ -105,7 +108,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     private val shownChanges = AdapterListUpdateCallback(rowAdapter)
     private val owedShift = BakeListOwedShift()
     private val linearLayoutManager = BakeListLayoutManager(context, metrics, emptyRows)
-    private val position = BakeListPosition(this, linearLayoutManager, metrics, frame)
+    private val masonryLayoutManager = BakeMasonryLayoutManager(density, metrics)
+    private val position = BakeListPosition(this, linearLayoutManager, masonryLayoutManager, metrics, frame)
 
     init {
         layoutManager = linearLayoutManager
@@ -151,12 +155,21 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     internal fun setListFlags(flags: Int) {
+        visibleItems.enabled = (flags and LIST_FLAG_VISIBLE_ITEMS) != 0
+        setLayoutFlags(flags and LIST_FLAG_VISIBLE_ITEMS.inv())
+    }
+
+    private fun setLayoutFlags(flags: Int) {
         val previous = metrics.flags
         if (previous == flags) return
         glide.stop()
         val wasInverted = metrics.inverted
+        val wasMasonry = metrics.masonry
+        val wasColumns = metrics.numColumns
         metrics.setFlags(flags)
+        if (!wasMasonry && metrics.masonry && fullWidthRows.isNotEmpty()) applyFullWidthRows(fullWidthRows)
         setHasFixedSize(!metrics.dynamicHeight)
+        if (wasMasonry != metrics.masonry) layoutManager = if (metrics.masonry) masonryLayoutManager else linearLayoutManager
         position.pad()
         val hasFrame = hasViewport
         val initialized = metrics.consumeInitialBottomScroll() != null
@@ -165,7 +178,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             return
         }
         motion.byItself {
-            val reset = wasInverted != metrics.inverted
+            val reset = metrics.flagsNeedReset(wasInverted, wasMasonry, wasColumns)
             if (reset) {
                 binder.unbindAll()
                 rowAdapter.notifyDataSetChanged()
@@ -177,13 +190,19 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     fun setListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean = false) {
+        setListConfigInternal(itemCount, itemHeightDp, isHorizontal, metrics.columnGapDp, metrics.rowGapDp)
+    }
+
+    internal fun setListConfigInternal(
+        itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean = false, columnGapDp: Float = 0f, rowGapDp: Float = 0f,
+    ) {
         val count = max(0, itemCount)
         val extent = if (itemHeightDp.isFinite() && itemHeightDp > 0f) itemHeightDp else 64f
         val px = frame.rowPx(extent)
         val before = configuredItemCount
         val shownBefore = metrics.adapterCount
         val rotate = horizontal != isHorizontal
-        val resize = rowAdapter.estimatePx != px || abs(metrics.defaultItemExtentDp - extent) > 0.01f
+        val resize = rowAdapter.estimatePx != px || abs(metrics.defaultItemExtentDp - extent) > 0.01f || metrics.gapsChanged(columnGapDp, rowGapDp)
         val wasPinned = metrics.pinned
         val previous = liveOffset()
         metrics.currentScrollOffsetDp = previous
@@ -194,7 +213,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             linearLayoutManager.orientation = if (horizontal) HORIZONTAL else VERTICAL
         }
         updateViewportMetrics()
-        metrics.setConfig(count, extent)
+        metrics.setConfig(count, extent, columnGapDp, rowGapDp)
         if (before != count) glide.countChanged()
         if (glide.hasGoal) postSettle()
         position.pad()
@@ -397,6 +416,22 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         syncCoreGeometry(emitJsScroll = abs(liveOffset() - prevScrollDp) > 0.5f)
     }
 
+    private var fullWidthRows = intArrayOf()
+
+    internal fun applyFullWidthRows(rows: IntArray) {
+        fullWidthRows = rows
+        val masonry = metrics.masonryLayout ?: return
+        val previous = liveOffset()
+        val next = masonry.setFullWidthRows(rows, previous, metrics.viewportExtentDp, metrics.edgeDp)
+        metrics.currentScrollOffsetDp = next
+        if (!adapterPrimed || slots.isEmpty() || !hasViewport) {
+            reports.contentSize()
+            return
+        }
+        masonryLayoutManager.requestLayout()
+        applyDynamicMeasurementLayout(next - previous, next)
+    }
+
     /** The rows `from, until, ...` got another item. */
     internal fun applyItems(rows: IntArray) {
         for (i in rows.indices step 2) metrics.measureAgain(rows[i], rows[i + 1])
@@ -411,11 +446,12 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     }
 
     internal fun queueListFlags(flags: Int) = pending.next.flags(flags)
-    internal fun queueListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean) =
-        pending.next.config(itemCount, itemHeightDp, isHorizontal)
+    internal fun queueListConfig(itemCount: Int, itemHeightDp: Float, isHorizontal: Boolean, columnGapDp: Float = 0f, rowGapDp: Float = 0f) =
+        pending.next.config(itemCount, itemHeightDp, isHorizontal, columnGapDp, rowGapDp)
     internal fun queueScrollTo(xDp: Float, yDp: Float, animated: Boolean) = pending.queueOffset(xDp, yDp, animated)
     // The core joins a change with the ones that are still in the queue, so the last one has them all.
     internal fun queueRows(rows: BakeListRows) { pending.next.rows = rows }
+    internal fun queueFullWidthRows(rows: IntArray) { pending.next.fullWidthRows = rows }
     internal fun queueItems(rows: IntArray) = pending.next.items(rows)
     internal fun queueScrollToIndex(seq: Int, index: Int, animated: Boolean) = pending.queueIndex(seq, index, animated)
     internal fun applyFrameDeferred(l: Int, t: Int, r: Int, b: Int) = pending.next.frame(l, t, r, b)
@@ -434,7 +470,8 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         }
         if (batch.hasFlags) setListFlags(batch.flags)
         batch.rows?.let { applyRows(it, if (batch.hasConfig) max(0, batch.count) else it.countAfter(configuredItemCount)) }
-        if (batch.hasConfig) setListConfig(batch.count, batch.extent, batch.horizontal)
+        if (batch.hasConfig) setListConfigInternal(batch.count, batch.extent, batch.horizontal, batch.columnGap, batch.rowGap)
+        batch.fullWidthRows?.let(::applyFullWidthRows)
         batch.items?.let(::applyItems)
         if (batch.hasFrame && !batch.laidOut) applyFrameLayoutAfterMetrics(changed, resized, initialized)
         if (batch.hasOffset) scrollToDp(batch.x, batch.y, batch.animateOffset)
@@ -452,12 +489,16 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
     internal fun recordSlotFrameDp(slotView: View, wDp: Float, hDp: Float) = pool.recordFrame(slotView, wDp, hDp)
     internal fun hasBindHandler(): Boolean = binder.onBind != null
     // A slot whose row came or went has the height of its new row, but still its old index.
-    internal fun syncDynamicSlotMeasurements(): Boolean = pending.next.rows == null && measureSlots(initial = false)
+    internal fun syncDynamicSlotMeasurements(): Boolean =
+        pending.next.rows == null && pending.next.fullWidthRows == null && measureSlots(initial = false)
     internal fun syncInitialSlotMeasurementsIfNeeded(): Boolean = measureSlots(initial = true)
 
     internal fun beginTurn() = pool.beginTurn()
     internal var waitsForJs by pool::waitsForJs
-    internal fun jsListens() = binder.jsListens()
+    internal fun jsListens() {
+        binder.jsListens()
+        visibleItems.changed()
+    }
 
     private fun measureSlots(initial: Boolean): Boolean {
         val changed = pool.measure(
@@ -465,6 +506,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
             fallback = { frame.dp(if (horizontal) it.width else it.height) },
             resize = { holder, extent -> rowAdapter.resize(holder, extent) },
             layout = ::applyDynamicMeasurementLayout,
+            viewportWidth = frame.widthDp,
         )
         if (!changed && metrics.emptyRowsChanged) applyDynamicMeasurementLayout(0f, liveOffset())
         emptyRows.measured()
@@ -514,6 +556,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         val holder = slotOwners[slotIdx] ?: return
         if (!holder.isBound || holder.boundRow < 0) return
 
+        if (metrics.masonryLayout?.acceptsWidth(holder.boundRow, widthDp, frame.widthDp, metrics.pixelDp) == false) return
         val measuredExtentDp = if (horizontal) widthDp else heightDp
         if (!measuredExtentDp.isFinite() || measuredExtentDp < 0f) return
 
@@ -598,6 +641,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        visibleItems.changed()
         if (configuredItemCount > 0 && slots.isNotEmpty() && !adapterPrimed && hasViewport) {
             layoutSelfNow()
         }
@@ -647,6 +691,10 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
 
     private fun scrollToOffsetInternal(targetScrollDp: Float) {
         metrics.currentScrollOffsetDp = targetScrollDp.coerceIn(0f, metrics.maxScrollDp())
+        if (metrics.masonry) {
+            masonryLayoutManager.scrollToOffsetDp(metrics.currentScrollOffsetDp)
+            return
+        }
         syncShownRows(metrics.currentScrollOffsetDp)
         position.layOutAt(targetScrollDp)
     }
@@ -660,6 +708,7 @@ class BakeRecyclerList(context: Context) : RecyclerView(context), BakeFramedView
         reports.contentSize()
         reports.scrollOffset(scrollDp)
         binder.report()
+        visibleItems.changed()
         if (emitJsScroll) reports.scrollEvent(scrollDp)
     }
 

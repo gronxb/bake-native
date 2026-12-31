@@ -469,12 +469,11 @@ export function createSignalSession(bn, opts = {}) {
     ) {
       mask |= HANDLER_LAYOUT;
     }
-    // Keep the scroll bit for legacy hosts. Opt out of native unbind only for a
-    // plain onBind list, and restore both callbacks as soon as listeners change.
+    // Visibility is driven by a separate list flag. It needs neither scroll nor unbind callbacks.
     if (
       rec.kind === TAG_ID.List &&
-      rec.listeners?.size === 1 &&
-      rec.listeners.has('bind') &&
+      rec.listeners?.has('bind') &&
+      rec.listeners.size === (rec.listeners.has('visibleitemschange') ? 2 : 1) &&
       !rec.refListeners?.size &&
       !rec.refListenerKeys?.size
     ) {

@@ -128,6 +128,28 @@ impl Page {
     }
 }
 
+#[test]
+fn masonry_uses_new_slot_heights_on_the_frame_that_changes_columns() {
+    use bake_core::style_keys::{BAKE_LIST_COLUMNS_SHIFT, BAKE_LIST_FLAG_MASONRY};
+
+    let flags = BAKE_LIST_FLAG_DYNAMIC_HEIGHT | BAKE_LIST_FLAG_MASONRY;
+    let mut page = open(6, 6, 50., flags | (2 << BAKE_LIST_COLUMNS_SHIFT), "120", true);
+    page.frame();
+    page.eval(&format!(
+        "__bn.style(list, {}, {}, 0);
+         slots.forEach(function(slot) {{ __bn.style(slot, {}, 80, 0); }});
+         __bn.commit()",
+        StyleKey::ListFlags as u32,
+        flags | (1 << BAKE_LIST_COLUMNS_SHIFT),
+        StyleKey::Height as u32,
+    ));
+    page.frame();
+    let list = unsafe { &*page.list };
+    let last = unsafe { &*list.children[5] };
+    assert_eq!(last.list_slot_binding, ListSlotBinding::Bound { row: 5, offset: Some((100., 160.)) });
+    assert_eq!(page.number("asks"), 0);
+}
+
 /// The first frames are drawn while JavaScript answers. At most two of them have a blank place.
 #[test]
 fn each_row_in_view_has_a_slot_whatever_the_first_number_is() {

@@ -276,7 +276,7 @@ class AndroidBatchRegistryTest {
                 1, 0, 2, 0, 0, 2, 0, 2, 1, 0,
                 2, 0, 2, 0, 40, 1, 1, 2, 0, 0,
             ),
-            floatArrayOf(0f, 0f, 50f, 50f, 50f, 150f), emptyArray(),
+            floatArrayOf(0f, 0f, 50f, 50f, 50f, 0f, 0f, 150f), emptyArray(),
         )
         org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
         val list = root.getChildAt(0) as BakeRecyclerList

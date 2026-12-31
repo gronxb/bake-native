@@ -21,11 +21,26 @@ export interface Built {
   warnings: string[];
 }
 
-/** Builds an app, one process for each target at the same time: most of a build waits for other programs. `files`: by path, `src/App.tsx` among them. */
+/**
+ * Builds an app, one process for each target at the same time: most of a build waits for other programs. Each has its
+ * own copy of the app, because Windows does not replace a file in `.bake` that another process reads. `files`: by path,
+ * `src/App.tsx` among them.
+ */
 export async function build(
   targets: readonly NativeTarget[],
   files: Record<string, string>,
 ): Promise<Record<NativeTarget, Built>> {
+  // Every process has to end before the test does.
+  const builds = await Promise.allSettled(targets.map((target) => buildOne(target, files)));
+  return Object.fromEntries(
+    builds.map((result, i) => {
+      if (result.status === 'rejected') throw result.reason;
+      return [targets[i], result.value];
+    }),
+  ) as Record<NativeTarget, Built>;
+}
+
+async function buildOne(target: NativeTarget, files: Record<string, string>): Promise<Built> {
   const root = mkdtempSync(join(tmpdir(), 'bake-update-members-'));
   try {
     mkdirSync(join(root, 'node_modules/@bake-native'), { recursive: true });
@@ -42,24 +57,14 @@ export async function build(
       mkdirSync(dirname(join(root, path)), { recursive: true });
       writeFileSync(join(root, path), text);
     }
-    const one = async (target: NativeTarget): Promise<[NativeTarget, Built]> => {
-      const args = [bake, 'build', '--root', root, '--target', target, '--json'];
-      const report = await new Promise<string>((done, fail) =>
-        execFile(process.execPath, args, { cwd: repo, maxBuffer: 1 << 26 }, (error, stdout, stderr) =>
-          error ? fail(new Error(stdout + stderr)) : done(stdout),
-        ),
-      );
-      const manifest = JSON.parse(readFileSync(join(root, 'dist', target, 'manifest.json'), 'utf8'));
-      return [target, { manifest, warnings: JSON.parse(report).targets[target].warnings ?? [] }];
-    };
-    // Every process has to end before its folder goes.
-    const builds = await Promise.allSettled(targets.map(one));
-    return Object.fromEntries(
-      builds.map((result) => {
-        if (result.status === 'rejected') throw result.reason;
-        return result.value;
-      }),
-    ) as Record<NativeTarget, Built>;
+    const args = [bake, 'build', '--root', root, '--target', target, '--json'];
+    const report = await new Promise<string>((done, fail) =>
+      execFile(process.execPath, args, { cwd: repo, maxBuffer: 1 << 26 }, (error, stdout, stderr) =>
+        error ? fail(new Error(stdout + stderr)) : done(stdout),
+      ),
+    );
+    const manifest = JSON.parse(readFileSync(join(root, 'dist', target, 'manifest.json'), 'utf8'));
+    return { manifest, warnings: JSON.parse(report).targets[target].warnings ?? [] };
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

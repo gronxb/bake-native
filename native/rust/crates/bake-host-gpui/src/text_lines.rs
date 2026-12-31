@@ -137,6 +137,33 @@ pub(crate) fn spaced_width(text: &str, width: f32, spacing: f32) -> f32 {
     }
 }
 
+/// Where a drawn line stands, in px from the left edge of its content box.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct LinePlace {
+    /// The left edge of all that is drawn.
+    pub line: f32,
+    pub text: f32,
+    pub sign: f32,
+}
+
+/// Places a line of `text` px, and the inserted "…" of `sign` px behind it, in a box of `room` px. A line that is
+/// `cut_at_letter` was too long, so it stands at the start edge for every `align` (0 left, 1 center, 2 right). It can still
+/// be wider than the box, because the first letter always stays. Then it runs out at its end: from right to left that is
+/// the left side, where the "…" is.
+pub(crate) fn place_line(align: u8, room: f32, text: f32, sign: Option<f32>, cut_at_letter: bool, rtl: bool) -> LinePlace {
+    let free = room - text - sign.unwrap_or(0.0);
+    let line = match align {
+        _ if cut_at_letter => if rtl { free } else { 0.0 },
+        1 => (free * 0.5).max(0.0),
+        2 => free.max(0.0),
+        _ => 0.0,
+    };
+    match sign {
+        Some(sign) if rtl => LinePlace { line, text: line + sign, sign: line },
+        _ => LinePlace { line, text: line, sign: line + text },
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,6 +237,35 @@ mod tests {
         assert_eq!(lines(&RULE, "Warm layers", [79.0, 10.0]).len(), 2);
         assert_eq!(lines(&RULE, "Warm layers", [80.0, 20.0]).len(), 2);
         assert!(!fits_one_line(88.0, [80.0, 10.0], 10.0, 1));
+    }
+
+    /// Chromium 159.0.8154.6 with `direction: rtl; white-space: nowrap; text-overflow: ellipsis`: in boxes of 8 and 22 px
+    /// the picture is that of a letter whose right edge is the box's right edge, with the sign on its left.
+    #[test]
+    fn a_line_cut_at_a_letter_runs_out_at_its_end() {
+        for align in 0..=2 {
+            for (room, rtl, line, text, sign) in [
+                // A first letter of 12 px and a sign of 16 px.
+                (8.0, true, -20.0, -4.0, -20.0),
+                (22.0, true, -6.0, 10.0, -6.0),
+                (40.0, true, 12.0, 28.0, 12.0),
+                (8.0, false, 0.0, 0.0, 12.0),
+                (40.0, false, 0.0, 0.0, 12.0),
+            ] {
+                let place = place_line(align, room, 12.0, Some(16.0), true, rtl);
+                assert_eq!(place, LinePlace { line, text, sign }, "align {align}, {room} px, right to left: {rtl}");
+            }
+        }
+    }
+
+    #[test]
+    fn other_lines_stand_where_text_align_says() {
+        let line = |align, room| place_line(align, room, 20.0, None, false, false).line;
+        assert_eq!([0, 1, 2].map(|align| line(align, 50.0)), [0.0, 15.0, 30.0]);
+        assert_eq!([0, 1, 2].map(|align| line(align, 10.0)), [0.0; 3], "too long");
+        // Under a clamp the line is cut behind a word and keeps its alignment.
+        assert_eq!(place_line(1, 50.0, 20.0, Some(10.0), false, false), LinePlace { line: 10.0, text: 10.0, sign: 30.0 });
+        assert_eq!(place_line(2, 50.0, 20.0, Some(10.0), false, true), LinePlace { line: 20.0, text: 30.0, sign: 20.0 });
     }
 
     #[test]

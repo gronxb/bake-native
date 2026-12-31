@@ -24,10 +24,10 @@ android {
         }
     }
     testOptions { unitTests.isReturnDefaultValues = true }
-    // The font files and the Chromium record of DefaultFontWeightDeviceTest.
+    // The font files, the Chromium record of DefaultFontWeightDeviceTest, and native.js for ModuleMemberListDeviceTest.
     sourceSets {
         getByName("androidTest").assets.directories +=
-            listOf("../../../tests/e2e/parity5/fonts", "../../rust/crates/bake-text/corpus").map { file(it).path }
+            listOf("../../../tests/e2e/parity5/fonts", "../../rust/crates/bake-text/corpus", "../../../packages/core/src").map { file(it).path }
         // What only the parity5 test host asks for. No app gets it.
         if (!runtimeAar) getByName("main").kotlin.directories += file("src/parity/kotlin").path
         // ComposeBox, for the host tests and the device tests.

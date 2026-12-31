@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/example-react-masonry-list",
+  "private": true,
+  "type": "module",
+  "description": "The React version of examples/masonry-list: responsive variable-height MasonryList photo feed",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

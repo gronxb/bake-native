@@ -559,6 +559,15 @@ int bake_jsi_dispatch_event(bake_jsi_runtime *rt, bake_node *node, const char *t
   }
 }
 
+int bake_jsi_dispatch_key_event(bake_jsi_runtime *rt, bake_node *node, const bake_jsi_key_event *event) {
+  if (!event || !event->key || !event->code) return 0;
+  int flags = 0;
+  withBridge(rt, [&](auto &bridge) {
+    flags = bridge.dispatchEvent(node, event->down ? "keydown" : "keyup", event->key_code, nullptr, event);
+  });
+  return flags;
+}
+
 void bake_jsi_dispatch_host_event(bake_jsi_runtime *rt, const char *name, const bake_jsi_value *payload) {
   withBridge(rt, [&](auto &bridge) { bridge.dispatchHostEvent(name, payload); });
 }

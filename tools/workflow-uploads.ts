@@ -21,6 +21,7 @@ export interface AllowedUpload {
 }
 
 const RELEASE = '.github/workflows/release.yml';
+const HERMES = '.github/workflows/hermes.yml';
 const E2E = '.github/workflows/e2e.yml';
 
 export const ALLOWED_UPLOADS: readonly AllowedUpload[] = [
@@ -89,7 +90,7 @@ export const UPLOAD_FIX =
   'An upload can be downloaded by anyone signed in to GitHub. Do not upload a build with third-party code ' +
   'whose notices are not complete. List every other upload in ALLOWED_UPLOADS (tools/workflow-uploads.ts) with its ' +
   'paths, its days and one line why, and give the step the same `name`, `path` and `retention-days`. Only ' +
-  `${RELEASE} creates a GitHub release, and only NPM_PUBLISHERS publish on npm. No workflow publishes ` +
+  `${RELEASE} and ${HERMES} create GitHub releases, and only NPM_PUBLISHERS publish on npm. No workflow publishes ` +
   'package previews: pkg.pr.new is a public server, and a preview has no THIRD_PARTY_NOTICES.txt.';
 
 /** The files the check reads: workflows, and actions they call. */
@@ -150,7 +151,12 @@ export function findUploadViolations(file: string, text: string, allowed = ALLOW
 
   lines.forEach((line, i) => {
     if (isBlank(line)) return;
-    if (file !== RELEASE && GH_RELEASE.test(line)) report(i + 1, `${line.trim()}: only ${RELEASE} creates a release`);
+    const prebuild =
+      file === HERMES &&
+      line.trim() ===
+        'run: gh release create "${{ matrix.tag }}" hermes.tar.gz --target "$GITHUB_SHA" --prerelease --latest=false --notes "Hermes for ${{ matrix.key }} at $GITHUB_SHA"';
+    if (file !== RELEASE && !prebuild && GH_RELEASE.test(line))
+      report(i + 1, `${line.trim()}: only ${RELEASE} creates a release with arbitrary assets`);
     if (PREVIEW.test(line)) report(i + 1, `${line.trim()}: no workflow publishes package previews`);
     else if (!NPM_PUBLISHERS.includes(file) && NPM_PUBLISH.test(line)) {
       report(i + 1, `${line.trim()}: only ${NPM_PUBLISHERS.join(' and ')} publish on npm`);

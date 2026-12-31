@@ -28,6 +28,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
     }
     if (view is BakeTextInput) view.setFocusHandlers(null, null)
     if (view is BakeRecyclerList) {
+        view.metrics.releaseMasonry()
         activeLists.remove(view)
         pendingListSyncs.remove(view)
         view.onSlotRow = null
@@ -35,6 +36,7 @@ internal fun BakeViewHost.releaseViewResources(view: View) {
         view.onContentSize = null
         view.onScrollOffset = null
         view.onScrollEvent = null
+        view.onVisibleItemsChange = null
     }
     listSlotParents.remove(view)
     if (view is BakeView) backdropBlurViews.remove(view)

@@ -135,7 +135,11 @@ BakeNative no longer pans the page or adds an inset when the keyboard opens. Rem
 Keep your app's own keyboard handling.
 
 Import [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) from `@bake-native/react` or `@bake-native/octane` for a bottom bar.
-For a short form, wrap it in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view).
+Wrap a short form in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view).
+
+- **Code field on a short page.** The whole page may fit until the keyboard covers the code field. Wrap the `ScrollView` in `KeyboardAvoidingView` so the scroll area can shrink. If its height stays the same, the `ScrollView` won’t automatically scroll to the field.
+- **Centered rename dialog.** Center the dialog inside `KeyboardAvoidingView` so the field and the Cancel and Save buttons move together. Buttons outside the wrapper can stay behind the keyboard even when the field is visible.
+
 For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view) and leave room for an optional [KeyboardToolbar](/docs/reference/api-keyboard-toolbar).
 
 On iOS and Android, a shrinking `ScrollView` keeps a visible focused field in view if it fits.

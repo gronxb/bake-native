@@ -170,8 +170,8 @@ function checkSource(
     validateStyleProperty: contract.validateStyleProperty,
     styles: result.styles,
   });
-  const checkStyle = (node: any, component: string | null, at: any, inSvg = false) =>
-    instrument || checkReactStyle(styleContext(), node, component, at, inSvg);
+  const checkStyle = (node: any, component: string | null, at: any, svgTag?: string) =>
+    instrument || checkReactStyle(styleContext(), node, component, at, svgTag);
   const componentStyle = (attributes: any[]) => {
     if (instrument || !native) return;
     for (const { name, value } of attributes) if (name === 'style') checkComponentStyle(styleContext(), value);
@@ -387,7 +387,12 @@ function checkSource(
         }
       }
       if (key === 'style' && (primitive || intrinsic)) {
-        checkStyle(value, primitive ? name : null, at, !primitive && Boolean(SUPPORT.elements.supported[name]?.svg));
+        checkStyle(
+          value,
+          primitive ? name : null,
+          at,
+          !primitive && SUPPORT.elements.supported[name]?.svg ? name : undefined,
+        );
       }
     }
     if ((primitive || intrinsic) && attributes.some((a) => !a.name || a.name === 'ref' || /^on[A-Z]/.test(a.name)))

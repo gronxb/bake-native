@@ -287,6 +287,11 @@ extension BakeUIKitHost {
             "isAtEnd": ev.isAtEnd,
           ])
         }
+        if previous != node { list.onVisibleItemsChange = nil }
+        list.onVisibleItemsChange = { [weak self, weak list] indices in
+          guard let self, let list, self.viewToNode[ObjectIdentifier(list)] == node else { return }
+          self.onDispatchEvent?(node, "visibleitemschange", 0, ["indices": indices])
+        }
         list.setBindHandlers(
           onBind: { [weak self, weak list] slotIdx, pos in
             guard let self else { return }
@@ -304,6 +309,7 @@ extension BakeUIKitHost {
           }
         )
       } else {
+        list.onVisibleItemsChange = nil
         list.setBindHandlers(onBind: nil, onUnbind: nil, onScroll: nil)
       }
     } else if let sv = view as? BakeScrollView {

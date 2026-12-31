@@ -100,6 +100,9 @@ typedef struct bake_node bake_node;
 #define BAKE_LIST_FLAG_STICKY_BOTTOM   (1u << 1)
 #define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
 #define BAKE_LIST_FLAG_INVERTED        (1u << 3)
+#define BAKE_LIST_FLAG_MASONRY         (1u << 4)
+#define BAKE_LIST_COLUMNS_SHIFT        5u
+#define BAKE_LIST_COLUMNS_MASK         0x3fu
 
 /* The slot that a host binds to say something of the empty rows of a list. No list has it. */
 #define BAKE_LIST_ASKS_FOR_ITEMS 0xffffu
@@ -248,7 +251,7 @@ typedef struct bake_text_meta {
   uint8_t  max_lines;
   uint8_t  text_align;
   uint8_t  text_decoration;
-  uint8_t  text_overflow;
+  uint8_t  text_overflow;  // 0 no sign, 1 "…", 2 "..."; +4: one line, cut at a letter (CUT_AT_LETTER)
   uint8_t  direction;
   uint8_t  text_transform;
   float    line_height;

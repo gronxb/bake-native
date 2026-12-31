@@ -39,6 +39,7 @@ import {
   finishBundleCheck,
   realpathOr,
 } from './build-checks.ts';
+import { installedModules } from './module-owners.ts';
 import { bundleNative, type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { cssSources, fontAssets } from './build-css.ts';
 import { plainFileWarning } from './fail-closed-plugins.ts';
@@ -102,7 +103,7 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
   const events = new Set<string>(jsx?.events);
   const viewTags = new Set<string>(jsx?.views);
   const installed = appModules(opts.root);
-  const appCatalog = installed.filter((m) => m.kind !== 'view');
+  const appCatalog = installedModules(opts.root);
   const calls: any[] = [];
   const objectCalls: any[] = [];
   const registryChunks = nativeRegistryChunks(chunks);
