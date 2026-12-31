@@ -3,10 +3,13 @@ package com.bakenative
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** 60 rows of 40 in a viewport of 200, of which some are 0 high. */
 class BakeListReachTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private fun metrics(empty: IntRange, flags: Int = 0) = BakeListMetrics().apply {
         setFlags(LIST_FLAG_DYNAMIC_HEIGHT or flags)
         setConfig(60, 40f)
@@ -62,5 +65,15 @@ class BakeListReachTest {
         val laidOut = (0 until 60).filter(reach::has)
         assertEquals((9..37).toList(), laidOut)
         assertFalse("a list without closed rows asks nothing", metrics(IntRange.EMPTY).at(480f, 24).has(12))
+    }
+
+    /** A layout takes all rows off first, so only this tells which of them it puts back. */
+    @Test
+    fun aListWithoutClosedRowsLaysOutTheRowsInView() {
+        val list = metrics(IntRange.EMPTY)
+        fun rowsAt(offset: Float) = list.at(offset, 3).let { reach -> (0 until 60).filter(reach::laysOut) }
+        assertEquals("row 11 ends at the upper edge, and row 17 begins at the lower one", (12..16).toList(), rowsAt(480f))
+        assertEquals((12..17).toList(), rowsAt(490f))
+        assertEquals("with closed rows it is the reach", (9..37).toList(), metrics(10..29).at(480f, 24).let { reach -> (0 until 60).filter(reach::laysOut) })
     }
 }

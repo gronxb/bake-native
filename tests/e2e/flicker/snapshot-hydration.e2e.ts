@@ -1,3 +1,4 @@
+import { withSimulatorSettings } from '../support/ios-simulator-settings.ts';
 import { execFileSync } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
@@ -472,7 +473,6 @@ for (const cell of selected) {
       const dir = join(ARTIFACTS, cell.name);
       rmSync(dir, { recursive: true, force: true });
       mkdirSync(dir, { recursive: true });
-      const original = { appearance: simctl('ui', udid, 'appearance'), size: simctl('ui', udid, 'content_size') };
       const launch = (args: string[], source: string = cell.source) =>
         device.openApp(BUNDLE, {
           relaunch: true,
@@ -488,24 +488,9 @@ for (const cell of selected) {
       const failures: string[] = [];
       const report: Record<string, any> = { cell };
       let DISPLAY = cell.fold ? DISPLAY_FOR[cell.heldFold ?? cell.fold[1]] : (DISPLAY_ENV ?? []);
-      try {
-        simctl(
-          'status_bar',
-          udid,
-          'override',
-          '--time',
-          '9:41',
-          '--batteryState',
-          'charged',
-          '--batteryLevel',
-          '100',
-          '--cellularBars',
-          '4',
-          '--wifiBars',
-          '3',
-        );
-        simctl('ui', udid, 'appearance', cell.scheme);
-        simctl('ui', udid, 'content_size', cell.bakeSize ?? cell.size);
+      await withSimulatorSettings(simctl, udid, async (set) => {
+        set('appearance', cell.scheme);
+        set('content_size', cell.bakeSize ?? cell.size);
 
         // 1. Warm launch: the cache source mounts from scratch and stores the frame for this
         //    scheme/width; the v4 source adopts its app.baked (and fills the layout cache).
@@ -527,7 +512,7 @@ for (const cell of selected) {
         const warm = stores
           ? await waitState(udid, 'the frame to be cached', (s) => s.cache === 'stored')
           : await waitState(udid, 'the warm launch', isDone);
-        if (cell.bakeSize) simctl('ui', udid, 'content_size', cell.size);
+        if (cell.bakeSize) set('content_size', cell.size);
         if (cell.fold) {
           // The user closes the app in one pose and opens it in the other.
           report.stored = readState(udid);
@@ -713,7 +698,7 @@ for (const cell of selected) {
         if (failures.length) throw new Error(failures.join('\n'));
         await pause(SETTLE_MS);
         if (cell.switchTo) {
-          simctl('ui', udid, 'appearance', cell.switchTo);
+          set('appearance', cell.switchTo);
           await pause(SETTLE_MS);
         }
         const snapshot = join(dir, 'snapshot.png');
@@ -898,15 +883,11 @@ for (const cell of selected) {
             `a text line copied from kept glyph pixels differed from Core Text's drawing: ${JSON.stringify(final.glyphPatches)}`,
           );
         }
-      } catch (e: any) {
-        if (!failures.includes(e.message)) failures.push(e.message);
-      } finally {
+      }, (e) => {
+        if (e && !failures.includes(e.message)) failures.push(e.message);
         report.failures = failures;
         writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2));
-        simctl('ui', udid, 'appearance', original.appearance);
-        simctl('ui', udid, 'content_size', original.size);
-        simctl('status_bar', udid, 'clear');
-      }
+      });
       if (failures.length) throw new Error(`${cell.name}:\n  - ${failures.join('\n  - ')}`);
     },
   );

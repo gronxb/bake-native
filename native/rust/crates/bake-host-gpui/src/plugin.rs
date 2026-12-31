@@ -464,6 +464,9 @@ pub fn load_plugin_modules(path: &Path) -> Result<Vec<ModuleDefinition>, String>
         let instance = Arc::new(PluginInstance { raw, vtable });
         let mod_name = module.name;
         let mut def = ModuleDefinition::try_new(mod_name.clone())?;
+        def = register_surface(def, unsafe {
+            crate::surface::Provider::load(&mod_name, |symbol| lib.symbol(symbol))
+        }?)?;
         for (member_idx, member) in module.members.into_iter().enumerate() {
             match member.kind {
                 PluginMemberKind::Constant => {
@@ -514,9 +517,77 @@ pub fn load_plugin_modules(path: &Path) -> Result<Vec<ModuleDefinition>, String>
     Ok(defs)
 }
 
+/// Register a source-linked provider with the same capability as a dynamically loaded one.
+///
+/// # Safety
+/// Generated bindings must reference the module's v1 exports for the life of the process.
+/// The name is a static C string. Open returns an owned handle or null. Read calls the
+/// receiver synchronously with valid bytes. Close consumes the handle exactly once.
+pub unsafe fn linked_surface(
+    module: ModuleDefinition,
+    name: unsafe extern "C" fn() -> *const std::ffi::c_char,
+    open: crate::surface::Open,
+    read: crate::surface::Read,
+    close: crate::surface::Close,
+) -> ModuleDefinition {
+    use crate::surface::Provider;
+    let view = unsafe { Provider::view_name(&module.name, name) }.expect("invalid linked surface");
+    register_surface(module, Some((view, Provider::linked(open, read, close))))
+        .expect("conflicting linked surface member")
+}
+
+fn register_surface(
+    mut def: ModuleDefinition,
+    surface: Option<(String, crate::surface::Provider)>,
+) -> Result<ModuleDefinition, String> {
+    // Older hosts can load the same plugin but cannot paint its frames. Advertise
+    // support only after all four symbols have been resolved.
+    if let Some((name, provider)) = surface {
+        def = def.try_constant("surfaceViewName", JsiValue::String(name.clone()))?;
+        // hasNative probes the exact view without treating a host capability as an app spec member.
+        def = def.try_constant(format!("surfaceView_{name}"), JsiValue::Bool(true))?;
+        def.surface = Some((name, provider));
+    }
+    Ok(def)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_complete_surface_can_be_advertised_and_its_view_id_is_reserved() {
+        use crate::{BakeDesktopHost, ViewDefinition, surface::Provider};
+        unsafe extern "C" fn name() -> *const std::ffi::c_char { c"Preview".as_ptr() }
+        unsafe extern "C" fn open(_: *const u8, _: usize) -> *mut c_void { std::ptr::null_mut() }
+        unsafe extern "C" fn close(_: *mut c_void) {}
+        unsafe extern "C" fn read(_: *mut c_void, _: u64, _: *mut c_void, _: crate::surface::Emit) -> u32 { 0 }
+        let resolve = |symbol: &[u8]| match symbol {
+            b"bake_surface_Player_v1_name\0" => Ok(name as *mut c_void),
+            b"bake_surface_Player_v1_open\0" => Ok(open as *mut c_void),
+            b"bake_surface_Player_v1_read\0" => Ok(read as *mut c_void),
+            b"bake_surface_Player_v1_close\0" => Ok(close as *mut c_void),
+            _ => Err("missing".to_string()),
+        };
+        let basic = register_surface(ModuleDefinition::new("Plain"), None).unwrap();
+        assert!(basic.constants().is_empty());
+        assert!(unsafe { Provider::load("Player", |sym| {
+            if sym.ends_with(b"_close\0") { Err("missing".to_string()) } else { resolve(sym) }
+        }) }.is_err());
+        let surface = unsafe { Provider::load("Player", resolve) }.unwrap();
+        let player = register_surface(ModuleDefinition::new("Player"), surface).unwrap();
+        let linked = unsafe { linked_surface(ModuleDefinition::new("Player"), name, open, read, close) };
+        for module in [&linked, &player] {
+            assert!(module.surface.is_some());
+            let constants = module.constants();
+            assert_eq!(constants.len(), 2);
+            assert!(constants.contains(&("surfaceViewName".into(), JsiValue::String("Preview".into()))));
+            assert!(constants.contains(&("surfaceView_Preview".into(), JsiValue::Bool(true))));
+        }
+        let mut host = BakeDesktopHost::new(320.0, 180.0, 1.0);
+        host.register_module(player).unwrap();
+        assert!(host.register_view(ViewDefinition::new("Preview", |_, _| gpui::div())).is_err());
+    }
 
     #[test]
     fn parse_plugin_manifest_validates_schema() {

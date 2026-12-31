@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createMockHost, createSignalSession } from './host.js';
 import { afterEach, test } from 'vitest';
+import { rootKeyListener } from './keyboard.js';
 import {
   FocusedInput,
   Keyboard,
@@ -20,6 +21,43 @@ afterEach(() => {
   delete (globalThis as Record<string, unknown>).__bakeHostListeners;
   delete (globalThis as Record<string, unknown>).__bnModules;
   delete (globalThis as Record<string, unknown>).__bnViewport;
+});
+
+test('a root shortcut receives unfocused keys and shares the focused capture and bubble path', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  (globalThis as Record<string, unknown>).__bakeTextFields = { listenKey: rootKeyListener(session) };
+  const trace: string[] = [];
+  const root = { dispatchEvent: () => trace.push('field') };
+  const element = (id: number) => ({ id });
+  session.applyBatch({
+    commands: [
+      { op: 'create', id: 1, type: 'TextInput', props: {} },
+      { op: 'insert', id: 1, parent: null },
+      { op: 'event', id: 1, type: 'keydown', listener: { id: 1 } },
+    ],
+  }, root, element);
+  const send = (id: number, key: string) =>
+    session.dispatchFromNative(root, element, null, session.keyForId(id), 'keydown', 75, { key });
+  const capture = Keyboard.addKeyListener('keydown', (event) => {
+    trace.push('capture');
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, { capture: true });
+  const bubble = Keyboard.addKeyListener('keydown', (event) => {
+    trace.push(event.key);
+    if (event.key === 'k') event.preventDefault();
+  });
+  assert.equal(send(0, 'k'), 3);
+  assert.equal(send(1, 'x'), 1);
+  assert.equal(send(1, 'Escape'), 3);
+  assert.deepEqual(trace, ['capture', 'k', 'capture', 'field', 'x', 'capture']);
+  capture.remove();
+  bubble.remove();
+  assert.equal(bn.root().handlers, 0);
+  assert.equal(send(0, 'k'), 0);
 });
 
 test('adjustResize reports a new keyboard top when switching layouts with zero overlap', () => {

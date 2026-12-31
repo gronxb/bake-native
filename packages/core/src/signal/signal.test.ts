@@ -2023,6 +2023,7 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
   const bn = createMockHost();
   const session = createSignalSession(bn);
   const trace = [];
+  const keys = [];
   let preventMode = null;
   const elements = new Map();
   const elementFn = (id) => {
@@ -2031,6 +2032,7 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
   };
   const root = {
     dispatchEvent(lid, ev) {
+      if (lid === 3 || lid === 6) keys.push([ev.type, ev.repeat, ev.ctrlKey, ev.metaKey]);
       if (lid === 1) {
         trace.push(`cap:keydown:${ev.eventPhase}:${ev.key}`);
       } else if (lid === 2) {
@@ -2135,7 +2137,7 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
     inputKey,
     'keydown',
     65,
-    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65 }),
+    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65, repeat: true, ctrlKey: true }),
   );
   assert.equal(kd2, 3);
 
@@ -2180,9 +2182,14 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
     inputKey,
     'keyup',
     65,
-    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65 }),
+    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65, ctrlKey: true }),
   );
   assert.equal(ku, 1);
+  assert.deepEqual(keys, [
+    ['keydown', false, false, false],
+    ['keydown', true, true, false],
+    ['keyup', false, true, false],
+  ]);
   assert.deepEqual(trace, ['keyup:a:false']);
 
   // 6. compositionstart / compositionupdate / compositionend
@@ -3707,4 +3714,22 @@ test('object and JSON animation and transition payloads preserve names and elaps
       assert.deepEqual([event[key], event.elapsedTime], [value, 0.25]);
     }
   }
+});
+
+test('visibility alone keeps bind-only recycling and reports the data indices', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  const events = [];
+  const root = { dispatchEvent: (id, event) => events.push([id, event.indices]) };
+  const element = (id) => ({ id });
+  session.applyBatch({ commands: [
+    { op: 'create', id: 1, type: 'bake-list', props: { listFlags: 1 << 11 } },
+    { op: 'insert', id: 1, parent: null },
+    { op: 'event', id: 1, type: 'bind', listener: { id: 7 } },
+    { op: 'event', id: 1, type: 'visibleitemschange', listener: { id: 8 } },
+  ] }, root, element);
+  const list = bn.root().children[0];
+  assert.equal(list.handlers, HANDLER_SCROLL | HANDLER_LIST_BIND_ONLY);
+  session.dispatchFromNative(root, element, null, bn.key(list), 'visibleitemschange', 0, '{"indices":[1,4]}');
+  assert.deepEqual(events, [[8, [1, 4]]]);
 });

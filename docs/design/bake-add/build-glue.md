@@ -23,7 +23,7 @@ A required call needs an implementation for that target; a call guarded by `hasN
 | iOS / macOS | `Sources/BakeNativeAppModules/App/<name>/*.swift` (`.ios.swift` only on iOS, `.mac.swift` only on macOS, no tests); `BakeNativeAppModules.entries` adds `.module { <Module>Module() }` |
 | web | the web entry imports `native/<name>/*.web.ts`; each calls `registerWebModule`, behind its `<Name>Spec.js` argument checks |
 
-An app module with a first-party name (`Clipboard`) replaces the first-party unit in `native-support.json` `modules`.
+An app module with a first-party name (`Clipboard`) replaces the host's own module of that name.
 The host projects do not change: `bake create`'s Android app already includes `.bake/native/android`.
 SwiftPM, Gradle and Cargo see the copies as sources of the generated unit; the app's own build files name no module.
 

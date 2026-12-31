@@ -42,6 +42,10 @@
     font-family: var(--font-sans, system-ui); font-size: 0.875rem; white-space: pre-wrap;
   }
   :where(bake-textinput, .bake-textinput) {
-    box-sizing: border-box; margin: 0; padding: 0; border: none;
+    box-sizing: border-box; margin: 0; padding: 0; border: none; font-family: system-ui;
+  }
+  /* The `[hidden]` of the browser loses to the `display` of the rules above. This one loses to a class of the app. */
+  :where(.bake-image, .bake-pressable, bake-container, .bake-view, .bn-view, bake-text, .bake-text):where([hidden]) {
+    display: none;
   }
 }

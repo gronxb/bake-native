@@ -1,4 +1,3 @@
-#if canImport(UIKit)
 @testable import BakeNativeKit
 import CBakeNativeRust
 import Foundation
@@ -6,8 +5,8 @@ import XCTest
 
 @MainActor
 final class BakeRootLocaleTests: XCTestCase {
-  private func resolve(_ languages: BakeLanguages, locales: String) -> (BakeResolvedManifestScreen, BakeRootLocale) {
-    let manifest = #"{"app":"shop","locales":\#(locales),"defaultScreen":"home","screens":{"home":{"file":"home.baked"}}}"#
+  private func resolve(_ languages: BakeLanguages, locales: String, app: String = UUID().uuidString) -> (BakeResolvedManifestScreen, BakeRootLocale) {
+    let manifest = #"{"app":"\#(app)","locales":\#(locales),"defaultScreen":"home","screens":{"home":{"file":"home.baked"}}}"#
     var chosen = bake_app_locale()
     let screen = BakeManifestBridge.resolveScreenFromManifest(
       manifestData: Data(manifest.utf8), explicitScreen: nil, savedGroup: nil, explicitParamsJson: nil,
@@ -50,15 +49,22 @@ final class BakeRootLocaleTests: XCTestCase {
   }
 
   func testASavedChoiceIsReadOncePerProcessAndApp() {
-    var store = ["shop": "ko"]
-    var saved = BakeSavedLocales()
-    XCTAssertEqual(saved.value(for: "shop") { store[$0] }, "ko")
-    XCTAssertNil(saved.value(for: "bank") { store[$0] })
-    store = ["shop": "en", "bank": "en"]
-    XCTAssertEqual(saved.value(for: "shop") { store[$0] }, "ko")
-    XCTAssertNil(saved.value(for: "bank") { store[$0] })
+    let shop = UUID().uuidString, bank = UUID().uuidString
+    var store = [shop: "ko"]
+    func language(_ app: String, system: String) -> String {
+      let languages = BakeLanguages(saved: store[app], system: [system])
+      return tag(resolve(languages, locales: #"["ko","en"]"#, app: app).1)
+    }
+    XCTAssertEqual(language(shop, system: "en"), "ko")
+    XCTAssertEqual(language(bank, system: "ko"), "ko")
+    store = [shop: "en", bank: "en"]
+    XCTAssertEqual(language(shop, system: "en"), "ko")
+    XCTAssertEqual(language(bank, system: "ko"), "ko")
+    // No saved choice: the system still decides for each new root.
+    XCTAssertEqual(language(bank, system: "en"), "en")
   }
 
+  #if canImport(UIKit)
   /// A row with one 40 pt child, laid out by the language, and what `locale()` and `dir()` read.
   private static let row = """
     var app = globalThis.__bakeAppLocale;
@@ -134,5 +140,5 @@ final class BakeRootLocaleTests: XCTestCase {
     XCTAssertNil(root.host.onSaveLocale)
     XCTAssertNil(root.runtime)
   }
+  #endif
 }
-#endif

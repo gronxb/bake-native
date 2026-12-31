@@ -38,6 +38,7 @@ pub(super) const SCROLL_PLAN: u8 = 7;
 
 #[derive(Clone, Copy)]
 pub(super) struct ScrollPlan {
+    // From the start of the content, as `scrollTop`.
     pub(super) from: f32,
     pub(super) to: f32,
     pub(super) clearance: f32,
@@ -54,7 +55,8 @@ pub(super) struct Binding {
     pub(super) y: f32,
     pub(super) suspended: bool,
     pub(super) scroll: Option<ScrollPlan>,
-    // The offset before the first scroll to a focused field. The page goes back to it on hide.
+    // `scrollTop` before the first scroll to a focused field. The page goes back to it on hide. No offset of the host: the
+    // keyboard itself gives the content another range.
     pub(super) origin: Option<f32>,
 }
 

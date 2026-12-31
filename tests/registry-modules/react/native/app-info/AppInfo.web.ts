@@ -30,6 +30,7 @@ const web: AppInfo = {
   deviceName: null,
   osName: name,
   osVersion: version,
+  androidApiLevel: null,
 };
 
 registerWebModule('AppInfo', web);

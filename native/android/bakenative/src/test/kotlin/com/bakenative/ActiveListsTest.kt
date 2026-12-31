@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -16,6 +17,8 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 34])
 class ActiveListsTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val host = BakeViewHost(
         context = RuntimeEnvironment.getApplication(),
         onDispatchEvent = { _, _, _, _ -> },
@@ -133,5 +136,19 @@ class ActiveListsTest {
         assertNull("the list is gone when nobody else has it", list.get())
         lists.add(BakeRecyclerList(RuntimeEnvironment.getApplication()))
         assertEquals("the next one takes its place", 1, lists.size)
+    }
+
+    @get:Rule val coreMasonry = CoreMasonryRule()
+
+    @Test
+    fun releasingAListClosesItsMasonryStorage() {
+        val list = host.createView(VIEW_KIND_LIST) as BakeRecyclerList
+        list.metrics.setFlags(masonryListFlags(columns = 2))
+        list.metrics.setConfig(6, 100f)
+        val layout = requireNotNull(list.metrics.masonryLayout)
+        assertTrue(layout.totalExtentDp > 0f)
+        host.releaseViewResources(list)
+        assertEquals(0f, layout.totalExtentDp, 0f)
+        assertNull(list.metrics.masonryLayout)
     }
 }

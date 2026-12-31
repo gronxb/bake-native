@@ -50,8 +50,6 @@ fn make_spec(
         background_clip: 0,
         css_background: bg,
         css_effects: Rare::<EffectsStyle>::new(),
-        children: Vec::new(),
-        clip_children: false,
         ua_focus_ring: false,
     }
 }

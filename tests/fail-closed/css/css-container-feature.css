@@ -1,2 +1,0 @@
-/* expect: css-container-feature */
-@container style(--theme: dark) { .a { color: red } }

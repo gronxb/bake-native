@@ -3,6 +3,7 @@ import type { MobileFixtures } from '@e2e-dev/mobile';
 import type { WebFixtures } from '@e2e-dev/web';
 import type { TestFixtures } from 'e2e';
 import { load } from '../../examples/brownfield-catalog.ts';
+import type { DesktopLaunchRequest } from './support/desktop-launch.ts';
 import { launch } from './support/launch.ts';
 import { type Platform, isPlatform } from './support/platform.ts';
 import { scenarioLaunchPlan } from './support/scenario-launch.ts';
@@ -21,6 +22,8 @@ export type ScenarioSpec = {
   screen: string;
   /** Extra iOS launch arguments (e.g. `['-AppleLanguages', '(en)']`). */
   iosArgs?: string[];
+  /** Match the standalone app's window when running its bundle in the desktop host. */
+  titleBar?: DesktopLaunchRequest['titleBar'];
   /**
    * Where the screen cannot exist, and why. Only for a screen that is bound to some platforms by
    * nature: a missing test is a coverage gap, never a reason to list a platform here.
@@ -28,7 +31,7 @@ export type ScenarioSpec = {
   unavailable?: Partial<Record<Platform, string>>;
 };
 
-type ScenarioOptions = Pick<ScenarioSpec, 'iosArgs' | 'unavailable'>;
+type ScenarioOptions = Pick<ScenarioSpec, 'iosArgs' | 'titleBar' | 'unavailable'>;
 
 const catalog = load().rows.filter((row) => !row.e2e);
 const englishArgs = ['-AppleLanguages', '(en)'];
@@ -72,8 +75,8 @@ export const SCENARIOS = {
   websocket: scenario('react/websocket', english),
   'fetch-redirect': scenario('react/fetch-redirect'),
   'web-worker': scenario('react/web-worker', english),
-  'streaming-chat': scenario('react/streaming-chat'),
-  'streaming-chat-octane': scenario('octane/streaming-chat'),
+  'streaming-chat': scenario('react/streaming-chat', { titleBar: 'overlay' }),
+  'streaming-chat-octane': scenario('octane/streaming-chat', { titleBar: 'overlay' }),
 
   'universal-ui': scenario('octane/ui', english),
   'universal-ui-react': scenario('react/ui', english),
@@ -95,6 +98,8 @@ export const SCENARIOS = {
   'list-place-react': scenario('react/list-place'),
   'list-sections': scenario('octane/list-sections'),
   'list-sections-react': scenario('react/list-sections'),
+  'masonry-list': scenario('octane/masonry-list'),
+  'masonry-list-react': scenario('react/masonry-list'),
   'view-swap': scenario('octane/view-swap'),
   'view-swap-react': scenario('react/view-swap'),
   'keyed-move': scenario('octane/keyed-move'),
@@ -116,6 +121,8 @@ export const SCENARIOS = {
   'field-focus-value': scenario('octane/field-focus-value'),
   'field-font': scenario('octane/field-font'),
   'visual-viewport': scenario('react/visual-viewport', english),
+  'keyboard-chat': scenario('octane/keyboard-chat', animated),
+  'keyboard-chat-react': scenario('react/keyboard-chat', animated),
   'keyboard-focus': scenario('octane/keyboard-focus', english),
 
   scroll: scenario('octane/scroll'),
@@ -191,7 +198,8 @@ export const SCENARIOS = {
   'order-embed': scenario('octane/order', embedded),
   'order-embed-react': scenario('react/order', { ...english, ...embedded }),
   'home-embed': scenario('octane/home', { ...english, ...embedded }),
-  'offset-card-react': scenario('react/offset-card', { ...english, ...embedded }),
+  // Outside the mobile hosts the same card runs without a native scrolling parent.
+  'offset-card-react': scenario('react/offset-card', english),
   gallery: scenario('gallery', embedded),
 };
 

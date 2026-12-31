@@ -269,7 +269,7 @@ for (const [renderer, file, app] of [
         direct: fullSources.bundle.direct,
         nativeModuleNames: fullSources.support.linked,
         viewTags: fullSources.viewTags,
-        hasIntl: Boolean(fullSources.bundle.intl),
+        intl: fullSources.bundle.intl?.apis,
         hasWorkers: (fullSources.bundle.workerChunks?.length ?? 0) > 0,
         assetEntries: fullSources.bundle.images.assets,
         loadedModules: fullSources.bundle.loadedModules,
@@ -390,6 +390,16 @@ for (const [renderer, file, app] of [
         state,
       );
       assert.equal(fallbackCap, null, 'new runtime capability must fall back to full build');
+
+      // The same for one that is read from the global object in a variable.
+      project.write(file, app('v6', `const root = globalThis;\nconsole.log(typeof root.matchMedia);`));
+      const fallbackRead = await tryIncrementalNativeHmr(
+        { ...round1Opts, out: join(outBase, '8'), changedFiles: [file] },
+        'ios',
+        pre1.tools,
+        state,
+      );
+      assert.equal(fallbackRead, null, 'new runtime capability of a variable must fall back to full build');
 
       // 9. CSS-only edit runs fast incremental CSS rebuild without re-bundling JS, and still fails closed!
       project.write(file, app('v3', `import { more } from './more';\nconsole.log('more ' + more);`));

@@ -20,6 +20,7 @@ final class AppInfoTests: XCTestCase {
     XCTAssertEqual(try m.invoke("deviceName") as? String, "iPhone")
     XCTAssertEqual(try m.invoke("osName") as? String, "iOS")
     XCTAssertEqual(try m.invoke("osVersion") as? String, "18.2")
+    XCTAssertTrue(try m.invoke("androidApiLevel") is NSNull)
   }
 
   func testMissingValuesAreNull() throws {

@@ -65,6 +65,8 @@ export interface ResolvedDmgInstaller {
 
 export interface ResolvedMacPackage {
   dmg?: ResolvedDmgInstaller;
+  /** Explain why this macOS app needs microphone input. Enables audio input with default hardened signing. */
+  microphoneUsageDescription?: string | false;
   minimumSystemVersion: string;
   minimumSystemVersionExplicit: boolean;
   resources: ResolvedResource[];
@@ -165,6 +167,8 @@ export interface LoadedConfig {
   androidMinSdk: number;
   /** `locales` ([] when not set: one locale, `en`, and one first screen). */
   locales: string[];
+  /** `intl` ([] when not set). */
+  intl: string[];
   /** `screens` (undefined when not set: single-screen `frame.baked` behavior). */
   screens?: ResolvedScreens;
   /** `bake` (true when not set): whether `bake build --bake` bakes this app's first screen. */

@@ -1,9 +1,10 @@
-import { Pressable, ScrollView, Text, View } from '@bake-native/octane';
+import { Pressable, ScrollView, Text, TextInput, View } from '@bake-native/octane';
 import { useState } from 'octane';
 
 // "Menu" is in the middle of the row. Its press opens the menu and not the row, because onPress stops it.
 // A long press on it does the same, and no press follows at the lift.
 // Nothing in the list below is pressed by its middle: a disabled button is there each time. The list scrolls from it.
+// The last row is no button for a screen reader, so the field in it is one of its own. A press on the row still counts.
 export function App() @{
   const [row, setRow] = useState(0);
   const [menu, setMenu] = useState(0);
@@ -45,5 +46,9 @@ export function App() @{
       </Pressable>
       <View class="rest" />
     </ScrollView>
+    <Pressable testID="name-row" class="name-row" accessible={false} onPress={count}>
+      <Text>Name</Text>
+      <TextInput class="name-field" aria-label="Display name" />
+    </Pressable>
   </View>
 }

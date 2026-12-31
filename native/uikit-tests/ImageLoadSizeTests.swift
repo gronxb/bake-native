@@ -13,13 +13,58 @@ final class ImageLoadSizeTests: XCTestCase {
   private var events: [(type: String, extra: Any?)] = []
 
   private func png(_ width: Int, _ height: Int) -> String {
+    "data:image/png;base64," + pixels(width, height, .red).base64EncodedString()
+  }
+
+  private func pixels(_ width: Int, _ height: Int, _ color: UIColor) -> Data {
     let format = UIGraphicsImageRendererFormat()
     format.scale = 1
-    let data = UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).pngData { context in
-      UIColor.red.setFill()
+    return UIGraphicsImageRenderer(size: CGSize(width: width, height: height), format: format).pngData { context in
+      color.setFill()
       context.fill(CGRect(x: 0, y: 0, width: width, height: height))
     }
-    return "data:image/png;base64," + data.base64EncodedString()
+  }
+
+  private func icon(_ sizes: [Int]) -> Data {
+    var directory = Data([0, 0, 1, 0, UInt8(sizes.count), 0])
+    var images = Data()
+    for size in sizes {
+      let png = pixels(size, size, size == 16 ? .red : size == 32 ? .green : .blue)
+      directory.append(contentsOf: [UInt8(size), UInt8(size), 0, 0, 1, 0, 32, 0])
+      for value in [png.count, 6 + 16 * sizes.count + images.count] {
+        withUnsafeBytes(of: UInt32(value).littleEndian) { directory.append(contentsOf: $0) }
+      }
+      images.append(png)
+    }
+    return directory + images
+  }
+
+  func testIconUsesTheSmallestSufficientImageRegardlessOfOrder() throws {
+    let url = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".ico")
+    defer { try? FileManager.default.removeItem(at: url) }
+    for sizes in [[16, 32, 64], [64, 16, 32]] {
+      let data = icon(sizes)
+      try data.write(to: url)
+      for (target, expected) in [(16, 16), (24, 32), (32, 32), (48, 64), (96, 64), (0, 64)] {
+        for result in [
+          bakeDecodeFileImageOffMain(url: url, scale: 1, maxPixelSize: target),
+          bakeDecodeNetworkImageOffMain(data, scale: 1, maxPixelSize: target),
+        ] {
+          let decoded = try XCTUnwrap(result)
+          XCTAssertNil(decoded.animation)
+          XCTAssertEqual(decoded.naturalSize, CGSize(width: expected, height: expected))
+          let image = try XCTUnwrap(decoded.image.cgImage)
+          let pixel = try XCTUnwrap(CGContext(
+            data: nil, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4,
+            space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue
+          ))
+          pixel.draw(image, in: CGRect(x: 0, y: 0, width: 1, height: 1))
+          let channel = try XCTUnwrap([16, 32, 64].firstIndex(of: expected))
+          let bytes = try XCTUnwrap(pixel.data)
+          XCTAssertGreaterThan(bytes.load(fromByteOffset: channel, as: UInt8.self), 240)
+        }
+      }
+    }
   }
 
   private func image() throws -> BakeImageView {

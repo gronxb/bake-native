@@ -12,7 +12,9 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
   }
 
   weak var documentHost: BakeUIKitHost?
-  var nodePtr: OpaquePointer?
+  /// How far the content can scroll, from the core. Nil in a scroll view that the core has no range for, as the one of
+  /// the page: that one holds its children.
+  private var coreRange: CGSize?
   private var onScrollOffset: (@MainActor (CGPoint, CGSize) -> Void)?
   private var onAdjustedContentInsetChange: (@MainActor () -> Void)?
   private var onScrollDidSettle: (@MainActor () -> Void)?
@@ -91,7 +93,18 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
     bakeLayoutOuterRing(of: self)
   }
 
+  /// The core sends a new range by itself. Nil when the view leaves the core.
+  func applyScrollRange(_ range: CGSize?) {
+    coreRange = range
+    if range != nil { needNewContentSize() }
+  }
+
+  /// A child came, or has another frame. That says nothing where the core sends the range.
   func markContentSizeDirty() {
+    if coreRange == nil { needNewContentSize() }
+  }
+
+  private func needNewContentSize() {
     if !contentSizeDirty {
       contentSizeDirty = true
       setNeedsLayout()
@@ -125,7 +138,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
     let sizeChanged = bounds.size != rect.size
     bakeApplyFrame(self, rect)
     if sizeChanged {
-      markContentSizeDirty()
+      needNewContentSize()
     }
     applyStickyOffsets()
   }
@@ -223,11 +236,8 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
       return
     }
     contentSizeDirty = false
-    if let node = nodePtr {
-      // The layout's scroll range includes trailing padding beyond the last child.
-      var metrics = bake_frame()
-      bake_native_node_get_scroll_size(node, &metrics)
-      let next = CGSize(width: bounds.width + CGFloat(metrics.x), height: bounds.height + CGFloat(metrics.y))
+    if let range = coreRange {
+      let next = CGSize(width: bounds.width + range.width, height: bounds.height + range.height)
       if contentSize != next { contentSize = next }
       return
     }

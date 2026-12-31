@@ -49,6 +49,7 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
       let envelope: [String: Any] = [
         "event": type,
         "payload": payload,
+        "change": self.model.change,
       ]
       self.onSwiftUIEvent?(id, type, envelope)
     }
@@ -61,7 +62,8 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
   func applyPayload(_ json: String) {
     guard json != lastPayload else { return }
     lastPayload = json
-    guard let root = SUINode.from(json: json) else { return }
+    guard let tree = SUITree.from(json: json) else { return }
+    let root = tree.root
 
     let prevExplicitPortals = explicitWidthPortalIds
     let (mcActive, mcHoriz, _) = Self.parseMatchContents(root)
@@ -94,7 +96,7 @@ final class BakeSwiftUIHostView: UIView, SUIPortalProvider {
       }
     }
 
-    model.update(root)
+    model.update(root, answered: tree.answered)
     // A Host with no CSS height is as tall as its content, as the web's Host div is
     // (packages/octane/src/ui/swift-host.tsrx); a CSS height overrides the size reported here.
     measureAndReportIntrinsicSize(for: root)

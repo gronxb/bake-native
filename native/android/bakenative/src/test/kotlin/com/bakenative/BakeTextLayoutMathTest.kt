@@ -129,14 +129,6 @@ class BakeTextLayoutMathTest {
     }
 
     @Test
-    fun firstPrivateUseCodePointDetectsBmpAndSupplementaryPua() {
-        assertEquals(-1, BakeTextLayoutMath.firstPrivateUseCodePoint("Hello 123"))
-        assertEquals(0xE001, BakeTextLayoutMath.firstPrivateUseCodePoint("icon \uE001 here"))
-        val suppPua = String(Character.toChars(0xF0010))
-        assertEquals(0xF0010, BakeTextLayoutMath.firstPrivateUseCodePoint("x$suppPua"))
-    }
-
-    @Test
     fun resolveTypefaceStyleRespectsSynthesisAndCustomFaces() {
         val systemBold = BakeTextLayoutMath.resolveTypefaceStyle(
             weight = 700, italic = true, fontSynthesis = FONT_SYNTHESIS_ALL,

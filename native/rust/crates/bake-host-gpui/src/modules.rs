@@ -26,6 +26,7 @@ enum Member {
 /// Members exposed to the bundle on one desktop host as `native.<name>`.
 /// Build the definition before loading the bundle. Duplicate and inaccessible names are programmer errors.
 pub struct ModuleDefinition {
+    pub(crate) surface: Option<(String, crate::surface::Provider)>,
     pub(crate) name: Cow<'static, str>,
     members: HashMap<Cow<'static, str>, Member>,
 }
@@ -42,6 +43,7 @@ impl ModuleDefinition {
         }
         Ok(Self {
             name,
+            surface: None,
             members: HashMap::new(),
         })
     }

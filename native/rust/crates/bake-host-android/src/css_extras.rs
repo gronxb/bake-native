@@ -10,6 +10,7 @@
 
 use std::ffi::c_void;
 
+use bake_core::doc::DocCore;
 use bake_core::node::Node;
 use bake_core::tags::{
     DISPLAY_NONE, VIEW_KIND_CONTROL, VIEW_KIND_INPUT, VIEW_KIND_LIST, VIEW_KIND_TEXT,
@@ -112,6 +113,7 @@ pub(crate) unsafe fn sync_android_css_extras(inst: &AndroidDirectInstance) {
         inst.effects_cache.borrow_mut().remove(&id);
         inst.text_extras_cache.borrow_mut().remove(&id);
         inst.list_rows_seq_cache.borrow_mut().remove(&id);
+        inst.list_full_width_cache.borrow_mut().remove(&id);
         inst.list_items_seq_cache.borrow_mut().remove(&id);
         inst.list_scroll_index_seq_cache.borrow_mut().remove(&id);
     }
@@ -149,6 +151,25 @@ unsafe fn walk_node(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: *mut N
     }
 }
 
+/// The radius of the glass in dp. 0: the box has none, or it needs no picture.
+unsafe fn glass_radius(doc: &DocCore, n: &Node) -> f32 {
+    if n.computed.inherited.visibility == 1 || n.computed.clip_path_empty {
+        return 0.0;
+    }
+    let mut radius_dp: f32 = 0.0;
+    if let Some(cs) = n.css_computed.as_deref() {
+        for op in &cs.fx.backdrop_filter {
+            if let CssFilterOp::Blur(r) = *op {
+                let rf = r as f32;
+                if rf.is_finite() && rf > 0.05 {
+                    radius_dp = radius_dp.hypot(rf);
+                }
+            }
+        }
+    }
+    if radius_dp > 0. && doc.in_unseen_box(n) { 0.0 } else { radius_dp }
+}
+
 unsafe fn sync_backdrop_blur(
     inst: &AndroidDirectInstance,
     env: &mut JNIEnv,
@@ -159,20 +180,7 @@ unsafe fn sync_backdrop_blur(
         return;
     }
     let view_key = n.view as usize;
-    let hidden = n.computed.inherited.visibility == 1 || n.computed.clip_path_empty;
-    let mut radius_dp: f32 = 0.0;
-    if !hidden {
-        if let Some(cs) = n.css_computed.as_deref() {
-            for op in &cs.fx.backdrop_filter {
-                if let CssFilterOp::Blur(r) = *op {
-                    let rf = r as f32;
-                    if rf.is_finite() && rf > 0.05 {
-                        radius_dp = radius_dp.hypot(rf);
-                    }
-                }
-            }
-        }
-    }
+    let radius_dp = glass_radius(&inst.doc.core, n);
     let bits = radius_dp.to_bits();
     {
         let cache = inst.backdrop_blur_cache.borrow();
@@ -379,6 +387,45 @@ unsafe fn sync_list_items(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: 
     inst.list_items_seq_cache.borrow_mut().insert(node.view as usize, newest);
 }
 
+fn needs_span_sync(previous: &[i32], rows: &[i32], first_edit: Option<u32>) -> bool {
+    // The core moves old spans with row edits. A suffix after the last span leaves
+    // every index intact, but edits at or before it need the authoritative snapshot.
+    previous != rows || first_edit.zip(rows.last()).is_some_and(|(at, &last)| at <= last as u32)
+}
+
+unsafe fn sync_full_width_rows(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node, first_edit: Option<u32>) {
+    let key = node.view as usize;
+    let rows = bake_core::list_place::full_width_rows(node);
+    let send = needs_span_sync(
+        inst.list_full_width_cache.borrow().get(&key).map_or(&[][..], Box::as_ref),
+        rows,
+        first_edit,
+    );
+    if !send {
+        return;
+    }
+    let view = inst.view(env, node.view);
+    if view.is_null() {
+        return;
+    }
+    let v = env.auto_local(view);
+    let Ok(array) = env.new_int_array(rows.len() as jint) else { return };
+    let array = env.auto_local(array);
+    if !rows.is_empty() && env.set_int_array_region(&array, 0, rows).is_err() {
+        return;
+    }
+    let snapshot = Box::<[i32]>::from(rows);
+    let sent = env.call_method_unchecked(
+        inst.host_ref.as_obj(),
+        METHODS.get().unwrap().apply_list_full_width_rows,
+        ReturnType::Primitive(Primitive::Void),
+        &[JValue::Object(&v).as_jni(), JValue::Object(&array).as_jni()],
+    );
+    if sent.is_ok() {
+        inst.list_full_width_cache.borrow_mut().insert(key, snapshot);
+    }
+}
+
 unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JNIEnv, node: &Node) {
     let view = node.view;
     let view_key = view as usize;
@@ -386,6 +433,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
     let newest = bake_core::list_place::newest_rows_seq(node);
     let (first, sent) = *inst.list_rows_seq_cache.borrow_mut().entry(view_key).or_insert((newest, newest));
     let new_rows = newest > sent;
+    let mut first_edit = None;
     if new_rows {
         let view_obj = inst.view(env, view);
         if view_obj.is_null() {
@@ -401,6 +449,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
         );
         let applied = applied.and_then(|seq| seq.i()).unwrap_or(0) as u32;
         let Some(rows) = bake_core::list_place::list_rows_command(node, applied.max(first)) else { return };
+        first_edit = rows.edits.iter().map(|edit| edit.at).min();
         let numbers: Vec<jint> =
             rows.edits.iter().flat_map(|e| [e.at as jint, e.removed as jint, e.added as jint]).collect();
         let Ok(edits) = env.new_int_array(numbers.len() as jint) else { return };
@@ -421,7 +470,8 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
         );
         inst.list_rows_seq_cache.borrow_mut().insert(view_key, (first, rows.seq));
     }
-    if let Some((seq, index, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
+    sync_full_width_rows(inst, env, node, first_edit);
+    if let Some((seq, request, animated)) = bake_core::node::parse_list_scroll_index_attr(node) {
         let prev = inst
             .list_scroll_index_seq_cache
             .borrow()
@@ -442,7 +492,7 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
                 &[
                     JValue::Object(&v).as_jni(),
                     JValue::Int(seq as jint).as_jni(),
-                    JValue::Int(index as jint).as_jni(),
+                    JValue::Int(request.number()).as_jni(),
                     JValue::Bool(if animated { JNI_TRUE } else { JNI_FALSE }).as_jni(),
                 ],
             );
@@ -456,6 +506,19 @@ unsafe fn sync_list_commands_for_view(inst: &AndroidDirectInstance, env: &mut JN
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_edits_reaching_a_span_resend_an_unchanged_snapshot() {
+        let spans = &[0, 3, 10];
+        assert!(!needs_span_sync(spans, spans, Some(11)));
+        assert!(!needs_span_sync(spans, spans, None));
+        assert!(!needs_span_sync(&[], &[], Some(0)));
+        assert!(needs_span_sync(spans, spans, Some(10)));
+        assert!(needs_span_sync(spans, spans, Some(0)));
+        assert!(needs_span_sync(spans, &[], None));
+        assert!(needs_span_sync(&[], spans, Some(11)));
+        assert!(needs_span_sync(spans, &[0, 3, 12], Some(11)));
+    }
 
     #[test]
     fn family_and_shadow_inherit_independently_from_synthesis() {
@@ -510,6 +573,38 @@ mod tests {
             });
             doc.commit(320., 480.);
             assert_eq!(texts.map(|text| text_extras(text, false).shadows), ["1.000,2.000,3.000,4278190080", ""]);
+        }
+    }
+
+    /// A closed menu that stays mounted at opacity 0 has no glass. The opacity of the glass itself is its view's own.
+    #[test]
+    fn a_glass_in_a_transparent_box_has_no_radius() {
+        use bake_core::{doc::Doc, tags::Tag};
+        use bake_host::MockHostConfig;
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.load_stylesheet(".glass { backdrop-filter: blur(3px) blur(4px) }");
+            let [menu, inner, glass] = std::array::from_fn(|_| doc.create_node(Tag::View));
+            doc.insert_node(doc.root, menu, std::ptr::null_mut());
+            doc.insert_node(menu, inner, std::ptr::null_mut());
+            doc.insert_node(inner, glass, std::ptr::null_mut());
+            doc.set_class_list(glass, "glass");
+            for (row, node, style, radius) in [
+                ("open", menu, "opacity: 1", 5.),
+                ("closed", menu, "opacity: 0", 0.),
+                ("the last opacity that counts as closed", menu, "opacity: 0.01", 0.),
+                ("the first frame that shows", menu, "opacity: 0.02", 5.),
+                ("open again", menu, "", 5.),
+                ("closed further in", inner, "opacity: 0", 0.),
+                ("open further in", inner, "", 5.),
+                ("the glass itself", glass, "opacity: 0", 5.),
+                ("hidden", glass, "visibility: hidden", 0.),
+            ] {
+                doc.set_attr(node, "style", Some(style));
+                doc.commit(320., 480.);
+                assert_eq!(glass_radius(&doc.core, &*glass), radius, "{row}");
+            }
+            assert_eq!(glass_radius(&doc.core, &*inner), 0., "a box without a glass");
         }
     }
 

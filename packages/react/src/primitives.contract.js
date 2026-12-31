@@ -1,7 +1,7 @@
 export { SWIFT_UI_COMPONENTS, SWIFT_UI_MODIFIERS } from './ui/swift-ui/scope.js';
 export { validateStyleProperty } from './style.js';
 import { hostEvents } from './host-attributes.js';
-import { imageFit, imageSource, unusedPropIssue } from '@bake-native/core/host';
+import { hiddenValueError, imageFit, imageSource, unusedPropIssue } from '@bake-native/core/host';
 
 const ariaCommon = [
   'role',
@@ -28,6 +28,7 @@ const ariaCommon = [
 ];
 
 const common = [
+  'hidden',
   'key',
   'children',
   'style',
@@ -237,7 +238,10 @@ export function validatePrimitiveProp(name, key, value) {
     throw new Error(`Unsupported ${name} prop "${key}". ${guide}`);
   }
   if (value == null) return;
-  if (key === 'accessibilityState') {
+  if (key === 'hidden') {
+    const refused = hiddenValueError(value);
+    if (refused) throw new Error(refused);
+  } else if (key === 'accessibilityState') {
     if (typeof value !== 'object' || Array.isArray(value)) {
       throw new Error('accessibilityState must be an object with disabled, selected, checked, busy or expanded.');
     }

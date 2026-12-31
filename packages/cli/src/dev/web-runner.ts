@@ -406,6 +406,9 @@ export async function createWebRunner(
 
   return {
     url,
+    isImported(file) {
+      return devSession?.isImported(resolve(realPathOrSelf(opts.root), file)) ?? false;
+    },
     hold,
     async build(n, change, pre) {
       const t0 = performance.now();

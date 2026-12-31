@@ -31,3 +31,4 @@ export {
 export { Slider } from './ui/index.tsrx';
 export { Svg } from './view.tsrx';
 export { WebView } from './web-view.tsrx';
+export { Window } from './window-title-bar.tsrx';

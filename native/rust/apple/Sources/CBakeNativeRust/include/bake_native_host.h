@@ -88,6 +88,7 @@ typedef struct BakeResolvedTextRun {
 typedef struct BakeResolvedTextRuns {
   const BakeResolvedTextRun *runs_ptr;
   size_t runs_len;
+  // text_overflow: 0 no sign, 1 "…", 2 "..."; +4: one line, cut at a letter (CUT_AT_LETTER in bake-host).
   uint8_t max_lines, text_align, text_overflow, direction, text_transform;
   // Always 0 here: only a host that breaks the lines itself hears when its box is made for unbroken lines.
   uint8_t unbroken;
@@ -135,6 +136,8 @@ typedef struct BakeListConfig {
   float item_height;
   uint8_t horizontal;
   uint32_t flags;
+  float column_gap;
+  float row_gap;
 } BakeListConfig;
 
 typedef struct BakeResolvedA11y {
@@ -226,6 +229,9 @@ typedef struct BakeCHostVTable {
                       uint32_t count, size_t bytes, uint32_t index);
   /* New insets, in points, for the text of the last set_text. NULL gets set_text instead. */
   void (*set_text_insets)(void *, void *, float top, float right, float bottom, float left);
+  /* How far a scroll view can scroll, in points: once for a new view, then when it changed. After the frames of a
+   * commit and before a set_scroll_to for that range. Not for the root. */
+  void (*set_scroll_range)(void *, void *, float x, float y);
 } BakeCHostVTable;
 
 /* Main thread, non-reentrant. The table is copied. Keep ctx and the borrowed
@@ -418,6 +424,8 @@ uint32_t bake_native_doc_touch(BakeNativeDoc *doc, float x, float y, uint8_t ste
                                uint64_t now_ms, uint64_t *target_id);
 /* The number of running animations. The bit is set when bake_native_doc_take_layout_report has something to give. */
 #define BAKE_MOTION_LAYOUT_REPORT 0x80000000u
+/* This bit is set when a frame changed something behind a backdrop-filter. */
+#define BAKE_MOTION_GLASS_REFRESH 0x40000000u
 uint32_t bake_native_doc_tick_motion(BakeNativeDoc *doc, double now_ms);
 void     bake_native_doc_set_modal_viewport(BakeNativeDoc *doc, float w, float h, float top, float right, float bottom, float left);
 void     bake_native_doc_clear_modal_viewport(BakeNativeDoc *doc);
@@ -478,7 +486,6 @@ void    *bake_native_doc_open_sheet_view(const BakeNativeDoc *doc);
 float    bake_native_node_content_height(const BakeNativeDoc *doc);
 uint32_t bake_native_node_list_flags(const bake_node *node);
 void     bake_native_node_get_rect(const bake_node *node, bake_frame *out);
-void     bake_native_node_get_scroll_size(const bake_node *node, bake_frame *out);
 char       *bake_native_doc_layout_dump_json(BakeNativeDoc *doc);
 char       *bake_native_doc_a11y_json(const BakeNativeDoc *doc);
 char       *bake_native_node_a11y_error_message(const bake_node *node);
@@ -490,6 +497,9 @@ bake_node *bake_native_node_next_sibling(const bake_node *node);
 
 /// Returns the mounted host `UIView *` for a `node_ptr` reported in `bake_native_doc_layout_dump_json`.
 void *bake_native_doc_node_view(const BakeNativeDoc *doc, uintptr_t node_ptr);
+
+/// Returns the required capacity. An undersized buffer is left untouched.
+size_t bake_native_node_list_full_width_rows(const bake_node *list, int32_t *out, size_t capacity);
 
 /// The rows of a `<bake-list>` that came or went since the command `last_seq`. Writes the number of the
 /// newest command, which is where a new view starts (it asks with `UINT32_MAX`), the old and the new index
@@ -517,8 +527,9 @@ size_t bake_native_node_list_items(
 
 /// Which of the rows that are 0 high have a cell, in order. `runs` has `[from, until]` for each run of them and
 /// `tops` its place. `marked` has the rows that are to be measured again, in order. Returns how many rows it
-/// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_short` says that a run near the
-/// screen has none of the `limit` slots.
+/// wrote: never more than `run_count + limit`, which `out_rows` has room for. `out_near` gets `[from, until]`, the runs
+/// up to a viewport away. With more of them than `limit` some have no slot, and the answer has exactly one row of each
+/// run, in the same places. `edge` is the answer of `bake_native_list_view_edge`.
 size_t bake_native_list_empty_rows(
     const uint32_t *runs,
     const float *tops,
@@ -529,15 +540,131 @@ size_t bake_native_list_empty_rows(
     float viewport,
     float max_scroll,
     bool inverted,
+    float edge,
     size_t limit,
     uint32_t *out_rows,
-    bool *out_short);
+    uint32_t *out_near);
 
-/// Reads the optional `<bake-list>` scroll-to-index command.
+/// Facts of a row that is laid out, for `bake_native_list_slot_need`. `OTHER_RUN`: it is closed and in another run than the
+/// closed row before it, though no row between them is laid out. `BESIDE`: it is outside the view.
+#define BAKE_LIST_ROW_HAS_SLOT 1u
+#define BAKE_LIST_ROW_CLOSED 2u
+#define BAKE_LIST_ROW_OTHER_RUN 4u
+#define BAKE_LIST_ROW_BESIDE 8u
+
+/// The slots that a list asks for, as `[slot, row]` for each, the last slot first. `laid_out` has `[row, facts]` for each
+/// of its `count` rows, in order. `closed` has a row of each closed run near the screen that has no slot, and
+/// `short_runs` of these runs get none of the `slots`. `asked` is the number of slots of the last ask. Returns how many
+/// slots it wrote, 0 when the need is no larger than the last one: never more than `count + closed_count`, which
+/// `out_asks` has room for. A list asks only while it lacks a slot and each row with one has its height.
+size_t bake_native_list_slot_need(
+    const uint32_t *laid_out,
+    size_t count,
+    const uint32_t *closed,
+    size_t closed_count,
+    size_t short_runs,
+    size_t slots,
+    size_t asked,
+    uint32_t *out_asks);
+
+/// What a scroll of the app goes on to while the rows on the way get their heights. `request` is a row,
+/// `BAKE_LIST_GOAL_END` or `BAKE_LIST_GOAL_OFFSET`. The answer is a row, `BAKE_LIST_GOAL_NONE`, `BAKE_LIST_GOAL_END`
+/// or `BAKE_LIST_GOAL_PINNED`.
+int32_t bake_native_list_goal_start(int32_t request, bool sticky, float target, float max_scroll);
+
+/// The goal after rows came or went, or after their number changed. `edits` has `[at, removed, added]` for each run,
+/// `numbers` in all.
+int32_t bake_native_list_goal_after_rows(
+    int32_t goal,
+    const uint32_t *edits,
+    size_t numbers,
+    uint32_t count,
+    bool stays_at_start);
+
+/// Whether the list is at its goal for good. `measured`: each row in view has its own height.
+bool bake_native_list_goal_is_over(int32_t goal, bool moving, float viewport, bool measured);
+
+/// A row is in view with more than this much of it. `pixel` is the size of a device pixel for a host that loses one
+/// when it rounds an offset, and 0 for the others.
+float bake_native_list_view_edge(float pixel);
+
+/// Opaque handle to a core-owned `MasonryLayout` (`bake_core::list_masonry::MasonryLayout`).
+typedef struct BakeMasonryHandle BakeMasonryHandle;
+
+BakeMasonryHandle *bake_native_masonry_new(
+    uint32_t item_count,
+    float default_height,
+    bool dynamic_height,
+    uint32_t num_columns,
+    float column_gap,
+    float row_gap);
+void bake_native_masonry_free(BakeMasonryHandle *handle);
+float bake_native_masonry_sync_config(
+    BakeMasonryHandle *handle,
+    uint32_t item_count,
+    float default_height,
+    bool dynamic_height,
+    uint32_t num_columns,
+    float column_gap,
+    float row_gap,
+    float scroll_y,
+    float viewport_h,
+    float edge);
+float bake_native_masonry_set_full_width_rows(
+    BakeMasonryHandle *handle,
+    const int32_t *rows,
+    size_t count,
+    float scroll_y,
+    float viewport_h,
+    float edge);
+float bake_native_masonry_apply_edits(
+    BakeMasonryHandle *handle,
+    const uint32_t *edits,
+    size_t numbers,
+    uint32_t new_count,
+    float scroll_y,
+    float viewport_h,
+    int32_t keep_old,
+    int32_t keep_new);
+bool bake_native_masonry_set_measured(
+    BakeMasonryHandle *handle,
+    uint32_t row,
+    float measured_h,
+    float scroll_y,
+    float viewport_h,
+    float edge,
+    bool may_change,
+    float *out_scroll_y);
+size_t bake_native_masonry_items_in_band(
+    BakeMasonryHandle *handle,
+    float min_y,
+    float max_y,
+    float viewport_w,
+    int32_t *out_indices,
+    float *out_frames,
+    size_t cap);
+void bake_native_masonry_item_frame(
+    const BakeMasonryHandle *handle,
+    uint32_t row,
+    float viewport_w,
+    float *out_x,
+    float *out_y,
+    float *out_w,
+    float *out_h);
+float bake_native_masonry_total_height(const BakeMasonryHandle *handle);
+float bake_native_masonry_column_width(const BakeMasonryHandle *handle, float viewport_w);
+int32_t bake_native_masonry_top_anchor(
+    const BakeMasonryHandle *handle,
+    float scroll_y,
+    float viewport_h,
+    float edge);
+bool bake_native_masonry_is_measured(const BakeMasonryHandle *handle, uint32_t row);
+
+/// Reads the optional `<bake-list>` command of `scrollToIndex` and `scrollToEnd`: a row, or `BAKE_LIST_GOAL_END`.
 void bake_native_node_list_commands(
     const bake_node *list,
     uint32_t *out_scroll_seq,
-    uint32_t *out_scroll_index,
+    int32_t *out_scroll_goal,
     uint8_t *out_scroll_animated);
 
 /* The store copies all inputs. Callbacks are synchronous, non-reentrant, and

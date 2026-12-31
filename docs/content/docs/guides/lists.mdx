@@ -138,20 +138,27 @@ Rows can come, go or change above the screen. A list with its own height then ke
 
 ```tsx title="Load older messages"
 <List
-  style={{ height: 480 }}
+  style={{ height: 300 }}
   data={messages}
-  itemHeight={64}
+  itemHeight={50}
   keyExtractor={(message) => message.id}
+  alignToEnd // [!code ++]
   stickyToBottom // [!code ++]
   renderItem={({ item }) => <Text>{item.text}</Text>}
 />
 ```
 
-A list at its start stays at its start, so new rows push the others away. `List` starts at its first row, at offset 0. With `stickyToBottom` or `inverted` it starts at its end, so older messages above never move the ones on screen.
+Use `alignToEnd` to put the first few messages at the bottom in their original order. Give the list its own height or flex space with `style`.
+
+<ListAlignmentMotion />
+
+By default, the list starts at the first row. At the top, inserting older messages pushes the current rows down.
+
+Use `stickyToBottom` to start at the end and follow new messages while the reader stays there. Use `inverted` when the first item in your data belongs at the bottom.
 
 ### Go to a row [#go-to-a-row]
 
-The index of `scrollToIndex` counts in the rows that the list shows when you call it. To go to a row that you just added, call it in a layout effect, which runs after the new rows are there.
+The index of `scrollToIndex` counts in the rows that the list shows when you call it. After you add a row, call it in a layout effect, which runs when the new rows are there.
 
 ```tsx title="Show the newest message"
 const list = useRef<ListHandle>(null);
@@ -163,11 +170,15 @@ useLayoutEffect(() => {
 return <List ref={list} data={messages} {...listProps} />;
 ```
 
-In the event that adds the rows, the list still shows the old ones. An index past them goes to the last old row.
+Called in the event that adds the rows, it goes to the last old row.
+
+`scrollToEnd` does nothing in a list without rows. Use `stickyToBottom` when the first rows load later.
 
 ## Close a section [#close-a-section]
 
-Return `null` for the rows of a closed section. They take no space, and the next section moves up. Use `estimatedItemHeight` instead of `itemHeight`, so that rows can have different heights.
+Return `null` for the rows of a closed section. Use `estimatedItemHeight` instead of `itemHeight`, so that rows can have different heights.
+
+From the next release, closed rows take no space, and the next section moves up.
 
 <FrameworkTabs label="Sections that open and close">
 <FrameworkTab value="React">
@@ -256,21 +267,23 @@ export function App() @{
 </FrameworkTab>
 </FrameworkTabs>
 
+In version 0.13.0, closed rows leave a gap. There, pass only the rows to show: `data={items.filter((item) => item.header || item.open)}`. This also works in later versions.
+
 Press **Fruit**: Apple and Pear appear, and **Bread** moves down. Press it again to close the section.
 
 Put `open` in the item, as above, not in state beside the data. A new item tells the list to measure its row again.
 
 Most closed rows are not rendered. When other state opens only some rows of a section, the list may not notice, and those rows stay closed.
 
-<Callout type="warn" title="Many closed sections on one screen">
-  On iOS, Android, macOS and Windows, a list has 24 rows to use. The rows you see need one each, and so does each closed section up to one screen away. A section without one stays closed, even when you give it new items, until a row is free.
-
-  Close all sections and count the headers you can see at once, also one that is cut off. Set `initialCount` to six times that number, and never below 24: for 20 headers, 120. A development build warns when a section has no row.
-</Callout>
-
 ## List props [#list-props]
 
-Keep the default `initialCount` unless you need to tune rendering. For a native list with its own height, allow enough rows to cover the viewport, including partially visible rows and [closed sections](#close-a-section).
+Keep the default `initialCount` for most lists. A list with its own height on iOS, Android, macOS and Windows may need more:
+
+| Version | What the list does | When to set `initialCount` |
+|---|---|---|
+| 0.13.0 | It keeps this number of rows. | One screen can show more than 20 rows, also counting those that are cut off. Set that number plus 4. |
+| Next release | It renders more rows by itself when more are in view, a moment after the first ones. | The first screen shows more than 24 rows. Set that number. |
+
 Larger `overscan` values can keep more rows in memory.
 
 <TypeTable id="list-options" type={{
@@ -284,8 +297,9 @@ Larger `overscan` values can keep more rows in memory.
 
   style: { type: 'object', description: 'Set a height for independent scrolling or omit for page scrolling.' },
 
-  initialCount: { type: 'number', default: '24', description: 'Initial row count before measurement. For a native list with a height, this sets the reusable row count, capped by the data length.' },
+  initialCount: { type: 'number', default: '24', description: 'How many rows the first screen has, before the list knows its size.' },
 
+  alignToEnd: { type: 'boolean', default: 'false', description: 'Leave unused space above short lists without changing row order. Requires an explicit style. Unavailable with masonry.' },
   stickyToBottom: { type: 'boolean', default: 'false', description: 'Start at the last row, and follow it while the reader is there. Needs a style.' },
 
   inverted: { type: 'boolean', default: 'false', description: 'Put the first row at the bottom, where the list starts. Needs a style.' },
@@ -322,7 +336,8 @@ Import `createOctaneSignalAdapter` from `@bake-native/octane/signal`.
 Call the adapter's `list({ data, itemHeight, poolSize, renderSlot })`.
 Each `renderSlot(indexSignal, data, slotIndex)` receives a changing row index and a fixed slot index.
 
-The pool defaults to 20 slots, capped at the number of items.
+`poolSize` is the number of slots at the start, 20 by default, and never more than the number of items.
+From the next release, the pool grows when more rows are in view. In version 0.13.0 it does not, so set `poolSize` to the most rows that one screen shows plus 4.
 
 </Accordion>
 </Accordions>
