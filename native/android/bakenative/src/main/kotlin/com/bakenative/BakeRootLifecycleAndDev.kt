@@ -565,6 +565,7 @@ private fun BakeNativeRootView.endDocumentAndObservers() {
     if (h != 0L) jniClose(h)
     host.onConsoleLog = null
     host.onUncaughtError = null
+    onUncaughtError = null
     devState.devClient?.close()
     devState.devClient = null
     mainHandler.removeCallbacksAndMessages(null)

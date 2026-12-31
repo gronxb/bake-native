@@ -2,10 +2,7 @@
 //! for `com.bakenative.BakeNativeRootView`.
 
 #[cfg(feature = "hermes")]
-use std::{
-    ffi::{CString, c_void},
-    time::Instant,
-};
+use std::{ffi::c_void, time::Instant};
 
 use bake_core::baked::load_baked_with_params;
 #[cfg(feature = "hermes")]
@@ -198,15 +195,8 @@ pub unsafe extern "system" fn Java_com_bakenative_BakeNativeRootView_nativeStart
         for (code, url) in pre_scripts {
             let _ = rt.eval_bundle(code.as_bytes(), &url);
         }
-        if let Err(err) = rt.eval_bundle(&hbc_bytes, "app.hbc") {
-            let msg = if err.is_empty() {
-                "Uncaught error while the bundle ran".to_owned()
-            } else {
-                format!("Uncaught {}", err.replace('\0', ""))
-            };
-            if let Ok(c_msg) = CString::new(msg) {
-                jsi_console_log(inst_ptr as *mut c_void, 2, c_msg.as_ptr());
-            }
+        if !rt.run_android_bundle(&hbc_bytes) {
+            jsi_console_log(inst_ptr.cast(), 2, c"Uncaught error while the bundle ran".as_ptr());
         }
         let t2 = Instant::now();
         let (_done, inst) = hold_mut(handle);

@@ -348,6 +348,10 @@ export const DEVICE_TESTS: Readonly<Record<string, Readonly<Record<string, Level
     aLabelAtTheLeftEdgeStandsAtOnePlace: 'all',
     aLabelAtTheRightEdgeStandsAtOnePlace: 'all',
   },
+  UncaughtErrorDeliveryDeviceTest: {
+    aThrowAfterTheFirstScreenWithThePanel: 'all',
+    aThrowAfterTheFirstScreenWithoutThePanel: 'all',
+  },
   WordInItsOwnBoxDeviceTest: {
     theWidthAtTheLayoutSizeIsWithinAndroidsRoundingOfTheRealOne: 'all',
     aWordInABoxOfItsOwnWidthStaysWhole: 'all',

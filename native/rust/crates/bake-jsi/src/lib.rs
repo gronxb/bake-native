@@ -464,6 +464,7 @@ unsafe extern "C" {
         name: *const c_char,
         value: *const BakeJsiValueRaw,
     );
+    fn bake_jsi_run_android_bundle(rt: *mut BakeJsiRuntimeRaw, bytes: *const u8, len: usize) -> bool;
     pub fn bake_jsi_eval_bundle(
         rt: *mut BakeJsiRuntimeRaw,
         bytes: *const u8,
@@ -603,6 +604,12 @@ impl BakeRuntime {
             let raw = OwnedRawValue::new(value);
             unsafe { bake_jsi_set_global(self.raw, n.as_ptr(), raw.as_ptr()) }
         }
+    }
+
+    /// Runs Android's startup bundle, reporting throws directly to the console. False means entry was refused.
+    #[must_use]
+    pub fn run_android_bundle(&self, bytes: &[u8]) -> bool {
+        unsafe { bake_jsi_run_android_bundle(self.raw, bytes.as_ptr(), bytes.len()) }
     }
 
     pub fn eval_bundle(&self, bytes: &[u8], source_url: &str) -> Result<(), String> {

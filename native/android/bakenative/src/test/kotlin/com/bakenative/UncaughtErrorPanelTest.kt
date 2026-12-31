@@ -125,6 +125,33 @@ class UncaughtErrorPanelTest {
     }
 
     @Test
+    fun theAppHearsEachFullErrorWithOrWithoutThePanel() {
+        for (shows in listOf(false, true)) {
+            val root = card(debuggable = !shows, shows = shows)
+            val heard = mutableListOf<String>()
+            root.onUncaughtError = {
+                assertSame(Looper.getMainLooper(), Looper.myLooper())
+                heard += it
+            }
+            val first = "Uncaught Error: $shows " + "x".repeat(BakeUncaughtErrors.MAX_CHARS) + " end"
+            val second = "Uncaught Error: next $shows"
+            thread {
+                root.host.logJs(2, "ordinary console error")
+                root.host.logJs(1, "Uncaught Error: only a warning")
+                root.host.logJs(2, first)
+                root.host.logJs(2, second)
+            }.join()
+            rest()
+            assertEquals(listOf(first, second), heard)
+            val logs = ShadowLog.getLogs().map { it.msg }
+            for (message in heard) assertEquals(1, logs.count { it == "[JS] $message" })
+            val text = if (shows) first.take(BakeUncaughtErrors.MAX_CHARS) + "\n(+1 more)" else null
+            assertEquals(text, root.uncaughtErrorPanel?.view?.text?.toString())
+            page.removeView(root)
+        }
+    }
+
+    @Test
     fun anErrorOfAnotherThreadIsShown() {
         val root = card(debuggable = true)
         thread { root.host.logJs(2, "Uncaught Error: of a worker") }.join()
@@ -194,11 +221,20 @@ class UncaughtErrorPanelTest {
 
     @Test
     fun aClosedRootHearsOfNoError() {
+        val heard = mutableListOf<String>()
         val root = card(debuggable = true)
+        root.onUncaughtError = { heard += it }
         root.host.logJs(2, "Uncaught Error: before")
         root.destroy()
         root.host.logJs(2, "Uncaught Error: after")
+        page.removeView(root)
+        val next = card(debuggable = true)
+        next.onUncaughtError = { heard += it }
+        next.host.logJs(2, "Uncaught Error: new")
         rest()
         assertNull(root.uncaughtErrorPanel)
+        assertNull(root.onUncaughtError)
+        assertEquals(listOf("Uncaught Error: new"), heard)
+        assertEquals(heard.single(), next.uncaughtErrorPanel!!.view.text.toString())
     }
 }

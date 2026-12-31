@@ -117,11 +117,11 @@ private:
   bake_jsi_runtime *rt_;
 };
 
-// Void C entry points report uncaught JS exceptions through the host console.
+// False means entry was refused. Once entered, the bridge reports exceptions through the host console.
 template <class Fn>
-void withBridge(bake_jsi_runtime *rt, Fn call) {
+bool withBridge(bake_jsi_runtime *rt, Fn call) {
   Call entered(rt);
-  if (!entered) return;
+  if (!entered) return false;
   try {
     call(*rt->bridge);
   } catch (const std::exception &e) {
@@ -129,6 +129,7 @@ void withBridge(bake_jsi_runtime *rt, Fn call) {
   } catch (...) {
     reportUncaught(rt, nullptr);
   }
+  return true;
 }
 
 void c_on_commit(void *ctx, const bake_commit_stats &stats) {
@@ -518,6 +519,14 @@ void bake_jsi_set_screen_params(bake_jsi_runtime *rt, const bake_jsi_value *para
 void bake_jsi_set_global(bake_jsi_runtime *rt, const char *name, const bake_jsi_value *value) {
   if (!name) return;
   withBridge(rt, [&](auto &bridge) { bridge.setGlobal(name, value); });
+}
+
+// Private Rust binding for Android startup. Report directly, before any fixed-size error buffer.
+#if defined(__GNUC__)
+__attribute__((visibility("hidden")))
+#endif
+bool bake_jsi_run_android_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len) {
+  return withBridge(rt, [&](auto &bridge) { bridge.evalBundle(bytes, len, "app.hbc"); });
 }
 
 int bake_jsi_eval_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len,

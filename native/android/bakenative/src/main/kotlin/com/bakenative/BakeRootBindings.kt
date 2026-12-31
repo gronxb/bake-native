@@ -197,7 +197,11 @@ internal fun BakeNativeRootView.bindViewHost() {
     host.earlyImages.jsListens = { hermesStarted }
     host.onSettlePromise = { promiseId, ok, value -> settlePromise(promiseId, ok, value) }
     host.onUncaughtError = { message ->
-        if (showsUncaughtErrors) mainHandler.post { showUncaughtError(message) }
+        mainHandler.post {
+            if (host.onUncaughtError == null) return@post
+            showUncaughtError(message)
+            onUncaughtError?.invoke(message)
+        }
     }
     host.onDrainWorkerEvents = {
         val h = nativeHandle

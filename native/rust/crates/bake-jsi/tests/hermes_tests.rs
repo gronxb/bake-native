@@ -12,6 +12,7 @@ use bake_jsi::{BakeJsiValueRaw, BakeRuntime, JsiEnvC, JsiValue};
 #[derive(Default)]
 struct TestEnv {
     logs: Vec<String>,
+    log_levels: Vec<c_int>,
     pending_timers: Vec<u32>,
     timer_delays: Vec<(u32, f64)>,
     cancelled_timers: Vec<u32>,
@@ -45,8 +46,9 @@ unsafe extern "C" fn j_now_ms(ctx: *mut c_void) -> f64 {
     e.now
 }
 
-unsafe extern "C" fn j_console_log(ctx: *mut c_void, _lvl: c_int, msg: *const c_char) {
+unsafe extern "C" fn j_console_log(ctx: *mut c_void, level: c_int, msg: *const c_char) {
     let e = &mut *(ctx as *mut TestEnv);
+    e.log_levels.push(level);
     e.logs.push(CStr::from_ptr(msg).to_string_lossy().into_owned());
 }
 
@@ -1898,4 +1900,22 @@ fn hermes_inline_only_opacity_and_transform_transitions_invoke_on_commit() {
     assert_eq!(env.commit_events[0].layout_ms, 0.0);
 
     drop(rt);
+}
+
+#[test]
+fn startup_exception_reaches_console_once_in_full() {
+    let mut env = TestEnv::default();
+    let jsi_env = make_jsi_env(&mut env);
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = unsafe { BakeRuntime::new(&mut *doc, &jsi_env, 390.0, 844.0, 2.0) };
+    let message = format!("{}끝표식", "x".repeat(6000));
+    let script = format!("setTimeout(() => {{}}, 10); throw new Error('{message}');");
+    assert!(rt.run_android_bundle(script.as_bytes()));
+    rt.close();
+    assert!(!rt.run_android_bundle(script.as_bytes()));
+    assert_eq!(env.log_levels, [2]);
+    assert_eq!(env.pending_timers.len(), 1);
+    assert_eq!(env.logs.len(), 1);
+    assert!(env.logs[0].starts_with("Uncaught "));
+    assert!(env.logs[0].contains(&message));
 }
