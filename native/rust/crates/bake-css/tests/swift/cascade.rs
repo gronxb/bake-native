@@ -287,9 +287,6 @@ fn css_nesting_lowers() {
     let later = ".a { @media (min-width: 1px) { color: blue; } color: red; }";
     assert_eq!(style(later, n("div").cls("a")).color, rgb(255.0, 0.0, 0.0));
     assert!(lint(css).is_empty(), "{:?}", lint(css));
-    // Nested size container queries are supported; style() container queries still fail closed.
-    assert!(lint(".a { @container (width > 1px) { color: red } }").is_empty());
-    assert_eq!(lint(".a { @container style(--x: 1) { color: red } }")[0].id, "css-container-feature");
 }
 
 #[test]

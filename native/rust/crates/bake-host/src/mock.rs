@@ -32,6 +32,8 @@ pub struct MockHostConfig {
     pub page_heights: Vec<f32>,
     /// Every range of a scroll view, in order. Not one of `calls` either.
     pub scroll_ranges: Vec<MockScrollRange>,
+    /// Every `scroll_offset_changed`, in order: the `scroll` events that a commit makes. Not one of `calls` either.
+    pub scroll_events: Vec<MockViewId>,
     /// `set_on_refresh` and `set_refreshing`, in their order.
     pub refresh_calls: Vec<(MockViewId, &'static str, bool)>,
     pub refresh_colors: Vec<(MockViewId, u32)>,
@@ -64,6 +66,7 @@ impl MockHostConfig {
             paint: BTreeMap::new(),
             page_heights: Vec::new(),
             scroll_ranges: Vec::new(),
+            scroll_events: Vec::new(),
             refresh_calls: Vec::new(),
             refresh_colors: Vec::new(),
             paint_spans: BTreeMap::new(),
@@ -335,6 +338,10 @@ impl NativeHostConfig for MockHostConfig {
             y,
             animated,
         });
+    }
+
+    fn scroll_offset_changed(&mut self, view: Self::View) {
+        self.scroll_events.push(view);
     }
 
     fn set_page_height(&mut self, _view: Self::View, height: f32) {

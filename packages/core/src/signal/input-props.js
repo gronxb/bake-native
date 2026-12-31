@@ -1,4 +1,5 @@
 import { CUSTOM_TYPE, TAG_ID } from './tags.js';
+import { givesSwiftUiProp, sendSwiftUiTree } from './swift-ui.js';
 
 export function isTextFieldRec(rec) {
   return rec.kind === TAG_ID.TextInput;
@@ -96,6 +97,27 @@ export function restoreControlledCheckable(bn, targetRec, targetEl, type, setWri
   if (targetRec.handle && typeof bn.attr === 'function') {
     bn.attr(targetRec.handle, 'checked', controlled ? 'true' : null);
   }
+  if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
+}
+
+/** The value events of SwiftUI controls that go back, and the prop that holds the value. */
+const SWIFT_UI_VALUES = { isonchange: 'isOn', selectionchange: 'selection' };
+
+/**
+ * Controlled SwiftUI controls: after the listeners of a value change have run, a value that `props` does not have goes
+ * back. A value that the app does not give belongs to the control. No commit sends the host an equal tree, so it gets
+ * one here, unless a commit of a listener has told it already, or a listener has removed the control or its host.
+ *
+ * A host of version 0.13.0 does not number its changes. It gets no tree: it would drop every value that waits, also
+ * the text of a field beside the control.
+ */
+export function restoreControlledSwiftUi(bn, host, target, eventPayload, scheduleDirectCommit) {
+  const key = SWIFT_UI_VALUES[String(eventPayload?.event).toLowerCase()];
+  if (!key || !(eventPayload.change > 0) || !host?.handle || host.swiftUiTold) return;
+  if (host.destroyed || target.destroyed || target.subtreeRoot !== host) return;
+  const controlled = target.props?.[key];
+  if (!givesSwiftUiProp(target.type, key, controlled) || controlled === eventPayload.payload?.[key]) return;
+  sendSwiftUiTree(bn, host);
   if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
 }
 

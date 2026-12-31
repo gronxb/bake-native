@@ -29,9 +29,52 @@ internal data class BakeDecodedImage(
     val animatedBytes: ByteArray? = null,
 )
 
+private const val IMAGE_CACHE_ENTRIES = 96
+
+internal class BakeBitmapCache(private val maxBytes: Int) {
+    private val entries = LinkedHashMap<String, Bitmap>(16, 0.75f, true)
+    private var bytes = 0L
+
+    @Synchronized
+    fun get(key: String): Bitmap? = entries[key]
+
+    @Synchronized
+    fun put(key: String, value: Bitmap): Bitmap? {
+        val previous = remove(key)
+        val allocation = value.allocationByteCount
+        if (allocation > maxBytes) return previous
+        entries[key] = value
+        bytes += allocation
+        while (bytes > maxBytes || entries.size > IMAGE_CACHE_ENTRIES) {
+            // A view can still display the evicted bitmap, so only drop our reference.
+            remove(entries.keys.first())
+        }
+        return previous
+    }
+
+    @Synchronized
+    fun remove(key: String): Bitmap? =
+        entries.remove(key)?.also { bytes -= it.allocationByteCount }
+
+    @Synchronized
+    fun evictAll() {
+        entries.clear()
+        bytes = 0L
+    }
+
+    @Synchronized
+    fun snapshot(): Map<String, Bitmap> = LinkedHashMap(entries)
+}
+
 internal object BakeImageLoader {
-    val bitmapCache = object : LruCache<String, Bitmap>(96) {}
-    val svgXmlCache = object : LruCache<String, String>(96) {}
+    // About four full-HD ARGB images, while still allowing 96 small icons.
+    val bitmapCache = BakeBitmapCache(32 * 1024 * 1024)
+    val svgXmlCache = object : LruCache<String, String>(IMAGE_CACHE_ENTRIES) {
+        override fun entryRemoved(evicted: Boolean, key: String, oldValue: String, newValue: String?) {
+            // Background images can touch the bitmap without touching its SVG source.
+            if (evicted) bitmapCache.remove(key)
+        }
+    }
     val animatedFramesCache = object : LruCache<String, BakeAnimatedFrames>(24 * 1024) {
         override fun sizeOf(key: String, value: BakeAnimatedFrames): Int = value.byteSizeKb
     }

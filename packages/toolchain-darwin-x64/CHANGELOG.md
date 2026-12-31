@@ -1,5 +1,15 @@
 # @bake-native/toolchain-darwin-x64
 
+## 0.15.0
+
+### Minor Changes
+
+- da2d58e: On macOS and Windows, set `app.desktop.window.titleBar` to `'overlay'` in `bake.config.ts` and place `<Window.TitleBar>` at the top of your React or Octane app. Use its `Leading`, `Center` and `Trailing` sections for navigation, a title and actions. The window keeps its native controls and you can drag it by the empty space. Rebuild your desktop app to use the new host.
+
+## 0.14.0
+
+No changes in this release.
+
 ## 0.13.0
 
 No changes in this release.

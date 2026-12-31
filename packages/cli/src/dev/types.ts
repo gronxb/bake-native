@@ -37,6 +37,8 @@ export interface ShownWatchExtra {
 
 export interface WebRunner {
   url: string;
+  /** Includes inputs registered by Vite plugins with addWatchFile. */
+  isImported(file: string): boolean;
   /** Keeps the files of a round that did not come this far, for the next one. */
   hold(change: PendingChange): void;
   /** Checks the round: every module the page loads transforms, and has no fail-closed finding. */

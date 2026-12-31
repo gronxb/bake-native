@@ -33,6 +33,10 @@ internal fun BakeNativeRootView.hostActivity(): Activity? {
     return null
 }
 
+// Enforced edge-to-edge windows report a transparent bar. Older targets can still have a colored bar.
+private fun SavedWindowChromeState.canColorStatusBar(): Boolean =
+    Build.VERSION.SDK_INT < 35 || Color.alpha(statusBarColor) != 0
+
 internal fun BakeNativeRootView.restoreWindowChrome() {
     val saved = savedWindowChrome ?: return
     savedWindowChrome = null
@@ -44,7 +48,7 @@ internal fun BakeNativeRootView.restoreWindowChrome() {
         win.decorView.background = saved.decorBackground
     }
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT < 35) win.statusBarColor = saved.statusBarColor
+    if (saved.canColorStatusBar()) win.statusBarColor = saved.statusBarColor
     @Suppress("DEPRECATION")
     win.navigationBarColor = saved.navigationBarColor
     BakeBarIcons.set(win, saved.barIcons)
@@ -108,7 +112,7 @@ internal fun BakeNativeRootView.syncWindowColors(bg: Int) {
         }
     }
     @Suppress("DEPRECATION")
-    if (Build.VERSION.SDK_INT < 35) win.statusBarColor = barColor
+    if (savedWindowChrome?.canColorStatusBar() == true) win.statusBarColor = barColor
     setNavigationBarColor(win, page = bg, bar = navigation)
     BakeBarIcons.set(win, BakeBarIcons.forColors(bg, if (ignoresSafeArea) bg else navigation))
     syncModalBarIcons()

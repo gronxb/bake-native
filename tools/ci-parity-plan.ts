@@ -63,7 +63,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Workflow, planner, and `pnpm check` harness shared by both macOS jobs.
   {
-    test: /^(?:\.github\/workflows\/macos\.yml|\.github\/actions\/.+|tools\/ci-(?:parity-plan|hermes-inputs|macos-green|github)\.ts|tools\/check(?:-plan|-process|-cache)?\.ts)$/,
+    test: /^(?:\.github\/workflows\/macos\.yml|\.github\/actions\/.+|tools\/ci-(?:parity-plan|hermes-inputs|macos-green|github)\.ts|tools\/check(?:-plan|-process|-cache|-cargo-dirs)?\.ts)$/,
     signalEngineAndRust: true,
     appleHost: true,
     reason: 'macOS workflow or check harness',
@@ -126,10 +126,17 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Fixtures that the Rust and the Swift tests read, and the CLI files behind the Apple framework build.
   {
-    test: /^(?:tests\/(?:fixtures|locale)\/|tests\/conformance\/(?:css\/media-queries|file-address\/cases)\.json$|packages\/cli\/(?:package\.json|src\/(?:xcframework|package-root)\.ts)$)/,
+    test: /^(?:tests\/(?:fixtures|locale)\/|tests\/conformance\/(?:css\/media-queries|file-address\/cases)\.json$|packages\/cli\/(?:package\.json|src\/(?:xcframework|package-root|package-entry|packaged-swift)\.ts)$)/,
     signalEngineAndRust: true,
     appleHost: true,
     reason: 'fixture or CLI module used by both macOS jobs',
+  },
+  // Named compiler and codegen imports of xcframework.ts and packaged-swift.ts, including their dependencies.
+  {
+    test: /^packages\/(?:compiler\/(?:package\.json|src\/(?:bundle-compat|host-members|package-root)\.ts)|codegen\/src\/(?:registry\/(?:files|types)|specs\/(?:schema|swift|types))\.ts)$/,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'compiler or codegen input to the Apple framework build',
   },
   // Apple SwiftPM package, UIKit host/tests, and Apple CI scripts.
   {

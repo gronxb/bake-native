@@ -48,7 +48,7 @@ fn box_sizing_code(css: &CssComputed) -> u8 {
     }
 }
 
-fn flex_direction_code(css: &CssComputed) -> u8 {
+pub(crate) fn flex_direction_code(css: &CssComputed) -> u8 {
     match css.flex_direction {
         CssFlexDirection::Row => 0,
         CssFlexDirection::Column => 1,
@@ -269,16 +269,6 @@ pub fn merge_css_and_inline(
         |k| inline.length_px(k, font_size, root_font_size, viewport_w, viewport_h),
     );
 
-    let filter_blur = css
-        .fx
-        .filter
-        .iter()
-        .filter_map(|op| match op {
-            CssFilterOp::Blur(sigma) => Some(*sigma as f32),
-            _ => None,
-        })
-        .fold(0.0f32, f32::max);
-
     let backdrop_blur = {
         let from_fx = css
             .fx
@@ -366,7 +356,21 @@ pub fn merge_css_and_inline(
             CssAlign::Auto => 0,
             other => align_to_u8(other, 0) + 1,
         },
-        align_content: align_to_u8(css.align_content, 0),
+        // Content distribution has its own wire values. Item alignment uses 4 and 6 for baselines.
+        align_content: match css.align_content {
+            // Chromium lays out last baseline as normal.
+            CssAlign::Normal | CssAlign::Auto | CssAlign::LastBaseline => 0,
+            // First baseline follows the first flex line, including in wrap-reverse.
+            CssAlign::FlexStart | CssAlign::SelfStart | CssAlign::Left | CssAlign::Baseline => 1,
+            CssAlign::FlexEnd | CssAlign::SelfEnd | CssAlign::Right => 2,
+            CssAlign::Start => 8,
+            CssAlign::End => 9,
+            CssAlign::Center => 3,
+            CssAlign::SpaceBetween => 4,
+            CssAlign::SpaceAround => 5,
+            CssAlign::SpaceEvenly => 6,
+            CssAlign::Stretch => 7,
+        },
         justify_content: justify_to_u8(css.justify_content, 0),
         justify_items: align_to_u8(css.justify_items, 0),
         justify_self: justify_self_to_u8(css.justify_self),
@@ -432,7 +436,7 @@ pub fn merge_css_and_inline(
         outline_color: css.fx.outline_color.map(rgba_to_argb).unwrap_or(0),
         outline_offset: css.fx.outline_offset as f32,
         shadow,
-        filter_blur,
+        filter_blur: 0.0,
         backdrop_blur,
         appearance_auto: css.appearance == bake_css::CssAppearance::Auto,
         field_sizing_content: css.c1.field_sizing == bake_css::CssFieldSizing::Content,
@@ -510,6 +514,30 @@ pub fn merge_css_and_inline(
     out
 }
 
+/// `overflow: auto` of the user agent for an element that scrolls, on each axis that neither CSS nor the style object says.
+/// Then `visible` beside an axis that scrolls is `auto` (CSS Overflow 3 §3.1). It needs both sources, so it comes after them.
+pub(crate) fn settle_scroll_overflow(style: &mut StyleComputed, tag: Tag, css: Option<&CssComputed>, inline: &StyleSpecified) {
+    if !tag.is_scroll_or_list() {
+        return;
+    }
+    let said = |axis: StyleKey, name: &str| {
+        inline.get(StyleKey::Overflow).is_some()
+            || inline.get(axis).is_some()
+            || css.is_some_and(|css| css.declared.contains_key(name))
+    };
+    if style.overflow_x == 0 && !said(StyleKey::OverflowX, "overflow-x") {
+        style.overflow_x = 2;
+    }
+    if style.overflow_y == 0 && !said(StyleKey::OverflowY, "overflow-y") {
+        style.overflow_y = 2;
+    }
+    match (style.overflow_x, style.overflow_y) {
+        (2, 0) => style.overflow_y = 2,
+        (0, 2) => style.overflow_x = 2,
+        _ => {}
+    }
+}
+
 /// Top, right, bottom, left.
 fn edges<T>(e: &Edges<T>) -> [&T; 4] {
     [&e.top, &e.right, &e.bottom, &e.left]
@@ -548,7 +576,11 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::JustifyContent => dst.justify_content = src.justify_content,
             StyleKey::JustifyItems => dst.justify_items = src.justify_items,
             StyleKey::JustifySelf => dst.justify_self = src.justify_self,
-            StyleKey::Gap => dst.gap = src.gap,
+            StyleKey::Gap => {
+                dst.gap = src.gap;
+                dst.column_gap = src.column_gap;
+                dst.row_gap = src.row_gap;
+            }
             StyleKey::RowGap => dst.row_gap = src.row_gap,
             StyleKey::ColumnGap => dst.column_gap = src.column_gap,
             StyleKey::Order => dst.order = src.order,
@@ -620,7 +652,7 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             | StyleKey::ShadowRadius
             | StyleKey::ShadowOpacity
             | StyleKey::Elevation => dst.shadow = src.shadow,
-            StyleKey::FilterBlur => dst.filter_blur = src.filter_blur,
+            StyleKey::FilterBlur => {}
             StyleKey::BackdropBlur => dst.backdrop_blur = src.backdrop_blur,
             StyleKey::PointerEvents => dst.inherited.pointer_events = src.inherited.pointer_events,
             StyleKey::Cursor => dst.inherited.cursor = src.inherited.cursor,

@@ -5,7 +5,6 @@ import {
   appSources,
   linkHeader,
   type AppModuleUnit,
-  type ModuleUnit,
   type RegistrationView,
 } from './types.ts';
 
@@ -13,7 +12,6 @@ const q = (v: unknown): string => JSON.stringify(v);
 
 export function windowsFiles(
   target: string,
-  units: ModuleUnit[],
   bakenative: string,
   views: RegistrationView[],
   mods: AppModuleUnit[],
@@ -31,7 +29,7 @@ export function windowsFiles(
       return `${c.name} = { ${parts.join(', ')} }\n`;
     })
     .join('');
-  const toml = `${linkHeader('#', target, units)}# The host app depends on this crate; it links bake-runtime and any app-owned native modules.
+  const toml = `${linkHeader('#', target)}# The host app depends on this crate; it links bake-runtime and any app-owned native modules.
 [package]
 name = "bakenative-app-modules"
 version = "0.0.0"
@@ -59,17 +57,14 @@ mod ${m.rust};
 `,
     )
     .join('');
-  const rs = `${linkHeader('//', target, units)}
-/// The first-party modules this crate turns on in bake-host-windows (sorted).
-pub const MODULES: &[&str] = &[${units.map((u) => JSON.stringify(u.name)).join(', ')}];
-
-/// The native views this crate turns on (manifest.json requires.views, sorted).
+  const rs = `${linkHeader('//', target)}
+/// The native views the app has here (sorted).
 pub const VIEWS: &[&str] = &[${views.map((v) => JSON.stringify(v.name)).join(', ')}];
 
 /// The app modules' contracts (generated from their specs) and \`bundle_modules::root(...)\`.
 pub mod bundle_modules;
 ${contracts.map((c) => `pub mod ${specSnake(c.name)}_spec;\n`).join('')}
-/// The app's own modules the bundles use (native/<name>, sorted by module name).
+/// The registry modules the app has (native/<name>, sorted by module name).
 pub const APP_MODULES: &[&str] = &[${auto.map((m) => JSON.stringify(m.module)).join(', ')}];
 ${appMods}
 /// Fresh instances of the app's own modules for one view: the host registers them next to the

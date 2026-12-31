@@ -52,6 +52,8 @@ export const GENERATED_SOURCE_FILES: ReadonlyMap<string, string> = new Map([
   ['native/android/bakenative/src/main/kotlin/com/bakenative/BakeSignalSchema.kt', 'tools/signal-schema.ts'],
   ['native/android/bakenative/src/main/kotlin/com/bakenative/HeaderIcons.kt', 'tools/native-support.ts'],
   ['native/uikit/Sources/SwiftUI/SUIKind.swift', 'tools/native-support.ts'],
+  ['native/uikit/Sources/BakeBuiltinModules.swift', 'tools/codegen/host-members.ts'],
+  ['native/android/bakenative/src/main/kotlin/com/bakenative/BuiltinModules.kt', 'tools/codegen/host-members.ts'],
   ['packages/core/src/views/generated/VideoViewAndroid.h', 'bake native view gen from Video.native.ts'],
   ['packages/core/src/views/generated/VideoViewJSI.h', 'bake native view gen from Video.native.ts'],
   ['packages/core/src/views/generated/VideoViewSpec.kt', 'bake native view gen from Video.native.ts'],

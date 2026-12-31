@@ -74,6 +74,7 @@ interface KeyboardEventLike {
   readonly altKey?: boolean;
   readonly metaKey?: boolean;
   readonly isComposing?: boolean;
+  readonly repeat?: boolean;
   readonly defaultPrevented?: boolean;
   preventDefault?: () => void;
   stopPropagation?: () => void;
@@ -129,7 +130,7 @@ export interface ActivityIndicatorProps extends Omit<ViewProps, 'children' | 're
   color?: string;
 }
 
-export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden'> {
+export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden' | 'hidden'> {
   level?: number;
   passThrough?: boolean;
   trapFocus?: boolean;
@@ -142,7 +143,7 @@ export interface ModalProps extends Omit<ViewProps, 'ref' | 'aria-hidden'> {
   onKeyDown?: (event: KeyboardEventLike) => void;
 }
 
-export interface ChartProps extends ViewProps {
+export interface ChartProps extends Omit<ViewProps, 'hidden'> {
   points?: Float32Array | readonly number[];
   lineColor?: string;
 }
@@ -171,6 +172,7 @@ export interface DefineCustomViewSpec<Props extends ViewProps = ViewProps> {
   readonly events?: readonly CustomEventName<keyof Props>[];
   readonly serializePayload?: (props: Props) => unknown;
   readonly onEvent?: (event: CustomViewEvent<Record<string, unknown> | null>, props: Props) => void;
+  /** Render the web implementation when running on `web`. It gets every prop: put `hidden` on its element. */
   readonly renderWeb?: (props: Props, ref: unknown) => JSX.Element | string | null;
 }
 

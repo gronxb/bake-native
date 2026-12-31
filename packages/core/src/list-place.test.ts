@@ -158,10 +158,14 @@ for (const c of hold.cases as HoldCase[]) {
     layout.setViewport(hold.viewport);
     show(old);
     layout.scrollToIndex(hold.upper);
-    show(next);
     const top = (row: number) => layout.rowTop(row) - layout.scrollY;
-    const visible = next.map((_, i) => i).filter((i) => top(i) + hold.estimate > 0 && top(i) < hold.viewport);
-    for (const row of visible) layout.measureRow(row, next[row].id, hold.height);
+    const measureVisible = (data: { id: string }[], height: number) => {
+      const visible = data.map((_, i) => i).filter((i) => top(i) + hold.estimate > 0 && top(i) < hold.viewport);
+      for (const row of visible) layout.measureRow(row, data[row].id, height);
+    };
+    measureVisible(old, hold.estimate);
+    show(next);
+    measureVisible(next, hold.height);
     assert.equal(top(c.stays[1]) + (c.holds ? 0 : hold.height), c.holds ? 0 : hold.viewport);
   });
 }

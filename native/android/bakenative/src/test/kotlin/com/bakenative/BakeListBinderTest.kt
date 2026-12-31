@@ -3,10 +3,13 @@ package com.bakenative
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Rule
 import org.junit.Test
 
 /** Slots and rows without a view: 12 rows of 20 in a viewport of 50, with 3 slots. */
 class BakeListBinderTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private class Owner(
         override var slotIndex: Int = -1,
         override var boundRow: Int = -1,
@@ -74,6 +77,16 @@ class BakeListBinderTest {
             listOf("core 1: -1 at 0.0", "js 1 shows none", "attach slot1", "core 1: 3 at 60.0", "js 1 shows 3"), news(),
         )
         assertEquals(listOf(-1, -1, false), listOf(views[1].slotIndex, views[1].boundRow, views[1].isBound))
+    }
+
+    @Test
+    fun aRowTakesNoSlotOfAnotherRowOnTheScreen() {
+        val views = List(3) { Owner() }
+        views.forEachIndexed { row, view -> binder.bind(view, row) }
+        news()
+        assertFalse(binder.bind(Owner(), 3))
+        assertEquals(emptyList<String>(), news())
+        assertEquals(listOf(0, 1, 2), views.map { it.boundRow })
     }
 
     @Test

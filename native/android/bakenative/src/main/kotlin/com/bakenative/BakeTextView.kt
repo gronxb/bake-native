@@ -90,12 +90,15 @@ class BakeText(context: Context) : View(context), BakeFramedView {
     internal var staticLayout: StaticLayout? = null
     /** The fonts of `staticLayout`'s text at their offsets in it, when it has several. */
     internal var layoutRuns: List<BakeFontRun>? = null
+    /** `staticLayout` is the start of one line that was too long. It stands at the start edge for every `text-align`. */
+    internal var layoutCutAtLetter = false
     internal var styledText: CharSequence? = null
     /** `styledText` is not built: the text has inline paint and is drawn from `inlineRuns`. */
     internal var styledTextPending = false
     internal var layoutWidthPx: Int = -1
     internal var layoutDirty: Boolean = true
     internal var canUseDirectSingleLine: Boolean = false
+    /** The width of the whole text on one line, in device pixels. Below 0 when it was not measured that way. */
     internal var measuredDirectW: Float = 0f
     internal var measuredLines: BakeTextLines? = null
     internal var directLine: Any? = null
@@ -135,7 +138,8 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         val next = opacity.coerceIn(0f, 1f)
         if (visualOpacity != next) {
             visualOpacity = next
-            invalidate()
+            // The drawing holds the opacity only while there is an effects overlay. Without one it is the view's `alpha`.
+            if (effectsOverlay?.isActive == true) invalidate()
         }
         syncEffectsAlpha()
     }
@@ -250,7 +254,7 @@ class BakeText(context: Context) : View(context), BakeFramedView {
         } else {
             resolvedFamilyName = null
             resolvedRuns = null
-            paint.typeface = BakeTypefaceCache.getForText(textValue, w, lastItalic, fontSynthesis)
+            paint.typeface = BakeTypefaceCache.get(w, lastItalic, fontSynthesis)
         }
     }
 

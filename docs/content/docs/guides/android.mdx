@@ -16,7 +16,7 @@ Copy the **contents** of `dist/android/` into the host’s `app/src/main/assets/
 ## Link the runtime
 
 Use your team's [Maven repository](/docs/guides/binary-distribution#android-aar) or a local build.
-Substitute your path and version. Keep your existing repositories and dependencies.
+Substitute your path and version. Keep existing repositories and dependencies.
 
 ```kotlin title="settings.gradle.kts"
 dependencyResolutionManagement {
@@ -45,7 +45,7 @@ dependencies {
 
 With 0.13.0, Kotlin 2.0 cannot read the [Kotlin 2.2 metadata](https://github.com/JetBrains/kotlin/blob/master/libraries/kotlinx-metadata/jvm/ReadMe.md#detailed-explanation) in the requested standard library. Upgrade Kotlin or [build the runtime from source](/docs/installation#build-from-source).
 
-Use `compileSdk` 35 or newer and Android Gradle plugin 8.6.0 or newer. Keep higher versions.
+Use at least `compileSdk` 35 and Android Gradle plugin 8.6.0. Keep higher versions.
 
 We built a small Views app against the upcoming runtime with R8, Kotlin 2.0.21 and JDK 17. We did not launch the APKs.
 
@@ -150,13 +150,13 @@ In that lower window, a card above the open keyboard gets `true` from [`Keyboard
 
 The app starts when layout gives the view a width.
 
-Check taps and images in Checkout. For missing images, verify the asset prefix (`bakenative/my-app`) and copy the entire bundle again.
+Check taps and images in Checkout. For missing images, verify the asset prefix (`bakenative/my-app`) and copy the bundle again.
 
 From the next release, a red panel over the screen shows [a JavaScript error that no code catches](/docs/guides/brownfield#javascript-errors). By default, only debug builds show it.
 
-Call `root.destroy()` when removing a root from a running activity. The Compose example uses `onRelease`.
+Call `root.destroy()` when removing a root from a running activity. This removes its screens and tabs. The Compose example uses `onRelease`.
 
-This removes the root's screens and tabs. Create a new root to reopen the screen.
+A root view takes one bundle. To load another one, or reopen the screen, create a new root view.
 
 A native module can also call `destroy()` on the main thread. See [what JavaScript can still do](/docs/guides/native-modules#release).
 

@@ -482,7 +482,7 @@ impl StyleComputed {
             outline_color: color_val(StyleKey::OutlineColor, inherited.color, 0x00000000),
             outline_offset: num_px(StyleKey::OutlineOffset, font_size).unwrap_or(0.0),
             shadow,
-            filter_blur: num_px(StyleKey::FilterBlur, font_size).unwrap_or(0.0),
+            filter_blur: 0.0,
             backdrop_blur: num_px(StyleKey::BackdropBlur, font_size).unwrap_or(0.0),
             appearance_auto: true,
             field_sizing_content: false,
@@ -536,8 +536,11 @@ impl StyleComputed {
             self.border_color_left
         } else if self.border_width_right > 0.0 && ((self.border_color_right >> 24) & 0xFF) != 0 {
             self.border_color_right
-        } else {
+        } else if self.uniform_border_width() > 0.0 {
             self.border_color_top
+        } else {
+            // A borderless visual must stay unchanged when currentColor changes.
+            0
         }
     }
 
@@ -574,12 +577,11 @@ impl StyleComputed {
         self.display == crate::tags::DISPLAY_NONE || self.inherited.visibility == 1
     }
 
-    /// True when CSS `transform` (even `translateX(0px)`), `filter: blur(...)`, or `backdrop-filter: blur(...)`
+    /// True when CSS `transform` (even `translateX(0px)`) or `backdrop-filter: blur(...)`
     /// causes this element to establish a containing block for `position: fixed` descendants.
     pub fn establishes_fixed_cb(&self) -> bool {
         self.has_transform
             || !self.transform.is_identity()
-            || self.filter_blur > 0.0
             || self.backdrop_blur > 0.0
     }
 
@@ -764,7 +766,7 @@ pub struct Applied {
     pub custom_payload_applied: bool,
     pub chart_color: Option<u32>,
     pub payload_arg: Option<u32>,
-    pub list_config: Option<(u32, f32, bool, u32)>,
+    pub list_config: Option<(u32, f32, bool, u32, f32, f32)>,
     pub handlers: Option<u32>,
     pub sticky: Option<crate::sticky::StickyConstraint>,
     pub has_lift_candidate: bool,

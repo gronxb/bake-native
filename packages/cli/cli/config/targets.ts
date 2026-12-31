@@ -41,7 +41,16 @@ const WRONG_HOME_KEYS: Record<string, (target: string) => string> = {
 const ALLOWED_BY_TARGET: Record<Exclude<BakeTarget, 'web'>, string[]> = {
   ios: ['target', 'minimumOSVersion', 'permissions', 'infoPlist'],
   android: ['target', 'minSdk', 'permissions', 'usesPermissions', 'usesFeatures'],
-  mac: ['target', 'dmg', 'minimumSystemVersion', 'resources', 'signing', 'notarize', 'updates'],
+  mac: [
+    'target',
+    'dmg',
+    'microphoneUsageDescription',
+    'minimumSystemVersion',
+    'resources',
+    'signing',
+    'notarize',
+    'updates',
+  ],
   windows: ['target', 'nsis', 'msix', 'resources', 'signing', 'updates'],
 };
 
@@ -212,7 +221,14 @@ export function validateTargets(
         minimumSystemVersion = obj.minimumSystemVersion;
         minimumSystemVersionExplicit = true;
       }
+      const usage = obj.microphoneUsageDescription;
+      if (usage !== undefined && usage !== false && (typeof usage !== 'string' || !usage.trim())) {
+        fail(where, prefix + '.microphoneUsageDescription must be a non-empty string or false');
+      }
       desktopPackages.mac = {
+        ...(usage === false || typeof usage === 'string'
+          ? { microphoneUsageDescription: usage === false ? false : usage.trim() }
+          : {}),
         dmg: validateDmg(obj.dmg, prefix, rootDir, where, fail, fs),
         minimumSystemVersion,
         minimumSystemVersionExplicit,

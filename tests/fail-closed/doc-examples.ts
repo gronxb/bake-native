@@ -1,6 +1,6 @@
 // The React and Octane examples of the public docs, as files of an app. Pure: the pages come in as text.
 import { posix } from 'node:path';
-import { type Framework, frameworkMarkdown } from '../../docs/src/lib/framework-markdown.ts';
+import { type Framework, frameworkMarkdown, frameworks } from '../../docs/src/lib/framework-markdown.ts';
 
 export interface DocExample {
   /** Path under docs/content/docs, and the line of the example's first line of code. */
@@ -51,6 +51,15 @@ export function docExamples(page: string, source: string, framework: Framework):
       .filter((block) => (framework === 'octane' ? block.language !== 'jsx' : !block.title.endsWith('.tsrx')))
       .map(({ page, line, first, code }) => ({ page, line, first, code }))
   );
+}
+
+/** The examples of `bake.config.ts` that a reader of either framework sees on a page, in the order of the page. */
+export function docConfigs(page: string, source: string): DocExample[] {
+  const byLine = new Map<number, DocExample>();
+  for (const framework of frameworks)
+    for (const { title, line, first, code } of blocksOf(page, source, framework))
+      if (/\bbake\.config\.ts$/.test(title)) byLine.set(line, { page, line, first, code });
+  return [...byLine.values()].sort((a, b) => a.line - b.line);
 }
 
 /** The component an example defines, or null for a snippet that needs the code around it. */

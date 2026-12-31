@@ -23,8 +23,13 @@ struct BakeListEmptyRuns {
 
   /// A run near the screen has no slot.
   fileprivate(set) var isShort = false
+  /// One row of each run near the screen while `isShort`, and how many of these runs get no slot.
+  fileprivate(set) var shortRows: [Int] = []
+  fileprivate(set) var short = 0
   /// The answer of the core, and room to sort it.
   fileprivate var chosen: [UInt32] = []
+  /// From which run and until which one they are up to a viewport away.
+  fileprivate var near: [UInt32] = [0, 0]
   fileprivate var speakers: [Int] = []
   fileprivate var extra: [Int] = []
 
@@ -109,7 +114,8 @@ struct BakeListEmptyRuns {
   fileprivate func nearest(to row: Int, in list: BakeListMetrics, offset: CGFloat) -> Int {
     let run = self.run(of: row)
     let top = list.rowOrigin(at: row)
-    let fromEnd = list.inverted ? top >= offset + list.viewportExtent - 0.5 : top <= offset + 0.5
+    let edge = BakeListMetrics.viewEdge
+    let fromEnd = list.inverted ? top >= offset + list.viewportExtent - edge : top <= offset + edge
     return fromEnd ? run.upperBound - 1 : run.lowerBound
   }
 
@@ -166,6 +172,10 @@ extension BakeListMetrics {
 
   /// Calls `body` for each row with a cell in `rect`. It does not look at the closed rows without one.
   func forEachCell(in rect: CGRect, _ body: (Int) -> Void) {
+    if let masonryLayout {
+      masonryLayout.forEachItem(in: rect.minY, maxY: rect.maxY, body)
+      return
+    }
     let rows = rowsWithHeight(in: rect)
     guard emptyRows > 0 else {
       for row in rows { body(row) }
@@ -254,18 +264,12 @@ enum BakeListCellIndex {
 /// What JavaScript hears of the empty rows, each thing once: the `listNews…` to bind `listAsksForItems` to.
 struct BakeListEmptyNews {
   private var asks = false
-  private var toldShort = false
 
-  mutating func next(_ list: BakeListMetrics) -> [Int] {
-    var news: [Int] = []
+  mutating func next(_ list: BakeListMetrics) -> Int? {
     let asksNow = list.emptyRows > (asks ? 0 : list.emptyRowsWithCell)
-    if asksNow != asks { news.append(asksNow ? BakeEventFlagDecoder.listNewsAsk : BakeEventFlagDecoder.listNewsStop) }
+    if asksNow == asks { return nil }
     asks = asksNow
-    if list.emptyRuns.isShort && !toldShort {
-      toldShort = true
-      news.append(BakeEventFlagDecoder.listNewsNoSlot)
-    }
-    return news
+    return asksNow ? BakeEventFlagDecoder.listNewsAsk : BakeEventFlagDecoder.listNewsStop
   }
 }
 
@@ -322,12 +326,18 @@ extension BakeListMetrics {
     let limit = empty.rests ? 0 : max(0, slots - empty.inView)
     let room = empty.tops.count + limit
     if empty.chosen.count < room { empty.chosen = Array(repeating: 0, count: room * 3 / 2) }
-    var isShort = false
     let count = bake_native_list_empty_rows(
       empty.runs, empty.tops, empty.tops.count, empty.marked, empty.marked.count,
-      Float(offset), Float(viewportExtent), Float(maxScroll), inverted, limit, &empty.chosen, &isShort
+      Float(offset), Float(viewportExtent), Float(maxScroll), inverted, Float(Self.viewEdge), limit, &empty.chosen, &empty.near
     )
-    empty.isShort = isShort && empty.knowsHeights && !empty.rests
+    let lack = Int(empty.near[1]) - Int(empty.near[0]) - limit
+    empty.isShort = lack > 0 && empty.knowsHeights && !empty.rests
+    empty.short = empty.isShort ? lack : 0
+    empty.shortRows.removeAll(keepingCapacity: true)
+    // Each run has one row then, in its place.
+    if empty.isShort {
+      for run in Int(empty.near[0])..<Int(empty.near[1]) { empty.shortRows.append(Int(empty.chosen[run])) }
+    }
 
     empty.speakers.removeAll(keepingCapacity: true)
     empty.extra.removeAll(keepingCapacity: true)
@@ -358,16 +368,19 @@ final class BakeListEmptyCells {
 
   /// Before JavaScript runs nobody listens, and the news wait.
   func tell(_ list: BakeListMetrics, _ bind: (@MainActor (Int, Int) -> Void)?) {
-    guard let bind else { return }
-    for news in told.next(list) { bind(BakeEventFlagDecoder.listAsksForItems, news) }
+    guard let bind, let news = told.next(list) else { return }
+    bind(BakeEventFlagDecoder.listAsksForItems, news)
   }
 
-  /// The height of an empty row is certain when JavaScript had its turn, and then other rows get the cells. No
-  /// commit has to come for that.
+  /// A height that a layout read is certain when JavaScript had its turn. No commit has to come for that: a slot whose
+  /// row looks as before brings none. Then other rows get the cells of empty ones, and a list that `lacksSlots` asks.
   func lookAgain(
-    _ list: BakeListMetrics, _ cells: some Sequence<BakeListSlotCell>, look: @escaping @MainActor () -> Void
+    _ list: BakeListMetrics, _ cells: some Sequence<BakeListSlotCell>, lacksSlots: Bool, look: @escaping @MainActor () -> Void
   ) {
-    guard list.markedRows > 0, !looksAgain, cells.contains(where: { list.isMarked($0.boundRow) }) else { return }
+    let waits = lacksSlots && list.dynamicHeight
+    guard waits || list.markedRows > 0, !looksAgain, cells.contains(where: {
+      list.isMarked($0.boundRow) || (waits && $0.boundRow >= 0 && !list.isMeasured($0.boundRow))
+    }) else { return }
     looksAgain = true
     DispatchQueue.main.async { [weak self] in
       self?.looksAgain = false

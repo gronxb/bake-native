@@ -16,8 +16,8 @@ fn visible(argb: u32) -> bool {
 }
 
 /// The kinds the box's own style draws: the fields and predicates the hosts paint it from.
-/// `list-style` markers, `mask`, `mix-blend-mode` and the filter functions native rejects
-/// (`CssFilterOp::Unsupported`) draw nothing, so they are not paint.
+/// `list-style` markers, `mask`, `mix-blend-mode`, `filter` and the functions of `backdrop-filter` native
+/// rejects (`CssFilterOp::Unsupported`) draw nothing, so they are not paint.
 fn style_paints(n: &Node, kinds: &mut Vec<&'static str>) {
     let c = &n.computed;
     let css = n.css_computed.as_deref();
@@ -44,9 +44,6 @@ fn style_paints(n: &Node, kinds: &mut Vec<&'static str>) {
         || css.is_some_and(|s| s.fx.box_shadow.iter().any(|shadow| shadow.color.a > 0.0))
     {
         kinds.push("box-shadow");
-    }
-    if c.filter_blur > 0.0 || css.is_some_and(|s| s.fx.filter.iter().any(CssFilterOp::is_supported)) {
-        kinds.push("filter");
     }
     if c.backdrop_blur > 0.0 || css.is_some_and(|s| s.fx.backdrop_filter.iter().any(CssFilterOp::is_supported)) {
         kinds.push("backdrop-filter");

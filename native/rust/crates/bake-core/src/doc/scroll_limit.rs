@@ -1,19 +1,41 @@
 //! After a layout the offset of a scroll view and of the page lies between 0 and content minus box (CSSOM View §4.5).
 //! Only a layout that changes this limit can move it, and only an offset that was inside before. One that
-//! was outside belongs to the overscroll of the host, which ends it by itself.
+//! was outside belongs to the overscroll of the host, which ends it by itself as long as its scroll view is on the screen.
 use super::*;
+use crate::node::start_of;
 
-/// The offset after the limit of one axis went from `old` to `new`. A host rounds its offset to device
-/// pixels, so up to `pixel` past the old limit still counts as its end.
+/// A scroll view that a commit moved, until the host hears of it.
+#[derive(Clone, Copy)]
+pub(super) struct ScrollMove {
+    node: *mut Node,
+    /// Its host has to go to another offset.
+    moves_host: bool,
+    /// `scrollLeft` or `scrollTop` is another one. Content that starts at its right or lower end can move the host and
+    /// leave these, or the other way round.
+    app_reads_another: bool,
+}
+
+/// The offset after the limit of one axis went from `old` to `new`, see `Node::scroll_limit`. The way from the start of
+/// the content stays. A host rounds its offset to device pixels, so up to `pixel` past the old end still counts as it.
 fn limited(offset: f32, old: f32, new: f32, pixel: f32) -> f32 {
-    if (0.0..=old + pixel).contains(&offset) { offset.min(new) } else { offset }
+    // The other end is the start now, and a finger that held the content past an end does not hold it there.
+    if new < 0. && old >= 0. || new > 0. && old < 0. {
+        return start_of(new);
+    }
+    let was_inside = (0.0..=old.abs() + pixel).contains(&offset);
+    if !was_inside && start_of(new) == start_of(old) {
+        return offset;
+    }
+    // When the start moves, the host has to hear of it. No host goes past an end for that, so the overscroll is over.
+    let way = offset - start_of(old);
+    start_of(new) + way.max(new.min(0.)).min(new.max(0.))
 }
 
 impl<H: NativeHostConfig> Doc<H> {
     /// Call when the children of the scroll view have the boxes of the layout that ran. `new_view`: its host view is one
     /// of this commit.
     pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, new_view: bool) {
-        let (_, mut new) = self.layout.scroll_metrics((*node).layout_id);
+        let mut new = self.scroll_end(node, self.node_scroll_metrics(node).1);
         if (*node).is_root {
             // The hosts scroll the page by this height.
             let height = self.content_height();
@@ -22,65 +44,106 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.host.set_page_height(H::view_from_raw((*node).view), height);
             }
             new.1 = (height - self.viewport_h).max(0.);
-            // A right-to-left page overflows to the left. The layout does not count that as a range.
-            if (*node).computed.inherited.direction == 1 {
-                new.0 = self.root_rtl_shift;
-            }
         }
+        self.starts_at_an_end.note((*node).is_root, new);
+        let from = ((*node).scroll_x, (*node).scroll_y);
+        let read = self.scroll_from_start(node, from);
         let old = std::mem::replace(&mut (*node).scroll_limit, new);
         self.tell_scroll_range(node, (!new_view).then_some(old));
         if new == old {
             return;
         }
-        let from = ((*node).scroll_x, (*node).scroll_y);
+        let start_moved = (start_of(new.0) != start_of(old.0), start_of(new.1) != start_of(old.1));
+        if start_moved.0 || start_moved.1 {
+            self.note_moved_start();
+        }
         let pixel = 1.0 / self.dpr;
-        let to = (limited(from.0, old.0, new.0, pixel), limited(from.1, old.1, new.1, pixel));
-        if to == from {
+        let mut to = (limited(from.0, old.0, new.0, pixel), limited(from.1, old.1, new.1, pixel));
+        if to != from {
+            // A command names both axes, and each host makes another place of one that is past an end.
+            to = (to.0.clamp(0., new.0.abs()), to.1.clamp(0., new.1.abs()));
+            self.set_scroll_offset(node, to.0, to.1);
+        }
+        // The tolerance is for the subtraction of another start.
+        let another = |to: f32, read: f32, start_moved| (to - read).abs() > if start_moved { 1e-3 } else { 0. };
+        let reads = self.scroll_from_start(node, to);
+        let app_reads_another = another(reads.0, read.0, start_moved.0) || another(reads.1, read.1, start_moved.1);
+        self.note_scroll_move(node, to != from, app_reads_another);
+    }
+
+    /// Call when the scroll view of `node` leaves the screen or the host releases it: nothing ends its overscroll then.
+    pub(super) unsafe fn end_overscroll(&mut self, node: *mut Node) {
+        let n = &*node;
+        let to = (n.scroll_x.clamp(0., n.scroll_limit.0.abs()), n.scroll_y.clamp(0., n.scroll_limit.1.abs()));
+        if to == (n.scroll_x, n.scroll_y) || n.effective_view_kind() == VIEW_KIND_LIST {
             return;
         }
-        self.move_scroll(node, to.0, to.1);
+        if n.applied.view_kind == Some(VIEW_KIND_SCROLL) && !n.view.is_null() {
+            self.move_scroll(node, to.0, to.1);
+        } else {
+            self.set_scroll_offset(node, to.0, to.1);
+        }
     }
 
     /// Tells the host the range of a scroll view inside the page, unless it is as many device pixels as `known`.
     pub(super) unsafe fn tell_scroll_range(&mut self, node: *mut Node, known: Option<(f32, f32)>) {
         let range = (*node).scroll_limit;
-        let pixels = |(x, y): (f32, f32)| ((x * self.dpr).round(), (y * self.dpr).round());
+        let pixels = |(x, y): (f32, f32)| ((x.abs() * self.dpr).round(), (y.abs() * self.dpr).round());
         // Before its first layout nobody knows the range.
         let changed = range.1.is_finite() && known.is_none_or(|known| pixels(known) != pixels(range));
         if changed && !(*node).is_root && !(*node).view.is_null() {
-            self.host.set_scroll_range(H::view_from_raw((*node).view), range.0, range.1);
+            self.host.set_scroll_range(H::view_from_raw((*node).view), range.0.abs(), range.1.abs());
         }
     }
 
-    /// Call at the end of a commit. The host gets each scroll view that the commit moved once, at its last offset.
+    /// Call at the end of a commit, and before an animated scroll in it. The host gets each scroll view that moved since the
+    /// last call once, at its offset of now, in the order in which they moved. An app hears of them in this order.
     pub(super) unsafe fn tell_scroll_moves(&mut self) {
-        while let Some(node) = self.scroll_moves.pop() {
-            self.tell_scroll(node, false);
-            self.note_unreported_scroll(node);
+        for i in 0..self.scroll_moves.len() {
+            let ScrollMove { node, moves_host, app_reads_another } = self.scroll_moves[i];
+            if (*node).view.is_null() {
+                continue;
+            }
+            let view = H::view_from_raw((*node).view);
+            if moves_host && app_reads_another {
+                self.tell_scroll(node, false);
+            } else if moves_host {
+                self.host.restore_scroll(view, (*node).scroll_x, (*node).scroll_y);
+            }
+            // The host of a list limits its offset by the rows, and knows by itself whether it moved.
+            if app_reads_another && (*node).effective_view_kind() != VIEW_KIND_LIST {
+                self.host.scroll_offset_changed(view);
+            }
         }
-    }
-
-    pub(super) unsafe fn note_unreported_scroll(&mut self, node: *mut Node) {
-        let id = u64::from((*node).layout_id);
-        if !H::REPORTS_SET_SCROLL && !self.unreported_scrolls.contains(&id) {
-            self.unreported_scrolls.push(id);
-        }
+        self.scroll_moves.clear();
     }
 }
 
 impl DocCore {
-    /// Moves a scroll view inside a commit. `tell_scroll_moves` tells the host.
+    /// Moves a scroll view inside a commit, to another place for the app too. `tell_scroll_moves` tells the host.
     pub(super) unsafe fn move_scroll(&mut self, node: *mut Node, x: f32, y: f32) {
         self.set_scroll_offset(node, x, y);
-        if !self.scroll_moves.contains(&node) {
-            self.scroll_moves.push(node);
+        self.note_scroll_move(node, true, true);
+    }
+
+    fn note_scroll_move(&mut self, node: *mut Node, moves_host: bool, app_reads_another: bool) {
+        match self.scroll_moves.iter().position(|known| known.node == node) {
+            // The app hears of scrolls in their order. What moved only the host was none, so this one is the first.
+            Some(i) if app_reads_another && !self.scroll_moves[i].app_reads_another => {
+                let known = self.scroll_moves.remove(i);
+                self.scroll_moves.push(ScrollMove { node, moves_host: known.moves_host || moves_host, app_reads_another });
+            }
+            Some(i) => self.scroll_moves[i].moves_host |= moves_host,
+            None if moves_host || app_reads_another => {
+                self.scroll_moves.push(ScrollMove { node, moves_host, app_reads_another });
+            }
+            None => {}
         }
     }
 
-    /// The scroll views that commits moved since the last call. Only a host without `REPORTS_SET_SCROLL`
-    /// gets any, and sends their `scroll` events.
-    pub fn take_unreported_scrolls(&mut self) -> Vec<u64> {
-        std::mem::take(&mut self.unreported_scrolls)
+    /// Whether the host of `node` gets its offset from `tell_scroll_moves`.
+    pub(super) fn will_move_host(&self, node: *mut Node) -> bool {
+        self.scroll_moves.iter().any(|known| known.node == node && known.moves_host)
     }
 }
 
@@ -101,6 +164,34 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Content that starts at its right end. An offset is counted from the left, so it moves with the start.
+    #[test]
+    fn the_way_from_the_right_end_stays() {
+        for (what, offset, old, new, want) in [
+            ("the first layout", 0., f32::INFINITY, -400., 400.),
+            ("no overflow, then some", 0., 0., -400., 400.),
+            ("growth at the start", 400., -400., -600., 600.),
+            ("growth 50 from the start", 350., -400., -600., 550.),
+            ("growth at the far end", 0., -400., -600., 200.),
+            ("less, 50 from the start", 350., -400., -200., 150.),
+            ("less than the way", 50., -400., -200., 0.),
+            ("everything fits", 50., -400., 0., 0.),
+            ("past the start, which moves", 430., -400., -600., 600.),
+            ("past the far end", -30., -400., -600., 170.),
+            ("past the far end, and everything fits", -30., -400., 0., 0.),
+            ("past an end, and the start stays", 230., 200., 100., 230.),
+            ("a turn to the right", 100., 400., -400., 400.),
+            ("a turn of overscroll", -30., 400., -400., 400.),
+            ("a turn of overscroll back", 430., -400., 400., 0.),
+            ("overscroll without a range, then some", -30., 0., -400., 400.),
+            ("a turn to the left", 100., -400., 400., 0.),
+        ] {
+            assert_eq!(limited(offset, old, new, 1.), want, "{what}");
+        }
+        // 133.4 is a pixel of the host, and 133.33 the start.
+        assert_eq!(limited(133.4, -133.33, -200., 0.5), 200.);
     }
 
     #[test]

@@ -60,6 +60,8 @@ fn a_box_lies_below_all_when_it_holds_the_layers() {
         ("#root { isolation: isolate }", true, true),
         ("#root { transform: translateX(0) }", true, true),
         ("#root { opacity: .9 }", true, true),
+        ("#root { filter: blur(0) }", true, true),
+        ("#root { filter: blur(3px) }", false, false),
         ("#root { position: sticky }", true, true),
         ("body { isolation: isolate }", true, false),
     ] {

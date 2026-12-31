@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -30,6 +31,8 @@ import java.time.Duration
     instrumentedPackages = ["com.bakenative"],
 )
 class ListsWhenJavaScriptStartsTest {
+    @get:Rule val coreListGoals = CoreListGoals()
+
     private val controller = Robolectric.buildActivity(Activity::class.java).setup()
     private val main = shadowOf(controller.get().mainLooper)
     private lateinit var root: BakeNativeRootView
@@ -70,11 +73,13 @@ class ListsWhenJavaScriptStartsTest {
     private fun listView(list: Int) = registry.lookup(view(list)) as BakeRecyclerList
 
     /** In a commit: a list of 100 rows of 50 dp, 150 dp high, with a slot for each of the first rows. */
-    private fun addList(list: Int) {
+    private fun addList(list: Int, observe: Boolean = false) {
         val id = view(list)
         registry.createView(id, HostNodeKind.List, 0)
-        registry.setHandlers(id, node(list), HANDLER_SCROLL)
-        registry.lists.setListConfig(id, DecodedListConfig(100, 0, LIST_FLAG_DYNAMIC_HEIGHT, 50f))
+        val handlers = if (observe) HANDLER_SCROLL or HANDLER_LIST_BIND_ONLY else HANDLER_SCROLL
+        val flags = if (observe) LIST_FLAG_DYNAMIC_HEIGHT or LIST_FLAG_VISIBLE_ITEMS else LIST_FLAG_DYNAMIC_HEIGHT
+        registry.setHandlers(id, node(list), handlers)
+        registry.lists.setListConfig(id, DecodedListConfig(100, 0, flags, 50f))
         registry.setFrame(id, 0f, 150f * list, 300f, 150f)
         for (slot in 0 until SLOTS) {
             registry.createView(id + 1 + slot, HostNodeKind.View, 0)
@@ -147,6 +152,27 @@ class ListsWhenJavaScriptStartsTest {
         assertFalse("SETUP: no event came", isFirst)
         assertNull("events for the list that is gone", drawn[node(1)])
         for (i in listOf(0, 2, 3)) assertDrawn(i)
+    }
+
+    @Test
+    fun visibleRowsAfterHydrationAndScrollWithoutScrollListener() {
+        NativeCalls.inNextCommit = { registry.commit { addList(0, observe = true) } }
+        root.loadBundle(byteArrayOf(0), byteArrayOf(0), 300f, 600f)
+        root.pageScrollView.applyFrame(0, 0, 300, 600)
+        settle()
+        listView(0).scrollToDp(0f, 1000f, animated = false)
+        settle()
+        assertTrue(NativeCalls.nodeEvents.isEmpty())
+        startHermes()
+        settle()
+        listView(0).scrollToDp(0f, 1050f, animated = false)
+        settle()
+        assertEquals(
+            listOf("{\"indices\":[20,21,22]}", "{\"indices\":[21,22,23]}"),
+            NativeCalls.nodeEvents.filter { it.first == "visibleitemschange" }.map { it.second },
+        )
+        assertFalse(NativeCalls.nodeEvents.any { it.first == "scroll" })
+        assertFalse("visibleitemschange" in NativeCalls.nestedNodeEvents)
     }
 
     private companion object {

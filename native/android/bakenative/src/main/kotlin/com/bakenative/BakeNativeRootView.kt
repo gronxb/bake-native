@@ -155,6 +155,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var lastSyncedPageBg: Int = 0
     internal var hermesStarted = false
     internal var hermesStarting = false
+    /** From just before a bundle's first screen goes into the document, or its JavaScript starts, until [resetForReload] is done. */
+    internal var documentHasBundle = false
+    internal var saidOneBundle = false
     internal var pendingHbc: ByteArray? = null
     internal var pendingFirstLoad: PendingFirstLoad? = null
 
@@ -170,8 +173,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     internal var destroying = false
     internal val moduleSubscriptions = mutableMapOf<String, BakeNativeSubscription>()
     internal val installedModules = com.bakenative.modules.installedModules()
-    internal val moduleConstants = HashMap<String, Map<String, Any?>>()
-    internal val failedConstants = HashMap<String, List<String>>()
 
     internal val devState = RootDevState()
     internal val environment = BakeRootEnvironment()
@@ -372,8 +373,6 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         templates: Map<String, (Map<*, *>) -> BakeScreenTransition> = emptyMap(),
     ) { BakeNativeScreen.installStack(activity, this, templates) }
 
-    internal fun registerFailedConstants(name: String, keys: Set<String>) { if (keys.isNotEmpty()) failedConstants[name] = keys.toList() }
-
     /** Explicitly boot Hermes and adopt a held snapshot frame when [holdHydration] is true. */
     fun hydrate() { startHermesIfNeeded() }
 
@@ -397,7 +396,11 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     /** Register a host-defined or generated module before loading the bundle. */
     fun registerModule(module: BakeNativeModule) { installGeneratedModule(module, moduleSubscriptions) }
 
-    /** Registers synchronous methods of [name]. Returning null falls through to async; Unit answers null. */
+    /**
+     * Registers synchronous methods of [name]. Returning null falls through to async; Unit answers null. After the
+     * page has started, a new [name] is known only in a new root view. A new handler for a name that the page knows
+     * counts at once, or soon after when you register it on another thread than the main one.
+     */
     fun registerModule(name: String, handler: (method: String, args: List<Any?>) -> Any?) { host.registerModule(name, handler) }
 
     /** Register a per-root async native module callable from JS via `await native.<name>.<method>(...)`. */
@@ -406,11 +409,17 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         handler: (method: String, args: List<Any?>, resolve: (Any?) -> Unit, reject: (String) -> Unit) -> Unit,
     ) { host.registerAsyncModule(name, handler) }
 
-    /** Register read-only constant properties exposed on `native.<name>.<key>` (e.g. `GalleryScreen.route`). */
-    fun registerModuleConstants(name: String, constants: Map<String, Any?>) {
-        failedConstants.remove(name)
-        moduleConstants[name] = constants
-        host.registerModule(name) { method, _ -> if (constants.containsKey(method)) constants[method] else null }
+    /** Register read-only constant properties exposed on `native.<name>.<key>` (e.g. `GalleryScreen.route`). Their values are read now. */
+    fun registerModuleConstants(name: String, constants: Map<String, Any?>) { setConstants(name, constantCopies(constants)) }
+
+    /** [constants] is a copy of ours: it runs no code of the app. */
+    internal fun setConstants(name: String, constants: Map<String, Any?>) {
+        host.moduleMembers.change { members ->
+            host.registerModule(name) { method, _ -> constants[method] }
+            members.constants[name] = constants
+            // A handler for promises stays, and only it knows its methods.
+            if (!host.customAsyncModules.containsKey(name)) members.lists[name] = constants.keys.toList()
+        }
     }
 
     /** Send a host event from native Android code to JS listeners (`host.on(name, cb)`). */
@@ -476,6 +485,9 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
      * Loads a bundle at a size the host knows. With 0 x 0 the first screen waits for this root's
      * first layout and gets the width laid out there, so no other size is ever rendered. The app
      * does not run before that. Events, scripts and stylesheets sent until then follow in order.
+     *
+     * A root view takes one bundle. Once its first screen shows, or its JavaScript starts, another load does nothing
+     * and logs a warning. To load another bundle, create a new root view.
      */
     fun loadBundle(
         directory: File, initialWidthDp: Float, initialHeightDp: Float,
@@ -488,6 +500,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
         screen: String? = null, params: Map<String, String>? = null,
     ) { loadBundleFromAssetsImpl(assetPrefix, initialWidthDp, initialHeightDp, screen, params) }
 
+    /** Like the other [loadBundle], from bytes that the host has read. */
     fun loadBundle(bakedBytes: ByteArray?, hbcBytes: ByteArray, initialWidthDp: Float, initialHeightDp: Float) {
         loadBundleBytesImpl(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
     }
@@ -616,7 +629,7 @@ class BakeNativeRootView(context: Context) : ViewGroup(context) {
     @PublishedApi internal external fun nativeScrollLimit(handle: Long, nodePtr: Long, horizontal: Boolean): Float
     @PublishedApi internal external fun nativeListEmptyRows(
         runs: IntArray, tops: FloatArray, runCount: Int, marked: IntArray, markedCount: Int,
-        offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, limit: Int, out: IntArray,
+        offset: Float, viewport: Float, maxScroll: Float, inverted: Boolean, edge: Float, limit: Int, out: IntArray,
     ): Int
     @PublishedApi internal external fun nativeSetListSlotRow(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int)
     @PublishedApi internal external fun nativeSetListSlotLayout(handle: Long, listNodePtr: Long, slotIndex: Int, row: Int, xDp: Float, yDp: Float)

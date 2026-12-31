@@ -29,6 +29,32 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 2, direction: 1), .right)
   }
 
+  func testOnlyATooLargePlaceholderGetsAnOrigin() {
+    let box = CGRect(x: 2, y: 0, width: 100, height: 52)
+    func origin(
+      _ width: CGFloat, _ height: CGFloat = 37, align: UInt8 = 0, rtl: Bool = false, scale: CGFloat = 3
+    ) -> CGPoint? {
+      BakeTextLayoutLogic.tooLargePlaceholderOrigin(
+        CGSize(width: width, height: height), in: box, textAlign: align, direction: rtl ? 1 : 0, scale: scale
+      )
+    }
+    XCTAssertNil(origin(99))
+    XCTAssertNil(origin(100, 52))
+    // The middle is at 7.5: 23 of 3 pixels in a point, 15 of 2.
+    XCTAssertEqual(origin(130, scale: 2), CGPoint(x: 2, y: 7.5))
+    XCTAssertEqual(origin(130, scale: 0), CGPoint(x: 2, y: 8))
+    // Too wide: at its start in every alignment.
+    for align: UInt8 in [0, 1, 2] {
+      XCTAssertEqual(origin(130, align: align), CGPoint(x: 2, y: CGFloat(23) / 3))
+      XCTAssertEqual(origin(130, align: align, rtl: true), CGPoint(x: -28, y: CGFloat(23) / 3))
+    }
+    // Only too high: aligned as always, the middle of the line in the middle of the box.
+    XCTAssertEqual(origin(60, 58), CGPoint(x: 2, y: -3))
+    XCTAssertEqual(origin(60, 58, align: 1), CGPoint(x: 22, y: -3))
+    XCTAssertEqual(origin(60, 58, align: 2), CGPoint(x: 42, y: -3))
+    XCTAssertEqual(origin(60, 58, rtl: true), CGPoint(x: 42, y: -3))
+  }
+
   func testTextMetaInsetsSanitizesNonFinite() {
     var meta = bake_text_meta()
     meta.inset_top = 4
@@ -332,6 +358,46 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     )
     XCTAssertEqual(reused.displayed, "Fits")
     XCTAssertEqual(makeCalls, 0)
+  }
+
+  /// Chromium 159.0.8154.6, docs/design/cut-words/nowrap.cjs: `white-space: nowrap` cuts at a letter, a clamp of one
+  /// line behind a word.
+  func testATextOnOneLineIsCutAtALetterAndAClampedOneBehindAWord() {
+    let font = systemCTFont(size: 16)
+    let attributed: (String) -> NSAttributedString = { s in
+      NSAttributedString(string: s, attributes: [NSAttributedString.Key(rawValue: kCTFontAttributeName as String): font])
+    }
+    func width(_ s: String) -> CGFloat {
+      CGFloat(CTLineGetTypographicBounds(CTLineCreateWithAttributedString(attributed(s)), nil, nil, nil))
+    }
+    func kept(_ text: String, _ width: CGFloat, atLetter: Bool) -> String? {
+      BakeTextLayoutLogic.clampDisplayString(
+        text: text, maxLines: 1, ellipsis: true, cutAtLetter: atLetter, availWidth: width, primaryFont: font,
+        makeAttributed: attributed
+      ).clampedPrefix
+    }
+    let sign = BakeTextLayoutLogic.cmapEllipsisGlyph(for: font)!.advance
+    let text = "Cache the product list"
+    let box = width("Cache the pro") + sign + 1
+    XCTAssertEqual(kept(text, box, atLetter: true), "Cache the pro")
+    XCTAssertEqual(kept(text, box, atLetter: false)?.trimmingCharacters(in: .whitespaces), "Cache the")
+    let exact = width("Cache the pro") + sign
+    XCTAssertEqual(kept(text, exact, atLetter: true), "Cache the pro", "the box is as wide as the letters and the sign")
+    XCTAssertEqual(kept(text, exact - 2 / 64, atLetter: true), "Cache the pr", "2/64 px too wide; the desktop keeps the letter")
+    XCTAssertNil(kept(text, width(text) + 1, atLetter: true), "it fits")
+    XCTAssertEqual(kept(text, 2, atLetter: true), "C", "the first letter stays without room")
+    let letter = "e\u{301}"
+    XCTAssertEqual(kept(letter + letter + letter + letter, width(letter + letter) + sign + 1, atLetter: true), letter + letter)
+    let family = "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}"
+    XCTAssertEqual(kept(family + family + family, width(family) + sign + 1, atLetter: true), family)
+  }
+
+  func testALineThatIsCutAtALetterStandsAtTheStartEdge() {
+    for align in [BakeTextAlignmentKind.center, .right, .left, .natural] {
+      XCTAssertEqual(BakeTextLayoutLogic.alignment(align, cut: true, rightToLeft: false), .left)
+      XCTAssertEqual(BakeTextLayoutLogic.alignment(align, cut: true, rightToLeft: true), .right)
+      XCTAssertEqual(BakeTextLayoutLogic.alignment(align, cut: false, rightToLeft: true), align)
+    }
   }
 
   func testAFieldHasItsTextInTheMiddleOfItsLine() {

@@ -1,12 +1,10 @@
 //! The app's language on the desktop: what the system and the file `setLocale` writes say, handed to
 //! `bake-core`, which decides (`bake_core::locale`), and the answer handed to the document and JS.
 
-use std::collections::HashMap;
 use std::ffi::{CStr, c_char, c_void};
-use std::path::{Path, PathBuf};
-use std::sync::{LazyLock, Mutex};
+use std::path::Path;
 
-use bake_core::locale::{AppLocale, Languages};
+use bake_core::locale::{AppLocale, Languages, forget_saved_locale, saved_for_launch};
 use bake_core::screen::{ResolvedScreen, resolve_screen, saved_locale_key};
 use bake_jsi::BakeRuntime;
 
@@ -33,22 +31,6 @@ impl HostLanguage {
     }
 }
 
-/// The saved choices this process has read. A choice counts from the next launch on, so every
-/// window of one launch opens in the same language.
-static SAVED: LazyLock<Mutex<HashMap<PathBuf, Option<String>>>> = LazyLock::new(Mutex::default);
-
-fn saved(path: &Path) -> Option<String> {
-    let mut saved = SAVED.lock().unwrap();
-    saved
-        .entry(path.to_owned())
-        .or_insert_with(|| read_persisted(path))
-        .clone()
-}
-
-fn locale_store_path(manifest_json: &str) -> Option<PathBuf> {
-    Some(store_path("locale", &saved_locale_key(manifest_json)?))
-}
-
 fn read_manifest(bundle_dir: &Path) -> Option<String> {
     std::fs::read_to_string(bundle_dir.join("manifest.json")).ok()
 }
@@ -56,9 +38,9 @@ fn read_manifest(bundle_dir: &Path) -> Option<String> {
 /// Forget the language the app in `bundle_dir` last chose.
 pub(super) fn forget_saved(bundle_dir: &Path) {
     let manifest = read_manifest(bundle_dir);
-    if let Some(path) = manifest.as_deref().and_then(locale_store_path) {
-        write_persisted(&path, "");
-        SAVED.lock().unwrap().remove(&path);
+    if let Some(key) = manifest.as_deref().and_then(saved_locale_key) {
+        write_persisted(&store_path("locale", &key), "");
+        forget_saved_locale(&key);
     }
 }
 
@@ -98,8 +80,14 @@ impl BakeDesktopHost {
         manifest_json: Option<&str>,
         resolve: impl FnOnce(Languages<'_>) -> ResolvedScreen,
     ) -> ResolvedScreen {
-        self.state.locale_store_path = manifest_json.and_then(locale_store_path);
-        let saved = self.state.locale_store_path.as_deref().and_then(saved);
+        let key = manifest_json.and_then(saved_locale_key);
+        self.state.locale_store_path = key.as_deref().map(|key| store_path("locale", key));
+        let saved = saved_for_launch(key, || {
+            self.state
+                .locale_store_path
+                .as_deref()
+                .and_then(read_persisted)
+        });
         let system = self
             .language
             .system

@@ -18,14 +18,16 @@ internal fun BakeViewHost.setListConfigImpl(
     itemCount: Int,
     itemHeightDp: Float,
     horizontal: Boolean,
+    columnGapDp: Float = 0f,
+    rowGapDp: Float = 0f,
 ) {
     val list = view as? BakeRecyclerList ?: return
     activeLists.add(list)
     if (deferListSync) {
-        list.queueListConfig(itemCount, itemHeightDp, horizontal)
+        list.queueListConfig(itemCount, itemHeightDp, horizontal, columnGapDp, rowGapDp)
         pendingListSyncs.add(list)
     } else {
-        list.setListConfig(itemCount, itemHeightDp, horizontal)
+        list.setListConfigInternal(itemCount, itemHeightDp, horizontal, columnGapDp, rowGapDp)
     }
 }
 
@@ -37,6 +39,17 @@ internal fun BakeViewHost.applyListRowsImpl(view: View, rows: BakeListRows) {
         pendingListSyncs.add(list)
     } else {
         list.applyRows(rows)
+    }
+}
+
+internal fun BakeViewHost.applyListFullWidthRowsImpl(view: View, rows: IntArray) {
+    val list = view as? BakeRecyclerList ?: return
+    activeLists.add(list)
+    if (deferListSync) {
+        list.queueFullWidthRows(rows)
+        pendingListSyncs.add(list)
+    } else {
+        list.applyFullWidthRows(rows)
     }
 }
 
