@@ -157,7 +157,7 @@ impl BakeDesktopHost {
                 self.notify_page_scroll(unsafe { (*node).scroll_y });
                 told = true;
             } else {
-                told |= unsafe { self.notify_scroll(node, "scroll") };
+                told |= unsafe { self.dispatch_scroll(node, "scroll") };
             }
         }
         self.doc.host.scrolled.give_back(moved);
@@ -186,7 +186,7 @@ impl BakeDesktopHost {
     }
 
     /// The `scroll` event of a `List` or `ScrollView`, with the values of now. Returns whether JavaScript was called.
-    pub(in crate::host) unsafe fn notify_scroll(&self, node: *mut Node, event: &str) -> bool {
+    pub(in crate::host) unsafe fn dispatch_scroll(&self, node: *mut Node, event: &str) -> bool {
         let Some(rt) = &self.runtime else { return false };
         if !hears_of_scrolls(node) {
             return false;

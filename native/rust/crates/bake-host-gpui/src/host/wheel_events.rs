@@ -51,7 +51,7 @@ impl BakeDesktopHost {
             if (*node).effective_view_kind() == VIEW_KIND_SCROLL
                 && (*node).get_attr("data-bake-scroll-drag") == Some("true")
                 && expected.is_none_or(|offset| offset == ((*node).scroll_x, (*node).scroll_y))
-                && self.notify_scroll(node, event)
+                && self.dispatch_scroll(node, event)
             {
                 self.commit_current();
             }
