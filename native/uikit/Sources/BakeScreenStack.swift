@@ -127,6 +127,14 @@ final class BakePageController: UIViewController {
     nav.navigationBar.prefersLargeTitles = originalLargeTitles || spec?.largeTitle == true
     let hidden = spec?.hidden ?? originalHidden
     if nav.isNavigationBarHidden != hidden { nav.setNavigationBarHidden(hidden, animated: animated) }
+    syncBackSwipe()
+  }
+
+  /// Also while a page slides in, because the user can swipe it back then. A swipe that runs keeps its delegate:
+  /// `viewDidAppear` and `viewDidDisappear` follow.
+  private func syncBackSwipe() {
+    guard let nav = navigationController, nav.transitionCoordinator?.initiallyInteractive != true else { return }
+    BakeHiddenBarBackSwipe.sync(nav)
   }
 
   override func viewWillAppear(_ animated: Bool) {
@@ -161,6 +169,8 @@ final class BakePageController: UIViewController {
 
   override func viewSafeAreaInsetsDidChange() {
     super.viewSafeAreaInsetsDidChange()
+    // The host can hide or show the bar itself, and only the insets tell.
+    syncBackSwipe()
     view.setNeedsLayout()
     root?.syncSafeAreaFromHostedPage()
   }
@@ -200,9 +210,17 @@ final class BakePageController: UIViewController {
     view.accessibilityElementsHidden = false
     pendingReplaceAnimator = nil
     syncTabBarOwnership()
-    if let navigationController { syncBackButtons(in: navigationController) }
+    if let navigationController {
+      syncBackButtons(in: navigationController)
+      BakeHiddenBarBackSwipe.sync(navigationController)
+    }
     entered?()
     entered = nil
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    if let nav = navigationController ?? stack { BakeHiddenBarBackSwipe.sync(nav) }
   }
 
   /// The two-finger Z of VoiceOver.
@@ -223,6 +241,8 @@ final class BakePageController: UIViewController {
   override func didMove(toParent parent: UIViewController?) {
     super.didMove(toParent: parent)
     if parent == nil {
+      // A page that goes while a modal of the host covers it hears nothing else.
+      if let stack { BakeHiddenBarBackSwipe.sync(stack) }
       // The root must not find them while JavaScript has not removed the page yet.
       for tabBar in root?.host.tabBars ?? [] where tabBar.page === self { tabBar.removeFromSuperview() }
       releaseBackButtons()
