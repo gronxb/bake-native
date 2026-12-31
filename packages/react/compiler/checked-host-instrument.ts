@@ -1,7 +1,7 @@
 import MagicString from 'magic-string';
 
 export interface CheckedHostEdit {
-  method: 'spread' | 'element' | 'clone';
+  method: 'spread' | 'element' | 'clone' | 'jsx' | 'jsx-child';
   node: any;
   tag?: string;
 }
@@ -41,9 +41,11 @@ export function instrumentCheckedHost(
   const siteFile = file.replace(/^.*\/node_modules\//, '');
   for (const { method, node, tag } of edits) {
     const at = loc(siteFile, code, node.start);
-    const optional = method !== 'spread' && isOptionalCall(node);
-    const helper =
-      method === 'spread'
+    const jsx = method.startsWith('jsx');
+    const optional = method !== 'spread' && !jsx && isOptionalCall(node);
+    const helper = jsx
+      ? 'element'
+      : method === 'spread'
         ? 'host'
         : method === 'clone'
           ? optional
@@ -53,7 +55,11 @@ export function instrumentCheckedHost(
             ? 'wrapCreate'
             : 'create';
     const check = `${checker}.${helper}(${JSON.stringify(`${at.file}:${at.line}:${at.column}`)}, ${JSON.stringify(target)}, `;
-    if (method === 'spread') {
+    if (jsx) {
+      // <Type a={b} /> -> element(at, target, <Type a={b} />), in braces where it is a child or an attribute
+      const [open, close] = method === 'jsx-child' ? ['{', ')}'] : ['', ')'];
+      output.prependRight(node.start, open + check).appendLeft(node.end, close);
+    } else if (method === 'spread') {
       // {...props} -> {...host(at, target, tag, props)}
       output.appendLeft(node.start, `${check}${tag}, `).prependRight(node.end, ')');
     } else if (optional) {

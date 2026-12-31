@@ -56,10 +56,6 @@ const FIXTURE_OPS: any = {
   capture: { shot: { kind: 'resource', label: (o) => `capture.shot(${o?.path ?? ''})` } },
   errors: { list: { kind: 'resource', label: () => 'errors.list()' } },
   launch: { adoption: { kind: 'resource', label: () => 'launch.adoption()' } },
-  macHost: {
-    relaunch: { kind: 'resource', label: (args) => `macHost.relaunch(${(args ?? []).join(' ')})` },
-    open: { kind: 'resource', label: () => 'macHost.open()' },
-  },
 };
 
 // ---------------------------------------------------------------------------------------------
@@ -745,22 +741,6 @@ export function bakeMac(options: any = {}) {
     fixtures: {
       ...windowsFixtures(app),
       capture: appleCapture(app),
-      // The host process itself: start it again with arguments, and send it the open signal
-      // (SIGUSR1: tests/e2e/first-frame/mac FirstFrameMac opens its screen, the click on a row).
-      macHost: (context) =>
-        context.fixture(
-          'macHost',
-          {
-            relaunch: async (args = []) => {
-              await launch(args);
-            },
-            open: async () => {
-              if (!app.pid) throw new Error('macHost.open: the host is not running');
-              process.kill(app.pid, 'SIGUSR1');
-            },
-          },
-          FIXTURE_OPS.macHost,
-        ),
     },
   });
 }

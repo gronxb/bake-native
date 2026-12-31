@@ -144,7 +144,8 @@ Because `<view>` and `<pressable>` default to a column, it adds only missing dif
 | `h1`–`h6`, `p` | `<text>` | `h1`–`h6`: browser font size, bold weight and vertical margins; `p`: vertical margins (without a reset). |
 | `View` from `react-native` | `<view>` | `flexShrink: 0`, `minWidth: 0`, `minHeight: 0`, `position: 'relative'`, `alignContent: 'flex-start'`. |
 | `View` from `@bake-native/react` or `@bake-native/octane` | `<view>` | None; both share `<view>` defaults. |
-| `img`, `span` in text, `text` in `svg` | `<image>`, `<text>`, `<svg-text>` | None. |
+| `img`, `span` in text | `<image>`, `<text>` | None. |
+| `<text>`, `<tspan>`, `<textPath>` in `<svg>` | Unchanged, and reported | None. Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis) yourself. |
 | `<input type="text">`, `textarea` | `<input>`, `<input multiline>` | `box-content` or `boxSizing: 'content-box'` without a reset (bare `<input>` stays untouched). |
 
 It resolves inline styles, Tailwind, `<style>` blocks and stylesheets first.

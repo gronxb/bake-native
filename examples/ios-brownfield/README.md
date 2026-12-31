@@ -142,13 +142,12 @@ The whole app draws in [Geist](https://vercel.com/font) (SIL OFL 1.1), from the 
   the launch HUD and the natively written Starter screens use `AppFont.font(_:_:)`, which sets
   the variable face's weight axis to the CSS weight so UIKit and Octane draw the same instance.
 
-## First frame caching
+## First frame
 
-The bundle ships no `app.baked`. On the first open, Hermes mounts the screen from scratch
-(`booting → mounted`). BakeNativeKit then encodes the frame from the live tree with UIKit metrics and
-stores it in `Caches/BakeNative/Frames`, keyed by the HBC hash and the viewport width. Later opens,
-including after a relaunch, draw that frame with no JS and adopt it once Hermes boots
-(`frame → booting → adopted`, with 0 views created). Tap **Clear cached frames** to start over.
+There is no frame cache on the device
+([native hosts](../../docs/design/first-screen-locales/native-hosts.md)). A bundle with a `frame.baked` draws that
+snapshot with no JS on every open and adopts it once Hermes boots (`frame → booting → adopted`, with 0 views
+created). A bundle without one mounts from scratch every time (`booting → mounted`).
 
 ## Hydration delay (demo)
 
@@ -167,11 +166,10 @@ long before JS runs. You can watch the static snapshot, then the moment Hermes t
 - The launch report ("frame → hydrating → adopted · drawn 33 …") is one line on a translucent
   strip in the bottom safe-area inset, above the home indicator. It shrinks, then truncates in the
   middle, instead of wrapping onto the content.
-- **No snapshot:** an example with no baked `app.baked` and no cached frame yet has nothing to
+- **No snapshot:** an example with no baked `frame.baked` has nothing to
   hold. It mounts from JS right away, as with no delay, and the badge reads "no snapshot · no
   delay" for 2 seconds. Build with `BAKE_FRAME=1 build-octane.sh` so that every example has a
-  snapshot on its first open. Otherwise the delay applies from the second open, when the frame
-  cache has the frame.
+  snapshot.
 - Only screens opened from the catalog get the delay. Test and trace launches (`-BakeE2EOpen`,
   `-BakeOpenTrace`) ignore it, so `tests/e2e/flicker` is unaffected.
 
@@ -189,8 +187,6 @@ opened (appearance and text size at once). Test and trace launches (`-BakeE2EOpe
 | Setting | What it does (public API) |
 | --- | --- |
 | Hydration delay | Holds the first screen before JS runs (above) |
-| Use cached first screens | `BakeNativeView.Options.cachesFrames` for screens opened from the catalog |
-| Clear cached first screens | `BakeNativeFrameCache().removeAll()` |
 | Appearance | System / Light / Dark: the window's `overrideUserInterfaceStyle` |
 | Text size | System / Smaller / Larger: the window's `traitOverrides.preferredContentSizeCategory` (iOS 17+) |
 | Full-width back swipe | Off (default): screens pop from the left edge only. On: iOS 26's content swipe (`interactiveContentPopGestureRecognizer`) pops from a swipe anywhere, except on horizontal content (a scrolling strip, a slider), which keeps its swipe. Applies at once |
@@ -218,10 +214,10 @@ Back in the catalog, **since monitor start** compares against the first sample.
 ## Test mode
 
 `tests/e2e/flicker` launches the app with `-BakeE2EOpen <example>` (open that example directly,
-animations off, no HUD), `-BakeE2ESource cache|v4` (only the on-device frame cache, or only the
-bundled `app.baked` from `BAKE_FRAME=1 build-octane.sh`) and `-BakeHydration manual` (hold the
+animations off, no HUD) and `-BakeHydration manual` (hold the
 snapshot until `notifyutil -p com.bakenative.hydrate`). The screen writes its launch state to
-`Documents/bake-e2e.json`. See `OctaneScreens.swift` (`E2E`).
+`Documents/bake-e2e.json`. `-BakeE2EReport 1` writes it after hydration for a screen opened from the catalog
+too. See `OctaneScreens.swift` (`E2E`).
 
 ## Open latency trace
 

@@ -60,6 +60,12 @@ test('row padding and gaps apply once in visual order, with a flow fallback for 
   expect(rowInsets({ justifyContent: 'center' })).toBeNull();
 });
 
+test('the insets of the rows follow the order of the declarations', () => {
+  expect(rowInsets({ paddingTop: 20, padding: 10 })(0, 1, false)).toMatchObject({ paddingTop: 10, paddingBottom: 10 });
+  expect(rowInsets({ paddingLeft: 1, paddingHorizontal: 6 })(0, 1, false)).toMatchObject({ paddingLeft: 6 });
+  expect(rowInsets({ rowGap: 9, gap: 4 })(0, 2, false)).toMatchObject({ paddingBottom: 4 });
+});
+
 test('SectionList renders only visible slots and honors headers, empty content, footers and separating elements', () => {
   const { root, commands } = mount();
   const renderItem = vi.fn(({ item }) => h('span', null, item));
@@ -106,6 +112,44 @@ test('SectionList reports threshold crossings only once per visit', () => {
     });
   }
   expect(onEndReached.mock.calls).toEqual([[{ distanceFromEnd: 20 }], [{ distanceFromEnd: 0 }]]);
+});
+
+test('SectionList reports the end once when the rows near it turn out higher than their estimate', () => {
+  const { root, commands } = mount();
+  const onEndReached = vi.fn();
+  root.render(() => h(SectionList, { sections, renderItem: () => null, onEndReached }), {});
+  const scroll = commands.find((c) => c.type === 'scroll').listener.id;
+  // A far scroll jumps to two viewports before the end, which is the threshold, and goes on from there.
+  for (const [y, height] of [
+    [0, 1000],
+    [700, 1000],
+    [720, 1090],
+    [900, 1130],
+    [1030, 1130],
+  ]) {
+    root.dispatchEvent(scroll, {
+      nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 100 } },
+    });
+  }
+  expect(onEndReached).toHaveBeenCalledTimes(1);
+});
+
+test('SectionList reports the end once when rows above the reader turn out lower than their estimate', () => {
+  const { root, commands } = mount();
+  const onEndReached = vi.fn();
+  root.render(() => h(SectionList, { sections, renderItem: () => null, onEndReached }), {});
+  const scroll = commands.find((c) => c.type === 'scroll').listener.id;
+  // The list keeps its place, so the reader stays 190 before the end while the content gets 90 lower.
+  for (const [y, height] of [
+    [710, 1000],
+    [620, 910],
+    [621, 910],
+  ]) {
+    root.dispatchEvent(scroll, {
+      nativeEvent: { contentOffset: { y }, contentSize: { height }, layoutMeasurement: { height: 100 } },
+    });
+  }
+  expect(onEndReached.mock.calls).toEqual([[{ distanceFromEnd: 190 }]]);
 });
 
 test('SectionList re-arms the end callback on count changes, not new render functions', () => {
@@ -167,7 +211,7 @@ test('SectionList scrollToLocation accounts for list and section decorations', (
   const ref = createRef<SectionListHandle>();
   root.render(() => h(SectionList, { ref, sections, ...renderers, ListHeaderComponent: h('span', null, 'all') }), {});
   root.runInput(() => ref.current!.scrollToLocation({ sectionIndex: 1, itemIndex: 0, animated: true }));
-  expect(commands.some((c) => c.props?.['data-bake-scroll-index'] === '1:6:1')).toBe(true);
+  expect(commands.some((c) => c.props?.['data-bake-scroll-index'] === '1:6:1:0')).toBe(true);
   ref.current!.scrollToOffset({ offset: 12 });
   expect(scrollTo).toHaveBeenCalledWith({ left: 0, top: 12, behavior: 'auto' });
 });
@@ -204,6 +248,28 @@ test('horizontal SectionList uses measured widths for later rows and measured po
   const scroll = commands.find((c) => c.type === 'scroll' && c.listener).listener.id;
   root.dispatchEvent(scroll, { currentTarget: {} });
   expect(scrollTo).toHaveBeenCalledTimes(2);
+});
+
+test('the gap of a horizontal SectionList follows the order of the declarations', () => {
+  const offsetOfRowTen = (contentContainerStyle) => {
+    const { root, scrollTo } = mount();
+    const ref = createRef<SectionListHandle>();
+    const props = {
+      ref,
+      horizontal: true,
+      estimatedItemSize: 50,
+      contentContainerStyle,
+      renderItem: renderers.renderItem,
+    };
+    root.render(() => h(SectionList, { ...props, sections: [{ data: Array.from({ length: 100 }, (_, i) => i) }] }), {});
+    ref.current!.scrollToLocation({ sectionIndex: 0, itemIndex: 10 });
+    return scrollTo.mock.calls[0][0].left;
+  };
+  expect(offsetOfRowTen({ columnGap: 9, gap: 4 })).toBe(540);
+  expect(offsetOfRowTen([{ columnGap: 9 }, { gap: 4 }])).toBe(540);
+  expect(offsetOfRowTen({ gap: 4, columnGap: 9 })).toBe(590);
+  expect(offsetOfRowTen({ gap: 4 })).toBe(540);
+  expect(offsetOfRowTen(undefined)).toBe(500);
 });
 
 test('inverted vertical SectionList uses scrollport metrics and counts offsets from the last row', () => {
@@ -253,7 +319,7 @@ test('horizontal SectionList uses row flow, inverted order, container style and 
   };
   const html = renderToStaticMarkup(h(SectionList, props));
   expect(html).toMatch(/flex-direction:row/);
-  for (const edge of ['top', 'right', 'bottom', 'left']) expect(html).toContain('padding-' + edge + ':12px');
+  expect(html).toContain('padding:12px');
   expect(html).toMatch(/end-two.*two-0-one.*start-two.*end-one.*one-1-header.*one-0-one.*start-one/);
   expect(html.match(/between/g)).toHaveLength(1);
   expect(html.match(/edge/g)).toHaveLength(4);
@@ -262,29 +328,63 @@ test('horizontal SectionList uses row flow, inverted order, container style and 
   expect(scrollTo).toHaveBeenCalledWith({ left: 80, top: 0, behavior: 'auto' });
 });
 
-test('useColorScheme prepares a binary .baked first screen without device reads, then follows the host', () => {
+/** `matchMedia` as a browser and the native targets have it, for the color scheme alone. */
+function stubScheme(dark: boolean) {
+  const changes = new Set<() => void>();
+  const query = {
+    get matches() {
+      return dark;
+    },
+    addEventListener: vi.fn((_: string, fn: () => void) => changes.add(fn)),
+    removeEventListener: vi.fn((_: string, fn: () => void) => changes.delete(fn)),
+  };
+  const matchMedia = vi.fn((_: string) => query);
+  vi.stubGlobal('matchMedia', matchMedia);
+  return {
+    query,
+    matchMedia,
+    change(next: boolean) {
+      dark = next;
+      for (const fn of [...changes]) fn();
+    },
+  };
+}
+
+test('useColorScheme has the scheme of the system in the first render, and follows it', () => {
   const { root } = mount();
+  const system = stubScheme(true);
   const themes: string[] = [];
   function Theme() {
-    const scheme = useColorScheme();
-    themes.push(scheme);
-    return h('span', null, scheme);
+    themes.push(useColorScheme());
+    return null;
   }
-  vi.stubGlobal('__bakeBaking', true);
-  expect(root.prepare(Theme, {}).status).toBe('prepared');
-  expect(() => throwIfRead()).not.toThrow();
-  expect(themes).toEqual(['light']);
-  vi.stubGlobal('__bakeBaking', false);
-  vi.stubGlobal('__bnModules', { Appearance: { getColorScheme: () => 'dark' } });
-  themes.length = 0;
   root.render(Theme, {});
-  expect(themes).toEqual(['light', 'dark']);
+  expect(themes).toEqual(['dark']);
+  expect(system.matchMedia).toHaveBeenCalledWith('(prefers-color-scheme: dark)');
+  root.runInput(() => system.change(false));
+  expect(themes).toEqual(['dark', 'light']);
+});
+
+test('useColorScheme is light where nothing answers media queries', () => {
+  const { root } = mount();
+  vi.stubGlobal('matchMedia', undefined);
+  const themes: string[] = [];
+  root.render(() => {
+    themes.push(useColorScheme());
+    return null;
+  }, {});
+  expect(themes).toEqual(['light']);
+});
+
+test('a page rendered on a server is light', () => {
+  stubScheme(true);
+  const Theme = () => h('span', null, useColorScheme());
+  expect(renderToStaticMarkup(h(Theme))).toBe('<span>light</span>');
 });
 
 test('Appearance shares a media query listener with the hook and restores system changes after overrides', () => {
   const { root } = mount();
-  const query = { matches: false, addEventListener: vi.fn(), removeEventListener: vi.fn() };
-  vi.stubGlobal('window', { matchMedia: vi.fn(() => query) });
+  const system = stubScheme(false);
   const listener = vi.fn();
   const sub = Appearance.addChangeListener(listener);
   const themes: string[] = [];
@@ -293,13 +393,12 @@ test('Appearance shares a media query listener with the hook and restores system
     return null;
   }
   root.render(Theme, {});
-  expect(query.addEventListener).toHaveBeenCalledTimes(1);
-  const update = query.addEventListener.mock.calls[0][1];
-  root.runInput(() => {
-    query.matches = true;
-    update(query);
-  });
+  expect(system.query.addEventListener).toHaveBeenCalledTimes(1);
+  root.runInput(() => system.change(true));
   root.runInput(() => Appearance.setColorScheme('light'));
+  // The override hides what the system does meanwhile.
+  root.runInput(() => system.change(false));
+  root.runInput(() => system.change(true));
   root.runInput(() => Appearance.setColorScheme(null));
   expect(themes).toEqual(['light', 'dark', 'light', 'dark']);
   expect(listener.mock.calls).toEqual([
@@ -309,26 +408,9 @@ test('Appearance shares a media query listener with the hook and restores system
   ]);
   sub.remove();
   sub.remove();
-  expect(query.removeEventListener).not.toHaveBeenCalled();
+  expect(system.query.removeEventListener).not.toHaveBeenCalled();
   root.render(() => null, {});
-  expect(query.removeEventListener).toHaveBeenCalledWith('change', update);
-});
-
-test('native appearance follows the host event and unsubscribes', () => {
-  const bridge = { getColorScheme: () => 'dark', setColorScheme: vi.fn(), onChange: vi.fn() };
-  vi.stubGlobal('__bnModules', { Appearance: bridge });
-  vi.stubGlobal('__bakeHostListeners', new Map());
-  const change = vi.fn();
-  const sub = Appearance.addChangeListener(change);
-  expect(Appearance.getColorScheme()).toBe('dark');
-  for (const handler of globalThis.__bakeHostListeners.get('Appearance.onChange')) handler({ colorScheme: 'light' });
-  expect(change).toHaveBeenCalledWith({ colorScheme: 'light' });
-  Appearance.setColorScheme('dark');
-  expect(bridge.setColorScheme).toHaveBeenCalledWith('dark');
-  Appearance.setColorScheme(null);
-  sub.remove();
-  expect(bridge.onChange.mock.calls).toEqual([[true], [false]]);
-  expect(globalThis.__bakeHostListeners.get('colorScheme').size).toBe(0);
+  expect(system.query.removeEventListener).toHaveBeenCalledTimes(1);
 });
 
 test('StatusBar merges by property, replaces in place and restores the previous entry on unmount', () => {

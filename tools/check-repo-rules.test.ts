@@ -30,6 +30,8 @@ import {
   parseCliArgs,
   resolveEffectiveRoot,
 } from './check-repo-rules.ts';
+import { LISTED_WORKFLOWS } from './workflow-uploads.ts';
+import { findUnlistedSwift, XCODE_PROJECT_RULE } from './xcode-project-files.ts';
 
 const script = fileURLToPath(new URL('./check-repo-rules.ts', import.meta.url));
 const repoRoot = dirname(dirname(script));
@@ -249,6 +251,7 @@ test('closed lists: an entry that names no file is reported', () => {
     RATCHET_PATH,
     ...GENERATED_SOURCE_FILES.keys(),
     ...FILE_SIZE_RATCHET.keys(),
+    ...LISTED_WORKFLOWS,
   ];
   const missing = (files, ratchet = FILE_SIZE_RATCHET) =>
     listEntriesWithoutFile(files, ratchet).map((v) => `${v.file} [${v.rule}]`);
@@ -285,6 +288,7 @@ test('closed lists: an entry that names no file is reported', () => {
     ...PIPELINE_CONFIGS.keys(),
     RATCHET_PATH,
     ...GENERATED_SOURCE_FILES.keys(),
+    ...LISTED_WORKFLOWS,
   ];
   assert.deepEqual(missing(baseWithoutRatchet, customRatchet), [`packages/custom/src/big.ts [${FILE_SIZE_RULE_ID}]`]);
   // Files nobody listed do not make up for a missing one.
@@ -695,6 +699,23 @@ test('no-global-native: rejects the retired global native proxy and $views refer
   assert.deepEqual(rules('packages/core/CHANGELOG.md', `Removed globalThis.${prop}.\n`), []);
   assert.deepEqual(rules('packages/core/src/foo.js', "NativeModuleRegistry.get('Haptics');\n"), []);
   assert.deepEqual(rules('packages/core/src/foo.js', "globalThis.__bn.invokeModule('Haptics', 'impact', []);\n"), []);
+});
+
+test('xcode-project-modules: a Swift file of a registry module that the project does not compile is reported', () => {
+  const dir = 'tests/registry-modules/native/screen-utils/';
+  const project = 'A1 /* ScreenUtils.ios.swift in Sources */ = {};\nA2 /* AwakeOwners.ios.swift */ = {};\n';
+  const found = (...files) =>
+    findUnlistedSwift(
+      files.map((f) => dir + f),
+      project,
+    ).map((v) => `${v.rule}: ${v.match}`);
+  assert.deepEqual(found('ScreenUtils.ios.swift', 'AwakeOwners.ios.swift', 'Share.swift'), [
+    `${XCODE_PROJECT_RULE}: AwakeOwners.ios.swift is missing`, // a reference that no target compiles
+    `${XCODE_PROJECT_RULE}: Share.swift is missing`,
+  ]);
+  // Not in the iOS app: macOS sources, tests, other languages, and Swift files elsewhere.
+  assert.deepEqual(found('ScreenUtils.mac.swift', 'ScreenUtilsTests.swift', 'tests/Fake.swift', 'ScreenUtils.kt'), []);
+  assert.deepEqual(findUnlistedSwift(['registry/modules/share/Share.swift'], project), []);
 });
 
 test('the repository follows the rules', () => {

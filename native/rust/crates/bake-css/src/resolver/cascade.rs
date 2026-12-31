@@ -3,13 +3,14 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::border::{border_has_line, used_border_width};
 use crate::computed::ComputedStyle;
 use crate::element::El;
 use crate::fxhash::FxHashMap;
 use crate::inline;
 use crate::layers::UNLAYERED;
 use crate::lengths::LenCtx;
-use crate::properties::{self, Prop, Spec, Wide};
+use crate::properties::{self, InlineFontSize, Prop, Spec, Wide};
 use crate::shorthands::{self, DeclValue, Declaration};
 use crate::text;
 use crate::types::*;
@@ -31,6 +32,42 @@ struct Cascade<'a> {
     declared: HashMap<String, String>,
     /// Raw pending shorthand value -> expansion (after var substitution).
     pending_local: FxHashMap<String, (&'static str, Expansion)>,
+}
+
+impl Cascade<'_> {
+    /// The declaration that won `p` is `!important`.
+    fn is_important(&self, p: Prop, decls: &[Declaration]) -> bool {
+        match self.slots[p.idx()] {
+            EMPTY => false,
+            i if i >= 0 => decls[i as usize].important,
+            i => self.local[(-i - 1) as usize].important,
+        }
+    }
+}
+
+/// What one cascade gives.
+pub(super) struct Computed {
+    pub style: ComputedStyle,
+    pub size_need: SizeNeed,
+}
+
+/// Which inline font sizes the style of an element depends on. It is the same for every size of the same rules.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum SizeNeed {
+    Never,
+    /// `em` and percentages: the element's `medium` is another one than its parent's.
+    Relative,
+    Always,
+}
+
+impl SizeNeed {
+    pub fn of(self, size: Option<InlineFontSize>) -> bool {
+        match self {
+            SizeNeed::Never => false,
+            SizeNeed::Relative => matches!(size, Some(InlineFontSize::Em(_))),
+            SizeNeed::Always => size.is_some(),
+        }
+    }
 }
 
 const HINT_LAYER: u32 = u32::MAX - 1;
@@ -72,19 +109,15 @@ pub(super) fn has_native_control<E: CssElement>(e: &El<E>) -> bool {
     }
 }
 
-/// Zeroes border widths whose corresponding `border-*-style` is `none` or `hidden`.
+/// The used width of each side in place of the specified one.
 fn zero_unpainted_border_widths(style: &Edges<String>, width: &mut Edges<f64>) {
-    if style.top == "none" || style.top == "hidden" {
-        width.top = 0.0;
-    }
-    if style.right == "none" || style.right == "hidden" {
-        width.right = 0.0;
-    }
-    if style.bottom == "none" || style.bottom == "hidden" {
-        width.bottom = 0.0;
-    }
-    if style.left == "none" || style.left == "hidden" {
-        width.left = 0.0;
+    for (style, width) in [
+        (&style.top, &mut width.top),
+        (&style.right, &mut width.right),
+        (&style.bottom, &mut width.bottom),
+        (&style.left, &mut width.left),
+    ] {
+        *width = used_border_width(border_has_line(style), || *width);
     }
 }
 
@@ -128,31 +161,23 @@ impl StyleResolver {
         &self,
         el: &El<E>,
         inline: &[Declaration],
+        font_size: Option<InlineFontSize>,
         parent: Option<&ComputedStyle>,
     ) -> ComputedStyle {
-        let matched = self.matched_rules(el);
-        self.compute_matched(el, matched, inline, parent)
+        self.compute_matched(el, self.matched_rules(el), inline, font_size, parent, false).style
     }
 
+    /// `font_size` takes the place of every `font-size` that is not `!important`.
+    /// `pseudo`: the style of a pseudo-element of `el` (no presentation hints, no control).
     pub(super) fn compute_matched<E: CssElement>(
         &self,
         el: &El<E>,
         matched: Vec<Match>,
         inline: &[Declaration],
-        parent: Option<&ComputedStyle>,
-    ) -> ComputedStyle {
-        self.compute_matched_ex(el, matched, inline, parent, false)
-    }
-
-    /// `pseudo`: the style of a pseudo-element of `el` (no presentation hints, no control).
-    pub(super) fn compute_matched_ex<E: CssElement>(
-        &self,
-        el: &El<E>,
-        matched: Vec<Match>,
-        inline: &[Declaration],
+        font_size: Option<InlineFontSize>,
         parent: Option<&ComputedStyle>,
         pseudo: bool,
-    ) -> ComputedStyle {
+    ) -> Computed {
         self.count(|c| c.computes += 1);
         // Slot value: >= 0 index into `decls`; < 0 is -(i + 1) into `local` (hints + inline).
         let mut slots = vec![EMPTY; Prop::COUNT];
@@ -335,19 +360,37 @@ impl StyleResolver {
             let Some(sp) = self.spec_for(&mut cx, p, &custom) else { continue };
             self.apply_early(p, &sp, &mut s, parent_style, rem_base);
         }
-        if let Some(f) = s.font_size_keyword_factor {
-            let mono = s.font_family.len() == 1 && s.font_family[0] == "monospace";
-            let medium = self.environment.root_font_size * if mono { 13.0 / 16.0 } else { 1.0 };
-            s.font_size = crate::properties::keyword_font_size(f, medium);
+        let is_mono = |s: &ComputedStyle| s.font_family.len() == 1 && s.font_family[0] == "monospace";
+        let mono = is_mono(&s);
+        // A size relative to `medium` is another one than the parent's `medium` gives.
+        let other_medium = mono != is_mono(parent_style);
+        let medium = self.environment.root_font_size * if mono { 13.0 / 16.0 } else { 1.0 };
+        let from_medium = |s: &mut ComputedStyle| {
+            if let Some(f) = s.font_size_keyword_factor {
+                s.font_size = crate::properties::keyword_font_size(f, medium);
+            }
+        };
+        from_medium(&mut s);
+        // An inline size is in the cascade before any other value needs it, and loses to `!important` only.
+        let sheet_size = (s.font_size, s.font_size_keyword_factor);
+        let important_size = cx.is_important(Prop::FontSize, &self.decls);
+        if let Some(size) = font_size {
+            if !important_size {
+                self.apply_early(Prop::FontSize, &size.spec(), &mut s, parent_style, rem_base);
+                if other_medium {
+                    from_medium(&mut s);
+                }
+            }
+            s.has_inline_font_size = true;
         }
         s.border_color = Edges::all(s.color);
         // rem on the root element (except for its own font-size) is its own computed font-size.
-        let ctx = LenCtx {
-            em: s.font_size,
-            rem: if is_root { s.font_size } else { rem_base },
-            vw: self.environment.viewport_width,
-            vh: self.environment.viewport_height,
-        };
+        let ctx = LenCtx::new(
+            s.font_size,
+            if is_root { s.font_size } else { rem_base },
+            self.environment.viewport_width,
+            self.environment.viewport_height,
+        );
 
         // Phase 2: everything else.
         for &p in Prop::late() {
@@ -360,6 +403,7 @@ impl StyleResolver {
         }
 
         // Post-processing.
+        s.border_width_specified = s.border_width;
         zero_unpainted_border_widths(&s.border_style, &mut s.border_width);
         s.snap_line_widths(self.environment.line_width_scale);
 
@@ -426,7 +470,19 @@ impl StyleResolver {
         }
         s.declared = std::mem::take(&mut cx.declared).into();
         s.normalize_rare();
-        s
+        let size_need = if ctx.em_was_read() || important_size {
+            SizeNeed::Always
+        } else if other_medium {
+            SizeNeed::Relative
+        } else {
+            SizeNeed::Never
+        };
+        // Then only the caller has to know the inline size, and the style can be shared.
+        if s.has_inline_font_size && !size_need.of(font_size) {
+            (s.font_size, s.font_size_keyword_factor) = sheet_size;
+            s.has_inline_font_size = false;
+        }
+        Computed { style: s, size_need }
     }
 
     // Check after var() substitution so custom properties and fallbacks count only when used.

@@ -5,7 +5,15 @@ fn align4(n: usize) -> usize {
     (n + 3) & !3
 }
 
+/// A node row has 16 bits for this field. A cut number would load as another view or style range.
+fn row_u16(value: u32, field: &str) -> u16 {
+    u16::try_from(value).unwrap_or_else(|_| panic!("baked {field} {value} does not fit in 16 bits"))
+}
+
 /// Binary `.baked` writer (used by pre-baking tools and Rust<->JS byte-identity cross-check tests).
+///
+/// # Panics
+/// When a custom type id or a node's style count does not fit its 16-bit field.
 pub fn encode_baked_from_doc(
     doc: &DocCore,
     css_source: &str,
@@ -16,7 +24,7 @@ pub fn encode_baked_from_doc(
 ) -> Vec<u8> {
     struct FlatRow {
         kind: u8,
-        handlers: u16,
+        handlers: u32,
         parent: u32,
         first_style: u32,
         style_count: u16,
@@ -70,7 +78,7 @@ pub fn encode_baked_from_doc(
                 styles.push((e.key, e.unit, e.value));
             }
         }
-        let style_count = (styles.len() as u32 - first_style) as u16;
+        let style_count = row_u16(styles.len() as u32 - first_style, "style count");
 
         let (text_offset, text_len) = match &(*node).text {
             Some(s) => push_str(strings, s),
@@ -104,11 +112,11 @@ pub fn encode_baked_from_doc(
 
         rows.push(FlatRow {
             kind: (*node).kind as u8,
-            handlers: ((*node).handlers & 0xFFFF) as u16,
+            handlers: (*node).handlers,
             parent: parent_row,
             first_style,
             style_count,
-            custom_type_id: ((*node).custom_type_id() & 0xFFFF) as u16,
+            custom_type_id: row_u16((*node).custom_type_id(), "custom type"),
             text_offset,
             text_len,
             float_first,
@@ -149,7 +157,8 @@ pub fn encode_baked_from_doc(
 
     unsafe {
         if !doc.root.is_null() {
-            for &c in &(*doc.root).children {
+            // What the page paints itself comes from its styles again.
+            for &c in &(&(*doc.root).children)[crate::doc::page_boxes(&*doc.root)..] {
                 visit(
                     c,
                     NO_PARENT,
@@ -208,8 +217,7 @@ pub fn encode_baked_from_doc(
     for (i, r) in rows.iter().enumerate() {
         let off = nodes_offset + i * NODE_ROW_SIZE;
         out[off] = r.kind;
-        out[off + 1] = 0;
-        out[off + 2..off + 4].copy_from_slice(&r.handlers.to_le_bytes());
+        write_handlers(&mut out[off + 1..off + 4], r.handlers);
         out[off + 4..off + 8].copy_from_slice(&r.parent.to_le_bytes());
         out[off + 8..off + 12].copy_from_slice(&r.first_style.to_le_bytes());
         out[off + 12..off + 14].copy_from_slice(&r.style_count.to_le_bytes());

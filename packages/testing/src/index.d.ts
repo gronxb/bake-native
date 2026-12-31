@@ -134,12 +134,6 @@ export function bakeIosSim(options: {
 
 /** A macOS debug BakeNative app driven through `bake inspect` over its localhost transport (fresh
  *  process per attempt, driven clock): a host that stays up with a bundle (Parity5Mac --serve). */
-/** bakeMac's host process: relaunch with arguments, and SIGUSR1 (FirstFrameMac: open the screen). */
-export interface MacHost {
-  relaunch(args?: string[]): Promise<void>;
-  open(): Promise<void>;
-}
-
 export function bakeMac(options: {
   exe: string;
   args?: string[];
@@ -155,4 +149,4 @@ export function bakeMac(options: {
   /** How a tap reaches the app: 'core' (default, `bake inspect act`: the core gets the click) or 'host'
    *  (`bake inspect host_tap`: the host's own hit test and mouse handling, in its process; `screen.tapAt` too). */
   input?: 'core' | 'host';
-}): EngineHandle<BakeWindowsFixtures & { macHost: MacHost }>;
+}): EngineHandle<BakeWindowsFixtures>;

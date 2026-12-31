@@ -198,6 +198,7 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     borderWidth: 1,
     overflow: "hidden",
+    position: "relative",
   },
   editorInputFrameFixed: {
     height: 360,

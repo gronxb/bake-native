@@ -84,7 +84,7 @@ See [Brownfield first paint](https://bake-native.com/docs/concepts/instant-first
 | --- | --- | --- |
 | Web | Browser DOM | npm and Vite |
 | iOS 16+ | Signal UIKit | Prebuilt runtime on Apple silicon or a source build |
-| Android 10+ | Signal Android Views & RecyclerView | Maven runtime AAR or a source build |
+| Android 9+ | Signal Android Views & RecyclerView | Maven runtime AAR or a source build |
 | macOS 14+ | Rust GPUI (Metal) | Prebuilt host (`@bake-native/toolchain-darwin-arm64`) or Cargo for custom Rust modules/views |
 | Windows 10 and 11 x64 | Rust GPUI (DirectX 11) | Prebuilt host (`@bake-native/toolchain-win32-x64`) or Cargo for custom Rust modules/views |
 

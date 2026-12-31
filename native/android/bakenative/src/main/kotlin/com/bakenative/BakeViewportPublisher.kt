@@ -92,6 +92,10 @@ internal fun BakeNativeRootView.holdViewportUntilLayout() {
 private fun BakeNativeRootView.releaseHoldBeforeDraw() {
     viewportRequests.holdRelease?.removeListener()
     viewportRequests.holdRelease = OneShotPreDrawListener.add(this) {
+        // A frame is never drawn inside a layout. The flags are left over when a host sets the bounds
+        // itself: that runs onSizeChanged without the onLayout that clears them.
+        viewportRequests.layingOut = false
+        viewportRequests.heldWhileLayingOut = false
         if (!viewportRequests.awaitingLayout) return@add
         viewportRequests.awaitingLayout = false
         publishRequestedViewport()

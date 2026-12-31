@@ -10,6 +10,7 @@ use bake_core::{
 };
 use bake_host_gpui::scene::retained::build_scene;
 use bake_host::{Frame, HostNodeKind, ListConfig, NativeHostConfig};
+use bake_host_gpui::host::BakeDesktopHost;
 use bake_host_gpui::native_host::{GpuiNativeHost, GpuiRetainedView, GpuiViewId};
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
@@ -146,6 +147,7 @@ fn retained_tree_tracks_child_order_payloads_focus_and_release() {
 
         doc.focus_node(input, true);
         doc.scroll_to(scroll, 0., 16., true);
+        doc.commit(360., 720.); // The focus has moved, so the scroll waits for the commit.
         let scene = build_scene(&doc.host);
         let find = |id| scene.nodes.iter().find(|node| node.id == id).unwrap();
         assert_eq!(scene.view(find(p)).a11y.as_ref().unwrap().label, "Settings");
@@ -282,6 +284,8 @@ fn list_config_and_programmatic_scroll_are_retained() {
             item_height: 34.,
             horizontal: 0,
             flags: 1,
+            column_gap: 0.,
+            row_gap: 0.,
         };
         doc.set_style(list, StyleKey::Width, 200., UNIT_POINT);
         doc.set_style(list, StyleKey::Height, 68., UNIT_POINT);
@@ -388,11 +392,27 @@ fn fractional_layout_is_reported_while_retained_paint_stays_pixel_aligned() {
         assert_eq!(measured.x.to_bits(), 162.609375_f32.to_bits());
         assert_eq!(measured.w.to_bits(), 64.796875_f32.to_bits());
         let x = f64::from(doc.node_rect(cells[2]).x);
-        assert_eq!(x, f64::from(162.6_f32));
+        assert_eq!(x, 162.609375);
         let dump: serde_json::Value = serde_json::from_str(&host.layout_dump_json()).unwrap();
         assert_eq!(dump["nodes"][4]["rect"][0].as_f64(), Some(x));
         let rect = &dump["nodes"][0]["rect"];
         assert_ne!(rect[0].as_f64().unwrap() as f32, paint.x);
         assert_eq!(rect, &serde_json::json!([162.609375, 61, 64.796875, 34]));
     }
+}
+
+/// A page that scrolls asks for a frame in each step.
+#[test]
+fn asking_for_a_frame_allocates_nothing() {
+    let mut host = BakeDesktopHost::new(400., 600., 1.);
+    let mut step = || {
+        // SAFETY: Nothing moves the document, and no JavaScript runs.
+        unsafe { host.document_mut() }.host.request_frame();
+        assert_eq!(host.flush_rafs(), 1);
+    };
+    step();
+    step();
+    let before = ALLOCATIONS.get();
+    (0..10).for_each(|_| step());
+    assert_eq!(ALLOCATIONS.get() - before, 0);
 }

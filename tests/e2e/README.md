@@ -30,6 +30,10 @@ pnpm e2e:web --output .e2e/my-run/web                  # a report directory of y
 pnpm --filter @bake-native/e2e-tests exec e2e list --target ios   # what would run, no device
 ```
 
+A path on the command that matches no test (a misspelled folder, a file without its ending, a `file:line`
+without a test) ends the run with an error that names it, before any device or browser starts.
+A path whose tests are all for other platforms is not reported.
+
 Reports go to `tests/e2e/.e2e/` (`report.json`, `junit.xml` with `--reporter list,junit`,
 `perf-trace.json`, `perf-summary.md`, `results/` with screenshots and per-test `trace.md`, and
 `parity/` with visual diff artifacts). When several runs share one checkout, give each its own
@@ -119,7 +123,7 @@ so the same commands work on a developer machine, on the device farm and in CI.
 | Target | App | Where it runs |
 | --- | --- | --- |
 | `web` | Chromium | This machine, serving every example's `dist/web` from the repository root. |
-| `windows` | The GPUI desktop host (`bakenative-app.exe`) | This machine, driven through UI Automation. |
+| `windows` | The GPUI desktop host (`bakenative-app.exe`) | This machine, driven through UI Automation. The window moves beside the mouse pointer when it opens; a pointer over it later is an error, because its moves would mix with the test's. |
 | `macos` | The GPUI desktop host app | This machine, driven through the Accessibility API. |
 | `ios`, `android` | The Brownfield host app | Picked by `E2E_CONTROL` (see below). |
 
@@ -133,6 +137,7 @@ sessions:
 | `E2E_IOS_CLOUD_SESSIONS`, `E2E_ANDROID_CLOUD_SESSIONS` | Attached `agent-device` sessions, one per worker (comma-separated). |
 | `E2E_IOS_CLOUD`, `E2E_ANDROID_CLOUD` | `1` books devices from the farm (more when workers outnumber the sessions). |
 | `E2E_IOS_CLOUD_APP`, `E2E_ANDROID_CLOUD_APP` | The build to install where the app is missing (default: what `prepare.ts` builds). |
+| `E2E_IOS_CONFIGURATION` | `Debug` (default), `Optimized` or `Release`: how `prepare.ts` and the parity5 build make the iOS app, and which build a run installs. |
 | `E2E_IOS_DEVICE` (+ `E2E_IOS_SESSION`, `E2E_IOS_PHYSICAL=1`) | A simulator of this machine, a pool, or a USB iPhone. |
 | `E2E_ANDROID_SERIAL`, `E2E_ANDROID_DEVICE` (+ `E2E_ANDROID_SESSION`) | An emulator or phone of this machine, or a pool. |
 | nothing | The engine takes a free booted device. |
@@ -147,6 +152,25 @@ sessions:
 | `E2E_IOS_BUILD_ID`, `E2E_ANDROID_BUILD_ID` | The Expo Build that Expo installs. Without one, the local build is uploaded. |
 
 A session lasts at most 40 minutes, so set `E2E_WORKERS` to split a long suite.
+
+### Optimized iOS app
+
+Some faults show only in an optimized build. Build and run with the same variable. `Debug` is the default:
+
+```sh
+export E2E_IOS_CONFIGURATION=Release
+node tests/e2e/prepare.ts ios
+pnpm e2e:ios --tag parity
+```
+
+- `Release` is built as a user's app. It has none of the test hooks (`#if DEBUG` in Swift), so tests that read the
+  layout dump cannot run on it, and parity5 and the other iOS pipelines refuse it.
+- `Optimized` has the same optimizer and the hooks. Its results say `optimized, DEBUG defined`. It is not a Release
+  app: an uncaught error shows on the screen, and the first commit is slower, so do not time it.
+- A run on a simulator of this machine prints an `app:` line with the form that the installed app names.
+  It stops when the variable is set and another build is installed. For a lease it needs the variables of
+  [Animation speed](#animation-speed); without them the line says `NOT READ`.
+- parity5 writes the form into each iOS cell's `report.json` and into the summary.
 
 ### Animation speed
 
@@ -176,6 +200,45 @@ puts the old one back, also after a failure or a stop signal such as Ctrl+C. Whe
 closed or the process is killed, the test's speed can stay in use; the next run's start check
 repairs it.
 
+### Android keyboard
+
+`agent-device` has a test keyboard that accepts text but shows no window, so a test of what the keyboard
+covers fails with it. A run on an Android emulator stops at the start when that keyboard is in use, and
+prints the commands that bring the real one back. Otherwise a `keyboard:` line names the keyboard.
+
+- Open every session with `--no-test-ime`. The option does not switch off a test keyboard that is
+  already on; closing the session does.
+- The start check does not see a device whose line says `NOT READ`.
+- The mobile engine keeps the device keyboard during warm-up, relaunches and links. After opening
+  the Android host, the runner reads the keyboard again where it has access to the device's adb
+  server. A `SETUP` failure names the helper if it became active after the start check.
+
+### iOS keyboard
+
+A simulator can keep the on-screen keyboard down while a field has the focus, and every test that waits for
+the keyboard then fails. The Mac's "Connect Hardware Keyboard" does not show it. A run stops at the start when
+the simulator's `AutomaticMinimizationEnabled` is 1, and prints the command that changes it. The run itself
+changes nothing. Otherwise a `keyboard:` line says what the simulator answered.
+
+- `NOT READ` means the same as for the animation speed, with the same variables for a lease.
+- Change the setting only on a simulator that is yours for the run, and put the old value back afterwards.
+
+### What apksim cannot prove
+
+`apksim` runs Android apps without an emulator. Use it first for: the app starts, layout, fonts, page
+content, touches, and which field has the focus. For the rows below, use an emulator or a phone.
+Seen with `apksim` 0.1.0; compared with an API 34 emulator.
+
+| Not proven by `apksim` | What it does |
+| --- | --- |
+| Live switch to dark mode | The app stays light |
+| Exact colors of images | The starter logo is blue; on the emulator it is orange |
+| On-screen keyboard | It draws none. The field has the focus, but stays where the keyboard would cover it |
+| Typing through a keyboard | `input text` hands the text straight to the field; no keyboard app takes part |
+| Frame times and speed | It has no `gfxinfo`, and the app runs on the computer's processor |
+| System bars and their insets | By default it has no bars and every inset is 0. With `--system-bars` it draws stand-ins, and the app gets real insets from them (63 px at the top, 126 px at the bottom). Use that option for every check of insets |
+| Programs started on the device | `app_process` is not supported, and `adb shell` takes single commands only |
+
 ### Desktop hosts
 
 | Variable | Meaning |
@@ -190,6 +253,10 @@ On macOS, the app that starts `e2e` (terminal, IDE or CI agent) needs **Accessib
 `pnpm --filter @bake-native/e2e-tests exec e2e doctor --target macos`. A desktop target runs one
 worker.
 
+On macOS the tests bring the app to the front. They do not move your pointer, but do not type while they
+run: the keys would go to the app under test. The runner does not notice you, so stop the run when
+somebody needs the Mac.
+
 ### Other settings
 
 | Variable | Meaning |
@@ -197,6 +264,7 @@ worker.
 | `E2E_WORKERS` | Workers of a run (default: one per named mobile device, else one). |
 | `E2E_FULLY_PARALLEL` | `1` runs the tests of one file in parallel too. |
 | `E2E_AGENT_QA` | `1` collects `agent-qa/**` and resolves a model (`AI_GATEWAY_API_KEY`, `OPENAI_API_KEY` or `e2e login openai`; `E2E_AGENT_MODEL` overrides the id). |
+| `E2E_HOSTED_DESKTOP` | `1` only in a workflow on a hosted runner. Without it, the tests of [`support/hosted-only.ts`](support/hosted-only.ts) fail on macOS and Windows before they touch anything: they use the clipboard, the keychain or the store review of the person at the computer. On the web, those that reach the clipboard fail with `--headed`: only a headless browser keeps a clipboard of its own. |
 
 ## Running locally (maintainers)
 
@@ -231,8 +299,12 @@ job per platform, when started by hand (Actions > E2E > Run workflow). Each job 
 | --- | --- | --- |
 | `e2e:web` | `ubuntu-latest` | Nothing extra. |
 | `e2e:windows` | `windows-2022` | Rust and MSVC; Hermes from the cache `release.yml` builds, else built in the job. |
-| `e2e:macos` | The runner the `E2E_MACOS_RUNNER` variable names | A Mac whose runner has Accessibility and Screen Recording. Skipped without the variable. |
+| `e2e:macos` | The runner that the input `macos-runner` names | A Mac whose runner has Accessibility and Screen Recording. Skipped without the input. |
 | `e2e:ios`, `e2e:android` | `ubuntu-latest` with `E2E_CONTROL=expo` | `EXPO_TOKEN`, `E2E_EXPO_PROJECT_ID` and the build id. Skipped without them. |
+
+To run a part, fill the input `tests` with the arguments of the command, such as `scenarios/registry-modules`, and
+`examples` with the bundles that these tests open. The jobs for Windows and macOS set `E2E_HOSTED_DESKTOP=1` on
+GitHub's own runners, never on a self-hosted one.
 
 Only the control layer changes between a local run and CI: moving iOS and Android to hosted
 devices needs the Expo secrets, not changes to tests or commands.
@@ -249,9 +321,14 @@ pnpm e2e:ios --tag parity
 pnpm e2e:android --tag parity
 ```
 
-Each worker shares one static HTTP server (`dist/web` from the repo root, built on demand if
-missing) and one Playwright Chromium browser per device scale factor. Native captures use standard
-E2E fixtures (`app.screenshot()`, `screen`, `openScenario`) so local devices, the device farm and
+A page in `dist/web` counts only when its record names the checked-out commit, the present sources
+(edits that are not committed too) and the files on the disk. Else it is built again; sources that
+change during that build stop the run. The run prints which page it used, and `report.json` has it as
+`webBuild`. Processes that share a checkout wait for each other's build. The packages count as they are
+built: after a checkout, run `pnpm build` first.
+
+Each worker shares one static HTTP server and one Playwright Chromium browser per device scale
+factor. Native captures use standard E2E fixtures (`app.screenshot()`, `screen`, `openScenario`) so local devices, the device farm and
 `E2E_CONTROL=expo` work identically. Desktop targets crop to the exact `402×874` client area;
 iOS and Android derive their content viewport and scale dynamically from screen landmarks and inject
 the Brownfield Geist fonts when the catalog screen uses them. Cross-engine glyph edge differences

@@ -41,15 +41,6 @@ class BakeBackImeTest {
             .setVisible(WindowInsets.Type.ime(), visible)
             .build()
 
-    private fun setViewRootWindowInsets(view: View, insets: WindowInsets) {
-        val attachInfo = View::class.java.getDeclaredField("mAttachInfo").apply { isAccessible = true }.get(view)
-        val viewRootImpl = attachInfo.javaClass.getDeclaredField("mViewRootImpl").apply { isAccessible = true }.get(attachInfo)
-        val field = viewRootImpl.javaClass.declaredFields.first { it.name == "mLastWindowInsets" || it.name == "mWindowInsets" }
-        field.isAccessible = true
-        field.set(viewRootImpl, insets)
-        assertEquals(insets, view.rootWindowInsets)
-    }
-
     @Test
     fun backPressWithOpenImeDismissesKeyboardBeforeCloseWatcher() {
         val activity = Robolectric.buildActivity(Activity::class.java).create().start().resume().visible().get()

@@ -1,0 +1,12 @@
+{
+  "name": "@bake-native/test-host-layout-react",
+  "private": true,
+  "type": "module",
+  "description": "onLayout after a layout that no JavaScript asked for: an image that loads late, and a full modal that gets the window's size. tests/e2e/scenarios/layout-events/host-layout.e2e.ts drives it on every host.",
+  "dependencies": {
+    "@bake-native/react": "*",
+    "react": "*",
+    "react-dom": "*",
+    "vite": "*"
+  }
+}

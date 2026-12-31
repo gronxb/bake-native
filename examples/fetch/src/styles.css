@@ -1,12 +1,11 @@
 :root { color-scheme: light dark; }
 body { margin: 0; font-family: system-ui; background: #f6f7f9; color: #111827; }
 .page { padding: 16px; }
-h1 { margin: 0 0 12px; font-size: 24px; }
-.actions { display: flex; gap: 8px; }
-.actions button { flex: 1; }
+.title { font-weight: bold; margin: 0 0 12px; font-size: 24px; }
+.actions { display: flex; flex-direction: row; gap: 8px; }
+.action { flex: 1; padding: 8px; border-radius: 6px; background: #e5e7eb; color: #111827; text-align: center; }
 .status { margin: 12px 0; color: #4b5563; }
-.list { margin: 0; padding: 0; list-style: none; }
-.row { display: flex; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid #e5e7eb; background: #ffffff; }
+.row { display: flex; flex-direction: row; justify-content: space-between; padding: 10px 12px; border-bottom: 1px solid #e5e7eb; background: #ffffff; }
 .name { font-weight: 600; }
 .price { color: #047857; }
 

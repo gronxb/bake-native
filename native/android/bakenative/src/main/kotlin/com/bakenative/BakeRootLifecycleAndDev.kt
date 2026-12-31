@@ -14,10 +14,10 @@ import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.View
-import android.view.ViewTreeObserver
-import org.json.JSONObject
+import com.bakenative.newer.ImeAnimation30
 import java.io.File
 import kotlin.system.exitProcess
+import org.json.JSONObject
 
 internal data class QueuedPreHermesEvent(
     val target: BakeViewHost.HandlerBinding,
@@ -30,6 +30,7 @@ internal class RootDevState {
     var bundleScreen: String? = null
     var bundleParams: Map<String, String>? = null
     var screenGroupStorageKey: String = "default"
+    var prefetchProps: PrefetchProps? = null
     var devClient: BakeDevClient? = null
     var devBuild: Long = 0L
     var devShown: JSONObject? = null
@@ -44,7 +45,8 @@ internal class RootDevState {
     var registeredLifecycleApp: Application? = null
     var displayListener: DisplayManager.DisplayListener? = null
     var lastDisplayRotation: Int = -1
-    var globalLayoutListener: ViewTreeObserver.OnGlobalLayoutListener? = null
+    var imeWatcher: BakeImeWatcher? = null
+    var imeInsetWatcher: BakeImeInsetWatcher? = null
     var motionCallbackPosted: Boolean = false
     var intrinsicCommitPending: Boolean = false
     var backdropBlurFn: (java.nio.ByteBuffer, Int, Int, Float) -> Unit = BakeNativeRootView::blurBackdropMirror
@@ -54,7 +56,6 @@ internal class RootDevState {
 internal fun BakeNativeRootView.onAfterNativeMutation() {
     scheduleMotionFrameIfNeeded()
     updateFitsContentIfNeeded()
-    syncSystemBarsToPageBackground()
     arrangeChrome {
         if (host.headerViewCount > 0 || activeHeader != null) {
             syncHeaderChrome()
@@ -62,6 +63,8 @@ internal fun BakeNativeRootView.onAfterNativeMutation() {
         if (host.tabBarViewCount > 0 || pinnedTabBar != null) {
             syncPinnedTabBar()
         }
+        // A hidden bar can give its place to a different bar in this very commit.
+        syncSystemBarsToPageBackground()
     }
     syncOverlayAndScrollLock()
     invalidateBackdropBlurs()
@@ -102,13 +105,14 @@ internal fun BakeNativeRootView.refreshActiveBackdropBlurs() {
 internal fun BakeNativeRootView.onMotionFrameTick(frameTimeNanos: Long) {
     devState.motionCallbackPosted = false
     val nowMs = frameTimeNanos.toDouble() / 1_000_000.0
-    val remaining = devState.tickMotionForTest?.invoke(nowMs) ?: run {
+    val ticked = devState.tickMotionForTest?.invoke(nowMs) ?: run {
         val h = nativeHandle
         if (h == 0L) return
         jniTickMotion(h, nowMs)
     }
+    val remaining = ticked and MOTION_GLASS_REFRESH.inv()
     updateFitsContentIfNeeded()
-    invalidateBackdropBlurs()
+    if (ticked != remaining) invalidateBackdropBlurs()
     if (remaining > 0) {
         if (decorOuterScrimView != null || BakeStickyHelper.hasAnyFixed()) {
             syncDecorOuterScrim(motionActive = true)
@@ -143,9 +147,7 @@ internal fun BakeNativeRootView.scheduleIntrinsicCommit() {
 
 internal fun BakeNativeRootView.updateFitsContentIfNeeded() {
     if (!fitsContent && onContentHeight == null) return
-    val h = nativeHandle
-    if (h == 0L) return
-    val contentH = jniContentHeight(h)
+    val contentH = contentHeightDp()
     if (isContentHeightSignificantlyChanged(contentH, measuredContentHeightDp)) {
         measuredContentHeightDp = contentH
         if (fitsContent) {
@@ -159,9 +161,14 @@ internal fun BakeNativeRootView.sendHostEventValueImpl(name: String, payload: An
     val h = nativeHandle
     if (h == 0L) return
     if (!hermesStarted) {
+        pendingFirstLoad?.let {
+            it.calls.add { sendHostEventValueImpl(name, payload) }
+            return
+        }
         devState.pendingHostEvents.enqueue(name, payload)
         return
     }
+    if (heldUntilTheBatchEnds { sendHostEventValueImpl(name, payload) }) return
     jniDispatchHostEvent(h, name, payload)
     onAfterNativeMutation()
 }
@@ -170,6 +177,8 @@ internal fun BakeNativeRootView.updateVisibilityImpl(state: String) {
     val visible = state == "visible" && !devState.activityStopped
     devState.visibilityTracker.transition(if (visible) "visible" else "hidden") { next ->
         sendHostEventValue("__bakeVisibility", next)
+        val memory = BakeNativeRootView.memoryTrim
+        if (visible) memory.shown(this) else memory.hidden(this)
     }
 }
 
@@ -213,6 +222,7 @@ internal fun BakeNativeRootView.flushPendingHostEvents() {
 }
 
 internal fun BakeNativeRootView.onAttachedToWindowImpl() {
+    catchUpWithConfiguration()
     val act = hostActivity()
     val app = act?.application
     if (act != null && app != null && devState.activityLifecycleCallbacks == null) {
@@ -237,28 +247,19 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
                 updateVisibility("hidden")
             }
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
-            override fun onActivityDestroyed(activity: Activity) {}
+            override fun onActivityDestroyed(activity: Activity) {
+                if (activity === act) modalState.stopStripWatch()
+            }
         }
         devState.activityLifecycleCallbacks = cb
         devState.registeredLifecycleApp = app
         app.registerActivityLifecycleCallbacks(cb)
     }
     if (Build.VERSION.SDK_INT >= 30) {
-        setWindowInsetsAnimationCallback(createImeWindowInsetsAnimationCallback())
-    } else if (devState.globalLayoutListener == null) {
-        val listener = ViewTreeObserver.OnGlobalLayoutListener {
-            val overlap = computeImeOverlapPx()
-            emitKeyboardEvent(
-                state = if (overlap > 0 || imeBottomInsetPx > 0) "didShow" else "didHide",
-                overlapPx = overlap,
-                targetOverlapPx = overlap,
-                progress = if (overlap > 0 || imeBottomInsetPx > 0) 1f else 0f,
-            )
-        }
-        devState.globalLayoutListener = listener
-        viewTreeObserver.addOnGlobalLayoutListener(listener)
+        ImeAnimation30.observe(this, this)
     }
     backDispatcher.onAttached()
+    placeWatch.start()
     if (devState.displayListener == null) {
         val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
         if (dm != null) {
@@ -288,21 +289,29 @@ internal fun BakeNativeRootView.onAttachedToWindowImpl() {
     requestApplyInsets()
 }
 
+/** Only a visible root follows the keyboard of its window. */
+internal fun BakeNativeRootView.watchImeWhileVisible(visible: Boolean) {
+    if (Build.VERSION.SDK_INT >= 30) {
+        if (visible) (devState.imeInsetWatcher ?: BakeImeInsetWatcher(this, this).also { devState.imeInsetWatcher = it }).start()
+        else devState.imeInsetWatcher?.stop()
+        return
+    }
+    if (visible) (devState.imeWatcher ?: BakeImeWatcher(this, this).also { devState.imeWatcher = it }).start()
+    else devState.imeWatcher?.stop()
+}
+
 internal fun BakeNativeRootView.unregisterLifecycleAndImeObservers() {
+    placeWatch.stop()
     devState.activityLifecycleCallbacks?.let { cb ->
         devState.registeredLifecycleApp?.unregisterActivityLifecycleCallbacks(cb)
     }
     devState.activityLifecycleCallbacks = null
     devState.registeredLifecycleApp = null
     if (Build.VERSION.SDK_INT >= 30) {
-        setWindowInsetsAnimationCallback(null)
+        ImeAnimation30.stop(this)
     }
-    devState.globalLayoutListener?.let { listener ->
-        if (viewTreeObserver.isAlive) {
-            viewTreeObserver.removeOnGlobalLayoutListener(listener)
-        }
-    }
-    devState.globalLayoutListener = null
+    devState.imeWatcher?.stop()
+    devState.imeInsetWatcher?.stop()
     devState.displayListener?.let { listener ->
         (context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager)
             ?.unregisterDisplayListener(listener)
@@ -400,6 +409,11 @@ private fun BakeNativeRootView.applyDevFrame(frame: BakeDevFrame) {
                 client.send(BakeDevProtocol.error(frame.seq, "no app.hbc or app.js in ${frame.dir}", needsReload = false))
                 return
             }
+            if (host.deferListSync) {
+                // A module method can wait in a loop of its own, and the frame arrives in there.
+                mainHandler.postDelayed({ applyDevFrame(frame) }, 50L)
+                return
+            }
             devState.devReloading = true
             try {
                 resetForReload(h)
@@ -429,22 +443,29 @@ private fun BakeNativeRootView.applyDevFrame(frame: BakeDevFrame) {
  * instance, which is emptied in place (the JS runtime first, then the document and its views), and
  * the observers of the window this root stays in.
  */
-private fun BakeNativeRootView.resetForReload(h: Long) {
+internal fun BakeNativeRootView.resetForReload(h: Long) {
     releaseDocumentChrome()
+    if (nativeHandle != h) return // a subscription of the app closed the root
     jniReset(h)
+    installedModules.releaseAll()
     devState.visibilityTracker = BakeVisibilityTracker()
     hermesStarted = false
     hermesStarting = false
     pendingHbc = null
+    pendingFirstLoad = null
     devState.intrinsicCommitPending = false
     measuredContentHeightDp = 0f
+    pageScrollView.pageHeightDp = Float.NaN
     devState.devShown = null
     metrics = BakeNativeMetrics()
     pageScrollView.scrollTo(0, 0)
     // The new document starts with what this root told the old one.
     syncEnvironmentFromContext()
     jniSetExternalChrome(h, !fitsContent, !fitsContent)
+    jniSetWrapsContent(h, fitsContent)
     jniSetInsets(h, insetTopDp, insetRightDp, insetBottomDp, insetLeftDp)
+    // Last: a module that lets go above can call the host, and a load of the host must not take this root.
+    documentHasBundle = false
 }
 
 /** Ends what the mounted document holds outside its own views: dialogs, scrims, chrome, timers. */
@@ -455,6 +476,7 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
     teardownInlineOverlays()
     dismissModalDialog(clearNativeViewport = false)
     dismissSheetDialog(notifyJs = false)
+    touchStream.close()
     devState.pendingHostEvents.clear()
     devState.pendingPreHermesEvents.clear()
     if (devState.motionCallbackPosted) {
@@ -462,6 +484,8 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
         devState.motionCallbackPosted = false
     }
     removeDecorOuterScrim()
+    uncaughtErrorPanel?.remove()
+    uncaughtErrorPanel = null
     hostHeaderBar?.restore()
     hostHeaderBar = null
     hostHeaderLooked = false
@@ -483,10 +507,15 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
     host.cancelAllTimers()
 }
 
-internal fun BakeNativeRootView.onConfigurationChangedImpl(newConfig: Configuration) {
-    val isDark = (newConfig.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    if (lastSyncedPageBg == 0) setBackgroundColor(if (isDark) Color.BLACK else Color.WHITE)
-    syncEnvironmentFromContext(newConfig)
+/** The core measures every text again and sends it, so its view takes the new font. */
+internal fun BakeNativeRootView.layOutWithNewFonts() {
+    val h = nativeHandle
+    if (h == 0L) return
+    jniFontsChanged(h)
+    commitOpenDocument()
+}
+
+internal fun BakeNativeRootView.commitOpenDocument() {
     val h = nativeHandle
     if (h != 0L && viewportWDp > 0f && viewportHDp > 0f) {
         jniCommit(h, viewportWDp, viewportHDp, density)
@@ -511,23 +540,52 @@ internal fun BakeNativeRootView.dispatchDrawImpl(canvas: Canvas, callSuper: (Can
     }
 }
 
+/** What ends here calls the app: a subscription, a module, a view that loses the focus. It can call `destroy()` again. */
 internal fun BakeNativeRootView.destroyImpl() {
+    if (destroying) return
+    destroying = true
+    try {
+        endDocumentAndObservers()
+    } finally {
+        destroying = false
+    }
+}
+
+private fun BakeNativeRootView.endDocumentAndObservers() {
     host.prefetchStore.shutdown()
     backDispatcher.dispose()
     pendingMount = null
-    mountedInsets = null
+    pendingFirstLoad = null
+    pendingHbc = null
+    windowBars = null
     restoreWindowChrome()
     unregisterLifecycleAndImeObservers()
+    val h = nativeHandle
+    // First, so that a dismiss or blur callback of what closes below does not start JavaScript again.
+    if (h != 0L) jniClose(h)
     host.onConsoleLog = null
+    host.onUncaughtError = null
     devState.devClient?.close()
     devState.devClient = null
     mainHandler.removeCallbacksAndMessages(null)
     releaseDocumentChrome()
-    val h = nativeHandle
+    var freed = true
     if (h != 0L) {
         appRoots.stop(this)
         nativeHandle = 0L
-        jniDestroy(h)
+        freed = jniDestroy(h)
     }
+    BakeNativeRootView.closed(this)
+    installedModules.releaseAll()
+    if (!freed) {
+        // Called from inside the document: the page leaves the screen now, the rest follows.
+        removeView(pageScrollView)
+        host.onDocumentEnded = {
+            // The code that still runs can make more of them.
+            host.endWebViews()
+            installedModules.releaseUsedSinceTheEnd()
+        }
+    }
+    host.endWebViews()
     viewportRequests.awaitingLayout = false
 }

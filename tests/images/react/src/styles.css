@@ -5,6 +5,8 @@
 .caption { position: relative; padding: 8px; color: #fff; font-weight: 700; }
 .pattern { position: absolute; top: 0; left: 0; width: 1920px; height: 160px; }
 .pattern-img { width: 1920px; height: 160px; flex-shrink: 0; }
+.hero { width: 200px; height: 80px; }
+.hero-title { margin: 8px; width: 96px; height: 32px; background-color: #fde047; color: #000000; }
 .spacer { height: 1600px; background-color: #eceff1; }
 .img-row { display: flex; flex-direction: row; gap: 6px; align-items: flex-start; flex-wrap: wrap; }
 .fit { width: 64px; height: 64px; background-color: #e0e0e0; }
@@ -32,9 +34,13 @@
 .inline-block-icon { display: flex; flex-direction: row; margin: 0 4px; }
 .inline-media-box { width: 280px; }
 .inline-media-hdr { font-size: 12px; line-height: 16px; }
-.inline-flex-badge { align-self: flex-start; display: flex; flex-direction: row; align-items: center; gap: 4px; padding: 2px 6px; font-size: 13px; line-height: 18px; background-color: #e0f2f1; }
+.inline-flex-badge { align-self: flex-start; display: flex; flex-direction: row; align-items: center; gap: 4px; padding: 2px 6px; font-size: 0.875rem; line-height: 18px; background-color: #e0f2f1; }
 :root { --svg-brand-blue: #2563eb; --svg-brand-green: #10b981; --svg-brand-rose: #e11d48; }
 .svg-fill-stage { display: flex; flex-direction: row; gap: 12px; padding: 8px; background-color: #ffffff; }
 .svg-fill-class { fill: var(--svg-brand-blue); }
 .svg-fill-stage .svg-fill-child-var { fill: var(--svg-brand-rose); }
 .svg-fill-sentinel { margin: 0 0 16px; font-size: 12px; line-height: 16px; color: #37474f; }
+
+/* The look before text without a style used the system font at 16px (#576). */
+.inline-media-hdr { font-family: var(--font-sans, Times); }
+.caption { font-size: 0.875rem; }

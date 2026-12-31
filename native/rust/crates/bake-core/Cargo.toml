@@ -4,7 +4,7 @@ version = "0.2.0"
 edition.workspace = true
 license.workspace = true
 publish.workspace = true
-description = "BakeNative Signal Engine mutable node tree, Taffy 0.16 layout, bake-css cascade, bake-svg, CustomView registry, and binary .baked engine"
+description = "BakeNative Signal Engine mutable node tree, Taffy layout, bake-css cascade, bake-svg, CustomView registry, and binary .baked engine"
 
 [lib]
 crate-type = ["rlib", "staticlib"]
@@ -19,7 +19,7 @@ bake-services = { path = "../bake-services" }
 roxmltree = "0.21.2"
 bake-css = { path = "../bake-css" }
 bake-svg = { path = "../bake-svg", features = ["raster"] }
-taffy = { version = "=0.16.1", default-features = false, features = [
+taffy = { version = "=0.17.0", default-features = false, features = [
     "std",
     "taffy_tree",
     "block_layout",

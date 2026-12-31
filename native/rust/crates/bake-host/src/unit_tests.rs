@@ -81,7 +81,7 @@ fn c_vtable_direct_gpu_hotpath_dispatches_zero_hop() {
 fn ffi_abi_sizes_and_enum_roundtrips() {
     assert_eq!(std::mem::size_of::<HostNodeKind>(), 1);
     assert_eq!(std::mem::size_of::<ControlKind>(), 1);
-    assert_eq!(std::mem::size_of::<NodeId>(), std::mem::size_of::<usize>());
+    assert_eq!(std::mem::size_of::<NodeId>(), 8);
 
     for raw in 0..=255u8 {
         let kind = HostNodeKind::from_u8(raw);
@@ -375,4 +375,32 @@ fn e1_paint_abi() {
         items[2].payload[4..6].copy_from_slice(&[offset,count]);
         assert!(items[2].stops(content).is_none());
     }
+}
+
+/// A move inside one parent, a move to another one, and a move out of a released one.
+#[test]
+fn a_mock_view_has_one_parent() {
+    let mut host = crate::MockHostConfig::new();
+    let [a, b, x, y, z] = [(); 5].map(|()| host.create_view(HostNodeKind::View, 0));
+    for (index, child) in [x, y, z].into_iter().enumerate() {
+        host.insert_child(a, child, index as u32);
+    }
+    host.insert_child(a, x, 2);
+    assert_eq!(host.views[&a].children, [y, z, x]);
+
+    host.insert_child(b, y, 0);
+    assert_eq!(host.views[&a].children, [z, x]);
+    assert_eq!(host.views[&b].children, [y]);
+    // The old parent has nothing to remove any more.
+    host.remove_child(a, y);
+    assert_eq!(host.views[&b].children, [y]);
+
+    host.release_view(a);
+    host.insert_child(b, z, 0);
+    assert_eq!(host.views[&a].children, [x]);
+    assert_eq!(host.views[&b].children, [z, y]);
+
+    host.remove_child(b, z);
+    host.insert_child(b, z, 1);
+    assert_eq!(host.views[&b].children, [y, z]);
 }

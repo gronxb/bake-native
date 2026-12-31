@@ -6,13 +6,16 @@
 //! combinator, or inside `:not()` / `:is()`): a class named there re-matches the element's
 //! subtree (descendant / child combinators) and, when any selector has a sibling combinator,
 //! its siblings' subtrees too. A change to a child list reaches the other children only
-//! through positional selectors (`:nth-*`, `:first/last/only-*`) and sibling combinators,
-//! keyed by the tag / class / id of the compound that holds them.
+//! through positional selectors and sibling combinators ([`Positions`]).
 //!
 //! The index covers every active rule, the user-agent sheet included. Anything it cannot key
 //! (a positional compound without tag, class or id) keys as `any`: fail closed, never open.
 
+mod positions;
+
 use std::collections::HashSet;
+
+pub use positions::{Positions, Reach, Subjects};
 
 use crate::element::El;
 use crate::selectors::{Combinator, ComplexSelector, Compound, PseudoClass, matches_compound};
@@ -32,12 +35,12 @@ pub struct InvalidationIndex {
     pub relational_any: bool,
     /// Some selector has a `+` / `~` combinator.
     pub siblings: bool,
-    /// Keys of compounds whose match depends on the element's position among its siblings.
-    pub structural_tags: HashSet<String>,
-    pub structural_classes: HashSet<String>,
-    pub structural_ids: HashSet<String>,
-    /// A positional compound without a tag / class / id (`:first-child`, `*:nth-child(2n)`).
-    pub structural_any: bool,
+    /// Some selector tests an ancestor: a node with a new parent restyles its subtree.
+    pub ancestors: bool,
+    /// The elements whose match depends on their position among their siblings.
+    pub positions: Positions,
+    /// Whether a changed child list can restyle a child that stayed in it.
+    pub reads_child_list: bool,
     /// Interaction states some selector tests anywhere: a state change nothing tests
     /// restyles nothing (hovering a page without `:hover` rules costs no style pass).
     pub states: ElementState,
@@ -96,22 +99,21 @@ fn compound_has(c: &Compound) -> bool {
 
 impl InvalidationIndex {
     pub(crate) fn add(&mut self, sel: &ComplexSelector) {
+        self.positions.add(sel);
+        self.add_features(sel);
+        self.reads_child_list = self.has_siblings || !self.positions.is_empty();
+    }
+
+    fn add_features(&mut self, sel: &ComplexSelector) {
         let last = sel.compounds.len() - 1;
+        self.ancestors |= sel.combinators.iter().any(|c| matches!(c, Combinator::Descendant | Combinator::Child));
         if sel.combinators.iter().any(|c| matches!(c, Combinator::NextSibling | Combinator::SubsequentSibling)) {
             self.siblings = true;
         }
         for (i, c) in sel.compounds.iter().enumerate() {
             self.reads_inline_style |= c.attrs.iter().any(|a| a.name_lower == "style");
-            let next_is_sibling = i < last
-                && matches!(sel.combinators[i], Combinator::NextSibling | Combinator::SubsequentSibling);
-            let prev_is_sibling =
-                i > 0 && matches!(sel.combinators[i - 1], Combinator::NextSibling | Combinator::SubsequentSibling);
             if i < last {
                 self.add_relational(c);
-            }
-            // Both sides of a sibling combinator depend on the child list.
-            if next_is_sibling || prev_is_sibling {
-                self.add_structural(c);
             }
             if compound_has(c) {
                 self.has = true;
@@ -134,7 +136,7 @@ impl InvalidationIndex {
                             for ic in &inner.compounds {
                                 self.add_relational(ic);
                             }
-                            self.add(inner);
+                            self.add_features(inner);
                         }
                     }
                     PseudoClass::State(s) => {
@@ -148,7 +150,6 @@ impl InvalidationIndex {
                         }
                     }
                     PseudoClass::NthChild { of, .. } => {
-                        self.add_structural(c);
                         if let Some(list) = of {
                             // A sibling entering or leaving the filtered list changes ordinals.
                             self.siblings = true;
@@ -156,7 +157,7 @@ impl InvalidationIndex {
                                 for ic in &inner.compounds {
                                     self.add_relational(ic);
                                 }
-                                self.add(inner);
+                                self.add_features(inner);
                             }
                         }
                     }
@@ -164,6 +165,7 @@ impl InvalidationIndex {
                     // restyles the subtree.
                     PseudoClass::Dir(_) => {
                         self.relational_attrs.insert("dir".to_owned());
+                        self.ancestors = true;
                     }
                     PseudoClass::Not(list) | PseudoClass::Is(list) => {
                         for inner in list {
@@ -171,7 +173,7 @@ impl InvalidationIndex {
                             for ic in &inner.compounds {
                                 self.add_relational(ic);
                             }
-                            self.add(inner);
+                            self.add_features(inner);
                         }
                     }
                     _ => {}
@@ -229,18 +231,6 @@ impl InvalidationIndex {
                 || classes.iter().any(|c| self.has_classes.contains(c)))
     }
 
-    fn add_structural(&mut self, c: &Compound) {
-        if let Some(id) = &c.id {
-            self.structural_ids.insert(id.clone());
-        } else if let Some(cls) = c.classes.first() {
-            self.structural_classes.insert(cls.clone());
-        } else if let Some(t) = &c.tag {
-            self.structural_tags.insert(t.clone());
-        } else {
-            self.structural_any = true;
-        }
-    }
-
     /// Whether `change` on an element can change the match of a selector whose subject is
     /// another element (a descendant, or a sibling's subtree when [`Self::siblings`]).
     pub fn is_relational(&self, change: &ElementChange) -> bool {
@@ -266,14 +256,5 @@ impl InvalidationIndex {
     pub fn may_test_active<E: CssElement>(&self, element: E) -> bool {
         let el = El::Host(element);
         self.active_keys.iter().any(|key| matches_compound(key, &el))
-    }
-
-    /// Whether a child with this tag / id / classes can match a positional compound: then a
-    /// change to its parent's child list restyles every child of that parent.
-    pub fn is_structural(&self, tag: &str, id: Option<&str>, classes: &[String]) -> bool {
-        self.structural_any
-            || self.structural_tags.contains(tag)
-            || id.is_some_and(|i| self.structural_ids.contains(i))
-            || classes.iter().any(|c| self.structural_classes.contains(c))
     }
 }

@@ -4,6 +4,7 @@
 // finger swipe between two points down the middle of the screen, the page's own scroll. The web
 // and the desktop hosts keep the runner's scrollUntilVisible, which scrolls their viewport.
 import type { Locator } from 'e2e';
+import { atRest } from './at-rest.ts';
 
 export type ScrollDirection = 'up' | 'down' | 'left' | 'right';
 type Point = { x: `${number}%`; y: `${number}%` };
@@ -34,18 +35,20 @@ export interface ScrollScreen {
   scrollUntilVisible(target: Locator, options: { direction: ScrollDirection; timeout: number }): Promise<void>;
 }
 
-/** A slow drag: it moves the page by about its own length and leaves no fling behind. */
+/** A slow drag: it moves the page by about its own length and leaves little or no fling behind. */
 export const PAGE_SWIPE_MS = 600;
 
 /**
  * Scrolls the page `direction` until `target` is visible, within `timeout` ms. `touch`: the
  * target is a phone (`isMobile(platform)`), whose page is swiped at points; otherwise the runner
- * scrolls the viewport. Throws when the target does not show, naming it and the number of swipes.
+ * scrolls the viewport. After a swipe it also waits until the target stands still: a tap on content
+ * that still coasts only stops it. Throws when the target does not show, naming it and the number
+ * of swipes.
  */
 export async function scrollPageUntilVisible(
   screen: ScrollScreen,
   touch: boolean,
-  target: Pick<Locator, 'isVisible'> & { toString(): string },
+  target: Pick<Locator, 'isVisible' | 'boundingBox'> & { toString(): string },
   { direction = 'down', timeout = 30000 }: { direction?: ScrollDirection; timeout?: number } = {},
   now: () => number = Date.now,
 ): Promise<void> {
@@ -56,7 +59,10 @@ export async function scrollPageUntilVisible(
   const deadline = now() + timeout;
   let swipes = 0;
   for (;;) {
-    if (await target.isVisible()) return;
+    if (await target.isVisible()) {
+      if (swipes > 0) await atRest(target);
+      return;
+    }
     if (now() >= deadline) {
       throw new Error(
         `${String(target)} did not become visible after ${swipes} page swipes ${direction} (${timeout} ms)`,

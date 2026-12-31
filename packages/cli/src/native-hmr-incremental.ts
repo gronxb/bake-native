@@ -8,7 +8,7 @@
 // to the full build path.
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, extname, isAbsolute, join, relative, resolve } from 'node:path';
-import { nativeResolveConfig, tsconfigPathsPlugin } from '@bake-native/bundler-vite';
+import { nativePackageFiles, nativeResolveConfig, tsconfigPathsPlugin } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import {
   type BuildTools,
@@ -110,7 +110,7 @@ export interface NativeHmrGraph {
   /** Real absolute paths of the modules that reach SwiftUI on a target it does not draw on
    *  (swift-ui-dev.ts): `bake build` decided their findings, which a patch cannot. */
   swiftUiReach: Set<string>;
-  hasIntl: boolean;
+  intl?: readonly string[];
   hasWorkers: boolean;
   /** Existing image asset realpaths so unchanged image imports aren't treated as new assets. */
   assetPaths: Map<string, string>;
@@ -241,7 +241,7 @@ export function createNativeHmrGraph(params: {
   viewTags: Iterable<string>;
   customViewWrappers?: Iterable<string>;
   swiftUiReach?: Iterable<string>;
-  hasIntl: boolean;
+  intl?: readonly string[];
   hasWorkers: boolean;
   assetEntries: Map<string, { file: string }>;
   loadedModules?: ReadonlySet<string>;
@@ -358,7 +358,7 @@ export function createNativeHmrGraph(params: {
       [...(params.customViewWrappers ?? [])].map((p) => realpathOr(p.split('?')[0]).replaceAll('\\', '/')),
     ),
     swiftUiReach: new Set(params.swiftUiReach),
-    hasIntl: params.hasIntl,
+    intl: params.intl,
     hasWorkers: params.hasWorkers,
     assetPaths,
     prunedBarrelCache: new Map(),
@@ -737,7 +737,7 @@ export async function tryIncrementalNativeHmr(
   const platform = platformFiles(opts.root, target);
   const images = imageAssets(opts.root, target);
   const workers = nativeWorkersPlugin(opts.root, parseAst);
-  const styles = cssSources(opts.root);
+  const styles = cssSources(opts.root, tools.adapterStyles ?? []);
   const viewList = appViews(opts.root);
   const jsx = react?.reactChecks(opts.root, target, viewList);
   const hostCalls = react?.hostCalls;
@@ -949,8 +949,7 @@ export async function tryIncrementalNativeHmr(
             logLevel: 'silent',
             plugins: [
               // Run `externalizePlugin` first so its `this.resolve({ skipSelf: true })` delegates to
-              // `tsconfigPathsPlugin`, `platform.plugin`, `jsx.plugin`, `removed.plugin`, `modules.plugin`
-              // and then externalizes already-bundled framework/platform files.
+              // the plugins below and then externalizes already-bundled framework/platform files.
               externalizePlugin,
               tsconfigPathsPlugin(opts.root),
               platform.plugin,
@@ -972,6 +971,7 @@ export async function tryIncrementalNativeHmr(
               jsx?.plugin,
               workers.plugin,
               hostCalls?.(process.env.BAKE_REACT_HOST_CALLS !== '0'),
+              nativePackageFiles(),
             ],
             define: graph.define,
             build: {
@@ -1209,16 +1209,11 @@ export async function tryIncrementalNativeHmr(
   ) {
     return fallback('new-dom-capability');
   }
-  const usage = globalUsage(programs, (ref, i) => {
-    if (!react) return true;
-    const ch = patchRawChunks[i];
-    return react.needsWebGlobal(ref, sourcePosition(ch, opts.root, dirname(resolve(opts.root, 'dist', ch.fileName))));
-  });
+  const usage = globalUsage(programs, caps.canvas);
   if (
     (!caps.webSocket && usage.bundles.has('webSocket')) ||
     (!caps.webFetch && (usage.bundles.has('webFetch') || usage.bundles.has('webSocket'))) ||
-    (!caps.webCrypto && usage.bundles.has('webCrypto')) ||
-    (!caps.dialogs && usage.bundles.has('dialogs'))
+    (['webCrypto', 'dialogs', 'matchMedia'] as const).some((name) => !caps[name] && usage.bundles.has(name))
   ) {
     return fallback(`new-global-capability:${[...usage.bundles].join(',')}`);
   }
@@ -1247,7 +1242,7 @@ export async function tryIncrementalNativeHmr(
     .map((chunk) => prepareBundleCheck(chunk, opts.root, target, parseAst, opts.renderer, true));
   linkNativeImports(prepared);
 
-  const checkErrors: BuildFinding[] = [...styles.errors];
+  const checkErrors: BuildFinding[] = [...styles.errors, ...intlLint(prepared, target, graph.intl)];
   const sourceWarnings: string[] = [];
   const inlineStyles: CssSource[] = [...(jsx?.styles ?? []), ...styles.sources.filter((s) => /\.tsrx$/.test(s.file))];
   const patchViews = new Set<string>(jsx?.views);
@@ -1268,7 +1263,6 @@ export async function tryIncrementalNativeHmr(
 
   for (const p of prepared) {
     const r = finishBundleCheck(p, moduleNames);
-    checkErrors.push(...intlLint(p, target, graph.hasIntl));
     sourceWarnings.push(...r.warnings);
     checkErrors.push(...swiftUiTarget(r.errors, r.swiftUses, ui.swiftImports, target));
     inlineStyles.push(...r.styles);

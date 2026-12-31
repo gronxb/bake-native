@@ -42,7 +42,8 @@ enum BakeHostText {
     let text = BakeHostPayloads.string(req.text_ptr, req.text_len)
     let face = font(req.font_family_ptr, req.font_family_len, req.font_size, req.weight, req.italic, fonts)
     let attrs = attributes(face, req.letter_spacing, req.line_height)
-    let width = req.max_width.isFinite ? max(0, CGFloat(req.max_width)) : CGFloat.greatestFiniteMagnitude
+    // `boundingRect` takes 0 for "no limit". Only an infinite width means that.
+    let width = req.max_width.isFinite ? max(0.001, CGFloat(req.max_width)) : CGFloat.greatestFiniteMagnitude
     let line = req.line_height > 0 ? CGFloat(req.line_height) : face.lineHeight
     if text.isEmpty { return BakeHostSize(width: 0, height: Float(line)) }
     let limit = req.max_lines == 0 ? CGFloat.greatestFiniteMagnitude : CGFloat(req.max_lines) * line
@@ -51,6 +52,11 @@ enum BakeHostText {
       options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: attrs, context: nil
     )
     return BakeHostSize(width: Float(min(width, rect.width)), height: Float(min(limit, rect.height)))
+  }
+
+  /// The text itself stays as the last `apply` gave it.
+  static func applyInsets(_ insets: (top: Float, right: Float, bottom: Float, left: Float), to view: UIView) {
+    ((view as? BakeControlContainer)?.authorLabel ?? view as? BakeText)?.applyTextInsets(insets)
   }
 
   static func apply(_ runs: BakeResolvedTextRuns, to view: UIView, fonts: BakeRootFonts) {
@@ -78,9 +84,11 @@ enum BakeHostText {
       else if let label = (view as? BakeControlContainer)?.authorLabel ?? view as? BakeText {
         if buffer.count == 1 {
           label.applyText(BakeHostPayloads.string(run.text_ptr, run.text_len), meta: meta)
+          if label.hasInlinePaint { label.applyInlineRuns(buffer.map { BakeInlineRun($0) }) }
         } else {
           let value = NSMutableAttributedString()
           for part in buffer {
+            let textStr = BakeHostPayloads.string(part.text_ptr, part.text_len)
             let face = font(part.font_family_ptr, part.font_family_len, part.font_size, part.weight, part.italic, fonts)
             var attrs = attributes(face, part.letter_spacing, part.line_height)
             if let paragraph = attrs[.paragraphStyle] as? NSMutableParagraphStyle {
@@ -88,15 +96,17 @@ enum BakeHostText {
                 textAlign: runs.text_align, direction: runs.direction
               ).nsTextAlignment
               paragraph.baseWritingDirection = runs.direction == 1 ? .rightToLeft : .leftToRight
-              paragraph.lineBreakMode = runs.text_overflow == 1 ? .byTruncatingTail : .byWordWrapping
+              paragraph.lineBreakMode = runs.text_overflow != 0 ? .byTruncatingTail : .byWordWrapping
             }
             attrs[.foregroundColor] = bakeColor(part.argb)
             if part.text_decoration & 1 != 0 { attrs[.underlineStyle] = NSUnderlineStyle.single.rawValue }
             if part.text_decoration & 2 != 0 { attrs[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-            value.append(NSAttributedString(
-              string: BakeHostPayloads.string(part.text_ptr, part.text_len), attributes: attrs
-            ))
+            if !textStr.isEmpty {
+              value.append(NSAttributedString(string: textStr, attributes: attrs))
+            }
           }
+          // The core paints before it sends text, and sends the runs again when inline paint appears.
+          if label.hasInlinePaint { label.applyInlineRuns(buffer.map { BakeInlineRun($0) }) }
           label.applyParagraph(value, meta: meta)
         }
       } else { (view as? BakeControlContainer)?.applySpinnerColor(meta.argb) }

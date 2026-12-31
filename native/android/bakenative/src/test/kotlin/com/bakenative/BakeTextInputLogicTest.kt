@@ -136,4 +136,29 @@ class BakeTextInputLogicTest {
             BakeTextInputLogic.resolveBorderVisualMode(0, 2f, 0xFF0000FF.toInt(), 0x200),
         )
     }
+
+    @Test
+    fun theScrollStaysInsideTheText() {
+        assertEquals(40, BakeTextInputLogic.keepScroll(40, start = 0, end = 200, view = 50))
+        assertEquals(150, BakeTextInputLogic.keepScroll(180, start = 0, end = 200, view = 50))
+        assertEquals(20, BakeTextInputLogic.keepScroll(5, start = 20, end = 200, view = 50))
+        assertEquals(0, BakeTextInputLogic.keepScroll(40, start = 0, end = 30, view = 50))
+    }
+
+    @Test
+    fun revealScrollMovesOnlyAsFarAsNeeded() {
+        assertEquals(30, BakeTextInputLogic.revealScroll(scroll = 30, top = 40, bottom = 60, view = 50))
+        assertEquals(20, BakeTextInputLogic.revealScroll(scroll = 30, top = 20, bottom = 40, view = 50))
+        assertEquals(50, BakeTextInputLogic.revealScroll(scroll = 30, top = 80, bottom = 100, view = 50))
+        assertEquals(20, BakeTextInputLogic.revealScroll(scroll = 0, top = 20, bottom = 90, view = 50))
+        assertEquals(20, BakeTextInputLogic.revealScroll(scroll = 60, top = 20, bottom = 90, view = 50))
+    }
+
+    @Test
+    fun aLineHasHalfOfItsSpaceAboveTheTextAndTheOddPixelBelow() {
+        assertEquals(3, BakeTextInputLogic.halfLeading(20, 14))
+        assertEquals(2, BakeTextInputLogic.halfLeading(19, 14))
+        assertEquals(0, BakeTextInputLogic.halfLeading(14, 14))
+        assertEquals(-2, BakeTextInputLogic.halfLeading(11, 14))
+    }
 }

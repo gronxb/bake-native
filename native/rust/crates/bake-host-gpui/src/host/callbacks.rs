@@ -3,7 +3,7 @@
 
 #![allow(unsafe_op_in_unsafe_fn)]
 
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, OsString, c_char, c_int, c_void};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -69,43 +69,53 @@ pub(super) fn dev_platform_name() -> &'static str {
     if cfg!(target_os = "macos") { "mac" } else { "windows" }
 }
 
-pub(super) fn default_screen_group_store_path(bundle_dir: &Path) -> PathBuf {
-    let base = std::env::var_os("LOCALAPPDATA")
+/// The folder for app data, from the variables `LOCALAPPDATA` and `HOME`.
+fn app_data_of(local_app_data: Option<OsString>, home: Option<OsString>) -> PathBuf {
+    let in_home = if cfg!(target_os = "macos") { "Library/Application Support" } else { ".config" };
+    local_app_data
         .map(PathBuf::from)
-        .or_else(|| {
-            std::env::var_os("HOME").map(|h| {
-                #[cfg(target_os = "macos")]
-                {
-                    PathBuf::from(h).join("Library/Application Support")
-                }
-                #[cfg(not(target_os = "macos"))]
-                {
-                    PathBuf::from(h).join(".config")
-                }
-            })
-        })
-        .unwrap_or_else(std::env::temp_dir);
-    let canonical = std::fs::canonicalize(bundle_dir).unwrap_or_else(|_| bundle_dir.to_path_buf());
-    let key_str = canonical.to_string_lossy();
+        .or_else(|| home.map(|home| PathBuf::from(home).join(in_home)))
+        .unwrap_or_else(std::env::temp_dir)
+}
+
+#[cfg(not(test))]
+fn app_data() -> PathBuf {
+    app_data_of(std::env::var_os("LOCALAPPDATA"), std::env::var_os("HOME"))
+}
+
+/// Unit tests save under a temporary folder of their process, never in the app data of whoever runs them.
+#[cfg(test)]
+fn app_data() -> PathBuf {
+    std::env::temp_dir().join(format!("bake-host-state-{}", std::process::id()))
+}
+
+/// The file `key` is saved in on this machine, under `folder` of this user's app data.
+pub(super) fn store_path(folder: &str, key: &str) -> PathBuf {
     let mut hash: u64 = 0xcbf29ce484222325;
-    for b in key_str.as_bytes() {
+    for b in key.as_bytes() {
         hash ^= *b as u64;
         hash = hash.wrapping_mul(0x100000001b3);
     }
-    base.join("BakeNative")
-        .join("screen-group")
+    app_data()
+        .join("BakeNative")
+        .join(folder)
         .join(format!("{hash:016x}.txt"))
 }
 
-pub(super) fn read_persisted_screen_group(path: &Path) -> Option<String> {
+pub(super) fn default_screen_group_store_path(bundle_dir: &Path) -> PathBuf {
+    let canonical = std::fs::canonicalize(bundle_dir).unwrap_or_else(|_| bundle_dir.to_path_buf());
+    store_path("screen-group", &canonical.to_string_lossy())
+}
+
+pub(super) fn read_persisted(path: &Path) -> Option<String> {
     std::fs::read_to_string(path)
         .ok()
         .map(|s| s.trim().to_string())
         .filter(|s| !s.is_empty())
 }
 
-pub(super) fn write_persisted_screen_group(path: &Path, group: &str) {
-    let trimmed = group.trim();
+pub(super) fn write_persisted(path: &Path, value: &str) {
+    let trimmed = value.trim();
     if trimmed.is_empty() {
         let _ = std::fs::remove_file(path);
         return;
@@ -116,10 +126,11 @@ pub(super) fn write_persisted_screen_group(path: &Path, group: &str) {
     let _ = std::fs::write(path, trimmed);
 }
 
-/// Remove everything a launch of the bundle in `bundle_dir` saves on this machine: today, the
-/// screen group it last chose.
+/// Remove everything a launch of the bundle in `bundle_dir` saves on this machine: the screen
+/// group and the language it last chose.
 pub(super) fn clear_persisted_state(bundle_dir: &Path) {
-    write_persisted_screen_group(&default_screen_group_store_path(bundle_dir), "");
+    super::locale::forget_saved(bundle_dir);
+    write_persisted(&default_screen_group_store_path(bundle_dir), "");
 }
 
 pub(super) unsafe extern "C" fn gpui_set_screen_group(ctx: *mut c_void, group: *const c_char) {
@@ -130,7 +141,7 @@ pub(super) unsafe extern "C" fn gpui_set_screen_group(ctx: *mut c_void, group: *
         CStr::from_ptr(group).to_str().unwrap_or("")
     };
     if let Some(ref path) = st.screen_group_store_path {
-        write_persisted_screen_group(path, val);
+        write_persisted(path, val);
     }
 }
 
@@ -344,10 +355,10 @@ mod tests {
     #[test]
     fn screen_group_persistence_roundtrip_and_clear() {
         let path = std::env::temp_dir().join(format!("bn-screen-group-test-{}.txt", std::process::id()));
-        write_persisted_screen_group(&path, "  auth  ");
-        assert_eq!(read_persisted_screen_group(&path).as_deref(), Some("auth"));
-        write_persisted_screen_group(&path, "   ");
-        assert_eq!(read_persisted_screen_group(&path), None);
+        write_persisted(&path, "  auth  ");
+        assert_eq!(read_persisted(&path).as_deref(), Some("auth"));
+        write_persisted(&path, "   ");
+        assert_eq!(read_persisted(&path), None);
     }
 
     #[test]
@@ -356,18 +367,36 @@ mod tests {
         let (cleared, kept) = (root.join("cleared"), root.join("kept"));
         let (cleared_path, kept_path) =
             (default_screen_group_store_path(&cleared), default_screen_group_store_path(&kept));
-        write_persisted_screen_group(&cleared_path, "auth");
-        write_persisted_screen_group(&kept_path, "main");
+        write_persisted(&cleared_path, "auth");
+        write_persisted(&kept_path, "main");
 
         clear_persisted_state(&cleared);
-        assert_eq!(read_persisted_screen_group(&cleared_path), None);
+        assert_eq!(read_persisted(&cleared_path), None);
         assert!(!cleared_path.exists());
-        assert_eq!(read_persisted_screen_group(&kept_path).as_deref(), Some("main"));
+        assert_eq!(read_persisted(&kept_path).as_deref(), Some("main"));
 
         // Clearing a bundle that saved nothing is not an error.
         clear_persisted_state(&cleared);
         clear_persisted_state(&kept);
         assert!(!kept_path.exists());
+    }
+
+    #[test]
+    fn app_data_is_local_app_data_then_the_home_folder() {
+        let some = |path: &str| Some(OsString::from(path));
+        assert_eq!(app_data_of(some("/local"), some("/home")), Path::new("/local"));
+        let in_home = if cfg!(target_os = "macos") { "/home/Library/Application Support" } else { "/home/.config" };
+        assert_eq!(app_data_of(None, some("/home")), Path::new(in_home));
+        assert_eq!(app_data_of(None, None), std::env::temp_dir());
+    }
+
+    /// Compares paths only: a test that fails here has written nothing.
+    #[test]
+    fn no_unit_test_reaches_the_app_data_of_the_user() {
+        for folder in ["screen-group", "locale"] {
+            let path = store_path(folder, "some app");
+            assert!(path.starts_with(std::env::temp_dir()), "{}", path.display());
+        }
     }
 
     #[test]

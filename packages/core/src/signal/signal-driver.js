@@ -4,9 +4,7 @@
 // from `globalThis.__bnDispatch(key, type, payload, extra)` with full DOM capture/target/bubble.
 
 import {
-  HANDLER_BLUR,
   HANDLER_CHANGE,
-  HANDLER_FOCUS,
   HANDLER_INPUT,
   HANDLER_LAYOUT,
   HANDLER_LIST_BIND_ONLY,
@@ -23,31 +21,22 @@ import { createPropertyWriter, collectText, resetHandleProps } from './propertie
 import { createNodeStore } from './node-store.js';
 import { createElementCommands } from './element-commands.js';
 import { createHydrationAdoptionSession } from './hydration-diagnostics.js';
+import { createLater } from './commit-reports.js';
 import { createCommitScheduler } from './commit-scheduler.js';
 import { createDirectMutations } from './direct-mutations.js';
 import { bindOverlayClose } from './overlay-close.js';
-import { createEventDispatcher, EVENT_TO_MASK, MEDIA_EVENTS } from './events.js';
-import { isCheckableRec, isTextFieldRec } from './input-props.js';
-import { isControlLabel } from './focus-tree.js';
+import { EVENT_TO_MASK, MEDIA_EVENTS } from './event-types.js';
+import { createEventDispatcher } from './events.js';
+import { isTextFieldRec } from './input-props.js';
 import { composeBakeTransformMatrix } from './style-values.js';
 import { createSubtrees } from './subtrees.js';
+import { insertNative, reportRefused, restoreViewState } from './host-tree.js';
 import { swiftUiTag } from './swift-ui.js';
+import { svgLeftOut } from './svg-left-out.js';
+import { defaultHandlers, nativeDispatch } from './native-events.js';
+import { syncRefreshListener } from './refresh-event.js';
 
 export { composeBakeTransformMatrix };
-
-// Text fields report focus and blur for ancestor listeners and document.activeElement
-// even when the field has no handler of its own.
-const TEXT_FIELD_MASK = HANDLER_FOCUS | HANDLER_BLUR;
-
-function defaultHandlers(rec) {
-  if (
-    rec.type === 'swiftui-button' ||
-    isControlLabel(rec) ||
-    isCheckableRec(rec)
-  )
-    return EVENT_TO_MASK.click;
-  return isTextFieldRec(rec) ? TEXT_FIELD_MASK : 0;
-}
 
 export function createSignalSession(bn, opts = {}) {
   const rootHandle = bn.root();
@@ -85,14 +74,19 @@ export function createSignalSession(bn, opts = {}) {
     bn.style(h, STYLE_KEY.height, 0, UNIT_POINT);
     bn.style(h, STYLE_KEY.overflow, 1, UNIT_POINT); // hidden
     if (typeof bn.customPayload === 'function') bn.customPayload(h, 'bake-portal-root');
-    if (!claimed) bn.insert(rootRec.handle, h, adoption?.nextUnclaimedHandle(rootRec.handle));
+    if (!claimed) insertNative(bn, rootRec.handle, h, adoption?.nextUnclaimedHandle(rootRec.handle));
     return (portalRootRec = { handle: h, children: [] });
   }
 
   function clearSubtreeHandles(rec) {
-    if (rec.handle) {
+    if (rec.handle && !rec.destroyed) {
       store.clearHandle(rec);
       resetHandleProps(rec);
+      if (rec.modalOpen) {
+        overlayClose.modal(rec, false);
+        rec.modalOpen = false;
+      }
+      if (events.activeElementId === rec.id) events.activeElementId = null;
     }
     rec.portalMounted = false;
     rec.renderedText = undefined;
@@ -100,6 +94,24 @@ export function createSignalSession(bn, opts = {}) {
     for (let i = 0; i < rec.children.length; i++) {
       clearSubtreeHandles(rec.children[i]);
     }
+  }
+
+  // Removed nodes that still hold their handles.
+  const removed = [];
+
+  /** Takes a node off the native screen. The core never takes it back: see `releaseRemoved`. */
+  function removeNative(parentRec, rec) {
+    // What was in a destroyed node left the screen with it.
+    if (!rec.handle || !parentRec.handle || parentRec.destroyed || rec.portalHost) return;
+    bn.remove(parentRec.handle, rec.handle);
+    unmountPortalsInSubtree(rec);
+    removed.push(rec);
+  }
+
+  /** Removed nodes let go of their handles before anything can use them again. Most are destroyed by then. */
+  function releaseRemoved() {
+    for (let i = 0; i < removed.length; i++) clearSubtreeHandles(removed[i]);
+    removed.length = 0;
   }
 
   function materializePortal(hostRec, portalRec) {
@@ -151,15 +163,14 @@ export function createSignalSession(bn, opts = {}) {
   }
   const { dirtySelects, flushDirtySelects, applyProps, applySimpleStyleDirect } = createPropertyWriter(
     bn,
-    store.bindToggle,
     subtrees,
     (rec, open, props) => overlayClose.modal(rec, open, props),
     () => nodes.get(events.activeElementId)?.handle,
   );
-  const scheduler = createCommitScheduler(bn, (key) => events.schedulePostBatchFlush(key));
+  const later = createLater();
+  const scheduler = createCommitScheduler(bn, (key) => events.schedulePostBatchFlush(key), later);
   const { scheduleDirectCommit, hasPendingChanges } = scheduler;
-
-  const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit);
+  const events = createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit, later);
   const overlayClose = bindOverlayClose(events);
   const { layoutListeners, ariaModalNodes, removeCloseForNode } = events;
 
@@ -187,13 +198,7 @@ export function createSignalSession(bn, opts = {}) {
 
   function syncTextRuns(parentRec) {
     if (!parentRec || !parentRec.handle) return;
-    if (
-      subtrees.isRoot(parentRec) ||
-      parentRec.customTypeId === CUSTOM_TYPE.Select ||
-      parentRec.type === 'swiftui-toggle' ||
-      (parentRec.type === 'swiftui-button' && parentRec.buttonLabelHandle)
-    )
-      return;
+    if (subtrees.isRoot(parentRec) || parentRec.customTypeId === CUSTOM_TYPE.Select) return;
     const children = parentRec.children;
     if (parentRec.wasCollapsedText) {
       setText(parentRec.handle, '');
@@ -235,7 +240,7 @@ export function createSignalSession(bn, opts = {}) {
         setText(claimed, text);
         leader.renderedText = text;
         if (isNew) {
-          bn.insert(parentRec.handle, claimed, before ?? adoption?.nextUnclaimedHandle(parentRec.handle));
+          insertNative(bn, parentRec.handle, claimed, before ?? adoption?.nextUnclaimedHandle(parentRec.handle));
         }
       } else if (leader.renderedText !== text) {
         setText(leader.handle, text);
@@ -274,12 +279,10 @@ export function createSignalSession(bn, opts = {}) {
 
   function materializeSubtree(rec, parentRec, beforeRec) {
     if (subtrees.isChildType(rec.type)) {
+      if (svgLeftOut(rec.type)) return;
       throw new Error('BakeNative fail-closed: ' + rec.type + ' requires a serialized host');
     }
     if (rec.type === '#text' && parentRec) {
-      if (parentRec.type === 'swiftui-toggle' || (parentRec.type === 'swiftui-button' && parentRec.buttonLabelHandle)) {
-        return;
-      }
       if (parentRec.parent?.customTypeId === CUSTOM_TYPE.Select) {
         dirtySelects.add(parentRec.parent);
         return;
@@ -316,21 +319,26 @@ export function createSignalSession(bn, opts = {}) {
       }
       store.bindHandle(rec, claimed);
       // Initial props can open a modal, which requires a connected native handle.
-      if (isNew) bn.insert(parentRec.handle, claimed, before ?? adoption?.nextUnclaimedHandle(parentRec.handle));
+      const next = isNew ? (before ?? adoption?.nextUnclaimedHandle(parentRec.handle)) : null;
+      const refused = isNew && bn.insert(parentRec.handle, claimed, next);
+      if (refused) reportRefused(refused);
       applyProps(rec, rec.props || {}, true, adoption);
+      if (rec.hiddenState || rec.controlValue !== undefined || rec.lastChecked !== undefined) restoreViewState(bn, rec);
       if (rec.props.autoFocus && isTextFieldRec(rec)) events.pendingAutoFocus.push(rec);
       if (rec.handlerMask) {
         bn.handlers(claimed, rec.handlerMask);
-        if (rec.toggleSwitchHandle) bn.handlers(rec.toggleSwitchHandle, rec.handlerMask);
       } else if (rec.customTypeId >= 100 && typeof bn.handlers === 'function') {
         bn.handlers(claimed, HANDLER_LAYOUT);
       }
+      syncRefreshListener(bn, rec);
       if (!isNew && leafText && !collapseLeafText && rec.lastInlineText === undefined) {
         // A baked leaf stores text on the parent itself. Pruning children cannot clear it.
         setText(rec.handle, '');
       }
     } else {
-      bn.insert(parentRec.handle, rec.handle, before ?? adoption?.nextUnclaimedHandle(parentRec.handle));
+      // A move. The core takes the node from its old place, with its views and everything in it.
+      insertNative(bn, parentRec.handle, rec.handle, before ?? adoption?.nextUnclaimedHandle(parentRec.handle));
+      return;
     }
 
     if (subtrees.isRoot(rec)) {
@@ -345,9 +353,6 @@ export function createSignalSession(bn, opts = {}) {
       dirtySelects.add(rec);
       return;
     }
-    if (rec.type === 'swiftui-toggle') {
-      return;
-    }
 
     // Recurse top-down to materialize/adopt all children in exact pre-order!
     if (collapseLeafText) {
@@ -358,10 +363,6 @@ export function createSignalSession(bn, opts = {}) {
       while (i < rec.children.length) {
         const child = rec.children[i];
         if (child.type === '#text') {
-          if (rec.type === 'swiftui-button' && rec.buttonLabelHandle) {
-            i++;
-            continue;
-          }
           const start = i;
           let text = '';
           while (i < rec.children.length && rec.children[i].type === '#text') {
@@ -380,7 +381,7 @@ export function createSignalSession(bn, opts = {}) {
             bn.attr(claimed, 'data-bake-text', '1');
             setText(claimed, text);
             leader.renderedText = text;
-            if (isNew) bn.insert(rec.handle, claimed, adoption?.nextUnclaimedHandle(rec.handle));
+            if (isNew) insertNative(bn, rec.handle, claimed, adoption?.nextUnclaimedHandle(rec.handle));
           } else if (leader.renderedText !== text) {
             setText(leader.handle, text);
             leader.renderedText = text;
@@ -393,15 +394,20 @@ export function createSignalSession(bn, opts = {}) {
     }
   }
 
+  function holdsViews(rec) {
+    return rec.handle && !rec.subtreeRoot && !subtrees.isRoot(rec) && rec.customTypeId !== CUSTOM_TYPE.Select;
+  }
+
   function attachSubtree(parentRec, childRec, beforeRec) {
-    // Reparent if already attached
     const oldParent = childRec.parent;
     if (oldParent) {
+      // A text is built again with its run, and a parent without native children takes no view.
+      if (childRec.type === '#text' || !holdsViews(parentRec)) {
+        removeNative(oldParent, childRec);
+        releaseRemoved();
+      }
       const oldIdx = oldParent.children.indexOf(childRec);
       if (oldIdx >= 0) oldParent.children.splice(oldIdx, 1);
-      if (childRec.handle && oldParent.handle && !childRec.portalHost) {
-        bn.remove(oldParent.handle, childRec.handle);
-      }
       if (oldParent !== parentRec) {
         syncParentLeafText(oldParent);
       }
@@ -425,12 +431,7 @@ export function createSignalSession(bn, opts = {}) {
 
     // Defer native handle creation/adoption until parent is connected to the live root!
     // This guarantees top-down pre-order adoption with viewsCreatedOnAdopt === 0.
-    if (!parentRec.handle) {
-      if (oldParent?.handle && childRec.handle && !childRec.portalHost) {
-        unmountPortalsInSubtree(childRec);
-      }
-      return;
-    }
+    if (!parentRec.handle) return;
 
     materializeSubtree(childRec, parentRec, beforeRec);
     // Only a live insertion can split existing runs. During the initial tree walk,
@@ -468,12 +469,11 @@ export function createSignalSession(bn, opts = {}) {
     ) {
       mask |= HANDLER_LAYOUT;
     }
-    // Keep the scroll bit for legacy hosts. Opt out of native unbind only for a
-    // plain onBind list, and restore both callbacks as soon as listeners change.
+    // Visibility is driven by a separate list flag. It needs neither scroll nor unbind callbacks.
     if (
       rec.kind === TAG_ID.List &&
-      rec.listeners?.size === 1 &&
-      rec.listeners.has('bind') &&
+      rec.listeners?.has('bind') &&
+      rec.listeners.size === (rec.listeners.has('visibleitemschange') ? 2 : 1) &&
       !rec.refListeners?.size &&
       !rec.refListenerKeys?.size
     ) {
@@ -483,10 +483,10 @@ export function createSignalSession(bn, opts = {}) {
       rec.handlerMask = mask;
       if (rec.handle) {
         bn.handlers(rec.handle, mask);
-        if (rec.toggleSwitchHandle) bn.handlers(rec.toggleSwitchHandle, mask);
         scheduleDirectCommit();
       }
     }
+    if (syncRefreshListener(bn, rec)) scheduleDirectCommit();
   }
 
   function retireNode(rec) {
@@ -498,6 +498,7 @@ export function createSignalSession(bn, opts = {}) {
   }
 
   function applyCommand(c) {
+    if (removed.length && c.op !== 'remove' && c.op !== 'destroy') releaseRemoved();
     switch (c.op) {
       case 'create':
       case 'recreate': {
@@ -512,17 +513,14 @@ export function createSignalSession(bn, opts = {}) {
         const parent = prev?.parent;
         let nextSibling = null;
         if (prev) {
-          const prevWasPortal = Boolean(prev.portalHost);
           if (parent) {
             const idx = parent.children.indexOf(prev);
             if (idx >= 0) {
               nextSibling = parent.children[idx + 1] || null;
               parent.children.splice(idx, 1);
             }
-            if (!prevWasPortal && prev.handle && parent.handle) {
-              bn.remove(parent.handle, prev.handle);
-              unmountPortalsInSubtree(prev);
-            }
+            removeNative(parent, prev);
+            releaseRemoved();
           }
           retireNode(prev);
         }
@@ -555,11 +553,7 @@ export function createSignalSession(bn, opts = {}) {
           if (idx >= 0) siblings.splice(idx, 1);
         }
         child.parent = null;
-        if (child.modalOpen) overlayClose.modal(child, false);
-        if (child.handle && parent.handle && !child.portalHost) {
-          bn.remove(parent.handle, child.handle);
-          unmountPortalsInSubtree(child);
-        }
+        removeNative(parent, child);
         if (subtrees.detach(parent, child)) break;
         if (parent.customTypeId === CUSTOM_TYPE.Select) {
           dirtySelects.add(parent);
@@ -571,16 +565,12 @@ export function createSignalSession(bn, opts = {}) {
       case 'destroy': {
         const rec = nodes.get(c.id);
         if (!rec) break;
-        const wasPortal = Boolean(rec.portalHost);
+        if (rec.parent) removeNative(rec.parent, rec);
         retireNode(rec);
         if (events.activeElementId === c.id) events.activeElementId = null;
         if (rec.parent) {
           const idx = rec.parent.children.indexOf(rec);
           if (idx >= 0) rec.parent.children.splice(idx, 1);
-          if (!wasPortal && rec.handle && rec.parent.handle) {
-            bn.remove(rec.parent.handle, rec.handle);
-            unmountPortalsInSubtree(rec);
-          }
           syncParentLeafText(rec.parent);
           rec.parent = null;
         }
@@ -606,8 +596,11 @@ export function createSignalSession(bn, opts = {}) {
           }
         } else {
           const nextProps = c.props || {};
-          if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true') ariaModalNodes.add(rec);
+          if (nextProps['data-bake-level'] == null && String(nextProps['aria-modal']) === 'true')
+            ariaModalNodes.add(rec);
           else ariaModalNodes.delete(rec);
+          const endPress = events.pressEvents.rowReplaced(rec, nextProps);
+          if (endPress) scheduleAfterCommit(endPress);
           applyProps(rec, nextProps, false, adoption);
           if (rec.kind === TAG_ID.View || rec.kind === TAG_ID.Text) updateHandlerMask(rec);
           if (rec.portalHost) {
@@ -717,6 +710,7 @@ export function createSignalSession(bn, opts = {}) {
         needsCommit = true;
       }
     }
+    if (removed.length) releaseRemoved();
     subtrees.flush();
     flushDirtySelects();
     if (adoption) {
@@ -747,11 +741,12 @@ export function createSignalSession(bn, opts = {}) {
     byKey,
     rootRec,
     ...events.api,
-    dispatchFromNative: overlayClose.dispatch,
+    dispatchFromNative: nativeDispatch(later, byKey, overlayClose.dispatch),
     /** Call when retiring this session and its native host. */
     dispose() {
       scheduler.dispose();
       this.disposeVisibility?.();
+      this.disposeMatchMedia?.();
       overlayClose.dispose();
       events.dispose();
     },
@@ -773,7 +768,8 @@ export function createSignalSession(bn, opts = {}) {
     ...createElementCommands({ bn, nodes, byKey, rootRec, scheduleDirectCommit }),
     registerRefListener(id, key, fn = null) {
       const base = key.endsWith('capture') ? key.slice(0, -7) : key;
-      if (!(base in EVENT_TO_MASK) && !MEDIA_EVENTS.has(base)) {
+      // The layout rounds call the listeners of props only.
+      if ((!(base in EVENT_TO_MASK) && !MEDIA_EVENTS.has(base)) || base === 'parentlayout') {
         throw new Error(`E_UNSUPPORTED: addEventListener("${base}") is not supported on native targets.`);
       }
       store.registerRefListener(id, key, fn);

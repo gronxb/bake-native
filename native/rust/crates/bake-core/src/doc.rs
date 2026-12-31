@@ -1,5 +1,5 @@
 //! Document tree, atomic refcount + thread-safe release queue, CSS cascade + direct numeric
-//! inline style resolution, Taffy 0.16 layout with fixed-box `<Text>` skip, CustomView registry,
+//! inline style resolution, Taffy layout with fixed-box `<Text>` skip, CustomView registry,
 //! controls, overlays, sticky constraints, a11y, motion, and direct host commits.
 
 mod animation;
@@ -7,25 +7,49 @@ mod attributes;
 mod callbacks;
 mod char_widths;
 mod commit;
+mod committing;
+#[cfg(debug_assertions)]
+pub use committing::is_committing;
+mod refresh;
 mod restyle;
+mod scale_change;
+mod scroll_limit;
+mod scroll_start;
+pub use scroll_start::StartsAtAnEnd;
+mod scroll_wish;
 mod computed_style;
 mod dump_paints;
+mod fixed_text;
+mod font_cache;
 mod font_metrics;
+mod glass;
+pub use glass::MOTION_GLASS_REFRESH;
 mod host_apply;
 mod host_content;
+mod child_order;
+mod child_positions;
 mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
-pub use inline_text::PaintFragment;
+pub use inline_text::{PROBE_SLACK, PaintFragment, RunDirection, fit_piece};
 mod keyboard;
-pub use keyboard::KeyboardFrame;
+pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
+mod letter_spacing;
+mod media;
+mod line_count;
 mod layout_queries;
 mod layout_pass;
 mod layout_state;
 pub(crate) mod line_clamp;
+mod names;
 mod overlays;
+mod parked_views;
 pub use overlays::HostOverlayEntry;
+mod page_appearance;
+pub use page_appearance::PageLook;
+mod page_background;
+mod page_style;
 mod paint;
 mod display_list;
 mod pseudo;
@@ -33,22 +57,35 @@ mod pseudo;
 mod perf;
 mod presentation;
 mod properties;
+mod snap;
+pub use snap::snap_edge;
 pub use properties::FloatUpdate;
 mod stylesheets;
+mod switch_size;
+pub use switch_size::SwitchSizeFn;
 mod text;
 pub(crate) mod text_breaks;
 mod text_measure;
+mod text_sign;
 mod measurement;
+mod narrow_text;
+mod touch;
+pub use touch::*;
 mod transitions;
 mod tree;
+mod trim;
+mod unbroken;
 
 pub use callbacks::{
-    CanvasPresenter, CharAdvancesFn, DocHooks, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+    CanvasPresenter, CharAdvancesFn, DocHooks, EllipsisWidthFn, HostCallbacks, StyledFontMetricsFn, StyledMeasureFn,
+    WordAdvancesFn,
 };
+pub(crate) use font_cache::FontCache;
 pub use font_metrics::{HostFontMetrics, half_leading_above, snap_border_width};
 use layout_state::LayoutState;
 use paint::{build_applied_text_meta, build_applied_visual, painted_background};
 pub use text::apply_text_transform;
+pub use trim::{ReleaseWake, TRIM_MOTION_FRAMES, Trim, TrimScreen};
 pub use text_breaks::strip_display_trailing_hard_break;
 use text::{
     apply_word_break_opportunities, balance_text_lines, expand_tabs, min_content_token_weight,
@@ -77,7 +114,7 @@ use crate::custom_view::{
     CUSTOM_TYPE_SVG,
 };
 use crate::events::{bounding_client_rect, hit_test, move_focus_next, InputState};
-use crate::layout::{LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
+use crate::layout::{DeviceGrid, LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
 use crate::motion::{
     ActiveTransformTransition, ActiveTransition, Easing, MotionCompletion, MotionEngine, MotionProp,
 };
@@ -87,12 +124,13 @@ use crate::node::{
     DIRTY_TRANSFORM, DIRTY_VISUAL,
 };
 use crate::overlay::{CloseAction, ModalViewport, OverlayStack};
+use crate::place::PagePlace;
 use crate::sticky::{
     StickyConstraint, POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC,
     POSITION_STICKY,
 };
 use crate::style::{
-    Applied, AppliedImageSpec, Dim, Frame,
+    Applied, AppliedImageSpec, AspectRatio, Dim, Frame,
     InheritedStyle, StyleComputed, Transform2D,
 };
 use crate::style_keys::{StyleKey, HANDLER_PRESS, UNIT_POINT};
@@ -120,6 +158,8 @@ unsafe impl Send for ReleasePtr {}
 pub(crate) struct PendingReleases {
     items: Vec<ReleasePtr>,
     closed: bool,
+    /// Set by a trim, see `DocCore::begin_trim`.
+    wake: Option<ReleaseWake>,
 }
 
 pub(crate) type ReleaseQueue = Arc<Mutex<PendingReleases>>;
@@ -148,38 +188,61 @@ impl<H: NativeHostConfig> std::ops::DerefMut for Doc<H> {
     }
 }
 
-/// Shape one inline run into logical advances in UTF-16 order, before letter spacing.
-pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, bool, u8) -> Option<Vec<f32>>;
+/// Shape one inline run into logical advances in UTF-16 order, before letter spacing. Each part of
+/// the text is shaped on its own, in its direction. The first unit of a glyph that stands for several has all of its
+/// advance, and the others have 0.
+pub type RunAdvancesFn = fn(&[String], &str, f32, u16, bool, RunDirection<'_>, u8) -> Option<Vec<f32>>;
 
 /// Tree state and operations shared by all native hosts.
 pub struct DocCore {
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
-    field_fonts: char_widths::CharWidthCache,
+    fonts: std::rc::Rc<std::cell::RefCell<FontCache>>,
+    signs: text_sign::SignCache,
+    kerning: inline_text::kerning::KerningCache,
     pub keyboard: keyboard::KeyboardSignal,
     pub layout_runs: u64,
     pub paint_records: u64,
-    paint_scratch: Vec<(*mut Node, i32, usize)>,
+    paint_scratch: Vec<(*mut Node, usize)>,
+    /// Nodes moved since the last commit, each with the node whose view holds theirs.
+    parked: Vec<(*mut Node, *mut Node)>,
     pub run_advances: Option<RunAdvancesFn>,
+    /// Asked only for a word that is cut. A host with `run_advances` needs no other call for it.
+    pub word_advances: Option<WordAdvancesFn>,
     pub styled_measure: Option<StyledMeasureFn>,
     pub styled_font_metrics: Option<StyledFontMetricsFn>,
     pub char_advances: Option<CharAdvancesFn>,
+    pub ellipsis_width: Option<EllipsisWidthFn>,
+    switch_size: switch_size::SwitchSize,
     pub layout: TaffyLayout,
     pub root: *mut Node,
+    child_changes: child_positions::ChildChanges,
+    glasses: glass::Glasses,
     // Generated leaves removed during cascade. The host releases them before painting.
     retired_pseudos: Vec<*mut Node>,
     pub viewport_w: f32,
     pub viewport_h: f32,
     layout_state: LayoutState,
+    /// Changes of boxes with one of `SILENT_HANDLERS`, and how many of them JS has read or was told to read.
+    layout_changes: u32,
+    layout_reported: u32,
+    /// While a `MediaQueryList` has a listener: the changes of the environment that JS was told of.
+    media_watch: Option<u32>,
+    scroll_moves: Vec<scroll_limit::ScrollMove>,
+    /// What the host has. `NAN` before the first layout, so every document sends its own once.
+    page_height: f32,
+    scroll_wishes: Vec<scroll_wish::ScrollWish>,
+    pub starts_at_an_end: scroll_start::StartsAtAnEnd,
+    refresh_writes: Vec<refresh::RefreshWrite>,
+    page_background: page_background::PageBackground,
+    page_style: Option<page_style::PageStyle>,
+    /// See `set_wraps_content`.
+    wraps_content: bool,
     pub dpr: f32,
     pub dark_mode: bool,
     pub locale: String,
     pub rtl: bool,
-    /// Horizontal offset applied to non-fixed root children when a `direction: rtl` root
-    /// overflows to the left, shifting document coordinates to start at `x = 0` while `root.scroll_x`
-    /// starts at `root_rtl_shift` so the viewport initially shows the right edge (matching Chromium).
-    pub root_rtl_shift: f32,
     pub font_scale: f32,
     pub root_font_size: f32,
     pub safe_insets: [f32; 4], // top, right, bottom, left
@@ -188,7 +251,13 @@ pub struct DocCore {
     labels_dirty: bool,
     pub external_header: bool,
     pub external_tabbar: bool,
+    banners: Vec<*mut Node>,
+    has_visible_banner: bool,
     pub live_nodes: u32,
+    /// JavaScript still held a node when it was removed. A collection can free it.
+    removed_since_trim: bool,
+    /// Frames that the trim has waited for a motion.
+    trim_waited: u8,
     pub css: CssEngine,
     pub custom_views: CustomViewRegistry,
     pub overlays: OverlayStack,
@@ -197,15 +266,6 @@ pub struct DocCore {
     // Includes detached and never-mounted nodes until their last handle is released.
     nodes: std::collections::HashSet<*mut Node>,
     release_queue: ReleaseQueue,
-}
-
-#[inline]
-pub fn snap_edge(v: f32, scale: f32) -> f32 {
-    if scale <= 0.0 || !scale.is_finite() {
-        return v;
-    }
-    let s = scale as f64;
-    ((((v as f64) * s * 64.0).round() / 64.0) + 0.5).floor() as f32 / scale
 }
 
 impl Doc {
@@ -218,6 +278,7 @@ impl<H: NativeHostConfig> Doc<H> {
     pub fn new_with_host(host: H, root_view: H::View) -> Box<Self> {
         let hooks = host.legacy().map(DocHooks::from).unwrap_or_default();
         let mut doc = Box::new(Self { core: DocCore::new(hooks), host });
+        doc.css.host_draws_switch = !H::SYSTEM_DRAWS_SWITCH;
         let owner = std::ptr::from_mut(&mut *doc).cast();
         doc.init_root(owner, H::view_to_raw(root_view));
         doc
@@ -228,35 +289,57 @@ impl DocCore {
     fn new(hooks: DocHooks) -> Self {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
-            field_fonts: Default::default(),
+            fonts: Default::default(),
+            signs: Default::default(),
+            kerning: Default::default(),
             keyboard: Default::default(),
             layout_runs: 0,
             paint_records: 0,
             paint_scratch: Vec::new(),
+            parked: Vec::new(),
             hooks,
             run_advances: None,
+            word_advances: None,
             styled_measure: None,
             styled_font_metrics: None,
             char_advances: None,
+            ellipsis_width: None,
+            switch_size: Default::default(),
             present_canvas: None,
             layout: TaffyLayout::new(),
             root: std::ptr::null_mut(),
+            child_changes: Default::default(),
+            glasses: Default::default(),
             retired_pseudos: Vec::new(),
             viewport_w: 0.0,
             viewport_h: 0.0,
             layout_state: LayoutState::new(),
+            layout_changes: 0,
+            layout_reported: 0,
+            media_watch: None,
+            scroll_moves: Vec::new(),
+            page_height: f32::NAN,
+            scroll_wishes: Vec::new(),
+            starts_at_an_end: Default::default(),
+            refresh_writes: Vec::new(),
+            page_background: Default::default(),
+            page_style: None,
+            wraps_content: false,
             dpr: 1.0,
             dark_mode: false,
             locale: "en".to_owned(),
             rtl: false,
-            root_rtl_shift: 0.0,
             font_scale: 1.0,
             root_font_size: 16.0,
             safe_insets: [0.0; 4],
             labels_dirty: false,
             external_header: false,
             external_tabbar: false,
+            banners: Vec::new(),
+            has_visible_banner: false,
             live_nodes: 0,
+            removed_since_trim: false,
+            trim_waited: 0,
             css: CssEngine::new(),
             custom_views: CustomViewRegistry::new(),
             overlays: OverlayStack::default(),
@@ -268,7 +351,7 @@ impl DocCore {
     }
 
     fn init_root(&mut self, doc_ptr: *mut c_void, root_view: *mut c_void) {
-        let layout_id = self.layout.create(std::ptr::null_mut());
+        let layout_id = self.layout.create_page();
         let mut root_node = Box::new(Node::new(doc_ptr, self.release_queue.clone(), Tag::Root, true, layout_id, 1, true));
         root_node.view = root_view;
         root_node.view_attached = true;
@@ -319,12 +402,8 @@ impl DocCore {
             return 0.0;
         }
         let root = &*self.root;
-        let pad_b = match root.computed.padding_bottom {
-            Dim::Point(v) => v,
-            _ => 0.0,
-        };
         let mut max_bottom = 0.0f32;
-        for &c in &root.children {
+        for &c in &root.children[page_boxes(root)..] {
             if !c.is_null()
                 && !(*c).removed
                 && !(*c).computed.is_hidden()
@@ -333,15 +412,16 @@ impl DocCore {
                 let f = (*c)
                     .applied
                     .frame
-                    .unwrap_or_else(|| self.layout.frame((*c).layout_id));
+                    .unwrap_or_else(|| {
+                        let (x, y) = self.page_offset_of(c, false);
+                        let grid = self.layout.grid();
+                        let f = self.layout.frame((*c).layout_id);
+                        Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
+                    });
                 max_bottom = max_bottom.max(f.y + f.h);
             }
         }
-        if max_bottom > 0.0 {
-            max_bottom + pad_b
-        } else {
-            self.layout.content_height(root.layout_id)
-        }
+        self.layout.page_end(max_bottom, self.viewport_h)
     }
 }
 
@@ -403,23 +483,25 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
 
 /// Convert Taffy's containing-block-relative frame for out-of-flow (`absolute`/`fixed`/`viewport`) boxes
 /// into immediate-DOM-parent-relative coordinates so native subviews land at exact layout positions.
-unsafe fn taffy_frame_relative_to_parent(
+/// `offset`: from the containing block, in device pixels as the result. `page`: [`DocCore::page_offset_of`].
+unsafe fn offset_in_parent(
     node: *const Node,
-    taffy_frame: Frame,
+    offset: (f64, f64),
+    page: (f64, f64),
     is_top_layer: bool,
-) -> Frame {
+    grid: DeviceGrid,
+) -> (f64, f64) {
     if node.is_null()
         || (*node).is_root
         || (*node).parent.is_null()
     {
-        return taffy_frame;
+        return offset;
     }
     let pos = (*node).computed.position;
+    let (mut x, mut y) = (offset.0 + page.0, offset.1 + page.1);
     if !is_top_layer && pos != POSITION_ABSOLUTE && pos != POSITION_FIXED {
-        return taffy_frame;
+        return (x, y);
     }
-    let mut ox = 0.0f32;
-    let mut oy = 0.0f32;
     let mut cur = (*node).parent;
     while !cur.is_null() {
         let c = &*cur;
@@ -430,17 +512,15 @@ unsafe fn taffy_frame_relative_to_parent(
         if is_cb {
             break;
         }
-        let f = c.applied.frame.unwrap_or_default();
-        ox += f.x;
-        oy += f.y;
+        let (cx, cy) = crate::place::offset(cur).unwrap_or_else(|| {
+            let f = c.applied.frame.unwrap_or_default();
+            (grid.device(f.x).into(), grid.device(f.y).into())
+        });
+        x -= cx;
+        y -= cy;
         cur = c.parent;
     }
-    Frame {
-        x: taffy_frame.x - ox,
-        y: taffy_frame.y - oy,
-        w: taffy_frame.w,
-        h: taffy_frame.h,
-    }
+    (x, y)
 }
 
 /// CSS Flexbox §4 / CSS Text §4.1.2: an anonymous text run inside a flex or grid container is
@@ -463,18 +543,27 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
     }
 }
 
-unsafe fn ordered_child_lids(node: *const Node) -> Vec<LayoutNodeId> {
+/// How many of the first children paint the page itself ([`crate::css_bridge::page_looks`]).
+/// They stay the first ones: the `before` of an insert is never a box of the page, because JS never gets one.
+pub(crate) unsafe fn page_boxes(node: &Node) -> usize {
+    node.children.iter().take_while(|&&c| (*c).page_box().is_some()).count()
+}
+
+/// The children for the layout, and whether an `order` moves them out of document order.
+unsafe fn ordered_child_lids(node: *const Node) -> (Vec<LayoutNodeId>, bool) {
     let n = &*node;
     let is_ordered = matches!(
         n.computed.display,
         DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID
     );
-    if is_ordered && n.children.iter().any(|&c| (*c).computed.order != 0) {
-        let mut sorted = n.children.clone();
+    // The page keeps the layout of its own boxes.
+    let children = &n.children[page_boxes(n)..];
+    if is_ordered && children.iter().any(|&c| (*c).computed.order != 0) {
+        let mut sorted = children.to_vec();
         sorted.sort_by_key(|&c| (*c).computed.order);
-        sorted.into_iter().map(|c| (*c).layout_id).collect()
+        (sorted.into_iter().map(|c| (*c).layout_id).collect(), true)
     } else {
-        n.children.iter().map(|&c| (*c).layout_id).collect()
+        (children.iter().map(|&c| (*c).layout_id).collect(), false)
     }
 }
 
@@ -561,34 +650,3 @@ pub fn dump_ptr(p: usize) -> i64 {
     p as u64 as i64
 }
 
-/// Whether inserting or removing `child` under `parent` can change what a `<label>` or a
-/// `<legend>` names: the child is one (`deep`: or holds one), or it is inside one. React builds a
-/// subtree bottom-up, so a label deep in an inserted subtree was seen when it was inserted into its
-/// own parent.
-unsafe fn touches_label(parent: *const Node, child: *const Node, deep: bool) -> bool {
-    use crate::a11y::names_another;
-    unsafe fn holds_label(n: *const Node) -> bool {
-        names_another(&*n) || (*n).children.iter().any(|&c| !c.is_null() && holds_label(c))
-    }
-    let mut cur = parent;
-    while !cur.is_null() {
-        if names_another(&*cur) {
-            return true;
-        }
-        cur = (*cur).parent;
-    }
-    if deep { holds_label(child) } else { names_another(&*child) }
-}
-
-/// Marks every element another can name (`a11y::named_by_another`) for a new accessible name.
-unsafe fn mark_labelable_dirty(n: *mut Node) {
-    if n.is_null() || (*n).removed {
-        return;
-    }
-    if crate::a11y::named_by_another(&*n) {
-        mark_dirty(n, DIRTY_A11Y);
-    }
-    for &c in &(*n).children {
-        mark_labelable_dirty(c);
-    }
-}

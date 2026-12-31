@@ -394,6 +394,53 @@ test('add refuses another version of an added module (bake upgrade merges) and a
   );
 });
 
+// audio and screen-utils 1.1.3 call host code that BakeNative 0.13.0 adds. Without this check an older app
+// would only see a Kotlin or Swift compile error.
+for (const name of ['audio', 'screen-utils']) {
+  test(`${name}@1.1.3 names the BakeNative version it needs, and leaves an older app as it was`, async (t) => {
+    const a = { ...app(t, ['ios', 'android']), registry: join(repo, 'registry/r'), ...quiet };
+    const old = { ...a, bakeVersion: '0.12.0' };
+    const needs = new RegExp(`${name}@1\\.1\\.3 needs bake >=0\\.13\\.0; this is @bake-native/core 0\\.12\\.0`);
+    await assert.rejects(addModules([`${name}@1.1.3`], old), (error: Error) => {
+      assert.match(error.message, needs);
+      assert.match(error.message, new RegExp(`add an older version: bake add ${name}@<version>`));
+      return true;
+    });
+    assert.ok(!existsSync(join(a.root, 'native')));
+    assert.ok(!existsSync(join(a.root, 'bake-modules.json')));
+
+    // The older version that the message offers works, and an upgrade is refused before it writes.
+    await addModules([`${name}@1.1.2`], old);
+    const before = readFileSync(join(a.root, 'bake-modules.json'), 'utf8');
+    await assert.rejects(upgradeModules(name, { ...old, to: '1.1.3' }), needs);
+    assert.equal(readFileSync(join(a.root, 'bake-modules.json'), 'utf8'), before);
+    assert.deepEqual(verifyModules(a.root).errors, []);
+
+    await upgradeModules(name, { ...a, bakeVersion: '0.13.0', to: '1.1.3' });
+    assert.equal(readLock(a.root).modules[name].version, '1.1.3');
+  });
+}
+
+test('bake add fails with the version a module needs when BakeNative is older', (t) => {
+  const reg = registry(t);
+  put(reg, {
+    'modules/extra/module.json': JSON.stringify({
+      name: 'extra',
+      version: '2.0.0',
+      description: 'Extra',
+      bake: '>=999.0.0',
+    }),
+  });
+  buildRegistry(reg);
+  const a = app(t);
+  const r = spawnSync(process.execPath, [bake, 'add', 'extra', '--root', a.root, '--registry', join(reg, 'r')], {
+    encoding: 'utf8',
+  });
+  assert.equal(r.status, 2, r.stdout + r.stderr);
+  assert.match(r.stderr, /extra@2\.0\.0 needs bake >=999\.0\.0; this is @bake-native\/core \d/);
+  assert.ok(!existsSync(join(a.root, 'native')));
+});
+
 test('add --dry-run writes nothing', async (t) => {
   const reg = registry(t);
   const a = app(t);
@@ -497,6 +544,33 @@ test('upgrade through the CLI exits 1 on a conflict, and says up to date otherwi
   assert.equal(conflict.status, 1, conflict.stdout + conflict.stderr);
   assert.match(conflict.stdout, /✗ echo {2}1\.0\.0 → 1\.1\.0 {2}\(1 conflict\)/);
   assert.match(conflict.stdout, /left conflict markers/);
+});
+
+test('an upgrade says what the versions it passes ask of the app, oldest first', async (t) => {
+  const reg = registry(t);
+  const upgradeNotes = { '2.0.0': 'files are elsewhere', '1.1.0': 'ask twice', '1.0.0': 'the first' };
+  const meta = (version, notes) =>
+    put(reg, {
+      'modules/echo/module.json': JSON.stringify({ name: 'echo', version, description: 'Echo', upgradeNotes: notes }),
+    });
+  const a = { ...app(t, ['web']), registry: join(reg, 'r') };
+  await addModules(['echo'], { ...a, ...quiet });
+  meta('2.0.0', upgradeNotes);
+  buildRegistry(reg);
+  const run = async (options) => {
+    const lines = [];
+    await upgradeModules('echo', { ...a, ...options, log: (line) => lines.push(line) });
+    return lines.filter((line) => line.includes('note  '));
+  };
+  const notes = ['    note  echo@1.1.0: ask twice', '    note  echo@2.0.0: files are elsewhere'];
+  assert.deepEqual(await run({ dryRun: true }), notes);
+  assert.deepEqual(await run({}), notes);
+  assert.deepEqual(await run({}), [], 'up to date');
+
+  for (const bad of [{ '3.0.0': 'later' }, { x: 'no version' }, { '1.0.0': '' }]) {
+    meta('2.0.1', bad);
+    assert.throws(() => buildRegistry(reg), /"upgradeNotes" has a text for each version up to 2\.0\.1/);
+  }
 });
 
 test('upgrade deletes a file the registry dropped only when the app did not edit it', async (t) => {
@@ -668,7 +742,7 @@ test('app modules: what a bundle calls, and their registration on each host', as
     },
   ];
   const specs = new Map([['Echo', parseModuleSpec(SPEC, 'Echo.native.ts')]]);
-  const android = registrationFiles('android', [], { app: echo, specs });
+  const android = registrationFiles('android', { app: echo, specs });
   const kt = android.find((f) => f.path.endsWith('BakeNativeAppModules.kt')).text;
   assert.match(kt, /listOf\("Echo"\)/);
   assert.match(kt, /bakenative\.app\.echo\.EchoModule\(context\)/);
@@ -677,7 +751,7 @@ test('app modules: what a bundle calls, and their registration on each host', as
     ['src/main/kotlin/app/echo/Echo.kt'],
   );
   assert.ok(android.some((f) => f.path.endsWith('com/bakenative/generated/EchoSpec.kt')));
-  const windows = registrationFiles('windows', [], { app: echo, bakenative: '../bakenative', specs });
+  const windows = registrationFiles('windows', { app: echo, bakenative: '../bakenative', specs });
   const lib = windows.find((f) => f.path === 'lib.rs').text;
   assert.match(lib, /#\[path = "app\/echo\/echo\.rs"\]\nmod app_echo;/);
   assert.match(lib, /pub mod echo_spec;/);
@@ -686,8 +760,8 @@ test('app modules: what a bundle calls, and their registration on each host', as
     windows.find((f) => f.path === 'Cargo.toml').text,
     /bake-runtime = \{ path = "\.\.\/bakenative\/native\/rust\/crates\/bake-runtime" \}/,
   );
-  // A first-party name the app owns is not linked from BakeNative (Clipboard has no Android unit).
-  const own = registrationFiles('android', ['Clipboard'], {
+  // A first-party name the app owns is not linked from BakeNative (the host has its own).
+  const own = registrationFiles('android', {
     app: [
       {
         name: 'clipboard',
@@ -700,7 +774,7 @@ test('app modules: what a bundle calls, and their registration on each host', as
   assert.match(own.find((f) => f.path.endsWith('BakeNativeAppModules.kt')).text, /p\.ClipboardModule\(context\)/);
   assert.throws(
     () =>
-      registrationFiles('android', [], {
+      registrationFiles('android', {
         app: [{ name: 'x', module: 'X', locked: true, files: [{ path: 'X.rs', text: '' }] }],
       }),
     /X has no android implementation/,
@@ -708,7 +782,7 @@ test('app modules: what a bundle calls, and their registration on each host', as
   // An app module that is not locked is a typed parameter of root(...); one without an
   // implementation here is the host project's (only its contract is generated).
   const ownSpecs = new Map([['Own', parseModuleSpec(SPEC.replace(/Echo/g, 'Own'), 'Own.native.ts')]]);
-  const param = registrationFiles('android', [], { appModules: { required: ['Own'], optional: [] }, specs: ownSpecs });
+  const param = registrationFiles('android', { appModules: { required: ['Own'], optional: [] }, specs: ownSpecs });
   assert.match(
     param.find((f) => f.path.endsWith('BakeNativeBundleModules.kt')).text,
     /fun root\(own: OwnSpec\): List<BakeNativeModule> = listOfNotNull\(own\)/,
@@ -748,9 +822,9 @@ test('the registration drops copies of app modules the bundles no longer use', a
   const { writeRegistration } = await import('@bake-native/codegen');
   const out = tmp(t);
   const echo = [{ name: 'echo', module: 'Echo', locked: true, files: [{ path: 'echo.rs', text: RS }] }];
-  writeRegistration(out, registrationFiles('windows', [], { app: echo, bakenative: '../bakenative' }));
+  writeRegistration(out, registrationFiles('windows', { app: echo, bakenative: '../bakenative' }));
   assert.ok(existsSync(join(out, 'app/echo/echo.rs')));
-  const r = writeRegistration(out, registrationFiles('windows', [], { bakenative: '../bakenative' }));
+  const r = writeRegistration(out, registrationFiles('windows', { bakenative: '../bakenative' }));
   assert.ok(r.written.includes('app/echo/echo.rs'));
   assert.ok(!existsSync(join(out, 'app')), 'no stale source left to compile');
   assert.doesNotMatch(readFileSync(join(out, 'lib.rs'), 'utf8'), /app_echo/);
@@ -881,14 +955,14 @@ test('closed-loop registry view: build -> add -> appViewModules -> diff/upgrade 
       },
     ],
   };
-  const iosFiles = registrationFiles('ios', [], { bakenative: '../bakenative', customViews: [viewSource] });
+  const iosFiles = registrationFiles('ios', { bakenative: '../bakenative', customViews: [viewSource] });
   const iosReg = iosFiles.find((f) => f.path.endsWith('BakeNativeAppModules.swift'))!.text;
   assert.match(iosReg, /BakeNativeCustomViewRegistry\.shared\.register\(name: "SampleRich"\)/);
   assert.ok(
     iosFiles.some((f) => f.path === 'Sources/BakeNativeAppModules/CustomViews/sample-rich/SampleRich.ios.swift'),
   );
 
-  const androidFiles = registrationFiles('android', [], { customViews: [viewSource] });
+  const androidFiles = registrationFiles('android', { customViews: [viewSource] });
   const androidReg = androidFiles.find((f) => f.path.endsWith('BakeNativeAppModules.kt'))!.text;
   assert.match(
     androidReg,

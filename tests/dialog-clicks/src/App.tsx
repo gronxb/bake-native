@@ -6,7 +6,9 @@ import './styles.css';
 // the card centered by `transform: translate(-50%, -50%)`, so its buttons are drawn away from
 // their layout boxes. Each handler adds its name to the log; the overlay covers the page button
 // "Behind", which a click on it must not reach while the dialog is open (Chromium: the overlay
-// is the target). tests/e2e/scenarios/dialog-clicks drives it on every host.
+// is the target). tests/e2e/scenarios/dialog-clicks drives it on every host. The two buttons that
+// touch each other at the end of the page are for a press that moves before its release
+// (tests/e2e/platform/dialog-clicks/moved-press.e2e.ts).
 export default function App() {
   const [open, setOpen] = useState(false);
   const [log, setLog] = useState<string[]>([]);
@@ -76,6 +78,14 @@ export default function App() {
       <Text className="status" role="status">
         {'Behind pressed ' + behind}
       </Text>
+      <View className="neighbours">
+        <Pressable className="neighbour" onPress={() => note('left')} accessibilityLabel="Left">
+          <Text>Left</Text>
+        </Pressable>
+        <Pressable className="neighbour" onPress={() => note('right')} accessibilityLabel="Right">
+          <Text>Right</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }

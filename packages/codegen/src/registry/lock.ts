@@ -5,6 +5,7 @@ import { declaredPaths } from '../deps/types.ts';
 import { hasConflictMarkers } from '../merge.ts';
 import { classify, desktopViewPlatforms, platformsOf, specName, walkFiles } from './files.ts';
 import { safePath } from './remote.ts';
+import { sameNameIssues, sharedTypeIdIssues } from '../link/view-names.ts';
 import {
   LEGACY_LOCK_FILE,
   LOCK_FILE,
@@ -155,7 +156,8 @@ export function appViewModules(root: string): AppModule[] {
  *
  * Errors: a lock that does not parse; a locked module whose folder or one of whose locked files was
  * deleted; a module file with conflict markers left by `bake upgrade`; a module whose spec name is
- * not the one the lock recorded; two modules with one spec name. Warnings: a locked spec edited in
+ * not the one the lock recorded; two modules with one spec name; two views with one type number.
+ * Warnings: a locked spec edited in
  * the app (the glue follows the app's spec; `bake diff` shows the change).
  */
 export function verifyModules(root: string): { errors: string[]; warnings: string[] } {
@@ -213,12 +215,6 @@ export function verifyModules(root: string): { errors: string[]; warnings: strin
         );
     }
   }
-  const byModule = new Map<string, string[]>();
-  for (const m of present) byModule.set(m.module, [...(byModule.get(m.module) ?? []), m.name]);
-  for (const [module, names] of byModule)
-    if (names.length > 1)
-      errors.push(
-        `${names.map((n) => `${MODULES_DIR}/${n}`).join(' and ')} both declare ${module}: one native module per name`,
-      );
+  errors.push(...sameNameIssues(present), ...sharedTypeIdIssues(present.filter((m) => m.kind === 'view')));
   return { errors, warnings };
 }

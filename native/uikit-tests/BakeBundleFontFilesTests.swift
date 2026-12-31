@@ -25,7 +25,7 @@ final class BakeBundleFontFilesTests: XCTestCase {
     let files = BakeBundleFontFiles(BakeBundleFontFiles.list(in: folder))
     func file(_ face: BakeBundleFontFiles.Face?) -> String? { face?.rule.fileURL?.deletingPathExtension().lastPathComponent }
 
-    XCTAssertEqual(files.families.map { file($0) }, ["Geist-Regular", "GeistMono-Regular"], "the regular file of each family")
+    XCTAssertEqual(file(files.face(family: "Geist Mono")), "GeistMono-Regular")
     XCTAssertEqual(file(files.face(family: "geist")), "Geist-Regular")
     XCTAssertEqual(file(files.face(family: "Geist", weight: 700)), "Geist-Bold")
     XCTAssertEqual(file(files.face(family: "Geist", weight: 500)), "Geist-Medium")
@@ -86,7 +86,7 @@ final class BakeBundleFontFilesTests: XCTestCase {
 
   func testABundleWithoutAFontsFolderHasNoFiles() throws {
     XCTAssertEqual(BakeBundleFontFiles.list(in: folder.appendingPathComponent("none")), [])
-    XCTAssertTrue(BakeBundleFontFiles().families.isEmpty)
+    XCTAssertNil(BakeBundleFontFiles().face(family: "Geist"))
   }
 
   private func add(_ font: Data, _ name: String) throws {

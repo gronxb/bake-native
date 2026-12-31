@@ -13,9 +13,13 @@ const exampleDir = join(repo, 'examples/streaming-chat');
 const hbcPath = join(exampleDir, 'dist/windows/app.hbc');
 
 function findGpuiCheckBinary(): string | null {
+  if (process.env.BAKE_GPUI_CHECK && existsSync(process.env.BAKE_GPUI_CHECK)) {
+    return process.env.BAKE_GPUI_CHECK;
+  }
   const ext = process.platform === 'win32' ? '.exe' : '';
   const targetDir = process.env.CARGO_TARGET_DIR || join(repo, 'native/rust/target');
   const candidates = [
+    join(targetDir, 'unit-perf', `bake_gpui_check${ext}`),
     join(targetDir, 'debug', `bake_gpui_check${ext}`),
     join(targetDir, 'release', `bake_gpui_check${ext}`),
     join(repo, '.bake-check/rust-bin', `bake_gpui_check${ext}`),

@@ -26,7 +26,7 @@ describe('readDesktopDevManifest', () => {
 });
 
 describe('selectDesktopReferencedModules', () => {
-  test('filters out pure GPUI builtins while preserving custom modules and extended builtins', () => {
+  test('filters out pure GPUI builtins and keeps custom modules', () => {
     const [builtinWithMethods, builtinMethods] = Object.entries(GPUI_BUILTIN_METHODS)[0];
     const existingMethod = [...builtinMethods][0];
     const pureBuiltin = [...GPUI_BUILTIN_MODULES].find((m) => m !== builtinWithMethods) ?? builtinWithMethods;
@@ -43,7 +43,7 @@ describe('selectDesktopReferencedModules', () => {
       },
     });
 
-    assert.deepEqual(selected, ['CustomAudio', 'OptionalSensors', builtinWithMethods]);
+    assert.deepEqual(selected, ['CustomAudio', 'OptionalSensors']);
   });
 
   test('excludes builtin module when only builtin methods are referenced', () => {

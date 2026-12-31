@@ -3,6 +3,7 @@ import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { round2 } from '../../../benchmarks/trials.ts';
 import { NITRO_VERSION } from '../../../benchmarks/nitro-version.ts';
 import type { ConnectedBenchDevice } from './device-detect.ts';
 
@@ -57,17 +58,6 @@ export function parseKeyValues(line: string | null | undefined): Record<string, 
     out.rateText = rateMatch[1].trim();
   }
   return out;
-}
-
-export function median(values: number[]): number {
-  if (values.length === 0) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
-export function round2(n: number): number {
-  return Math.round(n * 100) / 100;
 }
 
 export type BenchMarker = 'cold' | 'hydrated' | 'scroll' | 'balls' | 'interaction' | 'trace';

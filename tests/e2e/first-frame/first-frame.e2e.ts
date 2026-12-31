@@ -15,8 +15,9 @@ import { guardFocus } from '../android/focus.ts';
 // Heavy screens on purpose: the bug shows with a big bundle and a heavy first screen
 // (showcase, norrow, shadcn, pretext, and a showcase whose app.hbc is padded to 10 MB).
 // Three states, FIRST_FRAME_REPEAT (10) launches each:
-//   cold       the device frame cache emptied at launch: the bundle's baked app.baked
-//   cached     the screen opened once before, so the frame cache has its frame
+//   cold       the first open: the bundle's frame.baked
+//   cached     the screen opened once in an earlier launch. There is no frame cache in this repository, so
+//              this is the bundle's frame.baked again; the name is from a version that had one
 //   installed  the app installed again before each launch (FIRST_FRAME_APP: the .app / .apk):
 //              its first Octane screen after an install, when the OS caches hold none of it
 // Same test on iOS (examples/ios-brownfield) and Android (examples/android-brownfield), pipeline.first-frame.config.ts.
@@ -122,6 +123,8 @@ for (const example of EXAMPLES) {
       `first frame on tap: ${example} ${cache}`,
       { platforms: ['ios', 'android'] },
       async ({ app, screen, device, platform }) => {
+        // A tap draws nothing there that shows in every recording, so there is no start to count from.
+        if (platform === 'android') throw new Error('first frame on tap: Android is not supported yet (#665)');
         // installed: the app removed and installed again before each launch (its first Octane
         // screen after an install). Needs the build: FIRST_FRAME_APP (.app or .apk).
         if (cache === 'installed' && !INSTALL_FROM) return;
@@ -136,7 +139,7 @@ for (const example of EXAMPLES) {
         const runs = [];
         for (let i = 0; i < REPEAT; i++) {
           if (cache === 'cached') {
-            // Open it once so the frame cache stores its frame, then launch again with that cache.
+            // Open it once, then launch again.
             await device.openApp(bundleId, { relaunch: true, launchArguments: launchArguments(platform, i === 0) });
             await (await reveal(screen, row)).tap();
             await new Promise((r) => setTimeout(r, 2500));
@@ -162,8 +165,7 @@ for (const example of EXAMPLES) {
           const kept = join(dir, `run-${i + 1}.mp4`);
           copyFileSync(video.path, kept);
           // The tap comes 600 ms into the recording: the list at 400 ms is the reference.
-          const r = analyzeFirstFrame(kept, { afterMs: 400 });
-          runs.push({ run: i + 1, video: kept, ...r });
+          runs.push({ run: i + 1, video: kept, ...analyzeFirstFrame(kept, { afterMs: 400 }) });
         }
         const report = {
           example,
@@ -175,16 +177,16 @@ for (const example of EXAMPLES) {
           runs,
         };
         writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2));
-        const ms = runs.map((r) => r.tapToContentMs ?? Infinity).sort((a, b) => a - b);
+        const ms = runs.flatMap((r) => r.tapToContentMs ?? []).sort((a, b) => a - b);
+        const faults = runs.filter((r) => r.fault);
         console.log(
-          `${platform} ${example} ${cache}${THROTTLE ? ' throttled' : ''}${WARMUP_OFF ? ' no-warmup' : ''}: blank runs ${runs.filter((r) => r.blankFrames > 0).length}/${runs.length}, tap->content ms p50 ${ms[Math.floor(ms.length / 2)]} max ${ms[ms.length - 1]}`,
+          `${platform} ${example} ${cache}${THROTTLE ? ' throttled' : ''}${WARMUP_OFF ? ' no-warmup' : ''}: blank runs ${runs.filter((r) => r.blankFrames > 0).length}/${runs.length}, tap->content ms p50 ${ms[Math.floor(ms.length / 2)]} max ${ms[ms.length - 1]}${faults.length ? `, not measured ${faults.length}/${runs.length}` : ''}`,
         );
-        for (const r of runs) {
-          assert.ok(
-            r.tapFrame >= 0 && r.contentFrame >= 0,
-            `run ${r.run}: no tap or no content in ${r.video} (${JSON.stringify(r)})`,
-          );
-        }
+        assert.equal(
+          faults.length,
+          0,
+          `not measured: ${faults.map((r) => `run ${r.run} ${r.fault} ${r.video} (${JSON.stringify(r)})`).join('; ')}`,
+        );
         if (THROTTLE || WARMUP_OFF) return;
         const blank = runs.filter((r) => r.blankFrames > 0);
         assert.equal(

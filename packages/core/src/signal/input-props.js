@@ -1,4 +1,5 @@
 import { CUSTOM_TYPE, TAG_ID } from './tags.js';
+import { givesSwiftUiProp, sendSwiftUiTree } from './swift-ui.js';
 
 export function isTextFieldRec(rec) {
   return rec.kind === TAG_ID.TextInput;
@@ -17,7 +18,7 @@ export function isValueControl(rec) {
 }
 
 export function isToggleableRec(rec) {
-  return isCheckableRec(rec) || rec?.kind === TAG_ID.Switch || rec?.type === 'swiftui-toggle';
+  return isCheckableRec(rec) || rec?.kind === TAG_ID.Switch;
 }
 
 /** Resolves pre-click and post-pre-activation `checked` state for a checkable/toggleable `press`/`click`. */
@@ -99,6 +100,27 @@ export function restoreControlledCheckable(bn, targetRec, targetEl, type, setWri
   if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
 }
 
+/** The value events of SwiftUI controls that go back, and the prop that holds the value. */
+const SWIFT_UI_VALUES = { isonchange: 'isOn', selectionchange: 'selection' };
+
+/**
+ * Controlled SwiftUI controls: after the listeners of a value change have run, a value that `props` does not have goes
+ * back. A value that the app does not give belongs to the control. No commit sends the host an equal tree, so it gets
+ * one here, unless a commit of a listener has told it already, or a listener has removed the control or its host.
+ *
+ * A host of version 0.13.0 does not number its changes. It gets no tree: it would drop every value that waits, also
+ * the text of a field beside the control.
+ */
+export function restoreControlledSwiftUi(bn, host, target, eventPayload, scheduleDirectCommit) {
+  const key = SWIFT_UI_VALUES[String(eventPayload?.event).toLowerCase()];
+  if (!key || !(eventPayload.change > 0) || !host?.handle || host.swiftUiTold) return;
+  if (host.destroyed || target.destroyed || target.subtreeRoot !== host) return;
+  const controlled = target.props?.[key];
+  if (!givesSwiftUiProp(target.type, key, controlled) || controlled === eventPayload.payload?.[key]) return;
+  sendSwiftUiTree(bn, host);
+  if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
+}
+
 /** Computes label-forwarded checkable activation state before firing the synthetic `click`. */
 export function planLabelCheckableActivation(control) {
   if (!isCheckableRec(control)) return { isCheckable: false, willToggle: false, next: 0 };
@@ -163,13 +185,13 @@ export function applyInputPropsPayload(bn, rec, props, isInitial) {
     rec.lastValue = String(props.text);
   }
 
-  const secure = Boolean(props.secureTextEntry || inputType === 'password' || rec.type === 'swiftui-securefield');
+  const secure = Boolean(props.secureTextEntry || inputType === 'password');
   if (secure && typeof bn.attr === 'function') {
     bn.attr(h, 'secureTextEntry', 'true');
   }
 
   const payload = {};
-  const multiline = Boolean(props.multiline ?? props.axis === 'vertical');
+  const multiline = Boolean(props.multiline);
   if (multiline || props.multiline != null || rec.multiline) payload.multiline = multiline;
   if (multiline !== Boolean(rec.multiline)) {
     bn.attr?.(h, 'multiline', multiline ? 'true' : null);

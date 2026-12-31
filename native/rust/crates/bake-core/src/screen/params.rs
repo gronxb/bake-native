@@ -130,7 +130,7 @@ mod tests {
             allowed_params: Some(vec!["title".into()]),
             allowed_search: None,
             path_params: Vec::new(),
-            error: None,
+            ..ResolvedScreen::default()
         }
     }
 

@@ -104,13 +104,88 @@ export function App() @{
   },
 }} />
 
-`Switch` also takes `nativeID` and `className`. It has no label of its own: put a [Text](/docs/reference/api-text) next to it.
+`Switch` also takes `nativeID` and `className`. It has no color props: `trackColor` and `thumbColor` are build errors, because each platform draws the switch in its own colors. It has no label of its own: put a [Text](/docs/reference/api-text) next to it.
 
 ## How each platform draws it [#platforms]
 
 On iOS and Android, `Switch` is the system switch control. On macOS and Windows, BakeNative draws it as a rounded track and thumb, green when on.
 
-In a browser it is a checkbox input. The React version also gives it the `switch` role for screen readers.
+In a browser it is a checkbox input with the `switch` role, drawn as a track and thumb.
+
+`accessibilityRole` changes what a screen reader says, never how the switch looks. For a radio button, use a [Pressable](/docs/reference/api-pressable) and draw the ring, the dot and the label in it. A screen reader takes the state from `accessibilityState`:
+
+<FrameworkTabs label="Radio button">
+<FrameworkTab value="React">
+
+```tsx title="src/App.tsx"
+import { useState } from 'react';
+import { Pressable, Text, View } from '@bake-native/react';
+
+export default function App() {
+  const [compact, setCompact] = useState(false);
+  return (
+    <Pressable
+      accessibilityRole="radio"
+      accessibilityLabel="Compact"
+      accessibilityState={{ checked: compact }}
+      onPress={() => setCompact(true)}
+      style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+    >
+      <View
+        style={{
+          width: 20,
+          height: 20,
+          padding: 3,
+          borderWidth: 2,
+          borderStyle: 'solid',
+          borderColor: '#2563eb',
+          borderRadius: 10,
+        }}
+      >
+        <View style={{ flex: 1, borderRadius: 5, backgroundColor: compact ? '#2563eb' : 'transparent' }} />
+      </View>
+      <Text>Compact</Text>
+    </Pressable>
+  );
+}
+```
+
+</FrameworkTab>
+<FrameworkTab value="Octane">
+
+```tsx title="src/App.tsrx"
+import { useState } from 'octane';
+import { Pressable, Text, View } from '@bake-native/octane';
+
+export function App() @{
+  const [compact, setCompact] = useState(false);
+  <Pressable
+    accessibilityRole="radio"
+    accessibilityLabel="Compact"
+    accessibilityState={{ checked: compact }}
+    onPress={() => setCompact(true)}
+    style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}
+  >
+    <View
+      style={{
+        width: 20,
+        height: 20,
+        padding: 3,
+        borderWidth: 2,
+        borderStyle: 'solid',
+        borderColor: '#2563eb',
+        borderRadius: 10,
+      }}
+    >
+      <View style={{ flex: 1, borderRadius: 5, backgroundColor: compact ? '#2563eb' : 'transparent' }} />
+    </View>
+    <Text>Compact</Text>
+  </Pressable>
+}
+```
+
+</FrameworkTab>
+</FrameworkTabs>
 
 <Cards>
   <Card title="TextInput" href="/docs/reference/api-text-input" description="Let the user edit text." />

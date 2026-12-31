@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { transformWithOxc } from 'vite';
+import { createServer, transformWithOxc } from 'vite';
 import { test, vi, onTestFinished } from 'vitest';
 import { parseSync, SUPPORT } from 'bake-native/compiler';
 import { hostCalls } from './host-calls.ts';
@@ -47,17 +47,30 @@ test('every canonical tag lowers like its component, including refs, spreads and
     );
     assert.equal(lower, upper, tag + props);
   }
-  assert.match(await compile('export const App = () => <svg><g><svg-text>Hi</svg-text></g></svg>'), /"text"/);
+  assert.match(await compile('export const App = () => <svg><g><title>Hi</title></g></svg>'), /"title"/);
+});
+
+test('lowering adds no line, so an error keeps the line of the source', () => {
+  const source = 'const a = 1;\nexport const App = () => (\n  <view>\n    <text>hi</text>\n  </view>\n);\n';
+  const { code } = lowerViews(source, file, 'ios')!;
+  assert.equal(code.split('\n').length, source.split('\n').length);
+  assert.equal(
+    code.split('\n').findIndex((line) => line.includes('>hi<')),
+    3,
+  );
 });
 
 for (const target of ['ios', 'web']) {
   test(target + ' rejects ambiguous SVG text, HTML input types and literal React factories', () => {
     const reject = (source: string, message: string) =>
       assert.throws(() => lowerViews(source, file, target), { message: file + ':1: ' + message });
-    reject('<svg><g><text/></g></svg>', 'Use <svg-text> inside <svg>.');
-    reject("import { Svg as Icon } from '@bake-native/react'; <Icon><text/></Icon>", 'Use <svg-text> inside <svg>.');
+    const svgText =
+      '<text> inside <svg> is not supported: SVG text is not drawn. Instead: place `Text` over the SVG, e.g. `<Text style={{ position: "absolute" }}>Label</Text>` (element-text).';
+    reject('<svg><g><text/></g></svg>', svgText);
+    reject("import { Svg as Icon } from '@bake-native/react'; <Icon><text/></Icon>", svgText);
     reject('<input type="checkbox"/>', 'type=checkbox unsupported -> <switch value onValueChange>');
-    assert.throws(() => lowerViews('<svg-text/>', file, target), /requires an enclosing/);
+    assert.throws(() => lowerViews('<svg-text/>', file, target), /element-text/);
+    assert.throws(() => lowerViews('<path/>', file, target), /requires an enclosing/);
     for (const [tag, component] of cases) {
       const message = `Use JSX <${tag}> or <${component}> instead of createElement('${tag}').`;
       reject(`React.createElement('${tag}')`, message);
@@ -117,12 +130,44 @@ test('Pressable static display check warns on block/inline-block and ignores all
   );
 });
 
+// A web app that takes only a helper such as `dir` from the root would get React with it
+// (tests/fail-closed/app-rules.test.ts builds one).
+test('the package root exports no name of React', async () => {
+  const [root, react] = await Promise.all([import('@bake-native/react'), import('react')]);
+  assert.deepEqual(
+    Object.keys(root).filter((name) => Object.hasOwn(react, name)),
+    [],
+  );
+});
+
+test('the development server of the web takes createElement from react', async () => {
+  const id = import.meta.dirname.replaceAll('\\', '/') + '/key-after-spread.tsx';
+  const source = lowerViews('export const App = p => <view><view {...p} key="k"/></view>', id, 'web')!.code;
+  const server = await createServer({
+    configFile: false,
+    logLevel: 'silent',
+    server: { middlewareMode: true, ws: false, watch: null },
+    optimizeDeps: { noDiscovery: true, include: [] },
+    plugins: [
+      { name: 'app', resolveId: (name) => (name === id ? id : null), load: (name) => (name === id ? source : null) },
+      hostCalls(false),
+    ],
+  });
+  try {
+    const { code } = (await server.transformRequest(id))!;
+    // Vite writes the path of the file. The package root of BakeNative has no createElement.
+    assert.match(code, /import \{ createElement as _createElement \} from "[^"]*\/node_modules\/react\/index\.js"/);
+  } finally {
+    await server.close();
+  }
+});
+
 async function loadApp(code: string) {
   const resolved = code.replace(/from "([^"]+)"/g, (_, specifier) => 'from "' + import.meta.resolve(specifier) + '"');
   return (await import('data:text/javascript;base64,' + Buffer.from(resolved).toString('base64'))).App;
 }
 
-test('react-dom renders the primitives and SVG text as browser elements', async () => {
+test('react-dom renders the primitives as browser elements', async () => {
   vi.stubGlobal('__BAKE_TARGET__', 'web');
   onTestFinished(() => vi.unstubAllGlobals());
   const { renderToStaticMarkup } = await import('react-dom/server');
@@ -130,13 +175,13 @@ test('react-dom renders the primitives and SVG text as browser elements', async 
   const source = `export const App = p => <view><view {...p} key="k"/>
     ${cases.map(([tag, , props]) => `<${tag}${props}/>`).join('')}
     <pressable style={({pressed})=>({opacity:pressed?0:1})}><text>Go</text></pressable>
-    <svg><g><svg-text x={2}>Hello</svg-text></g></svg></view>`;
+    <svg><g><path d="M0 0"/></g></svg></view>`;
   const App = await loadApp(await compile(source, 'web'));
   const html = renderToStaticMarkup(createElement(App, { className: 'nested' }));
   assert.match(html, /nested/);
-  assert.match(html, /<text x="2">Hello<\/text>/);
+  assert.match(html, /<path d="M0 0"/);
   assert.match(html, /<iframe/);
   assert.match(html, /role="slider"/);
   for (const [, tag] of html.matchAll(/<([\w-]+)/g))
-    assert.ok(['div', 'img', 'input', 'button', 'span', 'svg', 'g', 'text', 'iframe', 'link'].includes(tag), tag);
+    assert.ok(['div', 'img', 'input', 'button', 'span', 'svg', 'g', 'path', 'iframe', 'link'].includes(tag), tag);
 });

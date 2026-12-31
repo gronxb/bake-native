@@ -26,7 +26,7 @@ const TARGET_EXT = /\.(?:ts|tsx|tsrx|mts|cts|js|jsx|mjs|cjs|swift|kt|rs|cpp|cc|c
  * Anchored so hand-written production code under e.g. `packages/foo/src/dist/` or `src/target/` cannot bypass the cap.
  */
 const VENDOR_OR_BUILD =
-  /^(?:vendor\/|native\/rust\/vendor\/|native\/rust\/(?:crates\/[^/]+\/)?target\/|packages\/[^/]+\/dist\/|tools\/[^/]+\/dist\/)|(?:^|\/)(?:\.build|node_modules)\//;
+  /^(?:vendor\/|native\/rust\/vendor\/|packages\/cli\/vendor\/|native\/rust\/(?:crates\/[^/]+\/)?target\/|packages\/[^/]+\/dist\/|tools\/[^/]+\/dist\/)|(?:^|\/)(?:\.build|node_modules)\//;
 
 /** TypeScript ambient/declaration files excluded from the file-size gate. */
 const DECLARATION_FILE = /\.d\.(?:ts|mts|cts)$/i;
@@ -52,6 +52,8 @@ export const GENERATED_SOURCE_FILES: ReadonlyMap<string, string> = new Map([
   ['native/android/bakenative/src/main/kotlin/com/bakenative/BakeSignalSchema.kt', 'tools/signal-schema.ts'],
   ['native/android/bakenative/src/main/kotlin/com/bakenative/HeaderIcons.kt', 'tools/native-support.ts'],
   ['native/uikit/Sources/SwiftUI/SUIKind.swift', 'tools/native-support.ts'],
+  ['native/uikit/Sources/BakeBuiltinModules.swift', 'tools/codegen/host-members.ts'],
+  ['native/android/bakenative/src/main/kotlin/com/bakenative/BuiltinModules.kt', 'tools/codegen/host-members.ts'],
   ['packages/core/src/views/generated/VideoViewAndroid.h', 'bake native view gen from Video.native.ts'],
   ['packages/core/src/views/generated/VideoViewJSI.h', 'bake native view gen from Video.native.ts'],
   ['packages/core/src/views/generated/VideoViewSpec.kt', 'bake native view gen from Video.native.ts'],

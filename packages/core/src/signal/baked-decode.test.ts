@@ -8,9 +8,14 @@ import {
   BAKED_PARAM_END,
   BAKED_PARAM_SEP,
   BAKED_PARAM_START,
+  BAKED_VERSION,
   BakedDecodeError,
+  HANDLER_BUTTON,
   HANDLER_PRESS,
   HANDLER_SCROLL,
+  HANDLER_WHEEL,
+  HEADER_SIZE,
+  NODE_ROW_SIZE,
   STYLE_KEY,
   TAG_ID,
   UNIT_PERCENT,
@@ -117,6 +122,33 @@ test('round-trips encodeBaked -> decodeBaked with styles, attrs, floats, params,
   assert.deepEqual(customNode.floats, [1.5, 2.25, 3.75]);
 });
 
+// The same bytes as the Rust writer: bake-core/src/baked/handler_tests.rs.
+test('a row keeps every handler bit', () => {
+  const encode = (handlers: number) => encodeBaked({ children: [{ kind: TAG_ID.View, handlers, children: [] }] });
+  for (let bit = 0; bit < 24; bit++) {
+    assert.equal(decodeBaked(encode(1 << bit)).roots[0].handlers, 1 << bit);
+  }
+  const bytes = encode(HANDLER_BUTTON | HANDLER_WHEEL | HANDLER_SCROLL | HANDLER_PRESS);
+  assert.deepEqual([...bytes.subarray(HEADER_SIZE, HEADER_SIZE + 4)], [TAG_ID.View, 0x82, 0x03, 0x00]);
+  assert.deepEqual(decodeBaked(bytes).roots[0].handlerNames, ['press', 'scroll', 'wheel', 'button']);
+  assert.throws(() => encode(1 << 24), RangeError);
+});
+
+test('an older file loads with the handlers it stored', () => {
+  const bytes = readFileSync(resolve(process.cwd(), 'docs/public/studio/samples/product-detail.baked'));
+  const { header, nodes } = decodeBaked(bytes);
+  const stored = nodes.map((_, i) => {
+    const row = header.nodesOffset + i * NODE_ROW_SIZE;
+    assert.equal(bytes[row + 1], 0);
+    return bytes.readUInt16LE(row + 2);
+  });
+  assert.ok(stored.some((mask) => mask !== 0));
+  assert.deepEqual(
+    nodes.map((node) => node.handlers),
+    stored,
+  );
+});
+
 test('rejects malformed buffers with Rust-equivalent BakedDecodeError codes', () => {
   const valid = encodeBaked(sampleTree(), { hbcIdentity: 0xabcdefn, cssSource: '.a{}' });
   const mutate = (fn: (copy: Uint8Array, dv: DataView) => void) => {
@@ -138,10 +170,13 @@ test('rejects malformed buffers with Rust-equivalent BakedDecodeError codes', ()
     mutate((_, dv) => dv.setUint32(0, 0xdeadbeef, true)),
     BAKED_ERROR.BadMagic.variant,
   );
-  expectVariant(
-    mutate((_, dv) => dv.setUint16(4, 99, true)),
-    BAKED_ERROR.BadVersion.variant,
-  );
+  // A newer bundle on this host, and an older one.
+  for (const version of [99, BAKED_VERSION - 1]) {
+    expectVariant(
+      mutate((_, dv) => dv.setUint16(4, version, true)),
+      BAKED_ERROR.BadVersion.variant,
+    );
+  }
   expectVariant(
     mutate((_, dv) => dv.setUint16(12, 99, true)),
     BAKED_ERROR.BadStyleSchema.variant,
@@ -229,4 +264,12 @@ test('rejects out-of-range kinds before they can wrap to a valid byte', () => {
     decodeBaked(bytes).nodes.map((n) => n.kind),
     Array.from({ length: 14 }, (_, i) => i),
   );
+});
+
+test('encodeBaked refuses a style count above 16 bits instead of cutting it', () => {
+  const treeWith = (count: number) => ({
+    children: [{ kind: TAG_ID.View, styles: Array.from({ length: count }, (_, key) => [key % 100, 1, UNIT_POINT]) }],
+  });
+  assert.equal(decodeBaked(encodeBaked(treeWith(0xffff))).nodes[0].styles.length, 0xffff);
+  assert.throws(() => encodeBaked(treeWith(0x10000)), /baked style count 65536 does not fit in 16 bits/);
 });

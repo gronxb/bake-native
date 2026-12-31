@@ -1,9 +1,10 @@
 import { execFileSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { expect } from 'e2e';
 import { test } from '../android/fixtures.ts';
 import { staleSource } from '../first-frame/stale-fixture.ts';
+import { bundleFrame } from '../support/bundle-frame.ts';
 import { CATALOG, PKG, apk, pushBundle, repo } from './host.ts';
 
 test(
@@ -32,7 +33,8 @@ test(
       writeFileSync(source, after.replace("const DEFAULT_DEMO = 'stats';", "const DEFAULT_DEMO = 'starter';"));
       build();
       const dist = join(app, 'dist/android');
-      const bakedFile = existsSync(join(dist, 'frame.baked')) ? 'frame.baked' : 'app.baked';
+      const bakedFile = bundleFrame(dist);
+      if (!bakedFile) throw new Error(`${dist}: manifest.json names no first-screen snapshot`);
       const frame = join(work, 'starter.baked');
       copyFileSync(join(dist, bakedFile), frame);
       writeFileSync(source, after);

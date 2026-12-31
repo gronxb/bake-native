@@ -49,7 +49,6 @@ type SvgElements = Pick<
   | 'stop'
   | 'clipPath'
   | 'mask'
-  | 'tspan'
   | 'title'
   | 'desc'
 >;
@@ -63,7 +62,5 @@ export namespace JSX {
   type LibraryManagedAttributes<C, P> = ReactJSX.LibraryManagedAttributes<C, P>;
   type IntrinsicAttributes = ReactJSX.IntrinsicAttributes;
   type IntrinsicClassAttributes<T> = ReactJSX.IntrinsicClassAttributes<T>;
-  type IntrinsicElements = { [K in keyof Primitives]: Primitives[K] & Attributes } & SvgElements & {
-      'svg-text': ReactJSX.IntrinsicElements['text'];
-    };
+  type IntrinsicElements = { [K in keyof Primitives]: Primitives[K] & Attributes } & SvgElements;
 }

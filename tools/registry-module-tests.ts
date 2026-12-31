@@ -26,11 +26,14 @@ import {
   desktopPluginWindowsFiles,
   kotlinSpec,
   parseModuleSpec,
-  rustId,
-  snake,
   swiftSpec,
   type ModuleSpec,
 } from '../packages/codegen/src/index.ts';
+import {
+  TEST_APP_ID,
+  appDirectoriesRustTests,
+  appDirectoriesSwiftTests,
+} from '../packages/codegen/test/app-directories-cases.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const registry = join(repo, 'registry/modules');
@@ -231,55 +234,6 @@ extension BakeNativeModule {
 }
 `;
 
-const RUST_TEST_MODULE_HELPERS = `
-// Test-only invocation harness matching greenfield-windows-runtime.ts without Hermes or GPUI.
-#[cfg(test)]
-pub(crate) struct TestModule(
-    pub Box<dyn Fn(bool, &str, &[Any]) -> Result<Any, ModuleError>>,
-);
-
-#[cfg(test)]
-impl TestModule {
-    pub fn invoke(&self, name: &str, args: &[Any]) -> Result<Any, ModuleError> {
-        self.call(false, name, args)
-    }
-
-    pub fn invoke_async(&self, name: &str, args: &[Any]) -> Result<Any, ModuleError> {
-        self.call(true, name, args)
-    }
-
-    fn call(&self, worker: bool, name: &str, args: &[Any]) -> Result<Any, ModuleError> {
-        (self.0)(worker, name, args)
-    }
-}
-`;
-
-function rustTestHelperForSpec(spec: ModuleSpec): string {
-  const testCalls: string[] = [];
-  for (const m of spec.members) {
-    const method = rustId(snake(m.name));
-    if (m.kind === 'constant') {
-      testCalls.push(`        (false, "${m.name}", 0) => Ok(encode(module.${method}())),`);
-      continue;
-    }
-    if (m.kind === 'event') continue;
-    const args = m.params.map((_, i) => `argument(args, ${i})?`).join(', ');
-    const required = m.params.filter((p) => !p.optional).length;
-    const async = m.kind === 'asyncFunction';
-    const count = `${required}..=${m.params.length}`;
-    testCalls.push(`        (${async}, "${m.name}", ${count}) => module.${method}(${args}).map(encode),`);
-  }
-  return `
-#[cfg(test)]
-pub(crate) fn ${snake(spec.name)}_module(module: impl ${spec.name}Spec) -> TestModule {
-    TestModule(Box::new(move |worker, name, args| match (worker, name, args.len()) {
-${testCalls.join('\n')}
-        _ => Err(ModuleError::new("E_ARGUMENT", format!("invalid call to {name}"))),
-    }))
-}
-`;
-}
-
 function runMac(allModules: DiscoveredModule[], outOverride?: string): void {
   const modules = allModules.filter((m) => m.kind === 'module' && m.spec && m.files.some((f) => /Tests\.swift$/.test(f.path)));
   if (!modules.length) {
@@ -301,7 +255,7 @@ function runMac(allModules: DiscoveredModule[], outOverride?: string): void {
     })),
   );
   const specs = new Map(modules.map((m) => [m.module, m.spec!]));
-  const pluginFiles = desktopPluginMacFiles(units, specs);
+  const pluginFiles = desktopPluginMacFiles(units, specs, TEST_APP_ID);
 
   for (const f of pluginFiles) {
     const dest = join(out, 'Sources/BakeNativeAppModules', f.path);
@@ -317,6 +271,9 @@ function runMac(allModules: DiscoveredModule[], outOverride?: string): void {
       cpSync(join(registry, m.name, f.path), dest);
     }
   }
+
+  mkdirSync(join(out, 'Tests/RegistryModuleTests'), { recursive: true });
+  writeFileSync(join(out, 'Tests/RegistryModuleTests/AppDirectoriesTests.swift'), appDirectoriesSwiftTests());
 
   writeFileSync(
     join(out, 'Package.swift'),
@@ -347,6 +304,7 @@ let package = Package(
 function runIos(allModules: DiscoveredModule[], device: string, outOverride?: string): void {
   const modules = allModules.filter((m) => m.kind === 'module' && m.spec && m.files.some((f) => /Tests\.swift$/.test(f.path)));
   if (!modules.length) {
+    if (!o.module?.length) throw new Error('no iOS test modules found in the registry');
     console.log('no registry module has ios tests');
     return;
   }
@@ -448,17 +406,14 @@ function writeRustCrate(modules: DiscoveredModule[], out: string): void {
     modules.map((m) => ({ name: m.name, module: m.module, locked: true, files: m.files })),
   );
   const specs = new Map(modules.map((m) => [m.module, m.spec!]));
-  const files = desktopPluginWindowsFiles(units, specs);
+  const files = desktopPluginWindowsFiles(units, specs, [], undefined, TEST_APP_ID);
 
   for (const f of files) {
     let text = f.text;
     if (f.path === 'Cargo.toml') {
       text = text.replace('crate-type = ["cdylib"]', 'crate-type = ["rlib"]') + '\n[workspace]\n';
-    } else if (f.path === 'src/modules.rs') {
-      text += RUST_TEST_MODULE_HELPERS;
-    } else if (/^src\/.+_spec\.rs$/.test(f.path)) {
-      const mod = modules.find((m) => `src/${snake(m.module)}_spec.rs` === f.path);
-      if (mod?.spec) text += rustTestHelperForSpec(mod.spec);
+    } else if (f.path === 'src/app_directories.rs') {
+      text += appDirectoriesRustTests();
     }
     const dest = join(out, f.path);
     mkdirSync(dirname(dest), { recursive: true });
@@ -546,6 +501,13 @@ function runAndroid(allModules: DiscoveredModule[], outOverride?: string): void 
       mkdirSync(dirname(dest), { recursive: true });
       writeFileSync(dest, f.text);
     }
+  }
+  // Tests of a module in a real root. They reach into the host, so they are not shipped with the module.
+  const rootTests = join(repo, 'native/android/registry-modules/root-tests');
+  cpSync(join(rootTests, 'ClosedRoot.kt'), join(testKotlin, 'root/ClosedRoot.kt'));
+  for (const m of modules) {
+    if (existsSync(join(rootTests, m.name)))
+      cpSync(join(rootTests, m.name), join(testKotlin, 'root', m.name), { recursive: true });
   }
 
   console.log(

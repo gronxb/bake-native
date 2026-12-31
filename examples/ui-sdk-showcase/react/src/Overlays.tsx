@@ -250,8 +250,8 @@ export function Overlays({
                 placeholder="Search views, services, actions"
                 value={paletteQuery}
                 onChangeText={onPalette}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' && commands[0]) {
+                onSubmitEditing={() => {
+                  if (commands[0]) {
                     dismiss();
                     commands[0].run();
                   }

@@ -1,20 +1,31 @@
 // Unified React Native-compatible components for `@bake-native/octane`.
 // Exported directly from `@bake-native/octane`, matching `@bake-native/react` component for component.
 
-import { useEffect, useLayoutEffect, useRef, useState } from 'octane';
+import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'octane';
 import { pressableChildren } from './pressable-children.js';
 import {
   VIEW_UA_DECLARATIONS as WEB_VIEW_DEFAULTS,
-  overlayOptions, syncOverlay, customViewBindings,
+  IMAGE_BACKGROUND_STYLE, overlayOptions, syncOverlay, customViewBindings,
+  defineInnerButton,
+  hasNoRole,
+  hiddenAttribute,
   spinWebElement,
+  startLongPress,
+  beginsPress,
+  holdWebPress,
+  refreshProps,
   submitOnKey,
   viewRefCallback,
   webSpinnerStyle,
   writtenStyle,
+  inSourceOrder,
+  withPlaceholderColor,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import {
+  ariaHidden,
   extraHostAttrs,
+  hideableAttrs,
   hostAttributes,
   NATIVE_BOX_EXPLICIT_ATTRS,
   NATIVE_CHART_EXPLICIT_ATTRS,
@@ -27,57 +38,51 @@ import { ForwardedView, Image, NativeBox, View } from './view.tsrx';
 import {
   StyleSheet,
   keepMark,
-  mapAriaFlag,
-  mapAriaHidden,
   mapRole,
   octaneStyle,
   wrapNativeLayoutHandler,
   wrapPressHandler,
+  withDefaults,
 } from './style.js';
-import { useKeyboardFrame, useWebLayout, useWebPressableDisplay } from './hooks.tsrx';
+import { useKeyboardFrame, useWebLayout, useWebPressableDisplay, useWebRefresh } from './hooks.tsrx';
 
 const WEB = import.meta.env.BAKE_TARGET === 'web';
 const DEV_WEB = WEB && (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__);
 
+const InsideButton = WEB ? createContext(false) : undefined;
+
 export function ImageBackground(props) @{
-  <View
-    ref={props.ref}
-    class={props.class ?? props.className}
-    style={props.style}
-    nativeID={props.nativeID}
-    testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel}
-    accessibilityHint={props.accessibilityHint}
-    accessibilityRole={props.accessibilityRole}
-    accessibilityState={props.accessibilityState}
-    aria-hidden={props['aria-hidden']}
-    onLayout={props.onLayout}
-  >
+  const cls = props.class ?? props.className;
+  const input = { ...props, class: cls ? 'bake-image-background ' + cls : 'bake-image-background' };
+  <ForwardedView input={input} style={octaneStyle(props.style)}>
     <Image
       source={props.source}
       resizeMode={props.resizeMode ?? 'cover'}
       alt={props.alt}
-      style={[StyleSheet.absoluteFillObject, props.imageStyle]}
+      style={[IMAGE_BACKGROUND_STYLE, props.imageStyle]}
     />
     {props.children}
-  </View>
+  </ForwardedView>
 }
 
 export function Pressable(props) @{
   const [pressed, setPressed] = useState(false);
   const elRef = useRef(null);
-  const longPressTimerRef = useRef(null);
-  const longPressedRef = useRef(false);
-  useEffect(
-    () => () => {
-      if (longPressTimerRef.current != null) {
-        clearTimeout(longPressTimerRef.current);
-        longPressTimerRef.current = null;
-      }
-    },
-    [],
-  );
-  if (WEB) useWebLayout(elRef, props.onLayout);
+  const longPressRef = useRef(null);
+  const cancelLongPress = () => {
+    longPressRef.current?.();
+    longPressRef.current = null;
+  };
+  // Web: drops the press this button follows, and what to call at its end.
+  const dropRef = WEB ? useRef(null) : null;
+  const pressOutRef = WEB ? useRef(null) : null;
+  useEffect(() => () => {
+    cancelLongPress();
+    dropRef?.current?.();
+  }, []);
+  if (WEB) useLayoutEffect(() => {
+    pressOutRef.current = props.onPressOut;
+  });
   const state = props.accessibilityState;
   const disabled = props.disabled ?? (state != null && typeof state === 'object' ? state.disabled : undefined);
   const isDisabled = disabled === true;
@@ -88,16 +93,16 @@ export function Pressable(props) @{
   const style = octaneStyle(resolvedStyle);
   const cls = props.class ?? props.className;
   if (DEV_WEB) useWebPressableDisplay(elRef, cls, style?.display);
-  const delayLongPress =
-    typeof props.delayLongPress === 'number' && props.delayLongPress >= 0 ? props.delayLongPress : 500;
-  const cancelLongPress = () => {
-    if (longPressTimerRef.current != null) {
-      clearTimeout(longPressTimerRef.current);
-      longPressTimerRef.current = null;
-    }
-  };
   const host = hostAttributes(props, WEB ? undefined : NATIVE_BOX_EXPLICIT_ATTRS);
-  if (!WEB) host.role ??= 'button';
+  // No button: `accessible={false}` or a written role none. The core's role.js says what that means.
+  const noRole = hasNoRole(host.role);
+  if (WEB) useWebLayout(elRef, props.onLayout, noRole);
+  if (!WEB) {
+    // A disabled one takes the press from a button around it, whatever its role.
+    if (isDisabled) host['data-bake-button'] = 'disabled';
+    else if (!noRole) host['data-bake-button'] = true;
+    host.role ??= 'button';
+  }
   if (typeof disabled === 'boolean') host['aria-disabled'] = String(disabled);
   if (isDisabled) {
     delete host.onClick;
@@ -107,98 +112,117 @@ export function Pressable(props) @{
   const wrappedPress = wrapPressHandler(props.onPress, isDisabled);
   const onClick = host.onClick || wrappedPress || (!isDisabled && typeof props.onLongPress === 'function')
     ? (e) => {
-        if (longPressedRef.current) {
-          longPressedRef.current = false;
-          return;
-        }
+        // The finger is gone, also where the pressed look stays a moment longer.
+        cancelLongPress();
         host.onClick?.(e);
         wrappedPress?.(e);
       }
     : undefined;
-  const onPointerDown = (e) => {
+  const begin = (e) => {
     cancelLongPress();
-    longPressedRef.current = false;
-    if (!isDisabled) setPressed(true);
-    // A migrated host marks pointerdown only when it owns the deadline and activation.
-    if (!isDisabled && typeof props.onLongPress === 'function' && (WEB || e?.__bakeCoreLongPress !== true)) {
-      const pressEv = {
-        type: 'press',
-        nativeEvent: {
-          locationX: e?.offsetX,
-          locationY: e?.offsetY,
-          pageX: e?.pageX,
-          pageY: e?.pageY,
-          timestamp: e?.timeStamp ?? Date.now(),
-        },
-      };
-      longPressTimerRef.current = setTimeout(() => {
-        longPressTimerRef.current = null;
-        longPressedRef.current = true;
-        props.onLongPress?.(pressEv);
-      }, delayLongPress);
+    if (isDisabled) return;
+    setPressed(true);
+    if (typeof props.onLongPress === 'function') {
+      longPressRef.current = startLongPress(e, props.onLongPress, props.delayLongPress);
     }
-    host.onPointerDown?.(e);
-    if (!isDisabled && typeof props.onPressIn === 'function') props.onPressIn(e);
   };
-  const onPointerUp = (e) => {
-    cancelLongPress();
-    setPressed(false);
-    host.onPointerUp?.(e);
-    if (!isDisabled && typeof props.onPressOut === 'function') props.onPressOut(e);
-  };
-  const cancelPointer = () => {
+  const end = () => {
     cancelLongPress();
     setPressed(false);
   };
-  const handlers = {
-    ...host,
-    onClick,
-    onPointerDown,
-    onPointerUp,
-    onPointerCancel: (e) => {
-      cancelPointer();
-      host.onPointerCancel?.(e);
-    },
-    onPointerLeave: (e) => {
-      cancelPointer();
-      host.onPointerLeave?.(e);
-    },
+  // Also while disabled: a press that began before still ends.
+  const pressOut = (e) => {
+    end();
+    props.onPressOut?.(e);
   };
+  // Web: only these need the end of a press. `onPressOut` may come while pressed, so `onPressIn` is enough.
+  const needsEnd =
+    'onPressIn' in props ||
+    'onPressOut' in props ||
+    typeof props.onLongPress === 'function' ||
+    typeof props.style === 'function' ||
+    typeof props.children === 'function';
+  const handlers = WEB
+    ? {
+        ...host,
+        onClick,
+        onPointerDown: (e) => {
+          const own = !isDisabled && beginsPress(e);
+          if (own && needsEnd) {
+            begin(e);
+            dropRef.current = holdWebPress(e, (event) => {
+              end();
+              pressOutRef.current?.(event);
+            });
+          }
+          host.onPointerDown?.(e);
+          if (own && typeof props.onPressIn === 'function') props.onPressIn(e);
+        },
+      }
+    : {
+        ...host,
+        onClick,
+        onPressIn: isDisabled ? undefined : (e) => {
+          begin(e);
+          props.onPressIn?.(e);
+          // For the case that a List row leaves its slot while it is pressed.
+          e.rowEnd = pressOut;
+        },
+        onPressOut: pressOut,
+      };
   @if (WEB) {
-    <button
-      {...handlers}
-      ref={props.ref == null ? elRef : (node) => {
-        elRef.current = node;
-        return node == null ? undefined : viewRefCallback(props.ref)(node);
-      }}
-      type="button"
-      class={cls ? 'bake-pressable ' + cls : 'bake-pressable'}
-      style={props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle)}
-      disabled={typeof disabled === 'boolean' ? disabled : undefined}
-    >{resolvedChildren}</button>
+    const ref = props.ref == null ? elRef : (node) => {
+      elRef.current = node;
+      return node == null ? undefined : viewRefCallback(props.ref)(node);
+    };
+    const webClass = cls ? 'bake-pressable ' + cls : 'bake-pressable';
+    const webStyle = props.ref == null ? style : keepMark(writtenStyle(style), resolvedStyle);
+    // HTML allows no <button> in a <button>, so one inside another is an element of our own (core's inner-button.js).
+    // So is one with the role none, which a browser ignores on a <button>. That one is no keyboard stop.
+    @if (useContext(InsideButton) || noRole) {
+      defineInnerButton();
+      <bakenative-button
+        role="button"
+        tabIndex={isDisabled || noRole ? undefined : 0}
+        {...handlers}
+        ref={ref}
+        class={webClass}
+        style={webStyle}
+        disabled={isDisabled ? '' : undefined}
+      >{resolvedChildren}</bakenative-button>
+    } @else {
+      <button
+        {...handlers}
+        ref={ref}
+        type="button"
+        class={webClass}
+        style={webStyle}
+        disabled={typeof disabled === 'boolean' ? disabled : undefined}
+      >
+        <InsideButton value={true} children={resolvedChildren} />
+      </button>
+    }
   } @else {
     <NativeBox input={props} handlers={handlers} style={style}>{resolvedChildren}</NativeBox>
   }
 }
 
+const TOUCHABLE_OWN = new Set([
+  'activeOpacity',
+  'underlayColor',
+  'style',
+  'children',
+  'onPress',
+  'onLongPress',
+  'ref',
+]);
 export function TouchableOpacity(props) @{
   const activeOpacity = props.activeOpacity ?? 0.2;
   const disabled = props.disabled === true;
   <Pressable
-    class={props.class ?? props.className}
-    nativeID={props.nativeID}
-    testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel}
-    accessibilityHint={props.accessibilityHint}
-    accessibilityRole={props.accessibilityRole}
-    accessibilityState={props.accessibilityState}
-    disabled={props.disabled}
+    {...viewProps(props, TOUCHABLE_OWN)}
     onPress={disabled ? undefined : props.onPress}
     onLongPress={disabled ? undefined : props.onLongPress}
-    delayLongPress={props.delayLongPress}
-    onPressIn={props.onPressIn}
-    onPressOut={props.onPressOut}
-    onLayout={props.onLayout}
     style={({ pressed }) => [props.style, pressed && !disabled ? { opacity: activeOpacity } : null]}
   >{props.children}</Pressable>
 }
@@ -207,20 +231,9 @@ export function TouchableHighlight(props) @{
   const underlayColor = props.underlayColor ?? '#e5e7eb';
   const disabled = props.disabled === true;
   <Pressable
-    class={props.class ?? props.className}
-    nativeID={props.nativeID}
-    testID={props.testID}
-    accessibilityLabel={props.accessibilityLabel}
-    accessibilityHint={props.accessibilityHint}
-    accessibilityRole={props.accessibilityRole}
-    accessibilityState={props.accessibilityState}
-    disabled={props.disabled}
+    {...viewProps(props, TOUCHABLE_OWN)}
     onPress={disabled ? undefined : props.onPress}
     onLongPress={disabled ? undefined : props.onLongPress}
-    delayLongPress={props.delayLongPress}
-    onPressIn={props.onPressIn}
-    onPressOut={props.onPressOut}
-    onLayout={props.onLayout}
     style={({ pressed }) => [props.style, pressed && !disabled ? { backgroundColor: underlayColor } : null]}
   >{props.children}</Pressable>
 }
@@ -232,6 +245,8 @@ export function ScrollView(props) @{
   const scrollStyle = octaneStyle([{ flexGrow: 1, overflow: 'scroll', flexDirection: dir }, props.style]);
   const cls = props.class ?? props.className;
   const hasContentStyle = props.contentContainerStyle != null;
+  const refresh = WEB ? null : refreshProps(props);
+  if (WEB) useWebRefresh(elRef, props);
   @if (WEB) {
     <div
       ref={elRef}
@@ -240,8 +255,9 @@ export function ScrollView(props) @{
       style={scrollStyle}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      aria-hidden={mapAriaHidden(props['aria-hidden'])}
+      aria-hidden={ariaHidden(props)}
+      role={mapRole(props.accessibilityRole ?? props.role)}
+      {...hideableAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
       onScroll={props.onScroll}
     >
       @if (hasContentStyle) {
@@ -256,9 +272,11 @@ export function ScrollView(props) @{
       style={scrollStyle}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      aria-hidden={mapAriaHidden(props['aria-hidden'])}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      aria-hidden={ariaHidden(props)}
+      role={mapRole(props.accessibilityRole ?? props.role)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_SCROLL_EXPLICIT_ATTRS)}
+      data-bake-refreshing={refresh['data-bake-refreshing']}
+      onRefresh={refresh.onRefresh}
       onScroll={props.onScroll}
       onParentLayout={wrapNativeLayoutHandler(props.onLayout)}
     >
@@ -274,7 +292,8 @@ export function ScrollView(props) @{
 export function TextInput(props) @{
   const editable = props.editable !== false;
   const multiline = props.multiline === true;
-  const style = octaneStyle(props.style);
+  const ownStyle = octaneStyle(props.style);
+  const style = WEB ? keepMark(withPlaceholderColor(ownStyle, props.placeholderTextColor), props.style) : ownStyle;
   const cls = props.class ?? props.className;
   const inputCls = cls ? `bake-textinput ${cls}` : 'bake-textinput';
   // Host change means commit. TextInput reports both callbacks on the same edit.
@@ -298,12 +317,14 @@ export function TextInput(props) @{
     : props.onKeyDown;
   @if (WEB && multiline) {
     <textarea
+      ref={props.ref}
       class={inputCls}
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
+      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -320,6 +341,7 @@ export function TextInput(props) @{
     />
   } @else if (WEB) {
     <input
+      ref={props.ref}
       type={inputType}
       class={inputCls}
       style={style}
@@ -327,6 +349,7 @@ export function TextInput(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role)}
+      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       value={props.value}
       defaultValue={props.defaultValue}
       placeholder={props.placeholder}
@@ -344,13 +367,14 @@ export function TextInput(props) @{
     />
   } @else {
     <bake-textinput
+      ref={props.ref}
       multiline={multiline}
       class={inputCls}
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={props.value}
       defaultValue={props.defaultValue}
@@ -387,7 +411,8 @@ export function Switch(props) @{
       : undefined;
   @if (WEB) {
     <input
-      type={(props.accessibilityRole ?? props.role) === 'radio' ? 'radio' : 'checkbox'}
+      type="checkbox"
+      data-bake-switch=""
       name={props.name}
       value={props.formValue}
       class={cls}
@@ -396,6 +421,7 @@ export function Switch(props) @{
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
       role={mapRole(props.accessibilityRole ?? props.role) ?? 'switch'}
+      {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       checked={value}
       disabled={disabled ? true : undefined}
       onChange={onChange}
@@ -407,7 +433,7 @@ export function Switch(props) @{
       id={props.nativeID}
       data-testid={props.testID}
       aria-label={props['aria-label'] ?? props.accessibilityLabel}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
       role={mapRole(props.accessibilityRole ?? props.role)}
       value={value}
       checked={value}
@@ -432,10 +458,11 @@ export function ActivityIndicator(props) @{
       <span
         ref={ring}
         class={cls}
-        style={{ ...webSpinnerStyle(dim), ...style }}
+        style={withDefaults(webSpinnerStyle(dim, hiddenAttribute(props.hidden)), style)}
         id={props.nativeID}
         data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
+        aria-label={props['aria-label'] ?? props.accessibilityLabel}
+        {...hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     } @else {
@@ -445,7 +472,7 @@ export function ActivityIndicator(props) @{
         id={props.nativeID}
         data-testid={props.testID}
         aria-label={props['aria-label'] ?? props.accessibilityLabel}
-        data-bake-attrs={extraHostAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
+        data-bake-attrs={hideableAttrs(props, NATIVE_CONTROL_EXPLICIT_ATTRS)}
         role="progressbar"
       />
     }
@@ -478,8 +505,8 @@ export function Modal(props) @{
     [{ backgroundColor: options.color }, props.style],
     WEB ? WEB_VIEW_DEFAULTS : undefined,
   );
-  const style = {
-    ...baseStyle,
+  // The app's margin and padding win over the reset, as on every other view.
+  const style = withDefaults({ margin: 0, padding: 0 }, baseStyle, {
     ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
@@ -491,13 +518,11 @@ export function Modal(props) @{
     left: 0,
     width: WEB ? '100%' : '100vw',
     height: WEB ? '100%' : '100dvh',
-    margin: 0,
-    padding: 0,
     zIndex: baseStyle?.zIndex ?? 1000,
     ...(WEB
       ? { maxWidth: 'none', maxHeight: 'none', pointerEvents: options.passThrough ? 'none' : 'auto', overscrollBehavior: 'contain' }
       : {}),
-  };
+  });
   const cls = props.class ?? props.className;
   @if (visible) {
     @if (WEB) {
@@ -506,7 +531,8 @@ export function Modal(props) @{
         style={style}
         id={props.nativeID}
         data-testid={props.testID}
-        aria-label={props.accessibilityLabel}
+        role={mapRole(props.accessibilityRole ?? props.role)}
+        {...extraHostAttrs(props, NATIVE_MODAL_EXPLICIT_ATTRS)}
         ref={layer}
         tabIndex={-1}
         data-bake-pass={options.passThrough ? 'true' : undefined}
@@ -519,7 +545,7 @@ export function Modal(props) @{
         style={style}
         id={props.nativeID}
         data-testid={props.testID}
-        aria-label={props['aria-label'] ?? props.accessibilityLabel}
+        role={mapRole(props.accessibilityRole ?? props.role)}
         aria-modal={options.trapFocus ? 'true' : undefined}
         data-bake-pass={options.passThrough ? 'true' : undefined}
         data-bake-attrs={extraHostAttrs(props, NATIVE_MODAL_EXPLICIT_ATTRS)}
@@ -544,19 +570,16 @@ export function Chart(props) @{
   @if (WEB) {
     <View {...viewProps(props, CHART_OWN)} style={[WEB_VIEW_DEFAULTS, props.style]}>{props.children}</View>
   } @else {
-    const a11y = props.accessibilityState;
     <bake-chart
       ref={props.ref == null ? undefined : viewRefCallback(props.ref)}
       class={props.class ?? props.className}
       style={octaneStyle(props.style)}
       id={props.nativeID}
       data-testid={props.testID}
-      aria-label={props.accessibilityLabel}
-      aria-description={props.accessibilityHint}
-      role={props.accessibilityRole === undefined ? undefined : mapRole(props.accessibilityRole)}
-      aria-hidden={props['aria-hidden'] === undefined ? undefined : mapAriaHidden(props['aria-hidden'])}
-      aria-busy={a11y === undefined ? undefined : mapAriaFlag(a11y, 'busy')}
-      aria-disabled={a11y === undefined ? undefined : mapAriaFlag(a11y, 'disabled')}
+      aria-label={props['aria-label'] ?? props.accessibilityLabel}
+      aria-description={props['aria-description'] ?? props.accessibilityHint}
+      role={mapRole(props.accessibilityRole ?? props.role)}
+      aria-hidden={ariaHidden(props)}
       data-bake-attrs={extraHostAttrs(props, NATIVE_CHART_EXPLICIT_ATTRS)}
       onKeyDown={props.onKeyDown}
       onParentLayout={props.onLayout === undefined ? undefined : wrapNativeLayoutHandler(props.onLayout)}
@@ -566,18 +589,33 @@ export function Chart(props) @{
   }
 }
 
+/** An inline `display` of ours would show a hidden view. */
+function webViewDefaults(hidden) {
+  if (!hiddenAttribute(hidden)) return WEB_VIEW_DEFAULTS;
+  const { display: _, ...rest } = WEB_VIEW_DEFAULTS;
+  return rest;
+}
+
 export function CustomView(props) @{
-  const style = octaneStyle(props.style, WEB ? WEB_VIEW_DEFAULTS : undefined);
+  const style = octaneStyle(props.style, WEB ? webViewDefaults(props.hidden) : undefined);
   const cls = props.class ?? props.className;
   @if (WEB) {
-    <div class={cls} style={style} id={props.nativeID} data-testid={props.testID}>{props.children}</div>
+    <div
+      class={cls}
+      style={style}
+      id={props.nativeID}
+      data-testid={props.testID}
+      role={mapRole(props.accessibilityRole ?? props.role)}
+      {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+    >{props.children}</div>
   } @else {
     <bake-custom
       class={cls}
       style={style}
       id={props.nativeID}
       data-testid={props.testID}
-      data-bake-attrs={extraHostAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+      role={mapRole(props.accessibilityRole ?? props.role)}
+      data-bake-attrs={hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
       customTypeId={props.customTypeId}
       customPayload={props.customPayload}
       points={props.points}
@@ -599,6 +637,8 @@ export function defineCustomView(spec) {
         <>{spec.renderWeb(props, props.ref)}</>
       } @else {
         <CustomView
+          {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+          accessibilityRole={props.accessibilityRole ?? props.role}
           style={props.style}
           class={props.class ?? props.className}
           nativeID={props.nativeID}
@@ -608,6 +648,8 @@ export function defineCustomView(spec) {
     } @else {
       const { customPayload, onCustomEvent } = bindings(props);
       <CustomView
+        {...hideableAttrs(props, NATIVE_CUSTOM_EXPLICIT_ATTRS)}
+        accessibilityRole={props.accessibilityRole ?? props.role}
         style={props.style}
         class={props.class ?? props.className}
         nativeID={props.nativeID}
@@ -623,8 +665,7 @@ export function defineCustomView(spec) {
 }
 
 function readBasePaddingBottom(style) {
-  const flat = StyleSheet.flatten(style);
-  if (!flat || typeof flat !== 'object') return 0;
+  const flat = inSourceOrder(StyleSheet.flatten(style) ?? {});
   if (typeof flat.paddingBottom === 'number' && Number.isFinite(flat.paddingBottom)) return flat.paddingBottom;
   if (typeof flat.paddingVertical === 'number' && Number.isFinite(flat.paddingVertical)) return flat.paddingVertical;
   if (typeof flat.padding === 'number' && Number.isFinite(flat.padding)) return flat.padding;

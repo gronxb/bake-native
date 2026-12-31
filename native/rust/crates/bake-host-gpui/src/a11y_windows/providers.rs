@@ -25,7 +25,8 @@ use windows::Win32::UI::Accessibility::{
     NavigateDirection_Parent, NavigateDirection_PreviousSibling, ProviderOptions,
     ProviderOptions_ServerSideProvider, ProviderOptions_UseComThreading, ToggleState,
     UIA_AriaRolePropertyId, UIA_AutomationIdPropertyId, UIA_ControlTypePropertyId,
-    UIA_HasKeyboardFocusPropertyId, UIA_HeadingLevelPropertyId, UIA_HelpTextPropertyId,
+    UIA_E_ELEMENTNOTAVAILABLE, UIA_HasKeyboardFocusPropertyId, UIA_HeadingLevelPropertyId,
+    UIA_HelpTextPropertyId,
     UIA_IsContentElementPropertyId, UIA_IsControlElementPropertyId,
     UIA_IsDataValidForFormPropertyId, UIA_IsDialogPropertyId, UIA_IsEnabledPropertyId,
     UIA_IsKeyboardFocusablePropertyId, UIA_IsOffscreenPropertyId, UIA_IsPasswordPropertyId,
@@ -34,7 +35,7 @@ use windows::Win32::UI::Accessibility::{
     UiaHostProviderFromHwnd, UiaRect,
 };
 use windows::Win32::UI::WindowsAndMessaging::{EndMenu, GetClientRect};
-use windows_core::{BOOL, BSTR, IUnknown, IUnknownImpl, Interface, Result as WinResult, implement};
+use windows_core::{BOOL, BSTR, HRESULT, IUnknown, IUnknownImpl, Interface, Result as WinResult, implement};
 
 use super::mapping::{
     UIA_DOCUMENT_CONTROL_TYPE, client_point_to_logical, content_area_px, dpi_to_scale,
@@ -292,8 +293,13 @@ impl BakeUiaNodeProvider {
         BakeUiaRootProvider::new(self.shared.clone()).into()
     }
 
-    fn dispatch_action(&self, action: &str, value: Option<String>) {
+    /// Fails for a node that is not in the tree any more, or that a modal covers.
+    fn dispatch_action(&self, action: &str, value: Option<String>) -> WinResult<()> {
+        if !self.shared.snapshot().is_some_and(|tree| tree.nodes.contains_key(&self.node_key)) {
+            return Err(HRESULT(UIA_E_ELEMENTNOTAVAILABLE as i32).into());
+        }
         self.shared.host_handle.perform_a11y_action(self.node_key, action, value);
+        Ok(())
     }
 }
 
@@ -425,8 +431,7 @@ impl IRawElementProviderFragment_Impl for BakeUiaNodeProvider_Impl {
     }
 
     fn SetFocus(&self) -> WinResult<()> {
-        self.dispatch_action("focus", None);
-        Ok(())
+        self.dispatch_action("focus", None)
     }
 
     fn FragmentRoot(&self) -> WinResult<IRawElementProviderFragmentRoot> {
@@ -436,15 +441,13 @@ impl IRawElementProviderFragment_Impl for BakeUiaNodeProvider_Impl {
 
 impl IInvokeProvider_Impl for BakeUiaNodeProvider_Impl {
     fn Invoke(&self) -> WinResult<()> {
-        self.dispatch_action("invoke", None);
-        Ok(())
+        self.dispatch_action("invoke", None)
     }
 }
 
 impl IToggleProvider_Impl for BakeUiaNodeProvider_Impl {
     fn Toggle(&self) -> WinResult<()> {
-        self.dispatch_action("toggle", None);
-        Ok(())
+        self.dispatch_action("toggle", None)
     }
 
     fn ToggleState(&self) -> WinResult<ToggleState> {
@@ -459,7 +462,7 @@ impl IExpandCollapseProvider_Impl for BakeUiaNodeProvider_Impl {
             return Ok(());
         }
         if self.snapshot().and_then(|n| n.expanded) != Some(true) {
-            self.dispatch_action("invoke", None);
+            self.dispatch_action("invoke", None)?;
         }
         Ok(())
     }
@@ -470,7 +473,7 @@ impl IExpandCollapseProvider_Impl for BakeUiaNodeProvider_Impl {
             return Ok(());
         }
         if self.snapshot().and_then(|n| n.expanded) == Some(true) {
-            self.dispatch_action("invoke", None);
+            self.dispatch_action("invoke", None)?;
         }
         Ok(())
     }
@@ -504,9 +507,9 @@ impl ISelectionProvider_Impl for BakeUiaNodeProvider_Impl {
 impl ISelectionItemProvider_Impl for BakeUiaNodeProvider_Impl {
     fn Select(&self) -> WinResult<()> {
         if self.snapshot().is_some_and(|n| n.role == "radio") {
-            self.dispatch_action("toggle", None);
+            self.dispatch_action("toggle", None)?;
         } else {
-            self.dispatch_action("invoke", None);
+            self.dispatch_action("invoke", None)?;
         }
         Ok(())
     }
@@ -540,8 +543,7 @@ impl ISelectionItemProvider_Impl for BakeUiaNodeProvider_Impl {
 
 impl IRangeValueProvider_Impl for BakeUiaNodeProvider_Impl {
     fn SetValue(&self, val: f64) -> WinResult<()> {
-        self.dispatch_action("setValue", Some(format_uia_range_value(val)));
-        Ok(())
+        self.dispatch_action("setValue", Some(format_uia_range_value(val)))
     }
 
     fn Value(&self) -> WinResult<f64> {
@@ -578,8 +580,7 @@ impl IRangeValueProvider_Impl for BakeUiaNodeProvider_Impl {
 impl IValueProvider_Impl for BakeUiaNodeProvider_Impl {
     fn SetValue(&self, val: &windows_core::PCWSTR) -> WinResult<()> {
         let text = unsafe { val.to_string().unwrap_or_default() };
-        self.dispatch_action("setValue", Some(text));
-        Ok(())
+        self.dispatch_action("setValue", Some(text))
     }
 
     fn Value(&self) -> WinResult<BSTR> {
@@ -608,4 +609,35 @@ pub(super) fn test_root_provider(
         tree: Mutex::new(Arc::new(tree)),
     });
     BakeUiaRootProvider::new(shared).into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::a11y_windows::mapping::test_node;
+
+    #[test]
+    fn an_action_on_a_node_that_left_the_tree_says_that_it_is_not_available() {
+        let (handle, commands) = DesktopHostHandle::new_for_test();
+        let mut root = test_node(1, "generic");
+        root.children.push(test_node(2, "button"));
+        let shared = Arc::new(WinA11yShared {
+            hwnd: 0,
+            content_y_offset: 0.0,
+            scale_factor: 1.0,
+            host_handle: handle,
+            open_select_key: Arc::new(AtomicU64::new(0)),
+            tree: Mutex::new(Arc::new(FlattenedUiaTree::from_root(&root))),
+        });
+        let button: IInvokeProvider = BakeUiaNodeProvider { shared: shared.clone(), node_key: 2 }.into();
+        let invoke = || unsafe { button.Invoke() }.map_err(|e| e.code().0 as u32);
+        assert_eq!(invoke(), Ok(()));
+        assert_eq!(commands.try_iter().count(), 1);
+
+        // A modal opened: the client still holds the button.
+        root.children.clear();
+        *shared.tree.lock().unwrap() = Arc::new(FlattenedUiaTree::from_root(&root));
+        assert_eq!(invoke(), Err(UIA_E_ELEMENTNOTAVAILABLE));
+        assert_eq!(commands.try_iter().count(), 0);
+    }
 }

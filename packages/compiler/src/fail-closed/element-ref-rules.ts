@@ -48,6 +48,8 @@ export function elementRefIssues(
 ): any[] {
   const allowedMembers = new Set<string>(SUPPORT.element.members ?? []);
   const allowedEvents = new Set<string>(SUPPORT.element.events ?? []);
+  const unsentEvent = (type: string) =>
+    Object.values<any>(SUPPORT.events.supported).find((entry) => entry.why && entry.event === type);
   const unsupportedMembers: Record<string, { why: string; instead: string }> = SUPPORT.element.unsupportedMembers ?? {};
 
   const resolvedScopes = scopes ?? new WeakMap<any, Set<string> | undefined>();
@@ -167,8 +169,8 @@ export function elementRefIssues(
                   'element-ref-event',
                   `element:${type}`,
                   `element.${method}('${type}')`,
-                  null,
-                  `native element handles deliver only ${[...allowedEvents].join(', ')} (other events throw E_UNSUPPORTED)`,
+                  unsentEvent(type.toLowerCase()) ?? null,
+                  `native element handles deliver only ${[...allowedEvents].join(', ')} (another event can throw E_UNSUPPORTED or never arrive)`,
                   'use a JSX event handler or one of the supported ref events',
                 ),
                 start: node.arguments[0].start,

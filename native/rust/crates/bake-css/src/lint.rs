@@ -12,6 +12,8 @@
 use std::collections::BTreeSet;
 
 use crate::lint_custom_prop::{self, bad_env, blank_comments};
+use crate::lint_filter::{self, FilterFinding, FilterFindings};
+use crate::lint_page::PageSubject;
 pub use crate::lint_custom_prop::{Vars, collect_vars};
 use crate::lint_vars::substitutions;
 use crate::motion;
@@ -23,6 +25,7 @@ use crate::shorthands;
 use crate::stylesheet::CssParser;
 use crate::types::SafeAreaInsets;
 use crate::support::{self, rule};
+use crate::supports::{backdrop_supported, native_gate};
 use crate::text;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -55,8 +58,9 @@ pub struct CssDiagnostic {
     pub line: usize,
     pub column: usize,
     pub message: String,
+    /// The entry of `css.webOnly` (bake.config.ts) that leaves this declaration out on native.
+    pub web_only: Option<String>,
 }
-
 
 /// Browser rendering hints with no native counterpart and no effect on layout or color: accepted
 /// and ignored (native text is kerned by the platform). `-moz-osx-font-smoothing` is ignored as
@@ -66,10 +70,8 @@ pub const IGNORED_HINTS: [&str; 6] = [
     "-webkit-tap-highlight-color", "-webkit-text-size-adjust", "text-size-adjust",
 ];
 
-/// SVG presentation properties supported by inline SVG (`bake-svg`; the core hands each SVG
-/// element the app rules that match it, while HTML boxes ignore them as Chromium does). Values are
-/// validated against the subset `bake-svg` parses and renders; `bake-document`'s tests keep this
-/// list within `bake-svg`'s `CSS_PROPERTIES`.
+/// SVG presentation names whose values we validate against the grammar in `bake-svg`.
+/// Some names, such as stroke dashes, work only as attributes.
 pub const SVG_PROPERTIES: [&str; 17] = [
     "clip-rule", "dominant-baseline", "fill", "fill-opacity", "fill-rule", "mask-type", "stop-color", "stop-opacity",
     "stroke", "stroke-dasharray", "stroke-dashoffset", "stroke-linecap", "stroke-linejoin", "stroke-miterlimit",
@@ -104,7 +106,11 @@ pub fn lint_with(css: &str, target: Option<&str>, vars: &Vars) -> Vec<CssDiagnos
 pub fn lint_with_min_sdk(css: &str, target: Option<&str>, vars: &Vars, android_min_sdk: u32) -> Vec<CssDiagnostic> {
     let mut var_refs = BTreeSet::new();
     lint_custom_prop::collect_var_refs(css, &mut var_refs);
-    lint_with_refs(css, target, vars, &var_refs, android_min_sdk)
+    let bytes = blank_comments(css.as_bytes());
+    let mut own = Vars::new();
+    collect_vars(css, &mut own);
+    let filters = lint_filter::check(&[&bytes], &lint_filter::outside(vars, &own)).remove(0);
+    lint_with_refs(&bytes, target, vars, &var_refs, filters, android_min_sdk)
 }
 
 /// Validate a raw CSS inline `style` declaration list (e.g. `"box-shadow: banana;"`) using the
@@ -125,66 +131,20 @@ pub fn lint_inline_declarations(style_attr: &str, target: Option<&str>, vars: &V
         .find(|d| d.id != "css-line-clamp-overflow")
 }
 
+/// `bytes`: a source with its comments blanked; `filters`: its `filter` findings.
 fn lint_with_refs(
-    css: &str,
+    bytes: &[u8],
     target: Option<&str>,
     vars: &Vars,
     var_refs: &BTreeSet<String>,
+    filters: FilterFindings,
     android_min_sdk: u32,
 ) -> Vec<CssDiagnostic> {
-    let bytes = blank_comments(css.as_bytes());
-    let mut l = Linter::new(&bytes, target, vars, var_refs);
+    let mut l = Linter::new(bytes, target, vars, var_refs);
+    l.filters = filters;
     l.android_min_sdk = android_min_sdk;
     l.rules(0, bytes.len());
     l.out
-}
-
-/// A `filter` value in `@keyframes` (its `var()`s not substituted yet) names a filter function
-/// native does not draw. Uses `cssparser` function tokenization (no manual backward byte scan).
-fn keyframe_filter_unsupported(value: &str) -> bool {
-    const OK: [&str; 27] = [
-        "blur", "brightness", "contrast", "grayscale", "opacity", "saturate", "drop-shadow", "var", "calc", "min", "max",
-        "clamp", "env", "rgb", "rgba", "hsl", "hsla", "hwb", "lab", "lch", "oklab", "oklch", "color", "color-mix", "light-dark",
-        "round", "abs",
-    ];
-    crate::syntax::collect_function_names(value)
-        .iter()
-        .any(|name| !OK.contains(&name.as_str()))
-}
-
-/// A backdrop can only be sampled by the blur compositor. Use the declaration
-/// parser for length validation, including the ban on negative radii and percentages.
-fn backdrop_supported(value: &str) -> bool {
-    let value = text::trim(value);
-    if properties::wide(&text::lower(value)).is_some() || value.eq_ignore_ascii_case("none") {
-        return true;
-    }
-    !value.is_empty()
-        && properties::parse(Prop::BackdropFilter, value).is_some()
-        && text::split_top_level(value, b' ').iter().filter(|op| !op.is_empty()).all(|op| {
-            text::function(op).is_some_and(|(name, _)| name.eq_ignore_ascii_case("blur"))
-        })
-}
-
-/// `@supports` conditions that gate on the native host. None: any other condition.
-pub(crate) fn native_gate(condition: &str) -> Option<bool> {
-    let c: String = text::lower(condition).chars().filter(|c| !c.is_whitespace()).collect();
-    if c == "(-bake-native:true)" {
-        return Some(true);
-    }
-    if c == "not(-bake-native:true)" {
-        return Some(false);
-    }
-    let lower = text::lower(text::trim(condition));
-    let query = lower.strip_prefix("not ").unwrap_or(&lower).trim();
-    let (name, value) = query.strip_prefix('(')?.strip_suffix(')')?.split_once(':')?;
-    if !matches!(name.trim(), "backdrop-filter" | "-webkit-backdrop-filter") {
-        return None;
-    }
-    let probe = text::function(value.trim()).is_some_and(|(func, args)| {
-        func == "var" && args.trim().starts_with("--") && args.trim().len() > 2
-    });
-    Some((probe || backdrop_supported(value)) != lower.starts_with("not "))
 }
 
 struct Linter<'a> {
@@ -195,12 +155,16 @@ struct Linter<'a> {
     android_min_sdk: u32,
     vars: &'a Vars,
     var_refs: &'a BTreeSet<String>,
+    /// The declarations that make a `filter` draw, by offset.
+    filters: FilterFindings,
     out: Vec<CssDiagnostic>,
     /// The declarations (lowercased name, value) of the rule being linted: CSS c1 checks
     /// properties that only work together (the line clamp idiom).
     block: Vec<(String, String)>,
     /// True while linting declarations directly belonging to a selector targeting `::placeholder`.
     in_placeholder: bool,
+    /// Which of `html`, `body` and `#root` those declarations style.
+    page: PageSubject,
 }
 
 impl<'a> Linter<'a> {
@@ -218,9 +182,11 @@ impl<'a> Linter<'a> {
             android_min_sdk: crate::support::ANDROID_DEFAULT_MIN_SDK,
             vars,
             var_refs,
+            filters: FilterFindings::new(),
             out: Vec::new(),
             block: Vec::new(),
             in_placeholder: false,
+            page: PageSubject::default(),
         }
     }
 
@@ -245,7 +211,12 @@ impl<'a> Linter<'a> {
     fn report(&mut self, kind: DiagnosticKind, id: &'static str, offset: usize, what: String) {
         let (line, column) = self.position(offset);
         let message = support::message(rule(id), &what);
-        self.out.push(CssDiagnostic { kind, id, line, column, message });
+        self.out.push(CssDiagnostic { kind, id, line, column, message, web_only: None });
+    }
+
+    fn report_filter(&mut self, offset: usize, finding: FilterFinding) {
+        self.report(DiagnosticKind::Value, "css-filter-function", offset, finding.what);
+        self.out.last_mut().unwrap().web_only = finding.web_only;
     }
 
     fn first_non_ws(&self, from: usize, to: usize) -> usize {
@@ -306,7 +277,7 @@ impl<'a> Linter<'a> {
                             self.report(DiagnosticKind::AtRule, "css-at-rule", i, format!("invalid @property {condition}"));
                         }
                     }
-                    "container" => { self.container_condition(&condition, i); self.rules(prelude_end + 1, close); }
+                    "container" => self.report(DiagnosticKind::AtRule, "css-container", i, format!("`@container {condition}`")),
                     "media" => { self.media_condition(&condition, i); self.rules(prelude_end + 1, close); }
                     "keyframes" | "-webkit-keyframes" => self.keyframes(prelude_end + 1, close),
                     "supports" => match native_gate(&condition) {
@@ -346,25 +317,17 @@ impl<'a> Linter<'a> {
         }
     }
 
-    fn container_condition(&mut self, condition: &str, at: usize) {
-        if resolver::has_env(condition.as_bytes()) {
-            self.report(DiagnosticKind::AtRule, "css-env", at, format!("env() in the condition `@container {condition}`"));
-        } else if let Some(feature) = crate::media::unknown_container_feature(condition) {
-            self.report(DiagnosticKind::AtRule, "css-container-feature", at, format!("the container query `{feature}`"));
-        }
-    }
-
     /// A style rule (selector list `selector` at `at`, block `start..end`) and its nested rules
     /// as the parser lowers them ([`crate::nesting`]).
     fn style_rule(&mut self, selector: &str, at: usize, start: usize, end: usize) {
         self.selector_text(selector, at);
-        let prev_placeholder = self.in_placeholder;
-        self.in_placeholder = selectors::parse_list(selector, false).is_some_and(|list| {
-            list.iter().any(|s| s.subject().pseudo_element == Some(selectors::PseudoElement::Placeholder))
-        });
+        let list = selectors::parse_list(selector, false).unwrap_or_default();
+        let is_placeholder = list.iter().any(|s| s.subject().pseudo_element == Some(selectors::PseudoElement::Placeholder));
+        let around = (self.in_placeholder, self.page);
+        (self.in_placeholder, self.page) = (is_placeholder, PageSubject::of(&list));
         if !nesting::has_nested_rule(self.b, start, end) {
             self.declarations(start, end);
-            self.in_placeholder = prev_placeholder;
+            (self.in_placeholder, self.page) = around;
             return;
         }
         let items = nesting::split_body(self.b, start, end);
@@ -375,7 +338,7 @@ impl<'a> Linter<'a> {
             self.declaration(s, e);
         }
         self.block.clear();
-        self.in_placeholder = prev_placeholder;
+        (self.in_placeholder, self.page) = around;
         for item in items {
             let nesting::BodyItem::Rule { prelude, body } = item else { continue };
             let p_at = self.first_non_ws(prelude.0, prelude.1);
@@ -388,7 +351,7 @@ impl<'a> Linter<'a> {
                     "layer" if condition.is_empty() || crate::layers::parse_layer_name(&condition).is_some() => {
                         self.style_rule(selector, p_at, body.0, body.1);
                     }
-                    "container" => { self.container_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
+                    "container" => self.report(DiagnosticKind::AtRule, "css-container", p_at, format!("`@container {condition}`")),
                     "media" => { self.media_condition(&condition, p_at); self.style_rule(selector, p_at, body.0, body.1); }
                     "supports" => match native_gate(&condition) {
                         Some(true) => self.style_rule(selector, p_at, body.0, body.1),
@@ -426,8 +389,8 @@ impl<'a> Linter<'a> {
                     let name = text::lower(text::trim(&item[..colon]));
                     if support::property_rule(&name).is_some() || !motion::keyframes_accepted(&name) {
                         self.report(DiagnosticKind::Property, "css-keyframes-property", at, format!("`{name}` in @keyframes"));
-                    } else if name == "filter" && keyframe_filter_unsupported(&item[colon + 1..]) {
-                        self.report(DiagnosticKind::Value, "css-filter-function", at, format!("`{}` in @keyframes", text::trim(&item)));
+                    } else if let Some(finding) = self.filters.remove(&at) {
+                        self.report_filter(at, finding);
                     } else if let Some(call) = bad_env(&item[colon + 1..]) {
                         self.report(DiagnosticKind::Value, "css-env", at, format!("{call} (in @keyframes `{}`)", text::trim(&item)));
                     }
@@ -557,8 +520,10 @@ impl<'a> Linter<'a> {
         }
         if raw_name.starts_with("--") {
             let is_ref = self.var_refs.contains(raw_name);
-            if let Some((id, what)) = lint_custom_prop::check(raw_name, &value, is_ref) {
-                self.report(DiagnosticKind::Value, id, at, what);
+            match (lint_custom_prop::check(raw_name, &value, is_ref), self.filters.remove(&at)) {
+                (None | Some(("css-filter-function", _)), Some(finding)) => self.report_filter(at, finding),
+                (Some((id, what)), _) => self.report(DiagnosticKind::Value, id, at, what),
+                (None, None) => {}
             }
             return;
         }
@@ -576,6 +541,10 @@ impl<'a> Linter<'a> {
         }
         if let Some(id) = support::property_rule(&name) {
             self.report(DiagnosticKind::Property, id, at, format!("`{name}: {value}`"));
+            return;
+        }
+        if let Some((id, what)) = self.page.refuses(&name, &value, self.vars) {
+            self.report(DiagnosticKind::Property, id, at, what);
             return;
         }
         if name == "backdrop-filter" || name == "-webkit-backdrop-filter" {
@@ -653,28 +622,21 @@ impl<'a> Linter<'a> {
                 return;
             }
         }
+        // Keep the more precise value/unit diagnostics above. Even with a valid
+        // value or an unresolved variable, the CSS cascade drops these declarations.
+        if matches!(name.as_str(), "stroke-dasharray" | "stroke-dashoffset") {
+            let what = format!("the CSS property `{name}` (use the SVG attribute `{name}`)");
+            self.report(DiagnosticKind::Property, "css-property", at, what);
+            return;
+        }
+        if let Some(finding) = self.filters.remove(&at) {
+            self.report_filter(at, finding);
+        }
     }
 
     /// The first problem with `name: value` (no var() left in `value`).
     fn check_value(&self, name: &str, value: &str) -> Option<(DiagnosticKind, &'static str, String)> {
         let decl = || format!("`{name}: {value}`");
-        if Prop::by_name(name) == Some(Prop::TransitionProperty) || name == "transition" {
-            let props: Vec<String> = if name == "transition" {
-                motion::expand_transition(value)
-                    .and_then(|v| v.into_iter().next())
-                    .map(|(_, l)| motion::list(&l))
-                    .unwrap_or_default()
-            } else {
-                motion::list(value)
-            };
-            for p in props.iter().map(|p| text::lower(p)) {
-                if !motion::transition_accepted(&p)
-                    || (!matches!(p.as_str(), "none" | "all") && !p.starts_with("--") && support::property_rule(&p).is_some())
-                {
-                    return Some((DiagnosticKind::Value, "css-transition-property", format!("a transition of `{p}`")));
-                }
-            }
-        }
         if name == "-webkit-line-clamp" && text::lower(text::trim(value)) != "none" && self.line_clamp_idiom() && !self.block_clips() {
             return Some((DiagnosticKind::Value, "css-line-clamp-overflow", decl()));
         }
@@ -722,7 +684,8 @@ impl<'a> Linter<'a> {
 /// The `bake-css-lint` build gate: JSON sources in, JSON diagnostics out.
 ///
 /// stdin:  `[{"file": "src/styles.css", "line": 1, "css": "..."}]` (`line`: where `css` starts)
-/// stdout: `[{"file", "line", "column", "kind", "id", "message"}]`
+/// stdout: `[{"file", "line", "column", "kind", "id", "message"}]`, with `webOnly` for a
+/// declaration that `css.webOnly` can leave out ([`CssDiagnostic::web_only`]).
 #[doc(hidden)]
 pub fn lint_cli(input: &str) -> Result<String, String> {
     lint_cli_target(input, None)
@@ -751,19 +714,23 @@ pub fn lint_cli_min_sdk(input: &str, target: Option<&str>, android_min_sdk: u32)
         };
         collect_vars(css, &mut vars);
         lint_custom_prop::collect_var_refs(css, &mut var_refs);
-        parsed.push((file, css, first));
+        parsed.push((file, blank_comments(css.as_bytes()), first));
     }
+    let bytes: Vec<&[u8]> = parsed.iter().map(|(_, bytes, _)| bytes.as_slice()).collect();
+    let filters = lint_filter::check(&bytes, &Vars::new());
     let mut out = Vec::new();
-    for (file, css, first) in parsed {
-        for d in lint_with_refs(css, target, &vars, &var_refs, android_min_sdk) {
-            out.push(Json::obj(vec![
-                ("file", Json::Str(file.to_owned())),
+    for ((file, bytes, first), filters) in parsed.iter().zip(filters) {
+        for d in lint_with_refs(bytes, target, &vars, &var_refs, filters, android_min_sdk) {
+            let mut finding = vec![
+                ("file", Json::Str((*file).to_owned())),
                 ("line", Json::Int(d.line as i64 + first - 1)),
                 ("column", Json::Int(d.column as i64)),
                 ("kind", Json::Str(d.kind.as_str().to_owned())),
                 ("id", Json::Str(d.id.to_owned())),
                 ("message", Json::Str(d.message)),
-            ]));
+            ];
+            finding.extend(d.web_only.map(|entry| ("webOnly", Json::Str(entry))));
+            out.push(Json::obj(finding));
         }
     }
     Json::Arr(out).encode().map_err(|_| "non-finite number".to_owned())

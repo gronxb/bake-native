@@ -3,11 +3,14 @@ package com.bakenative.examples.brownfield
 import android.app.Activity
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.os.Build
 import android.os.Handler
 import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
+import android.view.Choreographer
 import android.view.PixelCopy
+import android.view.View
 import java.util.Locale
 import kotlin.math.abs
 
@@ -35,7 +38,7 @@ class FrameProbe(private val activity: Activity, private val name: String, priva
         val callback = object : Runnable {
             override fun run() {
                 if (done) return
-                decor.viewTreeObserver.registerFrameCommitCallback {
+                afterFrame(decor) {
                     val index = ++commits
                     val ms = (SystemClock.elapsedRealtimeNanos() - tapNs) / 1e6
                     copy(index, ms)
@@ -46,6 +49,12 @@ class FrameProbe(private val activity: Activity, private val name: String, priva
         }
         main.post(callback)
         main.postDelayed({ report() }, 4000)
+    }
+
+    /** Android 9 does not say when a frame is committed. There it is the first message after the frame was drawn. */
+    private fun afterFrame(decor: View, then: () -> Unit) {
+        if (Build.VERSION.SDK_INT >= 29) decor.viewTreeObserver.registerFrameCommitCallback(then)
+        else Choreographer.getInstance().postFrameCallback { main.post(then) }
     }
 
     private fun copy(index: Int, ms: Double) {

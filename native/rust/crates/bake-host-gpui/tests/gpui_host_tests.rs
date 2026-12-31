@@ -128,8 +128,6 @@ fn gpui_cold_start_baked_adopt_zero_views_and_scene_build() {
     ));
 }
 
-static CLIPBOARD_TEST_LOCK: Mutex<()> = Mutex::new(());
-
 #[test]
 fn gpui_resumable_qrl_zero_hydration_click_without_app_main() {
     let dir = std::env::temp_dir().join(format!(
@@ -396,6 +394,15 @@ mod dialogs;
 
 #[path = "gpui_host_tests/input.rs"]
 mod input;
+
+#[path = "gpui_host_tests/composed_text.rs"]
+mod composed_text;
+
+#[path = "gpui_host_tests/text_field.rs"]
+mod text_field;
+
+#[path = "gpui_host_tests/text_names.rs"]
+mod text_names;
 
 #[path = "gpui_host_tests/paint.rs"]
 mod paint;

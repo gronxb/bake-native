@@ -5,6 +5,7 @@ import android.graphics.Canvas
 import android.graphics.Color
 import android.view.View
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -40,8 +41,41 @@ class OpacityOverflowTest {
     }
 
     @Test
+    fun aSoftwareCaptureStillOmitsZeroOpacityAndSuppressedContent() {
+        val box = Swatch(0f)
+        val pixels = Bitmap.createBitmap(40, 40, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(pixels)
+        pixels.eraseColor(Color.WHITE)
+        box.draw(canvas)
+        assertEquals("hidden by opacity", Color.WHITE, pixels.getPixel(20, 20))
+        box.alpha = 1f
+        BackdropCaptureSuppression.withHidden(setOf(box)) { box.draw(canvas) }
+        assertEquals("hidden only during capture", Color.WHITE, pixels.getPixel(20, 20))
+        box.draw(canvas)
+        assertEquals("visible after capture", Color.RED, pixels.getPixel(20, 20))
+    }
+
+    @Test
     fun displayListRedrawKeepsStaticHalfOpacity() {
         Swatch(0.5f).assertRedraw(127)
+    }
+
+    @Test
+    fun anEqualOpacityOrdersNoRedraw() {
+        var redraws = 0
+        val box = object : BakeView(RuntimeEnvironment.getApplication()) {
+            override fun invalidate() {
+                redraws++
+                super.invalidate()
+            }
+        }
+        box.applyFrame(0, 0, 40, 40)
+        redraws = 0
+        box.alpha = 0.5f
+        assertTrue("a new opacity orders a redraw", redraws > 0)
+        redraws = 0
+        box.alpha = 0.5f
+        assertEquals("redraws for the same opacity", 0, redraws)
     }
 
     @Test

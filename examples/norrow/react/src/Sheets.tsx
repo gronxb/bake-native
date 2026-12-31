@@ -99,7 +99,7 @@ export function ProductSheet({
                   accessibilityLabel="Share"
                   onPress={() => share(p)}
                 >
-                  <Text>Share</Text>
+                  <Text style={{ fontSize: 14 }}>Share</Text>
                 </Pressable>
               )}
             </View>
@@ -138,7 +138,7 @@ export function ProductSheet({
             <View className="opt">
               <View className="opt-label">
                 <IconGift size={18} />
-                <Text>Gift wrap · $4</Text>
+                <Text style={{ fontSize: 14 }}>Gift wrap · $4</Text>
               </View>
               <Switch value={gift} accessibilityLabel="Gift wrap" onValueChange={setGift} />
             </View>
@@ -149,7 +149,7 @@ export function ProductSheet({
           </View>
           <View className="actions">
             <Pressable accessibilityRole="button" className="btn" onPress={onClose}>
-              <Text>Cancel</Text>
+              <Text style={{ fontSize: 14 }}>Cancel</Text>
             </Pressable>
             <Pressable
               accessibilityRole="button"
@@ -159,7 +159,7 @@ export function ProductSheet({
                 onClose();
               }}
             >
-              <Text>{'Add to bag · ' + money(total)}</Text>
+              <Text style={{ fontSize: 14 }}>{'Add to bag · ' + money(total)}</Text>
             </Pressable>
           </View>
         </KeyboardAwareScrollView>
@@ -212,7 +212,7 @@ export function BagSheet({
             <Text className="empty-title">Your bag is empty</Text>
             <Text className="empty-body">Things you add show up here, ready to check out.</Text>
             <Pressable accessibilityRole="button" className="btn btn-sm" onPress={onBrowse}>
-              <Text>Browse products</Text>
+              <Text style={{ fontSize: 14 }}>Browse products</Text>
             </Pressable>
           </View>
         ) : (
@@ -259,16 +259,16 @@ export function BagSheet({
             </View>
             <View className="sums">
               <View className="sum">
-                <Text>Subtotal</Text>
-                <Text>{money(subtotal)}</Text>
+                <Text style={{ fontSize: 14 }}>Subtotal</Text>
+                <Text style={{ fontSize: 14 }}>{money(subtotal)}</Text>
               </View>
               <View className="sum">
-                <Text>Delivery</Text>
-                <Text>{delivery === 0 ? 'Free' : money(delivery)}</Text>
+                <Text style={{ fontSize: 14 }}>Delivery</Text>
+                <Text style={{ fontSize: 14 }}>{delivery === 0 ? 'Free' : money(delivery)}</Text>
               </View>
               <View className="sum sum-total">
-                <Text>Total</Text>
-                <Text>{money(subtotal + delivery)}</Text>
+                <Text style={{ fontSize: 14 }}>Total</Text>
+                <Text style={{ fontSize: 14 }}>{money(subtotal + delivery)}</Text>
               </View>
             </View>
             {declined && (
@@ -294,10 +294,10 @@ export function BagSheet({
               {paying ? (
                 <>
                   <ActivityIndicator className="pay-spinner" accessibilityLabel="Paying"></ActivityIndicator>
-                  <Text>Paying…</Text>
+                  <Text style={{ fontSize: 14 }}>Paying…</Text>
                 </>
               ) : (
-                <Text>{'Check out · ' + money(subtotal + delivery)}</Text>
+                <Text style={{ fontSize: 14 }}>{'Check out · ' + money(subtotal + delivery)}</Text>
               )}
             </Pressable>
           </>

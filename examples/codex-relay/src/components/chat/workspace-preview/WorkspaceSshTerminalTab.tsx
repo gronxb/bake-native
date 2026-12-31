@@ -681,6 +681,7 @@ const styles = StyleSheet.create({
     flex: 1,
     minHeight: 0,
     overflow: "hidden",
+    position: "relative",
   },
   terminalWebView: {
     backgroundColor: "#1F1F1F",

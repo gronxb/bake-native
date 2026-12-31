@@ -7,8 +7,8 @@
 :root { --tw-ease: cubic-bezier(0.4, 0, 0.2, 1); }
 body { margin: 0; font-family: var(--font-sans, system-ui, sans-serif); background: rgb(250, 250, 250); color: rgb(10, 10, 10); }
 .page { display: flex; flex-direction: column; gap: 16px; padding: 24px 16px; }
-h1 { font-size: 20px; margin: 0; }
-.row { display: flex; flex-wrap: wrap; gap: 8px; }
+.title { font-size: 20px; font-weight: bold; }
+.row { display: flex; flex-direction: row; flex-wrap: wrap; gap: 8px; }
 .log { font-size: 12px; color: rgb(82, 82, 82); min-height: 32px; }
 
 .btn {
@@ -50,7 +50,10 @@ h1 { font-size: 20px; margin: 0; }
 .zoom-out-95 { --tw-exit-scale: 0.95; }
 .slide-in-from-right { --tw-enter-translate-x: 100%; }
 .slide-out-to-right { --tw-exit-translate-x: 100%; }
-.blur-in { --tw-enter-blur: 4px; }
+/* Native targets draw no filter: the blur and the gray card stay on web. */
+@supports not (-bake-native: true) {
+  .blur-in { --tw-enter-blur: 4px; }
+}
 
 /* A modal's scrim and panels are fixed: they cover the screen, not the page box, and stay put
    while the page scrolls (a native host carries a fixed box at a viewport edge through the
@@ -67,18 +70,23 @@ h1 { font-size: 20px; margin: 0; }
   background: rgb(255, 255, 255); border-left: 1px solid rgb(229, 229, 229);
   display: flex; flex-direction: column; gap: 12px; --tw-duration: 300ms; --tw-ease: ease-in-out;
 }
-.dialog h2, .sheet h2 { font-size: 17px; margin: 0; }
-.dialog p, .sheet p { font-size: 14px; margin: 0; color: rgb(82, 82, 82); }
+.heading { font-size: 17px; font-weight: bold; }
+.body { font-size: 14px; color: rgb(82, 82, 82); }
 
 .disclosure { border: 1px solid rgb(229, 229, 229); border-radius: 10px; background: rgb(255, 255, 255); }
-.summary { display: flex; justify-content: space-between; align-items: center; padding: 12px 14px; font-size: 14px; font-weight: 500; }
+.summary { display: flex; flex-direction: row; justify-content: space-between; align-items: center; padding: 12px 14px; font-size: 14px; font-weight: 500; }
 .chevron { width: 10px; height: 10px; border-right: 2px solid rgb(82, 82, 82); border-bottom: 2px solid rgb(82, 82, 82); transform: rotate(45deg); transition: transform 200ms ease-out; }
 .chevron.open { transform: rotate(-135deg); }
 .panel { padding: 0 14px 12px; font-size: 13px; color: rgb(82, 82, 82); }
 
-.card { padding: 16px; border-radius: 12px; background: rgb(255, 255, 255); border: 1px solid rgb(229, 229, 229); transition: box-shadow 200ms ease, border-color 200ms ease, filter 300ms ease; }
+.card { padding: 16px; border-radius: 12px; background: rgb(255, 255, 255); border: 1px solid rgb(229, 229, 229); transition: box-shadow 200ms ease, border-color 200ms ease, opacity 300ms ease, filter 300ms ease; }
 .card.lift { box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.1), 0 4px 6px -4px rgba(0, 0, 0, 0.1); border-color: rgb(212, 212, 212); }
-.card.dim { filter: grayscale(1) blur(1px); }
+@supports not (-bake-native: true) {
+  .card.dim { filter: grayscale(1) blur(1px); }
+}
+@supports (-bake-native: true) {
+  .card.dim { opacity: 0.6; }
+}
 .pulse { width: 12px; height: 12px; border-radius: 6px; background: rgb(34, 197, 94); animation: glow 1.2s ease-in-out infinite alternate; }
 @keyframes glow { to { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.25); background-color: rgb(22, 163, 74); } }
 .tint { font-size: 14px; color: rgb(82, 82, 82); transition: color 250ms linear; align-self: center; }

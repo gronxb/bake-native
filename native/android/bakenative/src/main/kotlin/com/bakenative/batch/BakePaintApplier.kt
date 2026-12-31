@@ -1,11 +1,16 @@
 package com.bakenative.batch
 
+import com.bakenative.BakeInlineBoxPaint
+import com.bakenative.BakeInlineTextFragment
+import com.bakenative.unpackLayoutUnit
 import java.nio.ByteBuffer
 
 /** The first pass checks record sizes and indirect references only. The
  * second consumes the payload into one borrowed, reusable drawing state. */
 internal class BakePaintApplier {
     private val state = DecodedPaint()
+    private val boxPool = ArrayList<BakeInlineBoxPaint>()
+    private val fragmentPool = ArrayList<BakeInlineTextFragment>()
 
     fun record(bytes: ByteBuffer, at: Int, limit: Int, sink: BakeBatchSink?): Int {
         val view = bytes.wide(at + 8)
@@ -72,6 +77,8 @@ internal class BakePaintApplier {
             state.gradient.stopCount = 0
             state.slot = 0
             state.slotId = 0
+            state.inlineBoxes.clear()
+            state.inlineFragments.clear()
             var p = start
             while (p < content) {
                 item(bytes, p, content)
@@ -80,6 +87,14 @@ internal class BakePaintApplier {
             sink.applyPaint(view, state)
         }
         return content + size
+    }
+
+    /** Adds the next object of `pool`. Its old values are still in it. */
+    private inline fun <T> ArrayList<T>.borrow(pool: ArrayList<T>, make: () -> T): T {
+        if (size == pool.size) pool.add(make())
+        val item = pool[size]
+        add(item)
+        return item
     }
 
     private fun ByteBuffer.wide(p: Int) =
@@ -165,6 +180,80 @@ internal class BakePaintApplier {
                 state.slot = tag
                 state.slotId = bytes.wide(p)
                 bytes.quad(at + 16, state.box)
+            }
+            11 -> {
+                val flags = bytes.getInt(at + 4)
+                val tb = bytes.getInt(p + 24)
+                val rl = bytes.getInt(p + 28)
+                val bt = unpackLayoutUnit(tb)
+                val br = unpackLayoutUnit(rl)
+                val bb = unpackLayoutUnit(tb ushr 16)
+                val bl = unpackLayoutUnit(rl ushr 16)
+                val bc = bytes.getInt(p + 4)
+                val bs = flags and 0x0F
+                with(state.inlineBoxes.borrow(boxPool) { BakeInlineBoxPaint() }) {
+                    x = bytes.getFloat(at + 16)
+                    y = bytes.getFloat(at + 20)
+                    w = bytes.getFloat(at + 24)
+                    h = bytes.getFloat(at + 28)
+                    bgArgb = bytes.getInt(p)
+                    borderColorTop = if (bt > 0f) bc else 0
+                    borderColorRight = if (br > 0f) bc else 0
+                    borderColorBottom = if (bb > 0f) bc else 0
+                    borderColorLeft = if (bl > 0f) bc else 0
+                    borderTop = bt
+                    borderRight = br
+                    borderBottom = bb
+                    borderLeft = bl
+                    borderStyle = bs
+                    radiusTl = bytes.getFloat(p + 8)
+                    radiusTr = bytes.getFloat(p + 12)
+                    radiusBr = bytes.getFloat(p + 16)
+                    radiusBl = bytes.getFloat(p + 20)
+                    opacity = ((flags ushr 8) and 0xFF).toFloat() / 255f
+                    backgroundClip = (flags ushr 16) and 1
+                    borderIsRing = (flags and (1 shl 17)) != 0
+                }
+            }
+            12 -> {
+                val flags = bytes.getInt(at + 4)
+                with(state.inlineFragments.borrow(fragmentPool) { BakeInlineTextFragment() }) {
+                    x = bytes.getFloat(at + 16)
+                    y = bytes.getFloat(at + 20)
+                    w = bytes.getFloat(at + 24)
+                    h = bytes.getFloat(at + 28)
+                    runIndex = flags and 0xFFFF
+                    rtl = (flags and (1 shl 16)) != 0
+                    isEllipsis = (flags and (1 shl 17)) != 0
+                    baseline = bytes.getFloat(p)
+                    ascent = bytes.getFloat(p + 4)
+                    descent = bytes.getFloat(p + 8)
+                    utf16Start = bytes.getInt(p + 20)
+                    utf16End = bytes.getInt(p + 24)
+                    line = bytes.getInt(p + 28)
+                }
+            }
+            13 -> {
+                if (state.inlineBoxes.isNotEmpty()) {
+                    val f = bytes.getInt(at + 4)
+                    val styleByte = when {
+                        (f and 0xFF) != 3 -> f and 0xFF
+                        ((f ushr 8) and 0xFF) != 3 -> (f ushr 8) and 0xFF
+                        ((f ushr 16) and 0xFF) != 3 -> (f ushr 16) and 0xFF
+                        else -> (f ushr 24) and 0xFF
+                    }
+                    with(state.inlineBoxes.last()) {
+                        borderColorTop = bytes.getInt(p)
+                        borderColorRight = bytes.getInt(p + 4)
+                        borderColorBottom = bytes.getInt(p + 8)
+                        borderColorLeft = bytes.getInt(p + 12)
+                        borderTop = bytes.getFloat(p + 16)
+                        borderRight = bytes.getFloat(p + 20)
+                        borderBottom = bytes.getFloat(p + 24)
+                        borderLeft = bytes.getFloat(p + 28)
+                        borderStyle = styleByte
+                    }
+                }
             }
         }
     }

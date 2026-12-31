@@ -129,6 +129,21 @@ describe('a launch', () => {
     ]);
   });
 
+  test('puts the window beside the pointer before the app counts as ready', async () => {
+    const { app, asked } = harness({ window: [windowReply], 'uia-tree': [content] });
+    await app.launch();
+    expect(asked.map((call) => call.cmd)).toEqual(['window', 'clear-pointer', 'uia-tree']);
+    expect(asked[1]).toEqual({ cmd: 'clear-pointer', hwnd: 77 });
+  });
+
+  test('fails at once and ends the app when the pointer stays over the window', async () => {
+    const { app, asked, started } = harness({ window: [windowReply], 'clear-pointer': [notYet('pointer-over')] });
+    await expect(app.launch()).rejects.toMatchObject({ probeCode: 'pointer-over' });
+    expect(asked.map((call) => call.cmd)).toEqual(['window', 'clear-pointer']);
+    expect(started[0].process.killed).toBe(1);
+    expect(() => app.running()).toThrow();
+  });
+
   test('ready: window is done when the window is up, and reads no tree', async () => {
     const { app, asked } = harness({ window: [notYet('no-window'), windowReply] }, { ready: 'window' });
     const launched = await app.launch();

@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-keyed-move-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. Keyed rows with a text field change their order. tests/e2e/scenarios/keyed-move drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

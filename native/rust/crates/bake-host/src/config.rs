@@ -1,7 +1,7 @@
 //! Core zero-hop host trait implemented by every BakeNative platform backend and test mock.
 
 use crate::types::{
-    ControlPatch, CustomPayload, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
+    ControlPatch, CustomPayload, FocusChange, HostNodeKind, HttpReq, ListConfig, ModuleCall, NodeId,
     ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
 };
@@ -17,6 +17,20 @@ use crate::types::{
 /// descriptor alone does not extend the lifetime of its buffers.
 pub trait NativeHostConfig {
     type View: Copy + Eq + std::fmt::Debug;
+
+    /// Text is drawn from the frame of `set_frame`, not from the exact one. The core then adds the
+    /// distance between the two to the insets of a text. The pieces of a paragraph (`paint::INLINE_TEXT`)
+    /// are then counted from its content box: the host adds the insets it has when it draws.
+    const DRAWS_IN_SNAPPED_FRAMES: bool = true;
+
+    /// The host breaks the lines of a text itself. The core then tells it when it made the
+    /// box for unbroken lines ([`ResolvedTextRuns::unbroken`]). Every other host gets `false`
+    /// and no call for it.
+    const BREAKS_LINES: bool = false;
+
+    /// The operating system draws the switch, and dims a disabled one by itself. The core dims it for a host
+    /// that draws the switch itself.
+    const SYSTEM_DRAWS_SWITCH: bool = true;
 
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
@@ -43,8 +57,9 @@ pub trait NativeHostConfig {
     // -- Layout & Visual --
     fn set_frame(&mut self, view: Self::View, x: f32, y: f32, w: f32, h: f32);
     fn set_visual(&mut self, view: Self::View, visual: &ResolvedVisual);
-    /// Hosts that can move attached children without losing focus accept
-    /// ordered insertions for existing children as well as new ones.
+    /// Hosts that can move attached children without losing focus accept an insertion of a child
+    /// that has a parent, without a removal before it. The view must stay in the window all along.
+    /// `index` counts the children of `parent` without it. An `index` past the end means last.
     fn can_move_children(&self) -> bool { false }
 
     /// Reserve final, aligned host storage. Legacy hosts consume the visual instead.
@@ -77,11 +92,37 @@ pub trait NativeHostConfig {
     }
     fn set_transform(&mut self, view: Self::View, t: &Transform2D, ox: f32, oy: f32);
     fn set_text(&mut self, view: Self::View, runs: &ResolvedTextRuns);
+    /// New `[top, right, bottom, left]` insets for the text of the last `set_text`, and whether its lines
+    /// are [unbroken](ResolvedTextRuns::unbroken) there. In one commit a text gets this or `set_text`,
+    /// never both. A host that returns `false` gets `set_text` instead.
+    fn set_text_insets(&mut self, _view: Self::View, _insets: [f32; 4], _unbroken: bool) -> bool {
+        false
+    }
     fn set_image(&mut self, view: Self::View, img: &ResolvedImage);
     fn set_control(&mut self, view: Self::View, patch: &ControlPatch);
     fn set_custom(&mut self, view: Self::View, payload: &CustomPayload);
     fn set_sticky(&mut self, view: Self::View, sticky: Option<&StickyConstraint>);
     fn set_scroll_to(&mut self, view: Self::View, x: f32, y: f32, animated: bool);
+    /// A new view of a box that had another one stands where the box is, or the start of the content moved and took the
+    /// offset with it. Nobody scrolled, so a host that sends the `scroll` events itself sends none for it.
+    fn restore_scroll(&mut self, view: Self::View, x: f32, y: f32) {
+        self.set_scroll_to(view, x, y, false);
+    }
+    /// A commit changed the `scrollLeft` or `scrollTop` of a scroll view, maybe while its offset in the host stays. After
+    /// its `set_scroll_to`, if it has one. For a host that sends the `scroll` events itself: others ignore it.
+    fn scroll_offset_changed(&mut self, _view: Self::View) {}
+    /// The height of the page in the scroll view of the root, with the bottom padding of the root. Only when it changed,
+    /// after the frames of the commit. A host that reads `content_height` itself ignores it.
+    fn set_page_height(&mut self, _view: Self::View, _height: f32) {}
+    /// How far the content of a scroll view can scroll on each axis, in CSS px: once for a new view, then only when it is
+    /// another number of device pixels. After the frames of the commit, and before a `set_scroll_to` for that range. A host
+    /// that asks the core for the range when it needs it ignores this.
+    fn set_scroll_range(&mut self, _view: Self::View, _x: f32, _y: f32) {}
+    /// Whether the scroller has an `onRefresh`, only when it changed. Before `set_refreshing` in one commit.
+    fn set_on_refresh(&mut self, _view: Self::View, _on: bool) {}
+    /// Every write of `refreshing`, also with the same value: that is the answer to a `refresh` event. Never in a
+    /// commit without a write, so an event can wait through other commits.
+    fn set_refreshing(&mut self, _view: Self::View, _refreshing: bool) {}
 
     // -- GPU hotpath --
     fn supports_direct_transform(&self) -> bool {
@@ -100,7 +141,7 @@ pub trait NativeHostConfig {
     // -- Input / A11y / Focus / Commit --
     fn set_handlers(&mut self, view: Self::View, node_id: NodeId, mask: u32);
     fn set_a11y(&mut self, view: Self::View, a11y: &ResolvedA11y);
-    fn set_focus(&mut self, view: Self::View, focused: bool);
+    fn set_focus(&mut self, view: Self::View, change: FocusChange);
     /// Returns `true` when the host buffers out-of-band updates (e.g. fixed-box `set_text`,
     /// `set_focus`, `set_scroll_to`, `list_scroll_to`) that need `on_commit_end()` even when
     /// the document tree has no pending layout/style dirty bits.

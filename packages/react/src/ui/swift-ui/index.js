@@ -1,8 +1,5 @@
 import { createElement, useContext } from 'react';
-import { Slider as UniversalSlider } from '../elements.js';
 import { InSwiftHost } from '../swift-context.js';
-
-const mac = typeof __BAKE_TARGET__ !== 'undefined' && __BAKE_TARGET__ === 'mac';
 
 export {
   accessibilityLabel,
@@ -87,7 +84,8 @@ export const LabeledContent = element('swiftui-labeledcontent');
 export const Link = element('swiftui-link');
 export const Image = element('swiftui-image');
 export const ProgressView = element('swiftui-progressview');
-export const Menu = element('swiftui-menu');
+export const MenuLabel = element('swiftui-menulabel');
+export const Menu = Object.assign(element('swiftui-menu'), { Label: MenuLabel });
 export const ContextMenuTrigger = element('swiftui-contextmenutrigger');
 export const ContextMenuItems = element('swiftui-contextmenuitems');
 export const ContextMenuPreview = element('swiftui-contextmenupreview');
@@ -112,21 +110,11 @@ export function Button({ onPress, ...props }) {
   return useSwiftElement('swiftui-button', { ...props, onPress: action(onPress) });
 }
 
-export function Toggle({ isOn = false, onIsOnChange, ...props }) {
-  return useSwiftElement('swiftui-toggle', { ...props, isOn, onIsOnChange: field(onIsOnChange, 'isOn') });
+export function Toggle({ onIsOnChange, ...props }) {
+  return useSwiftElement('swiftui-toggle', { ...props, onIsOnChange: field(onIsOnChange, 'isOn') });
 }
 
 export function Slider({ value = 0, min = 0, max = 1, onValueChange, ...props }) {
-  if (mac) {
-    return createElement(UniversalSlider, {
-      value,
-      min,
-      max,
-      step: props.step,
-      accessibilityLabel: props.label,
-      onValueChange,
-    });
-  }
   return useSwiftElement('swiftui-slider', { ...props, value, min, max, onValueChange: field(onValueChange, 'value') });
 }
 

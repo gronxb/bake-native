@@ -1,7 +1,7 @@
 import { hostAttributes, textAttributes } from './host-attributes.js';
 import { useRef } from 'octane';
-import { imageFit, imageSource, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
-import { keepMark, mapRole, octaneStyle } from './style.js';
+import { imageFit, imageSource, lineClampStyle, safeAreaStyle, viewRefCallback, writtenStyle } from '@bake-native/core/host';
+import { keepMark, looseStyle, mapRole, octaneStyle } from './style.js';
 import { useWebLayout } from './hooks.tsrx';
 
 function webImageStyle(props) {
@@ -11,20 +11,6 @@ function webImageStyle(props) {
     objectFit: imageFit(props.resizeMode),
     ...(typeof base === 'object' ? base : {}),
   };
-}
-
-function webTextStyle(props) {
-  const base = octaneStyle(props.style);
-  if (typeof props.numberOfLines === 'number' && props.numberOfLines > 0) {
-    return {
-      ...(typeof base === 'object' ? base : {}),
-      overflow: 'hidden',
-      display: '-webkit-box',
-      WebkitLineClamp: props.numberOfLines,
-      WebkitBoxOrient: 'vertical',
-    };
-  }
-  return base;
 }
 
 export function BakeNativeContainerWeb(props) @{
@@ -55,7 +41,8 @@ export function ForwardedViewWeb(p) @{
 }
 
 export function BakeNativeSafeAreaViewWeb(props) @{
-  const style = safeAreaStyle(octaneStyle(props.style), props.edges);
+  // The container puts it in source order.
+  const style = safeAreaStyle(looseStyle(props.style), props.edges);
   <BakeNativeContainerWeb {...props} style={style}>{props.children}</BakeNativeContainerWeb>
 }
 
@@ -67,7 +54,7 @@ export function BakeNativeTextWeb(props) @{
   <span
     ref={ref}
     class={cls}
-    style={webTextStyle(props)}
+    style={lineClampStyle(octaneStyle(props.style), props.numberOfLines, false, host.hidden)}
     {...host}
   >{props.children}</span>
 }

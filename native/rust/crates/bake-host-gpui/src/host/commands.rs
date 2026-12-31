@@ -85,8 +85,7 @@ impl BakeDesktopHost {
         modal_open
     }
 
-    /// Record that a synchronous main-thread update mutated the scene and the window must repaint.
-    #[cfg(target_os = "macos")]
+    /// Record that the page changed after the window read it for a screen reader, so the window must draw again.
     pub(crate) fn mark_visual_dirty(&mut self) {
         self.visual_dirty = true;
     }
@@ -106,19 +105,28 @@ impl BakeDesktopHost {
         self.modal_insets
     }
 
-    /// Register a GPUI view factory using the same stable type ID as defineCustomView.
+    pub(crate) fn surfaces(&self) -> &std::collections::HashMap<u32, crate::surface::Provider> {
+        &self.state.surfaces
+    }
+
+    pub(crate) fn views(&self) -> &std::collections::HashMap<u32, crate::ViewDefinition> {
+        &self.state.views
+    }
+
+    /// Register a GPUI view factory using the same stable type ID as defineCustomView, before the
+    /// page first shows the view. The bundle may already run.
     pub fn register_view(&mut self, view: crate::ViewDefinition) -> Result<(), String> {
-        if self.runtime.is_some() {
-            return Err("register views before loading the bundle".into());
-        }
         if view.name.is_empty() {
             return Err("expected a nonempty native view name".into());
         }
         let id = bake_core::custom_view::custom_view_type_id(view.name);
-        if let Some(existing) = self.views.get(&id) {
+        if let Some(existing) = self.state.views.get(&id) {
             return Err(format!("native views {} and {} share type ID {id}", existing.name, view.name));
         }
-        self.views.insert(id, view);
+        if self.state.surfaces.contains_key(&id) {
+            return Err(format!("native view {} conflicts with a plugin surface", view.name));
+        }
+        self.state.views.insert(id, view);
         Ok(())
     }
 
@@ -129,6 +137,13 @@ impl BakeDesktopHost {
         }
         if self.state.modules.contains_key(module.name.as_ref()) {
             return Err(format!("duplicate native module: {}", module.name));
+        }
+        if let Some((name, provider)) = &module.surface {
+            let id = bake_core::custom_view::custom_view_type_id(name);
+            if self.state.views.contains_key(&id) || self.state.surfaces.contains_key(&id) {
+                return Err(format!("plugin surface {name} conflicts with an existing view"));
+            }
+            self.state.surfaces.insert(id, *provider);
         }
         self.state.modules.insert(module.name.clone(), module);
         Ok(())
@@ -360,22 +375,17 @@ impl BakeDesktopHost {
         (total_processed, should_quit)
     }
 
-    pub fn set_default_font_family(&mut self, family: Option<String>, single_face: bool) {
-        if family.as_deref() == self.default_font_family() && self.state.single_face_font == single_face {
+    pub fn set_default_font_family(&mut self, family: Option<String>) {
+        if family.as_deref() == self.default_font_family() {
             return;
         }
         self.state.default_font_family = family.map(SharedString::from);
-        self.state.single_face_font = single_face;
         super::DesktopFonts::install(&self.state, &mut self.doc.host);
         unsafe { self.doc.invalidate_font_metrics() };
     }
 
     pub fn default_font_family(&self) -> Option<&str> {
         self.state.default_font_family.as_ref().map(|s| s.as_ref())
-    }
-
-    pub fn is_single_face_font(&self) -> bool {
-        self.state.single_face_font
     }
 
     pub fn set_ellipsis_cmap_glyph(&mut self, gid: Option<u32>) {
@@ -458,7 +468,7 @@ mod tests {
         assert!(host.doc.layout_runs > runs);
         assert!(!host.doc.text_cache.is_empty());
 
-        host.set_default_font_family(Some("RegistrationProbe".into()), true);
+        host.set_default_font_family(Some("RegistrationProbe".into()));
         assert!(host.doc.text_cache.is_empty());
         unsafe { host.doc.commit(320., 480.) };
         assert!(!host.doc.text_cache.is_empty());

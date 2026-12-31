@@ -167,7 +167,7 @@ export default function App({ src = undefined }: { src?: string }) {
       </View>
       <View role="list" className="log" testID="log">
         {log.map((entry) => (
-          <Text role="listitem" key={entry.id}>{entry.line}</Text>
+          <Text role="listitem" key={entry.id} style={{ fontSize: 14 }}>{entry.line}</Text>
         ))}
       </View>
     </View>

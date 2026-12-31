@@ -16,6 +16,11 @@ extension UIView {
   var bakeFramedView: BakeFramedView? {
     if let box = self as? BakeView { return box }
     if let text = self as? BakeText { return text }
+    return bakeFramedViewExceptBoxAndText
+  }
+
+  /// For a caller that has already ruled out `BakeView` and `BakeText`.
+  var bakeFramedViewExceptBoxAndText: BakeFramedView? {
     if let svg = self as? BakeSvgView { return svg }
     if let scroll = self as? BakeScrollView { return scroll }
     return self as? BakeFramedView
@@ -93,6 +98,12 @@ public final class BakeNativeCustomViewRegistry {
     factories.removeValue(forKey: id)
   }
 
+  /// Whether a view can be created now. An app may register views while the bundle runs.
+  func isRegistered(typeId: UInt32) -> Bool {
+    factories[typeId] != nil || Self.builtins[typeId] != nil
+      || typeId == BakeCameraView.customTypeId || typeId == BakeWebView.customTypeId
+  }
+
   public func create(typeId: UInt32) -> UIView? {
     factories[typeId]?.make()
   }
@@ -148,12 +159,41 @@ extension BakeViewFontWeightBucket {
   }
 }
 
-// MARK: - Color
+// MARK: - Color & Font Wrappers
 
 @inline(__always)
 func bakeColor(_ argb: UInt32) -> UIColor {
   let c = BakeViewARGBComponents(argb: argb)
   return UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
+}
+
+@MainActor
+func bakeMakeSystemFont(size: CGFloat, weight: UInt16, italic: Bool, numericBits: UInt8) -> UIFont {
+  let w = BakeViewFontWeightBucket(weight: weight).uiFontWeight
+  let base = UIFont.systemFont(ofSize: size, weight: w)
+  let resolved: UIFont
+  if italic {
+    if var desc = base.fontDescriptor.withSymbolicTraits(.traitItalic) {
+      if numericBits != 0 {
+        desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: desc as CTFontDescriptor) as UIFontDescriptor
+      }
+      resolved = UIFont(descriptor: desc, size: size)
+    } else {
+      let italicBase = UIFont.italicSystemFont(ofSize: size)
+      if numericBits != 0 {
+        let desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: italicBase.fontDescriptor as CTFontDescriptor) as UIFontDescriptor
+        resolved = UIFont(descriptor: desc, size: size)
+      } else {
+        resolved = italicBase
+      }
+    }
+  } else if numericBits != 0 {
+    let desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: base.fontDescriptor as CTFontDescriptor) as UIFontDescriptor
+    resolved = UIFont(descriptor: desc, size: size)
+  } else {
+    resolved = base
+  }
+  return resolved
 }
 
 /// Applies layout frame without fighting an active `transform` or non-center `layer.anchorPoint`.
@@ -189,10 +229,21 @@ internal final class BakeViewAuxState {
   var isFixedPosition: Bool = false
   var hasStickyConstraint: Bool = false
   var touchActionMask: UInt32 = 0
+  /// `pointer-events: none`, as the core resolved it. See `bakeHitChild`.
+  var passesPointerThrough = false
   var borderPaint = BakeBorderPaint()
   var gradientPoints: (start: CGPoint, end: CGPoint)?
   var verticalRadii: SIMD4<Float>?
   var edgeLayers: [CAShapeLayer]?
+  var edgePaint: BakePaintEdges?
+  var clipBorder = BakeClipBorder.plain
+  var clipBackdrop: BakeClipBackdrop?
+  /// How far inside its bounds the view cuts its children.
+  var clipInsets: UIEdgeInsets = .zero
+  /// What a clipping scroll view or list with a border last drew.
+  var scrollerVisual: bake_applied_visual?
+  /// The layer of this view has the `BakeClipBackdrop` of a child in it.
+  var holdsClipBackdrops = false
   var outerRingLayer: CAShapeLayer?
   var outerRingVisual: bake_applied_visual?
   var backdropBlurLayer: CALayer?
@@ -290,6 +341,8 @@ extension UIView {
     get { bakeAuxState(for: self, create: false)?.isFixedPosition ?? false }
     set { bakeAuxState(for: self, create: true)?.isFixedPosition = newValue }
   }
+
+  var bakeAuxEdgePaint: BakePaintEdges? { bakeAuxState(for: self, create: false)?.edgePaint }
 
   var bakeBorderPaint: BakeBorderPaint {
     bakeAuxState(for: self, create: false)?.borderPaint ?? BakeBorderPaint()

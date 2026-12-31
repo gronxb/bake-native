@@ -110,11 +110,12 @@ test('a sheet opens without raising the keyboard and restores focus after editin
   await Promise.resolve();
   expect(session.getHandle(2).attrs.get('open')).toBe('');
   expect(session.getHandle(2).modalOpen).toBe(false);
+  const field = key(3);
   expect(focused).toHaveLength(1);
   session.focus(3);
   apply({ op: 'remove', id: 2 });
   await Promise.resolve();
-  expect(focused.map(([id]) => id)).toEqual([key(1), key(3), key(1)]);
+  expect(focused.map(([id]) => id)).toEqual([key(1), field, key(1)]);
   session.dispose();
 });
 

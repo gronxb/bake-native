@@ -53,8 +53,40 @@ export function customViewTypeId(name) {
   return 1000 + (h % 60000);
 }
 
+/** Views BakeNative brings itself. A host may lack one: the desktop hosts have none. */
+export const BUILTIN_VIEWS = ['CameraView', 'WebView'];
+
+const definedNames = new Map();
+/** Types the host has, and types it lacked when they were first used in release. */
+const foundTypes = new Set();
+const reportedTypes = new Set();
+
+/**
+ * Fails when this host has no view for `typeId`: an error in a checked build, one log entry per view
+ * in release. Runs when a node is created. The host is asked at the first node of each view, so an
+ * app may register a view until then, and never again once it has the view. A host that does not
+ * answer (the build's first render, a test host) is not checked.
+ */
+export function requireRegisteredView(typeId) {
+  if (foundTypes.has(typeId) || reportedTypes.has(typeId)) return;
+  const answer = askHost(typeId);
+  if (answer === true) foundTypes.add(typeId);
+  if (answer !== false) return;
+  const builtin = BUILTIN_VIEWS.find((name) => customViewTypeId(name) === typeId);
+  const name = definedNames.get(typeId) ?? builtin;
+  const view = name === undefined ? `with type number ${typeId}` : `"${name}"`;
+  const text =
+    `The native view ${view} is not registered on this host. Register it under the same name before ` +
+    'it is first shown. In a starter app, rebuild the app.' +
+    (builtin ? ` BakeNative brings no ${builtin} of its own on this host.` : '');
+  if (typeof __BAKE_DEV__ === 'undefined' || __BAKE_DEV__) throw new Error('BakeNative fail-closed: ' + text);
+  reportedTypes.add(typeId);
+  console.error('[BakeNative] ' + text);
+}
+
 /** Compile a renderer's named props and event callbacks once per view definition. */
 export function customViewBindings(spec) {
+  if (spec.name) definedNames.set(Number.isFinite(spec.typeId) ? spec.typeId : customViewTypeId(spec.name), spec.name);
   const events = new Map(spec.events?.map((name) => [name, 'on' + name[0].toUpperCase() + name.slice(1)]));
   return (props) => {
     const customPayload =
@@ -122,4 +154,12 @@ export function viewCommand(el, view, command, args) {
       'E_UNAVAILABLE',
     ),
   );
+}
+
+function askHost(typeId) {
+  try {
+    return globalThis.__bn?.invokeModule?.('BakeViews', 'isRegistered', [typeId]);
+  } catch {
+    return undefined;
+  }
 }

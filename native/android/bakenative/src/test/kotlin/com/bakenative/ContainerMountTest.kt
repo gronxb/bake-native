@@ -147,6 +147,63 @@ class ContainerMountTest {
         activity.pause().stop().destroy()
     }
 
+    /** The Android guide, its Compose sample and `createView` add the root without `mount()`. */
+    @Test
+    fun aRootAddedWithoutMountIsCoveredOnlyWhereItIs() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val window = activity.get().window.decorView
+        activity.get().setContentView(container)
+        val root = newRoot(activity.get())
+        container.addView(root)
+        window.layout(0, 0, 420, 900)
+        root.dispatchApplyWindowInsets(
+            WindowInsets.Builder().setInsets(WindowInsets.Type.systemBars(), Insets.of(0, 48, 0, 96)).build(),
+        )
+        val pages = listOf(
+            Triple("full window", 0 to 900, 900 - 48 - 96),
+            Triple("in the middle", 160 to 96, 96),
+            Triple("partly behind the top bar", 20 to 200, 200 - 28),
+            Triple("partly behind the bottom bar", 760 to 100, 100 - 56),
+            Triple("below the window", 1000 to 96, 96),
+            Triple("above the window", -200 to 96, 96),
+        )
+        for ((name, place, page) in pages) {
+            val (top, height) = place
+            val at = IntArray(2)
+            container.getLocationInWindow(at)
+            layout(420, height, top = container.top + top - at[1])
+            assertEquals(name, 210f to page / 2f, root.viewportDpForTest)
+        }
+        root.destroy()
+        activity.pause().stop().destroy()
+    }
+
+    /** A screen that slides in with a translation ends at its laid-out place, where no layout follows. */
+    @Test
+    fun aScreenThatSlidesInHasItsInsetsFromTheStart() {
+        val activity = Robolectric.buildActivity(Activity::class.java).setup()
+        val window = activity.get().window.decorView
+        activity.get().setContentView(container)
+        val root = newRoot(activity.get())
+        container.addView(root)
+        window.layout(0, 0, 420, 900)
+        val at = IntArray(2)
+        container.getLocationInWindow(at)
+        container.translationY = 900f
+        root.dispatchApplyWindowInsets(
+            WindowInsets.Builder().setInsets(WindowInsets.Type.systemBars(), Insets.of(0, 48, 0, 96)).build(),
+        )
+        layout(420, 900, top = container.top - at[1])
+        val page = 210f to (900 - 48 - 96) / 2f
+        assertEquals(page, root.viewportDpForTest)
+        container.translationY = 0f
+        root.getLocationInWindow(at)
+        assertEquals("the slide ends where the root is laid out", 0, at[1])
+        assertEquals(page, root.viewportDpForTest)
+        root.destroy()
+        activity.pause().stop().destroy()
+    }
+
     @Test
     fun measuredContainerBootstrapsContentBeforeThereIsADocumentHeight() {
         val root = newRoot()

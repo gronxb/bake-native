@@ -44,6 +44,7 @@ fn run(request: &Request, uia: &mut Option<uia::Uia>) -> Reply {
     match request.cmd() {
         "session" => session::describe(),
         "window" => window::find(request),
+        "clear-pointer" => window::clear_pointer(request),
         "capture" => capture::capture(request),
         "click" => input::click(request),
         "move" => input::pointer_move(request),

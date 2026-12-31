@@ -1,16 +1,43 @@
 use super::*;
+use crate::layout::PlacedFrom;
 
 impl DocCore {
-    unsafe fn sticky_scrollport(&self, mut parent: *mut Node) -> ((f32, f32), [f32; 4]) {
+    /// The size and insets of the scrollport of a sticky box in `parent`, and the place in it of the
+    /// nearest scroll container. That is zero, unless a box around the sticky one was lifted out of
+    /// that container.
+    unsafe fn sticky_scrollport(&self, mut parent: *mut Node) -> ((f32, f32), [f32; 4], (f32, f32)) {
+        let mut host: *mut Node = std::ptr::null_mut();
+        let (mut passed, mut x, mut y) = (false, 0., 0.);
         while !parent.is_null() && !(*parent).is_root {
             let n = &*parent;
+            let frame = n.applied.frame.unwrap_or_default();
+            if parent == host {
+                host = std::ptr::null_mut();
+            }
             if matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
-                let frame = n.applied.frame.unwrap_or_default();
-                return ((frame.w, frame.h), self.layout.content_insets(n.layout_id));
+                if host.is_null() {
+                    return ((frame.w, frame.h), self.layout.content_insets(n.layout_id), (x, y));
+                }
+                passed = true;
+            }
+            if passed {
+                x += frame.x;
+                y += frame.y;
+            }
+            if host.is_null() {
+                host = n.applied.lifted.map_or(host, |(p, _)| p);
             }
             parent = n.parent;
         }
-        ((self.viewport_w, self.viewport_h), [0.0; 4])
+        ((self.viewport_w, self.viewport_h), [0.0; 4], (x, y))
+    }
+}
+
+impl DocCore {
+    /// The device pixel at which a host draws `node` in the page, in CSS pixels.
+    pub(super) unsafe fn snapped_origin(&self, node: *const Node) -> (f32, f32) {
+        let (x, y) = (*node).applied.place.css(self.layout.grid());
+        (snap::snap_sum(x, self.dpr), snap::snap_sum(y, self.dpr))
     }
 }
 
@@ -19,10 +46,15 @@ impl<H: NativeHostConfig> Doc<H> {
     // consuming pending style/content updates needed when the subtree returns.
     unsafe fn clear_hidden_frames(&mut self, node: *mut Node, stats: &mut CommitStats) {
         let lifted = (*node).applied.lifted.is_some();
-        if lifted {
+        // A host puts native chrome outside the page, so it does not leave with the view over it either.
+        if lifted || (*node).is_chrome() {
             stats.host_calls += self.detach_view(node);
         }
-        (*node).applied.snapped_origin = (0., 0.);
+        self.end_overscroll(node);
+        (*node).applied.place = PagePlace::ORIGIN;
+        // The frame says "empty" from here on. The drawing does not: no ring equals this one, so a box that comes
+        // back empty is drawn again.
+        (*node).paint_ring.0 = f32::NAN;
         self.sync_frame(node, Frame::default(), Frame::default(), lifted, stats);
         self.clear_skipped_children(node, true, stats);
     }
@@ -43,7 +75,6 @@ impl<H: NativeHostConfig> Doc<H> {
         &mut self,
         node: *mut Node,
         layout_ran: bool,
-        doc_origin: (f32, f32),
         snapped_origin: (f32, f32),
         scroll_origin: (f32, f32),
         parent_in_scroll: Frame,
@@ -53,10 +84,10 @@ impl<H: NativeHostConfig> Doc<H> {
             node,
             layout_ran,
             false,
-            doc_origin,
             snapped_origin,
             scroll_origin,
             parent_in_scroll,
+            (0., 0.),
             stats,
         );
     }
@@ -66,10 +97,10 @@ impl<H: NativeHostConfig> Doc<H> {
         node: *mut Node,
         layout_ran: bool,
         recheck_lifts: bool,
-        doc_origin: (f32, f32),
         snapped_origin: (f32, f32),
         scroll_origin: (f32, f32),
         parent_in_scroll: Frame,
+        parent_shift: (f64, f64),
         stats: &mut CommitStats,
     ) {
         let mut dirty = (*node).dirty;
@@ -83,13 +114,22 @@ impl<H: NativeHostConfig> Doc<H> {
         // Chrome stays mounted to deliver its hidden payload to the native bars.
         let hidden = !(*node).is_root && (*node).computed.display == DISPLAY_NONE;
         if hidden && !(*node).is_chrome() {
-            self.clear_hidden_frames(node, stats);
+            // The view leaves first. Android takes the focus from a view with an empty frame, and its keyboard
+            // would stay: only the view that leaves with the focus closes it.
             stats.host_calls += self.detach_view(node);
+            self.clear_hidden_frames(node, stats);
             (*node).dirty = 0;
             return;
         }
 
         let vk = (*node).effective_view_kind();
+        let (old_frame, old_place) = ((*node).applied.frame, (*node).applied.place);
+        if !old_place.is_some() {
+            // New, or drawn by its paragraph until now: a view of its own knows none of the changes since then.
+            (*node).dirty |= DIRTY_INITIAL;
+            dirty = (*node).dirty;
+        }
+        let grid = self.layout.grid();
 
         // Always update applied.frame even for Rust-direct hosts (like GPUI) that leave callbacks None.
         // For out-of-flow boxes (`absolute` / `fixed`), convert Taffy's containing-block-relative
@@ -97,11 +137,14 @@ impl<H: NativeHostConfig> Doc<H> {
         // edges in cumulative document space (matching Chromium's `ToPixelSnappedRect` at `self.dpr`).
         let is_list_slot = !(*node).parent.is_null()
             && (*(*node).parent).effective_view_kind() == VIEW_KIND_LIST;
-        // The host reparents a modal into its own window. Its CSSOM frame stays
+        // The host reparents a modal, and each layer above it, into a window of its own. Its CSSOM frame stays
         // parent-relative, but the host frame and scroll origin start at the window.
-        let window_modal = self.overlays.modal_viewport().is_some() && self.overlays.is_modal(node);
+        let window_modal = self.overlays.modal_viewport().is_some() && self.overlays.in_window(node);
         let snapped_origin = if window_modal { (0., 0.) } else { snapped_origin };
-        let (my_frame, my_doc_origin, my_snapped_origin, emit_frame) = if (*node).is_root {
+        let is_top_layer = self.overlays.is_open(node);
+        // The parent has its place already.
+        let place_at = |offset| if is_list_slot { PagePlace::ORIGIN } else { (*(*node).parent).applied.place.at(offset) };
+        let (my_frame, my_place, my_snapped_origin, emit_frame) = if (*node).is_root {
             let rf = Frame {
                 x: 0.0,
                 y: 0.0,
@@ -109,63 +152,91 @@ impl<H: NativeHostConfig> Doc<H> {
                 h: self.viewport_h,
             };
             (*node).applied.frame = Some(rf);
-            (rf, (0.0, 0.0), (0.0, 0.0), rf)
+            let n = &(*node).computed;
+            self.page_painted(node, n.background_color, n.opacity, page_background::Change::Paint);
+            (rf, PagePlace::ORIGIN, (0.0, 0.0), rf)
         } else if hidden {
-            (Frame::default(), (0., 0.), (0., 0.), Frame::default())
+            (Frame::default(), PagePlace::ORIGIN, (0., 0.), Frame::default())
         } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
-            let is_top_layer = self.overlays.is_open(node);
-            let mut raw = self.layout.frame((*node).layout_id);
+            let (mut raw, from_block) = self.layout.placed((*node).layout_id);
             if !layout_ran && let Some(width) = text_width {
                 raw.w = width;
             }
-            let mut rel = taffy_frame_relative_to_parent(node, raw, is_top_layer);
-            if !(*node).parent.is_null()
-                && (*(*node).parent).is_root
-                && (*node).computed.position != POSITION_FIXED
-                && !is_top_layer
-                && self.root_rtl_shift > 0.0
-            {
-                rel.x += self.root_rtl_shift;
-            }
+            let mut offset = offset_in_parent(node, from_block, self.page_offset_of(node, is_top_layer), is_top_layer, grid);
+            let shift = match (*node).computed.position {
+                _ if is_top_layer => (0., 0.),
+                POSITION_ABSOLUTE | POSITION_FIXED => self.shift_of(node),
+                _ => parent_shift,
+            };
+            offset = (offset.0 + shift.0, offset.1 + shift.1);
+            let rel = Frame { x: grid.exact(offset.0) as f32, y: grid.exact(offset.1) as f32, ..raw };
+            // A row of a List counts from its own corner, so the place of the parent cannot lead to the page.
+            // A top layer needs no parent: its containing block is the page or the window.
+            let place = if is_top_layer { PagePlace::ORIGIN.at(from_block) } else { place_at(offset) };
             if is_list_slot {
                 let sw = snap_edge(rel.w, self.dpr).max(0.0);
                 let sh = snap_edge(rel.h, self.dpr).max(0.0);
                 let ef = Frame { x: 0.0, y: 0.0, w: sw, h: sh };
-                (rel, (0.0, 0.0), (0.0, 0.0), ef)
+                (rel, place, (0.0, 0.0), ef)
             } else {
-                let ax = doc_origin.0 + rel.x;
-                let ay = doc_origin.1 + rel.y;
-                let sx = snap_edge(ax, self.dpr);
-                let sy = snap_edge(ay, self.dpr);
+                let (ax, ay) = place.css(grid);
+                let sx = snap::snap_sum(ax, self.dpr);
+                let sy = snap::snap_sum(ay, self.dpr);
                 // SVG paths scale to the CSS viewport. Only snap its origin:
                 // rounding its size also moves the paths inside the bitmap.
                 let (w, h) = if vk == VIEW_KIND_SVG {
                     (rel.w, rel.h)
                 } else {
-                    ((snap_edge(ax + rel.w, self.dpr) - sx).max(0.0),
-                     (snap_edge(ay + rel.h, self.dpr) - sy).max(0.0))
+                    ((snap::snap_sum(ax + f64::from(rel.w), self.dpr) - sx).max(0.0),
+                     (snap::snap_sum(ay + f64::from(rel.h), self.dpr) - sy).max(0.0))
                 };
-                let ef = Frame { x: sx - snapped_origin.0, y: sy - snapped_origin.1, w, h };
-                (rel, (ax, ay), (sx, sy), ef)
+                // The view of a layer without a window starts in its parent.
+                let (vx, vy) = if is_top_layer && !window_modal {
+                    let (x, y) = place_at(offset).css(grid);
+                    (snap::snap_sum(x, self.dpr), snap::snap_sum(y, self.dpr))
+                } else {
+                    (sx, sy)
+                };
+                let ef = Frame { x: vx - snapped_origin.0, y: vy - snapped_origin.1, w, h };
+                (rel, place, (sx, sy), ef)
             }
         } else {
             let uf = (*node).applied.frame.unwrap_or_default();
             let sf = (*node).applied.snapped_frame.unwrap_or(uf);
             if is_list_slot {
-                (uf, (0.0, 0.0), (0.0, 0.0), sf)
+                (uf, old_place, (0.0, 0.0), sf)
             } else {
-                let ax = doc_origin.0 + uf.x;
-                let ay = doc_origin.1 + uf.y;
-                let sx = snapped_origin.0 + sf.x;
-                let sy = snapped_origin.1 + sf.y;
-                (uf, (ax, ay), (sx, sy), sf)
+                // A lifted view is relative to another host parent. Adding the rounded local
+                // displacement back to its parent can lose bits before we subtract that host origin.
+                let corner = if is_top_layer || crate::paint_order::can_lift(&*node) {
+                    self.snapped_origin(node)
+                } else {
+                    (snapped_origin.0 + sf.x, snapped_origin.1 + sf.y)
+                };
+                (uf, old_place, corner, sf)
             }
         };
+
+        if dirty & DIRTY_HANDLERS != 0 {
+            inline_text::refresh_handlers(node);
+        }
+        // `onLayout` tells the place in the page, where a box moves with its ancestors. `onParentLayout` tells the
+        // place inside the parent. Rows of a List start at the origin: scrolling places them.
+        let at_origin = (*node).is_root || is_list_slot;
+        let handlers = (*node).handlers | (*node).paragraph.as_ref().map_or(0, |p| p.handlers);
+        if !hidden && handlers & crate::style_keys::SILENT_HANDLERS != 0 {
+            let resized = old_frame.is_none_or(|f| (f.w, f.h) != (my_frame.w, my_frame.h));
+            // A box that was in a line of text had no place, and no place equals none: it counts as moved.
+            let moved_in_page = my_place.is_some() && old_place != my_place;
+            let moved = !at_origin && old_frame.is_some_and(|f| (f.x, f.y) != (my_frame.x, my_frame.y));
+            self.note_layout_box(handlers, resized || moved_in_page, resized || moved);
+        }
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
         let args = host_values::view_args((*node).kind, vk, (*node).control.as_ref(), (*node).custom_type_id());
         let mut recreated_view = false;
+        let mut new_view = false;
         if !(*node).is_root
             && !(*node).view.is_null()
             && ((*node).applied.view_kind.is_some_and(|prev_vk| prev_vk != vk)
@@ -184,7 +255,9 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
             (*node).view = std::ptr::null_mut();
+            self.page_box_changed(node, page_background::Change::Kind);
             (*node).applied = Applied::default();
+            self.end_overscroll(node);
             (*node).dirty |= DIRTY_INITIAL;
             dirty = (*node).dirty;
             recreated_view = true;
@@ -201,7 +274,11 @@ impl<H: NativeHostConfig> Doc<H> {
                 (*node).host_view_args = Some(args);
                 // A first view still needs its frame when it opens at zero size.
                 (*node).applied.snapped_frame = None;
+                new_view = true;
                 stats.host_calls += 1;
+                if (*node).kind.is_scroll_or_list() {
+                    self.note_new_scroller(node);
+                }
             }
             (*node).applied.view_kind = Some(vk);
         }
@@ -221,10 +298,10 @@ impl<H: NativeHostConfig> Doc<H> {
         let resized = (*node).applied.frame.is_some_and(|old| {
             old.w != exact_frame.w || old.h != exact_frame.h
         });
-        let paint_resized = (*node).applied.snapped_frame.is_some_and(|old| {
+        let paint_resized = (*node).applied.snapped_frame.is_none_or(|old| {
             old.w != emit_frame.w || old.h != emit_frame.h
-        });
-        (*node).applied.snapped_origin = my_snapped_origin;
+        }) || (*node).paint_ring.0.is_nan();
+        (*node).applied.place = my_place;
         if !(*node).is_root {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
         }
@@ -270,7 +347,8 @@ impl<H: NativeHostConfig> Doc<H> {
 
         // Compute scrollport-relative frame for sticky constraints & child traversal (RC-12)
         let my_in_scroll = if window_modal {
-            Frame { x: my_doc_origin.0, y: my_doc_origin.1, ..my_frame }
+            let (x, y) = my_place.css(grid);
+            Frame { x: x as f32, y: y as f32, ..my_frame }
         } else if (*node).is_root {
             Frame {
                 x: 0.0,
@@ -287,9 +365,23 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         };
 
+        let mut inline_changed = false;
+        if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+            self.settle_narrow_text(node, vk, my_frame, &mut dirty);
+        }
         if (*node).paragraph.is_some() {
-            if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
-                self.place_paragraph(node, my_frame, stats);
+            // The core breaks these lines. Balanced ones are of a wider box, and Chromium balances no text that overflows.
+            (*node).balanced_text = None;
+            let changes = if layout_ran || dirty & DIRTY_TEXT != 0 || recreated_view {
+                self.place_paragraph(node, my_frame, stats)
+            } else if dirty & (DIRTY_VISUAL | DIRTY_SUBTREE | DIRTY_STYLE) != 0 {
+                self.refresh_paragraph_visuals(node, my_frame)
+            } else {
+                Default::default()
+            };
+            inline_changed = changes.paint;
+            if changes.runs {
+                dirty |= DIRTY_TEXT;
             }
         } else {
             self.update_balanced_text(node, vk, my_frame, &mut dirty);
@@ -297,6 +389,19 @@ impl<H: NativeHostConfig> Doc<H> {
 
         if !(*node).is_root && !(*node).view.is_null() {
             let view = (*node).view;
+            // Each visit computes them, also one without a layout: the text may only have moved.
+            let snapped_insets = if H::DRAWS_IN_SNAPPED_FRAMES && vk == VIEW_KIND_TEXT {
+                snap::snapped_insets(my_place.css(grid), (my_frame.w, my_frame.h), self.dpr)
+            } else {
+                [0.0; 4]
+            };
+            let old_insets = std::mem::replace(&mut (*node).applied.snapped_insets, snapped_insets);
+            let insets_moved = old_insets != snapped_insets;
+            // Inline boxes are rounded from the snapped corner, so they follow its top and left. Pieces of text do
+            // not: the host adds the insets, which it gets anyway.
+            inline_changed |= insets_moved
+                && (*node).paragraph.as_ref().is_some_and(|p| !p.box_paint.is_empty())
+                && (old_insets[0], old_insets[3]) != (snapped_insets[0], snapped_insets[3]);
             // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
             // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
             let sticky = if window_modal
@@ -309,25 +414,24 @@ impl<H: NativeHostConfig> Doc<H> {
                 } else {
                     parent_in_scroll
                 };
-                let (size, insets) = if (*node).computed.position == POSITION_STICKY {
+                let (size, insets, (x, y)) = if (*node).computed.position == POSITION_STICKY {
                     self.sticky_scrollport((*node).parent)
                 } else {
-                    ((self.viewport_w, self.viewport_h), [0.0; 4])
+                    ((self.viewport_w, self.viewport_h), [0.0; 4], (0., 0.))
                 };
-                StickyConstraint::from_computed(&(*node).computed, my_in_scroll, sticky_limit, size, insets)
+                let in_port = |f: Frame| Frame { x: f.x + x, y: f.y + y, ..f };
+                StickyConstraint::from_computed(
+                    &(*node).computed, in_port(my_in_scroll), in_port(sticky_limit), size, insets,
+                )
             };
-            if sticky.is_none() && (*node).applied.sticky.is_some() {
-                if self.host.supports(|h| h.set_sticky.is_some()) {
-                    self.host.set_sticky(H::view_from_raw(view), None);
-                    stats.host_calls += 1;
-                }
-                (*node).applied.sticky = None;
+            if sticky.is_none() {
+                stats.host_calls += self.clear_sticky(node);
             }
 
             if dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_INHERIT | DIRTY_A11Y |
                 DIRTY_TRANSFORM | DIRTY_HANDLERS | DIRTY_CHILDREN) != 0
-                || (*node).applied.visual.is_none() || paint_resized {
-                stats.host_calls += self.update_paint(node, paint_resized);
+                || (*node).applied.visual.is_none() || paint_resized || inline_changed {
+                stats.host_calls += self.update_paint(node, paint_resized || inline_changed);
             }
 
             // CSS background-image: url(...)
@@ -376,7 +480,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats.host_calls += 1;
             }
 
-            self.apply_content(node, vk, dirty, my_in_scroll, stats);
+            self.apply_content(node, vk, dirty, my_in_scroll, insets_moved, stats);
 
             // Install active constraints after the visual and frame have been applied.
             if let Some(sc) = &sticky {
@@ -396,6 +500,13 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             if vk == VIEW_KIND_SCROLL && matches!((*node).computed.inherited.pointer_events, 1 | 2) {
                 eff_handlers |= crate::style_keys::HANDLER_SCROLL_BOX_NONE;
+            }
+            if vk == VIEW_KIND_SCROLL && self.keyboard.scrolls(node) {
+                eff_handlers |= crate::style_keys::HANDLER_KEYBOARD_SCROLL;
+            }
+            eff_handlers &= !crate::style_keys::HANDLER_BUTTON;
+            if vk == VIEW_KIND_SCROLL && (*node).holds_scroll() {
+                eff_handlers |= crate::style_keys::HOST_SCROLL_HELD;
             }
             if (dirty & (DIRTY_HANDLERS | DIRTY_STYLE | DIRTY_VISUAL)) != 0
                 || (*node).applied.handlers != Some(eff_handlers)
@@ -460,7 +571,13 @@ impl<H: NativeHostConfig> Doc<H> {
             }
         }
 
+        let hidden = hidden || (*node).is_root && self.layout.page_hidden();
         if hidden || (*node).paragraph.is_some() {
+            if (*node).is_root {
+                for idx in 0..(*node).children.len() {
+                    stats.host_calls += self.detach_view(*(*node).children.as_ptr().add(idx));
+                }
+            }
             self.clear_skipped_children(node, hidden, stats);
             (*node).dirty = 0;
             return;
@@ -470,7 +587,11 @@ impl<H: NativeHostConfig> Doc<H> {
         // using the scrollable content extent as the sticky limit box so sticky headers/labels remain
         // stuck across the full scrollable range (not clipped to the viewport box).
         let (child_scroll_origin, child_parent_in_scroll) =
-            if (*node).is_root || matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            if (*node).is_root {
+                let mut page = self.layout.page_frame(PlacedFrom::Flow, (self.viewport_w, self.viewport_h));
+                page.x += self.layout.grid().exact(self.content_shift(node).0) as f32;
+                ((0.0, 0.0), page)
+            } else if matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
                 let (content_w, content_h) = self.layout.scrollable_size((*node).layout_id);
                 (
                     (0.0, 0.0),
@@ -485,6 +606,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 ((my_in_scroll.x, my_in_scroll.y), my_in_scroll)
             };
 
+        let child_shift = if (*node).is_root || vk == VIEW_KIND_SCROLL { self.content_shift(node) } else { (0., 0.) };
         let child_len = (*node).children.len();
         let child_recheck_lifts = recheck_lifts
             || recreated_view
@@ -497,16 +619,32 @@ impl<H: NativeHostConfig> Doc<H> {
                 c,
                 layout_ran,
                 child_recheck_lifts,
-                my_doc_origin,
                 my_snapped_origin,
                 child_scroll_origin,
                 child_parent_in_scroll,
+                child_shift,
                 stats,
             );
             has_candidate |= (*c).applied.has_lift_candidate || crate::paint_order::can_lift(&*c);
         }
         (*node).applied.has_lift_candidate = has_candidate;
         self.attach_host_children(node, stats);
+        // The children have their new places, so the host knows its content too.
+        if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
+            self.limit_scroll(node, new_view);
+        } else if new_view && vk == VIEW_KIND_SCROLL {
+            self.tell_scroll_range(node, None);
+        }
+        // A new view stands at 0. Nobody scrolled, so this is no `scroll` event.
+        if recreated_view
+            && vk == VIEW_KIND_SCROLL
+            && !(*node).view.is_null()
+            && ((*node).scroll_x, (*node).scroll_y) != (0.0, 0.0)
+            && !self.will_move_host(node)
+        {
+            self.host.restore_scroll(H::view_from_raw((*node).view), (*node).scroll_x, (*node).scroll_y);
+            stats.host_calls += 1;
+        }
 
         (*node).dirty = 0;
     }

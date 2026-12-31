@@ -1,4 +1,6 @@
 //! Keep GPUI's shaping and cache the CoreText coverage mask for the requested CSS smoothing.
+use crate::pictures::{Picture, Pictures};
+use crate::text_ink::EdgeStrength;
 use bake_css::CssFontSmoothing;
 use core_graphics::{color_space::CGColorSpace, context::CGContext, geometry::CGPoint};
 use core_text::{font::CTFont, font_descriptor::kCTFontOrientationHorizontal};
@@ -10,10 +12,10 @@ use font_kit::{
     sources::mem::MemSource,
 };
 use gpui::{
-    Bounds, Corners, FontId, FontStyle, GlyphId, Hsla, Pixels, Point, RenderImage, Window, point,
+    Bounds, Corners, FontId, FontStyle, GlyphId, Hsla, Pixels, Point, Window, point,
     px, size,
 };
-use std::{collections::HashMap, path::Path, sync::Arc};
+use std::{collections::HashMap, path::Path};
 
 #[derive(Hash, Eq, PartialEq)]
 struct Key {
@@ -22,18 +24,20 @@ struct Key {
     size: u32,
     quarter: u8,
     rgba: u32,
+    /// `TextColors::ink`, without alpha.
+    ink: u32,
     smoothing: CssFontSmoothing,
 }
 
 struct Mask {
-    image: Arc<RenderImage>,
+    picture: Picture,
     offset: (f32, f32),
     size: (f32, f32),
-    used: bool,
 }
 
 #[derive(Default)]
 pub(crate) struct GlyphCache {
+    pictures: Pictures,
     bundled: Option<MemSource>,
     fonts: HashMap<FontId, Option<CTFont>>,
     masks: HashMap<Key, Option<Mask>>,
@@ -77,16 +81,21 @@ fn resolve(window: &Window, bundled: &MemSource, id: FontId) -> Option<CTFont> {
     Some(handle.load().ok()?.native_font())
 }
 
+/// Where a glyph stands: whole device pixels, and quarters of one to the right.
+pub(crate) fn device_place(pos: Point<Pixels>, scale: f32) -> (i32, i32, u8) {
+    let x = (f32::from(pos.x) * scale * 4.0).round() * 0.25;
+    let y = (f32::from(pos.y) * scale).round();
+    (x.floor() as i32, y as i32, ((x - x.floor()) * 4.0).floor() as u8)
+}
+
 impl GlyphCache {
-    pub fn begin_frame(&mut self, window: &mut Window) {
-        self.masks.retain(|_, mask| {
-            let Some(mask) = mask else { return false };
-            if !std::mem::take(&mut mask.used) {
-                let _ = window.drop_image(mask.image.clone());
-                return false;
-            }
-            true
-        });
+    pub fn new(pictures: Pictures) -> Self {
+        Self { pictures, ..Default::default() }
+    }
+
+    pub fn forget_unused(&mut self) {
+        self.masks
+            .retain(|_, mask| mask.as_ref().is_some_and(|m| m.picture.shown_in_last_frame()));
     }
 
     pub fn paint(
@@ -98,6 +107,7 @@ impl GlyphCache {
         glyph: GlyphId,
         font_size: Pixels,
         color: Hsla,
+        ink: u32,
         smoothing: CssFontSmoothing,
     ) -> Option<()> {
         let font = self
@@ -112,33 +122,32 @@ impl GlyphCache {
             })
             .as_ref()?;
         let scale = window.scale_factor();
-        let x = (f32::from(pos.x) * scale * 4.0).round() * 0.25;
-        let y = f32::from(pos.y) * scale;
+        let (x, y, quarter) = device_place(pos, scale);
         let key = Key {
             face,
             glyph,
             size: (f32::from(font_size) * scale).to_bits(),
-            quarter: ((x - x.floor()) * 4.0).floor() as u8,
+            quarter,
             rgba: color.to_rgb().into(),
+            ink,
             smoothing,
         };
         let Some(mask) = self
             .masks
             .entry(key)
-            .or_insert_with_key(|key| rasterize(font, key))
+            .or_insert_with_key(|key| rasterize(font, key, &self.pictures))
         else {
             return Some(()); // whitespace
         };
-        mask.used = true;
         let bounds = Bounds {
             origin: point(
-                px((x.floor() + mask.offset.0) / scale),
-                px((y.round() + mask.offset.1) / scale),
+                px((x as f32 + mask.offset.0) / scale),
+                px((y as f32 + mask.offset.1) / scale),
             ),
             size: size(px(mask.size.0 / scale), px(mask.size.1 / scale)),
         };
         window
-            .paint_image(bounds, Corners::all(px(0.0)), mask.image.clone(), 0, false)
+            .paint_image(bounds, Corners::all(px(0.0)), mask.picture.show(), 0, false)
             .ok()
     }
 
@@ -184,14 +193,12 @@ impl GlyphCache {
             })
             .as_ref()?;
         let scale = scale.max(1e-3);
-        let x = (f32::from(pos.x) * scale * 4.0).round() * 0.25;
-        let y = f32::from(pos.y) * scale;
-        let quarter = ((x - x.floor()) * 4.0).floor() as u8;
+        let (x, y, quarter) = device_place(pos, scale);
         let (left, top, w, h, alpha) =
             rasterize_alpha(font, glyph, (f32::from(font_size) * scale).to_bits(), quarter, smoothing)?;
         Some((
-            (x.floor() as i32) + left,
-            (y.round() as i32) - top,
+            x + left,
+            y - top,
             w as u32,
             h as u32,
             alpha,
@@ -244,24 +251,13 @@ fn rasterize_alpha(
     Some((left as i32, top as i32, w, h, alpha))
 }
 
-fn rasterize(face: &CTFont, key: &Key) -> Option<Mask> {
+fn rasterize(face: &CTFont, key: &Key, pictures: &Pictures) -> Option<Mask> {
     let (left, top, w, h, alpha) = rasterize_alpha(face, key.glyph, key.size, key.quarter, key.smoothing)?;
-    let smooth = matches!(
-        key.smoothing,
-        CssFontSmoothing::Auto | CssFontSmoothing::SubpixelAntialiased
-    );
     let [r, g, b, a] = key.rgba.to_be_bytes();
     let mut pixels = image::RgbaImage::new(w as u32, h as u32);
-    // Alpha-only contexts lose the foreground-dependent darkening of smoothed type.
-    // Interpolate from the original mask to two passes (1 - (1 - t)²) in linear light.
-    let lightness = (0.2126 * r as f32 + 0.7152 * g as f32 + 0.0722 * b as f32) / 255.0;
+    let edges = EdgeStrength::new(key.ink, key.smoothing);
     for (p, coverage) in pixels.pixels_mut().zip(alpha) {
-        let coverage = if smooth {
-            let t = coverage as f32 / 255.0;
-            ((t + lightness * lightness * t * (1.0 - t)) * 255.0).round() as u8
-        } else {
-            coverage
-        };
+        let coverage = edges.coverage(coverage);
         *p = image::Rgba([
             b,
             g,
@@ -270,12 +266,9 @@ fn rasterize(face: &CTFont, key: &Key) -> Option<Mask> {
         ]);
     }
     Some(Mask {
-        image: Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
-            pixels
-        )])),
+        picture: pictures.make(pixels),
         offset: (left as f32, -top as f32),
         size: (w as f32, h as f32),
-        used: true,
     })
 }
 
@@ -287,7 +280,7 @@ mod tests {
     fn only_smoothed_glyphs_gain_coverage_for_light_foregrounds() {
         let font = core_text::font::new_from_name("Helvetica", 18.0).unwrap();
         let ink = |smoothing, rgba| {
-            let mask = rasterize(
+            let mut mask = rasterize(
                 &font,
                 &Key {
                     face: FontId(0),
@@ -295,11 +288,14 @@ mod tests {
                     size: 18.0f32.to_bits(),
                     quarter: 1,
                     rgba,
+                    ink: rgba >> 8,
                     smoothing,
                 },
+                &Pictures::default(),
             )
             .unwrap();
-            mask.image
+            mask.picture
+                .show()
                 .as_bytes(0)
                 .unwrap()
                 .chunks_exact(4)
@@ -313,6 +309,51 @@ mod tests {
         assert!(ink(Auto, black) > ink(Antialiased, black));
         assert!(ink(Auto, white) > ink(Auto, black));
         assert_eq!(ink(Auto, white), ink(SubpixelAntialiased, white));
+    }
+
+    /// The ink of an "E" over its own background, 0 to 1 for each pixel: how far it is from the background to the full
+    /// color, as parity5 reads it from a screen.
+    fn ink_over(paint: u32, ink: u32, background: u32) -> f32 {
+        let font = core_text::font::new_from_name("Helvetica-Bold", 24.0).unwrap();
+        let mut mask = rasterize(
+            &font,
+            &Key {
+                face: FontId(0),
+                glyph: crate::element::raw_glyph_id(u32::from(font.get_glyph_with_name("E"))),
+                size: 24.0f32.to_bits(),
+                quarter: 1,
+                rgba: (paint << 8) | 0xFF,
+                ink,
+                smoothing: CssFontSmoothing::Auto,
+            },
+            &Pictures::default(),
+        )
+        .unwrap();
+        let green = |argb: u32| ((argb >> 8) & 0xFF) as f32;
+        let (from, to) = (green(background), green(paint));
+        mask.picture
+            .show()
+            .as_bytes(0)
+            .unwrap()
+            .chunks_exact(4)
+            .map(|p| {
+                let alpha = f32::from(p[3]) / 255.0;
+                let shown = (from + (f32::from(p[1]) - from) * alpha).round();
+                (shown - from) / (to - from)
+            })
+            .sum()
+    }
+
+    /// `app-transit` in parity5, dark: Chromium 159 has 214.0 in both rows, macOS had 194.1 in the faded one.
+    #[test]
+    fn a_faded_text_has_the_ink_of_the_text_that_is_not_faded() {
+        // The text, the page, and both under a background of `#ffffff0f`: (color, faded color, background, faded).
+        for (color, faded, background, faded_background) in
+            [(0xF4EEE8, 0x848486, 0x363941, 0x2F323A), (0x292D35, 0x9FA1A4, 0xFFFFFF, 0xFFFFFF)]
+        {
+            let (full, half) = (ink_over(color, color, background), ink_over(faded, color, faded_background));
+            assert!((full - half).abs() < 0.01 * full, "{color:06x}: {full} without opacity, {half} with");
+        }
     }
 
     #[test]
@@ -329,15 +370,18 @@ mod tests {
                     size: 18.0f32.to_bits(),
                     quarter: 1,
                     rgba: 0x123456ff,
+                    ink: 0x123456,
                     smoothing,
                 },
+                &Pictures::default(),
             )
             .unwrap()
         };
         let grayscale = shape(CssFontSmoothing::Antialiased);
         let aliased = shape(CssFontSmoothing::None);
-        let mask = |m: Mask| {
-            m.image
+        let mask = |mut m: Mask| {
+            m.picture
+                .show()
                 .as_bytes(0)
                 .unwrap()
                 .chunks_exact(4)

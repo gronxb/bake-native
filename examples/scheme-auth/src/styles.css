@@ -117,3 +117,5 @@
   border-radius: 12px;
   background-color: #0f172a;
 }
+
+.auth-btn-secondary-text { font-size: 0.875rem; }

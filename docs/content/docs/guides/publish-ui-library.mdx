@@ -85,6 +85,7 @@ export function WindowSize({ onMeasure }) {
 ```
 
 Declare the renderer you import as a peer so the library and app share one instance.
+Without the peer, a build stops at the first BakeNative tag and names the file and the package.
 Read the window width when the user presses the button, after the app has mounted on the device.
 
 An Octane library declares `@bake-native/octane` as a peer and ships `.tsrx` source. The `bake-react` condition is specific to React.

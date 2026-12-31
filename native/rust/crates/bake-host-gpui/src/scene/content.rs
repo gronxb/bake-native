@@ -36,6 +36,7 @@ pub(super) unsafe fn build_node_content(
     doc: &Doc,
     node: *mut Node,
     view: &GpuiRetainedView,
+    paint: &bake_core::paint_effects::display::BoxPaint,
     vk: u32,
     text_edits: &HashMap<u64, TextEditState>,
     scale: PaintScale,
@@ -43,7 +44,7 @@ pub(super) unsafe fn build_node_content(
 ) -> PaintContent {
     let n = &*node;
     match vk {
-        VIEW_KIND_TEXT => build_text_content(n, view, scale, effective_bg_argb),
+        VIEW_KIND_TEXT => build_text_content(n, view, paint, scale, effective_bg_argb),
         VIEW_KIND_SVG => PaintContent::Svg {
             xml: n
                 .custom
@@ -85,9 +86,18 @@ pub(super) unsafe fn build_node_content(
     }
 }
 
+fn parse_family_csv(csv: &str) -> Vec<String> {
+    csv.split(',')
+        .map(|part| part.trim().trim_matches(|c| c == '"' || c == '\''))
+        .filter(|part| !part.is_empty())
+        .map(ToOwned::to_owned)
+        .collect()
+}
+
 unsafe fn build_text_content(
     n: &Node,
     view: &GpuiRetainedView,
+    paint: &bake_core::paint_effects::display::BoxPaint,
     scale: PaintScale,
     effective_bg_argb: u32,
 ) -> PaintContent {
@@ -104,26 +114,102 @@ unsafe fn build_text_content(
     let font_family = text_css
         .map(|s| s.font_family.clone())
         .unwrap_or_else(|| std::sync::Arc::new(Vec::new()));
-    let fragments = n.text_fragments().iter().map(|fragment| {
-        let mut part = runs.runs[fragment.run].clone();
-        part.text.clone_from(&fragment.text);
-        part.font_size *= scale.font;
-        part.letter_spacing *= scale.x;
-        let families = if part.font_family.is_empty() {
+    let inline_boxes = paint
+        .inline_boxes
+        .iter()
+        .map(|bx| super::InlineBoxRecord {
+            frame: bake_core::style::Frame {
+                x: bx.xywh[0] * scale.x,
+                y: bx.xywh[1] * scale.y,
+                w: bx.xywh[2] * scale.x,
+                h: bx.xywh[3] * scale.y,
+            },
+            bg_argb: bx.bg_argb,
+            border_colors: bx.border_colors,
+            border_widths: scale.sides(bx.border_widths),
+            border_styles: bx.border_styles,
+            radii: bx.radii.map(|r| r * scale.font),
+            opacity: bx.opacity,
+            background_clip: bx.background_clip,
+            border_is_ring: bx.border_is_ring,
+        })
+        .collect();
+    let resolve_families = |csv: &str| {
+        let parsed = parse_family_csv(csv);
+        if parsed.is_empty() {
             font_family.clone()
         } else {
-            std::sync::Arc::new(vec![part.font_family.clone()])
-        };
-        let mut frame = fragment.frame;
-        frame.x = (frame.x + runs.insets[3]) * scale.x;
-        frame.y = (frame.y + runs.insets[0]) * scale.y;
-        frame.w *= scale.x;
-        frame.h *= scale.y;
-        super::StyledFragment { frame, run: part, families }
-    }).collect();
+            std::sync::Arc::new(parsed)
+        }
+    };
+    let fragments: Vec<super::StyledFragment> = if !paint.inline_texts.is_empty() {
+        paint
+            .inline_texts
+            .iter()
+            .filter_map(|cmd| {
+                let src = runs.runs.get(cmd.run)?;
+                let mut part = src.clone();
+                part.text.clear();
+                if cmd.is_ellipsis {
+                    part.text.push('…');
+                } else {
+                    let slice = src.text.get(cmd.utf8_start..cmd.utf8_end)?;
+                    part.text.push_str(slice);
+                }
+                part.font_size *= scale.font;
+                part.letter_spacing *= scale.x;
+                let families = resolve_families(&part.font_family);
+                let frame = bake_core::style::Frame {
+                    x: cmd.xywh[0] * scale.x,
+                    y: cmd.xywh[1] * scale.y,
+                    w: cmd.xywh[2] * scale.x,
+                    h: cmd.xywh[3] * scale.y,
+                };
+                Some(super::StyledFragment {
+                    frame,
+                    baseline: cmd.baseline * scale.y,
+                    rtl: cmd.rtl,
+                    is_ellipsis: cmd.is_ellipsis,
+                    run: part,
+                    families,
+                })
+            })
+            .collect()
+    } else {
+        n.text_fragments()
+            .iter()
+            .filter_map(|fragment| {
+                let mut part = runs.runs.get(fragment.run)?.clone();
+                if fragment.is_ellipsis {
+                    part.text.clear();
+                    part.text.push('…');
+                } else {
+                    part.text.clone_from(&fragment.text);
+                }
+                part.font_size *= scale.font;
+                part.letter_spacing *= scale.x;
+                let families = resolve_families(&part.font_family);
+                let frame = bake_core::style::Frame {
+                    x: (fragment.frame.x + runs.insets[3]) * scale.x,
+                    y: (fragment.frame.y + runs.insets[0]) * scale.y,
+                    w: fragment.frame.w * scale.x,
+                    h: fragment.frame.h * scale.y,
+                };
+                Some(super::StyledFragment {
+                    frame,
+                    baseline: (fragment.baseline + runs.insets[0]) * scale.y,
+                    rtl: fragment.rtl,
+                    is_ellipsis: fragment.is_ellipsis,
+                    run: part,
+                    families,
+                })
+            })
+            .collect()
+    };
     PaintContent::Text {
         text: runs.runs.iter().map(|r| r.text.as_str()).collect(),
         fragments,
+        inline_boxes,
         color_argb: run.argb,
         font_size: run.font_size * scale.font,
         font_family,
@@ -139,9 +225,9 @@ unsafe fn build_text_content(
             n.computed.inherited.direction == 1,
         ),
         max_lines: runs.max_lines,
-        ellipsis: runs.text_overflow == 1,
+        ellipsis: runs.text_overflow != 0,
         preserve_spaces: matches!(n.computed.inherited.white_space, 2 | 3),
-        nowrap: n.computed.inherited.white_space == 1,
+        nowrap: runs.text_overflow & bake_host::CUT_AT_LETTER != 0,
         word_break: n.computed.inherited.word_break,
         rtl: n.computed.inherited.direction == 1,
         bg_argb: effective_bg_argb,
@@ -205,18 +291,14 @@ unsafe fn build_control_content(
     let (cursor_utf8, selection_utf8, marked_utf8) = if let Some(ed) = edit {
         let sel = ed.selection_range(&ctrl.value);
         let cur = crate::text_edit::clamp_char_boundary(&ctrl.value, ed.cursor);
-        let mk = ed.marked_range.as_ref().map(|r| {
-            (
-                crate::text_edit::clamp_char_boundary(&ctrl.value, r.start),
-                crate::text_edit::clamp_char_boundary(&ctrl.value, r.end),
-            )
-        });
+        let mk = ed.marked_range(&ctrl.value).map(|r| (r.start, r.end));
         (cur, (sel.start, sel.end), mk)
     } else {
         let end = ctrl.value.len();
         (end, (end, end), None)
     };
     let raw_insets = doc.layout.content_insets(n.layout_id);
+    let scroll = edit.map(|ed| ed.view.scroll()).unwrap_or_default();
     PaintContent::Control {
         kind: ctrl.kind,
         fraction: crate::control_paint::fraction(ctrl),
@@ -226,12 +308,13 @@ unsafe fn build_control_content(
             .and_then(|s| s.fx.accent_color)
             .map(crate::control_paint::argb),
         value: ctrl.value.clone(),
+        lines: doc.host.field_lines(n).cloned(),
         placeholder: ctrl.placeholder.clone(),
         checked: ctrl.checked,
         disabled: ctrl.disabled,
         secure: ctrl.secure,
         focused,
-        focus_visible: focused && doc.input.focus_visible,
+        tab_focus: focused && edit.is_some_and(|ed| ed.view.tab_focus),
         cursor_utf8,
         selection_utf8,
         marked_utf8,
@@ -239,10 +322,15 @@ unsafe fn build_control_content(
         placeholder_color_argb: bake_core::text_extras::placeholder_color_argb(node),
         font_variant_numeric: bake_core::text_extras::inherited_font_variant_numeric(node),
         font_size: n.computed.inherited.font_size * scale.font,
+        line_height: n.computed.inherited.line_height * scale.y,
         font_weight: n.computed.inherited.font_weight,
         text_align: n.computed.inherited.text_align,
         letter_spacing: n.computed.inherited.letter_spacing * scale.x,
         insets: scale.sides(raw_insets),
+        scroll: crate::text_field::Scroll {
+            x: scroll.x * scale.x,
+            y: scroll.y * scale.y,
+        },
         dark_mode: doc.dark_mode,
     }
 }
@@ -252,32 +340,11 @@ pub(super) unsafe fn paint_effects(
     content: &PaintContent,
 ) -> bake_css::Rare<bake_css::EffectsStyle> {
     let mut fx = n.css_computed.as_ref().map(|s| s.fx.clone()).unwrap_or_default();
-    if matches!(content, PaintContent::Text { .. }) {
-        inherit_text_shadow(n, &mut fx);
+    if n.css_computed.is_none() && matches!(content, PaintContent::Text { .. }) {
+        // A text run has no style of its own.
+        bake_css::rare_set!(fx, text_shadow, bake_core::text_extras::inherited_text_shadow(n).to_vec());
     }
     fx
-}
-
-unsafe fn inherit_text_shadow(
-    n: &Node,
-    css_effects: &mut bake_css::Rare<bake_css::EffectsStyle>,
-) {
-    // CSS `text-shadow` is inherited; anonymous text nodes (`data-bake-text`) have no
-    // `css_computed` of their own, so inherit `text_shadow` from the nearest ancestor that sets it.
-    if !css_effects.text_shadow.is_empty() {
-        return;
-    }
-    let mut anc = n.parent;
-    while !anc.is_null() {
-        let an = &*anc;
-        if let Some(cs) = &an.css_computed {
-            if !cs.fx.text_shadow.is_empty() {
-                css_effects.write().text_shadow = cs.fx.text_shadow.clone();
-                break;
-            }
-        }
-        anc = an.parent;
-    }
 }
 
 pub(super) unsafe fn has_subpixel_transform(node: *const Node, dpr: f32) -> bool {
@@ -310,7 +377,7 @@ mod tests {
     }
 
     #[test]
-    fn keeps_box_shadows_and_filter_chains() {
+    fn keeps_box_shadows_and_the_blur_of_a_glass() {
         unsafe {
             let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
             doc.set_stylesheet("test", ".box { box-shadow: 0 2px 3px red; filter: blur(5px); backdrop-filter: blur(4px); }");
@@ -320,41 +387,102 @@ mod tests {
             doc.commit(320., 480.);
             let fx = paint_effects(&*node, &PaintContent::Box);
             assert_eq!(fx.box_shadow.len(), 1);
-            assert_eq!(fx.filter, [bake_css::CssFilterOp::Blur(5.0)]);
+            assert!(fx.filter.is_empty(), "a filter that would draw is no declaration");
             assert_eq!(fx.backdrop_filter, [bake_css::CssFilterOp::Blur(4.0)]);
         }
     }
 
+    /// Chromium 159: `text-shadow` is inherited, and `none` ends it.
     #[test]
-    fn wrapped_fragments_keep_their_own_face_and_color() {
+    fn a_text_draws_the_shadow_of_its_own_style() {
         unsafe {
             let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
-            doc.styled_measure = Some(|_, _, text, _, _, _, _, _, _, _| {
-                Some((text.chars().count() as f32 * 10., 20.))
+            doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
             });
-            doc.set_stylesheet("test", ".p { width: 100px; line-height: 20px; white-space: normal }
-                .red { color: red; font: italic 700 16px/20px TestFace; text-decoration: underline }");
+            doc.set_stylesheet("test", ".outer { text-shadow: 1px 2px 3px red } .flat { text-shadow: none }");
+            let outer = doc.create_node(Tag::View);
+            doc.set_attr(outer, "class", Some("outer"));
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let texts = ["", "flat"].map(|class| {
+                let text = doc.create_node(Tag::Text);
+                doc.set_attr(text, "class", Some(class));
+                doc.set_text(text, "Label");
+                doc.insert_node(outer, text, std::ptr::null_mut());
+                text
+            });
+            doc.commit(320., 480.);
+            let shadows = texts.map(|text| {
+                let view = doc.host.retained(&*text).unwrap();
+                let paint = view.paint_list().unwrap().box_paint().unwrap();
+                let content = build_text_content(&*text, view, &paint, PaintScale::new(1., 1.), 0);
+                paint_effects(&*text, &content).text_shadow.len()
+            });
+            assert_eq!(shadows, [1, 0]);
+        }
+    }
+
+    #[test]
+    fn inline_paragraph_preserves_text_shadow_underline_offset_tabular_nums_and_per_side_borders() {
+        unsafe {
+            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+            doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+            });
+            doc.set_stylesheet(
+                "test",
+                r#"
+                .p {
+                    width: 240px;
+                    font-size: 16px;
+                    line-height: 24px;
+                    font-variant-numeric: tabular-nums;
+                    text-underline-offset: 3px;
+                    text-shadow: 1px 2px 3px #112233;
+                }
+                .pill {
+                    padding: 1px 4px;
+                    border: 1px dashed #ff0000;
+                    border-right-color: #00ff00;
+                    text-decoration: underline;
+                    letter-spacing: 0.5px;
+                }
+                "#,
+            );
             let p = doc.create_node(Tag::Text);
             doc.set_attr(p, "class", Some("p"));
             doc.insert_node(doc.root, p, std::ptr::null_mut());
-            for (class, text) in [("", "Hi "), ("red", "my long text"), ("", " end")] {
-                let part = doc.create_node(Tag::Text);
-                doc.set_attr(part, "class", Some(class));
-                doc.set_text(part, text);
-                doc.insert_node(p, part, std::ptr::null_mut());
-            }
+            let pill = doc.create_node(Tag::Text);
+            doc.set_attr(pill, "class", Some("pill"));
+            doc.set_text(pill, "1234 😀");
+            doc.insert_node(p, pill, std::ptr::null_mut());
+
             doc.commit(320., 480.);
             let view = doc.host.retained(&*p).unwrap();
-            let PaintContent::Text { text, fragments, .. } =
-                build_text_content(&*p, view, PaintScale::new(1., 1.), 0) else { panic!("expected Text") };
-            assert_eq!(text, "Hi my long text end");
-            let red: Vec<_> = fragments.iter().filter(|f| f.run.argb == 0xffff0000).collect();
-            assert_eq!(red.len(), 2);
-            assert!(red[0].frame.x > red[1].frame.x && red[0].frame.y < red[1].frame.y);
-            for part in red {
-                assert_eq!(part.run.font_family, "TestFace");
-                assert_eq!((part.run.weight, part.run.italic, part.run.text_decoration), (700, 1, 1));
-            }
+            let paint = view.paint_list().unwrap().box_paint().unwrap();
+            let content = build_text_content(&*p, view, &paint, PaintScale::new(1., 1.), 0);
+            let fx = paint_effects(&*p, &content);
+            assert_eq!(fx.text_shadow.len(), 1);
+            let PaintContent::Text {
+                fragments,
+                inline_boxes,
+                font_variant_numeric,
+                underline_offset,
+                ..
+            } = content
+            else {
+                panic!("expected Text")
+            };
+            assert_ne!(font_variant_numeric, 0);
+            assert_eq!(underline_offset, Some(3.0));
+            assert_eq!(inline_boxes.len(), 1);
+            assert_eq!(inline_boxes[0].border_colors[0], 0xffff_0000);
+            assert_eq!(inline_boxes[0].border_colors[1], 0xff00_ff00);
+            assert_eq!(inline_boxes[0].border_styles, [1; 4]);
+            assert_eq!(fragments.len(), 1);
+            assert_eq!(fragments[0].run.text, "1234 😀");
+            assert_eq!(fragments[0].run.text_decoration & 1, 1);
+            assert!((fragments[0].run.letter_spacing - 0.5).abs() < 1e-4);
         }
     }
 
@@ -387,7 +515,8 @@ mod tests {
 
             let display_text = |node: *mut Node| {
                 let view = doc.host.retained(&*node).unwrap();
-                match build_text_content(&*node, view, PaintScale::new(1., 1.), 0) {
+                let paint = view.paint_list().unwrap().box_paint().unwrap();
+                match build_text_content(&*node, view, &paint, PaintScale::new(1., 1.), 0) {
                     PaintContent::Text { text, .. } => text,
                     _ => panic!("expected Text"),
                 }

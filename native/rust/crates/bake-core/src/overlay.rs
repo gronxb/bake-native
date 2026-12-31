@@ -7,11 +7,16 @@ use crate::style::Frame;
 pub struct TopLayerEntry {
     pub node: *mut Node,
     pub is_modal: bool,
+    /// The layer is a modal or lies above one, so it belongs to the OS window and not to the page.
+    /// Only [`OverlayStack::place_layers`] writes it; hosts read it.
+    pub in_window: bool,
     pub explicit: bool,
     pub trap: bool,
     pub sequence: u64,
     pub last_focus: *mut Node,
     pub prev_focus: *mut Node,
+    /// The keyboard was open when the layer opened, so it comes back with the focus of [`Self::prev_focus`].
+    pub keyboard_was_open: bool,
 }
 
 /// Modal geometry always comes from one window. Use either both overrides or neither.
@@ -28,6 +33,11 @@ pub struct OverlayStack {
     sequence: u64,
     outside_down: Option<u64>,
     pub(crate) pending_focus: Option<*mut Node>,
+    /// The pending focus comes from an overlay that closed. If its opener cannot take it, the page
+    /// gets no focus: a message that closes must not focus a field and open the keyboard.
+    pub(crate) pending_from_overlay: bool,
+    /// The pending focus comes from a layer that opened while the keyboard was closed.
+    pub(crate) pending_without_keyboard: bool,
 }
 
 impl OverlayStack {
@@ -51,7 +61,7 @@ impl OverlayStack {
         changed
     }
 
-    pub fn show_modal(&mut self, node: *mut Node, prev_focus: *mut Node) {
+    pub fn show_modal(&mut self, node: *mut Node, prev_focus: *mut Node, keyboard_was_open: bool) {
         if node.is_null() {
             return;
         }
@@ -60,11 +70,14 @@ impl OverlayStack {
             self.entries.push(TopLayerEntry {
                 node,
                 is_modal: true,
+                // `place_layers` moves it there, and tells.
+                in_window: false,
                 explicit: false,
                 trap: true,
                 sequence: self.sequence,
                 last_focus: std::ptr::null_mut(),
                 prev_focus,
+                keyboard_was_open,
             });
         }
     }
@@ -85,6 +98,44 @@ impl OverlayStack {
 
     pub fn focus_scope(&self) -> Option<*mut Node> {
         self.entries.iter().rev().find(|e| e.trap).map(|e| e.node)
+    }
+
+    /// The layer that `node` is in: the nearest open one.
+    pub(crate) unsafe fn layer_of(&self, mut node: *mut Node) -> Option<*mut Node> {
+        while !node.is_null() {
+            if self.is_open(node) {
+                return Some(node);
+            }
+            node = (*node).parent;
+        }
+        None
+    }
+
+    /// The layers that the focus and assistive technology reach while one traps the focus: the top
+    /// one that does, then each layer above it. `None` without such a layer: nothing is covered.
+    pub(crate) fn reachable(&self) -> Option<&[TopLayerEntry]> {
+        let trap = self.entries.iter().rposition(|e| e.trap)?;
+        Some(&self.entries[trap..])
+    }
+
+    /// Whether `node` is in one of the [`Self::reachable`] layers, or nothing is covered.
+    pub unsafe fn is_reachable(&self, node: *const Node) -> bool {
+        self.reachable().is_none_or(|layers| {
+            let layer = self.layer_of(node.cast_mut());
+            layers.iter().any(|e| Some(e.node) == layer)
+        })
+    }
+
+    /// The controls that may have the focus while a layer traps it, in the order of the tab key:
+    /// those of the trapping layer, then those of each layer above it. `None` without such a layer.
+    pub(crate) unsafe fn focus_order(&self) -> Option<Vec<*mut Node>> {
+        let mut order = Vec::new();
+        for entry in self.reachable()? {
+            // A layer can be a descendant of another one. Each control counts for its own layer.
+            let controls = crate::events::collect_focus_order(entry.node);
+            order.extend(controls.into_iter().filter(|&n| self.layer_of(n) == Some(entry.node)));
+        }
+        Some(order)
     }
 
     pub fn top_modal(&self) -> Option<*mut Node> {
@@ -132,17 +183,24 @@ impl OverlayStack {
             .any(|e| e.is_modal && e.node as *const Node == node)
     }
 
-    pub fn request_close(&mut self) -> CloseAction {
-        if let Some(top) = self.entries.last().copied() {
-            if !top.explicit && top.is_modal {
-                self.entries.pop();
-                return CloseAction::DismissNode {
-                    node: top.node,
-                    restore_focus: top.prev_focus,
-                };
+    /// Whether `node` is a layer of the OS window: a modal, or a layer above one.
+    pub fn in_window(&self, node: *const Node) -> bool {
+        self.entries
+            .iter()
+            .any(|e| e.in_window && e.node as *const Node == node)
+    }
+
+    /// Decide again which layers belong to the window, after the stack changed. Calls `moved` with
+    /// each layer that went from the page to the window or back.
+    pub(crate) fn place_layers(&mut self, mut moved: impl FnMut(*mut Node)) {
+        let mut in_window = false;
+        for entry in &mut self.entries {
+            in_window |= entry.is_modal;
+            if entry.in_window != in_window {
+                entry.in_window = in_window;
+                moved(entry.node);
             }
         }
-        CloseAction::None
     }
 
     pub fn remove_node(&mut self, node: *mut Node) {

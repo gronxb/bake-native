@@ -55,7 +55,7 @@ export const TAB_ICONS = {
 };
 
 // `icon` (a TAB_ICONS name or { sf, path }) or `systemImage` (an SF Symbol name; one of the
-// table's gets its Material path too, any other shows only on Apple targets).
+// table's gets its Material path too, any other shows on iOS; for the CSS tab bar see tab-icon-path.js).
 export function tabIcon(t) {
   const icon = t.icon ?? t.systemImage;
   if (icon == null) return {};
@@ -80,3 +80,8 @@ export function tabIcon(t) {
   };
 }
 export const tabLabel = (t) => t.label ?? t.title ?? t.id;
+/**
+ * The text of a badge that BakeNative draws, or undefined for none. The badge itself is hidden from
+ * screen readers, so its button or tab says it.
+ */
+export const badgeText = (badge) => (badge == null || badge === '' ? undefined : String(badge));

@@ -4,7 +4,7 @@ use bake_css::{
     ComputedStyle as CssComputed, CssAlign, CssBackgroundClip, CssBoxSizing, CssDirection,
     CssDisplay, CssFilterOp, CssFlexBasis, CssFlexDirection, CssFlexWrap, CssGridAutoFlow,
     CssLineHeight, CssOverflowWrap, CssPointerEvents, CssPosition, CssTextAlign, CssTextOverflow,
-    CssTextTransform, CssTouchAction, CssVisibility, CssWordBreak,
+    CssTextTransform, CssTouchAction, CssVisibility, CssWordBreak, Edges,
 };
 
 use super::convert::{
@@ -14,18 +14,66 @@ use super::convert::{
     resolve_border_radius, resolve_line_height, rgba_to_argb, transform_from_css_ops,
     white_space_to_u8,
 };
+use crate::border::{used_border, CascadedBorder, SOLID};
 use crate::line_height::{
     encode_factor_bits, inline_entry_to_css_line_height, NO_LINE_HEIGHT_FACTOR_BITS,
 };
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
 };
-use crate::style::{Dim, InheritedStyle, StyleComputed, StyleSpecified};
+use crate::style::{AspectRatio, Dim, InheritedStyle, StyleComputed, StyleSpecified};
 use crate::style_keys::{StyleKey, UNIT_PERCENT, UNIT_POINT};
 use crate::tags::{
     Tag, DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE,
     DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX, DISPLAY_NONE,
 };
+
+fn display_code(css: &CssComputed) -> u8 {
+    match css.display {
+        CssDisplay::Flex => DISPLAY_FLEX,
+        CssDisplay::Block | CssDisplay::ListItem => DISPLAY_BLOCK,
+        CssDisplay::Grid | CssDisplay::InlineGrid => DISPLAY_GRID,
+        CssDisplay::None => DISPLAY_NONE,
+        CssDisplay::Inline => DISPLAY_INLINE,
+        CssDisplay::InlineBlock => DISPLAY_INLINE_BLOCK,
+        CssDisplay::InlineFlex => DISPLAY_INLINE_FLEX,
+        CssDisplay::Contents => DISPLAY_CONTENTS,
+    }
+}
+
+fn box_sizing_code(css: &CssComputed) -> u8 {
+    match css.box_sizing {
+        CssBoxSizing::ContentBox => 0,
+        CssBoxSizing::BorderBox => 1,
+    }
+}
+
+pub(crate) fn flex_direction_code(css: &CssComputed) -> u8 {
+    match css.flex_direction {
+        CssFlexDirection::Row => 0,
+        CssFlexDirection::Column => 1,
+        CssFlexDirection::RowReverse => 2,
+        CssFlexDirection::ColumnReverse => 3,
+    }
+}
+
+/// The style of `html`, `body` or `#root`, which are elements and not views: what no rule says is as in CSS.
+pub(crate) fn page_box_style(
+    css: &CssComputed,
+    inherited: InheritedStyle,
+    viewport_w: f32,
+    viewport_h: f32,
+    root_font_size: f32,
+    dpr: f32,
+) -> StyleComputed {
+    let own = StyleSpecified::default();
+    StyleComputed {
+        display: if css.declared.contains_key("display") { display_code(css) } else { DISPLAY_BLOCK },
+        box_sizing: box_sizing_code(css),
+        flex_direction: flex_direction_code(css),
+        ..merge_css_and_inline(Tag::View, css, &own, inherited, viewport_w, viewport_h, root_font_size, dpr)
+    }
+}
 
 /// Apply the primitive UA rule below author CSS, then overlay numeric inline styles.
 pub fn merge_css_and_inline(
@@ -45,36 +93,19 @@ pub fn merge_css_and_inline(
     let display = if !css_declared("display") {
         defs.display
     } else {
-        match css.display {
-            CssDisplay::Flex => DISPLAY_FLEX,
-            CssDisplay::Block | CssDisplay::ListItem => DISPLAY_BLOCK,
-            CssDisplay::Grid | CssDisplay::InlineGrid => DISPLAY_GRID,
-            CssDisplay::None => DISPLAY_NONE,
-            CssDisplay::Inline => DISPLAY_INLINE,
-            CssDisplay::InlineBlock => DISPLAY_INLINE_BLOCK,
-            CssDisplay::InlineFlex => DISPLAY_INLINE_FLEX,
-            CssDisplay::Contents => DISPLAY_CONTENTS,
-        }
+        display_code(css)
     };
 
     let box_sizing = if !css_declared("box-sizing") {
         defs.box_sizing
     } else {
-        match css.box_sizing {
-            CssBoxSizing::ContentBox => 0,
-            CssBoxSizing::BorderBox => 1,
-        }
+        box_sizing_code(css)
     };
 
     let flex_direction = if !css_declared("flex-direction") {
         defs.flex_direction
     } else {
-        match css.flex_direction {
-            CssFlexDirection::Row => 0,
-            CssFlexDirection::Column => 1,
-            CssFlexDirection::RowReverse => 2,
-            CssFlexDirection::ColumnReverse => 3,
-        }
+        flex_direction_code(css)
     };
 
     let flex_wrap = match css.flex_wrap {
@@ -91,8 +122,12 @@ pub fn merge_css_and_inline(
         CssPosition::Sticky => POSITION_STICKY,
     };
 
-    let font_size = css.font_size as f32;
-    let line_height = resolve_line_height(css.line_height, css.font_size, dpr);
+    // The cascade has the inline size in it where a value of the style needs the size.
+    let font_size = if css.has_inline_font_size { None } else {
+        inline.length_px(StyleKey::FontSize, parent_inherited.font_size, root_font_size, viewport_w, viewport_h)
+    }
+    .unwrap_or(css.font_size as f32);
+    let line_height = resolve_line_height(css.line_height, f64::from(font_size), dpr);
     let line_height_factor_bits = match css.line_height {
         CssLineHeight::Factor(f) => encode_factor_bits(f),
         CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
@@ -224,35 +259,15 @@ pub fn merge_css_and_inline(
             .unwrap_or_default()
     };
 
-    let border_style = if css_declared("border-style")
-        || css_declared("border-top-style")
-        || css_declared("border-right-style")
-        || css_declared("border-bottom-style")
-        || css_declared("border-left-style")
-    {
-        let active_side = [
-            css.border_style.top.as_str(),
-            css.border_style.right.as_str(),
-            css.border_style.bottom.as_str(),
-            css.border_style.left.as_str(),
-        ]
-        .into_iter()
-        .find(|s| !s.eq_ignore_ascii_case("none") && !s.eq_ignore_ascii_case("hidden"))
-        .unwrap_or(css.border_style.top.as_str());
-        border_style_to_u8(active_side)
-    } else {
-        0
-    };
-
-    let filter_blur = css
-        .fx
-        .filter
-        .iter()
-        .filter_map(|op| match op {
-            CssFilterOp::Blur(sigma) => Some(*sigma as f32),
-            _ => None,
-        })
-        .fold(0.0f32, f32::max);
+    // The border of the stylesheets and the `style` prop together.
+    let border = used_border(
+        CascadedBorder {
+            widths: edges(&css.border_width_specified).map(|w| *w as f32),
+            styles: edges(&css.border_style).map(|s| border_style_to_u8(s)),
+        },
+        inline.border_style(),
+        |k| inline.length_px(k, font_size, root_font_size, viewport_w, viewport_h),
+    );
 
     let backdrop_blur = {
         let from_fx = css
@@ -300,54 +315,18 @@ pub fn merge_css_and_inline(
         .declared
         .get("transform-origin")
         .and_then(|raw| {
-            bake_css::resolve_transform_origin(raw, css.font_size, root_font_size as f64)
+            bake_css::resolve_transform_origin(raw, f64::from(font_size), root_font_size as f64)
         })
         .map(|((px, xx), (py, yy))| ((px as f32, xx as f32), (py as f32, yy as f32)))
         .unwrap_or(((50.0, 0.0), (50.0, 0.0)));
 
-    let has_explicit_border = css.border_width.top > 0.0
-        || css.border_width.right > 0.0
-        || css.border_width.bottom > 0.0
-        || css.border_width.left > 0.0;
-    let (
-        bw_top,
-        bw_right,
-        bw_bottom,
-        bw_left,
-        bc_top,
-        bc_right,
-        bc_bottom,
-        bc_left,
-        effective_border_style,
-    ) = if !has_explicit_border {
-        if let Some((rw, rc)) = ring_border {
-            (rw, rw, rw, rw, rc, rc, rc, rc, 0u8)
-        } else {
-            (
-                css.border_width.top as f32,
-                css.border_width.right as f32,
-                css.border_width.bottom as f32,
-                css.border_width.left as f32,
-                rgba_to_argb(css.border_color.top),
-                rgba_to_argb(css.border_color.right),
-                rgba_to_argb(css.border_color.bottom),
-                rgba_to_argb(css.border_color.left),
-                border_style,
-            )
-        }
-    } else {
-        (
-            css.border_width.top as f32,
-            css.border_width.right as f32,
-            css.border_width.bottom as f32,
-            css.border_width.left as f32,
-            rgba_to_argb(css.border_color.top),
-            rgba_to_argb(css.border_color.right),
-            rgba_to_argb(css.border_color.bottom),
-            rgba_to_argb(css.border_color.left),
-            border_style,
-        )
-    };
+    // A `box-shadow` ring is drawn as the border of a box that has none.
+    let has_explicit_border = border.is_some();
+    let ([bw_top, bw_right, bw_bottom, bw_left], [bc_top, bc_right, bc_bottom, bc_left], effective_border_style) =
+        match ring_border {
+            Some((width, color)) if !has_explicit_border => ([width; 4], [color; 4], SOLID),
+            _ => (border.widths, edges(&css.border_color).map(|c| rgba_to_argb(*c)), border.style),
+        };
 
     let mut out = StyleComputed {
         display,
@@ -358,7 +337,11 @@ pub fn merge_css_and_inline(
         max_width: len_to_dim(css.max_width, Dim::Auto),
         min_height: len_to_dim(css.min_height, Dim::Auto),
         max_height: len_to_dim(css.max_height, Dim::Auto),
-        aspect_ratio: css.c1.aspect_ratio.map(|a| a.ratio as f32),
+        aspect_ratio: match css.c1.aspect_ratio {
+            None => AspectRatio::Auto,
+            Some(a) if a.auto => AspectRatio::AutoOr(a.ratio as f32),
+            Some(a) => AspectRatio::Fixed(a.ratio as f32),
+        },
         flex: None,
         flex_grow: Some(css.flex_grow as f32),
         flex_shrink: Some(css.flex_shrink as f32),
@@ -373,7 +356,21 @@ pub fn merge_css_and_inline(
             CssAlign::Auto => 0,
             other => align_to_u8(other, 0) + 1,
         },
-        align_content: align_to_u8(css.align_content, 0),
+        // Content distribution has its own wire values. Item alignment uses 4 and 6 for baselines.
+        align_content: match css.align_content {
+            // Chromium lays out last baseline as normal.
+            CssAlign::Normal | CssAlign::Auto | CssAlign::LastBaseline => 0,
+            // First baseline follows the first flex line, including in wrap-reverse.
+            CssAlign::FlexStart | CssAlign::SelfStart | CssAlign::Left | CssAlign::Baseline => 1,
+            CssAlign::FlexEnd | CssAlign::SelfEnd | CssAlign::Right => 2,
+            CssAlign::Start => 8,
+            CssAlign::End => 9,
+            CssAlign::Center => 3,
+            CssAlign::SpaceBetween => 4,
+            CssAlign::SpaceAround => 5,
+            CssAlign::SpaceEvenly => 6,
+            CssAlign::Stretch => 7,
+        },
         justify_content: justify_to_u8(css.justify_content, 0),
         justify_items: align_to_u8(css.justify_items, 0),
         justify_self: justify_self_to_u8(css.justify_self),
@@ -439,7 +436,7 @@ pub fn merge_css_and_inline(
         outline_color: css.fx.outline_color.map(rgba_to_argb).unwrap_or(0),
         outline_offset: css.fx.outline_offset as f32,
         shadow,
-        filter_blur,
+        filter_blur: 0.0,
         backdrop_blur,
         appearance_auto: css.appearance == bake_css::CssAppearance::Auto,
         field_sizing_content: css.c1.field_sizing == bake_css::CssFieldSizing::Content,
@@ -488,14 +485,13 @@ pub fn merge_css_and_inline(
             viewport_h,
             root_font_size,
             dpr,
+            Some(font_size),
         );
         apply_inline_overrides(&mut out, &inline_resolved, inline);
         if out.inherited.color != rgba_to_argb(css.color) {
             super::inherit::re_resolve_css_current_color(&mut out, css, inline);
         }
-        // Resolve inline `lineHeight` (or recompute inherited CSS unitless `line-height` when
-        // inline `fontSize` changed and no valid inline `lineHeight` overrides it) against the
-        // element's final computed `font_size` and `dpr`.
+        // Resolve inline `lineHeight` against the element's final computed `font_size` and `dpr`.
         let inline_lh = inline.get(StyleKey::LineHeight).and_then(|lh_entry| {
             inline_entry_to_css_line_height(
                 lh_entry,
@@ -512,16 +508,39 @@ pub fn merge_css_and_inline(
                 CssLineHeight::Factor(f) => encode_factor_bits(f),
                 CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
             };
-        } else if inline.get(StyleKey::FontSize).is_some() {
-            if let CssLineHeight::Factor(f) = css.line_height {
-                out.inherited.line_height =
-                    resolve_line_height(CssLineHeight::Factor(f), f64::from(out.inherited.font_size), dpr);
-                out.inherited.line_height_factor_bits = encode_factor_bits(f);
-            }
         }
     }
 
     out
+}
+
+/// `overflow: auto` of the user agent for an element that scrolls, on each axis that neither CSS nor the style object says.
+/// Then `visible` beside an axis that scrolls is `auto` (CSS Overflow 3 §3.1). It needs both sources, so it comes after them.
+pub(crate) fn settle_scroll_overflow(style: &mut StyleComputed, tag: Tag, css: Option<&CssComputed>, inline: &StyleSpecified) {
+    if !tag.is_scroll_or_list() {
+        return;
+    }
+    let said = |axis: StyleKey, name: &str| {
+        inline.get(StyleKey::Overflow).is_some()
+            || inline.get(axis).is_some()
+            || css.is_some_and(|css| css.declared.contains_key(name))
+    };
+    if style.overflow_x == 0 && !said(StyleKey::OverflowX, "overflow-x") {
+        style.overflow_x = 2;
+    }
+    if style.overflow_y == 0 && !said(StyleKey::OverflowY, "overflow-y") {
+        style.overflow_y = 2;
+    }
+    match (style.overflow_x, style.overflow_y) {
+        (2, 0) => style.overflow_y = 2,
+        (0, 2) => style.overflow_x = 2,
+        _ => {}
+    }
+}
+
+/// Top, right, bottom, left.
+fn edges<T>(e: &Edges<T>) -> [&T; 4] {
+    [&e.top, &e.right, &e.bottom, &e.left]
 }
 
 fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: &StyleSpecified) {
@@ -557,7 +576,11 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::JustifyContent => dst.justify_content = src.justify_content,
             StyleKey::JustifyItems => dst.justify_items = src.justify_items,
             StyleKey::JustifySelf => dst.justify_self = src.justify_self,
-            StyleKey::Gap => dst.gap = src.gap,
+            StyleKey::Gap => {
+                dst.gap = src.gap;
+                dst.column_gap = src.column_gap;
+                dst.row_gap = src.row_gap;
+            }
             StyleKey::RowGap => dst.row_gap = src.row_gap,
             StyleKey::ColumnGap => dst.column_gap = src.column_gap,
             StyleKey::Order => dst.order = src.order,
@@ -602,17 +625,13 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::BorderBottomRightRadius => dst.border_radius_br = src.border_radius_br,
             StyleKey::BorderBottomLeftRadius => dst.border_radius_bl = src.border_radius_bl,
             StyleKey::BorderCurve => dst.border_curve = src.border_curve,
-            StyleKey::BorderWidth => {
-                dst.border_width_top = src.border_width_top;
-                dst.border_width_right = src.border_width_right;
-                dst.border_width_bottom = src.border_width_bottom;
-                dst.border_width_left = src.border_width_left;
-                dst.border_is_ring = false;
-            }
-            StyleKey::BorderTopWidth => dst.border_width_top = src.border_width_top,
-            StyleKey::BorderRightWidth => dst.border_width_right = src.border_width_right,
-            StyleKey::BorderBottomWidth => dst.border_width_bottom = src.border_width_bottom,
-            StyleKey::BorderLeftWidth => dst.border_width_left = src.border_width_left,
+            // Merged with the stylesheets' border before (`used_border`).
+            StyleKey::BorderWidth
+            | StyleKey::BorderTopWidth
+            | StyleKey::BorderRightWidth
+            | StyleKey::BorderBottomWidth
+            | StyleKey::BorderLeftWidth
+            | StyleKey::BorderStyle => {}
             StyleKey::BorderColor => {
                 dst.border_color_top = src.border_color_top;
                 dst.border_color_right = src.border_color_right;
@@ -623,7 +642,6 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::BorderRightColor => dst.border_color_right = src.border_color_right,
             StyleKey::BorderBottomColor => dst.border_color_bottom = src.border_color_bottom,
             StyleKey::BorderLeftColor => dst.border_color_left = src.border_color_left,
-            StyleKey::BorderStyle => dst.border_style = src.border_style,
             StyleKey::OutlineWidth => dst.outline_width = src.outline_width,
             StyleKey::OutlineColor => dst.outline_color = src.outline_color,
             StyleKey::OutlineOffset => dst.outline_offset = src.outline_offset,
@@ -634,7 +652,7 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             | StyleKey::ShadowRadius
             | StyleKey::ShadowOpacity
             | StyleKey::Elevation => dst.shadow = src.shadow,
-            StyleKey::FilterBlur => dst.filter_blur = src.filter_blur,
+            StyleKey::FilterBlur => {}
             StyleKey::BackdropBlur => dst.backdrop_blur = src.backdrop_blur,
             StyleKey::PointerEvents => dst.inherited.pointer_events = src.inherited.pointer_events,
             StyleKey::Cursor => dst.inherited.cursor = src.inherited.cursor,
@@ -686,33 +704,27 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
 mod tests {
     use super::*;
 
-    fn default_computed() -> StyleComputed {
-        StyleComputed::resolve(
-            Tag::View,
-            &StyleSpecified::default(),
-            InheritedStyle::default(),
-            390.0,
-            844.0,
-            16.0,
-        )
+    fn merged(css: &CssComputed, inline: &StyleSpecified) -> StyleComputed {
+        merge_css_and_inline(Tag::View, css, inline, InheritedStyle::default(), 390.0, 844.0, 16.0, 1.0)
     }
 
+    /// A ring is drawn as the border of a box without one, so a border from the `style` prop
+    /// has to show in place of it, and a width without a style has not.
     #[test]
-    fn inline_border_width_clears_css_ring_flag() {
-        let mut dst = default_computed();
-        dst.border_is_ring = true;
-        dst.border_width_top = 1.0;
-
-        let mut src = default_computed();
-        src.border_width_top = 2.0;
-        src.border_width_right = 2.0;
-        src.border_width_bottom = 2.0;
-        src.border_width_left = 2.0;
-
+    fn a_ring_stays_until_the_box_has_a_border() {
+        let color = bake_css::Rgba::BLACK;
+        let ring = bake_css::CssShadow { x: 0.0, y: 0.0, blur: 0.0, spread: 1.0, color, inset: false };
+        let mut css = CssComputed::default();
+        bake_css::rare_set!(css.fx, box_shadow, vec![ring]);
         let mut inline = StyleSpecified::default();
         inline.set(StyleKey::BorderWidth, 2.0, UNIT_POINT);
-        apply_inline_overrides(&mut dst, &src, &inline);
-        assert!(!dst.border_is_ring);
-        assert_eq!(dst.border_width_top, 2.0);
+        let without = merged(&css, &inline);
+        assert!(without.border_is_ring);
+        assert_eq!(without.border_width_top, 1.0);
+
+        inline.set(StyleKey::BorderStyle, f64::from(SOLID), UNIT_POINT);
+        let border = merged(&css, &inline);
+        assert!(!border.border_is_ring);
+        assert_eq!((border.border_width_top, border.ring_width), (2.0, 1.0));
     }
 }

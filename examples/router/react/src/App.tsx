@@ -131,14 +131,14 @@ function Trips() {
       <Text accessibilityRole="heading" className="heading">
         My trips
       </Text>
-      <Text>{'Trips opened ' + visits}</Text>
+      <Text style={{ fontSize: 14 }}>{'Trips opened ' + visits}</Text>
       <Pressable className="action" onPress={open}>
         Open Kyoto
       </Pressable>
       <Pressable className="action" onPress={back}>
         Try back
       </Pressable>
-      <Text>{backResult}</Text>
+      <Text style={{ fontSize: 14 }}>{backResult}</Text>
       <Pressable className="action" onPress={() => setScreenGroup('library')}>
         Browse tabs
       </Pressable>
@@ -242,7 +242,9 @@ function City({ route }: RouteProps<'/city/$id', { tab: string }>) {
       <Text accessibilityRole="heading" className="heading">
         {route.params.id + ' ' + route.search.tab}
       </Text>
-      <Text>{focused ? (canGoBack ? 'Previous stop available' : 'Start of trip') : 'Trip paused'}</Text>
+      <Text style={{ fontSize: 14 }}>
+        {focused ? (canGoBack ? 'Previous stop available' : 'Start of trip') : 'Trip paused'}
+      </Text>
       <Pressable className="action" onPress={() => setStars(stars + 1)}>
         {'Stars ' + stars}
       </Pressable>
@@ -273,11 +275,11 @@ function City({ route }: RouteProps<'/city/$id', { tab: string }>) {
 
 function Login() {
   return (
-    <View accessibilityRole="main" className="screen">
+    <View accessibilityRole="main" className="screen signed-out">
       <Text accessibilityRole="heading" className="heading">
         Signed out
       </Text>
-      <Pressable className="action" onPress={() => setScreenGroup('traveler')}>
+      <Pressable className="action" onPress={() => setScreenGroup('traveler')} testID="sign-in">
         Sign in
       </Pressable>
     </View>

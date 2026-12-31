@@ -1,24 +1,12 @@
 import { pointerFields } from './coalesced-pointer.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
-import { flushNodeLayoutListeners } from './layout-events.js';
-import {
-  TAG_ID,
-  HANDLER_ANIMATION,
-  HANDLER_BLUR,
-  HANDLER_CHANGE,
-  HANDLER_DISMISS,
-  HANDLER_FOCUS,
-  HANDLER_INPUT,
-  HANDLER_KEY,
-  HANDLER_LAYOUT,
-  HANDLER_LOAD,
-  HANDLER_POINTER,
-  HANDLER_PRESS,
-  HANDLER_SCROLL,
-  HANDLER_SUBMIT,
-  HANDLER_TRANSITION,
-  HANDLER_WHEEL,
-} from './style-keys.js';
+import { createLayoutRounds } from './layout-events.js';
+import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS, eventDetails } from './event-types.js';
+import { createPressEvents } from './press-events.js';
+import { runRefreshEvent } from './refresh-event.js';
+import { setWritableProp, syncNaturalSize, syncTargetValue } from './element-props.js';
+import { TAG_ID } from './style-keys.js';
+import { watchViewportChange } from './viewport-hook.js';
 import { syncDimensions } from '../platform.js';
 import {
   isCheckableRec,
@@ -27,11 +15,13 @@ import {
   planLabelCheckableActivation,
   resolveCheckableClickState,
   restoreControlledCheckable,
+  restoreControlledSwiftUi,
   restoreControlledTextInput,
   revertCheckableClick,
   syncUncontrolledCheckableChange,
 } from './input-props.js';
 import {
+  disabledButtonAround,
   findAutoFocus,
   findFirstFocusable,
   isAriaModalActive as isRecAriaModalActive,
@@ -41,123 +31,7 @@ import {
   labelControl as findLabelControl,
 } from './focus-tree.js';
 
-export const MEDIA_EVENTS = new Set(['loadedmetadata', 'play', 'pause', 'timeupdate', 'ended', 'error']);
-
-export const EVENT_TO_MASK = {
-  click: HANDLER_PRESS,
-  press: HANDLER_PRESS,
-  dblclick: HANDLER_PRESS,
-  itempress: HANDLER_PRESS,
-  tabselect: HANDLER_CHANGE,
-  scroll: HANDLER_SCROLL,
-  bind: HANDLER_SCROLL,
-  unbind: HANDLER_SCROLL,
-  input: HANDLER_INPUT,
-  beforeinput: HANDLER_INPUT | HANDLER_KEY,
-  compositionstart: HANDLER_INPUT | HANDLER_KEY,
-  compositionupdate: HANDLER_INPUT | HANDLER_KEY,
-  compositionend: HANDLER_INPUT | HANDLER_KEY,
-  textchange: HANDLER_INPUT,
-  change: HANDLER_CHANGE,
-  isonchange: HANDLER_CHANGE,
-  valuechange: HANDLER_CHANGE,
-  selectionchange: HANDLER_CHANGE,
-  focus: HANDLER_FOCUS,
-  focusin: HANDLER_FOCUS,
-  blur: HANDLER_BLUR,
-  focusout: HANDLER_BLUR,
-  keydown: HANDLER_KEY,
-  keyup: HANDLER_KEY,
-  pointerdown: HANDLER_POINTER,
-  pointermove: HANDLER_POINTER,
-  pointerup: HANDLER_POINTER,
-  pointercancel: HANDLER_POINTER,
-  pointerenter: HANDLER_POINTER,
-  pointerleave: HANDLER_POINTER,
-  pointerover: HANDLER_POINTER,
-  pointerout: HANDLER_POINTER,
-  wheel: HANDLER_WHEEL,
-  submit: HANDLER_SUBMIT,
-  layout: HANDLER_LAYOUT,
-  load: HANDLER_LOAD,
-  loadedmetadata: HANDLER_LOAD,
-  play: HANDLER_LOAD,
-  pause: HANDLER_LOAD,
-  timeupdate: HANDLER_LOAD,
-  ended: HANDLER_LOAD,
-  error: HANDLER_LOAD,
-  animationend: HANDLER_ANIMATION,
-  transitionend: HANDLER_TRANSITION,
-  requestclose: HANDLER_DISMISS,
-  close: HANDLER_DISMISS,
-  cancel: HANDLER_DISMISS,
-  dismiss: HANDLER_DISMISS,
-  toggle: HANDLER_DISMISS,
-};
-const BUBBLING_EVENTS = new Set([
-  'click',
-  'press',
-  'dblclick',
-  'pointerdown',
-  'pointermove',
-  'pointerup',
-  'pointercancel',
-  'pointerover',
-  'pointerout',
-  'wheel',
-  'keydown',
-  'keyup',
-  'beforeinput',
-  'compositionstart',
-  'compositionupdate',
-  'compositionend',
-  'focus',
-  'blur',
-  'focusin',
-  'focusout',
-  'input',
-  'change',
-  'submit',
-]);
-
-// Sessions sharing a runtime can detach in any order. Keep other renderers' hooks intact.
-const viewportHooks = new WeakMap();
-
-function installViewportHook(previous) {
-  const listeners = new Set();
-  const hook = (...args) => {
-    if (typeof previous === 'function') {
-      try {
-        previous(...args);
-      } catch {}
-    }
-    let failure;
-    for (const flush of listeners) {
-      try {
-        flush();
-      } catch (error) {
-        failure = error;
-      }
-    }
-    if (failure) throw failure;
-  };
-  const group = { previous, listeners, hook };
-  viewportHooks.set(hook, group);
-  globalThis.__bnOnViewportChange = hook;
-  return group;
-}
-
-function watchViewportChange(listener) {
-  const current = typeof globalThis.__bnOnViewportChange === 'function' ? globalThis.__bnOnViewportChange : undefined;
-  const { previous, listeners, hook } = viewportHooks.get(current) ?? installViewportHook(current);
-  listeners.add(listener);
-  return () => {
-    listeners.delete(listener);
-    if (!listeners.size && globalThis.__bnOnViewportChange === hook) globalThis.__bnOnViewportChange = previous;
-  };
-}
-
-export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit) {
+export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectCommit, scheduleAfterCommit, later) {
   const layoutListeners = new Set();
   const capturedPointers = new Map(); // pointerId -> rendererId
   const ariaModalNodes = new Set(); // recs with aria-modal="true"
@@ -170,11 +44,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   let boundRoot = null;
   let boundElementFn = null;
   let activeElementId = null;
+  // The node whose `:focus` the core shows, null for none, undefined when that is not known. A press
+  // moves activeElementId alone: a touch host keeps `:focus`, a desktop host reports its move.
+  let shownFocusId;
   // Last node whose JS focus/blur handlers were told it has focus (mirrors GPUI's focus_report).
   let reportedFocusedId = null;
-  // Like Chromium, show programmatic focus until the first pointer interaction.
-  let focusVisible = true;
-  // Told each time a focus or blur from the host moves activeElementId (setFocusChangeListener).
+  // Told each time a focus or blur from the host, or a removal, moves activeElementId (setFocusChangeListener).
   let focusChangeListener = null;
   let postBatchFlushPending = false;
   let eventScopeDepth = 0;
@@ -182,14 +57,14 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   // Tracks active root.eventScope('discrete', ...) frames including post-handler commit/layout flushes
   // so mobile synthetic focus()/blur() invoked from layout effects defers instead of re-entering.
-  function runInEventScope(root, fn) {
+  function runInEventScope(root, fn, fromCall = false) {
     if (!root?.eventScope) {
       fn();
       return;
     }
     eventScopeDepth += 1;
     try {
-      root.eventScope('discrete', fn);
+      root.eventScope('discrete', fn, fromCall);
     } finally {
       eventScopeDepth -= 1;
     }
@@ -197,17 +72,20 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   let committedFocus;
   function schedulePostBatchFlush(focusKey) {
+    layoutRounds.committed();
     if (focusKey != null) committedFocus = byKey.get(focusKey);
+    // A batch can remove the focused node or close its dialog. The core then drops the focus unsaid.
+    shownFocusId = focusKey != null ? committedFocus?.id : undefined;
     if (postBatchFlushPending) return;
     const needsFocus = committedFocus || ariaModalNodes.size || activeAriaModals.size || pendingAutoFocus.length;
     if (!needsFocus && !layoutListeners.size) return;
     postBatchFlushPending = true;
-    scheduleAfterCommit(() => {
-      if (disposed) return;
+    const flush = () => {
       postBatchFlushPending = false;
-      if (boundRoot) flushLayoutListeners(boundRoot);
+      if (boundRoot && !disposed) layoutRounds.tell(boundRoot, true);
       if (!disposed) syncAriaModalFocus();
-    });
+    };
+    scheduleAfterCommit(() => later.idle(flush));
   }
 
   const isConnectedToRoot = (rec) => isRecConnectedToRoot(rec, rootRec);
@@ -219,13 +97,32 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     return platform === 'ios' || platform === 'android';
   }
 
-  function focusNode(id, committed = false) {
+  function focusNode(id, committed = false, givesBack = false) {
     const rec = nodes.get(id);
     const moved = activeElementId !== id;
     activeElementId = id;
-    if (!committed && rec?.handle && typeof bn.focus === 'function') bn.focus(rec.handle, focusVisible);
+    if (!committed) {
+      if (rec?.handle && givesBack) bn.focus?.(rec.handle, true);
+      else if (rec?.handle) bn.focus?.(rec.handle);
+      if (shownFocusId !== id) scheduleDirectCommit(); // The core only marks the `:focus` styles.
+      shownFocusId = id;
+    }
     // Not every host echoes a focus event (macOS / Windows do not): say it here.
     if (moved) focusChangeListener?.(id);
+  }
+
+  function blurNode(id) {
+    const rec = nodes.get(id);
+    if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
+    if (activeElementId === id) activeElementId = null;
+    if (hideFocus(id)) scheduleDirectCommit();
+  }
+
+  // The core has no focus on `id` any more. Whether a `:focus` style can have changed.
+  function hideFocus(id) {
+    if (shownFocusId === id) shownFocusId = null;
+    else return shownFocusId === undefined;
+    return true;
   }
 
   function emitMobileFocus(id) {
@@ -234,7 +131,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (reportedFocusedId != null && reportedFocusedId !== id) emitMobileBlur(reportedFocusedId);
     if (activeElementId !== id || reportedFocusedId === id || !isConnectedToRoot(rec)) return;
     if (!isDisabledRec(rec) && !isTextFieldRec(rec)) {
-      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'focus');
+      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'focus', null, true);
     }
   }
 
@@ -243,7 +140,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (activeElementId === id || reportedFocusedId !== id) return;
     const rec = nodes.get(id);
     if (rec && !rec.destroyed && !isTextFieldRec(rec)) {
-      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'blur');
+      dispatchSyntheticEvent(boundRoot, boundElementFn, rec, 'blur', null, true);
     }
   }
 
@@ -300,7 +197,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     syncCloseTargets();
   }
 
-  function dispatchSyntheticEvent(root, elementFn, targetRec, type, extraProps = null) {
+  function dispatchSyntheticEvent(root, elementFn, targetRec, type, extraProps = null, fromCall = false) {
     if (!targetRec || targetRec.destroyed) return null;
     const effElementFn = typeof elementFn === 'function' ? elementFn : (id) => ({ id });
     const targetEl = effElementFn(targetRec.id);
@@ -417,13 +314,15 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     };
 
     try {
-      runInEventScope(root, run);
+      runInEventScope(root, run, fromCall);
     } finally {
       event.currentTarget = null;
       event.eventPhase = 0;
     }
     return event;
   }
+
+  const pressEvents = createPressEvents(dispatchSyntheticEvent, runInEventScope);
 
   // The pointer boundary (Pointer Events 3, as Chromium's BoundaryEventDispatcher sends it): per
   // pointerId, the node the host last reported under the pointer (`host`: the nearest node with
@@ -527,57 +426,21 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     if (openedModal?.isSheet) return;
     const target = openedModal ? findFirstFocusable(openedModal) : nodes.get(restoreFocusId);
     if (target && isConnectedToRoot(target) && target.id !== activeElementId) {
-      focusNode(target.id);
+      focusNode(target.id, false, !openedModal);
       dispatchSyntheticEvent(boundRoot, boundElementFn, target, 'focus');
     }
   }
 
-  function flushLayoutListeners(root) {
-    flushNodeLayoutListeners({ bn, layoutListeners, root, boundElementFn, isDisposed: () => disposed });
-  }
+  const isDisposed = () => disposed;
+  const layoutRounds = createLayoutRounds({ bn, layoutListeners, elementFn: () => boundElementFn, isDisposed });
 
-  const unwatchViewport = watchViewportChange(() => {
-    if (boundRoot) flushLayoutListeners(boundRoot);
-  });
-
-  function hasProtoSetter(obj, prop) {
-    let cur = obj ? Object.getPrototypeOf(obj) : null;
-    while (cur) {
-      const desc = Object.getOwnPropertyDescriptor(cur, prop);
-      if (desc) return typeof desc.set === 'function';
-      cur = Object.getPrototypeOf(cur);
-    }
-    return false;
-  }
-
-  function syncTargetValue(obj, val) {
-    if (!obj || hasProtoSetter(obj, 'value')) return;
-    setWritableProp(obj, 'value', val);
-  }
-
-  function setWritableProp(obj, prop, val) {
-    if (!obj) return;
-    let cur = obj;
-    while (cur) {
-      const desc = Object.getOwnPropertyDescriptor(cur, prop);
-      if (desc) {
-        if (desc.writable || typeof desc.set === 'function') {
-          obj[prop] = val;
-        }
-        return;
-      }
-      cur = Object.getPrototypeOf(cur);
-    }
-    obj[prop] = val;
-  }
+  const unwatchViewport = watchViewportChange(() => layoutRounds.tell(boundRoot));
 
   function dispatchFromNative(root, elementFn, closeRequestFn, key, rawType, payload, extra, mediaApiArg) {
     if (disposed) return 0;
     if (root) boundRoot = root;
     if (typeof elementFn === 'function') boundElementFn = elementFn;
     const type = String(rawType || '').toLowerCase();
-    if (type === 'keydown') focusVisible = true;
-    if (type === 'pointerdown') focusVisible = false;
     // bake_jsi_dispatch_event passes (key, type, numericPayload, extraString).
     // Normalize so both (numericPayload, extraString) and (stringPayload, numericExtra) work!
     const strPayload = typeof extra === 'string' ? extra : typeof payload === 'string' ? payload : '';
@@ -622,7 +485,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     // Host-level resize/orientation change notification re-checks layout listeners and Dimensions
     if ((type === 'resize' || type === 'layout') && key === 0) {
       if (type === 'resize') syncDimensions();
-      flushLayoutListeners(root);
+      layoutRounds.tell(root);
       return 1;
     }
 
@@ -634,10 +497,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (!listeners?.size) return 0;
       const target = elementFn(targetRec.id);
       const slot = type === 'bind' ? Math.floor(numPayload / 16777216) : numPayload;
-      const event =
-        type === 'bind'
-          ? { type, slot, position: numPayload - slot * 16777216, target, currentTarget: target }
-          : { type, slot, target, currentTarget: target };
+      const event = { type, slot, target, currentTarget: target };
+      if (type === 'bind') event.position = numPayload - slot * 16777216;
+      if (type === 'bind') event.endPress = pressEvents.endInSlot(targetRec, slot);
       if (listeners.size === 1) {
         const id = listeners.values().next().value;
         runInEventScope(root, () => root.dispatchEvent(id, event));
@@ -649,21 +511,22 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       }
       return 1;
     }
-    let parsedPayload = null;
-    if (extra !== null && typeof extra === 'object') {
-      parsedPayload = extra;
-    } else if (strPayload.length > 0 && (strPayload[0] === '{' || strPayload[0] === '[')) {
-      try {
-        parsedPayload = JSON.parse(strPayload);
-      } catch {}
-    }
-
     if (type === 'swiftui') {
       const target = nodes.get(Math.round(numPayload));
       if (!isConnectedToRoot(target)) return 0;
-      return dispatchSwiftUiEvent(targetRec, target, parsedPayload, root, elementFn, externalRefListenerRunner);
+      const details = eventDetails(extra, strPayload);
+      try {
+        return dispatchSwiftUiEvent(targetRec, target, details, root, elementFn, externalRefListenerRunner);
+      } finally {
+        restoreControlledSwiftUi(bn, targetRec, target, details, scheduleDirectCommit);
+      }
     }
 
+    let parsedPayload = eventDetails(extra, strPayload);
+
+    if (type === 'pressin' || type === 'pressout') {
+      return pressEvents.dispatch(type, targetRec, { ...parsedPayload, heldMs: numPayload }, root, elementFn);
+    }
     if (type.startsWith('pointer')) parsedPayload = pointerFields(type, parsedPayload ?? {});
     // Pointer capture routing
     if (
@@ -705,12 +568,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     }
     const targetEl = elementFn(targetRec.id);
 
-    const basePayload =
-      parsedPayload && typeof parsedPayload === 'object' && !Array.isArray(parsedPayload) ? parsedPayload : {};
-
-    // A keyboard activation has a click count of zero. A native tap can
-    // arrive as a press alone when no one listens for pointer events.
-    if (type === 'press') focusVisible = basePayload.detail === 0;
+    const basePayload = syncNaturalSize(
+      targetRec.kind,
+      type,
+      parsedPayload && typeof parsedPayload === 'object' && !Array.isArray(parsedPayload) ? parsedPayload : {},
+      targetEl,
+    );
 
     // Media events: update HTMLMediaElement state before invoking listeners
     const activeMediaApi = mediaApiArg || boundMediaApi;
@@ -724,9 +587,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       targetRec.customTypeId >= 100 && !(type in EVENT_TO_MASK) && type !== 'press' && type !== 'click';
     let resolvedEventType = type === 'press' ? 'click' : isCustomViewEvent ? String(rawType || type) : type;
     if (targetRec.customTypeId >= 100) matchTypes.push('customevent');
-    if (type === 'press') matchTypes.push('click');
-    if (type === 'click') matchTypes.push('press');
     if (type === 'press' || type === 'click') {
+      matchTypes.push(type === 'press' ? 'click' : 'press');
       let f = targetRec;
       while (f && f !== rootRec) {
         if (isFocusableRec(f)) {
@@ -735,14 +597,18 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         }
         f = f.parent;
       }
+      if (pressEvents.takesClick(targetRec)) return 1;
     }
     if (type === 'focus') {
       matchTypes.push('focusin');
       reportedFocusedId = targetRec.id;
-      // A tap can focus a native field without going through element.focus(). Keep
-      // the style engine's :focus in sync without replaying programmatic focus.
-      if (activeElementId !== targetRec.id && isTextFieldRec(targetRec)) focusNode(targetRec.id);
-      else activeElementId = targetRec.id;
+      activeElementId = targetRec.id;
+      const isField = isTextFieldRec(targetRec);
+      // The host did it. A new command as the answer to each report would keep the focus moving forever.
+      if (targetRec.handle && isField) bn.focusReport?.(targetRec.handle, true);
+      // The core now marks the field's `:focus` styles. A desktop host reports the core's own move.
+      if (isField && isMobileHost() && shownFocusId !== targetRec.id) scheduleDirectCommit();
+      if (isField || !isMobileHost()) shownFocusId = targetRec.id;
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusin') {
@@ -754,7 +620,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       matchTypes.push('focusout');
       if (reportedFocusedId === targetRec.id) reportedFocusedId = null;
       if (activeElementId === targetRec.id) activeElementId = null;
-      if (targetRec.handle && isTextFieldRec(targetRec)) bn.blur?.(targetRec.handle);
+      const isField = isTextFieldRec(targetRec);
+      if (targetRec.handle && isField) bn.focusReport?.(targetRec.handle, false);
+      // A touch host commits nothing for its report, a desktop host reports the core's own move.
+      if (isMobileHost()) {
+        if (isField && hideFocus(targetRec.id)) scheduleDirectCommit();
+      } else hideFocus(targetRec.id);
       if (targetEl && targetRec.lastValue !== undefined) syncTargetValue(targetEl, targetRec.lastValue);
     }
     if (type === 'focusout') {
@@ -799,7 +670,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (targetRec.attrs?.has('value')) targetRec.attrs.set('value', v);
       if (targetEl) syncTargetValue(targetEl, v);
     }
-    if (type === 'beforeinput') {
+    if (type === 'beforeinput' || type === 'keydown' || type === 'keyup') {
       const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
       if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
       if (targetEl) syncTargetValue(targetEl, v);
@@ -808,11 +679,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const v = strPayload !== '' ? strPayload : (targetRec.lastValue ?? '');
       targetRec.lastValue = v;
       targetRec.controlValue = v;
-      if (targetEl) syncTargetValue(targetEl, v);
-    }
-    if (type === 'keydown' || type === 'keyup') {
-      const v = typeof basePayload?.value === 'string' ? basePayload.value : (targetRec.lastValue ?? '');
-      if (typeof basePayload?.value === 'string') targetRec.lastValue = v;
       if (targetEl) syncTargetValue(targetEl, v);
     }
     if (type === 'change' || (type === 'input' && toggleable)) {
@@ -1072,11 +938,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     // Build ancestor path for bubbling events
     const path = [targetRec];
     if (BUBBLING_EVENTS.has(type)) {
-      let cur = targetRec.parent;
-      while (cur) {
-        path.push(cur);
-        cur = cur.parent;
-      }
+      const stays = (type === 'press' || type === 'click') && disabledButtonAround(targetRec);
+      for (let cur = stays ? null : targetRec.parent; cur; cur = cur.parent) path.push(cur);
     }
 
     const invokeListenersPhase = (rec, phaseSuffix, fired) => {
@@ -1148,7 +1011,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     };
 
     try {
-      runInEventScope(root, runDispatch);
+      const run = () => runInEventScope(root, runDispatch);
+      if (type === 'refresh') runRefreshEvent(bn, targetRec, run, scheduleDirectCommit);
+      else run();
     } finally {
       event.currentTarget = null;
       event.eventPhase = 0;
@@ -1197,10 +1062,12 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     removeCloseForNode,
     syncCloseTargets,
     schedulePostBatchFlush,
+    pressEvents,
     get activeElementId() {
       return activeElementId;
     },
     set activeElementId(v) {
+      if (v == null && activeElementId != null) later.push(() => focusChangeListener?.(activeElementId));
       activeElementId = v;
     },
     api: {
@@ -1208,7 +1075,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       closeStack,
       removeCloseEntry,
       dispatchFromNative,
-      flushLayoutListeners,
+      flushLayoutListeners: layoutRounds.tell,
       setFocusChangeListener(fn) {
         focusChangeListener = typeof fn === 'function' ? fn : null;
       },
@@ -1253,9 +1120,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         return out;
       },
       blur(id) {
-        const rec = nodes.get(id);
-        if (activeElementId === id) activeElementId = null;
-        if (rec?.handle && typeof bn.blur === 'function') bn.blur(rec.handle);
+        blurNode(id);
         if (!isMobileHost() || !boundRoot || !boundElementFn) return;
         if (eventScopeDepth > 0) scheduleAfterCommit(() => emitMobileBlur(id));
         else emitMobileBlur(id);

@@ -327,10 +327,11 @@ test('fail-closed: RN primitive contract rejects unsupported props, roles, state
     () => validatePrimitiveProp('Modal', 'presentationStyle', 'pageSheet'),
     /Unsupported Modal prop "presentationStyle"/,
   );
-  assert.throws(
-    () => validatePrimitiveProp('Switch', 'ios_backgroundColor', '#333'),
-    /Unsupported Switch prop "ios_backgroundColor"/,
-  );
+  for (const color of ['trackColor', 'thumbColor', 'ios_backgroundColor'])
+    assert.throws(
+      () => validatePrimitiveProp('Switch', color, '#333'),
+      new RegExp(`${color}.*each platform draws the switch in its own colors.*remove ${color}`),
+    );
 
   // C1.2 RN & ARIA accessibility props: positive & negative validation
   assert.doesNotThrow(() => validatePrimitiveProp('View', 'accessible', true));
@@ -365,43 +366,68 @@ test('fail-closed: RN StyleSheet and checked style engine reject unsupported sty
 
   // Unsupported CSS/RN keys
   for (const [key, val] of [
-    ['backdropFilter', 'blur(8px)'],
-    ['cursor', 'pointer'],
+    ['backfaceVisibility', 'hidden'],
+    ['writingDirection', 'rtl'],
+    ['containerType', 'inline-size'],
+    ['textDecorationColor', 'red'],
     ['userSelect', 'none'],
-    ['gridTemplateColumns', '1fr 1fr'],
-    ['boxShadow', '0 2px 4px black'],
+    ['maskImage', 'none'],
+    ['borderCurve', 'continuous'],
+    ['resizeMode', 'cover'],
+    ['constructor', 'x'],
   ] as const) {
-    assert.throws(() => validateStyleProperty(key, val, 'View'), new RegExp(`Unsupported React Native style "${key}"`));
+    assert.throws(() => validateStyleProperty(key, val), new RegExp(`Unsupported React Native style "${key}"`));
     assert.throws(
       () => StyleSheet.create({ bad: { [key]: val } }),
       new RegExp(`Unsupported React Native style "${key}"`),
     );
   }
 
-  // Text-only styles applied to View must fail closed
+  // Every property of the CSS engine is one, and the text inside a View inherits what is set there.
   for (const [key, val] of [
+    ['backdropFilter', 'blur(8px)'],
+    ['cursor', 'pointer'],
+    ['gridTemplateColumns', '1fr 1fr'],
+    ['boxShadow', '0 2px 4px black'],
     ['color', '#111111'],
-    ['fontSize', 14],
     ['fontWeight', '700'],
-    ['lineHeight', 20],
-    ['textAlign', 'center'],
   ] as const) {
-    assert.throws(() => hostStyle(viewKind, { [key]: val }), new RegExp(`Unsupported View style "${key}"`));
-    // Same property succeeds on Text and TextInput
-    assert.doesNotThrow(() => hostStyle(textKind, { [key]: val }));
-    assert.doesNotThrow(() => hostStyle(textInputKind, { [key]: val }));
+    for (const kind of [viewKind, textKind, textInputKind])
+      assert.deepEqual(hostStyle(kind, { [key]: val }), { [key]: val });
   }
 
-  // Invalid values for supported keys
-  assert.throws(() => hostStyle(viewKind, { width: '10px' }), /Unsupported value for style "width"/);
-  assert.throws(() => hostStyle(viewKind, { opacity: 1.5 }), /Unsupported value for style "opacity"/);
-  assert.throws(() => hostStyle(viewKind, { flex: -2 }), /Unsupported value for style "flex"/);
+  // Invalid values for supported keys: the tables of the encoder refuse these without a host.
+  assert.throws(() => hostStyle(viewKind, { width: Number.NaN }), /inline style `width: NaN`/);
+  assert.throws(() => hostStyle(viewKind, { shadowOffset: { x: 1, y: 2 } }), /inline style `shadowOffset: /);
   assert.throws(
-    () => hostStyle(viewKind, { shadowOffset: { x: 1, y: 2 } }),
-    /Unsupported value for style "shadowOffset"/,
+    () => hostStyle(viewKind, { transform: [{ translateX: 4 }] }),
+    /Unsupported value for style "transform"/,
   );
-  assert.throws(() => hostStyle(viewKind, { transform: 'skewX(15deg)' }), /Unsupported value for style "transform"/);
-  assert.throws(() => hostStyle(textKind, { color: 'oklch(0.5 0.2 240)' }), /Unsupported value for style "color"/);
+  assert.throws(() => hostStyle(textKind, { color: 12 }), /Unsupported value for style "color"/);
+  // CSS values pass, and the CSS engine of the host decides the rest (style.oracle.test.ts asks the real one).
+  assert.equal(hostStyle(viewKind, { width: '10px' })?.width, '10px');
+  assert.equal(hostStyle(textKind, { color: 'oklch(0.5 0.2 240)' })?.color, 'oklch(0.5 0.2 240)');
+  const globals = globalThis as { __bn?: unknown };
+  const asked: string[] = [];
+  globals.__bn = {
+    lintInlineStyle(css: string) {
+      asked.push(css);
+      return `\`${css}\` is not supported`;
+    },
+  };
+  try {
+    assert.throws(
+      () => hostStyle(viewKind, { width: '10foo' }),
+      /inline style `width: "10foo"`: `width: 10foo` is not/,
+    );
+    assert.throws(() => hostStyle(viewKind, { flex: -2 }), /inline style `flex: -2`/);
+    assert.throws(() => hostStyle(viewKind, { transform: 'skewX(15deg)' }), /inline style `transform: "skewX/);
+    assert.throws(() => hostStyle(viewKind, { zIndex: 1.5 }), /inline style `zIndex: 1.5`/);
+    assert.doesNotThrow(() => hostStyle(viewKind, { width: 10, flex: -1 }));
+    assert.deepEqual(asked, ['width: 10foo', 'flex: -2', 'transform: skewX(15deg)', 'z-index: 1.5']);
+  } finally {
+    delete globals.__bn;
+  }
 });
 
 test('B1.2: ref.addEventListener registers click without JSX onClick and fails closed on unsupported events', () => {
@@ -571,7 +597,7 @@ test('fail-closed: encodeExtraInlineCss warns (and throws in strict mode) on unr
 
 test('SVG rejects unsupported attributes and handlers with the native rule ID', () => {
   for (const [tag, name, rule] of [
-    ['text', 'numberOfLines', 'attribute-unknown'],
+    ['text', 'numberOfLines', 'element-text'],
     ['path', 'bogus', 'attribute-unknown'],
     ['path', 'onMouseEnter', 'event-onMouse'],
     ['svg', 'bogus', 'attribute-unknown'],

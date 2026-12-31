@@ -39,9 +39,8 @@ pub const INTERACTION_PSEUDOS: [&str; 5] = ["hover", "focus", "focus-visible", "
 /// focus, the schema README's "Input contract"): interaction pseudo-classes match there.
 pub const INPUT_TARGETS: [&str; 4] = ["windows", "mac", "ios", "android"];
 
-/// Targets whose host does not draw `filter: blur()` / `drop-shadow()` on every OS version it
-/// supports (now empty: every host draws them across all supported OS versions, including Android
-/// API 29–30 via `bake-core::paint_effects` software rasterization).
+/// Targets whose host does not draw `box-shadow`, `outline` and the other paint effects yet (now
+/// empty). A `filter` that draws is refused on every target instead (`crate::lint_filter`).
 pub const EFFECTS_PENDING_TARGETS: [&str; 0] = [];
 
 /// Native targets that do not lay out `direction: rtl` yet (now empty: every native text backend
@@ -51,12 +50,11 @@ pub const RTL_PENDING_TARGETS: [&str; 0] = [];
 /// Native targets whose host does not render `backdrop-filter: blur(...)` yet.
 pub const BACKDROP_BLUR_PENDING_TARGETS: [&str; 0] = [];
 
-/// The Android API level where `RenderEffect` was introduced (`filter: blur()` / `drop-shadow()`
-/// are now software-rasterized via `bake-core::paint_effects` on every supported API level, 29+).
+/// The Android API level where `RenderEffect` was introduced.
 pub const ANDROID_RENDER_EFFECT_SDK: u32 = 31;
 
 /// The Android host's own minSdk: an app's minSdk when its bake.config.ts does not set one.
-pub const ANDROID_DEFAULT_MIN_SDK: u32 = 29;
+pub const ANDROID_DEFAULT_MIN_SDK: u32 = 28;
 
 /// Whether rule `id` holds on `target` for an Android app whose minSdk is `android_min_sdk`.
 pub fn rule_applies(_id: &str, _target: Option<&str>, _android_min_sdk: u32) -> bool {
@@ -109,14 +107,6 @@ pub(crate) fn clip_path_is_empty_inset(value: &str) -> bool {
     top + bottom >= 100.0 || left + right >= 100.0
 }
 
-/// A `filter` value with a function native does not draw.
-fn has_unsupported_filter(value: &str) -> bool {
-    let len = |t: &str| crate::lengths::parse_math_len(t).filter(|e| !e.has_pct()).map(|_| 0.0);
-    let col = |t: &str| crate::colors::parse(t).map(|_| crate::types::Rgba::rgb(0.0, 0.0, 0.0));
-    crate::effects::filters(value, &len, &col, crate::types::Rgba::rgb(0.0, 0.0, 0.0))
-        .is_some_and(|ops| ops.iter().any(|o| !o.is_supported()))
-}
-
 const TABLE_DISPLAYS: [&str; 10] = [
     "table", "inline-table", "table-row", "table-cell", "table-row-group", "table-header-group", "table-footer-group",
     "table-column", "table-column-group", "table-caption",
@@ -143,6 +133,7 @@ pub(crate) fn property_rule(name: &str) -> Option<&'static str> {
         "list-style" => "css-list-style",
         n if n.starts_with("list-style-") => "css-list-style",
         "vertical-align" => "css-vertical-align",
+        "container" | "container-type" | "container-name" => "css-container",
         _ => return None,
     };
     Some(id)
@@ -157,6 +148,11 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
     }
     if properties::wide(&t).is_some() {
         return None;
+    }
+    // Both transition syntaxes reach this longhand after shorthand expansion.
+    if prop == Prop::TransitionProperty {
+        return crate::motion::unsupported_transition(&t)
+            .map(|p| ("css-transition-property", format!("a transition of `{p}`")));
     }
     let name = prop.name();
     let decl = || format!("`{name}: {}`", text::trim(value));
@@ -216,7 +212,6 @@ pub fn check_longhand(prop: Prop, value: &str, _target: Option<&str>) -> Option<
         P::FontStyle if t.starts_with("oblique") => "css-font-style-oblique",
         // Paint effects.
         P::OutlineStyle if !matches!(t.as_str(), "none" | "solid" | "dashed" | "dotted") => "css-outline-style",
-        P::Filter if has_unsupported_filter(value) => "css-filter-function",
         P::Appearance if !matches!(t.as_str(), "none" | "auto" | "button") => "css-appearance",
         P::Cursor if !matches!(
             t.as_str(),
@@ -359,7 +354,7 @@ pub const KEYWORD_CORPUS: &[&str] = &[
     "square", "decimal", "decimal-leading-zero", "lower-roman", "upper-roman", "lower-greek", "lower-alpha", "lower-latin",
     "upper-alpha", "upper-latin", "armenian", "georgian", "disclosure-open", "disclosure-closed", "hebrew", "cjk-ideographic",
     "hiragana", "katakana", "hiragana-iroha", "katakana-iroha", "default", "pointer", "text", "move", "grab", "grabbing", "not-allowed",
-    "crosshair", "col-resize", "row-resize", "ew-resize", "ns-resize", "copy", "alias", "context-menu", "wait", "help", "button", "textfield", "menulist", "menulist-button", "checkbox", "radio", "searchfield", "fixed", "inline-size", "size",
+    "crosshair", "col-resize", "row-resize", "ew-resize", "ns-resize", "copy", "alias", "context-menu", "wait", "help", "button", "textfield", "menulist", "menulist-button", "checkbox", "radio", "searchfield", "inline-size", "size",
     "textarea", "push-button", "square-button", "listbox", "meter", "progress-bar", "slider-horizontal", "light", "dark",
     "light dark", "only light", "antialiased", "subpixel-antialiased", "currentcolor", "transparent", "context-fill", "context-stroke", "min-content", "max-content",
     "fit-content", "-webkit-fill-available", "content", "span 2", "span name", "name", "1", "0", "-1", "2", "thin", "medium",
@@ -380,7 +375,7 @@ pub fn keyword_properties() -> Vec<&'static str> {
         P::AlignItems, P::AlignSelf, P::AlignContent, P::JustifyItems, P::JustifySelf, P::ListStyleType, P::Cursor, P::Appearance,
         P::ColorScheme, P::FontSynthesisWeight, P::FontSynthesisStyle, P::WebkitFontSmoothing, P::VerticalAlign, P::GridAutoFlow,
         P::TextOverflow, P::WordBreak, P::OverflowWrap, P::PointerEvents, P::UserSelect, P::TouchAction, P::Isolation, P::WebkitBoxOrient,
-        P::OutlineStyle, P::BackgroundClip, P::MaskMode, P::BorderCollapse, P::CaptionSide, P::FieldSizing, P::ContainerType,
+        P::OutlineStyle, P::BackgroundClip, P::MaskMode, P::BorderCollapse, P::CaptionSide, P::FieldSizing,
         P::FontVariantNumeric,
     ]
     .iter()
@@ -455,17 +450,14 @@ mod tests {
     fn rule_targets_match_the_lint() {
         assert!(EFFECTS_PENDING_TARGETS.is_empty());
         assert!(RTL_PENDING_TARGETS.is_empty());
-        // Drawn by every host now (Android API 29+ and Windows included).
+        // Drawn by every host now (Android API 28+ and Windows included).
         for (prop, value) in [
-            ("filter", "blur(2px)"),
-            ("filter", "brightness(0.5) drop-shadow(0 1px 2px red)"),
             ("pointer-events", "none"),
             ("word-break", "break-all"),
             ("overflow-wrap", "anywhere"),
             ("box-shadow", "0 1px 2px red, inset 0 0 4px 1px blue"),
             ("text-shadow", "0 1px 2px red"),
             ("outline-style", "dashed"),
-            ("filter", "brightness(0.5) grayscale(1)"),
             ("background-image", "radial-gradient(circle, red, blue)"),
             ("background-image", "conic-gradient(red, blue)"),
         ] {

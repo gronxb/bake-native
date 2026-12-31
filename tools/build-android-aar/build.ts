@@ -2,7 +2,7 @@
 // The BakeNative runtime for Android as a Maven AAR: BakeNativeRootView and the Kotlin host
 // (native/android/bakenative) with one native library per ABI.
 //
-//   node tools/build-android-aar/build.ts [--abis arm64-v8a,x86_64] [--maven build/maven]
+//   node tools/build-android-aar/build.ts [--abis arm64-v8a,armeabi-v7a,x86_64] [--maven build/maven]
 //                                          [--version <v>] [--no-publish]      (pnpm android:aar)
 //
 // libbakenative.so links, with the NDK's clang:
@@ -38,6 +38,12 @@ import { fileURLToPath } from 'node:url';
 import { gzipSync } from 'node:zlib';
 import { checkLibrary, readelfPath } from './elf.ts';
 import { OUT as NATIVES_OUT, generate as generateNatives } from './natives.ts';
+import {
+  ANDROID_ABI_NAMES,
+  ANDROID_NATIVE_API,
+  androidAbi,
+  parseAndroidAbis,
+} from '../../packages/codegen/src/link/android-abis.ts';
 import { writeOutputNotices } from '../../packages/cli/src/notices.ts';
 import { runtimeComponents } from '../release/third-party.ts';
 
@@ -45,9 +51,6 @@ const here = dirname(fileURLToPath(import.meta.url));
 const repo = resolve(here, '../..');
 const rust = join(repo, 'native/rust');
 const android = join(repo, 'native/android');
-export const TRIPLE = { 'arm64-v8a': 'aarch64-linux-android', x86_64: 'x86_64-linux-android' };
-/** minSdk of the host library (native/android/bakenative): the target API of the link. */
-const API = 29;
 
 function arg(name, fallback) {
   const i = process.argv.indexOf(name);
@@ -98,7 +101,7 @@ export function writeRuntimeNotices(abis, version) {
     title: `com.bakenative:bakenative ${version} (Android runtime AAR: ${abis.join(', ')})`,
     generator: 'tools/build-android-aar (BakeNative)',
     components: runtimeComponents('android', {
-      triples: abis.map((abi) => TRIPLE[abi]),
+      triples: abis.map((abi) => androidAbi(abi).rust),
       where: abis.map((abi) => `jni/${abi}/libbakenative.so`),
     }),
   });
@@ -109,11 +112,7 @@ export function writeRuntimeNotices(abis, version) {
 const EXPORTS = '{\n  global:\n    JNI_OnLoad;\n  local:\n    *;\n};\n';
 
 export async function main() {
-  const abis = arg('--abis', 'arm64-v8a,x86_64')
-    .split(',')
-    .map((a) => a.trim())
-    .filter(Boolean);
-  for (const abi of abis) if (!TRIPLE[abi]) throw new Error(`unsupported ABI ${abi} (arm64-v8a, x86_64)`);
+  const abis = parseAndroidAbis(arg('--abis', ANDROID_ABI_NAMES.join(','))).map(({ abi }) => abi);
   const maven = resolve(repo, arg('--maven', 'build/maven'));
   const version = arg('--version', JSON.parse(readFileSync(join(repo, 'packages/core/package.json'), 'utf8')).version);
   const out = join(repo, 'build/android-runtime');
@@ -144,7 +143,7 @@ export async function main() {
       'ndk',
       ...abis.flatMap((abi) => ['-t', abi]),
       '-P',
-      String(API),
+      String(ANDROID_NATIVE_API),
       'rustc',
       '--release',
       '--locked',
@@ -174,7 +173,7 @@ export async function main() {
     const so = join(dir, 'libbakenative.so');
     // 2. One shared object: the core, Hermes, the C++ runtime.
     run(join(bin, `clang++${exe}`), [
-      `--target=${TRIPLE[abi]}${API}`,
+      `--target=${androidAbi(abi).clang}${ANDROID_NATIVE_API}`,
       '-shared',
       '-o',
       unstripped,
@@ -194,7 +193,7 @@ export async function main() {
       '-Wl,-u,JNI_OnLoad',
       '-static-libstdc++',
       '-Wl,--start-group',
-      join(target, TRIPLE[abi], 'release/libbakenative.a'),
+      join(target, androidAbi(abi).rust, 'release/libbakenative.a'),
       hermes[abi],
       '-Wl,--end-group',
       '-llog',
@@ -205,7 +204,7 @@ export async function main() {
     run(join(bin, `llvm-strip${exe}`), ['--strip-unneeded', '-o', so, unstripped]);
     rmSync(unstripped);
     // 3. The exported symbols and needed libraries.
-    const errors = checkLibrary(so, readelf);
+    const errors = checkLibrary(so, readelf, abi);
     if (errors.length) throw new Error(`${so}:\n  ${errors.join('\n  ')}`);
     const bytes = statSync(so).size;
     sizes[abi] = { bytes, gzip: gzipSync(readFileSync(so), { level: 9 }).length };

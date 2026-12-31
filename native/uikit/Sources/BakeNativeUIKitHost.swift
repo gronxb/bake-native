@@ -45,7 +45,7 @@ final class BakeNativeUIKitHost {
     self.services = services
   }
 
-  typealias Event = @MainActor (UInt, String, Double, Any?) -> Void
+  typealias Event = @MainActor (UInt64, String, Double, Any?) -> Void
   // The owner must enqueue any work that reenters the document until after
   // the current Rust call returns, including programmatic scroll notifications.
   var onEvent: Event?
@@ -66,8 +66,13 @@ final class BakeNativeUIKitHost {
     table.create_view = { ctx, kind, customType in
       let owner = host(ctx)
       let bits = MainActor.assumeIsolated {
-        let created = owner.create(kind: kind, customType: customType)
-        return UInt(bitPattern: Unmanaged.passRetained(created).toOpaque())
+        // The initializer of an app's view can already report an event.
+        var bits: UInt = 0
+        owner.applying {
+          let created = owner.create(kind: kind, customType: customType)
+          bits = UInt(bitPattern: Unmanaged.passRetained(created).toOpaque())
+        }
+        return bits
       }
       return UnsafeMutableRawPointer(bitPattern: bits)
     }
@@ -139,6 +144,7 @@ final class BakeNativeUIKitHost {
             box.flatPaint = false
             box.applyDirectOpacity(opacity)
           } else {
+            bakeSyncScrollerOpacity(v, opacity)
             v.layer.opacity = opacity
             if bakeHasSuperlayerDecorations(v) { bakeLayoutOuterRing(of: v) }
           }
@@ -149,6 +155,11 @@ final class BakeNativeUIKitHost {
       withPayload(ctx, ptr, runs) { owner, v, runs in
         guard let runs else { return }
         BakeHostText.apply(runs.pointee, to: v, fonts: owner.services.fonts)
+      }
+    }
+    table.set_text_insets = { ctx, ptr, top, right, bottom, left in
+      withMountedView(ctx, ptr) { _, v in
+        BakeHostText.applyInsets((top, right, bottom, left), to: v)
       }
     }
     table.set_image = { ctx, ptr, image in
@@ -179,13 +190,19 @@ final class BakeNativeUIKitHost {
         owner.services.scroll(v, x: x, y: y, animated: animated)
       }
     }
+    table.set_scroll_range = { ctx, ptr, x, y in
+      withMountedView(ctx, ptr) { _, v in
+        (v as? BakeScrollView)?.applyScrollRange(CGSize(width: CGFloat(x), height: CGFloat(y)))
+      }
+    }
     table.set_list_config = { ctx, ptr, config in
       guard let cfg = config?.pointee else { return }
       withMountedView(ctx, ptr) { owner, v in
         guard let list = v as? BakeCollectionList else { return }
         owner.services.pendingListConfigs[ObjectIdentifier(list)] = BakeUIKitHost.PendingListConfig(
           box: BakeUIKitHost.WeakListBox(list), itemCount: Int(cfg.item_count),
-          itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags
+          itemHeight: CGFloat(cfg.item_height), horizontal: cfg.horizontal != 0, flags: cfg.flags,
+          columnGap: CGFloat(cfg.column_gap), rowGap: CGFloat(cfg.row_gap)
         )
       }
     }

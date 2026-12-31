@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { encodeBaked } from '@bake-native/core/host';
+import { BAKED_FLAG_LIGHT_ONLY, encodeBaked } from '@bake-native/core/host';
 import { firstScreenBakeError } from './build-checks.ts';
 import type { CaughtRenderError, NativePreviews } from './build-preview.ts';
 import type { NativePrefetchMap, PrefetchSpec } from './build-prefetch.ts';
@@ -68,8 +68,8 @@ export function framePlan(
       .map((e) => fileFor(e.name)) ?? []),
     ...(notFoundIsBaked ? ['frames/__notFound.baked'] : []),
   ];
-  // One first screen, baked in locales[0]: the native hosts render `locale()` as the first
-  // configured tag until per-locale baking returns (docs/design/first-screen-locales.md).
+  // One first screen, baked in locales[0]. The core gives a host no first screen in another
+  // language, until per-locale baking returns (docs/design/first-screen-locales.md).
 
   return { frameFiles, fileFor, registeredHasNotFound, declaredScreens, defaultScreenIsBaked, locales };
 }
@@ -104,18 +104,22 @@ export function emitFrames(
   const files: Record<string, string> = {};
   const metadata: FrameSet = { frame: null };
   const warnings: string[] = [];
-  if (excluded) return { files, metadata, warnings, report: { ms: 0, log: 'not baked: bake.config.ts bake: false' } };
+  const notes: string[] = [];
+  if (excluded)
+    return { files, metadata, warnings, notes, report: { ms: 0, log: 'not baked: bake.config.ts bake: false' } };
   const hasContent = declaredScreens
     ? [...screenPreviews.values()].some((p) => p.mockBn?._root?.children?.length > 0) ||
       Boolean(notFoundPreview?.mockBn?._root?.children?.length)
     : preview.mockBn?._root?.children?.length > 0;
   if (!bake && !hasContent && !declaredScreens && !hasCaughtErrors(preview))
-    return { files, metadata, warnings, report: null };
+    return { files, metadata, warnings, notes, report: null };
 
   const t0 = performance.now();
   const [width, height] = vp;
+  const lightOnly: string[] = [];
   function writeFrame(p: NativePreviews['preview'], file: string, isDefault = false): Frame {
     const bytes = encodeBaked(p.mockBn._root, {
+      flags: p.mockBn?._stats?.readsColorScheme ? BAKED_FLAG_LIGHT_ONLY : 0,
       cssSource: frameCss(appCss, p.mockBn?._stats?.stylesheets ?? [], p.css),
       hbcIdentity,
       refWidth: width,
@@ -123,6 +127,7 @@ export function emitFrames(
     });
     writeFileSync(join(outDir, file), bytes);
     files[file] = sha256(bytes);
+    if (p.mockBn?._stats?.readsColorScheme) lightOnly.push(file);
     if (isDefault) {
       writeFileSync(join(outDir, 'frame.baked'), bytes);
       files['frame.baked'] = files[file];
@@ -209,7 +214,13 @@ export function emitFrames(
     metadata.frame = prefetches?.single?.length ? { ...frame, prefetch: prefetches.single } : frame;
     log = `Signal Engine frame.baked: ${frame.bytes} B (${frame.nodes} nodes${prefetches?.single?.length ? `, ${prefetches.single.length} prefetch` : ''})`;
   }
-  return { files, metadata, warnings, report: { ms: performance.now() - t0, log } };
+  if (lightOnly.length) notes.push(lightOnlyNote(lightOnly));
+  return { files, metadata, warnings, notes, report: { ms: performance.now() - t0, log } };
+}
+
+/** What a first render that asked for the color scheme costs, and how to keep the fast first screen. */
+function lightOnlyNote(files: string[]): string {
+  return `note: light mode only: ${files.join(', ')}. The first render reads the color scheme (useColorScheme() or matchMedia()), so in dark mode this screen starts without its baked first screen. Use CSS (@media (prefers-color-scheme: dark)) to keep it in both.`;
 }
 
 export function verifyFrames(

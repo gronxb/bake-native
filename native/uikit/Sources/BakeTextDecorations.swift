@@ -179,7 +179,10 @@ extension BakeText {
   func drawOverflowText(in ctx: CGContext) {
     ctx.saveGState()
     ctx.translateBy(x: overflowOrigin.x, y: overflowOrigin.y)
-    if clampedPrefix != nil {
+    if hasInlinePaint {
+      drawInlineBoxes(in: ctx)
+      _ = drawInlineFragments(in: ctx)
+    } else if clampedPrefix != nil {
       _ = drawClampedWithCmapEllipsis(in: bounds, ctx: ctx)
     } else {
       _ = drawCoreText(in: bounds, ctx: ctx)

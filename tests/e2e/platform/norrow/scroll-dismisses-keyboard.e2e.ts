@@ -1,6 +1,7 @@
 import { expect, test } from 'e2e';
 import type { Screen } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { expectKeyboardWindow } from '../../support/keyboard/frame.ts';
 import { box, settle } from '../../support/norrow/browse.ts';
 import { only } from '../../support/platform.ts';
 
@@ -9,9 +10,8 @@ import { only } from '../../support/platform.ts';
 // away: the tap on the background that blurs the field on every host is the common test,
 // scenarios/norrow/search-blur-keeps-scroll.e2e.ts.
 
-type KeyboardUp = () => Promise<boolean>;
-
-async function scrollDismissFlow(screen: Screen, platform: string, keyboardUp: KeyboardUp) {
+async function scrollDismissFlow(screen: Screen, platform: string, device: Fixtures['device']) {
+  const keyboardUp = () => device!.isKeyboardShown();
   await screen.getByRole('button', 'Browse').first().tap();
   await settle();
   const field = () => screen.getByLabel('Search products');
@@ -21,6 +21,7 @@ async function scrollDismissFlow(screen: Screen, platform: string, keyboardUp: K
   await field().first().tap();
   await settle();
   expect(await keyboardUp(), 'the keyboard is up after tapping Search products').toBe(true);
+  await expectKeyboardWindow(device!, 'Search products tapped');
 
   if (platform === 'android') {
     // Drag upward inside the visible scrollable region above the software keyboard
@@ -47,7 +48,7 @@ test(
   async ({ device, screen }: Fixtures) => {
     await openScenario({ device, platform: 'ios' }, 'norrow');
     await settle();
-    await scrollDismissFlow(screen, 'ios', () => device.isKeyboardShown());
+    await scrollDismissFlow(screen, 'ios', device);
   },
 );
 
@@ -61,7 +62,6 @@ test(
   async ({ device, screen }: Fixtures) => {
     await openScenario({ device, platform: 'android' }, 'norrow');
     await settle();
-    const imeShown = () => device.isKeyboardShown();
-    await scrollDismissFlow(screen, 'android', imeShown);
+    await scrollDismissFlow(screen, 'android', device);
   },
 );

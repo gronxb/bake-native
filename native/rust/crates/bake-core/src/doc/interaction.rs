@@ -1,4 +1,5 @@
 use super::*;
+use bake_host::FocusChange;
 
 impl DocCore {
     /// Apply all list settings through the same style path as declarative updates.
@@ -10,6 +11,20 @@ impl DocCore {
         self.update_style(list, StyleKey::ListItemHeight, cfg.item_height.into(), UNIT_POINT);
         self.update_style(list, StyleKey::ListHorizontal, cfg.horizontal.into(), UNIT_POINT);
         self.update_style(list, StyleKey::ListFlags, cfg.flags.into(), UNIT_POINT);
+        self.update_style(list, StyleKey::ColumnGap, cfg.column_gap.into(), UNIT_POINT);
+        self.update_style(list, StyleKey::RowGap, cfg.row_gap.into(), UNIT_POINT);
+    }
+
+    unsafe fn bind_slot(&mut self, slot: *mut Node, binding: crate::node::ListSlotBinding) {
+        let parent = (*slot).parent;
+        let spans = |slot: *mut Node| !parent.is_null() && crate::list_place::slot_spans(&*parent, &*slot);
+        let old = spans(slot);
+        (*slot).list_slot_binding = binding;
+        if old != spans(slot) {
+            self.layout_state.invalidate();
+            mark_dirty(slot, DIRTY_LAYOUT);
+        }
+        self.refresh_keyboard_slots();
     }
 
     /// The row a virtualized `<List>`'s slot shows, as the host's recycler bound it (`None` marks
@@ -19,11 +34,13 @@ impl DocCore {
         if slot.is_null() || (*slot).removed {
             return;
         }
-        (*slot).list_slot_binding = match row {
+        if let Some(row) = row {
+            self.rebind_pressed_row(slot, row);
+        }
+        self.bind_slot(slot, match row {
             Some(r) => crate::node::ListSlotBinding::Bound { row: r, offset: None },
             None => crate::node::ListSlotBinding::Unbound,
-        };
-        self.refresh_keyboard_slots();
+        });
     }
 
     /// The row and exact content-space origin `(x, y)` a virtualized `<List>`'s slot occupies
@@ -32,14 +49,16 @@ impl DocCore {
         if slot.is_null() || (*slot).removed {
             return;
         }
-        (*slot).list_slot_binding = match row {
+        if let Some(row) = row {
+            self.rebind_pressed_row(slot, row);
+        }
+        self.bind_slot(slot, match row {
             Some(r) => crate::node::ListSlotBinding::Bound {
                 row: r,
                 offset: (x.is_finite() && y.is_finite()).then_some((x, y)),
             },
             None => crate::node::ListSlotBinding::Unbound,
-        };
-        self.refresh_keyboard_slots();
+        });
     }
 
     /// Virtualized content extent `(width, height)` of a `<List>` scrollport reported by its host.
@@ -71,28 +90,6 @@ impl DocCore {
 }
 
 impl<H: NativeHostConfig> Doc<H> {
-    pub unsafe fn scroll_to(&mut self, node: *mut Node, x: f32, y: f32, animated: bool) {
-        if node.is_null() || (*node).removed {
-            return;
-        }
-        // Always clamp scroll containers to their laid-out scrollable bounds (CSSOM View §4.5).
-        // Native scroll views (UIScrollView / NestedScrollView) clamp `setContentOffset` without
-        // emitting a scroll callback when already at the bound, so storing an unclamped offset
-        // would leave `node.scroll_x/scroll_y` permanently out of sync with the painted view.
-        let vk = (*node).effective_view_kind();
-        let is_scrollport = matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST);
-        let (cx, cy) = if is_scrollport {
-            let (_, (max_x, max_y)) = self.node_scroll_metrics(node);
-            (x.clamp(0.0, max_x), y.clamp(0.0, max_y))
-        } else {
-            (x, y)
-        };
-        self.set_scroll_offset(node, cx, cy);
-        if !(*node).view.is_null() {
-            self.host.set_scroll_to(H::view_from_raw((*node).view), cx, cy, animated);
-        }
-    }
-
     pub unsafe fn list_scroll_to(&mut self, node: *mut Node, offset: f32, animated: bool) {
         if node.is_null() || (*node).removed || (*node).effective_view_kind() != VIEW_KIND_LIST {
             return;
@@ -104,56 +101,37 @@ impl<H: NativeHostConfig> Doc<H> {
 }
 
 impl DocCore {
+    /// A pressed node that moves with `moved` makes no click, as a DOM move is a removal.
+    pub(super) unsafe fn forget_moved_press(&mut self, moved: *const Node) {
+        let Some(id) = self.input.press.pressed() else { return };
+        let mut node = self.node_by_id(id);
+        while !node.is_null() {
+            if std::ptr::eq(node, moved) {
+                self.input.press.forget(id);
+                return;
+            }
+            node = (*node).parent;
+        }
+    }
+
+    /// The node the click between `pressed` and `released` goes to, null for none. A Modal keeps
+    /// it: no node behind the Modal is an ancestor here.
+    pub unsafe fn click_target(&self, pressed: Option<u64>, released: Option<u64>) -> *mut Node {
+        let live = |id: Option<u64>| {
+            id.map(|id| self.node_by_id(id)).filter(|&node| self.is_connected(node))
+        };
+        let (Some(pressed), Some(released)) = (live(pressed), live(released)) else {
+            return std::ptr::null_mut();
+        };
+        crate::press::common_ancestor(pressed, released, |node| {
+            let parent = (*node).parent;
+            (!parent.is_null() && !self.overlays.is_modal(node)).then_some(parent)
+        })
+        .unwrap_or_default()
+    }
+
     pub unsafe fn hit_test(&self, x: f32, y: f32) -> *mut Node {
         hit_test(self.root, &self.overlays, x, y)
-    }
-
-    /// Primary touch in viewport CSS pixels. A release or cancellation always clears the
-    /// original chain, even if stylesheets or the element under the finger have changed.
-    /// The host commits when this returns true, independently of JS event subscriptions.
-    pub unsafe fn set_touch_active(&mut self, x: f32, y: f32, down: bool) -> bool {
-        self.set_host_touch_active(x, y, u8::from(down))
-    }
-
-    /// See bake_doc_set_touch_active. A native presentation relocates the dialog, so use
-    /// its host-placed origin instead of the DOM parent's offset or the page scroll.
-    #[inline]
-    pub unsafe fn set_host_touch_active(&mut self, x: f32, y: f32, surface: u8) -> bool {
-        let hit = match surface {
-            0 => std::ptr::null_mut(),
-            1 => self.hit_test(x, y),
-            2 => self.hit_test_modal_surface(x, y),
-            3 => crate::events::hit_test_subtree_local(self.open_sheet_node(), x, y, &self.overlays),
-            _ => return false,
-        };
-        if surface == 0 {
-            self.overlays.cancel_outside();
-        } else if !self.overlays.entries.is_empty() {
-            self.overlays.begin_outside(hit);
-        }
-        self.apply_touch_hit(hit)
-    }
-
-    #[inline]
-    unsafe fn apply_touch_hit(&mut self, hit: *mut Node) -> bool {
-        if self.input.active == hit {
-            return false;
-        }
-        // A listener may add a class or stylesheet during pointerdown. The index filters
-        // immediate commits only; the live state must exist for that listener's restyle.
-        let commit = self.css.tests_active(self.input.active) || self.css.tests_active(hit);
-        self.input.set_active(hit);
-        commit
-    }
-
-    /// End the primary contact on the existing :active release path. A child
-    /// of the blocker or of a higher floating layer owns its own release.
-    #[inline]
-    pub unsafe fn release_touch(&mut self, x: f32, y: f32) -> (bool, *mut Node) {
-        let outside = self.overlays.take_outside().filter(|&blocker| {
-            crate::events::outside_at(&self.overlays, blocker, x, y)
-        });
-        (self.apply_touch_hit(std::ptr::null_mut()), outside.unwrap_or_default())
     }
 
     pub unsafe fn set_external_chrome(&mut self, external_header: bool, external_tabbar: bool) {
@@ -193,24 +171,16 @@ impl DocCore {
         bounding_client_rect(node)
     }
 
-    /// Whether `node` lies inside an open top-layer `<Modal>` overlay (which hosts present in OS
-    /// window coordinates, including on the commit frame before a deferred host `set_modal_viewport`
-    /// sync runs — e.g. GPUI `useLayoutEffect` right after `show_modal`).
-    pub unsafe fn is_in_modal_overlay(&self, mut node: *const Node) -> bool {
-        while !node.is_null() {
-            if self.overlays.is_modal(node)
-                || (*node).element_state.contains(bake_css::ElementState::MODAL)
-            {
-                return true;
-            }
-            node = (*node).parent;
-        }
-        false
+    /// Whether `node` lies in a layer of the OS window: an open `<Modal>` or a layer above one. An
+    /// `<Overlay>` alone stays with the page. True as soon as the layer opens, also before the host
+    /// sets the modal viewport (e.g. in a `useLayoutEffect` right after `show_modal`).
+    pub unsafe fn is_in_modal_overlay(&self, node: *const Node) -> bool {
+        self.is_in_window_layer(node)
     }
 
     /// Bounding box of `node` in OS window CSS px / dp (matching `<Modal>` coordinates), including
-    /// scroll offsets and transforms. Adds the host's live root window origin for page nodes outside
-    /// an open `<Modal>` overlay. Returns zeros for detached, removed, or `display: none` nodes.
+    /// scroll offsets and transforms. Adds the host's live root window origin for page nodes, also in
+    /// an `<Overlay>` that no `<Modal>` lies under. Returns zeros for detached, removed, or `display: none` nodes.
     /// Shared by both `getBoundingClientRect()` (`__bn.rect`) and `ref.measureInWindow()`.
     pub unsafe fn measure_in_window(
         &self,
@@ -233,12 +203,23 @@ impl DocCore {
         )
     }
 
-    /// Last committed border box relative to the immediate parent, before paint transforms.
+    /// Last committed border box relative to the immediate parent, before paint transforms, where a parent that
+    /// scrolls stands at its start.
     pub unsafe fn node_layout_frame(&self, node: *const Node) -> Frame {
         if node.is_null() || (*node).removed {
             return Frame::default();
         }
-        (*node).applied.frame.unwrap_or_default()
+        let mut frame = (*node).applied.frame.unwrap_or_default();
+        if let Some((x, y)) = crate::place::offset(node) {
+            let (shift, grid) = (self.shift_in_parent(node), self.layout.grid());
+            if shift.0 != 0. {
+                frame.x = grid.exact(x - shift.0) as f32;
+            }
+            if shift.1 != 0. {
+                frame.y = grid.exact(y - shift.1) as f32;
+            }
+        }
+        frame
     }
 
     /// `node`'s `scrollWidth` / `scrollHeight` (CSSOM View: its client size plus how far its
@@ -264,19 +245,61 @@ impl DocCore {
             let sh = ch.max(vh);
             return ((sw, sh), ((sw - vw).max(0.0), (sh - vh).max(0.0)));
         }
-        self.layout.scroll_metrics(n.layout_id)
+        let mut metrics = self.layout.scroll_metrics(n.layout_id);
+        if n.is_root && n.computed.inherited.direction == 1 {
+            // A right-to-left page overflows to the left. The layout does not count that as a range.
+            metrics.1.0 = self.layout.grid().exact(self.content_shift(node).0) as f32;
+        }
+        metrics
     }
 }
 
 impl<H: NativeHostConfig> Doc<H> {
     pub unsafe fn focus_node(&mut self, node: *mut Node, visible: bool) -> (*mut Node, *mut Node) {
         let change = self.input.set_focus(node, visible);
+        self.note_layer_focus();
         self.sync_host_focus();
         change
     }
 
+    /// Focus moved by the page (`element.focus()`): the last input decides whether it shows. A text field that has
+    /// the focus already opens its keyboard again when it is closed, as in Chromium. Nothing else changes then.
+    pub unsafe fn focus_node_from_script(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
+        let has_focus = !node.is_null() && self.input.focused == node && self.input.host_focused == node;
+        let change = self.give_focus_back(node);
+        if has_focus && crate::events::is_text_entry(node) && !(*node).view.is_null() && !self.keyboard.is_open() {
+            self.host.set_focus(H::view_from_raw((*node).view), FocusChange::ShowKeyboard);
+        }
+        change
+    }
+
+    /// The JavaScript runtime gives the focus back from a dialog. The app did not ask for the keyboard, so a field
+    /// that has the focus already gets no call.
+    pub unsafe fn give_focus_back(&mut self, node: *mut Node) -> (*mut Node, *mut Node) {
+        let visible = self.shows_script_focus();
+        self.focus_node(node, visible)
+    }
+
+    /// Takes the focus from a node that is not rendered any more, as a browser does after an update. The commit
+    /// calls it before it changes a view. Returns whether the focus went.
+    pub(super) unsafe fn blur_hidden_focus(&mut self) -> bool {
+        let mut node = self.input.focused;
+        // An ancestor hides with `display` only: a child can be visible in a parent with `visibility: hidden`.
+        let mut hidden = !node.is_null() && (*node).computed.is_hidden();
+        while !node.is_null() {
+            hidden |= (*node).computed.display == crate::tags::DISPLAY_NONE;
+            if hidden {
+                self.focus_node(std::ptr::null_mut(), false);
+                return true;
+            }
+            node = (*node).parent;
+        }
+        false
+    }
+
     pub unsafe fn focus_next(&mut self, reverse: bool) -> *mut Node {
         let next = move_focus_next(self.root, &self.core.overlays, &mut self.core.input, reverse);
+        self.note_layer_focus();
         self.sync_host_focus();
         next
     }
@@ -290,18 +313,51 @@ impl<H: NativeHostConfig> Doc<H> {
             return;
         }
         self.input.host_focused = new;
+        let stays_closed = std::mem::take(&mut self.input.keyboard_stays_closed);
         if !old.is_null() && !(*old).view.is_null() {
-            self.host.set_focus(H::view_from_raw((*old).view), false);
+            self.host.set_focus(H::view_from_raw((*old).view), FocusChange::Blur);
         }
         if !new.is_null() {
-            self.host.set_focus(H::view_from_raw((*new).view), true);
+            // Only a text field has something to do with the keyboard.
+            let change = if stays_closed && crate::events::is_text_entry(new) {
+                FocusChange::FocusWithoutKeyboard
+            } else {
+                FocusChange::Focus
+            };
+            self.host.set_focus(H::view_from_raw((*new).view), change);
         }
     }
 }
 
 impl DocCore {
+    /// The host moved the focus: a tap, or a command of ours that it has played by now. Sends the host
+    /// nothing. `input.host_focused` is what the host did, `input.focused` what the app wants. While a
+    /// wish waits for its view the two differ, and a report does not undo the wish.
+    pub unsafe fn focus_reported(&mut self, node: *mut Node, focused: bool) {
+        let input = &mut self.input;
+        let waits = input.focused != input.host_focused;
+        input.host_focused = match focused {
+            true => node,
+            false if input.host_focused == node => std::ptr::null_mut(),
+            false => return, // Late: the focus is elsewhere already.
+        };
+        if !waits {
+            input.set_focus(input.host_focused, false);
+            self.note_layer_focus();
+        }
+    }
+
+    /// The accessibility tree. While a layer traps the focus, it has what the focus can reach: that
+    /// layer and the ones above it.
     pub unsafe fn a11y_snapshot(&self) -> Option<AxNodeSnapshot> {
-        build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)
+        let mut tree = build_a11y_snapshot(self.root, 0.0, 0.0, self.input.focused)?;
+        crate::a11y::reach::keep_reachable(&mut tree, &self.overlays);
+        Some(tree)
+    }
+
+    /// The keys of the live regions that are not in the tree because a layer covers them.
+    pub unsafe fn covered_live_regions(&self) -> std::collections::HashSet<u64> {
+        crate::a11y::reach::covered_live_regions(self.root, &self.overlays)
     }
 
     /// The accessibility tree as JSON, `{"root": <tree>}` in [`AxNodeSnapshot::write_json`]'s
@@ -384,8 +440,12 @@ impl DocCore {
         // committed layout metrics, independent of scroll event subscriptions.
         let mut axes = ScrollAxes { x: true, y: true };
         let mut node = hit;
+        let mut host = std::ptr::null_mut();
         while !node.is_null() {
             let n = &*node;
+            if node == host {
+                host = std::ptr::null_mut();
+            }
             match n.computed.touch_action {
                 1 => axes = ScrollAxes::default(),
                 2 => axes.y = false,
@@ -395,11 +455,17 @@ impl DocCore {
             if matches!(n.computed.touch_action, 1..=4) {
                 options.pinch = false;
             }
-            if n.is_root || matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
+            // A scroll container that the hit box was lifted out of does not scroll it.
+            if n.is_root
+                || (host.is_null() && n.takes_scroll())
+            {
                 let (_, (x, y)) = self.node_scroll_metrics(node);
                 axes.x &= x > 0.;
                 axes.y &= y > 0.;
                 break;
+            }
+            if host.is_null() {
+                host = n.applied.lifted.map_or(host, |(p, _)| p);
             }
             node = n.parent;
         }

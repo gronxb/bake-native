@@ -6,6 +6,8 @@ export interface UpstreamSourceSpec {
   readonly integrity: string;
   readonly stripPrefix: string;
   readonly excludedPrefixes: readonly string[];
+  readonly cuts?: readonly { readonly file: string; readonly what: string; readonly code: string }[];
+  readonly unresolvedLinks?: readonly string[];
   readonly defaultEntrypoint: string;
   readonly entrypoints: readonly string[];
 }

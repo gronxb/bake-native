@@ -45,9 +45,12 @@ test('mergeWranglerDeployConfig forwards workers_dev and preview_urls into Waku 
   assert.equal(merged.no_bundle, true);
 });
 
-test('docs package runs postbuild sync for Wrangler preview config', () => {
+test('docs package syncs the Wrangler config after a build, then writes and checks the site notices', () => {
   const docsPkg = JSON.parse(readFileSync(resolve(rootDir, 'docs/package.json'), 'utf8')) as {
     scripts: Record<string, string>;
   };
-  assert.equal(docsPkg.scripts.postbuild, 'node scripts/sync-wrangler-config.ts');
+  assert.equal(
+    docsPkg.scripts.postbuild,
+    'node scripts/sync-wrangler-config.ts && node ../tools/release/site-notices.ts',
+  );
 });

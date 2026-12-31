@@ -30,6 +30,123 @@ final class TextEditingTests: XCTestCase {
     }
   }
 
+  /// #771: a value from JavaScript during a syllable ends it without a compositionend, as React in Chromium does.
+  private func composeThenSetValue(
+    _ value: String = "ㅎ",
+    insideTheKey: Bool,
+    nextKey: String? = nil
+  ) -> [String: [String]] {
+    let field = BakeTextInput(frame: CGRect(x: 0, y: 100, width: 200, height: 40))
+    let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 200, height: 80))
+    let inputs: [(String, BakeTextEditing, UITextInput, () -> Void)] = [
+      ("field", field.textEditing, field, { field.applyControl(value: value, disabled: false) }),
+      ("area", area.textEditing, area, { area.applyControl(value: value, disabled: false) }),
+    ]
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    window.addSubview(field)
+    window.addSubview(area)
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    var traces: [String: [String]] = [:]
+    for (name, editing, input, setValue) in inputs {
+      var trace: [String] = []
+      editing.onComposition = { phase, data in
+        if phase != .update { trace.append("\(phase):\(data)") }
+      }
+      editing.onInput = { meta in
+        trace.append("input:\(meta.value)")
+        if insideTheKey, meta.value == "하" { setValue() }
+      }
+      XCTAssertTrue((input as? UIView)?.becomeFirstResponder() == true, name)
+      let caret = NSRange(location: 1, length: 0)
+      input.setMarkedText("ㅎ", selectedRange: caret)
+      input.setMarkedText("하", selectedRange: caret)
+      if !insideTheKey { setValue() }
+      if let nextKey { input.setMarkedText(nextKey, selectedRange: caret) }
+      let whole = input.textRange(from: input.beginningOfDocument, to: input.endOfDocument)
+      trace.append("text:\(whole.flatMap { input.text(in: $0) } ?? "")")
+      trace.append("composing:\(input.markedTextRange != nil)")
+      traces[name] = trace
+    }
+    return traces
+  }
+
+  private let afterAnOlderValue = ["start:", "input:ㅎ", "input:하", "text:ㅎ", "composing:false"]
+
+  func testAValueSetAfterTheKeyEndsTheSyllableWithoutACompositionEnd() {
+    let traces = composeThenSetValue(insideTheKey: false)
+    XCTAssertEqual(traces["field"], afterAnOlderValue)
+    XCTAssertEqual(traces["area"], afterAnOlderValue)
+  }
+
+  func testAValueSetInsideTheKeyEndsTheSyllableWithoutACompositionEnd() {
+    let traces = composeThenSetValue(insideTheKey: true)
+    XCTAssertEqual(traces["field"], afterAnOlderValue)
+    XCTAssertEqual(traces["area"], afterAnOlderValue)
+  }
+
+  func testTheNextKeyAfterAnOlderValueStartsANewSyllable() {
+    let traces = composeThenSetValue(insideTheKey: false, nextKey: "한")
+    let expected = ["start:", "input:ㅎ", "input:하", "start:", "input:ㅎ한", "text:ㅎ한", "composing:true"]
+    XCTAssertEqual(traces["field"], expected)
+    XCTAssertEqual(traces["area"], expected)
+  }
+
+  func testTheNextKeyAfterAClearDoesNotBringTheSyllableBack() {
+    let traces = composeThenSetValue("", insideTheKey: false, nextKey: "ㄱ")
+    let expected = ["start:", "input:ㅎ", "input:하", "start:", "input:ㄱ", "text:ㄱ", "composing:true"]
+    XCTAssertEqual(traces["field"], expected)
+    XCTAssertEqual(traces["area"], expected)
+  }
+
+  /// A controlled field: every input sets the state, and the state is the field's value.
+  func testALateClearOfAControlledFieldLeavesTheStateEmptyToo() {
+    let field = BakeTextInput(frame: CGRect(x: 0, y: 100, width: 200, height: 40))
+    let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 200, height: 80))
+    let inputs: [(String, BakeTextEditing, UITextInput, (String) -> Void)] = [
+      ("field", field.textEditing, field, { field.applyControl(value: $0, disabled: false) }),
+      ("area", area.textEditing, area, { area.applyControl(value: $0, disabled: false) }),
+    ]
+    let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 320, height: 480))
+    window.addSubview(field)
+    window.addSubview(area)
+    window.makeKeyAndVisible()
+    defer { window.isHidden = true }
+    for (name, editing, input, setValue) in inputs {
+      var state = ""
+      var ends: [String] = []
+      editing.onInput = { meta in
+        state = meta.value
+        setValue(state)
+      }
+      editing.onComposition = { phase, data in
+        if phase == .end { ends.append(data) }
+      }
+      func text() -> String {
+        input.textRange(from: input.beginningOfDocument, to: input.endOfDocument).flatMap { input.text(in: $0) } ?? ""
+      }
+      XCTAssertTrue((input as? UIView)?.becomeFirstResponder() == true, name)
+      let caret = NSRange(location: 1, length: 0)
+      input.setMarkedText("ㅎ", selectedRange: caret)
+      input.setMarkedText("하", selectedRange: caret)
+      XCTAssertEqual(state, "하", name)
+
+      state = ""
+      setValue(state)
+      XCTAssertEqual(state, "", "\(name): the state after the clear")
+      XCTAssertEqual(text(), "", "\(name): the text after the clear")
+      XCTAssertEqual(ends, [], "\(name): the app ended the syllable, not the user")
+
+      // The user's own keys and the user's own end are still reported.
+      input.setMarkedText("가", selectedRange: caret)
+      XCTAssertEqual(state, "가", name)
+      input.unmarkText()
+      XCTAssertEqual(state, "가", name)
+      XCTAssertEqual(text(), "가", name)
+      XCTAssertEqual(ends, ["가"], name)
+    }
+  }
+
   func testTextAreaInsertCancelAndLineBreakSequence() {
     let area = BakeTextArea(frame: CGRect(x: 0, y: 0, width: 200, height: 80))
     var blockKey = false

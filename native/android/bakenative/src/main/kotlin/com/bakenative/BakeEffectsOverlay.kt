@@ -118,7 +118,7 @@ internal fun parseBakeTextShadows(spec: String, density: Float): List<BakeTextSh
  * Draws CSS `text-shadow` layers back-to-front behind foreground text using Skia's Gaussian
  * `BlurMaskFilter` (`sigma = blur / 2`, matching Blink/Skia).
  */
-internal fun drawBakeTextShadows(
+internal inline fun drawBakeTextShadows(
     canvas: Canvas,
     shadows: List<BakeTextShadow>,
     basePaint: TextPaint,

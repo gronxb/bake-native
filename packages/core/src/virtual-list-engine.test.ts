@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { createHeightIndex, createTimelineLayout, detectPrependDelta } from './virtual-list-engine.js';
+import { createHeightIndex, createTimelineLayout } from './virtual-list-engine.js';
 
 test('createHeightIndex maintains exact O(log N) prefix sums, updates, and offset lookups', () => {
   const idx = createHeightIndex(6, 50);
@@ -194,9 +194,7 @@ test('alignToEnd and inverted place short and dynamic timelines at the bottom an
   assert.equal(inv.rowHeight(1), 40);
   assert.equal(inv.rowHeight(2), 60);
 
-  // detectPrependDelta & idempotent syncConfig (StrictMode double-call safety).
-  assert.equal(detectPrependDelta(updated, 2, 'newest', keyOf), 1);
-  assert.equal(detectPrependDelta([...data, { id: 'tail' }], 2, 'newest', keyOf), 0);
+  // syncConfig twice with the same data (StrictMode) changes nothing.
   const yBefore = inv.scrollY;
   inv.syncConfig({
     data: updated,
@@ -209,4 +207,42 @@ test('alignToEnd and inverted place short and dynamic timelines at the bottom an
     overscan: 0,
   });
   assert.equal(inv.scrollY, yBefore, 'duplicate syncConfig with same data reference is idempotent');
+});
+
+test('after any edit every measured height is still with the row of its key', () => {
+  const keyExtractor = (item: { id: string }) => item.id;
+  let seed = 5;
+  const random = (n: number) => (seed = (seed * 48271) % 2147483647) % n;
+  let fresh = 0;
+  const item = () => ({ id: 'k' + fresh++ });
+  for (let run = 0; run < 40; run++) {
+    const layout = createTimelineLayout({ count: 0, estimatedHeight: 40, dynamic: true });
+    const measured = new Map<string, number>();
+    let data = Array.from({ length: random(20) }, item);
+    const sync = () => layout.syncConfig({ data, keyExtractor, estimatedHeight: 40, dynamic: true, overscan: 1 });
+    sync();
+    layout.setViewport(200);
+    for (let step = 0; step < 60; step++) {
+      const at = random(data.length + 1);
+      const what = random(5);
+      if (what === 0) data = [...data.slice(0, at), item(), ...data.slice(at)];
+      else if (what === 1) data = [item(), item(), ...data];
+      else if (what === 2) data = data.filter((_, i) => i !== at);
+      else if (what === 3) data = [...data].reverse();
+      else if (at < data.length) {
+        const height = 20 + random(100);
+        if (Math.abs(height - (measured.get(data[at].id) ?? 40)) > 1) {
+          layout.measureRow(at, data[at].id, height);
+          measured.set(data[at].id, height);
+        }
+      }
+      sync();
+      let top = 0;
+      data.forEach((row, i) => {
+        assert.equal(layout.rowTop(i), top, `run ${run} step ${step} row ${i}`);
+        top += measured.get(row.id) ?? 40;
+      });
+      assert.equal(layout.contentHeight(), top);
+    }
+  }
 });

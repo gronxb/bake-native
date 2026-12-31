@@ -9,6 +9,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use crate::sqlite_spec::*;
+use bake_runtime::app_directories::{is_development, warn, AppDirectories};
 use bake_runtime::modules::{Any, ModuleError};
 
 struct DbPtr(*mut c_void);
@@ -47,6 +48,14 @@ impl SqliteSpec for SqliteModule {
             .map_err(|_| ModuleError::new("E_ARGUMENT", "Sqlite.open: path has NUL byte"))?;
         let api = winsqlite::api()?;
         if path != ":memory:" {
+            if let Some(shared) = AppDirectories::current().shared_databases.as_ref().filter(|_| is_development()) {
+                let new = Path::new(&path);
+                if new.parent() == Some(&dir) {
+                    if let Some(note) = note_of_move(&shared.join(&name), new, Path::exists) {
+                        warn(&note);
+                    }
+                }
+            }
             if let Some(parent) = Path::new(&path).parent() {
                 if !parent.as_os_str().is_empty() {
                     let _ = std::fs::create_dir_all(parent);
@@ -309,16 +318,22 @@ fn classify_param(v: &Any) -> BoundValue {
 }
 
 fn default_db_dir() -> PathBuf {
-    if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-        return PathBuf::from(local).join("BakeNative").join("sqlite");
+    AppDirectories::current().databases.clone()
+}
+
+/// All apps kept their databases in one folder before. Which app a file there belongs to is not known, so
+/// `bake dev` only names it, the one time that the new file is not there yet.
+fn note_of_move(old: &Path, new: &Path, exists: impl Fn(&Path) -> bool) -> Option<String> {
+    if exists(new) || !exists(old) {
+        return None;
     }
-    if let Some(home) = std::env::var_os("USERPROFILE").or_else(|| std::env::var_os("HOME")) {
-        return PathBuf::from(home).join("BakeNative").join("sqlite");
-    }
-    std::env::current_dir()
-        .unwrap_or_else(|_| PathBuf::from("."))
-        .join("BakeNative")
-        .join("sqlite")
+    let folder = new.parent().unwrap_or(new);
+    Some(format!(
+        "Sqlite.open: this app's databases are now in {}. The folder that all apps shared before has a database \
+         with this name. If it is this app's, move it or open it by its path: {}",
+        folder.display(),
+        old.display()
+    ))
 }
 
 fn encode_base64(bytes: &[u8]) -> String {
@@ -515,6 +530,22 @@ mod tests {
         ] {
             assert_eq!(resolve_db_path(bad, base).unwrap_err().code, "E_ARGUMENT", "{bad:?}");
         }
+    }
+
+    /// Only compares paths: the folder of a real app is neither made nor read.
+    #[test]
+    fn an_app_gets_a_folder_of_its_own() {
+        assert_eq!(default_db_dir(), AppDirectories::current().databases);
+    }
+
+    #[test]
+    fn a_database_in_the_old_folder_is_named_while_the_new_one_is_missing() {
+        let (old, new) = (Path::new("shared").join("app.db"), Path::new("own").join("app.db"));
+        let note = |there: &[&Path]| note_of_move(&old, &new, |path| there.contains(&path));
+        assert_eq!(note(&[]), None);
+        assert_eq!(note(&[&new]), None);
+        assert_eq!(note(&[&old, &new]), None);
+        assert!(note(&[&old]).unwrap().ends_with(&format!("by its path: {}", old.display())));
     }
 
     #[test]

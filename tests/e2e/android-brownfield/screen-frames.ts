@@ -5,30 +5,15 @@
 //   parse(buffer)                                              the frames of a recorded stream
 //   analyze(frames, tapMs, { before })                         tap -> first change, first content
 //                                                              frame, blank frames between
-// A frame record: u32 length (of the rest), u32 width, u32 height, u32 stride, u32 format (3: RGB
-// 888), then the pixels; the stream may start with a driver's warning line.
+// The format of the stream: support/raw-frames.ts.
 import { spawn } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
+import { parseRawFrames } from '../support/raw-frames.ts';
 
-/** Frames of a raw stream: [{ width, height, stride, data (Buffer), at? }]. */
+/** Frames of a raw stream, with their host arrival time where `times` has it. */
 export function parse(buf, times = []) {
-  const frames = [];
-  let p = 0;
-  // A text line (a driver warning) before the first record.
-  const nl = buf.indexOf(10);
-  if (nl >= 0 && nl < 512 && buf.slice(0, nl).every((c) => c === 9 || (c >= 32 && c < 127))) p = nl + 1;
-  while (p + 20 <= buf.length) {
-    const len = buf.readUInt32LE(p);
-    const width = buf.readUInt32LE(p + 4);
-    const height = buf.readUInt32LE(p + 8);
-    const stride = buf.readUInt32LE(p + 12);
-    if (len < 16 || p + 4 + len > buf.length) break;
-    frames.push({ width, height, stride, data: buf.subarray(p + 20, p + 4 + len), end: p + 4 + len });
-    p += 4 + len;
-  }
-  for (const f of frames) f.at = times.find((t) => t.offset >= f.end)?.ms;
-  return frames;
+  return parseRawFrames(buf).map((f) => ({ ...f, at: times.find((t) => t.offset >= f.end)?.ms }));
 }
 
 /** Starts recording the display of device `serial`; `stop()` ends it and returns its frames. */

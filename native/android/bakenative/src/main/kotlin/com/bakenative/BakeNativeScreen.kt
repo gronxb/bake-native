@@ -15,10 +15,9 @@ import android.transition.TransitionSet
 import android.view.View
 import android.view.Window
 import android.view.animation.AnimationUtils
-import android.window.OnBackInvokedCallback
-import android.window.OnBackInvokedDispatcher
 import androidx.annotation.MainThread
 import androidx.fragment.app.FragmentActivity
+import com.bakenative.newer.Back33
 
 /**
  * Screen stack installation and shared-element transitions for Activity-based hosts.
@@ -43,6 +42,7 @@ object BakeNativeScreen {
             onBackToFirstTab = root::selectFirstTab,
             onSyncPageHeader = root::syncPageHeader,
             findWithin = root::transitionSourceWithin,
+            prevented = { root.sendEvent("BakeNativeScreen.prevented", it) },
         )
         root.screenStack = stack
         root.registerModule("BakeNativeScreen", stack::call)
@@ -128,7 +128,6 @@ object BakeNativeScreen {
     @MainThread
     fun returnOnBack(activity: Activity) {
         if (Build.VERSION.SDK_INT < 33) return
-        val callback = OnBackInvokedCallback { activity.finishAfterTransition() }
-        activity.onBackInvokedDispatcher.registerOnBackInvokedCallback(OnBackInvokedDispatcher.PRIORITY_DEFAULT, callback)
+        Back33.registerDefault(Back33.dispatcherOf(activity)) { activity.finishAfterTransition() }
     }
 }

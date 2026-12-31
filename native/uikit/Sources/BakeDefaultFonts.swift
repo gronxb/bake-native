@@ -2,109 +2,131 @@
 import CoreText
 import UIKit
 
-/// The app's default font family. It is one name for all roots; each root looks it up in its own bundle first.
+/// A font and its CoreText attributes. Layout and drawing take both from the one entry, so they agree on the size.
+private struct BakeCachedFont {
+  let font: UIFont
+  let attributes: CFDictionary
+}
+
 @MainActor
 enum BakeFontRegistry {
-  private(set) static var defaultFamily: String?
-  /// Fonts made for an earlier default family are not used again.
-  private(set) static var generation: UInt64 = 0
+  static var defaultFamily: String?
+  static var defaultFaces: BakeDefaultFontFaces?
+  /// Counts the changes of the default font. A text that is on screen takes its font again when this is another number.
+  private(set) static var generation = 0
+  private static var defaultNames: [String] = []
+  /// The cache empties itself at 512 entries.
+  static var cachedFonts: Int { BakeBundleFonts.withoutBundle.defaults.cachedFonts }
 
-  static func setDefaultFamily(_ family: String?) {
+  /// Returns whether the default font is another one now: another family, or other installed files of the same one.
+  @discardableResult
+  static func setDefaultFamily(_ family: String?) -> Bool {
+    let names = family.map { UIFont.fontNames(forFamilyName: $0) } ?? []
+    let changed = family != defaultFamily || names != defaultNames
+    if changed { generation += 1 }
     defaultFamily = family
-    generation &+= 1
+    defaultNames = names
+    invalidateCaches()
+    return changed
+  }
+
+  /// The font that draws a style of the default family.
+  static func defaultFont(_ family: String, size: CGFloat, weight: UInt16, italic: Bool) -> UIFont {
+    var faces = defaultFaces ?? BakeDefaultFontFaces(family: family)
+    if let name = faces.name(weight: weight, italic: italic), let font = UIFont(name: name, size: size) {
+      defaultFaces = faces
+      return font
+    }
+    // The app may register this family before the next root opens.
+    defaultFaces = nil
+    return UIFont(name: family, size: size)
+      ?? UIFont.systemFont(ofSize: size, weight: BakeViewFontWeightBucket(weight: weight).uiFontWeight)
+  }
+
+  private(set) static var cacheGeneration = 0
+  static func invalidateCaches() {
+    defaultFaces = nil
+    BakeInstalledFonts.shared = BakeInstalledFonts()
+    cacheGeneration &+= 1
+    BakeBundleFonts.withoutBundle.lines.clear()
   }
 }
 
-/// What `system-ui` and `sans-serif` mean, and what text gets when none of its families is found: the default
-/// family, or the system's font. The other families of the bundle draw the characters that the default family does not have.
+/// The default font and layout attributes are cached together for each bundle.
 @MainActor
 final class BakeDefaultFonts {
   private let files: BakeBundleFontFiles
-  private var fonts: [UInt64: UIFont] = [:]
-  private var attributes: [UInt64: CFDictionary] = [:]
-  private var generation = BakeFontRegistry.generation
+  private var bakeFontCache: [UInt64: BakeCachedFont] = [:]
+  private var generation = BakeFontRegistry.cacheGeneration
+  var cachedFonts: Int { generation == BakeFontRegistry.cacheGeneration ? bakeFontCache.count : 0 }
 
   init(files: BakeBundleFontFiles) {
     self.files = files
   }
 
-  func font(size: CGFloat, weight: UInt16, italic: Bool = false, fontVariantNumeric: UInt8 = 0) -> UIFont {
-    font(bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric),
-         size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
+  func font(
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool = false,
+    fontVariantNumeric: UInt8 = 0
+  ) -> UIFont {
+    bakeCachedFont(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric).font
   }
 
   func ctAttributes(
-    size: CGFloat, weight: UInt16, italic: Bool = false, fontVariantNumeric: UInt8 = 0
+    size: CGFloat,
+    weight: UInt16,
+    italic: Bool = false,
+    fontVariantNumeric: UInt8 = 0
   ) -> (UIFont, CFDictionary) {
+    let entry = bakeCachedFont(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
+    return (entry.font, entry.attributes)
+  }
+
+  private func bakeCachedFont(size: CGFloat, weight: UInt16, italic: Bool, fontVariantNumeric: UInt8) -> BakeCachedFont {
+    if generation != BakeFontRegistry.cacheGeneration {
+      generation = BakeFontRegistry.cacheGeneration
+      bakeFontCache.removeAll(keepingCapacity: true)
+    }
     let key = bakeFontCacheKey(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
-    let font = font(key, size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
-    if let cached = attributes[key] { return (font, cached) }
-    let made = [kCTFontAttributeName: font as CTFont] as CFDictionary
-    if attributes.count >= 512 { attributes.removeAll(keepingCapacity: true) }
-    attributes[key] = made
-    return (font, made)
+    if let cached = bakeFontCache[key] { return cached }
+    let font = bakeMakeFont(
+      size: CGFloat(bakeFontSize(size)), weight: weight, italic: italic,
+      numericBits: fontVariantNumeric & BakeFontVariantNumeric.supportedMask
+    )
+    let entry = BakeCachedFont(font: font, attributes: [kCTFontAttributeName: font as CTFont] as CFDictionary)
+    if bakeFontCache.count >= 512 { bakeFontCache.removeAll(keepingCapacity: true) }
+    bakeFontCache[key] = entry
+    return entry
   }
 
-  private func font(_ key: UInt64, size: CGFloat, weight: UInt16, italic: Bool, fontVariantNumeric: UInt8) -> UIFont {
-    if generation != BakeFontRegistry.generation {
-      generation = BakeFontRegistry.generation
-      fonts.removeAll(keepingCapacity: true)
-      attributes.removeAll(keepingCapacity: true)
+  private func bakeMakeFont(size: CGFloat, weight: UInt16, italic: Bool, numericBits: UInt8) -> UIFont {
+    if let fam = BakeFontRegistry.defaultFamily, !fam.isEmpty {
+      if let face = files.face(named: fam, weight: Int(weight), italic: italic),
+         let url = face.rule.fileURL, var descriptor = files.descriptor(for: url) {
+        if face.rule.isVariable {
+          let axis = BakeBundleFontFiles.variation(weight: max(face.rule.weightMin, min(face.rule.weightMax, Int(weight))))
+          descriptor = CTFontDescriptorCreateCopyWithAttributes(descriptor, [kCTFontVariationAttribute: axis] as CFDictionary)
+        }
+        if numericBits != 0 {
+          descriptor = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: descriptor)
+        }
+        if italic && !face.rule.italic {
+          var transform = BakeBundleFonts.oblique
+          return CTFontCreateWithFontDescriptor(descriptor, size, &transform) as UIFont
+        }
+        return CTFontCreateWithFontDescriptor(descriptor, size, nil) as UIFont
+      }
+      var desc = BakeFontRegistry.defaultFont(fam, size: size, weight: weight, italic: italic).fontDescriptor
+      if italic, !desc.symbolicTraits.contains(.traitItalic), let italicDesc = desc.withSymbolicTraits(.traitItalic) {
+        desc = italicDesc
+      }
+      if numericBits != 0 {
+        desc = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: desc as CTFontDescriptor) as UIFontDescriptor
+      }
+      return UIFont(descriptor: desc, size: size)
     }
-    if let cached = fonts[key] { return cached }
-    let numericBits = fontVariantNumeric & BakeFontVariantNumeric.supportedMask
-    let made = if let family = BakeFontRegistry.defaultFamily, !family.isEmpty {
-      familyFont(family, size: max(1, size), weight: weight, italic: italic, numericBits: numericBits)
-    } else {
-      systemFont(size: max(1, size), weight: weight, italic: italic, numericBits: numericBits)
-    }
-    if fonts.count >= 512 { fonts.removeAll(keepingCapacity: true) }
-    fonts[key] = made
-    return made
-  }
-
-  private func familyFont(_ name: String, size: CGFloat, weight: UInt16, italic: Bool, numericBits: UInt8) -> UIFont {
-    var descriptor: CTFontDescriptor
-    var family = name
-    if let face = files.face(named: name, italic: italic), let own = files.descriptor(for: face) {
-      // No symbolic traits here: CoreText would look for the slanted face by name among the installed fonts.
-      descriptor = own
-      family = face.rule.family
-    } else {
-      let family = UIFontDescriptor(fontAttributes: [.family: name])
-      // Another root can have the family. This one gets the system's font, and never one that UIKit guesses.
-      var installed = UIFont(name: name, size: size)?.fontDescriptor
-        ?? family.matchingFontDescriptors(withMandatoryKeys: [.family]).first
-        ?? UIFont.systemFont(ofSize: size, weight: BakeViewFontWeightBucket(weight: weight).uiFontWeight).fontDescriptor
-      if italic, let slanted = installed.withSymbolicTraits(.traitItalic) { installed = slanted }
-      descriptor = installed as CTFontDescriptor
-    }
-    let others = files.families
-      .filter { $0.rule.family.caseInsensitiveCompare(family) != .orderedSame }
-      .compactMap { files.descriptor(for: $0) }
-    if !others.isEmpty {
-      let list = [kCTFontCascadeListAttribute: others] as CFDictionary
-      descriptor = CTFontDescriptorCreateCopyWithAttributes(descriptor, list)
-    }
-    descriptor = BakeTextTypography.applyingFontVariantNumeric(numericBits, to: descriptor)
-    return CTFontCreateWithFontDescriptor(descriptor, size, nil) as UIFont
-  }
-
-  private func systemFont(size: CGFloat, weight: UInt16, italic: Bool, numericBits: UInt8) -> UIFont {
-    let upright = UIFont.systemFont(ofSize: size, weight: BakeViewFontWeightBucket(weight: weight).uiFontWeight)
-    guard italic else {
-      return numericBits == 0 ? upright : UIFont(descriptor: numeric(numericBits, upright.fontDescriptor), size: size)
-    }
-    if let slanted = upright.fontDescriptor.withSymbolicTraits(.traitItalic) {
-      return UIFont(descriptor: numeric(numericBits, slanted), size: size)
-    }
-    let plain = UIFont.italicSystemFont(ofSize: size)
-    return numericBits == 0 ? plain : UIFont(descriptor: numeric(numericBits, plain.fontDescriptor), size: size)
-  }
-
-  private func numeric(_ bits: UInt8, _ descriptor: UIFontDescriptor) -> UIFontDescriptor {
-    guard bits != 0 else { return descriptor }
-    return BakeTextTypography.applyingFontVariantNumeric(bits, to: descriptor as CTFontDescriptor) as UIFontDescriptor
+    return bakeMakeSystemFont(size: size, weight: weight, italic: italic, numericBits: numericBits)
   }
 }
 #endif

@@ -46,7 +46,10 @@ import { FrameworkTab, FrameworkTabs } from './framework-tabs';
 import { LaunchFrameDiagram } from './launch-frame-diagram';
 import { LaunchDiagram } from './launch-diagram';
 import { HostEventsMotion } from './motion/host-events-motion';
+import { ListAlignmentMotion } from './motion/list-alignment-motion';
 import { StackSpacingMotion } from './motion/stack-spacing-motion';
+import { TitleBarMotion } from './motion/title-bar-motion';
+import { ViewportFitMotion } from './motion/viewport-fit-motion';
 import { NorrowDemos } from './norrow-demos';
 import { TeaserVideo } from './teaser-video';
 
@@ -109,6 +112,7 @@ export function getMDXComponents(components?: MDXComponents) {
     FrameworkTab,
     FrameworkTabs,
     HostEventsMotion,
+    ListAlignmentMotion,
     ImageZoom,
     InlineTOC,
     Large20Chart,
@@ -134,6 +138,8 @@ export function getMDXComponents(components?: MDXComponents) {
     TabsTrigger,
     TeaserVideo,
     TypeTable,
+    TitleBarMotion,
+    ViewportFitMotion,
     ...components,
   } satisfies MDXComponents;
 }

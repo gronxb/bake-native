@@ -11,7 +11,7 @@ import kotlin.math.roundToInt
 internal fun BakeText.setInlineAccessibility(payload: String) {
     inlineProvider = if (payload.isEmpty()) null else InlineTextProvider(this, JSONObject(payload))
     // Paragraphs without their own accessible metadata may have no host delegate.
-    if (inlineProvider != null && accessibilityDelegate == null) {
+    if (inlineProvider != null && !hasAccessibilityDelegate) {
         accessibilityDelegate = object : View.AccessibilityDelegate() {
             override fun getAccessibilityNodeProvider(host: View) = inlineProvider
         }

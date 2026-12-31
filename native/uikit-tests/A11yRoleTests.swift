@@ -153,6 +153,20 @@ final class A11yRoleTests: XCTestCase {
     XCTAssertNil(text.accessibilityAttributedLabel?.attribute(.accessibilityTextHeadingLevel, at: 0, effectiveRange: nil))
   }
 
+  /// The text keeps the label itself, so its level does not depend on what UIKit gives back.
+  func testATextGivesBackTheAttributedLabelItWasGiven() {
+    let text = BakeText(frame: .zero)
+    let given = NSAttributedString(string: "Shipping", attributes: [.accessibilityTextHeadingLevel: NSNumber(value: 2)])
+    text.accessibilityAttributedLabel = given
+    XCTAssertTrue(text.accessibilityAttributedLabel === given)
+    XCTAssertEqual(text.accessibilityLabel, "Shipping")
+    text.accessibilityLabel = "Plain"
+    XCTAssertEqual(text.accessibilityAttributedLabel, NSAttributedString(string: "Plain"))
+    text.accessibilityAttributedLabel = nil
+    XCTAssertNil(text.accessibilityLabel)
+    XCTAssertNil(text.accessibilityAttributedLabel)
+  }
+
   /// Calibration: a heading of text alone is one element.
   func testAHeadingOfTextIsALeaf() {
     let host = BakeUIKitHost()

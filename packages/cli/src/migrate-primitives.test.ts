@@ -92,12 +92,12 @@ test.each([
   const before = `import { View as Box, List as Rows, Text as Copy, Svg as Icon, type ViewRef, Pressable } from '${pkg}';
 const Button = Pressable;
 const ui = <Box><Copy><span>Hi</span></Copy><Pressable/><Rows<T> data={rows}/><Rows/>
-  <Icon><g><text x="1">Hi</text></g><svg-text>Label</svg-text></Icon><textarea/><input/></Box>`;
+  <Icon><g><path d="M0 0"/></g></Icon><textarea/><input/></Box>`;
   const after = `import { List as Rows, type ViewRef, Pressable } from '${pkg}';
 const Button = Pressable;
 const ui = <view><text><text>Hi</text></text><pressable/><Rows<T> data={rows}/><list/>
-  <svg><g><svg-text x="1">Hi</svg-text></g><svg-text>Label</svg-text></svg><input multiline style={{ boxSizing: 'content-box' }}/><input/></view>`;
-  expect(migratePrimitives(file, before)).toEqual({ code: after, converted: 8, flags: [] });
+  <svg><g><path d="M0 0"/></g></svg><input multiline style={{ boxSizing: 'content-box' }}/><input/></view>`;
+  expect(migratePrimitives(file, before)).toEqual({ code: after, converted: 7, flags: [] });
   expect(migratePrimitives(file, after)).toEqual({ code: after, converted: 0, flags: [] });
   expect(migratePrimitives('App.web.' + ext, before)).toEqual({ code: before, converted: 0, flags: [] });
 });

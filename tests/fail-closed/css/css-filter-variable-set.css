@@ -1,0 +1,6 @@
+/* expect: css-filter-function
+   target: ios, mac, android, windows, web
+   tw-animate-css with `blur-in`: the keyframe alone is fine, the class that sets the variable is not. */
+@property --tw-enter-blur { syntax: "*"; inherits: false; initial-value: 0; }
+@keyframes enter { from { opacity: 0; filter: blur(var(--tw-enter-blur, 0)); } }
+.blur-in { --tw-enter-blur: 20px; }

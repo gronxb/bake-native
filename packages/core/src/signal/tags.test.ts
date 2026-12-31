@@ -148,7 +148,7 @@ test('markup checks and Signal reject all 77 HTML tags, even with a custom ID', 
 });
 
 test('SVG child tags only serialize under an Svg host', () => {
-  assert.equal(SVG_CHILD_TAGS.size, 20);
+  assert.equal(SVG_CHILD_TAGS.size, 18);
   const host = createMockHost();
   const session = createSignalSession(host);
   try {
@@ -219,41 +219,6 @@ test('built-in chrome and video use custom creation and retain their payloads', 
     assert.equal(JSON.parse(nodes[1].customPayload).selected, 'feed');
     assert.equal(JSON.parse(nodes[2].customPayload).src, 'demo.mp4');
     assert.deepEqual([...nodes[3].floats], [1, 2]);
-  } finally {
-    session.dispose();
-  }
-});
-
-test('SwiftUI fallbacks use interactive primitives and typed picker options', () => {
-  const host = createMockHost();
-  const session = createSignalSession(host);
-  try {
-    const bindings = ['swiftui-button', 'swiftui-slider', 'swiftui-picker', 'swiftui-textfield', 'swiftui-text'];
-    session.applyBatch(
-      {
-        commands: bindings.flatMap((type, i) => [
-          { op: 'create', id: i + 1, type, props: { axis: 'vertical', text: 'Green', value: 0.5 } },
-          { op: 'insert', id: i + 1, parent: i === 4 ? 3 : null },
-        ]),
-      },
-      null,
-      null,
-    );
-    const nodes = host.root().children;
-    assert.deepEqual(
-      nodes.map((n) => [n.kind, n.customTypeId]),
-      [
-        [0, 0],
-        [7, 0],
-        [12, 12],
-        [5, 0],
-      ],
-    );
-    assert.equal(nodes[0].attrs.get('role'), 'button');
-    assert.ok(nodes[0].handlers & 1);
-    assert.equal(JSON.parse(nodes[1].customPayload).value, 0.5);
-    assert.equal(JSON.parse(nodes[2].customPayload).options[0].label, 'Green');
-    assert.equal(JSON.parse(nodes[3].customPayload).multiline, true);
   } finally {
     session.dispose();
   }

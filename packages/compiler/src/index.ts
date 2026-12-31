@@ -27,6 +27,8 @@ export {
   satisfies,
 } from './bundle-compat.ts';
 
+export { hostMembers, joinMembers, MEMBERS_0_13_0, newMembers, type ModuleMembers, type UnclearMember } from './host-members.ts';
+
 export { canvasDependencies, guardCanvasOperations } from './canvas-dependencies.ts';
 
 export { mixColors, parseColor, serializeColor, type Color } from './css/color.ts';
@@ -41,7 +43,7 @@ export {
   type ValueOrigin,
 } from './css/runtime-stylesheet.ts';
 export type { BundledSheet } from './css/sheet-origin.ts';
-export { settleBaselineLayer, usesCascadeLayers } from './css/layers.ts';
+export { settleBaselineLayer, usesCascadeLayers, withBaselineFirst } from './css/layers.ts';
 export { lowerCss, type CssLintFinding, type LowerCssOptions } from './css/lower.ts';
 export { BASELINE_LAYER, markSource, mayNeedLowering, SOURCE_MARK, withoutSourceMarks } from './css/utils.ts';
 
@@ -59,6 +61,8 @@ export {
   alwaysExits,
   annotateVendorFindings,
   apiEventListenerIssues,
+  builtinViewIssues,
+  customViewUses,
   checkElement,
   checkImageSourceSyntax,
   checkSafeAreaEdgesSyntax,
@@ -89,10 +93,13 @@ export {
   headerIconIssues,
   hostEmitIssues,
   importLine,
+  isNullishNode,
   alternatives,
   type AlternativesOptions,
   bindings,
   type CallRules,
+  componentStyleMessage,
+  referencedStyles,
   inlineStyleIssues,
   isNodeBuiltin,
   type InlineStyleFinding,
@@ -126,7 +133,9 @@ export {
   targetSides,
   SUPPORT,
   svgCssIssues,
+  MENU_WITH_LABEL,
   swiftUiIssues,
+  swiftClassMessage,
   swiftUiTargetMessage,
   SYSTEM_MODULES,
   regexpFlagIssues,
@@ -159,6 +168,8 @@ export {
 export { download, intlSdk, member, npmArchive } from './formatjs/assets.ts';
 export {
   formatjsEnabled,
+  heldIntl,
+  INTL_EXTENSIONS,
   intlBootstrap,
   intlPlan,
   intlSources,
@@ -177,8 +188,10 @@ export { webIntl } from './formatjs/web.ts';
 
 export {
   hasInteractiveNode,
+  hasWheelNode,
   INTERACTIVE_HANDLERS,
   interactionWakeError,
+  interactionWheelWarning,
   type InteractionBakedNode,
 } from './interaction-wake.ts';
 
@@ -215,6 +228,7 @@ export {
   UI_EXPORTS,
   UI_LATER,
   UI_PROPS_LATER,
+  UI_ROOT,
   UI_SCOPE,
   UI_SWIFT_STYLE_KEYS,
   type UiComponentSpec,

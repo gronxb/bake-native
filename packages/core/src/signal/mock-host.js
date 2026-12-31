@@ -1,6 +1,8 @@
 // Recording JS implementation of the `__bn.*` direct primitive surface.
 // Used for build-time `.baked` generation (same reconciler/adapter!) and fast Node tests.
 
+import { INSERT_REFUSED } from './host-tree.js';
+import { inlineStyleError } from './inline-style-check.js';
 import { CUSTOM_TYPE, STYLE_KEY_NAMES, TAG_ID, TAG_NAMES, UNIT_UNSET } from './style-keys.js';
 
 export function createMockHost(options = {}) {
@@ -26,6 +28,8 @@ export function createMockHost(options = {}) {
     showModalCalls: 0,
     hideOverlayCalls: 0,
     stylesheets: [],
+    // The render asked matchMedia for the color scheme (`mediaMatches`).
+    readsColorScheme: false,
   };
   // key -> index in stats.stylesheets, for the sheets registered with a key.
   const sheetKeys = new Map();
@@ -53,6 +57,13 @@ export function createMockHost(options = {}) {
       scrollY: 0,
       removed: false,
     };
+  }
+
+  // As the core's `detach_subtree`: every node of a removed subtree is unlinked and removed for good.
+  function detachSubtree(node) {
+    for (const child of node.children.splice(0)) detachSubtree(child);
+    node.parent = null;
+    node.removed = true;
   }
 
   const rootNode = makeNode(TAG_ID.Root);
@@ -256,38 +267,30 @@ export function createMockHost(options = {}) {
     },
 
     insert(parent, child, before) {
-      if (!parent || !child || parent.removed || child.removed) return;
+      if (!parent || !child) return;
+      if (parent.removed) return INSERT_REFUSED.parent;
+      if (child.removed || child === rootNode) return INSERT_REFUSED.child;
+      if (before && (before === child || before.parent !== parent)) return INSERT_REFUSED.before;
+      for (let n = parent; n; n = n.parent) if (n === child) return INSERT_REFUSED.cycle;
       if (child.parent) {
         const oldIdx = child.parent.children.indexOf(child);
         if (oldIdx >= 0) child.parent.children.splice(oldIdx, 1);
       }
       child.parent = parent;
-      if (before) {
-        const idx = parent.children.indexOf(before);
-        if (idx >= 0) {
-          parent.children.splice(idx, 0, child);
-          return;
-        }
-      }
-      parent.children.push(child);
+      if (before) parent.children.splice(parent.children.indexOf(before), 0, child);
+      else parent.children.push(child);
     },
 
     remove(parent, child) {
-      if (!parent || !child) return;
-      const idx = parent.children.indexOf(child);
-      if (idx >= 0) parent.children.splice(idx, 1);
-      child.parent = null;
-      child.removed = true;
+      if (!parent || !child || child.parent !== parent) return;
+      parent.children.splice(parent.children.indexOf(child), 1);
+      detachSubtree(child);
     },
 
     clear(parent) {
       if (!parent) return;
       stats.clearCalls++;
-      for (const c of parent.children) {
-        c.parent = null;
-        c.removed = true;
-      }
-      parent.children.length = 0;
+      for (const c of parent.children.splice(0)) detachSubtree(c);
     },
 
     commit() {
@@ -334,6 +337,10 @@ export function createMockHost(options = {}) {
       if (h) h.focused = true;
     },
 
+    focusReport(h, focused) {
+      if (h) h.focused = focused;
+    },
+
     blur(h) {
       if (h) h.focused = false;
     },
@@ -374,9 +381,21 @@ export function createMockHost(options = {}) {
     },
   };
 
+  // matchMedia (media-query.js) while the build renders. The only answer a first screen may use is the color
+  // scheme: light, and the baked file says so (BAKED_FLAG_LIGHT_ONLY). `mediaRead` hears of every other one.
+  bn.mediaText = (query) => query.trim().toLowerCase();
+  bn.mediaMatches = (media) => {
+    const scheme = /^\(\s*prefers-color-scheme\s*:\s*(light|dark)\s*\)$/.exec(media)?.[1];
+    if (scheme) stats.readsColorScheme = true;
+    else options.mediaRead?.(media);
+    return scheme === 'light';
+  };
+  bn.watchMedia = () => {};
   if (typeof options.lintInlineStyle === 'function') {
     bn.lintInlineStyle = options.lintInlineStyle;
   }
+  // The check that a release bundle leaves out, for the build's render of its first screen.
+  bn.inlineStyleError = (key, value) => inlineStyleError(bn, key, value);
 
   return bn;
 }

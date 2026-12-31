@@ -27,7 +27,7 @@ export function App() {
         value={address}
         onChangeText={setAddress}
       />
-      <Pressable className="send" disabled={result === 'Sending…'} onPress={send}>
+      <Pressable className="send old-font" disabled={result === 'Sending…'} onPress={send}>
         Upload and compare
       </Pressable>
       <Text className="result">{result}</Text>

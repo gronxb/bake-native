@@ -1,3 +1,4 @@
+import { HERMES_INTL, INTL_EXTENSIONS } from '@bake-native/compiler';
 import { isRtl } from '@bake-native/core/host';
 import type { ResumableWake } from '../../src/native-chunks.ts';
 import { locate } from './source.ts';
@@ -139,6 +140,23 @@ export function validateLocales(locales: unknown, targets: string[], text: strin
         `locales[${i}]: "${tag}" is written right to left, and ${pending.join(' and ')} ${pending.length > 1 ? 'do' : 'does'} not lay out right-to-left text yet; a first screen would be baked left to right. Declare targets without ${pending.join(', ')}, or leave "${tag}" out for now`,
       );
   });
+}
+
+/** `intl`: names of `Intl` APIs that the engine does not have, each once. Their data needs `locales`. */
+export function validateIntl(intl: unknown, locales: unknown, text: string, fail: FailFn): void {
+  if (intl === undefined) return;
+  const at = locate(text, 'intl');
+  if (!Array.isArray(intl))
+    return fail(at, `intl must be an array of names, such as intl: ['PluralRules'], not ${JSON.stringify(intl)}`);
+  intl.forEach((name, i) => {
+    const where = locate(text, `'${name}'`) || locate(text, `"${name}"`) || at;
+    if (HERMES_INTL.has(name)) fail(where, `intl[${i}]: every app has Intl.${name}; leave it out`);
+    if (!INTL_EXTENSIONS.includes(name))
+      fail(where, `intl[${i}]: ${JSON.stringify(name)} is not one of ${INTL_EXTENSIONS.join(', ')}`);
+    if (intl.indexOf(name) !== i) fail(where, `intl[${i}]: "${name}" is listed twice`);
+  });
+  if (intl.length && locales === undefined)
+    fail(at, "intl needs locales, the languages whose data the app gets, such as locales: ['en', 'ko']");
 }
 
 /** `bake`: a boolean (default true). */

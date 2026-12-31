@@ -116,3 +116,43 @@ fn balanced_heading() {
         start.elapsed() / 128
     });
 }
+
+/// A text change marks every ancestor that is named by its text, so it walks up to the root.
+#[test]
+fn text_change_fifty_levels_deep() {
+    for (place, buttons) in [("no button", 0..0), ("a button at the text", 49..50), ("a button at the root", 0..1)] {
+        let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+        unsafe {
+            let mut parent = doc.root;
+            for level in 0..50 {
+                let node = doc.create_node(Tag::View);
+                if buttons.contains(&level) {
+                    doc.set_attr(node, "role", Some("button"));
+                }
+                doc.insert_node(parent, node, null_mut());
+                parent = node;
+            }
+            let text = doc.create_node(Tag::Text);
+            doc.insert_node(parent, text, null_mut());
+            doc.set_style(text, StyleKey::Width, 190.0, UNIT_POINT);
+            doc.set_style(text, StyleKey::Height, 20.0, UNIT_POINT);
+            doc.set_text(text, "held 0: none");
+            doc.commit(390.0, 844.0);
+            let values = ["held 1: 354 ms", "held 2: 355 ms"];
+            let calls = 1 + buttons.len();
+            median(&format!("text change 50 levels deep, {place}"), || {
+                let mut elapsed = Duration::ZERO;
+                for i in 0..2_000 {
+                    doc.host.calls.clear();
+                    let start = Instant::now();
+                    doc.set_text(text, values[i & 1]);
+                    doc.commit(390.0, 844.0);
+                    elapsed += start.elapsed();
+                    let sent = doc.host.calls.iter().filter(|c| !matches!(c, bake_host::HostCall::OnCommitEnd));
+                    assert_eq!(sent.count(), calls, "{place}");
+                }
+                elapsed / 2_000
+            });
+        }
+    }
+}

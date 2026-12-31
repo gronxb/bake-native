@@ -237,6 +237,7 @@ export default function Screen00() {
                   borderRadius: 12,
                   backgroundColor: '#f8fafc',
                   borderWidth: 1,
+                  borderStyle: 'solid',
                   borderColor: '#e2e8f0',
                 }}
               >
@@ -263,6 +264,7 @@ export default function Screen00() {
                   borderRadius: 12,
                   backgroundColor: '#f8fafc',
                   borderWidth: 1,
+                  borderStyle: 'solid',
                   borderColor: '#e2e8f0',
                 }}
               >
@@ -490,6 +492,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
+    borderStyle: 'solid',
     borderColor: '#e2e8f0',
   },
   cardLeft: { gap: 3 },
@@ -510,6 +513,7 @@ const styles = StyleSheet.create({
     borderRadius: 12,
     backgroundColor: '#f8fafc',
     borderWidth: 1,
+    borderStyle: 'solid',
     borderColor: '#e2e8f0',
   },
   skelLeft: { gap: 7 },

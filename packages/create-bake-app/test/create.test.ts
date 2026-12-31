@@ -40,6 +40,9 @@ const BASE_FILES = [
   'android/app/src/debug/kotlin/monitor/PerfSamples.kt',
   'android/app/src/main/AndroidManifest.xml',
   'android/app/src/main/kotlin/MainActivity.kt',
+  'android/app/src/main/res/values-night-v29/themes.xml',
+  'android/app/src/main/res/values-night/themes.xml',
+  'android/app/src/main/res/values-v29/themes.xml',
   'android/app/src/main/res/values/themes.xml',
   'android/build.gradle.kts',
   'android/gradle.properties',
@@ -237,6 +240,19 @@ test('create-bake-app scaffolds blank (default) with every placeholder filled', 
   );
 });
 
+test('Android checks the bundle before Gradle can skip an empty Sync task', () => {
+  const parent = tempDir('create-bake-android-');
+  const result = runCreate(['missing-bundle', '--targets', 'android'], parent);
+  assert.equal(result.status, 0, result.stderr);
+  const build = readFileSync(join(parent, 'missing-bundle/android/app/build.gradle.kts'), 'utf8');
+  const checkBundle = build.match(/tasks\.register\("checkBakeNativeBundle"\) \{[\s\S]*?^\}/m)?.[0];
+  assert.ok(checkBundle);
+  assert.ok(checkBundle.includes('bundleDir.resolve("app.hbc")'));
+  assert.match(checkBundle, /doLast \{[\s\S]*check\(hbc\.isFile\).*pnpm build:android.*project root/);
+  assert.match(build, /tasks\.register<Sync>\("copyBakeNativeBundle"\) \{\s*dependsOn\(checkBundle\)/);
+  assert.ok(build.includes('tasks.named("preBuild") { dependsOn(copyBundle) }'));
+});
+
 test('Android can resolve the pinned Maven runtime independently of the checkout', () => {
   const parent = tempDir('create-bake-android-');
   // Like the npm tarball, this copy has no workspace node_modules, core or native checkout.
@@ -399,6 +415,8 @@ test('target filtering omits unselected native hosts, scripts, and screens packa
     assert.match(source, /#\[cfg\(debug_assertions\)\]/, host);
     assert.match(source, /BAKE_BUNDLE/, host);
     assert.match(source, /BAKE_DEV_SERVER/, host);
+    assert.match(source, /show_titlebar: .*window\.title_bar.*!= Some\("hidden"\)/, host);
+    assert.match(source, /titlebar_overlay: .*window\.title_bar.*== Some\("overlay"\)/, host);
   }
 
   const mobileOnly = runCreate(['mobile-only', '--targets', 'android,ios'], parent);
@@ -418,7 +436,16 @@ test('target filtering omits unselected native hosts, scripts, and screens packa
     const registration = source.indexOf('rootView.registerModule(module)');
     assert.ok(registration >= 0 && registration < source.indexOf('rootView.loadBundle'), host);
   }
-  assert.match(readFileSync(join(mobileApp, 'ios/App/App.swift'), 'utf8'), /isNavigationBarHidden\s*=\s*true/);
+  const appSwift = readFileSync(join(mobileApp, 'ios/App/App.swift'), 'utf8');
+  assert.match(appSwift, /isNavigationBarHidden\s*=\s*true/);
+  // Under a visible bar UIKit asks the navigation controller for the status bar style, not the screen.
+  assert.match(appSwift, /childForStatusBarStyle: UIViewController\? \{ topViewController \}/);
+  assert.doesNotMatch(appSwift, /[^\w]UINavigationController\(rootViewController/);
+  // The framework from npm is a release build, so only the app can ask for the error panel, and only in debug.
+  const panel = [...appSwift.matchAll(/^\s*#if DEBUG\n\s*rootView\.showsUncaughtErrors = true\n\s*#endif$/gm)];
+  assert.equal(panel.length, 1);
+  assert.equal(appSwift.match(/showsUncaughtErrors/g)?.length, 1);
+  assert.ok(panel[0].index < appSwift.indexOf('rootView.loadBundle'));
   const mobilePkg = JSON.parse(readFileSync(join(mobileApp, 'package.json'), 'utf8'));
   for (const target of ['ios', 'android']) {
     assert.equal(mobilePkg.scripts[target], `bake run ${target}`);

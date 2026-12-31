@@ -118,13 +118,17 @@ pub struct ControlState {
     pub selection_end: u32,
     /// Host-measured intrinsic size for this control, overriding defaults.
     pub measured_size: Option<(f32, f32)>,
-    /// Resolved CSS `::placeholder` text color (`0xAARRGGBB` with placeholder `opacity` applied).
-    pub placeholder_color_argb: Option<u32>,
+    /// The color of a text field's placeholder (`0xAARRGGBB`), see
+    /// [`crate::text_extras::resolve_placeholder_argb`]. 0 is transparent, not "no color".
+    pub placeholder_color_argb: u32,
 }
 
 impl ControlState {
-    pub fn intrinsic_size(&self, font_size: f32) -> Option<(f32, f32)> {
-        self.measured_size.or_else(|| self.kind.default_intrinsic_size(font_size))
+    /// `platform_switch` is the size that the host draws a switch in, if it gave one.
+    pub fn intrinsic_size(&self, font_size: f32, platform_switch: Option<(f32, f32)>) -> Option<(f32, f32)> {
+        self.measured_size
+            .or(platform_switch.filter(|_| self.kind == ControlKind::Toggle))
+            .or_else(|| self.kind.default_intrinsic_size(font_size))
     }
 }
 

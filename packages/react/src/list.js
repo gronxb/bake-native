@@ -15,17 +15,25 @@ import { host } from '@bake-native/core';
 import {
   STICKY_BOTTOM_THRESHOLD,
   createListSlotPool,
+  createMasonryLayout,
+  createMeasureRounds,
   createTimelineLayout,
   createWebListViewportObserver,
   defaultListKey,
-  detectPrependDelta,
   listRowKey,
+  encodeFullWidthRows,
   encodeListFlags,
+  isMasonryLayout,
   listPageTop,
+  resolveListColumns,
+  resolveListGaps,
   usesTimelineScrollport,
   validateListProps,
+  mergeStyle,
+  refreshProps,
 } from '@bake-native/core/host';
 import { hostStyle, styleKind } from './style.js';
+import { useWebRefresh } from './web-refresh.js';
 
 // A List given a style is a View-like scrollport on the web, as `bake-list` is on native.
 const listKind = styleKind('ScrollView', undefined);
@@ -34,7 +42,16 @@ const web = typeof __BAKE_TARGET__ === 'undefined' ? typeof window !== 'undefine
 
 const DYNAMIC_SLOT_STYLE = Object.freeze({ width: '100%' });
 
-const Slot = /* @__PURE__ */ memo(function Slot({ slot, index, itemHeight, item, itemKey, recycleViews, renderItem }) {
+const Slot = /* @__PURE__ */ memo(function Slot({
+  slot,
+  index,
+  itemHeight,
+  item,
+  itemKey,
+  rowChange,
+  recycleViews,
+  renderItem,
+}) {
   let content = renderItem({ item, index });
   if (itemKey !== null) content = h(Fragment, { key: itemKey }, content);
   return h(
@@ -49,6 +66,7 @@ const Slot = /* @__PURE__ */ memo(function Slot({ slot, index, itemHeight, item,
         height: itemHeight + 'px',
       },
       'data-bake-recycle': recycleViews ? undefined : 'off',
+      'data-bake-row-change': rowChange,
     },
     content,
   );
@@ -69,6 +87,7 @@ const Cell = /* @__PURE__ */ memo(function Cell({ slot, itemHeight, view, recycl
     itemHeight,
     item: view.data[index],
     itemKey: view.renderKey(index),
+    rowChange: web ? undefined : view.rowChange(slot),
     recycleViews,
     renderItem,
   });
@@ -107,6 +126,7 @@ const NativeSlot = /* @__PURE__ */ memo(function NativeSlot({
   return jsx('bake-container', {
     'data-bake-slot': slot.id,
     'data-bake-recycle': recycleViews ? undefined : 'off',
+    'data-bake-row-change': view.rowChange(slot),
     style: getSlotStyle(itemHeight, dynamic),
     children: content,
   });
@@ -130,39 +150,44 @@ function NativeList({
   resolvedHeight,
   dynamic,
   listFlags,
+  fullWidthRows,
   renderItem,
   keyExtractor,
   recycleItems,
   recycleViews,
   initialCount,
   onScroll,
+  onVisibleItemsChange,
+  refresh,
   className,
   style,
   forwardedRef,
 }) {
   const count = data.length;
   const listEl = useRef(null);
-  const [pool] = useState(() => createListSlotPool(initialCount));
+  const [pool] = useState(() => createListSlotPool(initialCount, true));
+  const [, render] = useReducer(bump, 0);
   const view = pool.prepare(data, initialCount, keyExtractor, recycleItems);
-  useLayoutEffect(() => pool.commit(view), [pool, view]);
-  const scrollIndexSeq = useRef(0);
-  const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
-  const prependState = useRef({ data: null, count: 0, firstKey: undefined, seq: 0, attr: undefined });
-
-  // M4: Detect prepend-at-index-0 idempotently and communicate delta to native hosts.
-  let prepend = prependState.current;
-  if (data !== prepend.data) {
-    const prev = prependState.current;
-    const delta = detectPrependDelta(data, prev.count, prev.firstKey, keyExtractor);
-    const nextSeq = delta > 0 ? prev.seq + 1 : prev.seq;
-    const nextAttr = delta > 0 ? `${nextSeq}:${delta}` : prev.attr;
-    const nextFirstKey = count > 0 ? keyExtractor(data[0], 0) : undefined;
-    prepend = { data, count, firstKey: nextFirstKey, seq: nextSeq, attr: nextAttr };
-  }
-
   useLayoutEffect(() => {
-    prependState.current = prepend;
-  }, [prepend]);
+    if (pool.commit(view)) render();
+  }, [pool, view]);
+  const handleBind = useCallback(
+    (event) => {
+      if (pool.onBind(event)) render();
+    },
+    [pool],
+  );
+  const [scrollIndexAttr, setScrollIndexAttr] = useState(undefined);
+  // An index waits from the call to its render. A later offset drops it; without one an offset renders nothing.
+  const indexWaits = useRef(false);
+  useLayoutEffect(() => {
+    indexWaits.current = false;
+  }, [scrollIndexAttr]);
+  const dropWaitingIndex = () => {
+    if (!indexWaits.current) return;
+    indexWaits.current = false;
+    setScrollIndexAttr(undefined);
+  };
 
   const handleNativeScroll = useCallback(
     (e) => {
@@ -178,25 +203,25 @@ function NativeList({
         const node = listEl.current;
         if (!node || typeof node.scrollTo !== 'function') return;
         const offset = Math.max(0, Number(options?.offset ?? 0));
+        dropWaitingIndex();
         node.scrollTo({ left: 0, top: offset, behavior: options?.animated ? 'smooth' : 'auto' });
       },
       scrollToEnd(options) {
-        const node = listEl.current;
-        if (!node || typeof node.scrollTo !== 'function') return;
-        const target = Math.max(Number(node.scrollHeight) || 0, count * resolvedHeight);
-        node.scrollTo({ left: 0, top: target, behavior: options?.animated ? 'smooth' : 'auto' });
+        if (count === 0) return;
+        // Not as an offset: the end moves when rows get their heights, and only the host knows where it is.
+        indexWaits.current = true;
+        setScrollIndexAttr(pool.scrollCommand('end', options?.animated));
       },
       scrollToIndex(options) {
         if (count === 0) return;
         const idx = Math.max(0, Math.min(count - 1, Number(options?.index ?? 0) | 0));
-        const animated = options?.animated ? 1 : 0;
         // C4: Emit command attribute so native hosts compute the exact Fenwick-tree offset
         // and unified inverted alignment rather than multiplying by estimatedItemHeight.
-        scrollIndexSeq.current += 1;
-        setScrollIndexAttr(`${scrollIndexSeq.current}:${idx}:${animated}`);
+        indexWaits.current = true;
+        setScrollIndexAttr(pool.scrollCommand(idx, options?.animated));
       },
     }),
-    [count, resolvedHeight],
+    [count, pool],
   );
   const slots = [];
   for (const slot of view.slots) {
@@ -204,7 +229,7 @@ function NativeList({
       h(NativeSlot, {
         key: slot.id,
         slot,
-        view,
+        view: view.forSlots,
         itemHeight: resolvedHeight,
         dynamic,
         recycleViews,
@@ -219,12 +244,16 @@ function NativeList({
       listItemCount: count,
       listItemHeight: resolvedHeight,
       listFlags,
-      'data-bake-list-prepend': prepend.attr,
+      'data-bake-list-rows': view.rows,
+      'data-bake-list-changed': view.items,
+      'data-bake-list-full-width': fullWidthRows,
       'data-bake-scroll-index': scrollIndexAttr,
       style,
       className,
-      onBind: pool.onBind,
+      onBind: handleBind,
+      onVisibleItemsChange: onVisibleItemsChange ? ({ indices }) => onVisibleItemsChange({ indices }) : undefined,
       onScroll: onScroll ? handleNativeScroll : undefined,
+      ...refresh,
     },
     slots,
   );
@@ -234,12 +263,17 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
   index,
   item,
   top,
+  left,
+  width,
   itemHeight,
   dynamic,
   keyExtractor,
   recycleItems,
   renderItem,
   onMeasure,
+  numColumns,
+  fullWidth,
+  layout,
 }) {
   const rowEl = useRef(null);
   const itemKey = listRowKey(keyExtractor, item, index, recycleItems);
@@ -247,11 +281,7 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
     if (!dynamic) return;
     const node = rowEl.current;
     if (!node) return;
-    const measure = () => {
-      const rectH = typeof node.getBoundingClientRect === 'function' ? node.getBoundingClientRect().height : 0;
-      const hVal = rectH > 0 ? rectH : node.offsetHeight || 0;
-      if (hVal > 0) onMeasure(index, itemKey, hVal);
-    };
+    const measure = () => onMeasure(index, itemKey, node);
     measure();
     if (typeof ResizeObserver === 'function') {
       const ro = new ResizeObserver(measure);
@@ -259,22 +289,33 @@ const TimelineRow = /* @__PURE__ */ memo(function TimelineRow({
       return () => ro.disconnect();
     }
     return undefined;
-  }, [dynamic, index, itemKey, item, onMeasure]);
+  }, [dynamic, index, itemKey, item, onMeasure, layout, itemHeight, numColumns, fullWidth]);
 
   let content = renderItem({ item, index });
   if (!recycleItems) content = h(Fragment, { key: itemKey }, content);
+  const posStyle =
+    width !== undefined
+      ? { position: 'absolute', left, top: top + 'px', width }
+      : { position: 'absolute', left: '0px', right: '0px', top: top + 'px' };
+  if (!dynamic) posStyle.height = itemHeight + 'px';
   return h(
     'div',
     {
       ref: rowEl,
       'data-bake-slot': index,
-      style: dynamic
-        ? { position: 'absolute', left: '0px', right: '0px', top: top + 'px' }
-        : { position: 'absolute', left: '0px', right: '0px', top: top + 'px', height: itemHeight + 'px' },
+      style: posStyle,
     },
     content,
   );
 });
+
+function masonryFallbackRect(col, numColumns, columnGap, fullWidth) {
+  if (fullWidth || numColumns <= 1) return { left: '0px', width: '100%' };
+  const totalGap = (numColumns - 1) * columnGap;
+  const width = `calc((100% - ${totalGap}px) / ${numColumns})`;
+  const left = col === 0 ? '0px' : `calc(${col} * ((100% - ${totalGap}px) / ${numColumns} + ${columnGap}px))`;
+  return { left, width };
+}
 
 function TimelineWebList({
   data,
@@ -283,37 +324,59 @@ function TimelineWebList({
   stickyToBottom,
   alignToEnd,
   inverted,
+  masonry,
+  numColumns,
+  isFullWidth,
+  columnGap,
+  rowGap,
   overscan,
   initialCount,
   renderItem,
   keyExtractor,
   recycleItems,
   onScroll,
+  onVisibleItemsChange,
+  refreshing,
+  onRefresh,
   className,
   style,
   forwardedRef,
 }) {
   const el = useRef(null);
+  useWebRefresh(el, { refreshing, onRefresh });
   const [, rerender] = useReducer(bump, 0);
+  const visibilityRef = useRef({});
   const onScrollRef = useRef(onScroll);
   onScrollRef.current = onScroll;
   const smoothTargetRef = useRef(null);
   const programmaticScrollRef = useRef(null);
   const layoutRef = useRef(null);
-  if (!layoutRef.current) {
-    layoutRef.current = createTimelineLayout({
-      count: data.length,
-      estimatedHeight: resolvedHeight,
-      dynamic,
-      stickyToBottom,
-      alignToEnd,
-      inverted,
-      overscan,
-    });
+  const layoutModeRef = useRef(masonry);
+  if (!layoutRef.current || layoutModeRef.current !== masonry) {
+    layoutModeRef.current = masonry;
+    layoutRef.current = masonry
+      ? createMasonryLayout({
+          count: data.length,
+          estimatedHeight: resolvedHeight,
+          dynamic,
+          numColumns,
+          columnGap,
+          rowGap,
+          overscan,
+        })
+      : createTimelineLayout({
+          count: data.length,
+          estimatedHeight: resolvedHeight,
+          dynamic,
+          stickyToBottom,
+          alignToEnd,
+          inverted,
+          overscan,
+        });
   }
   const layout = layoutRef.current;
 
-  // Idempotent sync (guarded by data reference & config signature in createTimelineLayout).
+  // Idempotent sync (guarded by data reference & config signature in layout engine).
   layout.syncConfig({
     data,
     keyExtractor,
@@ -322,97 +385,40 @@ function TimelineWebList({
     stickyToBottom,
     alignToEnd,
     inverted,
+    numColumns,
+    isFullWidth,
     overscan,
   });
 
-  const syncDomScroll = useCallback((targetY) => {
-    const node = el.current;
-    if (!node) return;
-    // H4: Never abort an in-flight smooth scroll animation by snapping scrollTop back.
-    if (smoothTargetRef.current !== null) return;
-    if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
-      programmaticScrollRef.current = { target: targetY, time: Date.now() };
-      node.scrollTop = targetY;
-    }
-  }, []);
-
-  const handleMeasure = useCallback(
-    (row, key, height) => {
-      const res = layout.measureRow(row, key, height);
-      if (res.changed) {
-        syncDomScroll(res.scrollY);
-        rerender();
+  const syncDomScroll = useCallback(
+    (targetY) => {
+      const node = el.current;
+      if (!node) return;
+      // A smooth scroll is never cut short. Its goal moves when rows come or go, or grow, on the way.
+      if (smoothTargetRef.current !== null) {
+        smoothTargetRef.current = layout.moveSmoothScroll(node, smoothTargetRef.current, targetY);
+        return;
+      }
+      if (Math.abs((node.scrollTop || 0) - targetY) > 0.5) {
+        programmaticScrollRef.current = { target: targetY, time: Date.now() };
+        node.scrollTop = targetY;
       }
     },
-    [layout, syncDomScroll],
+    [layout],
   );
 
-  useLayoutEffect(() => {
-    const node = el.current;
-    if (!node) return;
-    const vh = node.clientHeight || 0;
-    if (vh !== layout.viewportHeight) {
-      layout.setViewport(vh);
-      syncDomScroll(layout.scrollY);
-      rerender();
-    } else {
-      syncDomScroll(layout.scrollY);
-    }
-  });
-
-  useLayoutEffect(() => {
-    const node = el.current;
-    if (!node) return undefined;
-    const cancelSmoothOnUserInput = () => {
-      smoothTargetRef.current = null;
-    };
-    const onNativeScroll = () => {
-      const top = node.scrollTop || 0;
-      const smoothTarget = smoothTargetRef.current;
-      if (smoothTarget !== null) {
-        if (Math.abs(top - smoothTarget) <= 2) {
-          smoothTargetRef.current = null;
-        }
-        onScrollRef.current?.({
-          scrollOffset: top,
-          contentHeight: layout.contentHeight(),
-          viewportHeight: layout.viewportHeight,
-          isAtEnd: layout.isAtEnd(top),
-        });
-        return;
-      }
-      // H4: Suppress stale async scroll echoes from our own programmatic `node.scrollTop = ...`
-      // so rapid streaming appends cannot falsely unpin `stickyToBottom`.
-      const prog = programmaticScrollRef.current;
-      if (prog && Date.now() - prog.time < 120 && Math.abs(top - prog.target) <= 2) {
-        programmaticScrollRef.current = null;
-        onScrollRef.current?.(layout.scrollEvent());
-        return;
-      }
-      programmaticScrollRef.current = null;
-      const ev = layout.onUserScroll(top);
-      onScrollRef.current?.(ev);
-      rerender();
-    };
-    const onResize = () => {
-      layout.setViewport(node.clientHeight || 0);
-      syncDomScroll(layout.scrollY);
-      rerender();
-    };
-    onResize();
-    node.addEventListener('scroll', onNativeScroll, { passive: true });
-    node.addEventListener('wheel', cancelSmoothOnUserInput, { passive: true });
-    node.addEventListener('pointerdown', cancelSmoothOnUserInput, { passive: true });
-    node.addEventListener('touchstart', cancelSmoothOnUserInput, { passive: true });
-    window.addEventListener('resize', onResize);
-    return () => {
-      node.removeEventListener('scroll', onNativeScroll);
-      node.removeEventListener('wheel', cancelSmoothOnUserInput);
-      node.removeEventListener('pointerdown', cancelSmoothOnUserInput);
-      node.removeEventListener('touchstart', cancelSmoothOnUserInput);
-      window.removeEventListener('resize', onResize);
-    };
-  }, [layout, syncDomScroll]);
+  const [rounds] = useState(() =>
+    createMeasureRounds({
+      hasRow: (row, key) => layoutRef.current.hasRow(row, key),
+      // The offset goes to the page with the render, in the layout effect below.
+      apply(row, key, height) {
+        const { changed } = layoutRef.current.measureRow(row, key, height);
+        if (changed) rerender();
+        return changed;
+      },
+    }),
+  );
+  useLayoutEffect(() => rounds.stop, [rounds]);
 
   useImperativeHandle(forwardedRef, () => {
     const applyTarget = (y, animated) => {
@@ -439,24 +445,136 @@ function TimelineWebList({
     };
   }, [layout, syncDomScroll]);
 
-  const range = layout.slotRange(initialCount);
-  const children = [];
-  for (let i = range.start; i < range.end; i++) {
-    children.push(
-      h(TimelineRow, {
-        key: layout.slotKey(i, range.start, keyExtractor, recycleItems),
-        index: i,
-        item: data[i],
-        top: layout.rowTop(i),
-        itemHeight: resolvedHeight,
-        dynamic,
-        keyExtractor,
-        recycleItems,
-        renderItem,
-        onMeasure: handleMeasure,
-      }),
-    );
-  }
+  // Inline gaps seed the first render. After commit the DOM resolves both axes,
+  // including class gaps and explicit zero, independently of data/column updates.
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!masonry || !node || typeof getComputedStyle !== 'function') return;
+    const gaps = resolveListGaps(null, getComputedStyle(node));
+    if (layout.setGaps(gaps.columnGap, gaps.rowGap)) rerender();
+  }, [layout, masonry, className, style]);
+
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node) return;
+    const vh = node.clientHeight || 0;
+    const vw = node.clientWidth || 0;
+    const widthChanged = (vw > 0) !== (layout.viewportWidth > 0) || (masonry && Math.abs(vw - layout.viewportWidth) > 0.5);
+    if (vh !== layout.viewportHeight || widthChanged) {
+      layout.setViewport(vh, vw);
+      syncDomScroll(layout.scrollY);
+      rerender();
+    } else {
+      syncDomScroll(layout.scrollY);
+    }
+    visibilityRef.current.report = onVisibleItemsChange;
+    layout.reportVisibility(onVisibleItemsChange, node.scrollTop || 0, visibilityRef.current);
+    rounds.rendered();
+  });
+
+  useLayoutEffect(() => {
+    const node = el.current;
+    if (!node) return undefined;
+    // The scroll of the app ends where the browser has it now.
+    const stopReaderInput = layout.onReaderInput(node, () => {
+      if (smoothTargetRef.current === null) return;
+      smoothTargetRef.current = null;
+      layout.onUserScroll(node.scrollTop || 0);
+      rerender();
+    });
+    const applyScroll = (top) => {
+      const smoothTarget = smoothTargetRef.current;
+      if (smoothTarget !== null) {
+        if (Math.abs(top - smoothTarget) <= 2) {
+          smoothTargetRef.current = null;
+        }
+        onScrollRef.current?.({
+          scrollOffset: top,
+          contentHeight: layout.contentHeight(),
+          viewportHeight: layout.viewportHeight,
+          isAtEnd: layout.isAtEnd(top),
+        });
+        return;
+      }
+      // H4: Suppress stale async scroll echoes from our own programmatic `node.scrollTop = ...`
+      // so rapid streaming appends cannot falsely unpin `stickyToBottom`.
+      const prog = programmaticScrollRef.current;
+      if (prog && Date.now() - prog.time < 120 && Math.abs(top - prog.target) <= 2) {
+        programmaticScrollRef.current = null;
+        onScrollRef.current?.(layout.scrollEvent());
+        return;
+      }
+      programmaticScrollRef.current = null;
+      const ev = layout.onUserScroll(top);
+      onScrollRef.current?.(ev);
+      rerender();
+    };
+    const onNativeScroll = () => {
+      applyScroll(node.scrollTop || 0);
+      // An observer may issue another scroll. Finish the incoming one first.
+      if (visibilityRef.current.report) layout.reportVisibility(visibilityRef.current.report, node.scrollTop || 0, visibilityRef.current);
+    };
+    const onResize = () => {
+      if (masonry && typeof getComputedStyle === 'function') {
+        const computed = resolveListGaps(null, getComputedStyle(node));
+        layout.setGaps(computed.columnGap, computed.rowGap);
+      }
+      layout.setViewport(node.clientHeight || 0, node.clientWidth || 0);
+      syncDomScroll(layout.scrollY);
+      rerender();
+    };
+    onResize();
+    node.addEventListener('scroll', onNativeScroll, { passive: true });
+    window.addEventListener('resize', onResize);
+    let ro = null;
+    if ((stickyToBottom || masonry || visibilityRef.current.report) && typeof ResizeObserver === 'function') {
+      ro = new ResizeObserver(onResize);
+      ro.observe(node);
+    }
+    return () => {
+      node.removeEventListener('scroll', onNativeScroll);
+      stopReaderInput();
+      window.removeEventListener('resize', onResize);
+      ro?.disconnect();
+    };
+  }, [layout, masonry, stickyToBottom, syncDomScroll, !!onVisibleItemsChange]);
+
+  const rows = layout.slotRows(initialCount);
+  const keys = layout.slotKeys(rows, keyExtractor, recycleItems);
+  const hasViewportW = masonry && layout.viewportWidth > 0;
+  const activeColGap = masonry ? layout.columnGap : columnGap;
+  const children = rows.map((i, place) => {
+    let left;
+    let width;
+    const fullWidth = masonry && layout.isFullWidthRow(i);
+    if (masonry) {
+      if (hasViewportW) {
+        left = layout.itemLeft(i) + 'px';
+        width = layout.itemWidth(i) + 'px';
+      } else {
+        const fb = masonryFallbackRect(layout.itemColumn(i), numColumns, activeColGap, fullWidth);
+        left = fb.left;
+        width = fb.width;
+      }
+    }
+    return h(TimelineRow, {
+      key: keys[place],
+      index: i,
+      item: data[i],
+      top: layout.rowTop(i),
+      left,
+      width,
+      itemHeight: resolvedHeight,
+      dynamic,
+      keyExtractor,
+      recycleItems,
+      renderItem,
+      onMeasure: rounds.measure,
+      numColumns,
+      fullWidth,
+      layout,
+    });
+  });
   const contentH = layout.contentHeight();
   return h(
     'div',
@@ -464,13 +582,11 @@ function TimelineWebList({
       ref: el,
       role: 'list',
       className: className ? 'bake-view ' + className : 'bake-view',
-      style: {
-        position: 'relative',
-        overflowY: 'auto',
-        '--bake-virtual-height': contentH + 'px',
-        ...hostStyle(listKind, style),
-      },
-      'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, range.end - range.start)} ${overscan}`,
+      style: mergeStyle(
+        { position: 'relative', overflowY: 'auto', '--bake-virtual-height': contentH + 'px' },
+        hostStyle(listKind, style),
+      ),
+      'data-bake-virtual': `${resolvedHeight} ${data.length} ${Math.max(initialCount, rows.length)} ${overscan}`,
     },
     children,
   );
@@ -485,6 +601,8 @@ function VirtualDivList({
   recycleViews,
   overscan,
   initialCount,
+  refreshing,
+  onRefresh,
   className,
   style,
 }) {
@@ -492,17 +610,21 @@ function VirtualDivList({
   // one it is as tall as its rows and the page scrolls.
   const port = web && style != null;
   const [win] = useState(() => createListSlotPool(initialCount));
-  const [pool, setPool] = useState(initialCount);
+  const [, render] = useReducer(bump, 0);
   const view = win.prepare(data, win.capacity, keyExtractor, recycleItems);
-  useLayoutEffect(() => win.commit(view), [win, view]);
+  useLayoutEffect(() => {
+    win.commit(view);
+  }, [win, view]);
   const viewport = useRef({ y: 0, height: 0 });
   const top = useRef(0);
   const el = useRef(null);
+  // Without a style the page scrolls, not the List.
+  useWebRefresh(el, port ? { refreshing, onRefresh } : {});
   const count = data.length;
   const update = useCallback(() => {
     const { y, height } = viewport.current;
     if (!(height > 0)) return;
-    if (win.scroll(y, top.current, height, itemHeight, overscan)) setPool(win.capacity);
+    if (win.scroll(y, top.current, height, itemHeight, overscan)) render();
   }, [win, count, itemHeight, overscan]);
   const updateRef = useRef(update);
   useLayoutEffect(() => {
@@ -511,22 +633,29 @@ function VirtualDivList({
   const webObserver = useRef(null);
   useLayoutEffect(() => {
     if (!web) return undefined;
-    const observer = createWebListViewportObserver(el.current, port, ({ top: nextTop, y, height }) => {
-      top.current = nextTop;
-      viewport.current = { y, height };
-      updateRef.current();
-    });
+    const observer = createWebListViewportObserver(
+      el.current,
+      port,
+      ({ top: nextTop, y, height }) => {
+        top.current = nextTop;
+        viewport.current = { y, height };
+        updateRef.current();
+      },
+      win,
+    );
     webObserver.current = observer;
     return () => {
       if (webObserver.current === observer) webObserver.current = null;
       observer.disconnect();
     };
-  }, [port]);
+  }, [port, win]);
+  // An inline `keyExtractor` is a new one in every render. Only new rows matter.
+  useLayoutEffect(
+    () => webObserver.current?.showRows(data, keyExtractor, itemHeight),
+    [update, port, data, itemHeight],
+  );
   useLayoutEffect(() => {
-    if (web) {
-      webObserver.current?.sync();
-      return undefined;
-    }
+    if (web) return undefined;
     // A stationary page has a viewport before it sends its first scroll event.
     if (!viewport.current.height) viewport.current.height = globalThis.__bnViewport?.height ?? 0;
     update();
@@ -555,14 +684,12 @@ function VirtualDivList({
       onLayout: web ? undefined : onLayout,
       className: port ? (className ? 'bake-view ' + className : 'bake-view') : className,
       style: port
-        ? {
-            position: 'relative',
-            overflowY: 'auto',
-            '--bake-virtual-height': count * itemHeight + 'px',
-            ...hostStyle(listKind, style),
-          }
+        ? mergeStyle(
+            { position: 'relative', overflowY: 'auto', '--bake-virtual-height': count * itemHeight + 'px' },
+            hostStyle(listKind, style),
+          )
         : { position: 'relative', height: count * itemHeight + 'px' },
-      'data-bake-virtual': `${itemHeight} ${count} ${pool} ${overscan}`,
+      'data-bake-virtual': `${itemHeight} ${count} ${view.capacity} ${overscan}`,
     },
     slots,
   );
@@ -582,27 +709,45 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     stickyToBottom = false,
     alignToEnd = false,
     inverted = false,
+    layout = 'list',
+    isFullWidth,
     onScroll,
     className,
     style,
   } = props;
   const dynamic = estimatedItemHeight !== undefined;
   const resolvedHeight = dynamic ? estimatedItemHeight : itemHeight;
-  const listFlags = encodeListFlags({ estimatedItemHeight, stickyToBottom, alignToEnd, inverted });
+  const masonry = isMasonryLayout(props);
+  const numColumns = resolveListColumns(props);
+  const { columnGap, rowGap } = resolveListGaps(style);
+  const listFlags = encodeListFlags({
+    onVisibleItemsChange: props.onVisibleItemsChange,
+    estimatedItemHeight,
+    stickyToBottom,
+    alignToEnd,
+    inverted,
+    layout,
+    numColumns,
+  });
   // Native only: React DOM owns the nodes on the web.
   const recycleViews = web || props.recycleViews !== false;
   if (!web && style != null) {
+    const nativeInitialCount = masonry && props.initialCount == null ? Math.max(24, numColumns * 16) : initialCount;
+    const fullWidthRows = masonry ? encodeFullWidthRows(data, isFullWidth) : undefined;
     return h(NativeList, {
       data,
       resolvedHeight,
       dynamic,
       listFlags,
+      fullWidthRows,
       renderItem,
       keyExtractor,
       recycleItems,
       recycleViews,
-      initialCount,
+      initialCount: nativeInitialCount,
       onScroll,
+      onVisibleItemsChange: props.onVisibleItemsChange,
+      refresh: refreshProps(props),
       className,
       style,
       forwardedRef,
@@ -616,12 +761,20 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
       stickyToBottom,
       alignToEnd,
       inverted,
+      masonry,
+      numColumns,
+      isFullWidth,
+      columnGap,
+      rowGap,
       overscan,
       initialCount,
       renderItem,
       keyExtractor,
       recycleItems,
       onScroll,
+      onVisibleItemsChange: props.onVisibleItemsChange,
+      refreshing: props.refreshing,
+      onRefresh: props.onRefresh,
       className,
       style,
       forwardedRef,
@@ -636,6 +789,8 @@ export const List = /* @__PURE__ */ forwardRef(function List(props, forwardedRef
     recycleViews,
     overscan,
     initialCount,
+    refreshing: props.refreshing,
+    onRefresh: props.onRefresh,
     className,
     style,
   });

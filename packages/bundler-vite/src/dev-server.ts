@@ -11,6 +11,11 @@ const REACT_PREBUNDLE_DEPS = [
   'react/jsx-dev-runtime',
 ];
 
+// Vite keys its graph by forward-slash paths, even when a watcher reports a Windows path.
+const viteFile = (file: string) => sep === '/' ? file : file.replaceAll(sep, '/');
+
+const CSS_FILE = /\.(?:css|pcss|postcss|scss|sass|less|styl|stylus)$/;
+
 /** Normalizes a Vite dev server module URL (unwrapping `/@id/` virtual prefixes). */
 export function normalizeDevModuleUrl(requested: string): string {
   return requested.startsWith('/@id/') ? requested.slice('/@id/'.length).replace('__x00__', '\0') : requested;
@@ -147,7 +152,30 @@ export function createWebDevSession(server: any): WebDevServerSession {
       return { errors, ids };
     },
     onFileChange(file) {
-      clientEnv().moduleGraph.onFileChange(file);
+      clientEnv().moduleGraph.onFileChange(viteFile(file));
+    },
+    async resolveImport(source, importer) {
+      return (await clientEnv().pluginContainer.resolveId(source, importer))?.id ?? null;
+    },
+    async globImporters(file, exists) {
+      // Vite's own plugin knows the patterns. It answers when a file comes or goes, never for an edit.
+      const plugin = clientEnv().plugins.find((p: any) => p.name === 'vite:import-glob');
+      const hook = plugin?.hotUpdate?.handler ?? plugin?.hotUpdate;
+      const found = await hook?.call(
+        { environment: clientEnv() },
+        {
+          type: exists ? 'create' : 'delete',
+          file: viteFile(file),
+          modules: [],
+        },
+      );
+      return (found ?? []).map((m: any) => m.file).filter(Boolean);
+    },
+    stylesheets() {
+      return [...clientEnv().moduleGraph.fileToModulesMap.keys()].filter((file: string) => CSS_FILE.test(file));
+    },
+    isImported(file) {
+      return [...(clientEnv().moduleGraph.getModulesByFile(viteFile(file)) ?? [])].some((m: any) => m.importers.size > 0);
     },
     invalidateAll() {
       clientEnv().moduleGraph.invalidateAll();
@@ -173,12 +201,12 @@ export function createWebDevSession(server: any): WebDevServerSession {
       return { ...stats };
     },
     emitFileChange(file) {
-      server.watcher.emit('change', file);
+      server.watcher.emit('change', viteFile(file));
     },
     updatePublicFile(file) {
       const { publicDir } = server.config;
       if (!publicDir || !normalize(file).startsWith(join(publicDir, sep))) return false;
-      server.watcher.emit(existsSync(file) ? 'add' : 'unlink', file);
+      server.watcher.emit(existsSync(file) ? 'add' : 'unlink', viteFile(file));
       return true;
     },
     reload() {

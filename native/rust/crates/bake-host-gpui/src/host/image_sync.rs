@@ -71,30 +71,43 @@ impl BakeDesktopHost {
             }
             self.decoded_image_notified.insert(key, src.to_owned());
             let has_load = (unsafe { (*node_ptr).handlers } & HANDLER_LOAD) != 0;
-            match result {
-                Ok((nw, nh)) => {
-                    unsafe { self.doc.set_intrinsic_size(node_ptr, *nw, *nh) };
-                    if has_load {
-                        if let Some(rt) = &self.runtime {
-                            let payload = JsiValue::Object(vec![
-                                ("naturalWidth".to_owned(), JsiValue::Number(*nw as f64)),
-                                ("naturalHeight".to_owned(), JsiValue::Number(*nh as f64)),
-                            ]);
-                            rt.dispatch_event(node_ptr, "load", 0.0, Some(&payload));
-                        }
-                    }
-                }
-                Err(msg) => {
-                    if has_load {
-                        if let Some(rt) = &self.runtime {
-                            let payload =
-                                JsiValue::Object(vec![("error".to_owned(), JsiValue::String(msg.clone()))]);
-                            rt.dispatch_event(node_ptr, "error", 0.0, Some(&payload));
-                        }
-                    }
-                }
+            if let Ok((w, h)) = *result {
+                unsafe { self.doc.set_intrinsic_size(node_ptr, w, h) };
+            }
+            if has_load {
+                let src = src.to_owned();
+                self.send_image_event(match result {
+                    &Ok((w, h)) => ImageEvent::Load { id: key, src, w, h },
+                    Err(msg) => ImageEvent::Error { id: key, src, msg: msg.clone() },
+                });
             }
         }
+    }
+
+    /// Tells the page, and returns whether that changed the document. Without a runtime the event
+    /// waits for the first commit that has one.
+    pub(super) fn send_image_event(&mut self, event: ImageEvent) -> bool {
+        let Some(rt) = &self.runtime else {
+            self.early_images.push(event);
+            return false;
+        };
+        let ev_type = match &event {
+            ImageEvent::Load { .. } => "load",
+            ImageEvent::Error { .. } => "error",
+        };
+        let (id, src, payload) = match event {
+            ImageEvent::Load { id, src, w, h } => (
+                id,
+                src,
+                vec![
+                    ("naturalWidth".to_owned(), JsiValue::Number(f64::from(w))),
+                    ("naturalHeight".to_owned(), JsiValue::Number(f64::from(h))),
+                ],
+            ),
+            ImageEvent::Error { id, src, msg } => (id, src, vec![("error".to_owned(), JsiValue::String(msg))]),
+        };
+        self.live_image(id, &src)
+            .is_some_and(|node| rt.dispatch_event(node, ev_type, 0.0, Some(&JsiValue::Object(payload))))
     }
 
     pub(super) fn live_image(&self, id: u64, src: &str) -> Option<*mut Node> {
@@ -122,6 +135,13 @@ impl BakeDesktopHost {
                 handle.notify_image_decoded(src, Err(err));
             }
         });
+    }
+
+    /// A painter wants to show images that the cache has thrown out.
+    pub(crate) fn load_images_again(&self, srcs: Vec<String>) {
+        for src in srcs {
+            self.spawn_async_media_decode(src);
+        }
     }
 
     pub(super) fn sync_images(&mut self) -> Vec<ImageEvent> {

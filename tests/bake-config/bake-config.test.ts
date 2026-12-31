@@ -138,14 +138,14 @@ test('a bad config is an error that names the file, line and column', (t) => {
       /bake\.config\.ts:1:18: unknown key "tragets"; bake\.config\.ts has: renderer, targets, app, android/,
     ],
     [
-      'export default { android: { minSdk: 28 } };\n',
-      /bake\.config\.ts:1:29: android\.minSdk must be an API level from 29 \(the BakeNative host's minimum\) to 37, not 28/,
+      'export default { android: { minSdk: 27 } };\n',
+      /bake\.config\.ts:1:29: android\.minSdk must be an API level from 28 \(the BakeNative host's minimum\) to 37, not 27/,
     ],
     [
       'export default { android: { minSdk: 31.5 } };\n',
-      /bake\.config\.ts:1:29: android\.minSdk must be an API level from 29 .* not 31\.5/,
+      /bake\.config\.ts:1:29: android\.minSdk must be an API level from 28 .* not 31\.5/,
     ],
-    ["export default { android: { minSdk: '31' } };\n", /android\.minSdk must be an API level from 29 .* not "31"/],
+    ["export default { android: { minSdk: '31' } };\n", /android\.minSdk must be an API level from 28 .* not "31"/],
     [
       'export default { android: { minsdk: 31 } };\n',
       /bake\.config\.ts:1:29: unknown key "android\.minsdk"; android has: minSdk/,
@@ -402,6 +402,28 @@ test(
     assert.ok(urls.some((url) => readFileSync(join(web, url)).equals(expected)));
   },
 );
+
+test('viewportFit reaches the web page and the manifest of each phone', { skip: !hasCargo }, async (t) => {
+  const { defaultHermesc } = await import(pathToFileURL(join(pkg, 'dist/internal.js')).href);
+  if (!defaultHermesc()) return t.skip('native bundle needs hermesc');
+  const root = app(t, {
+    'bake.config.ts': "export default { targets: ['web', 'ios', 'android'], viewportFit: 'cover' };",
+    'src/App.tsrx': `import { Text } from '@bake-native/octane'; export function App() @{ <Text>Edge to edge</Text> }`,
+  });
+  symlinkSync(join(repo, 'node_modules'), join(root, 'node_modules'), 'junction');
+  const build = run(['build', '--root', root, '--json']);
+  assert.equal(build.status, 0, build.stderr + build.stdout);
+  assert.match(
+    readFileSync(join(root, 'dist/web/index.html'), 'utf8'),
+    /<meta name="viewport" [^>]*viewport-fit=cover/,
+  );
+  for (const target of ['ios', 'android'])
+    assert.equal(
+      JSON.parse(readFileSync(join(root, 'dist', target, 'manifest.json'), 'utf8')).viewportFit,
+      'cover',
+      target,
+    );
+});
 
 test('a configured font with an unsupported format, missing or unreadable bytes fails at the declaration', (t) => {
   const root = app(t, {
@@ -796,8 +818,8 @@ test('targets accepts configured ios and android entries with permissions SSOT a
       /targets\[0\]\.infoPlist\.BadKey must be a string, boolean, or array of strings/,
     ],
     [
-      "export default { targets: [{ target: 'android', minSdk: 28 }] };\n",
-      /targets\[0\]\.minSdk must be an API level from 29 .* to 37, not 28/,
+      "export default { targets: [{ target: 'android', minSdk: 27 }] };\n",
+      /targets\[0\]\.minSdk must be an API level from 28 .* to 37, not 27/,
     ],
     [
       "export default { targets: [{ target: 'android', minSdk: 31 }], android: { minSdk: 33 } };\n",

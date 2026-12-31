@@ -12,7 +12,7 @@ package final class BakeRootFonts {
   package static let unopened = BakeRootFonts()
 
   private let table: BakeBundleFontsTable
-  private(set) var bundle: BakeBundleFonts?
+  var bundle: BakeBundleFonts?
 
   init(table: BakeBundleFontsTable = .shared) {
     self.table = table
@@ -33,7 +33,7 @@ package final class BakeRootFonts {
   }
 
   #if canImport(UIKit)
-  /// The font of `system-ui`, and of text whose families are not found.
+  /// The fallback for text whose named families are not found.
   func font(size: CGFloat, weight: UInt16, italic: Bool = false, fontVariantNumeric: UInt8 = 0) -> UIFont {
     current.defaults.font(size: size, weight: weight, italic: italic, fontVariantNumeric: fontVariantNumeric)
   }
@@ -47,7 +47,7 @@ package final class BakeRootFonts {
     }
     let css = UInt16(clamping: weight ?? 400)
     return current.firstAvailableFont(
-      families: [family], size: size, weight: css, italic: italic, synthesis: bakeFontSynthesisAll,
+      familiesCSV: family, size: size, weight: css, italic: italic, synthesis: bakeFontSynthesisAll,
       fallbackFont: font(size: size, weight: css, italic: italic) as CTFont
     ).map { $0.font as UIFont }
   }

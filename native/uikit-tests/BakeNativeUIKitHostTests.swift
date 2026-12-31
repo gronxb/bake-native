@@ -19,13 +19,14 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     XCTAssertEqual(MemoryLayout<BakeResolvedImage>.stride, 56)
     XCTAssertEqual(MemoryLayout<BakeControlPatch>.stride, 88)
     XCTAssertEqual(MemoryLayout<BakeCustomPayload>.stride, 48)
-    XCTAssertEqual(MemoryLayout<BakeListConfig>.stride, 16)
+    XCTAssertEqual(MemoryLayout<BakeListConfig>.stride, 24)
     XCTAssertEqual(MemoryLayout<BakeResolvedA11y>.stride, 72)
     XCTAssertEqual(MemoryLayout<BakeTextMeasureReq>.stride, 56)
     XCTAssertEqual(MemoryLayout<BakeHttpReq>.stride, 80)
     XCTAssertEqual(MemoryLayout<BakeModuleCall>.stride, 56)
-    XCTAssertEqual(MemoryLayout<BakeCHostVTable>.stride, 216)
+    XCTAssertEqual(MemoryLayout<BakeCHostVTable>.stride, 232)
     XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.apply_paint), 208)
+    XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.set_text_insets), 216)
     XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.request_frame), 184)
     XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.start_http), 192)
     XCTAssertEqual(MemoryLayout<BakeCHostVTable>.offset(of: \.invoke_module), 200)
@@ -185,8 +186,8 @@ final class BakeNativeUIKitHostTests: XCTestCase {
 
   @MainActor
   private func mount(_ tag: UInt32, in root: BakeNativeRootView, mask: UInt32) throws
-    -> (node: OpaquePointer, handle: UnsafeMutableRawPointer, id: UInt) {
-    let doc = try XCTUnwrap(root.doc)
+    -> (node: OpaquePointer, handle: UnsafeMutableRawPointer, id: UInt64) {
+    let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, tag))
     bake_native_node_set_handlers(node, mask)
     bake_native_node_insert(bake_native_doc_root(doc), node, nil)
@@ -194,7 +195,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     let handle = try XCTUnwrap(bake_native_node_view(node))
     let key = ObjectIdentifier(bakeMountedView(handle))
     let id = try XCTUnwrap(root.host.pendingBindings[key]?.1)
-    XCTAssertEqual(bake_native_doc_node_by_id(doc, UInt64(id)), node)
+    XCTAssertEqual(bake_native_doc_node_by_id(doc, id), node)
     root.host.flushPendingListUpdates()
     return (node, handle, id)
   }
@@ -336,7 +337,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
     let slot = try XCTUnwrap(table.create_view?(table.ctx, UInt8(BAKE_HOST_VIEW), 0) ?? nil)
     defer { table.release_view?(table.ctx, slot) }
     table.set_frame?(table.ctx, listPtr, 0, 0, 200, 80)
-    var config = BakeListConfig(item_count: 10, item_height: 50, horizontal: 1, flags: 0)
+    var config = BakeListConfig(item_count: 10, item_height: 50, horizontal: 1, flags: 0, column_gap: 0, row_gap: 0)
     table.set_list_config?(table.ctx, listPtr, &config)
     table.insert_child?(table.ctx, listPtr, slot, 0)
     XCTAssertEqual(list.registeredSlotCount, 1)
@@ -434,7 +435,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testFirstDocumentCommitTransformsConcreteEditorsAndChrome() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     bake_native_doc_set_external_chrome(doc, 0, 0)
     var matrix = BakeTransform2D(a: 2, b: 0, c: 0, d: 3, tx: 4, ty: 5)
     let bytes = UIKitBakedFixture.encodeBaked(
@@ -535,7 +536,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testFieldErrorsResolveAfterCommitAndRespectBindingIdentity() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let parent = try XCTUnwrap(bake_native_doc_root(doc))
     let error = try XCTUnwrap(bake_native_node_create(doc, 1))
     bake_native_node_set_text(error, "Required", 8)
@@ -574,7 +575,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testMotionListenersCanRemoveTheirOwnNodes() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let parent = try XCTUnwrap(bake_native_doc_root(doc))
     let box = try XCTUnwrap(bake_native_node_create(doc, 0))
     let text = try XCTUnwrap(bake_native_node_create(doc, 1))
@@ -609,7 +610,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testCSSBackgroundImagesInstallReplaceAndClear() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let nodes = try [UInt32(0), 1].map { tag in
       try XCTUnwrap(bake_native_node_create(doc, tag))
     }
@@ -643,7 +644,7 @@ final class BakeNativeUIKitHostTests: XCTestCase {
   func testReusedSheetDismissesCurrentViewAndIgnoresStaleController() throws {
     let root = BakeNativeRootView(frame: .zero)
     defer { root.destroy() }
-    let doc = try XCTUnwrap(root.doc)
+    let doc = try XCTUnwrap(root.core)
     let node = try XCTUnwrap(bake_native_node_create(doc, 0))
     bake_native_node_insert(bake_native_doc_root(doc), node, nil)
     _ = bake_native_doc_commit(doc, 320, 480)

@@ -571,19 +571,21 @@ fn fixed_to_static_clears_sticky_before_resetting_the_host_paint_level() {
 
 // E2. For every sibling permutation, CSS 2.2 Appendix E and Chromium put
 // negative levels before flow, then positioned zero, then positive levels.
-// The last overlapping box wins. Equal levels keep order-modified tree order.
+// The last overlapping box wins. Equal levels keep order-modified tree order. An absolutely
+// positioned child of a flex box is painted as with `order: 0` (CSS Display 3 §3).
 #[test]
 fn e2_stack_and_hit() {
     for shift in 0..5 {
         let mut doc = mock_doc();
         unsafe {
             doc.load_stylesheet("body {margin:0;display:flex}
-                .item {width:80px;height:80px}
+                .item {width:80px;height:80px;margin-bottom:-80px}
                 .stage {display:flex;isolation:isolate;width:300px;height:200px}
                 .earlier {order:-1}
                 .low {position:absolute;z-index:-1}
                 .zero {position:relative}
-                .high {position:absolute;z-index:2;left:0;top:0}");
+                .high {position:absolute;z-index:2;left:0;top:0}
+                .flow {position:relative;z-index:2}");
             let root = doc.root;
             let mut nodes = [null_mut(); 5];
             let mut ties = Vec::new();
@@ -609,6 +611,11 @@ fn e2_stack_and_hit() {
             doc.commit(300., 200.);
             assert_eq!((*ties[1]).computed.order, -1);
             assert_eq!((*stage).computed.display, bake_core::tags::DISPLAY_FLEX);
+            assert!(check(&children(&doc, (*stage).view)), "order moved an absolute box at rotation {shift}");
+            assert_eq!(hit_test(root,&doc.overlays,20.,20.), ties[1]);
+            doc.set_class_list(ties[0], "item flow");
+            doc.set_class_list(ties[1], "item flow earlier");
+            doc.commit(300., 200.);
             assert_eq!(children(&doc, (*stage).view), swapped);
             assert_eq!(hit_test(root,&doc.overlays,20.,20.), ties[0]);
         }

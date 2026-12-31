@@ -10,6 +10,7 @@ import android.media.MediaPlayer
 import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
+import com.bakenative.BakeFileAddress
 import com.bakenative.generated.AudioPlayOptions
 import com.bakenative.generated.AudioRecordingResult
 import com.bakenative.generated.AudioSpec
@@ -18,8 +19,12 @@ import com.bakenative.modules.BakeNativeModuleError
 import com.bakenative.modules.BakeNativeSubscription
 import java.io.File
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.CountDownLatch
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.thread
 
 /** `native.Audio`. `context`: the view's context. */
 class AudioModule(
@@ -66,14 +71,25 @@ class AudioModule(
     private var isLooping = false
     private var volume = 1.0f
 
+    /** Held only to read and write the fields below, never while a recorder works. */
+    private val recordingLock = Any()
     private var recorder: RecorderHandle? = null
     private var recordingFile: File? = null
     private var recordingStartMs: Long = 0L
+
+    /** How often a screen with this module closed. */
+    private var closes = 0
 
     override suspend fun load(uri: String, options: AudioPlayOptions?): AudioStatus {
         val trimmed = uri.trim()
         if (trimmed.isEmpty()) {
             throw BakeNativeModuleError("E_ARGUMENT", "Audio.load: uri must not be empty")
+        }
+        // Before the trim: the reader refuses a space at the end instead of reading another file.
+        val source = if (!BakeFileAddress.isAddress(uri)) trimmed else try {
+            BakeFileAddress.path(uri)
+        } catch (e: IllegalArgumentException) {
+            throw BakeNativeModuleError("E_ARGUMENT", "Audio.load: ${e.message}: \"$uri\"")
         }
         val requestedVolume = options?.volume
         if (requestedVolume != null && (!requestedVolume.isFinite() || requestedVolume < 0.0 || requestedVolume > 1.0)) {
@@ -83,7 +99,7 @@ class AudioModule(
         val loop = options?.isLooping ?: false
 
         val mp = try {
-            playerFactory.create(trimmed, vol, loop)
+            playerFactory.create(source, vol, loop)
         } catch (e: BakeNativeModuleError) {
             throw e
         } catch (e: Exception) {
@@ -155,6 +171,28 @@ class AudioModule(
     override suspend fun getStatus(): AudioStatus = currentStatus()
 
     override suspend fun startRecording() {
+        val began = synchronized(recordingLock) { closes }
+        val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(CLOSING_LIMIT_SECONDS)
+        // One screen at a time opens the microphone, and only once a closing one has let go of it.
+        if (!opening.tryLock(CLOSING_LIMIT_SECONDS, TimeUnit.SECONDS)) throw microphoneBusy()
+        try {
+            for (done in closing) {
+                if (!done.await(deadline - System.nanoTime(), TimeUnit.NANOSECONDS)) throw microphoneBusy()
+            }
+            openRecorder(began)
+        } finally {
+            opening.unlock()
+        }
+    }
+
+    private fun microphoneBusy() = BakeNativeModuleError(
+        "E_FAILED",
+        "Audio.startRecording: another screen has not let go of the microphone yet",
+    )
+
+    /** [began]: `closes` when JavaScript asked. */
+    private fun openRecorder(began: Int) {
+        // The random name makes it a new file, so deleting it can never take another one.
         val output = File(cacheDirProvider(), "bakenative-recording-${UUID.randomUUID()}.m4a")
         val rec = try {
             recorderFactory.create(output)
@@ -166,22 +204,23 @@ class AudioModule(
             throw BakeNativeModuleError("E_FAILED", "Audio.startRecording failed: ${e.message ?: e}")
         }
 
-        synchronized(lock) {
-            recorder?.release()
-            recorder = rec
-            recordingFile = output
-            recordingStartMs = System.currentTimeMillis()
+        val previous = synchronized(recordingLock) {
+            if (closes != began) return@synchronized rec
+            recorder.also {
+                recorder = rec
+                recordingFile = output
+                recordingStartMs = System.currentTimeMillis()
+            }
         }
+        if (previous === rec) {
+            discard(rec, output)
+            throw BakeNativeModuleError("E_FAILED", "Audio.startRecording: the screen closed before recording started")
+        }
+        previous?.release()
     }
 
     override suspend fun stopRecording(): AudioRecordingResult {
-        val (rec, file, startedMs) = synchronized(lock) {
-            val triple = Triple(recorder, recordingFile, recordingStartMs)
-            recorder = null
-            recordingFile = null
-            recordingStartMs = 0L
-            triple
-        }
+        val (rec, file, startedMs) = takeRecording()
         if (rec == null || file == null) {
             throw BakeNativeModuleError("E_FAILED", "Audio.stopRecording: no active recording")
         }
@@ -193,9 +232,46 @@ class AudioModule(
             rec.release()
         }
         return AudioRecordingResult(
-            uri = file.toURI().toString(),
+            uri = BakeFileAddress.addressOrPath(file.absolutePath),
             durationSeconds = durationSec,
         )
+    }
+
+    /** The screen closed: frees the microphone and deletes the recording that nobody can receive. */
+    override fun releaseResources() {
+        val (rec, file) = synchronized(recordingLock) {
+            closes++
+            takeRecording()
+        }
+        if (rec == null || file == null) return
+        // A recorder can take a while to stop, and this is the main thread.
+        val done = CountDownLatch(1)
+        closing += done
+        thread(name = "bakenative-audio-release", isDaemon = true) {
+            discard(rec, file)
+            closing -= done
+            done.countDown()
+        }
+    }
+
+    private fun discard(rec: RecorderHandle, file: File) {
+        try {
+            rec.stop()
+        } catch (_: RuntimeException) {
+        }
+        try {
+            rec.release()
+        } catch (_: RuntimeException) {
+        }
+        file.delete()
+    }
+
+    private fun takeRecording(): Triple<RecorderHandle?, File?, Long> = synchronized(recordingLock) {
+        Triple(recorder, recordingFile, recordingStartMs).also {
+            recorder = null
+            recordingFile = null
+            recordingStartMs = 0L
+        }
     }
 
     override fun onStatusUpdate(emit: (AudioStatus) -> Unit): BakeNativeSubscription {
@@ -237,6 +313,11 @@ class AudioModule(
     }
 
     companion object {
+        /** The microphone is one for the whole app, so these are too. */
+        private val opening = ReentrantLock()
+        private val closing: MutableSet<CountDownLatch> = ConcurrentHashMap.newKeySet()
+        private const val CLOSING_LIMIT_SECONDS = 3L
+
         private fun platformPlayerFactory(appContext: Context): PlayerFactory = PlayerFactory { uri, vol, loop ->
             val mp = MediaPlayer()
             try {
@@ -246,7 +327,7 @@ class AudioModule(
                         .setUsage(AudioAttributes.USAGE_MEDIA)
                         .build()
                 )
-                if (uri.startsWith("content://") || uri.startsWith("file://")) {
+                if (uri.startsWith("content://")) {
                     mp.setDataSource(appContext, Uri.parse(uri))
                 } else {
                     mp.setDataSource(uri)

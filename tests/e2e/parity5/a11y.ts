@@ -18,19 +18,20 @@
 //
 // Needs the variants built for web and windows (node parity5/build.ts --targets web,windows)
 // and an interactive desktop (the host opens its window). --core-only skips the host and reads
-// the last core dumps.
+// the last core dumps, whatever they were built from.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
+import { requireSameSources } from './inputs.ts';
 import { VARIANTS, out, repo } from './variants.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const artifacts = join(here, '../.e2e/parity5/a11y');
 
-/** The screens compared: every examples/app demo and every norrow tab. */
+/** The screens compared: every examples/app demo, every norrow tab, and the shared UI controls. */
 export const A11Y_VARIANTS = [
   'app-a11y',
   'app-starter',
@@ -46,6 +47,7 @@ export const A11Y_VARIANTS = [
   'react-view-defaults',
   'rn-migration',
   'rn-parity-suite',
+  'ui',
 ];
 
 /** Roles both sides list (ARIA names). Everything else is flattened. */
@@ -279,11 +281,9 @@ export function hostMatchesCore(a11y, host) {
   return problems;
 }
 
-/** Web stand-ins for platform UI the native host draws itself (as parity5's cells hide them). */
-const WEB_PLATFORM_CSS = {
-  header: '#root > header[style*="z-index"] { display: none !important; }',
-  tabBar: '#root > header[style*="z-index"], #root > nav[role="tablist"] { display: none !important; }',
-};
+/** Web stand-ins for platform UI: desktop GPUI renders Header and TabBar as shared CSS nodes
+ *  matching Chromium directly, so nothing is hidden here. */
+const WEB_PLATFORM_CSS = {};
 
 async function webSnapshot(browser, variant, size) {
   const server = await serve(join(out, 'variants', variant, 'dist/web'));
@@ -316,9 +316,7 @@ async function webSnapshot(browser, variant, size) {
 
 function coreSnapshot(variant, size) {
   const isMac = process.platform === 'darwin';
-  const targetDir = process.env.CARGO_TARGET_DIR
-    ? process.env.CARGO_TARGET_DIR
-    : join(repo, 'native/rust/target');
+  const targetDir = process.env.CARGO_TARGET_DIR ? process.env.CARGO_TARGET_DIR : join(repo, 'native/rust/target');
   const host = isMac
     ? join(targetDir, 'release', 'bakenative-parity5')
     : join(out, 'windows-host', 'bakenative-parity5.exe');
@@ -326,6 +324,8 @@ function coreSnapshot(variant, size) {
   if (!existsSync(host)) {
     throw new Error(`${host} missing: node tests/e2e/parity5/build.ts --targets web,${bundleTarget}`);
   }
+  const dist = join(out, 'variants', variant, 'dist');
+  requireSameSources(join(dist, bundleTarget), join(dist, 'web'));
   const raw = join(artifacts, variant, 'raw');
   rmSync(raw, { recursive: true, force: true });
   mkdirSync(raw, { recursive: true });

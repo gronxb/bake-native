@@ -1,4 +1,4 @@
-import { Image, Pressable, KeyboardStickyView, Text, TextInput, View } from '@bake-native/react';
+import { Image, Pressable, KeyboardStickyView, Text, TextInput, View, Window } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
 import '../../src/styles.css';
 
@@ -86,7 +86,7 @@ export function App() {
   };
 
   const loadThreads = async () => {
-    setStatus('Syncing threads...');
+    setStatus('Syncing');
     try {
       const res = await fetch(apiBase + '/api/threads', { headers: { accept: 'application/json' } });
       if (!res.ok) throw new Error('HTTP ' + res.status);
@@ -336,34 +336,11 @@ export function App() {
 
   return (
     <View className="workspace">
-      <View
-        accessibilityRole="navigation"
-        className={sidebarOpen ? 'sidebar' : 'sidebar-hidden'}
-        accessibilityLabel="Threads"
-      >
-        <Text className="sidebar-heading">Threads</Text>
-        {threads.map((t) => (
-          <Pressable
-            key={t.id}
-            className={t.id === activeThread.id ? 'thread-item thread-item-active' : 'thread-item'}
-            testID={'thread-' + t.id}
-            accessibilityState={{ selected: t.id === activeThread.id }}
-            onPress={() => setActiveId(t.id)}
-          >
-            <Text className="thread-item-title">{t.title}</Text>
-            <Text className="thread-item-meta">{t.model}</Text>
-          </Pressable>
-        ))}
-        <Pressable className="btn" testID="sync-threads" onPress={() => loadThreads()}>
-          Refresh
-        </Pressable>
-      </View>
-
-      <View accessibilityRole="main" className="chat-main">
-        <View accessibilityRole="banner" className="topbar">
-          <View className="topbar-left">
+      <View accessibilityRole="banner">
+        <Window.TitleBar className="topbar" testID="topbar">
+          <Window.TitleBar.Leading>
             <Pressable
-              className="btn"
+              className="title-action"
               testID="toggle-sidebar"
               accessibilityLabel="Toggle sidebar"
               accessibilityState={{ expanded: sidebarOpen }}
@@ -371,99 +348,136 @@ export function App() {
             >
               Threads
             </Pressable>
+          </Window.TitleBar.Leading>
+          <Window.TitleBar.Center>
             <Text accessibilityRole="heading" className="topbar-title" testID="thread-title">
               {activeThread.title}
             </Text>
-          </View>
-          <View className="status-pill" accessibilityRole="status" testID="stream-status">
-            <View className={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'} testID="stream-spinner" />
-            <Text>{status}</Text>
-          </View>
-        </View>
-
-        <View className="messages" accessibilityRole="list" accessibilityLabel="Messages" testID="message-list">
-          {activeThread.messages.map((m) => (
-            <View
-              key={m.id}
-              className={m.role === 'user' ? 'msg-row msg-row-user' : 'msg-row'}
-              accessibilityRole="listitem"
-            >
-              <Image
-                className={m.role !== 'user' ? 'avatar' : 'hidden'}
-                source={m.role !== 'user' ? apiBase + '/assets/avatar-assistant.png' : undefined}
-                alt="Assistant avatar"
-                testID={'avatar-' + m.id}
-                onLoad={() => markImageLoaded('/assets/avatar-assistant.png')}
-              />
-              <View className={m.role === 'user' ? 'bubble bubble-user' : 'bubble'}>
-                <Pressable
-                  className={m.thinking ? 'thinking-toggle' : 'hidden'}
-                  testID={'thinking-toggle-' + m.id}
-                  accessibilityState={{ expanded: expandedThinking === m.id }}
-                  onPress={() => setExpandedThinking((cur) => (cur === m.id ? '' : m.id))}
-                >
-                  <View
-                    className={expandedThinking === m.id ? 'chevron chevron-open' : 'chevron'}
-                    testID={'chevron-' + m.id}
-                  />
-                  <Text className="thinking-label">Reasoning</Text>
-                </Pressable>
-                <Text
-                  className={m.thinking && expandedThinking === m.id ? 'thinking-body' : 'hidden'}
-                  testID={'thinking-body-' + m.id}
-                >
-                  {m.thinking}
-                </Text>
-                <Text className={m.role === 'user' ? 'bubble-text bubble-text-user' : 'bubble-text'}>{m.text}</Text>
-                <Image
-                  className={m.attachmentUrl ? 'attachment-card' : 'hidden'}
-                  source={m.attachmentUrl ? apiBase + m.attachmentUrl : undefined}
-                  alt={m.attachmentAlt}
-                  testID={'attachment-' + m.id}
-                  onLoad={() => markImageLoaded(m.attachmentUrl)}
-                />
-              </View>
+          </Window.TitleBar.Center>
+          <Window.TitleBar.Trailing>
+            <View className="status-pill" accessibilityRole="status" accessibilityLabel={status} testID="stream-status">
+              <View className={streaming ? 'spinner-badge spinner-rotated' : 'spinner-badge'} testID="stream-spinner" />
+              <Text style={{ fontSize: 12 }}>
+                {status.startsWith('Offline:') ? 'Offline' : streaming ? 'Streaming' : status}
+              </Text>
             </View>
+          </Window.TitleBar.Trailing>
+        </Window.TitleBar>
+      </View>
+      <View className="panes">
+        <View
+          accessibilityRole="navigation"
+          className={sidebarOpen ? 'sidebar' : 'sidebar-hidden'}
+          accessibilityLabel="Threads"
+        >
+          <Text className="sidebar-heading">Threads</Text>
+          {threads.map((t) => (
+            <Pressable
+              key={t.id}
+              className={t.id === activeThread.id ? 'thread-item thread-item-active' : 'thread-item'}
+              testID={'thread-' + t.id}
+              accessibilityState={{ selected: t.id === activeThread.id }}
+              onPress={() => setActiveId(t.id)}
+            >
+              <Text className="thread-item-title">{t.title}</Text>
+              <Text className="thread-item-meta">{t.model}</Text>
+            </Pressable>
           ))}
+          <Pressable className="btn old-font" testID="sync-threads" onPress={() => loadThreads()}>
+            Refresh
+          </Pressable>
         </View>
 
-        <KeyboardStickyView className="composer-bar">
-          <View className="composer-row">
-            <TextInput
-              multiline
-              className="composer-input"
-              testID="composer"
-              accessibilityLabel="Message composer"
-              placeholder="Ask in Korean or English (Enter to send, Shift+Enter for newline)"
-              value={draft}
-              onChangeText={setDraft}
-              onKeyDown={(e: any) => {
-                if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing) {
-                  if (typeof e?.preventDefault === 'function') e.preventDefault();
-                  sendPrompt();
-                }
-              }}
-            />
-            {streaming ? (
-              <Pressable className="btn btn-stop" testID="stop-btn" onPress={() => stopStream()}>
-                Stop
-              </Pressable>
-            ) : (
-              <Pressable
-                className={draft.trim() ? 'btn btn-send btn-send-ready' : 'btn btn-send'}
-                testID="send-btn"
-                accessibilityHint="Send prompt to assistant"
-                onPress={() => sendPrompt()}
+        <View accessibilityRole="main" className="chat-main">
+          <View className="messages" accessibilityRole="list" accessibilityLabel="Messages" testID="message-list">
+            {activeThread.messages.map((m) => (
+              <View
+                key={m.id}
+                className={m.role === 'user' ? 'msg-row msg-row-user' : 'msg-row'}
+                accessibilityRole="listitem"
               >
-                Send
-              </Pressable>
-            )}
+                <Image
+                  className={m.role !== 'user' ? 'avatar' : 'hidden'}
+                  source={m.role !== 'user' ? apiBase + '/assets/avatar-assistant.png' : undefined}
+                  alt="Assistant avatar"
+                  testID={'avatar-' + m.id}
+                  onLoad={() => markImageLoaded('/assets/avatar-assistant.png')}
+                />
+                <View className={m.role === 'user' ? 'bubble bubble-user' : 'bubble'}>
+                  <Pressable
+                    className={m.thinking ? 'thinking-toggle' : 'hidden'}
+                    testID={'thinking-toggle-' + m.id}
+                    accessibilityState={{ expanded: expandedThinking === m.id }}
+                    onPress={() => setExpandedThinking((cur) => (cur === m.id ? '' : m.id))}
+                  >
+                    <View
+                      className={expandedThinking === m.id ? 'chevron chevron-open' : 'chevron'}
+                      testID={'chevron-' + m.id}
+                    />
+                    <Text className="thinking-label">Reasoning</Text>
+                  </Pressable>
+                  <Text
+                    className={m.thinking && expandedThinking === m.id ? 'thinking-body' : 'hidden'}
+                    testID={'thinking-body-' + m.id}
+                  >
+                    {m.thinking}
+                  </Text>
+                  <Text className={m.role === 'user' ? 'bubble-text bubble-text-user' : 'bubble-text'}>{m.text}</Text>
+                  <Image
+                    className={m.attachmentUrl ? 'attachment-card' : 'hidden'}
+                    source={m.attachmentUrl ? apiBase + m.attachmentUrl : undefined}
+                    alt={m.attachmentAlt}
+                    testID={'attachment-' + m.id}
+                    onLoad={() => markImageLoaded(m.attachmentUrl)}
+                  />
+                </View>
+              </View>
+            ))}
           </View>
-          <View className="composer-meta">
-            <Text testID="char-count">{String(draft.length) + ' chars'}</Text>
-            <Text testID="loaded-images">{'Images loaded: ' + String(loadedUrls.length)}</Text>
-          </View>
-        </KeyboardStickyView>
+
+          <KeyboardStickyView className="composer-bar" testID="composer-bar">
+            <View className="composer-row">
+              <TextInput
+                multiline
+                className="composer-input"
+                testID="composer"
+                accessibilityLabel="Message composer"
+                placeholder="Ask in Korean or English (Enter to send, Shift+Enter for newline)"
+                value={draft}
+                onChangeText={setDraft}
+                onKeyDown={(e: any) => {
+                  // The Enter that ends a word in an input method has keyCode 229. React's event has no isComposing.
+                  if (e?.key === 'Enter' && !e?.shiftKey && !e?.isComposing && e?.keyCode !== 229) {
+                    if (typeof e?.preventDefault === 'function') e.preventDefault();
+                    sendPrompt();
+                  }
+                }}
+              />
+              {streaming ? (
+                <Pressable className="btn btn-stop old-font" testID="stop-btn" onPress={() => stopStream()}>
+                  Stop
+                </Pressable>
+              ) : (
+                <Pressable
+                  className={draft.trim() ? 'btn btn-send btn-send-ready old-font' : 'btn btn-send old-font'}
+                  testID="send-btn"
+                  accessibilityHint="Send prompt to assistant"
+                  onPress={() => sendPrompt()}
+                >
+                  Send
+                </Pressable>
+              )}
+            </View>
+            <View className="composer-meta">
+              <Text testID="char-count" style={{ fontSize: 14 }}>
+                {String(draft.length) + ' chars'}
+              </Text>
+              <Text testID="loaded-images" style={{ fontSize: 14 }}>
+                {'Images loaded: ' + String(loadedUrls.length)}
+              </Text>
+            </View>
+          </KeyboardStickyView>
+        </View>
       </View>
     </View>
   );

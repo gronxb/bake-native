@@ -101,3 +101,8 @@ test('fontScale reaches mobile hosts and the desktop host', () => {
   assert.deepEqual(plan.android().slice(-3), ['--es', 'BakeE2EFontScale', '1.5']);
   assert.equal(plan.desktop().fontScale, 1.5);
 });
+
+test('colorScheme reaches the desktop host', () => {
+  assert.equal(scenarioLaunchPlan(spec, { colorScheme: 'dark' }).desktop().colorScheme, 'dark');
+  assert.equal('colorScheme' in scenarioLaunchPlan(spec).desktop(), false);
+});

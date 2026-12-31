@@ -22,7 +22,11 @@ function Metrics({ mode, pageHeight, scrollY }: { mode: HeaderMode; pageHeight: 
   );
 }
 
-export default function App() {
+/**
+ * `whole`: a test's color of a box around the header and the page, "light" or "dark". The box comes after the first
+ * commit, because a baked first screen has no props of the host.
+ */
+export default function App({ whole = '' }: { whole?: string } = {}) {
   const [mode, setMode] = useState<HeaderMode>('large');
   const [mounted, setMounted] = useState(false);
   const [pageHeight, setPageHeight] = useState(0);
@@ -50,13 +54,14 @@ export default function App() {
     { id: 'hidden', label: 'Hidden' },
   ];
 
-  return (
+  const screen = (
     <>
       <Header
         title="Viewport"
         largeTitle={mode === 'large'}
         transparent={mode === 'transparent'}
         hidden={mode === 'hidden'}
+        titleColor={mode === 'transparent' ? '#0f172a' : undefined}
         tintColor="#0f766e"
       />
       <View className="page" testID="hv-page" onLayout={onPageLayout}>
@@ -74,4 +79,5 @@ export default function App() {
       </View>
     </>
   );
+  return mounted && whole ? <View className={`whole whole-${whole}`}>{screen}</View> : screen;
 }

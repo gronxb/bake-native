@@ -21,6 +21,11 @@ export declare function Host(props: HostProps): ReactNode;
 export interface BottomSheetProps {
   isPresented: boolean;
   onIsPresentedChange: (isPresented: boolean) => void;
+  /**
+   * While true, a pull, Back, Escape and a press outside leave the sheet open, and `onIsPresentedChange` is not
+   * called. Give the sheet a button that sets `isPresented` to false.
+   */
+  preventDismiss?: boolean;
   accessibilityLabel?: string;
   children?: Children;
 }
@@ -81,6 +86,8 @@ export declare function Checkbox(props: ToggleProps): ReactNode;
 
 export interface SliderProps {
   accessibilityLabel?: string;
+  /** Hides the slider from screen readers. The Tab key still reaches it. */
+  'aria-hidden'?: boolean | 'true' | 'false';
   value?: number;
   onValueChange?: (value: number) => void;
   min?: number;
@@ -96,6 +103,8 @@ export declare function Slider(props: SliderProps): ReactNode;
 
 export interface PickerProps<T extends string | number = string | number> {
   children?: Children;
+  /** CSS classes. A Picker inside a Host on iOS throws with one: SwiftUI draws it. */
+  class?: string;
   selectedValue?: T;
   onValueChange?: (value: T) => void;
   appearance?: 'menu' | 'wheel';

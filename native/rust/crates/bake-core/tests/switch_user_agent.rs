@@ -6,6 +6,7 @@
 
 mod support;
 use support::mock_doc;
+use bake_core::doc::SwitchSizeFn;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
 
@@ -77,7 +78,7 @@ fn an_author_type_attribute_still_wins_over_the_switch_default() {
 }
 
 #[test]
-fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label_width() {
+fn controls_css_gives_a_switch_its_box_under_every_role() {
     unsafe {
         const CONTROLS_CSS: &str = include_str!("../../../../../packages/core/src/controls.css");
         let mut doc = mock_doc();
@@ -97,16 +98,24 @@ fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label
         let sw = doc.create_node(Tag::Switch);
         doc.insert_node(row, sw, std::ptr::null_mut());
 
-        // An explicit `role="radio"`, a `.native` opt-out, and a plain checkbox stay untouched.
-        let radio = doc.create_node(Tag::Switch);
-        doc.set_attr(radio, "role", Some("radio"));
-        doc.insert_node(doc.root, radio, std::ptr::null_mut());
+        // A role never changes the drawing.
+        let with_roles = ["radio", "checkbox", "switch"].map(|role| {
+            let sw = doc.create_node(Tag::Switch);
+            doc.set_attr(sw, "role", Some(role));
+            doc.insert_node(doc.root, sw, std::ptr::null_mut());
+            (role, sw)
+        });
+        // A `.native` opt-out and a plain checkbox stay untouched, also one with the role of a switch.
         let native_sw = doc.create_node(Tag::Switch);
         doc.set_class_list(native_sw, "native");
         doc.insert_node(doc.root, native_sw, std::ptr::null_mut());
         let cb = doc.create_node(Tag::TextInput);
         doc.set_attr(cb, "type", Some("checkbox"));
         doc.insert_node(doc.root, cb, std::ptr::null_mut());
+        let cb_switch = doc.create_node(Tag::TextInput);
+        doc.set_attr(cb_switch, "type", Some("checkbox"));
+        doc.set_attr(cb_switch, "role", Some("switch"));
+        doc.insert_node(doc.root, cb_switch, std::ptr::null_mut());
 
         doc.commit(390.0, 844.0);
 
@@ -119,9 +128,103 @@ fn switch_defaults_role_switch_so_controls_css_zeros_margins_and_preserves_label
         // so native Switch keeps `native_appearance = true`.
         assert!((*sw).css_computed.as_ref().unwrap().native_appearance);
 
-        // Explicit role="radio", `.native` switch, and raw checkbox keep UA checkbox margin (left 4px).
-        assert_eq!((*radio).applied.frame.unwrap().x, 4.0);
+        for (role, sw) in with_roles {
+            let f = (*sw).applied.frame.unwrap();
+            assert_eq!((f.x, f.w, f.h), (0.0, 51.0, 31.0), "role {role}");
+        }
+
+        // A `.native` switch and raw checkboxes keep the UA checkbox margin (left 4px).
         assert_eq!((*native_sw).applied.frame.unwrap().x, 4.0);
         assert_eq!((*cb).applied.frame.unwrap().x, 4.0);
+        assert_eq!((*cb_switch).applied.frame.unwrap().x, 4.0);
+    }
+}
+
+/// UISwitch on iOS 26, as drawn in a parity5 picture. Before iOS 26 it is 51×31, like the web's.
+const IOS_26: (f32, f32) = (63.0, 28.0);
+
+unsafe extern "C" fn ios_26(w: *mut f32, h: *mut f32) -> bool {
+    ASKED.set(ASKED.get() + 1);
+    (*w, *h) = IOS_26;
+    true
+}
+
+thread_local! {
+    static ASKED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The frames of a label and of a switch beside it, in a 340 px row, and of a switch alone in a column,
+/// with controls.css, a host whose switch has the size `host`, and `author` on both switches.
+unsafe fn placed(host: Option<SwitchSizeFn>, author: &str) -> [(f32, f32, f32, f32); 3] {
+    let mut doc = mock_doc();
+    doc.set_switch_size_hook(host);
+    doc.load_stylesheet(include_str!("../../../../../packages/core/src/controls.css"));
+    doc.load_stylesheet(
+        "body { margin: 0; } .label { flex: 1; min-width: 0; height: 20px; }
+         .row { display: flex; flex-direction: row; align-items: center; gap: 16px; width: 340px; height: 50px; }",
+    );
+    let mut add = |parent: *mut Node, tag: Tag, class: &str| {
+        let n = doc.create_node(tag);
+        doc.set_class_list(n, class);
+        doc.insert_node(if parent.is_null() { doc.root } else { parent }, n, std::ptr::null_mut());
+        n
+    };
+    let row = add(std::ptr::null_mut(), Tag::View, "row");
+    let label = add(row, Tag::View, "label");
+    let beside = add(row, Tag::Switch, "");
+    let alone = add(std::ptr::null_mut(), Tag::Switch, "");
+    for sw in [beside, alone] {
+        doc.set_attr(sw, "style", Some(author));
+    }
+    doc.commit(390.0, 844.0);
+    [label, beside, alone].map(|n| look(n).frame)
+}
+
+#[test]
+fn a_switch_without_an_author_size_reserves_what_the_platform_draws() {
+    let (w, h) = IOS_26;
+    for author in ["", "width: auto; height: auto"] {
+        let [label, beside, alone] = unsafe { placed(Some(ios_26), author) };
+        assert_eq!(beside, (340.0 - w, (50.0 - h) / 2.0, w, h), "{author:?}: beside a label");
+        assert_eq!(label.2, 340.0 - 16.0 - w, "{author:?}: the label ends before the switch");
+        assert_eq!(alone, (0.0, 50.0, w, h), "{author:?}: a column does not stretch it");
+    }
+}
+
+/// The size belongs to the host, not to each switch, and a page without a switch does not pay for it.
+#[test]
+fn the_host_is_asked_for_the_switch_size_once_and_only_for_a_switch() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.set_switch_size_hook(Some(ios_26));
+        ASKED.set(0);
+        let checkbox = doc.create_node(Tag::TextInput);
+        doc.set_attr(checkbox, "type", Some("checkbox"));
+        doc.insert_node(doc.root, checkbox, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+        assert_eq!(ASKED.get(), 0, "no switch");
+        for width in [390.0, 320.0] {
+            for _ in 0..3 {
+                let sw = doc.create_node(Tag::Switch);
+                doc.insert_node(doc.root, sw, std::ptr::null_mut());
+            }
+            doc.commit(width, 844.0);
+        }
+        assert_eq!(ASKED.get(), 1, "six switches, two layouts");
+    }
+}
+
+/// Control: an author's size wins, and a host that gives no size keeps the size of the web's switch.
+#[test]
+fn an_author_size_and_a_host_without_a_size_keep_the_switch_as_it_is() {
+    let size = |f: (f32, f32, f32, f32)| (f.2, f.3);
+    for (host, author, want) in [
+        (Some(ios_26 as SwitchSizeFn), "width: 80px; height: 40px", (80.0, 40.0)),
+        (Some(ios_26 as SwitchSizeFn), "width: 80px", (80.0, IOS_26.1)),
+        (None, "", (51.0, 31.0)),
+        (None, "width: 80px; height: 40px", (80.0, 40.0)),
+    ] {
+        let [_, beside, alone] = unsafe { placed(host, author) };
+        assert_eq!([beside, alone].map(size), [want; 2], "host {}, author {author:?}", host.is_some());
     }
 }

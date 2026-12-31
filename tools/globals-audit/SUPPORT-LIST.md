@@ -9,8 +9,8 @@
 ## Summary
 
 - **ECMAScript**: **59 / 60** (RN 59 / Bake 60)
-- **Web / JS Standard APIs**: supported **45** · planned **0** · untriaged **0** · wontfix **23** *(RN 61 / Bake 47)*
-- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **40** (`bake-jsi` **8**, `bake-jsi+js` **9**, `bake-js` **23**) · **partial spec coverage: 31**
+- **Web / JS Standard APIs**: supported **46** · planned **0** · untriaged **0** · wontfix **23** *(RN 61 / Bake 48)*
+- **BakeNative Implementation Provenance**: Hermes built-in **65** (incl. partial `Intl`) · BakeNative custom **41** (`bake-jsi` **8**, `bake-jsi+js` **10**, `bake-js` **23**) · **partial spec coverage: 32**
 - **Key Object Members (`console`, `performance`, `Intl`, `crypto`)**: supported **40** · planned **0** *(total 44)*
 - **Drifts**: **2**
 
@@ -63,6 +63,7 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `console` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_console_format.h`, `packages/core/src/web-console.js` | WHATWG Console (all 18 methods + %s/%d/%i/%f/%o/%O/%c formatting on main thread; Worker uses bare JSI subset); no DevTools timeStamp/createTask. |
 | `DOMException` | `bake-jsi+js` | `full` | `native/jsi/bake_jsi.cpp`, `packages/core/src/dom-exception.js` | WHATWG WebIDL DOMException with all 25 legacy constants, WHATWG Error Names Table codes (0 for DOMStringSizeError/NoDataAllowedError/ValidationError), WeakMap brand checks, and Node/Bun { name, cause } options extension. |
 | `fetch` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/signal-fetch.js`, `packages/core/src/web-fetch.js` | Buffered request bodies and byte-stream responses (FetchByteStream); no ReadableStream request bodies, browser cache/CORS/cookie policies. |
+| `matchMedia` | `bake-jsi+js` | `partial` | `packages/core/src/media-query.js`, `native/rust/crates/bake-css/src/media.rs` | CSSOM View MediaQueryList over the evaluator of @media: media, matches, onchange and the change event. The event is a plain object, and MediaQueryList is no global. |
 | `performance` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `packages/core/src/web-performance.js` | W3C HR-Time (now, timeOrigin, toJSON), User Timing L3 (mark, measure, clear*), and Performance Timeline (getEntries*, PerformanceObserver) extending EventTarget on main thread (Worker has bare now/timeOrigin); no Navigation/Resource/Event Timing or memory. |
 | `structuredClone` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/jsi/bake_clone.cpp`, `packages/core/src/structured-clone.js` | WHATWG HTML structuredClone() backed by JS runtime on main thread (cyclic/shared refs, ArrayBuffer transfer, resizable buffers, TypedArrays, lone UTF-16 surrogates, Date, RegExp, Map, Set, Error/AggregateError/DOMException+cause, Blob/File) and C++ bake_clone.cpp in Workers; no MessagePort/ImageBitmap. |
 | `URL` | `bake-jsi+js` | `partial` | `native/jsi/bake_jsi.cpp`, `native/rust/crates/bake-core/src/url_ffi.rs`, `packages/core/src/web-url.js` | WHATWG URL parser (full UTS #46 IDNA/Punycode, IPv4/IPv6, parse()/canParse(), live searchParams; 100% WPT urltestdata/setters/toascii on main thread; Rust url_ffi fallback in bare/Worker runtimes); no createObjectURL()/revokeObjectURL(). |
@@ -183,6 +184,12 @@ Globals provided by BakeNative JSI (`bake-jsi`), JSI+JS (`bake-jsi+js`), JS runt
 | `[-]` wontfix | `Node` | ✅ `setup-env` | — | `unlisted` | Native targets have no DOM Node class hierarchy — Instead: BakeElement ref handles |
 | `[-]` wontfix | `NodeList` | ✅ `setup-env` | — | `unlisted` | Native targets have no DOM collections |
 | `[-]` wontfix | `Text` | ✅ `setup-env` | — | `unlisted` | Native targets have no DOM Text node constructor |
+
+### Other (1)
+
+| Status | Global | RN | Bake (Provider / Spec) | native-support | Note / Instead |
+| --- | --- | --- | --- | --- | --- |
+| `[x]` supported | `matchMedia` | — | ✅ `bake-jsi+js` · `partial` | `allowed` | CSSOM View MediaQueryList over the evaluator of @media: media, matches, onchange and the change event. The event is a plain object, and MediaQueryList is no global. |
 
 ## Key Global Object Members
 

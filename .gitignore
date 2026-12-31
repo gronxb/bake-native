@@ -14,6 +14,8 @@ vendor/
 !/native/rust/vendor/
 # pretext (MIT) is vendored into its example; see examples/pretext/src/vendor/pretext/README.md.
 !/examples/pretext/src/vendor/
+# JSI of the pinned Hermes, for the Intl libraries of apps (tools/vendor-jsi.ts).
+!/packages/cli/vendor/
 native/hermes/artifacts
 # JS
 node_modules

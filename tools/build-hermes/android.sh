@@ -8,7 +8,7 @@ set -euo pipefail
 #              bridge as one archive built with the static C++ runtime (ANDROID_STL=c++_static),
 #              hidden visibility and one section per function, for linking into a single
 #              libbakenative.so (tools/build-android-aar).
-#   HERMES_ANDROID_ABIS  space- or comma-separated ABIs (default: arm64-v8a x86_64)
+#   HERMES_ANDROID_ABIS  space- or comma-separated ABIs (default: arm64-v8a armeabi-v7a x86_64)
 static=
 for arg in "$@"; do
   case $arg in
@@ -92,9 +92,8 @@ llvm=$(ls -d "$ANDROID_NDK_ROOT"/toolchains/llvm/prebuilt/*/bin | head -1)
 echo "==> Android Hermes $sha"
 # Upstream's Node-API test definitions refer to the CLI target even with its
 # test suite disabled. Only bakehermes and its dependencies are built below.
-abis=$(printf %s "${HERMES_ANDROID_ABIS:-arm64-v8a x86_64}" | tr ',' ' ')
+abis=$(node "$root/tools/android-abis.ts" abi "${HERMES_ANDROID_ABIS:-arm64-v8a armeabi-v7a x86_64}")
 for abi in $abis; do
-  case $abi in arm64-v8a|x86_64) ;; *) echo "android.sh: unsupported ABI $abi (arm64-v8a, x86_64)" >&2; exit 2 ;; esac
   # The static build is a tree of its own: another C++ runtime, visibility and section flags.
   tree=$abi${static:+-static}
   if [[ -n "$src_dir" ]]; then
@@ -152,7 +151,7 @@ for abi in $abis; do
   "$llvm/llvm-strip" --strip-unneeded -o "$out/libhermesvm.so" "$dir/hermes/lib/libhermesvm.so"
   "$llvm/llvm-strip" --strip-unneeded -o "$out/libbakehermes.so" "$dir/libbakehermes.so"
   # The shared C++ runtime both link (ANDROID_STL=c++_shared), packaged next to them.
-  case $abi in arm64-v8a) triple=aarch64-linux-android ;; x86_64) triple=x86_64-linux-android ;; esac
+  triple=$(node "$root/tools/android-abis.ts" sysroot "$abi")
   "$llvm/llvm-strip" --strip-unneeded -o "$out/libc++_shared.so" "$llvm/../sysroot/usr/lib/$triple/libc++_shared.so"
 done
 # Both runtime builds compile bake-jsi against this Hermes, even on hosts without Apple artifacts.

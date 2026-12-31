@@ -458,3 +458,30 @@ fn inline_height_transition_starts_when_added_on_commit_and_cancels_on_removal_o
         );
     }
 }
+
+/// Android calls the tick and the commit in one native call and reads its views right after. The first tick only
+/// starts the clock, each later one sends the new height at once, the last of a run too.
+#[test]
+fn each_tick_after_the_first_sends_its_height_in_the_same_call() {
+    unsafe {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(".box { width: 100px; height: 20px; transition: height 400s linear } .box.open { height: 4020px }");
+        let node = doc.create_node(Tag::View);
+        doc.set_class_list(node, "box");
+        doc.insert_node(doc.root, node, std::ptr::null_mut());
+        doc.commit(390.0, 844.0);
+        doc.set_class_list(node, "box open");
+        doc.commit(390.0, 844.0);
+        let view = (*node).view as usize;
+        let still: Vec<u32> = (1..=3000u32)
+            .filter(|n| {
+                let before = frame(&doc, view).h;
+                doc.tick_motion(1000.0 + f64::from(*n) * 100.0);
+                doc.commit(390.0, 844.0);
+                frame(&doc, view).h == before
+            })
+            .collect();
+        assert_eq!(still, [1], "the ticks that sent no new height");
+        assert!((frame(&doc, view).h - 3019.0).abs() < 0.5, "found {}", frame(&doc, view).h);
+    }
+}

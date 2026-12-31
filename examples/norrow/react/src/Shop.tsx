@@ -63,7 +63,7 @@ export function Shop({
           <IconAlert className="icon notice-icon" />
           <Text className="notice-text">Couldn't refresh the shop. You're seeing the prices from your last visit.</Text>
           <Pressable accessibilityRole="button" className="btn btn-sm" onPress={refreshNow}>
-            <Text>Try again</Text>
+            <Text style={{ fontSize: 14 }}>Try again</Text>
           </Pressable>
         </View>
       )}
@@ -107,7 +107,7 @@ export function Shop({
               <Text className="banner-eyebrow">The winter edit</Text>
               <Text className="banner-title">Warm layers, made to last.</Text>
               <Pressable accessibilityRole="button" className="btn btn-sm banner-btn" onPress={() => onBrowse('wear')}>
-                <Text>Shop the edit</Text>
+                <Text style={{ fontSize: 14 }}>Shop the edit</Text>
               </Pressable>
             </View>
             <Image className="banner-photo" source={HERO} alt="" />

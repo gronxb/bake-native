@@ -4,6 +4,12 @@ import { createElement as h, StrictMode, useLayoutEffect, useRef, useState } fro
 import { renderToStaticMarkup } from 'react-dom/server';
 import { host } from '@bake-native/core';
 import { List } from './index.js';
+import {
+  LIST_FLAG_DYNAMIC_HEIGHT,
+  LIST_FLAG_MASONRY,
+  decodeListColumns,
+  isMasonryListFlags,
+} from '@bake-native/core/host';
 import { reactRenderer } from './native-reconciler.js';
 import {
   appLayoutPlacement,
@@ -243,13 +249,13 @@ test('a scroll renders the slot that takes a new row, not the List or the slots 
   );
   assert.equal(listRenders, 0);
 
-  // A taller viewport needs more slots: the List renders them.
+  // A taller viewport needs more slots: the List renders them, and the rows it shows stay as they are.
   calls.length = 0;
   scroll({ y: 4000, height: 120 });
   assert.ok(listRenders > 0);
   assert.deepEqual(
     (calls as any).toSorted((a: number, b: number) => a - b),
-    Array.from({ length: 11 }, (_, i) => 97 + i),
+    [97, 98, 104, 105, 106, 107],
   );
 });
 
@@ -327,6 +333,7 @@ function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
   const top = [];
   const commands = [];
   const handles = new Set();
+  const scrolls = [];
   function apply(c) {
     commands.push(c);
     const node = nodes.get(c.id);
@@ -357,7 +364,7 @@ function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
     events: { classify: (name) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
     getPublicInstance: (_, id) => {
       handles.add(id);
-      return { id };
+      return { id, scrollTo: (to) => scrolls.push(to.top) };
     },
     hasPublicInstance: tracksHandles ? (id) => handles.has(id) : undefined,
     updates: { classify: () => 'update' },
@@ -373,6 +380,7 @@ function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
     commands,
     nodes,
     handles,
+    scrolls,
     parent,
     render: (props) => within(() => root.render(App, props)),
     scroll: (y, height = 80) => within(() => root.runInput(() => screen.scroll({ y, height }))),
@@ -652,8 +660,8 @@ test('after any scroll, data length or viewport change every slot shows its row 
 });
 
 test('on the web a List with a style is its own scrollport with that style, as on native', async () => {
-  // tests/rn-parity-suite: <List style={{ height: 108 }}> is 108 tall on native and scrolls inside
-  // itself; the web took the page-scrolling path and dropped the style (Chromium: 106, flex-shrunk).
+  // tests/rn-parity-suite: <List style={{ height: 108 }}> in a box with 106px inside is 106 tall and
+  // scrolls inside itself; the web took the page-scrolling path and dropped the style.
   vi.resetModules();
   vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
   onTestFinished(() => {
@@ -719,6 +727,16 @@ test('a layout event while the page is scrolled keeps the window on the rows in 
       shown[0] <= firstVisible && shown.at(-1) >= lastVisible,
       `scrolled ${y}: rows ${firstVisible}-${lastVisible} in view, the window is ${shown[0]}-${shown.at(-1)}`,
     );
+  }
+});
+
+test('a native List sends the style of the app and no flex-shrink of its own', (t) => {
+  // The layout of these styles is in bake-core/tests/list_shrinks.rs, the web's in tests/style-order/list-height.test.ts.
+  for (const style of [{ height: 108 }, { height: 108, flexShrink: 0 }]) {
+    const host = modelHost(t);
+    host.render({ data: rows, itemHeight: 36, initialCount: 3, style, renderItem: ({ item }) => item.id });
+    const list = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+    assert.deepEqual(list.props.style, style);
   }
 });
 
@@ -876,7 +894,7 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
   assert.ok(host.find('fresh-0'), 'slot 0 renders fresh-0 instead of blank stale row 8');
   assert.ok(host.find('fresh-1'));
 
-  // Prepend 2 items at index 0 -> emits data-bake-list-prepend="1:2".
+  // Prepend 2 items at index 0 -> the host hears that two rows came before row 0.
   const prepended = [{ id: 'older-1' }, { id: 'older-0' }, ...repopulated];
   host.render({
     ref: listRef,
@@ -887,11 +905,107 @@ test('native List clears stale slotPositions across empty->repopulate and emits 
     keyExtractor: (item: any) => item.id,
     renderItem: ({ item }: any) => h('span', null, item.id),
   });
-  assert.equal(listNode.props['data-bake-list-prepend'], '1:2');
+  assert.equal(listNode.props['data-bake-list-rows'], '1:0:0:2');
 
-  // scrollToIndex emits data-bake-scroll-index="1:2:1".
+  // scrollToIndex emits data-bake-scroll-index="1:2:1:1": the index counts in the rows after change 1.
   host.run(() => listRef.current.scrollToIndex({ index: 2, animated: true }));
-  assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1');
+  assert.equal(listNode.props['data-bake-scroll-index'], '1:2:1:1');
+});
+
+test('scrollToIndex counts in the rows that the list shows at the call', (t) => {
+  const list: { current: any } = { current: null };
+  let add;
+  function App({ inEffect }) {
+    const [data, setData] = useState(rows.slice(0, 10));
+    add = () => setData([{ id: 'older' }, ...data, { id: 'newer' }]);
+    useLayoutEffect(() => {
+      if (inEffect && data.length === 12) list.current.scrollToIndex({ index: 11 });
+    }, [data, inEffect]);
+    return h(List, {
+      ref: list,
+      data,
+      itemHeight: 60,
+      initialCount: 3,
+      style: { flex: 1 },
+      keyExtractor: (item: any) => item.id,
+      renderItem: ({ item }: any) => h('span', null, item.id),
+    });
+  }
+  let host;
+  const sent = () => {
+    const { props } = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+    return [props['data-bake-list-rows'], props['data-bake-scroll-index']];
+  };
+  host = modelHost(t, { App: App as any });
+  host.render({ inEffect: true });
+  host.run(() => add());
+  assert.deepEqual(sent(), ['1:0:0:1', '1:11:0:1'], 'a layout effect after the render has the new rows');
+
+  host = modelHost(t, { App: App as any });
+  host.render({ inEffect: false });
+  host.run(() => {
+    add();
+    list.current.scrollToIndex({ index: 11 });
+  });
+  assert.deepEqual(sent(), ['1:0:0:1', '1:9:0:0'], 'in the event itself the last old row is the limit');
+
+  host = modelHost(t, { App: App as any });
+  host.render({ inEffect: false });
+  host.run(() => {
+    add();
+    list.current.scrollToEnd();
+  });
+  assert.deepEqual(sent(), ['1:0:0:1', '1:end:0:0'], 'the end is the one after the rows of the same commit');
+});
+
+test('the last scroll call of an event wins in a native List, and an offset alone renders nothing', (t) => {
+  const host = modelHost(t);
+  const listRef: { current: any } = { current: null };
+  let renders = 0;
+  const data = new Proxy(rows.slice(0, 4), {
+    get(target, key) {
+      if (key === 'length') renders += 1;
+      return Reflect.get(target, key);
+    },
+  });
+  host.render({
+    ref: listRef,
+    data,
+    itemHeight: 60,
+    style: { flex: 1 },
+    renderItem: ({ item }: any) => h('span', null, item.id),
+  });
+  const listNode = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+  const offsets = host.scrolls;
+  host.run(() => {
+    listRef.current.scrollToIndex({ index: 3 });
+    listRef.current.scrollToOffset({ offset: 90 });
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], [undefined, [90]]);
+  host.run(() => {
+    listRef.current.scrollToIndex({ index: 3 });
+    listRef.current.scrollToEnd();
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], ['3:end:0:0', [90]]);
+  host.run(() => {
+    listRef.current.scrollToOffset({ offset: 90 });
+    listRef.current.scrollToIndex({ index: 3 });
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets], ['4:3:0:0', [90, 90]]);
+
+  renders = 0;
+  for (let i = 0; i < 3; i++) host.run(() => listRef.current.scrollToOffset({ offset: 90 }));
+  assert.deepEqual([renders, offsets.length], [0, 5], 'no index waits any more');
+  host.run(() => {
+    listRef.current.scrollToEnd({ animated: true });
+    listRef.current.scrollToOffset({ offset: 90 });
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets.length], [undefined, 6], 'the end waits no more');
+  host.run(() => {
+    listRef.current.scrollToOffset({ offset: 90 });
+    listRef.current.scrollToEnd();
+  });
+  assert.deepEqual([listNode.props['data-bake-scroll-index'], offsets.length], ['6:end:0:0', 7], 'the end is the last');
 });
 
 test('StrictMode preserves committed List slots across an abandoned empty render', (t) => {
@@ -1041,4 +1155,703 @@ test('a React onLayout handler under an offset root receives only the documented
   sendLayout(appLayoutPlacement, layoutListener, (id, e) => root.dispatchEvent(id, e));
   assert.equal(events.length, 1);
   checkAppLayoutEvent(events[0]);
+});
+
+test('React List with layout="masonry" encodes masonry flags, column count, and CSS gaps', (t) => {
+  const sample = Array.from({ length: 6 }, (_, i) => ({ id: 'card-' + i }));
+  const html = renderToStaticMarkup(
+    h(List, {
+      data: sample,
+      estimatedItemHeight: 160,
+      layout: 'masonry',
+      numColumns: 3,
+      style: { height: 480, gap: 10 },
+      renderItem({ item }) {
+        return h('span', null, item.id);
+      },
+    }),
+  );
+  assert.match(html, /listFlags="81"/);
+  assert.match(html, /gap:10px/);
+  assert.match(html, /card-0/);
+  assert.match(html, /card-5/);
+
+  const { root, commands } = mountList(t);
+  root.render(List, {
+    data: sample,
+    estimatedItemHeight: 160,
+    layout: 'masonry',
+    numColumns: 3,
+    style: { flex: 1, columnGap: 8, rowGap: 12 },
+    renderItem({ item }) {
+      return h('span', null, item.id);
+    },
+  });
+  const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+  assert.ok(list, 'expected native bake-list element');
+  assert.equal(isMasonryListFlags(list.props.listFlags), true);
+  assert.equal(decodeListColumns(list.props.listFlags), 3);
+  assert.ok((list.props.listFlags & (LIST_FLAG_DYNAMIC_HEIGHT | LIST_FLAG_MASONRY)) !== 0);
+  assert.equal(list.props.style.columnGap, 8);
+  assert.equal(list.props.style.rowGap, 12);
+});
+
+test('a native masonry list respects an explicit bake count', (t) => {
+  const { root } = mountList(t);
+  const shown: string[] = [];
+  root.render(List, {
+    data: ['a', 'b', 'c', 'd'],
+    layout: 'masonry',
+    numColumns: 2,
+    estimatedItemHeight: 80,
+    initialCount: 2,
+    style: { height: 160 },
+    renderItem({ item }) {
+      shown.push(item);
+      return item;
+    },
+  });
+  assert.deepEqual(shown, ['a', 'b']);
+});
+
+test('web List ResizeObserver and deferred measure rounds follow layout switches (list -> masonry -> list)', async () => {
+  vi.resetModules();
+  const resizeObservers: Array<{ targets: Set<any>; callback: () => void; disconnected: boolean }> = [];
+  class FakeResizeObserver {
+    entry: { targets: Set<any>; callback: () => void; disconnected: boolean };
+    constructor(callback: () => void) {
+      this.entry = { targets: new Set(), callback, disconnected: false };
+      resizeObservers.push(this.entry);
+    }
+    observe(target: any) {
+      this.entry.targets.add(target);
+    }
+    unobserve(target: any) {
+      this.entry.targets.delete(target);
+    }
+    disconnect() {
+      this.entry.disconnected = true;
+      this.entry.targets.clear();
+    }
+  }
+  const frames = new Map<number, () => void>();
+  let nextFrameId = 1;
+  vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('ResizeObserver', FakeResizeObserver);
+  vi.stubGlobal('getComputedStyle', () => ({ columnGap: '0px', rowGap: '0px', gap: '0px' }));
+  vi.stubGlobal('requestAnimationFrame', (cb: () => void) => {
+    const id = nextFrameId++;
+    frames.set(id, cb);
+    return id;
+  });
+  vi.stubGlobal('cancelAnimationFrame', (id: number) => {
+    frames.delete(id);
+  });
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const { createElement: hWeb } = await import('react');
+  const { reactRenderer: webRenderer } = await import('./native-reconciler.js');
+  const { List: WebList } = await import('./list.js');
+
+  const rowHeights = new Map<number, number>();
+  const nodes = new Map<number, { type: string; props: Record<string, any> }>();
+  const handles = new Map<number, any>();
+  let containerHeight = 300;
+  const root = webRenderer.createRoot({
+    id: 'web',
+    events: { classify: (name: string) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
+    updates: { classify: () => 'update' },
+    getPublicInstance(_type: string, id: number) {
+      let handle = handles.get(id);
+      if (!handle) {
+        handle = {
+          id,
+          get clientHeight() {
+            return containerHeight;
+          },
+          clientWidth: 320,
+          scrollTop: 0,
+          addEventListener() {},
+          removeEventListener() {},
+          scrollTo({ top }: { top: number }) {
+            handle.scrollTop = top;
+          },
+          getBoundingClientRect() {
+            const slot = nodes.get(id)?.props?.['data-bake-slot'];
+            return { height: rowHeights.get(slot) ?? 60 };
+          },
+          getClientRects() {
+            return [{}];
+          },
+        };
+        handles.set(id, handle);
+      }
+      return handle;
+    },
+    prepareBatch(_root: any, batch: any) {
+      return {
+        apply() {
+          for (const c of batch.commands) {
+            if (c.op === 'create') nodes.set(c.id, { type: c.type, props: c.props });
+            else if (c.op === 'update') {
+              const node = nodes.get(c.id);
+              if (node) node.props = c.props;
+            } else if (c.op === 'destroy') {
+              nodes.delete(c.id);
+              handles.delete(c.id);
+            }
+          }
+        },
+      };
+    },
+  });
+  onTestFinished(() => root.dispose());
+
+  const findListNode = () => [...nodes.values()].find((n) => n.props?.role === 'list')!;
+  const findSlotEntry = (slot: number) => [...nodes.entries()].find(([, n]) => n.props?.['data-bake-slot'] === slot)!;
+  const triggerRowResize = (slot: number) => {
+    const [id] = findSlotEntry(slot);
+    const target = handles.get(id);
+    assert.ok(target, `missing handle for slot ${slot}`);
+    let fired = 0;
+    for (const ro of resizeObservers) {
+      if (!ro.disconnected && ro.targets.has(target)) {
+        fired++;
+        root.runInput(() => ro.callback());
+      }
+    }
+    assert.ok(fired > 0, `expected active ResizeObserver for slot ${slot}`);
+  };
+
+  const sample = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  const renderList = (props: Record<string, any>) =>
+    root.render(WebList, {
+      data: sample,
+      estimatedItemHeight: 60,
+      keyExtractor: (item: any) => item.id,
+      style: { height: containerHeight },
+      renderItem: ({ item }: any) => hWeb('span', null, item.id),
+      ...props,
+    });
+
+  // 1. Mount in list mode: initial measure updates row 0 to 90px.
+  rowHeights.set(0, 90);
+  renderList({ layout: 'list' });
+  assert.equal(findSlotEntry(1)[1].props.style.top, '90px');
+  assert.equal(findListNode().props.style['--bake-virtual-height'], '270px');
+
+  // 2. Switch list -> masonry: mounted rows re-measure (row 0 = 90px locks row 3 into col 0 at 90px),
+  // then ResizeObserver updates must hit the new masonry layout and shift row 3 down to 140px.
+  renderList({ layout: 'masonry', numColumns: 2 });
+  assert.equal(findSlotEntry(3)[1].props.style.top, '90px');
+  assert.equal(findListNode().props.style['--bake-virtual-height'], '150px');
+  rowHeights.set(0, 140);
+  triggerRowResize(0);
+  assert.equal(findSlotEntry(3)[1].props.style.top, '140px');
+  assert.equal(findListNode().props.style['--bake-virtual-height'], '200px');
+
+  // With row 0 already tall at the first measurement, row 3 instead starts
+  // under rows 1 and 2. A subsequent resize must keep it in that column.
+  renderList({ layout: 'list' });
+  rowHeights.set(0, 130);
+  renderList({ layout: 'masonry', numColumns: 2 });
+  rowHeights.set(0, 140);
+  triggerRowResize(0);
+  assert.equal(findSlotEntry(3)[1].props.style.top, '120px');
+  assert.equal(findListNode().props.style['--bake-virtual-height'], '180px');
+
+  // 3. Switch masonry -> list: ResizeObserver updates must hit the recreated list layout.
+  renderList({ layout: 'list' });
+  rowHeights.set(0, 130);
+  triggerRowResize(0);
+  assert.equal(findSlotEntry(1)[1].props.style.top, '130px');
+  assert.equal(findListNode().props.style['--bake-virtual-height'], '310px');
+
+  // 4. Deferred measure rounds after layout switch must check hasRow against layoutRef.current, not the initial 4-item layout.
+  const grown = Array.from({ length: 30 }, (_, i) => ({ id: 'item-' + i }));
+  containerHeight = 2000;
+  rowHeights.clear();
+  renderList({ data: grown, layout: 'list', initialCount: 30, style: { height: containerHeight } });
+  for (let step = 1; step <= 40 && frames.size === 0; step++) {
+    rowHeights.set(0, 60 + step);
+    triggerRowResize(0);
+  }
+  assert.equal(frames.size, 1, 'expected MEASURE_ROUNDS to schedule a deferred flush frame');
+  const row29TopBefore = parseFloat(findSlotEntry(29)[1].props.style.top);
+  rowHeights.set(28, 115);
+  triggerRowResize(28);
+  assert.equal(parseFloat(findSlotEntry(29)[1].props.style.top), row29TopBefore, 'queued until next frame');
+  for (const [id, cb] of [...frames]) {
+    frames.delete(id);
+    root.runInput(() => cb());
+  }
+  assert.equal(parseFloat(findSlotEntry(29)[1].props.style.top), row29TopBefore + 55);
+});
+
+test('web List re-measures mounted rows across list -> masonry(1 col) -> list without ResizeObserver callbacks', async () => {
+  vi.resetModules();
+  let resize: (() => void) | undefined;
+  class PassiveResizeObserver {
+    callback: () => void;
+    constructor(callback: () => void) { this.callback = callback; }
+    observe(node: any) {
+      if (node.clientHeight === containerHeight && 'scrollTop' in node) resize = this.callback;
+    }
+    unobserve() {}
+    disconnect() { if (resize === this.callback) resize = undefined; }
+  }
+  vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('ResizeObserver', PassiveResizeObserver);
+  vi.stubGlobal('getComputedStyle', () => ({ columnGap: '0px', rowGap: '0px', gap: '0px' }));
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const { createElement: hWeb } = await import('react');
+  const { reactRenderer: webRenderer } = await import('./native-reconciler.js');
+  const { List: WebList } = await import('./list.js');
+
+  const rowHeights = new Map<number, number>([
+    [0, 95],
+    [1, 110],
+    [2, 85],
+    [3, 70],
+  ]);
+  const nodes = new Map<number, { type: string; props: Record<string, any> }>();
+  const handles = new Map<number, any>();
+  let containerHeight = 400;
+  let containerWidth = 320;
+  const seen: number[][] = [];
+  const onVisibleItemsChange = ({ indices }: { indices: number[] }) => seen.push(indices);
+  let scroll: (offset: number) => void = () => assert.fail('missing scroll listener');
+  const root = webRenderer.createRoot({
+    id: 'web',
+    events: { classify: (name: string) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
+    updates: { classify: () => 'update' },
+    getPublicInstance(_type: string, id: number) {
+      let handle = handles.get(id);
+      if (!handle) {
+        handle = {
+          id,
+          get clientHeight() { return containerHeight; },
+          get clientWidth() { return containerWidth; },
+          scrollTop: 0,
+          addEventListener(name: string, listener: () => void) {
+              if (name === 'scroll') scroll = (offset) => { handle.scrollTop = offset; listener(); };
+            },
+          removeEventListener() {},
+          scrollTo({ top }: { top: number }) {
+            handle.scrollTop = top;
+          },
+          getBoundingClientRect() {
+            const slot = nodes.get(id)?.props?.['data-bake-slot'];
+            return { height: rowHeights.get(slot) ?? 60 };
+          },
+          getClientRects() {
+            return [{}];
+          },
+        };
+        handles.set(id, handle);
+      }
+      return handle;
+    },
+    prepareBatch(_root: any, batch: any) {
+      return {
+        apply() {
+          for (const c of batch.commands) {
+            if (c.op === 'create') nodes.set(c.id, { type: c.type, props: c.props });
+            else if (c.op === 'update') {
+              const node = nodes.get(c.id);
+              if (node) node.props = c.props;
+            } else if (c.op === 'destroy') {
+              nodes.delete(c.id);
+              handles.delete(c.id);
+            }
+          }
+        },
+      };
+    },
+  });
+  onTestFinished(() => root.dispose());
+
+  const findListNode = () => [...nodes.values()].find((n) => n.props?.role === 'list')!;
+  const findSlotNode = (slot: number) => [...nodes.values()].find((n) => n.props?.['data-bake-slot'] === slot)!;
+  const assertMeasuredLayout = (phase: string, masonry: boolean) => {
+    const expectedTops = ['0px', '95px', '205px', '290px'];
+    for (let i = 0; i < expectedTops.length; i++) {
+      const slotNode = findSlotNode(i);
+      assert.ok(slotNode, `${phase}: missing slot ${i}`);
+      assert.equal(slotNode.props.style.top, expectedTops[i], `${phase}: slot ${i} top`);
+      assert.equal(slotNode.props.style.width, masonry ? '320px' : undefined, `${phase}: slot ${i} width`);
+      assert.equal(slotNode.props.style.right, masonry ? undefined : '0px', `${phase}: slot ${i} right`);
+      assert.equal('layout' in slotNode.props, false, `${phase}: layout prop must not be forwarded to DOM`);
+      assert.equal('layoutMode' in slotNode.props, false, `${phase}: layoutMode prop must not be forwarded to DOM`);
+    }
+    assert.equal(findListNode().props.style['--bake-virtual-height'], '360px', `${phase}: virtual height`);
+  };
+
+  const sample = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }];
+  const keyExtractor = (item: any) => item.id;
+  const renderItem = ({ item }: any) => hWeb('span', null, item.id);
+  const style = { height: containerHeight };
+  const renderList = (extra: Record<string, any>) =>
+    root.render(WebList, {
+      data: sample,
+      estimatedItemHeight: 60,
+      keyExtractor,
+      style,
+      renderItem,
+      ...extra,
+    });
+
+  // 1. Mount in list mode with actual heights != estimatedItemHeight (60).
+  renderList({ layout: 'list' });
+  assertMeasuredLayout('initial list', false);
+
+  // 2. Switch list -> masonry (1 column, identical items & box sizes, no ResizeObserver callback).
+  renderList({ layout: 'masonry', numColumns: 1 });
+  assertMeasuredLayout('masonry 1 col', true);
+
+  renderList({ layout: 'masonry', numColumns: 1, estimatedItemHeight: 75 });
+  assertMeasuredLayout('changed masonry estimate', true);
+
+  // 3. Switch masonry (1 column) -> list (identical items & box sizes, no ResizeObserver callback).
+  renderList({ layout: 'list' });
+  assertMeasuredLayout('returned list', false);
+
+  containerHeight = 120;
+  containerWidth = 0;
+  renderList({ layout: 'list', onVisibleItemsChange });
+  assert.deepEqual(seen, []);
+  containerWidth = 320;
+  renderList({ layout: 'list', onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1]]);
+  scroll(10);
+  renderList({ layout: 'list', onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1]]);
+  scroll(95);
+  renderList({ layout: 'list', onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1], [1, 2]]);
+  renderList({ layout: 'list', data: [], onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1], [1, 2], []]);
+  renderList({ layout: 'list', data: [] });
+  renderList({ layout: 'list', data: [], onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1], [1, 2], [], []]);
+
+  seen.length = 0;
+  const fixed = { itemHeight: 60, estimatedItemHeight: undefined };
+  renderList({ ...fixed, onVisibleItemsChange });
+  renderList(fixed);
+  renderList({ ...fixed, onVisibleItemsChange });
+  assert.deepEqual(seen, [[0, 1], [0, 1]]);
+  assert.ok(resize);
+  containerHeight = 180;
+  resize();
+  renderList({ ...fixed, onVisibleItemsChange });
+  assert.deepEqual(seen.at(-1), [0, 1, 2]);
+
+  const ref = { current: null as any };
+  const redirect = ({ indices }: { indices: number[] }) => {
+    if (indices[0] === 1) ref.current.scrollToOffset({ offset: 0, animated: false });
+  };
+  renderList({ ...fixed, ref, onVisibleItemsChange: redirect });
+  scroll(60);
+  renderList({ ...fixed, ref, onVisibleItemsChange });
+  assert.deepEqual(seen.at(-1), [0, 1, 2]);
+  assert.equal(seen.length, 4);
+
+  const observed = { ...fixed, ref, onVisibleItemsChange };
+  renderList({ ...observed, layout: 'masonry', numColumns: 1 });
+  renderList(observed);
+  assert.equal(seen.length, 4, 'changing layout alone does not change the visible rows');
+  renderList({ ...fixed, ref: null });
+  const newRef = { current: null as any };
+  let ready = false;
+  renderList({ ...fixed, ref: newRef, onVisibleItemsChange: () => { ready = !!newRef.current; } });
+  assert.ok(ready, 'the ref is ready inside the first visibility event');
+});
+
+test('native React List requests exact visible rows without subscribing to scroll', (t) => {
+  const { root, commands } = mountList(t);
+  const events: unknown[] = [];
+  root.render(List, {
+    data: ['a', 'b', 'c', 'd'], itemHeight: 40, style: { height: 80 },
+    layout: 'masonry', numColumns: 2,
+    renderItem: ({ item }) => h('span', null, item),
+    onVisibleItemsChange: (event) => events.push(event),
+  });
+  const list = commands.find((c) => c.op === 'create' && c.type === 'bake-list');
+  assert.equal(list.props.listFlags, (1 << 11) | (1 << 5) | (1 << 4));
+  assert.equal(commands.some((c) => c.type === 'scroll' && c.listener), false);
+  const change = commands.find((c) => c.type === 'visibleitemschange');
+  root.dispatchEvent(change.listener.id, { type: 'visibleitemschange', indices: [0, 1, 3] });
+  assert.deepEqual(events, [{ indices: [0, 1, 3] }]);
+});
+
+test('native React masonry List emits data-bake-list-full-width alongside row edits and clears on empty/absent', (t) => {
+  const host = modelHost(t);
+  type FeedItem = { id: string; kind: 'header' | 'section' | 'card' | 'footer' };
+  const isFullWidth = (item: FeedItem) => item.kind !== 'card';
+  const renderItem = ({ item }: { item: FeedItem }) => h('span', null, item.id);
+
+  // Ordinary masonry without isFullWidth omits the attribute
+  const plainData: FeedItem[] = [
+    { id: 'c0', kind: 'card' },
+    { id: 'c1', kind: 'card' },
+  ];
+  host.render({
+    data: plainData,
+    layout: 'masonry',
+    numColumns: 2,
+    estimatedItemHeight: 120,
+    initialCount: 4,
+    style: { flex: 1, gap: 8 },
+    keyExtractor: (item: FeedItem) => item.id,
+    renderItem,
+  });
+  const listNode = [...host.nodes.values()].find((n) => n.type === 'bake-list');
+  assert.equal(listNode.props['data-bake-list-full-width'], undefined);
+  assert.equal('isFullWidth' in listNode.props, false, 'callback must never be forwarded to native host');
+
+  // Initial snapshot with header, section, and footer
+  const feed: FeedItem[] = [
+    { id: 'h0', kind: 'header' },
+    { id: 'c0', kind: 'card' },
+    { id: 'c1', kind: 'card' },
+    { id: 's0', kind: 'section' },
+    { id: 'c2', kind: 'card' },
+    { id: 'f0', kind: 'footer' },
+  ];
+  host.render({
+    data: feed,
+    layout: 'masonry',
+    numColumns: 2,
+    estimatedItemHeight: 120,
+    initialCount: 6,
+    style: { flex: 1, gap: 8 },
+    keyExtractor: (item: FeedItem) => item.id,
+    isFullWidth,
+    renderItem,
+  });
+  assert.equal(listNode.props['data-bake-list-full-width'], '0:3:5');
+  assert.equal('isFullWidth' in listNode.props, false);
+
+  // Prepend 2 cards -> data-bake-list-rows and data-bake-list-full-width update together
+  const prepended: FeedItem[] = [{ id: 'p0', kind: 'card' }, { id: 'p1', kind: 'card' }, ...feed];
+  host.render({
+    data: prepended,
+    layout: 'masonry',
+    numColumns: 2,
+    estimatedItemHeight: 120,
+    initialCount: 6,
+    style: { flex: 1, gap: 8 },
+    keyExtractor: (item: FeedItem) => item.id,
+    isFullWidth,
+    renderItem,
+  });
+  assert.equal(listNode.props['data-bake-list-rows'], '1:0:0:1;2:0:0:2');
+  assert.equal(listNode.props['data-bake-list-full-width'], '2:5:7');
+
+  // Predicate change on the SAME data reference updates full-width indices immediately
+  host.render({
+    data: prepended,
+    layout: 'masonry',
+    numColumns: 2,
+    estimatedItemHeight: 120,
+    initialCount: 6,
+    style: { flex: 1, gap: 8 },
+    keyExtractor: (item: FeedItem) => item.id,
+    isFullWidth: (item: FeedItem) => item.kind === 'section',
+    renderItem,
+  });
+  assert.equal(listNode.props['data-bake-list-full-width'], '5');
+
+  // Empty string clears when no items match
+  host.render({
+    data: prepended,
+    layout: 'masonry',
+    numColumns: 2,
+    estimatedItemHeight: 120,
+    initialCount: 6,
+    style: { flex: 1, gap: 8 },
+    keyExtractor: (item: FeedItem) => item.id,
+    isFullWidth: () => false,
+    renderItem,
+  });
+  assert.equal(listNode.props['data-bake-list-full-width'], '');
+
+  // Removing isFullWidth prop clears attribute (undefined)
+  host.render({
+    data: prepended,
+    layout: 'masonry',
+    numColumns: 2,
+    estimatedItemHeight: 120,
+    initialCount: 6,
+    style: { flex: 1, gap: 8 },
+    keyExtractor: (item: FeedItem) => item.id,
+    renderItem,
+  });
+  assert.equal(listNode.props['data-bake-list-full-width'], undefined);
+});
+
+test('web React masonry List lays out full-width rows, remeasures stable keys, recycles slots, and scrolls to sections', async () => {
+  vi.resetModules();
+  class PassiveResizeObserver {
+    observe() {}
+    unobserve() {}
+    disconnect() {}
+  }
+  vi.stubGlobal('window', { scrollY: 0, innerHeight: 844, addEventListener() {}, removeEventListener() {} });
+  vi.stubGlobal('ResizeObserver', PassiveResizeObserver);
+  vi.stubGlobal('getComputedStyle', () => ({ columnGap: '8px', rowGap: '8px', gap: '8px' }));
+  vi.stubGlobal('requestAnimationFrame', () => 1);
+  vi.stubGlobal('cancelAnimationFrame', () => {});
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+    vi.resetModules();
+  });
+
+  const { createElement: hWeb } = await import('react');
+  const { reactRenderer: webRenderer } = await import('./native-reconciler.js');
+  const { List: WebList } = await import('./list.js');
+
+  const rowHeights = new Map<number, number>([
+    [0, 90],
+    [1, 100],
+    [2, 150],
+    [3, 70],
+    [4, 100],
+  ]);
+  const nodes = new Map<number, { type: string; props: Record<string, any> }>();
+  const handles = new Map<number, any>();
+  const containerHeight = 300;
+  const root = webRenderer.createRoot({
+    id: 'web',
+    events: { classify: (name: string) => ({ type: name.slice(2).toLowerCase(), priority: 'discrete' }) },
+    updates: { classify: () => 'update' },
+    getPublicInstance(_type: string, id: number) {
+      let handle = handles.get(id);
+      if (!handle) {
+        handle = {
+          id,
+          clientHeight: containerHeight,
+          clientWidth: 408,
+          scrollTop: 0,
+          addEventListener() {},
+          removeEventListener() {},
+          scrollTo({ top }: { top: number }) {
+            handle.scrollTop = top;
+          },
+          getBoundingClientRect() {
+            const slot = nodes.get(id)?.props?.['data-bake-slot'];
+            return { height: rowHeights.get(slot) ?? 100 };
+          },
+          getClientRects() {
+            return [{}];
+          },
+        };
+        handles.set(id, handle);
+      }
+      return handle;
+    },
+    prepareBatch(_root: any, batch: any) {
+      return {
+        apply() {
+          for (const c of batch.commands) {
+            if (c.op === 'create') nodes.set(c.id, { type: c.type, props: c.props });
+            else if (c.op === 'update') {
+              const node = nodes.get(c.id);
+              if (node) node.props = c.props;
+            } else if (c.op === 'destroy') {
+              nodes.delete(c.id);
+              handles.delete(c.id);
+            }
+          }
+        },
+      };
+    },
+  });
+  onTestFinished(() => root.dispose());
+
+  const findListNode = () => [...nodes.values()].find((n) => n.props?.role === 'list')!;
+  const slotNodes = () => [...nodes.values()].filter((n) => n.props?.['data-bake-slot'] !== undefined);
+  const findSlot = (slot: number) => slotNodes().find((n) => n.props['data-bake-slot'] === slot)!;
+
+  type Row = { id: string; full: boolean };
+  const feed: Row[] = [
+    { id: 'header', full: true },
+    { id: 'c0', full: false },
+    { id: 'c1', full: false },
+    { id: 'sec0', full: true },
+    { id: 'c2', full: false },
+  ];
+  const listRef: { current: any } = { current: null };
+  const renderList = (extra: Record<string, any> = {}) =>
+    root.render(WebList, {
+      ref: listRef,
+      data: feed,
+      layout: 'masonry',
+      numColumns: 2,
+      estimatedItemHeight: 100,
+      overscan: 0,
+      keyExtractor: (item: Row) => item.id,
+      isFullWidth: (item: Row) => item.full,
+      style: { height: containerHeight, gap: 8 },
+      renderItem: ({ item }: { item: Row }) => hWeb('span', null, item.id),
+      ...extra,
+    });
+
+  renderList();
+
+  // Exact issue #351 table tops & rects, with no duplicate slots for spanning rows
+  assert.equal(findSlot(0).props.style.top, '0px');
+  assert.equal(findSlot(0).props.style.left, '0px');
+  assert.equal(findSlot(0).props.style.width, '408px');
+  assert.equal(findSlot(1).props.style.top, '98px');
+  assert.equal(findSlot(1).props.style.left, '0px');
+  assert.equal(findSlot(1).props.style.width, '200px');
+  assert.equal(findSlot(2).props.style.top, '98px');
+  assert.equal(findSlot(2).props.style.left, '208px');
+  assert.equal(findSlot(2).props.style.width, '200px');
+  assert.equal(findSlot(3).props.style.top, '256px');
+  assert.equal(findSlot(3).props.style.left, '0px');
+  assert.equal(findSlot(3).props.style.width, '408px');
+  assert.equal(findListNode().props.style['--bake-virtual-height'], '434px');
+  const renderedSlots = slotNodes().map((n) => n.props['data-bake-slot']);
+  assert.equal(new Set(renderedSlots).size, renderedSlots.length, 'each spanning row renders once');
+
+  // scrollToIndex on interior section 3
+  root.runInput(() => listRef.current.scrollToIndex({ index: 3 }));
+  const [listId] = [...nodes.entries()].find(([, n]) => n.props?.role === 'list')!;
+  const listHandle = handles.get(listId);
+  assert.equal(listHandle.scrollTop, 134); // clamped to maxScroll = 434 - 300 = 134
+  assert.equal(findSlot(4).props.style.top, '334px');
+  assert.equal(findSlot(4).props.style.width, '200px');
+
+  // Stable key card -> section -> card remeasures without ResizeObserver callbacks
+  rowHeights.set(1, 55);
+  const promoted: Row[] = [feed[0], { id: 'c0', full: true }, feed[2], feed[3], feed[4]];
+  renderList({ data: promoted });
+  assert.equal(findSlot(1).props.style.width, '408px');
+  assert.equal(findSlot(1).props.style.left, '0px');
+  // c1 (index 2) now sits below promoted c0 (top = 98 + 55 + 8 = 161)
+  assert.equal(findSlot(2).props.style.top, '161px');
+
+  rowHeights.set(1, 130);
+  renderList({ data: promoted, isFullWidth: (item: Row) => item.id === 'header' || item.id === 'sec0' });
+  assert.equal(findSlot(1).props.style.width, '200px');
+  assert.equal(findSlot(2).props.style.top, '98px');
+  assert.equal(findSlot(3).props.style.top, '256px');
+
+  // recycleItems: true card -> section -> card slot reuse
+  renderList({ recycleItems: true, overscan: 1 });
+  assert.equal(findSlot(0).props.style.width, '408px');
+  assert.equal(findSlot(1).props.style.width, '200px');
+  assert.equal(findSlot(3).props.style.width, '408px');
 });

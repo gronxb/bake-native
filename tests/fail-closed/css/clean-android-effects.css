@@ -3,8 +3,8 @@
    Paint effects, line breaking and pointer-events the Android host draws on every API level
    (including API 29–30 via bake-core::paint_effects software rasterization). */
 .card { box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2), inset 0 0 0 1px #ddd; outline: 2px dashed #36f; outline-offset: 2px; text-shadow: 0 1px 0 #fff; }
-.hero { background-image: radial-gradient(circle at top, #fff, #ccc); filter: brightness(1.1) contrast(1.2) grayscale(0.5) opacity(0.9) saturate(2) blur(2px) drop-shadow(0 1px 2px rgba(0, 0, 0, 0.4)); }
-@keyframes glow { to { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.25); filter: blur(2px); } }
+.hero { background-image: radial-gradient(circle at top, #fff, #ccc); }
+@keyframes glow { to { box-shadow: 0 0 0 6px rgba(34, 197, 94, 0.25); } }
 .dial { background: conic-gradient(from 90deg, red, blue); }
 .text { word-break: break-all; overflow-wrap: anywhere; }
 .overlay { pointer-events: none; } .overlay > .hit { pointer-events: auto; }

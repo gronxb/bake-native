@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { test } from 'vitest';
+import { describe, test } from 'vitest';
 import { app, created, deviceRun, firstFrame, mainSource, repo, withEnv } from './renderer-app.ts';
 
 for (const renderer of ['octane', 'react']) {
@@ -209,20 +209,57 @@ export function App() { return <><bake-text>Palette</bake-text><Swatch /></>; }`
   );
 });
 
-test('React SwiftUI bakes on iOS and reports the universal alternative at its Android use site', (t) => {
-  const { build, source } = app(t, 'react');
+for (const renderer of ['react', 'octane']) {
+  test(`the style of a generated view is checked as CSS where the app uses it: ${renderer}`, (t) => {
+    const { root, source, run } = app(t, renderer);
+    writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['ios'] };");
+    const views = join(root, 'native/views');
+    mkdirSync(views, { recursive: true });
+    for (const file of ['Swatch.native.ts', 'Swatch.web.js', 'apple'])
+      cpSync(join(repo, 'examples/native-view/native/views', file), join(views, file), { recursive: true });
+    const manifest = join(root, 'package.json');
+    const pkg = JSON.parse(readFileSync(manifest, 'utf8'));
+    pkg.bakenative = { views: { Swatch: { apple: 'native/views/apple' } } };
+    writeFileSync(manifest, JSON.stringify(pkg));
+    const extension = renderer === 'react' ? 'js' : 'tsrx';
+    writeFileSync(
+      join(root, 'src/views.ts'),
+      `export { Swatch as Paint } from '../native/views/generated/Swatch.${extension}';`,
+    );
+    const use = `<Paint color="#fff" side={48} style={{ filter: 'blur(3px)', userSelect: 'none' }} />`;
+    source(
+      `import { Paint } from './views';\nexport function App() ${renderer === 'react' ? `{ return ${use}; }` : `@{ ${use} }`}`,
+    );
+    // The generator writes for the renderer that the app uses.
+    const generated = run('native', 'view', 'gen', 'native/views/Swatch.native.ts');
+    assert.equal(generated.status, 0, generated.stderr);
+    const { stdout, stderr } = run('check', '--target', 'ios', '--json');
+    const { errors } = JSON.parse(stdout || JSON.stringify({ stderr })).targets.ios;
+    for (const id of ['css-filter-function', 'inline-style-property'])
+      assert.ok(
+        errors?.some((e) => e.id === id && e.line === 2 && e.file.startsWith('src/App.')),
+        `${id}: ${stdout}`,
+      );
+  });
+}
+
+test('React SwiftUI bakes on iOS and reports the universal alternative at its use site elsewhere', (t) => {
+  const { root, build, source } = app(t, 'react');
+  writeFileSync(join(root, 'bake.config.ts'), "export default { targets: ['ios', 'android', 'mac'] };");
   source(`import { Host, VStack, Text, padding } from '@bake-native/react/ui/swift-ui';
 export function App() {
   return <Host><VStack modifiers={[padding({ all: 12 })]}><Text>Platform settings</Text></VStack></Host>;
 }`);
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Platform settings')));
-  const android = build('android');
-  assert.equal(android.ok, false);
-  const rejected = android.errors?.find(
-    (e) => e.file === 'src/App.tsx' && e.line === 3 && e.id === 'ui-swift-ui-target',
-  );
-  assert.ok(rejected, JSON.stringify(android));
-  assert.match(rejected.message, /@bake-native\/react\/ui(?!\/swift-ui)/);
+  for (const target of ['android', 'mac']) {
+    const refused = build(target);
+    assert.equal(refused.ok, false, target);
+    const rejected = refused.errors?.find(
+      (e) => e.file === 'src/App.tsx' && e.line === 3 && e.id === 'ui-swift-ui-target',
+    );
+    assert.ok(rejected, JSON.stringify(refused));
+    assert.match(rejected.message, /@bake-native\/react\/ui(?!\/swift-ui)/);
+  }
   source(`import { Host, Text } from '@bake-native/react/ui/swift-ui';
 import { Text as UniversalText } from '@bake-native/react/ui';
 export function App() {
@@ -296,40 +333,69 @@ export function App() {
 // Host elements the build cannot read (component libraries: shadcn/ui, Radix) are checked when
 // they are created, with the build's own support table. The first render is the bake, so a
 // failing site on the first screen is a build error at that site.
-test('React checks props spread onto a host when the element is created', (t) => {
-  const { build, source } = app(t, 'react');
-  const screen = (use) =>
+// Each use builds the app twice, so it is a test of its own with its own time limit.
+describe('React checks props spread onto a host when the element is created', () => {
+  const screen = (source, use) =>
     source(`function Row(props: any) { return <bake-container data-slot="row" {...props} />; }
-export function App() { return ${use}; }`);
-  screen('<Row role="status" aria-label="State"><bake-text>Ready</bake-text></Row>');
-  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
-  screen(`<Row style={{ pointerEvents: 'none', marginTop: 8 }} onClick={() => {}}><bake-text>Ready</bake-text></Row>`);
-  assert.equal(build('android').ok, true);
-  for (const [use, rule, alternative] of [
-    ['<Row title="tip"><bake-text>Ready</bake-text></Row>', 'attribute-title', /Instead: visible text or aria-label/],
+export function App() { return ${use}; }
+function wide() { return 'wide'; }`);
+  test('props that native takes build', (t) => {
+    const { build, source } = app(t, 'react');
+    screen(source, '<Row role="status" aria-label="State"><bake-text>Ready</bake-text></Row>');
+    assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
+    screen(
+      source,
+      `<Row style={{ pointerEvents: 'none', marginTop: 8 }} onClick={() => {}}><bake-text>Ready</bake-text></Row>`,
+    );
+    assert.equal(build('android').ok, true);
+  });
+  const created = [1, 71];
+  test.for([
+    [
+      '<Row title="tip"><bake-text>Ready</bake-text></Row>',
+      'attribute-title',
+      created,
+      /Instead: visible text or aria-label/,
+    ],
+    // A value that the build reads is refused where it is written, before anything is created.
     [
       '<Row style={{ marginTop: "wide" }}><bake-text>Ready</bake-text></Row>',
+      'css-value',
+      [2, 5],
+      /`margin-top: wide` is not supported on native targets.* An object in the `style` of a component is checked as CSS/,
+    ],
+    // One that comes from a function is found when the element is created.
+    [
+      '<Row style={{ marginTop: wide() }}><bake-text>Ready</bake-text></Row>',
       'react-host-props',
+      created,
       /Instead: a class, or write a supported style on the element itself/,
     ],
-    ['<Row onClick="open"><bake-text>Ready</bake-text></Row>', 'react-host-props', /Pass a function for onClick/],
+    [
+      '<Row onClick="open"><bake-text>Ready</bake-text></Row>',
+      'react-host-props',
+      created,
+      /Pass a function for onClick/,
+    ],
     [
       '<Row src="/a.png"><bake-text>Ready</bake-text></Row>',
       'react-host-props',
+      created,
       /Instead: write src on the element itself/,
     ],
-  ] as Array<[string, string, RegExp]>) {
-    screen(use);
+  ] as Array<[string, string, number[], RegExp]>)('%s is an error', ([use, rule, place, alternative], t) => {
+    const { build, source } = app(t, 'react');
+    screen(source, use);
     for (const target of ['ios', 'android']) {
       const report = build(target);
       assert.equal(report.ok, false, use);
       const error = report.errors?.find((e) => e.id === rule);
       assert.ok(error, JSON.stringify(report));
-      const place = [error.file, error.line, error.column];
-      assert.deepEqual(place, ['src/App.tsx', 1, 71], `the error for a spread prop points to ${place.join(':')}`);
+      const found = [error.file, error.line, error.column];
+      assert.deepEqual(found, ['src/App.tsx', ...place], `the error for ${use} points to ${found.join(':')}`);
       assert.match(error.message, alternative);
     }
-  }
+  });
 });
 
 test('React checks an element type chosen at run time and cloneElement against the real host', (t) => {
@@ -362,24 +428,34 @@ export function App() { return ${use}; }`);
     assert.deepEqual(place, ['src/App.tsx', line], `the error for ${use} points to ${place.join(':')}`);
     assert.match(error.message, alternative);
   }
-  // JSX has no site to check when its tag is a value the build cannot read: still a build error.
-  source(`function Tag({ as: Comp, ...rest }: any) { return <Comp {...rest} />; }
-export function App() { return <Tag as="bake-container"><bake-text>Ready</bake-text></Tag>; }`);
-  const dynamic = build('ios');
-  assert.equal(dynamic.ok, false);
-  const error = dynamic.errors?.find((e) => e.id === 'react-element');
-  assert.ok(error, JSON.stringify(dynamic));
-  assert.deepEqual([error.file, error.line], ['src/App.tsx', 1]);
-  assert.match(error.message, /Import a component or write explicit branches with supported host tags/);
 });
 
-test('React resolves native namespace exports and rejects uncheckable third-party members', (t) => {
+test('React checks JSX of a component the build cannot resolve when it is created', (t) => {
+  const { build, source } = app(t, 'react');
+  const screen = (tag) =>
+    source(`function Tag({ as: Comp, ...rest }: any) { return <Comp {...rest} />; }
+export function App() { return <Tag as="${tag}"><bake-text>Ready</bake-text></Tag>; }`);
+  screen('bake-container');
+  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
+  screen('marquee');
+  const dynamic = build('ios');
+  assert.equal(dynamic.ok, false);
+  const error = dynamic.errors?.find((e) => e.id === 'element-unknown');
+  assert.ok(error, JSON.stringify(dynamic));
+  assert.deepEqual([error.file, error.line], ['src/App.tsx', 1]);
+});
+
+test('React resolves native namespace exports and takes third-party members whose source native can run', (t) => {
   const { build, source } = app(t, 'react', undefined, ['radix-ui']);
   source(`import * as UI from '@bake-native/react';
 export function App() { return <UI.View><UI.Text>Ready</UI.Text></UI.View>; }`);
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
+  // The build does not know a package's members. They are checked when they are created, and the
+  // package's own source is checked as before.
+  source(`import { Slot } from 'radix-ui';
+export function App() { return <Slot.Root><bake-container><bake-text>Ready</bake-text></bake-container></Slot.Root>; }`);
+  assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Ready')));
   for (const [imports, jsx] of [
-    ['Slot', '<Slot.Root><bake-container>Ready</bake-container></Slot.Root>'],
     [
       'AlertDialog as AlertDialogPrimitive',
       '<AlertDialogPrimitive.Root><AlertDialogPrimitive.Trigger>Ready</AlertDialogPrimitive.Trigger></AlertDialogPrimitive.Root>',
@@ -390,7 +466,7 @@ export function App() { return <UI.View><UI.Text>Ready</UI.Text></UI.View>; }`);
     const result = build('ios');
     assert.equal(result.ok, false, imports);
     assert.ok(
-      result.errors.some((e) => e.id === 'react-element' && e.file === 'src/App.tsx' && e.line === 2),
+      result.errors.every((e) => e.file.includes('node_modules/')),
       imports,
     );
   }
@@ -400,10 +476,7 @@ export function App() { return <Dynamic part="Trigger" />; }`);
   const rejected = build('ios');
   assert.equal(rejected.ok, false);
   const appErrors = rejected.errors.filter((e) => e.file === 'src/App.tsx');
-  assert.deepEqual(
-    appErrors.map(({ id, file, line }) => [id, file, line]),
-    [['react-element', 'src/App.tsx', 2]],
-  );
+  assert.deepEqual(appErrors, []);
   const dependencyErrors = rejected.errors.filter((e) => e.file !== 'src/App.tsx');
   assert.ok(dependencyErrors.every((e) => e.file.includes('node_modules/')));
   assert.deepEqual([...new Set(dependencyErrors.map((e) => e.id))].sort(), [
@@ -441,7 +514,7 @@ export default function App() {
   source(`import { useState } from 'react';
 import { Pressable, Text, View } from '@bake-native/react';
 function Details() {
-  return <View style={{ gridRow: 4 }}><Text style={{ fontSize: 16 }}>Details</Text></View>;
+  return <View style={{ backfaceVisibility: 'hidden' }}><Text style={{ fontSize: 16 }}>Details</Text></View>;
 }
 export default function App() {
   const [open, setOpen] = useState(false);
@@ -449,7 +522,7 @@ export default function App() {
 }`);
   const style = build('ios');
   assert.equal(style.ok, false);
-  const property = style.errors?.find((e) => /gridRow/.test(e.message));
+  const property = style.errors?.find((e) => /backfaceVisibility/.test(e.message));
   assert.ok(property, JSON.stringify(style));
   assert.deepEqual([property.file, property.line, property.column], ['src/App.tsx', 4, 25]);
 });
@@ -492,6 +565,8 @@ export default function App() {
   ]);
   // The last two views are ones the build read in full: their props go to the host as they are.
   const js = mainSource(release);
+  // The check of style values is the build's, and stays out of the bundle.
+  assert.doesNotMatch(js, /Invalid inline style|Unencodable inline style/);
   assert.equal(js.match(/View\.\$\$bakeAsWritten\(\{\s*className: "(bar|dot)"/g)?.length, 2);
   assert.deepEqual(created(device.batches[0]).slice(-2), [
     ['bake-container', { className: 'bar', style: { width: 80, opacity: 1 } }],
@@ -511,17 +586,20 @@ export default function App() {
     [
       ['update', { style: { width: 'wide', opacity: 1 } }],
       ['update', { value: 'After' }],
-      ['update', { style: { fontSize: 'NaNrem', color: 'red' } }],
+      ['update', { style: { fontSize: 'big', color: 'red' } }],
       ['event', 'click', null],
       ['update', { className: 'bar', style: { width: 'wide', opacity: 'faint' } }],
       ['update', { style: { left: 2 }, className: 'dot' }],
     ],
   );
-  // A bundle that checks every render, as a bake dev bundle does, refuses the same update.
+  // A bundle that checks every render, as a bake dev bundle does, refuses the same update. This host has
+  // no CSS engine to ask about the width, so the first refusal is the height, which is no value at all.
   const checked = await deviceRun(withEnv('BAKE_DEV_CHECKS', '1', () => build('ios')));
   assert.deepEqual(
     checked.thrown.map((error) => error.message),
-    ['Unsupported value for style "width". Use a non-negative number, percentage or "auto".'],
+    [
+      'Unencodable inline style `height: {}` on native targets: value cannot be encoded and would be dropped at runtime. Instead: pass a supported value for `height` (inline-style-value).',
+    ],
   );
   // React takes the screen down with the error, as every bundle did before release stopped checking.
   assert.deepEqual(
@@ -536,6 +614,6 @@ export default function App() {
   assert.match(diagnostics, /First-screen bake failed for ios/);
   assert.match(
     diagnostics,
-    /src\/App\.tsx:9:\d+: .*Unsupported value for style "width"\. Use a non-negative number, percentage or "auto"\./,
+    /src\/App\.tsx:9:\d+: .*Invalid inline style `width: "wide"`: `width: wide` is not supported on native targets/,
   );
 });

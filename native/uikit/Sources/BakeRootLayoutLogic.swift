@@ -183,6 +183,19 @@ enum BakeRootLayoutLogic {
     return CGPoint(x: xOffset, y: yOffset)
   }
 
+  /// Whether a root is the host's whole page, which covers all its bars leave `free`. Only then may a
+  /// dark fixed layer dim those bars too. A smaller root is a card, and its layer ends at its edge.
+  /// The free area ends at the keyboard only for a root that ends there too: the host made that page
+  /// shorter. A card that reaches under the keyboard stays a card.
+  static func coversFreeArea(root: CGRect, free: CGRect, keyboardTop: CGFloat) -> Bool {
+    guard free.width > 0, free.height > 0 else { return false }
+    let bottom = abs(root.maxY - keyboardTop) <= 0.5 ? min(free.maxY, keyboardTop) : free.maxY
+    return root.minX <= free.minX + 0.5
+      && root.minY <= free.minY + 0.5
+      && root.maxX >= free.maxX - 0.5
+      && root.maxY >= bottom - 0.5
+  }
+
   static func needsFixedScrimHoist(
     rootOrigin: CGPoint,
     viewportBounds: CGSize,
@@ -202,25 +215,6 @@ enum BakeRootLayoutLogic {
   /// Relative luminance in sRGB space (`0.2126 R + 0.7152 G + 0.0722 B`).
   static func relativeLuminance(red: CGFloat, green: CGFloat, blue: CGFloat) -> CGFloat {
     0.2126 * red + 0.7152 * green + 0.0722 * blue
-  }
-
-  /// Returns `true` when an opaque page background is dark enough to warrant light status bar / chrome.
-  static func isDarkPageColor(red: CGFloat, green: CGFloat, blue: CGFloat) -> Bool {
-    relativeLuminance(red: red, green: green, blue: blue) < 0.5
-  }
-
-  /// Checks whether a candidate child view's geometry covers the full viewport near the top.
-  static func isOpaquePageBackgroundCandidate(
-    frameInPage: CGRect,
-    viewportWidth: CGFloat,
-    viewportHeight: CGFloat
-  ) -> Bool {
-    guard viewportWidth > 1, viewportHeight > 1 else { return false }
-    let minW = viewportWidth * 0.9
-    let minH = viewportHeight * 0.75
-    return frameInPage.minY <= 16.0
-      && frameInPage.width >= minW
-      && frameInPage.height >= minH
   }
 
   /// Pure predicate for whether a fixed view matches a dark full-viewport backdrop scrim.

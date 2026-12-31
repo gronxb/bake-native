@@ -14,11 +14,15 @@ internal class ImeInsetsGate {
     private var settledPx: Int? = 0
     private var started = false
     private var awaitingLayout = false
+
+    /** The animation that ended last without having started: it told nobody the height that it left. */
+    private var unheard: Any? = null
     val isAnimating get() = animation != null
 
     fun prepare(owner: Any = this) {
         animation = owner
         awaitingLayout = false
+        unheard = null
     }
 
     fun start(owner: Any, targetPx: Int): Boolean {
@@ -36,15 +40,27 @@ internal class ImeInsetsGate {
         if (animation !== owner || awaitingLayout) return false
         if (!started) {
             animation = null
+            unheard = owner
             return false
         }
         awaitingLayout = true
         return true
     }
 
+    /**
+     * Whether [owner] ended without a start and left another height than the settled one. The height came while it was
+     * prepared, so nobody told it. With another window in front that happens: that window hears of the keyboard only after
+     * the start, or after the end. The height is then measured once, after the next layout.
+     */
+    fun awaitUnheardLayout(owner: Any, currentPx: Int) = unheard === owner && currentPx != settledPx
+
+    /** Whether the page has to hear of [currentPx], measured for [owner]. Null if something newer has replaced the measurement. */
+    fun settleUnheard(owner: Any, currentPx: Int): Boolean? = if (unheard === owner) end(currentPx = currentPx) else null
+
     fun end(owner: Any? = animation, currentPx: Int? = null): Boolean {
         if (animation !== owner) return false
         animation = null
+        unheard = null
         awaitingLayout = false
         // A cancelled prepare can deliver onEnd before onStart. Its transient
         // height is not a settled resize and must not synthesize a JS phase.
@@ -93,8 +109,8 @@ internal enum class BackImeTargetWindow {
  * On API 30+ when live `WindowInsets` are available and no IME animation is running, live window
  * insets are authoritative so a stale cached [imeBottomInsetPx] cannot permanently swallow Back
  * presses after the keyboard has already closed. Cached [imeBottomInsetPx] is used only when live
- * window insets are unavailable or an IME animation is in progress; [preApi30OverlapPx] is only
- * considered on API < 30 once it meets [preApi30MinImeHeightPx].
+ * window insets are unavailable or an IME animation is in progress. Below API 30, which has no insets for
+ * the keyboard, the caller passes what it reads at that moment.
  */
 internal fun isSoftKeyboardVisibleForBack(
     sdkInt: Int,
@@ -107,8 +123,6 @@ internal fun isSoftKeyboardVisibleForBack(
     modalWindowImeVisible: Boolean,
     sheetWindowImeInsetPx: Int,
     sheetWindowImeVisible: Boolean,
-    preApi30OverlapPx: Int = 0,
-    preApi30MinImeHeightPx: Int = 0,
 ): Boolean {
     if (sdkInt >= 30) {
         val liveImeVisible =
@@ -122,8 +136,7 @@ internal fun isSoftKeyboardVisibleForBack(
         if (hasLiveWindowInsets && !imeAnimating) return false
         return imeBottomInsetPx > 0
     }
-    if (imeBottomInsetPx > 0) return true
-    return preApi30OverlapPx > 0 && preApi30OverlapPx >= preApi30MinImeHeightPx
+    return imeBottomInsetPx > 0
 }
 
 /**

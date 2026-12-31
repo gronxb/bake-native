@@ -1,7 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <!-- Android 9 has no Theme.DeviceDefault.DayNight: this is its light half, values-night has the dark one.
+         From Android 10 on, values-v29 and values-night-v29 use the system's own. -->
+    <style name="Theme.DayNight" parent="@android:style/Theme.DeviceDefault.Light" />
     <!-- Day/night window background (no flash of the wrong color before the first frame). -->
-    <style name="Theme.App" parent="@android:style/Theme.DeviceDefault.DayNight">
+    <style name="Theme.App" parent="@style/Theme.DayNight">
         <item name="android:windowActionBar">false</item>
         <item name="android:windowNoTitle">true</item>
         <item name="android:enforceNavigationBarContrast">false</item>

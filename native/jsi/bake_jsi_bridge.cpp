@@ -16,10 +16,11 @@ namespace {
 // preserving normal exception propagation on the non-throwing path.
 struct MicrotaskDrainGuard {
   jsi::Runtime &rt;
+  const bool *closed;
   bool drained = false;
 
   ~MicrotaskDrainGuard() noexcept {
-    if (!drained) {
+    if (!drained && !(closed && *closed)) {
       try {
         rt.drainMicrotasks();
       } catch (...) {
@@ -29,7 +30,7 @@ struct MicrotaskDrainGuard {
 
   void drainNow() {
     drained = true;
-    rt.drainMicrotasks();
+    if (!(closed && *closed)) rt.drainMicrotasks();
   }
 };
 
@@ -170,6 +171,9 @@ void installHostBridgeBindings(jsi::Runtime &rt, jsi::Object &bnObj, HostBridgeC
             return valueToJsi(rt, &sync_val);
           }));
 
+  // Every host in this binary stops at a redirect when HttpStream.open says `redirect: 'error'`.
+  bnObj.setProperty(rt, "fetchRedirect", true);
+
   // Host fetch transport hook (direct headers object, zero JSON)
   bnObj.setProperty(
       rt,
@@ -229,7 +233,8 @@ void installHostBridgeBindings(jsi::Runtime &rt, jsi::Object &bnObj, HostBridgeC
           rt,
           jsi::PropNameID::forAscii(rt, "invokeHostEvent"),
           2,
-          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+          [closed = ctx.env.closed](
+              jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
             if (count < 1 || !args[0].isString()) return jsi::Value::undefined();
             jsi::String name = args[0].getString(rt);
             jsi::Value payload = (count >= 2) ? jsi::Value(rt, args[1]) : jsi::Value::undefined();
@@ -241,36 +246,122 @@ void installHostBridgeBindings(jsi::Runtime &rt, jsi::Object &bnObj, HostBridgeC
             if (bakeFn.isObject() && bakeFn.getObject(rt).isFunction(rt)) {
               bakeFn.getObject(rt).getFunction(rt).call(rt, name, jsi::Value(rt, payload));
             }
-            rt.drainMicrotasks();
+            if (!(closed && *closed)) rt.drainMicrotasks();
             return jsi::Value::undefined();
           }));
 }
 
 } // namespace detail
 
+void JsiBridge::drainMicrotasks() {
+  if (!(env_.closed && *env_.closed)) rt_.drainMicrotasks();
+}
+
 void JsiBridge::evalBundle(const uint8_t *bytes, size_t len, const std::string &source_url) {
   auto buf = std::make_shared<OwnedBuffer>(bytes, len);
   rt_.evaluateJavaScript(buf, source_url);
-  rt_.drainMicrotasks();
+  drainMicrotasks();
 }
 
-int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra) {
+namespace {
+
+const bake_jsi_value *field(const bake_jsi_value *extra, const char *key) {
+  if (!extra || extra->kind != BAKE_JSI_OBJECT) return nullptr;
+  for (size_t i = 0; i < extra->keys.size() && i < extra->items.size(); i++) {
+    if (extra->keys[i] == key) return &extra->items[i];
+  }
+  return nullptr;
+}
+
+// Tells the core about a `keydown` before the page hears of it. Hosts report hardware keys to the
+// core themselves; typing on a soft keyboard is only seen here.
+void noteKeyDown(void *core, const char *type, const bake_jsi_value *extra) {
+  if (std::strcmp(type, "keydown") != 0) return;
+  bool shortcut = false;
+  for (const char *key : {"ctrlKey", "altKey", "metaKey"}) {
+    const bake_jsi_value *held = field(extra, key);
+    shortcut |= held && held->kind == BAKE_JSI_BOOL && held->boolean != 0;
+  }
+  bake_jsi_core_note_key_down(core, shortcut ? 1 : 0);
+}
+
+jsi::Value keyPayload(jsi::Runtime &rt, const bake_jsi_key_event &event) {
+  jsi::Object obj(rt);
+  obj.setProperty(rt, "key", jsi::String::createFromUtf8(rt, event.key, event.key_len));
+  obj.setProperty(rt, "code", jsi::String::createFromUtf8(rt, event.code, event.code_len));
+  obj.setProperty(rt, "keyCode", static_cast<double>(event.key_code));
+  obj.setProperty(rt, "shiftKey", event.shift != 0);
+  obj.setProperty(rt, "ctrlKey", event.ctrl != 0);
+  obj.setProperty(rt, "altKey", event.alt != 0);
+  obj.setProperty(rt, "metaKey", event.meta != 0);
+  obj.setProperty(rt, "isComposing", event.is_composing != 0);
+  obj.setProperty(rt, "repeat", event.repeat != 0);
+  return obj;
+}
+
+const double *numberField(const bake_jsi_value *extra, const char *key) {
+  const bake_jsi_value *value = field(extra, key);
+  return value && value->kind == BAKE_JSI_NUMBER ? &value->number : nullptr;
+}
+
+// A host counts an offset from the left and from the top. JavaScript gets `scrollLeft` and `scrollTop`, which count from
+// the start of the content. `pageX` has the offset of the page in it, also when the pointer is over no node. A page never
+// starts at its lower end, so `pageY` is right as it is.
+void countFromStart(jsi::Runtime &rt, void *core, const JsiStartsAtAnEnd *at_an_end, bake_node *node, const char *type,
+                    const bake_jsi_value *extra, const jsi::Value &made, double &payload) {
+  if (!at_an_end || (!at_an_end->page && !at_an_end->a_box)) return;
+  const bool scroll = std::strcmp(type, "scroll") == 0;
+  if ((!scroll && !at_an_end->page) || !made.isObject()) return;
+  const char *key = scroll ? "x" : "pageX";
+  const double *x = numberField(extra, key);
+  const double *y = scroll ? numberField(extra, "y") : nullptr;
+  const double *client = scroll ? nullptr : numberField(extra, "clientX");
+  if (!x || (!scroll && !client)) return;
+  // The offset of this event, not the one that the core has: a host rounds the start of the content to its pixels.
+  const double at[2] = {client ? *x - *client : *x, y ? *y : 0};
+  double way[2] = {at[0], at[1]};
+  bake_jsi_core_scroll_from_start(core, scroll ? node : bake_jsi_core_root(core), way);
+  // The core counts in single precision. What starts at its upper left corner keeps the number of the host.
+  const auto changed = [&](int axis) { return way[axis] != static_cast<double>(static_cast<float>(at[axis])); };
+  if (changed(0)) made.getObject(rt).setProperty(rt, key, client ? *client + way[0] : way[0]);
+  if (y && changed(1)) {
+    made.getObject(rt).setProperty(rt, "y", way[1]);
+    payload = way[1];
+  }
+}
+
+} // namespace
+
+int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, const bake_jsi_value *extra,
+                             const bake_jsi_key_event *key) {
   if (!type || type[0] == '\0') {
     return 0;
+  }
+  // The host reports after its commit. What a media query listener waits for comes first, as in a browser.
+  if (!node && std::strcmp(type, "layout") == 0 && bake_jsi_core_take_media_report(doc_.ctx)) {
+    dispatchHostEvent("__bakeMedia", nullptr);
+    // A listener can have closed the page.
+    if (env_.closed && *env_.closed) return 0;
+  }
+  if (key) {
+    if (key->down) bake_jsi_core_note_key_down(doc_.ctx, key->ctrl || key->alt || key->meta);
+  } else {
+    noteKeyDown(doc_.ctx, type, extra);
   }
   jsi::Value fnVal = rt_.global().getProperty(rt_, "__bnDispatch");
   if (!fnVal.isObject() || !fnVal.getObject(rt_).isFunction(rt_)) {
     return 0;
   }
   jsi::Function fn = fnVal.getObject(rt_).getFunction(rt_);
-  jsi::Value extraVal = detail::valueToJsi(rt_, extra);
+  jsi::Value extraVal = key ? keyPayload(rt_, *key) : detail::valueToJsi(rt_, extra);
+  if (!key) countFromStart(rt_, doc_.ctx, starts_at_an_end_, node, type, extra, extraVal, payload);
   jsi::Value res = fn.call(
       rt_,
       jsi::Value(node_event_key(node)),
       jsi::String::createFromUtf8(rt_, type),
       jsi::Value(payload),
       extraVal);
-  rt_.drainMicrotasks();
+  drainMicrotasks();
   if (res.isNumber()) {
     return static_cast<int>(res.getNumber());
   }
@@ -292,6 +383,8 @@ void JsiBridge::dispatchHostEvent(const char *name, const bake_jsi_value *payloa
         jsi::Value(rt_, val));
   }
 
+  // The first listener can have closed the page.
+  if (env_.closed && *env_.closed) return;
   jsi::Value bakeFn = rt_.global().getProperty(rt_, "__bakeHostEvent");
   if (bakeFn.isObject() && bakeFn.getObject(rt_).isFunction(rt_)) {
     bakeFn.getObject(rt_).getFunction(rt_).call(
@@ -300,7 +393,7 @@ void JsiBridge::dispatchHostEvent(const char *name, const bake_jsi_value *payloa
         jsi::Value(rt_, val));
   }
 
-  rt_.drainMicrotasks();
+  drainMicrotasks();
 }
 
 bool JsiBridge::dispatchStreamChunk(uint32_t stream_id, const uint8_t *bytes, size_t len) {
@@ -318,7 +411,7 @@ bool JsiBridge::dispatchStreamChunk(uint32_t stream_id, const uint8_t *bytes, si
     }
   }
   fnVal.getObject(rt_).getFunction(rt_).call(rt_, jsi::Value(static_cast<double>(stream_id)), u8Val);
-  rt_.drainMicrotasks();
+  drainMicrotasks();
   return true;
 }
 
@@ -335,7 +428,7 @@ void JsiBridge::fireTimer(uint32_t id) {
   if (!repeat) {
     timers_.erase(it);
   }
-  MicrotaskDrainGuard guard{rt_};
+  MicrotaskDrainGuard guard{rt_, env_.closed};
   if (argv.empty()) {
     fn->call(rt_);
   } else {
@@ -349,7 +442,7 @@ void JsiBridge::fireRaf(uint32_t id, double timestamp_ms) {
   if (it == rafs_.end()) return;
   auto fn = it->second;
   rafs_.erase(it);
-  MicrotaskDrainGuard guard{rt_};
+  MicrotaskDrainGuard guard{rt_, env_.closed};
   fn->call(rt_, jsi::Value(timestamp_ms));
   guard.drainNow();
 }
@@ -379,7 +472,7 @@ void JsiBridge::settleFetch(
     res.setProperty(rt_, "body", jsi::String::createFromUtf8(rt_, body_utf8 ? body_utf8 : ""));
     p.resolve->call(rt_, std::move(res));
   }
-  rt_.drainMicrotasks();
+  drainMicrotasks();
 }
 
 void JsiBridge::settlePromise(uint32_t req_id, bool ok, const bake_jsi_value *value, const char *error_utf8) {
@@ -401,7 +494,7 @@ void JsiBridge::settlePromise(uint32_t req_id, bool ok, const bake_jsi_value *va
         detail::hostError(
             rt_, msg, p.module ? jsi_core::ErrorSource::AsyncModule : jsi_core::ErrorSource::ViewCommand));
   }
-  rt_.drainMicrotasks();
+  drainMicrotasks();
 }
 
 size_t JsiBridge::drainWorkerEvents() {

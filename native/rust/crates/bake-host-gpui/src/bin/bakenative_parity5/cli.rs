@@ -16,6 +16,8 @@ pub(crate) struct Args {
     pub font: String,
     pub inner_scroll: Vec<(String, f32, f32)>,
     pub actions: Vec<Value>,
+    /// Text the screen shows once it is ready: nothing is tapped or captured before.
+    pub ready_text: Option<String>,
     pub external_capture: bool,
     pub a11y_only: bool,
 }
@@ -34,6 +36,7 @@ pub(crate) fn parse_args_from(argv: &[String]) -> Result<Args, String> {
     let mut font = "Bake Parity Sans".to_owned();
     let mut inner_scroll = Vec::new();
     let mut actions: Vec<Value> = Vec::new();
+    let mut ready_text = None;
     let mut external_capture = false;
     let mut a11y_only = false;
 
@@ -82,6 +85,10 @@ pub(crate) fn parse_args_from(argv: &[String]) -> Result<Args, String> {
                         .map_err(|e| format!("invalid --actions JSON: {e}"))?;
                 }
             }
+            "--ready-text" => {
+                i += 1;
+                ready_text = argv.get(i).cloned();
+            }
             "--external-capture" => {
                 external_capture = true;
             }
@@ -104,6 +111,7 @@ pub(crate) fn parse_args_from(argv: &[String]) -> Result<Args, String> {
         font,
         inner_scroll,
         actions,
+        ready_text,
         external_capture,
         a11y_only,
     })
@@ -225,6 +233,8 @@ mod tests {
             "root=0,400;list=10,20",
             "--actions",
             r#"[{"tap":"btn"}]"#,
+            "--ready-text",
+            "Ready to go",
             "--external-capture",
             "--a11y-only",
         ]);
@@ -242,6 +252,7 @@ mod tests {
             ]
         );
         assert_eq!(args.actions.len(), 1);
+        assert_eq!(args.ready_text.as_deref(), Some("Ready to go"));
         assert!(args.external_capture);
         assert!(args.a11y_only);
     }

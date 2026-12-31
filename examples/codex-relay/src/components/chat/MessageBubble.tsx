@@ -12,6 +12,7 @@ import {
   View,
   type StyleProp,
   type TextStyle,
+  type ViewStyle,
 } from "@bake-native/react";
 import type { Clipboard } from "../../../native/clipboard/Clipboard.native";
 import type { FileSystem } from "../../../native/file-system/FileSystem.native";
@@ -230,7 +231,7 @@ export const MessageBubble = memo(function MessageBubble({
   if (isMeta) {
     return (
       <View style={styles.metaRow}>
-        <ThemedText type="code" themeColor="textSecondary" numberOfLines={4}>
+        <ThemedText className="whitespace-pre-wrap" type="code" themeColor="textSecondary" numberOfLines={4}>
           {displayContent}
         </ThemedText>
       </View>
@@ -777,7 +778,7 @@ function AttachmentImage({
   uri,
 }: {
   accessibilityLabel: string;
-  style: object;
+  style: ViewStyle;
   uri: string;
 }) {
   const { push } = useRouter();
@@ -996,7 +997,7 @@ export const HighlightedCodeText = memo(function HighlightedCodeText({
   const plainLines = useMemo(() => code.split("\n"), [code]);
 
   return (
-    <NativeText style={[styles.codeBlockText, { color: theme.text }, style]}>
+    <NativeText className="whitespace-pre-wrap" style={[styles.codeBlockText, { color: theme.text }, style]}>
       {plainLines.map((line, lineIndex) => (
         <NativeText key={`plain-line-${lineIndex}`} style={styles.codeBlockTextFragment}>
           {line}
@@ -1221,6 +1222,8 @@ const styles = StyleSheet.create({
     overflow: "hidden",
   },
   codeBlockLanguage: {
+    borderWidth: 0,
+    borderStyle: "solid",
     borderBottomColor: "rgba(132, 145, 165, 0.18)",
     borderBottomWidth: 1,
     fontFamily: Fonts.mono,

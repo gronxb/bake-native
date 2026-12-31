@@ -1,4 +1,4 @@
-import { libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
+import { checkRendererPeer, libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
 import { appSourcePath, projectError } from './app-source.ts';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { vitePostcss } from '@bake-native/bundler-vite';
@@ -14,6 +14,7 @@ import {
 } from '@bake-native/compiler';
 import { parseModuleSpec, viewCatalog } from '@bake-native/codegen';
 import { coreSource as here } from './toolchain.js';
+import { nativeRuntimeTransform, octaneClientFile } from './octane-runtime.ts';
 import { failClosed, throwErrors, type BuildFinding, type SwiftImport, realpathOr } from './build-checks.ts';
 
 export const octaneRenderer = '@bake-native/octane/renderer';
@@ -88,7 +89,9 @@ export function pureModules(adapter: string | null | undefined) {
       'ui/native-tab-bar.tsrx',
       'ui/tab-bar.tsrx',
       'ui/css-tab-bar.tsrx',
+      'ui/native-header.tsrx',
       'ui/header.tsrx',
+      'ui/css-header.tsrx',
       'ui/elements.tsrx',
       'ui/slider-css.tsrx',
       'swift-ui/index.tsrx',
@@ -105,7 +108,7 @@ export function pureModules(adapter: string | null | undefined) {
     transform: {
       order: 'post' as const,
       filter: {
-        id: /(?:list|view|components|hooks|native-tab-bar|tab-bar|css-tab-bar|header|elements|slider-css|swift-host|index)\.tsrx(?:\?|$)|(?:host|swift-ui[\\/]index|swift-ui[\\/]modifiers|ui[\\/]swift)\.js(?:\?|$)/,
+        id: /(?:list|view|components|hooks|native-tab-bar|tab-bar|css-tab-bar|header|css-header|native-header|elements|slider-css|swift-host|index)\.tsrx(?:\?|$)|(?:host|swift-ui[\\/]index|swift-ui[\\/]modifiers|ui[\\/]swift)\.js(?:\?|$)/,
       },
       handler(code: string, id: string) {
         if (files.has(normalize(id.split('?')[0]))) return { moduleSideEffects: false };
@@ -114,10 +117,15 @@ export function pureModules(adapter: string | null | undefined) {
   };
 }
 
+// What a module names when it may use a component of the scope, from its own path or from the root.
+const fromRoot = Object.entries(UI_SCOPE.UI_ROOT).flatMap(([name, { tag }]) => [name, `<${tag}`]);
+const UI_SOURCE = new RegExp(`@bake-native/octane/(?:ui|swift-ui)\\b|(?:${fromRoot.join('|')})\\b`);
+
 /** Bundler plugin: @bake-native/octane/ui v0.1 scope (fail closed on every target, web included): imports of
  *  components it does not have, props it does not take, unknown literal values, prop spreads.
  *  Reads each app module that imports @bake-native/octane/ui from disk, so positions are the source's. */
 export function uiScope(root: string, target = 'web') {
+  const warnings = new Set<string>();
   const errors: BuildFinding[] = [];
   const swiftImports: SwiftImport[] = []; // app import sites of @bake-native/octane/ui/swift-ui (see swiftUiTarget)
   return {
@@ -140,7 +148,7 @@ export function uiScope(root: string, target = 'web') {
         order: 'pre' as const,
         filter: {
           id: { include: /\.(?:tsrx|[jt]sx?|mjs)(?:\?|$)/, exclude: /[\\/]node_modules[\\/]/ },
-          code: /@bake-native\/octane\/(?:ui|swift-ui)\b/,
+          code: UI_SOURCE,
         },
         handler(code: string, id: string) {
           const file = id.split('?')[0];
@@ -148,7 +156,7 @@ export function uiScope(root: string, target = 'web') {
             id.startsWith('\0') ||
             file.includes('/node_modules/') ||
             !/\.(tsrx|[jt]sx?|mjs)$/.test(file) ||
-            !/@bake-native\/octane\/(ui|swift-ui)\b/.test(code)
+            !UI_SOURCE.test(code)
           )
             return;
           let text = code;
@@ -173,12 +181,20 @@ export function uiScope(root: string, target = 'web') {
               module: i.module,
             });
           }
-          for (const i of uiIssues(text, UI_SCOPE, target)) {
+          for (const i of uiIssues(text, UI_SCOPE, target, file.endsWith('.tsrx'))) {
             const before = text.slice(0, i.index);
+            const line = before.split('\n').length;
+            const column = i.index - before.lastIndexOf('\n');
+            if (i.severity === 'warning') {
+              const message = `${rel}:${line}:${column}: warning: ${i.message}`;
+              if (!warnings.has(message)) console.warn(message);
+              warnings.add(message);
+              continue;
+            }
             errors.push({
               file: rel,
-              line: before.split('\n').length,
-              column: i.index - before.lastIndexOf('\n'),
+              line,
+              column,
               id: i.id,
               subject: i.subject,
               message: i.message,
@@ -305,7 +321,11 @@ export function nativeSpecModules(root: string, { dev = false }: { dev?: boolean
         const parsed = readModuleSpec(id.split('?')[0]);
         if (!parsed) return null;
         const name = JSON.stringify(parsed.spec.name);
-        const opts = parsed.spec.unsupported ? `, { unsupported: ${JSON.stringify(parsed.spec.unsupported)} }` : '';
+        const { unsupported, nullIfMissing } = parsed.spec;
+        const options = [];
+        if (unsupported) options.push(`unsupported: ${JSON.stringify(unsupported)}`);
+        if (nullIfMissing) options.push(`nullIfMissing: ${JSON.stringify(nullIfMissing)}`);
+        const opts = options.length ? `, { ${options.join(', ')} }` : '';
         return {
           code: [
             `import { NativeModuleRegistry } from ${JSON.stringify(parsed.specPkg)};`,
@@ -357,9 +377,11 @@ export const rendererModule = {
   enforce: 'pre',
   resolveId: {
     order: 'pre' as const,
-    filter: { id: /^bake:renderer$/ },
-    handler(id: string) {
+    filter: { id: /^(?:bake:renderer$|#octane\/)/ },
+    handler(this: any, id: string, importer?: string) {
       if (id === 'bake:renderer') return '\0bake:renderer';
+      const file = importer && octaneClientFile(id, importer);
+      return file ? this.resolve(file, importer, { skipSelf: true }) : null;
     },
   },
   load: {
@@ -369,6 +391,7 @@ export const rendererModule = {
         return `export * from 'octane/universal/native';\nexport { registerUniversalStyles } from ${JSON.stringify(octaneRenderer)};`;
     },
   },
+  transform: nativeRuntimeTransform,
 };
 
 /**
@@ -402,6 +425,7 @@ export function builtInViews(
       if (!react && !file.endsWith('.tsrx')) return null;
       const app = opts && appSourcePath(opts.root, file);
       const library = !app && libraryIntrinsics(file, opts?.renderer);
+      if (opts && !app && !library) checkRendererPeer(code, file, opts.root, opts.renderer);
       let lowered: ReturnType<typeof lowerViews>;
       try {
         lowered = lowerViews(

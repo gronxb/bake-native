@@ -161,6 +161,7 @@ test('isProductionSourceForSizeGate: roots, extensions, normalization, and exclu
     'native/android/build.gradle.kts',
     // Vendored & node_modules
     'vendor/lib/foo.ts',
+    'packages/cli/vendor/jsi/jsi/jsi.h',
     'native/rust/vendor/taffy/src/lib.rs',
     'node_modules/pkg/index.js',
     'packages/core/node_modules/pkg/index.js',

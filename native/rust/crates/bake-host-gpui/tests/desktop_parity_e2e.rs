@@ -7,7 +7,7 @@
 
 use std::io::{Read, Write};
 use std::net::TcpListener;
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use bake_core::style::Transform2D;
@@ -15,8 +15,6 @@ use bake_core::style_keys::{HANDLER_LOAD, HANDLER_PRESS};
 use bake_core::tags::Tag;
 use bake_host_gpui::images::DecodedMedia;
 use bake_host_gpui::{BakeDesktopHost, PaintContent};
-
-static E2E_CLIPBOARD_LOCK: Mutex<()> = Mutex::new(());
 
 /// Encode a valid 4x3 RGBA PNG in memory using the `image` crate (for real HTTP image decode tests).
 fn make_test_png_bytes(w: u32, h: u32) -> Vec<u8> {
@@ -53,8 +51,8 @@ fn wait_until<F: FnMut(&mut BakeDesktopHost) -> bool>(
 
 #[test]
 fn desktop_e2e_ime_korean_composition_cursor_selection_and_clipboard() {
-    let _guard = E2E_CLIPBOARD_LOCK.lock().unwrap();
     let mut host = BakeDesktopHost::new(480.0, 320.0, 2.0);
+    host.set_clipboard(bake_host_gpui::platform::Clipboard::in_memory());
     host.load_stylesheet(
         r#"
         .wrap { width: 480px; height: 320px; padding: 12px; flex-direction: column; gap: 12px; }
@@ -683,7 +681,6 @@ fn desktop_e2e_transform_rotate_scale_scene_raster_and_hit_test() {
         34,
         Some(rot_tr),
         0xFFFFFFFF,
-        1.0,
     );
     assert!(svg_img.is_some(), "rotated SVG rasterization must succeed");
 

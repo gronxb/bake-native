@@ -76,8 +76,12 @@ function crop(src, dst, rect /* px */) {
  */
 export function platformChecks(o) {
   const v = variantOf(o.variant);
-  const res = { failures: [], checks: [], baseline: null };
+  const res: Record<string, any> = { failures: [], checks: [], baseline: null };
   if (!v.platformUI) return res;
+  // Desktop (macOS & Windows) renders Header and TabBar as shared CSS nodes matching Web directly.
+  if ((o.platform === 'mac' || o.platform === 'windows') && (v.platformUI === 'header' || v.platformUI === 'tabBar')) {
+    return res;
+  }
   const ok = (name, pass, detail) => {
     res.checks.push({ name, pass, detail });
     if (!pass) res.failures.push(`platform UI: ${name}: ${detail}`);
@@ -126,20 +130,6 @@ export function platformChecks(o) {
       );
     }
   }
-  if (v.platformUI === 'tabBar' && o.platform === 'mac') {
-    // macOS: a segmented tab group centered in the window toolbar (BakeNativeTabToolbar).
-    const t = d.tabToolbar,
-      items = d.coreTabBar?.items ?? [];
-    ok('toolbar tab group', !!t && t.segments === items.length && items.length > 0, JSON.stringify(t ?? null));
-    if (t) ok('centered, first tab selected', t.centered && t.selected === items.indexOf('home'), JSON.stringify(t));
-    return res; // the toolbar is window chrome outside the captured page: no baseline image
-  }
-  if (v.platformUI === 'header' && o.platform === 'mac') {
-    // macOS: the header is the window toolbar, outside the captured page; with no bar in the
-    // capture a baseline image would only be a second, stale copy of the page (which is compared
-    // with Chromium as usual).
-    return res;
-  }
   if (v.platformUI === 'tabBar') {
     // TabBar: the platform's tab bar at the bottom, full width (iOS 26 floats it inset),
     // the core's selection on it, and the page's viewport ending at the bar's top edge. iPhone
@@ -175,28 +165,6 @@ export function platformChecks(o) {
       }
     }
     if (d.coreTabBar) ok('first tab selected', d.coreTabBar.selected === 'home', JSON.stringify(d.coreTabBar));
-  }
-  if (o.platform === 'windows' && v.platformUI === 'header') {
-    // The host's Fluent header bar (bake-host-windows header.rs): drawn for the core's header,
-    // full width at the top of the window, the page's viewport right under it.
-    const bar = d.navigationBar?.frame;
-    ok(
-      'native navigation bar drawn',
-      !!bar && bar[3] > 0,
-      bar ? `bar ${bar.join(', ')}` : `no bar (core header: ${JSON.stringify(d.header ?? null)})`,
-    );
-    if (bar) {
-      ok(
-        'bar spans the window',
-        Math.abs(bar[0]) < 0.5 && Math.abs(bar[1]) < 0.5 && Math.abs(bar[2] - d.window[0]) < 0.5,
-        `bar ${bar.join(', ')}, window ${d.window.join('×')}`,
-      );
-      ok(
-        'page starts under the bar',
-        Math.abs(d.viewportInWindow[1] - (bar[1] + bar[3])) < 0.5,
-        `viewport top ${d.viewportInWindow[1]}, bar bottom ${bar[1] + bar[3]}`,
-      );
-    }
   }
   if (o.platform === 'android' && v.platformUI === 'header') {
     // BakeNativeView's header bar (android.widget.Toolbar, HeaderBar.kt): drawn for the core's

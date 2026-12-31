@@ -21,6 +21,7 @@ fn pure_cpp_modules_compile_and_pass_without_hermes_or_jsi() {
         tests_dir.join("pure_test_main.cpp"),
         tests_dir.join("clone_codec_test.cpp"),
         tests_dir.join("jsi_core_test.cpp"),
+        tests_dir.join("gate_test.cpp"),
         tests_dir.join("worker_core_test.cpp"),
     ];
 

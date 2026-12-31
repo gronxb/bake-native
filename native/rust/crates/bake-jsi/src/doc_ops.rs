@@ -2,7 +2,7 @@
 //! requiring a concrete host, including immediate updates to already mounted views.
 
 use crate::{BakeJsiRuntimeRaw, JsiEnvC};
-use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate};
+use bake_core::doc::{CommitStats, Doc, DocCore, FloatUpdate, ReleaseWake, StartsAtAnEnd, Trim, TrimScreen};
 use bake_core::node::Node;
 use bake_core::style::Transform2D;
 use bake_core::style_keys::StyleKey;
@@ -39,13 +39,15 @@ pub struct JsiDocOps {
     pub opacity_direct: unsafe extern "C" fn(Ctx, *mut Node, f32),
     pub set_string: unsafe extern "C" fn(Ctx, *mut Node, u8, *const u8, usize),
     pub focus: unsafe extern "C" fn(Ctx, *mut Node, u8, u8),
-    pub scroll_to: unsafe extern "C" fn(Ctx, *mut Node, f32, f32, u8),
+    /// Returns 1 when the scroll waits for the next commit.
+    pub scroll_to: unsafe extern "C" fn(Ctx, *mut Node, f32, f32, u8) -> u8,
     pub publish_background: unsafe extern "C" fn(Ctx, *mut Node),
     pub publish_custom_floats: unsafe extern "C" fn(Ctx, *mut Node),
     pub reparent: unsafe extern "C" fn(Ctx, *mut Node, *mut Node, *mut Node),
     pub remove_child: unsafe extern "C" fn(Ctx, *mut Node, *mut Node),
     pub clear_children: unsafe extern "C" fn(Ctx, *mut Node),
     pub hide_overlay: unsafe extern "C" fn(Ctx, *mut Node),
+    pub bind_keyboard: unsafe extern "C" fn(Ctx, *mut Node, u8, f32, f32),
 }
 
 pub const fn ops_for<H: NativeHostConfig>() -> &'static JsiDocOps {
@@ -63,6 +65,7 @@ pub const fn ops_for<H: NativeHostConfig>() -> &'static JsiDocOps {
         remove_child: remove_child::<H>,
         clear_children: clear_children::<H>,
         hide_overlay: hide_overlay::<H>,
+        bind_keyboard: bind_keyboard::<H>,
     }
 }
 
@@ -131,6 +134,32 @@ pub unsafe extern "C" fn bake_jsi_core_init_viewport(ctx: Ctx, w: f32, h: f32) {
     }
 }
 
+/// `DocCore::begin_trim`: 0 wait, 1 nothing to collect, 2 collect.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_begin_trim(
+    ctx: Ctx,
+    screen: u8,
+    wake: Option<unsafe extern "C" fn(*mut c_void)>,
+    wake_ctx: *mut c_void,
+) -> u8 {
+    let Some(doc) = ctx.cast::<DocCore>().as_mut() else {
+        return 1;
+    };
+    let wake = wake.map(|call| ReleaseWake { call, ctx: wake_ctx });
+    match doc.begin_trim(TrimScreen::from_u8(screen), wake) {
+        Trim::Wait => 0,
+        Trim::Nothing => 1,
+        Trim::Collect => 2,
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_end_trim(ctx: Ctx) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
+        doc.end_trim();
+    }
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_is_live(ctx: Ctx, node: *mut Node) -> u8 {
     u8::from(
@@ -150,6 +179,16 @@ pub unsafe extern "C" fn bake_jsi_core_root(ctx: Ctx) -> *mut Node {
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_font_scale(ctx: Ctx) -> f32 {
     ctx.cast::<DocCore>().as_ref().map_or(1., |d| d.font_scale)
+}
+
+/// `Call` of `bake_jsi_c.cpp` asks before every entry into JavaScript. Debug and test builds only.
+#[cfg(debug_assertions)]
+#[unsafe(no_mangle)]
+pub extern "C" fn bake_jsi_core_check_entry(ctx: Ctx) {
+    assert!(
+        !bake_core::doc::is_committing(ctx.cast_const().cast()),
+        "JavaScript was entered while its document commits. The host has to hold the event back until the commit returns."
+    );
 }
 
 #[unsafe(no_mangle)]
@@ -214,6 +253,8 @@ unsafe extern "C" fn commit_current<H: NativeHostConfig>(
     };
     let before = doc.input.focused;
     let stats = doc.commit(doc.viewport_w, doc.viewport_h);
+    // JS reads its observed boxes after its own commit, also those a host commit changed before.
+    doc.take_layout_report();
     if before != doc.input.focused {
         focus.write(doc.input.focused);
     }
@@ -401,29 +442,30 @@ pub unsafe extern "C" fn bake_jsi_core_set_handlers(ctx: Ctx, node: *mut Node, m
     }
 }
 
+/// Returns 0, or why nothing changed: 1 no such parent, 2 no such child, 3 `before` is not in the
+/// parent, 4 the parent is in the child. `packages/core/src/signal/host-tree.js` names them.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_insert(
     handle: JsiDocHandle,
     parent: *mut Node,
     child: *mut Node,
     before: *mut Node,
-) {
+) -> u8 {
     let Some(doc) = core_owner(handle.ctx, parent) else {
-        return;
+        return 1;
     };
-    if !live(doc, child)
-        || child == doc.root
-        || before == child
-        || (!before.is_null() && (!live(doc, before) || (*before).parent != parent))
-    {
-        return;
+    if !live(doc, child) || child == doc.root {
+        return 2;
+    }
+    if !before.is_null() && (before == child || !live(doc, before) || (*before).parent != parent) {
+        return 3;
     }
     // A move must not make an ancestor its own descendant.
     if !(*child).children.is_empty() || child == parent {
         let mut ancestor = parent;
         while !ancestor.is_null() {
             if ancestor == child {
-                return;
+                return 4;
             }
             ancestor = (*ancestor).parent;
         }
@@ -433,6 +475,7 @@ pub unsafe extern "C" fn bake_jsi_core_insert(
     } else {
         ((*handle.ops).reparent)(handle.ctx, parent, child, before);
     }
+    0
 }
 
 #[unsafe(no_mangle)]
@@ -475,17 +518,27 @@ pub unsafe extern "C" fn bake_jsi_core_geometry(
             [f.x, f.y, f.w, f.h]
         }
         1 => {
-            let ((w, h), (mx, my)) = doc.node_scroll_metrics(node);
-            [mx, my, w, h]
-        }
-        2 => {
             let f = doc.node_layout_frame(node);
             [f.x, f.y, f.w, f.h]
         }
-        3 => [f32::from(u8::from(doc.is_in_modal_overlay(node))), 0.0, 0.0, 0.0],
+        2 => [f32::from(u8::from(doc.is_in_modal_overlay(node))), 0.0, 0.0, 0.0],
         _ => return,
     };
     out.cast::<[f32; 4]>().write(values);
+}
+
+/// `scrollWidth`, `scrollHeight`, `scrollLeft`, `scrollTop`, and `scrollLeft` and `scrollTop` at the far end.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_scroll_state(ctx: Ctx, node: *mut Node, out: *mut f32) {
+    let Some(doc) = core_owner(ctx, node) else { return };
+    let ((w, h), range) = doc.node_scroll_metrics(node);
+    let ((left, top), end) = (doc.scroll_offset(node), doc.scroll_end(node, range));
+    out.cast::<[f32; 6]>().write([w, h, left, top, end.0, end.1]);
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_layout_changes(ctx: Ctx) -> u32 {
+    ctx.cast::<DocCore>().as_ref().map_or(0, |d| d.layout_changes())
 }
 
 #[unsafe(no_mangle)]
@@ -507,6 +560,39 @@ pub unsafe extern "C" fn bake_jsi_core_measure_in_window(
     out.cast::<[f32; 4]>().write([f.x, f.y, f.w, f.h]);
 }
 
+/// `MediaQueryList.media` for a query. As for a computed style: the length, and as much of the text as fits.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_media_text(query: *const u8, len: usize, buf: *mut u8, cap: usize) -> usize {
+    write_text(&utf8(query, len).map_or_else(String::new, DocCore::media_text), buf, cap)
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_media_matches(ctx: Ctx, query: *const u8, len: usize) -> u8 {
+    let doc = ctx.cast::<DocCore>().as_ref();
+    u8::from(doc.zip(utf8(query, len)).is_some_and(|(doc, query)| doc.media_matches(query)))
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_watch_media(ctx: Ctx, on: u8) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
+        doc.watch_media(on != 0);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_take_media_report(ctx: Ctx) -> u8 {
+    u8::from(ctx.cast::<DocCore>().as_mut().is_some_and(|doc| doc.take_media_report()))
+}
+
+unsafe fn write_text(value: &str, buf: *mut u8, cap: usize) -> usize {
+    if !buf.is_null() && cap > 0 {
+        let count = value.len().min(cap - 1);
+        std::ptr::copy_nonoverlapping(value.as_ptr(), buf, count);
+        buf.add(count).write(0);
+    }
+    value.len()
+}
+
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_computed_style(
     ctx: Ctx,
@@ -520,19 +606,14 @@ pub unsafe extern "C" fn bake_jsi_core_computed_style(
         (Some(doc), Some(key)) => doc.computed_style_prop(node, key),
         _ => String::new(),
     };
-    if !buf.is_null() && cap > 0 {
-        let count = value.len().min(cap - 1);
-        std::ptr::copy_nonoverlapping(value.as_ptr(), buf, count);
-        buf.add(count).write(0);
-    }
-    value.len()
+    write_text(&value, buf, cap)
 }
 
 unsafe extern "C" fn focus<H: NativeHostConfig>(
     ctx: Ctx,
     node: *mut Node,
     action: u8,
-    visible: u8,
+    flag: u8,
 ) {
     let Some(doc) = owner::<H>(ctx, node) else {
         return;
@@ -541,10 +622,12 @@ unsafe extern "C" fn focus<H: NativeHostConfig>(
         return;
     }
     match action {
-        0 => doc.focus_node(node, visible != 0),
-        1 if doc.input.focused == node => doc.focus_node(null_mut(), false),
-        _ => return,
-    };
+        0 if flag != 0 => _ = doc.give_focus_back(node),
+        0 => _ = doc.focus_node_from_script(node),
+        1 if doc.input.focused == node => _ = doc.focus_node(null_mut(), false),
+        2 => doc.focus_reported(node, flag != 0),
+        _ => {}
+    }
 }
 
 unsafe extern "C" fn scroll_to<H: NativeHostConfig>(
@@ -553,10 +636,8 @@ unsafe extern "C" fn scroll_to<H: NativeHostConfig>(
     x: f32,
     y: f32,
     animated: u8,
-) {
-    if let Some(doc) = owner::<H>(ctx, node) {
-        doc.scroll_to(node, x, y, animated != 0);
-    }
+) -> u8 {
+    owner::<H>(ctx, node).is_some_and(|doc| doc.scroll_to(node, x, y, animated != 0)).into()
 }
 
 #[unsafe(no_mangle)]
@@ -612,10 +693,44 @@ unsafe extern "C" fn hide_overlay<H: NativeHostConfig>(ctx: Ctx, node: *mut Node
     (*ctx.cast::<Doc<H>>()).hide_overlay(node);
 }
 
+/// A key press, reported before the page hears of it.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn bake_jsi_core_bind_keyboard(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {
-    if let Some(doc) = core_owner(ctx, node) {
-        doc.bind_keyboard(node, kind, offset, closed);
+pub unsafe extern "C" fn bake_jsi_core_note_key_down(ctx: Ctx, shortcut: u8) {
+    if let Some(doc) = ctx.cast::<DocCore>().as_mut() {
+        doc.note_key_down(shortcut != 0);
+    }
+}
+
+/// Where C++ reads whether `bake_jsi_core_scroll_from_start` can change a number. The place stays as long as the document.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_starts_at_an_end(ctx: Ctx) -> *const StartsAtAnEnd {
+    if ctx.is_null() { std::ptr::null() } else { &raw const (*ctx.cast::<DocCore>()).starts_at_an_end }
+}
+
+#[cfg(debug_assertions)]
+thread_local! {
+    /// How often C++ asked for the way from the start. An event of what starts at its upper left corner asks nothing.
+    pub static SCROLL_START_CALLS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// Makes `scrollLeft` and `scrollTop` of an offset that a host reports.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_scroll_from_start(ctx: Ctx, node: *mut Node, offset: *mut f64) {
+    #[cfg(debug_assertions)]
+    SCROLL_START_CALLS.set(SCROLL_START_CALLS.get() + 1);
+    let Some(doc) = core_owner(ctx, node) else { return };
+    let offset = &mut *offset.cast::<[f64; 2]>();
+    let (left, top) = doc.scroll_from_start(node, (offset[0] as f32, offset[1] as f32));
+    *offset = [left.into(), top.into()];
+}
+
+unsafe extern "C" fn bind_keyboard<H: NativeHostConfig>(ctx: Ctx, node: *mut Node, kind: u8, offset: f32, closed: f32) {
+    if let Some(doc) = owner::<H>(ctx, node) {
+        if kind == bake_core::doc::SCROLL_FOCUS {
+            doc.scroll_to_focus(node, offset, closed);
+        } else {
+            doc.bind_keyboard(node, kind, offset, closed);
+        }
     }
 }
 
@@ -629,7 +744,7 @@ pub unsafe extern "C" fn bake_jsi_core_observe_keyboard(ctx: Ctx, bit: u8, enabl
 pub unsafe extern "C" fn bake_jsi_core_read_keyboard(ctx: Ctx, out: *mut f64) -> u8 {
     let Some(doc) = ctx.cast::<DocCore>().as_ref() else { return 0 };
     let f = doc.keyboard.frame;
-    let values = [f.height, f.target, f.inset, f.progress, f.duration, f.phase.into(), u8::from(f.visible).into()];
+    let values = [f.uncovered(f.height), f.uncovered(f.target), f.inset, f.progress, f.duration, f.phase.into(), u8::from(f.visible).into()];
     out.copy_from_nonoverlapping(values.as_ptr(), 7);
     1
 }

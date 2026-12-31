@@ -138,7 +138,7 @@ extension BakeUIKitHost {
       guard let self, let view, let doc = self.docPtr else { return }
       if let binding, self.handlerBinding(binding.node) !== binding { return }
       let node: OpaquePointer?
-      if let pendingID { node = bake_native_doc_node_by_id(doc, UInt64(pendingID)) }
+      if let pendingID { node = doc.use({ core in bake_native_doc_node_by_id(core, pendingID) }) }
       else { node = self.findNode(for: view) }
       guard let node, let ptr = bake_native_node_view(node), bakeMountedView(ptr) === view else { return }
       let error = bakeFieldErrorMessage(node)

@@ -9,15 +9,24 @@ use crate::host::DesktopDoc as Doc;
 use bake_core::node::Node;
 use bake_core::style::Frame;
 use bake_core::style_keys::{HANDLER_POINTER, HANDLER_PRESS};
-use bake_core::tags::{VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 use serde_json::{Value, json};
 
-mod chrome;
 mod controls;
+pub(crate) mod layers;
+#[cfg(test)]
+mod layers_tests;
 pub(crate) mod sheet;
 
-pub use chrome::{ChromeInvoke, is_chrome_part_key, node_key_of, resolve_chrome_invoke};
 pub use controls::{SECURE_MASK, masked_value, range_input_step};
+
+/// A document node's key is its address, which fits the low 48 bits (`AxNodeSnapshot::node_key`).
+const NODE_KEY_BITS: u32 = 48;
+const NODE_KEY_MASK: u64 = (1 << NODE_KEY_BITS) - 1;
+
+/// The key a document node has in the accessibility tree.
+pub fn node_key_of(node_ptr: usize) -> u64 {
+    node_ptr as u64 & NODE_KEY_MASK
+}
 
 pub fn ax_role_name(role: AxRole) -> &'static str {
     role.aria_name()
@@ -388,13 +397,11 @@ unsafe fn scroll_axes(doc: &Doc, node: *const Node) -> (bool, bool) {
             hidden_below > 0.5 && !unsafe { doc.root_scroll_locked() },
         );
     }
-    match unsafe { (*node).effective_view_kind() } {
-        VIEW_KIND_SCROLL | VIEW_KIND_LIST => {
-            let (_, (max_x, max_y)) = unsafe { doc.node_scroll_metrics(node) };
-            (max_x > 0.5, max_y > 0.5)
-        }
-        _ => (false, false),
+    if !unsafe { (*node).takes_scroll() } {
+        return (false, false);
     }
+    let (_, (max_x, max_y)) = unsafe { doc.node_scroll_metrics(node) };
+    (max_x > 0.5, max_y > 0.5)
 }
 
 /// Build the desktop accessibility tree from `bake-core::Doc`, enriching empty input labels with
@@ -500,17 +507,6 @@ pub unsafe fn build_desktop_a11y_tree(doc: &Doc) -> Option<DesktopA11yNode> {
         }
     }
     apply_control_state(&mut tree);
-    // Last: the parts of a native header and tab bar are not nodes, so nothing above reads them.
-    // A bar the shell hosts itself (`Doc::set_external_chrome`) is not painted here, and its
-    // parts are the shell's to expose.
-    let (mut headers, mut tab_bars) = unsafe { crate::scene::collect_chrome_from_doc(doc) };
-    if doc.external_header {
-        headers.clear();
-    }
-    if doc.external_tabbar {
-        tab_bars.clear();
-    }
-    chrome::attach_chrome(&mut tree, &headers, &tab_bars);
     let window = Frame {
         x: 0.0,
         y: 0.0,

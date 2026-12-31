@@ -439,6 +439,65 @@ describe('Response.clone', () => {
   });
 });
 
+describe('signalFetch redirect', () => {
+  const redirectEnv = (knows = true) => {
+    const calls: any[][] = [];
+    const fetchStart = vi.fn(async () => ({ status: 200, headers: {}, body: '' }));
+    const env = createSignalEnv({
+      fetchStart,
+      invokeModule: (_module, method, args) => {
+        calls.push([method, ...args]);
+        return 9;
+      },
+    });
+    if (knows) env.g.__bn.fetchRedirect = true;
+    return { ...env, calls, fetchStart };
+  };
+
+  it.each([301, 302, 303, 307, 308])("rejects a %i with redirect: 'error' and ends the request", async (status) => {
+    const { g, emit, calls } = redirectEnv();
+    const pending = g.fetch('https://a.example/', { method: 'POST', body: 'note', redirect: 'error' });
+    expect(calls[0][2].redirect).toBe('error');
+    emit('HttpStream.open', { id: 9, status, url: 'https://a.example/', headers: {} });
+    await expect(pending).rejects.toThrow(TypeError);
+    expect(calls.at(-1)).toEqual(['abort', 9]);
+    expect(g.__bnHostListeners['HttpStream.open']).toEqual([]);
+  });
+
+  it("passes every other status with redirect: 'error', and leaves the default request as it was", async () => {
+    const { g, emit, calls } = redirectEnv();
+    for (const status of [200, 300, 304, 404]) {
+      const pending = g.fetch('https://a.example/', { redirect: 'error' });
+      emit('HttpStream.open', { id: 9, status, url: 'https://a.example/', headers: {} });
+      emit('HttpStream.done', { id: 9, status });
+      expect((await pending).status).toBe(status);
+    }
+    const followed = g.fetch('https://a.example/');
+    expect(calls.at(-1)![2]).not.toHaveProperty('redirect');
+    emit('HttpStream.open', { id: 9, status: 307, headers: {} });
+    emit('HttpStream.done', { id: 9, status: 307 });
+    expect((await followed).status).toBe(307);
+  });
+
+  it('sends nothing when the host or the mode cannot stop at a redirect', async () => {
+    const old = redirectEnv(false);
+    await expect(old.g.fetch('https://a.example/', { redirect: 'error' })).rejects.toThrow(/installed app is too old/);
+    const current = redirectEnv();
+    await expect(current.g.fetch('https://a.example/', { redirect: 'manual' })).rejects.toThrow(/not supported/);
+    const request = new current.g.Request('https://a.example/', { redirect: 'manual' });
+    await expect(current.g.fetch(request)).rejects.toThrow(/not supported/);
+    // A failed open must not fall back to the buffered transport, which follows.
+    const { g, fetchStart } = redirectEnv();
+    g.__bn.invokeModule = () => 0;
+    await expect(g.fetch('https://a.example/', { redirect: 'error' })).rejects.toThrow(TypeError);
+    for (const env of [old, current]) {
+      expect(env.calls).toEqual([]);
+      expect(env.fetchStart).not.toHaveBeenCalled();
+    }
+    expect(fetchStart).not.toHaveBeenCalled();
+  });
+});
+
 describe('installSignalFetch prefetch metadata & credentials', () => {
   it('tracks prefetched claims and preserves url, redirected, and statusText from HttpStream.open', async () => {
     const invokeModule = vi.fn((mod: string, method: string) => {

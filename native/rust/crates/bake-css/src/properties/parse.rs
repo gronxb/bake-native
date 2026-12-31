@@ -1,5 +1,6 @@
 //! Longhand value parser dispatching each `Prop` to its context-free `Spec`.
 
+use crate::border::MEDIUM_LINE_WIDTH;
 use crate::colors;
 use crate::gradients;
 use crate::lengths::{self, LenOpts, LenSpec, Lin, NON_NEG, parse_number};
@@ -569,7 +570,7 @@ fn content(value: &str) -> Option<Option<std::sync::Arc<Vec<ContentItem>>>> {
 pub(crate) fn border_width(t: &str) -> Option<LenSpec> {
     match t {
         "thin" => Some(LenSpec::Lin(Lin::px(1.0))),
-        "medium" => Some(LenSpec::Lin(Lin::px(3.0))),
+        "medium" => Some(LenSpec::Lin(Lin::px(MEDIUM_LINE_WIDTH))),
         "thick" => Some(LenSpec::Lin(Lin::px(5.0))),
         _ => lengths::spec(t, NON_NEG).filter(|ls| !ls.has_pct()),
     }

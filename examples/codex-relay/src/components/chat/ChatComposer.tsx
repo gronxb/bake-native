@@ -1523,7 +1523,7 @@ const ComposerTopAccessoryPanel = memo(function ComposerTopAccessoryPanel({
                     {goalStatusMeta(goal)}
                   </Text>
                 </View>
-                <Text numberOfLines={1} style={[styles.goalObjective, { color: textColor }]}>
+                <Text className="whitespace-pre-wrap" numberOfLines={1} style={[styles.goalObjective, { color: textColor }]}>
                   {goal.objective}
                 </Text>
               </View>
@@ -1821,7 +1821,7 @@ function InputRequestPanel({
       </View>
       {question ? (
         <>
-          <Text style={[styles.inputRequestQuestion, { color: theme.textSecondary }]}>
+          <Text className="whitespace-pre-wrap" style={[styles.inputRequestQuestion, { color: theme.textSecondary }]}>
             {question.question}
           </Text>
           <View style={styles.planDecisionRows}>
@@ -2930,7 +2930,6 @@ const styles = StyleSheet.create({
     lineHeight: 16,
   },
   queuePanel: {
-    borderBottomColor: "rgba(255, 255, 255, 0.08)",
     borderTopLeftRadius: 18,
     borderTopRightRadius: 18,
     borderWidth: 1,

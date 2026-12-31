@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { test } from 'vitest';
 import { fileURLToPath } from 'node:url';
 import { NOTICES_FORMAT, REQUIRED } from '../../packages/cli/src/notices.ts';
+import { htmlToText } from './rust-std.ts';
 import { packageFiles } from './stage-toolchain.ts';
 import {
   ALLOWED,
@@ -20,7 +21,6 @@ import {
   HERMES,
   HERMES_EXTERNAL,
   HERMES_TOOLS,
-  htmlToText,
   inputsDigest,
   NOTICES,
   noticesDigest,

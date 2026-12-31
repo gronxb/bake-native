@@ -3,7 +3,7 @@
   "private": true,
   "type": "module",
   "description": "@bake-native/octane/ui/swift-ui: SwiftUI components (after @expo/ui) — tab bar, navigation bar, bottom sheet, form controls, Liquid Glass",
-  "scripts": { "build": "bake build --target web,mac,ios" },
+  "scripts": { "build": "bake build --target web,ios" },
   "dependencies": { "octane": "catalog:octane" },
   "devDependencies": { "@bake-native/octane": "workspace:*", "vite": "8.3.8" }
 }

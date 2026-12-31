@@ -94,6 +94,12 @@ pub(super) fn inside(p: Pt, clip: Rect) -> bool {
     clip.0 < p.x && p.x < clip.2 && clip.1 < p.y && p.y < clip.3
 }
 
+/// `p` is inside `clip` or on its edges.
+#[inline]
+pub(super) fn holds(clip: Rect, p: Pt) -> bool {
+    clip.0 <= p.x && p.x <= clip.2 && clip.1 <= p.y && p.y <= clip.3
+}
+
 /// `SkLineClipper::ClipLine`: the polyline points (count - 1 lines).
 pub(super) fn clip_line(pts: [Pt; 2], clip: Rect, cull_right: bool) -> LinePts {
     let (i0, i1) = if pts[0].y < pts[1].y { (0, 1) } else { (1, 0) };

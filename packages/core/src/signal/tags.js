@@ -1,5 +1,7 @@
 import SUPPORT from '../native-support.json' with { type: 'json' };
+import { svgTextIssue } from '../markup-support.js';
 import { TAG_NAMES } from './schema.js';
+import { requireRegisteredView } from '../views.js';
 
 export const TAG_ID = Object.create(null);
 for (let i = 0; i < TAG_NAMES.length; i++) TAG_ID[TAG_NAMES[i]] = i;
@@ -75,8 +77,11 @@ export function resolveSignalTag(type, props) {
     ) {
       throw new Error('BakeNative fail-closed: invalid custom type ' + customTypeId);
     }
+    if (customTypeId >= 100) requireRegisteredView(customTypeId);
     return { tag: TAG_ID.Custom, customTypeId };
   }
+  const svgText = svgTextIssue(type);
+  if (svgText) throw new Error('BakeNative fail-closed: ' + svgText.message);
   throw new Error('BakeNative fail-closed: unsupported element tag "' + String(type) + '"');
 }
 

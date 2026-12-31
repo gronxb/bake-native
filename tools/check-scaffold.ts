@@ -3,13 +3,14 @@
  * End-to-end scaffolding smoke check: packs the workspace's public npm packages into real
  * tarballs, runs the packed `create-bake-app` outside the monorepo for every renderer × template
  * matrix entry, installs real standalone `node_modules/` (no monorepo symlinks), and verifies
- * typecheck (`tsc --noEmit`), `bake build --target web`, `bake build --target ios --no-bake`,
- * and standalone `bake dev` round-1 HMR bundling (`buildNativeDev`).
+ * typecheck (`tsc --noEmit`), `bake build --target web`, `bake build --target android`,
+ * standalone `bake dev` round-1 HMR bundling (`buildNativeDev`), and the native Intl library an app
+ * builds from the JSI files in the packed `bake-native`.
  *
  * Usage:
  *   node tools/check-scaffold.ts [--only react-router,react-blank] [--keep]
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFile, execFileSync, spawnSync } from 'node:child_process';
 import {
   existsSync,
   mkdirSync,
@@ -22,7 +23,9 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
+import { promisify } from 'node:util';
 import { fileURLToPath } from 'node:url';
+import { buildPackedIntlLibrary } from './packed-intl-library.ts';
 
 export interface ScaffoldCase {
   id: string;
@@ -274,141 +277,7 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
       throw new Error(`Packed create-bake-app missing declared bin entrypoint (${binRel ?? 'unset'})`);
     }
 
-    // Load buildNativeDev, loadBakeConfig, defaultHermesc & nativeTool from built checkout internal entrypoint
-    const { buildNativeDev, defaultHermesc, loadBakeConfig, nativeTool } = await import(
-      join(repo, 'packages/cli/dist/internal.js')
-    );
-    const hermesc = process.env.BAKE_HERMESC || defaultHermesc();
-    if (!hermesc) {
-      throw new Error('hermesc not found. Set BAKE_HERMESC or install @bake-native/toolchain-*');
-    }
-    const cssLint = process.env.BAKE_CSS_LINT || nativeTool('bake-css-lint');
-
-    const npmCache = join(workRoot, 'npm-cache');
-    mkdirSync(npmCache, { recursive: true });
-    const appEnv: NodeJS.ProcessEnv = {
-      ...process.env,
-      BAKE_HERMESC: hermesc,
-      ...(cssLint ? { BAKE_CSS_LINT: cssLint } : {}),
-      npm_config_cache: npmCache,
-      npm_config_audit: 'false',
-      npm_config_fund: 'false',
-    };
-
-    const appsDir = join(workRoot, 'apps');
-    mkdirSync(appsDir, { recursive: true });
-
-    for (const entry of cases) {
-      console.log(`\n▸ [${entry.id}] scaffolding + standalone install + build + dev HMR`);
-      const appDir = join(appsDir, entry.id);
-      runCmd(
-        process.execPath,
-        [
-          createBin,
-          entry.id,
-          '--renderer',
-          entry.renderer,
-          '--template',
-          entry.template,
-          '--targets',
-          'web,ios,android',
-          '--yes',
-          ...entry.extraArgs,
-        ],
-        { cwd: appsDir, env: appEnv, label: `create-bake-app ${entry.id}` },
-      );
-
-      const problems = verifyScaffoldFiles(appDir, entry);
-      if (problems.length > 0) {
-        throw new Error(`${entry.id} template verification failed:\n  - ${problems.join('\n  - ')}`);
-      }
-      console.log(`  ok template invariants (${entry.id})`);
-
-      const pkgPath = join(appDir, 'package.json');
-      const rewritten = rewriteScaffoldPackageJson(JSON.parse(readFileSync(pkgPath, 'utf8')), tarballs);
-      writeFileSync(pkgPath, JSON.stringify(rewritten, null, 2) + '\n');
-
-      // Real standalone npm install (no monorepo symlinks!)
-      runCmd('npm', ['install', '--no-audit', '--no-fund'], {
-        cwd: appDir,
-        env: appEnv,
-        label: `npm install (${entry.id})`,
-      });
-
-      if (entry.id === 'octane-blank') {
-        if (existsSync(join(appDir, 'node_modules/@bake-native/react'))) throw new Error('Octane pulled in React');
-        writeFileSync(
-          join(appDir, 'intrinsics.tsx'),
-          `import { Slider, Svg, WebView } from '@bake-native/octane';
-           const screen = <view><pressable ref={v => v?.setOpacity(1)}><text numberOfLines={1}>ok</text></pressable>
-             <svg><svg-text x={1}>label</svg-text></svg><webview uri="about:blank" onLoad={() => {}} />
-             <Slider /><Svg /><WebView uri="about:blank" /></view>;
-           // @ts-expect-error SVG coordinates belong to svg-text.
-           const badText = <text x={1} />;
-           // @ts-expect-error The public property is uri.
-           const badView = <WebView sourceUrl="about:blank" />;`,
-        );
-        runCmd(process.execPath, [
-          join(repo, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--jsx', 'react-jsx',
-          '--jsxImportSource', '@bake-native/octane', '--module', 'esnext', '--moduleResolution', 'bundler',
-          '--target', 'es2022', 'intrinsics.tsx',
-        ], { cwd: appDir, env: appEnv, label: 'typecheck packed Octane intrinsics' });
-      }
-
-      // Typecheck generated app (required for React templates; Octane uses .tsrx compiled by bake build)
-      const hasTsc = existsSync(join(appDir, 'node_modules/.bin/tsc'));
-      if (entry.renderer === 'react' && !hasTsc) {
-        throw new Error(`${entry.id} missing local tsc binary after npm install`);
-      }
-      if (hasTsc) {
-        runCmd('npx', ['--no-install', 'tsc', '--noEmit'], {
-          cwd: appDir,
-          env: appEnv,
-          label: `tsc --noEmit (${entry.id})`,
-        });
-      }
-
-      // Production web build
-      runCmd('npx', ['--no-install', 'bake', 'build', '--target', 'web'], {
-        cwd: appDir,
-        env: appEnv,
-        label: `bake build --target web (${entry.id})`,
-      });
-
-      // Production native Android bundle (Rollup + AOT fail-closed + CSS lint + Frame-0 bake + Hermes .hbc)
-      runCmd('npx', ['--no-install', 'bake', 'build', '--target', 'android'], {
-        cwd: appDir,
-        env: appEnv,
-        label: `bake build --target android (${entry.id})`,
-      });
-
-      // Standalone `bake dev` native HMR round 1 (catches ~node_modules/... DEV_ONLY_MODULE regressions!)
-      const tDev = performance.now();
-      const devOut = join(appDir, '.bake/dev/1');
-      const cfg = await loadBakeConfig(appDir);
-      const devRes = await buildNativeDev(
-        {
-          ...cfg,
-          command: 'dev',
-          root: appDir,
-          out: devOut,
-          targets: ['android'],
-          hermesc,
-          hermescFlags: '-O0',
-          aotCheck: true,
-          bake: false,
-          viewport: '390x844',
-          json: true,
-          locales: [],
-        },
-        'android',
-      );
-      const hbcPath = join(devRes.dir, 'app.hbc');
-      if (devRes.kind !== 'full' || !existsSync(hbcPath) || statSync(hbcPath).size === 0) {
-        throw new Error(`${entry.id} standalone dev build did not emit non-empty app.hbc at ${hbcPath}`);
-      }
-      console.log(`  ok (${((performance.now() - tDev) / 1000).toFixed(1)}s) standalone bake dev HMR (${entry.id})`);
-    }
+    await runScaffoldCases(cases, { workRoot, createBin, tarballs });
 
     console.log(`\n✓ Scaffold smoke check passed (${cases.length}/${cases.length} templates)`);
   } finally {
@@ -420,8 +289,197 @@ export async function runScaffoldCheck(argv = process.argv.slice(2)) {
   }
 }
 
+interface PackedWorkspace {
+  workRoot: string;
+  createBin: string;
+  tarballs: Record<string, string>;
+}
+
+export async function runScaffoldCases(
+  cases: ScaffoldCase[],
+  packed: PackedWorkspace,
+  worker = fileURLToPath(import.meta.url),
+) {
+  async function run(entry: ScaffoldCase) {
+    const temp = join(packed.workRoot, 'tmp', entry.id);
+    try {
+      mkdirSync(temp, { recursive: true });
+      const { stdout, stderr } = await promisify(execFile)(
+        process.execPath,
+        [worker, '--scaffold-case', JSON.stringify({ ...packed, entry })],
+        { env: { ...process.env, TMPDIR: temp, TMP: temp, TEMP: temp } },
+      );
+      process.stdout.write(stdout);
+      process.stderr.write(stderr);
+    } catch (error) {
+      const { stdout, stderr, message } = error as Error & { stdout?: string; stderr?: string };
+      throw new Error(`[${entry.id}] ${stdout ?? ''}${stderr || message}`);
+    }
+  }
+
+  // Drain both children before removing the workspace, even if one fails first.
+  for (let i = 0; i < cases.length; i += 2) {
+    const results = await Promise.allSettled(cases.slice(i, i + 2).map(run));
+    const errors = results.flatMap((result) => result.status === 'rejected' ? [result.reason.message] : []);
+    if (errors.length) throw new Error(errors.join('\n'));
+  }
+}
+
+async function runCase({ entry, workRoot, createBin, tarballs }: PackedWorkspace & { entry: ScaffoldCase }) {
+  const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
+  // Load buildNativeDev, loadBakeConfig, defaultHermesc & nativeTool from built checkout internal entrypoint
+  const { buildNativeDev, defaultHermesc, loadBakeConfig, nativeTool } = await import(
+    join(repo, 'packages/cli/dist/internal.js')
+  );
+  const hermesc = process.env.BAKE_HERMESC || defaultHermesc();
+  if (!hermesc) {
+    throw new Error('hermesc not found. Set BAKE_HERMESC or install @bake-native/toolchain-*');
+  }
+  const cssLint = process.env.BAKE_CSS_LINT || nativeTool('bake-css-lint');
+
+  const npmCache = join(workRoot, 'npm-cache', entry.id);
+  mkdirSync(npmCache, { recursive: true });
+  const appEnv: NodeJS.ProcessEnv = {
+    ...process.env,
+    BAKE_HERMESC: hermesc,
+    ...(cssLint ? { BAKE_CSS_LINT: cssLint } : {}),
+    npm_config_cache: npmCache,
+    npm_config_audit: 'false',
+    npm_config_fund: 'false',
+  };
+
+  const appsDir = join(workRoot, 'apps');
+  mkdirSync(appsDir, { recursive: true });
+
+  console.log(`\n▸ [${entry.id}] scaffolding + standalone install + build + dev HMR`);
+  const appDir = join(appsDir, entry.id);
+  runCmd(
+    process.execPath,
+    [
+      createBin,
+      entry.id,
+      '--renderer',
+      entry.renderer,
+      '--template',
+      entry.template,
+      '--targets',
+      'web,ios,android',
+      '--yes',
+      ...entry.extraArgs,
+    ],
+    { cwd: appsDir, env: appEnv, label: `create-bake-app ${entry.id}` },
+  );
+
+  const problems = verifyScaffoldFiles(appDir, entry);
+  if (problems.length > 0) {
+    throw new Error(`${entry.id} template verification failed:\n  - ${problems.join('\n  - ')}`);
+  }
+  console.log(`  ok template invariants (${entry.id})`);
+
+  const pkgPath = join(appDir, 'package.json');
+  const rewritten = rewriteScaffoldPackageJson(JSON.parse(readFileSync(pkgPath, 'utf8')), tarballs);
+  writeFileSync(pkgPath, JSON.stringify(rewritten, null, 2) + '\n');
+
+  // Real standalone npm install (no monorepo symlinks!)
+  runCmd('npm', ['install', '--no-audit', '--no-fund'], {
+    cwd: appDir,
+    env: appEnv,
+    label: `npm install (${entry.id})`,
+  });
+
+  if (entry.id === 'octane-blank') {
+    if (existsSync(join(appDir, 'node_modules/@bake-native/react'))) throw new Error('Octane pulled in React');
+    writeFileSync(
+      join(appDir, 'intrinsics.tsx'),
+      `import { Slider, Svg, WebView } from '@bake-native/octane';
+       const screen = <view><pressable ref={v => v?.setOpacity(1)}><text numberOfLines={1}>ok</text></pressable>
+         <svg><path d="M0 0" /></svg><webview uri="about:blank" onLoad={() => {}} />
+         <Slider /><Svg /><WebView uri="about:blank" /></view>;
+       // @ts-expect-error SVG coordinates do not belong to text.
+       const badText = <text x={1} />;
+       // @ts-expect-error The public property is uri.
+       const badView = <WebView sourceUrl="about:blank" />;`,
+    );
+    runCmd(process.execPath, [
+      join(repo, 'node_modules/typescript/bin/tsc'), '--noEmit', '--strict', '--jsx', 'react-jsx',
+      '--jsxImportSource', '@bake-native/octane', '--module', 'esnext', '--moduleResolution', 'bundler',
+      '--target', 'es2022', 'intrinsics.tsx',
+    ], { cwd: appDir, env: appEnv, label: 'typecheck packed Octane intrinsics' });
+  }
+
+  if (entry.id === 'react-blank') {
+    console.log('  building Intl library from the packed files');
+    const tIntl = performance.now();
+    const issues = await buildPackedIntlLibrary(appDir);
+    if (issues.length) throw new Error(`the packed Intl library files:\n  - ${issues.join('\n  - ')}`);
+    console.log(`  ok (${((performance.now() - tIntl) / 1000).toFixed(1)}s) Intl library from the packed files`);
+  }
+
+  // Typecheck generated app (required for React templates; Octane uses .tsrx compiled by bake build)
+  const hasTsc = existsSync(join(appDir, 'node_modules/.bin/tsc'));
+  if (entry.renderer === 'react' && !hasTsc) {
+    throw new Error(`${entry.id} missing local tsc binary after npm install`);
+  }
+  if (hasTsc) {
+    runCmd('npx', ['--no-install', 'tsc', '--noEmit'], {
+      cwd: appDir,
+      env: appEnv,
+      label: `tsc --noEmit (${entry.id})`,
+    });
+  }
+
+  // Production web build
+  runCmd('npx', ['--no-install', 'bake', 'build', '--target', 'web'], {
+    cwd: appDir,
+    env: appEnv,
+    label: `bake build --target web (${entry.id})`,
+  });
+
+  // Production native Android bundle (Rollup + AOT fail-closed + CSS lint + Frame-0 bake + Hermes .hbc)
+  runCmd('npx', ['--no-install', 'bake', 'build', '--target', 'android'], {
+    cwd: appDir,
+    env: appEnv,
+    label: `bake build --target android (${entry.id})`,
+  });
+
+  // Standalone `bake dev` native HMR round 1 (catches ~node_modules/... DEV_ONLY_MODULE regressions!)
+  const tDev = performance.now();
+  const devOut = join(appDir, '.bake/dev/1');
+  console.log(`  [${entry.id}] standalone bake dev HMR`);
+  const cfg = await loadBakeConfig(appDir);
+  // `bake dev` sets this for a watching session. Tailwind writes other CSS for development.
+  const nodeEnv = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'development';
+  const devRes = await buildNativeDev(
+    {
+      ...cfg,
+      command: 'dev',
+      root: appDir,
+      out: devOut,
+      targets: ['android'],
+      hermesc,
+      hermescFlags: '-O0',
+      aotCheck: true,
+      bake: false,
+      viewport: '390x844',
+      json: true,
+      locales: [],
+    },
+    'android',
+  ).finally(() => {
+    if (nodeEnv === undefined) delete process.env.NODE_ENV;
+    else process.env.NODE_ENV = nodeEnv;
+  });
+  const hbcPath = join(devRes.dir, 'app.hbc');
+  if (devRes.kind !== 'full' || !existsSync(hbcPath) || statSync(hbcPath).size === 0) {
+    throw new Error(`${entry.id} standalone dev build did not emit non-empty app.hbc at ${hbcPath}`);
+  }
+  console.log(`  ok (${((performance.now() - tDev) / 1000).toFixed(1)}s) standalone bake dev HMR (${entry.id})`);
+}
+
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  runScaffoldCheck().catch((err) => {
+  const check = process.argv[2] === '--scaffold-case' ? runCase(JSON.parse(process.argv[3])) : runScaffoldCheck();
+  check.catch((err) => {
     console.error(`\n✗ Scaffold smoke check failed:\n${err instanceof Error ? err.message : String(err)}`);
     process.exitCode = 1;
   });

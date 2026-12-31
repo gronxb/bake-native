@@ -1,14 +1,8 @@
 import { join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import type { DevOptions } from '../../cli/dev.js';
-import {
-  buildNativeDev,
-  buildTargets,
-  failureResult,
-  type NativeDevResult,
-  type Preflight,
-  preflight,
-} from '../build.ts';
+import { buildNativeDev, buildTargets, type NativeDevResult, type Preflight, preflight } from '../build.ts';
+import { failureResult } from '../build-errors.ts';
 import { pruneDevBuilds } from '../dev-builds.ts';
 import type { DevTiming, EmitFn, NativeSession } from '../dev-native-session.ts';
 import { buildErrorPayload } from '../dev-symbolicate.ts';
@@ -132,6 +126,7 @@ export function createDevRoundRunner(ctx: DevRoundRunnerContext, deps: DevRoundR
           aotText = pre.report.aotText;
         }
         if (!pre.report.ok) {
+          web?.hold(change);
           for (const t of stepped) summary[t] = pre.report.targets[t] ?? { ok: false, ms: 0, diagnostics: [] };
         } else {
           await Promise.all(

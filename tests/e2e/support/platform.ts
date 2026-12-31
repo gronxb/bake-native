@@ -45,23 +45,6 @@ export function ariaRole<const Aria extends string, const Mobile extends string,
 }
 
 /**
- * Whether the target's engine taps and drags at a point of the screen (`tapAt`, `swipe({ from,
- * to })`). The macOS desktop engine does not: it acts through accessibility, and offers point input
- * only with `physicalInput`, which drives the machine's real pointer. There a step presses the
- * node under that point through its locator.
- */
-export function tapsAtPoint(platform: string): boolean {
-  return platform !== 'macos';
-}
-
-/**
- * Why a test that drags, swipes or taps at a point of the screen runs everywhere but macOS: its
- * `only([...], MACOS_NO_POINTER_GESTURE)` keeps it on the other four.
- */
-export const MACOS_NO_POINTER_GESTURE =
-  'macOS: @e2e-dev/desktop 0.1.1 has no drag or swipe gesture, and taps at a point only with physicalInput, which takes over the real pointer and keyboard';
-
-/**
  * The option `selectOption` picks from a select, which holds both its `label` and its `value`. A
  * browser and UI Automation choose it by its value; the macOS desktop engine opens the select's
  * pop-up menu and chooses the item by its title, the option's label.

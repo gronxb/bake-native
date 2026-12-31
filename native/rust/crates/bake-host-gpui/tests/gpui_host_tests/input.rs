@@ -197,7 +197,7 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
         __bn.attr(cancelBtn, "role", "button");
         __bn.className(cancelBtn, "action-btn");
         __bn.attr(cancelBtn, "aria-label", "Decline");
-        __bn.handlers(cancelBtn, {press});
+        __bn.handlers(cancelBtn, {press} | {stands_for_button});
         var cancelTxt = __bn.create({text});
         __bn.text(cancelTxt, "Decline");
         __bn.insert(cancelBtn, cancelTxt, null);
@@ -227,6 +227,7 @@ fn gpui_cursor_focus_mousedown_backspace_modal_tab_trap_and_letter_spacing() {
         a = Tag::View as u32,
         text = Tag::Text as u32,
         press = HANDLER_PRESS,
+        stands_for_button = bake_core::style_keys::HANDLER_BUTTON,
     );
 
     let mut host = BakeDesktopHost::new(380.0, 600.0, 2.0);
@@ -429,6 +430,33 @@ fn gpui_test_tap_scrolls_only_to_reach_an_offscreen_target() {
     host.commit_current();
     let sy = unsafe { (*root).scroll_y };
     assert!(sy > 1000.0, "an off-screen target is scrolled into view: scroll_y={sy}");
+}
+
+/// A disabled target takes no tap, so the picture after it would show the state before it.
+#[test]
+fn gpui_test_action_tap_on_a_disabled_target_is_an_error() {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    unsafe {
+        let doc = host.document_mut();
+        let button = doc.create_node(Tag::View);
+        doc.set_attr(button, "role", Some("button"));
+        doc.set_attr(button, "data-testid", Some("fire"));
+        doc.set_attr(button, "disabled", Some("true"));
+        doc.insert_node(doc.root, button, std::ptr::null_mut());
+        let icon = doc.create_node(Tag::View);
+        doc.set_attr(icon, "data-testid", Some("icon"));
+        doc.insert_node(button, icon, std::ptr::null_mut());
+    }
+    host.commit_current();
+    assert!(host.has_test_target("fire") && !host.has_test_target("text:Ready"));
+    for target in ["fire", "icon"] {
+        let error = host.run_test_action("tap", Some(target), None).unwrap_err();
+        assert_eq!(error, format!("tap: {target} is disabled"));
+    }
+    let button = unsafe { (&(*host.document().root).children)[0] };
+    unsafe { host.document_mut().set_attr(button, "disabled", None) };
+    host.commit_current();
+    host.run_test_action("tap", Some("fire"), None).expect("an enabled button takes the tap");
 }
 
 /// The mouse's boundary: the host reports the nearest node with pointer handlers under the mouse

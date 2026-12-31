@@ -5,6 +5,8 @@ package bakenative.app.screenutils
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.os.Looper
+import android.view.View
+import android.view.ViewGroup
 import android.view.WindowManager
 import com.bakenative.modules.BakeNativeModule
 import com.bakenative.modules.BakeNativeModuleError
@@ -52,13 +54,20 @@ class ScreenUtilsTest {
     private fun code(block: () -> Unit): String =
         assertThrows(BakeNativeModuleError::class.java) { block() }.code
 
-    @Test fun keepAwakeAndPreventScreenCaptureToggleWindowFlags() {
+    @Test fun keepAwakeAsksThroughAViewAndPreventScreenCaptureTogglesItsFlag() {
         val activity = Robolectric.buildActivity(Activity::class.java).setup().get()
         val m = ScreenUtilsModule(activity)
 
+        // Android keeps the screen on while a visible view of the window asks for it.
+        val decor = activity.window.decorView as ViewGroup
+        fun asking() = (0 until decor.childCount).map(decor::getChildAt)
+            .count { it.keepScreenOn && it.visibility == View.VISIBLE && it.isAttachedToWindow }
         invokeAsyncOnMainLooper(m, "setKeepAwake", true)
-        assertNotEquals(0, activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        invokeAsyncOnMainLooper(m, "setKeepAwake", true)
+        assertEquals(1, asking())
         invokeAsyncOnMainLooper(m, "setKeepAwake", false)
+        assertEquals(0, asking())
+        // The window's own flag is the host app's.
         assertEquals(0, activity.window.attributes.flags and WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
 
         invokeAsyncOnMainLooper(m, "preventScreenCapture", true)

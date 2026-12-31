@@ -1,5 +1,6 @@
 import { Modal, Pressable, Text, TextInput, View } from '@bake-native/react';
 import { useEffect, useRef, useState } from 'react';
+import { RowModal } from './RowModal.tsx';
 
 type Box = { x: number; y: number; width: number; height: number };
 function frame({ x, y, width, height }: Box) {
@@ -140,6 +141,7 @@ export default function App() {
         </View>
       </View>
       <Text className="status" role="status">{`Paint hit: ${paintHit}`}</Text>
+      <RowModal />
 
       <Modal
         nativeID="panel-rn"
@@ -150,11 +152,11 @@ export default function App() {
         onRequestClose={requestCloseRn}
       >
         <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', gap: 12 }}>
-          <Text>RN modal open</Text>
+          <Text style={{ fontSize: 14 }}>RN modal open</Text>
           <Pressable className="action secondary" onPress={requestCloseRn}>
             <Text>Request close</Text>
           </Pressable>
-          <Text testID="rn-requests">{`rn modal requests: ${rnRequests}`}</Text>
+          <Text testID="rn-requests" style={{ fontSize: 14 }}>{`rn modal requests: ${rnRequests}`}</Text>
         </View>
       </Modal>
 

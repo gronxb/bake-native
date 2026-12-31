@@ -31,8 +31,15 @@ const styles = StyleSheet.create({
 });
 ```
 
-Import supported components directly from `@bake-native/react`.
-BakeNative rejects `react-native` imports by default. Enable `reactNativeCompat: true` to alias supported named imports.
+BakeNative refuses components and APIs imported from `react-native`. The build stops on every target. Import the supported ones from `@bake-native/react` instead:
+
+```tsx title="src/App.tsx"
+import { Pressable, Text, View } from 'react-native'; // [!code --]
+import { Pressable, Text, View } from '@bake-native/react'; // [!code ++]
+```
+
+The build also refuses common React Native libraries, such as `react-native-safe-area-context`. Its error names a replacement.
+For anything else, see [Map the rest of your screen](#map-the-rest-of-your-screen).
 
 [Launch the screen](/docs/quick-start#run-the-counter) on two targets. Type your name and press **Clear**.
 The same `onPress` handler should restore **Hello, friend** on each.
@@ -51,6 +58,58 @@ The same `onPress` handler should restore **Hello, friend** on each.
 | Platform selection | Use `Platform.select` or a [platform check](/docs/guides/web-apis#platform-branches). |
 | Back button | Handle [close requests](/docs/guides/styling-and-controls#back-and-close-requests) while a panel is open. |
 | Third-party SDK | Look for a [registry module](/docs/modules/registry) or [connect your SDK](/docs/guides/native-modules#native-dependencies). |
+
+### Layout defaults [#layout-defaults]
+
+A `View`, `Pressable` or `SafeAreaView` starts from CSS defaults. It can shrink when space runs out, and an absolutely positioned child no longer anchors to it.
+
+Directly in a `ScrollView`, such a child does not scroll and is not cut until the `ScrollView` has `position: 'relative'`. On native targets, some styles on the `ScrollView`, or a `Pressable` between the two, [can still make it scroll](/docs/reference/support#overflow-children).
+
+Where a layout changes, put React Native's defaults before that view's own style.
+
+```tsx
+const nativeDefaults = {
+  flexShrink: 0,
+  minWidth: 0,
+  minHeight: 0,
+  position: 'relative',
+  alignContent: 'flex-start',
+} as const;
+
+<View style={styles.card} /> // [!code --]
+<View style={[nativeDefaults, styles.card]} /> // [!code ++]
+```
+
+### Borders [#borders]
+
+A border needs a style, as in CSS. In React Native a width is enough.
+
+```tsx
+<View style={{ borderWidth: 1, borderColor: '#cbd5e1' }} /> // [!code --]
+<View style={{ borderWidth: 1, borderStyle: 'solid', borderColor: '#cbd5e1' }} /> // [!code ++]
+```
+
+`borderStyle` sets all four sides, and a side without a width of its own is 3 px wide. For a line on one side, set the others to 0:
+
+```tsx
+<View style={{ borderWidth: 0, borderBottomWidth: 1, borderStyle: 'solid' }} />
+```
+
+Tailwind's `border` classes work without a change.
+
+### Style order [#style-order]
+
+The later declaration wins, as in CSS. In React Native, the more specific name, such as `paddingHorizontal`, wins over `padding` in any order.
+Put the shorthand first, then the sides that differ from it.
+
+```tsx
+<View style={{ paddingHorizontal: 8, padding: 4 }} /> // [!code --]
+<View style={{ padding: 4, paddingHorizontal: 8 }} /> // [!code ++]
+```
+
+The first line gives a padding of 4 on every side. The second gives 8 on the left and right and 4 at the top and bottom, as in React Native.
+
+The same order holds for `margin`, `inset`, borders, `gap`, `flex`, `overflow` and the entries of a style array. For example, `{ top: 3, inset: 1 }` gives 1 on all four sides. React Native keeps `top: 3`.
 
 ### Lists [#lists]
 
@@ -104,7 +163,12 @@ export default function App() {
 
 Remove any `Keyboard.setAvoidanceMode` call and `KeyboardAvoidanceMode` type import.
 For longer forms, [use a scrolling form](/docs/reference/api-keyboard-aware-scroll-view) so users can reach the last field.
-In an existing Android app, set `android:windowSoftInputMode="adjustNothing"` on the activity to keep its window at full height.
+
+In an existing Android app, [set `adjustResize` on the activity](/docs/guides/brownfield#android-keyboard).
+
+Before Android 11, and in an Android window that is not edge-to-edge, the movement does not follow the keyboard frame by frame. BakeNative times it instead.
+
+The exception is a window on Android 11 or newer that is not edge-to-edge and has an action bar. There the page hears only that the keyboard has opened or closed.
 
 ### Animations [#from-a-tap-to-a-native-update]
 

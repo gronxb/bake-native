@@ -92,3 +92,28 @@ export function App() @{
     (error: any) => /^element-/.test(error.rule) && error.loc.line === 4 && error.message.startsWith('App.tsrx:4: '),
   );
 });
+
+test('octane: the error for one ref member carries the others of the file', () => {
+  const source = `import { useRef } from 'octane';
+export function App() @{
+  const box = useRef(null);
+  const reset = () => {
+    box.current.scrollTop = 0;
+    box.current['scrollLeft'] += 1;
+  };
+  <view ref={box} onClick={reset} />
+}`;
+  assert.throws(
+    () => lowerOctane(source, 'App.tsrx', 'ios'),
+    (error: any) => {
+      assert.deepEqual(
+        [error, ...error.more].map((e) => [e.rule, e.subject, e.loc.line]),
+        [
+          ['element-ref-member', 'scrollTop', 5],
+          ['element-ref-member', 'scrollLeft', 6],
+        ],
+      );
+      return true;
+    },
+  );
+});

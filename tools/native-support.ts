@@ -12,12 +12,14 @@
 //                                                     (native/rust/crates/bake-css/src/support.rs)
 // Outputs:  docs/content/docs/reference/support.mdx    the whole page (do not edit it by hand)
 //           packages/core/src/native-globals.d.ts
+//           packages/core/src/engine-style.d.ts, src/signal/bake-css-props.js   the names a style object takes
 //           native/android/.../HeaderIcons.kt              header-icons.json for the Android host
 //           native/uikit/Sources/SwiftUI/SUIKind.swift             the SwiftUI registry (`swiftui-*` kinds) of the Apple hosts
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { HEADER_ICONS, SUPPORT, nativeGlobalsDts, runtimeGlobals } from '../packages/compiler/src/index.ts';
+import { engineStyleDts, stylePropertiesJs } from './style-properties.ts';
 import { TAG_NAMES } from '../packages/core/src/signal/schema.js';
 import * as bakeModule from '../packages/cli/dist/internal.js';
 const { execTool, nativeTool } = bakeModule as Record<string, any>;
@@ -25,6 +27,9 @@ const { execTool, nativeTool } = bakeModule as Record<string, any>;
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DOC = join(repo, 'docs/content/docs/reference/support.mdx');
 const DTS = join(repo, 'packages/core/src/native-globals.d.ts');
+const STYLE_DTS = join(repo, 'packages/core/src/style.d.ts');
+const ENGINE_STYLE_DTS = join(repo, 'packages/core/src/engine-style.d.ts');
+const STYLE_PROPS_JS = join(repo, 'packages/core/src/signal/bake-css-props.js');
 const HEADER_ICONS_KT = join(repo, 'native/android/bakenative/src/main/kotlin/com/bakenative/HeaderIcons.kt');
 const SUI_KIND_SWIFT = join(repo, 'native/uikit/Sources/SwiftUI/SUIKind.swift');
 export const FIX = 'pnpm support-list (node tools/native-support.ts)';
@@ -53,7 +58,7 @@ const table = (head, rows) =>
     '/>',
   ].join('\n');
 const names = (targets) => targets.map((t) => label[t]).join(', ');
-/** ✓ / ✗ per target column; `web` is the browser's own (no fail-closed check runs there). */
+/** ✓ / ✗ per target column; `web`: what the web build does with it in app code. */
 const marks = (onNative, web = YES) => [web, ...NATIVE.map((t) => (onNative.includes(t) ? YES : NO))];
 
 export function supportMarkdown(css) {
@@ -70,7 +75,8 @@ export function supportMarkdown(css) {
     '',
     '<Callout title="Native builds check support">',
     'On native targets, `bake build` reports unsupported features with their source location and a suggested replacement.',
-    'Web builds use the browser’s own capabilities.',
+    'In your app code, unsupported tags, SVG attributes and CSS are errors on the web too, such as `<div>` or [text inside an SVG](#svg-text).',
+    'The web build does not check JavaScript globals in any file, or tags and their attributes in `.web.*` files.',
     '</Callout>',
     '',
     'See [porting React screens](/docs/guides/react-native#port-a-screen) and [Web API diagnostics](/docs/guides/web-apis#unsupported-is-a-build-error).',
@@ -79,12 +85,15 @@ export function supportMarkdown(css) {
 
   // Target differences: every entry of the lists that is not the same on every native target.
   out.push('## Differences between targets', '');
-  out.push(`${YES}: supported. ${NO}: a build error on that target.`, '');
+  out.push(`${YES}: supported. ${NO}: a build error on that target. For the web: in your app code.`, '');
   const diff = [];
   for (const [t, e] of supported) {
     if (!e.targets) continue;
     const what = e.internal ? `${code(`<${t}>`)} (internal to ${e.internal})` : code(`<${t}>`);
     diff.push([what, 'element', ...marks(e.targets, e.internal ? 'HTML' : YES)]);
+  }
+  for (const [name, view] of Object.entries<any>(s.customViews)) {
+    if (!name.startsWith('$')) diff.push([code(name), 'built-in view', ...marks(view.targets)]);
   }
   if (s.globals.intl.targets.length !== NATIVE.length)
     diff.push([`${code('Intl')}`, 'JS global', ...marks(s.globals.intl.targets)]);
@@ -99,14 +108,29 @@ export function supportMarkdown(css) {
       if (on.length !== NATIVE.length) diff.push([code(`${p}: ${v}`), 'CSS value', ...marks(on)]);
     }
   }
-  diff.push(['Everything under "Not supported" below that is not in this table', 'all', ...marks([])]);
+  const refused = Object.values<any>(s.elements.unsupported).filter((e) => e.everyTarget);
+  if (refused.length) {
+    const ids = [...new Set(refused.map((e) => e.id)), 'image-svg-text'].map(code).join(', ');
+    diff.push([`Text inside an SVG (${ids})`, 'element', ...marks([], NO)]);
+  }
+  // What the web build checks too, in app code (build-web.ts: the same tag, SVG and CSS checks as native).
+  diff.push(['Other elements under "Not supported" below', 'element', ...marks([], NO)]);
+  diff.push(['Other CSS under "Not supported" below', 'CSS', ...marks([], NO)]);
+  diff.push(['SVG attributes and event handlers under "Not supported" below', 'attribute, event', ...marks([], NO)]);
+  // The React compiler checks the props of its components on the web too. Octane's web output has no such check.
+  diff.push([
+    'Other attributes and event handlers under "Not supported" below, such as `title` or `onDoubleClick` on `<view>`',
+    'attribute, event',
+    ...marks([], 'React \u2717, Octane \u2713'),
+  ]);
+  diff.push(['JavaScript globals and element APIs that this page does not list as supported', 'JS', ...marks([])]);
   out.push(table(['What', 'Kind', ...TARGETS.map(([, l]) => l)], diff), '');
 
   out.push('## Elements', '');
   out.push(
-    'The native host has 14 primitives. Renderer components and internal bindings map to these kinds. The host creates ' +
+    'The native host has 14 primitives. Renderer components and bindings map to them. Each tree has a ' +
       code('Root') +
-      ' for each tree.',
+      '.',
     '',
     TAG_NAMES.map(code).join(', ') + '.',
     '',
@@ -114,7 +138,7 @@ export function supportMarkdown(css) {
       code('Svg') +
       ' (the ' +
       code('<svg>') +
-      ' binding) for vector graphics. Its descendants are serialized into a single native view. These tags belong inside that view only.',
+      ' binding) for vector graphics. Its descendants become one native view. These tags belong only in it.',
     '',
     supported
       .filter(([name, e]) => e.svg && name !== 'svg')
@@ -144,11 +168,86 @@ export function supportMarkdown(css) {
   out.push(
     table(
       ['Element', 'Why', 'Instead'],
-      Object.entries<any>(s.elements.unsupported).map(([t, e]) => [code(`<${t}>`), e.why, e.instead]),
+      Object.entries<any>(s.elements.unsupported).map(([t, e]) => [
+        code(`<${t}>`) + (e.everyTarget ? ' in `<svg>`' : ''),
+        e.why,
+        e.instead,
+      ]),
     ),
     '',
   );
   out.push('Any other tag is an error too (`element-unknown`).', '');
+
+  out.push('### SVG text', '');
+  out.push(
+    'In your app code, text inside an SVG stops every build, the web included. ' +
+      'The rule is `element-text` for inline SVG and `image-svg-text` for SVG files and `data:` URIs in the source. ' +
+      'Place `Text` [over the SVG](/docs/guides/styling-and-controls#element-apis).',
+    '',
+    'Where the web build does not check, only the browser draws the text:',
+    '',
+    table(
+      ['SVG with text the web build does not report', 'Web', 'iOS, Android, macOS, Windows'],
+      [
+        [
+          'Inline SVG in an installed package (`node_modules`) that is not made for BakeNative',
+          'The browser draws the text',
+          'The build stops, for example with `element-text` or, in an Octane app, `element-unknown`',
+        ],
+        ['Inline SVG in a `.web.*` file', 'The browser draws the text', 'The build does not use the file'],
+        [
+          'Image source made at run time or loaded from the network, or a `data:` URI in an installed package',
+          'The browser draws the text',
+          'The text is missing, the rest is drawn',
+        ],
+        [
+          'Elements your code or a package creates at run time',
+          'The browser draws the text',
+          'Development: an error. Release: the build stops if the element is on a first screen it renders. Later, a console error, and the text is missing',
+        ],
+      ],
+    ),
+    '',
+    'On a first screen of a React app, the build names the file and the line:',
+    '',
+    '```text',
+    'src/App.tsx:7:53: error: <text> inside <svg> is not supported: SVG text is not drawn. Instead: place `Text` over the SVG, … (element-text).',
+    '```',
+    '',
+    'Recharts, Victory, Nivo (`@nivo/bar`) and visx (`@visx/axis`) build for the web only, even with their labels off. ' +
+      'Their code also uses HTML elements or browser objects such as `window`. ' +
+      'See the [guide](/docs/guides/styling-and-controls#element-apis).',
+    '',
+    'Packages that ship JSX or TSRX source for BakeNative are checked like your app code.',
+    '',
+    'In development, an `Image` with such an SVG gives one console warning per source. ' +
+      'On the web, inline SVG text that the build did not report does too. A release build does not check images.',
+    '',
+    'Development downloads a loaded network SVG again to read it. ' +
+      'It does this for any image whose address shows no type, such as `https://example.com/avatar`. ' +
+      'Known cases without a warning:',
+    '',
+    table(
+      ['Case', 'Why'],
+      [
+        [
+          'CSS backgrounds, on every platform',
+          'Development does not check them. The build checks `data:` URIs and relative paths in a stylesheet, but not paths that start with `/` or an alias',
+        ],
+        [
+          'A source that changes before the image has loaded',
+          'Development skips the replaced SVG. On iOS, Android, macOS and Windows it also skips a new network SVG',
+        ],
+        ['The second download fails', 'There is no file to read, for example when the address works only once'],
+        ['The server sends no SVG content type', 'Development reads only files sent as SVG (`image/svg+xml`)'],
+        [
+          'The server blocks scripts from reading the file (CORS), on the web',
+          'Development cannot read it. The browser still draws the image',
+        ],
+      ],
+    ),
+    '',
+  );
 
   out.push('## Attributes', '');
   out.push(
@@ -195,7 +294,8 @@ export function supportMarkdown(css) {
   out.push('## Event handlers', '');
   const on = (e) =>
     (e.elements ? e.elements.map((t) => code(`<${t}>`)).join(', ') : 'any element') +
-    (e.targets ? `; only on ${names(e.targets)}` : '');
+    (e.targets ? `; only on ${names(e.targets)}` : '') +
+    (e.why ? `. On native targets: ${e.why}. Instead: ${e.instead}` : '');
   out.push(
     table(
       ['Handler', 'Event', 'On', 'Capture'],
@@ -233,7 +333,7 @@ export function supportMarkdown(css) {
         [
           'BakeNative',
           runtimeGlobals
-            .filter((n) => !['crypto', 'alert', 'confirm', 'prompt'].includes(n))
+            .filter((n) => !['crypto', 'alert', 'confirm', 'prompt', 'matchMedia'].includes(n))
             .map(code)
             .join(', '),
         ],
@@ -246,6 +346,7 @@ export function supportMarkdown(css) {
         ],
         ['OS random source', code('crypto.{' + s.globals.crypto.join(', ') + '}') + ' (no crypto.subtle)'],
         ['System dialogs (return promises)', ['alert', 'confirm', 'prompt'].map(code).join(', ')],
+        ['Media queries', code('matchMedia') + ': every query of ' + code('@media')],
         ['Logging', code('console.{' + s.globals.console.join(', ') + '}')],
         [
           code('Intl'),
@@ -256,7 +357,7 @@ export function supportMarkdown(css) {
       ],
     ),
     '',
-    'Anything else is an error, unless it is read as `typeof X` or tested as `globalThis.X` (feature detection):',
+    'Anything else is an error, unless your code asks first whether it exists. A test counts around the use: `typeof X`, or `globalThis.X` and a variable that holds it. So does a `try` around the use whose `catch` does not use the error:',
     '',
   );
   if (s.globals.members) {
@@ -303,11 +404,12 @@ export function supportMarkdown(css) {
 
   out.push('## Element APIs', '');
   out.push(
-    'Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target. Every element accepts `inert` and `autoFocus`.',
+    'Read [element handles](/docs/guides/styling-and-controls#element-apis) synchronously through a ref or an event target.',
     '',
     table(
       ['API', 'Supported members or values'],
       [
+        ['Attributes of every element', '`inert`, `autoFocus`'],
         [
           'Geometry',
           'getBoundingClientRect(), getClientRects(), offsetLeft, offsetTop, offsetWidth, offsetHeight, offsetParent, clientLeft, clientTop, clientWidth, clientHeight',
@@ -315,11 +417,33 @@ export function supportMarkdown(css) {
         ['Scrolling', 'scrollLeft, scrollTop, scrollWidth, scrollHeight'],
         ['Focus', 'focus(), blur(), contains(), document.activeElement'],
         ['addEventListener / removeEventListener (capture, once)', s.element.events.map(code).join(', ')],
-        ['getComputedStyle(element)', [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ')],
+        [
+          'getComputedStyle(element)',
+          [...s.element.computedStyle, "getPropertyValue('--name')"].map(code).join(', ') +
+            '. `env()` is resolved. On native targets, a listed property that the build refuses in CSS, such as `containerType`, reads as an empty string',
+        ],
       ],
     ),
     '',
-    'Computed styles resolve `env()`. Unsupported properties and events fail at build time for literal names and throw `E_UNSUPPORTED` at runtime.',
+    'On native targets, for a `getComputedStyle` property or an `addEventListener` event name that is not in this list:',
+    '',
+    table(
+      ['When', 'What happens'],
+      [
+        [
+          '`getComputedStyle`: the name is written in the code, and you read the property from the call or from a `const` that holds its result',
+          'Build error',
+        ],
+        [
+          '`addEventListener`: the name is written in the code, and the build can follow the element back to a ref, an event or `document.activeElement`',
+          'Build error',
+        ],
+        [
+          'Anything else, such as a name in a variable, a computed style that you pass to a function, or, for `addEventListener`, an element that is a parameter of a helper function',
+          'No build error. At runtime, a property can read as an empty string or as a value. `addEventListener` can throw `E_UNSUPPORTED`, or accept the name and never call you. Do not rely on it',
+        ],
+      ],
+    ),
     '',
     'A built-in `View` gives you a `ViewRef` with `setTransform(transform)` and `setOpacity(0…1)`. See [Move a view without a render](/docs/concepts/one-engine#move-a-view-without-a-render).',
     '',
@@ -345,8 +469,20 @@ export function supportMarkdown(css) {
   );
 
   out.push('## CSS', '');
-  out.push(table(['CSS', 'Names'], [['Properties', css.properties.map(code).join(', ')]]), '');
-  out.push('Accepted without effect (rendering hints): ' + css.ignoredHints.map(code).join(', ') + '.', '');
+  out.push(
+    table(
+      ['CSS', 'Names'],
+      [
+        ['Properties', css.properties.map(code).join(', ')],
+        [
+          code('filter'),
+          `Only a value that changes nothing, such as ${code('none')} or ${code('blur(0)')}: native hosts draw no CSS filter (${code('css-filter-function')})`,
+        ],
+        ['Accepted without effect (rendering hints)', css.ignoredHints.map(code).join(', ')],
+      ],
+    ),
+    '',
+  );
   out.push(
     'Keyword values each property accepts (values only some targets accept are in [Differences between targets](#differences-between-targets)):',
     '',
@@ -363,7 +499,12 @@ export function supportMarkdown(css) {
     return [code(p), text];
   });
   out.push(table(['Property', 'Keywords'], rows), '');
-  out.push('Not supported (a build error, with this id):', '');
+  out.push(
+    'To keep a rule for the web only, wrap it in `@supports not (-bake-native: true)`.',
+    '',
+    'Not supported (a build error, with this id):',
+    '',
+  );
   out.push(
     table(
       ['Id', 'What', 'Why', 'Instead', 'Error on'],
@@ -372,8 +513,114 @@ export function supportMarkdown(css) {
         r.what,
         r.why,
         r.instead,
-        r.targets.length === NATIVE.length ? 'every native target' : names(r.targets),
+        r.targets.length === NATIVE.length ? 'every target, the web included' : names(r.targets),
       ]),
+    ),
+    '',
+  );
+  out.push('### `overflow-wrap` in nested text [#overflow-wrap-nested]', '');
+  out.push(
+    table(
+      ['`overflow-wrap` on', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A `Text` inside another `Text`',
+          'Counts for that part',
+          'No effect: the outermost `Text` decides for all of it, with its own or an inherited value',
+          'Set it on the outermost `Text` or on a parent of it',
+        ],
+      ],
+    ),
+    '',
+  );
+  out.push('### Overflow and absolutely positioned children [#overflow-children]', '');
+  out.push('An absolutely positioned child inside boxes without `position`:', '');
+  out.push(
+    table(
+      ['Box without `position`', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          '`ScrollView`, or a box with `overflow: hidden`',
+          'Does not scroll or cut the child',
+          'As in a browser',
+          'To hold the child, set `position: relative` on this box',
+        ],
+        [
+          'The same box, or one between it and the child, with `opacity` below 1, `isolation: isolate`, or a `z-index` other than `auto`',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'The same box, or one between it and the child, that is a native view of your app',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'For a child without `z-index`, or with `z-index: 0`: the same box, or one between it and the child, that is a link or a button, such as a `Pressable` by default',
+          'Does not hold the child',
+          'Holds the child, which scrolls and is cut with it',
+          '`position: relative` on this box holds the child on every target. To free the child, move it out of this box',
+        ],
+        [
+          'For a child with `visibility: visible`: the same box, one between it and the child, or one around both, with `visibility: hidden`',
+          'Does not hold the child',
+          'iOS and Android hold the child, and it takes no touch. macOS and Windows do not draw it',
+          'Move the child out of the hidden box',
+        ],
+      ],
+    ),
+    '',
+  );
+  out.push('### Boxes that cut their children [#clipping-boxes]', '');
+  out.push(
+    table(
+      ['Box', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A `List` with a border',
+          'Cuts the rows inside the border',
+          'Android, macOS and Windows can draw the rows over the border',
+          'Set the border on a `View` around the `List`',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, with `border-radius`',
+          'Cuts the children along the round corners',
+          'macOS and Windows round a child only if its edges meet the corner. Android does not round the rows of a `List`',
+          'Set the radius on a `View` around it, with enough `padding` to keep the children out of the corners',
+        ],
+        [
+          'A `ScrollView` or a `List` whose corners have different radii',
+          'Cuts the children along each corner',
+          'iOS cuts every corner with the largest radius',
+          'Set the radii on a `View` with `overflow: hidden` around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, with a see-through border and `opacity` below 1',
+          'Cuts the children inside the border',
+          'iOS also draws them in the border',
+          'Set `opacity` on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a see-through border and `background-image: url(…)`',
+          'Cuts the children inside the border',
+          'iOS also draws them in the border',
+          'Set the image on a box around it',
+        ],
+        [
+          'A box with `overflow: hidden`, a `ScrollView` or a `List`, if a `transform` on it or on a box around it rotates, skews or flips it',
+          'Cuts the children inside the border',
+          'macOS and Windows cut them at the upright rectangle around the box',
+          'Keep the children inside the box. Do not rotate, skew or flip a `ScrollView` or a `List`',
+        ],
+        [
+          'A box with `overflow-x: clip` or `overflow-y: clip`, and the other axis `visible`',
+          'Shows the children on the other axis',
+          'Cuts the children on both axes',
+          'Move the children that should show out of the box',
+        ],
+      ],
     ),
     '',
   );
@@ -383,6 +630,8 @@ export function supportMarkdown(css) {
 export function cssFeatures() {
   return JSON.parse(execTool(nativeTool('bake-css-lint'), ['--supported-features']));
 }
+
+const lintCss = (input: string) => execTool(nativeTool('bake-css-lint'), [], { input });
 
 /** The Android side of header-icons.json (the host has no JSON of the package). */
 function headerIconsKotlin() {
@@ -421,6 +670,8 @@ export function generated(css = cssFeatures()) {
   return [
     [DOC, supportMarkdown(css)],
     [DTS, nativeGlobalsDts()],
+    [STYLE_PROPS_JS, stylePropertiesJs(css)],
+    [ENGINE_STYLE_DTS, engineStyleDts(css, readFileSync(STYLE_DTS, 'utf8'), lintCss)],
     [HEADER_ICONS_KT, headerIconsKotlin()],
     [SUI_KIND_SWIFT, suiKindSwift()],
   ];

@@ -1,11 +1,13 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { osMajor } from '../../support/os-version.ts';
 
 // Intl on every host: tests/intl-format/react formats one fixed instant
 // (2026-12-05T15:04:05.678Z) and a few numbers with explicit locales and options after its first
 // render, one row "<id> = <value>" each. Every host must show the strings Chromium shows: the web
-// target is Chromium, so the table below is checked there too. Android and Windows format through
-// the system's ICU (docs/design/hermes-intl.md); before they had Intl, their build failed closed.
+// target is Chromium, so the table below is checked there too. ANDROID_9 holds the one exception.
+// Android and Windows format through the system's ICU (docs/design/hermes-intl.md); before they had
+// Intl, their build failed closed.
 // Characters other than ASCII are spelled out: U+00A0 in the euro amount, U+FFE5 in the yen one.
 // Android's accessibility text comes from bake-core's semantic tree, which collapses whitespace with
 // Rust's split_whitespace (U+00A0 is Unicode White_Space), so there the euro amount reads with a
@@ -32,6 +34,12 @@ const EXPECTED: Record<string, string> = {
   zone: 'UTC',
 };
 
+/**
+ * Android 9 has ICU 60.2, whose English data writes this unit differently. The suite cannot
+ * read the ICU version, so the Android release stands in for it: 9 is API 28 only.
+ */
+const ANDROID_9: Record<string, string> = { 'num-unit': '50 kph' };
+
 /** Opens the app and waits for the effect's rows (iOS and Android: the launch opens the catalog row). */
 async function open({ app, device, platform, screen }: Fixtures) {
   await openScenario({ app, device, platform }, 'intl-format');
@@ -46,8 +54,10 @@ test(
   { tags: scenarioTags('intl-format') },
   async ({ app, device, platform, screen }: Fixtures) => {
     await open({ app, device, platform, screen });
+    const android9 = platform === 'android' && (await osMajor(device!.unstable_raw)) === 9;
+    const expected = android9 ? { ...EXPECTED, ...ANDROID_9 } : EXPECTED;
     const wrong: string[] = [];
-    for (const [id, value] of Object.entries(EXPECTED)) {
+    for (const [id, value] of Object.entries(expected)) {
       const row = screen.getByText(exact(`${id} = ${value}`));
       try {
         await expect(row).toBeVisible({ timeout: 10000 });
@@ -59,7 +69,7 @@ test(
         wrong.push(`${id}: expected ${JSON.stringify(`${id} = ${value}`)}, shown ${JSON.stringify(shown)}`);
       }
     }
-    expect(wrong.join('\n'), 'rows that differ from Chromium').toBe('');
+    expect(wrong.join('\n'), android9 ? 'rows that differ from Android 9' : 'rows that differ from Chromium').toBe('');
   },
 );
 

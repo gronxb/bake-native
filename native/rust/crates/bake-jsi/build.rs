@@ -1,5 +1,8 @@
 use std::{env, path::PathBuf, process::Command};
 
+/// The API level without cargo-ndk (packages/codegen/src/link/android-abis.ts ANDROID_NATIVE_API).
+const ANDROID_API: u32 = 28;
+
 fn find_hermes_artifacts(native_dir: &std::path::Path) -> PathBuf {
     for var in ["BAKE_HERMES_ARTIFACTS", "HERMES_ARTIFACTS"] {
         if let Some(p) = env::var_os(var) {
@@ -17,6 +20,28 @@ fn find_hermes_artifacts(native_dir: &std::path::Path) -> PathBuf {
         "Hermes artifacts not found. Run `pnpm hermes` or set BAKE_HERMES_ARTIFACTS (checked {})",
         local.display()
     );
+}
+
+/// The files of `packages/cli/vendor/jsi` the Android host's own Hermes headers must equal: the app's Intl
+/// library is compiled from that copy, and its objects cross into this host.
+const JSI_COPY: &[&str] = &["decorator.h", "hermes-interfaces.h", "instrumentation.h", "jsi-inl.h", "jsi.h"];
+
+fn check_jsi_copy(include: &std::path::Path, copy: &std::path::Path) {
+    let read = |file: PathBuf| {
+        println!("cargo:rerun-if-changed={}", file.display());
+        let text = std::fs::read_to_string(&file).unwrap_or_else(|e| panic!("cannot read {}: {e}", file.display()));
+        text.replace("\r\n", "\n")
+    };
+    for name in JSI_COPY {
+        let (own, pinned) = (include.join("jsi").join(name), copy.join("jsi").join(name));
+        assert!(
+            read(own.clone()) == read(pinned.clone()),
+            "{} differs from {}. Build the pinned Hermes again (`pnpm hermes`), or update the copy after a new pin \
+             (`node tools/vendor-jsi.ts`)",
+            own.display(),
+            pinned.display()
+        );
+    }
 }
 
 fn strip_win_verbatim(p: PathBuf) -> PathBuf {
@@ -80,10 +105,12 @@ const JSI_HEADERS: &[&str] = &[
     "bake_clone_internal.h",
     "bake_console_format.h",
     "bake_intl.h",
+    "bake_intl_accept.h",
     "bake_jsi.h",
     "bake_jsi_c.h",
     "bake_jsi_core.h",
     "bake_jsi_doc.h",
+    "bake_jsi_gate.h",
     "bake_jsi_internal.h",
     "bake_url_bootstrap.h",
     "bake_worker.h",
@@ -124,6 +151,9 @@ fn main() {
         println!("cargo:rerun-if-changed={}", jsi_dir.join(f).display());
     }
     println!("cargo:rerun-if-changed={}", bake_core_inc.join("bake_core.h").display());
+
+    // As `cfg(debug_assertions)` of the Rust side: `bake_jsi_core_check_entry` is not in a release build.
+    let checks = env::var("PROFILE").is_ok_and(|profile| profile != "release");
 
     let artifacts = find_hermes_artifacts(&native_dir);
     let target = env::var("TARGET").unwrap();
@@ -168,6 +198,9 @@ fn main() {
         for src in sources {
             let obj_path = out.join(src.file_name().unwrap()).with_extension("obj");
             let mut cmd = Command::new("cl");
+            if checks {
+                cmd.arg("/DBAKE_JSI_CHECKS");
+            }
             if let Some(plan) = &intl {
                 cmd.args(["/DBAKE_APP_INTL", "/bigobj", "/Gy"])
                     .arg(format!("/I{}", plan.sdk.join("include").display()))
@@ -249,7 +282,7 @@ fn main() {
                 let ext = if cfg!(windows) { ".cmd" } else { "" };
                 host_dir
                     .join("bin")
-                    .join(format!("{triple}29-clang++{ext}"))
+                    .join(format!("{triple}{ANDROID_API}-clang++{ext}"))
                     .to_string_lossy()
                     .into_owned()
             });
@@ -287,13 +320,22 @@ fn main() {
             .any(|f| f.starts_with("--target") || f == "-target")
             && !cxx.contains(triple)
         {
-            extra_cxxflags.push(format!("--target={triple}29"));
+            extra_cxxflags.push(format!("--target={triple}{ANDROID_API}"));
         }
 
+        let jsi_version = strip_win_verbatim(native_dir.join("../packages/cli/native/intl").canonicalize().unwrap());
+        let jsi_copy = strip_win_verbatim(native_dir.join("../packages/cli/vendor/jsi").canonicalize().unwrap());
+        println!("cargo:rerun-if-changed={}", jsi_version.join("bake_jsi_version.h").display());
+        // The compiler takes jsi.h from the first of these that has it.
+        let include = candidate_incs.iter().find(|dir| dir.join("jsi/jsi.h").exists());
+        check_jsi_copy(include.expect("Hermes has no jsi/jsi.h for Android. Run `pnpm hermes`"), &jsi_copy);
         let mut objs = Vec::new();
         for src in JSI_CPP_SOURCES {
             let obj_path = out.join(src).with_extension("o");
             let mut cmd = Command::new(&cxx);
+            if checks {
+                cmd.arg("-DBAKE_JSI_CHECKS");
+            }
             cmd.args(&extra_cxxflags);
             cmd.args(["-c", "-std=c++17", "-O2", "-fPIC", "-fexceptions", "-frtti"]);
             for inc in &candidate_incs {
@@ -306,6 +348,8 @@ fn main() {
                 .arg(&jsi_dir)
                 .arg("-I")
                 .arg(&bake_core_inc)
+                .arg("-I")
+                .arg(&jsi_version)
                 .arg(jsi_dir.join(src))
                 .arg("-o")
                 .arg(&obj_path)
@@ -364,6 +408,9 @@ fn main() {
             .arg(&jsi_dir)
             .arg("-I")
             .arg(&bake_core_inc);
+        if checks {
+            cmd.arg("-DBAKE_JSI_CHECKS");
+        }
         if let Some(plan) = &intl {
             cmd.arg("-DBAKE_APP_INTL")
                 .arg("-I")

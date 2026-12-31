@@ -223,6 +223,7 @@ fn main() {
             explicit_screen.as_deref(),
             saved_group_arg.as_deref(),
             manifest_json.as_deref(),
+            Default::default(),
         );
         effective_params = build_frame_params(&resolved, &parsed_params);
         resolved_screen = resolved.screen;

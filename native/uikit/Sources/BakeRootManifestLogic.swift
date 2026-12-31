@@ -108,7 +108,8 @@ enum BakeManifestLogic {
 
 /// One ancestor in a view's superview chain, captured in window coordinates for pure visibility math.
 struct BakeLayoutDumpAncestorClip: Equatable, Sendable {
-  let frameInWindow: CGRect
+  /// What the ancestor shows of its children when it clips: its box inside the border.
+  let clipInWindow: CGRect
   let clipsToBounds: Bool
   let isHidden: Bool
   let alpha: CGFloat
@@ -194,9 +195,9 @@ enum BakeLayoutDumpLogic {
       let ancAlpha = anc.alpha.isFinite ? min(max(anc.alpha, 0), 1) : 0
       effectiveAlpha *= ancAlpha
       if anc.clipsToBounds {
-        clippedWindow = safeIntersect(clippedWindow, anc.frameInWindow)
+        clippedWindow = safeIntersect(clippedWindow, anc.clipInWindow)
         if !anc.isPageScrollContainer {
-          innerClippedWindow = safeIntersect(innerClippedWindow, anc.frameInWindow)
+          innerClippedWindow = safeIntersect(innerClippedWindow, anc.clipInWindow)
         }
       }
     }
@@ -241,27 +242,7 @@ enum BakeLayoutDumpLogic {
     )
   }
 
-  static func estimateLineCount(
-    role: String,
-    fontSize: Double,
-    lineHeightSpec: String?,
-    boxHeight: Double?,
-    existingLines: Int?
-  ) -> Int {
-    if let existingLines { return existingLines }
-    if role == "styledButton" || role == "button" { return 1 }
-    let lhStr = lineHeightSpec ?? "normal"
-    let lh: Double
-    if lhStr.hasSuffix("px"), let v = Double(lhStr.dropLast(2)), v > 0 {
-      lh = v
-    } else {
-      lh = max(1.0, fontSize * 1.2)
-    }
-    let h = boxHeight ?? lh
-    return max(1, Int((h / lh).rounded()))
-  }
-
-  /// Enriches raw `bake_native_doc_layout_dump_json` output with resolved fonts, line counts,
+  /// Enriches raw `bake_native_doc_layout_dump_json` output with resolved fonts,
   /// stripped pointer fields, and iOS metadata (`source`, `scale`, `fontScale`, `contentSize`).
   static func enrichLayoutDump(
     jsonString: String,
@@ -283,8 +264,10 @@ enum BakeLayoutDumpLogic {
   }
 
   /// Enriches raw `bake_native_doc_layout_dump_json` output with real UIKit view geometry,
-  /// clipping, visibility, window attachment, resolved fonts, line counts, stripped pointer
+  /// clipping, visibility, window attachment, resolved fonts, stripped pointer
   /// fields, and iOS metadata (`source`, `scale`, `fontScale`, `contentSize`).
+  /// `lines` stays the core's. UIKit breaks text again while drawing; only a build with
+  /// `BAKE_DRAWN_LINES` keeps that count (`drawnLines`, BakeTextDrawnLines.swift).
   static func enrichLayoutDump(
     jsonString: String,
     defaultFontFamily: String,
@@ -357,7 +340,7 @@ enum BakeLayoutDumpLogic {
 
         let role = n["role"] as? String ?? ""
         let txt = n["text"] as? String ?? ""
-        if !txt.isEmpty && (role == "text" || role == "styledButton" || role == "button") {
+        if !txt.isEmpty && role == "text" {
           var resolvedFam = defaultFontFamily
           if textPtrVal != 0,
              let customFam = resolveNodeFontFamily(textPtrVal),
@@ -368,21 +351,6 @@ enum BakeLayoutDumpLogic {
             resolvedFam = snapFam
           }
           n["font"] = resolvedFam
-          let fs = (n["fontSize"] as? NSNumber)?.doubleValue ?? 16.0
-          let lhStr = n["lineHeight"] as? String
-          let boxH: Double? = ((n["rect"] as? [NSNumber])?.count ?? 0) >= 4
-            ? (n["rect"] as! [NSNumber])[3].doubleValue
-            : nil
-          let existingLines = (n["lines"] as? NSNumber)?.intValue
-          if n["lines"] == nil {
-            n["lines"] = estimateLineCount(
-              role: role,
-              fontSize: fs,
-              lineHeightSpec: lhStr,
-              boxHeight: boxH,
-              existingLines: existingLines
-            )
-          }
         }
         n["node_ptr"] = nil
         n["text_node_ptr"] = nil

@@ -13,6 +13,7 @@
 native/rust/crates/*/tests/golden/** -text
 native/rust/crates/*/tests/fixtures/** -text
 native/rust/crates/*/corpus/** -text
+packages/cli/vendor/** -text
 packages/core/src/batch-wire.js -text
 packages/core/src/batch-contract.json -text
 packages/core/src/runtime-provides.json -text

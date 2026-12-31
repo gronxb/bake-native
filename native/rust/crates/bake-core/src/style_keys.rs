@@ -43,12 +43,89 @@ pub const HANDLER_WHEEL: u32 = 1 << 17;
 pub const HANDLER_LIST_BIND_ONLY: u32 = 1 << 18;
 /// The scroll box itself is transparent to touches (pointer-events: none or box-none).
 pub const HANDLER_SCROLL_BOX_NONE: u32 = 1 << 19;
+/// `pressin` and `pressout` listeners: the press began or ended to show.
+pub const HANDLER_PRESS_STATE: u32 = 1 << 20;
+/// `KeyboardAwareScrollView`: it brings the focused field into view, so the host must not do it too.
+pub const HANDLER_KEYBOARD_SCROLL: u32 = 1 << 21;
+/// `parentlayout` listeners: the place inside the parent and the size. `HANDLER_LAYOUT` is for the place in the page.
+pub const HANDLER_PARENT_LAYOUT: u32 = 1 << 22;
+/// Listeners that only ask for a report of a changed box. They hear no input, so a node with nothing else is drawn
+/// and hit as one without a listener.
+pub const SILENT_HANDLERS: u32 = HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT;
+/// The view stands for a `<button>`, whatever its role: a press or Tab gives it focus. Core only;
+/// hosts never see it.
+pub const HANDLER_BUTTON: u32 = 1 << 23;
+/// Core to hosts only, above the bits of a `.baked` row: a scroll view that no finger moves (`Node::holds_scroll`).
+pub const HOST_SCROLL_HELD: u32 = 1 << 24;
+
+// A `.baked` row stores 24 handler bits (`baked.rs`), and a release build would drop a higher one
+// without an error. `tools/signal-schema.ts` checks the same limit for a flag missing from this list.
+const _: () = assert!(
+    (HANDLER_PRESS
+        | HANDLER_SCROLL
+        | HANDLER_INPUT
+        | HANDLER_CHANGE
+        | HANDLER_FOCUS
+        | HANDLER_BLUR
+        | HANDLER_KEY
+        | HANDLER_POINTER
+        | HANDLER_SUBMIT
+        | HANDLER_LAYOUT
+        | HANDLER_LOAD
+        | HANDLER_ANIMATION
+        | HANDLER_TRANSITION
+        | HANDLER_DISMISS
+        | HANDLER_TOUCH_ACTION_NONE
+        | HANDLER_TOUCH_ACTION_PAN_X
+        | HANDLER_TOUCH_ACTION_PAN_Y
+        | HANDLER_WHEEL
+        | HANDLER_LIST_BIND_ONLY
+        | HANDLER_SCROLL_BOX_NONE
+        | HANDLER_PRESS_STATE
+        | HANDLER_KEYBOARD_SCROLL
+        | HANDLER_PARENT_LAYOUT
+        | HANDLER_BUTTON)
+        >> 24
+        == 0,
+    "a HANDLER_* flag does not fit the 24 handler bits of a .baked row"
+);
 
 /// Bitflags for `StyleKey::ListFlags` on `<bake-list>` nodes.
 pub const BAKE_LIST_FLAG_DYNAMIC_HEIGHT: u32 = 1 << 0;
 pub const BAKE_LIST_FLAG_STICKY_BOTTOM: u32 = 1 << 1;
 pub const BAKE_LIST_FLAG_ALIGN_END: u32 = 1 << 2;
 pub const BAKE_LIST_FLAG_INVERTED: u32 = 1 << 3;
+pub const BAKE_LIST_FLAG_MASONRY: u32 = 1 << 4;
+pub const BAKE_LIST_COLUMNS_SHIFT: u32 = 5;
+pub const BAKE_LIST_COLUMNS_MASK: u32 = 0x3f;
+/// Report changes to the set of rows intersecting the viewport, excluding overscan.
+pub const BAKE_LIST_FLAG_VISIBLE_ITEMS: u32 = 1 << 11;
+
+#[inline]
+pub const fn list_flags_is_masonry(flags: u32) -> bool {
+    (flags & BAKE_LIST_FLAG_MASONRY) != 0
+}
+
+#[inline]
+pub const fn list_flags_columns(flags: u32) -> usize {
+    (((flags >> BAKE_LIST_COLUMNS_SHIFT) & BAKE_LIST_COLUMNS_MASK) + 1) as usize
+}
+
+/// A slot that no `<List>` has: `initialCount` is less. A host binds it to a `LIST_NEWS_*` in place of a row.
+pub const LIST_ASKS_FOR_ITEMS: u32 = 0xffff;
+/// An empty row has no slot. From now on JavaScript says in `data-bake-list-changed` which rows get another item.
+pub const LIST_NEWS_ASK: u32 = 0;
+/// The list has no empty row any more, and that ends.
+pub const LIST_NEWS_STOP: u32 = 1;
+
+/// In place of a row, for the hosts that get the goal of a scroll as a number ([`crate::list_goal`]). No goal.
+pub const LIST_GOAL_NONE: i32 = -1;
+/// The end of the list.
+pub const LIST_GOAL_END: i32 = -2;
+/// The list follows its end from now on (`stickyToBottom`).
+pub const LIST_GOAL_PINNED: i32 = -3;
+/// The app asked for an offset.
+pub const LIST_GOAL_OFFSET: i32 = -4;
 
 #[repr(u16)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -315,28 +392,6 @@ impl StyleKey {
         }
     }
 
-    pub fn is_inherited(self) -> bool {
-        matches!(
-            self,
-            StyleKey::Direction
-                | StyleKey::Color
-                | StyleKey::FontSize
-                | StyleKey::FontWeight
-                | StyleKey::FontStyle
-                | StyleKey::LineHeight
-                | StyleKey::LetterSpacing
-                | StyleKey::TextAlign
-                | StyleKey::TextTransform
-                | StyleKey::WhiteSpace
-                | StyleKey::WordBreak
-                | StyleKey::OverflowWrap
-                | StyleKey::Visibility
-                | StyleKey::PointerEvents
-                | StyleKey::Cursor
-                | StyleKey::UserSelect
-        )
-    }
-
     pub fn is_layout_relevant(self) -> bool {
         let k = self as u16;
         if k <= StyleKey::GridAutoFlow as u16 && self != StyleKey::ZIndex {
@@ -349,6 +404,7 @@ impl StyleKey {
                 | StyleKey::BorderRightWidth
                 | StyleKey::BorderBottomWidth
                 | StyleKey::BorderLeftWidth
+                | StyleKey::BorderStyle // `none` takes the width away
                 | StyleKey::FontSize
                 | StyleKey::FontWeight
                 | StyleKey::FontStyle

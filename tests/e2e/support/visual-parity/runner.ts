@@ -231,6 +231,7 @@ export async function checkVisualParity(
   let imageBoxes: readonly CssBox[] = [];
   let textBoxes: readonly TextBox[] = [];
   let selectorMasks: readonly CssMask[] = [];
+  let webBuild: ParityReport['webBuild'];
 
   await test.step('parity:capture-chromium', async () => {
     const injectCss = buildReferenceCss({
@@ -264,6 +265,7 @@ export async function checkVisualParity(
       imageBoxes = captured.imageBoxes;
       textBoxes = captured.textBoxes;
       selectorMasks = captured.selectorMasks;
+      webBuild = captured.webBuild;
     } else {
       const approxViewport = {
         width: Math.round(rawNativePng.width / mobileScale),
@@ -302,6 +304,7 @@ export async function checkVisualParity(
       imageBoxes = captured.imageBoxes;
       textBoxes = captured.textBoxes;
       selectorMasks = captured.selectorMasks;
+      webBuild = captured.webBuild;
       const croppedNative = cropPng(rawNativePng, geometry.cropPx);
       writeFileSync(nativePngPath, PNG.sync.write(croppedNative));
       if (chromiumScale !== geometry.scale) {
@@ -382,6 +385,7 @@ export async function checkVisualParity(
       topTiles: cmp.topTiles,
       masks,
       thresholds,
+      webBuild,
       artifacts: {
         dir: artifactDir,
         nativePng: nativePngPath,

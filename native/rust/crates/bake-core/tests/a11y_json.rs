@@ -80,17 +80,21 @@ fn the_tree_names_a_modal_dialog_and_the_focused_element() {
         doc.focus_node(cancel, true);
 
         let json = a11y_json(&doc);
+        // The two places are from Chromium 159.0.8154.6 at a scale of 1, started with
+        // `--force-device-scale-factor=1`: this page as `div`s with the same roles, texts and rules. There
+        // `getBoundingClientRect().y` is 47.90625 for the dialog and 123.8125 for "Cancel", because the margin
+        // of 19.92px is kept as 1274/64 px. The script is in the text of pull request #1060.
         assert!(json.starts_with("{\"root\":{\"role\":"), "{json}");
         assert!(
             json.contains(
                 "{\"role\":\"dialog\",\"name\":\"Pause weekly summary?\",\
-                 \"description\":\"Change when we send you an account summary.\",\"rect\":[8,47.91999816894531,200,20],\
+                 \"description\":\"Change when we send you an account summary.\",\"rect\":[8,47.90625,200,20],\
                  \"states\":{\"modal\":true},\"children\":["
             ),
             "{json}"
         );
         assert!(json.contains("{\"role\":\"heading\",\"name\":\"Pause weekly summary?\",\"testId\":\"t\",\"level\":2,"), "{json}");
-        assert!(json.contains("{\"role\":\"button\",\"name\":\"Cancel\",\"rect\":[8,123.83999633789063,200,20],\"states\":{\"focused\":true},"), "{json}");
+        assert!(json.contains("{\"role\":\"button\",\"name\":\"Cancel\",\"rect\":[8,123.8125,200,20],\"states\":{\"focused\":true},"), "{json}");
         // Names are JSON strings: the quotes are escaped, and only one element is focused.
         assert!(json.contains("\"name\":\"Edit \\\"summary\\\"\""), "{json}");
         assert_eq!(json.matches("\"focused\"").count(), 1, "{json}");
@@ -115,15 +119,17 @@ fn an_elements_own_text_is_a_text_child() {
         doc.set_text(named, "Body");
         doc.commit(390.0, 844.0);
 
+        // The margin of the paragraph and the one of `body` are one margin of 16px. In Chromium 159.0.8154.6 at a scale
+        // of 1, this page as `div`s with the same rules has the paragraph at y = 16 and the card at y = 72.
         let json = a11y_json(&doc);
         assert!(
-            json.contains("{\"role\":\"paragraph\",\"value\":\"Weekly summary\",\"rect\":[8,24,200,20],\"children\":[{\"role\":\"text\",\"name\":\"Weekly summary\",\"rect\":[8,24,200,20]}]}"),
+            json.contains("{\"role\":\"paragraph\",\"value\":\"Weekly summary\",\"rect\":[8,16,200,20],\"children\":[{\"role\":\"text\",\"name\":\"Weekly summary\",\"rect\":[8,16,200,20]}]}"),
             "{json}"
         );
         assert!(json.contains("\"children\":[{\"role\":\"text\",\"name\":\"Enabled\","), "{json}");
         // aria-label names the element; its text is still a child.
         assert!(
-            json.contains("{\"role\":\"generic\",\"name\":\"Card\",\"rect\":[8,80,200,20],\"children\":[{\"role\":\"text\",\"name\":\"Body\","),
+            json.contains("{\"role\":\"generic\",\"name\":\"Card\",\"rect\":[8,72,200,20],\"children\":[{\"role\":\"text\",\"name\":\"Body\","),
             "{json}"
         );
     }

@@ -43,7 +43,7 @@ npx bake package android --standalone --aab
 ```
 
 If the build reports a missing native library, check that your [runtime AAR](/docs/guides/binary-distribution#android-aar) contains every requested architecture.
-Set `BAKE_ANDROID_ABIS` to the comma-separated list you intend to ship.
+Set `BAKE_ANDROID_ABIS` to a comma-separated list of the [architectures](/docs/guides/binary-distribution#choose-the-architectures) you intend to ship.
 
 </Tab>
 <Tab value="Desktop">
@@ -125,12 +125,16 @@ Use `isolated` only for relocated Java or Kotlin packages, renamed shared object
 Swift modules and Objective-C classes must be shared.
 
 Replace the AAR names and host version with your actual inputs.
-The first check examines one feature. The second checks whether the features can share the host's SDK.
+The first check examines one feature. The second checks whether the features fit in one host.
+
+`--min-sdk` and the printed Android versions come with the next release. With version 0.13.0, leave the option out.
 
 ```npm
 npx bake package check checkout.aar
-npx bake package host-check checkout.aar profile.aar --provide lottie=6.5.0
+npx bake package host-check checkout.aar profile.aar --provide lottie=6.5.0 --min-sdk 28
 ```
+
+Pass your app's Android `minSdk` as `--min-sdk`. A feature that needs a newer Android version then fails the check. Without it, the check prints the version that each AAR needs.
 
 ## Include license notices [#third-party-notices]
 

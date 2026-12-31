@@ -1,7 +1,7 @@
 // The app locale (locale.js) against the cases the core's resolver passes (bake-core locale.rs).
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { isRtl, resolveLocale, resolveWithSaved } from './locale.js';
 
 const cases = JSON.parse(readFileSync(new URL('../../../tests/locale/cases.json', import.meta.url), 'utf8'));
@@ -82,4 +82,51 @@ test('setLocale saves the choice the next resolution puts first', async () => {
     delete globalThis.localStorage;
     delete globalThis.__bakeSetLocale;
   }
+});
+
+/** `run` with a native build of an app in two languages, and what it warned. */
+async function onNative(run: (m: typeof import('./locale.js')) => void): Promise<string[]> {
+  const g = globalThis as Record<string, unknown>;
+  Object.assign(g, { __BAKE_LOCALES__: ['en', 'ko'], __BAKE_TARGET__: 'ios', __BAKE_DEV__: true });
+  const warnings: string[] = [];
+  const warn = console.warn;
+  console.warn = (text: string) => void warnings.push(text);
+  try {
+    vi.resetModules();
+    run(await import('./locale.js'));
+  } finally {
+    console.warn = warn;
+    for (const key of ['__BAKE_LOCALES__', '__BAKE_TARGET__', '__BAKE_DEV__', '__bakeAppLocale', '__bakeSetLocale'])
+      delete g[key];
+  }
+  return warnings;
+}
+
+test('setLocale under a language of the host app saves nothing and names the property', async () => {
+  const saved: string[] = [];
+  globalThis.__bakeSetLocale = (tag: string) => void saved.push(tag);
+  globalThis.__bakeAppLocale = { tag: 'ko', dir: 'ltr', host: 'BakeNativeRootView.language' };
+  const warnings = await onNative((m) => {
+    assert.throws(() => m.setLocale('de'), RangeError);
+    m.setLocale('en');
+  });
+  assert.deepEqual(saved, []);
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /nothing was saved.*BakeNativeRootView\.language/);
+});
+
+test('setLocale of a bundle without a key to save under says so', async () => {
+  globalThis.__bakeAppLocale = { tag: 'en', dir: 'ltr' };
+  const warnings = await onNative((m) => m.setLocale('ko'));
+  assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /nothing was saved/);
+});
+
+test("locale() warns once about a host language the app doesn't have", async () => {
+  globalThis.__bakeAppLocale = { tag: 'en', dir: 'ltr', warning: 'no "de"' };
+  const warnings = await onNative((m) => {
+    assert.equal(m.locale(), 'en');
+    assert.equal(m.locale(), 'en');
+  });
+  assert.deepEqual(warnings, ['no "de"']);
 });

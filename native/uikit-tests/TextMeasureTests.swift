@@ -47,6 +47,31 @@ final class TextMeasureTests: XCTestCase {
     }
   }
 
+  /// The core cuts a word by the sums of these numbers, so all of them together are the width it measured.
+  func testTheAdvancesOfTheUnitsAddUpToTheWidth() throws {
+    let font = try parityFont(15)
+    func advances(_ text: String) -> [Float] {
+      let attr = CFAttributedStringCreate(nil, text as CFString, [kCTFontAttributeName: font] as CFDictionary)!
+      var units = [Float](repeating: 0, count: text.utf16.count)
+      units.withUnsafeMutableBufferPointer { BakeTextMeasure.addAdvances(of: CTLineCreateWithAttributedString(attr), to: $0) }
+      return units
+    }
+    let texts = ["R0001,degnapens.com/bagekapan", "AVATAR.To/Ty,1171,11.74", "office/affluent", "a😀b", "éá"]
+    for text in texts {
+      let sum = advances(text).reduce(0) { $0 + Double($1) }
+      for scale in [1.0, 2, 3] {
+        let width = try measure(text, 15, scale: scale).0
+        let added = BakeTextMeasure.width(advance: sum, scale: scale)
+        XCTAssertEqual(added, width, accuracy: 1 / 64 / scale + 1e-6, "\(text) @\(scale)x")
+      }
+    }
+    // The first unit has the advance of the whole group: "ffi" is one glyph of the font, and an emoji has two units.
+    XCTAssertEqual(advances("office").map { $0 > 0 }, [true, true, false, false, true, true])
+    XCTAssertEqual(advances("a😀b").map { $0 > 0 }, [true, true, false, true])
+    // The kerning with the next letter belongs to the letter before it.
+    XCTAssertLessThan(advances("AV")[0], advances("A")[0])
+  }
+
   /// Calibration: the measure this replaced (ceil(advance) + 1, ceil(font line height)) is not
   /// Chromium's, so the check above must reject it.
   func testTheOldWholePixelMeasureIsRejected() throws {

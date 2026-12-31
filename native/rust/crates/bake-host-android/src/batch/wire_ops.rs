@@ -19,6 +19,8 @@ pub(super) mod tag {
     pub const SET_HANDLERS: u8 = 16;
     pub const SET_A11Y: u8 = 17;
     pub const SET_FOCUS: u8 = 18;
+    pub const SET_TEXT_INSETS: u8 = 19;
+    pub const SET_PAGE_HEIGHT: u8 = 20;
 }
 
 impl PackedCommitBatch {
@@ -69,14 +71,14 @@ impl PackedCommitBatch {
             t.text_align.into(),
             t.text_overflow.into(),
             t.direction.into(),
-            t.text_transform.into(),
+            (t.text_transform | (u8::from(t.unbroken) << 4)).into(),
         ]);
         self.floats.extend(t.insets);
         for run in runs {
             self.ints.extend([
                 run.argb as i32,
                 run.weight.into(),
-                run.italic.into(),
+                (run.italic | (run.synthesis << 1) | (u8::from(run.joins_previous) << 3)).into(),
                 run.text_decoration.into(),
             ]);
             self.floats.extend([run.font_size, run.letter_spacing, run.line_height]);
@@ -168,7 +170,7 @@ impl PackedCommitBatch {
             cfg.horizontal.into(),
             cfg.flags as i32,
         ]);
-        self.floats.push(cfg.item_height);
+        self.floats.extend([cfg.item_height, cfg.column_gap, cfg.row_gap]);
     }
 
     #[inline(always)]
@@ -181,7 +183,7 @@ impl PackedCommitBatch {
     #[inline(always)]
     pub(super) fn set_handlers(&mut self, view: AndroidViewId, node_id: NodeId, mask: u32) {
         self.begin(tag::SET_HANDLERS, view);
-        self.wide(node_id.0 as u64);
+        self.wide(node_id.bits());
         self.ints.push(mask as i32);
     }
 
@@ -197,8 +199,21 @@ impl PackedCommitBatch {
     }
 
     #[inline(always)]
-    pub(super) fn set_focus(&mut self, view: AndroidViewId, focused: bool) {
+    pub(super) fn set_focus(&mut self, view: AndroidViewId, change: FocusChange) {
         self.begin(tag::SET_FOCUS, view);
-        self.ints.push(focused.into());
+        self.ints.push((change as u8).into());
+    }
+
+    #[inline(always)]
+    pub(super) fn set_text_insets(&mut self, view: AndroidViewId, insets: [f32; 4], unbroken: bool) {
+        self.begin(tag::SET_TEXT_INSETS, view);
+        self.floats.extend(insets);
+        self.ints.push(unbroken.into());
+    }
+
+    #[inline(always)]
+    pub(super) fn set_page_height(&mut self, view: AndroidViewId, height: f32) {
+        self.begin(tag::SET_PAGE_HEIGHT, view);
+        self.floats.push(height);
     }
 }

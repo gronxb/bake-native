@@ -6,10 +6,10 @@
   "scripts": {
     "predev": "node ../benchmarks/render-results.ts --check && node scripts/copy-demo.ts && node scripts/copy-registry.ts && node scripts/build-studio-wasm.ts",
     "dev": "waku dev",
-    "prebuild": "node ../benchmarks/render-results.ts --check && node scripts/copy-demo.ts && node scripts/copy-registry.ts && node scripts/build-studio-wasm.ts",
+    "prebuild": "node ../benchmarks/render-results.ts --check && node scripts/copy-demo.ts && node scripts/copy-registry.ts && node scripts/build-studio-wasm.ts && node ../tools/release/studio-notices.ts --check",
     "studio:wasm": "node scripts/build-studio-wasm.ts",
     "build": "waku build",
-    "postbuild": "node scripts/sync-wrangler-config.ts",
+    "postbuild": "node scripts/sync-wrangler-config.ts && node ../tools/release/site-notices.ts",
     "start": "waku start",
     "typecheck": "tsrs --noEmit",
     "types:check": "tsrs --noEmit",

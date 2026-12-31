@@ -12,8 +12,9 @@ import {
   androidFeaturePom,
   buildPackageAar,
 } from '../src/build-android-package.ts';
+import { writeAppPackages } from '../src/build-package.ts';
 import { packageManifest, resolveAppPackageConfig } from '../src/package.ts';
-import { appEntrySwift, packageEntrySwift } from '../src/xcframework.ts';
+import { appEntrySwift, packageEntrySwift } from '../src/package-entry.ts';
 
 const bake = fileURLToPath(new URL('../dist/bake.js', import.meta.url));
 const javac = process.env.JAVA_HOME
@@ -79,24 +80,43 @@ test('iOS packageEntrySwift and appEntrySwift target BakeNativeRootView with ful
   assert.doesNotMatch(spmSwift, /packageManifestURL/);
 });
 
+test('the iOS entry registers the compiled-in modules before each `configure` of the host', () => {
+  const register = 'registerPackagedModules(rootView)';
+  const src = packageEntrySwift('CheckoutFlow', ['GreeterModule', 'RadioModule']);
+  const calls = src
+    .split('\n')
+    .flatMap((line, i, lines) => (/^\s*configure\??\(rootView\)$/.test(line) ? [lines[i - 1]!.trim()] : []));
+  // mount, makeView, makeViewController and the SwiftUI view.
+  assert.deepEqual(calls, [register, register, register, register]);
+  assert.match(
+    src,
+    /private func registerPackagedModules\(_ rootView: BakeNativeRootView\) \{\n  rootView\.registerModule\(GreeterModule\(\)\)\n  rootView\.registerModule\(RadioModule\(\)\)\n\}/,
+  );
+  for (const none of [packageEntrySwift('CheckoutFlow'), appEntrySwift('CheckoutFlow', 'ios')])
+    assert.doesNotMatch(none, /registerPackagedModules/);
+});
+
 test('androidFeatureEntryJava and androidFeatureManifestXml expose full-screen, inline fitsContent, and OTA APIs', () => {
   const java = androidFeatureEntryJava('com.acme.checkout', 'CheckoutFlow', 'com.acme.checkout');
   assert.match(java, /package com\.acme\.checkout;/);
   assert.match(java, /public static final String ASSET_PREFIX = "bakenative\/com\.acme\.checkout";/);
   assert.match(java, /public static BakeNativeRootView createView\(Context context\)/);
   assert.match(java, /boolean fitsContent,/);
+  // The view loads at the size of its container, never at the size of the display.
+  assert.match(java, /load\(rootView, 0f, 0f, screen, params\);/);
+  assert.doesNotMatch(java, /DisplayMetrics/);
   assert.match(java, /rootView\.setFitsContent\(fitsContent\);/);
   assert.match(java, /rootView\.setBundleAssetPrefix\(null\);\s*rootView\.loadBundle\(overrideDir,/);
   assert.match(java, /rootView\.setBundleDir\(null\);\s*rootView\.loadBundleFromAssets\(ASSET_PREFIX,/);
   assert.match(java, /rootView\.loadBundleFromAssets\(ASSET_PREFIX, widthDp, heightDp, screen, params\);/);
   assert.match(java, /public static void useUpdate\(File directory\)/);
 
-  const xml = androidFeatureManifestXml('com.acme.checkout', 29, {
+  const xml = androidFeatureManifestXml('com.acme.checkout', 28, {
     androidUsesPermissions: ['android.permission.CAMERA'],
     androidUsesFeatures: [{ name: 'android.hardware.camera', required: false }],
   });
   assert.match(xml, /package="com\.acme\.checkout"/);
-  assert.match(xml, /android:minSdkVersion="29"/);
+  assert.match(xml, /android:minSdkVersion="28"/);
   assert.match(xml, /<uses-permission android:name="android\.permission\.CAMERA" \/>/);
   assert.match(xml, /<uses-feature android:name="android\.hardware\.camera" android:required="false" \/>/);
   assert.doesNotMatch(xml, /<application/);
@@ -125,7 +145,7 @@ test('AAR package ids cannot escape their asset directory even with a valid Andr
           pkg: { ...pkg, id },
           manifest: {},
           bundleDir: root,
-          minSdk: 29,
+          minSdk: 28,
           work: join(root, 'work'),
           outDir: join(root, 'out'),
         }),
@@ -134,6 +154,27 @@ test('AAR package ids cannot escape their asset directory even with a valid Andr
   }
   assert.equal(existsSync(join(root, 'work')), false);
   assert.equal(existsSync(join(root, 'out')), false);
+});
+
+test('a packaged AAR declares API 28 when the app sets no android.minSdk', { skip: !hasJavac }, async () => {
+  const root = tempDir('bake-android-aar-min-');
+  const out = join(root, 'dist');
+  mkdirSync(join(out, 'android'), { recursive: true });
+  writeFileSync(join(out, 'android/app.hbc'), 'HBC');
+  writeFileSync(join(out, 'android/THIRD_PARTY_NOTICES.txt'), 'Notices\n');
+  writeFileSync(join(out, 'android/THIRD_PARTY_NOTICES.json'), '{"format":1,"components":[]}\n');
+  writeFileSync(
+    join(out, 'android/manifest.json'),
+    JSON.stringify({ hostProtocol: 1, batchDigest: 'abc', hermesBytecode: 96, requires: { modules: [], views: {} } }),
+  );
+  const android = resolveAppPackageConfig(root, new Set(), { appId: 'com.acme.checkout', name: 'Checkout' });
+  const { android: built } = await writeAppPackages(
+    { targets: ['android'], root, out },
+    { android },
+    { targets: { android: { ok: true } } },
+  );
+  const manifest = readZip(readFileSync(built!.aar!)).find((entry) => entry.name === 'AndroidManifest.xml');
+  assert.match(manifest!.data().toString('utf8'), /android:minSdkVersion="28"/);
 });
 
 test(
@@ -171,7 +212,7 @@ test(
         pkg,
         bundleDir,
         manifest,
-        minSdk: 29,
+        minSdk: 28,
         work: join(root, '.bake/package/android'),
         outDir,
       });

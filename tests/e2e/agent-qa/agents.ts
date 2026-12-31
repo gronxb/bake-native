@@ -7,8 +7,6 @@ import { mobileTools } from '@e2e-dev/mobile/tools';
 import { gateway } from 'ai';
 import { chatgpt } from 'e2e/oauth/chatgpt';
 
-export const AGENT_QA_TESTS = ['agent-qa/**/*.e2e.ts'];
-
 type Env = Readonly<Record<string, string | undefined>>;
 type MobileEngine = Parameters<typeof mobileTools>[0];
 
@@ -32,12 +30,11 @@ const brownfieldContext = [
   'Embedded Order screen combines native summary/delivery-speed controls (Standard/Express) with a BakeNative delivery card (No tip, $2, $5). Embedded Home screen combines native Week/Month controls with a BakeNative steps bar chart.',
 ].join(' ');
 
-/** The spec glob and the `agents` block of a run with model QA, over the mobile targets' engines. */
+/** The `agents` block of a run with model QA, over the mobile targets' engines. */
 export function agentQa(engines: [MobileEngine, ...MobileEngine[]], env: Env = process.env) {
   const model = resolveAgentModel(env);
   const tools = mobileTools(...engines);
   return {
-    tests: AGENT_QA_TESTS,
     agents: {
       default: {
         model,

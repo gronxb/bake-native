@@ -86,12 +86,33 @@ typedef struct bake_node bake_node;
 #define BAKE_HANDLER_WHEEL             (1u << 17)
 #define BAKE_HANDLER_LIST_BIND_ONLY    (1u << 18)
 #define BAKE_HANDLER_SCROLL_BOX_NONE   (1u << 19)
+#define BAKE_HANDLER_PRESS_STATE       (1u << 20)
+#define BAKE_HANDLER_KEYBOARD_SCROLL   (1u << 21)
+#define BAKE_HANDLER_PARENT_LAYOUT     (1u << 22)
+#define BAKE_HANDLER_BUTTON            (1u << 23)
+/* In the mask of set_handlers only: a scroll view that no finger moves */
+#define BAKE_HOST_SCROLL_HELD          (1u << 24)
 
 /* List behavior flags (StyleKey::ListFlags bitmask) */
 #define BAKE_LIST_FLAG_DYNAMIC_HEIGHT  (1u << 0)
 #define BAKE_LIST_FLAG_STICKY_BOTTOM   (1u << 1)
 #define BAKE_LIST_FLAG_ALIGN_END       (1u << 2)
 #define BAKE_LIST_FLAG_INVERTED        (1u << 3)
+#define BAKE_LIST_FLAG_MASONRY         (1u << 4)
+#define BAKE_LIST_COLUMNS_SHIFT        5u
+#define BAKE_LIST_COLUMNS_MASK         0x3fu
+
+/* The slot that a host binds to say something of the empty rows of a list. No list has it. */
+#define BAKE_LIST_ASKS_FOR_ITEMS 0xffffu
+/* What it says, in place of the row: an empty row has no slot, no row is empty any more, a closed section stays closed. */
+#define BAKE_LIST_NEWS_ASK       0u
+#define BAKE_LIST_NEWS_STOP      1u
+
+/* The goal of a scroll in a list, in place of a row: none, the end, "the list follows its end now", an offset. */
+#define BAKE_LIST_GOAL_NONE      (-1)
+#define BAKE_LIST_GOAL_END       (-2)
+#define BAKE_LIST_GOAL_PINNED    (-3)
+#define BAKE_LIST_GOAL_OFFSET    (-4)
 
 /* Accessibility flags bitmask for bake_a11y_props.flags */
 #define BAKE_A11Y_HIDDEN       (1u << 0)
@@ -132,6 +153,7 @@ typedef struct bake_node bake_node;
 #define BAKE_BAKED_ERR_BAD_STYLE_UNIT    12
 #define BAKE_BAKED_ERR_BAD_UTF8          13
 #define BAKE_BAKED_ERR_NULL_ARG          14
+#define BAKE_BAKED_ERR_LIGHT_ONLY        15
 
 typedef struct bake_commit_stats {
   uint32_t nodes_visited;
@@ -227,7 +249,7 @@ typedef struct bake_text_meta {
   uint8_t  max_lines;
   uint8_t  text_align;
   uint8_t  text_decoration;
-  uint8_t  text_overflow;
+  uint8_t  text_overflow;  // 0 no sign, 1 "…", 2 "..."; +4: one line, cut at a letter (CUT_AT_LETTER)
   uint8_t  direction;
   uint8_t  text_transform;
   float    line_height;
@@ -295,6 +317,7 @@ typedef struct bake_host {
                         uint16_t weight, uint8_t max_lines, float max_w,
                         float *out_w, float *out_h);
   void  (*set_a11y)(void *ctx, void *view, const bake_a11y_props *a11y);
+  /* 0 blur, 1 focus, 2 focus with the keyboard left closed, 3 focused already, open the keyboard. Treat every other value as 1. */
   void  (*set_focus)(void *ctx, void *view, uint8_t focused);
   void  (*set_background_image)(void *ctx, void *view, const char *url, size_t url_len,
                                 const bake_bg_image_spec *spec);
@@ -396,12 +419,15 @@ void     bake_node_set_handlers(bake_node *node, uint32_t mask);
 void     bake_node_set_scroll_offset(bake_node *node, float x, float y);
 /* The row a <List>'s slot shows, as the host's recycler bound it; row < 0 marks the slot unbound. */
 void     bake_node_set_list_slot_row(bake_node *node, int32_t row);
+/* 0 for the click of a touch whose row left its <List> slot under the finger. */
+int32_t  bake_node_takes_click(bake_node *node);
 /* The row and exact content-space origin (x, y) a <List>'s slot occupies; row < 0 marks it unbound. */
 void     bake_node_set_list_slot_layout(bake_node *node, int32_t row, float x, float y);
 /* Virtualized content extent (width, height) reported by a <List> host recycler. */
 void     bake_node_set_list_content_size(bake_node *node, float width, float height);
 /* The BAKE_LIST_FLAG_* bitmask configured on a <List> node. */
 uint32_t bake_node_list_flags(const bake_node *node);
+/* A scroll of the app: x is `scrollLeft`, from 0 at the start of the content (below 0 when that is its right end). */
 void     bake_node_scroll_to(bake_node *node, float x, float y, uint8_t animated);
 void     bake_node_focus(bake_node *node, uint8_t visible);
 void     bake_node_blur(bake_node *node);
@@ -444,13 +470,35 @@ char       *bake_doc_a11y_json(const bake_doc *doc);
 /* The error an invalid field names (aria-errormessage while aria-invalid), owned; null if none. */
 char       *bake_node_a11y_error_message(const bake_node *node);
 void        bake_core_string_free(char *ptr);
+/* What the host knows about the user's language when a root opens; every pointer may be null.
+   host: the embedding app's choice for this root; saved: the app's own (setLocale);
+   system: the system's languages, most preferred first. */
+typedef struct bake_languages {
+  const char *host;
+  const char *saved;
+  const char *const *system;
+  size_t system_count;
+} bake_languages;
+/* The app's language: tag is one of its locales, dir "rtl" or "ltr", intl the language of an Intl
+   call without one, host_unmatched what to tell the developer when locales lacks the host's. */
+typedef struct bake_app_locale {
+  char tag[64];
+  char dir[4];
+  char intl[64];
+  char host_unmatched[512];
+} bake_app_locale;
+/* The key the host saves the app's own language under, or null when there is nothing to save.
+   Free with bake_core_string_free. */
+char       *bake_saved_locale_key(const char *manifest_json, size_t manifest_len);
 int32_t     bake_resolve_screen(const char *manifest_json, size_t manifest_len,
                                 const char *explicit_screen, const char *saved_group,
                                 const char *explicit_params_json,
+                                const bake_languages *languages,
                                 char *out_screen, size_t out_screen_cap,
                                 char *out_group, size_t out_group_cap,
                                 char *out_frame_path, size_t out_frame_path_cap,
-                                char *out_params_json, size_t out_params_json_cap);
+                                char *out_params_json, size_t out_params_json_cap,
+                                bake_app_locale *out_locale);
 /* Unique `prop:` and `storage:` keys referenced by the screen's prefetches as JSON, or null.
    Free with bake_core_string_free. */
 char       *bake_prefetch_input_keys_json(const char *manifest_json, size_t manifest_len,

@@ -12,15 +12,7 @@ use gpui::{
 use crate::host::BakeDesktopHost;
 use crate::select_menu::SelectMenuPresenter;
 
-const CLICK_SLOP_SQ: f32 = 36.0;
 const SCROLL_LINE_PX: f32 = 24.0;
-
-#[inline]
-pub(crate) fn is_within_click_slop(start: (f32, f32), end: (f32, f32)) -> bool {
-    let dx = end.0 - start.0;
-    let dy = end.1 - start.1;
-    dx * dx + dy * dy <= CLICK_SLOP_SQ
-}
 
 #[inline]
 pub(super) fn scroll_delta_to_px(delta: ScrollDelta) -> (f32, f32) {
@@ -74,6 +66,21 @@ pub(super) fn route_mouse_move(m: MouseMove) -> MouseMoveRoute {
     }
 }
 
+/// The primary button went up at `(x, y)`: pointerup, and a click if its press began on the page.
+/// `drag_origin` holds that press until here, so one press makes one click.
+pub(crate) fn release_primary(
+    host: &mut BakeDesktopHost,
+    drag_origin: &RefCell<Option<(f32, f32)>>,
+    x: f32,
+    y: f32,
+    clamp_non_negative_y: bool,
+) -> bool {
+    let pressed = drag_origin.borrow_mut().take().is_some();
+    let changed = host.handle_mouse_release(x, y);
+    let clicked = pressed && (!clamp_non_negative_y || y >= 0.0) && host.handle_click(x, y);
+    changed || clicked
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn register_pointer_handlers(
     host: &Rc<RefCell<BakeDesktopHost>>,
@@ -91,18 +98,30 @@ pub(super) fn register_pointer_handlers(
     let hitbox_down = hitbox.clone();
     let drag_down = drag_origin.clone();
     let focus_down = focus_handle.clone();
-    window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, _cx| {
+    window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, cx| {
         if phase == DispatchPhase::Bubble
             && ev.button == MouseButton::Left
             && hitbox_down.is_hovered(window)
         {
-            if let Some(fh) = &focus_down {
-                window.focus(fh);
-            }
             let x: f32 = (ev.position.x - origin.x).into();
             let y: f32 = (ev.position.y - origin.y).into();
             if clamp_non_negative_y && y < 0.0 {
                 return;
+            }
+            if clamp_non_negative_y && host_down.borrow().titlebar_overlay
+                && (0.0..crate::window::TITLEBAR_HEIGHT).contains(&y) && !window.is_fullscreen()
+            {
+                if host_down.borrow().can_drag_titlebar(x, y) {
+                    drag_down.borrow_mut().take();
+                    cx.stop_propagation();
+                    crate::window::titlebar_drag::begin(window, ev.click_count);
+                    return;
+                }
+                #[cfg(target_os = "macos")]
+                crate::window::titlebar_drag::suppress_native_move(window);
+            }
+            if let Some(fh) = &focus_down {
+                window.focus(fh);
             }
             *drag_down.borrow_mut() = Some((x, y));
             let mut h = host_down.borrow_mut();
@@ -136,6 +155,7 @@ pub(super) fn register_pointer_handlers(
         }
     });
     let host_secondary_up = host.clone();
+    let hitbox_secondary_up = hitbox.clone();
     window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, _cx| {
         if phase == DispatchPhase::Bubble && ev.button == MouseButton::Right {
             let x: f32 = (ev.position.x - origin.x).into();
@@ -143,9 +163,34 @@ pub(super) fn register_pointer_handlers(
             if clamp_non_negative_y && y < 0.0 {
                 return;
             }
+            if host_secondary_up.borrow().titlebar_overlay && !hitbox_secondary_up.is_hovered(window) {
+                return;
+            }
             if host_secondary_up.borrow_mut().handle_secondary_button(x, y, false) {
                 window.refresh();
             }
+        }
+    });
+
+    // Middle button: no event of its own, but it takes over a primary press, as on the web.
+    let host_middle_down = host.clone();
+    let hitbox_middle = hitbox.clone();
+    window.on_mouse_event(move |ev: &MouseDownEvent, phase, window, _cx| {
+        if phase == DispatchPhase::Bubble
+            && ev.button == MouseButton::Middle
+            && hitbox_middle.is_hovered(window)
+        {
+            let x: f32 = (ev.position.x - origin.x).into();
+            let y: f32 = (ev.position.y - origin.y).into();
+            host_middle_down.borrow_mut().handle_middle_button(x, y, true);
+        }
+    });
+    let host_middle_up = host.clone();
+    window.on_mouse_event(move |ev: &MouseUpEvent, phase, _window, _cx| {
+        if phase == DispatchPhase::Bubble && ev.button == MouseButton::Middle {
+            let x: f32 = (ev.position.x - origin.x).into();
+            let y: f32 = (ev.position.y - origin.y).into();
+            host_middle_up.borrow_mut().handle_middle_button(x, y, false);
         }
     });
 
@@ -201,26 +246,23 @@ pub(super) fn register_pointer_handlers(
         }
     });
 
-    // Mouse up -> bake-core pointerup + click when travel <= 6px
+    // Mouse up -> bake-core pointerup + click
     let host_up = host.clone();
     let drag_up = drag_origin.clone();
+    let hitbox_up = hitbox.clone();
     let select_menu_up = select_menu.clone();
     window.on_mouse_event(move |ev: &MouseUpEvent, phase, window, _cx| {
         if phase == DispatchPhase::Bubble && ev.button == MouseButton::Left {
             let x: f32 = (ev.position.x - origin.x).into();
             let y: f32 = (ev.position.y - origin.y).into();
-            let start = drag_up.borrow_mut().take();
+            // GPUI broadcasts non-client mouse-up even for caption buttons.
+            // A page press still owns its release if dragged across those buttons.
+            if host_up.borrow().titlebar_overlay && drag_up.borrow().is_none() && !hitbox_up.is_hovered(window) {
+                return;
+            }
             let (changed, pending_select) = {
                 let mut h = host_up.borrow_mut();
-                let mut changed = h.handle_mouse_release(x, y);
-                if let Some(s) = start {
-                    if (!clamp_non_negative_y || y >= 0.0)
-                        && is_within_click_slop(s, (x, y))
-                        && h.handle_click(x, y)
-                    {
-                        changed = true;
-                    }
-                }
+                let changed = release_primary(&mut h, &drag_up, x, y, clamp_non_negative_y);
                 (changed, h.take_pending_select_menu())
             };
             if changed {
@@ -254,14 +296,6 @@ pub(super) fn register_pointer_handlers(
 mod tests {
     use super::*;
     use gpui::{point, px};
-
-    #[test]
-    fn click_slop_accepts_6px_and_rejects_larger_drags() {
-        assert!(is_within_click_slop((10.0, 10.0), (16.0, 10.0)));
-        assert!(is_within_click_slop((10.0, 10.0), (14.0, 14.0)));
-        assert!(!is_within_click_slop((10.0, 10.0), (16.1, 10.0)));
-        assert!(!is_within_click_slop((0.0, 0.0), (5.0, 5.0)));
-    }
 
     const OVER_PAGE: MouseMove = MouseMove {
         dragging: false,

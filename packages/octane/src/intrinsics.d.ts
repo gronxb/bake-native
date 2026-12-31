@@ -36,7 +36,6 @@ export namespace JSX {
     webview: WebViewProps;
     custom: CustomViewProps;
     svg: Host.IntrinsicElements['svg'];
-    'svg-text': Host.IntrinsicElements['text'];
     g: Host.IntrinsicElements['g'];
     path: Host.IntrinsicElements['path'];
     rect: Host.IntrinsicElements['rect'];
@@ -53,7 +52,6 @@ export namespace JSX {
     stop: Host.IntrinsicElements['stop'];
     clipPath: Host.IntrinsicElements['clipPath'];
     mask: Host.IntrinsicElements['mask'];
-    tspan: Host.IntrinsicElements['tspan'];
     title: Host.IntrinsicElements['title'];
     desc: Host.IntrinsicElements['desc'];
   }

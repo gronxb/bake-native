@@ -4,10 +4,9 @@
 //   Part 2: host-runtime.js's native ViewRef (SignalViewRef), loaded with the compile-time flags
 //           `bake build` defines; the session's node lookup is stubbed for element id 42.
 //   node docs/design/view-ref/probe.mjs
-for (const k of ['CANVAS', 'DEV', 'DIALOGS', 'ELEMENT_API', 'FRAME_EXCLUDED', 'MEDIA', 'PAGE_ELEMENTS', 'PHASE_TIMINGS',
-  'POPOVER', 'VISIBILITY', 'WEB_CRYPTO', 'WEB_FETCH'])
-  Reflect.set(globalThis, `__BAKE_${k}__`, false);
-Reflect.set(globalThis, '__BAKE_VIEW_REF__', true);
+import { buildFlags } from '../../../packages/core/test/build-flags.ts';
+
+Object.assign(globalThis, buildFlags(['__BAKE_VIEW_REF__']), { __BAKE_DEV__: false });
 
 /** @type {string[]} */
 const calls = [];
@@ -89,7 +88,14 @@ applied = false;
 ref.setTransform(1, 1);
 await turn();
 show('setTransform(1, 1), core defers:');
-for (const args of [[0, Infinity], [NaN, 0], [5], [0, null], ['translate(1px, 2px)'], [transform().translate(NaN, 0)]]) {
+for (const args of [
+  [0, Infinity],
+  [NaN, 0],
+  [5],
+  [0, null],
+  ['translate(1px, 2px)'],
+  [transform().translate(NaN, 0)],
+]) {
   let out;
   try {
     ref.setTransform(...args);
@@ -98,7 +104,10 @@ for (const args of [[0, Infinity], [NaN, 0], [5], [0, null], ['translate(1px, 2p
     if (!(e instanceof Error)) throw e;
     out = `${e.constructor.name}: ${e.message}`;
   }
-  console.log(`setTransform(${args.map((a) => (typeof a === 'object' && a !== null && '$$bakeTransform' in a ? 'transform() with NaN' : typeof a === 'string' ? `'${a}'` : String(a))).join(', ')}) ->`, out);
+  console.log(
+    `setTransform(${args.map((a) => (typeof a === 'object' && a !== null && '$$bakeTransform' in a ? 'transform() with NaN' : typeof a === 'string' ? `'${a}'` : String(a))).join(', ')}) ->`,
+    out,
+  );
 }
 show('calls after the bad arguments:');
 const gone = viewRefs.ref({ id: 43 });

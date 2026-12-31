@@ -21,12 +21,6 @@ final class BakeBundleFontFiles {
   /// Read when a text first asks for a font by the name inside a file. Most bundles name all fonts in CSS.
   private lazy var faces = urls.enumerated().compactMap { self.readFace($0.element, order: $0.offset) }
   private lazy var rules = Dictionary(grouping: faces.map(\.rule), by: \.familyLower)
-  /// The file for each family's regular text, in the order of the files.
-  private(set) lazy var families: [Face] = {
-    var seen: Set<String> = []
-    return faces.filter { seen.insert($0.rule.familyLower).inserted }.compactMap { face(family: $0.rule.family) }
-  }()
-
   init(_ urls: [URL] = []) {
     self.urls = urls
   }
@@ -62,16 +56,6 @@ final class BakeBundleFontFiles {
     guard let named = faces.first(where: { $0.names.contains(lower) }) else { return nil }
     guard weight != nil || (italic && !named.rule.italic) else { return named }
     return face(family: named.rule.family, weight: weight ?? named.rule.weightMin, italic: italic || named.rule.italic)
-  }
-
-  /// The regular descriptor of a face. A variable file does not have to start at the regular weight.
-  func descriptor(for face: Face) -> CTFontDescriptor? {
-    guard let base = face.rule.fileURL.flatMap({ descriptor(for: $0) }) else { return nil }
-    guard face.rule.isVariable else { return base }
-    let weight = max(face.rule.weightMin, min(face.rule.weightMax, 400))
-    return CTFontDescriptorCreateCopyWithAttributes(
-      base, [kCTFontVariationAttribute: Self.variation(weight: weight)] as CFDictionary
-    )
   }
 
   /// The OpenType `wght` axis at a CSS weight.

@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-list-insert-octane",
+  "private": true,
+  "type": "module",
+  "description": "A text field in every row of a page-scrolling List that gets a new first row while the user types. tests/e2e/scenarios/list-insert drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

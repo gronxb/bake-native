@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.view.View
+import android.view.ViewGroup
 
 internal fun BakeNativeRootView.scrollContainerForTestImpl(testId: String?, xDp: Float, yDp: Float): FloatArray? {
     val targetView: View = if (testId.isNullOrEmpty() || testId == "root") {
@@ -39,11 +40,17 @@ internal fun BakeNativeRootView.layoutDumpJsonImpl(): String {
         } else {
             val tv = (v as? BakeText)
                 ?: if (textPtr != 0L && textPtr != ptr) jniViewForNode(h, textPtr) as? BakeText else null
+            val ownText = tv?.takeIf { it === v || holdsOneText(v) }
             DumpNodeViewMetrics(
                 onScreen = v.visibility == View.VISIBLE && v.width > 0 && v.height > 0,
-                dumpLineCount = tv?.dumpLineCount(),
                 dumpFontFamily = tv?.dumpFontFamily(),
+                drawnLines = if (v is BakeTextInput) v.drawnLines() else ownText?.drawnLines(),
+                coreLines = ownText?.drawsCoreLines() == true,
             )
         }
     }
 }
+
+/** The core counts the text of all runs of a box together. With several text views no single one has that count. */
+private fun holdsOneText(v: View): Boolean =
+    v is ViewGroup && (0 until v.childCount).count { v.getChildAt(it) is BakeText } == 1

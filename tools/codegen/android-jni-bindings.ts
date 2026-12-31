@@ -59,6 +59,7 @@ function writes(groups: Write[]): string {
       if ('ints' in group) return lane('ints', group.ints);
       if ('floats' in group) return lane('floats', group.floats);
       if ('id' in group) return `self.wide(${group.id}.0 as u64);`;
+      if ('nodeId' in group) return `self.wide(${group.nodeId}.bits());`;
       if ('colors' in group) return `self.ints.extend(${group.colors}.map(|c| c as i32));`;
       if ('quad' in group) return `self.floats.extend(${group.quad});`;
       if ('doubles' in group)
@@ -117,6 +118,7 @@ export function bindings(ops: Operation[] = operations) {
   }
   const tags = ops.map(({ code, name }) => `    pub const ${name.toUpperCase()}: u8 = ${code};`);
   const constants = ops.map(({ code, name }) => `internal const val OP_${name.toUpperCase()} = ${code}`);
+  constants.push(`internal const val OP_LAST = ${ops.length}`);
   return {
     [`${rust}/host_jni/method_ids.rs`]: methodIds(),
     [`${rust}/batch/wire_ops.rs`]: `${header}

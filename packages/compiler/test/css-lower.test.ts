@@ -6,8 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { describe, test } from 'vitest';
 import { lowerCss } from '../src/css/lower.ts';
 import { settleBaselineLayer, usesCascadeLayers } from '../src/css/layers.ts';
-import { evaluateCondition, parseCondition } from '../src/css/supports.ts';
-import { BASELINE_LAYER, WEB_ONLY, gate, markSource, mayNeedLowering, withoutSourceMarks } from '../src/css/utils.ts';
+import { evaluateCondition, hostOf, parseCondition } from '../src/css/supports.ts';
+import { BASELINE_LAYER, markSource, mayNeedLowering, withoutSourceMarks } from '../src/css/utils.ts';
 
 const postcss = () => createRequire(import.meta.resolve('vite'))('postcss');
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), '../../..');
@@ -142,7 +142,7 @@ describe('css/lower', () => {
     ].join('\n');
 
     const res = lowerCss(postcss, css, {
-      baseline: 'baseline.css',
+      baseline: ['baseline.css'],
       supports: (decls) => decls.map((d) => d.includes('flex')),
     });
     assert.equal(res.lowered, true);
@@ -160,6 +160,59 @@ describe('css/lower', () => {
     assert.doesNotMatch(res.css, /\.flex-no/);
     assert.match(res.css, /@supports not \(-bake-native: true\)/);
     assert.match(res.css, /\\27 /);
+  });
+
+  // The linter knows no property `-bake-native`, so only the build can answer it.
+  const answered = (condition: string) => {
+    const asked: string[] = [];
+    const { css } = lowerCss(postcss, `@layer base; @supports ${condition} { .a { color: red; } }`, {
+      supports: (list) => {
+        asked.push(...list);
+        return list.map((d) => d === 'display: flex');
+      },
+    });
+    assert.deepEqual(
+      asked.filter((d) => /bake-native: ?true/i.test(d)),
+      [],
+      condition,
+    );
+    if (!css.includes('.a')) return 'goes';
+    return css.includes(`@supports ${condition} {`) ? 'as written' : 'applies';
+  };
+
+  test('discards a negation with trailing tokens unless the negation is grouped', () => {
+    for (const tail of ['and (display: flex)', 'or (display: flex)', 'junk']) {
+      assert.equal(answered(`not (display: nope) ${tail}`), 'goes', tail);
+      const guard = `not (-bake-native: true) ${tail}`;
+      assert.equal(hostOf(guard), null, guard);
+      assert.equal(answered(guard), 'goes', guard);
+    }
+    assert.equal(answered('(not (display: nope)) and (display: flex)'), 'applies');
+    assert.equal(answered('not ((display: nope) or (display: nope))'), 'applies');
+  });
+
+  test('leaves a query for the native host to the engine, also in brackets', () => {
+    for (const condition of [
+      '(-bake-native: true)',
+      '((-bake-native: true))',
+      '(not (not (-bake-native: true)))',
+      'not (-bake-native: true)',
+      'not(-bake-native: true)',
+      'not ((-bake-native: true))',
+      // Tailwind writes this one for `@import ... supports(not (-bake-native: true))` in development.
+      '(not (-bake-native: true))',
+      '( not ( -BAKE-NATIVE:TRUE ) )',
+    ])
+      assert.equal(answered(condition), 'as written', condition);
+  });
+
+  test('answers a query that asks for the native host and something else', () => {
+    assert.equal(answered('(not (-bake-native: true)) and (display: flex)'), 'goes');
+    assert.equal(answered('(not (-bake-native: true)) or (display: flex)'), 'applies');
+    assert.equal(answered('(-bake-native: true) and (display: flex)'), 'applies');
+    assert.equal(answered('(-bake-native: true) and (display: nope)'), 'goes');
+    assert.equal(answered('(-bake-native: true) or (display: nope)'), 'applies');
+    assert.equal(answered('(-bake-native: false)'), 'goes');
   });
 
   test('drops webOnly selectors, declarations, and at-rules guided by lint probe', () => {
@@ -200,11 +253,14 @@ describe('css/lower', () => {
     const p = postcss();
     const onlyBaseline = `@layer ${BASELINE_LAYER} { button { margin: 0; } }`;
     assert.equal(usesCascadeLayers(p, onlyBaseline), false);
-    assert.doesNotMatch(settleBaselineLayer(p, onlyBaseline), /@layer/);
+    assert.doesNotMatch(settleBaselineLayer(p, [onlyBaseline])[0], /@layer/);
 
     const withAuthorLayer = `@layer ${BASELINE_LAYER} { button { margin: 0; } }\n@layer theme { button { color: red; } }`;
     assert.equal(usesCascadeLayers(p, withAuthorLayer), true);
-    assert.equal(settleBaselineLayer(p, withAuthorLayer), withAuthorLayer);
+    assert.deepEqual(settleBaselineLayer(p, [onlyBaseline, withAuthorLayer]), [
+      onlyBaseline,
+      `@layer ${BASELINE_LAYER};${withAuthorLayer}`,
+    ]);
   });
 
   test('handles wildcard webOnly, property:value entries, nested :is/:not stripping, and source locations inside @layer', () => {
@@ -347,7 +403,7 @@ describe('css/lower', () => {
       const cursors: Array<{ selector: string; value: string; webOnly: boolean }> = [];
       const isWebOnly = (node: any): boolean => {
         for (let p = node.parent; p; p = p.parent) {
-          if (p.type === 'atrule' && p.name === 'supports' && gate(p.params) === WEB_ONLY) return true;
+          if (p.type === 'atrule' && p.name === 'supports' && hostOf(p.params) === 'web') return true;
         }
         return false;
       };

@@ -2,9 +2,22 @@
 // Shares the same `StyleSheet` engine as `@bake-native/react` while preserving Octane CSS
 // properties (e.g. `background`, `'40px'`, signals) and the non-enumerable `NO_DIRECT` mark.
 
-import { NO_DIRECT, createStyleEngine, passesThrough, validateStyleProperty } from '@bake-native/core/host';
+import {
+  NO_DIRECT,
+  addDeclarations,
+  addLonghands,
+  addWhole,
+  createStyleEngine,
+  passesThrough,
+  pressEvent,
+  validateStyleProperty,
+  encoderOrder,
+  mapRole,
+  mergeStyle,
+  webSourceOrder,
+} from '@bake-native/core/host';
 
-const checked =
+export const checked =
   typeof __BAKE_DEV__ === 'undefined' ||
   __BAKE_DEV__ ||
   globalThis.__bakeBaking === true ||
@@ -13,12 +26,12 @@ const checked =
 const engine = createStyleEngine(checked);
 
 export const StyleSheet = engine.StyleSheet;
-export { passesThrough, validateStyleProperty };
+export { mapRole, passesThrough, validateStyleProperty };
 
-const WEB = typeof import.meta !== 'undefined' && import.meta.env?.BAKE_TARGET === 'web';
-const EDGES = ['Top', 'Right', 'Bottom', 'Left'];
-const AXES = ['Vertical', 'Horizontal', 'Vertical', 'Horizontal'];
-const ROLE_NAMES = { header: 'heading', image: 'img', adjustable: 'slider' };
+const WEB = import.meta.env?.BAKE_TARGET === 'web';
+// On native the encoder does this once more, after all merges (core style-keys.js).
+export const inOrder = WEB ? webSourceOrder : encoderOrder;
+const write = WEB ? addWhole : addLonghands;
 
 function isPlainObject(v) {
   if (v == null || typeof v !== 'object' || Array.isArray(v)) return false;
@@ -33,17 +46,18 @@ function flattenLoose(style, out) {
     return;
   }
   if (typeof style === 'object') {
-    if (typeof style.flex === 'number' && Number.isFinite(style.flex)) {
+    // A text can be invalid, and then sets none of them.
+    if (Number.isFinite(style.flex)) {
       if (style.flexGrow === undefined) delete out.flexGrow;
       if (style.flexShrink === undefined) delete out.flexShrink;
       if (style.flexBasis === undefined) delete out.flexBasis;
     }
-    Object.assign(out, style);
+    addDeclarations(out, style);
   }
 }
 
 export function keepMark(copy, source) {
-  if (source?.[NO_DIRECT] === true) Object.defineProperty(copy, NO_DIRECT, { value: true });
+  if (copy !== source && source?.[NO_DIRECT] === true) Object.defineProperty(copy, NO_DIRECT, { value: true });
   return copy;
 }
 
@@ -93,12 +107,22 @@ function needsTransform(obj) {
   return false;
 }
 
+/** The style of an element that has its own declarations, before those of the app. */
+export const withDefaults = (own, ...parts) => inOrder(mergeStyle(own, ...parts));
+
 /**
  * Normalize a style prop for Octane built-in views: supports RN `StyleSheet.create` objects,
  * conditional style arrays (`[a, cond && b]`), RN shorthands (`paddingHorizontal`, `flex`, etc.),
  * as well as existing Octane CSS objects, CSS strings, and direct signal bindings.
  */
 export function octaneStyle(style, defaults) {
+  const loose = looseStyle(style, defaults);
+  if (loose == null || typeof loose !== 'object' || (!WEB && defaults === undefined)) return loose;
+  return keepMark(inOrder(loose), loose);
+}
+
+/** As `octaneStyle`, for a caller that adds declarations and then calls `inOrder`. */
+export function looseStyle(style, defaults) {
   if (style == null || style === false || style === 0 || style === '') {
     return defaults ? { ...defaults } : undefined;
   }
@@ -108,22 +132,23 @@ export function octaneStyle(style, defaults) {
   }
   const own = {};
   flattenLoose(style, own);
-  const flat = defaults ? Object.assign({}, defaults, own) : own;
+  const flat = defaults ? addDeclarations({ ...defaults }, own) : own;
   const result = {};
-  // A default edge yields to any padding or margin the style sets.
-  let hasSpacing = defaults !== undefined && (own.padding != null || own.margin != null);
   let hasShadow = false;
   for (const k in flat) {
     const v = flat[k];
     if (v === undefined || v === null) continue;
     if (k === 'paddingHorizontal' || k === 'paddingVertical' || k === 'marginHorizontal' || k === 'marginVertical') {
-      hasSpacing = true;
+      write(result, k, v);
       continue;
     }
-    if (k === 'flex' && typeof v === 'number' && Number.isFinite(v)) {
-      result.flexGrow = flat.flexGrow ?? Math.max(0, v);
-      result.flexShrink = flat.flexShrink ?? (v === 0 ? 0 : 1);
-      result.flexBasis = flat.flexBasis ?? (v > 0 ? 0 : 'auto');
+    // The encoder refuses a negative size or factor, so it has to see the number as written.
+    if (checked && (k === 'flex' ? v < 0 && v !== -1 : (k === 'fontSize' || k === 'lineHeight') && v < 0)) {
+      result[k] = v;
+      continue;
+    }
+    if (k === 'flex' && (typeof v === 'string' || (typeof v === 'number' && Number.isFinite(v)))) {
+      write(result, k, v);
       continue;
     }
     if ((k === 'fontSize' || k === 'lineHeight') && typeof v === 'number' && Number.isFinite(v)) {
@@ -153,23 +178,9 @@ export function octaneStyle(style, defaults) {
       if (!WEB) result[k] = v;
       continue;
     }
+    // The place of a name decides what wins.
+    if (k in result) delete result[k];
     result[k] = v;
-  }
-  if (hasSpacing) {
-    for (const prefix of ['margin', 'padding']) {
-      for (let i = 0; i < 4; i++) {
-        const edge = prefix + EDGES[i];
-        const v = own[edge] ?? own[prefix + AXES[i]] ?? own[prefix] ?? defaults?.[edge];
-        if (v !== undefined && v !== null) result[edge] = v;
-      }
-      if (
-        own[prefix + 'Horizontal'] != null ||
-        own[prefix + 'Vertical'] != null ||
-        defaults?.[prefix + 'Top'] != null
-      ) {
-        delete result[prefix];
-      }
-    }
   }
   if (hasShadow && WEB) {
     const ox = typeof flat.shadowOffset?.width === 'number' ? flat.shadowOffset.width : 0;
@@ -193,10 +204,6 @@ export function octaneStyle(style, defaults) {
   return keepMark(result, style);
 }
 
-export function mapRole(role) {
-  return typeof role === 'string' ? (ROLE_NAMES[role] ?? role) : undefined;
-}
-
 export function mapAriaHidden(value) {
   return typeof value === 'boolean' || value === 'true' || value === 'false' ? String(value) : undefined;
 }
@@ -209,19 +216,7 @@ export function mapAriaFlag(state, key) {
 
 export function wrapPressHandler(onPress, disabled) {
   if (disabled === true || typeof onPress !== 'function') return undefined;
-  return (event) => {
-    const native = event?.nativeEvent ?? event;
-    onPress({
-      type: 'press',
-      nativeEvent: {
-        locationX: native?.offsetX,
-        locationY: native?.offsetY,
-        pageX: native?.pageX,
-        pageY: native?.pageY,
-        timestamp: native?.timeStamp,
-      },
-    });
-  };
+  return (event) => onPress(pressEvent(event));
 }
 
 export function wrapNativeLayoutHandler(onLayout) {

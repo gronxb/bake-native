@@ -1,8 +1,10 @@
 //! Rasterize custom faces and DirectWrite lines, including shadows and decorations.
-use super::{TextPaintParams, argb_to_hsla, paint_underline_quad, spaced_width, wrap_text_lines_styled};
+use super::super::geometry::TextPlacement;
+use super::{DecoratedLine, TextPaintParams, argb_to_hsla, spaced_width};
 use crate::element::box_paint::paint_with_opacity;
 use crate::images::SvgImageCache;
-use gpui::{App, BorderStyle, Bounds, Corners, Edges, Pixels, Window, point, px, quad, size};
+use crate::text_shadows::{ShadowedText, TextMask};
+use gpui::{App, Bounds, Corners, Pixels, Window, point, px, size};
 use std::cell::RefCell;
 use std::rc::Rc;
 
@@ -16,7 +18,7 @@ pub(super) fn paint_custom_face_text(
     svg_cache: &Rc<RefCell<SvgImageCache>>,
     window: &mut Window,
     cx: &mut App,
-) {
+) -> u32 {
     let scale = window.scale_factor();
     let s = f64::from(scale).max(1.0);
     let (font_asc, font_desc, natural_lh) = app_fonts
@@ -26,34 +28,24 @@ pub(super) fn paint_custom_face_text(
     let lh_f = if p.line_height > 0.0 { p.line_height } else { natural_lh };
     let lh = px(lh_f);
     let ls = p.letter_spacing;
-    let measure = |text: &str| {
+    let advance = |text: &str| {
         if text.is_empty() {
             return 0.;
         }
-        let base = app_fonts.borrow_mut().measure_line_width_directed(
+        app_fonts.borrow_mut().measure_line_width_directed(
             text, p.font_family, p.default_font, p.font_size, p.font_weight,
             p.italic, p.rtl, p.font_variant_numeric,
-        ).unwrap_or(0.);
-        spaced_width(text, base, ls)
+        ).unwrap_or(0.)
     };
+    let measure = |text: &str| spaced_width(text, advance(text), ls);
     let ellipsis_width = || app_fonts.borrow_mut()
         .ellipsis_width(p.font_family, p.default_font, p.font_size, p.font_weight, p.italic)
         .unwrap_or(0.);
-    let fits_single = !p.ellipsis && !p.text.contains('\n')
-        && p.fits_single(measure(p.text), content_w, content_h, lh_f);
-    let wrapped = if fits_single {
-        vec![(p.text.to_owned(), false)]
+    let wrapped = if p.inserted_ellipsis {
+        // An empty line with an ellipsis: drawn with the glyph the core measured.
+        vec![(String::new(), true)]
     } else {
-        wrap_text_lines_styled(
-            p.text,
-            content_w,
-            p.max_lines,
-            p.ellipsis,
-            p.preserve_spaces,
-            p.nowrap,
-            p.word_break,
-            |seg| if p.ellipsis && seg == "…" { ellipsis_width() } else { measure(seg) },
-        )
+        p.line_rule().lines(p.text, [bake_text::host_room(content_w, s), content_h], lh_f, advance, ellipsis_width)
     };
     let asc_r = bake_text::round_device(f64::from(font_asc.abs()), s) as f32;
     let desc_r = bake_text::round_device(f64::from(font_desc.abs()), s) as f32;
@@ -64,9 +56,11 @@ pub(super) fn paint_custom_face_text(
         bake_css::CssFontSmoothing::SubpixelAntialiased => 2,
         bake_css::CssFontSmoothing::None => 3,
     };
-    let (eff_argb, _, eff_opacity) = p.colors();
+    let colors = p.rec.text_colors(p.color_argb);
+    let (eff_argb, eff_opacity) = (colors.paint, colors.opacity);
     for (idx, (line, has_ell)) in wrapped.iter().enumerate() {
         if line.is_empty() && !*has_ell {
+            p.keep_line(svg_cache, "", false, 0.0);
             continue;
         }
         let align_str = if !*has_ell && (matches!(p.text_align, 1 | 2) || (p.rtl && !p.preserve_spaces)) {
@@ -75,15 +69,15 @@ pub(super) fn paint_custom_face_text(
             line.as_str()
         };
         let paint_str = crate::fonts::line_paint_slice(line.as_str(), p.text_align, *has_ell, p.preserve_spaces, p.rtl);
-        let line_w = measure(align_str) + if *has_ell { ellipsis_width() } else { 0. };
-        let x_off = match p.text_align {
-            1 => ((content_w - line_w) * 0.5).max(0.0),
-            2 => (content_w - line_w).max(0.0),
-            _ => 0.0,
-        };
+        let (text_w, sign_w) = (measure(align_str), has_ell.then(&ellipsis_width));
+        let line_w = text_w + sign_w.unwrap_or(0.0);
+        // The raster has the "…" on the side where the line ends.
+        let x_off = p.place(content_w, text_w, sign_w).line;
+        p.keep_line(svg_cache, paint_str, *has_ell, x_off);
         let x_pos = f32::from(text_bounds.origin.x) + x_off;
         let y_pos = f32::from(text_bounds.origin.y + lh * (idx as f32));
-        let target_baseline = bake_text::round_device(f64::from(y_pos + above + asc_r), s) as f32;
+        let placement = TextPlacement::raster(y_pos + above + asc_r, s);
+        let target_baseline = placement.draw_y;
         let x_snapped = (x_pos * scale * 4.0).round() * 0.25;
         let quarter_x = ((x_snapped - x_snapped.floor()) * 4.0).floor() as u8;
         let raster_line = |argb, mask_argb| app_fonts.borrow_mut().raster_line(
@@ -91,52 +85,6 @@ pub(super) fn paint_custom_face_text(
             p.italic, p.font_synthesis_weight, p.font_synthesis_style, argb, mask_argb,
             p.smoothing, scale, quarter_x, ls, p.rtl, p.font_variant_numeric,
         );
-        for shadow in p.rec.css_effects.text_shadow.iter().rev() {
-            let shadow_mask_argb = if shadow.blur > 0.0 {
-                p.color_argb
-            } else {
-                let sr = (shadow.color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
-                let sg = (shadow.color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
-                let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
-                0xFF00_0000 | (sr << 16) | (sg << 8) | sb
-            };
-            if let Some(rl) = raster_line(0xFFFF_FFFF, shadow_mask_argb) {
-                let cw = rl.image.width();
-                let ch = rl.image.height();
-                let combined: Vec<u8> = rl.image.pixels().map(|px_v| px_v[3]).collect();
-                if let Some((simg, ox, oy)) = crate::effects::raster_text_shadows(
-                    &combined,
-                    cw,
-                    ch,
-                    std::slice::from_ref(shadow),
-                    scale,
-                ) {
-                    let sw = simg.width() as f32 / scale;
-                    let sh = simg.height() as f32 / scale;
-                    let render_img = std::sync::Arc::new(gpui::RenderImage::new(
-                        smallvec::smallvec![image::Frame::new(simg)],
-                    ));
-                    let min_x = (x_snapped.floor() + rl.offset_x * scale).round() as i32;
-                    let min_y = ((target_baseline + rl.offset_y) * scale).round() as i32;
-                    let s_bounds = Bounds {
-                        origin: point(
-                            px((min_x + ox) as f32 / scale),
-                            px((min_y + oy) as f32 / scale),
-                        ),
-                        size: size(px(sw), px(sh)),
-                    };
-                    paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
-                        let _ = window.paint_image(
-                            s_bounds,
-                            Corners::all(px(0.0)),
-                            render_img,
-                            0,
-                            false,
-                        );
-                    });
-                }
-            }
-        }
         let key = crate::fonts::FontLineKey {
             text: paint_str.to_owned(),
             has_ell: *has_ell,
@@ -147,7 +95,7 @@ pub(super) fn paint_custom_face_text(
             font_synthesis_weight: p.font_synthesis_weight,
             font_synthesis_style: p.font_synthesis_style,
             argb: eff_argb,
-            mask_argb: p.color_argb,
+            mask_argb: colors.ink,
             smoothing: smooth_u8,
             scale_bits: scale.to_bits(),
             quarter_x,
@@ -155,9 +103,51 @@ pub(super) fn paint_custom_face_text(
             rtl: p.rtl,
             font_variant_numeric: p.font_variant_numeric,
         };
+        for shadow in p.rec.css_effects.text_shadow.iter().rev() {
+            let shadow_mask_argb = if shadow.blur > 0.0 {
+                p.color_argb
+            } else {
+                let sr = (shadow.color.r.clamp(0.0, 1.0) * 255.0).round() as u32;
+                let sg = (shadow.color.g.clamp(0.0, 1.0) * 255.0).round() as u32;
+                let sb = (shadow.color.b.clamp(0.0, 1.0) * 255.0).round() as u32;
+                0xFF00_0000 | (sr << 16) | (sg << 8) | sb
+            };
+            let text = ShadowedText::Line(crate::fonts::FontLineKey {
+                argb: 0xFFFF_FFFF,
+                mask_argb: shadow_mask_argb,
+                ..key.clone()
+            });
+            let shadow = svg_cache
+                .borrow_mut()
+                .text_shadows
+                .get(text, std::slice::from_ref(shadow), scale, || {
+                    // macOS makes the edges of a shadow as strong as those of white letters.
+                    let ink = if cfg!(target_os = "macos") { 0xFFFF_FFFF } else { shadow_mask_argb };
+                    let line = raster_line(0xFFFF_FFFF, ink)?;
+                    Some(TextMask {
+                        alpha: line.image.pixels().map(|pixel| pixel[3]).collect(),
+                        size: [line.image.width(), line.image.height()],
+                        offset: [line.offset_x, line.offset_y],
+                    })
+                });
+            if let Some(shadow) = shadow {
+                let min_x = (x_snapped.floor() + shadow.mask_offset[0] * scale).round() as i32;
+                let min_y = ((target_baseline + shadow.mask_offset[1]) * scale).round() as i32;
+                let s_bounds = Bounds {
+                    origin: point(
+                        px((min_x + shadow.offset[0]) as f32 / scale),
+                        px((min_y + shadow.offset[1]) as f32 / scale),
+                    ),
+                    size: size(px(shadow.size[0] as f32 / scale), px(shadow.size[1] as f32 / scale)),
+                };
+                paint_with_opacity(eff_opacity, s_bounds, window, cx, |window, _cx| {
+                    let _ = window.paint_image(s_bounds, Corners::all(px(0.0)), shadow.image, 0, false);
+                });
+            }
+        }
         if let Some((img, ox, oy, iw, ih, _, _, _)) =
-            svg_cache.borrow_mut().get_or_raster_font_line(key, || {
-                raster_line(eff_argb, p.color_argb)
+            svg_cache.borrow_mut().get_or_raster_font_line(p.rec.node_ptr, key, || {
+                raster_line(eff_argb, colors.ink)
             })
         {
             let img_bounds = Bounds {
@@ -171,31 +161,24 @@ pub(super) fn paint_custom_face_text(
                 let _ = window.paint_image(img_bounds, Corners::all(px(0.0)), img, 0, false);
             });
         }
-        if (p.text_decoration & 3) != 0 && line_w > 0.5 {
-            let deco_color = argb_to_hsla(eff_argb, eff_opacity);
+        if (p.text_decoration & 3) != 0 {
+            let color = argb_to_hsla(eff_argb, eff_opacity);
+            let decorated = DecoratedLine {
+                x: x_pos,
+                width: line_w,
+                baseline: placement.decoration_baseline,
+                font_size: p.font_size,
+                ascent: asc_r,
+                underline_offset: p.underline_offset,
+                scale,
+            };
             if (p.text_decoration & 1) != 0 {
-                paint_underline_quad(
-                    window,
-                    x_pos,
-                    target_baseline,
-                    line_w,
-                    p.font_size,
-                    p.underline_offset,
-                    deco_color,
-                );
+                decorated.paint_underline(color, window);
             }
             if (p.text_decoration & 2) != 0 {
-                let thickness = (1.0 / scale).max(1.0);
-                let sy = target_baseline - asc_r * 0.35;
-                window.paint_quad(quad(
-                    Bounds::new(point(px(x_pos), px(sy)), size(px(line_w), px(thickness))),
-                    Corners::all(px(0.0)),
-                    deco_color,
-                    Edges::all(px(0.0)),
-                    gpui::transparent_black(),
-                    BorderStyle::Solid,
-                ));
+                decorated.paint_line_through(color, window);
             }
         }
     }
+    wrapped.len() as u32
 }

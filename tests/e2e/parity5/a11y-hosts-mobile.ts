@@ -4,12 +4,13 @@
 // tests/e2e/a11y/android.e2e.ts, with tests/e2e/a11y/android-tree.ts.)
 //
 // iOS needs the brownfield app built with the variants (`--build`: build-octane.sh with the
-// variants, xcodebuild Debug, simctl install) on --device <udid>.
+// variants, xcodebuild, simctl install) on --device <udid>.
 import { execFileSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { agentDevice } from '../agent-device-runner.ts';
+import { iosAppPath, iosBuildArguments, iosHooksConfiguration } from '../ios-configuration.ts';
 import { makeVariant, out, repo } from './variants.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -55,6 +56,7 @@ let iosBuilt = false;
 
 /** Builds the brownfield app with `variants` and installs it on `udid`. */
 export function iosBuild(udid, variants) {
+  const configuration = iosHooksConfiguration();
   const roots = variants.map((v) => [v, makeVariant(v)]);
   const list = roots.map(([v, root]) => `${v}|${root}|a11y ${v}|a11y test variant`).join('\n');
   run(join(repo, 'examples/ios-brownfield/build-octane.sh'), [], {
@@ -70,18 +72,15 @@ export function iosBuild(udid, variants) {
       join(repo, 'examples/ios-brownfield/iOSBrownfield.xcodeproj'),
       '-scheme',
       'iOSBrownfield',
-      '-configuration',
-      'Debug',
+      ...iosBuildArguments(derived, configuration),
       '-destination',
       `platform=iOS Simulator,id=${udid}`,
-      '-derivedDataPath',
-      derived,
       'build',
     ],
     { stdio: 'inherit' },
   );
   if (!process.env.A11Y_NO_INSTALL)
-    run('xcrun', ['simctl', 'install', udid, join(derived, 'Build/Products/Debug-iphonesimulator/iOSBrownfield.app')], {
+    run('xcrun', ['simctl', 'install', udid, iosAppPath(derived, configuration)], {
       stdio: 'inherit',
     });
 }
@@ -111,16 +110,23 @@ const KIND = {
   TextView: 'textField',
   Slider: 'adjustable',
   Stepper: 'adjustable',
-  Toggle: 'control',
-  Switch: 'control',
-  CheckBox: 'control',
+  Toggle: 'switch',
+  Switch: 'switch',
+  CheckBox: 'checkbox',
   Image: 'image',
   ProgressIndicator: 'progress',
   ActivityIndicator: 'progress',
-  PopUpButton: 'control',
-  DatePicker: 'control',
-  ColorWell: 'control',
+  PopUpButton: 'popUpButton',
+  DatePicker: 'datePicker',
+  ColorWell: 'colorWell',
 };
+
+/** Roles that UIKit has no trait for: the host spells them into the value. */
+const SPELLED: readonly (readonly [RegExp, string])[] = [
+  [/^checkbox, /, 'checkbox'],
+  [/^radio button, /, 'radio'],
+  [/^menu item\b/, 'menuitem'],
+];
 
 /** An element of the semantic tree's containers (`BakeAxContainer`, reported as Other). */
 const isContainer = (n) => /BakeAxContainer$/.test(n.role ?? '');
@@ -141,14 +147,7 @@ function linesBelow(nodes, at, lines) {
     }
     // A SwiftUI control without an element type of its own (a Gauge) is a labeled node; so is
     // a semantic leaf whose traits have none (`.updatesFrequently`: an ARIA progressbar / meter).
-    // A role UIKit has no trait for, spelled into the value (radio, menu item; the hosted SwiftUI
-    // radio too).
-    const spelled =
-      n.type === 'Other' && /^radio button, /.test(n.value ?? '')
-        ? 'radio'
-        : n.type === 'Other' && /^menu item\b/.test(n.value ?? '')
-          ? 'menuitem'
-          : null;
+    const spelled = n.type === 'Other' ? SPELLED.find(([value]) => value.test(n.value ?? ''))?.[1] : undefined;
     const kind =
       spelled ??
       KIND[n.type] ??

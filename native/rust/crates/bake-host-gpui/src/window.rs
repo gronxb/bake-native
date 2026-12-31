@@ -16,7 +16,7 @@ use std::time::{Duration, Instant};
 use gpui::{
     App, Bounds, Context, ElementInputHandler, EntityInputHandler, FocusHandle,
     Focusable, InteractiveElement, IntoElement, KeyDownEvent, KeyUpEvent, ParentElement, Pixels,
-    Point, Render, SharedString, Styled, Subscription, Task, UTF16Selection, Window, WindowAppearance,
+    Point, Render, SharedString, Styled, Subscription, Task, UTF16Selection, Window,
     div, point, px, size,
 };
 
@@ -28,15 +28,12 @@ use crate::select_menu::SelectMenuPresenter;
 use crate::visibility::{WindowVisibilityObserver, extract_native_window_handle};
 
 mod launch;
+mod session_end;
 mod titlebar;
+pub(crate) mod titlebar_drag;
 pub use launch::{DesktopAppConfig, DesktopWindowKind, run_desktop_window};
 pub use titlebar::{TITLEBAR_HEIGHT, desktop_modal_insets};
-use titlebar::{render_titlebar, titlebar_above_modal};
-
-#[inline]
-fn appearance_is_dark(appearance: WindowAppearance) -> bool {
-    matches!(appearance, WindowAppearance::Dark | WindowAppearance::VibrantDark)
-}
+use titlebar::{page_origin, render_titlebar, titlebar_above_modal};
 
 /// Tracks whether host mutations processed in `tick_task` still need an accessibility tree sync
 /// because `Render::render` has not run since the mutation (for example while an OS window is
@@ -78,6 +75,7 @@ impl TickA11ySyncTracker {
 pub struct BakeGpuiView {
     title: SharedString,
     show_titlebar: bool,
+    titlebar_overlay: bool,
     host: Rc<RefCell<BakeDesktopHost>>,
     svg_cache: Rc<RefCell<SvgImageCache>>,
     /// The host document `svg_cache` was built for (`BakeDesktopHost::document_epoch`).
@@ -129,7 +127,9 @@ impl BakeGpuiView {
         let visibility_observer =
             WindowVisibilityObserver::attach(window, host.host_handle(), start_visible);
         host.set_modal_insets(desktop_modal_insets(show_titlebar));
-        let titlebar_offset = if show_titlebar { TITLEBAR_HEIGHT } else { 0.0 };
+        host.titlebar_overlay &= show_titlebar;
+        let titlebar_overlay = host.titlebar_overlay;
+        let titlebar_offset = page_origin(show_titlebar, titlebar_overlay);
         host.set_root_window_origin(0.0, titlebar_offset);
         let host_handle = host.host_handle();
         let open_select_key = Arc::new(AtomicU64::new(0));
@@ -165,11 +165,12 @@ impl BakeGpuiView {
 
         // Live sync OS Dark / Light appearance changes into CSS `@media (prefers-color-scheme: dark)`.
         let appearance_sub = cx.observe_window_appearance(window, move |view, window, cx| {
-            let dark = appearance_is_dark(window.appearance());
             let scale = window.scale_factor();
             {
                 let mut h = view.host.borrow_mut();
-                h.set_environment(dark, scale, false, "en-US");
+                let dark = h.fixed_dark.unwrap_or_else(|| crate::color_scheme::window_is_dark(window));
+                let rtl = h.is_right_to_left();
+                h.set_environment(dark, scale, rtl, "en-US");
                 if !font_scale_locked {
                     h.set_font_scale(crate::font_scale::read_system_font_scale());
                 }
@@ -209,7 +210,7 @@ impl BakeGpuiView {
                         }
                         h.present_image_picker(cx);
                         Self::sync_document(&h, &view.svg_cache, &mut view.document_epoch);
-                        let fired = h.flush_due_timers() + h.flush_rafs();
+                        let (fired, scroll_waits) = h.tick_timers_and_frame();
                         if fired > 0 {
                             h.commit_current();
                         }
@@ -232,6 +233,7 @@ impl BakeGpuiView {
                         was_animating = motion_remaining > 0;
                         let host_changed = cmds > 0
                             || fired > 0
+                            || scroll_waits
                             || ticked_motion
                             || font_scale_changed
                             || dismiss_select;
@@ -243,11 +245,7 @@ impl BakeGpuiView {
                             || view.win_a11y_bridge.is_some())
                             && a11y_sync_tracker.should_sync_now(rendered_recently || wait_for_frame)
                         {
-                            let page_top = if view.show_titlebar {
-                                TITLEBAR_HEIGHT
-                            } else {
-                                0.0
-                            };
+                            let page_top = page_origin(view.show_titlebar, view.titlebar_overlay);
                             let win_w = h.doc.viewport_w;
                             let win_h = h.doc.viewport_h + page_top;
                             let _ = h.sync_modal_layer(win_w, win_h, view.show_titlebar);
@@ -320,6 +318,7 @@ impl BakeGpuiView {
         Self {
             title: SharedString::from(title),
             show_titlebar,
+            titlebar_overlay,
             host,
             svg_cache,
             document_epoch,
@@ -341,8 +340,9 @@ impl BakeGpuiView {
     fn sync_document(host: &BakeDesktopHost, svg_cache: &RefCell<SvgImageCache>, seen: &mut u64) {
         if *seen != host.document_epoch() {
             *seen = host.document_epoch();
-            *svg_cache.borrow_mut() =
-                SvgImageCache::with_shared(host.bundle_dir.clone(), host.shared_media_cache());
+            svg_cache
+                .borrow_mut()
+                .start_document(host.bundle_dir.clone(), host.shared_media_cache());
         }
     }
 }
@@ -478,11 +478,7 @@ impl Render for BakeGpuiView {
                 || h.has_pending_host_commands();
             let dismiss_select = h.should_dismiss_open_select(self.select_menu.open_identity());
             let a11y_payload = if self.a11y_bridge.is_some() || self.win_a11y_bridge.is_some() {
-                let page_top = if self.show_titlebar {
-                    TITLEBAR_HEIGHT
-                } else {
-                    0.0
-                };
+                let page_top = page_origin(self.show_titlebar, self.titlebar_overlay);
                 Some((
                     h.a11y_tree_in_window(page_top),
                     h.a11y_announcements().to_vec(),
@@ -492,7 +488,7 @@ impl Render for BakeGpuiView {
             };
             (
                 h.detect_page_background_argb(),
-                !h.has_visible_native_header(),
+                !h.doc.has_visible_banner(),
                 quit,
                 needs_next,
                 h.focused_is_text_input(),
@@ -557,7 +553,7 @@ impl Render for BakeGpuiView {
             let (outcome, pending_select) = {
                 let mut h = this.host.borrow_mut();
                 let has_ime = h.focused_is_text_input();
-                let outcome = h.handle_key_down_outcome(
+                let outcome = h.handle_key_down_with_repeat(
                     key,
                     mods.shift,
                     mods.control,
@@ -565,6 +561,7 @@ impl Render for BakeGpuiView {
                     mods.platform,
                     printable,
                     !has_ime,
+                    ev.is_held,
                 );
                 (outcome, h.take_pending_select_menu())
             };
@@ -583,7 +580,10 @@ impl Render for BakeGpuiView {
         let on_key_up = cx.listener(|this, ev: &KeyUpEvent, window, cx| {
             let key = ev.keystroke.key.as_str();
             let key_char = ev.keystroke.key_char.as_deref();
-            if this.host.borrow_mut().handle_key_up(key, key_char) {
+            let mods = ev.keystroke.modifiers;
+            if this.host.borrow_mut().handle_key_up_with_modifiers(
+                key, key_char, mods.shift, mods.control, mods.alt, mods.platform,
+            ) {
                 window.refresh();
                 cx.notify();
             }
@@ -619,14 +619,20 @@ impl Render for BakeGpuiView {
         }
 
         let title = if show_titlebar_text { self.title.clone() } else { SharedString::from("") };
-        let titlebar = render_titlebar(title, page_bg_argb, bar_bg, window);
-
-        // Above a modal the title bar moves to the end of the children, so it paints (and takes
-        // clicks) over the modal layer; a spacer keeps the page where it was.
-        let (titlebar, titlebar_over_modal) = if titlebar_above_modal(has_modal) {
-            (div().w_full().h(px(TITLEBAR_HEIGHT)).flex_shrink_0().into_any_element(), Some(titlebar))
+        // Keep the native traffic lights on macOS. Other hosts paint just their
+        // caption buttons above the app, with no spacer in overlay mode.
+        let mut titlebar = (!self.titlebar_overlay || !cfg!(target_os = "macos"))
+            .then(|| render_titlebar(title, page_bg_argb, bar_bg, window, self.titlebar_overlay));
+        let floating = if self.titlebar_overlay {
+            titlebar.take().map(|bar| {
+                div().absolute().top_0().right_0().w(px(titlebar::CONTROLS_WIDTH))
+                    .h(px(TITLEBAR_HEIGHT)).occlude().child(bar)
+            })
+        } else if titlebar_above_modal(has_modal) {
+            let spacer = div().w_full().h(px(TITLEBAR_HEIGHT)).flex_shrink_0().into_any_element();
+            titlebar.replace(spacer).map(|bar| div().absolute().top_0().left_0().w_full().child(bar))
         } else {
-            (titlebar, None)
+            None
         };
         let mut root_div = div()
             .relative()
@@ -637,7 +643,7 @@ impl Render for BakeGpuiView {
             .flex()
             .flex_col()
             .bg(bar_bg)
-            .child(titlebar)
+            .children(titlebar)
             .child(
                 div()
                     .flex_1()
@@ -666,8 +672,8 @@ impl Render for BakeGpuiView {
                 }),
             );
         }
-        if let Some(titlebar) = titlebar_over_modal {
-            root_div = root_div.child(div().absolute().top_0().left_0().w_full().child(titlebar));
+        if let Some(bar) = floating {
+            root_div = root_div.child(bar);
         }
 
         root_div

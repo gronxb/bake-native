@@ -51,47 +51,7 @@ function batchLintCssDecls(bin: string, decls: string[]): Map<number, { id: stri
   return byIndex;
 }
 
-function readBakeCssSupportedPropsFromRust(): string[] {
-  const propRs = readFileSync(resolve(repoRoot, 'native/rust/crates/bake-css/src/properties/prop.rs'), 'utf8');
-  const shorthandsRs = readFileSync(resolve(repoRoot, 'native/rust/crates/bake-css/src/shorthands.rs'), 'utf8');
-  const propNames = [...propRs.matchAll(/=\s*"([a-z0-9-]+)"/g)].map((m) => m[1]);
-  const aliasesStart = propRs.indexOf('let aliases:');
-  const aliasesEnd = propRs.indexOf('for &(k, v) in aliases');
-  const aliases = [...propRs.slice(aliasesStart, aliasesEnd).matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]);
-  const longhandsStart = shorthandsRs.indexOf('const LONGHANDS:');
-  const longhandsEnd = shorthandsRs.indexOf('];', longhandsStart);
-  const shorthands = [...shorthandsRs.slice(longhandsStart, longhandsEnd).matchAll(/\("([a-z0-9-]+)",/g)].map(
-    (m) => m[1],
-  );
-  const isUnsupported = (raw: string) => {
-    const name = raw.startsWith('-webkit-') ? raw.slice(8) : raw;
-    if (name === 'mask-type') return false;
-    if (name === 'mask' || name.startsWith('mask-')) return true;
-    if (name === 'list-style' || name.startsWith('list-style-')) return true;
-    return [
-      'user-select',
-      'caret-color',
-      'float',
-      'mix-blend-mode',
-      'border-collapse',
-      'border-spacing',
-      'caption-side',
-      'table-layout',
-      'vertical-align',
-      'container',
-      'container-name',
-      'container-type',
-    ].includes(name);
-  };
-  return [...new Set([...propNames, ...aliases, ...shorthands])].filter((n) => !isUnsupported(n)).sort();
-}
-
 describe('inline-style-contract SSOT', () => {
-  it('stays 1:1 synchronized with bake-css Rust supported properties (zero drift)', () => {
-    const expected = readBakeCssSupportedPropsFromRust();
-    expect([...BAKE_CSS_SUPPORTED_PROPS].sort()).toEqual(expected);
-  });
-
   it('keeps validateInlineStyleEntry 100% consistent with runtime encodePropsStyles(checked: true)', () => {
     const cases: [string, unknown, boolean][] = [
       ['width', 120, true],
@@ -117,6 +77,7 @@ describe('inline-style-contract SSOT', () => {
       ['backgroudColor', 'red', false],
       ['backgroudColor', 'var(--x)', false],
       ['userSelect', 'none', false],
+      ['filterBlur', 4, false],
       ['float', 'left', false],
       ['containerType', 'inline-size', false],
       ['containerName', 'card', false],
@@ -417,6 +378,8 @@ describe('inline-style-contract SSOT', () => {
       ['overflow', 'hidden', 'overflow: hidden', true],
       ['overflow', 'spill', 'overflow: spill', false],
       ['borderStyle', 'solid', 'border-style: solid', true],
+      ['borderStyle', 'none', 'border-style: none', true],
+      ['borderStyle', 'hidden', 'border-style: hidden', true],
       ['borderStyle', 'zigzag', 'border-style: zigzag', false],
       ['objectFit', 'cover', 'object-fit: cover', true],
       ['objectFit', 'stretch-bad', 'object-fit: stretch-bad', false],
@@ -530,7 +493,8 @@ describe('inline-style-contract SSOT', () => {
       ['width', 'fit-content', true],
       ['width', '10vmin', true],
       ['color', 'oklch(0.7 0.15 240)', true],
-      ['filter', 'blur(4px)', true],
+      ['filter', 'blur(4px)', false],
+      ['filter', 'blur(0)', true],
       ['filter', 'banana', false],
       ['backdropFilter', 'none', true],
       ['textShadow', '0 1px 2px rgba(0,0,0,0.3)', true],

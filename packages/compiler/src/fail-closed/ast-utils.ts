@@ -1,4 +1,5 @@
 // Shared AST literal, traversal, and inline style helpers for fail-closed checks.
+import { isUnitless } from '@bake-native/core/host';
 
 export const FUNCTION_TYPES = new Set(['FunctionDeclaration', 'FunctionExpression', 'ArrowFunctionExpression']);
 
@@ -180,23 +181,6 @@ export const isPropsCall = (n: any): boolean =>
 
 const camelToKebab = (k: string): string =>
   k.startsWith('--') ? k : k.replace(/[A-Z]/g, (c) => '-' + c.toLowerCase()).replace(/^(webkit|moz|ms)-/, '-$1-');
-
-const UNITLESS = new Set([
-  'opacity',
-  'z-index',
-  'flex',
-  'flex-grow',
-  'flex-shrink',
-  'order',
-  'font-weight',
-  'line-height',
-  'zoom',
-  'fill-opacity',
-  'stroke-opacity',
-  'animation-iteration-count',
-  '-webkit-line-clamp',
-  'line-clamp',
-]);
 
 const encodeInvalidInlineCssVar = (raw: string): string =>
   `__bake_invalid_var__(${JSON.stringify(raw)
@@ -394,7 +378,7 @@ function propertyDecls(rawKey: string, name: string, node: any): string[] {
   if (typeof v === 'number' && /(?:^color$|Color$)/.test(rawKey)) return [];
   const other = isKnown(node) ? 'initial' : UNKNOWN_VALUE;
   const text = (propName: string) => {
-    if (typeof v === 'number') return v === 0 || UNITLESS.has(propName) ? String(v) : `${v}px`;
+    if (typeof v === 'number') return v === 0 || isUnitless(propName) ? String(v) : `${v}px`;
     return typeof v === 'string' ? v : other;
   };
   const pair = SIDE_PAIRS[rawKey];
@@ -453,14 +437,22 @@ function collectStyleCssDecls(node: any, decls: string[], reading: StyleReading,
   if (typeof s === 'string' && s.trim()) decls.push(s.trim().replace(/;+$/, ''));
 }
 
+/** The container properties in a style's CSS text, each with the `;` before it. */
+const CONTAINER_DECLS = /(?:^|;)\s*container(?:-type|-name)?\s*:\s*[^;\s][^;]*/gi;
+
 /**
  * The declarations of a style value (object, array, choice, Pressable function or string) as CSS text,
  * or null when it has none. A value the build cannot know is passed on as unknown.
+ * `inlineChecked`: the check of inline styles reads the style too. It refuses the container properties itself, so
+ * they are left out here, or one fault would be two errors.
  */
-export function styleCss(node: any, reading: StyleReading = {}): string | null {
+export function styleCss(node: any, reading: StyleReading = {}, inlineChecked = false): string | null {
   const decls: string[] = [];
   collectStyleCssDecls(node, decls, reading);
-  return decls.length ? `x { ${decls.join('; ')} }` : null;
+  const css = inlineChecked
+    ? decls.map((d) => d.replace(CONTAINER_DECLS, '').replace(/^[;\s]+/, '')).filter(Boolean)
+    : decls;
+  return css.length ? `x { ${css.join('; ')} }` : null;
 }
 
 // A bundle declaration that creates a signal handle: the compiler's signal declarations

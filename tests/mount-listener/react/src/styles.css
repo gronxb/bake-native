@@ -22,5 +22,9 @@ body { background-color: #ffffff; color: #111827; font-size: 15px; line-height: 
 .split { position: relative; background-color: white; }
 .dark-half { width: 30px; height: 40px; background-color: black; }
 .glass { position: absolute; inset: 0; }
-.effects-on::before { filter: grayscale(1); }
+.effects-on::before { background-color: #363636; }
 .effects-on .glass { backdrop-filter: blur(8px); }
+
+/* The look before text without a style used the system font at 16px (#576). */
+.tap, .var-btn { font-family: Times; }
+.note { font-size: 0.875rem; }

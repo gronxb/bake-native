@@ -2,7 +2,8 @@
 
 import { join, resolve } from 'node:path';
 import { performance } from 'node:perf_hooks';
-import { errorLines, type NativeDevResult, type NativeDevState } from './build.ts';
+import { errorLines } from './build-errors.ts';
+import type { NativeDevResult, NativeDevState } from './build.ts';
 import { createNativeCdpBridge, DEV_EVENT_PREFIX, type NativeCdpBridge, parseNativeDevEvent } from './dev-native-bridge.ts';
 import { overlayClosesOn } from './dev-overlay-dismissal.ts';
 import type { DevControlServer } from './dev-protocol.ts';

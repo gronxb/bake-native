@@ -13,7 +13,9 @@
 //!    - Known baked screen -> validates safe relative `.baked` path and returns `frame_rel_path`.
 //! 3. Parameters are allowed ONLY when an explicit screen was requested (`allow_params = true`,
 //!    filtered by `screens[name].params` when declared). Never forwarded on cold launch or `notFound`.
-//! 4. **Fail-closed guarantee:** Whenever `error` is `Some(_)`, both `screen` and `frame_rel_path`
+//! 4. The app's language comes from the same call (`crate::locale`). A language that is not the first
+//!    of `manifest.locales` has no baked screen: `frame_rel_path` is `None` without an error.
+//! 5. **Fail-closed guarantee:** Whenever `error` is `Some(_)`, both `screen` and `frame_rel_path`
 //!    are ALWAYS `None` — an unknown or invalid screen name never leaks into Hermes (`__bnScreen`).
 
 mod json;
@@ -25,7 +27,7 @@ pub use params::{
     build_frame_params, filter_screen_params, params_to_json, parse_screen_params_json,
 };
 pub use pattern::{is_safe_frame_rel_path, is_valid_screen_id};
-pub use resolver::resolve_screen;
+pub use resolver::{resolve_screen, saved_locale_key};
 
 /// Reserved screen identifier injected into Hermes when terminal `notFound` is selected.
 pub const NOT_FOUND_SCREEN: &str = "__notFound";
@@ -41,7 +43,7 @@ pub enum ScreenResolveError {
 }
 
 /// Result of resolving launch screen + active group + baked frame relative path from `manifest.json`.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ResolvedScreen {
     /// Active screen/route pattern to inject into Hermes (`globalThis.__bnScreen`), or `None` when fail-closed.
     /// When terminal `notFound` is selected, this is `Some("__notFound")`.
@@ -62,4 +64,6 @@ pub struct ResolvedScreen {
     pub path_params: Vec<(String, String)>,
     /// Non-`None` when resolution failed closed (`None` for both baked screens and intentional `bake: false`).
     pub error: Option<ScreenResolveError>,
+    /// The app's language and writing direction, also when the screen failed closed.
+    pub locale: crate::locale::AppLocale,
 }

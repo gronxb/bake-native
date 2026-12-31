@@ -50,7 +50,7 @@ function exec(bin, args) {
 }
 
 function clang(ndk, out, sources, flags) {
-  const bin = join(prebuilt(ndk), 'bin', `aarch64-linux-android29-clang${win ? '.cmd' : ''}`);
+  const bin = join(prebuilt(ndk), 'bin', `aarch64-linux-android28-clang${win ? '.cmd' : ''}`);
   const args = [
     '-shared',
     '-fPIC',

@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-press-target-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. A press that closes a hint, so that a button comes under the pointer. tests/e2e/scenarios/press-target drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

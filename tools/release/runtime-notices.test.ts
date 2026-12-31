@@ -1,8 +1,8 @@
 // The third-party notices of the BakeNative runtime inside app outputs (tools/release/third-party.ts
 // runtimeInventory): the Apple runtime's frameworks (tools/build-xcframework), the Android runtime
 // AAR (tools/build-android-aar), a Windows app's own host (bake package --standalone). Runs cargo
-// (`cargo tree` for each runtime's targets, which need not be installed); Hermes' texts come from
-// vendor/hermes at the pinned commit (the release job's checkout).
+// (`cargo tree` for each runtime's targets) and reads the Rust standard library of each target, which must be
+// installed; Hermes' texts come from vendor/hermes at the pinned commit (the release job's checkout).
 //   node --test tools/release/runtime-notices.test.ts
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync } from 'node:fs';

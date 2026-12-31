@@ -28,9 +28,7 @@ We will keep generating these bindings as below, and track the missing host side
 | C importers | the header Swift imports is empty to C (`#ifdef __cplusplus`, `native-views.ts:1211`) |
 | Platforms | the registration package declares macOS 14 and iOS 16 by default (`native-link.ts:519`) |
 
-`bake build --xcframework --embed-runtime` compiles each used view into the app's one module with `-cxx-interoperability-mode=default` (`viewSources`, `xcframework.ts:622-686`).
-
-`bake build --xcframework` without `--embed-runtime`, and `bake package`, refuse a bundle with views (`xcframework.ts:526-531`, `build-package.ts:35-38`).
+`bake package ios` and `bake package spm` refuse an app with views of its own, rendered or not (`refuseOwnViews`, `packages/cli/src/build-package.ts`).
 The reason: the runtime framework links the core and JSI hidden, so the glue cannot reach their C ABI.
 A plain `bake build` writes the SwiftPM registration package instead ([app-views.md](app-views.md)).
 

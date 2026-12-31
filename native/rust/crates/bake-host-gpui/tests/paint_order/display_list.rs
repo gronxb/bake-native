@@ -1,5 +1,5 @@
 //! Read literal wire words independently of the recorder.
-use bake_core::{doc::Doc, events::hit_test, node::Node, style_keys::HANDLER_PRESS, tags::Tag};
+use bake_core::{doc::Doc, events::hit_test, node::Node, style_keys::{HANDLER_LAYOUT, HANDLER_PARENT_LAYOUT, HANDLER_PRESS}, tags::Tag};
 use bake_host::{
     NativeHostConfig,
     paint::{PaintItem, PaintSpan},
@@ -163,6 +163,47 @@ unsafe fn append(d: &mut Desktop, parent: *mut Node, class: &str) -> *mut Node {
     }
 }
 
+/// Measured in Chromium 159.0.8154.6: a box without a height or a width shows nothing of its child when its `overflow`
+/// clips, and all of it when it is visible. The touch goes where the picture is.
+#[test]
+fn an_empty_box_that_clips_shows_and_hits_no_child() {
+    for (class, shown) in [
+        ("flat", 800.),
+        ("thin", 800.),
+        ("flat hidden", 0.),
+        ("thin hidden", 0.),
+        ("flat round hidden", 0.),
+        ("flat scroll", 0.),
+    ] {
+        let mut d = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+        unsafe {
+            d.load_stylesheet("body {margin:0} .flat {width:60px;height:0} .thin {width:0;height:60px} .round {border-radius:8px}
+                .hidden {overflow:hidden} .scroll {overflow:scroll} .child {width:40px;height:20px;flex-shrink:0;background:red}");
+            let root = d.root;
+            let panel = append(&mut d, root, class);
+            let child = append(&mut d, panel, "child");
+            d.set_handlers(child, HANDLER_PRESS);
+            d.commit(300., 240.);
+            let frame = (*child).applied.frame.unwrap();
+            assert_eq!((frame.w, frame.h), (40., 20.), "SETUP {class}");
+            let scene = build_scene_frame(&d, &Default::default());
+            let seen: f32 = scene
+                .records
+                .iter()
+                .filter(|r| r.bg_argb == 0xffff0000)
+                .map(|r| {
+                    let (b, c) = (r.bounds, r.clip_rect.unwrap_or(r.bounds));
+                    let w = (b.x + b.w).min(c.x + c.w) - b.x.max(c.x);
+                    let h = (b.y + b.h).min(c.y + c.h) - b.y.max(c.y);
+                    w.max(0.) * h.max(0.)
+                })
+                .sum();
+            assert_eq!(seen, shown, "{class}: the child's visible area");
+            assert_eq!(hit_test(root, &d.overlays, 10., 10.) == child, shown > 0., "{class}: the touch");
+        }
+    }
+}
+
 #[test]
 fn flattened_slots_keep_their_offsets_clips_focus_and_hit_target() {
     let mut d = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
@@ -205,33 +246,78 @@ fn flattened_slots_keep_their_offsets_clips_focus_and_hit_target() {
     }
 }
 
+/// `onLayout` hears no input, so it does not cost the box a paint node of its own (#901).
 #[test]
-fn retained_and_window_order_follow_core_links_after_flex_reordering() {
+fn a_box_that_only_onlayout_observes_stays_flat() {
     let mut d = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
     unsafe {
-        d.load_stylesheet(
-            "body {margin:0} .parent {display:flex;isolation:isolate;width:100px;height:80px}
-            .item {position:absolute;width:100px;height:80px;left:0;top:0;z-index:2}
-            .first {order:-1} .low {z-index:-1}",
-        );
+        d.load_stylesheet("body {margin:0} .box {width:100px;height:80px;background:red}");
         let root = d.root;
-        let parent = append(&mut d, root, "parent");
-        let a = append(&mut d, parent, "item");
-        let b = append(&mut d, parent, "item");
-        let low = append(&mut d, parent, "item low");
-        for (class, order) in [("item", [low, a, b]), ("item first", [low, b, a])] {
-            d.set_class_list(b, class);
+        let panel = append(&mut d, root, "box");
+        for (handlers, flat) in [
+            (0, true),
+            (HANDLER_LAYOUT, true),
+            (HANDLER_PRESS, false),
+            (HANDLER_PARENT_LAYOUT, true),
+            (HANDLER_PARENT_LAYOUT | HANDLER_PRESS, false),
+            (HANDLER_LAYOUT | HANDLER_PARENT_LAYOUT, true),
+            (HANDLER_LAYOUT | HANDLER_PRESS, false),
+            (HANDLER_LAYOUT, true),
+        ] {
+            d.set_handlers(panel, handlers);
             d.commit(300., 240.);
-            let scene = build_scene_frame(&d, &Default::default());
-            let slots = build_scene(&d.host);
-            for (i, n) in order.into_iter().enumerate() {
-                assert_eq!(scene.records[i + 1].node_ptr, n as usize);
+            let id = GpuiNativeHost::view_from_raw((*panel).view);
+            assert_eq!(d.host.view(id).unwrap().is_flat(), flat, "handlers {handlers}");
+        }
+    }
+}
+
+#[test]
+fn retained_and_window_order_follow_core_links_after_flex_reordering() {
+    // `order` moves a box that is in the flow. A box out of the flow is painted as with `order: 0`
+    // (CSS Display 3 §3), so there the later box stays on top.
+    for (out_of_flow, order_moves) in [("", true), ("position:absolute;left:0;top:0", false)] {
+        let mut d = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+        unsafe {
+            // In a row, the negative margin puts the boxes of the flow on each other.
+            d.load_stylesheet(&format!(
+                "body {{margin:0}} .parent {{display:flex;flex-direction:row;isolation:isolate;width:100px;height:80px}}
+                .item {{width:100px;height:80px;flex-shrink:0;margin-right:-100px;z-index:2;{out_of_flow}}}
+                .first {{order:-1}} .low {{z-index:-1}}",
+            ));
+            let root = d.root;
+            let parent = append(&mut d, root, "parent");
+            let a = append(&mut d, parent, "item");
+            let b = append(&mut d, parent, "item");
+            let low = append(&mut d, parent, "item low");
+            let first = if order_moves {
+                [low, b, a]
+            } else {
+                [low, a, b]
+            };
+            for (class, order) in [("item", [low, a, b]), ("item first", first)] {
+                d.set_class_list(b, class);
+                d.commit(300., 240.);
+                let scene = build_scene_frame(&d, &Default::default());
+                let slots = build_scene(&d.host);
+                for (i, n) in order.into_iter().enumerate() {
+                    assert_eq!(
+                        scene.records[i + 1].node_ptr,
+                        n as usize,
+                        "{class} {out_of_flow}"
+                    );
+                    assert_eq!(
+                        slots.nodes[i + 2].id,
+                        GpuiNativeHost::view_from_raw((*n).view),
+                        "{class} {out_of_flow}"
+                    );
+                }
                 assert_eq!(
-                    slots.nodes[i + 2].id,
-                    GpuiNativeHost::view_from_raw((*n).view)
+                    hit_test(root, &d.overlays, 20., 20.),
+                    order[2],
+                    "{class} {out_of_flow}"
                 );
             }
-            assert_eq!(hit_test(root, &d.overlays, 20., 20.), order[2]);
         }
     }
 }
@@ -244,7 +330,7 @@ fn slot_links_select_the_live_resource_and_properties_keep_the_arena() {
     unsafe {
         d.load_stylesheet(
             ".panel {width:120px;height:120px;background:blue}
-            .fade {opacity:.5; filter:blur(2px)}",
+            .fade {opacity:.5}",
         );
         let root = d.root;
         let panel = append(&mut d, root, "panel");
@@ -283,7 +369,6 @@ fn slot_links_select_the_live_resource_and_properties_keep_the_arena() {
         d.commit(300., 240.);
         let v = d.host.view(id).unwrap();
         assert_eq!(v.paint_list().unwrap().items.as_ptr(), arena);
-        assert_eq!(v.layer.filter_blur, 2.);
         assert_eq!(v.paint_opacity(), 0.5);
         assert_eq!((*panel).paint_records, before);
         let scene = build_scene_frame(&d, &Default::default());

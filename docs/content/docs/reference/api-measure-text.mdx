@@ -27,7 +27,7 @@ export default function App() {
   };
   return (
     <View>
-      <View style={{ fontSize: '16px', fontFamily: 'system-ui' }}>Hello</View>
+      <Text style={{ fontSize: '16px', fontFamily: 'system-ui' }}>Hello</Text>
       <Pressable onPress={measure}><Text>Measure</Text></Pressable>
       <Text>{width}</Text>
     </View>
@@ -50,7 +50,7 @@ export function App() @{
     setWidth(Math.round(px) + ' px');
   };
   <View>
-    <View style={{ fontSize: '16px', fontFamily: 'system-ui' }}>Hello</View>
+    <Text style={{ fontSize: '16px', fontFamily: 'system-ui' }}>Hello</Text>
     <Pressable onPress={measure}><Text>Measure</Text></Pressable>
     <Text>{width}</Text>
   </View>

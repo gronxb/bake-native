@@ -22,6 +22,9 @@ import org.json.JSONObject
  * Payload JSON:
  * `{ "html": "...", "baseUrl": "...", "uri": "...", "backgroundColor": "#191919",
  *    "javaScriptEnabled": true, "injectedJavaScript": "...", "evalJs": "...", "evalId": 1 }`
+ *
+ * The page lives as long as the node: [end] is called when that is released or the root is destroyed. Its view leaves
+ * the window more often, for a screen that covers it or for the dialog of a modal, and the page only pauses then.
  */
 internal class BakeWebView(context: Context) : FrameLayout(context), BakeNativeCustomView {
     companion object {
@@ -94,7 +97,22 @@ internal class BakeWebView(context: Context) : FrameLayout(context), BakeNativeC
         }
         webView = wv
         addView(wv)
+        // The box can have its size already, and then no new layout follows.
+        if (width > 0 && height > 0) layoutPage(wv)
         return wv
+    }
+
+    // The core places this view with `layout` alone, so no measure pass of Android reaches the page.
+    override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+        webView?.let(::layoutPage)
+    }
+
+    private fun layoutPage(page: WebView) {
+        page.measure(
+            MeasureSpec.makeMeasureSpec(width, MeasureSpec.EXACTLY),
+            MeasureSpec.makeMeasureSpec(height, MeasureSpec.EXACTLY),
+        )
+        page.layout(0, 0, width, height)
     }
 
     override fun setCustomEventEmitter(emitter: ((event: String, payloadJson: String?) -> Unit)?) {
@@ -193,17 +211,26 @@ internal class BakeWebView(context: Context) : FrameLayout(context), BakeNativeC
     internal fun loadedHtml(): String? = lastHtml
     internal fun loadedUri(): String? = lastUri
 
+    // Not `pauseTimers()`: that stops every web view in the process, also those of the host app.
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        webView?.onResume()
+    }
+
     override fun onDetachedFromWindow() {
-        destroyed = true
-        webView?.let { wv ->
-            try {
-                wv.removeJavascriptInterface("ReactNativeWebView")
-                wv.stopLoading()
-                removeView(wv)
-                wv.destroy()
-            } catch (_: Throwable) {}
-        }
-        webView = null
+        webView?.onPause()
         super.onDetachedFromWindow()
+    }
+
+    /** The second call does nothing. */
+    fun end() {
+        destroyed = true
+        eventEmitter = null
+        val page = webView ?: return
+        webView = null
+        page.removeJavascriptInterface("ReactNativeWebView")
+        page.stopLoading()
+        removeView(page)
+        page.destroy()
     }
 }

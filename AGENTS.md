@@ -6,6 +6,13 @@ run `pnpm check` (it picks the checks your change needs; `--quick` runs the fast
 Call the first-screen snapshot a binary `.baked` file and its magic number `BAKED_MAGIC`. Never use the
 magic's four ASCII letters as a name in code, comments, tests, output or docs (`tools/check-legacy-names.ts`).
 
+## Decisions
+
+For a design decision, a new request or a choice between approaches, use the three skills in `.agents/skills/`:
+[`design-principles`](.agents/skills/design-principles/SKILL.md) (how to decide),
+[`project-goals`](.agents/skills/project-goals/SKILL.md) (how success is measured) and
+[`empirical-research`](.agents/skills/empirical-research/SKILL.md) (decide with evidence).
+
 ## Code structure (modular, unit-testable by default)
 
 - **Hard 800-line cap; split proactively at 500–600 lines.** Every production source file under `packages/`, `native/`, `tools/`, and `tests/e2e/support/` is capped at **800 lines** (`MAX_PROD_FILE_LINES = 800`, enforced mechanically by `file-size-ratchet` in `tools/check-repo-rules.ts` across `pnpm check` and `pnpm check:quick`). Do not wait until a file reaches 800 lines: split proactively around **500–600 lines** or as soon as a second distinct responsibility emerges.
@@ -14,6 +21,41 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 - **Separate pure logic from thin adapters.** Extract pure logic — state transitions, parsing, layout/geometry/coordinate math, clamping, formatting, spec/role mapping, serialization — into standalone modules (pure functions and value types) with zero dependency on UIKit, Android View, GPUI, JSI, filesystem, or network APIs.
 - **Inject external dependencies explicitly.** Pass clocks/time, filesystem/network I/O, host bridges, and OS APIs via explicit parameters, protocols, or interfaces instead of global lookups so isolated unit tests run in milliseconds without full runtimes, emulators, or devices.
 - **Keep entrypoints thin and always pair splits with unit tests.** Host, view, and CLI entrypoint files should contain only thin composition, wiring, and platform bindings. Whenever you split a file or extract a logic module, add focused unit tests verifying the extracted pure module in isolation in the same change.
+
+## Pull requests and the merge queue
+
+`main` is merged by a queue (`mk`, on the Mac mini). It watches labels. **Do not merge, and do not mark a pull request ready to start CI.** Keep it a draft; the queue tests it together with others.
+
+**CI runs the heavy jobs once per train, not per pull request.** A single pull request, draft or ready, runs only the fast checks: rules, fail-closed, the support list, and scaffold when it changes a file that scaffold uses. Its `CI gate` is always red with "fast checks only, the train runs the rest", so read the other checks. The label `ci: full` starts one full Linux run of the branch, and `gh workflow run parity.yml --ref <branch>` does the same. The gate stays red after it too, with "every Linux job passed, only a train merges". Only a train, the version pull request and `main` can have a green one.
+
+**The macOS jobs run on `main` after the merge** (`macos.yml`), and only for files that changed since they last passed. The commit statuses `macos/<job id>` count as such a pass: only `mk` writes them, never set one yourself. So a pull request that changes Swift, Objective-C or anything under `native/uikit` names in its text the green run on a Mac at its commit: the command, the commit and the result.
+
+| Label | Set it when |
+|---|---|
+| `queue: approved` | The review of the **current commit** is finished and nothing is left but CI. Only the reviewer sets it, never the author for their own work |
+| `queue: alone` | It must merge by itself: large, or risky to undo |
+| `queue: waiting` | It waits on purpose. Add the comment below, or it is listed as an error |
+
+The label `queue: repair` is for the repair of a red `main`, and only the audit thread sets it.
+
+- **A new commit ends the approval.** The queue removes the label and says so. Ask for a new review. Merging `main` in without a conflict keeps it.
+- **Take it back** by removing the label. This works until the train merges. The time of the label is the place in the queue, so setting it again gives a new, later place.
+- **After the merge** a pull request shows as closed, not as merged: the train is what GitHub merges. A comment links the train and the commit.
+- **Order:** first the pull requests that others wait for, then the oldest approval. An older pull request that is approved later passes nobody.
+- **What rides together:** up to 8 pull requests per train, one CI run for all. Device code limits it: at most 3 with Android code and 3 with Apple code, and no two that change the same file. One with shared device code (Rust, JSI, Hermes, C and C++, or both sides at once) is the only one with device code in its train. So keep a pull request to one side when you can. TypeScript in `packages/` is no device code.
+- **Stacks:** approve each pull request of a stack by itself. One rides only with, or after, the one it stands on; then the queue moves its base to `main`. The queue never takes a GitHub stack apart. If it says that one blocks a merge, its owner takes it apart.
+- **Waiting:** one comment with these lines. The queue removes the label when the date or the pull request arrives.
+
+      queue: waiting
+      until: 2026-12-26
+      why: needs the font change first
+
+  Use `for: #617` instead of `until:` to wait for a pull request.
+- **Owner:** all agents share one account, so write `Owner: <machine, thread>` in a comment when you take over a pull request.
+- **12 hours without a commit, review or comment** and it is listed as stale. Finish it, hand it over, or let it wait with a reason.
+- **Benches on the Mac mini:** the queue merges nothing while `~/.merge-keeper/quiet` exists there. The text of that file names the bench and its expected end. A measurement longer than 20 minutes removes the file between two parts until `~/.merge-keeper/looked` is newer than the removal, but 10 minutes at most, then sets it again. The queue writes `looked` after a look after which it had nothing left to do. Remove it at the end, also after an error.
+- **Push your work.** Commits that exist on one machine only are reported.
+- `mk status` shows every pull request with its state and next step, `mk plan` the next trains. Both take `--json`.
 
 ## Docs (clear structure, visual public docs, adversarial review)
 
@@ -54,7 +96,9 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 
 - Keep implementation files under `src/`, build-only compiler sources under `compiler/`, and tests beside their modules or under `test/`. Reserve package roots for manifests, configuration, documentation, and release metadata. Use names that describe the module's role and avoid legacy `rn-*` filenames.
 - Declare **directories** in `package.json#files` (`src`, `dist`, `fonts`, `templates`, etc.). Adding a runtime module should never require editing `files`. Exclude colocated tests with a glob. List individual files only for required root metadata or configuration.
+- **Never write `major` in a changeset unless the user explicitly asks for it.** BakeNative stays on 0.x, and `major` would release 1.0.0. Use `patch` or `minor`; a breaking change is `minor` and starts with `**Breaking change.**`. `tools/check-changeset.ts` and `tools/check-versions.ts` refuse `major` and 1.x.
 - Check the actual `pnpm pack` tarball for missing runtime files, declarations, and assets, and for accidental inclusion of tests or build-only sources.
+- No workflow, also not on a probe branch, uploads a build that contains third-party code unless it is listed in `tools/workflow-uploads.ts`.
 
 ## Package boundaries & subpaths (minimal `@bake-native/core` exports)
 
@@ -78,7 +122,7 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
 ## Zero-hop `NativeHostConfig` invariants
 
 - **No op-stream buffers or shadow-tree diffs.** Hermes JSI mutates `bake_node*` directly with 14-bit dirty masks. `bake-core` drives native hosts through the single `bake-host::NativeHostConfig` contract (`Doc<H: NativeHostConfig>` static dispatch for Rust hosts such as GPUI and `MockHostConfig`; 0-hop `CHostVTable` C function pointers on iOS; 0-hop vtable with single `on_commit_end()` JNI batch flush on Android).
-- **Preserve every 0-hop fast path.** `ViewRef` GPU overrides (`set_transform_direct` / `set_opacity_direct`) bypass layout and reconciliation; fixed-box `<Text>` updates skip layout completely; `.baked` first-screen snapshots load directly into `NativeHostConfig`; and `HostNodeKind::List` keeps native `UICollectionView` (iOS) / `RecyclerView` (Android) recycling first-class via `set_list_config` and `list_scroll_to`.
+- **Preserve every 0-hop fast path.** `ViewRef` GPU overrides (`set_transform_direct` / `set_opacity_direct`) bypass layout and reconciliation; a new text in a `<Text>` with a fixed width and height runs no layout, unless the text sticks out of its box and this changes how far something around it can scroll or how high the page is, or its flex container has squeezed the box so that its size depends on the words; `.baked` first-screen snapshots load directly into `NativeHostConfig`; and `HostNodeKind::List` keeps native `UICollectionView` (iOS) / `RecyclerView` (Android) recycling first-class via `set_list_config` and `list_scroll_to`.
 - **Single UA layout rule (W3C CSS Flexbox + CSS initial values).** `<View>` and `<view>` carry only three UA-origin declarations across all five targets and renderers: `display: flex`, `flex-direction: column`, and `box-sizing: border-box`. Every other property keeps its W3C CSS initial value (`flex-shrink: 1`, `flex-basis: auto`, `flex-grow: 0`, `min-width: auto`, `min-height: auto`, `align-items: normal`, `align-content: normal`, `justify-content: normal`, `position: static`, `overflow: visible`, `z-index: auto`), and raw text inside `<View>` forms an anonymous flex item per CSS Flexbox §4. An app that wants React Native layout behavior (`flexShrink: 0`, `minWidth/minHeight: 0`, `position: relative`, `alignContent: flex-start`) writes it as explicit styles; it never goes in engine UA defaults.
 
 ## Host semantics and hop budget
@@ -99,6 +143,20 @@ magic's four ASCII letters as a name in code, comments, tests, output or docs (`
   boundary crossings, thread hops, copies, and steady-state allocations at or below `origin/main`.
   Verify A1–A7 (at most 3% regression), Android steady-state allocations (0 B per commit),
   and CoinList and Bouncing Balls p95 and p99 against that baseline.
+
+## Native parts and over-the-air updates
+
+- **Never drop a native part because the app does not use it today.** An over-the-air update replaces the bundle
+  (JavaScript, CSS, assets), never the installed binary. Example: an app ships without a `fetch()` call, and a later
+  update adds one. If the build had dropped the native network code, that update would fail on every installed app.
+  So the native side of `fetch()` and of every other built-in API is in every binary.
+- **A native part is optional only when the app names it itself**, in `bake.config.ts` or with `bake add`, as for large
+  parts such as extra `Intl` APIs. Never infer the list from what the code uses. Use without the opt-in is a build
+  error that names the setting.
+- **Unused JavaScript may be dropped**, because each update brings its own. The bundle must carry all JavaScript that
+  its code needs. When the build cannot tell whether an API is used, it keeps it.
+- **`bake release check` is the safety net, not a reason to drop a part.** It must refuse an update that needs a
+  native part which the shipped binary does not have.
 
 ## Brownfield roots (offset and smaller than the window)
 
@@ -200,7 +258,8 @@ optimization project.
 - Typecheck each oracle file after you edit it (Vitest strips types without
   checking them).
 - Oracle files: `packages/**/*.oracle.test.ts`, `tools/**/*.oracle.test.ts`, `tests/**/*.oracle.test.ts`
-  (`vitest.oracle.config.ts`). Gap check: `pnpm oracles` (add each owned file as another
-  `--source`), e.g. `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-url.js`.
+  (`vitest.oracle.config.ts`). Gap check: `pnpm oracles` (its one `--source` lists each
+  owned file, separated by commas), e.g. `pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --source packages/core/src/web-url.js,packages/core/src/web-headers.js`.
+  A second `--source` replaces the first: check "Inputs: N source files" in the report.
 
 <!-- END @tanstack/oracles -->

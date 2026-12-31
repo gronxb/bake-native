@@ -7,7 +7,7 @@ import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
 // page button under it. A host's own pointer path (AppKit's hit test of the views, then their
 // mouse handling) once took the views where their layout put them, before the transform, so no
 // button of the card took a click.
-// That its overlay keeps a click at a point from the page is in platform/dialog-clicks/overlay.e2e.ts.
+// That its overlay keeps a click at a point from the page is in overlay.e2e.ts.
 
 test(
   'the buttons of an open alert dialog run their handlers',

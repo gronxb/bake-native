@@ -11,12 +11,16 @@ internal class BakeListUpdates {
     var bottom = 0
     var hasFlags = false
     var flags = 0
-    var prependSeq = 0
-    var delta = 0
+    var rows: BakeListRows? = null
+    var fullWidthRows: IntArray? = null
+    /** `from, until, ...`: these rows of the new data have another item. */
+    var items: IntArray? = null
     var hasConfig = false
     var count = 0
     var extent = 0f
     var horizontal = false
+    var columnGap = 0f
+    var rowGap = 0f
     var hasOffset = false
     var x = 0f
     var y = 0f
@@ -40,17 +44,13 @@ internal class BakeListUpdates {
         flags = value
     }
 
-    fun config(items: Int, height: Float, across: Boolean) {
+    fun config(items: Int, height: Float, across: Boolean, colGap: Float = 0f, rGap: Float = 0f) {
         hasConfig = true
         count = items
         extent = height
         horizontal = across
-    }
-
-    fun prepend(seq: Int, rows: Int) {
-        if (seq <= 0 || rows <= 0) return
-        prependSeq = seq
-        delta = rows
+        columnGap = colGap
+        rowGap = rGap
     }
 
     fun offset(xDp: Float, yDp: Float, animated: Boolean) {
@@ -67,12 +67,19 @@ internal class BakeListUpdates {
         animateIndex = animated
     }
 
+    /** Rows can come between two changes of the items, and then the first one counts in other rows. */
+    fun items(rows: IntArray) {
+        items = if (items == null) rows else intArrayOf(0, Int.MAX_VALUE)
+    }
+
     fun clear() {
         unbinds.clear()
         geometry = false
         hasFrame = false
         hasFlags = false
-        prependSeq = 0
+        rows = null
+        fullWidthRows = null
+        items = null
         hasConfig = false
         hasOffset = false
         indexSeq = 0
@@ -88,12 +95,28 @@ internal class BakeListPendingState {
     var active: BakeListUpdates? = null
         private set
     private val spare = ArrayList<BakeListUpdates>()
-    private var lastPrepend = 0
+    var lastRows = 0
+        private set
     private var lastIndex = 0
+    private var lastQueuedIndex = 0
 
-    fun acceptPrepend(seq: Int, delta: Int): Boolean {
-        if (seq <= 0 || seq == lastPrepend || delta <= 0) return false
-        lastPrepend = seq
+    /** The last wish wins: an index that still waits is gone. */
+    fun queueOffset(xDp: Float, yDp: Float, animated: Boolean) {
+        next.indexSeq = 0
+        next.offset(xDp, yDp, animated)
+    }
+
+    /** A number that comes again counts for other rows. It is no new wish, so it only replaces an index that still waits. */
+    fun queueIndex(seq: Int, target: Int, animated: Boolean) {
+        if (seq <= 0 || seq == lastQueuedIndex && next.indexSeq != seq) return
+        if (seq != lastQueuedIndex) next.hasOffset = false
+        lastQueuedIndex = seq
+        next.index(seq, target, animated)
+    }
+
+    fun acceptRows(seq: Int): Boolean {
+        if (seq <= 0 || seq == lastRows) return false
+        lastRows = seq
         return true
     }
 

@@ -1,10 +1,10 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join, relative, resolve } from 'node:path';
-import { NOTICES, NOTICES_JSON } from './notices.ts';
+import { NOTICES, NOTICES_JSON, placedAt, readNoticesJson } from './notices.ts';
 import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
 import { intlBootstrap } from '@bake-native/compiler';
-import { intlSdk } from '@bake-native/compiler';
+import { featureIntl, intlNotices, intlTools, unnamedIntl } from './android-intl-library.ts';
 import {
   buildMultiScreenResumableQrlBundle,
   buildResumableQrlBootShell,
@@ -23,7 +23,6 @@ import {
   NativeDepsError,
   appModuleSpecs,
   calledSpecs,
-  missingPermissions,
   nativeDepComponents,
   packageDepIssues,
   unpinnedPackages,
@@ -35,21 +34,30 @@ import { COMPAT, toolchainFor } from './compat.js';
 import { rangeAccepts } from './third-party.js';
 import { LAZY_CHUNK_RUNTIME, sha256, type NativeExtraChunk } from './native-chunks.ts';
 import { throwErrors, webOnlyReport } from './build-checks.ts';
+import { appName } from './app-name.ts';
+import { manifestViewportFit } from './viewport-fit.ts';
 import { type BuildTools, bakeExcluded } from './build-bundle.ts';
 import { buildNativeSources, type NativeSources } from './build-sources.ts';
 import { previewScreens, type NativePreviews } from './build-preview.ts';
 import { framePlan, emitFrames, verifyFrames } from './build-frames.ts';
 import { probeNativePrefetches } from './build-prefetch.ts';
-import { hasInteractiveNode, interactionWakeError } from '@bake-native/compiler';
+import { hasInteractiveNode, hasWheelNode, interactionWakeError, interactionWheelWarning } from '@bake-native/compiler';
 import { writeBundleNotices } from './build-notices.ts';
 import { type NativeDevState, devAppModule, devPatch } from './build-hmr.ts';
 import { createNativeHmrGraph, tryIncrementalNativeHmr } from './native-hmr-incremental.ts';
+import { prebuiltHostWarning } from './desktop-installed.ts';
+import { permissionFindings } from './permission-findings.ts';
+import { coreObjects, coreSource } from './core-objects.ts';
+import { memberFindings } from './host-member-calls.ts';
+import { moduleBrings } from './module-owners.ts';
+import { specPermissions } from './installed-permissions.ts';
 import { hermescCompile, compileNative } from './build-hermes.ts';
 import {
   PACKAGED_TARGETS,
   bakeNativeCheckout,
   withDepsFindings,
   linkModules,
+  viewModulePermissions,
   appSources,
   packageNative,
   appNative,
@@ -130,6 +138,8 @@ function prepareBootShell(
 
 export async function buildNative(opts: Record<string, any>, gen: string, target: string, tools: BuildTools) {
   const { version, react } = tools;
+  const packageJson = join(opts.root, 'package.json');
+  const app = appName(existsSync(packageJson) ? readFileSync(packageJson, 'utf8') : null, opts.locales);
   const outDir = join(opts.out, target);
   // `bake dev`: the bundle is one factory per module behind hmr-runtime.js (buildNativeDev), built
   // for development, so a saved change reaches the running app as a patch. `hmr.prev` is what
@@ -172,17 +182,20 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     events,
     support,
     calls,
+    objectCalls,
     linkedViews,
+    shownViews,
     views,
     viewTags,
     nativeDeps,
     moduleCheck,
     sourceWarnings,
+    intlUses,
   } = inputs;
   const {
     images,
     viewList,
-    intl,
+    intl: bundleIntl,
     webFetch,
     elementApi,
     media,
@@ -190,10 +203,12 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     webCrypto,
     webSocket,
     dialogs,
+    matchMedia,
     visibility,
     customProperties,
   } = bundle;
-  const ownModules = support.available;
+  const intl = featureIntl(bundleIntl, target, opts.appPackages);
+  const ownModules = support.installed;
   // A Swift package declared `from` a version: the generated package's Package.resolved pins it.
   // In a BakeNative checkout the build writes that package (below), even when this fails, so
   // `swift package resolve` has one to resolve; elsewhere `bake native link` writes and checks it.
@@ -209,6 +224,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   // bake check: the last fail-closed check is a packaged app's own native calls against its
   // modules (as below); then no bundle, bytecode or registration.
   const pkg = PACKAGED_TARGETS.includes(target) ? packageConfig(opts.root, support.absent) : null;
+  const unnamed = unnamedIntl(intl, { target, command: opts.command, packaged: !!pkg });
+  if (unnamed) sourceWarnings.push(unnamed);
   // A packaged app's native dependencies come from the host: each one is a shared thirdParty entry.
   if (pkg)
     withDepsFindings(target, () => {
@@ -231,6 +248,14 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         [...new Set(activeCalls.filter((u) => u.module === name).map((u) => u.member ?? '*'))].sort(),
       ]),
   );
+  // Core's own calls stand behind its objects, which `objectCalls` holds.
+  const members = memberFindings(
+    target,
+    [...calls.filter((u: any) => !u.abs || !coreSource(u.abs)), ...objectCalls],
+    moduleBrings(target, opts as { root: string }, 'update'),
+    coreObjects().methods,
+  );
+  if (!dev) sourceWarnings.push(...members.warnings);
   const moduleRequirements = {
     nativeModules: appNames.filter((m) => support.required.has(m)),
     optionalNativeModules: appNames.filter((m) => !support.required.has(m)),
@@ -240,41 +265,43 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     required: moduleRequirements.nativeModules.filter((name) => specs.has(name)),
     optional: moduleRequirements.optionalNativeModules.filter((name) => specs.has(name)),
   };
-  // Collect permissions required by rendered native views (@permission) and called module specs (@permission).
-  const requiredPerms = new Set<string>();
-  for (const v of linkedViews) {
-    for (const p of (v as any).unit?.spec?.permissions ?? []) requiredPerms.add(p);
-  }
-  for (const call of activeCalls) {
-    const spec = specs.get(call.module);
-    if (!spec) continue;
-    for (const p of spec.permissions ?? []) requiredPerms.add(p);
-    if (call.member) {
-      const m = spec.members.find((x) => x.name === call.member);
-      for (const p of m?.permissions ?? []) requiredPerms.add(p);
-    } else {
-      for (const m of spec.members) for (const p of m.permissions ?? []) requiredPerms.add(p);
-    }
-  }
-  const requiredPermissions = [...requiredPerms].sort();
-  if ((target === 'ios' || target === 'android') && requiredPermissions.length) {
-    const missing = missingPermissions(requiredPermissions, opts.permissions?.declared ?? []);
-    if (missing.length) {
-      throwErrors(
-        missing.map((perm) => ({
-          id: 'permission-missing',
-          file: 'bake.config.ts',
-          line: 1,
-          column: 1,
-          subject: perm,
-          message:
-            `permission "${perm}" is required by the ${target} bundle, but bake.config.ts does not declare it. ` +
-            `Add \`permissions: { ${perm}: 'Explain why the app needs ${perm}.' }\` to bake.config.ts (or inside targets for ${target}).`,
-        })),
-        target,
-      );
-    }
-  }
+  const registryViews = viewModulePermissions(opts.root, target);
+  // The permissions of rendered native views and called module members (@permission), and of installed ones.
+  const permissions = permissionFindings(target, {
+    calls: activeCalls,
+    specs,
+    views: [
+      ...linkedViews
+        .filter((v) => views.includes(v.name))
+        .map((v) => ({ label: `the view ${v.name}`, permissions: v.permissions })),
+      ...registryViews.filter((v) => shownViews.has(v.name)).map((v) => ({ ...v, ...shownViews.get(v.name) })),
+    ],
+    parts: [
+      ...ownModules
+        .filter((m: any) => m.platforms.includes(target) && specs.has(m.module))
+        .map((m: any) => ({ label: `native.${m.module}`, permissions: specPermissions(specs.get(m.module)!) })),
+      ...registryViews,
+      ...linkedViews.map((v) => ({ label: `the view ${v.name}`, permissions: v.permissions })),
+    ],
+    config: opts.permissions,
+  });
+  const requiredPermissions = permissions.required;
+  if (permissions.errors.length)
+    throwErrors(
+      permissions.errors.map(({ permission, message }) => ({
+        id: 'permission-missing',
+        file: 'bake.config.ts',
+        line: 1,
+        column: 1,
+        subject: permission,
+        message,
+      })),
+      target,
+    );
+  sourceWarnings.push(...permissions.warnings);
+  const prebuilt =
+    (target === 'mac' || target === 'windows') && !bakeNativeCheckout() ? prebuiltHostWarning(opts.root, target) : null;
+  if (prebuilt) sourceWarnings.push(prebuilt);
   const nativeSigs = () => (pkg ? packageNative(pkg, activeCalls, target) : appNative(specs, activeCalls, target));
   const sources = appSources(chunks, opts.root);
   const sourceTexts = sources.map((abs) => ({ abs, text: readFileSync(abs, 'utf8') }));
@@ -315,7 +342,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       viewTags,
       customViewWrappers: bundle.jsx?.wrappers ? [...bundle.jsx.wrappers.keys()] : [],
       swiftUiReach: inputs.swiftUiReach,
-      hasIntl: Boolean(intl),
+      intl: intl?.apis,
       hasWorkers: (bundle.workerChunks?.length ?? 0) > 0,
       assetEntries: images.assets,
       loadedModules: bundle.loadedModules,
@@ -334,6 +361,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
           fonts: fontFiles,
           native: nativeSigs() ?? null,
           modulesUsed: [runtimeModules, moduleRequirements],
+          modulesLinked: [...ownModuleNames].sort(),
           views: viewRequires(views, viewList),
           permissions: requiredPermissions,
           workers: (bundle.workerChunks ?? []).map((w: any) => [w.hbcRel, sha256(w.code)]).sort(),
@@ -400,6 +428,11 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       baked.filter(([, p]) => p && !hasInteractiveNode(p.mockBn?._root)).map(([name]) => name),
     );
     if (err) throw err;
+    const wheel = interactionWheelWarning(
+      target,
+      baked.filter(([, p]) => p && hasWheelNode(p.mockBn?._root)).map(([name]) => name),
+    );
+    if (wheel) sourceWarnings.push(wheel);
   }
   const prefetches = await probeNativePrefetches(
     {
@@ -445,7 +478,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (!fontsFinished) {
     ({ css: appCss, fonts: fontFaces, files: fontFiles, sources: fontSources } = fonts.finish(css, outDir));
   }
-  const intlLink = intl && (await intlSdk(opts.root, target, intl));
+  const intlLink = intl && (await intlTools({ root: opts.root, target, plan: intl, uses: intlUses }));
   const { js: shell, qrlChunkCount, extraChunks: splitChunks } = prepareBootShell(inputs, previews, tools);
   const seenWorkerHbc = new Set<string>();
   const uniqueWorkerChunks = (inputs.bundle.workerChunks ?? [])
@@ -550,13 +583,18 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       ...(webCrypto ? ['crypto'] : []),
       ...(webSocket ? ['websocket'] : []),
       ...(dialogs ? ['dialogs'] : []),
+      ...(matchMedia ? ['match-media'] : []),
       ...(visibility ? ['visibility'] : []),
       ...(customProperties ? ['custom-properties'] : []),
       ...(emittedChunks.length ? ['lazy-chunks'] : []),
       ...(uniqueWorkerChunks.length ? ['worker'] : []),
       ...(qrlChunkCount > 0 ? ['resumable-qrl'] : []),
+      // The start call names APIs that the binary may not have. A 0.13 binary has the call and throws for them.
+      ...(intlPrefix ? ['intl-apis'] : []),
     ],
     modules: runtimeModules,
+    moduleMembers: members.moduleMembers,
+    unclearMembers: members.unclearMembers,
     ...moduleRequirements,
     views: viewRequires(views, viewList),
     ...(requiredPermissions.length ? { permissions: requiredPermissions } : {}),
@@ -584,6 +622,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     report,
     files: frameFiles,
     warnings: frameWarnings,
+    notes: frameNotes,
   } = emitFrames(frameInput, previews, plan, prefetches);
   res.frame = report;
   const hashes = { ...files, 'app.css': sha256(appCss), ...fontFiles, ...emitted.files, ...frameFiles };
@@ -612,6 +651,8 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         // order: descriptors, sources (url: a file in this directory) and `css`, the canonical rule
         // body every host parses (bake_css::parse_font_face). See native/rust/schema/README.md.
         fonts: fontFaces,
+        // Names the app inside its process: hosts save the choice of setLocale() under it.
+        ...(app ? { app } : {}),
         // The first configured locale is the default.
         ...(opts.locales?.length ? { locales: opts.locales } : {}),
         ...(intl ? { intl } : {}),
@@ -620,8 +661,13 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
         ...(opts.prefetch !== false && opts.prefetchTokenRefresh
           ? { prefetchTokenRefresh: opts.prefetchTokenRefresh }
           : {}),
+        ...manifestViewportFit(target, opts.viewportFit),
         frame,
         requires,
+        // The views of `native/<name>` on screen, for `bake release check`.
+        ...(shownViews.size ? { registryViews: [...shownViews.keys()].sort() } : {}),
+        // For `bake release check`, which can only warn about them.
+        ...(permissions.unclear.length ? { unclearPermissions: permissions.unclear } : {}),
         ...screenMetadata,
       },
       null,
@@ -633,8 +679,9 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   if (prefetches.warnings.length) res.warnings = [...(res.warnings ?? []), ...prefetches.warnings];
   const bakeWarnings = previews.warnings.length ? previews.warnings : frameWarnings;
   if (bakeWarnings.length) res.warnings = [...(res.warnings ?? []), ...bakeWarnings];
+  if (frameNotes.length) res.warnings = [...(res.warnings ?? []), ...frameNotes];
   if (opts.verifyAdoption) verifyFrames(frameInput, plan);
-  res.registration = linkModules(
+  const { registration, appleDeps } = linkModules(
     opts.root,
     target,
     requires.modules!,
@@ -646,7 +693,9 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     opts.iosMinimumOSVersion,
     opts.permissions,
     intlLink,
+    opts.appIds,
   );
+  res.registration = registration;
   failUnpinned();
   // The third-party notices of what the bundle contains (the packages of its modules, the fonts
   // it carries, bake.config.ts notices), next to app.hbc: the host ships them with the bundle.
@@ -658,21 +707,12 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
     [...chunks.flatMap((c: any) => c.moduleIds ?? []), ...fontSources],
     [
       ...nativeDepComponents(nativeDeps.libraries, `the ${target} host (app native modules)`),
-      ...(intlLink
-        ? [
-            {
-              name: 'FormatJS Hermes Intl',
-              version: intlLink.version,
-              license: 'MIT',
-              url: 'https://github.com/formatjs/formatjs',
-              where: [`the ${target} host`],
-              texts: [{ title: 'license', text: readFileSync(join(intlLink.sdk, 'LICENSE.md'), 'utf8') }],
-            },
-          ]
-        : []),
+      // Everything inside the FormatJS library, and the language data (tools/release/formatjs-notices.ts).
+      ...(intlLink ? intlNotices(readNoticesJson(join(intlLink.sdk, NOTICES_JSON)), target, intl!.library) : []),
     ],
   );
   if (notices.warnings.length) res.warnings = [...(res.warnings ?? []), ...notices.warnings];
+  if (intlUses.length) res.intlUses = intlUses;
   // What a host ships (--json: tools copy these; the bundle directory is the OTA unit).
   res.artifacts = Object.fromEntries(
     [
@@ -692,7 +732,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   );
   // Android: the APK asset directory the host's BakeNativeBundle.Asset(path) reads (examples/android).
   if (target === 'android') res.assetPath = 'bakenative/app';
-  opts.writeNativeApp?.(join(outDir, 'native-app'), target);
+  opts.writeNativeApp?.(join(outDir, 'native-app'), target, appleDeps);
   if (devState)
     Object.assign(res, {
       kind: 'full',

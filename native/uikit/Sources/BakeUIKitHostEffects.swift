@@ -39,7 +39,7 @@ extension BakeUIKitHost {
     }
   }
 
-  func applyEffects(doc: OpaquePointer?) {
+  func applyEffects(doc: BakeDocument?) {
     guard let doc, let styleContext else { return }
     let dpr = Float(max(1, textScale > 0 ? textScale : UIScreen.main.scale))
     let paint: BakeNativePaint = { ctx, view, left, top, right, bottom, width, height, rgba, count in
@@ -65,7 +65,7 @@ extension BakeUIKitHost {
         (bakeMountedView(ptr) as? any BakePaintTarget)?.clearEffectsBitmap()
       }
     }
-    let typography: BakeNativeTypography = { _, view, family, count, synthesis, shadows, len, numeric, offset, color, hasColor in
+    let typography: BakeNativeTypography = { _, view, family, count, synthesis, shadows, len, numeric, offset in
       let address = UInt(bitPattern: view)
       let names = BakeCStringWriter.decodeUTF8(family, length: count)
       let spec = BakeCStringWriter.decodeUTF8(shadows, length: len)
@@ -78,15 +78,15 @@ extension BakeUIKitHost {
             fontVariantNumeric: numeric, underlineOffset: BakeTextTypography.parseUnderlineOffset(offset)
           )
         } else if let input = v as? BakeTextInput {
+          input.applyFontFamily(names, synthesis: synthesis)
           input.applyFontVariantNumeric(numeric)
-          input.applyPlaceholderColor(hasColor != 0 ? color : nil)
         } else if let area = v as? BakeTextArea {
+          area.applyFontFamily(names, synthesis: synthesis)
           area.applyFontVariantNumeric(numeric)
-          area.applyPlaceholderColor(hasColor != 0 ? color : nil)
         }
       }
     }
-    bake_native_doc_apply_effects(doc, styleContext, dpr, paint, clear, typography)
+    doc.use { core in bake_native_doc_apply_effects(core, styleContext, dpr, paint, clear, typography) }
   }
 
   func setBackdropBlur(_ radius: CGFloat, on view: UIView) {

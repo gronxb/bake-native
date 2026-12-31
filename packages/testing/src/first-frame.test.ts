@@ -51,13 +51,13 @@ function video(dir, list, blank, color = 'white', highlight = 0) {
 test.skipIf(!ffmpeg)('tap -> content with and without blank frames', () => {
   const dir = mkdtempSync(join(tmpdir(), 'bake-first-frame-'));
   try {
-    const none = analyzeFirstFrame(video(dir, 20, 0));
+    const none = analyzeFirstFrame(video(dir, 20, 0), { tapShows: false });
     assert.equal(none.blankFrames, 0, JSON.stringify(none));
     assert.equal(none.tapFrame, 20);
     assert.equal(none.contentFrame, 20);
     assert.equal(none.tapToContentMs, 0);
 
-    const white = analyzeFirstFrame(video(dir, 20, 6));
+    const white = analyzeFirstFrame(video(dir, 20, 6), { tapShows: false });
     assert.equal(white.tapFrame, 20, JSON.stringify(white));
     assert.equal(white.blankFrames, 6);
     assert.ok(

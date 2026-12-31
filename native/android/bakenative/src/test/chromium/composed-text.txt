@@ -1,0 +1,110 @@
+Chromium 159.0.8154.6 React 19.3.1
+
+plain useState
+  c ㅎ        "ㅎ" caret=1 compositionstart: compositionupdate:ㅎ input:ㅎ onChange:ㅎ
+  c 하        "하" caret=1 compositionupdate:하 input:하 onChange:하
+  c 한        "한" caret=1 compositionupdate:한 input:한 onChange:한
+  i 한        "한" caret=1 compositionupdate:한 input:한 compositionend:한
+  c ㄱ        "한ㄱ" caret=2 compositionstart: compositionupdate:ㄱ input:ㄱ onChange:한ㄱ
+  c 그        "한그" caret=2 compositionupdate:그 input:그 onChange:한그
+  c 글        "한글" caret=2 compositionupdate:글 input:글 onChange:한글
+  i 글        "한글" caret=2 compositionupdate:글 input:글 compositionend:글
+  at the end "한글" caret=2
+
+plain, slow render 80 ms, keys not awaited
+  at the end "한글" caret=2 compositionstart: compositionupdate:ㅎ input:ㅎ onChange:ㅎ compositionupdate:하 input:하 onChange:하 compositionupdate:한 input:한 onChange:한 compositionupdate:한 input:한 compositionend:한 compositionstart: compositionupdate:ㄱ input:ㄱ onChange:한ㄱ compositionupdate:그 input:그 onChange:한그 compositionupdate:글 input:글 onChange:한글 compositionupdate:글 input:글 compositionend:글
+
+set() one key late
+  c ㅎ        "" caret=0 compositionstart: compositionupdate:ㅎ input:ㅎ onChange:ㅎ
+  c 하        "ㅎ" caret=1 compositionstart: compositionupdate:하 input:하 onChange:하
+  c 한        "하" caret=1 compositionstart: compositionupdate:한 input:한 onChange:ㅎ한
+  i 한        "ㅎ한" caret=2 input:한 onChange:하한
+  c ㄱ        "하한" caret=2 compositionstart: compositionupdate:ㄱ input:ㄱ onChange:ㅎ한ㄱ
+  c 그        "ㅎ한ㄱ" caret=3 compositionstart: compositionupdate:그 input:그 onChange:하한그
+  c 글        "하한그" caret=3 compositionstart: compositionupdate:글 input:글 onChange:ㅎ한ㄱ글
+  i 글        "ㅎ한ㄱ글" caret=4 input:글 onChange:하한그글
+  at the end "ㅎ한ㄱ글" caret=4
+
+set() one key late, Latin
+  i a        "" caret=0 input:a onChange:a
+  i b        "a" caret=1 input:b onChange:b
+  i c        "b" caret=1 input:c onChange:ac
+  at the end "b" caret=1
+
+set() after 10 ms (before the next key)
+  c ㅎ        "ㅎ" caret=1 compositionstart: compositionupdate:ㅎ input:ㅎ onChange:ㅎ
+  c 하        "ㅎ하" caret=2 compositionstart: compositionupdate:하 input:하 onChange:ㅎ하
+  c 한        "ㅎ하한" caret=3 compositionstart: compositionupdate:한 input:한 onChange:ㅎ하한
+  i 한        "ㅎ하한한" caret=4 input:한 onChange:ㅎ하한한
+  c ㄱ        "ㅎ하한한ㄱ" caret=5 compositionstart: compositionupdate:ㄱ input:ㄱ onChange:ㅎ하한한ㄱ
+  c 그        "ㅎ하한한ㄱ그" caret=6 compositionstart: compositionupdate:그 input:그 onChange:ㅎ하한한ㄱ그
+  c 글        "ㅎ하한한ㄱ그글" caret=7 compositionstart: compositionupdate:글 input:글 onChange:ㅎ하한한ㄱ그글
+  i 글        "ㅎ하한한ㄱ그글글" caret=8 input:글 onChange:ㅎ하한한ㄱ그글글
+  at the end "ㅎ하한한ㄱ그글글" caret=8
+
+set() after 10 ms, Latin
+  i a        "a" caret=1 input:a onChange:a
+  i b        "ab" caret=2 input:b onChange:ab
+  i c        "abc" caret=3 input:c onChange:abc
+  at the end "abc" caret=3
+
+set() after 45 ms (after the next key)
+  c ㅎ        "" caret=0 compositionstart: compositionupdate:ㅎ input:ㅎ onChange:ㅎ
+  c 하        "ㅎ" caret=1 compositionstart: compositionupdate:하 input:하 onChange:하
+  c 한        "하" caret=1 compositionstart: compositionupdate:한 input:한 onChange:ㅎ한
+  i 한        "ㅎ한" caret=2 input:한 onChange:하한
+  c ㄱ        "하한" caret=2 compositionstart: compositionupdate:ㄱ input:ㄱ onChange:ㅎ한ㄱ
+  c 그        "ㅎ한ㄱ" caret=3 compositionstart: compositionupdate:그 input:그 onChange:하한그
+  c 글        "하한그" caret=3 compositionstart: compositionupdate:글 input:글 onChange:ㅎ한ㄱ글
+  i 글        "ㅎ한ㄱ글" caret=4 input:글 onChange:하한그글
+  at the end "하한그글" caret=4
+
+set() after 45 ms, Latin
+  i a        "" caret=0 input:a onChange:a
+  i b        "a" caret=1 input:b onChange:b
+  i c        "b" caret=1 input:c onChange:ac
+  at the end "ac" caret=2
+
+app sets the same value
+  c 하        "하" caret=1 compositionstart: compositionupdate:하 input:하 onChange:하
+  set 하      "하" caret=1
+  c 한        "한" caret=1 compositionupdate:한 input:한 onChange:한
+  i 한        "한" caret=1 compositionupdate:한 input:한 compositionend:한
+  at the end "한" caret=1
+
+re-render
+  c 하        "하" caret=1 compositionstart: compositionupdate:하 input:하 onChange:하
+  again      "하" caret=1
+  c 한        "한" caret=1 compositionupdate:한 input:한 onChange:한
+  i 한        "한" caret=1 compositionupdate:한 input:한 compositionend:한
+  at the end "한" caret=1
+
+app sets an older value
+  c ㅎ        "ㅎ" caret=1 compositionstart: compositionupdate:ㅎ input:ㅎ onChange:ㅎ
+  c 하        "하" caret=1 compositionupdate:하 input:하 onChange:하
+  set ㅎ      "ㅎ" caret=1
+  c 한        "ㅎ한" caret=2 compositionstart: compositionupdate:한 input:한 onChange:ㅎ한
+  i 한        "ㅎ한" caret=2 compositionupdate:한 input:한 compositionend:한
+  at the end "ㅎ한" caret=2
+
+app sets an older value, second syllable
+  c 한        "한" caret=1 compositionstart: compositionupdate:한 input:한 onChange:한
+  i 한        "한" caret=1 compositionupdate:한 input:한 compositionend:한
+  c ㄱ        "한ㄱ" caret=2 compositionstart: compositionupdate:ㄱ input:ㄱ onChange:한ㄱ
+  c 그        "한그" caret=2 compositionupdate:그 input:그 onChange:한그
+  set 한ㄱ     "한ㄱ" caret=2
+  c 글        "한ㄱ글" caret=3 compositionstart: compositionupdate:글 input:글 onChange:한ㄱ글
+  i 글        "한ㄱ글" caret=3 compositionupdate:글 input:글 compositionend:글
+  at the end "한ㄱ글" caret=3
+
+app clears the field
+  c 한        "한" caret=1 compositionstart: compositionupdate:한 input:한 onChange:한
+  set        "" caret=0
+  c ㄱ        "ㄱ" caret=1 compositionstart: compositionupdate:ㄱ input:ㄱ onChange:ㄱ
+  i ㄱ        "ㄱ" caret=1 compositionupdate:ㄱ input:ㄱ compositionend:ㄱ
+  at the end "ㄱ" caret=1
+
+blur
+  c 하        "하" caret=1 compositionstart: compositionupdate:하 input:하 onChange:하
+  blur       "하" caret=1 compositionend:하 change:하 blur:하
+  at the end "하" caret=1

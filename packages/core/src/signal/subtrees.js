@@ -1,6 +1,7 @@
 import { TAG_ID, isSwiftTag } from './tags.js';
 import { resetHandleProps } from './properties.js';
 import { flushDirtySvgs, SVG_CHILD_TAGS } from './svg.js';
+import { svgLeftOut } from './svg-left-out.js';
 import { flushDirtySwiftUis } from './swift-ui.js';
 
 // Serialized descendants have no native handles. Nested hosts belong to the outermost
@@ -76,6 +77,7 @@ export function createSubtrees(bn, clearHandle, onPortalAttach, onPortalDetach) 
     isChildType(type) {
       return (
         SVG_CHILD_TAGS.has(type) ||
+        svgLeftOut(type) ||
         (useNativeSwiftUi && isSwiftTag(type) && type !== 'swiftui-host' && type !== 'swiftui-bakeview')
       );
     },

@@ -20,6 +20,7 @@ export default function App() {
   const [backHits, setBackHits] = useState(0);
   const [clippedHits, setClippedHits] = useState(0);
   const [clippedBackHits, setClippedBackHits] = useState(0);
+  const [coveredHits, setCoveredHits] = useState(0);
   const keepRef = useRef(keep);
   keepRef.current = keep;
   useEffect(() => {
@@ -97,6 +98,15 @@ export default function App() {
         </View>
       </View>
       <Text className="count">{`Clipped child: ${clippedHits}, Behind clipped: ${clippedBackHits}`}</Text>
+      <View className="overflow-stage">
+        <Pressable className="back-btn" onPress={() => setCoveredHits((n) => n + 1)} accessibilityLabel="Under a layer">
+          <Text>Under a layer</Text>
+        </Pressable>
+        <View style={{ position: 'absolute', inset: 0, alignItems: 'center', pointerEvents: 'none' }}>
+          <View className="layer-mark" />
+        </View>
+      </View>
+      <Text className="count">{`Under a layer: ${coveredHits}`}</Text>
     </KeyboardAwareScrollView>
   );
 }

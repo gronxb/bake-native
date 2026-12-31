@@ -1,8 +1,7 @@
 // parity5 (css-c1-paint): the paint side of CSS c1, one effect per tile so the per-node
 // pixel attribution reads per effect. Outer / multiple / inset box shadows (blur sigma = blur / 2,
 // spread, radius), outlines (solid / dashed / dotted, offsets, rounded), text shadows,
-// radial and conic gradients, the first filter set (blur, brightness, contrast, grayscale,
-// opacity, saturate, drop-shadow), a shadow on an `overflow: hidden` box (the children clip, the
+// radial and conic gradients, a shadow on an `overflow: hidden` box (the children clip, the
 // shadow does not), effects under group opacity, `background-clip: padding-box` on an inline span
 // and on a box with unequal adjacent borders (each axis of the inner corner shrinks by its own
 // border), and a visually hidden (`sr-only`) label whose own overflow clips its text. (A transformed tile is left out: parity5 compares
@@ -24,13 +23,6 @@ export function CssC1Paint() @{
       <view class="p-tile p-radial" testID="radial"></view>
       <view class="p-tile p-radial-ellipse" testID="radial-ellipse"></view>
       <view class="p-tile p-conic" testID="conic"></view>
-      <view class="p-tile p-blur" testID="filter-blur"><view class="p-dot"></view></view>
-      <view class="p-tile p-fill p-bright" testID="filter-brightness"></view>
-      <view class="p-tile p-fill p-contrast" testID="filter-contrast"></view>
-      <view class="p-tile p-fill p-gray" testID="filter-grayscale"></view>
-      <view class="p-tile p-fill p-opacity" testID="filter-opacity"></view>
-      <view class="p-tile p-fill p-saturate" testID="filter-saturate"></view>
-      <view class="p-tile p-drop" testID="filter-drop-shadow"><view class="p-dot"></view></view>
       <view class="p-tile p-clip" testID="shadow-clip"><view class="p-big"></view></view>
       <view class="p-tile p-moved" testID="shadow-transform"></view>
       <view class="p-tile p-plain" testID="bgclip-inline"><text class="p-bgclip-span">x</text></view>
@@ -52,15 +44,6 @@ export function CssC1Paint() @{
       .p-radial { background-image: radial-gradient(circle at 30% 40%, #fde68a, #f97316 60%, #7c2d12); }
       .p-radial-ellipse { background-image: radial-gradient(closest-side, #a5b4fc, #312e81); }
       .p-conic { border-radius: 50%; width: 50px; background-image: conic-gradient(from 45deg, #ef4444, #f59e0b, #10b981, #3b82f6, #ef4444); }
-      .p-dot { width: 24px; height: 24px; margin: 13px 28px; border-radius: 12px; background-color: #0f766e; }
-      .p-blur { filter: blur(3px); }
-      .p-fill { background-image: linear-gradient(90deg, #ef4444, #22c55e 50%, #3b82f6); }
-      .p-bright { filter: brightness(1.4); }
-      .p-contrast { filter: contrast(1.8); }
-      .p-gray { filter: grayscale(1); }
-      .p-opacity { filter: opacity(0.5); }
-      .p-saturate { filter: saturate(3); }
-      .p-drop { background-color: transparent; filter: drop-shadow(4px 4px 4px rgba(0, 0, 0, 0.5)); }
       .p-clip { overflow: hidden; box-shadow: 0 6px 10px rgba(0, 0, 0, 0.4); }
       .p-big { width: 120px; height: 80px; background-color: #f472b6; }
       .p-moved { opacity: 0.8; box-shadow: 4px 4px 0 #0ea5e9; outline: 2px solid #f43f5e; }

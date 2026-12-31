@@ -12,6 +12,7 @@ import { list } from 'e2e/runner';
 import { beforeEach, test, vi } from 'vitest';
 import { load } from '../../examples/brownfield-catalog.ts';
 import { SCENARIOS, type ScenarioSpec } from './scenarios.ts';
+import { HOSTED_ONLY } from './support/hosted-only.ts';
 import { PLATFORMS, type Platform } from './support/platform.ts';
 
 /**
@@ -30,6 +31,7 @@ beforeEach(() => {
   for (const name of [
     'E2E_CONTROL',
     'E2E_AGENT_QA',
+    'E2E_HOSTED_DESKTOP',
     'E2E_WORKERS',
     'E2E_IOS_CLOUD_SESSIONS',
     'E2E_IOS_CLOUD',
@@ -96,6 +98,11 @@ test('the config has the five targets, named after their platforms', async () =>
   assert.deepEqual(targets, [...PLATFORMS]);
 });
 
+test('a failed test is not run again, so passing on a second try is a failure', async () => {
+  const { default: config } = await import('./e2e.config.ts');
+  assert.equal(config.retries, 0);
+});
+
 test('only scenarios/ and platform/ are collected, and every spec file there is', async () => {
   const { pairs } = await collect();
   assert.deepEqual([...new Set(pairs.map(root))].sort(), ['platform', 'scenarios']);
@@ -143,6 +150,24 @@ test('a common spec declares no platform, a bound spec declares it through only(
     assert.doesNotMatch(source, skipped, `${file}: no skipped tests`);
     assert.doesNotMatch(source, focused, `${file}: no focused tests`);
   }
+});
+
+test('each test of HOSTED_ONLY exists once and asks hostedOnly before anything else', () => {
+  const sources = ['scenarios', 'platform', 'agent-qa'].flatMap((dir) => specSources(dir).map(({ source }) => source));
+  const entries = Object.entries(HOSTED_ONLY).flatMap(([what, { tests }]) => tests.map((title) => ({ what, title })));
+  for (const { what, title } of entries) {
+    const found = sources.flatMap((source) =>
+      source.split(/\btest\(\s*/).filter((rest) => rest.startsWith(`'${title}',`)),
+    );
+    assert.equal(found.length, 1, `${what}: no one test is named ${JSON.stringify(title)}`);
+    const body = found[0]!.split('=> {')[1]!;
+    assert.ok(
+      body.trimStart().startsWith(`hostedOnly(platform, '${what}');`),
+      `${title}: hostedOnly is its first line`,
+    );
+  }
+  const calls = sources.flatMap((source) => source.match(/hostedOnly\(/g) ?? []);
+  assert.equal(calls.length, entries.length, 'each call belongs to one entry');
 });
 
 test('every runnable test belongs to one catalog screen, with no model steps', async () => {

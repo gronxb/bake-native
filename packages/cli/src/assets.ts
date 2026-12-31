@@ -18,6 +18,7 @@
 import { createHash } from 'node:crypto';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { svgDataSource, svgHasText, svgImageTextMessage } from '@bake-native/core/host';
 
 /** [start, end) of each `@font-face { ... }` block of a stylesheet (strings and comments skipped). */
 function fontFaceSpans(css: string): [number, number][] {
@@ -56,6 +57,9 @@ const IMAGE_FILE = /\.(png|jpe?g|webp|gif|svg)(\?.*)?$/i;
 export const MEDIA_FILE = /\.(mp4|m4v|mov)(\?.*)?$/i;
 /** Video files `bake build` refuses: not every platform player decodes them. */
 const OTHER_MEDIA = /\.(webm|ogv|ogg|mkv|avi|wmv|flv|3gp)(\?.*)?$/i;
+
+/** A `data:` URI of an SVG, in a string or an unquoted url(). */
+const DATA_SVG = /(["'`])(data:image\/svg\+xml(?:\\.|(?!\1)[^\\])*)\1|url\(\s*(data:image\/svg\+xml[^"')\s]*)\s*\)/gi;
 
 /** The format of an encoded image from its bytes, or null. */
 export function imageFormat(b: Buffer): string | null {
@@ -160,6 +164,36 @@ export function imageAssets(root: string, target: string) {
   const fail = (loc: { file: string; line: number; column: number }, id: string, message: string) =>
     errors.push({ ...loc, id, subject: id, message });
 
+  /** Refuses the SVG in `bytes` when it has text (image-svg-text). */
+  function svgText(spec: string, bytes: Buffer, loc: { file: string; line: number; column: number }) {
+    if (!svgHasText(bytes.toString('utf8'))) return false;
+    fail(loc, 'image-svg-text', svgImageTextMessage(`\`${spec}\``));
+    return true;
+  }
+
+  /** Refuses SVG text in the `data:` URIs `code` spells out. */
+  function svgDataText(code: string, id: string) {
+    if (!code.includes('data:image/svg+xml')) return;
+    for (const m of code.matchAll(DATA_SVG)) {
+      const xml = svgDataSource(m[2] ?? m[3]);
+      if (xml && svgHasText(xml))
+        fail(where(id, code, m.index), 'image-svg-text', svgImageTextMessage('in this `data:` URI'));
+    }
+  }
+
+  /**
+   * SVG text in the files a stylesheet names and Vite bundles: all of them on the web, those without ./ on native
+   * (`rewrite` takes the others). A path that starts with an alias or `/` is not followed.
+   */
+  function svgTextInCss(css: string, id: string) {
+    const files = /url\(\s*(["']?)((?![/#]|[a-z][\w+.-]*:)[^"')\s]+?\.svg)(?:[?#][^"')\s]*)?\1\s*\)/gi;
+    for (const m of css.matchAll(files)) {
+      if (native && m[2].startsWith('.')) continue;
+      const abs = resolve(real(dirname(id)), m[2]);
+      if (existsSync(abs)) svgText(m[2], readFileSync(abs), where(id, css, m.index));
+    }
+  }
+
   /** The asset for `spec` referenced from `importer`, or null (an error was recorded). */
   function add(spec: string, importer: string, loc: { file: string; line: number; column: number }) {
     const clean = spec.split(/[?#]/)[0];
@@ -192,6 +226,7 @@ export function imageAssets(root: string, target: string) {
       );
       return null;
     }
+    if (format === 'svg' && svgText(spec, bytes, loc)) return null;
     const size = imageSize(bytes, format);
     if (!size || !(size.width > 0) || !(size.height > 0)) {
       fail(
@@ -308,8 +343,17 @@ export function imageAssets(root: string, target: string) {
     enforce: 'pre',
     load(id: string) {
       // Native: an imported image is its asset URL (the web keeps Vite's own asset handling).
-      if (!native || id.startsWith('\0')) return null;
+      if (id.startsWith('\0')) return null;
       const file = id.split('?')[0];
+      if (!native) {
+        if (/\.svg$/i.test(file) && existsSync(file))
+          svgText(basename(file), readFileSync(file), {
+            file: relative(root, real(file)).replaceAll('\\', '/'),
+            line: 1,
+            column: 1,
+          });
+        return null;
+      }
       if (OTHER_IMAGE.test(file)) {
         fail(
           { file: relative(root, file).replaceAll('\\', '/'), line: 1, column: 1 },
@@ -336,8 +380,11 @@ export function imageAssets(root: string, target: string) {
     },
     transform(code: string, id: string) {
       const file = id.split('?')[0];
-      if (id.startsWith('\0') || file.includes('node_modules')) return null;
+      // Installed packages; `bake dev` serves Vite's copy of them from .bake/vite.
+      if (id.startsWith('\0') || /node_modules|[\\/]\.bake[\\/]vite[\\/]/.test(file)) return null;
       const css = /\.css$/.test(file);
+      if (css || /\.[cm]?[jt]sx?$|\.tsrx$/.test(file)) svgDataText(code, file);
+      if (css) svgTextInCss(code, file);
       if (css && !native) return null;
       if (!css && !/\.(tsrx|jsx|tsx)$/.test(file)) return null;
       if (!/url\(|<(?:img|Image|bake-image|video|bake-view-video)\b/.test(code)) return null;

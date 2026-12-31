@@ -2,7 +2,9 @@ import { parseAst } from 'vite';
 import { describe, expect, test } from 'vitest';
 import { parseSync, htmlSourceIssues, markupIssues, checkElement, SUPPORT } from '../src/index.ts';
 
-const entries: [string, { instead: string; svg?: boolean }][] = Object.entries(SUPPORT.elements.unsupported);
+const entries: [string, { instead: string; svg?: boolean; id?: string }][] = Object.entries(
+  SUPPORT.elements.unsupported,
+);
 
 describe('fail-closed element guidance', () => {
   test('leaves browser implementations, SVG and renderer aliases to the renderer', () => {
@@ -37,7 +39,7 @@ describe('fail-closed element guidance', () => {
     for (const target of ['web', 'ios', 'android', 'mac', 'windows']) {
       expect(checkElement(tag, [], [], target)).toEqual([
         {
-          id: 'element-' + tag,
+          id: entry.id ?? 'element-' + tag,
           subject: tag,
           message: expect.stringContaining(entry.instead),
         },

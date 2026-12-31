@@ -88,6 +88,7 @@ export function App() @{
 ## Platform differences [#platforms]
 
 - iOS and Android report each show and hide, with `'move'` updates during the animation.
+- Before Android 11, and in an Android window that is not edge-to-edge, BakeNative times the movement. It then does not follow the keyboard frame by frame. There are no `'move'` updates with animations turned off in the system settings. From Android 11 on, a window that is not edge-to-edge and has an action bar gives only `'didShow'` and `'didHide'`.
 - Browsers estimate the overlap from `visualViewport` when it is available.
 - On macOS and Windows no keyboard is reported: `visible` stays `false` and `height` stays `0`.
 - A hardware keyboard can leave `height` at `0`. On Android, a resized window can report zero overlap while the keyboard is visible.

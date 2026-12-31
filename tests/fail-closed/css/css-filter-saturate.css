@@ -1,0 +1,4 @@
+/* expect: css-filter-function
+   target: ios, mac, android, windows, web
+   `saturate()` draws */
+.a { filter: saturate(3); }

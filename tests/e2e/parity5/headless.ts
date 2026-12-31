@@ -14,6 +14,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { coreTree, diff as a11yDiff, lines as a11yLines, webTree } from './a11y.ts';
+import { requireSameSources } from './inputs.ts';
+import { cellOutcome } from './measurements.ts';
 import { compareTrees, describe } from './compare.ts';
 import { VARIANTS, out } from './variants.ts';
 import { chromiumArgs, chromiumSnap } from './web.ts';
@@ -82,7 +84,9 @@ async function main() {
   mkdirSync(artifacts, { recursive: true });
   const browser = await chromium.launch({ args: chromiumArgs(1) });
   const summary: any[] = [];
-  let failed = 0;
+  let failed = 0,
+    passed = 0,
+    notCompared = 0;
 
   try {
     for (const variant of selected) {
@@ -95,6 +99,7 @@ async function main() {
         console.log(`- skip        headless ${variant.padEnd(24)} (build dist/web and dist/${target} first)`);
         continue;
       }
+      requireSameSources(nativeDir, webDir);
 
       const dir = join(artifacts, variant);
       mkdirSync(dir, { recursive: true });
@@ -157,6 +162,7 @@ async function main() {
         json: join(dir, 'chromium.json'),
         png: join(dir, 'chromium.png'),
         browser,
+        target,
       });
 
       const tr = compareTrees(nativeTree, web, { scale: 1, fonts: v.fonts, platform: target });
@@ -176,8 +182,11 @@ async function main() {
       }
 
       const elapsed = Date.now() - t0;
-      const ok = structureFailures.length === 0 && a11yDiffOps.length === 0;
-      if (!ok) failed++;
+      const outcome = cellOutcome(tr, a11yDiffOps.length > 0);
+      const ok = outcome.passed;
+      if (outcome.notCompared) notCompared++;
+      if (outcome.failed) failed++;
+      if (ok) passed++;
 
       const report = {
         variant,
@@ -187,6 +196,8 @@ async function main() {
         viewsCreatedOnAdopt: nativeOut.viewsCreatedOnAdopt,
         structure: {
           ok: tr.ok,
+          different: tr.different,
+          notCompared: tr.notCompared,
           compared: tr.compared,
           shape: tr.shape.length,
           rects: tr.rects.length,
@@ -201,7 +212,14 @@ async function main() {
       writeFileSync(join(dir, 'report.json'), JSON.stringify(report, null, 2));
       summary.push(report);
 
-      const badge = ok ? '✓ same   ' : '✗ differs';
+      const badge =
+        outcome.failed && outcome.notCompared
+          ? 'differs + measure again'
+          : tr.notCompared.length
+            ? 'not compared, measure again'
+            : ok
+              ? '✓ same   '
+              : '✗ differs';
       console.log(
         `${badge} headless ${variant.padEnd(22)} (${elapsed}ms) shape=${tr.shape.length} rects=${tr.rects.length} paint=${tr.paint.length} a11yDiff=${a11yDiffOps.length}`,
       );
@@ -211,8 +229,10 @@ async function main() {
   }
 
   writeFileSync(join(artifacts, 'summary.json'), JSON.stringify(summary, null, 2));
-  console.log(`\nTier 1 headless parity: ${summary.length - failed}/${summary.length} variants 0-diff`);
-  if (strict && failed > 0) process.exitCode = 1;
+  console.log(
+    `\nTier 1 headless parity: ${passed}/${summary.length} variants 0-diff, ${failed} failed, ${notCompared} not compared, measure again`,
+  );
+  if (notCompared || (strict && failed > 0)) process.exitCode = 1;
 }
 
 main().catch((e) => {

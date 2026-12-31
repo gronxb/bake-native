@@ -86,6 +86,7 @@ fn bounding_client_rect_applies_ancestor_scroll_before_ancestor_rotation() {
     let mut parent = test_node(false);
     parent.parent = &mut root as *mut Node;
     parent.applied.frame = Some(Frame { x: 100.0, y: 200.0, w: 200.0, h: 100.0 });
+    (parent.computed.overflow_x, parent.computed.overflow_y) = (2, 2); // auto
     parent.scroll_y = 10.0;
     parent.computed.has_transform = true;
     parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
@@ -111,11 +112,12 @@ fn bounding_client_rect_modal_ignores_ancestor_rotation_and_scroll() {
     let mut parent = test_node(false);
     parent.parent = &mut root as *mut Node;
     parent.applied.frame = Some(Frame { x: 50.0, y: 100.0, w: 200.0, h: 100.0 });
+    (parent.computed.overflow_x, parent.computed.overflow_y) = (2, 2); // auto
     parent.scroll_y = 40.0;
     parent.computed.has_transform = true;
     parent.computed.transform = Transform2D { a: 0.0, b: 1.0, c: -1.0, d: 0.0, tx: 0.0, ty: 0.0 };
 
-    // Top-layer modal stored relative to DOM parent (`taffy_frame_relative_to_parent` subtracts parent frame).
+    // Top-layer modal stored relative to DOM parent (`offset_in_parent` subtracts the offset of the parent).
     let mut modal = test_node(false);
     modal.parent = &mut parent as *mut Node;
     modal.element_state = ElementState::MODAL;
@@ -242,4 +244,31 @@ fn hit_test_subtree_local_applies_sheet_root_transform() {
     // Untransformed (20, 20) misses the translated sheet & button; translated (60, 50) hits button at local (30, 30)
     assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 20.0, 20.0, &overlays) }, std::ptr::null_mut());
     assert_eq!(unsafe { hit_test_subtree_local(sheet_ptr, 60.0, 50.0, &overlays) }, button_ptr);
+}
+
+#[test]
+fn a_click_goes_to_the_nearest_common_ancestor_of_the_press_and_the_release() {
+    // root > [button > [x, y], other]
+    let mut doc = crate::doc::Doc::new_with_host(bake_host::MockHostConfig::new(), bake_host::MockHostConfig::ROOT_ID);
+    let root = doc.root;
+    let [button, x, y, other] = [(); 4].map(|_| unsafe { doc.create_node(Tag::View) });
+    unsafe {
+        let null = std::ptr::null_mut();
+        for (node, parent) in [(button, root), (x, button), (y, button), (other, root)] {
+            doc.insert_node(parent, node, null);
+        }
+        let id = |node: *mut Node| node.as_ref().map(|n| u64::from(n.layout_id));
+        for (pressed, released, target) in [
+            (x, x, x), (x, y, button), (x, button, button), (button, y, button),
+            (x, other, root), (other, x, root), (x, null, null), (null, x, null),
+        ] {
+            assert_eq!(doc.click_target(id(pressed), id(released)), target);
+        }
+        // The pressed node leaves the tree, and its parent does not inherit the press.
+        doc.input.press.down(id(x));
+        doc.remove_node(button, x);
+        doc.input.press.up(id(y));
+        assert_eq!(doc.input.press, crate::press::Press::Up { pressed: None, released: id(y) });
+        assert!(doc.click_target(None, id(y)).is_null());
+    }
 }

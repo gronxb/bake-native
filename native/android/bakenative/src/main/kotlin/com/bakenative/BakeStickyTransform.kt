@@ -1,6 +1,7 @@
 package com.bakenative
 
 import android.graphics.Matrix
+import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import java.util.WeakHashMap
@@ -25,6 +26,10 @@ internal class BakeViewTransformState(
 internal object BakeStickyHelper {
     private val states = WeakHashMap<View, BakeViewTransformState>()
     private val stickyViews = WeakHashMap<View, BakeViewTransformState>()
+
+    /** Scale x, scale y and degrees of the transform that is being applied. Views change on the main thread only. */
+    private val scaleAndTurn = FloatArray(3)
+
     private val fixedViews = java.util.Collections.newSetFromMap(WeakHashMap<View, Boolean>())
 
     fun state(view: View): BakeViewTransformState =
@@ -32,6 +37,14 @@ internal object BakeStickyHelper {
 
     fun activeAnimationMatrix(view: View): Matrix? =
         if (states.isEmpty()) null else states[view]?.takeIf { it.useMatrix }?.animMatrix
+
+    /**
+     * The animation matrix [view] is drawn with: ours, or one a platform transition set. Android 9 cannot
+     * read a view's matrix, so a point inside a view that is in such a transition maps without it there.
+     */
+    fun animationMatrix(view: View): Matrix? {
+        return activeAnimationMatrix(view) ?: if (Build.VERSION.SDK_INT >= 29) view.animationMatrix else null
+    }
 
     fun hasActiveSticky(view: View): Boolean = (states[view]?.sticky?.edgeMask ?: 0) != 0
 
@@ -96,7 +109,12 @@ internal object BakeStickyHelper {
             originYPct = st.originYPct,
         )
         m.setValues(st.matrixVals)
-        view.setAnimationMatrix(m)
+        if (BakeAndroid9Calls.setAnimationMatrix(view, m)) return
+        // The device cannot draw the matrix. Everything but the skew goes into the view's own properties,
+        // which touch reads too, so both use the same transform.
+        st.useMatrix = false
+        val (sx, sy, degrees) = BakeTransformMath.decomposeWithoutSkew(st.mA, st.mB, st.mC, st.mD)
+        applyBaseTransform(view, st.baseTxPx, st.baseTyPx, sx, sy, degrees, st.originXPct, st.originYPct)
     }
 
     fun applyBaseTransformMatrix(
@@ -110,15 +128,14 @@ internal object BakeStickyHelper {
         originXPct: Float,
         originYPct: Float,
     ) {
-        val decomposed = BakeTransformMath.decomposeOrthogonal2d(a, b, c, d)
-        if (decomposed != null) {
+        if (BakeTransformMath.decomposeOrthogonal2d(scaleAndTurn, a, b, c, d)) {
             applyBaseTransform(
                 view,
                 txPx,
                 tyPx,
-                decomposed.sx,
-                decomposed.sy,
-                decomposed.rotateDeg,
+                scaleAndTurn[0],
+                scaleAndTurn[1],
+                scaleAndTurn[2],
                 originXPct,
                 originYPct,
             )
@@ -164,7 +181,7 @@ internal object BakeStickyHelper {
         val st = existing ?: state(view)
         if (st.useMatrix) {
             st.useMatrix = false
-            view.setAnimationMatrix(null)
+            BakeAndroid9Calls.setAnimationMatrix(view, null)
         }
         st.baseTxPx = txPx
         st.baseTyPx = tyPx

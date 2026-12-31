@@ -1,4 +1,4 @@
-/* Emit utilities outside layers so they can override the web primitives' unlayered defaults. */
+/* The utilities are in no layer, so they override the rules in `@layer base`. */
 @import "tailwindcss/utilities.css" source(none);
 @import "../index.css";
 @import "tw-animate-css";

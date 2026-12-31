@@ -11,9 +11,12 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
+import { missingMessage, PARITY5_MAC } from '../support/missing-host.ts';
+import { requireSameSources } from './inputs.ts';
 import { VARIANTS, out } from './variants.ts';
 import { CHROMIUM_ARGS } from './web.ts';
 
+if (!existsSync(join(dirname(fileURLToPath(import.meta.url)), 'mac'))) throw new Error(missingMessage(PARITY5_MAC));
 const here = dirname(fileURLToPath(import.meta.url));
 // A phone width, tall enough that every probe of app-layout is on screen at scroll 0
 // (elementFromPoint answers only inside the viewport).
@@ -64,6 +67,7 @@ async function chromiumHits(webDir, pairs) {
 
 let failed = 0;
 for (const [name, v] of variants) {
+  requireSameSources(join(out, 'variants', name, 'dist/mac'), join(out, 'variants', name, 'dist/web'));
   const web = await chromiumHits(join(out, 'variants', name, 'dist/web'), v.hitProbes);
   const mac = JSON.parse(
     execFileSync(

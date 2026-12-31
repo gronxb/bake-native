@@ -3,6 +3,7 @@ import { execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { createMockHost, createSignalSession } from './host.js';
 import { afterEach, test } from 'vitest';
+import { rootKeyListener } from './keyboard.js';
 import {
   FocusedInput,
   Keyboard,
@@ -20,6 +21,43 @@ afterEach(() => {
   delete (globalThis as Record<string, unknown>).__bakeHostListeners;
   delete (globalThis as Record<string, unknown>).__bnModules;
   delete (globalThis as Record<string, unknown>).__bnViewport;
+});
+
+test('a root shortcut receives unfocused keys and shares the focused capture and bubble path', () => {
+  const bn = createMockHost();
+  const session = createSignalSession(bn);
+  (globalThis as Record<string, unknown>).__bakeTextFields = { listenKey: rootKeyListener(session) };
+  const trace: string[] = [];
+  const root = { dispatchEvent: () => trace.push('field') };
+  const element = (id: number) => ({ id });
+  session.applyBatch({
+    commands: [
+      { op: 'create', id: 1, type: 'TextInput', props: {} },
+      { op: 'insert', id: 1, parent: null },
+      { op: 'event', id: 1, type: 'keydown', listener: { id: 1 } },
+    ],
+  }, root, element);
+  const send = (id: number, key: string) =>
+    session.dispatchFromNative(root, element, null, session.keyForId(id), 'keydown', 75, { key });
+  const capture = Keyboard.addKeyListener('keydown', (event) => {
+    trace.push('capture');
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      event.stopPropagation();
+    }
+  }, { capture: true });
+  const bubble = Keyboard.addKeyListener('keydown', (event) => {
+    trace.push(event.key);
+    if (event.key === 'k') event.preventDefault();
+  });
+  assert.equal(send(0, 'k'), 3);
+  assert.equal(send(1, 'x'), 1);
+  assert.equal(send(1, 'Escape'), 3);
+  assert.deepEqual(trace, ['capture', 'k', 'capture', 'field', 'x', 'capture']);
+  capture.remove();
+  bubble.remove();
+  assert.equal(bn.root().handlers, 0);
+  assert.equal(send(0, 'k'), 0);
 });
 
 test('adjustResize reports a new keyboard top when switching layouts with zero overlap', () => {
@@ -408,53 +446,56 @@ test('Android adjustResize without willShow clears a field from the live user sc
   }
 });
 
-test('native keyboard scroll hands off clearance and delta and restores from a manual scroll', () => {
+test('native: the core gets when to scroll in every phase, and nothing is measured or scrolled here', () => {
   const env = globalThis as Record<string, unknown>;
-  env.__bnViewport = { width: 400, height: 800, scale: 2 };
-  const plans: number[][] = [];
-  const session = {};
-  const field = { getBoundingClientRect: () => ({ top: 740 - el.scrollTop, bottom: 780 - el.scrollTop }) };
+  const measure = () => assert.fail('the core measures');
+  const [reveal, smooth, restore, forget] = [0, 1, 2, 3];
+  const calls: number[][] = [];
   const el = {
-    contains: (child: unknown) => child === field,
-    getBoundingClientRect: () => ({ top: 100, bottom: 800 }),
-    scrollTop: 40,
-    scrollTo: () => assert.fail('native scroll settles in core'),
+    contains: () => true,
+    getBoundingClientRect: measure,
+    get scrollTop() {
+      return measure();
+    },
+    scrollTo: () => assert.fail('the core scrolls'),
   };
+  const field = { getBoundingClientRect: measure };
   env.__bakeTextFields = {
-    planScroll: (scroller: unknown, from: number, to: number) => {
+    scrollToFocus: (scroller: unknown, gap: number, action: number) => {
       assert.equal(scroller, el);
-      plans.push([from, to]);
+      calls.push([gap, action]);
     },
   };
-  const sync = (state: KeyboardState['state'], height: number, targetHeight: number, progress: number) =>
-    Keyboard._syncScroll(
-      session,
-      el,
-      field as never,
-      {
-        state,
-        height,
-        targetHeight,
-        progress,
-        visible: state !== 'didHide',
-        duration: 250,
-        bottomInset: 0,
-      },
-      60,
-      false,
-    );
-  sync('willShow', 0, 300, 0);
-  assert.deepEqual(plans, [[60, 300]]);
-  el.scrollTop = 340;
-  sync('didShow', 300, 300, 1);
-  el.scrollTop = 360;
-  sync('willHide', 300, 0, 1);
-  assert.deepEqual(plans, [
-    [60, 300],
-    [360, 40],
-  ]);
-  el.scrollTop = 40;
-  sync('didHide', 0, 0, 0);
+  try {
+    for (const keep of [false, true]) {
+      const session = {};
+      const sync = (state: KeyboardState['state'], duration = 250, target: unknown = field) => {
+        const kb = { state, height: 0, targetHeight: 300, progress: 0, visible: state !== 'didHide', bottomInset: 0 };
+        Keyboard._syncScroll(session, el as never, target as never, { ...kb, duration }, 60, keep);
+        return calls.splice(0);
+      };
+      const none = () => {
+        Keyboard._syncScroll(session, el as never, field as never, null, 60, keep);
+        return calls.splice(0);
+      };
+      assert.deepEqual(none(), [], 'mounted without a keyboard');
+      // It opens now.
+      assert.deepEqual(sync('willShow'), [[60, reveal]]);
+      assert.deepEqual(sync('didShow'), [[60, reveal]]);
+      // Focus moves while it is open.
+      assert.deepEqual(sync('willShow', 0), [[60, smooth]]);
+      assert.deepEqual(sync('didShow', 0), [[60, smooth]]);
+      assert.deepEqual(sync('didShow', 0, null), [], 'no text field');
+      assert.deepEqual(sync('willHide'), keep ? [] : [[0, restore]]);
+      assert.deepEqual(sync('move'), keep ? [] : [[0, restore]]);
+      assert.deepEqual(none(), [[0, keep ? forget : restore]]);
+      assert.deepEqual(none(), [], 'once');
+      // Mounted, or focused, with the keyboard open already.
+      assert.deepEqual(sync('didShow'), [[60, reveal]]);
+    }
+  } finally {
+    delete env.__bakeTextFields;
+  }
 });
 
 test('late web keyboard subscription samples the current visual viewport before resize', () => {

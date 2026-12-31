@@ -1,11 +1,13 @@
 package com.bakenative
 
 import android.content.Context
+import android.content.pm.ApplicationInfo
 import android.os.Debug
 import android.os.SystemClock
 import android.util.Log
 import android.view.Choreographer
 import android.view.View
+import android.view.ViewTreeObserver
 import java.io.File
 
 private fun BakeNativeRootView.screenGroupPrefs() =
@@ -29,7 +31,7 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
     params: Map<String, String>?,
 ): String? {
     val savedGroup = readSavedScreenGroup(devState.screenGroupStorageKey)
-    val resolved = jniResolveScreen(manifestJson, screen, savedGroup, encodeParamsJson(params))
+    val resolved = resolveScreenAndLocale(handle, manifestJson, screen, savedGroup, encodeParamsJson(params))
     val activeScreen = resolved?.getOrNull(0)
     val frameRelPath = resolved?.getOrNull(1)
     val activeGroup = resolved?.getOrNull(2)
@@ -41,9 +43,24 @@ private fun BakeNativeRootView.resolveScreenAndPrefetch(
         startPrefetchesForManifest(manifestJson, activeScreen, resolvedParamsJson)
     } else {
         host.prefetchStore.cancelAll()
+        devState.prefetchProps = null
         metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
     }
     return frameRelPath
+}
+
+/**
+ * Whether this root's document has a bundle. A root view takes one bundle: another one would add its first screen to the
+ * page of the first. So each way to load asks this before anything else, and does nothing then. A bundle that still waits
+ * for the first layout ([PendingFirstLoad]) is not in the document, so a later one of the same form replaces it.
+ */
+private fun BakeNativeRootView.alreadyHasABundle(): Boolean {
+    if (nativeHandle == 0L || !documentHasBundle) return false
+    if (!saidOneBundle) {
+        saidOneBundle = true
+        Log.w("BakeNative", "This root view already has a bundle. Create a new root view to load another one.")
+    }
+    return true
 }
 
 internal fun BakeNativeRootView.loadBundleDirectoryImpl(
@@ -53,6 +70,7 @@ internal fun BakeNativeRootView.loadBundleDirectoryImpl(
     screen: String?,
     params: Map<String, String>?,
 ) {
+    if (alreadyHasABundle()) return
     val h = nativeHandle
     if (h == 0L) return
     bundleDir = directory
@@ -69,6 +87,7 @@ internal fun BakeNativeRootView.loadBundleDirectoryImpl(
     val manifestJson = runCatching {
         if (manifestFile.isFile) manifestFile.readText(Charsets.UTF_8) else null
     }.getOrNull()
+    applyViewportFit(manifestJson)
     val frameRelPath = resolveScreenAndPrefetch(h, manifestJson, screen, params)
 
     var bakedBytes: ByteArray? = null
@@ -92,6 +111,7 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
     screen: String?,
     params: Map<String, String>?,
 ) {
+    if (alreadyHasABundle()) return
     val h = nativeHandle
     if (h == 0L) return
     val prefix = assetPrefix.trimEnd('/')
@@ -107,6 +127,7 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
     val manifestJson = runCatching {
         context.assets.open("$prefix/manifest.json").bufferedReader(Charsets.UTF_8).use { it.readText() }
     }.getOrNull()
+    applyViewportFit(manifestJson)
     val frameRelPath = resolveScreenAndPrefetch(h, manifestJson, screen, params)
 
     var bakedBytes: ByteArray? = null
@@ -123,12 +144,26 @@ internal fun BakeNativeRootView.loadBundleFromAssetsImpl(
     loadBundle(bakedBytes, hbcBytes, initialWidthDp, initialHeightDp)
 }
 
+/** The props a manifest's prefetches read ([keysJson]), and the values they were sent with. */
+internal class PrefetchProps(private val keysJson: String, private val sentJson: String?) {
+    fun sentWith(props: Map<String, Any?>?): Boolean =
+        extractPrefetchInputs(keysJson, props) { null }?.propsJson == sentJson
+}
+
+/** An app that starts with other props must not get an answer that was asked for with the old ones. */
+private fun BakeNativeRootView.dropPrefetchesOfOtherProps(props: Map<String, Any?>?) {
+    val sent = devState.prefetchProps ?: return
+    devState.prefetchProps = null
+    if (!sent.sentWith(props)) host.prefetchStore.cancelAll()
+}
+
 private fun BakeNativeRootView.startPrefetchesForManifest(
     manifestJson: String?,
     resolvedScreen: String?,
     resolvedParamsJson: String?,
 ) {
     host.prefetchStore.cancelAll()
+    devState.prefetchProps = null
     metrics = metrics.copy(prefetchesStarted = 0, prefetchesClaimed = 0)
     if (manifestJson.isNullOrEmpty()) return
     val keysJson = jniPrefetchInputKeys(manifestJson, resolvedScreen) ?: return
@@ -142,6 +177,7 @@ private fun BakeNativeRootView.startPrefetchesForManifest(
         extracted.storageJson,
         allowHttpPrefetch,
     ) ?: return
+    devState.prefetchProps = PrefetchProps(keysJson, extracted.propsJson)
     host.onPrefetchClaimed = { count ->
         metrics = metrics.copy(prefetchesClaimed = count)
         onMetricsUpdated?.invoke(metrics)
@@ -164,12 +200,18 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
     initialWidthDp: Float,
     initialHeightDp: Float,
 ) {
+    if (alreadyHasABundle()) return
     val h = nativeHandle
     if (h == 0L) return
     devState.pendingPreHermesEvents.clear()
 
-    viewportWDp = initialWidthDp
-    viewportHDp = initialHeightDp
+    val sizeKnown = initialWidthDp > 0f
+    if (sizeKnown) {
+        viewportWDp = initialWidthDp
+        viewportHDp = initialHeightDp
+    }
+    val waitingCalls = pendingFirstLoad?.calls.orEmpty()
+    pendingFirstLoad = null
     pendingHbc = hbcBytes
     connectDevServerFromIntentIfNeeded()
 
@@ -182,15 +224,93 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
     val cssBeforeBaked = devState.devClient != null
     if (cssBeforeBaked) loadAutoCssIfAvailable(h)
 
+    val first = PendingFirstLoad(bakedBytes, hbcBytes, cssBeforeBaked, initialProps?.toMap())
+    first.calls.addAll(waitingCalls)
+    if (sizeKnown) {
+        showFirstScreen(h, first)
+    } else {
+        pendingFirstLoad = first
+        // A root that is already laid out gets no further layout to wait for.
+        if (width > 0) loadAtLaidOutSize(width, height)
+    }
+}
+
+/**
+ * A bundle whose host did not give a size. Its files are read, and its first screen waits for the
+ * width of the first layout ([loadAtLaidOutSize]). [props] are those of the load: an app without a
+ * baked frame starts with them. Over a baked frame the app starts later, with the props set by then.
+ */
+internal class PendingFirstLoad(
+    val baked: ByteArray?,
+    val hbc: ByteArray,
+    val cssLoaded: Boolean,
+    val props: Map<String, Any?>?,
+) {
+    /**
+     * What the host asked for while the bundle waits: events, scripts, stylesheets and
+     * [BakeNativeRootView.hydrate]. They run in this order right after the load, as they would
+     * have if it had not waited. Run before it, a script would not find the app and a stylesheet
+     * would come before the app's own.
+     */
+    val calls = ArrayList<() -> Unit>()
+}
+
+/**
+ * Height of the first render in dp. A root sized by its content has no height of its own yet, and a
+ * height of 0 may stay 0 until there is content, so both start with 1 dp.
+ */
+internal fun firstLoadHeightDp(fitsContent: Boolean, viewportHeightDp: Float): Float =
+    if (fitsContent) 1f else viewportHeightDp.coerceAtLeast(1f)
+
+/** Shows the waiting bundle at the root's own size, [w] x [h] px. Only a width is needed. */
+internal fun BakeNativeRootView.loadAtLaidOutSize(w: Int, h: Int) {
+    val first = pendingFirstLoad ?: return
+    val handle = nativeHandle
+    if (handle == 0L || w <= 0) return
+    if (h <= 0) {
+        // The viewport only follows sizes that have a height.
+        viewportWDp = w / density
+        viewportHDp = 0f
+    }
+    if (viewportWDp <= 0f) return
+    viewportHDp = firstLoadHeightDp(fitsContent, viewportHDp)
+    pendingFirstLoad = null
+    val contentHeightDp = measuredContentHeightDp
+    showFirstScreen(handle, first)
+    if (measuredContentHeightDp != contentHeightDp) layoutAgainBeforeDraw()
+}
+
+/**
+ * Android drops a layout request made inside a layout, so a card would keep the height it had
+ * without content, whether it measures its content or its host sets the height from
+ * [BakeNativeRootView.onContentHeight]. The request is made again before the frame is drawn, and that frame is skipped.
+ */
+private fun BakeNativeRootView.layoutAgainBeforeDraw() {
+    if (!isAttachedToWindow) return
+    viewTreeObserver.addOnPreDrawListener(object : ViewTreeObserver.OnPreDrawListener {
+        override fun onPreDraw(): Boolean {
+            viewTreeObserver.removeOnPreDrawListener(this)
+            requestLayout()
+            return false
+        }
+    })
+}
+
+private fun BakeNativeRootView.showFirstScreen(h: Long, first: PendingFirstLoad) {
+    documentHasBundle = true
+    host.waitsForJs = true
+    val bakedBytes = first.baked
     val bakedRc = if (bakedBytes != null) {
-        jniLoadBaked(h, bakedBytes, hbcBytes)
+        jniLoadBaked(h, bakedBytes, first.hbc)
     } else {
         -1
     }
 
     if (bakedRc == 0) {
         val tCommit0 = SystemClock.elapsedRealtimeNanos()
-        val stats = jniCommit(h, initialWidthDp, initialHeightDp, density)
+        val stats = jniCommit(h, viewportWDp, viewportHDp, density)
+        // A view of the app can close the root while the core makes it.
+        if (nativeHandle != h) return
         val firstCommitMs = (SystemClock.elapsedRealtimeNanos() - tCommit0) / 1_000_000.0
         val now = SystemClock.uptimeMillis()
         val visited = stats?.getOrNull(0) ?: 0L
@@ -212,13 +332,14 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
         }
     } else {
         // Auto-load app.css when no baked snapshot is loaded
-        if (!cssBeforeBaked) loadAutoCssIfAvailable(h)
+        if (!first.cssLoaded) loadAutoCssIfAvailable(h)
         if (bakedBytes != null) {
             Log.w("BakeNative", "first_screen failed ($bakedRc); mounting bundle sent with the hydration")
         }
         Log.w(BakeNativeRootView.TAG, "bakedUnavailable rc=$bakedRc -> mounting from JS")
-        startHermesIfNeeded()
+        startHermesIfNeeded(first.props)
     }
+    for (call in first.calls) call()
 }
 
 private fun BakeNativeRootView.loadAutoCssIfAvailable(handle: Long) {
@@ -241,6 +362,7 @@ private fun BakeNativeRootView.loadAutoCssIfAvailable(handle: Long) {
 }
 
 private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
+    BakeTypefaceCache.reportsMissingDefault = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     val manifestText: String? = runCatching {
         val dir = bundleDir
         if (dir != null) {
@@ -268,7 +390,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
             if (dir != null) {
                 val file = File(dir, rawUrl)
                 if (file.isFile) {
-                    BakeTypefaceCache.registerFont(entry.family, file)
+                    BakeTypefaceCache.registerFont(entry.family, file, byApp = false)
                     parsedRules.add(
                         BakeFontFaceRule(
                             family = entry.family,
@@ -287,7 +409,8 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
                 }
             } else if (!prefix.isNullOrEmpty()) {
                 val assetPath = "$prefix/$rawUrl"
-                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPath)
+                val assetPackage = context.packageCodePath.orEmpty()
+                BakeTypefaceCache.registerAssetFont(entry.family, context.assets, assetPackage, assetPath)
                 parsedRules.add(
                     BakeFontFaceRule(
                         family = entry.family,
@@ -300,6 +423,7 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
                         assetPath = assetPath,
                         assets = context.assets,
                         isVariable = entry.isVariable,
+                        assetPackage = assetPackage,
                     ),
                 )
                 break
@@ -309,20 +433,17 @@ private fun BakeNativeRootView.loadAutoFontsIfAvailable() {
     BakeFontRegistry.replaceManifestFontFaces(parsedRules)
 }
 
-private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long) {
-    initialProps?.let { props ->
-        if (props.isNotEmpty()) {
-            jniSetGlobal(handle, "__bakeInitialProps", props)
-        }
-    }
-    val knownModules = collectAllowedModules(host.registeredModuleNames(), moduleConstants.keys)
-    jniSetGlobal(handle, "__bnAllowedModules", knownModules)
-    jniSetGlobal(handle, "__bnModuleConstants", HashMap(moduleConstants))
-    if (failedConstants.isNotEmpty()) jniSetGlobal(handle, "__bnFailedConstants", HashMap(failedConstants))
+private fun BakeNativeRootView.queuePreEvalBootstrap(handle: Long, props: Map<String, Any?>?) {
+    if (!props.isNullOrEmpty()) jniSetGlobal(handle, "__bakeInitialProps", props)
+    host.moduleMembers.start(host::registeredModuleNames) { name, value -> jniSetGlobal(nativeHandle, name, value) }
 }
 
-internal fun BakeNativeRootView.startHermesIfNeeded() {
+internal fun BakeNativeRootView.startHermesIfNeeded(props: Map<String, Any?>? = initialProps) {
     if (hermesStarted || hermesStarting) return
+    pendingFirstLoad?.let {
+        it.calls.add { startHermesIfNeeded() }
+        return
+    }
     val h = nativeHandle
     val hbc = pendingHbc
     if (h == 0L || hbc == null) return
@@ -330,7 +451,8 @@ internal fun BakeNativeRootView.startHermesIfNeeded() {
     pendingHbc = null
 
     appRoots.start(this, isAppRoot)
-    queuePreEvalBootstrap(h)
+    dropPrefetchesOfOtherProps(props)
+    queuePreEvalBootstrap(h, props)
 
     val viewsBefore = host.viewsCreated
     val pssBeforeKb = if (measureHermesPss) Debug.getPss() else -1L
@@ -341,6 +463,8 @@ internal fun BakeNativeRootView.startHermesIfNeeded() {
     val res = jniStartHermesAndHydrate(h, hbc, viewportWDp, viewportHDp, density)
     hermesStarted = true
     hermesStarting = false
+    // The bundle's own code can close this root.
+    if (nativeHandle != h) return
     // Drain any worker events queued during initial bundle evaluation before hermesStarted flipped.
     jniDrainWorkerEvents(h)
     val tEnd = SystemClock.uptimeMillis()
@@ -365,6 +489,13 @@ internal fun BakeNativeRootView.startHermesIfNeeded() {
     }
     flushPendingHostEvents()
     replayPendingPreHermesEvents()
+    host.earlyImages.tell()
+    host.waitsForJs = false
+    host.activeLists.measureEach { list ->
+        // The page can have taken it away in the event of an earlier one.
+        if (list.isActive) list.jsListens()
+        false
+    }
     noteDevShown("hydrated")
 
     val pssSuffix = if (measureHermesPss) {

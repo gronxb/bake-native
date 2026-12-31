@@ -1,7 +1,7 @@
 import { appSourcePath } from './app-source.ts';
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { buildWebBundle, createFindingLedger, normalizeBuildOutputs } from '@bake-native/bundler-vite';
+import { buildWebBundle, createFindingLedger, createImportLedger, normalizeBuildOutputs } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import { htmlSourceIssues, markSource, markupIssues, parseSync, refineLine, webIntl } from '@bake-native/compiler';
 import { LOCK_FILE, verifyModules } from '@bake-native/codegen';
@@ -25,6 +25,8 @@ import { cssSources, baselineLayer, devBaselineLayer } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
 import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
+import { realPathOrSelf } from './dev/web-helpers.ts';
+import { isWebModule, webModules } from './web-modules.ts';
 import { publicFolder, publicFolderFindings } from './web-public-folder.ts';
 
 /** Check shared sources before the renderers introduce their own browser markup. */
@@ -53,7 +55,7 @@ function sharedHtml(root: string, errors: BuildFinding[], templates: Map<string,
 export function webPlugins(
   opts: Record<string, any>,
   gen: string,
-  { octane, parseAst, react, compiler: rendererCompiler, adapter, postcss, compile }: BuildTools,
+  { octane, parseAst, react, compiler: rendererCompiler, adapter, adapterStyles = [], postcss, compile }: BuildTools,
   mode: 'build' | 'dev',
 ) {
   const dev = mode === 'dev';
@@ -72,7 +74,7 @@ export function webPlugins(
   }
   const jsx = react?.reactChecks(opts.root, 'web', appViews(opts.root));
   const sources = noticeSources(gen);
-  const styles = cssSources(opts.root, true);
+  const styles = cssSources(opts.root, adapterStyles, true);
   const templates = new Map<string, string>();
   const support = {
     name: 'bake-web-support',
@@ -116,15 +118,17 @@ export function webPlugins(
     },
   };
   // Screen.web.tsx before Screen.tsx (platform-files.ts).
-  // Disable FS caches on persistent Vite dev servers so created/deleted platform overrides take effect.
-  const platform = platformFiles(opts.root, 'web', { cache: !dev });
-  const baseline = dev ? devBaselineLayer(postcss) : null;
+  const platform = platformFiles(opts.root, 'web');
+  const baseline = dev ? devBaselineLayer(postcss, adapterStyles) : null;
   const ledger = dev ? createFindingLedger<BuildFinding>([platform, removed, moved, ui, images]) : null;
+  const imports = dev ? createImportLedger(realPathOrSelf(opts.root)) : null;
+  const tsconfig = tsconfigPathsPlugin(opts.root);
   const own = <T extends Record<string, any> | null | undefined | false>(plugin: T): T =>
     ledger ? ledger.wrap(plugin) : plugin;
   const plugins = [
+    ...(imports ? [imports.plugin] : []),
     ...(ledger ? [ledger.reset] : []),
-    tsconfigPathsPlugin(opts.root),
+    tsconfig,
     own(platform.plugin),
     ...(checks ? [sharedHtml(opts.root, checks.errors, templates, jsx?.intrinsicComponent ?? rendererCompiler?.intrinsicComponent)] : []),
     nativeSpecModules(opts.root, { dev }),
@@ -134,7 +138,7 @@ export function webPlugins(
     own(images.plugin),
     pureModules(adapter),
     ...(dev ? [styles.check] : [...styles.plugins, support]),
-    ...(baseline ? [baseline.plugin] : baselineLayer(postcss)),
+    ...(baseline ? [baseline.plugin] : baselineLayer(postcss, adapterStyles)),
     builtInViews('web', jsx?.lowerViews ?? rendererCompiler?.lowerViews, opts, !!react),
     react?.hostCalls?.(false),
     compiler,
@@ -145,7 +149,7 @@ export function webPlugins(
     ...(dev ? [] : [sources.plugin]),
     ...(Array.isArray(opts.plugins) && opts.plugins.length ? toBundlerPlugins(opts.plugins) : []),
   ];
-  return { plugins, images, checks, moved, ui, removed, jsx, sources, platform, baseline, ledger };
+  return { plugins, images, checks, moved, ui, removed, jsx, sources, platform, baseline, ledger, imports, tsconfig };
 }
 
 /**
@@ -170,6 +174,7 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
   rmSync(outDir, { recursive: true, force: true });
   const { plugins, images, moved, ui, removed, jsx, sources, platform, ...web } = webPlugins(opts, gen, tools, 'build');
   const checks = web.checks!;
+  const first = webModules(opts.root);
   const written = await withPlatformFindings(
     platform,
     (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), 'web'),
@@ -183,6 +188,7 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
           // Always hidden: the checks position findings through the maps (`sourcemap: false` drops them).
           sourcemap: 'hidden',
           plugins,
+          loadFirst: first.length ? isWebModule(first, gen) : undefined,
           define: defines('web', opts),
         }),
       ),

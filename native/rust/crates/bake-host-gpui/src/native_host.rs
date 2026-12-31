@@ -1,6 +1,7 @@
 //! Retained desktop target for `Doc<GpuiNativeHost>`. Paint borrows the live table,
 //! including GPU-only writes made between commits.
 mod paint;
+mod scrolled;
 pub use paint::{BoxPaint, LayerProperties, PaintList};
 use bake_host::paint::{PaintItem, PaintSpan};
 use crate::host::DesktopFonts;
@@ -8,11 +9,14 @@ use std::cell::RefCell;
 use std::collections::HashSet;
 use std::ffi::c_void;
 use std::rc::Rc;
+use std::sync::Arc;
 
+use self::scrolled::Scrolled;
+use crate::text_field::{FieldLine, kept_lines};
 use crate::virtual_list::{GpuiListConfig, GpuiVirtualListState};
 
 use bake_host::{
-    ControlPatch, CustomPayload, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
+    ControlPatch, CustomPayload, FocusChange, Frame, HostNodeKind, HttpReq, ListConfig, ModuleCall, NativeHostConfig,
     NodeId, OwnedA11y, OwnedControlPatch, OwnedCustomPayload, OwnedHttpReq, OwnedImage, OwnedModuleCall,
     OwnedTextRuns, ResolvedA11y, ResolvedImage, ResolvedTextRuns, ResolvedVisual, Size, StickyConstraint,
     TextMeasureReq, Transform2D,
@@ -47,6 +51,8 @@ pub struct GpuiRetainedView {
     pub text_runs: Option<OwnedTextRuns>,
     pub image: Option<OwnedImage>,
     pub control: Option<OwnedControlPatch>,
+    /// The lines of `control.value`, see [`kept_lines`].
+    field_lines: Option<Arc<[FieldLine]>>,
     pub custom: Option<OwnedCustomPayload>,
     pub sticky: Option<StickyConstraint>,
     /// Current viewport position, independent of the last programmatic request.
@@ -77,6 +83,7 @@ impl GpuiRetainedView {
             text_runs: None,
             image: None,
             control: None,
+            field_lines: None,
             custom: None,
             sticky: None,
             scroll_offset: (0., 0.),
@@ -115,6 +122,9 @@ pub struct GpuiNativeHost {
     measurement: Option<Rc<RefCell<DesktopFonts>>>,
     desktop: Option<crate::host::DesktopHostHandle>,
     requests: Vec<DesktopRequest>,
+    pub(crate) scrolled: Scrolled,
+    /// The document needs a frame. A flag, so that a page that scrolls allocates nothing for it.
+    frame_requested: bool,
     pub timers: TimerScheduler<u64>,
 }
 
@@ -138,6 +148,8 @@ impl GpuiNativeHost {
             measurement: None,
             desktop: None,
             requests: Vec::new(),
+            scrolled: Scrolled::default(),
+            frame_requested: false,
             timers: TimerScheduler::new(),
         }
     }
@@ -166,6 +178,15 @@ impl GpuiNativeHost {
         self.view(Self::view_from_raw(node.view))
     }
 
+    /// The kept lines of the text field `node`. `None` while its value waits for the next commit.
+    pub(crate) fn field_lines(&self, node: &bake_core::node::Node) -> Option<&Arc<[FieldLine]>> {
+        if node.dirty & bake_core::node::DIRTY_CONTROL != 0 {
+            return None;
+        }
+        self.retained(node)?.field_lines.as_ref()
+    }
+
+    /// The host moved `node`. A scroll of the app is noted by [`Self::app_scrolled`], and is no news here.
     pub(crate) fn record_scroll(&mut self, node: &bake_core::node::Node) {
         let id = Self::view_from_raw(node.view);
         if let Some(Some(view)) = self.views.get_mut(id.0) {
@@ -173,8 +194,41 @@ impl GpuiNativeHost {
             if view.scroll_offset != offset {
                 self.scene.invalidate();
                 view.scroll_offset = offset;
+                self.scrolled.note(u64::from(node.layout_id));
+                self.ask_to_tell_scrolls();
             }
         }
+    }
+
+    /// A scroll of the app moved `view`. The document binds the node of each scroll view and list, also without a handler.
+    fn app_scrolled(&mut self, view: GpuiViewId) {
+        if let Some((node, _)) = self.view(view).and_then(|view| view.handlers) {
+            self.scrolled.note(node.bits());
+            self.ask_to_tell_scrolls();
+        }
+    }
+
+    /// Call when the runtime is there. What moved before it is told in the next frame.
+    pub(crate) fn tell_waiting_scrolls(&mut self) {
+        if self.scrolled.has_any() {
+            self.ask_to_tell_scrolls();
+        }
+    }
+
+    /// A page that is still otherwise draws no frame by itself.
+    fn ask_to_tell_scrolls(&mut self) {
+        if self.desktop.is_some() {
+            self.request_frame();
+        }
+    }
+
+    pub(crate) fn frame_requested(&self) -> bool {
+        self.frame_requested
+    }
+
+    /// Call when the frame starts. A request from now on is for the next one.
+    pub(crate) fn take_frame_request(&mut self) -> bool {
+        std::mem::take(&mut self.frame_requested)
     }
 
     pub(crate) fn list_slot(&mut self, raw: *mut c_void) -> Option<&mut GpuiRetainedView> {
@@ -263,6 +317,10 @@ impl GpuiNativeHost {
 
 impl NativeHostConfig for GpuiNativeHost {
     type View = GpuiViewId;
+
+    // The scene paints from the exact frame of each node.
+    const DRAWS_IN_SNAPPED_FRAMES: bool = false;
+    const SYSTEM_DRAWS_SWITCH: bool = false;
 
     fn view_to_raw(view: Self::View) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)
@@ -421,6 +479,7 @@ impl NativeHostConfig for GpuiNativeHost {
             dst.text_decoration = src.text_decoration;
             dst.letter_spacing = src.letter_spacing;
             dst.line_height = src.line_height;
+            dst.synthesis = src.synthesis;
         }
         current.max_lines = runs.max_lines;
         current.text_align = runs.text_align;
@@ -437,7 +496,15 @@ impl NativeHostConfig for GpuiNativeHost {
 
     fn set_control(&mut self, view: Self::View, patch: &ControlPatch) {
         // SAFETY: Doc lends both control strings until this method returns.
-        self.view_mut(view).control = Some(unsafe { OwnedControlPatch::from_raw(patch) });
+        let control = unsafe { OwnedControlPatch::from_raw(patch) };
+        let view = self.view_mut(view);
+        let same = view.control.as_ref().is_some_and(|old| {
+            (old.multiline, old.secure) == (control.multiline, control.secure) && old.value == control.value
+        });
+        if !same {
+            view.field_lines = kept_lines(&control.value, control.multiline != 0, control.secure != 0);
+        }
+        view.control = Some(control);
     }
 
     fn set_custom(&mut self, view: Self::View, payload: &CustomPayload) {
@@ -456,7 +523,24 @@ impl NativeHostConfig for GpuiNativeHost {
             self.list_scroll_to(view, if horizontal { x } else { y }, animated);
         } else {
             state.scroll_to = Some((x, y, animated));
-            state.scroll_offset = (x, y);
+            let moved = std::mem::replace(&mut state.scroll_offset, (x, y)) != (x, y);
+            // The document also asks boxes that are no scrollers.
+            if moved && matches!(state.kind, HostNodeKind::ScrollView | HostNodeKind::Root) {
+                self.app_scrolled(view);
+            }
+        }
+    }
+
+    fn restore_scroll(&mut self, view: Self::View, x: f32, y: f32) {
+        let state = self.view_mut(view);
+        state.scroll_to = Some((x, y, false));
+        state.scroll_offset = (x, y);
+    }
+
+    fn scroll_offset_changed(&mut self, view: Self::View) {
+        // The new view of a box that is no scroller any more has no offset.
+        if self.view(view).is_some_and(|state| matches!(state.kind, HostNodeKind::ScrollView | HostNodeKind::Root)) {
+            self.app_scrolled(view);
         }
     }
 
@@ -469,11 +553,19 @@ impl NativeHostConfig for GpuiNativeHost {
         let desktop = self.desktop.is_some();
         let state = self.view_mut(view);
         state.list_scroll_to = Some((offset, animated));
-        // Live slots rebind after measurement so JS receives each bind/unbind.
-        if !desktop && let Some(list) = &mut state.list {
-            let len = list.viewport_len(state.frame.w, state.frame.h);
+        let Some(list) = &mut state.list else { return };
+        let len = list.viewport_len(state.frame.w, state.frame.h);
+        if !desktop {
             list.scroll_to(offset, len);
             state.scroll_offset = list.scroll_xy();
+            return;
+        }
+        // Live slots rebind after measurement so JS receives each bind/unbind. So the list goes there in the next commit,
+        // maybe after another request. This one counts when it moves the list.
+        let to = offset.clamp(0., list.max_scroll(len));
+        let to = if list.horizontal { (to, 0.) } else { (0., to) };
+        if std::mem::replace(&mut state.scroll_offset, to) != to {
+            self.app_scrolled(view);
         }
     }
 
@@ -486,8 +578,8 @@ impl NativeHostConfig for GpuiNativeHost {
         self.view_mut(view).a11y = Some(unsafe { OwnedA11y::from_raw(a11y) });
     }
 
-    fn set_focus(&mut self, view: Self::View, focused: bool) {
-        self.view_mut(view).focused = focused;
+    fn set_focus(&mut self, view: Self::View, change: FocusChange) {
+        self.view_mut(view).focused = change.has_focus();
     }
 
     fn on_commit_end(&mut self) {
@@ -520,22 +612,13 @@ impl NativeHostConfig for GpuiNativeHost {
             return Size::new(w, h);
         }
         // Same headless fallback as the desktop host before a shaper is installed.
-        let width = |s: &str| crate::host::estimate_text_width(s, req.font_size, req.weight);
-        let lines = crate::host::wrap_text_lines(text, req.max_width, req.max_lines, true, width);
-        let mut w = lines.iter().map(|line| width(line)).fold(0., f32::max);
-        if req.max_width > 0. {
-            w = w.min(req.max_width);
-        }
-        Size::new(
-            w.ceil(),
-            lines.len().max(1) as f32 * (req.font_size * 1.25).ceil().max(1.),
-        )
+        let (w, h) =
+            crate::host::estimate_text_size(text, req.font_size, req.weight, req.max_lines, req.max_width);
+        Size::new(w, h)
     }
 
     fn request_frame(&mut self) {
-        // Zero denotes a document frame, distinct from JS-supplied callback IDs.
-        if !self.timers.has_pending_frames() {
-            self.timers.request_frame(0);
+        if !std::mem::replace(&mut self.frame_requested, true) {
             self.wake();
         }
     }

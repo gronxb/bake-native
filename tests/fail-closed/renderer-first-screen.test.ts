@@ -258,19 +258,20 @@ bake-image { width: 24px; height: 24px; }`,
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading profile')));
 });
 
+// SVG text is refused (element-text), so this draws shapes. It keeps the name that the list of known
+// failures has (tools/ci-test-exceptions.json, #560): that list takes no new names.
 test('React requires visible first-frame ink alongside device-shaped SVG text', (t) => {
   const { root, build, source } = app(t, 'react');
   writeFileSync(join(root, 'src/styles.css'), 'body { margin: 0; background-color: white; }');
-  const label = '<svg-text x="2" y="18">Hi</svg-text>';
+  const dot = '<circle cx="8" cy="12" r="6"/>';
   const svg = (children) => `<svg width="32" height="24">${children}</svg>`;
   const screen = (body) => source(`export function App() { return ${body}; }`);
   for (const children of [
-    `<g visibility="hidden">${label}</g>`,
-    '<svg-text y="18" fill="none">Hi</svg-text>',
-    '<svg-text x="1000" y="18">Hi</svg-text>',
-    `<defs>${label}</defs>`,
-    `${label}<rect width="32" height="24" fill="white"/>`,
-    label,
+    `<g visibility="hidden">${dot}</g>`,
+    '<circle cx="8" cy="12" r="6" fill="none"/>',
+    '<circle cx="1000" cy="12" r="6"/>',
+    `<defs>${dot}</defs>`,
+    `${dot}<rect width="32" height="24" fill="white"/>`,
   ]) {
     screen(svg(children));
     const result = build('ios');
@@ -285,9 +286,9 @@ test('React requires visible first-frame ink alongside device-shaped SVG text', 
       `no first-screen-empty for ${children}: ${JSON.stringify(result.diagnostics)}`,
     );
   }
-  screen(svg(`<circle cx="24" cy="12" r="6" fill="red"/>${label}`));
+  screen(svg(`<circle cx="24" cy="12" r="6" fill="red"/>`));
   firstFrame(build('ios'));
-  screen(`<><bake-text>Loading chart</bake-text>${svg(label)}</>`);
+  screen(`<><bake-text>Loading chart</bake-text>${svg(dot)}</>`);
   assert.ok(firstFrame(build('ios')).bytes.includes(Buffer.from('Loading chart')));
 });
 
@@ -315,3 +316,23 @@ export default function App() {
   assert.equal(error.file, 'src/App.tsx');
   assert.match(error.message, /Wrap the text in a View/);
 });
+
+// A React view refuses a style that the source does not show, so there a spread hides the name.
+for (const [renderer, open, view, close] of [
+  ['react', 'export default function App() { return', '<View {...box}>', '; }'],
+  ['octane', 'export function App() @{', '<View style={box.style}>', '}'],
+])
+  test(`${renderer}: a style name that only the first render shows is refused when native does not draw it`, (t) => {
+    const { build, source } = app(t, renderer);
+    const screen = (name) =>
+      source(`import { Text, View } from '@bake-native/${renderer}';
+const box = JSON.parse('{"style":{"padding":4,"${name}":1}}');
+${open} ${view}<Text>Ready</Text></View>${close}`);
+    screen('zIndex');
+    firstFrame(build('ios'));
+    // A release app would drop it with a warning.
+    screen('flags');
+    const result = build('ios');
+    assert.equal(result.ok, false);
+    assert.match(result.diagnostics.join('\n'), /flags/);
+  });

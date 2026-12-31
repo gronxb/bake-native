@@ -76,7 +76,8 @@ body { margin:0; background:#080e20; }
   .stick,.fire { bottom:80px; }
   .dash { bottom:90px; }
 }
+.game, .world, .arena, .stick, .control, .fire { touch-action:none; }
 
 @supports not (-bake-native: true) {
-  .game, .world, .arena, .stick, .control, .fire { touch-action:none; user-select:none; }
+  .game, .world, .arena, .stick, .control, .fire { user-select:none; }
 }

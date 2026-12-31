@@ -315,3 +315,24 @@ fn custom_subtypes_survive_snapshot_payloads_and_host_creation() {
         assert_eq!(web.custom_type_id(), 0);
     }
 }
+
+fn encode_custom_type(id: u32) -> Vec<u8> {
+    let mut source = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    unsafe {
+        let node = source.create_custom_node(id);
+        source.insert_node(source.root, node, std::ptr::null_mut());
+    }
+    encode_baked_from_doc(&source, "", 0, 0, 390., 844.)
+}
+
+#[test]
+fn the_largest_custom_type_fits_its_row() {
+    let bytes = encode_custom_type(65_535);
+    assert_eq!(read_u16(&bytes, HEADER_SIZE + 14), 65_535);
+}
+
+#[test]
+#[should_panic(expected = "baked custom type 65536 does not fit in 16 bits")]
+fn a_custom_type_above_16_bits_is_refused_not_cut() {
+    encode_custom_type(65_536);
+}

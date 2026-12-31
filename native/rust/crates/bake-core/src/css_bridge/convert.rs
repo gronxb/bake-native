@@ -189,12 +189,16 @@ pub(super) fn gradient_from_css(grad: &LinearGradient, box_w: f32, box_h: f32) -
 }
 
 pub(super) fn border_style_to_u8(s: &str) -> u8 {
-    match s.trim().to_ascii_lowercase().as_str() {
-        "solid" => 0,
-        "dashed" => 1,
-        "dotted" => 2,
-        "none" | "hidden" => 3,
-        _ => 0,
+    let s = s.trim();
+    let is = |keyword: &str| s.eq_ignore_ascii_case(keyword);
+    if !bake_css::border_has_line(s) {
+        crate::border::NONE
+    } else if is("dashed") {
+        1
+    } else if is("dotted") {
+        2
+    } else {
+        crate::border::SOLID
     }
 }
 
@@ -312,6 +316,16 @@ pub(super) fn cursor_to_u8(cursor: &str) -> u8 {
         "context-menu" => 14,
         _ => 0,
     }
+}
+
+/// The first keyword of each number of [`cursor_to_u8`].
+const CURSORS: [&str; 15] = [
+    "auto", "pointer", "text", "not-allowed", "default", "grab", "grabbing", "crosshair", "ew-resize", "ns-resize", "none",
+    "move", "copy", "alias", "context-menu",
+];
+
+pub(super) fn cursor_from_u8(cursor: u8) -> &'static str {
+    CURSORS.get(usize::from(cursor)).copied().unwrap_or("auto")
 }
 
 /// Blink resolves each line to 1/64 zoomed device px (LayoutUnit at effective zoom = dpr)
@@ -488,6 +502,13 @@ mod tests {
         assert_eq!(resolve_line_height(CssLineHeight::Px(20.0), 16.0, 1.0), 20.0);
         let fac = resolve_line_height(CssLineHeight::Factor(1.4), 12.0, 1.0);
         assert!((fac - 16.796875).abs() < 1e-5);
+    }
+
+    #[test]
+    fn every_cursor_number_has_its_keyword() {
+        for n in 0..=20 {
+            assert_eq!(cursor_to_u8(cursor_from_u8(n)), if n < 15 { n } else { 0 });
+        }
     }
 
     #[test]

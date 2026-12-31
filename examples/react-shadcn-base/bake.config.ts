@@ -18,6 +18,8 @@ export default {
       'list-style-type',
       'font-variant-numeric',
       'text-underline-offset',
+      // The drawer dims itself under a nested one. Only the web uses this drawer (kit.native.ts).
+      '--tw-brightness',
     ],
   },
 };

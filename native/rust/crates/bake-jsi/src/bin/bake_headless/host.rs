@@ -30,6 +30,9 @@ impl HeadlessHost {
 impl NativeHostConfig for HeadlessHost {
     type View = usize;
 
+    // It runs an app as macOS does (`platform_os`), where the desktop host draws the switch.
+    const SYSTEM_DRAWS_SWITCH: bool = false;
+
     fn view_to_raw(view: usize) -> *mut c_void {
         std::ptr::without_provenance_mut(view)
     }
@@ -38,6 +41,11 @@ impl NativeHostConfig for HeadlessHost {
     }
     fn null_view() -> usize {
         0
+    }
+
+    // As the hosts of all five targets.
+    fn can_move_children(&self) -> bool {
+        true
     }
 
     fn create_view(&mut self, _: HostNodeKind, _: u32) -> usize {
@@ -95,7 +103,7 @@ impl NativeHostConfig for HeadlessHost {
     fn list_scroll_to(&mut self, _: Self::View, _: f32, _: bool) {}
     fn set_handlers(&mut self, _: Self::View, _: NodeId, _: u32) {}
     fn set_a11y(&mut self, _: Self::View, _: &ResolvedA11y) {}
-    fn set_focus(&mut self, _: Self::View, _: bool) {}
+    fn set_focus(&mut self, _: Self::View, _: FocusChange) {}
     fn on_commit_end(&mut self) {}
     fn request_frame(&mut self) {}
     fn start_http(&mut self, _: &HttpReq) {}

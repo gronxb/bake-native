@@ -1,20 +1,19 @@
 //! The retained host owns the font context read by core's measurement hooks.
 #![allow(unsafe_op_in_unsafe_fn)]
-use super::text::{estimate_text_width, wrap_text_lines, wrap_text_lines_styled};
+use super::text::{estimate_text_size, measure_lines};
 use bake_core::doc::DocHooks;
 use std::cell::RefCell;
 use std::ffi::c_void;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use gpui::{Font, FontFeatures, FontStyle, FontWeight, SharedString, TextRun, WindowTextSystem, px};
+use gpui::{Font, FontFeatures, FontStyle, SharedString, TextRun, WindowTextSystem, px};
 
 use super::handle::SharedHostState;
 
 pub(crate) struct DesktopFonts {
     text_system: Option<Arc<WindowTextSystem>>,
     default_font_family: Option<SharedString>,
-    single_face_font: bool,
     app_fonts: Rc<RefCell<crate::fonts::AppFontRegistry>>,
 }
 
@@ -33,7 +32,6 @@ impl DesktopFonts {
         let fonts = host.set_measurement(Self {
             text_system: state.text_system.clone(),
             default_font_family: state.default_font_family.clone(),
-            single_face_font: state.single_face_font,
             app_fonts: state.app_fonts.clone(),
         });
         DocHooks {
@@ -188,42 +186,19 @@ fn gpui_measure_wrapped_with_text_system(
                 .width,
         )
     };
-    let lines = wrap_text_lines_styled(
-        text,
-        max_w,
-        max_lines,
-        true,
-        false,
-        false,
-        word_break,
-        measure_run,
-    );
-    let has_max_w = max_w.is_finite() && max_w > 0.0;
-    let w = if lines.len() > 1 && has_max_w {
-        max_w
-    } else {
-        let mut widest = 0.0f32;
-        for (l, has_ell) in &lines {
-            let mut lw = measure_run(l);
-            if *has_ell {
-                lw += measure_run("…");
-            }
-            widest = widest.max(lw);
-        }
-        if has_max_w { widest.min(max_w) } else { widest }
-    };
-    (w, (lines.len().max(1) as f32) * line_h)
+    let scale = bake_text::TextSystem::device_scale();
+    let measured = measure_lines(text, max_w, max_lines, word_break, scale, |s| Some(measure_run(s)));
+    let (width, lines) = measured.unwrap_or_default();
+    (width, lines as f32 * line_h)
 }
 
 fn gpui_measure_font(st: Option<&DesktopFonts>, weight: u16) -> Font {
     let family = st
         .and_then(|s| s.default_font_family.clone())
         .unwrap_or_else(|| SharedString::from(".SystemUIFont"));
-    let single_face = st.map(|s| s.single_face_font).unwrap_or(false);
-    let resolved_weight = if single_face {
-        FontWeight::NORMAL
-    } else {
-        crate::element::font_weight_for_gpui_family(weight, family.as_ref())
+    let resolved_weight = match st {
+        Some(s) => s.app_fonts.borrow().gpui_weight(family.as_ref(), weight, false),
+        None => crate::element::font_weight_for_gpui_family(weight, family.as_ref()),
     };
     Font {
         family,
@@ -290,58 +265,12 @@ impl DesktopFonts {
 
         if let Some(ts) = st.and_then(|s| s.text_system.as_ref()) {
             let font = gpui_measure_font(st, weight);
-            let (_, _, line_h) = gpui_line_metrics(ts, &font, font_size);
-            if text.is_empty() {
-                return Size::new(0., line_h);
-            }
-            let measure_run = |s: &str| -> f32 {
-                if s.is_empty() {
-                    return 0.0;
-                }
-                let run = TextRun {
-                    len: s.len(),
-                    font: font.clone(),
-                    color: gpui::black(),
-                    background_color: None,
-                    underline: None,
-                    strikethrough: None,
-                };
-                f32::from(
-                    ts.shape_line(SharedString::from(s.to_owned()), px(font_size), &[run], None)
-                        .width,
-                )
-            };
-            let lines = wrap_text_lines(text, max_w, max_lines, true, measure_run);
-            let has_max_w = max_w.is_finite() && max_w > 0.0;
-            let w = if lines.len() > 1 && has_max_w {
-                max_w
-            } else {
-                let mut widest = 0.0f32;
-                for l in &lines {
-                    widest = widest.max(measure_run(l));
-                }
-                if has_max_w { widest.min(max_w) } else { widest }
-            };
-            return Size::new(w, lines.len().max(1) as f32 * line_h);
+            let (w, h) = gpui_measure_wrapped_with_text_system(ts, &font, text, font_size, max_lines, max_w, 0);
+            return Size::new(w, h);
         }
 
-        let line_h = (font_size * 1.25).ceil().max(1.0);
-        if text.is_empty() {
-            return Size::new(0., line_h);
-        }
-        let lines = wrap_text_lines(text, max_w, max_lines, true, |s| {
-            estimate_text_width(s, font_size, weight)
-        });
-        let mut widest = 0.0f32;
-        for l in &lines {
-            widest = widest.max(estimate_text_width(l, font_size, weight));
-        }
-        let capped_w = if max_w.is_finite() && max_w > 0.0 {
-            widest.min(max_w)
-        } else {
-            widest
-        };
-        Size::new(capped_w.ceil(), lines.len().max(1) as f32 * line_h)
+        let (w, h) = estimate_text_size(text, font_size, weight, max_lines, max_w);
+        Size::new(w, h)
     }
 }
 
@@ -358,7 +287,7 @@ mod tests {
         let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../tests/e2e/parity5/fonts");
         let css = r#"font-family: "Bake Parity Sans"; src: url("BakeParitySans-Regular.ttf"); font-weight: 1 1000;"#;
         *host.app_fonts().borrow_mut() = crate::fonts::AppFontRegistry::from_manifest_css(&[css.into()], &fonts);
-        host.set_default_font_family(Some("Bake Parity Sans".into()), true);
+        host.set_default_font_family(Some("Bake Parity Sans".into()));
         let doc = &mut host.doc;
         unsafe {
             doc.load_stylesheet("bake-text { font-family: 'Bake Parity Sans'; white-space: pre-wrap }

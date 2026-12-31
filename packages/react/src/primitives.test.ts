@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { test, vi } from 'vitest';
 import { createElement as h, createRef, useLayoutEffect, useState } from 'react';
 import { readFileSync } from 'node:fs';
 import { renderToStaticMarkup } from 'react-dom/server';
@@ -42,10 +42,10 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
   assert.match(html, /data-testid="summary"/);
   assert.match(html, /role="heading"/);
   for (const declaration of [
-    'flex-grow:1',
-    'flex-basis:0',
+    'flex:1 1 0px',
+    // In source order: the shorthand, then its sides. The browser ends with 4px, 12px, 4px and 8px.
+    'padding:4px',
     'padding-left:8px',
-    'padding-top:4px',
     'padding-right:12px',
     'font-size:1.125rem',
     'line-height:1.375rem',
@@ -53,6 +53,22 @@ test('a nested RN style array and Text subtree preserve spacing, inheritance and
     assert.ok(html.includes(declaration), declaration);
   }
   assert.match(html, /Hello <span style="font-weight:bold">reader<\/span>/);
+});
+
+// One word that is wider than the box has no further line to hide, so only `text-overflow` gives it a "…".
+test('web numberOfLines ends a word that is too wide in an ellipsis, unless the app chose its own end', () => {
+  for (const lines of [1, 2]) {
+    const html = (style) => renderToStaticMarkup(h(Text, { numberOfLines: lines, style }, 'extraordinary'));
+    const clamp = `display:-webkit-box;-webkit-line-clamp:${lines};-webkit-box-orient:vertical`;
+    assert.ok(html(undefined).includes(`style="overflow:hidden;text-overflow:ellipsis;${clamp}"`), html(undefined));
+    assert.ok(html({ textOverflow: 'clip' }).includes(`style="text-overflow:clip;overflow:hidden;${clamp}"`));
+  }
+});
+
+test("web numberOfLines keeps the app's display: none", () => {
+  const html = renderToStaticMarkup(h(Text, { numberOfLines: 2, style: { display: 'none' } }, 'hidden'));
+  assert.match(html, /display:none/);
+  assert.doesNotMatch(html, /display:-webkit-box/);
 });
 
 test('web Text infers heading levels 1 through 6 and respects explicit roles', () => {
@@ -113,21 +129,14 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   const rules = parseRules(sheets[2]);
   const inputSelector = ':where(bake-textinput, .bake-textinput)';
   assert.deepEqual([...native.keys()], ['bake-image', inputSelector, 'bake-text', 'bake-text bake-text']);
-  assert.deepEqual(native.get('bake-image'), [
-    'border-style:solid',
-    'border-width:0',
-    'box-sizing:border-box',
-    'object-fit:cover',
-  ]);
+  assert.deepEqual(native.get('bake-image'), ['box-sizing:border-box', 'object-fit:cover']);
   assert.deepEqual(rules.get(':where(.bake-image)'), [...native.get('bake-image'), 'display:block'].sort());
-  assert.deepEqual(native.get(inputSelector), rules.get(inputSelector));
+  assert.deepEqual(native.get(inputSelector), ['border:none', 'box-sizing:border-box', 'margin:0', 'padding:0']);
   assert.deepEqual(
     native.get('bake-text'),
     rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)')?.filter((d) => d !== 'display:block'),
   );
   assert.deepEqual(native.get('bake-text bake-text'), [
-    'border-style:initial',
-    'border-width:initial',
     'box-sizing:initial',
     'font-family:inherit',
     'font-size:inherit',
@@ -144,14 +153,21 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
       ':where(bake-container, .bake-view, .bn-view)',
       ':where(bake-text:not(bake-text bake-text), .bake-text)',
       ':where(bake-textinput, .bake-textinput)',
+      ':where(.bake-image, .bake-pressable, bake-container, .bake-view, .bn-view, bake-text, .bake-text):where([hidden])',
     ],
+  );
+  assert.deepEqual(
+    rules.get(
+      ':where(.bake-image, .bake-pressable, bake-container, .bake-view, .bn-view, bake-text, .bake-text):where([hidden])',
+    ),
+    ['display:none'],
   );
   assert.deepEqual(rules.get(':where(.bake-modal)'), ['outline:none']);
   assert.deepEqual(rules.get(':where(.bake-pressable)'), [
     'appearance:none',
     'background-color:transparent',
     'border-radius:0',
-    'border:0 solid',
+    'border:none',
     'box-sizing:border-box',
     'color:inherit',
     'display:flex',
@@ -184,10 +200,10 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
   ]);
   // A TextInput's box is its border box with no margin, padding or border of its own (React
   // Native: `height: 36` is 36 tall), not a browser input's.
-  assert.deepEqual(rules.get(':where(bake-textinput, .bake-textinput)'), [
-    'border-style:solid',
-    'border-width:0',
+  assert.deepEqual(rules.get(inputSelector), [
+    'border:none',
     'box-sizing:border-box',
+    'font-family:system-ui',
     'margin:0',
     'padding:0',
   ]);
@@ -197,8 +213,6 @@ test('primitives.css uses native text tags and zero-specificity web defaults', (
     'flex-direction:column',
   ]);
   assert.deepEqual(rules.get(':where(bake-text:not(bake-text bake-text), .bake-text)'), [
-    'border-style:solid',
-    'border-width:0',
     'box-sizing:border-box',
     'display:block',
     'font-family:var(--font-sans, system-ui)',
@@ -272,18 +286,32 @@ test('native activation updates the RN screen, then disabling the button removes
   root.dispose();
 });
 
-test('unsupported runtime input fails with a supported rewrite', () => {
+const REFUSED = ['font-weight: heavy', 'transform: skewX(10deg)'];
+
+test('unsupported runtime input fails with a supported rewrite', (t) => {
+  // The CSS engine of the host decides a text value.
+  vi.stubGlobal('__bn', { lintInlineStyle: (css) => (REFUSED.includes(css) ? `\`${css}\` is refused` : null) });
+  t.onTestFinished(() => vi.unstubAllGlobals());
   assert.throws(() => renderToStaticMarkup(h(Pressable, { onHoverIn() {} })), /onHoverIn.*onPress/);
-  assert.throws(() => renderToStaticMarkup(h(View, { style: [{}, { fontSize: 22 }] })), /fontSize.*Text/);
-  assert.throws(() => StyleSheet.create({ title: { fontWeight: 'heavy' } }), /fontWeight.*bold/);
+  assert.throws(
+    () => renderToStaticMarkup(h(View, { style: [{}, { backfaceVisibility: 'hidden' }] })),
+    /backfaceVisibility.*className/,
+  );
+  assert.throws(
+    () => StyleSheet.create({ title: { fontWeight: 'heavy' } }),
+    /Invalid inline style `fontWeight: "heavy"`: `font-weight: heavy` is refused/,
+  );
 });
 
-test('View takes a CSS transform string of the functions the core draws', () => {
+test('View takes a CSS transform string of the functions the core draws', (t) => {
+  // The CSS engine of the host decides a text value.
+  vi.stubGlobal('__bn', { lintInlineStyle: (css) => (REFUSED.includes(css) ? `\`${css}\` is refused` : null) });
+  t.onTestFinished(() => vi.unstubAllGlobals());
   const html = renderToStaticMarkup(h(View, { style: { transform: 'translate(4px, 8px) rotate(45deg)' } }));
   assert.match(html, /transform:translate\(4px, 8px\) rotate\(45deg\)/);
   assert.throws(
     () => renderToStaticMarkup(h(View, { style: { transform: 'skewX(10deg)' } })),
-    /transform.*translate\(4px, 8px\)/,
+    /Invalid inline style `transform: "skewX\(10deg\)"`: `transform: skewX\(10deg\)` is refused/,
   );
   assert.throws(
     () => renderToStaticMarkup(h(View, { style: { transform: [{ translateX: 4 }] } })),
@@ -599,6 +627,17 @@ test('web TextInput and Switch leave their size to controls.css: no inline width
   }
 });
 
+test('web TextInput gives its placeholder color to controls.css, once and only when it has one', () => {
+  for (const multiline of [false, true]) {
+    const html = renderToStaticMarkup(
+      h(TextInput, { multiline, style: { color: 'red' }, placeholderTextColor: '#33669980' }),
+    );
+    assert.match(html, / style="color:red;--bake-placeholder-color:#33669980"/);
+    assert.doesNotMatch(html, /placeholdertextcolor/i);
+    assert.doesNotMatch(renderToStaticMarkup(h(TextInput, { multiline })), /--bake-placeholder-color/);
+  }
+});
+
 test('web TextInput passes size to its input and not to a textarea', () => {
   assert.match(renderToStaticMarkup(h(TextInput, { size: 10 })), /^<input [^>]*size="10"/);
   assert.doesNotMatch(renderToStaticMarkup(h(TextInput, { size: 10, multiline: true })), /size=/);
@@ -608,6 +647,7 @@ test('web Switch renders an accessible input[type="checkbox"][role="switch"] and
   const off = renderToStaticMarkup(h(Switch, { value: false, accessibilityLabel: 'Notifications' }));
   assert.match(off, /^<input /);
   assert.match(off, /type="checkbox"/);
+  assert.match(off, /data-bake-switch=""/);
   assert.match(off, /role="switch"/);
   assert.match(off, /aria-label="Notifications"/);
   assert.doesNotMatch(off, /checked/);
@@ -623,6 +663,19 @@ test('web Switch renders an accessible input[type="checkbox"][role="switch"] and
   assert.match(onDisabled, /class="author-switch"/);
   assert.match(onDisabled, /width:44px/);
   assert.match(onDisabled, /height:24px/);
+
+  // The role is for assistive technology: it never changes the control.
+  for (const [props, role] of [
+    [{ accessibilityRole: 'radio' }, 'radio'],
+    [{ role: 'radio' }, 'radio'],
+    [{ accessibilityRole: 'checkbox' }, 'checkbox'],
+  ] as const) {
+    const html = renderToStaticMarkup(h(Switch, { value: true, ...props }));
+    assert.match(html, /type="checkbox"/, html);
+    assert.match(html, /data-bake-switch=""/, html);
+    assert.match(html, new RegExp(`role="${role}"`), html);
+    assert.match(html, /checked=""/, html);
+  }
 });
 
 test('web ScrollView and KeyboardAwareScrollView apply zero-specificity border-box without overriding author box-sizing', () => {

@@ -1,17 +1,16 @@
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { basename, join, relative } from 'node:path';
-import { customViewTypeId } from '@bake-native/core';
 import { mergeNativeDeps, nativeDepLibraries } from '../deps/merge.ts';
 import { readNativeDeps } from '../deps/parse.ts';
 import { stripComments } from '../impl-check.ts';
 import { viewFiles } from '../views/emit.ts';
 import { readViewSpec } from '../views/ts-spec.ts';
+import { sameNameIssues, sharedTypeIdIssues } from './view-names.ts';
+import { BUILTIN_VIEWS } from '@bake-native/core/host';
 import {
   FAMILY,
-  FIRST_PARTY,
   type AppModuleSource,
   type AppModuleUnit,
-  type ModuleUnit,
   type RegistrationView,
 } from './types.ts';
 
@@ -23,34 +22,6 @@ const LANG: Record<string, (p: string) => boolean> = {
   windows: (p) => /\.rs$/.test(p),
 };
 const TEST = /(Tests?\.swift|Test\.kt|_test\.rs)$/;
-
-/**
- * The build units of `names` on `target`, sorted by module name. Throws (naming each) for a name
- * that is not a first-party module or that has no build unit on the target.
- */
-export function moduleUnits(target: string, names: readonly string[]): ModuleUnit[] {
-  const family = FAMILY[target];
-  if (!family)
-    throw new Error(`no first-party module registration for target ${target} (${Object.keys(FAMILY).join(', ')})`);
-  const sorted = [...new Set(names)].sort();
-  const problems: string[] = [];
-  const units: ModuleUnit[] = [];
-  for (const name of sorted) {
-    const m = FIRST_PARTY[name];
-    if (!m) {
-      problems.push(`${name} is not a first-party module (${Object.keys(FIRST_PARTY).join(', ')})`);
-      continue;
-    }
-    const unit = m.build[family];
-    if (!unit || !m.targets.includes(target)) {
-      problems.push(`${name}: the ${target} host does not implement it`);
-      continue;
-    }
-    units.push({ name, unit });
-  }
-  if (problems.length) throw new Error(`first-party modules for ${target}: ${problems.join('; ')}`);
-  return units;
-}
 
 /** A module's implementation files on `target` (paths relative to its folder; no tests). */
 export function targetFiles<T extends { path: string }>(files: readonly T[], target: string): T[] {
@@ -77,6 +48,28 @@ export function targetNativeDeps(
     all: { [family]: all },
     libraries: nativeDepLibraries(all, family),
   };
+}
+
+/**
+ * The entries of `catalog` that a binary for `target` has: the host's own views and each view of the app with code
+ * for the target, rendered or not. A `rendered` view stays in the list without code, so its build fails.
+ */
+export function installedViews<
+  T extends { name: string; source: string; targets: readonly string[]; build?: Record<string, any> },
+>(root: string, catalog: readonly T[], target: string, rendered: readonly string[] = []): T[] {
+  const files = (dir: string): string[] =>
+    readdirSync(dir).flatMap((e) => (statSync(join(dir, e)).isDirectory() ? files(join(dir, e)) : [join(dir, e)]));
+  return catalog.filter((view) => {
+    if (!view.targets.includes(target)) return false;
+    if (view.source !== 'app' || rendered.includes(view.name)) return true;
+    const dir = join(root, view.build?.[FAMILY[target]!]?.path ?? '');
+    // A folder package.json names and that is not there is an error of its own (appViewUnit).
+    if (!existsSync(dir)) return true;
+    return targetFiles(
+      files(dir).map((path) => ({ path: relative(dir, path).replaceAll('\\', '/') })),
+      target,
+    ).length > 0;
+  });
 }
 
 /**
@@ -157,7 +150,8 @@ export function appUnits(target: string, app: readonly AppModuleSource[]): AppMo
       const pkg = /^\s*package\s+([\w.]+)/m.exec(file.text)?.[1];
       unit.class = pkg ? `${pkg}.${m.module}Module` : `${m.module}Module`;
       // A constructor that takes the view's Context gets it.
-      unit.context = new RegExp(`\\bclass\\s+${m.module}Module\\s*\\([^)]*\\bContext\\b`).test(file.text);
+      const parameters = /(?:\s+(?:(?:public|internal)\s+)?constructor)?\s*\([^)]*\bContext\b/;
+      unit.context = new RegExp(decl.source + parameters.source).test(file.text);
     }
     if (target === 'windows') {
       if (files.length !== 1)
@@ -171,20 +165,15 @@ export function appUnits(target: string, app: readonly AppModuleSource[]): AppMo
 
 /** UIKit and Android custom views. Desktop hosts register their GPUI implementations separately. */
 export function appCustomViewUnits(target: string, views: readonly AppModuleSource[]): AppModuleUnit[] {
+  const issues = [...sameNameIssues(views), ...sharedTypeIdIssues(views)];
+  if (issues.length) throw new Error(issues.join('\n'));
   if (target !== 'ios' && target !== 'android') return [];
-  const builtins = ['CameraView', 'WebView'];
-  const names = new Map(builtins.map((name) => [customViewTypeId(name), name]));
   const out: AppModuleUnit[] = [];
   for (const m of [...views].sort((a, b) => (a.module < b.module ? -1 : a.module > b.module ? 1 : 0))) {
     // These registry entries ship empty override classes. Registering them would hide the built-in views.
-    if (m.locked && builtins.includes(m.module)) continue;
+    if (m.locked && BUILTIN_VIEWS.includes(m.module)) continue;
     const files = targetFiles(m.files, target);
     if (!files.length) continue;
-    const id = customViewTypeId(m.module);
-    const previous = names.get(id);
-    if (previous && previous !== m.module)
-      throw new Error(`Custom views ${previous} and ${m.module} share type ID ${id} on ${target}. Rename one view.`);
-    names.set(id, m.module);
     const decl = new RegExp(`\\bclass\\s+(${m.module}(?:View)?|Bake${m.module}(?:View)?)\\b`);
     const file = files.find((f) => decl.test(f.text));
     if (!file)

@@ -9,6 +9,7 @@ import {
   universalHostTemplates,
 } from 'octane/universal/native';
 import { documentRoot, mountRootLifetime } from '@bake-native/core/host';
+import { createEventScope } from './event-scope.js';
 import { rootContext } from './root-context.js';
 
 export const octaneRenderer = {
@@ -69,7 +70,7 @@ export const octaneRenderer = {
       prepare: bind('prepare'),
       render: bind('render'),
       renderAsync: bind('renderAsync'),
-      eventScope: root.eventScope.bind(root),
+      eventScope: createEventScope(root.eventScope.bind(root)),
       dispatchEvent: root.dispatchEvent.bind(root),
       dispatchTransportEvent: root.dispatchTransportEvent.bind(root),
       flushTransport: root.flushTransport.bind(root),

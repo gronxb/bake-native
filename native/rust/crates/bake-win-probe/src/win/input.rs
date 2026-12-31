@@ -47,6 +47,7 @@ fn client_point(hwnd: HWND, (x, y): (f64, f64)) -> (i32, i32) {
 /// presses in the system's double-click time are a double click to the window.
 pub fn click(request: &Request) -> Reply {
     let hwnd = window::of(request)?;
+    window::expect_no_pointer(hwnd)?;
     let (x, y) = client_point(hwnd, (request.num("x")?, request.num("y")?));
     let button = Button::parse(request.opt_text("button")?)?;
     let count = request.opt_num("count")?.unwrap_or(1.0).clamp(1.0, 3.0) as u32;
@@ -57,6 +58,7 @@ pub fn click(request: &Request) -> Reply {
         post(hwnd, button.down(), button.held(), at)?;
         sleep(hold);
         post(hwnd, button.up(), 0, at)?;
+        window::expect_no_pointer(hwnd)?;
     }
     Ok(json!({ "px": [x, y] }))
 }
@@ -64,6 +66,7 @@ pub fn click(request: &Request) -> Reply {
 /// `move`: the pointer moves to (x, y) with no button down.
 pub fn pointer_move(request: &Request) -> Reply {
     let hwnd = window::of(request)?;
+    window::expect_no_pointer(hwnd)?;
     let (x, y) = client_point(hwnd, (request.num("x")?, request.num("y")?));
     post(hwnd, WM_MOUSEMOVE, 0, point_lparam(x, y))?;
     Ok(json!({ "px": [x, y] }))
@@ -73,6 +76,7 @@ pub fn pointer_move(request: &Request) -> Reply {
 /// through the other points a few DIPs every `stepMs`, and comes up at the last.
 pub fn drag(request: &Request) -> Reply {
     let hwnd = window::of(request)?;
+    window::expect_no_pointer(hwnd)?;
     let corners = request.points("path")?;
     if corners.len() < 2 {
         return Err("`path`: a drag needs at least two points".into());
@@ -85,17 +89,25 @@ pub fn drag(request: &Request) -> Reply {
     post(hwnd, WM_MOUSEMOVE, 0, point_lparam(first.0, first.1))?;
     post(hwnd, Button::Left.down(), held, point_lparam(first.0, first.1))?;
     sleep(hold);
+    let mut alone = window::expect_no_pointer(hwnd);
     for (x, y) in &points[1..] {
+        if alone.is_err() {
+            break;
+        }
         post(hwnd, WM_MOUSEMOVE, held, point_lparam(*x, *y))?;
         sleep(step);
+        alone = window::expect_no_pointer(hwnd);
     }
+    // The button comes up in any case: a drag that failed leaves no press behind.
     post(hwnd, Button::Left.up(), 0, point_lparam(last.0, last.1))?;
+    alone?;
     Ok(json!({ "from": [first.0, first.1], "to": [last.0, last.1], "moves": points.len() - 1 }))
 }
 
 /// `wheel`: `WM_MOUSEWHEEL` (`dy`) and `WM_MOUSEHWHEEL` (`dx`) over (x, y), 120 a notch.
 pub fn wheel(request: &Request) -> Reply {
     let hwnd = window::of(request)?;
+    window::expect_no_pointer(hwnd)?;
     let (x, y) = client_point(hwnd, (request.num("x")?, request.num("y")?));
     // Wheel messages carry screen coordinates.
     let origin = window::client_origin(hwnd);
@@ -140,7 +152,7 @@ pub fn key(request: &Request) -> Reply {
     let system = modifiers.alt && !modifiers.control;
     let (down, up) = if system { (WM_SYSKEYDOWN, WM_SYSKEYUP) } else { (WM_KEYDOWN, WM_KEYUP) };
     let (pressed, released) = (key_lparam(scan, extended, false, system), key_lparam(scan, extended, true, system));
-    if modifiers.any() {
+    if modifiers.needs_keyboard_state(vk) {
         settle(hwnd)?;
         with_modifiers(hwnd, modifiers, || {
             send(hwnd, down, usize::from(vk), pressed)?;
@@ -197,17 +209,18 @@ fn with_modifiers(hwnd: HWND, modifiers: Modifiers, keys: impl FnOnce() -> Resul
         let mut message = MSG::default();
         let _ = PeekMessageW(&mut message, None, 0, 0, PM_NOREMOVE);
         if !AttachThreadInput(this_thread, window_thread, true).as_bool() {
-            return Err("could not attach to the window's input to hold a modifier key".to_owned());
+            return Err("could not attach to the window's input to set modifiers".to_owned());
         }
         let mut before = [0u8; 256];
-        let _ = GetKeyboardState(&mut before);
-        let mut held = before;
-        for vk in modifiers.virtual_keys() {
-            held[usize::from(vk)] |= 0x80;
+        let result = GetKeyboardState(&mut before).map_err(|e| format!("could not save keyboard state: {e}")).and_then(|()| {
+            SetKeyboardState(&modifiers.keyboard_state(before)).map_err(|e| format!("could not set modifiers: {e}"))?;
+            let sent = keys();
+            SetKeyboardState(&before).map_err(|e| format!("could not restore keyboard state: {e}"))?;
+            sent
+        });
+        if !AttachThreadInput(this_thread, window_thread, false).as_bool() {
+            return Err("could not detach from the window's input".to_owned());
         }
-        let result = SetKeyboardState(&held).map_err(|e| format!("could not hold the modifier keys: {e}")).and_then(|()| keys());
-        let _ = SetKeyboardState(&before);
-        let _ = AttachThreadInput(this_thread, window_thread, false);
         result
     }
 }

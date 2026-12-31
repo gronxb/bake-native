@@ -15,7 +15,6 @@ test('Picker.Item keeps data-value separate from the displayed text', () => {
   const writer = createPropertyWriter(
     { customPayload: (_handle: unknown, json: string) => (payload = JSON.parse(json)) },
     null,
-    null,
   );
   const item = (label: string, props: object) => ({
     kind: TAG_ID.Text,
@@ -231,4 +230,50 @@ test('only the built-in Chart forwards top-level points to the chart host', () =
   const chart = mount('bake-chart', { points });
   assert.equal(chart.node.customTypeId, 1);
   assert.deepEqual(chart.node.floats, new Float32Array(points));
+});
+
+test('`hidden` in data-bake-attrs comes and goes on the element', () => {
+  const { node, update } = mount('bake-container', { role: 'group' });
+  assert.equal(node.attrs.has('hidden'), false);
+  for (const bag of [{ hidden: true }, { hidden: true, 'data-n': '1' }]) {
+    update({ role: 'group', 'data-bake-attrs': bag });
+    assert.equal(node.attrs.get('hidden'), 'true');
+    update({ role: 'group', 'data-bake-attrs': { 'data-n': '1' } });
+    assert.equal(node.attrs.get('hidden'), undefined);
+    assert.equal(node.attrs.get('data-n'), '1');
+    update({ role: 'group', 'data-bake-attrs': bag });
+    assert.equal(node.attrs.get('hidden'), 'true');
+    update({ role: 'group' });
+    assert.equal(node.attrs.get('hidden'), undefined);
+  }
+});
+
+test('data-bake-list-full-width forwards to native host, encodes in .baked, and clears on empty or absent', () => {
+  const { bn, node, update } = mount('bake-list', {
+    listItemCount: 6,
+    listItemHeight: 100,
+    listFlags: 49,
+    'data-bake-list-full-width': '0:3:5',
+  });
+  assert.equal(node.attrs.get('data-bake-list-full-width'), '0:3:5');
+
+  const decoded = decodeBaked(encodeBaked(bn.root()));
+  assert.equal(decoded.nodes[0].attrs['data-bake-list-full-width'], '0:3:5');
+
+  // Empty string clears
+  update({
+    listItemCount: 6,
+    listItemHeight: 100,
+    listFlags: 49,
+    'data-bake-list-full-width': '',
+  });
+  assert.equal(node.attrs.get('data-bake-list-full-width'), '');
+
+  // Absent clears via attribute removal
+  update({
+    listItemCount: 6,
+    listItemHeight: 100,
+    listFlags: 49,
+  });
+  assert.equal(node.attrs.has('data-bake-list-full-width'), false);
 });

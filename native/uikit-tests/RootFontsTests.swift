@@ -108,17 +108,16 @@ final class RootFontsTests: XCTestCase {
     XCTAssertEqual(try look(three), sans, "the first bundle again")
   }
 
-  /// The default family is one name for all roots. The page names `system-ui`, because a text without any
-  /// `font-family` is Times (the next test). Each root takes the file from its own bundle, and the
-  /// characters that the file does not have from the other files of that bundle.
+  /// The same fallback name resolves to a different file in each root. A font absent from the list
+  /// must not be used for missing characters, even when its file is in the bundle.
   func testTheDefaultFamilyComesFromTheRootsBundle() throws {
-    let system = try changedAlone(try bundle(font: nil, css: "system-ui"))
+    let system = try changedAlone(try bundle(font: nil, css: "Missing Family"))
     BakeNativeRootView.setDefaultFontFamily("Geist Mono")
     let mono = try FontFileFixtures.geist("GeistMono-Regular"), hebrew = try FontFileFixtures.parity("Hebrew")
-    let one = load(try bundle(font: mono, css: "system-ui", others: ["hebrew.ttf": hebrew]))
+    let one = load(try bundle(font: mono, css: "Missing Family", others: ["hebrew.ttf": hebrew]))
     defer { one.destroy() }
     let two = load(try bundle(
-      font: try FontFileFixtures.doubledWidths(mono), css: "system-ui",
+      font: try FontFileFixtures.doubledWidths(mono), css: "Missing Family",
       others: ["hebrew.ttf": try FontFileFixtures.doubledWidths(hebrew)]
     ))
     defer { two.destroy() }
@@ -128,27 +127,32 @@ final class RootFontsTests: XCTestCase {
 
     // A root without the file gets the system's font, until the app registers the font itself.
     XCTAssertNotEqual(try look(one), system, "The bundle's font must look different from the system's")
-    XCTAssertEqual(try changedAlone(try bundle(font: nil, css: "system-ui")), system)
+    XCTAssertEqual(try changedAlone(try bundle(font: nil, css: "Missing Family")), system)
     let font = try XCTUnwrap(CGDataProvider(data: mono as CFData).flatMap { CGFont($0) })
     XCTAssertTrue(CTFontManagerRegisterGraphicsFont(font, nil), "SETUP: the app cannot register the font")
     defer { CTFontManagerUnregisterGraphicsFont(font, nil) }
-    XCTAssertEqual(try changedAlone(try bundle(font: nil, css: "system-ui")).size, try look(one).size)
+    XCTAssertEqual(try changedAlone(try bundle(font: nil, css: "Missing Family")).size, try look(one).size)
 
     let text = "\u{5D0}\u{5D1}\u{5D2}"
     func width(_ root: BakeNativeRootView) -> Double {
       FontFileFixtures.width(text, root.host.fonts.font(size: 40, weight: 400) as CTFont)
     }
     XCTAssertGreaterThan(width(one), 1)
-    XCTAssertEqual(width(two), width(one) * 2, accuracy: 0.5, "the Hebrew of the root's own bundle")
+    XCTAssertEqual(width(two), width(one), accuracy: 0.5, "an unnamed Hebrew font must not be used")
+    let namedOne = try XCTUnwrap(one.font(family: "Bake Parity Hebrew", size: 40))
+    let namedTwo = try XCTUnwrap(two.font(family: "Bake Parity Hebrew", size: 40))
+    XCTAssertEqual(FontFileFixtures.width(text, namedTwo as CTFont),
+                   FontFileFixtures.width(text, namedOne as CTFont) * 2, accuracy: 0.5)
+    XCTAssertEqual(try changedAlone(try bundle(font: mono, css: "system-ui")), system)
   }
 
   /// An app may delete an old update while it runs. The next update is a folder of its own.
   func testTheNextUpdateKeepsItsDefaultFontWhenTheOldOneIsDeleted() throws {
-    let system = try changedAlone(try bundle(font: nil, css: "system-ui"))
+    let system = try changedAlone(try bundle(font: nil, css: "Missing Family"))
     BakeNativeRootView.setDefaultFontFamily("Geist Mono")
     let mono = try FontFileFixtures.geist("GeistMono-Regular")
-    let old = try bundle(font: mono, css: "system-ui")
-    let next = try bundle(font: try FontFileFixtures.doubledWidths(mono), css: "system-ui")
+    let old = try bundle(font: mono, css: "Missing Family")
+    let next = try bundle(font: try FontFileFixtures.doubledWidths(mono), css: "Missing Family")
     let oldAlone = try changedAlone(old), nextAlone = try changedAlone(next)
     XCTAssertNotEqual(oldAlone, system, "SETUP: the old default font looks like the system's")
     XCTAssertEqual(nextAlone.size.width, oldAlone.size.width * 2, accuracy: 1, "SETUP: the next default font is not twice as wide")

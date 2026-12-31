@@ -1,18 +1,37 @@
 import { createRequire } from 'node:module';
-import { dirname, resolve } from 'node:path';
+import { dirname, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { defineConfig } from 'vitest/config';
+import { tsconfigPathsPlugin } from './packages/bundler-vite/src/plugins/tsconfig-paths.ts';
 
 const root = dirname(fileURLToPath(import.meta.url));
 const shadcnRequire = createRequire(resolve(root, 'examples/react-shadcn/package.json'));
 
+// The example's own `tsconfig.json` paths (`@/*`), as its build resolves them, for its files only.
+const relayRoot = resolve(root, 'examples/codex-relay');
+const relayPaths = tsconfigPathsPlugin(relayRoot);
+
 export default defineConfig({
   plugins: [
     {
-      name: 'resolve-workspace-test-dependencies',
+      ...relayPaths,
+      resolveId(source, importer, options) {
+        if (!importer || !resolve(importer).startsWith(relayRoot + sep)) return null;
+        return relayPaths.resolveId.call(this, source, importer, options);
+      },
+    },
+    {
+      name: 'resolve-workspace-compiler',
+      enforce: 'pre',
       resolveId(source, importer) {
         // Vite's optional peer stub would hide the installed compiler subpath from renderer tests.
         if (source === 'bake-native/compiler' && importer) return createRequire(importer).resolve(source);
+        return null;
+      },
+    },
+    {
+      name: 'resolve-workspace-test-dependencies',
+      resolveId(source, importer) {
         if (source.startsWith('@radix-ui/') && importer?.replaceAll('\\', '/').includes('/packages/react/')) {
           try {
             const dialog = shadcnRequire.resolve('@radix-ui/react-dialog');

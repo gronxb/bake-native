@@ -40,6 +40,7 @@ impl BakeDesktopHost {
             fetch_cancel: Some(gpui_fetch_cancel),
             invoke_module: Some(gpui_invoke_module),
             set_screen_group: Some(gpui_set_screen_group),
+            save_locale: Some(super::super::locale::gpui_save_locale),
             platform_os: self._platform_cstr.as_ptr(),
             load_chunk: Some(gpui_load_chunk),
             wake_main: Some(gpui_wake_main),
@@ -62,6 +63,7 @@ impl BakeDesktopHost {
         if let Some(ref group) = self.active_screen_group {
             rt.set_screen_group(Some(group));
         }
+        self.give_locale(&rt);
         if let Some(ref params_json) = self.active_screen_params_json {
             let parsed = bake_core::screen::parse_screen_params_json(params_json);
             if !parsed.is_empty() {
@@ -146,6 +148,7 @@ impl BakeDesktopHost {
         // join the previous runtime's workers while their context is still alive.
         self.runtime = Some(rt);
         self.worker_wake_target = Some(wake_target);
+        self.doc.host.tell_waiting_scrolls();
         self.flush_due_timers();
         self.commit_current();
         self.views_created_on_adopt = self.views_created().saturating_sub(before);

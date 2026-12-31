@@ -2,7 +2,8 @@ import { readFileSync } from 'node:fs';
 import { expect, type Screen, test } from 'e2e';
 import { PNG } from 'pngjs';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
-import { isMobile, tapsAtPoint } from '../../support/platform.ts';
+import { atRest } from '../../support/at-rest.ts';
+import { isMobile } from '../../support/platform.ts';
 import { PAGE_SWIPE_MS, pageSwipe, scrollPageUntilVisible } from '../../support/scroll.ts';
 import { VIEWPORT } from '../../support/viewport.ts';
 
@@ -66,6 +67,7 @@ test(
     await scrollPageUntilVisible(screen, mobile, openBtn);
     if (mobile && (await openBtn.boundingBox()).y / unit > 650) {
       await screen.swipe({ ...pageSwipe('down'), duration: PAGE_SWIPE_MS });
+      await atRest(openBtn);
     }
     await openBtn.tap();
 
@@ -82,7 +84,6 @@ test(
 
     // The sample and tap must be inside both boxes. An overlay in empty space cannot prove stacking.
     const checkOverlay = async (id: 'fixed' | 'abs', color: typeof isBlue) => {
-      const overlay = screen.getByTestId(`po-${id}-overlay`);
       const front = await box(screen, `po-${id}-overlay`, unit);
       const back = await box(screen, `po-${id}-under`, unit);
       const left = Math.max(front.x, back.x);
@@ -97,14 +98,10 @@ test(
       expect(stats.underlay, `${id} exposed text or background`).toBe(0);
 
       // Tap the center of a 24px text line, even when the flow and viewport origins differ.
-      if (tapsAtPoint(platform)) {
-        const lineCenter = back.y + (id === 'fixed' ? 36 : 12);
-        expect(lineCenter).toBeGreaterThan(top);
-        expect(lineCenter).toBeLessThan(top + height);
-        await screen.tapAt({ x: (left + width / 4) * unit, y: lineCenter * unit });
-      } else {
-        await overlay.tap();
-      }
+      const lineCenter = back.y + (id === 'fixed' ? 36 : 12);
+      expect(lineCenter).toBeGreaterThan(top);
+      expect(lineCenter).toBeLessThan(top + height);
+      await screen.tapAt({ x: (left + width / 4) * unit, y: lineCenter * unit });
     };
     await checkOverlay('fixed', isGreen);
     await expect(screen.getByText('po:abs=0,fixed=1,under=0')).toBeVisible();

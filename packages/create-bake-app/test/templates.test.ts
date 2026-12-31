@@ -6,6 +6,19 @@ import { onTestFinished, test } from 'vitest';
 import { createApp, templateValues, type BakeTemplate } from '../src/create.ts';
 import { RENDERERS, TEMPLATES, templateName } from '../src/templates.ts';
 
+/** The `@supports not (-bake-native: true)` blocks of a stylesheet, which only the web applies. */
+function webOnlyBlocks(css: string) {
+  return [...css.matchAll(/@supports\s+not\s+\(-bake-native:\s*true\)\s*\{/g)].map(({ index, 0: head }) => {
+    let end = index + head.length;
+    for (let depth = 1; depth > 0; end++) {
+      assert.ok(end < css.length, 'unclosed @supports block');
+      if (css[end] === '{') depth++;
+      else if (css[end] === '}') depth--;
+    }
+    return css.slice(index, end);
+  });
+}
+
 for (const renderer of RENDERERS) {
   for (const template of TEMPLATES) {
     test(`scaffold ${renderer}-${template} from the two independent selections`, () => {
@@ -77,6 +90,15 @@ for (const renderer of RENDERERS) {
         assert.ok(app.includes('https://bake-native.com/demo/'));
       }
       assert.ok(files.includes('src/styles.css'));
+      // Native hosts skip these blocks: the theme, layered rules and color scheme must stay outside.
+      const stylesheet = readFileSync(join(dir, 'src/styles.css'), 'utf8');
+      for (const block of webOnlyBlocks(stylesheet))
+        assert.doesNotMatch(block, /@theme|@layer|color-scheme/, `${name} hides starter styles from native`);
+      // Unlayered rules win over every layer: `border-red-500` must beat the starter's own `*` rule.
+      for (const [line] of stylesheet.matchAll(/@import\s+"tailwindcss\/utilities\.css"[^;]*;/g))
+        assert.doesNotMatch(line, /layer/, `${name} ranks its own rules above the utilities`);
+      // Native keeps the browser's 8px page margin, and the preflight that resets it is for the web only.
+      assert.match(stylesheet, /body\s*\{\s*margin: 0;/, `${name} keeps the page margin on native`);
       const { dependencies } = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
       const routers = Object.keys(dependencies).filter((name) => name.endsWith('-router'));
       assert.deepEqual(routers, template === 'router' ? ['@bake-native/' + renderer + '-router'] : []);

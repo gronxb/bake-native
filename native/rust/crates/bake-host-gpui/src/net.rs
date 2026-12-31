@@ -611,6 +611,7 @@ pub fn stream_request_with_meta<FOpen, FChunk>(
     body: &[u8],
     cancel: &AtomicBool,
     timeout: Duration,
+    follow_redirects: bool,
     on_open: FOpen,
     on_chunk: FChunk,
 ) -> Result<(), String>
@@ -628,6 +629,7 @@ where
         timeout,
         true,
         &[],
+        follow_redirects,
         on_open,
         on_chunk,
     )
@@ -660,6 +662,7 @@ where
         timeout,
         allow_non_loopback_http,
         sensitive_headers,
+        true,
         on_open,
         on_chunk,
     )
@@ -682,7 +685,7 @@ where
     FChunk: FnMut(&[u8]) -> bool,
 {
     stream_request_inner(
-        tls, url, method, headers, body, cancel, timeout, true, &[], on_open, on_chunk,
+        tls, url, method, headers, body, cancel, timeout, true, &[], true, on_open, on_chunk,
     )
 }
 
@@ -697,6 +700,7 @@ fn stream_request_inner<FOpen, FChunk>(
     timeout: Duration,
     allow_non_loopback_http: bool,
     sensitive_headers: &[String],
+    follow_redirects: bool,
     mut on_open: FOpen,
     mut on_chunk: FChunk,
 ) -> Result<(), String>
@@ -729,7 +733,7 @@ where
             timeout.min(Duration::from_secs(15)),
             tls,
         )?;
-        if matches!(status, 301 | 302 | 303 | 307 | 308) {
+        if follow_redirects && matches!(status, 301 | 302 | 303 | 307 | 308) {
             if let Some(loc) = resp_headers.get("location") {
                 let next_url = resolve_redirect(&parsed, loc)?;
                 let next_parsed = parse_url(&next_url)?;

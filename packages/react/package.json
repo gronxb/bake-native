@@ -1,6 +1,6 @@
 {
   "name": "@bake-native/react",
-  "version": "0.12.0",
+  "version": "0.15.0",
   "description": "React renderer and React Native components for BakeNative.",
   "type": "module",
   "sideEffects": [
@@ -50,6 +50,13 @@
     },
     "./tsconfig.native.json": "./tsconfig.native.json",
     "./package.json": "./package.json"
+  },
+  "imports": {
+    "#react-dom": {
+      "bake-native": "./src/dom.js",
+      "browser": "react-dom",
+      "default": "./src/dom.js"
+    }
   },
   "files": [
     "src",

@@ -1,0 +1,11 @@
+{
+  "name": "@bake-native/test-page-root-octane",
+  "private": true,
+  "type": "module",
+  "description": "The Octane version of ../react. A page whose html, body and #root fill the window: a header, a middle that takes the rest, a footer. tests/e2e/scenarios/page-root drives it on every host.",
+  "dependencies": {
+    "@bake-native/octane": "*",
+    "octane": "*",
+    "vite": "*"
+  }
+}

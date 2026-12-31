@@ -292,6 +292,17 @@ declare function alert(message?: unknown): Promise<void>;
 declare function confirm(message?: unknown): Promise<boolean>;
 declare function prompt(message?: unknown, defaultValue?: unknown): Promise<string | null>;
 
+// matchMedia (media-query.js): the engine that decides `@media` answers. The first screen of a build sees light mode.
+interface MediaQueryListEvent { readonly type: 'change'; readonly media: string; readonly matches: boolean; readonly target: MediaQueryList }
+interface MediaQueryList {
+  readonly media: string;
+  readonly matches: boolean;
+  onchange: ((event: MediaQueryListEvent) => void) | null;
+  addEventListener(type: 'change', listener: (event: MediaQueryListEvent) => void, options?: boolean | BakeEventListenerOptions): void;
+  removeEventListener(type: 'change', listener: (event: MediaQueryListEvent) => void, options?: boolean | { capture?: boolean }): void;
+}
+declare function matchMedia(query: string): MediaQueryList;
+
 // document.visibilityState / hidden / visibilitychange (visibility.js): the app in the foreground
 // or the background, as a tab is visible or hidden. The first render always sees "visible".
 interface BakeVisibilityChangeEvent { readonly type: 'visibilitychange'; readonly target: BakeDocument; readonly timeStamp: number }
@@ -324,7 +335,7 @@ interface Element {
   removeEventListener(type: string, listener: (event: any) => void, options?: boolean | BakeEventListenerOptions): void;
   readonly ownerDocument: { readonly activeElement: Element | null };
 }
-type BakeComputedStyle = { readonly [K in 'display' | 'position' | 'visibility' | 'opacity' | 'overflow' | 'overflowX' | 'overflowY' | 'pointerEvents' | 'zIndex' | 'transform' | 'animationName' | 'animationDuration' | 'animationDelay' | 'animationIterationCount' | 'animationFillMode' | 'animationDirection' | 'transitionProperty' | 'transitionDuration' | 'transitionDelay' | 'width' | 'height' | 'boxSizing' | 'direction' | 'borderTopWidth' | 'borderRightWidth' | 'borderBottomWidth' | 'borderLeftWidth' | 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft' | 'translate' | 'scale' | 'rotate' | 'perspective' | 'containerType' | 'backdropFilter' | 'willChange' | 'contain']: string } & { getPropertyValue(name: string): string };
+type BakeComputedStyle = { readonly [K in 'display' | 'position' | 'visibility' | 'opacity' | 'overflow' | 'overflowX' | 'overflowY' | 'pointerEvents' | 'zIndex' | 'transform' | 'animationName' | 'animationDuration' | 'animationDelay' | 'animationIterationCount' | 'animationFillMode' | 'animationDirection' | 'transitionProperty' | 'transitionDuration' | 'transitionDelay' | 'width' | 'height' | 'boxSizing' | 'direction' | 'flexDirection' | 'borderTopWidth' | 'borderRightWidth' | 'borderBottomWidth' | 'borderLeftWidth' | 'paddingTop' | 'paddingRight' | 'paddingBottom' | 'paddingLeft' | 'translate' | 'scale' | 'rotate' | 'perspective' | 'containerType' | 'backdropFilter' | 'willChange' | 'contain']: string } & { getPropertyValue(name: string): string };
 declare function getComputedStyle(element: BakeElement | Element): BakeComputedStyle;
 declare var document: BakeDocument & { readonly activeElement: BakeElement | null };
 

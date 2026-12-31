@@ -1019,6 +1019,13 @@ export function BakeStudio() {
               <span>Loading Rust WASM…</span>
             )}
           </div>
+          <a
+            href="/studio/THIRD_PARTY_NOTICES.txt"
+            title="Licenses of the third-party code in the WASM engine"
+            className="shrink-0 px-1 text-[11px] text-[var(--studio-muted)] underline hover:text-[var(--studio-text)]"
+          >
+            Licenses
+          </a>
         </div>
       </header>
 
@@ -1192,7 +1199,7 @@ export function BakeStudio() {
             <div className="my-auto flex flex-col items-center gap-3 text-center">
               <Loader2 size={28} className="animate-spin text-[#b4421c] dark:text-[#ff8956]" />
               <p className="text-sm font-medium">Booting Rust bake-core WebAssembly…</p>
-              <p className="text-xs text-[var(--studio-muted)]">Taffy 0.16 + bake-css cascade + .baked binary parser</p>
+              <p className="text-xs text-[var(--studio-muted)]">Taffy + bake-css cascade + .baked binary parser</p>
             </div>
           ) : snapshot ? (
             <div

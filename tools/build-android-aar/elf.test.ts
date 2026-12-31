@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'vitest';
-import { definedSymbols, neededLibraries, problems } from './elf.ts';
+import { definedSymbols, identity, identityProblems, neededLibraries, problems } from './elf.ts';
 
 const DYN_SYMS = `
 Symbol table '.dynsym' contains 6 entries:
@@ -23,6 +23,24 @@ test('defined symbols and needed libraries are read from llvm-readelf output', (
   assert.deepEqual(definedSymbols(DYN_SYMS), ['JNI_OnLoad']);
   assert.deepEqual(neededLibraries(DYNAMIC), ['liblog.so', 'libm.so', 'libc.so']);
   assert.deepEqual(problems({ dynSyms: DYN_SYMS, dynamic: DYNAMIC }), []);
+});
+
+const HEADER = `
+ELF Header:
+  Class:                             ELF32
+  Machine:                           ARM
+Displaying notes found in: .note.android.ident
+  Owner                Data size \tDescription
+  Android              0x00000084\tNT_ANDROID_TYPE_IDENT (NT_VERSION)
+   description data: 1c 00 00 00 72 32 38 63 00
+`;
+
+test('the CPU and the API level must be those of the ABI', () => {
+  assert.deepEqual(identity(HEADER), { class: 'ELF32', machine: 'ARM', api: 28 });
+  assert.deepEqual(identityProblems(HEADER, 'armeabi-v7a'), []);
+  assert.match(identityProblems(HEADER, 'arm64-v8a').join(), /is ELF32 ARM, but arm64-v8a needs ELF64 AArch64/);
+  assert.match(identityProblems(HEADER.replace('data: 1c', 'data: 1d'), 'armeabi-v7a').join(), /API 29, not 28/);
+  assert.match(identityProblems(HEADER.replace(/data: .*/, ''), 'armeabi-v7a').join(), /API undefined/);
 });
 
 test('an extra export, a missing JNI_OnLoad or a non-system library fails', () => {

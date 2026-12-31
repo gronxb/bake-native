@@ -6,20 +6,15 @@
 //   4. Optional dev-only runtime preambles contributed by `BakePlugin.configureDevTools()`.
 import { appUnmountedFrom, WEB_APP_ROOT_ID } from './dev-overlay-app-state.ts';
 import { hotUpdateRunsScript, overlayDismissalTable, SERVER_ERROR_CLOSES_AS } from './dev-overlay-dismissal.ts';
+import { keepOnTop } from './dev-overlay-top-layer.ts';
 import { renderAgainAfterUpdate } from './dev-render-again.ts';
-import { SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT } from './devtools/syntax-highlight.ts';
+import { SYNTAX_COLORS_DARK, SYNTAX_COLORS_LIGHT, syntaxCssVars } from './devtools/syntax-highlight.ts';
 
 export interface WebDevClientOptions {
   react: boolean;
   reactRefreshUrl: string;
   devtoolsWsPath?: string;
   webDevPreamble?: string;
-}
-
-function syntaxCssVars(palette: Record<string, string>): string {
-  return Object.entries(palette)
-    .map(([k, v]) => `--tk-${k}: ${v};`)
-    .join('\n      ');
 }
 
 export function createWebDevClientSource(opts: WebDevClientOptions): string {
@@ -44,6 +39,7 @@ let overlayKind = null;
 const OVERLAY_CLOSED_BY = ${JSON.stringify(overlayDismissalTable())};
 const SERVER_ERROR_CLOSES_AS = ${JSON.stringify(SERVER_ERROR_CLOSES_AS)};
 const hotUpdateRunsScript = ${hotUpdateRunsScript.toString()};
+const keepOnTop = ${keepOnTop.toString()};
 // Whether the app is still on the page behind the overlay (see dev-overlay-app-state.ts).
 const APP_ROOT_ID = ${JSON.stringify(WEB_APP_ROOT_ID)};
 const appUnmountedFrom = ${appUnmountedFrom.toString()};
@@ -575,6 +571,7 @@ function showErrorOverlay(payload, closesAs) {
     previousFocusedEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const host = buildOverlayElement(payload);
     (document.body || document.documentElement).appendChild(host);
+    keepOnTop(host);
     // The app can mount or unmount behind an open overlay (the page loads under a build error).
     const appRoot = document.getElementById(APP_ROOT_ID);
     if (appRoot && typeof MutationObserver === 'function') {
@@ -654,7 +651,7 @@ ${opts.webDevPreamble?.trim() ? `// ---- BakePlugin dev preambles ----\n${opts.w
 // ---- BakeNative Web HMR + Shown Reporting ----
 const page = Date.now().toString(36) + Math.random().toString(36).slice(2);
 const frames = (then) => requestAnimationFrame(() => requestAnimationFrame(then));
-const report = (hmr) => {
+const report = (build, hmr) => {
   const root = document.getElementById(APP_ROOT_ID) || document.body;
   fetch('/__bake/shown', {
     method: 'POST',
@@ -662,7 +659,8 @@ const report = (hmr) => {
   });
 };
 // Top-level await (for example, an Intl polyfill) can defer the entry past window.load.
-const reportInitial = () => frames(() => report(false));
+const loadedBuild = build;
+const reportInitial = () => frames(() => report(loadedBuild, false));
 const loaded = () => typeof window.__bakeRenderApp === 'function'
   ? reportInitial() : addEventListener('bake:render', reportInitial, { once: true });
 if (document.readyState === 'complete') loaded();
@@ -675,12 +673,14 @@ if (import.meta.hot) {
   const settle = () => {
     if (!released || applied < released.updates) return;
     clearTimeout(timer);
+    // A newer build can come while the frames of this one are pending. They cannot report it: it is not drawn yet.
+    const round = released;
     timer = setTimeout(
       () =>
         frames(() => {
-          if (!released) return;
+          if (released !== round) return;
           released = null;
-          report(true);
+          report(round.build, true);
         }),
       40,
     );

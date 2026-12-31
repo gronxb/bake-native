@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { StyleProp, ViewStyle } from "@bake-native/react";
+import { Text, View } from "@bake-native/react";
 import { WebView } from "../../../../native/web-view";
 
 export interface BridgeWebViewProps {
@@ -175,6 +176,14 @@ export function createBakeWebViewBridge<T extends Record<string, unknown>>(
     }, [props, runEval]);
 
     const html = props.source?.html ?? props.html;
+    // The desktop hosts have no WebView.
+    if (import.meta.env.BAKE_TARGET === "mac" || import.meta.env.BAKE_TARGET === "windows") {
+      return (
+        <View style={props.style} testID={props.testID}>
+          <Text style={{ color: "#8b949e" }}>This view is not available on desktop.</Text>
+        </View>
+      );
+    }
     return (
       <WebView
         backgroundColor={props.backgroundColor ?? "#1f1f1f"}

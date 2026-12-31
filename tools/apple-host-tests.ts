@@ -4,7 +4,7 @@ import { once } from 'node:events';
 import { closeSync, existsSync, mkdirSync, openSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-const [device, result] = process.argv.slice(2);
+const [device, result, ...options] = process.argv.slice(2); // options: more xcodebuild arguments
 const dir = join(process.env.RUNNER_TEMP, 'apple-host-diagnostics');
 mkdirSync(dir, { recursive: true });
 
@@ -27,6 +27,7 @@ const test = spawn(
     allowance,
     '-maximum-test-execution-time-allowance',
     allowance,
+    ...options,
   ],
   { stdio: 'inherit', detached: true },
 );

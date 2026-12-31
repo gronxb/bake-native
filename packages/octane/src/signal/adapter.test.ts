@@ -76,6 +76,16 @@ test('Octane direct adapter: fine-grained signal writes directly to Node with vi
   assert.equal(liveBn._stats.nodesCreated, 0);
 });
 
+test('a signal list with a poolSize that is no slot count is an error', () => {
+  const adapter = createOctaneSignalAdapter(createMockHost());
+  for (const poolSize of [0, 1.5, 65535]) {
+    assert.throws(
+      () => adapter.list({ data: ['a'], poolSize, renderSlot: () => null }),
+      /poolSize must be a positive integer/,
+    );
+  }
+});
+
 test('Octane list binds recycled slots directly via signals', () => {
   const bn = createMockHost();
   const adapter = createOctaneSignalAdapter(bn);
@@ -229,4 +239,15 @@ test('Octane signal adapter forwards viewBox, data-*, and aria-* attributes (sta
 
   count.set('2');
   assert.equal(view.attrs.get('data-n'), '2');
+});
+
+test('Octane creates no node for a view the host did not register', () => {
+  const g = globalThis as Record<string, unknown>;
+  g.__bn = { invokeModule: (_module: string, _method: string, [id]: [number]) => id === 1234 };
+  onTestFinished(() => void delete g.__bn);
+  const bn = createMockHost();
+  const adapter = createOctaneSignalAdapter(bn);
+  adapter.element('bake-custom', { customTypeId: 1234 });
+  assert.throws(() => adapter.element('bake-custom', { customTypeId: 1235 }), /1235 is not registered on this host/);
+  assert.equal(bn._stats.nodesCreated, 1);
 });

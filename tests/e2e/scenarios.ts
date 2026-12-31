@@ -1,14 +1,16 @@
+import type { WindowsDesktopFixtures } from '@bake-native/testing/windows-engine';
 import type { MobileFixtures } from '@e2e-dev/mobile';
 import type { WebFixtures } from '@e2e-dev/web';
 import type { TestFixtures } from 'e2e';
 import { load } from '../../examples/brownfield-catalog.ts';
+import type { DesktopLaunchRequest } from './support/desktop-launch.ts';
 import { launch } from './support/launch.ts';
 import { type Platform, isPlatform } from './support/platform.ts';
 import { scenarioLaunchPlan } from './support/scenario-launch.ts';
 
-// The selected target contributes either a device or a browser.
+// The selected target contributes a device, a browser or a desktop. macOS has more on `desktop` than Windows; this is what both have.
 export type Fixtures = Pick<TestFixtures, 'app' | 'screen' | 'platform'> &
-  Partial<MobileFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
+  Partial<MobileFixtures & WindowsDesktopFixtures & Pick<WebFixtures, 'browser'> & Pick<TestFixtures, 'agent'>>;
 
 export type ScenarioSpec = {
   category: string;
@@ -20,6 +22,8 @@ export type ScenarioSpec = {
   screen: string;
   /** Extra iOS launch arguments (e.g. `['-AppleLanguages', '(en)']`). */
   iosArgs?: string[];
+  /** Match the standalone app's window when running its bundle in the desktop host. */
+  titleBar?: DesktopLaunchRequest['titleBar'];
   /**
    * Where the screen cannot exist, and why. Only for a screen that is bound to some platforms by
    * nature: a missing test is a coverage gap, never a reason to list a platform here.
@@ -27,7 +31,7 @@ export type ScenarioSpec = {
   unavailable?: Partial<Record<Platform, string>>;
 };
 
-type ScenarioOptions = Pick<ScenarioSpec, 'iosArgs' | 'unavailable'>;
+type ScenarioOptions = Pick<ScenarioSpec, 'iosArgs' | 'titleBar' | 'unavailable'>;
 
 const catalog = load().rows.filter((row) => !row.e2e);
 const englishArgs = ['-AppleLanguages', '(en)'];
@@ -69,9 +73,10 @@ export const SCENARIOS = {
   'binary-fetch-octane': scenario('octane/binary-fetch'),
   'codex-relay': scenario('react/codex-relay'),
   websocket: scenario('react/websocket', english),
+  'fetch-redirect': scenario('react/fetch-redirect'),
   'web-worker': scenario('react/web-worker', english),
-  'streaming-chat': scenario('react/streaming-chat'),
-  'streaming-chat-octane': scenario('octane/streaming-chat'),
+  'streaming-chat': scenario('react/streaming-chat', { titleBar: 'overlay' }),
+  'streaming-chat-octane': scenario('octane/streaming-chat', { titleBar: 'overlay' }),
 
   'universal-ui': scenario('octane/ui', english),
   'universal-ui-react': scenario('react/ui', english),
@@ -85,9 +90,39 @@ export const SCENARIOS = {
   'keyboard-react': scenario('react/keyboard', animated),
   'text-onchange': scenario('octane/text-onchange'),
   'text-onchange-react': scenario('react/text-onchange'),
+  'list-insert': scenario('octane/list-insert'),
+  'list-insert-react': scenario('react/list-insert'),
+  'list-modal': scenario('octane/list-modal'),
+  'list-modal-react': scenario('react/list-modal'),
+  'list-place': scenario('octane/list-place'),
+  'list-place-react': scenario('react/list-place'),
+  'list-sections': scenario('octane/list-sections'),
+  'list-sections-react': scenario('react/list-sections'),
+  'masonry-list': scenario('octane/masonry-list'),
+  'masonry-list-react': scenario('react/masonry-list'),
+  'view-swap': scenario('octane/view-swap'),
+  'view-swap-react': scenario('react/view-swap'),
+  'keyed-move': scenario('octane/keyed-move'),
+  'keyed-move-react': scenario('react/keyed-move'),
+  'keyed-list': scenario('octane/keyed-list'),
+  'keyed-list-react': scenario('react/keyed-list'),
+  'focus-loop': scenario('react/focus-loop'),
+  'press-target': scenario('octane/press-target'),
+  'press-target-react': scenario('react/press-target'),
+  'nested-press': scenario('octane/nested-press'),
+  'nested-press-react': scenario('react/nested-press'),
+  'effect-focus': scenario('octane/effect-focus'),
+  'effect-focus-react': scenario('react/effect-focus'),
+  'layer-focus': scenario('octane/layer-focus'),
+  'layer-focus-react': scenario('react/layer-focus'),
+  'focus-ring': scenario('octane/focus-ring'),
+  'focus-ring-react': scenario('react/focus-ring'),
   'event-targets-react': scenario('react/event-targets'),
   'field-focus-value': scenario('octane/field-focus-value'),
+  'field-font': scenario('octane/field-font'),
   'visual-viewport': scenario('react/visual-viewport', english),
+  'keyboard-chat': scenario('octane/keyboard-chat', animated),
+  'keyboard-chat-react': scenario('react/keyboard-chat', animated),
   'keyboard-focus': scenario('octane/keyboard-focus', english),
 
   scroll: scenario('octane/scroll'),
@@ -98,6 +133,12 @@ export const SCENARIOS = {
   'safe-area-react': scenario('react/safe-area'),
   'view-defaults-react': scenario('react/view-defaults'),
   'layout-events-react': scenario('react/layout-events', english),
+  'host-layout': scenario('octane/host-layout', english),
+  'host-layout-react': scenario('react/host-layout', english),
+  'layout-loop': scenario('octane/layout-loop'),
+  'layout-loop-react': scenario('react/layout-loop'),
+  'page-root': scenario('octane/page-root'),
+  'page-root-react': scenario('react/page-root'),
   'font-scale-react': scenario('react/font-scale', english),
   pretext: scenario('octane/pretext'),
   'pretext-react': scenario('react/pretext'),
@@ -147,13 +188,18 @@ export const SCENARIOS = {
   'web-standards': scenario('react/web-standards', english),
 
   'page-visibility': scenario('octane/page-visibility', english),
+  'color-scheme': scenario('octane/color-scheme', english),
+  'color-scheme-react': scenario('react/color-scheme', english),
+  'pressed-look': scenario('octane/pressed-look', english),
+  'pressed-look-react': scenario('react/pressed-look', english),
   'mount-listener-react': scenario('react/mount-listener'),
   'frame-prefetch': scenario('react/frame-prefetch'),
 
   'order-embed': scenario('octane/order', embedded),
   'order-embed-react': scenario('react/order', { ...english, ...embedded }),
   'home-embed': scenario('octane/home', { ...english, ...embedded }),
-  'offset-card-react': scenario('react/offset-card', { ...english, ...embedded }),
+  // Outside the mobile hosts the same card runs without a native scrolling parent.
+  'offset-card-react': scenario('react/offset-card', english),
   gallery: scenario('gallery', embedded),
 };
 
@@ -190,6 +236,8 @@ export type OpenScenarioOptions = {
    * (`-BakeE2EFontScale` on iOS, `--es BakeE2EFontScale` on Android, `--font-scale` on desktop).
    */
   fontScale?: number;
+  /** The color scheme of the desktop window. The other hosts take theirs from the device or the browser. */
+  colorScheme?: 'light' | 'dark';
   /**
    * Root props of the example: a test's knob the example reads at launch (examples/webgpu's `clock`).
    * The web passes them in the page's query, the Brownfield host as `-BakeE2EProps` (iOS) and

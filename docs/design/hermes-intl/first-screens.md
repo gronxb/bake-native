@@ -1,6 +1,6 @@
 # Intl in baked first screens, and its cost
 
-> **TL;DR** A baked first render that reads Intl or a locale-dependent method fails the build, so a frame holds no device ICU string. At runtime the root's locale and time zone become every Intl default; reuse formatters, since each format is one provider call.
+> **TL;DR** A baked first render that reads Intl or a locale-dependent method fails the build, so a frame holds no device ICU string. At runtime an Intl call without a language follows the system; reuse formatters, since each format is one provider call.
 
 Status: Done · Owner: gronxb · Date: 2026-12-12 · Type: reference
 
@@ -22,8 +22,8 @@ A first render that reads any of them fails the build at that line.
 The fix says to format in an effect, or to sort and map case deterministically: code point order, `toUpperCase` / `toLowerCase`.
 So the frame depends only on the locale, and the formatted values arrive right after the first commit as ordinary updates.
 
-**Runtime.** `packages/core/determinism.js` makes the root's locale and time zone the defaults of every Intl constructor and `toLocale*` call.
-It does this wherever the engine has `Intl.DateTimeFormat`, which now includes Android and Windows.
+**Runtime.** An Intl call without a language follows the system, not `locale()`, as on the web; an app passes `locale()` to match its texts.
+Where FormatJS serves the call (`native/jsi/bake_intl.h`), the language is the first system language with data in the bundle ([locales.md](../first-screen-locales/locales.md)).
 
 **Cost.**
 
@@ -39,7 +39,7 @@ Size: the backend adds Hermes' Intl objects and `PlatformIntlBake` to `libhermes
 
 | # | Check | How | Expect | Seen |
 |---|---|---|---|---|
-| E1 | Locale and zone become the Intl defaults | `pnpm exec vitest run packages/core/determinism.test.ts` | `5 passed`, including "locale and zone become the Intl defaults where Intl exists" | ✅ 2026-12-12 |
+| E1 | An Intl call without a language gets the system's | `node tools/build-hermes/intl/formatjs-smoke.ts` | passes with `__bnIntlLocale` `en-GB` under the app language `en` | ⏳ needs a build of the Intl test |
 | E2 | The fix names an effect or a deterministic form | `pnpm exec vitest run packages/core/first-screen-report.test.ts` | `5 passed`; `localeCompare()` fix matches "a code point comparison" | ✅ 2026-12-12 |
 | E3 | Intl in a first render fails at its line | `tests/fail-closed/fail-closed.test.ts:238` | the `first-screen-intl` app fails with `first-screen-read` at `src/App.tsrx:6`, "the first render reads Intl.NumberFormat" | ⏳ the suite runs cargo builds |
 | E4 | The prelude swaps the locale methods | `packages/core/bake-prelude.js:216` | `Number`, `Array` and `Date` `toLocale*` swapped, then `localeCompare` and both case methods | ✅ 2026-12-12 |

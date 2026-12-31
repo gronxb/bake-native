@@ -104,6 +104,12 @@ oracleProperty<{ type: string; method: 'addEventListener' | 'removeEventListener
 function page() {
   let target: object;
   const doc = Object.assign(new EventTarget(), {
+    defaultView: {
+      MutationObserver: class {
+        observe() {}
+        disconnect() {}
+      },
+    },
     activeElement: null,
     elementFromPoint: () => target,
     head: { append() {} },

@@ -122,6 +122,19 @@ abstract class BakeNativeModule {
 
     /** What JS sees, built by the module or generated from its spec. */
     abstract fun members(): List<BakeNativeMember>
+
+    /**
+     * Lets go of what the module holds open for its root, such as a recorder or a window flag. The
+     * root calls it on the main thread when it closes, and when a reload replaces its document.
+     *
+     * JavaScript has ended by then, so do not call it. Do not wait or block: closing a screen must
+     * not stall the app, so give slow work to another thread. The call can come more than once,
+     * and after a reload the module is used again. An exception is logged and stops nothing else.
+     */
+    open fun releaseResources() {}
+
+    /** The last document that called this module, whichever root it is in. See InstalledModules. */
+    internal var lastDocument: Any? = null
 }
 
 /** The base of every generated `<Name>Spec`: the name comes from the spec. */

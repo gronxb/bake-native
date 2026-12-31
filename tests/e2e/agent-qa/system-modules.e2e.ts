@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../scenarios.ts';
+import { hostedOnly } from '../support/hosted-only.ts';
 
 // Regression guard for System modules (Clipboard, Linking, Share):
 // verifies native module calls return Promises across every target (catches macOS/desktop raw null return)
@@ -10,6 +11,7 @@ test.describe('brownfield parity — system modules', { tags: ['parity', 'agent'
     'Octane System modules copies and reads clipboard text without module errors',
     { tags: scenarioTags('system-modules') },
     async ({ agent, app, device, platform, screen }: Fixtures) => {
+      hostedOnly(platform, 'clipboard');
       await openScenario({ app, device, platform }, 'system-modules');
       await screen.getByText('Copy text', { exact: true }).waitFor();
 
@@ -28,6 +30,7 @@ test.describe('brownfield parity — system modules', { tags: ['parity', 'agent'
     'React System modules copies and reads clipboard text without module errors',
     { tags: scenarioTags('system-modules-react') },
     async ({ agent, app, device, platform, screen }: Fixtures) => {
+      hostedOnly(platform, 'clipboard');
       await openScenario({ app, device, platform }, 'system-modules-react');
       await screen.getByText('Copy text', { exact: true }).waitFor();
 

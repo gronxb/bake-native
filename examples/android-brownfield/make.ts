@@ -10,7 +10,7 @@
 //   node examples/android-brownfield/make.ts --debug         debug APK
 //   node examples/android-brownfield/make.ts --only a,b      rebuild only named bundles
 //   node examples/android-brownfield/make.ts --e2e           include e2e catalog rows
-//   node examples/android-brownfield/make.ts --abis a,b      target Android ABIs (default: arm64-v8a)
+//   node examples/android-brownfield/make.ts --abis a,b      arm64-v8a (default), armeabi-v7a, x86_64
 //   node examples/android-brownfield/make.ts --serial <id>   target adb device serial
 import { execFileSync, spawnSync } from 'node:child_process';
 import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,6 +27,7 @@ import {
   rows as catalogRows,
 } from '../brownfield-catalog.ts';
 import { paddedApp } from '../../tools/perf/hbc-pad.ts';
+import { parseAndroidAbis } from '../../packages/codegen/src/link/android-abis.ts';
 import { extraValues, parseExtras, withExtraRows } from './extra-rows.ts';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -40,10 +41,7 @@ const CATALOG_ACTIVITY = 'com.bakenative.examples.brownfield.CatalogActivity';
 const SKIP = exceptions().filter((e) => e.missing === 'android');
 
 const windows = process.platform === 'win32';
-const abis = (opt('--abis') ?? 'arm64-v8a')
-  .split(',')
-  .map((a) => a.trim())
-  .filter(Boolean);
+const abis = parseAndroidAbis(opt('--abis') ?? 'arm64-v8a').map(({ abi }) => abi);
 const defaultSdk = windows
   ? join(process.env.LOCALAPPDATA ?? join(homedir(), 'AppData/Local'), 'Android/Sdk')
   : process.platform === 'darwin'

@@ -2,6 +2,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { basename, join, relative } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { performance } from 'node:perf_hooks';
+import { ANDROID_MIN_SDK } from '@bake-native/codegen';
 import { mergeComponents, NOTICES_JSON, placedAt, readNoticesJson, writeOutputNotices } from './notices.ts';
 import {
   buildAppXCFramework,
@@ -14,10 +15,17 @@ import {
   zipForSwiftPM,
 } from './xcframework.ts';
 import { buildPackageAar } from './build-android-package.ts';
+import type { IntlUse } from './build-checks.ts';
+import { absentModules } from './module-owners.ts';
+import { buildAndroidIntlLibraries } from './android-intl-library.ts';
+import { refuseIosIntl } from './missing-intl-library.ts';
 import { packageRoot as here } from './toolchain.js';
-import { packageManifest } from './package.js';
+import { packageManifest, resolveAppPackageConfig } from './package.js';
+import { binaryViews, ownViewNames } from './build-modules.ts';
+import { appViews } from './build-plugins.ts';
 import { COMPAT } from './compat.js';
 import { materializeAppleRuntime } from './apple-runtime.ts';
+import { packageNatives, type PackageCommand, type PackageNatives } from './package-modules.ts';
 import type { PackageConfig } from './package.js';
 
 export interface AppPackageOutput {
@@ -49,14 +57,31 @@ export async function applePackageRuntime(opts: Record<string, any>): Promise<st
 export async function writeAppPackages(
   opts: Record<string, any>,
   packages: Record<string, PackageConfig>,
+  report: { targets: Record<string, { ok: boolean; intlUses?: IntlUse[] }> },
 ): Promise<Record<string, AppPackageOutput>> {
   const outputs: Record<string, AppPackageOutput> = {};
+  // Before the first package replaces an older one.
+  const natives = new Map<string, PackageNatives>(
+    opts.targets.map((target: string) => {
+      const command = `bake package ${target}` as PackageCommand;
+      refuseOwnViews(command, opts.root, target);
+      if (target === 'ios')
+        refuseIosIntl(command, 'an iOS package', join(opts.out, target), report.targets[target].intlUses);
+      return [target, packageNatives(command, opts.root, packages[target])] as const;
+    }),
+  );
   for (const target of opts.targets) {
-    const pkg = packages[target];
+    const { registered, requires } = natives.get(target)!;
+    const pkg = { ...packages[target], requires };
     const t0 = performance.now();
     const bundleDir = join(opts.out, target);
     const bundleManifest = JSON.parse(readFileSync(join(bundleDir, 'manifest.json'), 'utf8'));
-    const manifest = packageManifest(pkg, bundleManifest, opts.permissions?.declared);
+    const manifest = packageManifest(
+      pkg,
+      bundleManifest,
+      { target, permissions: opts.permissions },
+      binaryViews(opts.root, target),
+    );
     const outDir = join(opts.out, `${target}-package`);
     rmSync(outDir, { recursive: true, force: true });
     mkdirSync(outDir, { recursive: true });
@@ -66,8 +91,15 @@ export async function writeAppPackages(
         pkg,
         bundleDir,
         manifest,
-        minSdk: opts.androidMinSdk ?? 29,
+        minSdk: opts.androidMinSdk ?? ANDROID_MIN_SDK,
         permissions: opts.permissions,
+        libraries: bundleManifest.intl
+          ? await buildAndroidIntlLibraries({
+              root: opts.root,
+              plan: bundleManifest.intl,
+              uses: report.targets[target].intlUses,
+            })
+          : {},
         work: join(opts.root, '.bake/package', target),
         outDir,
       });
@@ -86,14 +118,6 @@ export async function writeAppPackages(
       };
       continue;
     }
-    const views = Object.keys(bundleManifest.requires?.views ?? {});
-    // The view's JSI glue calls the core's C ABI and JSI, which the separate runtime framework a
-    // package links against keeps hidden (docs/design/native-views.md §6): refuse, do not ship a
-    // package whose views would be missing at run time.
-    if (views.length)
-      throw new Error(
-        `bake package ios: native views (${views.join(', ')}) are not packaged yet: the runtime framework does not export the C ABI their JSI glue calls. Instead: bake package spm --embed-runtime`,
-      );
     const runtime = await applePackageRuntime(opts);
     const xcf = await buildPackageXCFramework({
       product: pkg.name,
@@ -101,13 +125,13 @@ export async function writeAppPackages(
       bundleDir,
       runtime,
       manifest,
-      modulesDir: pkg.modulesDir,
+      modulesDirs: pkg.modulesDirs,
       specs: pkg.specs,
+      modules: registered.map(({ className }) => className),
       assetsDir: existsSync(join(opts.root, 'assets')) ? join(opts.root, 'assets') : null,
       work: join(opts.root, '.bake/package', target),
       outDir,
       version: pkg.version,
-      modules: manifest.provides.modules,
     });
     writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + '\n');
     const swiftPackage = join(outDir, 'Package.swift');
@@ -157,9 +181,33 @@ async function embeddedRuntimeNotices(slices: string[], product: string): Promis
   ];
 }
 
+/**
+ * A view's JSI glue calls the core's C ABI and JSI, which the runtime framework keeps hidden
+ * (docs/design/native-views.md §6). The package would miss the view, rendered now or by a later update.
+ */
+export function refuseOwnViews(command: string, root: string, target: string) {
+  const views = ownViewNames(root, appViews(root), target);
+  if (views.length)
+    throw new Error(
+      `${command}: the app has its own native views (${views.join(', ')}), and a package cannot hold them, shown or not. ` +
+        `An update could not add them later either. Remove from native/views what the package does not need: ` +
+        `${views.map((name) => `${name}.native.ts`).join(', ')}.`,
+    );
+}
+
 /** dist/<target>-spm for one built native target. */
-export async function packageXCFramework(opts: Record<string, any>, target: string, runtime: string) {
+export async function packageXCFramework(
+  opts: Record<string, any>,
+  target: string,
+  runtime: string,
+  intlUses?: IntlUse[],
+) {
   const t0 = performance.now();
+  refuseOwnViews('bake package spm', opts.root, target);
+  refuseIosIntl('bake package spm', 'a Swift package', join(opts.out, target), intlUses);
+  const absent = absentModules(opts.root, target);
+  const fallback = { appId: opts.appIds?.(target) ?? opts.defaultAppId, name: opts.name };
+  packageNatives('bake package spm', opts.root, resolveAppPackageConfig(opts.root, absent, fallback));
   let raw = opts.name;
   if (!raw) {
     const pkg = join(opts.root, 'package.json');
@@ -171,15 +219,12 @@ export async function packageXCFramework(opts: Record<string, any>, target: stri
   mkdirSync(spm, { recursive: true });
   const version = JSON.parse(readFileSync(join(here, 'package.json'), 'utf8')).version;
   const tools = opts.embedRuntime ? await runtimeTools() : null;
-  const bundleManifest = JSON.parse(readFileSync(join(opts.out, target, 'manifest.json'), 'utf8'));
   await buildAppXCFramework({
     product,
     target,
     bundleDir: join(opts.out, target),
     runtime,
     version,
-    modules: bundleManifest.requires?.modules ?? [],
-    views: Object.keys(bundleManifest.requires?.views ?? {}),
     embedRuntime: tools?.stageRuntime,
     work: join(opts.root, '.bake/xcframework', target),
     outDir: spm,

@@ -22,7 +22,6 @@
   .bake-slide-down-out { animation: bake-slide-down-out 200ms ease-in forwards; }
   .bake-accordion-down { animation: bake-accordion-down 200ms ease-out; }
   .bake-accordion-up { animation: bake-accordion-up 200ms ease-out forwards; }
-  .\@container\/card-header { container-type: inline-size; container-name: card-header; }
   .visible { visibility: visible; }
   .absolute { position: absolute; }
   .fixed { position: fixed; }

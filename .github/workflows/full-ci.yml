@@ -1,0 +1,30 @@
+name: Full CI on request
+
+# The label `ci: full` starts one full Linux run (parity.yml) of the pull request's branch and is taken off
+# again, so the next push is back to the fast checks. Its `CI gate` stays red (`tools/ci-gate.ts`).
+# For a branch of a fork use a merge train.
+on:
+  pull_request:
+    types: [labeled]
+
+permissions: {}
+
+jobs:
+  start:
+    name: Start the full run
+    if: >-
+      github.event.label.name == 'ci: full' &&
+      github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      BRANCH: ${{ github.event.pull_request.head.ref }}
+      NUMBER: ${{ github.event.pull_request.number }}
+    steps:
+      - run: gh workflow run parity.yml --ref "$BRANCH"
+      - run: gh api --method DELETE "repos/$GH_REPO/issues/$NUMBER/labels/ci%3A%20full"

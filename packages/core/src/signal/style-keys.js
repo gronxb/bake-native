@@ -1,5 +1,6 @@
 import { parseCssInlineString } from '../css-var-validation.js';
 import { getStyleOverlay } from '../direct-style.js';
+import { encoderOrder, overlapsStyle } from '../style-order.js';
 import { CSS_FN_RE, encodeExtraInlineCssWithDeps, styleKey } from './extra-css.js';
 import {
   BAKE_CSS_SUPPORTED_PROPS,
@@ -28,6 +29,7 @@ import {
   validateInlineStyleEntry,
   validateInlineStyleKey,
 } from './inline-style-contract.js';
+import { checkInlineStyle } from './inline-style-check.js';
 import { formatDelegatedCssValue, isDelegatedByLogicalMask, logicalFamilyMask } from './logical-props.js';
 import { familyTriggerBit, stripFamilyStyleKeys } from './style-families.js';
 import { COLOR_KEYS, encodeColorEntry, parseColor, tryParseColor } from './style-color.js';
@@ -200,10 +202,11 @@ function encodeOneStyleObject(obj, map, checked) {
   const overlay = getStyleOverlay(obj);
   if (overlay && logicalFamilyMask(obj) === 0 && logicalFamilyMask(overlay.base) === 0) {
     const cached = getFrozenStyleMap(overlay.base, checked);
-    if (frozenOneToOne.has(overlay.base)) {
+    if (frozenOneToOne.has(overlay.base) && !overlapsStyle(overlay.base, overlay.key)) {
       const single = encodeSingleStyleProp(styleKey(overlay.key), overlay.val);
       // Any other value can remove entries of the base, so the whole style is encoded below.
       if (single !== null) {
+        if (IS_DEV && checked) checkInlineStyle(overlay.key, overlay.val);
         for (const [k, v] of cached) map.set(k, v);
         map.set(single.keyId, { value: single.value, unit: single.unit });
         return false;
@@ -222,7 +225,8 @@ function encodeOneStyleObject(obj, map, checked) {
  * Encode a plain style object into `map`.
  * Returns bit flags: bit 0 (`1`) = mayHaveExtra, bit 1 (`2`) = encountered unencodable entry (dev only).
  */
-function encodePlainStyleObject(obj, map, checked) {
+function encodePlainStyleObject(style, map, checked) {
+  const obj = encoderOrder(style);
   const logicalMask = logicalFamilyMask(obj);
   let flags = logicalMask !== 0 ? 1 : 0;
   let extraFamilyMask = 0;
@@ -232,6 +236,7 @@ function encodePlainStyleObject(obj, map, checked) {
     const k = styleKey(rawKey);
     const v = obj[rawKey];
     if (v === undefined || v === null) continue;
+    if (IS_DEV && checked) checkInlineStyle(rawKey, v);
     if (logicalMask !== 0 && isDelegatedByLogicalMask(k, logicalMask)) {
       if (IS_DEV && checked) {
         if (formatDelegatedCssValue(k, v) === null && !reportUnencodable(rawKey, k, v, checked)) {

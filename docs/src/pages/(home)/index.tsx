@@ -202,6 +202,7 @@ const footer = [
       { href: '/docs/concepts/comparison', label: 'Benchmarks' },
       { href: '/docs/guides/react-native', label: 'RN migration' },
       { href: 'https://github.com/octanejs/octane', label: 'Octane' },
+      { href: '/assets/THIRD_PARTY_NOTICES.txt', label: 'Third-party licenses' },
     ],
   },
 ] as const;
@@ -570,7 +571,7 @@ export default async function HomePage() {
               <ul>
                 {col.links.map((l) => (
                   <li key={l.href}>
-                    {l.href.startsWith('/') && l.href !== '/llms.txt' ? (
+                    {l.href.startsWith('/') && !l.href.endsWith('.txt') ? (
                       <Link to={l.href} className="lp-link">
                         {l.label}
                       </Link>

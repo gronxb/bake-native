@@ -21,7 +21,7 @@ impl DocCore {
                     }
                 });
             if let Some(v) = raw {
-                let insets = if self.is_in_modal_subtree(node) {
+                let insets = if self.is_in_window_layer(node) {
                     self.overlays.modal_viewport().map_or(self.safe_insets, |vp| vp.insets)
                 } else {
                     self.safe_insets
@@ -35,6 +35,8 @@ impl DocCore {
         }
         let kebab = camel_to_kebab(prop);
         let c = &n.computed;
+        // A ring is drawn as the border of a box that has none.
+        let border = |width| format_px(if c.border_is_ring { 0. } else { width });
         match kebab.as_str() {
             "padding-top" => format_dim(c.padding_top),
             "padding-right" => format_dim(c.padding_right),
@@ -85,6 +87,14 @@ impl DocCore {
                 _ => "static",
             }
             .to_owned(),
+            "flex-direction" => match c.flex_direction {
+                0 => "row",
+                2 => "row-reverse",
+                3 => "column-reverse",
+                _ => "column",
+            }
+            .to_owned(),
+            "direction" => if c.inherited.direction == 1 { "rtl" } else { "ltr" }.to_owned(),
             "opacity" => format_num(c.opacity),
             "transform" => {
                 let active = n.direct_transform.or_else(|| c.has_transform.then_some(c.transform));
@@ -137,19 +147,18 @@ impl DocCore {
             }
             "visibility" => if c.inherited.visibility == 1 { "hidden" } else { "visible" }.to_owned(),
             "z-index" => c.z_index.to_string(),
+            "border-top-width" => border(c.border_width_top),
+            "border-right-width" => border(c.border_width_right),
+            "border-bottom-width" => border(c.border_width_bottom),
+            "border-left-width" => border(c.border_width_left),
             "border-radius" => format_px(c.border_radius_tl),
-            "overflow-x" => match c.overflow_x {
-                1 => "hidden",
-                2 => "auto",
-                _ => "visible",
-            }
-            .to_owned(),
-            "overflow-y" => match c.overflow_y {
-                1 => "hidden",
-                2 => "auto",
-                _ => "visible",
-            }
-            .to_owned(),
+            "overflow-x" => overflow_keywords(n).0.to_owned(),
+            "overflow-y" => overflow_keywords(n).1.to_owned(),
+            // CSSOM: one value if both axes agree, else `x y`.
+            "overflow" => match overflow_keywords(n) {
+                (x, y) if x == y => x.to_owned(),
+                (x, y) => format!("{x} {y}"),
+            },
             "scroll-margin-top" => format_css_length(
                 n.css_computed.as_deref().map_or(bake_css::Length::Px(0.0), |css| css.c1.scroll_margin.top),
             ),
@@ -181,6 +190,28 @@ impl DocCore {
                 .unwrap_or_default(),
         }
     }
+}
+
+/// `overflow-x` and `overflow-y` of the computed pair that layout and scrolling read. It has one number for `scroll` and
+/// `auto`, and one for `clip` and `hidden`. CSS text says which of the two words it was, the element's style object does not.
+fn overflow_keywords(n: &Node) -> (&'static str, &'static str) {
+    let (x, y) = (n.computed.overflow_x, n.computed.overflow_y);
+    let keyword = |axis: StyleKey, number: u8, beside: u8, css: fn(&bake_css::ComputedStyle) -> &'static str| {
+        let own = [StyleKey::Overflow, axis].into_iter().any(|key| n.style.get(key).is_some());
+        let text = n.css_computed.as_deref().filter(|_| !own).map(css);
+        match number {
+            // Beside an axis that scrolls, `clip` is `hidden`.
+            1 if text == Some("clip") && beside != 2 => "clip",
+            1 => "hidden",
+            2 if text == Some("scroll") => "scroll",
+            2 => "auto",
+            _ => "visible",
+        }
+    };
+    (
+        keyword(StyleKey::OverflowX, x, y, |css| css.overflow_x.as_str()),
+        keyword(StyleKey::OverflowY, y, x, |css| css.overflow_y.as_str()),
+    )
 }
 
 fn camel_to_kebab(prop: &str) -> String {

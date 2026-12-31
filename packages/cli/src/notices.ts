@@ -36,6 +36,8 @@ export interface NoticeComponent {
   version: string | null;
   license: string | null;
   url: string;
+  /** Where its source is, as a sentence (a license such as MPL-2.0 asks for it). */
+  source?: string;
   /** The files of the output that contain it. */
   where: string[];
   texts: { title: string; text: string }[];
@@ -94,7 +96,66 @@ export const ASSETS: Record<string, any[]> = {
       ],
     },
   ],
+  'bake-native': [
+    {
+      name: 'JSI (of the Hermes JavaScript engine)',
+      version: { file: 'vendor/jsi/upstream.json', pattern: '"commit": "([0-9a-f]{40})"' },
+      license: 'MIT',
+      url: 'https://github.com/facebook/hermes',
+      files: ['decorator.h', 'hermes-interfaces.h', 'instrumentation.h', 'jsi-inl.h', 'jsi.cpp', 'jsi.h'].map(
+        (name) => `vendor/jsi/jsi/${name}`,
+      ),
+      texts: [{ file: 'vendor/jsi/LICENSE' }],
+    },
+  ],
+  '@bake-native/react': [
+    {
+      name: '@vitejs/plugin-react (React Fast Refresh runtime)',
+      version: { file: 'src/refresh-runtime.js', pattern: '@vitejs/plugin-react (\\d+\\.\\d+\\.\\d+)' },
+      license: 'MIT',
+      url: 'https://github.com/vitejs/vite-plugin-react',
+      files: ['src/refresh-runtime.js'],
+      texts: [{ canonical: 'vite-plugin-react' }],
+    },
+    {
+      name: 'React (react-refresh, in the React Fast Refresh runtime)',
+      version: null,
+      license: 'MIT',
+      url: 'https://github.com/facebook/react',
+      files: ['src/refresh-runtime.js'],
+      texts: [{ canonical: 'react' }],
+    },
+    {
+      name: 'React Refresh Webpack Plugin (a part of the React Fast Refresh runtime)',
+      version: null,
+      license: 'MIT',
+      url: 'https://github.com/pmmmwh/react-refresh-webpack-plugin',
+      files: ['src/refresh-runtime.js'],
+      texts: [{ canonical: 'react-refresh-webpack-plugin' }],
+    },
+  ],
   'create-bake-app': [
+    {
+      name: 'shadcn/ui (components and theme of the shadcn templates)',
+      version: null,
+      license: 'MIT',
+      url: 'https://github.com/shadcn-ui/ui',
+      files: [
+        'templates/octane-shadcn/src/components/ui/badge.tsrx',
+        'templates/octane-shadcn/src/components/ui/button.tsrx',
+        'templates/octane-shadcn/src/components/ui/card.tsrx',
+        'templates/octane-shadcn/src/lib/utils.ts',
+        'templates/octane-shadcn/src/styles.css',
+        'templates/react-shadcn/src/components/ui/badge.tsx',
+        'templates/react-shadcn/src/components/ui/button-variants.ts',
+        'templates/react-shadcn/src/components/ui/button.native.tsx',
+        'templates/react-shadcn/src/components/ui/button.tsx',
+        'templates/react-shadcn/src/components/ui/card.tsx',
+        'templates/react-shadcn/src/lib/utils.ts',
+        'templates/react-shadcn/src/styles.css',
+      ],
+      texts: [{ canonical: 'shadcn-ui' }],
+    },
     {
       name: 'Gradle Wrapper',
       version: {
@@ -155,9 +216,9 @@ export function assetComponent(
 
 // ------------------------------------------------------------------------------------------ the bundle
 
-const packageCache = new Map<string, { dir: string; pkg: any } | null>();
+type PackageOwner = { dir: string; pkg: any } | null;
 /** The nearest directory at or above `dir` with a package.json that has a name: { dir, pkg } or null. */
-function owningPackage(dir: string): { dir: string; pkg: any } | null {
+function owningPackage(dir: string, packageCache: Map<string, PackageOwner>): PackageOwner {
   if (packageCache.has(dir)) return packageCache.get(dir) ?? null;
   let found: { dir: string; pkg: any } | null = null;
   const file = join(dir, 'package.json');
@@ -167,7 +228,7 @@ function owningPackage(dir: string): { dir: string; pkg: any } | null {
       if (typeof pkg.name === 'string' && pkg.name) found = { dir, pkg };
     } catch {}
   }
-  if (!found && dirname(dir) !== dir) found = owningPackage(dirname(dir));
+  if (!found && dirname(dir) !== dir) found = owningPackage(dirname(dir), packageCache);
   packageCache.set(dir, found);
   return found;
 }
@@ -179,6 +240,10 @@ const real = (p: string) => {
   }
 };
 
+function noticePackageId({ name, version }: { name: string; version?: string | null }) {
+  return JSON.stringify([name, version ?? '']);
+}
+
 /**
  * The npm packages, and the ASSETS files of them, that the modules `ids` of a bundle come from.
  * `ids`: absolute module paths as the bundler reports them (virtual \0 ids and queries are
@@ -189,15 +254,21 @@ const real = (p: string) => {
  */
 export function bundleComponents(
   ids: Iterable<string>,
-  { root, where }: { root: string; where: string },
+  { root, where, notices = [] }: { root: string; where: string; notices?: NoticeComponent[] },
 ): { components: NoticeComponent[]; problems: string[] } {
+  const packageCache = new Map<string, PackageOwner>();
+  const supplied = new Map<string, NoticeComponent>();
+  for (const notice of notices) {
+    const id = noticePackageId(notice);
+    if (notice.texts.length && !supplied.has(id)) supplied.set(id, notice);
+  }
   const own = real(root);
   const byDir = new Map<string, { dir: string; pkg: any; files: Set<string> }>();
   for (const raw of ids) {
     if (typeof raw !== 'string' || raw.startsWith('\0')) continue;
     const id = raw.split('?')[0];
     if (!isAbsolute(id) || !existsSync(id)) continue;
-    const owner = owningPackage(dirname(real(id)));
+    const owner = owningPackage(dirname(real(id)), packageCache);
     if (!owner || owner.dir === own) continue;
     const entry = byDir.get(owner.dir) ?? byDir.set(owner.dir, { ...owner, files: new Set() }).get(owner.dir)!;
     entry.files.add(relative(owner.dir, real(id)).split('\\').join('/'));
@@ -219,13 +290,16 @@ export function bundleComponents(
     }
     const texts = licenseFiles(dir);
     const license = typeof pkg.license === 'string' ? pkg.license : (pkg.license?.type ?? null);
-    if (!texts.length)
-      problems.push(`${pkg.name}@${pkg.version}: no license file in ${dir} (license ${license ?? 'not declared'})`);
+    const fallback = texts.length ? undefined : supplied.get(noticePackageId(pkg));
+    if (!texts.length && !fallback) {
+      const label = pkg.version ? `${pkg.name}@${pkg.version}` : pkg.name;
+      problems.push(`${label}: no license file in ${dir} (license ${license ?? 'not declared'})`);
+    }
     components.push({
       name: pkg.name,
       version: pkg.version ?? null,
-      license,
-      url: `https://www.npmjs.com/package/${pkg.name}${pkg.version ? `/v/${pkg.version}` : ''}`,
+      license: license ?? fallback?.license ?? null,
+      url: fallback?.url || `https://www.npmjs.com/package/${pkg.name}${pkg.version ? `/v/${pkg.version}` : ''}`,
       where: [where],
       texts,
     });
@@ -245,7 +319,7 @@ export const sortComponents = (components: NoticeComponent[]): NoticeComponent[]
 export function mergeComponents(...parts: NoticeComponent[][]): NoticeComponent[] {
   const out = new Map<string, NoticeComponent>();
   for (const c of parts.flat()) {
-    const key = `${c.name}\0${c.version ?? ''}`;
+    const key = noticePackageId(c);
     const have = out.get(key);
     if (!have) out.set(key, { ...c, where: [...c.where] });
     else {
@@ -271,6 +345,7 @@ export function renderComponents(components: NoticeComponent[]): string[] {
   for (const c of components) {
     out.push('', rule, label(c), `License: ${c.license}`);
     if (c.url) out.push(`Source: ${c.url}`);
+    if (c.source) out.push(`Source code: ${c.source}`);
     out.push(`In: ${c.where.join(', ')}`);
     for (const t of c.texts) {
       const text = t.text.trim();
@@ -387,6 +462,8 @@ export const REQUIRED = {
   vcRuntime: 'Microsoft Visual C++ runtime',
   geist: 'Geist and Geist Mono fonts',
   libcxx: 'LLVM libc++ (C++ standard library)',
+  formatjs: 'FormatJS Hermes Intl',
+  cldr: 'Unicode CLDR language data',
 };
 
 function walk(dir: string, out: string[] = [], base = dir): string[] {
@@ -422,6 +499,10 @@ export function expectedComponents(dir: string): { component: string; because: s
   need(REQUIRED.libcxx, has(/(^|\/)libbakenative\.so$/));
   need(REQUIRED.vcRuntime, has(/(^|\/)(msvcp|vcruntime)\d[^/]*\.dll$/i));
   need(REQUIRED.geist, has(/(^|\/)Geist(Mono)?(-Italic)?-Variable[^/]*\.(ttf|woff2?)$/));
+  // The FormatJS library and its language data (bake.config.ts `locales`): the host gets this file with them.
+  const intl = has(/(^|\/)FormatJS_NOTICES\.html$/);
+  need(REQUIRED.formatjs, intl);
+  need(REQUIRED.cldr, intl);
   for (const m of files.filter((f) => /(^|\/)manifest\.json$/.test(f))) {
     try {
       const manifest = JSON.parse(readFileSync(join(dir, m), 'utf8'));

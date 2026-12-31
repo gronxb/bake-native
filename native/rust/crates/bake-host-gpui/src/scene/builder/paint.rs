@@ -1,22 +1,20 @@
 //! Walk the ordered slot links, borrowing each box span exactly during
 //! its visit. Keep fractional document geometry for text and transforms.
 use super::{Node, VisitEnv, VisitState, lifted_parent_offset};
-use bake_core::paint_effects::replay::{BorderPaint, clip_box};
+use bake_core::node::GeneratedKind;
+use bake_core::paint_effects::replay::{BorderPaint, PaintBackdrop, clip_box};
 use bake_host::paint::{DRAW_VIEW, IMAGE, TEXT};
+use crate::drawn_text::NotDrawn;
 use crate::native_host::{GpuiRetainedView, GpuiViewId};
-use bake_core::tags::{
-    VIEW_KIND_HEADER, VIEW_KIND_IMAGE, VIEW_KIND_LIST, VIEW_KIND_SCROLL,
-    VIEW_KIND_TABBAR, VIEW_KIND_TEXT,
-};
+use bake_core::tags::{VIEW_KIND_IMAGE, VIEW_KIND_LIST, VIEW_KIND_SCROLL, VIEW_KIND_TEXT};
 
-use crate::scene::chrome;
 use crate::scene::content::{PaintScale, build_node_content, has_subpixel_transform, paint_effects};
-use crate::scene::geometry::{classify_world_transform, intersect, layer_record};
+use crate::scene::geometry::{classify_world_transform, intersect};
 use crate::scene::retained::translated;
-use crate::scene::{BgImagePaint, PaintContent, PaintRecord};
+use crate::scene::{BgImagePaint, PaintRecord};
 
 /// Lifted descendants keep their layout frame relative to the skipped parents.
-pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, state: VisitState) {
+pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, mut state: VisitState) {
     let Some(parent) = env.doc.host.retained(&*node) else { return };
     for &id in &parent.children {
         let Some(slot) = env.doc.host.view(id) else { continue };
@@ -26,7 +24,10 @@ pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, sta
         }
         let [lo, hi] = link.node_id;
         let key = u64::from(lo) | (u64::from(hi) << 32);
-        let Some(child) = env.doc.layout.node_context(key.into()) else { continue };
+        let Some(child) = env.doc.painted_node(key) else {
+            debug_assert!(false, "the painted layout id {key:#x} has no node");
+            continue;
+        };
         if (*child).view.addr() != id.0 || env.doc.overlays.is_open(child) {
             continue;
         }
@@ -35,7 +36,11 @@ pub(super) unsafe fn visit_children(env: &mut VisitEnv<'_>, node: *mut Node, sta
             let (x, y) = lifted_parent_offset(child, node);
             next.geometry.world = translated(state.geometry.world, x, y);
         }
-        visit_slot(env, child, slot, next);
+        let backdrop = visit_slot(env, child, slot, next);
+        // A box of the page is painted as a sibling of the views that lie in it, so what comes later has it behind.
+        if let (Some(GeneratedKind::Page(_)), Some(backdrop)) = ((*child).generated, backdrop) {
+            state.backdrop = backdrop;
+        }
     }
 }
 
@@ -45,10 +50,14 @@ pub(super) unsafe fn visit_node(env: &mut VisitEnv<'_>, node: *mut Node, st: Vis
     }
 }
 
-unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetainedView, st: VisitState) {
+/// Returns what lies behind a child of the view, if the view is painted.
+unsafe fn visit_slot(
+    env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetainedView, st: VisitState,
+) -> Option<PaintBackdrop> {
     let n = &*node;
     if n.removed || n.computed.is_hidden() || node == st.skip_node {
-        return;
+        env.left_out.left_out(node as usize, NotDrawn::Hidden);
+        return None;
     }
 
     let doc = env.doc;
@@ -57,49 +66,28 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
     let placed = st.geometry.place(view, raw_f, Some(vp));
     let opacity = placed.world_opacity.clamp(0.0, 1.0);
     if opacity <= 0.0 {
-        return;
+        env.left_out.left_out(node as usize, NotDrawn::Transparent);
+        return None;
     }
 
     let vk = match view.paint_link().tag {
         TEXT => VIEW_KIND_TEXT,
         IMAGE => VIEW_KIND_IMAGE,
         DRAW_VIEW => n.effective_view_kind(),
-        _ => return,
+        _ => return None,
     };
-    if matches!(vk, VIEW_KIND_HEADER | VIEW_KIND_TABBAR) {
-        // The desktop shell may host either bar externally.
-        let bar = match vk {
-            VIEW_KIND_HEADER if !doc.external_header => chrome::header(doc, n, (*doc.root).scroll_y)
-                .map(|h| (h.bounds, h.bg_argb, PaintContent::Header(h))),
-            VIEW_KIND_TABBAR if !doc.external_tabbar => chrome::tabbar(doc, n)
-                .map(|(bounds, t)| (bounds, t.bg_argb, PaintContent::TabBar(t))),
-            _ => None,
-        };
-        if let Some((bounds, bg, content)) = bar {
-            env.chrome_out.push(PaintRecord {
-                node_ptr: node as usize,
-                tag: n.kind,
-                bounds,
-                opacity,
-                handlers: n.handlers,
-                dark_mode: doc.dark_mode,
-                content,
-                ..layer_record(vp, bg)
-            });
-        }
-        return;
-    }
 
     let world_box = placed.bounds;
     let effective_clip = placed.clip;
     let layer = &view.layer;
     let Some(paint) = view.paint_list().and_then(|list| list.box_paint()) else {
-        return;
+        return None;
     };
     if layer.overflow_clip && let Some(c) = effective_clip {
         let visible = intersect(world_box, c);
         if visible.w <= 0.0 || visible.h <= 0.0 {
-            return;
+            env.left_out.left_out(node as usize, NotDrawn::Clipped);
+            return None;
         }
     }
     let (record_bounds, record_transform, scale_x, scale_y) =
@@ -118,9 +106,9 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
             spec: *spec,
         });
     let scale = PaintScale::new(scale_x, scale_y);
-    let content = build_node_content(doc, node, view, vk, env.text_edits, scale, backdrop.color);
+    let content = build_node_content(doc, node, view, &paint, vk, env.text_edits, scale, backdrop.color);
     let mut css_effects = paint_effects(n, &content);
-    paint.apply_effects(&mut css_effects, layer.filter_blur);
+    paint.apply_effects(&mut css_effects);
     let focus_visible = doc.input.focused == node && doc.input.focus_visible;
     let subpixel_transform = has_subpixel_transform(node, doc.dpr);
     let mut record = PaintRecord {
@@ -176,12 +164,12 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
         .or(effective_clip);
     env.out.push(record);
     if view.children.is_empty() {
-        return;
+        return Some(backdrop);
     }
 
     let scrollport = matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST).then_some((raw_f.w, raw_f.h));
     let mut child = VisitState {
-        geometry: st.geometry.children(&placed, (n.scroll_x, n.scroll_y), scrollport, next_clip),
+        geometry: st.geometry.children(&placed, n.shown_scroll(), scrollport, next_clip),
         rounded_clip,
         backdrop,
         skip_node: st.skip_node,
@@ -191,6 +179,7 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
         let len = list.viewport_len(raw_f.w, raw_f.h);
         for (index, &slot) in n.children.iter().enumerate() {
             let Some((x, y)) = list.slot_visual_offset_in_viewport(index, len) else {
+                env.left_out.left_out(slot as usize, NotDrawn::Clipped);
                 continue;
             };
             let frame = (*slot).applied.frame.unwrap_or_default();
@@ -200,4 +189,5 @@ unsafe fn visit_slot(env: &mut VisitEnv<'_>, node: *mut Node, view: &GpuiRetaine
     } else {
         visit_children(env, node, child);
     }
+    Some(backdrop)
 }

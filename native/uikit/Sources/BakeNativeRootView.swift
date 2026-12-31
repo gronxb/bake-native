@@ -37,7 +37,11 @@ public struct BakeNativeMetrics: Sendable {
 @MainActor
 public final class BakeNativeRootView: UIView {
   let host = BakeUIKitHost()
+  var destroying = false
   var moduleSubscriptions = [String: BakeNativeSubscription]()
+  let installedModules = InstalledModules { module, error in
+    NSLog("[BakeNative] native module %@ failed to release: %@", module.name, String(describing: error))
+  }
   var screenStack: BakeScreenStack?
   var isContainerMounted = false
   var pendingMount: (@MainActor (BakeNativeRootView, CGSize) -> Void)?
@@ -72,13 +76,35 @@ public final class BakeNativeRootView: UIView {
   var usesPageScrollView: Bool {
     fitsContent || (scrollsPage && (hasExplicitScrollsPage || !host.hasSafeAreaSwiftUIScene))
   }
-  var doc: OpaquePointer?
-  var runtime: OpaquePointer?
+  var doc: BakeDocument? {
+    didSet {
+      pageLooks = BakePageLooks()
+      readHostBarAgain()
+    }
+  }
+  var pageLooks = BakePageLooks()
+  /// Rises when the host's bar is to be read again, also with everything else as it was.
+  var hostBarReads = 0
+  /// What the bars were last made for.
+  var syncedBars: BakeBarInputs?
+  /// Incremented only when the core is asked about a page (tests: zero on other commits).
+  var pageLookCalls = 0
+  /// How often the core was told the page's light or dark style, scale and direction.
+  var environmentCalls = 0
+  /// Incremented when the look of a bar is worked out (tests: zero on commits that change none).
+  var barLookCalls = 0
+  let touchStream = BakeTouchStream()
+  var runtime: BakeRuntime?
   var viewportSize: CGSize = .zero
   var pendingBundle: Data?
   var pendingHostEvents: [(String, Any?)] = []
   var pendingPreHermesEvents: [(BakeUIKitHost.HandlerBinding, String, Double, Any?)] = []
   var hermesStarted = false
+  /// From just before a bundle's first screen goes into the document until `createDocument` makes an empty one.
+  var documentHasBundle = false
+  var saidOneBundle = false
+  /// Where a warning for the host app goes.
+  var warn: (String) -> Void = { NSLog("[BakeNative] %@", $0) }
   var cssAutoLoaded = false
   var motionDisplayLink: BakeNativeDisplayLink?
   var dismissKeyboardTap: BakeDismissKeyboardTapGesture?
@@ -111,6 +137,8 @@ public final class BakeNativeRootView: UIView {
   var screenGroupDefaultsKey: String = "bakenative.screenGroup.default"
 
   var keyboardOverlap: CGFloat = 0
+  /// Where the keyboard is or moves to, in the window. `nil` after a hide.
+  var keyboardWindowRect: CGRect?
   var keyboardLink: BakeNativeDisplayLink?
   var keyboardFrameDriver: ((@escaping (TimeInterval) -> Void) -> Void)?
   let keyboardMotion = UIView()
@@ -131,8 +159,6 @@ public final class BakeNativeRootView: UIView {
   nonisolated(unsafe) var visibilityObservers: [NSObjectProtocol] = []
 
   weak var pinnedTabBar: BakeTabBarView?
-  weak var pinnedTabBarOriginalParent: UIView?
-  var pinnedTabBarOriginalIndex: Int = 0
   weak var tabBarHostView: UIView?
   var tabBarBottomInset: CGFloat = 0
 
@@ -142,6 +168,8 @@ public final class BakeNativeRootView: UIView {
     let isModal: Bool
     let explicit: Bool
     let trapFocus: Bool
+    /// The core's `in_window`: a modal or a layer above one. Its rect is in the window's coordinates.
+    let inWindow: Bool
   }
 
   struct HoistedOverlayRecord {
@@ -173,11 +201,8 @@ public final class BakeNativeRootView: UIView {
   var lastOverlayRootOrigin: CGPoint = .zero
   var lastOverlayViewportHeight: CGFloat = 0
   var lastOverlayContainerBounds: CGRect = .zero
-  var lastOverlayInlineRoot: ObjectIdentifier? = nil
   var lastModalBackdropArgb: UInt32 = 0
   var lastModalBackdropValid: Bool = false
-  var lastModalRootOrigin: CGPoint = .zero
-  var lastModalViewportHeight: CGFloat = 0
   var overlayReparentCount: Int = 0
   var overlayReorderCount: Int = 0
   var overlaySyncMutationCount: Int = 0
@@ -205,6 +230,8 @@ public final class BakeNativeRootView: UIView {
   var hoistedFixedForegroundViews: [HoistedFixedEntry] = []
 
   var presentedModalVC: BakeModalViewController?
+  /// Makes the controller that UIKit presents for a `<Modal>`. A test gives one that needs no scene.
+  var makeModalController: @MainActor () -> BakeModalViewController = { BakeModalViewController() }
   var hoistedModals: [HoistedOverlayRecord] = []
   var hoistedModalView: UIView? {
     get { hoistedModals.last?.view }
@@ -248,46 +275,44 @@ public final class BakeNativeRootView: UIView {
   struct SavedNavBarState {
     var title: String?
     var largeDisplayMode: UINavigationItem.LargeTitleDisplayMode
-    var tintColor: UIColor?
     var prefersLargeTitles: Bool
     var hidden: Bool
   }
 
   struct SavedSystemChrome {
     weak var viewController: UIViewController?
-    var navBarTintColor: UIColor?
-    var hasSavedNavBarTint: Bool
-    var didMutateNavBarTint: Bool
     var vcBackgroundColor: UIColor?
     var didMutateVcBackgroundColor: Bool
-    var overrideUserInterfaceStyle: UIUserInterfaceStyle
-    var didMutateOverrideUserInterfaceStyle: Bool
-    var standardAppearance: UINavigationBarAppearance?
-    var scrollEdgeAppearance: UINavigationBarAppearance?
-    var compactAppearance: UINavigationBarAppearance?
   }
 
   var savedNavBar: SavedNavBarState?
   var savedSystemChrome: SavedSystemChrome?
-  var windowTraitObservation: AnyObject?
-  weak var observedTraitWindow: UIWindow?
+  /// The style the host gave this view, while a dark page makes it dark (`setDarkTraits`).
+  var styleBeforeDarkPage: UIUserInterfaceStyle?
+  let windowWatch = BakeTraitWatch()
+  let aboveWatch = BakeTraitWatch()
   var chromeSyncSuspended: Bool = false
   var lastAppliedHeaderSpec: BakeHeaderSpec?
-  /// Whether the header's bar last followed a dark page background.
-  var lastAppliedHeaderDarkPage: Bool = false
+  var lastAppliedHeaderStyle: BakeBarStyle = .system
+  /// The system mode it was applied in: the host's look is read again when that changes.
+  var lastAppliedHeaderEnvDark: UInt8?
   weak var observedHeaderView: BakeHeaderView?
   var isHostingExternalHeader: Bool = false
   var viewportCommitGate = BakeViewportCommitGate()
+  /// Asked for while the core applied a commit. It runs once, after that.
+  var viewportCommitAfterPatch: (scrollSettled: Bool, notifySafeAreaChange: Bool)?
   var hasExplicitSafeAreaInsets: Bool = false
+  var hasExplicitIgnoresSafeArea = false
   var appliedLayoutSafeInsets: UIEdgeInsets = .zero
   var lastReportedCssSafeInsets: UIEdgeInsets = .zero
   var pendingDeferredHermes: Bool = false
   var deferredHermesFallback: DispatchWorkItem?
   var deferredHermesDisplayLink: BakeNativeDisplayLink?
   var chromeSyncScheduled: Bool = false
-  var lastSystemBarBgArgb: UInt32 = 0
   var lastSystemBarBg: UIColor?
-  var lastSystemBarIsDark: Bool?
+  /// Whether the background is one this view painted, or the host app's.
+  var background = BakeRootBackground()
+  var lastSystemBarStyle: BakeBarStyle?
   var lastSystemBarExternalHeader: Bool = false
   var lastSystemBarNavVisible: Bool = false
   var systemBarSyncedWithVC: Bool = false
@@ -310,6 +335,17 @@ public final class BakeNativeRootView: UIView {
   public internal(set) var bundleDirectory: URL?
   public internal(set) var metrics = BakeNativeMetrics()
   public var initialProps: [String: Any]?
+  /// The language this app gives the root, for example `"ko"`. It comes before the choice the bundle
+  /// saved (`setLocale`) and the system's languages. Set it before the bundle opens; nil: those decide.
+  public var language: String? {
+    get { locale.given }
+    set {
+      let tag = newValue?.trimmingCharacters(in: .whitespacesAndNewlines)
+      locale.given = (tag?.isEmpty ?? true) ? nil : tag
+      warnIfLanguageIsLate()
+    }
+  }
+  var locale = BakeRootLocale()
   /// Allow cleartext `http://` Frame-0 prefetches for non-loopback hosts (default false; E2E/dev opt-in).
   public var allowHttpPrefetch: Bool = false
   /// Optional text-size multiplier override (0.5...4.0). Nil follows iOS Dynamic Type (`preferredContentSizeCategory`).
@@ -353,23 +389,28 @@ public final class BakeNativeRootView: UIView {
     return nil
   }
 
-  /// What `system-ui` and `sans-serif` mean in all roots. A root takes the font from its own bundle or from the
-  /// installed fonts. Without it there, the root uses the system's font. Set it before you make a root.
+  /// The fallback after the named families. Each root looks in its own bundle, then in the installed fonts.
+  /// An explicit `system-ui` continues to use the system font.
   public static func setDefaultFontFamily(_ family: String?) {
-    BakeFontRegistry.setDefaultFamily(family)
+    if BakeFontRegistry.setDefaultFamily(family) { layOutOpenRootsWithNewFonts() }
   }
 
   public var fitsContent: Bool = false {
     didSet {
-      if let doc {
-        bake_native_doc_set_external_chrome(doc, fitsContent ? 0 : 1, fitsContent ? 0 : 1)
-      }
+      guard fitsContent != oldValue else { return }
       if fitsContent {
         backgroundColor = .clear
         invalidateIntrinsicContentSize()
       }
       syncPageContainerHierarchy()
-      updateSafeAreaAndLayoutIfNeeded()
+      guard doc != nil else { return updateSafeAreaAndLayoutIfNeeded() }
+      // The size of the root may stay the same, and no layout would follow.
+      layOutAgain { root, doc in
+        let fits = root.fitsContent
+        doc.use { core in bake_native_doc_set_external_chrome(core, fits ? 0 : 1, fits ? 0 : 1) }
+        doc.use { core in bake_native_doc_set_wraps_content(core, fits ? 1 : 0) }
+        root.updateSafeAreaAndLayoutIfNeeded()
+      }
     }
   }
   public var scrollsPage: Bool = true {
@@ -381,8 +422,11 @@ public final class BakeNativeRootView: UIView {
       }
     }
   }
+  /// The page fills the root and reads all four `env(safe-area-inset-*)`. A value set here wins over
+  /// the app's own `viewportFit` (bake.config.ts), which only an app root reads.
   public var ignoresSafeArea: Bool = false {
     didSet {
+      hasExplicitIgnoresSafeArea = true
       guard oldValue != ignoresSafeArea else { return }
       if pinnedTabBar != nil { layoutPinnedTabBarIfNeeded() }
       updateSafeAreaAndLayoutIfNeeded()
@@ -392,6 +436,9 @@ public final class BakeNativeRootView: UIView {
     didSet {
       guard oldValue != syncsHostSystemChrome else { return }
       invalidateSystemBarCache()
+      // An open `Header` is styled by the same rule.
+      lastAppliedHeaderSpec = nil
+      schedulePostCommitChromeSync()
       if syncsHostSystemChrome {
         syncSystemBarsToPageBackground()
       } else {
@@ -413,7 +460,8 @@ public final class BakeNativeRootView: UIView {
   /// while the bundle ran, from an event, a timer, an animation frame or a settled promise. It is
   /// always logged; this hook gets it too.
   public var onUncaughtError: ((String) -> Void)?
-  /// Show uncaught errors over the page (default: debug builds), so a failure is not a blank screen.
+  /// Show uncaught errors over the page. The default is on only in a debug build of this framework.
+  /// The published one is a release build, so an app sets this itself under its own `#if DEBUG`.
   #if DEBUG
   public var showsUncaughtErrors = true
   #else
@@ -427,9 +475,10 @@ public final class BakeNativeRootView: UIView {
   public override init(frame: CGRect) {
     super.init(frame: frame)
     // CSS Canvas defaults to white unless the page opts into dark color-scheme or sets a background
-    // (matching Chromium and BakeCore's Doc::canvas_argb; syncSystemBarsToPageBackground updates it
+    // (matching Chromium and `bake_native_doc_canvas_argb`; syncSystemBarsToPageBackground updates it
     // whenever the page paints its own background).
     backgroundColor = .white
+    background = BakeRootBackground(painted: backgroundColor)
     setupEngine()
   }
 
@@ -461,6 +510,7 @@ public final class BakeNativeRootView: UIView {
         chromeSyncSuspended = false
       }
       BakeReadyQueue.shared.drain()
+      askStyleAroundAgain()
       handleEnvironmentFontScaleChange()
       updateSafeAreaAndLayoutIfNeeded()
       if bounds.width > 0 && pendingDeferredHermes {
@@ -470,6 +520,11 @@ public final class BakeNativeRootView: UIView {
     } else {
       restoreSavedSystemChrome()
     }
+  }
+
+  public override func didMoveToSuperview() {
+    super.didMoveToSuperview()
+    if window != nil { askStyleAroundAgain() }
   }
 
   public override func safeAreaInsetsDidChange() {
@@ -498,8 +553,8 @@ public final class BakeNativeRootView: UIView {
           pageScrollView.isScrollEnabled = false
         }
       } else {
-        let locked = bake_native_doc_root_scroll_locked(doc) != 0
-        let h = CGFloat(bake_native_node_content_height(doc))
+        let locked = doc.use { core in bake_native_doc_root_scroll_locked(core) } != 0
+        let h = CGFloat(doc.use { core in bake_native_node_content_height(core) })
         let safeFrame = effectiveSafeFrame()
         let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
         let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
@@ -509,12 +564,13 @@ public final class BakeNativeRootView: UIView {
         }
       }
     }
-    return bakeHitTest(
+    let hit = bakeHitTest(
       container: self,
       point: point,
       with: event,
       passesPointerThrough: false
     )
+    return hit != nil && BakeCoasting.takesAround(self, event) ? self : hit
   }
 
   public override func layoutSubviews() {
@@ -532,6 +588,11 @@ public final class BakeNativeRootView: UIView {
     layoutUncaughtErrorPanel()
   }
 
+  override public func pressesBegan(_ presses: Set<UIPress>, with event: UIPressesEvent?) {
+    noteKeyDown(presses)
+    super.pressesBegan(presses, with: event)
+  }
+
   /// VoiceOver's escape (the two-finger scrub) is a close request, as Escape and Android's Back
   /// are. The hoisted overlay container (outside this view) forwards it here.
   override public func accessibilityPerformEscape() -> Bool {
@@ -546,7 +607,7 @@ public final class BakeNativeRootView: UIView {
     let raw = utf8.withUnsafeBufferPointer { buf -> UnsafeMutableRawPointer? in
       guard let base = buf.baseAddress else { return nil }
       return base.withMemoryRebound(to: CChar.self, capacity: buf.count) { cPtr in
-        bake_native_doc_view_by_id(doc, cPtr, buf.count)
+        doc.use { core in bake_native_doc_view_by_id(core, cPtr, buf.count) }
       }
     }
     guard let raw else { return nil }
@@ -554,8 +615,12 @@ public final class BakeNativeRootView: UIView {
   }
 
   /// Ends the mounted document: what it holds outside its own views (overlays, pinned chrome,
-  /// timers), the JS runtime, then the document, whose views leave `pageContentView`.
+  /// timers), the JS runtime, then the document, whose views leave `pageContentView`. Code that the
+  /// document or the runtime called can call this too: then both are freed when that code has returned.
   func releaseDocument() {
+    // First, so that a dismiss or blur callback of what closes below does not start JavaScript again.
+    runtime?.close()
+    touchStream.close()
     host.dismissDialogs()
     pendingDeferredHermes = false
     deferredHermesFallback?.cancel()
@@ -568,7 +633,6 @@ public final class BakeNativeRootView: UIView {
     teardownFixedOverlay()
     pinnedTabBar?.bakeIsPinnedChrome = false
     pinnedTabBar = nil
-    pinnedTabBarOriginalParent = nil
     tabBarHostView = nil
     motionDisplayLink?.invalidate()
     motionDisplayLink = nil
@@ -576,27 +640,20 @@ public final class BakeNativeRootView: UIView {
     moduleSubscriptions.removeAll()
     host.cancelAllTimers()
     host.clearPendingCustomEvents()
-    // Free Hermes runtime BEFORE doc so Hades GC finalizers push into live release_queue!
-    if let rt = runtime {
+    if runtime != nil {
       runtime = nil
       updateAppRootBinding()
       lastVisibilitySent = "visible"
-      bake_jsi_runtime_free(rt)
     }
-    if let d = doc {
-      doc = nil
-      host.docPtr = nil
-      _ = bake_native_doc_drain_release_queue(d)
-      withExtendedLifetime((host.nativeHost, pageContentView)) {
-        bake_native_doc_free(d)
-      }
-      bake_native_style_free(host.styleContext)
-      host.styleContext = nil
-      host.fonts.close()
-      host.pendingCommands.removeAll()
-      host.pendingBindings.removeAll()
-      host.handlerBindings.removeAll()
-      host.viewToNode.removeAll()
+    weak var ended = doc
+    host.docPtr = nil
+    doc = nil
+    installedModules.releaseAll()
+    if let ended {
+      // Called from inside the document: the page leaves the screen now, the rest follows. `self` can be in its
+      // `deinit` here, so the closure must not take it.
+      pageContentView.removeFromSuperview()
+      ended.whenFreed = { [installedModules] in installedModules.releaseUsedSinceTheEnd() }
     }
   }
 }

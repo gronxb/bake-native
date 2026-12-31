@@ -137,7 +137,27 @@ export interface KeyboardEvent extends KeyboardState {
   readonly endCoordinates: KeyboardCoordinates;
 }
 
+interface HardwareKeyEvent {
+  readonly key: string;
+  readonly code: string;
+  readonly shiftKey: boolean;
+  readonly ctrlKey: boolean;
+  readonly altKey: boolean;
+  readonly metaKey: boolean;
+  readonly isComposing: boolean;
+  readonly repeat: boolean;
+  readonly defaultPrevented: boolean;
+  preventDefault(): void;
+  stopPropagation(): void;
+}
+
 export interface KeyboardStatic {
+  /** Window shortcuts on web and desktop. Focused events propagate through the same root. */
+  addKeyListener(
+    type: 'keydown' | 'keyup',
+    handler: (event: HardwareKeyEvent) => void,
+    options?: { capture?: boolean },
+  ): EventSubscription;
   dismiss(): void;
   isVisible(): boolean;
   getHeight(): number;

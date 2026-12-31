@@ -1,5 +1,6 @@
 import { expect, test } from 'e2e';
 import { type Fixtures, openScenario, scenarioTags } from '../../scenarios.ts';
+import { hostedOnly } from '../../support/hosted-only.ts';
 import { ariaRole, isDesktop, isWeb } from '../../support/platform.ts';
 
 for (const renderer of ['octane', 'react']) {
@@ -95,6 +96,7 @@ test(
   'React verifier runs all 20 modules and reports the aggregate',
   { tags: scenarioTags('registry-modules-react'), timeout: 60000 },
   async ({ app, device, platform, screen }: Fixtures) => {
+    hostedOnly(platform, 'clipboard, keychain and store review');
     await openScenario({ app, device, platform }, 'registry-modules-react');
     await screen.getByTestId('run-all').tap();
     await expect(screen.getByTestId('run-all-summary')).toHaveText('all: 20/20 passed', { timeout: 30000 });

@@ -98,10 +98,13 @@ internal class BakeBoxVisual {
     val radii = FloatArray(8)
     val contour = FloatArray(8)
     private val strokeRadii = FloatArray(8)
+    private var backgroundInsetPx = 0f
     private val endpoints = FloatArray(4)
-    private val colors = IntArray(4)
-    private var splitBorder = false
-    private var unequal = false
+    internal val colors = IntArray(4)
+    internal var splitBorder = false
+        private set
+    internal var unequal = false
+        private set
 
     fun applyResolved(v: com.bakenative.batch.DecodedPaint, density: Float) {
         unequal = v.unequal
@@ -126,6 +129,7 @@ internal class BakeBoxVisual {
         radii[7] = v.radiusY.fourth * density
         hasAnyRadius = radii.any { it > 0f }
         hasUniformRadius = radii.all { it == radii[0] }
+        resolveBackgroundInset()
         if (v.gradient.stopCount < 2) return
         val e = v.endpoints
         endpoints[0] = e.first * density
@@ -316,22 +320,120 @@ internal class BakeBoxVisual {
             drawPaddingBoxBackground(canvas, w, h)
             return
         }
-        if (gradStopCount >= 2) {
-            drawFill(canvas, w, h, gradientPaint(w, h))
-        } else if (hasBg) {
-            drawFill(canvas, w, h, checkNotNull(fill))
+        // Shrink only the painted shape. The gradient still spans the original box.
+        val paint = when {
+            gradStopCount >= 2 -> gradientPaint(w, h)
+            hasBg -> checkNotNull(fill)
+            else -> return
+        }
+        if (backgroundInsetPx > 0f) {
+            drawStrokeShape(canvas, w, h, backgroundInsetPx, paint)
+        } else {
+            drawFill(canvas, w, h, paint)
+        }
+    }
+
+    /** Configure this shared CSS box renderer from a decoded `INLINE_BOX` command once outside `onDraw`. */
+    fun applyInlineBox(box: BakeInlineBoxPaint, density: Float) {
+        val op = box.opacity.coerceIn(0f, 1f)
+        val bg = scaleInlineAlpha(box.bgArgb, op)
+        val bt = box.borderTop * density
+        val br = box.borderRight * density
+        val bb = box.borderBottom * density
+        val bl = box.borderLeft * density
+        val widths = floatArrayOf(bt, br, bb, bl)
+        val rawColors = intArrayOf(box.borderColorTop, box.borderColorRight, box.borderColorBottom, box.borderColorLeft)
+        val styleKind = box.borderStyle and 0x0F
+        var maxW = 0f
+        var sidesMask = 0
+        var firstColor = 0
+        var hasAnyBorder = false
+        var isSplit = false
+        for (i in 0..3) {
+            val c = scaleInlineAlpha(rawColors[i], op)
+            val active = widths[i] > 0f && styleKind != 3 && (c ushr 24) != 0
+            colors[i] = if (active) c else 0
+            if (active) {
+                sidesMask = sidesMask or (1 shl i)
+                if (widths[i] > maxW) maxW = widths[i]
+                if (!hasAnyBorder) {
+                    firstColor = c
+                    hasAnyBorder = true
+                } else if (c != firstColor) {
+                    isSplit = true
+                }
+            }
+        }
+        val tl = box.radiusTl * density
+        val tr = box.radiusTr * density
+        val bbr = box.radiusBr * density
+        val bbl = box.radiusBl * density
+        var styleBits = (if (hasAnyBorder) styleKind else 3) and 0x0F
+        styleBits = styleBits or ((sidesMask and 0x0F) shl 4)
+        if (box.backgroundClip == 1) styleBits = styleBits or 0x100
+        if (box.borderIsRing) styleBits = styleBits or 0x200
+
+        applyVisual(bg, tl, tr, bbr, bbl, maxW, if (hasAnyBorder) firstColor else 0, styleBits, false)
+        applyBorderWidths(bt, br, bb, bl)
+        contour[0] = (tl - bl).coerceAtLeast(0f)
+        contour[1] = (tl - bt).coerceAtLeast(0f)
+        contour[2] = (tr - br).coerceAtLeast(0f)
+        contour[3] = (tr - bt).coerceAtLeast(0f)
+        contour[4] = (bbr - br).coerceAtLeast(0f)
+        contour[5] = (bbr - bb).coerceAtLeast(0f)
+        contour[6] = (bbl - bl).coerceAtLeast(0f)
+        contour[7] = (bbl - bb).coerceAtLeast(0f)
+        val half = maxW * 0.5f
+        strokeRadii[0] = (tl - half).coerceAtLeast(0f); strokeRadii[1] = strokeRadii[0]
+        strokeRadii[2] = (tr - half).coerceAtLeast(0f); strokeRadii[3] = strokeRadii[2]
+        strokeRadii[4] = (bbr - half).coerceAtLeast(0f); strokeRadii[5] = strokeRadii[4]
+        strokeRadii[6] = (bbl - half).coerceAtLeast(0f); strokeRadii[7] = strokeRadii[6]
+        unequal = hasAnyBorder && (bt != maxW || br != maxW || bb != maxW || bl != maxW)
+        splitBorder = hasAnyBorder && isSplit
+        resolveBackgroundInset()
+        stroke?.let { sp ->
+            sp.strokeCap = if (styleKind == 2) Paint.Cap.ROUND else Paint.Cap.BUTT
+            sp.pathEffect = when (styleKind) {
+                1 -> DashPathEffect(floatArrayOf(maxW * 3f, maxW * 2f), 0f)
+                2 -> DashPathEffect(floatArrayOf(maxW, maxW * 2f), 0f)
+                else -> null
+            }
         }
     }
 
     /** Each side's border width, px (after `applyVisual`, which sets them all to the widest). */
     fun applyBorderWidths(top: Float, right: Float, bottom: Float, left: Float) {
         sideWidths[0] = left; sideWidths[1] = top; sideWidths[2] = right; sideWidths[3] = bottom
+        backgroundInsetPx = 0f
+    }
+
+    // Canvas antialiases fill and stroke separately. A solid opaque stroke can hide
+    // the fill edge at its centerline, even at one device pixel.
+    private fun resolveBackgroundInset() {
+        val width = borderWidthPx
+        backgroundInsetPx = if (hasAnyRadius && hasBorder && solidBorder && !borderIsRing &&
+            !paddingBoxClip && !splitBorder && !unequal && borderSidesMask == 0x0F &&
+            (colors[0] ushr 24) == 255 && sideWidths.all { it == width } &&
+            radii[0] == radii[1] && radii[2] == radii[3] && radii[4] == radii[5] && radii[6] == radii[7]
+        ) width * 0.5f else 0f
+    }
+
+    private fun drawStrokeShape(canvas: Canvas, w: Float, h: Float, half: Float, paint: Paint) {
+        rect.set(half, half, w - half, h - half)
+        if (hasUniformRadius) {
+            val r = strokeRadii[0]
+            canvas.drawRoundRect(rect, r, r, paint)
+        } else {
+            clipPath.rewind()
+            clipPath.addRoundRect(rect, strokeRadii, Path.Direction.CW)
+            canvas.drawPath(clipPath, paint)
+        }
     }
 
     fun drawBorder(canvas: Canvas, w: Float, h: Float) {
         if (!hasBorder || w <= 0f || h <= 0f) return
         val borderPaint = checkNotNull(stroke)
-        if (borderIsRing || splitBorder || (solidBorder && unequal)) {
+        if (borderIsRing || (solidBorder && (splitBorder || unequal))) {
             val ringPaint = ring ?: Paint(Paint.ANTI_ALIAS_FLAG).also { ring = it }
             ringPaint.color = borderPaint.color
             val ringPath = ringShape ?: Path().also { ringShape = it }
@@ -356,7 +458,9 @@ internal class BakeBoxVisual {
                 val save = canvas.save()
                 canvas.clipPath(ringPath)
                 for (side in 0..3) {
-                    ringPaint.color = colors[side]
+                    val sc = colors[side]
+                    if ((sc ushr 24) == 0) continue
+                    ringPaint.color = sc
                     clipPath.rewind()
                     when (side) {
                         0 -> { clipPath.moveTo(0f,0f); clipPath.lineTo(w,0f); clipPath.lineTo(w-r,t); clipPath.lineTo(l,t) }
@@ -372,20 +476,41 @@ internal class BakeBoxVisual {
             return
         }
         val half = borderWidthPx * 0.5f
-        if (borderSidesMask == 0x0F) {
-            rect.set(half, half, w - half, h - half)
+        if (borderSidesMask == 0x0F && !splitBorder) {
             if (hasAnyRadius) {
-                if (hasUniformRadius) {
-                    val r = strokeRadii[0]
-                    canvas.drawRoundRect(rect, r, r, borderPaint)
-                } else {
-                    clipPath.rewind()
-                    clipPath.addRoundRect(rect, strokeRadii, Path.Direction.CW)
-                    canvas.drawPath(clipPath, borderPaint)
-                }
+                drawStrokeShape(canvas, w, h, half, borderPaint)
             } else {
+                rect.set(half, half, w - half, h - half)
                 canvas.drawRect(rect, borderPaint)
             }
+        } else if (hasAnyRadius || splitBorder) {
+            // Dashed/dotted or mixed per-side borders on rounded or 3-side wrapped boxes:
+            // clip each active side to its corner-diagonal trapezoid and stroke the rounded path.
+            val (l, t, r, b) = sideWidths
+            val ringPath = ringShape ?: Path().also { ringShape = it }
+            ringPath.rewind()
+            rect.set(half, half, w - half, h - half)
+            ringPath.addRoundRect(rect, strokeRadii, Path.Direction.CW)
+            val prevColor = borderPaint.color
+            for (side in 0..3) {
+                if ((borderSidesMask and (1 shl side)) == 0) continue
+                val sc = if (splitBorder) colors[side] else prevColor
+                if ((sc ushr 24) == 0) continue
+                val save = canvas.save()
+                clipPath.rewind()
+                when (side) {
+                    0 -> { clipPath.moveTo(0f,0f); clipPath.lineTo(w,0f); clipPath.lineTo(w-r,t); clipPath.lineTo(l,t) }
+                    1 -> { clipPath.moveTo(w,0f); clipPath.lineTo(w,h); clipPath.lineTo(w-r,h-b); clipPath.lineTo(w-r,t) }
+                    2 -> { clipPath.moveTo(w,h); clipPath.lineTo(0f,h); clipPath.lineTo(l,h-b); clipPath.lineTo(w-r,h-b) }
+                    3 -> { clipPath.moveTo(0f,h); clipPath.lineTo(0f,0f); clipPath.lineTo(l,t); clipPath.lineTo(l,h-b) }
+                }
+                clipPath.close()
+                canvas.clipPath(clipPath)
+                borderPaint.color = sc
+                canvas.drawPath(ringPath, borderPaint)
+                canvas.restoreToCount(save)
+            }
+            borderPaint.color = prevColor
         } else {
             if ((borderSidesMask and 1) != 0) canvas.drawLine(0f, half, w, half, borderPaint)
             if ((borderSidesMask and 2) != 0) canvas.drawLine(w - half, 0f, w - half, h, borderPaint)
@@ -397,6 +522,9 @@ internal class BakeBoxVisual {
     /** The insets of the padding box from the border box (left, top, right, bottom): each side's border width. */
     fun paddingBoxInsets(): FloatArray = sideWidths.copyOf()
 
+    /** CSS overflow clips text at the padding edge, along its curve: text may reach into the padding. */
+    fun clipToPaddingBox(canvas: Canvas, w: Float, h: Float) = clipChildren(canvas, 0f, 0f, w, h)
+
     /** Overflow clips descendants inside the border. A spread ring sits outside this box. */
     fun clipChildren(canvas: Canvas, x: Float, y: Float, w: Float, h: Float) {
         if (borderIsRing || borderWidthPx <= 0f) {
@@ -406,6 +534,11 @@ internal class BakeBoxVisual {
         val (l, t, r, b) = sideWidths
         clipToBounds(canvas, x + l, y + t, x + w - r, y + h - b, contour)
     }
+
+    /** Whether a clipping box shows its children at `(x, y)`: the edge of [clipChildren] without its corners. */
+    fun showsChildrenAt(x: Float, y: Float, w: Int, h: Int): Boolean =
+        borderIsRing || borderWidthPx <= 0f ||
+            BakeHitTestLogic.isInsideBorder(x, y, w, h, sideWidths[0], sideWidths[1], sideWidths[2], sideWidths[3])
 
     /** `background-clip: padding-box`: the color or gradient fills the padding box only. */
     private fun drawPaddingBoxBackground(canvas: Canvas, w: Float, h: Float) {

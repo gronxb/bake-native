@@ -151,7 +151,7 @@ Import these from `@bake-native/react` or `@bake-native/octane`. For native cont
   <Card title="Chart" href="/docs/reference/api-chart" description="Draw a line chart." />
 </Cards>
 
-Images, scroll views and long lists have their own guides: [Image and ImageBackground](/docs/guides/media#images), [ScrollView](/docs/guides/lists#horizontal) and [List](/docs/guides/lists#list-props).
+Images, scroll views and long lists have their own guides: [Image](/docs/guides/media#images), [ImageBackground](/docs/guides/media#image-background), [ScrollView](/docs/guides/lists#horizontal) and [List](/docs/guides/lists#list-props).
 
 ## Other web APIs [#web-apis]
 
@@ -172,5 +172,5 @@ Some tasks need the embedding app or an installed module:
 | Call a host method | [NativeModuleRegistry](/docs/guides/native-modules#the-spec) | Your host registers the module. |
 | Open another screen | [Launch screens](/docs/guides/screens) or a [router](/docs/guides/router) | Choose the first screen or navigate after launch. |
 | Open settings or receive links | [Linking](/docs/modules/system#linking) | Core `Linking` delegates to the host when available. Its event listener is inactive. |
-| Share text or links | [Share](/docs/modules/system#share) | Without a host implementation, core `Share.share` can return `sharedAction` without opening a sheet. |
+| Share text or links | [Share](/docs/modules/system#share) | Without a host implementation, core `Share.share` now rejects with `E_UNAVAILABLE`. Check `hasNative('Share.share')` before calling it. |
 | Save preferences | [KvStorage](/docs/modules/storage-and-crypto#keyvalue-storage) | Desktop’s built-in `Storage` keeps data only in memory. |

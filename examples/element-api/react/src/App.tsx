@@ -131,6 +131,9 @@ export default function App() {
     }
   };
 
+  // The left and top padding of each box, from where its fill is.
+  const gapOf = (box?: LayoutRectangle) => (box ? `${Math.round(box.x)},${Math.round(box.y)}` : '…');
+
   return (
     <View className={dark ? 'app dark' : 'app'} onLayout={measure('app')}>
       <View className="head">
@@ -177,6 +180,17 @@ export default function App() {
       >
         <Text>Bottom right</Text>
       </Pressable>
+      <View className="gaps">
+        <View className="gap-box" style={{ padding: 'var(--theme-gap)', paddingTop: 4 }}>
+          <View className="gap-fill" onLayout={measure('gapFirst')} />
+        </View>
+        <View className="gap-box" style={{ paddingTop: 4, padding: 'var(--theme-gap)' }}>
+          <View className="gap-fill" onLayout={measure('gapLast')} />
+        </View>
+        <Text className="gap-status" testID="gap-status">
+          {'gaps: ' + gapOf(boxes.gapFirst) + ' ' + gapOf(boxes.gapLast)}
+        </Text>
+      </View>
       <View className="page" aria-hidden={mounted}>
         <View className="row">
           <Pressable
@@ -250,7 +264,9 @@ export default function App() {
             >
               <View className="bounds" ref={heightProbe} />
             </View>
-            <Text testID="height-sibling">{heightStatus}</Text>
+            <Text testID="height-sibling" style={{ fontSize: 14 }}>
+              {heightStatus}
+            </Text>
           </View>
         )}
       </View>

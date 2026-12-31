@@ -19,18 +19,21 @@ export function App() @{
   <>
     <style>
       .page { display: flex; flex-direction: column; gap: 12px; padding: 24px 16px; font-family: system-ui; }
-      h1 { margin: 0; font-size: 28px; }
-      .sub { margin: 0; color: #555; font-size: 15px; }
+      .title { font-size: 28px; font-weight: 700; }
+      .sub { color: #555; font-size: 15px; }
       .row { padding: 12px; border: 1px solid #ddd; border-radius: 10px; font-size: 17px; }
-      .action { align-self: flex-start; padding: 10px 16px; border-radius: 999px; background: #111; color: #fff; font-size: 15px; }
+      .action { align-self: flex-start; padding: 10px 16px; border-radius: 999px; background: #111; }
+      .action-text { color: #fff; font-size: 15px; }
     </style>
-    <main class="page" data-testid="page" data-locale={tag}>
-      <h1 data-testid="title">{t.title}</h1>
-      <p class="sub" data-testid="subtitle">{t.subtitle}</p>
+    <view accessibilityRole="main" class="page" testID="page" data-locale={tag}>
+      <text accessibilityRole="heading" class="title" testID="title">{t.title}</text>
+      <text class="sub" testID="subtitle">{t.subtitle}</text>
       @for (const r of t.rows; key r) {
-        <div class="row" data-testid="row">{r}</div>
+        <text class="row" testID="row">{r}</text>
       }
-      <div class="action" role="button" data-testid="action" onClick={save}>{saved ? t.saved : t.action}</div>
-    </main>
+      <pressable accessibilityRole="button" class="action" testID="action" onPress={save}>
+        <text class="action-text">{saved ? t.saved : t.action}</text>
+      </pressable>
+    </view>
   </>
 }

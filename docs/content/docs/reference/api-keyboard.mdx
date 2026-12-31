@@ -132,24 +132,60 @@ The phase events fire only when the host emits them. Use `'change'` to see every
 ```
 
 BakeNative no longer pans the page or adds an inset when the keyboard opens. Remove `KeyboardAvoidanceMode` and calls to `Keyboard.setAvoidanceMode`.
-If your app already handles the keyboard, keep that logic and remove the mode switch.
+Keep your app's own keyboard handling.
 
 Import [KeyboardStickyView](/docs/reference/api-keyboard-sticky-view) from `@bake-native/react` or `@bake-native/octane` for a bottom bar.
-For a short form, wrap its fields and actions in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view).
+Wrap a short form in [KeyboardAvoidingView](/docs/reference/api-keyboard-avoiding-view).
+
+- **Code field on a short page.** The whole page may fit until the keyboard covers the code field. Wrap the `ScrollView` in `KeyboardAvoidingView` so the scroll area can shrink. If its height stays the same, the `ScrollView` won’t automatically scroll to the field.
+- **Centered rename dialog.** Center the dialog inside `KeyboardAvoidingView` so the field and the Cancel and Save buttons move together. Buttons outside the wrapper can stay behind the keyboard even when the field is visible.
+
 For a long form, use [KeyboardAwareScrollView](/docs/reference/api-keyboard-aware-scroll-view) and leave room for an optional [KeyboardToolbar](/docs/reference/api-keyboard-toolbar).
+
+On iOS and Android, a shrinking `ScrollView` keeps a visible focused field in view if it fits.
+Your layout or `KeyboardAvoidingView` with `'padding'` (default) or `'height'` can shrink it.
+Outside edge-to-edge mode, Android's `adjustResize` can shorten the view.
+
+Without shrinking, a `ScrollView` does not automatically scroll.
+In split screen, Android 9 can raise the lower window without shrinking it.
+The page then ends above the keyboard, so nothing needs to scroll.
+
+Use `KeyboardAvoidingView` or `KeyboardAwareScrollView` when the keyboard covers the page without shrinking it:
+
+- on iOS
+- on Android in an edge-to-edge window, the default from Android 15 with `targetSdk` 35 or newer
+- on Android with `adjustNothing`, as in apps from `create-bake-app`
 
 ## Platform differences [#platforms]
 
 | Platform | What `Keyboard` reports |
 | --- | --- |
-| iOS, Android | The host's keyboard visibility, height and animation. |
+| iOS, Android 11 and newer | The host's keyboard visibility, height and animation. In an Android window that is not edge-to-edge, BakeNative times the movement as in the next row. If that window has an action bar, only `'change'`, `'keyboardDidShow'` and `'keyboardDidHide'` fire. |
+| Android before 11 | Visibility, height and a 160 ms movement. BakeNative times it, so it does not follow the keyboard frame by frame. With animations turned off in the system settings, only `'change'`, `'keyboardDidShow'` and `'keyboardDidHide'` fire. |
 | Web | Visibility and height estimated from `visualViewport`. `dismiss()` blurs the focused element. |
 | macOS, Windows | `visible` stays `false` and `height` stays `0`. `dismiss()` does nothing. |
 
 <Callout title="Focus and keyboard visibility can differ">
-  A hardware keyboard can leave the height at 0 while a field has focus.
-  On Android, a resized window can report zero overlap even while the keyboard is visible.
+  With a hardware keyboard, a focused field can still leave `height` at 0.
+
+  On Android, `'keyboardDidShow'` with `height: 0` means the keyboard is open but covers none of your screen, for example after `adjustResize`.
+  On Android, `Keyboard` reports a floating keyboard that takes no window space as closed, with height 0.
 </Callout>
+
+On Android, [Modal](/docs/reference/api-modal) and [BottomSheet](/docs/reference/ui-bottom-sheet) use a window that fills the page even when the content is small.
+Fields in both components report the keyboard.
+
+In your own Android activity, [set `adjustResize`](/docs/guides/brownfield#android-keyboard).
+
+Apps from `create-bake-app` use `adjustNothing`. From Android 11 on, the page is told about the keyboard with every mode, also in a window that is not edge-to-edge.
+
+Before Android 11, `adjustNothing` has limits. The keyboard is reported as closed in these cases:
+
+- The field belongs to your host app and is in the same window. If the keyboard was already open for a BakeNative field, it stays reported until it closes. With `adjustResize` or `adjustPan`, the keyboard is reported.
+- The field is in a dialog of your host app, and no BakeNative field has focus on the page behind it. With `adjustResize` or `adjustPan`, the keyboard is reported.
+- Your BakeNative screen is inside an Android `PopupWindow`.
+- Your host app changes the mode to `adjustNothing` while a BakeNative field already has focus. The next focus change corrects it.
+- The field is inside a `WebView` that already had focus, for example because the user tapped its text first. Android 11 and newer report this keyboard as open, with its height.
 
 To track the focused field instead, use [FocusedInput](/docs/reference/api-focused-input). In a component, [useKeyboardState](/docs/reference/api-use-keyboard-state) re-renders on every change.
 

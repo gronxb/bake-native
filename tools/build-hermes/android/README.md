@@ -33,7 +33,7 @@ every checkout that sets the same directory) and one CMake tree per checkout
 under `trees/` (CMake caches source paths).
 
 The build produces stripped `libhermesvm.so` and `libbakehermes.so` in
-`native/hermes/artifacts/android/<abi>` for `arm64-v8a` and `x86_64` with
+`native/hermes/artifacts/android/<abi>` for `arm64-v8a`, `armeabi-v7a` and `x86_64` with
 min API 24, plus the NDK's stripped `libc++_shared.so` and the JSI headers
 (`android/include/jsi`). Package the three libraries together and use
 `bakenative_hermes.h` from the host. Both libraries link the shared C++ runtime

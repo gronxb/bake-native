@@ -164,6 +164,17 @@ struct BakeFetchRequest: Equatable, Sendable {
   }
 }
 
+/// Stops at the first redirect: the response is then the 3xx itself, and no second address sees a request.
+final class BakeRedirectStop: NSObject, URLSessionTaskDelegate, Sendable {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+    completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
 /// Pure parsed representation of an `HttpStream.open` request and streaming helpers.
 struct BakeHttpStreamRequest: Equatable, Sendable {
   let url: URL
@@ -176,6 +187,7 @@ struct BakeHttpStreamRequest: Equatable, Sendable {
   let hasBinaryBody: Bool
   let binary: Bool
   let buffered: Bool
+  let followRedirects: Bool
 
   var shouldHandleCookies: Bool {
     credentials != "omit"
@@ -215,7 +227,8 @@ struct BakeHttpStreamRequest: Equatable, Sendable {
       stringBody: stringBody,
       hasBinaryBody: hasBinaryBody,
       binary: binary,
-      buffered: buffered
+      buffered: buffered,
+      followRedirects: (opts["redirect"] as? String ?? "follow") == "follow"
     )
   }
 
@@ -283,6 +296,9 @@ struct BakeHandlerMaskFlags: Equatable, Sendable {
 enum BakeEventFlagDecoder {
   static let defaultPreventedBit: Int32 = 2
   static let listBindSlotMultiplier: Double = 16_777_216.0
+  static let listAsksForItems = Int(BAKE_LIST_ASKS_FOR_ITEMS)
+  static let listNewsAsk = Int(BAKE_LIST_NEWS_ASK)
+  static let listNewsStop = Int(BAKE_LIST_NEWS_STOP)
   static let stickyFixedEdgeBit: UInt32 = 16
 
   static func decodeHandlerMask(_ mask: UInt32) -> BakeHandlerMaskFlags {

@@ -260,6 +260,7 @@ pub(super) fn encode_computed(style: &ComputedStyle, w: &mut StyleBinaryWriter) 
     });
     put!(141, bg.mask.repeat, |w, v| w.u8(u8::from(v.x) | (u8::from(v.y) << 1)));
     put!(142, bg.mask.mode, |w, v| w.string(v.as_str()));
+    put!(143, border_width_specified, |w, v| w.edges(v, |w, x| w.f64(*x)));
     w.u8(0xFF);
 }
 
@@ -509,6 +510,7 @@ pub(super) fn decode_computed(r: &mut StyleBinaryReader<'_>) -> Result<ComputedS
                 crate::rare_set!(s.bg, mask.repeat, crate::images::CssBackgroundRepeat { x: b & 1 != 0, y: b & 2 != 0 });
             }
             142 => crate::rare_set!(s.bg, mask.mode, r.raw(crate::mask::CssMaskMode::from_keyword)?),
+            143 => s.border_width_specified = r.edges(|r| r.f64())?,
             _ => return Err(StyleBinaryError::UnknownField(id)),
         }
     }
@@ -549,6 +551,7 @@ mod tests {
     fn recent_fields_round_trip_through_binary() {
         let mut s = ComputedStyle::default();
         s.direction = CssDirection::Rtl;
+        s.border_width_specified = Edges { top: 1.0, right: 2.0, bottom: 3.0, left: 4.0 };
         s.unicode_bidi = CssUnicodeBidi::Isolate;
         crate::rare_set!(s.c1, container_type, CssContainerType::InlineSize);
         crate::rare_set!(s.c1, container_name, Arc::new(vec!["card".into(), "shell".into()]));

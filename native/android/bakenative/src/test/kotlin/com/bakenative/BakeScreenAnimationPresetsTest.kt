@@ -5,6 +5,7 @@ import android.os.Looper
 import android.view.View
 import android.widget.FrameLayout
 import androidx.fragment.app.FragmentActivity
+import androidx.transition.Fade
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
@@ -194,7 +195,7 @@ class BakeScreenAnimationPresetsTest {
         assertEquals(true, stack.call("push", listOf("screen-a", "slideFromRight", mapOf("context" to emptyMap<String, Any>()))))
         main.idleFor(500, TimeUnit.MILLISECONDS)
         assertEquals(listOf("screen-a"), entered)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
 
         // Replace A with B using replaceAnimation = "push" + fadeFromBottom (350ms push / 250ms pop).
         val pageB = FrameLayout(activity).also {
@@ -216,8 +217,8 @@ class BakeScreenAnimationPresetsTest {
         main.idleFor(500, TimeUnit.MILLISECONDS)
         assertEquals(listOf("screen-a", "screen-b"), entered)
         assertEquals(listOf("screen-a"), popped)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
-        val fragB = activity.supportFragmentManager.findFragmentByTag("screen-b") as BakePageFragment
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
+        val fragB = stack.pageManager?.findFragmentByTag("screen-b") as BakePageFragment
         assertEquals(350L, (fragB.enterTransition as BakeScreenTimelineTransition).timeline.durationMs)
         assertEquals(250L, (fragB.returnTransition as BakeScreenTimelineTransition).timeline.durationMs)
 
@@ -237,8 +238,8 @@ class BakeScreenAnimationPresetsTest {
         main.idleFor(500, TimeUnit.MILLISECONDS)
         assertEquals(listOf("screen-a", "screen-b", "screen-c"), entered)
         assertEquals(listOf("screen-a", "screen-b"), popped)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
-        val fragC = activity.supportFragmentManager.findFragmentByTag("screen-c") as BakePageFragment
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
+        val fragC = stack.pageManager?.findFragmentByTag("screen-c") as BakePageFragment
         // Entering C during replaceAnimation="pop" plays B's pop timeline (250ms), while C's future pop uses iosFromRight (200ms).
         assertEquals(250L, (fragC.enterTransition as BakeScreenTimelineTransition).timeline.durationMs)
         assertEquals(200L, (fragC.returnTransition as BakeScreenTimelineTransition).timeline.durationMs)
@@ -246,10 +247,95 @@ class BakeScreenAnimationPresetsTest {
         // Popping C returns directly to root (depth 0), never A or B.
         stack.call("pop", emptyList())
         main.idleFor(500, TimeUnit.MILLISECONDS)
-        assertEquals(0, activity.supportFragmentManager.backStackEntryCount)
+        assertEquals(0, stack.pageManager?.backStackEntryCount)
         assertEquals(listOf("screen-a", "screen-b", "screen-c"), popped)
 
         stack.reset()
+    }
+
+    /** One motion: no side comes from the page that enters. Mixed, one page is gone while the other still slides in. */
+    @Test
+    fun replaceAsPopLeavesASideStillThatTheOutgoingPopLeavesStill() {
+        val still = mapOf<String, (Map<*, *>) -> BakeScreenTransition>(
+            "onlyEnters" to { _ -> BakeScreenTransition(enter = Fade(), exit = null, popEnter = Fade(), popExit = null) },
+        )
+        // The pop of a zoom fades the closing page and leaves the page under it alone.
+        for ((outgoing, enters, exits) in listOf(Triple("zoom", false, true), Triple("onlyEnters", true, false))) {
+            val views = mutableMapOf<String, View>()
+            fun page(key: String) = FrameLayout(activity).also {
+                container.addView(it)
+                it.layout(0, 0, 400, 800)
+                views[key] = it
+            }
+            page("bn-screen-0")
+            val entered = mutableListOf<String>()
+            val stack = BakeScreenStack(activity, container, views::get, {}, entered::add, templates = still)
+            page("old")
+            assertEquals(true, stack.call("push", listOf("old", outgoing, mapOf("context" to emptyMap<String, Any>()))))
+            main.idleFor(500, TimeUnit.MILLISECONDS)
+            val old = stack.pageManager?.findFragmentByTag("old") as BakePageFragment
+            page("new")
+            val slide = mapOf("context" to mapOf("replaceAnimation" to "pop"))
+            assertEquals(true, stack.call("replace", listOf("new", "slideFromRight", slide)))
+            main.idleFor(500, TimeUnit.MILLISECONDS)
+            assertEquals(outgoing, listOf("old", "new"), entered)
+            val new = stack.pageManager?.findFragmentByTag("new") as BakePageFragment
+            assertEquals("$outgoing: the new page moves", enters, new.enterTransition is Fade)
+            assertEquals("$outgoing: the new page moves in its own way", enters, new.enterTransition != null)
+            assertEquals("$outgoing: the old page moves", exits, old.exitTransition is Fade)
+            assertEquals("$outgoing: the old page moves in the new page's way", exits, old.exitTransition != null)
+            stack.reset()
+            container.removeAllViews()
+        }
+    }
+
+    /** Without a motion nothing may wait for its end: the new page is entered and the old one is gone all the same. */
+    @Test
+    fun replaceAsPopWithoutAnyMotionEntersOnceAndRemovesTheOldPage() {
+        val templates = mapOf<String, (Map<*, *>) -> BakeScreenTransition>(
+            "allNull" to { _ -> BakeScreenTransition(enter = null, exit = null, popEnter = null, popExit = null) },
+        )
+        // The preset "none" is a timeline of 20 ms in which nothing moves. Only a template can have no transition at all.
+        for (outgoing in listOf("allNull", "none")) {
+            val views = mutableMapOf<String, View>()
+            fun page(key: String) = FrameLayout(activity).also {
+                container.addView(it)
+                it.layout(0, 0, 400, 800)
+                views[key] = it
+            }
+            page("bn-screen-0")
+            val popped = mutableListOf<String>()
+            val entered = mutableListOf<String>()
+            val stack = BakeScreenStack(activity, container, views::get, popped::add, entered::add, templates = templates)
+            val oldPage = page("old")
+            assertEquals(true, stack.call("push", listOf("old", outgoing, mapOf("context" to emptyMap<String, Any>()))))
+            main.idleFor(500, TimeUnit.MILLISECONDS)
+            assertEquals("$outgoing: pushed", listOf("old"), entered)
+            val old = stack.pageManager?.findFragmentByTag("old") as BakePageFragment
+            val newPage = page("new")
+            val pop = mapOf("context" to mapOf("replaceAnimation" to "pop"))
+            assertEquals(true, stack.call("replace", listOf("new", "slideFromRight", pop)))
+            val places = mutableSetOf<Pair<Float, Float>>()
+            repeat(50) {
+                main.idleFor(10, TimeUnit.MILLISECONDS)
+                val host = newPage.parent as? View
+                places.add((host?.translationX ?: 0f) + newPage.translationX to (host?.alpha ?: 1f) * newPage.alpha)
+            }
+            assertEquals("$outgoing: the new page stands still", setOf(0f to 1f), places)
+            val new = stack.pageManager?.findFragmentByTag("new") as BakePageFragment
+            if (outgoing == "allNull") {
+                assertNull("the new page has no motion", new.enterTransition)
+                assertNull("the old page has no motion", old.exitTransition)
+            }
+            assertEquals("$outgoing: entered", listOf("old", "new"), entered)
+            assertEquals("$outgoing: removed", listOf("old"), popped)
+            assertNull("$outgoing: the old page left the stack", stack.pageManager?.findFragmentByTag("old"))
+            assertEquals("$outgoing: the old page is out of the window", false, oldPage.isAttachedToWindow)
+            assertEquals("$outgoing: the new page is in the window", true, newPage.isAttachedToWindow)
+            assertEquals("$outgoing: one Back to the library", 1, stack.pageManager?.backStackEntryCount)
+            stack.reset()
+            container.removeAllViews()
+        }
     }
 
     @Test
@@ -293,7 +379,7 @@ class BakeScreenAnimationPresetsTest {
         views["safe-page"] = page
         assertEquals(true, stack.call("push", listOf("safe-page", "exploding", mapOf("context" to emptyMap<String, Any>()))))
         main.idleFor(500, TimeUnit.MILLISECONDS)
-        assertEquals(1, activity.supportFragmentManager.backStackEntryCount)
+        assertEquals(1, stack.pageManager?.backStackEntryCount)
 
         // Zero-size view on iosFromRight scrim does not crash.
         val zeroHost = FrameLayout(activity)

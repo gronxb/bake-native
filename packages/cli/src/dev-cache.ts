@@ -3,7 +3,7 @@
 // fast across rebuild rounds without risking stale results.
 import { sha256 } from './native-chunks.ts';
 import type { CssLintFinding } from '@bake-native/compiler';
-import type { BuildFinding, CssSource } from './build-checks.ts';
+import type { BuildFinding, CssSource, IntlUse } from './build-checks.ts';
 
 /** Small bounded Map cache with LRU promotion on get(). */
 export class BoundedCache<K, V> {
@@ -60,7 +60,7 @@ export function cssLoweringCacheKey(input: {
   marked: string;
   /** CSS outside the stylesheet that sets variables it may use. */
   variables?: CssSource[];
-  baseline: string;
+  baseline: string[];
   webOnly?: string[];
   target: string;
   androidMinSdk?: number;
@@ -117,7 +117,8 @@ export interface CachedChunkStaticCheck {
   views: string[];
   swiftUses: any[];
   styles: CssSource[];
-  intlErrors: BuildFinding[];
+  missingIntl: IntlUse[];
+  intlUses: IntlUse[];
   /** True when the chunk cannot participate in native-module binding/usage linking. */
   noNativeRefs: boolean;
 }
@@ -133,7 +134,8 @@ export function chunkCheckCacheKey(input: {
   target: string;
   renderer?: string;
   factory: boolean | 'cjs';
-  intl: boolean;
+  /** `intl` of bake.config.ts. */
+  intl?: readonly string[];
   isRegistryChunk: boolean;
 }): string {
   return sha256(
@@ -141,7 +143,7 @@ export function chunkCheckCacheKey(input: {
       input.target,
       input.renderer ?? '',
       String(input.factory),
-      input.intl ? '1' : '0',
+      (input.intl ?? []).join(),
       input.isRegistryChunk ? '1' : '0',
       input.root,
       input.fileName,

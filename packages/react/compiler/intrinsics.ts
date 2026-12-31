@@ -88,7 +88,9 @@ export function lowerViews(
     if (node.type === 'CallExpression') {
       const tag = node.arguments[0];
       const component = tag?.type === 'Literal' && components.get(tag.value);
-      if (component) {
+      const svgText = !component && typeof tag?.value === 'string' && authoringIssue(tag.value, false);
+      const refused = svgText && svgText.id === 'element-text' ? svgText : undefined;
+      if (component || refused) {
         const ref = reference(node.callee, scope);
         const callee = node.callee;
         const local = scope.at(node);
@@ -100,7 +102,7 @@ export function lowerViews(
             !local.has('React'));
         if (globalFactory || (ref?.module === 'react' && ref.name === 'createElement'))
           throw authoringError(
-            {
+            refused ?? {
               id: 'element-create',
               subject: tag.value,
               message: `Use JSX <${tag.value}> or <${component}> instead of createElement('${tag.value}').`,
@@ -145,7 +147,7 @@ export function lowerViews(
           }
         }
         const component = intrinsicComponent(opening);
-        const local = tag === 'svg-text' ? 'text' : component && alias(component);
+        const local = component && alias(component);
         if (local) {
           output.overwrite(name.start, name.end, local);
           const close = node.closingElement?.name;
@@ -165,11 +167,12 @@ export function lowerViews(
   if (!jsx) return null;
   const specs = [...imports].map(([name, local]) => (name === local ? name : name + ' as ' + local));
   // Leave file directives and JSX pragmas ahead of all imports.
+  // Nothing here adds a line: that would move the place of every error below it.
   const source = authoring.importSource ?? '@bake-native/react';
   if (specs.length) {
     const first = program.body.find((statement) => !statement.directive);
-    output.appendLeft(first.start, `import { ${specs.join(', ')} } from '${source}';\n`);
+    output.appendLeft(first.start, `import { ${specs.join(', ')} } from '${source}'; `);
   }
-  if (!code.includes('@jsxImportSource')) output.prepend(`/** @jsxImportSource ${source} */\n`);
+  if (!code.includes('@jsxImportSource')) output.prepend(`/** @jsxImportSource ${source} */ `);
   return { code: output.toString(), map: output.generateMap({ hires: true }), count: imports.size };
 }

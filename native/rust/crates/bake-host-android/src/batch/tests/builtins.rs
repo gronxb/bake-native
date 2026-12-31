@@ -107,24 +107,5 @@ pub(crate) fn check(batches: &[PackedCommitBatch; 3]) {
             });
         assert_eq!(range, Some(expected));
     }
-    // Inputs use ASCII strings and finite floats, whose debug arrays are valid JSON.
-    let json = batches
-        .iter()
-        .map(|b| {
-            format!(
-                "[{:?},\n{:?},\n{:?},\n{:?}]",
-                b.ops, b.ints, b.floats, b.strings
-            )
-        })
-        .collect::<Vec<_>>()
-        .join(",\n");
-    let json = format!("[{json}]\n");
-    let path = "../../../android/bakenative/src/test/resources/android-builtins.json";
-    if std::env::var_os("UPDATE_ANDROID_BUILTINS").is_some() {
-        std::fs::write(path, &json).unwrap();
-    }
-    assert_eq!(
-        std::fs::read_to_string(path).unwrap().replace("\r\n", "\n"),
-        json
-    );
+    super::matches_fixture(batches, "android-builtins.json");
 }

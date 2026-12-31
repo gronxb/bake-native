@@ -1,5 +1,5 @@
 /** @jsxImportSource @bake-native/react */
-import { MaskIcons, CurrentColorSwatches, GradientTiles } from './PaintSamples';
+import { BoxedWord, MaskIcons, CurrentColorSwatches, GradientTiles } from './PaintSamples';
 import { Pressable } from '@bake-native/react';
 import { useContext, useMemo, useState } from 'react';
 import { Text, View } from '@bake-native/react';
@@ -38,7 +38,7 @@ function PositionedOrder() {
             setPoUnderClicks((c) => c + 1);
           }}
         >
-          <Text>{'Fixed underlay text\nSecond line\nThird line'}!</Text>
+          <Text className="keep-lines">{'Fixed underlay text\nSecond line\nThird line'}!</Text>
         </Pressable>
       </View>
       <View className="po-abs-stage" testID="po-abs-stage">
@@ -57,7 +57,7 @@ function PositionedOrder() {
             setPoUnderClicks((c) => c + 1);
           }}
         >
-          <Text>{'Absolute underlay text\nSecond line'}!</Text>
+          <Text className="keep-lines">{'Absolute underlay text\nSecond line'}!</Text>
         </Pressable>
       </View>
       <Text testID="po-status">{`po:abs=${poAbsClicks},fixed=${poFixedClicks},under=${poUnderClicks}`}</Text>
@@ -96,6 +96,7 @@ export default function App() {
   const [showVerticalAlign, setShowVerticalAlign] = useState(false);
   const [showLineBreaks, setShowLineBreaks] = useState(false);
   const [showPositionedOrder, setShowPositionedOrder] = useState(false);
+  const [showBoxedWord, setShowBoxedWord] = useState(false);
   if (showPositionedOrder) return <PositionedOrder />;
 
   return (
@@ -306,6 +307,15 @@ export default function App() {
           >
             <Text>Positioned order</Text>
           </Pressable>
+          <Pressable
+            className="sample-action"
+            onPress={() => {
+              setShowBoxedWord(true);
+            }}
+            accessibilityLabel="Boxed word"
+          >
+            <Text>Boxed word</Text>
+          </Pressable>
         </View>
         {showKeepAll && (
           <View className="keep-all-section">
@@ -461,7 +471,7 @@ export default function App() {
                 </Text>
               </View>
               <View className="lh-box lh-48">
-                <Text className="lh-p" testID="lh-normal-child">
+                <Text className="lh-p" testID="lh-normal-child" style={{ fontSize: 14 }}>
                   Normal line
                 </Text>
               </View>
@@ -661,6 +671,7 @@ export default function App() {
             <Text testID="br-status">br:ready</Text>
           </View>
         )}
+        {showBoxedWord && <BoxedWord />}
       </View>
     </ThemeContext.Provider>
   );

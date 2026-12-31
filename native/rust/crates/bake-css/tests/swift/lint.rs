@@ -141,7 +141,6 @@ fn approximations_are_errors() {
         (".a { unicode-bidi: plaintext }", "css-unicode-bidi"),
         ("@media (inverted-colorz: none) { .a { color: red } }", "css-media-feature"),
         ("@media (min-widht: 10px) { .a { color: red } }", "css-media-feature"),
-        ("@container style(--x: 1) { .a { color: red } }", "css-container-feature"),
         ("@scope (.card) { .a { color: red } }", "css-at-rule"),
         ("@supports (display: grid) { .a { color: red } }", "css-supports"),
         // var() is checked with every value the custom property is declared with.
@@ -384,7 +383,8 @@ fn typography_placeholder_and_list_style_positive_and_fail_closed() {
              .a2 { --f1: blur(2px); --f2: brightness(2); --f3: contrast(2); --f4: saturate(2); }
              .a3 { --f5: sepia(1); }
              .many { filter: var(--f1,) var(--f2,) var(--f3,) var(--f4,) var(--f5,); }"),
-        ["css-filter-function"]
+        // --f1 of .a1, the four of .a2 and --f5: each is named, the ones that change nothing are not.
+        ["css-filter-function"; 6]
     );
 
     // Supported ::placeholder + CSS Color 5 color-mix() (currentcolor + transparent or concrete color).
@@ -619,17 +619,21 @@ fn svg_properties_validate_values_fail_closed() {
     assert_eq!(tested, expected, "test table must cover every property in SVG_PROPERTIES");
 
     for (prop, ok_values, bad_values) in table {
-        // CSS-wide keywords and undeclared custom properties always pass.
+        // Dash values have a grammar in SVG, but even valid ones need an SVG attribute.
+        let expected: &[&str] = match *prop {
+            "stroke-dasharray" | "stroke-dashoffset" => &["css-property"],
+            _ => &[],
+        };
         for wide in ["inherit", "initial", "unset", "revert", "revert-layer", "var(--runtime-svg)"] {
             let css = format!(".icon {{ {prop}: {wide}; }}");
-            assert!(lint(&css).is_empty(), "{css}: {:?}", lint(&css));
+            assert_eq!(ids(&css), expected, "{css}");
         }
-        // Supported values pass directly and through var().
+        // Check the same rule directly and through var().
         for val in *ok_values {
             let css = format!(".icon {{ {prop}: {val}; }}");
-            assert!(lint(&css).is_empty(), "{css}: {:?}", lint(&css));
+            assert_eq!(ids(&css), expected, "{css}");
             let via_var = format!(":root {{ --v: {val}; }} .icon {{ {prop}: var(--v); }}");
-            assert!(lint(&via_var).is_empty(), "{via_var}: {:?}", lint(&via_var));
+            assert_eq!(ids(&via_var), expected, "{via_var}");
         }
         // Unsupported/invalid values fail closed directly and through var().
         for (val, want_id) in *bad_values {

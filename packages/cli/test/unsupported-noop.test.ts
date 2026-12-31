@@ -111,6 +111,59 @@ export default function App() {
   assert.equal(winReport.errors[0]?.id, 'module-strict-haptics');
 });
 
+test('useColorScheme() does not make an app module required on a target that lacks it', (t) => {
+  const { root, run } = tempApp(t, 'react');
+  const add = spawnSync(
+    process.execPath,
+    [bake, 'add', 'haptics', '--root', root, '--registry', join(repo, 'registry/r')],
+    { cwd: repo, encoding: 'utf8' },
+  );
+  assert.equal(add.status, 0, add.stdout + add.stderr);
+  const dir = join(root, 'native/widget');
+  mkdirSync(dir, { recursive: true });
+  cpSync(join(repo, 'registry/modules/haptics/Haptics.ios.swift'), join(dir, 'Widget.ios.swift'));
+  writeFileSync(
+    join(dir, 'Widget.native.ts'),
+    `import { NativeModuleRegistry, type NativeModule } from '@bake-native/core';
+export interface Widget extends NativeModule {
+  impact(): void;
+}
+export const Widget = /* @__PURE__ */ NativeModuleRegistry.getEnforcing<Widget>('Widget');
+`,
+  );
+  const app = (press: string) =>
+    writeFileSync(
+      join(root, 'src/App.tsx'),
+      `import { invoke, NativeModuleRegistry, Pressable, useColorScheme } from '@bake-native/react';
+import { Haptics } from '../native/haptics/Haptics.native';
+import type { Widget } from '../native/widget/Widget.native';
+export default function App() {
+  const scheme = useColorScheme();
+  function press() {
+    Haptics.impact('light');
+    ${press}
+  }
+  return <Pressable onPress={press}>{scheme}</Pressable>;
+}
+`,
+    );
+
+  app("NativeModuleRegistry.get<Widget>('Widget')?.impact();");
+  const optional = run('build', '--target', 'windows');
+  assert.equal(optional.status, 0, optional.stdout + optional.stderr);
+  const report = JSON.parse(optional.stdout).targets.windows;
+  assert.deepEqual(report.requires.nativeModules, []);
+  assert.deepEqual(report.registration.appModules, []);
+
+  app("invoke('Widget', 'impact');");
+  const required = run('check', '--target', 'windows');
+  assert.equal(required.status, 1, required.stdout + required.stderr);
+  assert.deepEqual(
+    JSON.parse(required.stdout).targets.windows.errors.map((e: any) => e.id),
+    ['module-widget'],
+  );
+});
+
 test('nativeSpecModules dev loader emits a lazy Proxy guarding inert keys and forwarding unsupported: noop', () => {
   const plugin = nativeSpecModules(repo, { dev: true });
   const hapticsFile = join(repo, 'registry/modules/haptics/Haptics.native.ts');
@@ -152,4 +205,20 @@ test('nativeSpecModules dev loader emits a lazy Proxy guarding inert keys and fo
   assert.ok(getCalls >= 3);
   assert.equal(proxy.impact('light'), 'hit:light');
   assert.equal(enforcingCalls, 1);
+});
+
+test('nativeSpecModules dev loader preserves nullIfMissing for an older AppInfo implementation', () => {
+  const plugin = nativeSpecModules(repo, { dev: true });
+  const loaded = plugin.load.handler(join(repo, 'registry/modules/app-info/AppInfo.native.ts'));
+  assert.ok(loaded && typeof loaded === 'object' && 'code' in loaded);
+  const body = loaded.code.replace(/^import .*$/m, '').replace(/^export const AppInfo = /m, 'return ');
+  const proxy = new Function('NativeModuleRegistry', body)({
+    getEnforcing(name: string, options?: { nullIfMissing?: string[] }) {
+      assert.equal(name, 'AppInfo');
+      assert.deepEqual(options?.nullIfMissing, ['androidApiLevel']);
+      return { osVersion: '14', androidApiLevel: null };
+    },
+  });
+  assert.equal(proxy.androidApiLevel, null);
+  assert.equal(proxy.osVersion, '14');
 });

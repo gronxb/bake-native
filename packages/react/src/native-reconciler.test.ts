@@ -833,6 +833,9 @@ test('the host follows external keys, retains an exiting screen and only reports
     pop() {
       calls.push('pop');
     },
+    preventDismiss(id, on) {
+      calls.push(['preventDismiss', id, on]);
+    },
     reset() {
       calls.push('reset');
     },
@@ -862,6 +865,7 @@ test('the host follows external keys, retains an exiting screen and only reports
       screens,
       renderScreen: (item) => h(Content, { id: item.key }),
       onDismiss: (key) => dismissed.push(key),
+      onDismissPrevented: (key) => dismissed.push('prevented ' + key),
     });
   }
   const { root } = nativeRoot();
@@ -896,6 +900,11 @@ test('the host follows external keys, retains an exiting screen and only reports
     root.runInput(() => set([home, { key: 'C' }]));
     assert.deepEqual(calls.at(-1), ['bn-screen-3', 'default', {}]);
     event('entered', 'bn-screen-3');
+    root.runInput(() => set([home, { key: 'C', preventDismiss: true }]));
+    assert.deepEqual(calls.at(-1), ['preventDismiss', 'bn-screen-3', true]);
+    event('prevented', 'bn-screen-3');
+    assert.deepEqual([...mounted], ['list', 'C']);
+    assert.deepEqual(dismissed.splice(1), ['prevented C']);
     root.runInput(() => set([{ key: 'signed-out' }]));
     event('popped', 'bn-screen-3');
     assert.deepEqual([...mounted], ['signed-out']);

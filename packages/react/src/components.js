@@ -13,17 +13,25 @@ import {
   useState,
 } from 'react';
 import {
+  IMAGE_BACKGROUND_STYLE,
   overlayOptions,
   syncOverlay,
   customViewBindings,
+  refreshProps,
+  scrollLeftAt,
   spinWebElement,
   submitOnKey,
   webSpinnerStyle,
+  inSourceOrder,
+  mergeStyle,
+  withPlaceholderColor,
 } from '@bake-native/core/host';
 import { customViewTypeId, Dimensions, Keyboard } from '@bake-native/core';
 import { checked } from './checked.js';
 import { Image, Pressable, View, applyA11yProps } from './primitives.js';
+import { applyHidden } from './host-attributes.js';
 import { validatePrimitiveProp } from './primitives.contract.js';
+import { useWebRefresh } from './web-refresh.js';
 import { StyleSheet, hostStyle, styleKind } from './style.js';
 
 import { useNativeHost } from './host-target.js';
@@ -62,17 +70,21 @@ function buildHostProps(name, kind, props, ref, { marker, extraStyle } = {}) {
 
 export const ImageBackground = forwardRef(function ImageBackground(props, ref) {
   validateComponentProps('ImageBackground', props);
-  const { source, resizeMode = 'cover', imageStyle, alt, style, children, onLoad, onError, ...rest } = props;
+  const { source, resizeMode = 'cover', imageStyle, alt, className, children, onLoad, onError, ...rest } = props;
   return createElement(
     View,
-    { ...rest, ref, style },
+    {
+      ...rest,
+      ref,
+      className: typeof className === 'string' ? `bake-image-background ${className}` : 'bake-image-background',
+    },
     createElement(Image, {
       source,
       resizeMode,
       alt,
       onLoad,
       onError,
-      style: [StyleSheet.absoluteFillObject, imageStyle],
+      style: [IMAGE_BACKGROUND_STYLE, imageStyle],
     }),
     children,
   );
@@ -129,8 +141,8 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
         const node = innerRef.current;
         if (!node || typeof node.scrollTo !== 'function') return;
         const behavior = options?.animated === false ? 'auto' : 'smooth';
-        const left = horizontal ? (typeof node.scrollWidth === 'number' ? node.scrollWidth : 1e6) : 0;
-        const top = horizontal ? 0 : typeof node.scrollHeight === 'number' ? node.scrollHeight : 1e6;
+        const left = horizontal ? scrollLeftAt(node, node.scrollWidth ?? 1e6) : 0;
+        const top = horizontal ? 0 : (node.scrollHeight ?? 1e6);
         node.scrollTo({ left, top, behavior });
       },
       getScrollableNode() {
@@ -145,8 +157,11 @@ export const ScrollView = forwardRef(function ScrollView(props, ref) {
     marker: !isNative && 'bake-view',
     extraStyle: { flexGrow: 1, overflow: 'scroll', flexDirection: horizontal ? 'row' : 'column' },
   });
+  applyHidden(hostProps, props);
   useHostLayout(hostProps, props.onLayout);
   if (onScroll) hostProps.onScroll = onScroll;
+  if (isNative) Object.assign(hostProps, refreshProps(props));
+  useWebRefresh(innerRef, props);
   if (contentContainerStyle) {
     return createElement(
       tag,
@@ -190,6 +205,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
   const isNative = useNativeHost();
   const tag = isNative ? 'bake-textinput' : multiline ? 'textarea' : 'input';
   const hostProps = buildHostProps('TextInput', textInputKind, props, ref, { marker: 'bake-textinput' });
+  applyHidden(hostProps, props);
   if (isNative) hostProps.multiline = multiline;
   if (value !== undefined) hostProps.value = value;
   if (defaultValue !== undefined) hostProps.defaultValue = defaultValue;
@@ -219,6 +235,7 @@ export const TextInput = forwardRef(function TextInput(props, ref) {
         onSubmitEditing({ nativeEvent: { text: e?.target?.value ?? e?.nativeEvent?.text ?? '' } });
     }
   } else {
+    hostProps.style = withPlaceholderColor(hostProps.style, placeholderTextColor);
     // React DOM uses one change listener for both callbacks. The native reconciler
     // already runs onInput and then onChange for the same edit.
     hostProps.onChange = onChangeText
@@ -258,8 +275,11 @@ export const ActivityIndicator = forwardRef(function ActivityIndicator(props, re
   const hostProps = buildHostProps('ActivityIndicator', spinnerKind, props, native ? ref : spinRef, {
     extraStyle: { width: dim, height: dim },
   });
+  applyHidden(hostProps, props);
   hostProps.role = hostProps.role ?? 'progressbar';
-  hostProps.style = native ? { ...hostProps.style, color } : { ...webSpinnerStyle(dim), ...hostProps.style, color };
+  hostProps.style = native
+    ? { ...hostProps.style, color }
+    : { ...webSpinnerStyle(dim, hostProps.hidden), ...hostProps.style, color };
   return createElement(native ? 'bake-spinner' : 'span', hostProps);
 });
 
@@ -274,6 +294,7 @@ export const Switch = forwardRef(function Switch(props, ref) {
   const isNative = useNativeHost();
   const tag = isNative ? 'bake-switch' : 'input';
   const hostProps = buildHostProps('Switch', switchKind, props, ref);
+  applyHidden(hostProps, props);
   if (disabled) hostProps.disabled = true;
   if (isNative) {
     const checked = Boolean(value);
@@ -284,6 +305,7 @@ export const Switch = forwardRef(function Switch(props, ref) {
     }
   } else {
     hostProps.type = 'checkbox';
+    hostProps['data-bake-switch'] = '';
     hostProps.role = hostProps.role ?? 'switch';
     hostProps.checked = Boolean(value);
     if (onValueChange) hostProps.onChange = (e) => onValueChange(Boolean(e.target.checked));
@@ -325,8 +347,8 @@ export function Modal(props) {
     marker: !isNative && 'bake-view bake-modal',
     extraStyle: [{ backgroundColor: options.color }],
   });
-  hostProps.style = {
-    ...hostProps.style,
+  // The app's margin and padding win over the reset, as on every other view.
+  hostProps.style = mergeStyle({ margin: 0, padding: 0 }, hostProps.style, {
     ...(props.backdropColor != null ? { backgroundColor: options.color } : {}),
     display: 'flex',
     flexDirection: 'column',
@@ -338,10 +360,8 @@ export function Modal(props) {
     left: 0,
     width: isNative ? '100vw' : '100%',
     height: isNative ? '100dvh' : '100%',
-    margin: 0,
-    padding: 0,
     zIndex: hostProps.style?.zIndex ?? 1000,
-  };
+  });
   if (onKeyDown) hostProps.onKeyDown = onKeyDown;
   hostProps['aria-modal'] = options.trapFocus ? 'true' : undefined;
   hostProps.tabIndex = -1;
@@ -374,6 +394,7 @@ export const CustomView = forwardRef(function CustomView(props, ref) {
   const isNative = useNativeHost();
   const tag = isNative ? 'bake-custom' : 'div';
   const hostProps = buildHostProps('View', customKind, props, ref, { marker: !isNative && 'bake-view' });
+  applyHidden(hostProps, props);
   if (isNative) {
     return createElement(tag, { ...props, ...hostProps });
   }
@@ -401,18 +422,14 @@ export function defineCustomView(spec) {
     const nextProps = {
       style: props.style,
       className: props.className ?? props.class,
-      testID: props.testID,
-      nativeID: props.nativeID,
       accessible: props.accessible,
-      accessibilityLabel: props.accessibilityLabel,
-      accessibilityHint: props.accessibilityHint,
-      accessibilityRole: props.accessibilityRole,
-      accessibilityState: props.accessibilityState,
+      hidden: props.hidden,
       onLayout: props.onLayout,
       customTypeId: resolvedTypeId,
       ...bindings(props),
       ref,
     };
+    applyA11yProps(nextProps, props);
     return createElement(CustomView, nextProps, props.children);
   });
   DefinedCustomView.displayName = spec.name;
@@ -458,8 +475,7 @@ export function useKeyboardFrame(enabled, component, phases = false) {
 }
 
 function readBasePaddingBottom(style) {
-  const flat = StyleSheet.flatten(style);
-  if (!flat || typeof flat !== 'object') return 0;
+  const flat = inSourceOrder(StyleSheet.flatten(style) ?? {});
   if (typeof flat.paddingBottom === 'number' && Number.isFinite(flat.paddingBottom)) return flat.paddingBottom;
   if (typeof flat.paddingVertical === 'number' && Number.isFinite(flat.paddingVertical)) return flat.paddingVertical;
   if (typeof flat.padding === 'number' && Number.isFinite(flat.padding)) return flat.padding;
