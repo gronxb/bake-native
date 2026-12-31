@@ -91,7 +91,7 @@ impl<B: CssBackend> CssEngine<B> {
 
     /// The resolver for `cx` and the root style the top of its tree inherits from. The modal
     /// layer falls back to the window's resolver until its own is built.
-    pub(super) fn pick(&self, cx: StyleContext) -> Option<(&B::Resolver, &Arc<CssComputed>)> {
+    pub(crate) fn pick(&self, cx: StyleContext) -> Option<(&B::Resolver, &Arc<CssComputed>)> {
         let (window, modal) = match cx.scope {
             Some(at) => {
                 let scope = self.scopes.get(at as usize)?;
