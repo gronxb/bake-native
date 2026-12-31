@@ -222,15 +222,19 @@ fn height_transition_retargeting_mid_flight_reverses_from_current_height() {
             frame(&doc, view).h
         );
 
-        // Tick reversal: binds start_ms = 500, halfway at 600 -> 30px, done at 700 -> 0px
+        // Chromium 159.0.8154.6 shortens a halfway reversal to 100ms (CSS Transitions §3.1).
         doc.tick_motion_and_flush(500.0);
-        doc.tick_motion_and_flush(600.0);
+        doc.tick_motion_and_flush(550.0);
         assert!(
             (frame(&doc, view).h - 30.0).abs() < 0.5,
             "reversal midpoint 60->0 must be 30px, got {}",
             frame(&doc, view).h
         );
 
+        assert!(state.motion_ends.is_empty());
+        doc.tick_motion_and_flush(600.0);
+        assert!((frame(&doc, view).h - 0.0).abs() < 0.1);
+        assert_eq!(state.motion_ends[0].3, 100.0);
         doc.tick_motion_and_flush(700.0);
         assert!((frame(&doc, view).h - 0.0).abs() < 0.1);
         assert!(doc.motion.is_empty());

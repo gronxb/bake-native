@@ -3,10 +3,24 @@
 //! Kept free of `Doc` / raw-pointer / host dependencies so every transition-startup and
 //! opacity-restoration invariant is unit-testable in isolation.
 
-use bake_css::TimingFunction;
+use bake_css::{TimingFunction, TransitionSpec};
 
 use crate::style::StyleSpecified;
 use crate::style_keys::{StyleKey, UNIT_PERCENT, UNIT_POINT};
+
+/// Resolve the winning `TransitionSpec` for CSS property `prop`, respecting CSS cascade order
+/// (a later `height 0s` overrides an earlier `all 200ms`) and CSS Transitions §3 combined duration
+/// (`duration > 0` and `duration + delay > 0`).
+pub(crate) fn find_transition<'a>(
+    transitions: &'a [TransitionSpec],
+    prop: &str,
+) -> Option<&'a TransitionSpec> {
+    transitions
+        .iter()
+        .rev()
+        .find(|tr| tr.matches(prop))
+        .filter(|tr| tr.duration > 0.0 && tr.duration + tr.delay > 0.0)
+}
 
 /// Tolerance used when comparing scalar transition values (`opacity`).
 pub const OPACITY_TRANSITION_EPS: f32 = 1e-4;

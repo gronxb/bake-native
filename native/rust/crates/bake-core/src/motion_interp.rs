@@ -6,7 +6,7 @@ use bake_css::TransformOp;
 use crate::css_bridge::transform_from_css_ops;
 use crate::motion::{Easing, MotionCompletion};
 use crate::node::Node;
-use crate::style::{Dim, Transform2D};
+use crate::style::{Dim, Frame, Transform2D};
 
 /// Active CSS `<length-percentage>` transition (currently used for `height`).
 #[derive(Debug, Clone)]
@@ -57,8 +57,7 @@ pub fn lerp_dim(from: Dim, to: Dim, eased: f32) -> Dim {
         (Dim::Point(a), Dim::Point(b)) => Dim::Point((a + (b - a) * eased).max(0.0)),
         (Dim::Percent(a), Dim::Percent(b)) => Dim::Percent((a + (b - a) * eased).max(0.0)),
         _ => {
-            let (Some((px0, pct0)), Some((px1, pct1))) = (dim_to_px_pct(from), dim_to_px_pct(to))
-            else {
+            let (Some((px0, pct0)), Some((px1, pct1))) = (dim_to_px_pct(from), dim_to_px_pct(to)) else {
                 return if eased >= 0.5 { to } else { from };
             };
             let px = px0 + (px1 - px0) * eased;
@@ -79,22 +78,21 @@ pub fn lerp_dim(from: Dim, to: Dim, eased: f32) -> Dim {
 /// Advance all active `height` transitions to `now_ms`, mutating `node.computed.height` and
 /// marking `DIRTY_LAYOUT` whenever the sampled dimension changes.
 pub(crate) unsafe fn tick_height_transitions(
-    active_heights: &mut Vec<ActiveDimTransition>,
+    active_heights: &mut Vec<crate::motion::RunningTransition<ActiveDimTransition, Dim>>,
     now_ms: f64,
     completions: &mut Vec<MotionCompletion>,
 ) {
-    let mut remaining = Vec::with_capacity(active_heights.len());
-    for mut tr in active_heights.drain(..) {
+    active_heights.retain_mut(|running| {
+        let tr = &mut running.value;
         if tr.node.is_null() || (*tr.node).removed {
-            continue;
+            return false;
         }
         if tr.start_ms.is_nan() {
             tr.start_ms = now_ms;
         }
         let elapsed = now_ms - (tr.start_ms + tr.delay_ms);
         if elapsed < 0.0 {
-            remaining.push(tr);
-            continue;
+            return true;
         }
         let raw_t = if tr.duration_ms <= 0.0 {
             1.0
@@ -115,106 +113,72 @@ pub(crate) unsafe fn tick_height_transitions(
             completions.push(MotionCompletion {
                 node: tr.node,
                 is_animation: false,
-                name: tr.prop_name,
+                name: std::mem::take(&mut tr.prop_name),
                 elapsed_ms: tr.duration_ms,
             });
-        } else {
-            remaining.push(tr);
         }
-    }
-    *active_heights = remaining;
+        raw_t < 1.
+    });
 }
 
 pub(crate) fn interpolate_transform_ops(
     from: &[TransformOp],
+    tail: Option<Transform2D>,
     to: &[TransformOp],
     t: f32,
-    box_w: f32,
-    box_h: f32,
+    frame: Frame,
+) -> Transform2D {
+    let mut prefix = Transform2D::IDENTITY;
+    let suffix = sample_transform_list(from, tail, to, t, frame, |op| {
+        prefix = Transform2D::multiply(prefix, transform_from_css_ops(&[op], frame.w, frame.h));
+    });
+    suffix.map_or(prefix, |m| Transform2D::multiply(prefix, m))
+}
+
+// CSS Transforms §11: preserve matching functions, then interpolate only
+// the remaining suffix as a matrix. An interrupted list can already have one.
+pub(crate) fn sample_transform_list(
+    from: &[TransformOp],
+    tail: Option<Transform2D>,
+    to: &[TransformOp],
+    t: f32,
+    frame: Frame,
+    mut emit: impl FnMut(TransformOp),
 ) -> Option<Transform2D> {
-    if from.is_empty() && to.is_empty() {
+    use TransformOp::*;
+    use bake_css::Length;
+    let identity = |op| match op {
+        Translate(..) => Translate(Length::Px(0.), Length::Px(0.)),
+        Scale(..) => Scale(1., 1.),
+        Rotate(..) => Rotate(0.),
+    };
+    let mix = move |a: f64, b: f64| a + (b - a) * t as f64;
+    let length = move |a: Length, b: Length, size: f32| {
+        let px = |v: Length| v.resolve(Some(size as f64)).unwrap_or(0.);
+        Length::Px(mix(px(a), px(b)))
+    };
+    let mut i = 0;
+    while i < from.len().max(to.len()) {
+        if i == from.len() && tail.is_some() {
+            break;
+        }
+        let a = from.get(i).copied().unwrap_or_else(|| identity(to[i]));
+        let b = to.get(i).copied().unwrap_or_else(|| identity(from[i]));
+        emit(match (a, b) {
+            (Translate(ax, ay), Translate(bx, by)) => Translate(length(ax, bx, frame.w), length(ay, by, frame.h)),
+            (Scale(ax, ay), Scale(bx, by)) => Scale(mix(ax, bx), mix(ay, by)),
+            (Rotate(a), Rotate(b)) => Rotate(mix(a, b)),
+            _ => break,
+        });
+        i += 1;
+    }
+    if tail.is_none() && i == from.len().max(to.len()) {
         return None;
     }
-    let t64 = t as f64;
-    if from.is_empty() {
-        let mut ops = Vec::with_capacity(to.len());
-        for op in to {
-            match *op {
-                TransformOp::Translate(lx, ly) => {
-                    let tx = lx.resolve(Some(box_w as f64)).unwrap_or(0.0) * t64;
-                    let ty = ly.resolve(Some(box_h as f64)).unwrap_or(0.0) * t64;
-                    ops.push(TransformOp::Translate(
-                        bake_css::Length::Px(tx),
-                        bake_css::Length::Px(ty),
-                    ));
-                }
-                TransformOp::Scale(sx, sy) => {
-                    ops.push(TransformOp::Scale(
-                        1.0 + (sx - 1.0) * t64,
-                        1.0 + (sy - 1.0) * t64,
-                    ));
-                }
-                TransformOp::Rotate(deg) => {
-                    ops.push(TransformOp::Rotate(deg * t64));
-                }
-            }
-        }
-        return Some(transform_from_css_ops(&ops, box_w, box_h));
-    }
-    if to.is_empty() {
-        let mut ops = Vec::with_capacity(from.len());
-        for op in from {
-            match *op {
-                TransformOp::Translate(lx, ly) => {
-                    let tx = lx.resolve(Some(box_w as f64)).unwrap_or(0.0) * (1.0 - t64);
-                    let ty = ly.resolve(Some(box_h as f64)).unwrap_or(0.0) * (1.0 - t64);
-                    ops.push(TransformOp::Translate(
-                        bake_css::Length::Px(tx),
-                        bake_css::Length::Px(ty),
-                    ));
-                }
-                TransformOp::Scale(sx, sy) => {
-                    ops.push(TransformOp::Scale(
-                        sx + (1.0 - sx) * t64,
-                        sy + (1.0 - sy) * t64,
-                    ));
-                }
-                TransformOp::Rotate(deg) => {
-                    ops.push(TransformOp::Rotate(deg * (1.0 - t64)));
-                }
-            }
-        }
-        return Some(transform_from_css_ops(&ops, box_w, box_h));
-    }
-    if from.len() != to.len() {
-        return None;
-    }
-    let mut ops = Vec::with_capacity(from.len());
-    for (a, b) in from.iter().zip(to.iter()) {
-        match (*a, *b) {
-            (TransformOp::Translate(ax, ay), TransformOp::Translate(bx, by)) => {
-                let x0 = ax.resolve(Some(box_w as f64)).unwrap_or(0.0);
-                let y0 = ay.resolve(Some(box_h as f64)).unwrap_or(0.0);
-                let x1 = bx.resolve(Some(box_w as f64)).unwrap_or(0.0);
-                let y1 = by.resolve(Some(box_h as f64)).unwrap_or(0.0);
-                ops.push(TransformOp::Translate(
-                    bake_css::Length::Px(x0 + (x1 - x0) * t64),
-                    bake_css::Length::Px(y0 + (y1 - y0) * t64),
-                ));
-            }
-            (TransformOp::Scale(ax, ay), TransformOp::Scale(bx, by)) => {
-                ops.push(TransformOp::Scale(
-                    ax + (bx - ax) * t64,
-                    ay + (by - ay) * t64,
-                ));
-            }
-            (TransformOp::Rotate(ad), TransformOp::Rotate(bd)) => {
-                ops.push(TransformOp::Rotate(ad + (bd - ad) * t64));
-            }
-            _ => return None,
-        }
-    }
-    Some(transform_from_css_ops(&ops, box_w, box_h))
+    let remaining = |ops: &[TransformOp]| transform_from_css_ops(ops.get(i..).unwrap_or_default(), frame.w, frame.h);
+    let start = remaining(from);
+    let start = tail.map_or(start, |m| Transform2D::multiply(start, m));
+    Some(Transform2D::interpolate_decomposed(start, remaining(to), t))
 }
 
 pub fn lerp_argb(a: u32, b: u32, t: f32) -> u32 {
@@ -238,6 +202,39 @@ pub fn lerp_argb(a: u32, b: u32, t: f32) -> u32 {
 mod tests {
     use super::{dim_approx_eq, is_interpolable_dim, lerp_argb, lerp_dim};
     use crate::style::Dim;
+
+    #[test]
+    fn transform_lists_pad_with_matching_identities() {
+        use bake_css::{Length, TransformOp::*};
+        let m = super::interpolate_transform_ops(
+            &[Rotate(0.)],
+            None,
+            &[Rotate(180.), Translate(Length::Percent(50.), Length::Px(0.))],
+            0.5,
+            super::Frame { w: 80., h: 40., ..Default::default() },
+        );
+        assert!(m.tx.abs() < 1e-4);
+        assert!((m.ty - 20.).abs() < 1e-4);
+    }
+
+    #[test]
+    fn interrupted_lists_keep_turns_and_compose_the_matrix_suffix() {
+        use bake_css::TransformOp::*;
+        let mut ops = Vec::new();
+        let tail = super::sample_transform_list(
+            &[Scale(1., 1.)], None, &[Scale(3., 5.), Rotate(720.)], 0.75,
+            Default::default(), |op| ops.push(op),
+        );
+        assert_eq!(ops, [Scale(2.5, 4.), Rotate(540.)]);
+        assert!(tail.is_none());
+        ops.clear();
+        let tail = super::sample_transform_list(
+            &[Scale(1., 1.)], None, &[Rotate(90.)], 0.5,
+            Default::default(), |op| ops.push(op),
+        );
+        assert!(ops.is_empty());
+        assert!((tail.unwrap().b - std::f32::consts::FRAC_1_SQRT_2).abs() < 1e-5);
+    }
 
     #[test]
     fn fading_a_white_page_button_never_paints_gray_on_white() {
@@ -269,31 +266,70 @@ mod tests {
         assert!(!dim_approx_eq(Dim::Auto, Dim::Point(0.0)));
 
         let math_id = bake_css::MathId::intern(bake_css::MathExpr::Min(vec![
-            bake_css::MathExpr::Linear { px: 100.0, percent: 0.0 },
-            bake_css::MathExpr::Linear { px: 0.0, percent: 50.0 },
+            bake_css::MathExpr::Linear {
+                px: 100.0,
+                percent: 0.0,
+            },
+            bake_css::MathExpr::Linear {
+                px: 0.0,
+                percent: 50.0,
+            },
         ]));
         assert!(!is_interpolable_dim(Dim::Math(math_id)));
         assert!(dim_approx_eq(Dim::Math(math_id), Dim::Math(math_id)));
         assert!(!dim_approx_eq(Dim::Math(math_id), Dim::Point(0.0)));
-        assert_eq!(lerp_dim(Dim::Math(math_id), Dim::Point(100.0), 0.25), Dim::Math(math_id));
-        assert_eq!(lerp_dim(Dim::Math(math_id), Dim::Point(100.0), 0.75), Dim::Point(100.0));
+        assert_eq!(
+            lerp_dim(Dim::Math(math_id), Dim::Point(100.0), 0.25),
+            Dim::Math(math_id)
+        );
+        assert_eq!(
+            lerp_dim(Dim::Math(math_id), Dim::Point(100.0), 0.75),
+            Dim::Point(100.0)
+        );
     }
 
     #[test]
     fn lerp_dim_handles_px_percent_mixed_and_negative_overshoot() {
-        assert_eq!(lerp_dim(Dim::Point(40.0), Dim::Point(160.0), 0.25), Dim::Point(70.0));
-        assert_eq!(lerp_dim(Dim::Percent(25.0), Dim::Percent(75.0), 0.5), Dim::Percent(50.0));
-        assert_eq!(lerp_dim(Dim::Point(40.0), Dim::Percent(50.0), 0.5), Dim::Calc(20.0, 25.0));
-        assert_eq!(lerp_dim(Dim::Point(40.0), Dim::Percent(50.0), 0.0), Dim::Point(40.0));
-        assert_eq!(lerp_dim(Dim::Point(40.0), Dim::Percent(50.0), 1.0), Dim::Percent(50.0));
-        assert_eq!(lerp_dim(Dim::Point(0.0), Dim::Percent(100.0), 0.25), Dim::Percent(25.0));
+        assert_eq!(
+            lerp_dim(Dim::Point(40.0), Dim::Point(160.0), 0.25),
+            Dim::Point(70.0)
+        );
+        assert_eq!(
+            lerp_dim(Dim::Percent(25.0), Dim::Percent(75.0), 0.5),
+            Dim::Percent(50.0)
+        );
+        assert_eq!(
+            lerp_dim(Dim::Point(40.0), Dim::Percent(50.0), 0.5),
+            Dim::Calc(20.0, 25.0)
+        );
+        assert_eq!(
+            lerp_dim(Dim::Point(40.0), Dim::Percent(50.0), 0.0),
+            Dim::Point(40.0)
+        );
+        assert_eq!(
+            lerp_dim(Dim::Point(40.0), Dim::Percent(50.0), 1.0),
+            Dim::Percent(50.0)
+        );
+        assert_eq!(
+            lerp_dim(Dim::Point(0.0), Dim::Percent(100.0), 0.25),
+            Dim::Percent(25.0)
+        );
         // Negative easing overshoot clamps to 0
         assert_eq!(lerp_dim(Dim::Point(100.0), Dim::Point(0.0), 1.2), Dim::Point(0.0));
-        assert_eq!(lerp_dim(Dim::Percent(50.0), Dim::Percent(0.0), 1.2), Dim::Percent(0.0));
+        assert_eq!(
+            lerp_dim(Dim::Percent(50.0), Dim::Percent(0.0), 1.2),
+            Dim::Percent(0.0)
+        );
         // Negative Calc overshoot where both px and pct are non-positive clamps to 0
-        assert_eq!(lerp_dim(Dim::Calc(20.0, 40.0), Dim::Point(0.0), 1.25), Dim::Point(0.0));
+        assert_eq!(
+            lerp_dim(Dim::Calc(20.0, 40.0), Dim::Point(0.0), 1.25),
+            Dim::Point(0.0)
+        );
         // Mixed-sign Calc (one term positive) is preserved so Taffy resolves against parent height
-        assert_eq!(lerp_dim(Dim::Point(40.0), Dim::Percent(50.0), 1.25), Dim::Calc(-10.0, 62.5));
+        assert_eq!(
+            lerp_dim(Dim::Point(40.0), Dim::Percent(50.0), 1.25),
+            Dim::Calc(-10.0, 62.5)
+        );
         // Non-interpolable Dim::Auto fails closed discretely without aliasing 0px
         assert_eq!(lerp_dim(Dim::Auto, Dim::Point(100.0), 0.25), Dim::Auto);
         assert_eq!(lerp_dim(Dim::Auto, Dim::Point(100.0), 0.75), Dim::Point(100.0));
