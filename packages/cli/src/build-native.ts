@@ -252,7 +252,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   const members = memberFindings(
     target,
     [...calls.filter((u: any) => !u.abs || !coreSource(u.abs)), ...objectCalls],
-    moduleBrings(target, opts as { root: string }),
+    moduleBrings(target, opts as { root: string }, 'update'),
     coreObjects().methods,
   );
   if (!dev) sourceWarnings.push(...members.warnings);
