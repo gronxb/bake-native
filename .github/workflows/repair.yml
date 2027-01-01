@@ -1,0 +1,64 @@
+# Not for main. Tests and review probes of one exact commit. Nothing secret.
+name: Unchanged texts, repaired
+on:
+  push:
+    branches: [keep/1728-containers-b2]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  states:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 09d0fa8c55e698ded2887ce5cce938c65cf07724, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 713212837a43b44c53ee60032887031ba75a2463, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent old; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 09d0fa8c55e698ded2887ce5cce938c65cf07724
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version; nproc
+          mkdir -p "$RUNNER_TEMP/logs"; W=$PWD; cp -r head head-i; for d in head-i parent old; do cp probes/probe/*.rs $d/native/rust/crates/bake-core/tests/; done
+          for d in parent old; do cp head/native/rust/crates/bake-core/tests/{text_follows_its_box,text_sent_once,container_parts}.rs $d/native/rust/crates/bake-core/tests/; cp head/native/rust/crates/bake-core/tests/fixtures/container-parts* $d/native/rust/crates/bake-core/tests/fixtures/; done
+          printf '#!/bin/bash\nfind "$1" -type f -perm -u+x -name "$2-*" ! -name "*.d" | head -1\n' > "$RUNNER_TEMP/exe"; chmod +x "$RUNNER_TEMP/exe"
+          { echo "W=$W"; echo "L=$RUNNER_TEMP/logs"; echo "P=$W/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: Build
+        run: |
+          for d in head-i parent; do (cd "$W/$d/native/rust"; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_boat > "$L/build-$d.log" 2>&1 || { grep -E "^error" -A12 "$L/build-$d.log" | head -60; exit 1; }) & done; wait
+          for d in head-i parent; do cp "$("$T/exe" "$T/t-$d" rv_boat)" "$T/seq-${d%-i}"; done
+      - name: 60,000 more nested pages against Chromium
+        if: ${{ !cancelled() }}
+        run: |
+          web() { RV_TAIL=1 RV_MODE=web RV_FROM=$2 RV_SEEDS=5000 RV_OUT="$T/web-$1-$2.jsonl" timeout 1200 "$T/seq-$1" --exact rv_seq > /dev/null 2>&1 || echo "FAILED $1 $2: $?"; }; export -f web
+          { for f in $(seq 804000 5000 859000); do for s in head parent; do echo "$s $f"; done; done; } | xargs -P 4 -L 1 bash -c 'web "$@"' _
+          for s in head parent; do cat "$T"/web-$s-*.jsonl > "$T/all-$s.jsonl"; test "$(wc -l < "$T/all-$s.jsonl")" = 60000; done
+          mkdir -p rand pw && cp "$P/chromeu.mjs" rand/chrome.mjs && node "$P/webrand.mjs" rand "$T/all-head.jsonl" "$T/all-parent.jsonl" - | cut -c1-200
+          (cd pw && npm init -y > /dev/null && npm i playwright-core@1.65.1 > /dev/null 2>&1 && npx playwright-core install --with-deps chromium > /dev/null 2>&1)
+          C=$(cd pw && node -e 'import("playwright-core").then((p) => console.log(p.chromium.executablePath()))'); "$C" --version
+          sed -i "s/'--headless=new'/'--headless=new', '--no-sandbox'/" rand/chrome.mjs; for i in 0 1 2 3; do node rand/chrome.mjs "$T/a-$i.jsonl" 922$i "$C" $i/4 & done; wait; cat "$T"/a-?.jsonl > "$L/answers.jsonl"
+          test "$(wc -l < "$L/answers.jsonl")" = 60000; node "$P/webrand.mjs" rand "$T/all-head.jsonl" "$T/all-parent.jsonl" "$L/answers.jsonl" > "$L/webrand.txt"; cut -c1-1500 "$L/webrand.txt"; ! grep -q "RIGHT->WRONG" "$L/webrand.txt"
+      - name: The states after changes of 64,000 nested pages
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          one() { RV_MODE=file RV_FROM=$2 RV_SEEDS=$3 RV_OUT="$L/seeds-$1-$2.txt" timeout 900 "$T/seq-$1" --exact rv_seq > "$L/seq-$1-$2.log" 2>&1 || echo "FAILED $1 $2: $?"; }; export -f one
+          for f in $(seq 800000 500 863500); do for s in head parent; do echo "$s $f 500"; done; done | xargs -P 4 -L 1 bash -c 'one "$@"' _
+          timeout 1200 node "$P/mini.mjs" "$L" "$T/seq-head" "$T/seq-parent" 40 | tee "$L/mini.log" | cut -c1-900
+          for s in head parent; do RV_MODE=list RV_IN="$L/small.txt" timeout 300 "$T/seq-$s" --exact rv_seq --nocapture > "$L/small-$s.txt" 2>&1; done; head -c 40000 "$L/small-head.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-states, path: '${{ runner.temp }}/logs', retention-days: 7 }
