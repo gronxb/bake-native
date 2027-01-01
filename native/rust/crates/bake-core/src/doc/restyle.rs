@@ -477,8 +477,14 @@ impl DocCore {
             crate::css_bridge::inherit_inline_style(css, &(*node).style, inherited, parent_css, self.css.root_css(cx))
         };
         let effective = with_inline.as_ref().unwrap_or(css);
-        let with_motion = crate::css_bridge::inherit_motion_color(effective, inherited.color);
-        Some(with_motion.or(with_inline).map_or_else(|| css.clone(), Arc::new))
+        // A style is large. `Option::or` would copy the place for one at every node, also for none.
+        if let Some(with_motion) = crate::css_bridge::inherit_motion_color(effective, inherited.color) {
+            Some(Arc::new(with_motion))
+        } else if let Some(with_inline) = with_inline {
+            Some(Arc::new(with_inline))
+        } else {
+            Some(css.clone())
+        }
     }
 
     /// The same for a restyle that starts below `node`. Only an inline style asks what the parent passes on.

@@ -6,6 +6,7 @@ use super::offsets::{box_around, is_out_of_flow, is_piece_of_a_line};
 use super::query_container::{edges, grows, has_tracks, is_container, is_inline_block, is_row, part_size};
 use super::*;
 use crate::doc::restyle::has_items;
+use crate::layout::KnownGrids;
 use crate::sticky::dim_px;
 use std::collections::{HashMap, HashSet};
 
@@ -15,12 +16,16 @@ pub(super) struct Rooms<'h, H> {
     /// The grids whose items have their widths in `items`.
     pub(super) grids: HashSet<*const Node>,
     pub(super) items: HashMap<*const Node, f32>,
+    /// The box that was asked last, with its room and the content box that the layout gave it. The next container is often
+    /// in the same one.
+    last: Option<(*const Node, f32, (f32, f32))>,
+    pub(super) known: &'h mut KnownGrids,
     host: &'h mut H,
 }
 
 impl<'h, H: NativeHostConfig> Rooms<'h, H> {
-    pub(super) fn new(host: &'h mut H) -> Self {
-        Self { found: HashMap::new(), grids: HashSet::new(), items: HashMap::new(), host }
+    pub(super) fn new(host: &'h mut H, known: &'h mut KnownGrids) -> Self {
+        Self { found: HashMap::new(), grids: HashSet::new(), items: HashMap::new(), last: None, known, host }
     }
 }
 
@@ -55,6 +60,25 @@ impl DocCore {
         let room = self.find_room(n, rooms);
         rooms.found.insert(n, room);
         room
+    }
+
+    /// The room in `around`, a box around a container, and the content box that the layout gave it.
+    pub(super) unsafe fn room_around(&mut self, around: &Node, rooms: &mut Rooms<impl NativeHostConfig>) -> (f32, (f32, f32)) {
+        if let Some((_, room, laid_out)) = rooms.last.filter(|(n, ..)| std::ptr::eq(*n, around)) {
+            debug_assert_eq!((room, laid_out), self.room_now(around, rooms), "the box around the container before");
+            return (room, laid_out);
+        }
+        let (room, laid_out) = (self.room_in(around, rooms), self.layout.content_size(around.layout_id));
+        rooms.last = Some((around, room, laid_out));
+        (room, laid_out)
+    }
+
+    /// The same as a pass finds that remembers nothing yet. Only builds with debug assertions ask.
+    unsafe fn room_now(&mut self, around: &Node, rooms: &mut Rooms<impl NativeHostConfig>) -> (f32, (f32, f32)) {
+        let asked = self.text_widths.asked;
+        let room = self.room_in(around, &mut Rooms::new(&mut *rooms.host, &mut KnownGrids::new()));
+        self.text_widths.asked = asked;
+        (room, self.layout.content_size(around.layout_id))
     }
 
     unsafe fn find_room(&mut self, n: &Node, rooms: &mut Rooms<impl NativeHostConfig>) -> f32 {

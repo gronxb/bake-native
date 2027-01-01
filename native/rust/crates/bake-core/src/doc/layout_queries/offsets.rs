@@ -244,9 +244,10 @@ pub(super) unsafe fn is_piece_of_a_line(n: &Node) -> bool {
         return true;
     }
     // A text inside another one is inline until a rule says more. The core has the `block` of the outer one for it.
-    let says_display = n.style.get(StyleKey::Display).is_some()
-        || n.css_computed.as_ref().is_some_and(|css| css.declared.contains_key("display"));
-    n.kind == Tag::Text && !says_display && n.parent.as_ref().is_some_and(|parent| is_in_text(parent))
+    let says_display = || {
+        n.style.get(StyleKey::Display).is_some() || n.css_computed.as_ref().is_some_and(|css| css.declared.contains_key("display"))
+    };
+    n.kind == Tag::Text && n.parent.as_ref().is_some_and(|parent| is_in_text(parent)) && !says_display()
 }
 
 /// The nearest element around `n` that can have a box.

@@ -13,7 +13,7 @@ pub(in crate::doc) struct TextWidths {
     kept: Option<TextMeasureCache>,
     /// The one before, for one pass, which takes over the widths that are still of use.
     old: Option<TextMeasureCache>,
-    asked: usize,
+    pub(super) asked: usize,
 }
 
 impl TextWidths {
