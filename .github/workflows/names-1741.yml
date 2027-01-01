@@ -1,0 +1,42 @@
+# Why one change of a color costs more, and the corrected tests. It is on this branch only.
+name: Names beside a pseudo-element, short
+on:
+  push:
+    branches: ['keep/1741-short*']
+permissions:
+  contents: read
+env:
+  BASE: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd
+  RED: 1110eefdcea6962db52dc90a397ce8b630744b1b
+  CHANGE: adcbbafd847de8aa6d4261b22496169907c096bb
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps: &steps
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 4, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The tests, the steps and the equal name
+        if: ${{ github.job == 'tests' }}
+        run: |
+          set +e; bad=0; N=crates/bake-core/src/doc/names.rs; T="cargo test --locked -p bake-core --features url-ffi"
+          (cd head/native/rust && $T --test pseudo_elements -- --nocapture && $T --lib) 2>&1 | grep '^test a\|^test the_\|^test doc::names\|^test result\|^error\|panicked\|PSEUDO-NAMES' -A6 | cut -c1-900; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+          for t in par head; do (python3 tools/pseudo/fin/steps.py $t/native/rust/$N; cd $t/native/rust && $T --lib rv_steps -- --nocapture > "$RUNNER_TEMP/st-$t" 2>&1) & done; wait
+          for t in par head; do echo "== steps $t"; grep 'STEPS depth\|^error' -A4 "$RUNNER_TEMP/st-$t"; done; git -C head checkout -q -- .
+          (cd head/native/rust; m() { sed -i "$2" $1; git diff --quiet -- $1 && echo "::error::nothing changed: $3"; $T --lib names > "$RUNNER_TEMP/w.log" 2>&1; r=$?; echo "== wrong change: $3: exit $r"; grep '^test .*FAILED\|^error\[' "$RUNNER_TEMP/w.log"; git checkout -q -- $1; [ $r != 0 ] && grep -q '^test .*FAILED' "$RUNNER_TEMP/w.log"; }
+            m crates/bake-core/src/node.rs 's/^            renamed: 0,/            renamed: u64::MAX,/' 'a new node starts with an old number' || exit 1
+            m crates/bake-core/src/node.rs 's/^            renamed: 0,/            renamed: 1,/' 'a new node starts at 1' || exit 1
+            m crates/bake-core/src/doc/commit.rs 's/self.restyles += 1;//' 'the restyles are not counted' || exit 1) || bad=1
+          cd head/native/rust; F=crates/bake-core/src/doc/host_apply.rs; sed -i 's/} else if (\*node).applied.a11y.as_ref() != Some(&snap) {/} else {/' $F; git diff --quiet -- $F && { echo "::error::the sender did not change"; bad=1; }
+          $T --test pseudo_elements after_a_change > "$RUNNER_TEMP/m.log" 2>&1 && { echo "::error::equal names sent again: all green"; bad=1; }
+          echo "== an equal name is sent again"; grep '^test .*FAILED\|^error\[\|PSEUDO-NAMES' "$RUNNER_TEMP/m.log" | cut -c1-400; exit $bad
