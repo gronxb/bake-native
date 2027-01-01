@@ -344,10 +344,15 @@ pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
         LineHeight::Normal
     };
     s.rtl = i.direction == 1;
+    // The side, which has the direction and a style object in it. The stylesheet alone does not. Only below a 0 of older
+    // JavaScript in rtl, which can be `left` or `start`, it says which: there the stylesheet has always decided.
+    let css_left = s.text_align.physical(true) == TextAlign::Left;
     s.text_align = match i.text_align {
         1 => TextAlign::Center,
         2 => TextAlign::Right,
-        _ => s.text_align,
+        3 => TextAlign::Justify,
+        _ if s.rtl && i.text_align_word == TextAlignWord::LeftOrStart && !css_left => TextAlign::Right,
+        _ => TextAlign::Left,
     };
     s.white_space = match i.white_space {
         1 => WhiteSpace::Nowrap,
