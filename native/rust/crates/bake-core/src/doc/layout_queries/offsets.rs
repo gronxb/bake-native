@@ -4,7 +4,6 @@
 //! The layout places a box from the box that holds it, which is not always its parent in the document, so the way goes from
 //! holder to holder. A Modal is held by the window, and nothing above it counts.
 use super::*;
-use crate::events::sticky_offset_for_node;
 use crate::node::list_slot_offset;
 use crate::tags::{DISPLAY_INLINE, VIEW_KIND_LIST};
 
@@ -44,9 +43,7 @@ impl DocCore {
         }
         let parent = self.offset_parent(node);
         let (x, y) = self.offset_from(node, parent);
-        // A hold of the page undoes its scrolling.
-        let ((sticky_x, sticky_y), held) = (sticky_offset_for_node(node), self.held_on_page(node));
-        let (sticky_x, sticky_y) = (if held.0 { 0. } else { sticky_x }, if held.1 { 0. } else { sticky_y });
+        let (sticky_x, sticky_y) = self.sticky_way(node);
         let x = x + first_piece(node) - parent.as_ref().map_or(0., |parent| first_piece(parent));
         // The offsets count from the padding edge of a block, but from the corner of a piece of a line and of `<body>`.
         let [top, _, _, left] = match parent.as_ref() {

@@ -349,3 +349,64 @@ fn a_transition_to_no_transform_lets_the_fixed_boxes_go_at_its_end() {
         }
     }
 }
+
+/// An animation that is taken away changes back with a transition, and at the end of that the fixed boxes go too.
+#[test]
+fn an_animation_that_is_taken_away_lets_the_fixed_boxes_go_after_the_transition() {
+    for (keys, hovered) in [("translateX(0)", 0), ("translateX(9px)", 0), ("translateY(100%)", 0), ("scale(2)", 0), ("scale(2)", 1)] {
+        unsafe {
+            let css = format!("@keyframes a {{ from, to {{ transform: {keys} }} }} .s:hover {{ animation: a 100ms ease forwards }}");
+            let outer = "height: 30px; flex-shrink: 0; transition: transform 100ms linear > position: fixed; top: 0; left: 0; width: 9px; height: 9px";
+            let mut page = Page::new(&css, &["height: 70px; flex-shrink: 0", outer]);
+            let (around, fixed) = (page.nodes[1], page.nodes[2]);
+            page.doc.set_class_list(around, "s");
+            page.doc.commit(WINDOW.0, WINDOW.1);
+            let mut now = 0.;
+            let mut settle = |page: &mut Page, over: *mut Node| {
+                page.doc.input.set_hover(over);
+                page.doc.commit(WINDOW.0, WINDOW.1);
+                for way in [0., 0., 50., 50., 100., 100.] {
+                    now += way;
+                    page.doc.tick_motion_and_flush(now);
+                }
+            };
+            settle(&mut page, [around, fixed][hovered]);
+            assert_ne!(bounding_client_rect(fixed).y, 0., "SETUP: {keys} holds it");
+            settle(&mut page, null_mut());
+            let c = &(*around).computed;
+            assert_eq!(bounding_client_rect(fixed).y, 0., "{keys}, {hovered}: {:?} {} {}", c.transform, c.has_transform, c.animates_transform);
+        }
+    }
+}
+
+/// A sticky box in a page whose `html`, `body` or `#root` is fixed stands where its edges put it, as in Chromium, also after the
+/// page scrolled.
+#[test]
+fn a_sticky_box_in_a_fixed_page_stands_where_its_edges_put_it() {
+    for (css, way) in [
+        ("body { position: fixed; width: 100% }", 0.),
+        ("html { position: fixed; width: 100% }", 0.),
+        ("html { overflow: auto } body { overflow: clip; position: fixed; width: 100%; height: 100% }", 0.),
+        ("#root { position: fixed; width: 100%; top: -17px }", 0.),
+        ("html { transform: translateX(0) } body { position: fixed; width: 100% }", 40.),
+        ("", 40.),
+    ] {
+        for (edge, y) in [("top: 10px", 10.), ("bottom: 0", 140.)] {
+            unsafe {
+                let sticky = format!("position: sticky; {edge}; height: 20px; flex-shrink: 0");
+                let tall = "height: 300px; flex-shrink: 0";
+                let kids = if y > 100. { vec![tall, &sticky, tall] } else { vec![&sticky, tall] };
+                let mut page = Page::new(css, &kids);
+                let (root, node) = (page.doc.root, page.nodes[kids.len() - 2]);
+                assert_eq!((bounding_client_rect(node).y, page.drawn(node).1), (y, y), "{css}, {edge}, at first");
+                let offset = page.doc.offset_box(node).offset.y;
+                page.doc.scroll_to(root, 0., 40., false);
+                assert_eq!((*root).scroll_y, way, "{css}, {edge}");
+                assert_eq!((bounding_client_rect(node).y, page.drawn(node).1), (y, y), "{css}, {edge}, after a scroll");
+                if way == 0. {
+                    assert_eq!(page.doc.offset_box(node).offset.y, offset, "{css}, {edge}");
+                }
+            }
+        }
+    }
+}

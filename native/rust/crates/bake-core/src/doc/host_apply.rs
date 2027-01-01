@@ -668,11 +668,12 @@ impl<H: NativeHostConfig> Doc<H> {
             || ((dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_TRANSFORM | DIRTY_HANDLERS)) != 0
                 && (*node).applied.has_lift_candidate);
         let child_moved = moved || moves_content;
+        let can_skip = !layout_ran && !child_moved && !child_recheck_lifts;
         let mut has_candidate = false;
         for idx in 0..child_len {
             let c = *(*node).children.as_ptr().add(idx);
             // Most boxes have nothing new, and one look here is less than a call.
-            if !layout_ran && !child_moved && !child_recheck_lifts && (*c).dirty == 0 && (*c).pending_text_width.is_none() {
+            if can_skip && (*c).dirty == 0 && (*c).pending_text_width.is_none() {
                 has_candidate |= (*c).applied.has_lift_candidate || crate::paint_order::can_lift(&*c);
                 continue;
             }
