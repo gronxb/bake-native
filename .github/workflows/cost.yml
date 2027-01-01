@@ -18,6 +18,7 @@ jobs:
           build() { (cd native/rust; cargo test --release -p bake-core --test cost --no-run --message-format=json | jq -r 'select(.executable != null and .target.name == "cost") | .executable') | xargs -I{} cp {} "$RUNNER_TEMP/$1"; }
           build base
           git checkout -q FETCH_HEAD -- native/rust/crates/bake-core/src/doc/inline_text.rs native/rust/crates/bake-core/src/doc/inline_text/placement.rs native/rust/crates/bake-core/src/doc/layout_queries/offsets.rs native/rust/crates/bake-core/src/doc/page_style.rs
+          cp ../probe/offsets3.rs native/rust/crates/bake-core/src/doc/layout_queries/offsets.rs
           git status --short
           build change
           cd native/rust/crates/bake-core
