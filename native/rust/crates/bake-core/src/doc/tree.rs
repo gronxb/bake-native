@@ -62,6 +62,9 @@ impl DocCore {
         self.forget_refresh(node);
         self.child_changes.forget(node);
         self.glasses.forget(node);
+        self.references.forget(node);
+        self.references.forget_label(node);
+        self.references.forget_target(node);
     }
 
     /// Link a new child or finish a move after detaching its old view.
@@ -94,7 +97,7 @@ impl DocCore {
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
-        self.rename_by_child(child, false);
+        self.rename_by_moved(child, false);
         if !self.banners.is_empty() {
             self.recompute_visible_banner();
         }
@@ -201,7 +204,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 self.note_child_change(old_parent, pos, (*old_parent).children.len() - pos - 1);
                 (*old_parent).children.remove(pos);
             }
-            self.rename_by_child(child, old_parent != parent);
+            self.rename_by_moved(child, old_parent != parent);
             if old_parent != parent {
                 self.restyle_moved(child);
                 (*child).list_slot_binding = crate::node::ListSlotBinding::Default;
@@ -231,7 +234,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         self.page_box_changed(child, page_background::Change::Removed);
         self.detach_view(child);
-        self.rename_by_child(child, true);
+        self.rename_by_moved(child, true);
         self.detach_subtree(child);
         self.layout_state.invalidate();
         mark_dirty(parent, DIRTY_CHILDREN | DIRTY_LAYOUT);
