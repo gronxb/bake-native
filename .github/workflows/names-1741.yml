@@ -1,0 +1,43 @@
+# Why one change of a color costs more, and the corrected tests. It is on this branch only.
+name: Names beside a pseudo-element, short
+on:
+  push:
+    branches: ['keep/1741-short*']
+permissions:
+  contents: read
+env:
+  BASE: 12ead79a7af0de0a8ca9f98329bafe52715c05fa
+  RED: a6a55d45fc14e7b29b5f241c6a3b296485ba9035
+  CHANGE: eaca31497b5b08cd765c5abace081e8399731d00
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  profile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps: &steps
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 4, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The tests, the steps and the equal name
+        if: ${{ github.job == 'tests' }}
+        run: |
+          set +e; bad=0; N=crates/bake-core/src/doc/names.rs; T="cargo test --locked -p bake-core --features url-ffi"
+          (cd head/native/rust && $T --test pseudo_elements -- --nocapture && $T --lib names) 2>&1 | grep '^test \|^error\|panicked\|PSEUDO-NAMES' -A6 | cut -c1-900; [ "${PIPESTATUS[0]}" = 0 ] || bad=1
+          for t in par head; do (python3 tools/pseudo/fin/steps.py $t/native/rust/$N; cd $t/native/rust && $T --lib rv_steps -- --nocapture > "$RUNNER_TEMP/st-$t" 2>&1) & done; wait
+          for t in par head; do echo "== steps $t"; grep 'STEPS depth\|^error' -A4 "$RUNNER_TEMP/st-$t"; done; git -C head checkout -q -- .
+          cd head/native/rust; F=crates/bake-core/src/doc/host_apply.rs; sed -i 's/} else if (\*node).applied.a11y.as_ref() != Some(&snap) {/} else {/' $F; git diff --quiet -- $F && { echo "::error::the sender did not change"; bad=1; }
+          $T --test pseudo_elements after_a_change > "$RUNNER_TEMP/m.log" 2>&1 && { echo "::error::equal names sent again: all green"; bad=1; }
+          echo "== an equal name is sent again"; grep '^test .*FAILED\|^error\[\|PSEUDO-NAMES' "$RUNNER_TEMP/m.log" | cut -c1-400; exit $bad
+      - name: The functions
+        if: ${{ github.job == 'profile' }}
+        run: |
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q valgrind > /dev/null
+          bash tools/pseudo/fin/prof.sh "$PWD" "$PWD/tools/pseudo/fin"
