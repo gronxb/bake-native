@@ -1,0 +1,71 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1731-7']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+jobs:
+  directwrite:
+    runs-on: windows-2022
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '5f9226827c0849d367d546b3a5bf47cf1d3ee0f9', path: repair, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'feca7cae5e1fafd86a7f8a979c2c83595637638d', path: old-head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '433536b4000b2888ed90b9ae960de0a856a5b6ee', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: branch, persist-credentials: false }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Three builds, each in its own folder
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal; rustup default stable; rustc -V
+          $shas = @{ 'repair' = '5f9226827c0849d367d546b3a5bf47cf1d3ee0f9'; 'old-head' = 'feca7cae5e1fafd86a7f8a979c2c83595637638d'; 'parent' = '433536b4000b2888ed90b9ae960de0a856a5b6ee' }
+          foreach ($d in $shas.Keys) { $s = git -C $d rev-parse HEAD; "TREE $d $s"; if ($s -ne $shas[$d]) { exit 1 }; Copy-Item branch/probe/flag_cuts.rs $d/native/rust/crates/bake-text-windows/tests/flag_cuts.rs }
+          'repair', 'old-head', 'parent' | ForEach-Object -Parallel {
+            cmd /c "cargo test --locked --no-run --manifest-path $_/native/rust/Cargo.toml --target-dir target-$_ -p bake-text-windows --test flag_cuts > build-$_.log 2>&1"
+            "exit $LASTEXITCODE of the build of $_"
+          }
+          foreach ($d in 'repair', 'old-head', 'parent') {
+            $log = Get-Content "build-$d.log"; $log | Select-String 'Compiling bake|Finished|Executable|^error' | ForEach-Object { "$d " + $_.Line.Trim() }
+            $crates = @($log | Select-String 'Compiling bake-text v'); if ($crates.Count -ne 1 -or -not $crates[0].Line.Contains("\$d\native\rust")) { "$d was not built from its own source"; $log | Select-Object -Last 60; exit 1 }
+            $exe = ($log | Select-String 'Executable .*\((.*flag_cuts-.*\.exe)\)').Matches[0].Groups[1].Value
+            if (-not $exe.Contains("target-$d\")) { "$d has a program of another folder: $exe"; exit 1 }
+            Copy-Item $exe "probe-$d.exe"; "PROGRAM $d sha256 $((Get-FileHash "probe-$d.exe").Hash)"
+          }
+          if (@(Get-FileHash probe-*.exe | Select-Object -ExpandProperty Hash -Unique).Count -ne 3) { 'two programs are the same'; exit 1 }
+      - name: Lines of flags on DirectWrite and in Chromium
+        shell: pwsh
+        env: { NOTO: e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e }
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8; $bad = 0
+          $env:TEXTS = (Resolve-Path branch/probe/texts.json).Path
+          $want = @{ 'NotoColorEmoji_WindowsCompatible.ttf' = '2c7ede2f5438f9c1da098778bd681535933a345334008bb03fc51119f6b1cd72'; 'Noto-COLRv1.ttf' = 'b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c'; 'NotoColorEmoji.ttf' = '15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44' }
+          foreach ($font in 'NotoColorEmoji_WindowsCompatible.ttf', 'Noto-COLRv1.ttf', 'NotoColorEmoji.ttf') {
+            $b = "$pwd\bundle-$font"; $o = "$pwd\out\$font"; New-Item -ItemType Directory -Force "$b\fonts", $o | Out-Null
+            curl.exe -sSfL -o "$b\fonts\$font" "https://raw.githubusercontent.com/googlefonts/noto-emoji/$env:NOTO/2D/fonts/$font"; if ($LASTEXITCODE) { exit 1 }
+            $hash = (Get-FileHash "$b\fonts\$font").Hash; "FONT $font sha256 $hash, noto-emoji $env:NOTO"; if ($hash -ne $want[$font]) { exit 1 }
+            $env:BUNDLE = $b; $env:FONT_FILE = $font
+            foreach ($d in 'repair', 'old-head', 'parent') {
+              cmd /c "probe-$d.exe --nocapture > $o\$d.txt 2> $o\$d.err"
+              if ($LASTEXITCODE -ne 0) { Get-Content "$o\$d.err" -Tail 40; Get-Content "$o\$d.txt" -Tail 10; exit 1 }
+            }
+            node branch/probe/chrome.mjs "$env:ProgramFiles\Google\Chrome\Application\chrome.exe" "$b\fonts\$font" $env:TEXTS "$o\chrome.json"; if ($LASTEXITCODE) { exit 1 }
+            node branch/probe/cmp.mjs $o $env:TEXTS $font; if ($LASTEXITCODE) { $bad = 1 }
+          }
+          foreach ($d in 'repair', 'old-head', 'parent') { python branch/probe/fnv.py $d $d/native/rust/crates/bake-text/src/letters.rs }
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: windows, path: out, retention-days: 7 }
