@@ -1,0 +1,121 @@
+name: Tests that run nowhere (Linux)
+
+on:
+  push:
+    branches: [keep/run-every-test-linux-1]
+
+permissions:
+  contents: read
+
+env:
+  SHA: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+  TREE: 29fc943ce18311477577c22452527299bd3eece6
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+# A step that fails makes the job red. The steps after it run all the same, because each one is a group of its own.
+jobs:
+  rust-and-js:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA" && test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Taffy with its default features
+        if: ${{ !cancelled() }}
+        run: cargo test --no-fail-fast --manifest-path native/rust/vendor/taffy/Cargo.toml --lib
+      - name: Taffy with the features of bake-core
+        if: ${{ !cancelled() }}
+        run: cargo test --no-fail-fast --manifest-path native/rust/vendor/taffy/Cargo.toml --lib --no-default-features --features std,taffy_tree,block_layout,flexbox,grid,content_size,calc
+      - name: Taffy examples and documentation
+        if: ${{ !cancelled() }}
+        run: |
+          cargo test --no-fail-fast --manifest-path native/rust/vendor/taffy/Cargo.toml --doc
+          cargo build --manifest-path native/rust/vendor/taffy/Cargo.toml --examples
+      - name: Registry modules, Rust tests of any computer
+        if: ${{ !cancelled() }}
+        run: node tools/registry-module-tests.ts --target windows --if-available
+      - name: Font coverage
+        if: ${{ !cancelled() }}
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fonts" && "$RUNNER_TEMP/fonts/bin/pip" install -q fonttools
+          "$RUNNER_TEMP/fonts/bin/python" -m unittest -v tests/e2e/parity5/fonts/test_coverage.py
+      - name: Desktop issues
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run tests/e2e/desktop-issues.test.ts --reporter verbose
+
+  kotlin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA" && test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Registry modules
+        if: ${{ !cancelled() }}
+        run: node tools/registry-module-tests.ts --target android
+      - name: bakenative-demo
+        if: ${{ !cancelled() }}
+        run: sh native/android/gradlew --project-dir native/android :bakenative-demo:testDebugUnitTest --continue
+      - name: android-brownfield, the linked modules
+        if: ${{ !cancelled() }}
+        run: node examples/brownfield-modules.ts android
+      - name: android-brownfield
+        if: ${{ !cancelled() }}
+        run: sh examples/android-brownfield/gradlew --project-dir examples/android-brownfield :app:testDebugUnitTest --continue
+      - name: Counts of each class, and each failure
+        if: ${{ !cancelled() }}
+        run: |
+          cat > "$RUNNER_TEMP/counts.py" <<'PY'
+          import glob, sys, xml.etree.ElementTree as xml
+          bad = False
+          for name, folder in [
+              ('registry-modules', 'native/android/registry-modules'),
+              ('bakenative-demo', 'native/android/bakenative-demo'),
+              ('android-brownfield', 'examples/android-brownfield/app'),
+          ]:
+              total = [0, 0, 0, 0]
+              files = sorted(glob.glob(f'{folder}/build/test-results/testDebugUnitTest/*.xml'))
+              for file in files:
+                  suite = xml.parse(file).getroot()
+                  n = [int(suite.get(key)) for key in ('tests', 'failures', 'errors', 'skipped')]
+                  total = [a + b for a, b in zip(total, n)]
+                  print('CLASS', name, suite.get('name'), *n, suite.get('time'))
+                  for case in suite.iter('testcase'):
+                      for problem in [*case.findall('failure'), *case.findall('error')]:
+                          print('FAILURE', case.get('classname'), case.get('name'))
+                          print('\n'.join(problem.text.splitlines()[:12]))
+                      if case.find('skipped') is not None:
+                          print('SKIPPED', case.get('classname'), case.get('name'))
+              print('TOTAL', name, 'classes', len(files), 'tests', total[0], 'failed', total[1] + total[2], 'skipped', total[3])
+              bad |= total[0] == 0 or total[1] + total[2] > 0
+          sys.exit(bad)
+          PY
+          python3 "$RUNNER_TEMP/counts.py"
