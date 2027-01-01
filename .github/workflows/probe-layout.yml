@@ -1,0 +1,35 @@
+name: probe cargo layout
+on:
+  push:
+    branches: [keep/cargo-layout-a]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+jobs:
+  list:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-js-rules-tools
+          save-if: false
+      - name: Build as the action does, then list
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+        run: |
+          cargo -V; rustc -V; cat .cargo/config.toml | tail -3; env | grep '^CARGO' | sort
+          echo "BEFORE $(find . -name '*.d' -not -path './node_modules/*' | wc -l)"
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint -q
+          echo "ALL $(find . -name '*.d' | wc -l)"
+          find . -name '*.d' | sed 's/^/DFILE /'
+          find . "$HOME" -name '*bake_css_lint*' -o -name '*bake-css-lint*' -not -path '*/.git/*' 2>/dev/null | sort -u | sed 's/^/NAME /'
+          find native/rust/target -maxdepth 6 -type d | head -60 | sed 's/^/DIR /'
+          top=$(ls native/rust/target/tools/*/release/bake-css-lint.d); echo "TOP $top $(wc -c < "$top") bytes, $(tr ' ' '\n' < "$top" | grep -c '\.rs$') sources"
+          head -c 600 "$top"; echo
+          tr ' ' '\n' < "$top" | grep -v '\.rs$' | sed 's/^/OTHER /'
