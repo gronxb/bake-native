@@ -288,7 +288,8 @@ impl DocCore {
     unsafe fn drawn_spread(&self, node: *const Node) -> Sides {
         let n = &*node;
         let mut spread = self.layout.spread(n.layout_id);
-        let shows = (n.computed.overflow_x == 0, n.computed.overflow_y == 0);
+        let has_box = |n: &Node| n.computed.display != DISPLAY_CONTENTS;
+        let shows = (n.computed.overflow_x == 0 || !has_box(n), n.computed.overflow_y == 0 || !has_box(n));
         if !n.holds_transform || shows == (false, false) {
             return spread;
         }
@@ -299,7 +300,7 @@ impl DocCore {
             let (Some((x, y)), f) = (crate::place::offset(c), (*c).applied.frame.unwrap_or_default()) else { continue };
             let grid = self.layout.grid();
             let place = Transform2D { tx: grid.exact(x) as f32, ty: grid.exact(y) as f32, ..Transform2D::IDENTITY };
-            let at = Transform2D::multiply(place, local_transform(&*c, (*c).computed.transform, f.w, f.h));
+            let at = if has_box(&*c) { Transform2D::multiply(place, local_transform(&*c, (*c).computed.transform, f.w, f.h)) } else { place };
             let inner = sides_of(at, self.drawn_spread(c));
             if shows.0 {
                 (spread.left, spread.right) = (spread.left.min(inner.left), spread.right.max(inner.right));
@@ -319,8 +320,10 @@ impl DocCore {
         while at != root.cast_const() {
             // A box with `display: contents` has no place, and then nobody knows. Without a layout none has one yet.
             let (n, Some(offset)) = (&*at, crate::place::offset(at)) else { return (*at).computed.display == DISPLAY_CONTENTS };
+            // One that has a place neither moves nor cuts what is in it, see `extend_page_by`.
+            let has_box = n.computed.display != DISPLAY_CONTENTS;
             // What runs out of a box that cuts it changes nothing outside.
-            if own.is_some() && in_flow && n.computed.overflow_x != 0 && n.computed.overflow_y != 0 {
+            if own.is_some() && has_box && in_flow && n.computed.overflow_x != 0 && n.computed.overflow_y != 0 {
                 return false;
             }
             in_flow &= !matches!(n.computed.position, POSITION_ABSOLUTE | POSITION_FIXED);
@@ -330,7 +333,7 @@ impl DocCore {
             if own.is_none() {
                 own = Some(transforms.map(|tf| Transform2D::multiply(place, local_transform(n, tf, f.w, f.h))));
             } else {
-                let local = Transform2D::multiply(place, local_transform(n, n.computed.transform, f.w, f.h));
+                let local = if has_box { Transform2D::multiply(place, local_transform(n, n.computed.transform, f.w, f.h)) } else { place };
                 around = Transform2D::multiply(local, around);
             }
             at = n.parent;

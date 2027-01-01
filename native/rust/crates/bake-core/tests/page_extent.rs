@@ -1420,22 +1420,32 @@ fn a_text_makes_the_page_longer_beside_a_box_without_a_width() {
     }
 }
 
-/// An animation of a box in one with `display: contents` is over: the page ends where the box lies then.
+/// An animation of a box in one with `display: contents` is over: the page ends where the box lies then. A box with
+/// `display: contents` neither moves nor cuts what is in it (CSS Display 3 §2.5), also in a new document.
 #[test]
 fn the_end_of_an_animation_in_a_box_without_a_box_moves_the_end_of_the_page() {
     unsafe {
-        for outer in ["display: contents"] {
-            let css = "html, body { margin: 0 } @keyframes low { from, to { transform: translateY(300px) } } .low { animation: low 100ms linear }";
-            let mut doc = page(css, &[&format!("{outer} > width: 20px; height: 20px; flex-shrink: 0")]);
-            let inner = (&(*(&(*doc.root).children)[0]).children)[0];
-            doc.set_class_list(inner, "low");
-            doc.commit(WINDOW.0, WINDOW.1);
-            doc.tick_motion_and_flush(0.);
-            doc.tick_motion_and_flush(50.);
-            assert_eq!(scrolled(&mut doc), 160., "SETUP: {outer}");
-            doc.tick_motion_and_flush(100.);
-            doc.tick_motion_and_flush(200.);
-            assert_eq!(scrolled(&mut doc), 0., "{outer}");
+        for more in ["", "; transform: scale(0.1)", "; transform: translateY(-200px)", "; overflow: hidden"] {
+            for is_new in [false, true] {
+                let css = "html, body { margin: 0 } @keyframes low { from, to { transform: translateY(300px) } } .low { animation: low 100ms linear }";
+                let mut doc = page(css, &[]);
+                let (outer, inner) = (doc.create_node(Tag::View), doc.create_node(Tag::View));
+                doc.set_attr(outer, "style", Some(&format!("display: contents{more}")));
+                doc.set_attr(inner, "style", Some("width: 20px; height: 20px; flex-shrink: 0"));
+                doc.insert_node(doc.root, outer, null_mut());
+                doc.insert_node(outer, inner, null_mut());
+                if !is_new {
+                    doc.commit(WINDOW.0, WINDOW.1);
+                }
+                doc.set_class_list(inner, "low");
+                doc.commit(WINDOW.0, WINDOW.1);
+                doc.tick_motion_and_flush(0.);
+                doc.tick_motion_and_flush(50.);
+                assert_eq!(scrolled(&mut doc), 160., "SETUP: {more}, new {is_new}");
+                doc.tick_motion_and_flush(100.);
+                doc.tick_motion_and_flush(200.);
+                assert_eq!(scrolled(&mut doc), 0., "{more}, new {is_new}");
+            }
         }
     }
 }
