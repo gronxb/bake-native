@@ -1,0 +1,59 @@
+# Not for main. The desktop host's tests of one commit on Windows. Nothing secret, nothing uploaded.
+name: Text align sides (Windows)
+on:
+  push:
+    branches: [keep/text-align-sides-windows-2]
+permissions:
+  contents: read
+env:
+  COMMIT: c67033277782d453bc46b95163bbffbdd90873ec
+  TREE: d21c2df8a3ba515fdeff1f854b9c4098f09ac412
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+defaults:
+  run:
+    shell: pwsh
+jobs:
+  desktop:
+    name: Desktop host
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: The commit and the compiler
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          if ((git rev-parse HEAD) -ne $env:COMMIT) { exit 1 }
+          if ((git rev-parse 'HEAD^{tree}') -ne $env:TREE) { exit 1 }
+          rustup toolchain install stable --profile minimal; rustup default stable
+          rustc --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Hermes pin
+        id: pin
+        shell: bash
+        run: |
+          echo "inputs=$(node tools/ci-hermes-inputs.ts windows)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+          fail-on-cache-miss: true
+      - name: bake-host-gpui
+        working-directory: native/rust
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE\native\hermes\artifacts\windows\x64;$env:PATH"
+          cargo test --locked -p bake-host-gpui --no-fail-fast --lib --test native_host_contract --test inline_text_scene --test text_extras_scene --test text_lines_paint 2>&1 | Tee-Object "$env:RUNNER_TEMP/gpui.log"
+          exit $LASTEXITCODE
+      - name: Counts
+        if: ${{ !cancelled() }}
+        run: |
+          Select-String -Path "$env:RUNNER_TEMP/gpui.log" -Pattern '^test result:|FAILED$|^test .*align' | ForEach-Object { $_.Line }
