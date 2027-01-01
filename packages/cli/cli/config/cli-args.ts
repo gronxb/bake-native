@@ -120,6 +120,7 @@ export function configBuildFields(config: LoadedConfig | null) {
     intl: config?.intl ?? [],
     screens: config?.screens,
     unbaked: config ? !config.bake : false,
+    allowEmptyFirstScreen: config?.config.allowEmptyFirstScreen,
     prefetch: config?.prefetch ?? true,
     ...(config?.prefetchTokenRefresh ? { prefetchTokenRefresh: config.prefetchTokenRefresh } : {}),
     resumable: config?.resumable.enabled ?? true,

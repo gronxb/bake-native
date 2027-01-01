@@ -411,6 +411,7 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
       viewport: opts.viewport,
       verifyAdoption: opts.verifyAdoption,
       strictPreview: opts.strictPreview,
+      allowEmptyFirstScreen: opts.allowEmptyFirstScreen,
     },
     target,
     tools,
