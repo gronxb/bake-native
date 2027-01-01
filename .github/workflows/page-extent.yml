@@ -1,0 +1,26 @@
+name: What a frame costs
+on: { push: { branches: [keep/1723-cost-48] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal && rustup default stable
+          sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+          for s in b9aa2451ae92b9675a46d7c1e2aa2149affbf75b 6601c73660efc31171290aea2b4d72126ada3fbd; do
+            git checkout -q $s; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/probe/cost.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_STRIP=none CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo test --release --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_cost --no-run --message-format json | grep '"zz_cost"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 > exe
+            exe=$(tail -1 exe)
+            for c in inside style direct animation end ends endsout; do for n in 10 1000 5000; do for f in 0 $(case $c in direct|animation) echo 20000;; ends*) echo 20;; *) echo 100;; esac); do
+              ( export CASE=$c NODES=$n FRAMES=$f; valgrind --tool=callgrind --callgrind-out-file=/dev/null "$exe" --nocapture > "o.$c.$n.$f" 2>&1 ) &
+            done; done; wait; done
+            for c in inside style direct animation end ends endsout; do for n in 10 1000 5000; do
+              m=100; case $c in direct|animation) m=20000;; ends*) m=20;; esac; a=$(grep -o 'Collected : [0-9]*' "o.$c.$n.0" | grep -o '[0-9]*$'); b=$(grep -o 'Collected : [0-9]*' "o.$c.$n.$m" | grep -o '[0-9]*$')
+              echo "COST ${s:0:8} $c $n $(( (b - a) / m )) per frame, calls $(grep -o 'HOSTCALLS.*' "o.$c.$n.$m")"
+            done; done
+          done
