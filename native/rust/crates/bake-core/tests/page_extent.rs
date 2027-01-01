@@ -944,6 +944,51 @@ fn a_layout_in_the_middle_of_an_animation_is_not_the_end_of_it() {
     }
 }
 
+/// LIMIT: while an animation runs, the page ends where it ends in the first frame, or in the frame of the last layout. The
+/// start and the end are exact. Chromium measures each frame: 160, 170 and 220 at the start, at 75 ms and at the end.
+#[test]
+fn while_an_animation_runs_the_page_ends_where_its_first_frame_does() {
+    for (from, to, first, end) in [(0, 200, 160., 220.), (200, 0, 220., 160.)] {
+        unsafe {
+            let css = format!("body {{ margin: 0 }} @keyframes go {{ from {{ transform: translateY({from}px) }} to {{ transform: translateY({to}px) }} }} .go {{ animation: go 100ms linear forwards }}");
+            let mut doc = page(&css, &["height: 20px; flex-shrink: 0"]);
+            doc.set_class_list((&(*doc.root).children)[0], "go");
+            doc.commit(WINDOW.0, WINDOW.1);
+            for (now, want) in [(0., first), (25., first), (75., first), (99., first), (100., end), (200., end)] {
+                doc.tick_motion_and_flush(now);
+                assert_eq!(doc.content_height().max(WINDOW.1), want, "{from} to {to}, {now} ms");
+            }
+        }
+    }
+}
+
+/// LIMIT: in an animation that never ends, words that come in its middle count where the box is then. At 199 ms Chromium
+/// scrolls 19 px further, and the last of the words are below the end of the page. They come into it in each round, and what
+/// does not move never lies below it.
+#[test]
+fn in_an_endless_animation_the_page_can_end_before_the_lowest_place_of_the_words() {
+    unsafe {
+        let css = "body { margin: 0 } @keyframes up { from { transform: translateY(0) } to { transform: translateY(-90px) } } .up { animation: up 100ms linear infinite alternate }";
+        let mut doc = page(css, &["height: 120px; flex-shrink: 0", "flex-shrink: 0", "height: 140px; flex-shrink: 0"]);
+        let (around, text) = ((&(*doc.root).children)[1], doc.create_node(Tag::Text));
+        doc.set_attr(text, "style", Some("font-family: Times; font-size: 16px; line-height: 20px; width: 100px; height: 20px; flex-shrink: 0"));
+        doc.insert_node(around, text, null_mut());
+        doc.set_class_list(around, "up");
+        write(&mut doc, text, 5);
+        for now in [0., 25., 50.] {
+            doc.tick_motion_and_flush(now);
+            assert_eq!(doc.content_height(), 280., "{now} ms");
+        }
+        write(&mut doc, text, 9);
+        for (now, lowest) in [(75., 232.5), (100., 210.), (150., 255.), (199., 299.1), (250., 255.)] {
+            doc.tick_motion_and_flush(now);
+            let words = bounding_client_rect(text).y + 180.;
+            assert!((words - lowest).abs() < 0.1, "SETUP: {now} ms, {words}");
+            assert_eq!(doc.content_height(), 280., "{now} ms");
+        }
+    }
+}
+
 /// A text that ends inside its own box, or inside the window after an animation, runs no layout.
 #[test]
 fn a_text_with_room_runs_no_layout_in_a_moved_box() {
