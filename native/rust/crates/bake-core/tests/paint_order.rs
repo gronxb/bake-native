@@ -723,6 +723,436 @@ fn e2_static_stacking_contexts_paint_after_flow() {
     }
 }
 
+const STATIC_LAYERS: [&str; 7] = ["opacity:.5", "transform:translateX(3px)", "filter:blur(0)", "isolation:isolate",
+    "backdrop-filter:blur(2px)", "z-index:0", "z-index:1"];
+
+/// `depth` plain Views in each other, and the innermost one.
+unsafe fn plain_views(doc: &mut Doc, depth: usize) -> *mut Node {
+    let root = doc.root;
+    (0..depth).fold(root, |parent, _| div(doc, parent, ""))
+}
+
+/// Whether the host draws `a` after `b`, wherever the two views are.
+unsafe fn drawn_after(doc: &Doc, a: *mut Node, b: *mut Node) -> bool {
+    unsafe fn walk(doc: &Doc, view: *mut c_void, order: &mut Vec<*mut c_void>) {
+        order.push(view);
+        for child in children(doc, view) { walk(doc, child, order) }
+    }
+    let mut order = vec![];
+    walk(doc, (*doc.root).view, &mut order);
+    let at = |node: *mut Node| order.iter().position(|&view| view == (*node).view).unwrap();
+    at(a) > at(b)
+}
+
+/// The limit that the support list names under "Which box is in front", and its workaround.
+/// Chromium 159 paints and hits `layer` in front of `other` in every case here.
+#[test]
+fn a_static_layer_box_stays_in_a_plain_wrapper_without_position_relative() {
+    #[derive(Clone, Copy, Debug)]
+    enum Is { Role(&'static str), Keyboard(u8) }
+    // What a `KeyboardAvoidingView` binds, by its behavior.
+    const PADDING: Option<Is> = Some(Is::Keyboard(1));
+    const HEIGHT: Option<Is> = Some(Is::Keyboard(2));
+    const BUTTON: Option<Is> = Some(Is::Role("button"));
+    const LINK: Option<Is> = Some(Is::Role("link"));
+    let others = ["later", "first", "first-layer"];
+    let scenes = STATIC_LAYERS.iter().flat_map(|css| others.iter().flat_map(move |other| (0..3).map(move |depth| (*css, *other, depth))));
+    for (css, other_class, depth) in scenes {
+        for (tag, wrap_class, is, box_class, in_front) in [
+            (Tag::View, "", None, "", false),
+            (Tag::View, "", None, "rel", true),
+            // These keep what is in them, but can come to the front themselves.
+            (Tag::View, "clip", None, "rel", false),
+            (Tag::View, "scroll", None, "rel", false),
+            (Tag::ScrollView, "", None, "rel", false),
+            (Tag::View, "", PADDING, "rel", false),
+            (Tag::View, "", HEIGHT, "rel", false),
+            (Tag::Custom, "", None, "rel", false),
+            (Tag::View, "clip rel", None, "", true),
+            (Tag::View, "scroll rel", None, "", true),
+            (Tag::ScrollView, "rel", None, "", true),
+            (Tag::View, "rel", PADDING, "", true),
+            (Tag::View, "rel", HEIGHT, "", true),
+            (Tag::Custom, "rel", None, "", true),
+            (Tag::View, "rel", BUTTON, "", true),
+            (Tag::View, "rel", LINK, "", true),
+            // A button or a link lets only a positioned box with a `z-index` above 0 out.
+            (Tag::View, "", BUTTON, "rel", css == "z-index:1"),
+            (Tag::View, "", LINK, "rel", css == "z-index:1"),
+        ] {
+            let mut doc = mock_doc();
+            unsafe {
+                doc.load_stylesheet(&format!("body {{ margin: 0 }} .box {{ {css}; width: 100px; height: 60px }}
+                     .first {{ position: absolute; left: 0; top: 0; width: 100px; height: 60px }}
+                     .first-layer {{ opacity: .5; width: 100px; height: 60px; margin-bottom: -60px }}
+                     .later {{ width: 100px; height: 60px; margin-top: -60px }}
+                     .rel {{ position: relative }} .clip {{ overflow: hidden }} .scroll {{ overflow: auto }}"));
+                let root = doc.root;
+                let outer = plain_views(&mut doc, depth);
+                let first = (other_class != "later").then(|| div(&mut doc, outer, other_class));
+                let wrap = doc.create_node(tag);
+                doc.set_class_list(wrap, wrap_class);
+                doc.insert_node(outer, wrap, null_mut());
+                match is {
+                    Some(Is::Role(role)) => doc.set_attr(wrap, "role", Some(role)),
+                    Some(Is::Keyboard(kind)) => doc.bind_keyboard(wrap, kind, 0., 0.),
+                    None => {}
+                }
+                let layer = div(&mut doc, wrap, &format!("box {box_class}"));
+                let other = first.unwrap_or_else(|| div(&mut doc, outer, other_class));
+                doc.commit(240., 200.);
+
+                let case = format!("{css} {box_class:?} in {tag:?} {wrap_class:?} {is:?}, {depth} Views around, other: {other_class}");
+                if depth == 0 {
+                    let order = match (in_front, box_class) {
+                        (true, "rel") => vec![wrap, other, layer],
+                        (true, _) => vec![other, wrap],
+                        (false, _) => vec![wrap, other],
+                    };
+                    assert_eq!(paint_children(root, &doc.overlays), order, "{case}");
+                    assert_eq!(children(&doc, (*root).view), order.iter().map(|&n| (*n).view).collect::<Vec<_>>(), "{case}");
+                }
+                assert_eq!(drawn_after(&doc, layer, other), in_front, "{case}");
+                assert_eq!(hit_test(root, &doc.overlays, 50., 30.), if in_front { layer } else { other }, "{case}");
+            }
+        }
+    }
+}
+
+/// The third row of the support list: a later layer box needs the workaround too, beside a box with `position`.
+/// Chromium 159 has `later` in front in every case.
+#[test]
+fn a_later_static_layer_box_beside_a_positioned_one_needs_position_relative() {
+    let styles = STATIC_LAYERS.iter().flat_map(|css| ["rel", "abs", "fixed"].map(|position| (css, position)));
+    for ((css, position), depth) in styles.flat_map(|scene| (0..3).map(move |depth| (scene, depth))) {
+        for first_style in ["", "opacity:.5"] {
+            for (later_class, later_in_front) in [("", false), ("rel", true)] {
+                // Directly in the page some of them are in front without it: the list says "can".
+                if depth == 0 && !later_in_front { continue }
+                let mut doc = mock_doc();
+                unsafe {
+                    doc.load_stylesheet(&format!("body {{ margin: 0 }} .first {{ {first_style}; width: 100px; height: 60px }}
+                         .later {{ {css}; width: 100px; height: 60px }} .up {{ margin-top: -60px }} .rel {{ position: relative }}
+                         .abs {{ position: absolute; left: 0; top: 0 }} .fixed {{ position: fixed; left: 0; top: 0 }}"));
+                    let root = doc.root;
+                    let outer = plain_views(&mut doc, depth);
+                    let first = div(&mut doc, outer, &format!("first {position}"));
+                    let up = if position == "rel" { "up" } else { "" };
+                    let later = div(&mut doc, outer, &format!("later {later_class} {up}"));
+                    doc.commit(240., 200.);
+
+                    let case = format!("{css}, first {position} {first_style:?}, later {later_class:?}, {depth} Views around");
+                    assert_eq!(drawn_after(&doc, later, first), later_in_front, "{case}");
+                    assert_eq!(hit_test(root, &doc.overlays, 50., 30.), if later_in_front { later } else { first }, "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// Where the support list says that `position: relative` can fail. Chromium 159 has `layer` in front in every case.
+#[test]
+fn a_box_around_both_or_a_later_keyboard_view_keeps_a_relative_box_behind() {
+    #[derive(Clone, Copy, Debug)]
+    enum Around { Class(&'static str), Role(&'static str), Keyboard(u8) }
+    use Around::*;
+    for (around, first, layer_in_front) in [
+        (Class(""), "abs", true),
+        (Class(""), "fixed", true),
+        (Class("clip"), "rel", true),
+        (Class("clip"), "abs", false),
+        (Class("clip"), "fixed", false),
+        (Class("scroll"), "abs", false),
+        (Class("scroll"), "fixed", false),
+        (Keyboard(1), "abs", false),
+        (Keyboard(2), "fixed", false),
+        (Role("button"), "fixed", false),
+        (Role("link"), "fixed", false),
+    ] {
+        let mut doc = mock_doc();
+        unsafe {
+            doc.load_stylesheet("body { margin: 0 } .box { width: 100px; height: 60px } .layer { opacity: .5; position: relative }
+                 .rel { position: relative; margin-bottom: -60px } .abs { position: absolute; left: 0; top: 0 }
+                 .fixed { position: fixed; left: 0; top: 0 } .clip { overflow: hidden } .scroll { overflow: auto }");
+            let root = doc.root;
+            let outer = div(&mut doc, root, if let Class(class) = around { class } else { "" });
+            match around {
+                Role(role) => doc.set_attr(outer, "role", Some(role)),
+                Keyboard(kind) => doc.bind_keyboard(outer, kind, 0., 0.),
+                Class(_) => {}
+            }
+            let first_box = div(&mut doc, outer, &format!("box {first}"));
+            let wrap = div(&mut doc, outer, "");
+            let layer = div(&mut doc, wrap, "box layer");
+            doc.commit(240., 200.);
+            assert_eq!(drawn_after(&doc, layer, first_box), layer_in_front, "{first} in {around:?}");
+            assert_eq!(hit_test(root, &doc.overlays, 50., 30.), if layer_in_front { layer } else { first_box }, "{first} in {around:?}");
+        }
+    }
+    // `padding`, `height` and `position` of a `KeyboardAvoidingView`, and a `KeyboardStickyView`. The last two stay
+    // in front only directly in the page and without a `z-index` above 0 at the layer box.
+    let scenes = [(0, ""), (0, "; z-index: 1"), (1, ""), (2, "")];
+    for ((kind, position), (depth, z)) in [(1, false), (2, false), (3, true), (4, true)].into_iter().flat_map(|kind| scenes.map(|scene| (kind, scene))) {
+        let layer_in_front = !position || depth > 0 || !z.is_empty();
+        let mut doc = mock_doc();
+        unsafe {
+            doc.load_stylesheet(&format!("body {{ margin: 0 }} .box {{ width: 100px; height: 60px }} .up {{ margin-top: -60px }}
+                 .layer {{ opacity: .5; position: relative{z} }}"));
+            let root = doc.root;
+            let outer = plain_views(&mut doc, depth);
+            let wrap = div(&mut doc, outer, "");
+            let layer = div(&mut doc, wrap, "box layer");
+            let later = div(&mut doc, outer, "box up");
+            doc.bind_keyboard(later, kind, 0., 0.);
+            doc.commit(240., 200.);
+            assert_eq!(drawn_after(&doc, layer, later), layer_in_front, "later keyboard view {kind}, {depth} Views around{z}");
+            assert_eq!(hit_test(root, &doc.overlays, 50., 30.), if layer_in_front { layer } else { later }, "later keyboard view {kind}, {depth} Views around{z}");
+        }
+    }
+}
+
+/// The workaround goes on each box of these that overlaps. Chromium 159 has `later` in front in every case.
+#[test]
+fn a_later_static_layer_box_needs_position_relative_too() {
+    let styles = STATIC_LAYERS.iter().filter(|css| **css != "z-index:1");
+    for (css, depth) in styles.flat_map(|css| (1..4).map(move |depth| (css, depth))) {
+        for (box_class, later_wrap, later_class, later_in_front) in [
+            ("", None, "", true),
+            ("rel", None, "", false),
+            ("rel", None, "rel", true),
+            ("rel", Some(""), "", false),
+            ("rel", Some(""), "rel", true),
+            ("rel", Some("clip"), "rel", false),
+            ("rel", Some("clip rel"), "", true),
+        ] {
+            let mut doc = mock_doc();
+            unsafe {
+                doc.load_stylesheet(&format!("body {{ margin: 0 }} .box {{ {css}; width: 100px; height: 60px }}
+                     .up {{ margin-top: -60px }} .rel {{ position: relative }} .clip {{ overflow: hidden }}"));
+                let root = doc.root;
+                let outer = plain_views(&mut doc, depth);
+                let wrap = div(&mut doc, outer, "");
+                let layer = div(&mut doc, wrap, &format!("box {box_class}"));
+                let later = match later_wrap {
+                    Some(class) => {
+                        let wrap = div(&mut doc, outer, &format!("up {class}"));
+                        div(&mut doc, wrap, &format!("box {later_class}"))
+                    }
+                    None => div(&mut doc, outer, &format!("up box {later_class}")),
+                };
+                doc.commit(240., 200.);
+
+                let case = format!("{css} {box_class:?}, {depth} Views around, later {later_class:?} in {later_wrap:?}");
+                assert_eq!(drawn_after(&doc, later, layer), later_in_front, "{case}");
+                assert_eq!(hit_test(root, &doc.overlays, 50., 30.), if later_in_front { later } else { layer }, "{case}");
+            }
+        }
+    }
+}
+
+/// A sticky box cannot become relative: the box around both, or its own wrapper, holds the order instead.
+/// Chromium 159 has `sticky` in front in every case.
+#[test]
+fn a_sticky_box_stays_in_front_when_the_box_around_both_or_its_wrapper_changes() {
+    for depth in 1..4 {
+        for (sticky_class, around, wrapper, box_class, in_front) in [
+            ("", "", None, "", true),
+            ("", "", None, "rel", false),
+            ("", "rel z0", None, "rel", true),
+            ("z9", "", None, "rel", false),
+            ("z9", "rel z0", None, "rel", true),
+            ("", "", Some(""), "rel", false),
+            ("", "", Some("rel"), "rel", true),
+            ("z9", "", Some(""), "rel", false),
+            ("z9", "", Some("rel z9"), "rel", true),
+        ] {
+            // With a `z-index`, the sticky box is also in front when it comes first.
+            for sticky_first in [false, true] {
+                if sticky_first && sticky_class.is_empty() { continue }
+                let mut doc = mock_doc();
+                unsafe {
+                    doc.load_stylesheet("body { margin: 0 } .box { width: 100px; height: 60px } .layer { opacity: .5 } .up { margin-top: -60px }
+                         .rel { position: relative } .sticky { position: sticky; top: 0 } .z0 { z-index: 0 } .z9 { z-index: 9 }");
+                    let parent = plain_views(&mut doc, depth - 1);
+                    let outer = div(&mut doc, parent, around);
+                    let add_sticky = |doc: &mut Doc, up: &str| match wrapper {
+                        Some(class) => {
+                            let wrap = div(doc, outer, &format!("{class} {up}"));
+                            div(doc, wrap, &format!("box sticky {sticky_class}"))
+                        }
+                        None => div(doc, outer, &format!("box sticky {sticky_class} {up}")),
+                    };
+                    let first = sticky_first.then(|| add_sticky(&mut doc, ""));
+                    let wrap = div(&mut doc, outer, if sticky_first { "up" } else { "" });
+                    let layer = div(&mut doc, wrap, &format!("box layer {box_class}"));
+                    let sticky = first.unwrap_or_else(|| add_sticky(&mut doc, "up"));
+                    doc.commit(240., 200.);
+
+                    let case = format!("sticky {sticky_class:?} in {wrapper:?}, first: {sticky_first}, around {around:?}, box {box_class:?}, {depth} Views");
+                    assert_eq!(drawn_after(&doc, sticky, layer), in_front, "{case}");
+                    assert_eq!(hit_test(doc.root, &doc.overlays, 50., 30.), if in_front { sticky } else { layer }, "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// Chromium 159 has `first` in front in every case, by its `z-index`.
+#[test]
+fn an_earlier_static_box_with_a_z_index_needs_position_relative_too() {
+    for depth in 1..4 {
+        for (first_class, box_class, first_in_front) in [("", "", true), ("", "rel", false), ("rel", "rel", true)] {
+            let mut doc = mock_doc();
+            unsafe {
+                doc.load_stylesheet("body { margin: 0 } .box { width: 100px; height: 60px } .z1 { z-index: 1 } .layer { opacity: .5 }
+                     .up { margin-top: -60px } .rel { position: relative }");
+                let root = doc.root;
+                let outer = plain_views(&mut doc, depth);
+                let first = div(&mut doc, outer, &format!("box z1 {first_class}"));
+                let wrap = div(&mut doc, outer, "up");
+                let layer = div(&mut doc, wrap, &format!("box layer {box_class}"));
+                doc.commit(240., 200.);
+
+                let case = format!("{first_class:?} {box_class:?}, {depth} Views around");
+                assert_eq!(drawn_after(&doc, first, layer), first_in_front, "{case}");
+                assert_eq!(hit_test(root, &doc.overlays, 50., 30.), if first_in_front { first } else { layer }, "{case}");
+            }
+        }
+    }
+}
+
+/// Chromium 159 has the box with `z-index: 1` in front of the later positioned box in every case.
+#[test]
+fn a_wrapper_that_keeps_its_children_needs_the_z_index_of_its_box() {
+    for (wrap_class, depth) in ["clip", "scroll"].iter().flat_map(|class| (0..3).map(move |depth| (class, depth))) {
+        for (raised, in_front) in [("rel", false), ("rel z1", true)] {
+            let mut doc = mock_doc();
+            unsafe {
+                doc.load_stylesheet("body { margin: 0 } .box { width: 100px; height: 60px } .z1 { z-index: 1 }
+                     .up { margin-top: -60px } .rel { position: relative } .clip { overflow: hidden } .scroll { overflow: auto }");
+                let root = doc.root;
+                let outer = plain_views(&mut doc, depth);
+                let wrap = div(&mut doc, outer, &format!("{wrap_class} {raised}"));
+                let layer = div(&mut doc, wrap, "box z1");
+                let later = div(&mut doc, outer, "up box rel");
+                doc.commit(240., 200.);
+
+                let case = format!("{wrap_class} {raised}, {depth} Views around");
+                assert_eq!(drawn_after(&doc, layer, later), in_front, "{case}");
+                assert_eq!(hit_test(root, &doc.overlays, 50., 30.), if in_front { layer } else { later }, "{case}");
+            }
+        }
+    }
+}
+
+/// Chromium 159 paints and hits `layer` in front of `next` only in the cases with a `z-index` above 0.
+/// The two trees are those that `List` makes on native targets, in React and in Octane.
+#[test]
+fn a_box_in_a_list_row_comes_in_front_of_the_next_row_only_in_a_list_without_style() {
+    for css in ["opacity:.5", "opacity:.5; position:relative", "z-index:0; position:relative", "z-index:1", "z-index:1; position:relative"] {
+        for native_list in [true, false] {
+            let mut doc = mock_doc();
+            unsafe {
+                doc.load_stylesheet(&format!("body {{ margin: 0 }} .list {{ width: 100px; height: 200px }} .plain {{ position: relative }}
+                     .row {{ width: 100%; height: 64px }} .plain > .row {{ position: absolute; left: 0; right: 0; top: 0 }}
+                     .plain > .second {{ top: 64px }}
+                     .box {{ {css}; height: 100px }} .next {{ height: 64px }}"));
+                let root = doc.root;
+                let list = doc.create_node(if native_list { Tag::List } else { Tag::View });
+                doc.set_class_list(list, if native_list { "list" } else { "list plain" });
+                doc.insert_node(root, list, null_mut());
+                let row = div(&mut doc, list, "row");
+                let wrap = div(&mut doc, row, "");
+                let layer = div(&mut doc, wrap, "box");
+                let second = div(&mut doc, list, "row second");
+                let next = div(&mut doc, second, "next");
+                doc.commit(240., 200.);
+                if native_list {
+                    doc.set_list_slot_layout(row, Some(0), 0., 0.);
+                    doc.set_list_slot_layout(second, Some(1), 0., 64.);
+                }
+
+                let in_front = !native_list && css == "z-index:1; position:relative";
+                let case = format!("{css}, native list: {native_list}");
+                if native_list { assert_order(&doc, list, [row, second]) }
+                assert_eq!(drawn_after(&doc, layer, next), in_front, "{case}");
+                assert_eq!(hit_test(root, &doc.overlays, 50., 32.), layer, "{case}: in its own row");
+                assert_eq!(hit_test(root, &doc.overlays, 50., 80.), if in_front { layer } else { next }, "{case}: over the next row");
+            }
+        }
+    }
+}
+
+/// Chromium 159 has the row's box, by its `z-index`, in front of the box after the list in every case.
+#[test]
+fn a_box_in_a_list_row_needs_a_z_index_on_the_list_to_pass_a_box_after_it() {
+    let scenes = ["position:relative", "position:absolute; top:34px; margin:0", "opacity:.5", "transform:translateX(3px)"];
+    for (css, depth) in scenes.iter().flat_map(|css| (0..3).map(move |depth| (css, depth))) {
+        for (native_list, list_class, box_class, in_front) in [
+            (true, "", "", false),
+            (true, "", "rel", false),
+            (true, "rel z1", "", true),
+            (false, "rel", "", false),
+            (false, "rel", "rel", true),
+        ] {
+            let mut doc = mock_doc();
+            unsafe {
+                doc.load_stylesheet(&format!("body {{ margin: 0 }} .list {{ width: 100px; height: 64px }} .row {{ width: 100%; height: 64px }}
+                     .abs {{ position: absolute; left: 0; top: 0 }} .box {{ height: 64px }} .after {{ width: 100px; height: 60px; margin-top: -30px; {css} }}
+                     .rel {{ position: relative }} .z1 {{ z-index: 1 }}"));
+                let root = doc.root;
+                let outer = plain_views(&mut doc, depth);
+                let list = doc.create_node(if native_list { Tag::List } else { Tag::View });
+                doc.set_class_list(list, &format!("list {list_class}"));
+                doc.insert_node(outer, list, null_mut());
+                let row = div(&mut doc, list, if native_list { "row" } else { "row abs" });
+                let wrap = div(&mut doc, row, "");
+                let layer = div(&mut doc, wrap, &format!("box z1 {box_class}"));
+                let after = div(&mut doc, outer, "after");
+                doc.commit(240., 200.);
+                if native_list { doc.set_list_slot_layout(row, Some(0), 0., 0.) }
+
+                // In a plain View, a box without `position` stays there itself, and the list comes out.
+                let in_front = in_front || (depth > 0 && !css.starts_with("position"));
+                let case = format!("{css}, native list: {native_list} {list_class:?}, box {box_class:?}, {depth} Views around");
+                assert_eq!(drawn_after(&doc, layer, after), in_front, "{case}");
+                assert_eq!(hit_test(root, &doc.overlays, 50., 50.), if in_front { layer } else { after }, "{case}");
+            }
+        }
+    }
+}
+
+/// A `KeyboardStickyView` keeps its children too. Chromium 159 has `layer` in front in every case.
+#[test]
+fn a_box_in_a_sticky_keyboard_view_needs_position_relative_on_the_wrapper() {
+    for (wrap_class, sticky_class, box_class, other_class, in_front) in [
+        ("", "", "layer rel", "", false),
+        ("rel", "", "layer", "", true),
+        ("", "rel", "layer", "", true),
+        ("", "", "z1 rel", "rel", false),
+        ("", "rel z1", "z1", "rel", true),
+        ("rel z1", "", "z1", "rel", true),
+    ] {
+        let mut doc = mock_doc();
+        unsafe {
+            doc.load_stylesheet("body { margin: 0 } .box { width: 100px; height: 60px } .up { margin-top: -60px }
+                 .layer { opacity: .5 } .rel { position: relative } .z1 { z-index: 1 }");
+            let root = doc.root;
+            let outer = plain_views(&mut doc, 1);
+            let wrap = div(&mut doc, outer, wrap_class);
+            let sticky = div(&mut doc, wrap, sticky_class);
+            doc.bind_keyboard(sticky, 4, 0., 0.);
+            let layer = div(&mut doc, sticky, &format!("box {box_class}"));
+            let other = div(&mut doc, outer, &format!("box up {other_class}"));
+            doc.commit(240., 200.);
+
+            let case = format!("{wrap_class:?} > sticky {sticky_class:?} > {box_class:?}, later {other_class:?}");
+            assert_eq!(drawn_after(&doc, layer, other), in_front, "{case}");
+            assert_eq!(hit_test(root, &doc.overlays, 50., 30.), if in_front { layer } else { other }, "{case}");
+        }
+    }
+}
+
 #[test]
 fn e3_each_side_constrains_all_four_corners() {
     let mut doc = mock_doc();
