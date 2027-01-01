@@ -12,7 +12,7 @@ use crate::node::Node;
 use crate::style::Frame;
 use bake_host::NativeHostConfig;
 use bake_text::inline::{BoxFragment, InlineLine};
-use bake_text::{TextSystem, cluster_boundary, hangs};
+use bake_text::{TextSystem, cluster_boundaries, hangs};
 use std::ops::Range;
 
 /// How much wider than its room a part may be when it was measured alone: each measure has a rounding of its own.
@@ -401,7 +401,7 @@ fn line_items(
 }
 
 /// The longest part of `text` (`width` wide) from its first letter on, or up to its last one with
-/// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_boundary`, the rule line breaking
+/// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_boundaries`, the rule line breaking
 /// uses) and no wider than `avail` and `slack`: its bytes and its width. When not even one grapheme fits, that
 /// grapheme if `keep_one`, else `None`. A host that cuts a line itself uses it too.
 pub fn fit_piece(
@@ -421,9 +421,10 @@ pub fn fit_piece(
     let mut ends: Vec<usize> = Vec::new();
     if !ascii {
         let units: Vec<u16> = text.encode_utf16().collect();
+        let mut bounds = cluster_boundaries(&units, &[], 0, units.len()).peekable();
         let mut at = 0;
         for (byte, c) in text.char_indices() {
-            if cluster_boundary(&units, &[], at) {
+            if bounds.next_if_eq(&at).is_some() {
                 ends.push(byte);
             }
             at += c.len_utf16();
