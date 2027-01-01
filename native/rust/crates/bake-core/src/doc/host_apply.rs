@@ -93,6 +93,32 @@ impl<H: NativeHostConfig> Doc<H> {
         );
     }
 
+    /// Gives the page its end again when this commit changed a transform without a layout. One that starts at its right end
+    /// can start elsewhere now, and then all in it gets a new place.
+    pub(super) unsafe fn limit_moved_page(&mut self, stats: &mut CommitStats) {
+        if !std::mem::take(&mut self.transform_changed) {
+            return;
+        }
+        let root = self.root;
+        if self.page_start_moved() {
+            let page = Frame { x: 0., y: 0., w: self.viewport_w, h: self.viewport_h };
+            self.apply_tree_inner(root, false, true, false, (0., 0.), (0., 0.), page, (0., 0.), stats);
+        }
+        self.limit_scroll(root, false, false);
+    }
+
+    /// Gives the host the transform of `node`. Whether it got one. Kept out of the walk over all boxes, which most leave at once.
+    #[inline(never)]
+    unsafe fn apply_new_transform(&mut self, node: *mut Node, layout_ran: bool) -> bool {
+        let old = (*node).applied.transform.unwrap_or_default();
+        let is_new = self.apply_view_transform(node, false);
+        // One that stays where an animation had it is not new, and the page has not asked for its end yet.
+        if !layout_ran && (is_new || self.animated_transforms.contains(&node.cast_const())) {
+            self.note_transform(node, old);
+        }
+        is_new
+    }
+
     unsafe fn apply_tree_inner(
         &mut self,
         node: *mut Node,
@@ -482,7 +508,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if ((dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout
                 || (resized && ((*node).computed.transform_origin_px_x != 0.
                     || (*node).computed.transform_origin_px_y != 0.)))
-                && self.apply_view_transform(node, false)
+                && self.apply_new_transform(node, layout_ran)
             {
                 stats.host_calls += 1;
             }

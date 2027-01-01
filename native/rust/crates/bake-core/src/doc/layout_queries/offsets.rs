@@ -143,7 +143,7 @@ impl DocCore {
     /// browser. A transform on `<body>` alone moves no child of it in the flow.
     fn page_holder(&self, is_fixed: bool) -> Option<(usize, &StyleComputed)> {
         self.page_boxes().find(|&(i, style)| {
-            let holds_fixed = style.establishes_fixed_cb();
+            let holds_fixed = self.layout.page_box_holds_fixed(i);
             if is_fixed { holds_fixed } else { style.position != POSITION_STATIC || i == ROOT && holds_fixed }
         })
     }
@@ -155,9 +155,7 @@ impl DocCore {
             let is_fixed = node.computed.position == POSITION_FIXED;
             let Some(styles) = self.page_style.as_ref().map(|page| &page.styles) else { return (0., 0.) };
             let holds = |(i, s): (usize, &StyleComputed)| {
-                // A filter on the root element of a document holds nothing (Filter Effects 1 §5).
-                let for_fixed = if i == HTML { s.has_transform || !s.transform.is_identity() } else { s.establishes_fixed_cb() };
-                s.display != DISPLAY_CONTENTS && (for_fixed || !is_fixed && s.position != POSITION_STATIC)
+                s.display != DISPLAY_CONTENTS && (self.layout.page_box_holds_fixed(i) || !is_fixed && s.position != POSITION_STATIC)
             };
             let Some(i) = styles.iter().enumerate().rposition(holds) else { return (0., 0.) };
             i
@@ -170,8 +168,7 @@ impl DocCore {
     }
 }
 
-/// `<html>`, `<body>` and `#root` in [`PageStyles`](crate::layout::PageStyles).
-const HTML: usize = 0;
+/// `<body>` and `#root` in [`PageStyles`](crate::layout::PageStyles).
 const BODY: usize = 1;
 const ROOT: usize = 2;
 
