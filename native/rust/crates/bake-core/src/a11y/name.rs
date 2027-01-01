@@ -112,7 +112,7 @@ unsafe fn collect_text(
     }
     let apart = !(in_line && continues_the_line(n));
     name.gap |= apart;
-    if let Some(txt) = n.text.as_deref() {
+    if let Some(txt) = n.text_outside_children() {
         name.push(&crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform));
     }
     let in_line = lays_out_a_line(n);
