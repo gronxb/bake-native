@@ -29,7 +29,7 @@ unsafe fn page(css: &str, kids: &[&str]) -> Box<MockDoc> {
 }
 
 /// How far a finger scrolls each page to the right and down. What the page reaches depends on the box that a child is placed from, the same way in both axes.
-/// Where `body` scrolls by itself, the numbers are of the page and `body` together, as far as that shows more.
+/// Where `body` scrolls by itself, each number is the range of the page and that of `body` together.
 #[test]
 fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const WIDE: &str = "width: 600px; height: 500px; flex-shrink: 0";
@@ -140,7 +140,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         // What runs out to the left of a body that scrolls from its left end, in a page that reads from the right.
         ("html { overflow: auto; direction: rtl } body { overflow: auto; direction: ltr } #root { direction: rtl }", &["width: 600px; height: 50px; flex-shrink: 0"], 0., 0.),
         // A body that scrolls also goes to what is fixed in it.
-        ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 320., 340.),
+        ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 320., 400.),
         // A parent without a box of its own, in a page that starts beside the corner of the window.
         ("body { margin: 20px 40px }", &["display: contents > width: 600px; height: 500px; flex-shrink: 0"], 360., 380.),
         ("body { margin: 20px 40px }", &["display: contents > position: absolute; top: 0; left: 0; width: 600px; height: 500px"], 320., 340.),
@@ -153,7 +153,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("html { overflow: auto } body { overflow-y: hidden }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
         ("html { overflow: auto } body { overflow-y: hidden; position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
         ("html { overflow: auto } body { overflow-y: hidden } #root { position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
-        ("html { overflow: auto } body { overflow-y: hidden; position: absolute }", &["width: 50px; height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden; position: absolute }", &["width: 50px; height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 550., 240.),
         ("html { overflow: auto } body { overflow-y: hidden }", &["height: 400px", FIXED], 0., 240.),
         ("html { overflow: auto } body { overflow-y: clip }", &["height: 400px", FIXED], 0., 240.),
         // The page ends at the right end of a body that is wider than the window or starts beside it.
@@ -250,7 +250,8 @@ fn a_page_that_no_finger_moves_sideways_still_has_its_width() {
                 let first = bounding_client_rect(child).x;
                 doc.scroll_to(root, sign * 100., 0., false);
                 let after = bounding_client_rect(child).x;
-                let way = f32::min(range, 100.);
+                // The window holds a fixed `#root`, and only `html` scrolls.
+                let way = if css.contains("#root { position: fixed") { 0. } else { f32::min(range, 100.) };
                 // The offset of the host counts from the left.
                 let from = if sign < 0. { range } else { 0. };
                 let got = (extent.width.max(WINDOW.0) - WINDOW.0, moves, start, first, after);
@@ -264,12 +265,8 @@ fn a_page_that_no_finger_moves_sideways_still_has_its_width() {
     assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
 }
 
-/// No native host scrolls `body` in the page. So where Chromium does, the page moves as far as one can go there with the
-/// page and `body` together, and no further.
-///
-/// This is not the number of Chromium for the page alone. Of 6,000 random pages 7 had that number while an `overflow-x` on
-/// `html` still locked the page, and do not now. The first row is such a page: in Chromium the page moves 0 and `body`
-/// 300, and here the page moves the 240 that show the end of `body`. With 0 nobody could reach it.
+/// No native host scrolls `body` in the page. So where Chromium does, the page moves as far as the page and `body` move there
+/// together. In each row the page alone has no range, and the numbers are those of `body`.
 #[test]
 fn a_body_that_scrolls_by_itself_moves_the_page_to_what_it_scrolls_to() {
     const TALL: &str = "width: 50px; height: 400px; flex-shrink: 0";
@@ -277,15 +274,15 @@ fn a_body_that_scrolls_by_itself_moves_the_page_to_what_it_scrolls_to() {
     const ABOVE: &str = "position: absolute; top: -50px; left: 0; width: 50px; height: 500px";
     const BESIDE: &str = "position: absolute; top: -50px; left: -700px; width: 150px; height: 500px";
     let cases = [
-        ("html { overflow-x: hidden; overflow-y: auto } body { overflow: auto; height: 100px }", TALL, 0., 240.),
-        ("html { overflow: auto } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow-x: hidden; overflow-y: auto } body { overflow: auto; height: 100px }", TALL, 0., 300.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px }", TALL, 0., 300.),
         ("html { overflow: auto } body { overflow: auto; height: 100px }", WIDE, 320., 0.),
-        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px }", TALL, 0., 240.),
-        ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 100% }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px }", TALL, 0., 300.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 100% }", TALL, 0., 300.),
         ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 100% }", WIDE, 320., 0.),
-        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px; position: fixed; width: 400px }", TALL, 0., 240.),
-        ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px }", TALL, 0., 240.),
-        ("html { overflow: auto; position: fixed; width: 100%; height: 500px } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px; position: fixed; width: 400px }", TALL, 0., 300.),
+        ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px }", TALL, 0., 300.),
+        ("html { overflow: auto; position: fixed; width: 100%; height: 500px } body { overflow: auto; height: 100px }", TALL, 0., 300.),
         ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px; position: fixed; width: 400px }", WIDE, 0., 0.),
         ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px }", WIDE, 320., 0.),
         ("html { overflow-y: auto; position: fixed; width: 100% } body { overflow-x: hidden }", TALL, 0., 0.),
@@ -293,8 +290,8 @@ fn a_body_that_scrolls_by_itself_moves_the_page_to_what_it_scrolls_to() {
         ("html { overflow: auto } body { overflow-x: auto; overflow-y: hidden; height: 300px; position: fixed; width: 100% }", TALL, 0., 0.),
         ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 400px }", "width: 390px; height: 30px; flex-shrink: 0", 0., 0.),
         ("html { overflow: auto } body { overflow: auto; position: fixed; width: 100% }", TALL, 0., 0.),
-        ("html { overflow: auto } body { overflow: auto; position: fixed; width: 400px }", WIDE, 320., 0.),
-        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", ABOVE, 0., 290.),
+        ("html { overflow: auto } body { overflow: auto; position: fixed; width: 400px }", WIDE, 200., 0.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", ABOVE, 0., 350.),
         ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", BESIDE, 0., 0.),
         ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px; position: relative }", BESIDE, 0., 0.),
     ];
@@ -398,11 +395,11 @@ fn a_page_keeps_its_place_while_its_content_grows_and_shrinks() {
         ("html { direction: rtl }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 150px; height: 50px; flex-shrink: 0; transform: translateX(-300px)"], [(170., 0., 170., 0.), (170., 0., 170., 0.), (220., 790., 220., 0.), (170., 0., 170., 0.)]),
         ("", &["width: 20px; height: 50px; flex-shrink: 0", "width: 20px; height: 400px; flex-shrink: 0; transform: rotate(90deg)"], [(0., 290., 0., 0.), (0., 290., 0., 40.), (220., 1140., 0., 40.), (0., 260., 0., 40.)]),
         // A `body` that scrolls by itself, from both sides.
-        ("html { overflow: auto } body { overflow: auto; height: 100px }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 600px; height: 400px; flex-shrink: 0"], [(320., 290., 0., 0.), (320., 290., 40., 40.), (320., 1140., 40., 40.), (320., 260., 40., 40.)]),
-        ("html { direction: rtl; overflow: auto } body { overflow: auto; height: 100px }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 600px; height: 400px; flex-shrink: 0"], [(320., 290., 320., 0.), (320., 290., 320., 40.), (320., 1140., 320., 40.), (320., 260., 320., 40.)]),
+        ("html { overflow: auto } body { overflow: auto; height: 100px }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 600px; height: 400px; flex-shrink: 0"], [(320., 350., 0., 0.), (320., 350., 40., 40.), (320., 1200., 40., 40.), (320., 320., 40., 40.)]),
+        ("html { direction: rtl; overflow: auto } body { overflow: auto; height: 100px }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 600px; height: 400px; flex-shrink: 0"], [(320., 350., 320., 0.), (320., 350., 320., 40.), (320., 1200., 320., 40.), (320., 320., 320., 40.)]),
         // What is fixed in such a `body`, and what ends above its start.
-        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", &["width: 20px; height: 50px; flex-shrink: 0", "position: fixed; top: 0; left: 0; width: 600px; height: 400px"], [(320., 240., 0., 0.), (320., 240., 40., 40.), (320., 740., 40., 40.), (320., 240., 40., 40.)]),
-        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", &["width: 20px; height: 50px; flex-shrink: 0", "position: absolute; top: -600px; left: 0; width: 600px; height: 400px"], [(0., 0., 0., 0.), (0., 0., 0., 0.), (220., 740., 0., 0.), (0., 0., 0., 0.)]),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", &["width: 20px; height: 50px; flex-shrink: 0", "position: fixed; top: 0; left: 0; width: 600px; height: 400px"], [(320., 300., 0., 0.), (320., 300., 40., 40.), (320., 800., 40., 40.), (320., 300., 40., 40.)]),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", &["width: 20px; height: 50px; flex-shrink: 0", "position: absolute; top: -600px; left: 0; width: 600px; height: 400px"], [(0., 0., 0., 0.), (0., 0., 0., 0.), (220., 800., 0., 0.), (0., 0., 0., 0.)]),
         // A `body` without an area.
         ("html { direction: rtl; margin: 0 20px; overflow: auto } body { overflow: auto; position: absolute }", &["width: 20px; height: 50px; flex-shrink: 0", "position: fixed; top: 0; left: 0; width: 20px; height: 20px"], [(0., 0., 0., 0.), (0., 0., 0., 0.), (240., 740., 240., 0.), (0., 0., 0., 0.)]),
         // A `body` that cuts.
