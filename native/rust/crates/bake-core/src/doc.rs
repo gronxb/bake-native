@@ -279,6 +279,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let hooks = host.legacy().map(DocHooks::from).unwrap_or_default();
         let mut doc = Box::new(Self { core: DocCore::new(hooks), host });
         doc.css.host_draws_switch = !H::SYSTEM_DRAWS_SWITCH;
+        doc.css.set_fine_pointer(H::HAS_FINE_POINTER);
         let owner = std::ptr::from_mut(&mut *doc).cast();
         doc.init_root(owner, H::view_to_raw(root_view));
         doc

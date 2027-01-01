@@ -96,6 +96,11 @@ impl<B: CssBackend> CssEngine<B> {
         (self.env, self.env_changes)
     }
 
+    /// `NativeHostConfig::HAS_FINE_POINTER`, set once with the document, before it has a style.
+    pub(crate) fn set_fine_pointer(&mut self, fine: bool) {
+        self.env.has_fine_pointer = fine;
+    }
+
     pub fn set_environment(&mut self, w: f32, h: f32, dark: bool, dpr: f32) -> bool {
         let scheme = if dark { ColorScheme::Dark } else { ColorScheme::Light };
         let changed = (self.env.viewport_width - w as f64).abs() > 0.5

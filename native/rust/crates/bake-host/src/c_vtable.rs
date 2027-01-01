@@ -167,6 +167,9 @@ impl Default for CHostVTable {
 impl NativeHostConfig for CHostVTable {
     type View = *mut c_void;
 
+    // The host of iOS. A mouse at an iPad and Mac Catalyst get the answers for touch too.
+    const HAS_FINE_POINTER: bool = false;
+
     fn with_link(
         &mut self, parent: Self::View, child: Self::View, index: u32,
         record: impl FnOnce(&mut PaintItem),

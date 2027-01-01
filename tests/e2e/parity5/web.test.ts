@@ -397,3 +397,32 @@ test('Chromium records how far an outline goes, and the child that dims the page
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+test('a phone is compared with Chromium for touch, a desktop with Chromium for a mouse', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-touch-web-'));
+  try {
+    const site = join(dir, 'site');
+    mkdirSync(site);
+    writeFileSync(
+      join(site, 'index.html'),
+      '<!doctype html><style>#bar { width: 10px; height: 10px } @media (pointer: coarse) and (hover: none) { #bar { width: 20px } }</style>' +
+        '<body style="margin: 0"><div id="root"><div id="bar">x</div></div></body>',
+    );
+    const width = async (touch?: boolean) => {
+      const dump = await chromiumSnap({
+        webDir: site,
+        width: 100,
+        height: 40,
+        scale: 1,
+        scheme: 'light',
+        touch,
+        json: join(dir, 'web.json'),
+        png: join(dir, 'web.png'),
+      });
+      return dump.nodes.find((n: any) => n.path === '0').rect[2];
+    };
+    assert.deepEqual([await width(true), await width(false), await width()], [20, 10, 10]);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
