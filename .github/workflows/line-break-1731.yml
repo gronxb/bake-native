@@ -1,0 +1,67 @@
+# Checks one commit against its base. It is on this branch only.
+name: Line breaking
+on:
+  push:
+    branches: ['keep/1731-*']
+permissions:
+  contents: read
+concurrency:
+  group: line-break-1731-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CHANGE: 6ed5629c297851d5030a042d706afc0b17503ab8
+  BASE: 577a8e5c446e6ed484513d865a370336c5cc702e
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.CHANGE }}', path: change, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.BASE }}', path: base, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          for tree in change base; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+          test "$(git -C change rev-parse HEAD)" = "$CHANGE"
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+      - name: fit_piece, optimized
+        run: |
+          for tree in base change; do cp tools/measure-1731/zz_fit.rs $tree/native/rust/crates/bake-core/tests/; done
+          export CARGO_PROFILE_UNIT_PERF_OPT_LEVEL=3
+          for tree in base change; do (cd $tree/native/rust && cargo test --no-run --locked --profile unit-perf -p bake-core --features url-ffi --test zz_fit) & done; wait
+          for tree in base change change base; do echo "== $tree"; (cd $tree/native/rust && cargo test --locked --profile unit-perf -p bake-core --features url-ffi --test zz_fit a_times -- --nocapture --test-threads 1 2>&1 | grep 'FIT\|^error\|test result'); done
+          for tree in base change; do (cd $tree/native/rust && DUMP_FIT="$RUNNER_TEMP/$tree.fit" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --test zz_fit b_dump); done
+          wc -l "$RUNNER_TEMP"/*.fit; cmp "$RUNNER_TEMP/base.fit" "$RUNNER_TEMP/change.fit"
+          rm change/native/rust/crates/bake-core/tests/zz_fit.rs
+      - name: bake-text
+        run: cd change/native/rust && cargo test --locked --no-fail-fast -p bake-text
+  core:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.CHANGE }}', path: change, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.BASE }}', path: base, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          for tree in change base; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+          test "$(git -C change rev-parse HEAD)" = "$CHANGE"
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+      - name: bake-core
+        run: cd change/native/rust && cargo test --locked --no-fail-fast -p bake-core --features url-ffi
+      - name: bake-abi and bake-host-android
+        if: ${{ !cancelled() }}
+        run: cd change/native/rust && cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android
