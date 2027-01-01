@@ -1,0 +1,41 @@
+name: probe bundle time
+on:
+  push:
+    branches: [keep/bundle-time-a]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+jobs:
+  time:
+    name: Bundles ${{ matrix.shard }}/4
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        shard: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Build both commits
+        run: |
+          git worktree add -q --detach ../parent 0e0978fc42607457484710787093aaa4a3902461
+          git worktree add -q --detach ../new 51ca2a5942c00a045f669b83d6445c72472b6a72
+          for d in parent new; do
+            ( cd ../$d; export CARGO_TARGET_DIR=$PWD/native/rust/target/tools CARGO_BUILD_BUILD_DIR=$PWD/native/rust/target/tools/build
+              pnpm install --frozen-lockfile --prefer-offline; pnpm build
+              node --input-type=module -e "import { nativeTool } from './packages/cli/dist/internal.js'; console.log(nativeTool('bake-css-lint'))" )
+          done
+      - name: The same group, parent new new parent
+        run: |
+          for d in parent new new parent; do
+            ( cd ../$d; export CARGO_TARGET_DIR=$PWD/native/rust/target/tools CARGO_BUILD_BUILD_DIR=$PWD/native/rust/target/tools/build
+              node tools/check-catalog-bundles.ts ${{ matrix.shard }} > log 2>&1 || { tail -40 log; exit 1; }
+              echo "$d group ${{ matrix.shard }}: $(tail -1 log)" )
+          done
