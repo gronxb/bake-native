@@ -39,6 +39,8 @@ struct PageEnds {
     /// What the page holds as one, and the others.
     held: Option<Sides>,
     alone_sides: Option<Sides>,
+    /// Where the lowest box of the content ends, without what runs out of it.
+    content: f32,
 }
 
 /// What a child lies in.
@@ -50,6 +52,8 @@ struct Around {
     kind: usize,
     /// Where the boxes in between cut it off.
     cut: Sides,
+    /// Whether it lies in a box of the content, which ends where that does.
+    is_inside: bool,
 }
 
 /// Where the box `of` ends after the transform `at`. Upwards it goes to 0.
@@ -124,7 +128,7 @@ impl DocCore {
         if self.root.is_null() {
             return PageExtent::default();
         }
-        let Some(sides) = self.page_sides() else { return PageExtent::default() };
+        let Some((sides, content)) = self.page_sides() else { return PageExtent::default() };
         PageExtent {
             // To the left it scrolls as far as the layout has moved its content to the right.
             width: if self.reads_from_right() {
@@ -132,7 +136,7 @@ impl DocCore {
             } else {
                 sides.right
             },
-            height: if self.is_on_window() { sides.down } else { self.layout.page_end(sides.down, self.viewport_h) },
+            height: if self.is_on_window() { sides.down } else { self.layout.page_end(sides.down, content, self.viewport_h) },
             scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
         }
     }
@@ -144,7 +148,7 @@ impl DocCore {
         if run == self.layout.runs {
             return last;
         }
-        let left = self.page_sides().map_or(0., |sides| sides.left.min(0.));
+        let left = self.page_sides().map_or(0., |(sides, _)| sides.left.min(0.));
         let start = f64::from(-self.layout.grid().device(left)).round();
         self.page_start.set((self.layout.runs, start));
         start
@@ -156,8 +160,9 @@ impl DocCore {
         !self.wraps_content && self.layout.page_on_window()
     }
 
-    /// How far the page reaches by the last layout, before its content is moved to the right. None: it cannot scroll.
-    unsafe fn page_sides(&self) -> Option<Sides> {
+    /// How far the page reaches by the last layout, before its content is moved to the right, and where the boxes of its
+    /// content end. None: it cannot scroll.
+    unsafe fn page_sides(&self) -> Option<(Sides, f32)> {
         if self.is_on_window() && !self.layout.body_scrolls() {
             return None;
         }
@@ -170,7 +175,7 @@ impl DocCore {
             ends.reach = kinds.map(|from| self.layout.page_reach(from));
             ends.scroller = kinds.map(|from| self.layout.page_scroller(from));
         }
-        let around = Around { at: Transform2D::IDENTITY, kind: 0, cut: Sides::ALL };
+        let around = Around { at: Transform2D::IDENTITY, kind: 0, cut: Sides::ALL, is_inside: false };
         self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends);
         for (kind, from) in kinds.into_iter().enumerate().skip(1) {
             for node in self.placed_by_page(from) {
@@ -185,16 +190,9 @@ impl DocCore {
         let held = Sides {
             left: if is_below { held.left } else { 0. },
             right: if is_below { held.right } else { 0. },
-            // Up to the end of the window a page is as high as its content, and no box of its own counts.
-            down: if !is_beside {
-                0.
-            } else if boxes.down > self.viewport_h {
-                held.down
-            } else {
-                ends.held.map_or(0., |held| held.down)
-            },
+            down: if is_beside { held.down } else { 0. },
         };
-        Some(held.join(ends.alone_sides.unwrap_or_default()).join(self.layout.html_sides()))
+        Some((held.join(ends.alone_sides.unwrap_or_default()).join(self.layout.html_sides()), ends.content))
     }
 
     /// The boxes that the page itself places from `from`, absolute or fixed, however deep they are. The boxes around one
@@ -223,7 +221,7 @@ impl DocCore {
 
     /// Takes `ends` as far as `c` reaches. True: it counts.
     unsafe fn extend_page_by(&self, c: *mut Node, around: Around, ends: &mut PageEnds) -> bool {
-        if (*c).removed || (*c).computed.is_hidden() || (*c).element_state.intersects(TOP_LAYER_STATES) {
+        if (*c).removed || (*c).computed.display == DISPLAY_NONE || (*c).element_state.intersects(TOP_LAYER_STATES) {
             return false;
         }
         let (grid, f, (x, y)) = (self.layout.grid(), self.layout.frame((*c).layout_id), self.page_offset_of(c, false));
@@ -245,7 +243,7 @@ impl DocCore {
                 right: if clips.0 { edges.right } else { f32::INFINITY },
                 down: if clips.1 { edges.down } else { f32::INFINITY },
             });
-            let around = Around { at, kind, cut };
+            let around = Around { at, kind, cut, is_inside: around.is_inside || has_area };
             if has_area || clips == (false, false) {
                 inside = self.extend_page(&(*c).children, around, ends);
                 for &id in self.layout.placed_from_box((*c).layout_id) {
@@ -260,7 +258,9 @@ impl DocCore {
             return false;
         }
         let sides = sides_of(at, if is_text { spread } else { own }).cut(around.cut).cut(ends.reach[kind]);
+        let content = if around.is_inside { 0. } else { (placed.ty + f.h).min(ends.reach[kind].down) };
         let Some(scroller) = ends.scroller[kind] else {
+            ends.content = ends.content.max(content);
             ends.held = Some(ends.held.map_or(sides, |held| held.join(sides)));
             return true;
         };
@@ -268,6 +268,7 @@ impl DocCore {
         if sides.down <= scroller.y || !is_beside {
             return inside;
         }
+        ends.content = ends.content.max(content);
         ends.alone_sides = Some(ends.alone_sides.map_or(sides, |alone| alone.join(sides)));
         true
     }

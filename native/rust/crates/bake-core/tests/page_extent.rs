@@ -27,6 +27,7 @@ unsafe fn page(css: &str, kids: &[&str]) -> Box<MockDoc> {
 }
 
 /// How far a finger scrolls each page to the right and down. What the page reaches depends on the box that a child is placed from, the same way in both axes.
+/// Where `body` scrolls by itself, the numbers are of the page and `body` together, as far as that shows more.
 #[test]
 fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const WIDE: &str = "width: 600px; height: 500px; flex-shrink: 0";
@@ -34,7 +35,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 81] = [
+    let cases: [(&str, &[&str], f32, f32); 84] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -78,6 +79,10 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("body { position: relative }", &[LINE, "position: absolute; top: 300px; left: -700px; width: 600px; height: 50px"], 0., 190.),
         ("html { width: 400px }", &[FIXED], 120., 0.),
         ("html { width: 400px } body { position: fixed; width: 100% }", &[LINE], 120., 0.),
+        // A hidden box counts as a visible one does.
+        ("", &["width: 600px; height: 500px; flex-shrink: 0; visibility: hidden"], 320., 340.),
+        ("", &["width: 20px; height: 20px; visibility: hidden > width: 600px; height: 500px; flex-shrink: 0"], 320., 340.),
+        ("", &["height: 5px; flex-shrink: 0 > position: absolute; top: 700px; width: 10px; height: 20px"], 0., 560.),
         // What runs out of a box without an area counts, unless that box cuts it.
         ("", &[LINE, "width: 600px; height: 0 > width: 400px; height: 300px; flex-shrink: 0"], 320., 240.),
         ("", &[LINE, "width: 600px; height: 0; overflow: hidden > width: 400px; height: 300px; flex-shrink: 0"], 0., 0.),
@@ -91,25 +96,25 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("body { position: absolute; left: -100px }", &["width: 50px; height: 500px"], 0., 0.),
         ("html { position: relative } body { width: 400px }", &["position: absolute; top: 0; left: 0; width: 50px; height: 50px"], 0., 0.),
         ("html { width: 280px; margin: 0 20px }", &[FIXED], 40., 0.),
-        // A body that cuts below and would scroll sideways.
-        ("html { overflow: auto } body { overflow-y: hidden }", &[WIDE], 0., 340.),
+        // A body that cuts below and scrolls sideways by itself.
+        ("html { overflow: auto } body { overflow-y: hidden }", &[WIDE], 320., 340.),
         ("html { direction: rtl }", &[LINE, "position: absolute; top: 300px; right: -700px; width: 600px; height: 50px"], 0., 0.),
-        ("html { overflow: auto } body { overflow: auto } #root { width: 400px }", &["width: 50px; height: 100px"], 0., 0.),
-        // A body that scrolls keeps what is fixed in it.
-        ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 0., 0.),
+        ("html { overflow: auto } body { overflow: auto } #root { width: 400px }", &["width: 50px; height: 100px"], 120., 0.),
+        // A body that scrolls also goes to what is fixed in it.
+        ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 320., 340.),
         // A parent without a box of its own, in a page that starts beside the corner of the window.
         ("body { margin: 20px 40px }", &["display: contents > width: 600px; height: 500px; flex-shrink: 0"], 360., 380.),
         ("body { margin: 20px 40px }", &["display: contents > position: absolute; top: 0; left: 0; width: 600px; height: 500px"], 320., 340.),
         ("body { position: relative; left: 40px }", &["display: contents > width: 400px; height: 50px; transform: scale(2)"], 360., 0.),
         // One edge past the window, or a start before it.
         ("html { overflow-y: auto } body { overflow-x: hidden }", &["height: 400px", "position: absolute; top: 0; right: -100px; width: 600px; height: 30px"], 100., 240.),
-        ("html { overflow: auto } body { overflow-y: hidden }", &["width: 600px; height: 500px; flex-shrink: 0; margin-left: -50px"], 0., 340.),
-        ("html { overflow: auto } body { overflow-x: auto; overflow-y: clip }", &[WIDE], 0., 340.),
+        ("html { overflow: auto } body { overflow-y: hidden }", &["width: 600px; height: 500px; flex-shrink: 0; margin-left: -50px"], 270., 340.),
+        ("html { overflow: auto } body { overflow-x: auto; overflow-y: clip }", &[WIDE], 320., 340.),
         // A body that keeps one axis, and who is in it.
         ("html { overflow: auto } body { overflow-y: hidden }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
-        ("html { overflow: auto } body { overflow-y: hidden; position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 0., 240.),
-        ("html { overflow: auto } body { overflow-y: hidden } #root { position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 0., 240.),
-        ("html { overflow: auto } body { overflow-y: hidden; position: absolute }", &["width: 50px; height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 0., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden; position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden } #root { position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden; position: absolute }", &["width: 50px; height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
         ("html { overflow: auto } body { overflow-y: hidden }", &["height: 400px", FIXED], 0., 240.),
         ("html { overflow: auto } body { overflow-y: clip }", &["height: 400px", FIXED], 0., 240.),
         // The page ends at the right end of a body that is wider than the window or starts beside it.
@@ -130,8 +135,8 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("", &["width: 200px; height: 50px; transform: translateX(50px) > width: 400px; height: 20px; flex-shrink: 0 > width: 500px; height: 10px; flex-shrink: 0"], 270., 0.),
         ("", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0; transform: translateX(-300px)"], 0., 0.),
         (CUT, &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
-        ("html { overflow: auto } body { overflow-y: hidden }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
-        ("html { overflow: auto } body { overflow: auto }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
+        ("html { overflow: auto } body { overflow-y: hidden }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
+        ("html { overflow: auto } body { overflow: auto }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
         (CUT, &["position: absolute; top: 0; left: 0; width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
     ];
     let mut wrong = vec![];

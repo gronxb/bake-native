@@ -411,12 +411,12 @@ impl TaffyLayout {
         Frame { x: self.grid.exact(x) as f32, y: self.grid.exact(y) as f32, w, h }
     }
 
-    /// The end of the page, whose content ends at `content`. A page with a height of its own has no end while the window
-    /// holds it: then the content alone says how high it is.
-    pub(crate) fn page_end(&self, content: f32, window: f32) -> f32 {
-        let Some(page) = &self.page else { return content };
+    /// The end of the page that reaches down to `reach`. A page with a height of its own has no end while the window holds
+    /// it: then the boxes of its content alone say how high it is, which end at `content`.
+    pub(crate) fn page_end(&self, reach: f32, content: f32, window: f32) -> f32 {
+        let Some(page) = &self.page else { return if reach > window { reach } else { content } };
         let end = self.tree.layout(page.ids[0]).map_or(0., |l| self.grid.css(l.location.y + l.size.height + l.margin.bottom));
-        if page.grows || end > window { end.max(content) } else { content }
+        if page.grows || end.max(reach) > window { end.max(reach) } else { content }
     }
 }
 
