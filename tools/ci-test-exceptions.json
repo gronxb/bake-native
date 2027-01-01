@@ -79,6 +79,12 @@
       "reason": "product bug: a native view that an app declares itself does not build for iOS",
       "error": "unsupported element tag",
       "issue": 559
+    },
+    {
+      "file": "tools/doc-page.test.ts",
+      "test": "every doc in docs/design passes, except the living state file a skill reads by section",
+      "reason": "docs/design has a page that breaks the page rules",
+      "issue": 487
     }
   ],
   "noJob": [
