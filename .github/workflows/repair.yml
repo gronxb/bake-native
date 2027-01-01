@@ -1,0 +1,62 @@
+# Not for main. Looks for the cause of one crash of a review probe. Nothing secret.
+name: One crash, many times
+on:
+  push:
+    branches: [keep/1728-containers-g1]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  crash:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: { kind: [plain, address] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: b9a8dd5e0a5b675c041d47790a784305564e04e3, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 0e0978fc42607457484710787093aaa4a3902461, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in head parent; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; cp probes/probe/*.rs $d/native/rust/crates/bake-core/tests/; done
+          test "$(git -C head rev-parse HEAD)" = b9a8dd5e0a5b675c041d47790a784305564e04e3
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version; nproc; free -m | head -2; grep -m1 "model name" /proc/cpuinfo
+          mkdir -p "$RUNNER_TEMP/logs"; { echo "W=$PWD"; echo "L=$RUNNER_TEMP/logs"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+          printf '#!/bin/bash\nfind "$1" -type f -perm -u+x -name "$2-*" ! -name "*.d" | head -1\n' > "$RUNNER_TEMP/exe"; chmod +x "$RUNNER_TEMP/exe"
+      - name: The same 500 seeds again and again, with a stack trace of a crash
+        if: matrix.kind == 'plain'
+        env: { CARGO_PROFILE_UNIT_PERF_DEBUG: line-tables-only }
+        run: |
+          set +e; sudo apt-get install -y gdb > /dev/null 2>&1; gdb --version | head -1
+          ulimit -c unlimited; mkdir "$T/cores"; echo "$T/cores/core.%e.%p" | sudo tee /proc/sys/kernel/core_pattern
+          for d in head parent; do (cd "$W/$d/native/rust"; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq > "$L/build-$d.log" 2>&1 || grep -E "^error" -A12 "$L/build-$d.log" | head -60); cp "$("$T/exe" "$T/t-$d" rv_seq)" "$T/seq-$d"; done
+          sha256sum "$T/seq-head" "$T/seq-parent"; if cmp -s "$T/seq-head" "$T/seq-parent"; then echo "the same program twice"; exit 1; fi
+          one() { RUST_MIN_STACK=$4 RV_MODE=file RV_FROM=929000 RV_SEEDS=500 RV_OUT="$T/o-$1-$2-$3" timeout 600 "$T/seq-$1" --exact rv_seq > "$L/$1-$2-$3.log" 2>&1; e=$?; echo "RUN $1 $2 $3 exit $e $(sha256sum "$T/o-$1-$2-$3" 2>/dev/null | cut -c1-12)"; }; export -f one
+          { for i in $(seq 40); do echo "head usual $i 2097152"; done; for i in $(seq 10); do echo "parent usual $i 2097152"; done
+            for k in 1536 1024 768 512 384 256; do for s in head parent; do echo "$s stack $k $((k*1024))"; done; done; } | xargs -P 4 -L 1 bash -c 'one "$@"' _ | tee "$L/runs.txt"
+          echo "== usual stack:"; grep usual "$L/runs.txt" | awk '{print $2,$5,$6,$7}' | sort | uniq -c
+          for c in $(ls "$T"/cores/* 2>/dev/null | head -4); do s=head; gdb -batch -ex "info files" "$T/seq-parent" "$c" 2>&1 | grep -q "seq-parent --exact" && s=parent; echo "== $c ($s)"; gdb -batch -ex "info registers rsp rip" -ex "bt -40" -ex "bt 40" "$T/seq-$s" "$c" 2>&1 | grep -v "^\[New" | cut -c1-260 | head -110; done
+          ! grep usual "$L/runs.txt" | grep -qv "exit 0"
+      - name: With the address sanitizer
+        if: matrix.kind == 'address'
+        env: { RUSTFLAGS: -Zsanitizer=address, CARGO_PROFILE_UNIT_PERF_DEBUG: line-tables-only, ASAN_OPTIONS: 'detect_leaks=0:abort_on_error=1:detect_stack_use_after_return=1' }
+        run: |
+          set +e; rustup toolchain install nightly --profile minimal > /dev/null 2>&1; rustc +nightly --version; X=x86_64-unknown-linux-gnu
+          for d in head parent; do (cd "$W/$d/native/rust"; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo +nightly test --target $X --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq > "$L/build-$d.log" 2>&1 || grep -E "^error" -A12 "$L/build-$d.log" | head -60); cp "$("$T/exe" "$T/t-$d/$X" rv_seq)" "$T/seq-$d"; done
+          sha256sum "$T/seq-head" "$T/seq-parent"; if cmp -s "$T/seq-head" "$T/seq-parent"; then echo "the same program twice"; exit 1; fi
+          one() { RUST_MIN_STACK=33554432 RV_MODE=file RV_FROM=$2 RV_SEEDS=$3 RV_OUT="$T/o-$1-$2" timeout 900 "$T/seq-$1" --exact rv_seq > "$L/asan-$1-$2.log" 2>&1; echo "RUN $1 $2 exit $?"; }; export -f one
+          { for s in head parent; do for f in 929000 929125 929250 929375; do echo "$s $f 125"; done; done; for f in $(seq 300000 250 303750) $(seq 1000000 500 1005000); do echo "head $f 250"; done; } | xargs -P 4 -L 1 bash -c 'one "$@"' _ | tee "$L/runs.txt"
+          for f in $(grep -l "AddressSanitizer" "$L"/asan-*.log | head -4); do echo "== $f"; grep -A45 "AddressSanitizer" "$f" | cut -c1-240 | head -70; done
+          ! grep -qv "exit 0" "$L/runs.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: 'logs-${{ matrix.kind }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
