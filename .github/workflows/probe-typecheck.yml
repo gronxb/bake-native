@@ -1,0 +1,46 @@
+name: probe typecheck
+on:
+  push:
+    branches: [keep/typecheck-stage-run-a]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  SAVE_CACHES: false
+  BAKE_TEST_COUNTS: /tmp/bake-test-counts.jsonl
+jobs:
+  js-and-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Cache cargo (bake-css-lint)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-js-rules-tools
+          save-if: false
+      # First, so that no other stage has generated a file that the types need.
+      - name: The stage alone, from a clean checkout
+        run: time pnpm check --only typecheck --no-cache
+      - name: One wrong type in the root project fails it
+        run: |
+          echo 'export const wrong: string = 1;' >> tools/ci-gate.test.ts
+          if pnpm check --only typecheck --no-cache; then echo 'not noticed'; exit 1; fi
+          git checkout tools/ci-gate.test.ts
+      - name: One wrong type in a package fails it
+        run: |
+          echo 'export const wrong: string = 1;' >> packages/cli/src/fingerprint.ts
+          if pnpm check --only typecheck --no-cache; then echo 'not noticed'; exit 1; fi
+          git checkout packages/cli/src/fingerprint.ts
+      - name: pnpm check (the command of js-and-rules)
+        run: pnpm check --only rules,deps,names,typecheck,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
+      - name: Files and tests of this job
+        run: node tools/ci-tests-cli.ts counts --job js-and-rules
+      - name: Every test file has a job, and the exceptions only shrink
+        run: node tools/ci-tests-cli.ts check
