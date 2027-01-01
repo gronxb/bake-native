@@ -31,6 +31,8 @@ pub(super) struct PageBoxes {
     hidden: bool,
     /// Whether the height of `html` comes from its content.
     grows: bool,
+    /// Whether `body` cuts off what runs out of it below (`overflow: hidden` that the window did not take).
+    cuts: bool,
 }
 
 impl PageBoxes {
@@ -53,7 +55,7 @@ impl TaffyLayout {
         for (outer, inner) in [(window, ids[0]), (ids[0], ids[1]), (ids[1], ids[2])] {
             let _ = self.tree.set_children(outer, &[inner]);
         }
-        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false });
+        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts: false });
         window
     }
 
@@ -105,6 +107,7 @@ impl TaffyLayout {
         }
         page.hidden = styles.iter().any(|style| style.display == DISPLAY_NONE);
         page.grows = styles[0].height == Dim::Auto;
+        page.cuts = body && styles[1].overflow_y == 1;
         self.page = Some(page);
         changed
     }
@@ -138,12 +141,33 @@ impl TaffyLayout {
 
     /// Where the box that the layout places box `i` of the page from starts.
     fn around_page_box(&self, page: &PageBoxes, i: usize) -> (f64, f64) {
-        let from = match self.tree.style(page.ids[i]).map(|style| style.position) {
+        self.page_box_offset(page, self.placed_from(page, i), i)
+    }
+
+    /// What box `i` of the page is placed from.
+    fn placed_from(&self, page: &PageBoxes, i: usize) -> PlacedFrom {
+        match self.tree.style(page.ids[i]).map(|style| style.position) {
             Ok(Position::Absolute) => PlacedFrom::Absolute,
             Ok(Position::Fixed) => PlacedFrom::Fixed,
             _ => PlacedFrom::Flow,
-        };
-        self.page_box_offset(page, from, i)
+        }
+    }
+
+    /// The bottom of `body` in the window, where it cuts off the children of the page that are placed from `from`.
+    /// None: it cuts nothing of them, as on nearly every page. A child whose containing block lies outside `body` is
+    /// not cut (CSS Overflow §3).
+    pub(crate) fn page_cut(&self, from: PlacedFrom) -> Option<f32> {
+        let page = self.page.as_ref().filter(|page| page.cuts)?;
+        let (mut from, mut before) = (from, page.holder + 1);
+        loop {
+            match self.page_box_of(page, from, before)? {
+                1 => break,
+                i => (from, before) = (self.placed_from(page, i), i),
+            }
+        }
+        let body = self.tree.layout(page.ids[1]).ok()?;
+        let top = self.around_page_box(page, 1).1 + f64::from(body.location.y);
+        Some(self.grid.exact(top + f64::from(body.size.height)) as f32)
     }
 
     /// The layout box of `html` (0), `body` (1) or `#root` (2).
