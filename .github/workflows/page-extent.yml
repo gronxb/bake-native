@@ -1,0 +1,18 @@
+name: In the middle of an animation
+on: { push: { branches: [keep/1723-mid2-56] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal && rustup default stable
+          for s in b9aa2451ae92b9675a46d7c1e2aa2149affbf75b a0491aa41af5d8a49252fc8fdbcb3873d5f4a2d4; do
+            git checkout -q $s; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP"/probe/zz_mid.* native/rust/crates/bake-core/tests/
+            CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_mid -- --nocapture > out.txt 2>&1 || { cat out.txt; exit 1; }
+            [ "$(grep -c 'MID ' out.txt)" = 1000 ]; grep -o 'MID .*' out.txt | sed "s/^/${s:0:8} /"; rm native/rust/crates/bake-core/tests/zz_mid.*
+          done
