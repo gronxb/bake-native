@@ -1,0 +1,55 @@
+# Checks the repair of a text beside a pseudo-element against its parent. It is on this branch only.
+name: Text beside a pseudo-element
+on:
+  push:
+    branches: ['keep/1741-pseudo-text*']
+permissions:
+  contents: read
+env:
+  BASE: 883f12d4746eb8bd3d02bc9e919cc67646c55875
+  RED: 4f66f0a6171b59c95503cb4466eca5a482f13bf1
+  CHANGE: 71722f4a5337c0e7bf89299e7760f07b3b328457
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: &start
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The new test without the repair
+        if: ${{ github.job == 'tests' }}
+        run: |
+          cd red/native/rust; set +e
+          cargo test --locked -p bake-core --features url-ffi --test pseudo_elements 2>&1 | tee "$RUNNER_TEMP/red.log"
+          grep -q 'a_text_beside_a_pseudo_element_is_the_same_on_the_element_and_in_a_child ... FAILED' "$RUNNER_TEMP/red.log"
+      - name: The same test with it
+        if: ${{ !cancelled() && github.job == 'tests' }}
+        run: cd head/native/rust && cargo test --locked -p bake-core --features url-ffi --test pseudo_elements
+      - name: bake-core, bake-abi, bake-host-android
+        if: ${{ !cancelled() && github.job == 'tests' }}
+        run: |
+          cd head/native/rust
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi; a=$?
+          cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android && test $a = 0
+      - name: Compare with the parent
+        if: ${{ github.job == 'compare' }}
+        run: bash tools/probe/pages.sh "$PWD" "$PWD/tools/probe/probes"
+      - name: Names and descriptions that come from another element, on the parent
+        if: ${{ !cancelled() && github.job == 'compare' }}
+        run: |
+          cp tools/probe/rv_refs.rs par/native/rust/crates/bake-core/tests/; cd par/native/rust
+          CARGO_TARGET_DIR="$GITHUB_WORKSPACE/t-par" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --test rv_refs -- --nocapture 2>&1 | grep 'REF \|^error\|panicked\|test result' -A4
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: *start
