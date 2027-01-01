@@ -1,49 +1,136 @@
-# The own tests of registry modules on Windows itself: started by hand, one run for the modules you name.
-#
-# Everywhere else these tests are only compiled for Windows. Some reach a store of the user, such as Credential
-# Manager. A hosted runner has no user, so BAKE_TEST_USER_SECRETS is set here and in no other file: a test that needs
-# such a store says SKIPPED without it. The run has no secret and keeps no file; its log is the result.
-#
-#   gh workflow run registry-module-tests.yml --ref <branch> -f modules="secure-storage file-system"
-name: Registry module tests (Windows)
+name: Tests that run nowhere (macOS)
 
+# It has the file name of a workflow on main, so that `gh workflow run registry-module-tests.yml --ref <this branch>`
+# can start it. Nothing else starts it.
 on:
   workflow_dispatch:
-    inputs:
-      modules:
-        description: Names of modules in registry/modules, with spaces between them
-        type: string
-        required: true
-        default: secure-storage
 
 permissions:
   contents: read
 
+env:
+  SHA: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+  TREE: 29fc943ce18311477577c22452527299bd3eece6
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+# Left out: the modules clipboard, secure-storage and store-review.
+# A step that fails makes the job red. The steps after it run all the same, because each one is a group of its own.
 jobs:
-  windows:
-    runs-on: windows-2022
-    timeout-minutes: 30
+  macos:
+    runs-on: xcode-27
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.SHA }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile # builds @bake-native/compiler, which the test tool loads
-      - name: Rust
-        shell: bash
-        run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
-      - name: The modules' own tests
-        shell: bash
-        env:
-          MODULES: ${{ inputs.modules }}
-          BAKE_TEST_USER_SECRETS: '1'
+      - name: Commit and tree
         run: |
-          set -f
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA" && test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+      - uses: ./.github/actions/node-and-pnpm
+      - run: rustup target add aarch64-apple-ios-sim && rustup component add rust-src && cargo --version
+      - name: Hermes cache key
+        id: key
+        run: |
+          sha=$(sed -n 's/.*pinnedSHA = "\([0-9a-f]*\)".*/\1/p' tools/build-hermes/Plugins/BuildHermes/plugin.swift)
+          test -n "$sha"
+          echo "key=hermes-$sha-$(node tools/ci-hermes-inputs.ts apple)-macosx-iphoneos-iphonesimulator-static-${{ runner.os }}-${{ runner.arch }}" >> "$GITHUB_OUTPUT"
+      - name: Restore Hermes
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ steps.key.outputs.key }}
+      - name: Build Hermes
+        if: steps.hermes.outputs.cache-hit != 'true'
+        run: |
+          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
+            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
+      - name: Restore cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target
+          shared-key: ci-signal-rust
+          save-if: false
+      - name: Registry modules, Swift
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
           args=()
-          for name in $MODULES; do args+=(--module "$name"); done
-          [ ${#args[@]} -gt 0 ] || { echo "name at least one module"; exit 1; }
-          node tools/registry-module-tests.ts --target windows "${args[@]}"
+          for dir in registry/modules/*/; do
+            name=$(basename "$dir")
+            case "$name" in clipboard|secure-storage|store-review) continue;; esac
+            if compgen -G "$dir*Tests.swift" > /dev/null; then args+=(--module "$name"); fi
+          done
+          echo "modules: $(( ${#args[@]} / 2 ))"
+          node tools/registry-module-tests.ts --target mac "${args[@]}"
+      - name: Desktop programs for desktop-issues
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: cargo build --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --bin bake_gpui_check
+      - name: Packages and CSS checker for desktop-issues
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: |
+          pnpm check --only js-build --no-cache
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir native/rust/target/tools -p bake-css-lint --bin bake-css-lint
+          echo "BAKE_CSS_LINT=$PWD/native/rust/target/tools/release/bake-css-lint" >> "$GITHUB_ENV"
+          echo "BAKE_HERMESC=$PWD/native/hermes/artifacts/bin/hermesc" >> "$GITHUB_ENV"
+      - name: desktop-issues
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: pnpm exec vitest run tests/e2e/desktop-issues.test.ts --reporter verbose
+      - name: Compile the two window tests
+        if: ${{ !cancelled() }}
+        timeout-minutes: 25
+        run: |
+          cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text
+          cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint
+      - name: blurred_text
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text
+      - name: text_lines_paint
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint
+      # No package builds the Norrow module. Here it stands in the registry of this checkout for one run, and its
+      # test imports the module of that package instead of Norrow. Its two assertions are as they are in the file.
+      - name: Rust for the iOS Simulator
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: pnpm check --only rust-apple --no-cache
+      - name: Boot iOS Simulator
+        if: ${{ !cancelled() }}
+        id: sim
+        timeout-minutes: 10
+        run: node tools/apple-boot-sim.ts
+      - name: NorrowShareModuleTests, in the registry package
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        env:
+          DEVICE_UDID: ${{ steps.sim.outputs.udid }}
+        run: |
+          dir=registry/modules/norrow-share
+          mkdir "$dir"
+          cp examples/norrow/native/norrow-share/NorrowShare.native.ts "$dir/"
+          cp examples/norrow/native/ios/NorrowShareModule.swift "$dir/NorrowShare.ios.swift"
+          sed 's/^@testable import Norrow$/@testable import BakeNativeAppModules/' examples/norrow/native/ios/NorrowShareModuleTests.swift > "$dir/NorrowShareTests.swift"
+          diff examples/norrow/native/ios/NorrowShareModuleTests.swift "$dir/NorrowShareTests.swift" || true
+          sed 's/"name": "share"/"name": "norrow-share"/' registry/modules/share/module.json > "$dir/module.json"
+          status=0
+          node tools/registry-module-tests.ts --target ios --device "$DEVICE_UDID" --module norrow-share || status=$?
+          # xcodebuild runs with -quiet, so the counts come from its result file.
+          for result in .bake-check/registry-modules/ios-build/Logs/Test/*.xcresult; do
+            xcrun xcresulttool get test-results summary --path "$result" | jq '{result, totalTestCount, passedTests, failedTests, skippedTests, testFailures}'
+          done
+          exit "$status"
