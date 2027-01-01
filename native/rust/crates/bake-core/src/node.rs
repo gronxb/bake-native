@@ -149,6 +149,8 @@ pub struct Node {
     /// A hash of the inputs other elements' selectors test on this one (its relational classes,
     /// id, attributes and states); None before its first style pass.
     pub relational_key: Option<u64>,
+    /// The last restyle that asked this node for its name for a change inside it, and how far (`doc/names.rs`).
+    pub(crate) renamed: u64,
     pub scroll_x: f32,
     pub scroll_y: f32,
     /// How far the last layout let a scroll view scroll. Without one, any offset from 0 on was inside. A number is
@@ -270,6 +272,7 @@ impl Node {
             a11y: A11yProps::default(),
             tab_index: None,
             relational_key: None,
+            renamed: 0,
             scroll_x: 0.0,
             scroll_y: 0.0,
             scroll_limit: (f32::INFINITY, f32::INFINITY),

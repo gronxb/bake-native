@@ -249,6 +249,16 @@ pub struct DocCore {
     /// A `<label>`, its text, its `for` or an id changed: the next commit names every labelable
     /// element again (a label names a control elsewhere in the tree).
     labels_dirty: bool,
+    /// The `for` of each label that only got other words: the next commit names the elements with such an id again.
+    labelled: std::collections::HashSet<Box<str>>,
+    /// The labels of the page, for all names of one `apply_tree`. `None` outside it, and until a name needs them.
+    page_labels: Option<Vec<*const Node>>,
+    /// Whether an element ever had a `for`. Without one, no label names a control outside itself.
+    has_for: bool,
+    /// How many restyles there were: a walk in one of them says nothing about the next.
+    restyles: u64,
+    /// Who takes a name or an error from an element with an id. Empty on most pages.
+    references: names::References,
     pub external_header: bool,
     pub external_tabbar: bool,
     banners: Vec<*mut Node>,
@@ -333,6 +343,11 @@ impl DocCore {
             root_font_size: 16.0,
             safe_insets: [0.0; 4],
             labels_dirty: false,
+            labelled: Default::default(),
+            page_labels: None,
+            has_for: false,
+            restyles: 0,
+            references: Default::default(),
             external_header: false,
             external_tabbar: false,
             banners: Vec::new(),
