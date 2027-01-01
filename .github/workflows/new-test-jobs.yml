@@ -1,0 +1,103 @@
+name: The new jobs of the test list
+on:
+  push:
+    branches: [keep/1734-web-stage-b]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  # Only main saves caches. A pull request or another branch restores them and does not spend the
+  # repository's cache quota (`tools/ci-caches.test.ts`).
+  SAVE_CACHES: ${{ github.ref == 'refs/heads/main' }}
+  # Each Vitest run of a job adds its files here (`tools/vitest-counts.ts`); `counts` prints them.
+  BAKE_TEST_COUNTS: /tmp/bake-test-counts.jsonl
+jobs:
+  web-and-docs:
+    name: Web Virtual & Docs (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Cache cargo (studio WASM)
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target/tools
+          shared-key: ci-web-docs-wasm
+          cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      - name: Restore Playwright browsers
+        id: playwright
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - name: Restore browser packages (Ubuntu)
+        id: browser-packages
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: browser-packages-${{ runner.os }}-
+      # Only the download has a time limit and is tried again.
+      - name: Install browser packages (Ubuntu)
+        run: node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+      # An exact hit is not saved again: packages Ubuntu updates later are downloaded on every run until the lockfile changes.
+      - name: Save browser packages (Ubuntu)
+        if: env.SAVE_CACHES == 'true' && steps.browser-packages.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/browser-packages
+          key: browser-packages-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: Save Playwright browsers
+        if: env.SAVE_CACHES == 'true' && steps.playwright.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-browsers-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+      - run: pnpm exec vitest run tools/ci-browser-packages.test.ts
+      - name: The flag and a wrong width, side by side on this runner
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools
+        run: |
+          set -u
+          T=tools/conformance/css-diff/run-chromium-diff.ts
+          M=native/rust/crates/bake-core/tests/support/mono.rs
+          bad=0
+          try() { # name, expected exit code, expected count of layout differences
+            echo "::group::$1"; code=0; node $T > out.txt 2>&1 || code=$?; cat out.txt; echo "::endgroup::"
+            css=$(grep -o '^CSS Chromium.*' out.txt); box=$(grep -o '^Layout Chromium.*' out.txt)
+            echo "RESULT $1 | exit=$code | $css | $box"
+            [ "$code" = "$2" ] || { echo "not the expected exit code $2"; bad=1; }
+            case "$css" in *total=60,*) ;; *) echo 'not 60 CSS cases'; bad=1;; esac
+            case "$box" in *total=35,*) ;; *) echo 'not 35 layout cases'; bad=1;; esac
+            case "$box" in *"unexpected=$3,"*) ;; *) echo "not $3 differences"; bad=1;; esac
+          }
+          try 'with the flag' 0 0
+          sed -i "s/, args: \['--font-render-hinting=none'\]//" $T; ! git diff --quiet $T
+          try 'without the flag' 1 5
+          git checkout $T
+          sed -i 's/size \* 0\.6, size/size * 0.625, size/' $M; ! git diff --quiet $M
+          try 'with the flag, bake letters 0.625 em wide, not 0.6' 1 5
+          git checkout $M
+          try 'with the flag again' 0 0
+          rm out.txt; git status --short; exit $bad
+      - name: pnpm check (web-virtual, docs)
+        run: pnpm check --only web-virtual --no-cache
+      - name: The log of the stage
+        if: always()
+        run: find . -name 'web-virtual.log' -not -path '*/node_modules/*' | head -1 | xargs tail -60
+      - name: The Tailwind check alone, and with a changed sheet
+        if: always()
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools
+        run: |
+          node examples/shadcn/tailwind.ts --check; echo "RESULT tailwind as committed: exit=$?"
+          echo '.not-generated { color: red }' >> examples/shadcn/src/styles.css
+          code=0; node examples/shadcn/tailwind.ts --check || code=$?
+          echo "RESULT tailwind with one rule added: exit=$code"; git checkout examples/shadcn/src/styles.css; test $code != 0
