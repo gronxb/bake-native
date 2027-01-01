@@ -1,8 +1,9 @@
 import { onTestFinished, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   HANDLER_ANIMATION,
@@ -2054,7 +2055,7 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
         ev.preventDefault(); // input is not cancelable
       } else if (lid === 6) {
         trace.push(`keyup:${ev.key}:${ev.cancelable}`);
-        ev.preventDefault(); // keyup is not cancelable
+        if (preventMode === 'keyup') ev.preventDefault();
       } else if (lid === 7) {
         trace.push(`comp:${ev.type}:${ev.data}:${ev.nativeEvent.data}`);
       }
@@ -2173,24 +2174,29 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
   assert.equal(elementFn(2).value, 'ab');
   assert.deepEqual(trace, ['input:ab:insertText:b:false:ab:insertText:b']);
 
-  // 5. keyup is not cancelable -> returns 1 even if listener calls preventDefault()
+  // 5. keyup is cancelable, as in UI Events: 1 when the listener lets it be, 3 when it prevents it
+  const keyUp = () =>
+    session.dispatchFromNative(
+      root,
+      elementFn,
+      null,
+      inputKey,
+      'keyup',
+      65,
+      JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65, ctrlKey: true }),
+    );
   trace.length = 0;
-  const ku = session.dispatchFromNative(
-    root,
-    elementFn,
-    null,
-    inputKey,
-    'keyup',
-    65,
-    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65, ctrlKey: true }),
-  );
-  assert.equal(ku, 1);
+  assert.equal(keyUp(), 1);
+  preventMode = 'keyup';
+  assert.equal(keyUp(), 3);
+  preventMode = null;
   assert.deepEqual(keys, [
     ['keydown', false, false, false],
     ['keydown', true, true, false],
     ['keyup', false, true, false],
+    ['keyup', false, true, false],
   ]);
-  assert.deepEqual(trace, ['keyup:a:false']);
+  assert.deepEqual(trace, ['keyup:a:true', 'keyup:a:true']);
 
   // 6. compositionstart / compositionupdate / compositionend
   trace.length = 0;
@@ -3732,4 +3738,293 @@ test('visibility alone keeps bind-only recycling and reports the data indices', 
   assert.equal(list.handlers, HANDLER_SCROLL | HANDLER_LIST_BIND_ONLY);
   session.dispatchFromNative(root, element, null, bn.key(list), 'visibleitemschange', 0, '{"indices":[1,4]}');
   assert.deepEqual(events, [[8, [1, 4]]]);
+});
+
+// The page of the test below, for each renderer. `act` is what the app does in a listener.
+async function refusingPage(renderer: string) {
+  if (renderer === 'React') {
+    const { createElement: h, useState } = await import('react');
+    const { reactRenderer } = await import('../../../react/src/native-reconciler.js');
+    const App = ({ act }: any) => {
+      const [page, set] = useState({ text: 'a', on: false, shown: true });
+      const listen = (event: any) => act(event, (next: object) => set({ ...page, ...next }));
+      return h(
+        'bake-container',
+        { onKeyDown: listen, onKeyUp: listen },
+        page.shown && h('bake-textinput', { value: page.text, onInput: listen, onCompositionEnd: listen }),
+        page.shown && h('bake-custom', { customTypeId: 10, checked: page.on, onChange: listen }),
+      );
+    };
+    return { adapter: reactRenderer, App };
+  }
+  const { compileNative } = await import('../../../octane/test/native-templates.ts');
+  const { octaneRenderer } = await import('../../../octane/src/octane-renderer.js');
+  const { code } = compileNative(
+    `import { useState } from 'octane';
+    export function App({ act }) @{
+      const [page, set] = useState({ text: 'a', on: false, shown: true });
+      const listen = (event) => act(event, (next) => set({ ...page, ...next }));
+      <bake-container onKeyDown={listen} onKeyUp={listen}>
+        @if (page.shown) {
+          <>
+            <bake-textinput value={page.text} onInput={listen} onCompositionEnd={listen} />
+            <bake-custom customTypeId={10} checked={page.on} onChange={listen} />
+          </>
+        }
+      </bake-container>
+    }`,
+    'refusing-page.tsrx',
+  );
+  const native = createRequire(new URL('../../../octane/package.json', import.meta.url)).resolve(
+    'octane/universal/native',
+  );
+  const linked = code.replace(
+    /(from|import) ["'](?:octane|bake:renderer)["']/g,
+    `$1 ${JSON.stringify(pathToFileURL(native).href)}`,
+  );
+  return { adapter: octaneRenderer, App: (await import('data:text/javascript,' + encodeURIComponent(linked))).App };
+}
+
+// What `JsiBridge::dispatchEvent` of iOS and Android does: microtasks run when the dispatch returns, not when it throws.
+function bridgeMicrotasks() {
+  const { queueMicrotask } = globalThis;
+  const jobs: (() => void)[] = [];
+  globalThis.queueMicrotask = (job) => void jobs.push(job);
+  onTestFinished(() => void (globalThis.queueMicrotask = queueMicrotask));
+  const drain = () => {
+    while (jobs.length) jobs.shift()!();
+  };
+  return {
+    drain,
+    dispatch(event: () => number) {
+      event();
+      drain();
+    },
+  };
+}
+
+test.each(['React', 'Octane'])(
+  '%s: a listener that throws leaves the same page and host as one that returns',
+  async (renderer) => {
+    const { adapter, App } = await refusingPage(renderer);
+    const microtasks = bridgeMicrotasks();
+    const run = (throws: boolean) => {
+      const bn: any = createMockHost();
+      const session: any = createSignalSession(bn);
+      const elements = new Map();
+      const element = (id: number) => {
+        if (!elements.has(id)) elements.set(id, { id });
+        return elements.get(id);
+      };
+      const root: any = adapter.createRoot({
+        id: 'native',
+        signal: session,
+        events: {
+          classify: (name: string) =>
+            name.startsWith('on') ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null,
+        },
+        updates: { classify: () => 'update' },
+        getPublicInstance: (_: unknown, id: number) => element(id),
+        hasPublicInstance: (id: number) => elements.has(id),
+        prepareBatch: (_: unknown, batch: any) => ({
+          apply: () => session.applyBatch(batch, root, element),
+          abort() {},
+        }),
+      });
+      session.setHostContext(root, element);
+      const error = new Error('the listener failed');
+      let action: (event: any, set: (next: object) => void) => void = () => {};
+      const act = (event: any, set: (next: object) => void) => {
+        action(event, set);
+        if (throws) throw error;
+      };
+      root.render(App, { act });
+      microtasks.drain();
+      const [field, checkbox] = bn.root().children[0].children;
+      // What the native controls show: the input of the user, until a commit brings another value.
+      const shown: Record<string, unknown> = { field: 'a', checkbox: false };
+      const written: Record<string, unknown> = {};
+      const calls: string[] = [];
+      for (const name of Object.keys(bn)) {
+        if (typeof bn[name] !== 'function' || name === 'root' || name === 'key') continue;
+        const call = bn[name];
+        bn[name] = (...args: any[]) => {
+          calls.push(name);
+          if (name === 'attr' && args[1] === 'value') written.field = args[2];
+          if (name === 'attr' && args[1] === 'checked') written.checkbox = args[2] === 'true';
+          if (name === 'customPayload') written.field = JSON.parse(args[1]).value ?? written.field;
+          if (name === 'commit') Object.assign(shown, written);
+          return call(...args);
+        };
+      }
+      const keys = { field: bn.key(field), checkbox: bn.key(checkbox), page: bn.key(bn.root().children[0]) };
+      const rows: unknown[] = [];
+      const send = (
+        row: string,
+        to: keyof typeof keys,
+        type: string,
+        input: any,
+        extra: unknown,
+        does: typeof action,
+      ) => {
+        action = does;
+        calls.length = 0;
+        delete written[to];
+        if (type === 'input' || type === 'change') shown[to] = input;
+        const dispatch = () =>
+          session.dispatchFromNative(root, element, null, keys[to], type, Number(input) || 0, extra);
+        if (throws) assert.throws(dispatch, (thrown) => thrown === error, `${row}: the error arrives unchanged`);
+        else microtasks.dispatch(dispatch);
+        rows.push([row, shown.field, shown.checkbox, calls.join(' ')]);
+      };
+      const refuse = () => {};
+      const composing = { inputType: 'insertCompositionText', data: '한', isComposing: true, value: 'ab한' };
+      send('refused text', 'field', 'input', 'ab', 'ab', refuse);
+      send('refused check', 'checkbox', 'change', true, 'true', refuse);
+      send('accepted text', 'field', 'input', 'ab', 'ab', (event, set) => set({ text: event.target.value }));
+      send('accepted check', 'checkbox', 'change', true, 'true', (event, set) =>
+        set({ text: 'ab', on: event.target.checked }),
+      );
+      send('refused uncheck', 'checkbox', 'change', false, 'false', refuse);
+      send('refused text in a composition', 'field', 'input', 'ab한', JSON.stringify(composing), refuse);
+      send('end of that composition', 'field', 'compositionend', '', '한', refuse);
+      send('keydown', 'page', 'keydown', 65, { key: 'a' }, refuse);
+      send('keyup', 'page', 'keyup', 65, { key: 'a' }, refuse);
+      send('removed by the listener', 'field', 'input', 'abc', 'abc', (_, set) => set({ shown: false }));
+      session.dispose();
+      return rows;
+    };
+    const returned = run(false);
+    assert.deepEqual(
+      returned.map((row: any) => row.slice(0, 3)),
+      [
+        ['refused text', 'a', false],
+        ['refused check', 'a', false],
+        ['accepted text', 'ab', false],
+        ['accepted check', 'ab', true],
+        ['refused uncheck', 'ab', true],
+        ['refused text in a composition', 'ab한', true],
+        ['end of that composition', 'ab', true],
+        ['keydown', 'ab', true],
+        ['keyup', 'ab', true],
+        ['removed by the listener', 'abc', true],
+      ],
+    );
+    assert.deepEqual(run(true), returned);
+  },
+);
+
+// A controlled checkbox (id 1) in a container (id 2), without a renderer.
+function controlledCheckbox(listener: (id: number) => void) {
+  const microtasks = bridgeMicrotasks();
+  const bn: any = createMockHost();
+  const session: any = createSignalSession(bn);
+  const elements = [{ id: 0 }, { id: 1 }, { id: 2 }];
+  const element = (id: number) => elements[id];
+  const root = { dispatchEvent: listener };
+  const commands = [
+    { op: 'create', id: 2, type: 'bake-container', props: {} },
+    { op: 'create', id: 1, type: 'bake-custom', props: { customTypeId: 10, checked: false } },
+    { op: 'insert', id: 1, parent: 2 },
+    { op: 'insert', id: 2, parent: null },
+    { op: 'event', id: 1, type: 'change', listener: { id: 1 } },
+    { op: 'event', id: 2, type: 'keydown', listener: { id: 2 } },
+  ];
+  session.applyBatch({ commands }, root, element);
+  microtasks.drain();
+  const [container] = bn.root().children;
+  const keys = [0, bn.key(container.children[0]), bn.key(container)];
+  const calls: string[] = [];
+  for (const name of ['attr', 'commit']) {
+    const call = bn[name];
+    bn[name] = (...args: any[]) => {
+      calls.push(name);
+      return call(...args);
+    };
+  }
+  onTestFinished(() => session.dispose());
+  const send = (id: number, type: string) => session.dispatchFromNative(root, element, null, keys[id], type, 1, 'true');
+  const update = (props: object) => session.applyBatch({ commands: [{ op: 'update', id: 1, props }] }, root, element);
+  return { bn, session, calls, send, update, microtasks };
+}
+
+test.each(['attr', 'commit'])('the error of a listener wins over one of %s after it', (failing) => {
+  let throws = true;
+  const page = controlledCheckbox(() => {
+    if (throws) throw new Error('listener');
+  });
+  const logged: unknown[] = [];
+  const { error } = console;
+  console.error = (...args) => void logged.push(...args);
+  onTestFinished(() => void (console.error = error));
+  const works = page.bn[failing];
+  page.bn[failing] = () => {
+    throw new Error(failing);
+  };
+  assert.throws(() => page.send(1, 'change'), { message: 'listener' });
+  assert.deepEqual(
+    logged.map((e: any) => e.message),
+    [failing],
+    'the other error is not lost',
+  );
+  // Without an error of a listener, that one reaches the app as before.
+  throws = false;
+  assert.throws(() => page.microtasks.dispatch(() => page.send(1, 'change')), { message: failing });
+  // The next event works again.
+  page.bn[failing] = works;
+  page.calls.length = 0;
+  page.microtasks.dispatch(() => page.send(1, 'change'));
+  assert.deepEqual(page.calls, ['attr', 'commit']);
+});
+
+test.each([false, true])(
+  'an event in a listener throws, the outer one too: %s. One commit, at the end',
+  (outerThrows) => {
+    const seen: string[][] = [];
+    const page = controlledCheckbox((id) => {
+      if (id === 1) throw new Error('inner');
+      assert.throws(() => page.send(1, 'change'), { message: 'inner' });
+      seen.push([...page.calls]);
+      if (outerThrows) throw new Error('outer');
+    });
+    if (outerThrows) assert.throws(() => page.send(2, 'keydown'), { message: 'outer' });
+    else page.microtasks.dispatch(() => page.send(2, 'keydown'));
+    assert.deepEqual(seen, [['attr']], 'no commit in the middle of the outer listener');
+    assert.deepEqual(page.calls, ['attr', 'commit']);
+  },
+);
+
+test('a listener that throws in a running commit starts no second one inside it', () => {
+  const page = controlledCheckbox(() => {
+    page.session.scheduleDirectCommit();
+    throw new Error('listener');
+  });
+  const { commit } = page.bn;
+  let running = false;
+  page.bn.commit = () => {
+    assert.equal(running, false, 'no commit in a commit');
+    running = true;
+    if (page.calls.length === 0) assert.throws(() => page.send(2, 'keydown'), { message: 'listener' });
+    running = false;
+    return commit();
+  };
+  page.session.commitDirect();
+  assert.deepEqual(page.calls, ['commit']);
+  page.microtasks.drain();
+  assert.deepEqual(page.calls, ['commit', 'commit'], 'its own change follows');
+});
+
+test('a listener that throws while a batch is written commits no half of it', () => {
+  const page = controlledCheckbox(() => {
+    throw new Error('listener');
+  });
+  const { attr } = page.bn;
+  page.bn.attr = (...args: any[]) => {
+    assert.throws(() => page.send(2, 'keydown'), { message: 'listener' });
+    return attr(...args);
+  };
+  page.session.scheduleDirectCommit();
+  page.update({ checked: true });
+  page.microtasks.drain();
+  assert.deepEqual(page.calls, ['attr', 'commit']);
 });

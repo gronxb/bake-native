@@ -741,7 +741,7 @@ export function createSignalSession(bn, opts = {}) {
     byKey,
     rootRec,
     ...events.api,
-    dispatchFromNative: nativeDispatch(later, byKey, overlayClose.dispatch),
+    dispatchFromNative: nativeDispatch(later, byKey, scheduler.commitAfterThrow(overlayClose.dispatch)),
     /** Call when retiring this session and its native host. */
     dispose() {
       scheduler.dispose();
