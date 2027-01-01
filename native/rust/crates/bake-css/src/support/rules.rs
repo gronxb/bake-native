@@ -132,7 +132,7 @@ rules! {
         "the page is not a view, so nothing can fade, move, clip or animate it",
         "the declaration on a View in #root that holds the page, or @supports not (-bake-native: true)";
     "css-page-overflow" => "overflow other than visible on #root (html and body may set overflow)",
-        "the page scrolls as a whole, and #root neither clips nor scrolls",
+        "no native host scrolls or clips #root by itself: the page moves as a whole",
         "a View in #root with this overflow, or overflow: hidden on html or body for a page that does not scroll";
     "css-appearance" => "appearance values other than none / auto / button", "they would be approximated by auto", "appearance: none or auto";
     "css-cursor" => "cursor values other than auto / default / pointer / text / not-allowed / grab / grabbing / crosshair / col-resize / row-resize / ew-resize / ns-resize / none / copy / alias / context-menu",

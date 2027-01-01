@@ -499,3 +499,13 @@ result reaches its minimum. Fixed gaps and shares below the minimum leave it int
 
 Remove when upstream passes the fractional track cases in
 `bake-core/tests/grid_placement.rs` without this change.
+
+## 26. The automatic height of a placed box
+
+In `src/compute/oof.rs`, give an absolute or fixed box no limit to its height while its
+content is measured. The height of the containing block limited the rows of a placed grid,
+so an item that clips or scrolls got as low as the containing block.
+An automatic height is the height of the content (CSS Sizing 3 §5.1).
+
+Remove when upstream passes `a_placed_grid_is_as_high_as_an_item_that_clips` in
+`bake-core/tests/grid_placement.rs` without this change.
