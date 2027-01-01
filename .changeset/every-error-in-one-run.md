@@ -1,0 +1,8 @@
+---
+"bake-native": patch
+"@bake-native/compiler": patch
+"@bake-native/octane": patch
+"@bake-native/react": patch
+---
+
+`bake check` and `bake build` report every tag, `input` type and `createElement('…')` that is not allowed, in all files and together with the CSS errors. Before, they stopped at the first one. A primitive as a CSS selector now has the rule `css-primitive-selector` and is reported at its line and column. Other CSS errors now name the right column in a `<style>` of Octane and after a letter outside ASCII. A column counts UTF-16 code units, as `String.length` does: an emoji such as 😀 counts as two. An error in an inline `style={{…}}` of React is reported at the start of the style object, not at the property.
