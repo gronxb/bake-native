@@ -43,6 +43,7 @@ mod letter_marks;
 mod letters;
 pub mod line_cache;
 mod line_fit;
+mod line_search;
 mod style;
 mod system;
 

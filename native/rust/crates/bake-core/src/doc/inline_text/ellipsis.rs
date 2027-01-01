@@ -421,11 +421,17 @@ pub fn fit_piece(
     let mut ends: Vec<usize> = Vec::new();
     if !ascii {
         let units: Vec<u16> = text.encode_utf16().collect();
+        // The regional indicators in a row before `at`. Two of them are a flag. `cluster_boundary` looks back for the
+        // first one each time.
+        let mut indicators = 0;
         let mut at = 0;
         for (byte, c) in text.char_indices() {
-            if cluster_boundary(&units, &[], at) {
+            let indicator = matches!(c, '\u{1F1E6}'..='\u{1F1FF}');
+            let boundary = if indicator && indicators > 0 { indicators % 2 == 0 } else { cluster_boundary(&units, &[], at) };
+            if boundary {
                 ends.push(byte);
             }
+            indicators = if indicator { indicators + 1 } else { 0 };
             at += c.len_utf16();
         }
         ends.push(text.len());
@@ -595,6 +601,26 @@ mod tests {
             assert!(run(&mut frags, &boxes, line(pill_x, 54.0, 16.0), 150.0, rtl, true));
             assert_eq!(boxes, [pill(pill_x, 54.0)]);
             assert_eq!(frags[1].frame.x, ell_x, "rtl {rtl}");
+        }
+    }
+
+    #[test]
+    fn a_piece_ends_between_two_flags_and_never_in_one() {
+        // One more letter in each part. The last indicator has no second one.
+        for parts in [vec!["🇰🇷", "🇯🇵", "a", "🇩🇪", "🇫🇷", "🇦"], vec!["e\u{301}", "🇦🇧", "🇨", "x", "🇩🇪", "가"], vec!["👩‍🚀", "🇦\u{301}", "🇨🇩", "🇪"]] {
+            let text = parts.concat();
+            let width = |s: &str| s.len() as f32;
+            for kept in 1..parts.len() {
+                let (first, last) = (parts[..kept].concat(), parts[parts.len() - kept..].concat());
+                // With one byte of room less, the part is one letter shorter.
+                for (room, letters) in [(first.len(), kept), (first.len() - 1, kept - 1)] {
+                    let found = fit_piece(&text, width(&text), room as f32, 0.0, false, false, width);
+                    let end = parts[..letters].concat().len();
+                    assert_eq!(found.map(|(part, _)| part), (letters > 0).then_some(0..end), "{text}, {room}");
+                }
+                let found = fit_piece(&text, width(&text), last.len() as f32, 0.0, false, true, width);
+                assert_eq!(found.map(|(part, _)| part), Some(text.len() - last.len()..text.len()), "{text}, last {kept}");
+            }
         }
     }
 
