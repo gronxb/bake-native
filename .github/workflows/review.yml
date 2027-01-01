@@ -1,0 +1,55 @@
+name: Acceptance probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1733-a3']
+permissions:
+  contents: read
+env:
+  L: 339c5bf0fc58326fc625d83e0a252be6d2e3bdb1
+  P: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd
+jobs:
+  values:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 339c5bf0fc58326fc625d83e0a252be6d2e3bdb1, path: L, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd, path: P, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits, the pages and the probes
+        run: |
+          test "$(git -C L rev-parse HEAD)" = "$L"; test "$(git -C L rev-parse HEAD^)" = "$P"; test "$(git -C P rev-parse HEAD)" = "$P"; for d in L P; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          sudo mkdir /acc1733; sudo chown "$USER" /acc1733; mkdir -p /acc1733/{t,in,log,out}; cp -r probes/probe /acc1733/h
+          mv L P /acc1733/t/; cp -r /acc1733/t/L /acc1733/t/M; cp -r /acc1733/t/P /acc1733/t/C; cd /acc1733
+          python3 h/prepare.py t LPMC; for t in L P M C; do echo "== $t"; git -C t/$t status --short; done
+          node h/gen.mjs in; (cd in && sha256sum -c ../h/pages.sha256)
+          node -e 'const fs=require("fs");for(const f of["modal","page","text"]){const a=JSON.parse(fs.readFileSync(`in/${f}.json`)).filter((_,i)=>i%6===0);fs.writeFileSync(`in/${f}S.json`,JSON.stringify(a))}'
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; nproc; df -h / | tail -1
+      - name: Builds of both commits
+        run: |
+          cd /acc1733; . h/lib.sh; f="-p bake-core --features url-ffi"; b probe-L L $f --test acc1733 & x=$!; b probe-P P $f --test acc1733 & y=$!; r=0; wait $x || r=1; wait $y || r=1; [ $r = 0 ]
+          bash h/run.sh exes; sha256sum $(cat exe-L exe-P); [ "$(sha256sum < "$(cat exe-L)")" != "$(sha256sum < "$(cat exe-P)")" ]
+      - name: Values, old values and memory of both commits
+        run: |
+          cd /acc1733; bash h/run.sh values 2>&1 | grep -v "^M"; bash h/run.sh steps; bash h/run.sh cost; ls -l out/L out/P
+      - uses: actions/upload-artifact@v4
+        with: { name: values, path: /acc1733/out, retention-days: 7 }
+      - name: Builds with counters, and with the wrong changes
+        run: |
+          cd /acc1733; . h/lib.sh; f="-p bake-core --features url-ffi"; b probe-C C $f --test acc1733 & x=$!; b probe-M M $f --lib --test acc1733 & y=$!; r=0; wait $x || r=1; wait $y || r=1; [ $r = 0 ]
+          bash h/run.sh exes; sha256sum $(cat exe-L exe-P exe-M exe-C)
+      - name: Counted work
+        run: cd /acc1733; bash h/run.sh work
+      - name: Wrong changes
+        run: |
+          cd /acc1733; mkdir -p log/mut; bash h/run.sh mutA; bash h/run.sh oldtable
+          for f in hand hand-win; do cmp out/L/$f.tsv out/m0/$f.tsv && echo "$f: patched without a change = landed"; done
+      - uses: actions/upload-artifact@v4
+        with: { name: wrong, path: /acc1733/out/m*, retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: /acc1733/log, retention-days: 7 }
