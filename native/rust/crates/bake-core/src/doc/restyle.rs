@@ -376,9 +376,10 @@ impl DocCore {
             }
             // The text of a paragraph is that of the parts it shows, and the spaces at their edges.
             if new_computed.display != old_computed.display
-                && (*node).parent.as_ref().is_some_and(|parent| parent.kind.is_text_host())
+                && let Some(parent) = (*node).parent.as_mut()
+                && parent.kind.is_text_host()
             {
-                (*node).dirty |= DIRTY_TEXT;
+                parent.dirty |= DIRTY_TEXT;
             }
             if (*node).kind == Tag::TextInput {
                 // The initial family is a name to a field's width, unlike no family at all.
@@ -506,11 +507,26 @@ unsafe fn is_sent_text_run(node: *const Node) -> bool {
     node.as_ref().is_some_and(|n| n.applied.text_meta.is_some() && is_text_run(n))
 }
 
-/// The box of `node` places its children in another way. In a flex container the spaces at the ends of an anonymous text go.
+/// Whether the spaces at the ends of an anonymous text go in a box with this `display` ([`flex_trimmed_text`]).
+pub(super) fn has_items(display: u8) -> bool {
+    matches!(display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
+}
+
+/// Whether the host has an anonymous text with spaces at its ends and it is drawn without them now, or the other way
+/// round. While the box is hidden nothing is drawn.
+unsafe fn has_other_ends(run: *const Node, display: u8) -> bool {
+    const SPACES: [char; 5] = [' ', '\t', '\n', '\r', '\x0c'];
+    is_sent_text_run(run)
+        && display != DISPLAY_NONE
+        && (*run).applied.text_is_item != has_items(display)
+        && (*run).text.as_deref().is_some_and(|text| text.starts_with(SPACES) || text.ends_with(SPACES))
+}
+
+/// The box of `node` places its children in another way.
 unsafe fn mark_layout_children_dirty(node: *mut Node) {
     for &c in &(*node).children {
         if !c.is_null() {
-            (*c).dirty |= if is_sent_text_run(c) { DIRTY_LAYOUT | DIRTY_TEXT } else { DIRTY_LAYOUT };
+            (*c).dirty |= if has_other_ends(c, (*node).computed.display) { DIRTY_LAYOUT | DIRTY_TEXT } else { DIRTY_LAYOUT };
             if (*c).computed.display == DISPLAY_CONTENTS {
                 mark_layout_children_dirty(c);
             }
