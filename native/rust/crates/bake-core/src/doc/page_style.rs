@@ -106,7 +106,7 @@ impl DocCore {
         } else {
             extent.alone = kinds.map(|from| self.layout.page_holds_none(from));
         }
-        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), &mut extent);
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), [0, 1, 2], &mut extent);
         let (boxes, PageExtent { held, alone_end, .. }) = (self.layout.page_boxes_end(), extent);
         // Nothing scrolls to what ends above the page or to the left of it. That goes for all that the page holds as one.
         // A page that reads from right to left scrolls to the left.
@@ -123,21 +123,24 @@ impl DocCore {
         (*self.root).computed.inherited.direction == 1
     }
 
-    /// Takes `extent` as far as each child of the page reaches. `from`: where their parent starts.
-    unsafe fn extend_page(&self, children: &[*mut Node], from: (f32, f32), extent: &mut PageExtent) {
+    /// Takes `extent` as far as each child of the page reaches. `from`: where their parent starts. `kinds`: what the page
+    /// places a child from that is in the flow, absolute or fixed. True: one of them counts.
+    unsafe fn extend_page(&self, children: &[*mut Node], from: (f32, f32), kinds: [usize; 3], extent: &mut PageExtent) -> bool {
+        let mut counts = false;
         for &c in children {
             if c.is_null() || (*c).removed || (*c).computed.is_hidden() {
                 continue;
             }
             if (*c).computed.display == DISPLAY_CONTENTS {
                 let f = (*c).applied.frame.unwrap_or_default();
-                self.extend_page(&(*c).children, (from.0 + f.x, from.1 + f.y), extent);
+                counts |= self.extend_page(&(*c).children, (from.0 + f.x, from.1 + f.y), kinds, extent);
                 continue;
             }
-            let kind = match (*c).computed.position {
-                POSITION_ABSOLUTE => 1,
-                POSITION_FIXED => 2,
-                _ => 0,
+            let position = (*c).computed.position;
+            let kind = match position {
+                POSITION_ABSOLUTE => kinds[1],
+                POSITION_FIXED => kinds[2],
+                _ => kinds[0],
             };
             let reach = extent.reach[kind];
             if reach == (0., 0.) {
@@ -149,11 +152,19 @@ impl DocCore {
                 let f = self.layout.frame((*c).layout_id);
                 Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
             });
-            // A box without an area has nothing to scroll to, but what is in it can have.
-            if !self.wraps_content && !(f.w > 0. && f.h > 0.) && (*c).children.is_empty() {
-                continue;
-            }
             let f = Frame { x: from.0 + f.x, y: from.1 + f.y, ..f };
+            // A box without an area counts only with what runs out of it.
+            if !self.wraps_content && !(f.w > 0. && f.h > 0.) {
+                if ((*c).computed.overflow_x, (*c).computed.overflow_y) != (0, 0) {
+                    continue;
+                }
+                let holds_fixed = (*c).computed.establishes_fixed_cb();
+                let holds_absolute = holds_fixed || position != POSITION_STATIC;
+                let inner = [kind, if holds_absolute { kind } else { kinds[1] }, if holds_fixed { kind } else { kinds[2] }];
+                if !self.extend_page(&(*c).children, (f.x, f.y), inner, extent) {
+                    continue;
+                }
+            }
             let (right, down) = (reach.0.min(transformed_right(&*c, f)), reach.1.min(f.y + f.h));
             let end = if !extent.alone[kind] {
                 &mut extent.held
@@ -163,7 +174,9 @@ impl DocCore {
                 continue;
             };
             *end = (end.0.max(right), end.1.max(down));
+            counts = true;
         }
+        counts
     }
 
     /// Sets the boxes of the page, and on `resolved`, the root node's own style, what comes from them.
