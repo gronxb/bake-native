@@ -1,0 +1,13 @@
+[
+ ["refused text", "input", {}],
+ ["refused check", "change", {}],
+ ["accepted text", "input", {"mode":"accept"}],
+ ["field removed by the listener", "input", {"mode":"remove"}],
+ ["a write of the listener", "keydown", {"mode":"write"}],
+ ["refused text, a job that works", "input", {"job":"works"}],
+ ["refused text, a job that throws", "input", {"job":"throws"}],
+ ["refused text, the commit fails", "input", {"failCommit":true}],
+ ["nested event returns", "keydown", {"mode":"nest"}],
+ ["nested event throws", "keydown", {"mode":"nest","innerThrown":true}],
+ ["nested event throws, then a write", "keydown", {"mode":"nest then write","innerThrown":true}]
+]
