@@ -319,8 +319,6 @@ jobs:
             ~/.gradle/wrapper
             ~/.m2/repository
           key: android-modules-gradle-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts', 'examples/android-brownfield/**/*.gradle.kts') }}
-      - name: Files and tests of this job
-        run: node tools/ci-tests-cli.ts counts --job android-modules
       - name: Gradle tests of this job
         if: ${{ !cancelled() }}
         run: node tools/ci-gradle-tests.ts native/android :bakenative-demo:testDebugUnitTest :registry-modules:testDebugUnitTest
@@ -394,6 +392,9 @@ jobs:
     if: needs.plan.outputs.windows == 'true'
     runs-on: windows-2022
     timeout-minutes: 45
+    env:
+      # Nothing counts the one Vitest run here, and Windows has no /tmp.
+      BAKE_TEST_COUNTS: ''
     steps:
       - uses: actions/checkout@v4
       - uses: ./.github/actions/node-and-pnpm
