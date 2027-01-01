@@ -1,4 +1,4 @@
-name: check-repo-rules of an exact commit (Windows)
+name: Repository tests of an exact commit (Windows)
 
 on:
   push:
@@ -19,9 +19,9 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - part: repo-rules
-            sha: 339c5bf0fc58326fc625d83e0a252be6d2e3bdb1
-            tree: f3cecd3ab7327ae28424a04259f6dc219930b358
+          - part: repo-tests
+            sha: 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b
+            tree: 28d3abca519389a59649ca9119931099a6536b38
     runs-on: windows-2022
     timeout-minutes: 30
     defaults:
@@ -50,6 +50,31 @@ jobs:
         timeout-minutes: 10
         shell: pwsh
         run: node node_modules/vitest/vitest.mjs run tools/check-repo-rules.test.ts --reporter=verbose
+      - name: JS packages
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: pnpm check --only js-build --no-cache
+      - name: ci-tests-cli check
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: node tools/ci-tests-cli.ts check --base 339c5bf0fc58326fc625d83e0a252be6d2e3bdb1
+      - name: ci-macos-files.test.ts
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: node node_modules/vitest/vitest.mjs run tools/ci-macos-files.test.ts --reporter=verbose
+      - name: ci-linux-plan.test.ts
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: node node_modules/vitest/vitest.mjs run tools/ci-linux-plan.test.ts --reporter=verbose
+      - name: ci-tests.test.ts
+        if: ${{ !cancelled() }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: node node_modules/vitest/vitest.mjs run tools/ci-tests.test.ts --reporter=verbose
       - name: After the tests
         if: ${{ !cancelled() }}
         run: |
