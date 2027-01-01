@@ -1,0 +1,1042 @@
+{
+ "sheet": ".T,.V{font-size:10px;line-height:20px}:where(.T){white-space:pre-wrap}.w{width:200px}.nw{width:61px}.el{width:61px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.up{text-transform:uppercase}.ca{text-transform:capitalize}.fx{display:flex}.fr{display:flex;flex-direction:row;gap:4px}.gr{display:grid}.if{display:inline-flex}.ib{display:inline-block}.ab{position:absolute;left:30px;top:200px}.re{position:relative}.pd{padding:4px}.hi{visibility:hidden}.cl{width:61px;overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:1}.no{white-space:normal}.row{flex-direction:row}.start{align-items:flex-start}\n.b1::before{content:\"- \"}.a1::after{content:\"- \"}.b2::before{content:\"*\"}.a2::after{content:\"*\"}.be::before{content:\"\"}.ae::after{content:\"\"}.bx::before{content:attr(data-x)}.ax::after{content:attr(data-x)}.bp::before{content:\"#\";position:absolute;left:0;top:0}.ap::after{content:\"#\";position:absolute;left:0;top:0}.bd::before{content:\"\";position:absolute;left:0;bottom:0;width:20px;height:2px}.ad::after{content:\"\";position:absolute;left:0;bottom:0;width:20px;height:2px}.bb::before{content:\"Bl\";display:block}.ab::after{content:\"Bl\";display:block}.bn::before{content:\"N\";display:none}.an::after{content:\"N\";display:none}.bi::before{content:\"i\";display:inline-block;width:12px}.ai::after{content:\"i\";display:inline-block;width:12px}.bs::before{content:\"\";display:inline-block;width:8px;height:8px}.as::after{content:\"\";display:inline-block;width:8px;height:8px}.bh::before{content:\"h\";visibility:hidden}.ah::after{content:\"h\";visibility:hidden}.bu::before{content:\"up \";text-transform:uppercase}.au::after{content:\"up \";text-transform:uppercase}.bc::before{content:\"req\";color:#f00}.ac::after{content:\"req\";color:#f00}\n.on .ob::before{content:\"+ \"}.on .oa::after{content:\"!\"}.ce::after{content:\"*\"}.on .ce::after{content:\"\"}.cs::after{content:\"1\"}.on .cs::after{content:\"2\"}.first:first-child::before{content:\"1st \"}.hv:hover::after{content:\"H\"}.ac:active::after{content:\"A\"}.hg::after{content:\"G\"}.hg:hover::after{display:none}\n",
+ "web": "*{scrollbar-width:none}body{margin:0;font-family:\"Liberation Mono\"}#root{display:flex;flex-direction:column;width:384px;position:relative}:where(.V){display:flex;flex-direction:column;box-sizing:border-box}:where(.T){display:block;box-sizing:border-box}:where(.T .T){display:inline;box-sizing:content-box;white-space:inherit}",
+ "pages": [
+  {
+   "id": 1,
+   "set": "roles",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "t",
+     "c": "ae",
+     "x": "word",
+     "a": {
+      "data-x": "v"
+     }
+    }
+   ],
+   "steps": []
+  },
+  {
+   "id": 76,
+   "set": "roles",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "t",
+     "c": "a2",
+     "x": "word",
+     "a": {
+      "data-x": "v",
+      "role": "heading"
+     }
+    }
+   ],
+   "steps": []
+  },
+  {
+   "id": 90,
+   "set": "roles",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "t",
+     "c": "",
+     "x": "word",
+     "a": {
+      "data-x": "v",
+      "role": "img"
+     }
+    }
+   ],
+   "steps": []
+  },
+  {
+   "id": 163,
+   "set": "roles",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "t",
+     "c": "ae",
+     "x": "word",
+     "a": {
+      "data-x": "v",
+      "role": "radiogroup"
+     }
+    }
+   ],
+   "steps": []
+  },
+  {
+   "id": 1044,
+   "set": "looks",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "start",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "",
+     "x": "some words",
+     "a": {
+      "id": "le",
+      "data-x": "v",
+      "role": "heading"
+     }
+    },
+    {
+     "p": 0,
+     "t": "v",
+     "c": "w",
+     "a": {
+      "role": "group",
+      "aria-labelledby": "le"
+     }
+    }
+   ],
+   "steps": [
+    [
+     [
+      "text",
+      1,
+      "new"
+     ]
+    ],
+    [
+     [
+      "class",
+      1,
+      ""
+     ]
+    ],
+    [
+     [
+      "text",
+      1,
+      ""
+     ]
+    ],
+    [
+     [
+      "class",
+      1,
+      ""
+     ]
+    ],
+    [
+     [
+      "text",
+      1,
+      "back again"
+     ]
+    ],
+    [
+     [
+      "attr",
+      1,
+      "data-x",
+      "zz"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 1768,
+   "set": "outside",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "",
+     "x": "x",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "fr ce",
+     "x": "word",
+     "a": {
+      "role": "heading"
+     }
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      0,
+      "on"
+     ]
+    ],
+    [
+     [
+      "hover",
+      2
+     ]
+    ],
+    [
+     [
+      "active",
+      2
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      ""
+     ]
+    ],
+    [
+     [
+      "hover",
+      -1
+     ]
+    ],
+    [
+     [
+      "active",
+      -1
+     ]
+    ],
+    [
+     [
+      "remove",
+      1
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      "on"
+     ],
+     [
+      "text",
+      2,
+      "other"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 1769,
+   "set": "outside",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "",
+     "a": {
+      "role": "button"
+     }
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "",
+     "x": "x",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "fr ce",
+     "x": "word",
+     "a": {
+      "role": "heading"
+     }
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      0,
+      "on"
+     ]
+    ],
+    [
+     [
+      "hover",
+      2
+     ]
+    ],
+    [
+     [
+      "active",
+      2
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      ""
+     ]
+    ],
+    [
+     [
+      "hover",
+      -1
+     ]
+    ],
+    [
+     [
+      "active",
+      -1
+     ]
+    ],
+    [
+     [
+      "remove",
+      1
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      "on"
+     ],
+     [
+      "text",
+      2,
+      "other"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 1828,
+   "set": "outside",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "",
+     "x": "x",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "fr ce",
+     "x": "word",
+     "a": {
+      "role": "button"
+     }
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      0,
+      "on"
+     ]
+    ],
+    [
+     [
+      "hover",
+      2
+     ]
+    ],
+    [
+     [
+      "active",
+      2
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      ""
+     ]
+    ],
+    [
+     [
+      "hover",
+      -1
+     ]
+    ],
+    [
+     [
+      "active",
+      -1
+     ]
+    ],
+    [
+     [
+      "remove",
+      1
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      "on"
+     ],
+     [
+      "text",
+      2,
+      "other"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 1829,
+   "set": "outside",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "",
+     "a": {
+      "role": "button"
+     }
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "",
+     "x": "x",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "fr ce",
+     "x": "word",
+     "a": {
+      "role": "button"
+     }
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      0,
+      "on"
+     ]
+    ],
+    [
+     [
+      "hover",
+      2
+     ]
+    ],
+    [
+     [
+      "active",
+      2
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      ""
+     ]
+    ],
+    [
+     [
+      "hover",
+      -1
+     ]
+    ],
+    [
+     [
+      "active",
+      -1
+     ]
+    ],
+    [
+     [
+      "remove",
+      1
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      "on"
+     ],
+     [
+      "text",
+      2,
+      "other"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 1888,
+   "set": "outside",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "",
+     "x": "x",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "fr ce",
+     "x": "word",
+     "a": {
+      "role": "link"
+     }
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      0,
+      "on"
+     ]
+    ],
+    [
+     [
+      "hover",
+      2
+     ]
+    ],
+    [
+     [
+      "active",
+      2
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      ""
+     ]
+    ],
+    [
+     [
+      "hover",
+      -1
+     ]
+    ],
+    [
+     [
+      "active",
+      -1
+     ]
+    ],
+    [
+     [
+      "remove",
+      1
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      "on"
+     ],
+     [
+      "text",
+      2,
+      "other"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 1889,
+   "set": "outside",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "",
+     "a": {
+      "role": "button"
+     }
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "",
+     "x": "x",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "fr ce",
+     "x": "word",
+     "a": {
+      "role": "link"
+     }
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      0,
+      "on"
+     ]
+    ],
+    [
+     [
+      "hover",
+      2
+     ]
+    ],
+    [
+     [
+      "active",
+      2
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      ""
+     ]
+    ],
+    [
+     [
+      "hover",
+      -1
+     ]
+    ],
+    [
+     [
+      "active",
+      -1
+     ]
+    ],
+    [
+     [
+      "remove",
+      1
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      "on"
+     ],
+     [
+      "text",
+      2,
+      "other"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 2212,
+   "set": "random",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "start",
+     "a": {
+      "role": "button"
+     }
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "",
+     "a": {
+      "data-x": "line\nbreak",
+      "id": "n1"
+     },
+     "x": "longword long"
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      1,
+      "ib bx an ac"
+     ]
+    ],
+    [
+     [
+      "text",
+      1,
+      "한글 말"
+     ]
+    ],
+    [
+     [
+      "class",
+      1,
+      "el bx"
+     ]
+    ],
+    [
+     [
+      "text",
+      1,
+      "some words"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 2544,
+   "set": "random",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "row",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "bd a1 ce",
+     "a": {
+      "data-x": "한글 말",
+      "role": "checkbox"
+     },
+     "x": "word"
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      0,
+      "on"
+     ]
+    ],
+    [
+     [
+      "class",
+      1,
+      "w bn ah"
+     ]
+    ],
+    [
+     [
+      "class",
+      1,
+      "ax"
+     ]
+    ],
+    [
+     [
+      "attr",
+      1,
+      "data-x",
+      "Mixed Case"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 2583,
+   "set": "random",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "row",
+     "a": {
+      "role": "heading"
+     }
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "ib bh ad",
+     "a": {
+      "data-x": "line\nbreak",
+      "id": "n1"
+     },
+     "x": "some words"
+    },
+    {
+     "p": 0,
+     "t": "v",
+     "c": "bi cs",
+     "a": {
+      "data-x": "line\nbreak",
+      "role": "checkbox"
+     },
+     "x": "a"
+    }
+   ],
+   "steps": [
+    [
+     [
+      "active",
+      2
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      "on"
+     ]
+    ],
+    [
+     [
+      "attr",
+      2,
+      "data-x",
+      "a"
+     ]
+    ],
+    [
+     [
+      "hover",
+      1
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 3004,
+   "set": "random",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "bc as",
+     "a": {
+      "data-x": "word",
+      "role": "status",
+      "id": "n1"
+     },
+     "x": "two  gaps"
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "w be ce",
+     "a": {
+      "data-x": "some words",
+      "role": "checkbox",
+      "id": "n2"
+     },
+     "x": ""
+    }
+   ],
+   "steps": [
+    [
+     [
+      "active",
+      1
+     ]
+    ],
+    [
+     [
+      "text",
+      1,
+      ""
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      "on"
+     ]
+    ],
+    [
+     [
+      "text",
+      2,
+      "한글 말"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 3248,
+   "set": "random",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "on",
+     "a": {
+      "role": "heading"
+     }
+    },
+    {
+     "p": 0,
+     "t": "t",
+     "c": "",
+     "a": {
+      "data-x": "a"
+     },
+     "x": "Mixed Case"
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      1,
+      "no b2"
+     ]
+    ],
+    [
+     [
+      "class",
+      0,
+      ""
+     ]
+    ],
+    [
+     [
+      "class",
+      1,
+      "bh au"
+     ]
+    ],
+    [
+     [
+      "attr",
+      1,
+      "data-x",
+      "word"
+     ]
+    ]
+   ]
+  },
+  {
+   "id": 3535,
+   "set": "random",
+   "nodes": [
+    {
+     "p": -1,
+     "t": "v",
+     "c": "row",
+     "a": {}
+    },
+    {
+     "p": 0,
+     "t": "v",
+     "c": "bn ad",
+     "a": {
+      "data-x": "trail ",
+      "role": "button"
+     },
+     "x": "word"
+    },
+    {
+     "p": 1,
+     "t": "t",
+     "c": "no be ai",
+     "a": {
+      "data-x": "line\nbreak",
+      "role": "alert",
+      "aria-label": " "
+     },
+     "x": "Mixed Case"
+    },
+    {
+     "p": 1,
+     "t": "v",
+     "c": "ab be as",
+     "a": {
+      "data-x": "two  gaps",
+      "role": "link",
+      "id": "n3"
+     }
+    },
+    {
+     "p": 3,
+     "t": "v",
+     "c": "gr be ah cs",
+     "a": {
+      "data-x": "longword long",
+      "id": "n4"
+     },
+     "x": "한글 말"
+    }
+   ],
+   "steps": [
+    [
+     [
+      "class",
+      2,
+      "fx"
+     ]
+    ],
+    [
+     [
+      "text",
+      4,
+      "two  gaps"
+     ]
+    ],
+    [
+     [
+      "text",
+      2,
+      "a"
+     ]
+    ],
+    [
+     [
+      "class",
+      4,
+      "b2"
+     ]
+    ]
+   ]
+  }
+ ]
+}

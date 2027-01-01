@@ -1,0 +1,11 @@
+--- a/native/rust/crates/bake-core/src/a11y/snapshot.rs
++++ b/native/rust/crates/bake-core/src/a11y/snapshot.rs
+@@ -294,7 +294,7 @@
+         .or_else(|| n.control.as_ref().map(|c| c.value.as_str()))
+         .or_else(|| {
+             if role_name_from_author_only(role) {
+-                n.text_outside_children().filter(|s| !s.trim().is_empty())
++                n.text.as_deref().filter(|s| !s.trim().is_empty())
+             } else {
+                 None
+             }

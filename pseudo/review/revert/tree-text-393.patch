@@ -1,0 +1,11 @@
+--- a/native/rust/crates/bake-core/src/a11y/snapshot.rs
++++ b/native/rust/crates/bake-core/src/a11y/snapshot.rs
+@@ -390,7 +390,7 @@
+         text: if role == AxRole::Text {
+             String::new()
+         } else {
+-            n.text_outside_children().unwrap_or("").to_owned()
++            n.text.as_deref().unwrap_or("").to_owned()
+         },
+         frame: abs_frame,
+         disabled: n.a11y.disabled || n.control.as_ref().is_some_and(|c| c.disabled),
