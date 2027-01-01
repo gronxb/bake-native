@@ -1,0 +1,49 @@
+name: Docs build of two exact commits
+on:
+  push:
+    branches: ['keep/review-1751-1']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  NX_DAEMON: 'false'
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: mv probe/probe "$RUNNER_TEMP/p" && rm -rf probe
+      - uses: actions/checkout@v4
+        with:
+          ref: 49c86b5d97522c62b45dd2675e5e224b81f07d6c
+          fetch-depth: 2
+          clean: false
+          persist-credentials: false
+      - run: test "$(git rev-parse HEAD^)" = 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b && git diff --stat HEAD^ HEAD
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm check --only js-build --no-cache
+      - name: Builds
+        run: |
+          T="$RUNNER_TEMP"; export NO_COLOR=1
+          one() { # name commit busy
+            git checkout -q "$2" -- docs/waku.config.ts; rm -rf docs/dist; : > "$T/$1.spy"; code=0; s=$(date +%s)
+            SPY_LOG="$T/$1.spy" SPY_BUSY=$3 NODE_OPTIONS="--import $T/p/spy.mjs" pnpm docs:build > "$T/$1.log" 2>&1 || code=$?
+            echo "== $1 exit $code $(( $(date +%s) - s )) s"; sort "$T/$1.spy" | sed -E 's/"pid":[0-9]+,?//' | uniq -c | head -30
+            grep -E 'fetch failed|ETIMEDOUT|files? generated' "$T/$1.log" | sort | uniq -c || true
+            [ $code != 0 ] || { rm -rf "$T/o-$1"; cp -r docs/dist "$T/o-$1"; }
+          }
+          P=HEAD^; H=HEAD
+          one p1 $P 0; one h1 $H 0; one p2 $P 0
+          for i in 1 2 3; do one pbusy$i $P 600; one hbusy$i $H 600; done
+          one hbusy5s $H 5000
+          echo "#### parent and parent";  python3 "$T/p/same.py" "$T/o-p1" "$T/o-p2"
+          echo "#### parent and head";  python3 "$T/p/same.py" "$T/o-p1" "$T/o-h1"
+          echo "#### head and busy head";  python3 "$T/p/same.py" "$T/o-h1" "$T/o-hbusy1"
+          echo "#### control: one page taken out, one changed"; cp -r "$T/o-h1" "$T/o-bad"; rm "$T/o-bad/public/404.html"; f=$(find "$T/o-bad/public" -name '*.html' | sort | head -1); echo x >> "$f"; python3 "$T/p/same.py" "$T/o-h1" "$T/o-bad"
+          git checkout -q HEAD -- docs/waku.config.ts
+          echo "#### port taken"; node -e "require('net').createServer().listen(4173,'127.0.0.1')" & n=$!; sleep 1; one htaken $H 0; kill $n
+          python3 "$T/p/same.py" "$T/o-h1" "$T/o-htaken"
