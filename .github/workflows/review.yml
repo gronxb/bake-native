@@ -1,0 +1,47 @@
+name: Backdrop text comparison f
+on:
+  push:
+    branches: ['keep/review-1720-r31']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  parity5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /w1720/tmp && sudo chown -R "$USER" /w1720 && mv probe/probe /w1720/in && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /w1720/pw.log 2>&1 || { tail -20 /w1720/pw.log; exit 1; }
+      - name: The files under test
+        run: |
+          cd tests/e2e/parity5; cp web.ts /w1720/web.base.ts; cp compare.ts /w1720/compare.base.ts; cp -r /w1720/in/p5/. .; git status --short; sha256sum web.ts compare.ts web.test.ts compare.test.ts
+      - name: Time of one screen, base and new by turns
+        env: { AGENT_TMP: /w1720/tmp, TMPDIR: /w1720/tmp }
+        run: |
+          cp /w1720/web.base.ts tests/e2e/parity5/web.base1720.ts; cp /w1720/compare.base.ts tests/e2e/parity5/compare.base1720.ts; cp /w1720/in/{times9,cells9,probe9}.ts tests/e2e/parity5/
+          R=5 node tests/e2e/parity5/times9.ts
+      - name: Captures and time of the native cells of the screens with a blur
+        if: ${{ !cancelled() }}
+        env: { AGENT_TMP: /w1720/tmp, TMPDIR: /w1720/tmp, BAKE_WEB_SKIP_CSS_LINT: 1, ONLYV: "app-backdrop-text,navigation,tabs,ui,ui-about,norrow-shop,norrow-browse,norrow-orders,norrow-orders-lost" }
+        run: |
+          LIST=1 node tests/e2e/parity5/cells9.ts
+          node tests/e2e/parity5/build.ts --targets web --variants $ONLYV > /w1720/b.log 2>&1 || { tail -30 /w1720/b.log; exit 1; }
+          MODE=shots node tests/e2e/parity5/cells9.ts; node /w1720/in/sum.mjs /w1720/tmp/rows-shots-0.json
+      - name: Random pages, the missed ones and the other fields
+        if: ${{ !cancelled() }}
+        env: { TMPDIR: /w1720/tmp }
+        run: |
+          for s in 1720 72017; do for i in 0 1; do SEED=$s PART=$i/2 N=800 node tests/e2e/parity5/probe9.ts > /w1720/r-$s-$i.log 2>&1 & done; done; wait
+          for f in /w1720/r-*.log; do echo "== $f"; grep -v '^EXAMPLE' $f; awk '/^EXAMPLE (PARTLY )?(MISSED|LOST|EQUAL|ERROR|PLAIN|DUMP)/ && ++n <= 6' $f; done
