@@ -1,0 +1,51 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1741-15']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '1b5663052e3cc79d5a7b38a0c6bbf8d5bb44d297', BASE_SHA: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f' }
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '1b5663052e3cc79d5a7b38a0c6bbf8d5bb44d297', path: head, persist-credentials: false, fetch-depth: 50 }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; git -C head status --short | head
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$PWD/probes/probe" >> "$GITHUB_ENV"
+          (rustup toolchain install stable --profile minimal && rustup default stable) > /dev/null 2>&1; rustc -V; nproc
+      - name: All tests of the head
+        run: |
+          T() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-head" cargo test --manifest-path head/native/rust/Cargo.toml "$@" --no-fail-fast; }
+          r=0; T -p bake-core --features url-ffi > "$L/bake-core.log" 2>&1 || r=1; T -p bake-abi > "$L/bake-abi.log" 2>&1 || r=1; T -p bake-host-android > "$L/bake-host-android.log" 2>&1 || r=1
+          for p in bake-core bake-abi bake-host-android; do echo "== $p"; grep -E "^test result|FAILED|^error|panicked" "$L/$p.log" | awk '/^test result/{p+=$4;f+=$6;i+=$8;n++;next}{print}END{print "SUITES",n,"passed",p,"failed",f,"ignored",i}'; grep -E "^test .*ignored" "$L/$p.log" | head; done; exit $r
+      - name: The new tests on the product code of the parent
+        if: ${{ !cancelled() }}
+        run: |
+          cp head/native/rust/crates/bake-core/tests/{pseudo_elements,label_references,late_names,hidden_texts,label_inputs,label_table}.rs parent/native/rust/crates/bake-core/tests/
+          for t in pseudo_elements label_references late_names hidden_texts label_inputs label_table; do echo "== $t"; CARGO_TARGET_DIR="$RUNNER_TEMP/t-parent" cargo test --manifest-path parent/native/rust/Cargo.toml -p bake-core --features url-ffi --test $t --no-fail-fast > "$L/parent-$t.log" 2>&1 || true; grep -E "^test |^error" "$L/parent-$t.log" | cut -c1-160; done
+      - name: Host calls by depth
+        if: ${{ !cancelled() }}
+        run: |
+          for d in head parent; do cp $P/rv_calls.rs $d/native/rust/crates/bake-core/tests/; done
+          c() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features url-ffi --test rv_calls -- --nocapture 2>&1 | grep -E "^NODE|^CALLS|panicked|^error" > "$L/calls-$1.txt"; }
+          c head; c parent; head -1 "$L/calls-parent.txt" "$L/calls-head.txt"; diff "$L/calls-parent.txt" "$L/calls-head.txt" | cut -c1-300 | head -80; grep -c CALLS "$L/calls-head.txt"; grep -v "wrong names 0" "$L/calls-head.txt" | head
+      - name: Rules of the repository
+        if: ${{ !cancelled() }}
+        shell: bash {0}
+        run: |
+          cd head; rm -f native/rust/crates/bake-core/tests/rv_calls.rs; git status --short | head; git fetch -q --depth 50 origin main; npm i -g pnpm@$(node -p "(require('./package.json').packageManager||'pnpm@10').split('@')[1].split('+')[0]") > /dev/null 2>&1
+          pnpm install --frozen-lockfile --ignore-scripts > "$L/install.log" 2>&1 || tail -5 "$L/install.log"
+          node tools/check-changeset.ts --base "$BASE_SHA"; echo "changeset exit $?"; node tools/check-repo-rules.ts > "$L/rules.txt" 2>&1; echo "rules exit $?"; tail -15 "$L/rules.txt"; node tools/check-legacy-names.ts | tail -3; echo "names exit ${PIPESTATUS[0]}"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }

@@ -1,0 +1,16 @@
+// node gen7.mjs <count> <seed> <out>: one commit changes the id, the `for`, the words, what hides and the place together; ids are there twice. In half of the pages the fields have ids of their own only once.
+import { writeFileSync } from 'node:fs'; import { SHEET, WEB } from './sheet.mjs';
+const [, , count, seed, out] = process.argv; let s = +seed >>> 0; const rnd = () => { s |= 0; s = (s + 0x6d2b79f5) | 0; let t = Math.imul(s ^ (s >>> 15), 1 | s); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+const pick = (a) => a[(rnd() * a.length) | 0], odds = (p) => rnd() < p, pages = []; const EXTRA = '.fb{width:200px;height:20px}.gn{display:none}.off .oh{display:none}\n';
+const v = (p, c = '', a = {}) => ({ p, t: 'v', c, a }), t = (p, c, x, a = {}) => ({ p, t: 't', c, x, a }), f = (p, a = {}) => ({ p, t: 'i', c: 'w', a }), l = (p, c, x, a = {}) => ({ p, t: 'l', c, x, a });
+const W = ['alpha', 'beta words', 'Gamma', 'delta', 'epsilon', 'zeta end', 'eta']; let w = 0; const word = () => WORDS() + (rnd() * 90 | 0), WORDS = () => W[w++ % W.length];
+for (let n = 0; n < +count; n++) { const twice = n % 2 === 1; const box = () => (odds(.5) ? 'fb' : '') + (odds(.25) ? ' oh' : ''), T = ['a', 'b', 'c'];
+  const q = [v(-1), f(0, { id: 'f0' }), f(0, { id: twice ? 'f0' : 'f1' }), v(0, '', { role: 'group', 'aria-labelledby': pick(['a', 'b a', 'c']) }), v(0, '', { role: 'group', 'aria-describedby': pick(['a', 'a b']) }), f(0, { id: 'f2', 'aria-label': 'own', 'aria-invalid': 'true', 'aria-errormessage': pick(['a', 'b']) }), v(0), v(0), v(6), v(7, 'oh')];
+  const B = [6, 7, 8, 9], first = q.length; for (let k = 0; k < 4; k++) q.push(l(pick(B), box(), word(), { for: pick(['f0', 'f0', 'f1']), ...(odds(.4) ? { id: pick(T) } : {}) })); for (let k = 0; k < 4; k++) q.push(t(pick(B), box(), word(), { id: pick(T) }));
+  const L = [0, 1, 2, 3].map((k) => first + k), X = [...L, ...[4, 5, 6, 7].map((k) => first + k)], par = q.map((e) => e.p), cls = q.map((e) => e.c), dead = new Set(); const inside = (i, b) => { while (i >= 0) { if (i === b) return true; i = par[i]; } return false; };
+  const O = { id: () => { const i = pick(odds(.25) ? (twice ? [1, 2] : [1, 2].slice(0, 1)) : X); return ['attr', i, 'id', i < 3 ? pick(twice ? ['f0', 'f1', null] : ['f0', 'g', null]) : pick([...T, null])]; }, for: () => ['attr', pick(L), 'for', pick(['f0', 'f1', 'g', null, 'f0'])], text: () => ['text', pick(X), word()],
+    hide: () => { const r = rnd(); if (r < .3) return ['class', 0, pick(['off', ''])]; if (r < .5) return ['attr', pick([...X, ...B]), 'aria-hidden', pick(['true', null])]; const i = pick([...X, ...B]), c = cls[i].replace(/ ?\b(gn|hi)\b/, ''); cls[i] = odds(.5) ? c : (c + ' ' + pick(['gn', 'hi'])).trim(); return ['class', i, cls[i]]; },
+    move: () => { const i = pick([...X, ...B]), to = pick([0, ...B].filter((b) => !inside(b, i))); if (to === undefined) return ['class', 1, 'w']; par[i] = to; return ['move', i, to]; } };
+  const steps = []; for (let k = 0; k < 8; k++) { const kinds = Object.keys(O).sort(() => rnd() - .5).slice(0, 3 + (rnd() * 3 | 0)); steps.push(kinds.map((o) => O[o]())); }
+  pages.push({ id: n, set: twice ? 'a field id twice' : 'mix', nodes: q, steps }); }
+writeFileSync(out, JSON.stringify({ sheet: SHEET + EXTRA, web: WEB, pages })); console.log('pages', pages.length);
