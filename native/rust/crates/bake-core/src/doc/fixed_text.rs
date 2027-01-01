@@ -87,12 +87,12 @@ impl DocCore {
     }
 
     /// How much lower the page counts `node` because of transforms (`page_style.rs`), which the layout knows nothing of. No
-    /// limit when one turns or scales it. A scroll view around it counts without them.
+    /// limit when one turns or scales it, or an animation moves it. A scroll view around it counts without them.
     unsafe fn drawn_lower(&self, mut node: *const Node) -> f32 {
         let mut lower = 0.;
         while !(*node).is_root {
             let tf = (*node).computed.transform;
-            let only_moves = (tf.a, tf.b, tf.c, tf.d) == (1., 0., 0., 1.);
+            let only_moves = (tf.a, tf.b, tf.c, tf.d) == (1., 0., 0., 1.) && !self.animated_transforms.contains(&node);
             lower += if only_moves { tf.ty.max(0.) } else { f32::INFINITY };
             node = (*node).parent;
             if node.is_null() || self.layout.scrolls((*node).layout_id) {

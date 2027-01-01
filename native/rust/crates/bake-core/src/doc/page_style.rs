@@ -178,6 +178,7 @@ impl DocCore {
     pub(super) fn note_animated_transform(&mut self, node: *const Node) {
         if self.animated_transforms.last() != Some(&node) && !self.animated_transforms.contains(&node) {
             self.animated_transforms.push(node);
+            self.layout.forget_rooms();
         }
     }
 
@@ -186,6 +187,7 @@ impl DocCore {
     pub(super) unsafe fn note_resting_transform(&mut self, node: *mut Node, old: Transform2D) {
         if let Some(found) = self.animated_transforms.iter().position(|&animated| animated == node.cast_const()) {
             self.animated_transforms.swap_remove(found);
+            self.layout.forget_rooms();
             self.transform_changed = true;
         }
         let new = (*node).computed.transform;
