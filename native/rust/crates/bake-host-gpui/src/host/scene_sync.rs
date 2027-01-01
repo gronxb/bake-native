@@ -55,6 +55,7 @@ impl BakeDesktopHost {
     }
 
     pub fn commit_current(&mut self) -> CommitStats {
+        self.follow_fonts_of_the_process();
         let w = self.doc.viewport_w;
         let h = self.doc.viewport_h;
         let mut last_stats = CommitStats::default();

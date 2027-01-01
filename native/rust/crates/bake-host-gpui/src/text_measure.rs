@@ -32,14 +32,48 @@ pub fn install(bundle: Option<&Path>) {
 pub fn install_with_faces(bundle: Option<&Path>, faces: bake_text::FontFaceSet) {
     #[cfg(windows)]
     {
-        let files = bundle.map(bundle_font_files).unwrap_or_default();
-        match bake_text_windows::DirectWriteBackend::with_fonts(&files, faces) {
-            Ok(backend) => bake_text::TextSystem::install(std::sync::Arc::new(backend)),
+        static INSTALLED: std::sync::Mutex<Option<FontSources>> = std::sync::Mutex::new(None);
+        let sources = FontSources::new(bundle, faces);
+        let mut installed = INSTALLED.lock().unwrap_or_else(|e| e.into_inner());
+        // A second window of the same app: every open page would measure its texts again for the same fonts.
+        if installed.as_ref() == Some(&sources) {
+            return;
+        }
+        match bake_text_windows::DirectWriteBackend::with_fonts(&sources.files, sources.faces.clone()) {
+            Ok(backend) => {
+                bake_text::TextSystem::install(std::sync::Arc::new(backend));
+                *installed = Some(sources);
+            }
             Err(e) => eprintln!("bake-host-gpui: DirectWrite text backend unavailable: {e:?}"),
         }
     }
     #[cfg(not(windows))]
     let _ = (bundle, faces);
+}
+
+/// What the fonts of the process are made from. A file that was written again makes other ones.
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+#[derive(PartialEq)]
+struct FontSources {
+    files: Vec<PathBuf>,
+    faces: bake_text::FontFaceSet,
+    written: Vec<Option<(u64, std::time::SystemTime)>>,
+}
+
+#[cfg_attr(not(any(windows, test)), allow(dead_code))]
+impl FontSources {
+    fn new(bundle: Option<&Path>, faces: bake_text::FontFaceSet) -> Self {
+        let files = bundle.map(bundle_font_files).unwrap_or_default();
+        let named = faces.faces().iter().flat_map(|face| &face.sources).filter_map(|source| match source {
+            bake_text::FaceSource::File { path, .. } => Some(path),
+            bake_text::FaceSource::Local(_) => None,
+        });
+        let written = files.iter().chain(named).map(|file| {
+            let file = std::fs::metadata(file).ok()?;
+            Some((file.len(), file.modified().ok()?))
+        });
+        Self { written: written.collect(), files, faces }
+    }
 }
 
 /// `text` in `family` (default `system-ui`) at `font_size` / `weight`, wrapped at `max_w` (not

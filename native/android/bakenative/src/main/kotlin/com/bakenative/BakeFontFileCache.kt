@@ -24,10 +24,10 @@ internal class BakeFontFileCache<T : Any>(private val stampOf: (File) -> Any? = 
         return true
     }
 
-    /** Checks [files] and every file from before, so nothing stays of a file that is gone. */
-    fun checkAll(files: List<File>) {
-        for (path in stamps.keys.toList()) check(File(path))
-        files.forEach(::check)
+    /** Checks [files] and every file from before, so nothing stays of a file that is gone. True when one of [files] is not the file it was. */
+    fun checkAll(files: List<File>): Boolean {
+        val changed = stamps.keys.toList().filterTo(HashSet()) { check(File(it)) }
+        return files.count { check(it) || it.absolutePath in changed } > 0
     }
 
     /** What [check] saw of the file last. */

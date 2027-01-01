@@ -217,7 +217,8 @@ internal fun BakeNativeRootView.loadBundleBytesImpl(
 
     // Load bundled @font-face fonts from manifest.json BEFORE frame-0 commit so icon fonts
     // (e.g. Material Symbols PUA glyphs) render and measure accurately on the very first frame.
-    loadAutoFontsIfAvailable()
+    BakeNativeRootView.changeBundleFonts { loadAutoFontsIfAvailable() }
+    measuredFonts = BakeTextLines.fontGeneration
 
     // With a dev server, app.css is the sheet a `css` frame replaces: it goes in first, and a
     // baked frame's own copy of it then adds nothing.

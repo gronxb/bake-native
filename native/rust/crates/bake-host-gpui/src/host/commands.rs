@@ -27,7 +27,18 @@ impl BakeDesktopHost {
         *self.state.app_fonts.borrow_mut() = registry;
         // SAFETY: these setters run on the document thread between commits.
         unsafe { self.doc.invalidate_font_metrics() };
+        self.measured_fonts = bake_text::TextSystem::generation();
         self.bundle_dir = dir;
+    }
+
+    /// On Windows all hosts of the process have the fonts of the bundle that was opened last. This one measures its texts
+    /// again when that was another host's.
+    pub(super) fn follow_fonts_of_the_process(&mut self) {
+        let now = bake_text::TextSystem::generation();
+        if std::mem::replace(&mut self.measured_fonts, now) != now {
+            // SAFETY: called on the document thread before a commit.
+            unsafe { self.doc.invalidate_font_metrics() };
+        }
     }
 
     pub(crate) fn app_fonts(&self) -> Rc<RefCell<crate::fonts::AppFontRegistry>> {

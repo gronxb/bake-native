@@ -507,10 +507,11 @@ internal fun BakeNativeRootView.releaseDocumentChrome() {
     host.cancelAllTimers()
 }
 
-/** The core measures every text again and sends it, so its view takes the new font. */
+/** The core measures every text again and sends it, so its view takes the new font. A page that opened with these fonts has them. */
 internal fun BakeNativeRootView.layOutWithNewFonts() {
     val h = nativeHandle
-    if (h == 0L) return
+    if (h == 0L || measuredFonts == BakeTextLines.fontGeneration) return
+    measuredFonts = BakeTextLines.fontGeneration
     jniFontsChanged(h)
     commitOpenDocument()
 }
