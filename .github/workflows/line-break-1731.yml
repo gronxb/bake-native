@@ -1,0 +1,49 @@
+# Checks one commit against its base. It is on this branch only.
+name: Line breaking
+on:
+  push:
+    branches: ['keep/1731-*']
+permissions:
+  contents: read
+concurrency:
+  group: line-break-1731-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CHANGE: 8d5e42d246e851d8e41199cd83cb2758bd0eabfa
+  BASE: 577a8e5c446e6ed484513d865a370336c5cc702e
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  text:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.CHANGE }}', path: change, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ env.BASE }}', path: base, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          for tree in change base; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+          test "$(git -C change rev-parse HEAD)" = "$CHANGE"
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+      - name: Compile the tests of the change
+        run: cd change/native/rust && cargo test --no-run --locked -p bake-text
+      - name: bake-text
+        run: cd change/native/rust && cargo test --locked --no-fail-fast -p bake-text -- --nocapture
+      - name: The new test fails on the base
+        if: ${{ !cancelled() }}
+        run: |
+          cp change/native/rust/crates/bake-text/tests/line_break_work.rs base/native/rust/crates/bake-text/tests/
+          cd base/native/rust
+          set +e
+          cargo test --locked --no-fail-fast -p bake-text --test line_break_work -- --nocapture 2>&1 | tee "$RUNNER_TEMP/red.log"
+          test "${PIPESTATUS[0]}" -ne 0 || exit 1
+          grep -q 'a_long_text_is_linear_work ... FAILED\|^    a_long_text_is_linear_work' "$RUNNER_TEMP/red.log" || exit 1
+          rm crates/bake-text/tests/line_break_work.rs
