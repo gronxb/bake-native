@@ -20,12 +20,16 @@ import {
   EXCEPTIONS_PATH,
   missingRuns,
   notOnLinux,
+  onlyInCiProblems,
   runProblems,
   shardFiles,
   skippedFiles,
+  stepsOn,
   testFiles,
   UNIT_JOB,
   withoutLocalStage,
+  type CiJob,
+  type CiStep,
   type Exceptions,
   type FileCounts,
   type FileResult,
@@ -75,14 +79,16 @@ function assignment() {
     blobs.set(file, meta.split(' ')[1]!);
   }
   const tracked = [...blobs.keys()];
-  const steps = { linux: stageSteps('linux'), darwin: stageSteps('darwin') };
-  const { tests, run } = rustTests(tracked, steps);
+  const platforms = [...new Set(CI_JOBS.map((job) => job.platform))];
+  const steps = Object.fromEntries(platforms.map((p) => [p, stageSteps(p)])) as Record<CiJob['platform'], StageSteps>;
+  const { tests, run, staged } = rustTests(tracked, steps);
   const files = testFiles(tracked, tests);
   const e2e = [E2E_CONFIG, ...PIPELINE_CONFIGS.keys()].flatMap((config) => e2eGlobs(config, read(config)));
   return {
     tracked,
     steps,
     files,
+    staged,
     ...assignTests(files, blobs, (job) => steps[job.platform], CI_JOBS, ALSO_ON_LINUX, { rust: run, e2e }),
   };
 }
@@ -90,7 +96,7 @@ function assignment() {
 const read = (file: string): string => readFileSync(join(repo, file), 'utf8');
 
 /** The Rust files with a test, the Cargo test targets, and which of them each job compiles and runs. */
-function rustTests(tracked: readonly string[], steps: Record<'linux' | 'darwin', StageSteps>) {
+function rustTests(tracked: readonly string[], steps: Record<CiJob['platform'], StageSteps>) {
   const marked = git('grep', '--cached', '-lE', '#\\[([a-z_]+::)*test[](]', '--', '*.rs').split('\n').filter(Boolean);
   const rust = tracked.filter((f) => f.endsWith('.rs'));
   // The templates are not packages yet: `bake` fills in their names.
@@ -103,19 +109,24 @@ function rustTests(tracked: readonly string[], steps: Record<'linux' | 'darwin',
     has: (file: string) => known.has(file),
     tokens: (file: string) => tokens.get(file) ?? tokens.set(file, rustTokens(read(file))).get(file)!,
   };
+  const cargoOf = (list: readonly CiStep[]) =>
+    list
+      .filter(({ cmd, args }) => cmd === 'cargo' && args[0] === 'test')
+      .map(({ args }) => args.map((a) => (a.startsWith(repo) ? relative(repo, a).replaceAll('\\', '/') : a)));
+  const filesOf = (commands: readonly string[][], platform: CiJob['platform']) =>
+    commands.flatMap((args) => [...rustFilesRun(args, platform, manifests, rust, sources)]);
   const run = new Map<string, Set<string>>();
   for (const job of CI_JOBS) {
     const own = (job.cargo ?? []).map((command) => command.split(' ').slice(1));
-    const ofStages = job.stages
-      .flatMap((id) => steps[job.platform][id] ?? [])
-      .filter(({ cmd, args }) => cmd === 'cargo' && args[0] === 'test')
-      .map(({ args }) => args.map((a) => (a.startsWith(repo) ? relative(repo, a).replaceAll('\\', '/') : a)));
-    const files = [...own, ...ofStages].flatMap((args) => [
-      ...rustFilesRun(args, job.platform, manifests, rust, sources),
-    ]);
-    run.set(job.name, new Set(files));
+    const ofStages = cargoOf(job.stages.flatMap((id) => steps[job.platform][id] ?? []));
+    run.set(job.name, new Set(filesOf([...own, ...ofStages], job.platform)));
   }
-  return { tests: [...marked, ...targets.filter((t) => t.kind === 'test').map((t) => t.path)], run };
+  const staged = new Set(
+    Object.entries(steps).flatMap(([platform, stages]) =>
+      filesOf(cargoOf(Object.values(stages).flat()), platform as CiJob['platform']),
+    ),
+  );
+  return { tests: [...marked, ...targets.filter((t) => t.kind === 'test').map((t) => t.path)], run, staged };
 }
 
 const exceptions = (): Exceptions => JSON.parse(readFileSync(join(repo, EXCEPTIONS_PATH), 'utf8')) as Exceptions;
@@ -153,11 +164,11 @@ function check(): void {
   for (const [name, count] of rows) console.log(`${String(count).padStart(5)}  ${name}`);
   console.log(`${String(sum).padStart(5)}  sum; tracked test files: ${a.files.length}`);
   // tools/check.ts prints the lines of a green stage that start with this word.
-  const local =
-    process.platform === 'linux' || process.platform === 'darwin' ? a.steps[process.platform] : stageSteps('win32');
-  for (const line of withoutLocalStage(changedFiles(), a.files, local)) console.log(`SKIPPED ${line}`);
+  for (const line of withoutLocalStage(changedFiles(), a.files, stepsOn(a.steps, process.platform)))
+    console.log(`SKIPPED ${line}`);
   const exists = (path: string) => a.tracked.some((f) => f === path || f.startsWith(`${path.replace(/\/$/, '')}/`));
   const problems = assignmentProblems(a, list, baseExceptions(), ALSO_ON_LINUX, exists);
+  problems.push(...onlyInCiProblems(a, a.staged));
   const texts = (files: readonly string[]) => new Map(files.map((f) => [f, read(f)]));
   const shared = git('ls-files', '-z', '--', SHARED).split('\0').filter(Boolean);
   problems.push(...listProblems(texts(a.device), undefined, texts(shared)));

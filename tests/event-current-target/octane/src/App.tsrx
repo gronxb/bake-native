@@ -1,4 +1,3 @@
-import { CUSTOM_TYPE } from '@bake-native/core/host';
 import { Text, View, TextInput, Switch, ScrollView } from '@bake-native/octane';
 import { Picker } from '@bake-native/octane/ui';
 import { useEffect, useState } from 'octane';
@@ -31,8 +30,12 @@ export function App() @{
 
   const [checked, setChecked] = useState(false);
   const [selected, setSelected] = useState('a');
-  // Switch and Picker pass only the new value. Observe their actual change event
-  // at the control while it is being dispatched, before currentTarget is cleared.
+  // Switch, Picker and onSubmitEditing pass only a value. On a native target the test puts the event that it sends in
+  // `sentEvent`, and it is checked while the handler runs. On the web the listeners below see the event.
+  const sent = (name, field) => {
+    const e = globalThis.sentEvent;
+    if (e) record(name, e, field, false);
+  };
   useEffect(() => {
     if (!WEB) return;
     const root = document.getElementById('event-form');
@@ -54,29 +57,17 @@ export function App() @{
   }, []);
 
   <View class="page">
-    <bake-container id="event-form" data-testid="form" class="form" onFocus={(e) => record('focus-parent', e, null, true)} onKeyDown={(e) => record('key-parent', e, null, true)}>
-      @if (WEB) {
-        <>
-          <TextInput class="field" testID="field" accessibilityLabel="Field" />
-          <Switch testID="check" accessibilityLabel="Check" value={checked} onValueChange={setChecked} />
-          <Picker accessibilityLabel="Pick" selectedValue={selected} onValueChange={setSelected}>
-            <Picker.Item label="Apple" value="a" />
-            <Picker.Item label="Banana" value="b" />
-          </Picker>
-        </>
-      } @else {
-        <>
-          <bake-textinput class="field" data-testid="field" aria-label="Field" onInput={(e) => record('input', e, 'value', false)} />
-          <bake-textinput class="field" data-testid="commit" aria-label="Commit" onSubmit={(e) => record('submit', e, 'value', false)} />
-          <bake-switch data-testid="check" aria-label="Check" onChange={(e) => record('change', e, 'checked', false)} />
-          <bake-custom customTypeId={CUSTOM_TYPE.Select} data-testid="select" aria-label="Pick" value={selected}
-            onChange={(e) => { record('select', e, 'value', false); setSelected(e.target.value); }}>
-            <bake-text data-value="a">Apple</bake-text>
-            <bake-text data-value="b">Banana</bake-text>
-          </bake-custom>
-        </>
+    <view id="event-form" data-testid="form" class="form" onFocus={(e) => record('focus-parent', e, null, true)} onKeyDown={(e) => record('key-parent', e, null, true)}>
+      <TextInput class="field" testID="field" accessibilityLabel="Field" onChange={WEB ? undefined : (e) => record('input', e, 'value', false)} />
+      @if (!WEB) {
+        <TextInput class="field" testID="commit" accessibilityLabel="Commit" onSubmitEditing={() => sent('submit', 'value')} />
       }
-    </bake-container>
+      <Switch testID="check" accessibilityLabel="Check" value={checked} onValueChange={(on) => { sent('change', 'checked'); setChecked(on); }} />
+      <Picker testID="pick" accessibilityLabel="Pick" selectedValue={selected} onValueChange={(value) => { sent('select', 'value'); setSelected(value); }}>
+        <Picker.Item label="Apple" value="a" />
+        <Picker.Item label="Banana" value="b" />
+      </Picker>
+    </view>
     <ScrollView class="list" testID="list" onScroll={(e) => record('scroll', e, 'scrollTop', false)}>
       @for (const r of ROWS; key r) {
         <Text class="row">{'Row ' + r}</Text>

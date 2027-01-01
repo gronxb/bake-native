@@ -134,5 +134,5 @@ test('each cached Hermes has its key from ci-hermes-inputs.ts', () => {
       }
     }
   }
-  assert.deepEqual([...new Set(found)].sort(), ['e2e.yml', 'macos.yml']);
+  assert.deepEqual([...new Set(found)].sort(), ['e2e.yml', 'macos.yml', 'parity.yml']);
 });
