@@ -3,8 +3,10 @@
 //! They exist in the layout tree only, like the wrapper of an overlay: made from the cascaded styles, without a
 //! `Doc` node, an id or a view. What places a child of the root asks [`TaffyLayout::page_offset`] once.
 use super::*;
+use crate::sticky::POSITION_FIXED;
 use crate::style::Dim;
 use crate::tags::DISPLAY_NONE;
+use bake_css::CssOverflow;
 use taffy::style::CoreStyle;
 
 /// html, body, `#root`: outermost first.
@@ -31,6 +33,10 @@ pub(super) struct PageBoxes {
     hidden: bool,
     /// Whether the height of `html` comes from its content.
     grows: bool,
+    /// Whether `body` cuts off what runs out of it, sideways and below (`overflow` that the window did not take).
+    cuts: (bool, bool),
+    /// Whether `body` cuts or one of the three is `position: fixed`. On nearly every page nothing asks further.
+    limits: bool,
 }
 
 impl PageBoxes {
@@ -38,6 +44,12 @@ impl PageBoxes {
     fn around(&self, before: usize) -> impl Iterator<Item = usize> + '_ {
         (0..before).rev().filter(|&i| i != 1 || self.body)
     }
+}
+
+/// Whether a `filter` holds the placed boxes in this box. On `html` it does not (Filter Effects §5). One that would draw
+/// is no computed value, because no host draws it, but the page must not scroll to what it holds.
+fn has_filter(css: &CssComputed) -> bool {
+    !css.fx.filter.is_empty() || css.declared.get("filter").is_some_and(|value| value.contains('('))
 }
 
 /// The box that holds the children of the page.
@@ -53,7 +65,8 @@ impl TaffyLayout {
         for (outer, inner) in [(window, ids[0]), (ids[0], ids[1]), (ids[1], ids[2])] {
             let _ = self.tree.set_children(outer, &[inner]);
         }
-        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false });
+        let (cuts, limits) = ((false, false), false);
+        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts, limits });
         window
     }
 
@@ -84,6 +97,18 @@ impl TaffyLayout {
             if i == 0 && next.display == Display::Block {
                 next.display = Display::FlowRoot;
             }
+            if let Some(css) = css {
+                // Unlike `hidden`, `clip` makes no scroll container: in a flex `html` the box stays as high as its content.
+                for (overflow, kept, said) in [
+                    (&mut next.overflow.x, style.overflow_x, css.overflow_x),
+                    (&mut next.overflow.y, style.overflow_y, css.overflow_y),
+                ] {
+                    if kept == 1 && said == CssOverflow::Clip {
+                        *overflow = taffy::Overflow::Clip;
+                    }
+                }
+                next.contains_out_of_flow |= i > 0 && has_filter(css);
+            }
             if self.tree.style(page.ids[i]).is_ok_and(|old| *old != next) {
                 let _ = self.tree.set_style(page.ids[i], next);
                 changed = true;
@@ -105,6 +130,8 @@ impl TaffyLayout {
         }
         page.hidden = styles.iter().any(|style| style.display == DISPLAY_NONE);
         page.grows = styles[0].height == Dim::Auto;
+        page.cuts = (body && styles[1].overflow_x == 1, body && styles[1].overflow_y == 1);
+        page.limits = page.cuts != (false, false) || styles.iter().any(|style| style.position == POSITION_FIXED);
         self.page = Some(page);
         changed
     }
@@ -138,12 +165,55 @@ impl TaffyLayout {
 
     /// Where the box that the layout places box `i` of the page from starts.
     fn around_page_box(&self, page: &PageBoxes, i: usize) -> (f64, f64) {
-        let from = match self.tree.style(page.ids[i]).map(|style| style.position) {
+        self.page_box_offset(page, self.placed_from(page, i), i)
+    }
+
+    /// What box `i` of the page is placed from.
+    fn placed_from(&self, page: &PageBoxes, i: usize) -> PlacedFrom {
+        match self.tree.style(page.ids[i]).map(|style| style.position) {
             Ok(Position::Absolute) => PlacedFrom::Absolute,
             Ok(Position::Fixed) => PlacedFrom::Fixed,
             _ => PlacedFrom::Flow,
-        };
-        self.page_box_offset(page, from, i)
+        }
+    }
+
+    /// Goes from the children that are placed from `from` outwards, from containing block to containing block. Whether
+    /// that leads through `body`, and whether it ends at the window itself, which does not scroll.
+    fn page_chain(&self, page: &PageBoxes, mut from: PlacedFrom) -> (bool, bool) {
+        let (mut before, mut in_body) = (page.holder + 1, false);
+        while let Some(i) = self.page_box_of(page, from, before) {
+            in_body |= i == 1;
+            (from, before) = (self.placed_from(page, i), i);
+        }
+        (in_body, from == PlacedFrom::Fixed)
+    }
+
+    /// How far down the children of the page that are placed from `from` can make it scroll: to the end of a `body`
+    /// that cuts them off, not at all in a box that is fixed to the window, else as far as they go. A child whose
+    /// containing block lies outside `body` is not cut (CSS Overflow §3).
+    pub(crate) fn page_reach(&self, from: PlacedFrom) -> f32 {
+        let Some(page) = self.page.as_ref().filter(|page| page.limits) else { return f32::INFINITY };
+        match self.page_chain(page, from) {
+            (_, true) => 0.,
+            (true, _) if page.cuts.1 => self.tree.layout(page.ids[1]).map_or(f32::INFINITY, |body| {
+                let top = self.around_page_box(page, 1).1 + f64::from(body.location.y);
+                self.grid.exact(top + f64::from(body.size.height)) as f32
+            }),
+            _ => f32::INFINITY,
+        }
+    }
+
+    /// Whether the children in the flow of the page cannot make it scroll sideways.
+    pub(crate) fn page_ends_sideways(&self) -> bool {
+        self.page.as_ref().filter(|page| page.limits).is_some_and(|page| {
+            let (in_body, on_window) = self.page_chain(page, PlacedFrom::Flow);
+            on_window || in_body && page.cuts.0
+        })
+    }
+
+    /// Whether `html` is fixed to the window, so that nothing in it scrolls.
+    pub(crate) fn page_on_window(&self) -> bool {
+        self.page.as_ref().is_some_and(|page| page.limits && self.placed_from(page, 0) == PlacedFrom::Fixed)
     }
 
     /// The layout box of `html` (0), `body` (1) or `#root` (2).
