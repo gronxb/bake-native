@@ -1,0 +1,65 @@
+name: The hand-in run of 1744
+on:
+  push:
+    branches: [keep/1744-maps]
+permissions:
+  contents: read
+jobs:
+  compare:
+    name: base and commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: hermesc
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: JS packages and the CSS checker
+        run: |
+          pnpm check --only js-build --no-cache & js=$!
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          wait $js
+          echo "BAKE_CSS_LINT=$(ls -d $PWD/native/rust/target/*/release/bake-css-lint | head -1)" >> "$GITHUB_ENV"
+      - name: The base beside it
+        run: |
+          git worktree add -q --detach "$RUNNER_TEMP/base" e03a3ff1ffbf1e7058a5e1359828a5671018aefc
+          cd "$RUNNER_TEMP/base" && pnpm install --frozen-lockfile --prefer-offline > /dev/null && pnpm check --only js-build --no-cache | tail -2
+      - name: The same app built by base and commit, the maps without the folder of the checkout
+        run: |
+          for x in "base $RUNNER_TEMP/base" "commit $GITHUB_WORKSPACE"; do set -- $x; (cd "$2" && node packages/cli/dist/bake.js build --root examples/react-coin-list -t web,ios,android --out "$RUNNER_TEMP/o-$1"); done
+          cat > "$RUNNER_TEMP/same.mjs" <<'JS'
+          import { readFileSync, readdirSync, statSync } from 'node:fs';
+          import { join } from 'node:path';
+          const [a, b] = process.argv.slice(2);
+          const list = (d, p = '') => readdirSync(join(d, p)).flatMap((n) => (statSync(join(d, p, n)).isDirectory() ? list(d, join(p, n)) : [join(p, n)]));
+          const A = list(a), B = list(b);
+          if (A.join() !== B.join()) throw new Error('other files');
+          let same = 0, bad = 0;
+          const strip = (s) => s.replace(/^.*?(?=(?:node_modules|packages|examples)\/)/, '');
+          for (const f of A) {
+            const [x, y] = [a, b].map((d) => readFileSync(join(d, f)));
+            if (x.equals(y)) { same++; continue; }
+            if (!f.endsWith('.map')) { bad++; console.log('BUILD differs', f); continue; }
+            const [m, n] = [x, y].map((t) => JSON.parse(t));
+            const keys = Object.keys(m).filter((k) => JSON.stringify(m[k]) !== JSON.stringify(n[k]));
+            const only = keys.join() === 'sources' && m.sources.map(strip).join() === n.sources.map(strip).join();
+            if (!only) bad++;
+            console.log('BUILD', f, 'differs in', keys.join(), '| equal without the folder:', only, '|', m.sources.find((s, i) => s !== n.sources[i]), 'and', n.sources.find((s, i) => s !== m.sources[i]));
+          }
+          console.log(`BUILD ${A.length} files, ${same} equal in every byte, ${bad} really different`);
+          process.exit(bad ? 1 : 0);
+          JS
+          node "$RUNNER_TEMP/same.mjs" "$RUNNER_TEMP/o-base" "$RUNNER_TEMP/o-commit"
