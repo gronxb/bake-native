@@ -1,9 +1,8 @@
 //! Applied native a11y computation and full subtree accessibility snapshots.
 
 use super::name::{
-    collect_descendant_text, effective_expanded, effective_role, error_message_text, find_node_by_id,
-    is_grid_row,
-    label_element_name, name_from_children, resolve_labelled_by, root_of,
+    effective_expanded, effective_role, error_message_from, error_message_text, find_node_by_id, is_grid_row,
+    label_element_name, name_from_children, referenced_from, referenced_text, resolve_labelled_by, root_of,
 };
 use super::role::{role_name_from_author_only, AxRole, TriState};
 use super::text_value::plain_child_text_value;
@@ -84,10 +83,17 @@ pub(crate) fn shown_text_is_name(n: &Node) -> bool {
 }
 
 pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
+    applied_a11y(node, None)
+}
+
+/// [`compute_applied_a11y`] with the labels of the page by their `for` and the elements that others name by their id, so
+/// that no element searches the page for them.
+pub(crate) unsafe fn applied_a11y(node: *const Node, references: Option<&crate::doc::references::References>) -> AppliedA11y {
     if node.is_null() {
         return AppliedA11y::default();
     }
     let n = &*node;
+    let find = |id: &str| references.map_or_else(|| find_node_by_id(root_of(node), id), |references| references.first(node, id));
     let role = effective_role(node);
     let heading_level = role.level(n);
     let checked = n
@@ -142,9 +148,9 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
     } else if host_answers {
         String::new()
     } else {
-        let by = resolve_labelled_by(node);
+        let by = referenced_from(n.a11y.labelled_by.as_deref(), find);
         let labels = if by.is_empty() {
-            label_element_name(node)
+            label_element_name(node, references)
         } else {
             String::new()
         };
@@ -152,7 +158,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
             by
         } else if !labels.is_empty() {
             labels
-        } else if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
+        } else if let Some(txt) = n.text_outside_children().filter(|s| !s.trim().is_empty()) {
             crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform).into_owned()
         } else if named_by_content(node) {
             name_from_children(node)
@@ -190,7 +196,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
         label,
         value,
         test_id,
-        error: error_message_text(node),
+        error: error_message_from(node, find),
     }
 }
 
@@ -260,7 +266,7 @@ pub unsafe fn build_a11y_snapshot(
     } else {
         let by = resolve_labelled_by(node);
         let labels = if by.is_empty() {
-            label_element_name(node)
+            label_element_name(node, None)
         } else {
             String::new()
         };
@@ -269,7 +275,7 @@ pub unsafe fn build_a11y_snapshot(
         } else if !labels.is_empty() {
             labels
         } else if !role_name_from_author_only(role) || is_grid_row(node, role) {
-            if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
+            if let Some(txt) = n.text_outside_children().filter(|s| !s.trim().is_empty()) {
                 crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform)
                     .into_owned()
             } else if named_by_content(node) {
@@ -294,7 +300,7 @@ pub unsafe fn build_a11y_snapshot(
         .or_else(|| n.control.as_ref().map(|c| c.value.as_str()))
         .or_else(|| {
             if role_name_from_author_only(role) {
-                n.text.as_deref().filter(|s| !s.trim().is_empty())
+                n.text_outside_children().filter(|s| !s.trim().is_empty())
             } else {
                 None
             }
@@ -333,15 +339,7 @@ pub unsafe fn build_a11y_snapshot(
     let node_key = super::reach::node_key(node);
     let mut hint = n.a11y.hint.as_deref().unwrap_or("").to_owned();
     if hint.is_empty() {
-        if let Some(ids) = n.a11y.described_by.as_deref() {
-            let root_ptr = root_of(node);
-            for id in ids.split_whitespace() {
-                let target = find_node_by_id(root_ptr, id);
-                if !target.is_null() {
-                    collect_descendant_text(target, &mut hint);
-                }
-            }
-        }
+        hint = referenced_text(node, n.a11y.described_by.as_deref());
     }
     // An invalid field's error is part of its description, after any other (Chromium).
     let error = error_message_text(node);
@@ -390,7 +388,7 @@ pub unsafe fn build_a11y_snapshot(
         text: if role == AxRole::Text {
             String::new()
         } else {
-            n.text.as_deref().unwrap_or("").to_owned()
+            n.text_outside_children().unwrap_or("").to_owned()
         },
         frame: abs_frame,
         disabled: n.a11y.disabled || n.control.as_ref().is_some_and(|c| c.disabled),
