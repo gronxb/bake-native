@@ -180,22 +180,21 @@ mod tests {
     fn a_commit_that_changes_no_limit_asks_for_none() {
         unsafe {
             let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
-            let scroll = doc.create_node(Tag::ScrollView);
-            doc.set_attr(scroll, "style", Some("overflow: auto; width: 100px; height: 100px"));
+            doc.load_stylesheet(
+                ".box { overflow: auto; width: 100px; height: 100px } .red { background-color: red } .clip { overflow: auto clip }",
+            );
+            let scroll = doc.create_node(Tag::View);
+            doc.set_class_list(scroll, "box");
             doc.insert_node(doc.root, scroll, null_mut());
             let content = doc.create_node(Tag::View);
             doc.set_attr(content, "style", Some("width: 300px; height: 300px; flex-shrink: 0"));
             doc.insert_node(scroll, content, null_mut());
             doc.commit(390., 844.);
-            for (style, asks) in [
-                ("overflow: auto; width: 100px; height: 100px; background-color: red", 0),
-                ("overflow: auto clip; width: 100px; height: 100px; background-color: red", 1),
-                ("overflow: auto clip; width: 100px; height: 100px; background-color: blue", 0),
-            ] {
+            for (class, asks) in [("box red", 0), ("box red clip", 1), ("box clip", 0), ("box", 1)] {
                 let (asked, runs) = (doc.limits_asked, doc.layout_runs);
-                doc.set_attr(scroll, "style", Some(style));
+                doc.set_class_list(scroll, class);
                 doc.commit(390., 844.);
-                assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (asks, 0), "{style}");
+                assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (asks, 0), "{class}");
             }
         }
     }

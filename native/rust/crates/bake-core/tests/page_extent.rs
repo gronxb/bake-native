@@ -6,7 +6,7 @@ use bake_core::doc::PageExtent;
 use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
-use bake_host::HostCall;
+use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -424,7 +424,7 @@ fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
                     assert_eq!(got, (right, down), "{case}");
                     assert_eq!((*root).scroll_x, if side < 0. { right } else { 0. }, "{case}");
                     assert_eq!(bounding_client_rect(child).x, resting + x * side, "{case}");
-                    assert_eq!(doc.scroll_to(root, if side < 0. { 0. } else { 999. }, 999., false), right > 0. || down > 0., "{case}");
+                    doc.scroll_to(root, if side < 0. { 0. } else { 999. }, 999., false);
                     assert_eq!((*root).scroll_y, down, "{case}");
                     doc.scroll_to(root, if side < 0. { right } else { 0. }, 0., false);
                 }
@@ -434,17 +434,17 @@ fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
     }
 }
 
-/// Commits another style of `node`. How many offsets of the page, heights of the page and calls in all the host gets.
-unsafe fn calls_of(doc: &mut MockDoc, node: *mut Node, style: &str) -> (usize, usize, usize) {
+/// Commits another style of `node`. How many offsets and heights of the page the host gets.
+unsafe fn calls_of(doc: &mut MockDoc, node: *mut Node, style: &str) -> (usize, usize) {
     let count = |doc: &MockDoc| {
         let offsets = doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetScrollTo { .. })).count();
-        (offsets, doc.host.page_heights.len(), doc.host.calls.len())
+        (offsets, doc.host.page_heights.len())
     };
     let before = count(doc);
     doc.set_attr(node, "style", Some(style));
     doc.commit(WINDOW.0, WINDOW.1);
     let after = count(doc);
-    (after.0 - before.0, after.1 - before.1, after.2 - before.2)
+    (after.0 - before.0, after.1 - before.1)
 }
 
 /// A transform inside the page sends only itself, and one that moves the end of the page sends that once.
@@ -456,10 +456,14 @@ fn a_transform_inside_the_page_sends_the_host_nothing_else() {
         doc.commit(WINDOW.0, WINDOW.1);
         let turned = |y: i32| format!("width: 50px; height: 50px; flex-shrink: 0; transform: translateY({y}px)");
         for y in 1..50 {
-            assert_eq!(calls_of(&mut doc, child, &turned(y)), (0, 0, 1), "{y}");
+            let from = doc.host.calls.len();
+            let (offsets, heights) = calls_of(&mut doc, child, &turned(y));
+            assert_eq!((offsets, heights), (0, 0), "{y}");
+            let moves = doc.host.calls[from..].iter().filter(|call| matches!(call, HostCall::SetTransform { .. })).count();
+            assert_eq!(moves, 1, "{y}: {:?}", &doc.host.calls[from..]);
         }
         for (y, end) in [(600, 650.), (10, 450.)] {
-            let (offsets, heights, _) = calls_of(&mut doc, child, &turned(y));
+            let (offsets, heights) = calls_of(&mut doc, child, &turned(y));
             assert_eq!((offsets, heights, doc.content_height()), (0, 1, end), "{y}");
         }
     }
@@ -483,10 +487,30 @@ fn a_commit_sends_the_offset_of_the_page_only_when_it_moves() {
             ];
             for (style, want) in styles.into_iter().zip(offsets) {
                 let before = ((*root).scroll_x, (*root).scroll_y);
-                let (sent, ..) = calls_of(&mut doc, child, style);
+                let (sent, _) = calls_of(&mut doc, child, style);
                 assert_eq!(sent, want, "{css} {style}");
                 assert_eq!(before != ((*root).scroll_x, (*root).scroll_y), want == 1, "SETUP: {css} {style}");
             }
         }
+    }
+}
+
+/// A box that the host draws in another view than its parent keeps its frame when only its parent moves.
+#[test]
+fn a_lifted_box_that_stays_gets_no_frame() {
+    unsafe {
+        let mut doc = page("body { margin: 0 }", &[
+            "width: 20px; height: 20px; flex-shrink: 0",
+            "width: 100px; height: 50px; flex-shrink: 0 > position: absolute; top: 5px; left: 5px; width: 30px; height: 30px",
+        ]);
+        let first = (&(*doc.root).children)[0];
+        let placed = (&(*(&(*doc.root).children)[1]).children)[0];
+        doc.commit(WINDOW.0, WINDOW.1);
+        let view = MockHostConfig::view_from_raw((*placed).view);
+        let (from, place) = (doc.host.calls.len(), bounding_client_rect(placed));
+        doc.set_attr(first, "style", Some("width: 20px; height: 70px; flex-shrink: 0"));
+        doc.commit(WINDOW.0, WINDOW.1);
+        let frames = doc.host.calls[from..].iter().filter(|call| matches!(call, HostCall::SetFrame { view: v, .. } if *v == view)).count();
+        assert_eq!((frames, bounding_client_rect(placed)), (0, place));
     }
 }

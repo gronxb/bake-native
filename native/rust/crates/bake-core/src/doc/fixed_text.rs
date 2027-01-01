@@ -86,6 +86,22 @@ impl DocCore {
             && is_ascii(text)
     }
 
+    /// How much lower the page counts `node` because of transforms (`page_style.rs`), which the layout knows nothing of. No
+    /// limit when one turns or scales it. A scroll view around it counts without them.
+    unsafe fn drawn_lower(&self, mut node: *const Node) -> f32 {
+        let mut lower = 0.;
+        while !(*node).is_root {
+            let tf = (*node).computed.transform;
+            let only_moves = (tf.a, tf.b, tf.c, tf.d) == (1., 0., 0., 1.);
+            lower += if only_moves { tf.ty.max(0.) } else { f32::INFINITY };
+            node = (*node).parent;
+            if node.is_null() || self.layout.scrolls((*node).layout_id) {
+                return 0.;
+            }
+        }
+        lower
+    }
+
     /// Asks the last layout how much room `node` has, and keeps the answer. `laid_out`: the text in that layout.
     unsafe fn ask_room(&mut self, node: *const Node, laid_out: Option<&str>) -> Room {
         let n = &*node;
@@ -93,7 +109,7 @@ impl DocCore {
         let font = &n.computed.inherited;
         let no_width = self.has_no_width(n);
         let mut room = Room {
-            height: if no_width { -1.0 } else { self.layout.room_inside(id, is_turned(node)) },
+            height: if no_width { -1.0 } else { self.layout.room_inside(id, self.drawn_lower(node)) },
             content: self.layout.leaf_content_height(id),
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),
@@ -160,18 +176,6 @@ unsafe fn sized_by_text(node: *const Node) -> bool {
 unsafe fn is_not_shown(mut node: *const Node) -> bool {
     while !node.is_null() {
         if (*node).computed.display == DISPLAY_NONE {
-            return true;
-        }
-        node = (*node).parent;
-    }
-    false
-}
-
-/// Whether `node` or a box around it has a transform, which the layout knows nothing of. The page counts it
-/// (`page_style.rs`).
-unsafe fn is_turned(mut node: *const Node) -> bool {
-    while !node.is_null() && !(*node).is_root {
-        if !(*node).computed.transform.is_identity() {
             return true;
         }
         node = (*node).parent;
