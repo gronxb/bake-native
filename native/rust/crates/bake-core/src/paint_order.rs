@@ -4,6 +4,13 @@
 //! lift past transparent non-stacking-context wrappers to their enclosing stacking context (or
 //! positioned container for `z-index: auto / 0`), so both painting (`paint_children`), hit-testing,
 //! and native host view hierarchies (UIKit / Android) paint and route hits in CSS tree order.
+//!
+//! A static box lifts too when its style at rest makes it a stacking context (`opacity: .9`). Known
+//! limits, where Chromium paints it above and this does not:
+//! - A pressed, hovered or focused look, a transition or animation and a direct setter move no view, so
+//!   the order can differ while they last.
+//! - It stays in a box that clips or scrolls: outside of that view nothing would clip it.
+//! - It stays in a box that can fade or move itself, see `DocCore::keeps_resting_child`.
 
 
 use std::cmp::Ordering;
@@ -34,10 +41,28 @@ pub(crate) fn can_lift(node: &Node) -> bool {
     if node.is_chrome() || node.kind == Tag::Modal {
         return false;
     }
-    matches!(
-        node.computed.position,
-        POSITION_FIXED | POSITION_ABSOLUTE | POSITION_RELATIVE
-    )
+    match node.computed.position {
+        POSITION_FIXED | POSITION_ABSOLUTE | POSITION_RELATIVE => true,
+        POSITION_STATIC => node.lifts_at_rest,
+        _ => false,
+    }
+}
+
+/// Whether the style of `node`, without running motion and direct values, makes a static box a stacking
+/// context. A pressed, hovered or focused look is still in it.
+pub(crate) fn style_lifts(node: &Node) -> bool {
+    let css = node.css_computed.as_deref();
+    crate::motion_policy::resolve_inline_opacity(&node.style).or(css.map(|css| css.opacity as f32)).is_some_and(|o| o < 1.0)
+        || crate::css_bridge::inline_has_transform(&node.style)
+        || node.style.get(StyleKey::BackdropBlur).is_some_and(|blur| blur.value > 0.0)
+        || css.is_some_and(css_lifts)
+}
+
+fn css_lifts(css: &bake_css::ComputedStyle) -> bool {
+    !css.transform.is_empty()
+        || css.c1.isolation == bake_css::CssIsolation::Isolate
+        || !css.fx.filter.is_empty()
+        || !css.fx.backdrop_filter.is_empty()
 }
 
 /// CSS 2.2 Appendix E hit-test layer relative to a container's own box.
@@ -129,9 +154,21 @@ fn contains_absolute(node: &Node) -> bool {
 /// CSS Overflow 3 §3: a box clips and scrolls only what it contains, so a box whose containing block
 /// lies outside `p` passes the overflow of `p`. A stacking context that is no containing block
 /// (`opacity`, `isolation`, `z-index` on a flex item) still holds, clips and scrolls all that is in it.
+///
+/// A static box hangs where the last commit put it, or nearer when a box between became a barrier since.
 pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> Option<*mut Node> {
+    let placed = ((*node).computed.position == POSITION_STATIC).then(|| host_parent(node));
+    find_target(node, overlays, |p| placed == Some(p))
+}
+
+/// [`lift_target`] with `stops`, which says what else holds the box.
+pub(crate) unsafe fn find_target(
+    node: *const Node,
+    overlays: &OverlayStack,
+    stops: impl Fn(*mut Node) -> bool,
+) -> Option<*mut Node> {
     let n = &*node;
-    if !can_lift(n) || n.parent.is_null() {
+    if !can_lift(n) || n.parent.is_null() || (n.computed.position == POSITION_STATIC && overlays.is_open(node)) {
         return None;
     }
     let dom_parent = n.parent;
@@ -165,7 +202,7 @@ pub(crate) unsafe fn lift_target(node: *const Node, overlays: &OverlayStack) -> 
         // The content of a scroll view has no position of its own, but it moves all that the view scrolls.
         let scrolled = (*p).keyboard_carries == KeyboardCarries::Scrolled
             && !fixed && !(*p).parent.is_null() && contains_absolute(&*(*p).parent);
-        if scrolled || is_stacking_barrier(p, overlays, fixed || !contains) || (zero_level && is_zero_level_stop(&*p)) {
+        if scrolled || is_stacking_barrier(p, overlays, fixed || !contains) || (zero_level && is_zero_level_stop(&*p)) || stops(p) {
             return (p != dom_parent).then_some(p);
         }
         if contains {
@@ -190,6 +227,30 @@ pub unsafe fn lifted_parent_offset(child: *const Node, host_ancestor: *const Nod
         cur = (*cur).parent;
     }
     (ox, oy)
+}
+
+/// Whether a descendant has to move when `node` becomes a stacking context or stops being one: a positioned
+/// one, or a static one that was lifted out of `node`.
+pub(crate) unsafe fn holds_movers(node: *const Node) -> bool {
+    unsafe fn lifted_out(mut at: *const Node, host: *const Node, node: *const Node) -> bool {
+        while at != host {
+            if at == node {
+                return true;
+            }
+            at = (*at).parent;
+        }
+        false
+    }
+    unsafe fn any(cur: *const Node, node: *const Node) -> bool {
+        (*cur).applied.has_lift_candidate
+            && (*cur).children.iter().any(|&child| {
+                let moves = can_lift(&*child)
+                    && ((*child).computed.position != POSITION_STATIC
+                        || (*child).applied.lifted.is_some_and(|(host, _)| lifted_out((*child).parent, host, node)));
+                moves || any(child, node)
+            })
+    }
+    any(node, node)
 }
 
 /// The node whose host view holds the view of `node`, as the last commit placed it.
@@ -217,7 +278,7 @@ pub unsafe fn passed_scroll(node: *const Node) -> (f32, f32) {
         x += scroll.0;
         y += scroll.1;
         // What a skipped box was lifted out of itself does not move it either. This never jumps over
-        // `host`: only a positioned box is lifted, and from there up it stops wherever `node` stops.
+        // `host`: a skipped box stops, from there up, wherever `node` stops.
         at = host_parent(at);
     }
     (x, y)
@@ -235,6 +296,7 @@ pub unsafe fn paint_children(parent: *const Node, overlays: &OverlayStack) -> Ve
 pub(crate) unsafe fn stack_key(c: *mut Node, parent: *const Node, overlays: &OverlayStack) -> (i32, bool) {
     let style = &(*c).computed;
     let positioned = paints_above_flow(&*c)
+        || (*c).lifts_at_rest
         || (matches!((*parent).computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
             && (*c).parent as *const Node == parent
             && (*c).css_computed.as_ref().is_some_and(|css| css.z_index.is_some()));

@@ -1,6 +1,7 @@
 //! Host view lifting, detaching, and tree-order attachment for CSS stacking contexts.
 use super::*;
 use super::child_order::{place, Slot};
+use bake_css::ElementState;
 
 impl<H: NativeHostConfig> Doc<H> {
     /// Views lifted out of a node that gets a new place move with it. `keep`: it stays under the same
@@ -73,7 +74,13 @@ impl<H: NativeHostConfig> Doc<H> {
         exact_frame: Frame,
         stats: &mut CommitStats,
     ) {
-        let lifted = crate::paint_order::lift_target(node, &self.overlays)
+        self.settle_rest(node);
+        let target = if (*node).computed.position == POSITION_STATIC {
+            crate::paint_order::find_target(node, &self.overlays, |p| self.keeps_resting_child(p))
+        } else {
+            crate::paint_order::lift_target(node, &self.overlays)
+        };
+        let lifted = target
             .filter(|&target| !(*target).view.is_null())
             .map(|target| {
                 let to = self.snapped_origin(target);
@@ -202,5 +209,149 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         scratch.clear();
         self.core.paint_scratch = scratch;
+    }
+}
+
+const INTERACTION: ElementState = ElementState::HOVER
+    .union(ElementState::ACTIVE)
+    .union(ElementState::FOCUS)
+    .union(ElementState::FOCUS_VISIBLE)
+    .union(ElementState::FOCUS_WITHIN);
+
+/// What lifts a static box is its style at rest. A view that changes its host parent costs calls and can
+/// lose its touch, so nothing that comes and goes may move one: not a pressed, hovered or focused look, not
+/// a transition or animation, and not a direct setter. Paint order can differ from Chromium meanwhile.
+impl DocCore {
+    /// Takes over whether the style at rest lifts `node`. While a touch is in the box it waits: the end of
+    /// the touch makes the box dirty again.
+    unsafe fn settle_rest(&mut self, node: *mut Node) {
+        let n = &mut *node;
+        if n.computed.position != POSITION_STATIC
+            || (n.view_attached && !n.lift_waits && n.dirty & (DIRTY_VISUAL | DIRTY_STYLE | DIRTY_TRANSFORM | DIRTY_INHERIT) == 0)
+        {
+            return;
+        }
+        let differs = crate::paint_order::style_lifts(n) != n.lifts_at_rest;
+        n.lift_waits = differs && n.view_attached && n.element_state.contains(ElementState::ACTIVE);
+        if differs && !n.lift_waits {
+            n.lifts_at_rest = self.lifts_without_interaction(node);
+        }
+    }
+
+    /// Whether the style at rest lifts `node`, or no longer does, and no commit has seen it. A transition that
+    /// an ancestor starts holds the old value, so the box was not dirty then.
+    pub(super) unsafe fn rest_changed(&mut self, node: *mut Node) -> bool {
+        let n = &mut *node;
+        if n.computed.position != POSITION_STATIC
+            || !n.view_attached
+            || crate::paint_order::style_lifts(n) == n.lifts_at_rest
+        {
+            return false;
+        }
+        n.lift_waits = n.element_state.contains(ElementState::ACTIVE);
+        !n.lift_waits && self.lifts_without_interaction(node) != n.lifts_at_rest
+    }
+
+    /// [`crate::paint_order::style_lifts`] as if no element was pressed, hovered or focused. Only a box whose
+    /// layer a state rule can change is resolved again, and its ancestors only for the variables of one.
+    unsafe fn lifts_without_interaction(&mut self, node: *mut Node) -> bool {
+        let shown = crate::paint_order::style_lifts(&*node);
+        if (*node).css_computed.is_none() {
+            return shown;
+        }
+        let cx = self.style_context(node);
+        let Some((resolver, _)) = self.css.pick(cx) else { return shown };
+        let index = resolver.invalidation();
+        let variables = index.state_may_change_variables();
+        let may_differ = if (*node).is_generated() {
+            index.state_may_change_generated_layer()
+        } else {
+            index.state_may_change_layer(crate::css_bridge::NodeCssHandle(node))
+        };
+        if !may_differ {
+            return shown;
+        }
+        let mut states = Vec::new();
+        for start in [self.input.hovered, self.input.active, self.input.focused] {
+            let mut at = start;
+            while !at.is_null() {
+                let state = (*at).element_state;
+                if state.intersects(INTERACTION) {
+                    states.push((at, state));
+                    (*at).element_state = state.without(INTERACTION);
+                }
+                at = (*at).parent;
+            }
+        }
+        if states.is_empty() {
+            return shown;
+        }
+        let lifts = if (*node).is_generated() {
+            // Its style comes from the element it belongs to. That one restyles it after the interaction.
+            (*node).lifts_at_rest
+        } else {
+            let rest = self.style_without_interaction(node, cx, variables);
+            let css = std::mem::replace(&mut (*node).css_computed, rest);
+            let lifts = crate::paint_order::style_lifts(&*node);
+            (*node).css_computed = css;
+            lifts
+        };
+        for (at, state) in states {
+            (*at).element_state = state;
+        }
+        lifts
+    }
+
+    /// The style of `node` with the element states of now. `ancestors`: resolve those again too.
+    unsafe fn style_without_interaction(
+        &self,
+        node: *const Node,
+        cx: StyleContext,
+        ancestors: bool,
+    ) -> Option<std::sync::Arc<bake_css::ComputedStyle>> {
+        let parent = (*node).parent;
+        let inherits = !parent.is_null() && !(*parent).is_root && self.css.scope_root(node).is_none();
+        let parent_css = if !inherits {
+            None
+        } else if ancestors && !(*parent).is_generated() {
+            self.style_without_interaction(parent, self.style_context(parent), true)
+        } else {
+            (*parent).css_computed.clone()
+        };
+        let rtl = !parent.is_null() && (*parent).computed.inherited.direction == 1;
+        self.css.resolve_node_with_direction(node, parent_css.as_ref(), rtl, cx)
+    }
+
+    unsafe fn style_context(&self, node: *const Node) -> StyleContext {
+        let mut at = node;
+        while !at.is_null() && !self.overlays.in_window(at) {
+            at = (*at).parent;
+        }
+        StyleContext { modal: !at.is_null() && self.overlays.modal_viewport().is_some(), scope: self.css.scope_of(node) }
+    }
+
+    /// Whether a static box stays in `p`, although `p` is no stacking context now: a box lifted out of it would
+    /// not fade or move with it. So `p` keeps it when it declares a transition or animation, when a state
+    /// rule can change its layer (pressed at the moment or not), and when it lifts itself. A direct setter
+    /// cannot be known before: it brings the lifted boxes back once, and the commit of the setter that
+    /// ends the fade does not lift them again. The next one that lays them out does.
+    unsafe fn keeps_resting_child(&self, p: *const Node) -> bool {
+        let n = &*p;
+        let set_directly = n.direct_opacity.is_some() && n.dirty & (DIRTY_VISUAL | DIRTY_STYLE) == DIRTY_VISUAL;
+        if set_directly || (n.computed.position == POSITION_STATIC && n.lifts_at_rest) {
+            return true;
+        }
+        let Some(css) = n.css_computed.as_deref() else { return false };
+        let motion = &css.motion;
+        if !motion.animations.is_empty()
+            || ["opacity", "transform", "translate", "rotate", "scale", "filter"]
+                .iter()
+                .any(|prop| crate::motion_policy::find_transition(&motion.transitions, prop).is_some())
+        {
+            return true;
+        }
+        self.css.pick(self.style_context(p)).is_some_and(|(resolver, _)| {
+            resolver.invalidation().state_may_change_layer(crate::css_bridge::NodeCssHandle(p))
+        })
     }
 }

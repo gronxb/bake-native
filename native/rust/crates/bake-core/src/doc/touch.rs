@@ -213,7 +213,9 @@ impl DocCore {
         let last = self.input.active;
         // A listener may add a class or stylesheet during pointerdown. The index filters
         // immediate commits only; the live state must exist for that listener's restyle.
-        let commit = last != next && (self.css.tests_active(last) || self.css.tests_active(next));
+        // A view that waits for the end of this touch moves in that commit.
+        let commit = last != next
+            && (self.css.tests_active(last) || self.css.tests_active(next) || lift_waits_around(last));
         self.input.set_active(next);
         let leave = press.ended.filter(|_| std::mem::take(&mut self.input.press_told));
         let enter = press.started.map(|node| press_listener(node)).filter(|node| !node.is_null());
@@ -299,6 +301,14 @@ pub unsafe fn press_listener(mut node: *mut Node) -> *mut Node {
         node = (*node).parent;
     }
     node
+}
+
+/// Whether `node` or a box around it waits for the end of the touch to move its view.
+unsafe fn lift_waits_around(mut node: *const Node) -> bool {
+    while !node.is_null() && !(*node).lift_waits {
+        node = (*node).parent;
+    }
+    !node.is_null()
 }
 
 unsafe fn is_inside(mut node: *mut Node, outer: *mut Node) -> bool {

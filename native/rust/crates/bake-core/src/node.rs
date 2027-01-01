@@ -182,6 +182,11 @@ pub struct Node {
     /// Parked views may be in this view.
     pub(crate) holds_parked: bool,
     pub(crate) stack_key: Option<((i32, bool), i32)>,
+    /// A static box whose style at rest makes it a stacking context (`doc/host_lift.rs`). The pressed
+    /// look, a running motion and a direct setter do not change it.
+    pub(crate) lifts_at_rest: bool,
+    /// The style at rest may say otherwise, but a touch is in the box: its view moves after the touch.
+    pub(crate) lift_waits: bool,
     /// Valid only alongside an applied matrix. Recreating a view clears that matrix.
     pub(crate) applied_transform_origin: Option<(f32, f32)>,
     pub dirty: u16,
@@ -291,6 +296,8 @@ impl Node {
             parked: false,
             holds_parked: false,
             stack_key: None,
+            lifts_at_rest: false,
+            lift_waits: false,
             applied_transform_origin: None,
             dirty: DIRTY_INITIAL,
             refs: AtomicU32::new(initial_refs),

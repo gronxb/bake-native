@@ -17,7 +17,7 @@ use crate::computed::ComputedStyle;
 use crate::element::{El, NoElement, Page};
 use crate::fxhash::FxHashMap;
 use crate::inline::{self, InlineValue};
-use crate::invalidation::InvalidationIndex;
+use crate::invalidation::{InvalidationIndex, LayerRule};
 use crate::layers::{LayerTree, Specificity, UNLAYERED, scope_path_to_sheet};
 use crate::media;
 use crate::motion::KeyframesRule;
@@ -265,6 +265,7 @@ impl StyleResolver {
                     r.has_container_queries = true;
                 }
                 r.rules.push(ActiveRule { start, end: r.decls.len(), containers: rule.containers.clone(), layer_rank });
+                let layer_rule = LayerRule::of(&rule.declarations);
                 for sel in &rule.selectors {
                     if sel.compounds.iter().any(|c| c.never_matches) {
                         continue;
@@ -273,9 +274,11 @@ impl StyleResolver {
                         r.has_structural_selectors = true;
                     }
                     r.invalidation.add(sel);
+                    let selector = Arc::new(sel.clone());
+                    r.invalidation.add_layer(&selector, layer_rule);
                     let e = Entry {
                         rule: ri,
-                        selector: Arc::new(sel.clone()),
+                        selector,
                         specificity: sel.specificity,
                         layer_rank,
                         user_agent: ua,
