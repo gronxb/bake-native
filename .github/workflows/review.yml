@@ -1,0 +1,80 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1737-1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: '4ec1727414638c2badbf06e4c0cd3222e9807ce1'
+  BASE_SHA: '1817436a7543c2126363b25cd652ac7dff9809b1'
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '4ec1727414638c2badbf06e4c0cd3222e9807ce1', fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '1817436a7543c2126363b25cd652ac7dff9809b1', path: parent-tree, fetch-depth: 1, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probe-tree, persist-credentials: false }
+      - name: The commits
+        run: |
+          mv parent-tree probe-tree "$RUNNER_TEMP/"; mkdir -p "$RUNNER_TEMP/logs/runs"
+          { echo "L=$RUNNER_TEMP/logs"; echo "P=$RUNNER_TEMP/parent-tree"; echo "Q=$RUNNER_TEMP/probe-tree/probe"; echo "H=$PWD"; } >> "$GITHUB_ENV"
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^; git -C "$RUNNER_TEMP/parent-tree" rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"; test "$(git rev-parse HEAD^)" = "$BASE_SHA"; git status --short
+          git update-ref refs/remotes/origin/main "$BASE_SHA"; git diff --stat HEAD^ HEAD
+          nproc; rustup toolchain install stable --profile minimal; rustup default stable; rustc -V
+      - name: Copies of the tests, and all builds
+        run: |
+          node "$Q/variants.mjs" "$H" "$P" "$RUNNER_TEMP/give-back"
+          set -o pipefail
+          b() { # <folder> <target dir> <log> <tests>
+            (cd "$1/native/rust" && shift && CARGO_TARGET_DIR="$1" && export CARGO_TARGET_DIR && log=$2 && shift 2 && cargo test --profile unit-perf -p bake-core $(printf -- '--test %s ' "$@") --no-run > "$log" 2>&1); }
+          time b "$H" "$RUNNER_TEMP/th" "$L/build-head.log" address_reuse position_selectors rv_count rv_off rv_four & h=$!
+          time b "$P" "$RUNNER_TEMP/tp" "$L/build-parent.log" position_selectors rv_count & p=$!
+          r=0; wait $h || r=1; wait $p || r=1
+          for f in head parent; do grep -E "^warning|^error|-->|Executable" "$L/build-$f.log" | grep -v "generated" | tail -40; done; test $r = 0
+          e() { sed -n "s#.*Executable tests/$2.rs (\(.*\))#\1#p" "$L/build-$1.log"; }
+          { echo "H_ONE=$(e head address_reuse)"; echo "H_OTHERS=$(e head position_selectors)"; echo "H_COUNT=$(e head rv_count)"; echo "H_OFF=$(e head rv_off)"; echo "H_FOUR=$(e head rv_four)"; echo "P_ALL=$(e parent position_selectors)"; echo "P_COUNT=$(e parent rv_count)"; } | tee -a "$GITHUB_ENV"
+      - name: Runs
+        run: |
+          N=a_new_parent_at_the_address_of_an_old_one_starts_without_a_past; t="bash $Q/times.sh"
+          $t head 200 4 "$H_ONE"; $t head-count 200 4 "$H_COUNT"; $t head-four-at-once 50 1 "$H_FOUR"; $t head-one-thread 20 4 "$H_COUNT" --test-threads=1
+          $t parent 200 4 "$P_ALL" "$N"; $t parent-count 200 4 "$P_COUNT" "$N"
+          $t control-allocator-off 20 4 "$H_OFF"
+          $t time-head 20 1 "$H_ONE"; $t time-parent 20 1 "$P_ALL" "$N"
+          $t others-head 1 1 "$H_OTHERS"; $t all-parent 1 1 "$P_ALL"
+          "$H_OTHERS" --list | sort > "$L/h"; "$H_ONE" --list | sort >> "$L/h"; "$P_ALL" --list > "$L/p"; diff <(grep ': test' "$L/h" | sort) <(grep ': test' "$L/p" | sort) && echo "same test names"
+      - name: The allocator alone, random, and in Miri
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP/give-back"; CARGO_TARGET_DIR="$RUNNER_TEMP/tg" cargo test --release -- --nocapture 2>&1 | grep -E "SEEN|test |error|panicked" 
+          rustup toolchain install nightly --profile minimal --component miri,rust-src > /dev/null 2>&1; time CARGO_TARGET_DIR="$RUNNER_TEMP/tm" cargo +nightly miri test -- --nocapture 2>&1 | grep -E "SEEN|test |error|Undefined|panicked|leak"
+      - name: The guarded line taken out
+        if: ${{ !cancelled() }}
+        run: |
+          for r in "$H" "$P"; do f="$r/native/rust/crates/bake-core/src/doc/tree.rs"; test "$(grep -c 'self.child_changes.forget(node);' "$f")" = 1; sed -i '/self.child_changes.forget(node);/d' "$f"; git -C "$r" diff --stat -- native/rust/crates/bake-core/src; done
+          (cd "$H/native/rust" && CARGO_TARGET_DIR="$RUNNER_TEMP/th" cargo test --profile unit-perf -p bake-core --test address_reuse --no-run > "$L/mh.log" 2>&1) & h=$!
+          (cd "$P/native/rust" && CARGO_TARGET_DIR="$RUNNER_TEMP/tp" cargo test --profile unit-perf -p bake-core --test position_selectors --no-run > "$L/mp.log" 2>&1) & p=$!
+          wait $h; wait $p; x() { sed -n 's#.*Executable tests/.*.rs (\(.*\))#\1#p' "$L/$1.log"; }
+          bash "$Q/times.sh" mutant-head 200 4 "$(x mh)"; bash "$Q/times.sh" mutant-parent 200 4 "$(x mp)" a_new_parent_at; bash "$Q/times.sh" mutant-others-head 1 1 "$(x mp)" --skip a_new_parent_at
+          for r in "$H" "$P"; do git -C "$r" checkout -q -- .; done; rm -f native/rust/crates/bake-core/tests/rv_*.rs; git status --short
+      - uses: ./.github/actions/node-and-pnpm
+        if: ${{ !cancelled() }}
+      - name: Who runs the new file
+        if: ${{ !cancelled() }}
+        run: |
+          node tools/ci-tests-cli.ts check; node tools/ci-tests-cli.ts not-on-linux
+          node tools/check.ts --plan --base "$BASE_SHA" | tail -15
+          pnpm exec vitest run $(ls tools/ci-*.test.ts tools/check-plan.test.ts) 2>&1 | tail -15
+          node tools/check-repo-rules.ts 2>&1 | tail -5
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
