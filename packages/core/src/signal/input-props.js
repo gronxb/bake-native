@@ -266,13 +266,8 @@ function restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj,
   if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
 }
 
-/** Both restores, after the listeners of an event. `thrown`: a listener threw, and its error wins over one in here. */
-export function restoreControlled(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit, thrown = false) {
-  try {
-    restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit);
-    restoreControlledCheckable(bn, targetRec, targetEl, type, scheduleDirectCommit);
-  } catch (error) {
-    if (!thrown) throw error;
-    console.error(error);
-  }
+/** Both restores, after the listeners of an event. */
+export function restoreControlled(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit) {
+  restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit);
+  restoreControlledCheckable(bn, targetRec, targetEl, type, scheduleDirectCommit);
 }
