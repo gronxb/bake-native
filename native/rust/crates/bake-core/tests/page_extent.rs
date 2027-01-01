@@ -299,3 +299,28 @@ fn a_text_that_runs_out_of_its_box_makes_the_page_wider() {
         }
     }
 }
+
+/// What a renderer does to a tall box in one commit, and where a page that was scrolled to 300 is then. A keyed move is
+/// one insertion of the same node. A new key or another parent removes the node and makes a new one.
+#[test]
+fn a_commit_that_moves_or_replaces_the_tall_box_keeps_the_place_of_the_page() {
+    for (act, height, top) in [("move", 1500., 300.), ("replace", 1500., 300.), ("remove", WINDOW.1, 0.)] {
+        unsafe {
+            let mut doc = page("body { margin: 0 }", &["height: 1500px; flex-shrink: 0", "height: 0"]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            let (root, tall) = (doc.root, (&(*doc.root).children)[0]);
+            doc.scroll_to(root, 0., 300., false);
+            if act != "move" {
+                doc.remove_node(root, tall);
+            }
+            if act != "remove" {
+                let node = if act == "move" { tall } else { doc.create_node(Tag::View) };
+                doc.set_attr(node, "style", Some("height: 1500px; flex-shrink: 0"));
+                doc.insert_node(root, node, null_mut());
+            }
+            doc.commit(WINDOW.0, WINDOW.1);
+            let got = (doc.page_extent().height.max(WINDOW.1), (*root).scroll_y);
+            assert_eq!(got, (height, top), "{act}");
+        }
+    }
+}
