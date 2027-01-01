@@ -10,8 +10,9 @@ import { onTestFinished, test } from 'vitest';
 const repo = fileURLToPath(new URL('../../../', import.meta.url));
 const TARGETS = ['web', 'ios', 'android', 'mac', 'windows'];
 const APPS = {
-  tsx: (style: string) => `export default function App() { return <view style={${style}} />; }`,
-  tsrx: (style: string) => `export function App() @{ <view style={${style}} /> }`,
+  tsx: (style: string) =>
+    `export default function App() { return <view style={${style}}><text>Numbers</text></view>; }`,
+  tsrx: (style: string) => `export function App() @{ <view style={${style}}><text>Numbers</text></view> }`,
 };
 
 function check(extension: keyof typeof APPS, style: string): [string, any[]][] {

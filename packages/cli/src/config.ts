@@ -375,6 +375,11 @@ export interface BakeConfig {
    */
   bake?: boolean;
   /**
+   * `true`: a build passes when a baked first screen shows nothing (default false: the error
+   * `first-screen-empty`). The screen is baked as before, and nothing else changes in the app.
+   */
+  allowEmptyFirstScreen?: boolean;
+  /**
    * When a baked native app evaluates `chunks/app-main-<hash>.hbc` behind its small `app.hbc` shell.
    * `true` (the default): right after the baked frame, so mount effects and animations start without
    * input. `'interaction'`: on the first input (Octane handles a first press with its per-screen

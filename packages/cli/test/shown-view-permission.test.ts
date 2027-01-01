@@ -17,9 +17,9 @@ export default function App() {
 `,
 };
 const NOT_SHOWN = {
-  'src/App.tsx': `import { View } from '@bake-native/react';
+  'src/App.tsx': `import { Text } from '@bake-native/react';
 export default function App() {
-  return <View />;
+  return <Text>Hello</Text>;
 }
 `,
 };

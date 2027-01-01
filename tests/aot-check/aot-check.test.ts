@@ -150,6 +150,8 @@ function mountCases(fixture) {
   const dir = tempApp('bake-aot-oracle-');
   try {
     cpSync(join(fixtures, fixture), join(dir, 'src/App.tsrx'));
+    // With host templates on, the build's first render has no nodes to look at.
+    writeFileSync(join(dir, 'bake.config.ts'), 'export default { targets: ["windows"], allowEmptyFirstScreen: true };');
     const b = spawnSync(
       process.execPath,
       [bake, 'build', '--root', dir, '--target', 'windows', '--no-aot-check', '--no-strict-aot', '--json'],
