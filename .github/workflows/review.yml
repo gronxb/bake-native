@@ -1,0 +1,64 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1741-10']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '28f585c3295492d16a536d73cf339f6e552b4f47', BASE_SHA: '0c8de7a55fcfb64eadac49d3d4f4d327d27944fd' }
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '28f585c3295492d16a536d73cf339f6e552b4f47', path: head, persist-credentials: false, fetch-depth: 50 }
+      - uses: actions/checkout@v4
+        with: { ref: '0c8de7a55fcfb64eadac49d3d4f4d327d27944fd', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$PWD/probes/probe" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc -V; nproc
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends valgrind > /dev/null
+      - uses: actions/checkout@v4
+        with: { ref: 90aa50907e6053c462ec5fb6557b0d01dcc496b4, path: cases, persist-credentials: false }
+      - name: Our cases
+        run: |
+          cp cases/probe/rv_pages.rs cases/probe/pseudo_text_cases.rs head/native/rust/crates/bake-core/tests/
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t-head" RV_IN=$PWD/cases/data/pages.json RV_OUT=$PWD/cases.jsonl cargo test --manifest-path head/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --no-fail-fast --test rv_pages --test pseudo_text_cases > "$L/cases.log" 2>&1 || true
+          grep -E "^test |^error" "$L/cases.log"; node cases/probe/check.mjs cases.jsonl | tee "$L/check.txt" | grep -v ^ok
+      - name: Host calls
+        if: ${{ !cancelled() }}
+        run: |
+          rm -f head/native/rust/crates/bake-core/tests/{rv_pages,pseudo_text_cases}.rs; for d in head parent; do cp $P/rv_calls.rs $d/native/rust/crates/bake-core/tests/; cp $P/rv_cost.rs $d/native/rust/crates/bake-core/examples/; done
+          c() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_calls -- --nocapture 2>&1 | grep -E "^NODE|^CALLS|panicked|^error" > "$L/calls-$1.txt"; }
+          c head & a=$!; c parent & o=$!; wait $a; wait $o; paste -d'\n' "$L/calls-parent.txt" "$L/calls-head.txt" | cut -c1-360
+      - name: Tests of the head, and the new tests on the product code of the parent
+        if: ${{ !cancelled() }}
+        run: |
+          rm -f {head,parent}/native/rust/crates/bake-core/tests/{rv_*,pseudo_text_cases}.rs; cp head/native/rust/crates/bake-core/tests/{pseudo_elements,label_references,late_names}.rs parent/native/rust/crates/bake-core/tests/
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t-parent" cargo test --manifest-path parent/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test pseudo_elements --test label_references --test late_names --no-fail-fast > "$L/new-tests-parent.log" 2>&1 || true
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t-head" cargo test --manifest-path head/native/rust/Cargo.toml -p bake-core -p bake-abi -p bake-host-android -p bake-wasm --features bake-core/url-ffi --no-fail-fast > "$L/tests-head.log" 2>&1 || true
+          grep -E "^test result|FAILED|failed|^error" "$L/tests-head.log" | awk '/^test result/{p+=$4;f+=$6;i+=$8;n++;next}{print}END{print "SUITES",n,"passed",p,"failed",f,"ignored",i}'
+          echo "== new tests, product code of the parent"; grep -E "^test |^error|panicked" "$L/new-tests-parent.log" | cut -c1-200
+      - name: Rules of the repository
+        if: ${{ !cancelled() }}
+        run: |
+          cd head; rm -f native/rust/crates/bake-core/examples/rv_cost.rs; git status --short | head; git fetch -q --depth 50 origin main; npm i -g pnpm@$(node -p "(require('./package.json').packageManager||'pnpm@10').split('@')[1].split('+')[0]") > /dev/null 2>&1
+          pnpm install --frozen-lockfile --ignore-scripts > "$L/install.log" 2>&1 || tail -5 "$L/install.log"; git status --short | head
+          node tools/check-changeset.ts --base "$BASE_SHA"; echo "changeset exit $?"; node tools/check-repo-rules.ts > "$L/rules.txt" 2>&1; echo "rules exit $?"; tail -15 "$L/rules.txt"; node tools/check-legacy-names.ts | tail -3; echo "names exit ${PIPESTATUS[0]}"
+        shell: bash {0}
+      - name: Work
+        if: ${{ !cancelled() }}
+        run: |
+          export CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_CODEGEN_UNITS=16
+          r() { CARGO_TARGET_DIR="$RUNNER_TEMP/r-$1" cargo build --release --manifest-path $1/native/rust/Cargo.toml -p bake-core --example rv_cost > "$L/release-$1.log" 2>&1 || { grep -E "^error" -A9 "$L/release-$1.log" | head -40; return 1; }; }
+          r head & a=$!; r parent & o=$!; wait $a; wait $o
+          bash $P/cost.sh "$RUNNER_TEMP/r-head/release/examples" "$RUNNER_TEMP/r-parent/release/examples" 2>&1 | tee "$L/cost.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
