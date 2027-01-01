@@ -8,6 +8,7 @@
 // __BAKE_ELEMENT_API__, fail-closed.ts usesElementApi): the rest pay nothing for it.
 
 import { NativeListenerList } from './native-listeners.js';
+import { createEventErrors } from './signal/event-phases.js';
 
 /** Installs getComputedStyle and document.activeElement's backing on `global`; `element(id)` is
  *  the runtime's handle cache. Returns the handles' prototype and the addEventListener table. */
@@ -56,10 +57,18 @@ export function installElementApi(global, element) {
   function runRefListeners(id, key, event) {
     const set = refListeners.get(id)?.get(key);
     if (!set) return;
+    // The next listener runs also after one that throws. The first error leaves at the end.
+    let errors = null;
     for (const fn of [...set]) {
       if (event.__immediate) break;
-      fn.call(event.currentTarget, event);
+      try {
+        fn.call(event.currentTarget, event);
+      } catch (error) {
+        errors ??= createEventErrors();
+        errors.add(error);
+      }
     }
+    errors?.end();
   }
   function destroyRefListeners(id) {
     const byKey = refListeners.get(id);
