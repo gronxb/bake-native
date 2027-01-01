@@ -114,7 +114,7 @@ use crate::custom_view::{
     CUSTOM_TYPE_SVG,
 };
 use crate::events::{bounding_client_rect, hit_test, move_focus_next, InputState};
-use crate::layout::{DeviceGrid, LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
+use crate::layout::{DeviceGrid, LayoutEngine, LayoutNodeId, MeasureWidth, PlacedFrom, TaffyLayout};
 use crate::motion::{
     ActiveTransformTransition, ActiveTransition, Easing, MotionCompletion, MotionEngine, MotionProp,
 };
@@ -403,6 +403,7 @@ impl DocCore {
         }
         let root = &*self.root;
         let mut max_bottom = 0.0f32;
+        let [flow_cut, absolute_cut] = [PlacedFrom::Flow, PlacedFrom::Absolute].map(|from| self.layout.page_cut(from));
         for &c in &root.children[page_boxes(root)..] {
             if !c.is_null()
                 && !(*c).removed
@@ -418,7 +419,8 @@ impl DocCore {
                         let f = self.layout.frame((*c).layout_id);
                         Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
                     });
-                max_bottom = max_bottom.max(f.y + f.h);
+                let cut = if (*c).computed.position == POSITION_ABSOLUTE { absolute_cut } else { flow_cut };
+                max_bottom = max_bottom.max(cut.map_or(f.y + f.h, |cut| cut.min(f.y + f.h)));
             }
         }
         self.layout.page_end(max_bottom, self.viewport_h)
