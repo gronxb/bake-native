@@ -1,0 +1,132 @@
+name: The hand-in run of 1744
+on:
+  push:
+    branches: [keep/1744-hand-in]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: tests and wrong changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: hermesc
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: JS packages and the CSS checker
+        run: |
+          pnpm check --only js-build --no-cache & js=$!
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          wait $js
+          echo "BAKE_CSS_LINT=$(ls -d $PWD/native/rust/target/*/release/bake-css-lint | head -1)" >> "$GITHUB_ENV"
+      - name: Tests, green except for the failures on the list
+        run: |
+          export NO_COLOR=1
+          cat > "$RUNNER_TEMP/judge.mjs" <<'J'
+          import { readFileSync } from 'node:fs';
+          const known = JSON.parse(readFileSync('tools/ci-test-exceptions.json', 'utf8')).failing;
+          const { testResults } = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+          let bad = 0, passed = 0, listed = 0;
+          for (const f of testResults) {
+            const file = f.name.slice(process.cwd().length + 1);
+            if (f.status === 'failed' && !f.assertionResults.some((t) => t.status === 'failed')) { bad++; console.log('NEW FILE', file, f.message); }
+            for (const t of f.assertionResults) {
+              if (t.status === 'passed') passed++;
+              if (t.status !== 'failed') continue;
+              const title = [...t.ancestorTitles, t.title].join(' > ');
+              if (known.some((k) => k.file === file && k.test === title)) { listed++; console.log('LISTED', file, title); }
+              else { bad++; console.log('NEW', file, title, t.failureMessages.join(' ').slice(0, 1500)); }
+            }
+          }
+          console.log(`JUDGE files ${testResults.length} passed ${passed} listed ${listed} new ${bad}`);
+          process.exit(bad || !passed ? 1 : 0);
+          J
+          slow='--exclude **/platform-files.test.ts --exclude **/native-link-modules.test.ts'
+          set -f
+          pnpm exec vitest run packages/cli packages/compiler packages/react packages/octane tests/fail-closed $slow --exclude '**/first-screen-bake*' --exclude '**/native-dev*' --reporter=json --outputFile=a.json > a.log 2>&1 || true
+          node "$RUNNER_TEMP/judge.mjs" a.json || bad=1
+          pnpm exec vitest run tests/fail-closed/platform-files.test.ts packages/cli/test/native-link-modules.test.ts --no-file-parallelism --reporter=json --outputFile=b.json > b.log 2>&1 || true
+          node "$RUNNER_TEMP/judge.mjs" b.json || bad=1
+          rm -f a.json b.json a.log b.log
+          exit ${bad:-0}
+      - name: Wrong changes make the new test fail
+        if: always()
+        run: |
+          export NO_COLOR=1
+          red() {
+            sed -i "$2" packages/cli/src/$1
+            if git diff --quiet -- packages/cli/src; then echo "RED $3: no change"; bad=1; return; fi
+            (cd packages/cli && pnpm exec tsdown > /dev/null 2>&1)
+            if pnpm exec vitest run packages/cli/test/every-error.test.ts > /tmp/red.log 2>&1; then echo "RED $3: STAYS GREEN"; bad=1; fi
+            echo "RED $3:"; sed 's/\x1b\[[0-9;]*m//g' /tmp/red.log | grep -E "^ *(×|FAIL|Tests )|AssertionError" | cut -c1-200 | sort -u || true
+            grep -q AssertionError /tmp/red.log || { echo "RED $3: not from an assertion"; bad=1; }
+            git checkout -q packages/cli/src; }
+          red build-checks.ts 's/if (!d.renderer \&\& places(d).some((p) => refused.has(p))) continue;//' "a tag is reported twice"
+          red build-bundle.ts 's/^    \.\.\.(refused ?? \[\]),$//' "native drops what was refused"
+          red build-web.ts 's/^        \.\.\.refused!,$//' "web drops what was refused"
+          red build-checks.ts "s/\${d.renderer ? d.column : ''}//" "two tags on a line are one"
+          red build-checks.ts 's/before.toString(.utf8.).length/before.length/' "a column counts bytes"
+          red build-checks.ts 's/if (!source.written) return/return/' "a scoped style is not traced back"
+          exit ${bad:-0}
+  compare:
+    name: base and commit
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+      - name: hermesc
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: JS packages and the CSS checker
+        run: |
+          pnpm check --only js-build --no-cache & js=$!
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          wait $js
+          echo "BAKE_CSS_LINT=$(ls -d $PWD/native/rust/target/*/release/bake-css-lint | head -1)" >> "$GITHUB_ENV"
+      - name: The base beside it
+        run: |
+          git worktree add -q --detach "$RUNNER_TEMP/base" e03a3ff1ffbf1e7058a5e1359828a5671018aefc
+          cd "$RUNNER_TEMP/base" && pnpm install --frozen-lockfile --prefer-offline > /dev/null && pnpm check --only js-build --no-cache | tail -2
+      - name: style-update.web and the two slow files, each alone
+        run: |
+          export NO_COLOR=1
+          one() { (cd "$2" && s=$(date +%s%N); pnpm exec vitest run $3 > /tmp/o.log 2>&1; c=$?; echo "ALONE $1 $3 exit $c $(( ($(date +%s%N) - s) / 1000000 )) ms"; grep -E "^ *(✓|×|Tests )" /tmp/o.log | cut -c1-220 || true; exit $c) || bad=1; }
+          for f in tests/fail-closed/style-update.web.test.ts tests/fail-closed/platform-files.test.ts packages/cli/test/native-link-modules.test.ts; do
+            one base "$RUNNER_TEMP/base" $f; one commit "$GITHUB_WORKSPACE" $f; one commit "$GITHUB_WORKSPACE" $f; one base "$RUNNER_TEMP/base" $f
+          done
+          exit ${bad:-0}
+      - name: Build time, 5 alternating pairs
+        if: always()
+        run: |
+          b() { (cd "$2" && s=$(date +%s%N); node packages/cli/dist/bake.js build --root examples/react-coin-list -t web,ios,android --out "$RUNNER_TEMP/o-$1" > /tmp/b.log 2>&1; c=$?; echo "BUILD $1 exit $c $(( ($(date +%s%N) - s) / 1000000 )) ms"; [ $c = 0 ] || tail -20 /tmp/b.log); }
+          b base "$RUNNER_TEMP/base"; b commit "$GITHUB_WORKSPACE"; echo "BUILD warm-up over"
+          for i in 1 2 3 4 5; do
+            if [ $((i % 2)) = 1 ]; then b base "$RUNNER_TEMP/base"; b commit "$GITHUB_WORKSPACE"; else b commit "$GITHUB_WORKSPACE"; b base "$RUNNER_TEMP/base"; fi
+          done
+          diff -rq "$RUNNER_TEMP/o-base" "$RUNNER_TEMP/o-commit" && echo "BUILD same files: $(find "$RUNNER_TEMP/o-commit" -type f | wc -l)"
