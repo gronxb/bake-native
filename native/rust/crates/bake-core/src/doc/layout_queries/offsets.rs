@@ -4,6 +4,7 @@
 //! The layout places a box from the box that holds it, which is not always its parent in the document, so the way goes from
 //! holder to holder. A Modal is held by the window, and nothing above it counts.
 use super::*;
+use crate::doc::restyle::has_items;
 use crate::events::sticky_offset_for_node;
 use crate::node::list_slot_offset;
 use crate::tags::{DISPLAY_INLINE, VIEW_KIND_LIST};
@@ -186,7 +187,7 @@ unsafe fn is_rendered(mut node: *const Node) -> bool {
     true
 }
 
-fn is_out_of_flow(n: &Node) -> bool {
+pub(super) fn is_out_of_flow(n: &Node) -> bool {
     matches!(n.computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
 }
 
@@ -232,25 +233,30 @@ unsafe fn client_box(n: &Node, frame: Frame) -> Frame {
 
 /// Whether CSS makes `n` an inline box, which has no client box. What the styles say counts, and not how a paragraph lays
 /// it out: an item of a flex box and a box out of the flow are blocks (CSS Display 3 §2.7).
-unsafe fn is_piece_of_a_line(n: &Node) -> bool {
+pub(super) unsafe fn is_piece_of_a_line(n: &Node) -> bool {
     if !matches!(n.kind, Tag::View | Tag::Text) || is_out_of_flow(n) {
         return false;
     }
-    let mut around = n.parent;
-    while !around.is_null() && (*around).computed.display == DISPLAY_CONTENTS {
-        around = (*around).parent;
-    }
-    let Some(around) = around.as_ref() else { return false };
-    if matches!(around.computed.display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID) {
+    if box_around(n).is_none_or(|around| has_items(around.computed.display)) {
         return false;
     }
     if n.computed.display == DISPLAY_INLINE {
         return true;
     }
     // A text inside another one is inline until a rule says more. The core has the `block` of the outer one for it.
-    let says_display = n.style.get(StyleKey::Display).is_some()
-        || n.css_computed.as_ref().is_some_and(|css| css.declared.contains_key("display"));
-    n.kind == Tag::Text && !says_display && is_in_text(around)
+    let says_display = || {
+        n.style.get(StyleKey::Display).is_some() || n.css_computed.as_ref().is_some_and(|css| css.declared.contains_key("display"))
+    };
+    n.kind == Tag::Text && n.parent.as_ref().is_some_and(|parent| is_in_text(parent)) && !says_display()
+}
+
+/// The nearest element around `n` that can have a box.
+pub(super) unsafe fn box_around(n: &Node) -> Option<&Node> {
+    let mut around = n.parent;
+    while !around.is_null() && (*around).computed.display == DISPLAY_CONTENTS {
+        around = (*around).parent;
+    }
+    around.as_ref()
 }
 
 unsafe fn is_in_text(mut n: &Node) -> bool {

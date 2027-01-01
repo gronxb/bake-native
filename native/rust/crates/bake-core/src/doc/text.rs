@@ -145,7 +145,8 @@ pub(super) fn apply_word_break_opportunities<'a>(text: &'a str, word_break: u8) 
                 | '〖' | '〘' | '〚' | '（' | '［' | '｛'
         )
     };
-    let mut out = String::with_capacity(text.len() * 2);
+    // At most one mark of three bytes goes before each character, so this grows no more.
+    let mut out = String::with_capacity(text.len() * 4);
     let mut prev: Option<char> = None;
     let mut inserted = false;
     for c in text.chars() {

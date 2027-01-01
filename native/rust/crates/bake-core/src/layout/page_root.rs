@@ -58,7 +58,7 @@ impl TaffyLayout {
     }
 
     /// The box that `id` keeps its children in: for the root node the inmost box of the page.
-    pub(super) fn child_box(&self, id: LayoutNodeId) -> LayoutNodeId {
+    pub(crate) fn child_box(&self, id: LayoutNodeId) -> LayoutNodeId {
         match &self.page {
             Some(page) if page.window == id => page.ids[page.holder],
             _ => id,

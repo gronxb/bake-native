@@ -149,9 +149,9 @@ impl<E: CssElement> El<E> {
         }
     }
     #[inline]
-    pub fn container_query_size(&self, name: Option<&str>) -> Option<(f64, f64, bool)> {
+    pub fn container_query_size(&self, name: Option<&str>, asks_height: bool) -> Option<(f64, f64, bool)> {
         match self {
-            El::Host(e) => e.container_query_size(name),
+            El::Host(e) => e.container_query_size(name, asks_height),
             _ => None,
         }
     }

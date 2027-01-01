@@ -1,7 +1,8 @@
 //! Resolve the cascade and propagate inherited styles before syncing each box to Taffy.
 use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
-use crate::node::GeneratedKind;
+use crate::node::{GeneratedKind, RunFont};
+use crate::text_extras::inherited_font_synthesis;
 
 /// Whether a text in a line, or the line itself, can have got another box: a name has a space around each box that is no
 /// part of a line. What the app declares counts too, because a text without a `display` computes to the same value as
@@ -342,6 +343,9 @@ impl DocCore {
                         || new_computed.column_gap.or(new_computed.gap) != old_computed.column_gap.or(old_computed.gap));
                 if parent_align_changed || new_computed.display != old_computed.display || list_columns_changed {
                     mark_layout_children_dirty(node);
+                    if has_items(new_computed.display) != has_items(old_computed.display) {
+                        restyle_items(node);
+                    }
                     if list_columns_changed {
                         self.layout_state.invalidate();
                     }
@@ -371,12 +375,18 @@ impl DocCore {
                     }
                 }
             }
+            if is_text_run(&*node) {
+                self.follow_box(node);
+            }
+            // The text of a paragraph is that of the parts it shows, and the spaces at their edges. Another box has no text.
+            if new_computed.display != old_computed.display
+                && let Some(parent) = (*node).parent.as_mut()
+            {
+                parent.dirty |= DIRTY_TEXT;
+            }
             if (*node).kind == Tag::TextInput {
-                // The initial family is a name to a field's width, unlike no family at all.
-                let family_changed =
-                    css_diff.font_family || prev_css.is_some() != (*node).css_computed.is_some();
                 if new_computed.field_sizing_content != old_computed.field_sizing_content
-                    || paint::text_metrics_differ(&old_computed, &new_computed, family_changed)
+                    || paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family)
                 {
                     // An inherited font changes no box style, so nothing else lays the field out again.
                     (*node).default_width.set(None);
@@ -397,32 +407,7 @@ impl DocCore {
 
         let my_inherited = (*node).computed.inherited;
         let my_clamp = line_clamp::node_child_clamp_context(&*node, &(*node).computed, parent_clamp);
-        let my_css = match (*node).css_computed.as_deref() {
-            Some(css) => {
-                let with_inline = if !(*node).style.is_empty() {
-                    crate::css_bridge::inherit_inline_style(
-                        css,
-                        &(*node).style,
-                        &my_inherited,
-                        parent_css.map(Arc::as_ref),
-                        self.css.root_css(cx),
-                    )
-                } else {
-                    None
-                };
-                let effective = with_inline.as_ref().unwrap_or(css);
-                if let Some(with_motion) =
-                    crate::css_bridge::inherit_motion_color(effective, my_inherited.color)
-                {
-                    Some(Arc::new(with_motion))
-                } else if let Some(with_inline) = with_inline {
-                    Some(Arc::new(with_inline))
-                } else {
-                    (*node).css_computed.clone()
-                }
-            }
-            None => None,
-        };
+        let my_css = self.css_for_children(node, parent_css.map(Arc::as_ref), cx);
         if force_inherit || dirty & (DIRTY_STYLE | DIRTY_INHERIT | DIRTY_TEXT | DIRTY_CHILDREN) != 0 {
             self.sync_pseudos(node, my_css.as_deref(), cx);
         }
@@ -475,12 +460,106 @@ impl DocCore {
 
         self.sync_layout_box(node, dirty_children, eff_w, eff_h);
     }
+
+    /// What the children of `node` inherit from: its stylesheet style, with its inline style and the color that an
+    /// animation or a transition has given it.
+    unsafe fn css_for_children(
+        &self,
+        node: *const Node,
+        parent_css: Option<&CssComputed>,
+        cx: StyleContext,
+    ) -> Option<Arc<CssComputed>> {
+        let css = (*node).css_computed.as_ref()?;
+        let inherited = &(*node).computed.inherited;
+        let with_inline = if (*node).style.is_empty() {
+            None
+        } else {
+            crate::css_bridge::inherit_inline_style(css, &(*node).style, inherited, parent_css, self.css.root_css(cx))
+        };
+        let effective = with_inline.as_ref().unwrap_or(css);
+        // A style is large. `Option::or` would copy the place for one at every node, also for none.
+        if let Some(with_motion) = crate::css_bridge::inherit_motion_color(effective, inherited.color) {
+            Some(Arc::new(with_motion))
+        } else if let Some(with_inline) = with_inline {
+            Some(Arc::new(with_inline))
+        } else {
+            Some(css.clone())
+        }
+    }
+
+    /// The same for a restyle that starts below `node`. Only an inline style asks what the parent passes on.
+    pub(super) unsafe fn css_for_children_of(
+        &self,
+        node: *const Node,
+        modal: bool,
+        scope: Option<u16>,
+    ) -> Option<Arc<CssComputed>> {
+        let parent = (*node).parent;
+        let inherits = !(*node).style.is_empty() && !parent.is_null() && self.css.scope_root(node).is_none();
+        let parent_css = if inherits { self.css_for_children_of(parent, modal, scope) } else { None };
+        self.css_for_children(node, parent_css.as_deref(), StyleContext { modal, scope })
+    }
+
+    /// The line limit for what is in `node`. Only an inline box and one without a box pass on the limit around them.
+    pub(super) unsafe fn clamp_for_children_of(&self, node: &Node) -> line_clamp::ClampContext {
+        let passes_on = self.css.scope_root(node).is_none() && line_clamp::node_participates_in_parent_clamp(node, &node.computed);
+        let around = if passes_on { node.parent.as_ref() } else { None };
+        let parent_clamp = around.map_or_else(Default::default, |parent| self.clamp_for_children_of(parent));
+        line_clamp::node_child_clamp_context(node, &node.computed, parent_clamp)
+    }
+
+    /// An anonymous text has no style of its own to compare, so it compares what it takes from the boxes around it: a
+    /// box changed, or the text is in another one.
+    unsafe fn follow_box(&mut self, run: *mut Node) {
+        let (families, synthesis) = (text_measure::font_list(&*run), inherited_font_synthesis(run));
+        let old = &(*run).run_font;
+        let other_family = old.families.as_ref() != families;
+        let other_ends = (*run).parent.as_ref().is_some_and(|parent| has_other_ends(run, parent.computed.display));
+        if other_family || old.synthesis != synthesis {
+            (*run).run_font = RunFont { families: families.cloned(), synthesis };
+        } else if !other_ends {
+            return;
+        }
+        (*run).dirty |= DIRTY_TEXT;
+        if other_family {
+            // Nothing else may ask for a layout. Another `display` of the box does.
+            self.layout.mark_dirty((*run).layout_id);
+            self.layout_state.invalidate();
+        }
+    }
 }
 
+/// Whether the spaces at the ends of an anonymous text go in a box with this `display` ([`flex_trimmed_text`]).
+pub(super) fn has_items(display: u8) -> bool {
+    matches!(display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
+}
+
+/// Whether the host has an anonymous text with spaces at its ends and it is drawn without them now, or the other way
+/// round. While the box is hidden nothing is drawn.
+unsafe fn has_other_ends(run: *const Node, display: u8) -> bool {
+    !run.is_null()
+        && is_text_run(&*run)
+        && display != DISPLAY_NONE
+        && (*run).applied.text_is_item != has_items(display)
+        && (*run).text.as_deref().is_some_and(|text| trimmed_item(text, (*run).computed.inherited.white_space).len() != text.len())
+}
+
+/// The children became flex or grid items, or are none any more. Only an item computes `inline-block` to `block` (CSS
+/// Display 3 §2.7), so those that can have an inline box resolve their own style again.
+unsafe fn restyle_items(node: *mut Node) {
+    for &c in &(*node).children {
+        let says_display = (*c).css_computed.as_deref().is_some_and(|css| css.declared.contains_key("display"));
+        if says_display && !is_text_run(&*c) {
+            (*c).dirty |= DIRTY_STYLE;
+        }
+    }
+}
+
+/// The box of `node` places its children in another way.
 unsafe fn mark_layout_children_dirty(node: *mut Node) {
     for &c in &(*node).children {
         if !c.is_null() {
-            (*c).dirty |= DIRTY_LAYOUT;
+            (*c).dirty |= if has_other_ends(c, (*node).computed.display) { DIRTY_LAYOUT | DIRTY_TEXT } else { DIRTY_LAYOUT };
             if (*c).computed.display == DISPLAY_CONTENTS {
                 mark_layout_children_dirty(c);
             }

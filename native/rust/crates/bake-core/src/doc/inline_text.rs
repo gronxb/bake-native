@@ -14,12 +14,14 @@ mod ellipsis;
 mod ellipsis_doc_tests;
 #[cfg(test)]
 mod ellipsis_sign_tests;
+mod forget;
 mod fragments;
 mod geometry;
 #[cfg(test)]
 mod joined_doc_tests;
 mod known_widths;
 pub(super) mod kerning;
+pub(super) use forget::{forget_all, forget_in_texts};
 #[cfg(test)]
 mod kerning_doc_tests;
 #[cfg(test)]
@@ -63,6 +65,8 @@ pub(crate) struct ParagraphState {
     width: Option<MeasureWidth>,
     /// Of the paragraph and of the texts inside it: the host has one view for all of them.
     pub(super) handlers: u32,
+    /// The nodes in `runs` and `boxes` are in the tree below this text. One that leaves it is null until the next layout
+    /// (`forget_in_texts`).
     runs: Vec<Run>,
     boxes: Vec<(*mut Node, Option<usize>)>,
     hits: Vec<(usize, LayoutNodeId, Frame)>,
@@ -700,10 +704,11 @@ fn layout_lines(state: &mut ParagraphState, width: MeasureWidth, limit: usize) {
     state.layout = result;
 }
 
-/// `rtl`: the direction `text` is drawn in.
+/// `lines`: the limit that the host is told. `rtl`: the direction `text` is drawn in.
 pub(super) unsafe fn measure_inline_str(
     n: &Node,
     text: &str,
+    lines: u8,
     rtl: bool,
     m: &mut Measurement<impl NativeHostConfig>,
     styled: Option<StyledMeasureFn>,
@@ -731,8 +736,8 @@ pub(super) unsafe fn measure_inline_str(
         widths.iter().sum::<f32>()
     } else {
         styled
-            .and_then(|cb| m.styled(cb, n, text, 1, f32::INFINITY, numeric))
-            .unwrap_or_else(|| m.measure(Some(n), text, i.font_size, i.font_weight, 1, f32::INFINITY))
+            .and_then(|cb| m.styled(cb, n, text, lines, f32::INFINITY, numeric))
+            .unwrap_or_else(|| m.measure(Some(n), text, i.font_size, i.font_weight, lines, f32::INFINITY))
             .0
     };
     if i.letter_spacing.abs() > 0.001 {

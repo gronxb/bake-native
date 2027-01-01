@@ -14,9 +14,16 @@ impl DocCore {
             fonts: self.fonts.clone(),
         });
 
+        let mut grids = crate::layout::KnownGrids::new();
+        // The widths beside containers are asked for after the layout, which has measured them. On a long page the cache
+        // would have forgotten the first ones by then.
+        if self.css.has_container_queries() {
+            self.text_cache.keep_all();
+        }
         // Release the cache borrow between passes so queries can restyle the document.
         for pass in 0..5 {
             {
+                let host = &mut *host;
                 let mut metrics = measurement::Measurement {
                     hooks: self.hooks, run_advances: self.run_advances, word_advances: self.word_advances, host,
                     cache: &mut self.text_cache, dpr,
@@ -48,7 +55,7 @@ impl DocCore {
                     Self::layout_pass(layout, self.root, &self.overlays, w, h, &mut measure);
                 }
             }
-            let containers_changed = self.resolve_container_queries(w, h);
+            let containers_changed = self.resolve_container_queries(host, &mut grids, w, h);
             let anchors_changed = self.resolve_anchor_insets(w, h);
             if !containers_changed && !anchors_changed {
                 break;
@@ -74,6 +81,9 @@ impl DocCore {
         for n in items {
             (*n).text_item_insets = Self::text_item_insets(&self.layout, n, &mut measure);
         }
+        drop(measure);
+        self.text_cache.let_go();
+        self.text_widths.end_commit();
         self.layout_runs = self.layout.runs;
     }
 
@@ -132,14 +142,15 @@ impl DocCore {
         let paragraph = inline_text::is_paragraph(&*node);
         let changed = paragraph != (*node).paragraph.as_ref().is_some_and(|p| !p.plain);
         if paragraph {
-            let needs_layout = changed
-                || (*node).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN) != 0
-                || subtree_needs_paragraph_layout(node)
+            let marks = paragraph_marks(node);
+            let other_text = marks & OTHER_TEXT != 0
                 || (*node).paragraph.as_ref().is_some_and(|p| p.joined_word_is_stale(node));
-            if needs_layout {
+            // A part that is hidden has no marks here, but can make this a paragraph. The host has nothing of a new one.
+            if changed || other_text || marks & DIRTY_LAYOUT != 0 {
                 let state = (*node).paragraph.get_or_insert_with(Box::default);
                 (state.refresh, state.plain) = (true, false);
-                (*node).dirty |= DIRTY_TEXT | DIRTY_LAYOUT;
+                // A new layout alone gives the host other places, which `place_paragraph` compares.
+                (*node).dirty |= if other_text { DIRTY_TEXT | DIRTY_LAYOUT } else { DIRTY_LAYOUT };
                 self.layout.mark_dirty((*node).layout_id);
                 self.layout_state.invalidate();
             }
@@ -251,15 +262,14 @@ impl DocCore {
     }
 }
 
-unsafe fn subtree_needs_paragraph_layout(node: *const Node) -> bool {
-    for &c in &(*node).children {
-        if ((*c).dirty & (DIRTY_TEXT | DIRTY_LAYOUT | DIRTY_CHILDREN)) != 0
-            || subtree_needs_paragraph_layout(c)
-        {
-            return true;
-        }
-    }
-    false
+/// The host gets another text when a part of the paragraph has one of these.
+const OTHER_TEXT: u16 = DIRTY_TEXT | DIRTY_CHILDREN;
+
+/// The marks of a paragraph and its parts. A part with parts of its own is a paragraph too, and has their marks by now.
+/// A hidden part is not in the text, and keeps its marks until it shows. Its new `display` marks the node around it.
+unsafe fn paragraph_marks(node: *const Node) -> u16 {
+    let shown = (*node).children.iter().filter(|&&part| (*part).computed.display != DISPLAY_NONE);
+    shown.fold((*node).dirty, |marks, &part| marks | (*part).dirty)
 }
 
 #[cfg(test)]
