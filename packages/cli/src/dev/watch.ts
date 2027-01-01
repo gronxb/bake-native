@@ -91,6 +91,31 @@ export function isDarwinRootDirNoise(opts: {
   );
 }
 
+/** What a file's `stat` (with `bigint`) says of its last save. */
+export interface SaveStamp {
+  ctimeNs: bigint;
+  ino: bigint;
+  size: bigint;
+}
+
+/**
+ * Tells a second report of one save from a new save. macOS can report a save again about 50 ms later, when its build
+ * runs already. Each save gives the file another change time, also one that keeps its size or puts old content back.
+ */
+export function createSaveFilter(): { isRepeat(file: string, stamp: SaveStamp): boolean; forget(file: string): void } {
+  const last = new Map<string, SaveStamp>();
+  return {
+    isRepeat(file, stamp) {
+      const before = last.get(file);
+      last.set(file, stamp);
+      // A file system with a coarse clock (HFS+, FAT, some network drives) can give two saves one change time.
+      if (!before || stamp.ctimeNs % 10_000_000n === 0n) return false;
+      return before.ctimeNs === stamp.ctimeNs && before.ino === stamp.ino && before.size === stamp.size;
+    },
+    forget: (file) => void last.delete(file),
+  };
+}
+
 /** Coalesces file saves within a debounce window, preserving the earliest save timestamp and reason. */
 export function mergePendingChange(
   current: PendingChange | null,

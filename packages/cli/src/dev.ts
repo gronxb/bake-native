@@ -64,6 +64,7 @@ import type { PendingChange, WebRunner } from './dev/types.ts';
 import {
   classifyWatchedFile,
   createDebounce,
+  createSaveFilter,
   isDarwinRootDirNoise,
   isStaleWatchCtime,
   mergePendingChange,
@@ -266,6 +267,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
   // The files there are: a change of one is an edit, a path that appears or goes is a new or
   // deleted file (an editor's atomic save renames a file that was there).
   const known = opts.once ? new Set<string>() : watchedFiles(opts.root);
+  const saves = createSaveFilter();
   const watcher = opts.once
     ? null
     : watch(opts.root, { recursive: true }, (type, filename) => {
@@ -274,8 +276,9 @@ export async function devCommand(opts: DevOptions): Promise<void> {
         const file = rel.replaceAll('\\', '/');
         let exists = true;
         try {
-          const stat = statSync(join(opts.root, rel));
-          if (stat.isDirectory() || isStaleWatchCtime(stat.ctimeMs, watchStartedAt)) return;
+          const stat = statSync(join(opts.root, rel), { bigint: true });
+          if (stat.isDirectory() || isStaleWatchCtime(Number(stat.ctimeNs) / 1e6, watchStartedAt)) return;
+          if (saves.isRepeat(file, stat)) return;
         } catch (error: any) {
           // macOS also reports the watched directory's name as a change within itself.
           // A removal reports rename and still counts, even when the path no longer exists.
@@ -291,6 +294,7 @@ export async function devCommand(opts: DevOptions): Promise<void> {
             return;
           }
           exists = false;
+          saves.forget(file);
         }
         const kind = classifyWatchedFile(file, {
           targets: opts.targets,
