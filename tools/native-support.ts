@@ -573,6 +573,64 @@ export function supportMarkdown(css) {
     ),
     '',
   );
+  out.push('### Which box is in front [#paint-order]', '');
+  out.push(
+    table(
+      ['Term', 'Meaning'],
+      [
+        [
+          'The limit',
+          'On native targets, a box with a layer style and no `position`, inside a plain wrapper, can be behind a box that it covers in a browser',
+        ],
+        [
+          'Layer style',
+          '`opacity` below 1, a `transform`, a `filter` such as `blur(0)`, `isolation: isolate`, a `backdrop-filter` such as `blur(4px)`, or, in a flex container such as a `View`, a `z-index` of 0 or more',
+        ],
+        [
+          'Plain wrapper',
+          'A box that holds this box but not the box it overlaps, with no `position` and no layer style. There can be several, one in the other',
+        ],
+        ['Before, after', 'The order in your code of the outermost plain wrapper and the boxes beside it'],
+        [
+          'To set `position: relative`',
+          'Also remove any `top`, `right`, `bottom` or `left` of that box: they start to move it. Boxes with `position: absolute` in it, at any depth, can then be placed from it, and are cut and scrolled with it if it cuts or scrolls',
+        ],
+      ],
+    ),
+    '',
+  );
+  out.push(
+    table(
+      ['Box', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A box with a layer style and no `position`, in a plain wrapper. No box here has a negative `z-index`',
+          'Is in front of the boxes before the wrapper that have no `z-index`, and of the boxes after it that have no `position` and no layer style. Where they overlap, it takes the presses',
+          'Is behind every box after the wrapper, and behind the boxes before it that have `position` or a layer style. Those boxes take the presses',
+          'Set `position: relative` on the box',
+        ],
+        [
+          'The same box, when a plain wrapper around it cuts or scrolls its children, or is a `KeyboardAvoidingView`, a `KeyboardStickyView`, a native view of your app, or a link or a button, such as a `Pressable` by default',
+          'As above',
+          'Can be behind the same boxes as above, also with `position: relative`',
+          'Set `position: relative` on that wrapper, the outermost one if there are several, and the `z-index` of the box if it has one. This brings the whole wrapper to the front',
+        ],
+        [
+          'Another box that overlaps a box or wrapper that you changed in this way. It has a layer style or `position: sticky`, or it has `position` and is in a wrapper of the second row',
+          'Is in front if its `z-index` is higher, or if it is the same and the box comes later. No `z-index` counts as 0',
+          'Can be behind the changed one',
+          'If it belongs in front and is in a wrapper of the second row, change that wrapper as the second row says. Otherwise, if it has no `position`, set `position: relative` on it. Do not replace `absolute`, `fixed` or `sticky`. For a sticky box, change its wrapper as the second row says, or, if it has none, set `position: relative` and `z-index: 0` on the box around both. A `z-index` inside that box then no longer counts against boxes outside it',
+        ],
+        [
+          'A box with a `z-index` above 0 in a row of a `List`',
+          'Is in front of the next row, and of the boxes after the `List` with no `z-index` or a lower one',
+          'Is behind the next row. Can also be behind the boxes after the `List` that have `position` or a layer style. Neither happens in a `List` without `style` if the box has `position: relative`',
+          'In a `List` without `style`, set `position: relative` on the box, or on its wrapper as the second row says. In a `List` with a `style`, keep the box inside its row. To bring it in front of a box after the `List`, set `position: relative` and the `z-index` on the `List`. This brings the whole `List` to the front',
+        ],
+      ],
+    ),
+    '',
+  );
   out.push('### Boxes that cut their children [#clipping-boxes]', '');
   out.push(
     table(
