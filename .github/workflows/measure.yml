@@ -1,0 +1,43 @@
+name: The size and the time of a first screen check
+on:
+  push:
+    branches: [keep/1745-measure]
+permissions:
+  contents: read
+jobs:
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: Both tools
+        run: |
+          pnpm check --only js-build --no-cache | tail -1
+          b() { s=$(date +%s); cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir "$RUNNER_TEMP/t-$1" 2>&1 | tail -1; cp "$RUNNER_TEMP/t-$1/release/bake-css-lint" "$RUNNER_TEMP/lint-$1" 2>/dev/null || cp "$(find "$RUNNER_TEMP/t-$1" native/rust/target -name bake-css-lint -type f -path '*release*' -newermt @$s | head -1)" "$RUNNER_TEMP/lint-$1"; echo "SIZE $1 $(stat -c %s "$RUNNER_TEMP/lint-$1") gzip $(gzip -9c "$RUNNER_TEMP/lint-$1" | wc -c) compiled in $(( $(date +%s) - s )) s"; }
+          b with
+          git show HEAD~1:native/rust/Cargo.lock > native/rust/Cargo.lock
+          for f in Cargo.toml src/main.rs; do git show HEAD~1:native/rust/crates/bake-css-lint/$f > native/rust/crates/bake-css-lint/$f; done
+          b without
+      - name: Times
+        run: |
+          export BAKE_CSS_LINT="$RUNNER_TEMP/lint-without"
+          ms() { s=$(date +%s%N); "$@" > /tmp/o.log 2>&1 || { tail -5 /tmp/o.log; echo FAILED; }; echo $(( ($(date +%s%N) - s) / 1000 )); }
+          for e in react-coin-list tabs router app showcase; do
+            out="$RUNNER_TEMP/o-$e"
+            for i in 1 2 3 4; do echo "TIME $e build $(ms node packages/cli/dist/bake.js build --root examples/$e -t ios --out "$out") us"; done
+            f=$(find "$out" -name '*.baked')
+            for i in 1 2 3 4 5; do echo "TIME $e screens $(echo $f | wc -w) check $(ms "$RUNNER_TEMP/lint-with" --first-screens $f) us"; done
+          done
+          for l in with without with without with without; do echo "TIME start $l $(ms "$RUNNER_TEMP/lint-$l" --version) us"; done

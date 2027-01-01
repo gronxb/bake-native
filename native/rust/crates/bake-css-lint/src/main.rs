@@ -115,6 +115,20 @@ fn run() -> Result<(), Box<dyn Error>> {
             println!("{}", font_faces(&css));
             return Ok(());
         }
+        Some("--first-screens") => {
+            let mut out = 0;
+            for path in std::env::args().skip(2) {
+                let bytes = std::fs::read(&path)?;
+                for dark in [false, true] {
+                    let mut screen = bake_wasm::StudioSession::new();
+                    screen.load_baked(&bytes, None).map_err(|e| format!("{path}: {e:?}"))?;
+                    screen.commit_and_snapshot(393.0, 852.0, 3.0, dark, false, [59.0, 0.0, 34.0, 0.0])?;
+                    out += screen.snapshot_bytes().len();
+                }
+            }
+            println!("{out}");
+            return Ok(());
+        }
         Some(other) => return Err(format!("unknown argument {other}").into()),
         None => {}
     }
