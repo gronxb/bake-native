@@ -1,0 +1,53 @@
+name: Type check stage of two exact commits
+on:
+  push:
+    branches: ['keep/review-1747-4']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  NX_DAEMON: 'false'
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: mv probe/probe "$RUNNER_TEMP/p" && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: a2f80296e0e93d8d6b65fcc349f220ef3f9636e4, fetch-depth: 0, clean: false, persist-credentials: false }
+      - name: The commits
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD)" = $H && test "$(git rev-parse HEAD^)" = $P || exit 1
+          git update-ref refs/remotes/origin/main $P; git diff --stat $P $H; nproc; free -m | head -2
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Stage
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          for i in 1 2 3; do pnpm check --only typecheck --no-cache > "$T/o" 2>&1; want "stage $i" 0 $?; grep -E '^(✓|✗)' "$T/o"; done; cat .bake-check/logs/typecheck.log; exit $bad
+      - name: What is read
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          node "$T/p/cover.mjs" | grep -vE '^[0-9]+ '
+          for d in . $(git ls-files '*/package.json' | xargs grep -l '"typecheck"' | xargs -n1 dirname); do (cd $d; node "$GITHUB_WORKSPACE/node_modules/typescript/bin/tsc" --noEmit --listFilesOnly) > "$T/l"; echo "$d $(wc -l < "$T/l")"; cat "$T/l" >> "$T/all"; done
+          for f in $(git diff --name-only $P^ $P); do grep -qxF "$GITHUB_WORKSPACE/$f" "$T/all" && echo "read $f" || echo "not read $f"; done
+      - name: Wrong types in files of the new parent
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          for f in compare coverage variants; do f=tests/e2e/parity5/$f.ts; seed $f; echo "expected line $(grep -n zzSeed $f | cut -d: -f1)"; timeout -k 5 200 pnpm check --base $H --no-cache > "$T/o" 2>&1; want "$f: pnpm check" n $?; grep -E '▸ run|✗' "$T/o" | cut -c1-260; grep 'error TS' .bake-check/logs/typecheck.log; grep -q "$f($(grep -n zzSeed $f | cut -d: -f1),7): error TS2322" .bake-check/logs/typecheck.log; want "$f: file and line" 0 $?; clean; done
+          f=tests/e2e/parity5/web.ts; seed $f; stagecmds; echo "web.ts, not read: root $ra packages $rb"; clean; exit $bad
+      - name: Tests, rules, changeset
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          pnpm exec vitest run tools/check-plan.test.ts tools/ci-*.test.ts > "$T/o" 2>&1; want "tests" 0 $?; grep -E 'Tests |Test Files |FAIL|×' "$T/o"
+          pnpm check --only rules --base $P --no-cache --keep-going > "$T/o" 2>&1; want "rules" 0 $?; grep -E '◂|Tests ' .bake-check/logs/rules.log; node tools/check-changeset.ts --base $P; want "changeset" 0 $?; exit $bad
