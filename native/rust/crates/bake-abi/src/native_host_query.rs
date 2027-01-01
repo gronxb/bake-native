@@ -297,6 +297,26 @@ pub unsafe extern "C" fn bake_native_node_content_height(doc: *const NativeDoc) 
     (*doc).content_height()
 }
 
+/// What the page scrolls over, `bake_core::doc::PageExtent`.
+#[repr(C)]
+#[derive(Clone, Copy, Default)]
+pub struct PageExtent {
+    pub width: f32,
+    pub height: f32,
+    pub scrolls_sideways: bool,
+}
+
+/// # Safety
+/// Use a live native document or null, on the document thread.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_native_doc_page_extent(doc: *const NativeDoc) -> PageExtent {
+    if doc.is_null() {
+        return PageExtent::default();
+    }
+    let bake_core::doc::PageExtent { width, height, scrolls_sideways } = (*doc).page_extent();
+    PageExtent { width, height, scrolls_sideways }
+}
+
 /// # Safety
 /// Use a live native document and its borrowed nodes or null, serialized without
 /// reentry. Inputs must be readable and outputs writable for their declared lengths.
