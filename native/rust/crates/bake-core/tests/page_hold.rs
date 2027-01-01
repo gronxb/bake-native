@@ -426,7 +426,7 @@ fn a_held_box_in_a_scroller_that_does_not_place_it_stays_when_the_scroller_scrol
     ] {
         unsafe {
             let scroller = "height: 60px; flex-shrink: 0; overflow: auto";
-            let mut page = Page::new(css, &[&format!("{scroller} > height: 300px; flex-shrink: 0"), "height: 300px; flex-shrink: 0"]);
+            let mut page = Page::new(css, &[&format!("{scroller} > width: 20px; height: 300px; flex-shrink: 0"), "height: 300px; flex-shrink: 0"]);
             let (root, scroller, node) = (page.doc.root, page.nodes[0], page.doc.create_node(Tag::View));
             page.doc.set_attr(node, "style", Some("position: absolute; top: 94px; left: 3px; width: 24px; height: 20px"));
             page.doc.insert_node(scroller, node, null_mut());

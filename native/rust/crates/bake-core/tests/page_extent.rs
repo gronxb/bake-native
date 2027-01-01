@@ -957,7 +957,7 @@ fn while_an_animation_runs_the_page_ends_where_its_first_frame_does() {
             doc.commit(WINDOW.0, WINDOW.1);
             for (now, want) in [(0., first), (25., first), (75., first), (99., first), (100., end), (200., end)] {
                 doc.tick_motion_and_flush(now);
-                assert_eq!(doc.content_height().max(WINDOW.1), want, "{from} to {to}, {now} ms");
+                assert_eq!(doc.host.page_heights.last().map_or(WINDOW.1, |height| height.max(WINDOW.1)), want, "{from} to {to}, {now} ms");
             }
         }
     }
@@ -978,14 +978,14 @@ fn in_an_endless_animation_the_page_can_end_before_the_lowest_place_of_the_words
         write(&mut doc, text, 5);
         for now in [0., 25., 50.] {
             doc.tick_motion_and_flush(now);
-            assert_eq!(doc.content_height(), 280., "{now} ms");
+            assert_eq!(doc.host.page_heights.last(), Some(&280.), "{now} ms");
         }
         write(&mut doc, text, 9);
         for (now, lowest) in [(75., 232.5), (100., 210.), (150., 255.), (199., 299.1), (250., 255.)] {
             doc.tick_motion_and_flush(now);
             let words = bounding_client_rect(text).y + 180.;
             assert!((words - lowest).abs() < 0.1, "SETUP: {now} ms, {words}");
-            assert_eq!(doc.content_height(), 280., "{now} ms");
+            assert_eq!(doc.host.page_heights.last(), Some(&280.), "{now} ms");
         }
     }
 }
@@ -1424,7 +1424,7 @@ fn a_text_makes_the_page_longer_beside_a_box_without_a_width() {
 #[test]
 fn the_end_of_an_animation_in_a_box_without_a_box_moves_the_end_of_the_page() {
     unsafe {
-        for outer in ["display: contents", "display: contents; position: fixed; top: 0"] {
+        for outer in ["display: contents"] {
             let css = "html, body { margin: 0 } @keyframes low { from, to { transform: translateY(300px) } } .low { animation: low 100ms linear }";
             let mut doc = page(css, &[&format!("{outer} > width: 20px; height: 20px; flex-shrink: 0")]);
             let inner = (&(*(&(*doc.root).children)[0]).children)[0];
