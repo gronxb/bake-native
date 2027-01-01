@@ -232,6 +232,9 @@ impl<H: NativeHostConfig> Doc<H> {
             self.note_layout_box(handlers, resized || moved_in_page, resized || moved);
         }
 
+        let did_scroll = (*node).applied.view_kind == Some(VIEW_KIND_SCROLL);
+        let (new_limit, moves_content) = if layout_ran { (true, true) } else { self.clip_moves(node, did_scroll) };
+
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
         let args = host_values::view_args((*node).kind, vk, (*node).control.as_ref(), (*node).custom_type_id());
@@ -617,7 +620,7 @@ impl<H: NativeHostConfig> Doc<H> {
             let c = *(*node).children.as_ptr().add(idx);
             self.apply_tree_inner(
                 c,
-                layout_ran,
+                moves_content,
                 child_recheck_lifts,
                 my_snapped_origin,
                 child_scroll_origin,
@@ -630,7 +633,7 @@ impl<H: NativeHostConfig> Doc<H> {
         (*node).applied.has_lift_candidate = has_candidate;
         self.attach_host_children(node, stats);
         // The children have their new places, so the host knows its content too.
-        if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
+        if new_limit && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
             self.limit_scroll(node, new_view);
         } else if new_view && vk == VIEW_KIND_SCROLL {
             self.tell_scroll_range(node, None);
