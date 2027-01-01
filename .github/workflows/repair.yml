@@ -1,0 +1,58 @@
+# Not for main. Tests and review probes of one exact commit. Nothing secret.
+name: Unchanged texts, repaired
+on:
+  push:
+    branches: [keep/1728-containers-k1]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  states:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 4b53be62c507d519bbcff24bd3a2abab5f17915e, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 713212837a43b44c53ee60032887031ba75a2463, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent old; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 4b53be62c507d519bbcff24bd3a2abab5f17915e
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version; nproc
+          mkdir -p "$RUNNER_TEMP/logs"; W=$PWD; cp -r head head-i; for d in head-i parent old; do cp probes/probe/*.rs $d/native/rust/crates/bake-core/tests/; done
+          for d in parent old; do cp head/native/rust/crates/bake-core/tests/{text_follows_its_box,text_sent_once,container_parts}.rs $d/native/rust/crates/bake-core/tests/; cp head/native/rust/crates/bake-core/tests/fixtures/container-parts* $d/native/rust/crates/bake-core/tests/fixtures/; done
+          printf '#!/bin/bash\nfind "$1" -type f -perm -u+x -name "$2-*" ! -name "*.d" | head -1\n' > "$RUNNER_TEMP/exe"; chmod +x "$RUNNER_TEMP/exe"
+          { echo "W=$W"; echo "L=$RUNNER_TEMP/logs"; echo "P=$W/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: The new tests
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; bad=0
+          for d in head parent; do cd "$W/$d/native/rust"; CARGO_TARGET_DIR="$T/n-$d" cargo test --locked --no-fail-fast --profile unit-perf -p bake-core --features url-ffi --lib --test container_parts --test text_field_width --test text_snapped_insets --test unbroken_text --test text_follows_its_box --test text_sent_once > "$L/new-$d.log" 2>&1; e=$?; [ $d = head ] && bad=$e; echo "== $d exit $e"; grep -E "^(test result|error|warning)|FAILED|panicked" -A12 "$L/new-$d.log" | cut -c1-1500 | head -150; done; exit $bad
+      - name: States after changes
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          for d in head-i parent; do (cd "$W/$d/native/rust"; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq > "$L/build-$d.log" 2>&1 || grep -E "^error" -A12 "$L/build-$d.log" | head -60); done
+          cp "$("$T/exe" "$T/t-head-i" rv_seq)" "$T/seq-head"; cp "$("$T/exe" "$T/t-parent" rv_seq)" "$T/seq-parent"
+          RV_MODE=names RV_OUT="$L/names.txt" "$T/seq-head" --exact rv_seq > /dev/null; wc -l "$L/names.txt"
+          one() { RV_MODE=file RV_FROM=$2 RV_SEEDS=$3 RV_OUT="$L/seeds-$1-$2.txt" timeout 900 "$T/seq-$1" --exact rv_seq > "$L/seq-$1-$2.log" 2>&1 || echo "FAILED $1 $2: $?"; }; export -f one
+          SECONDS=0; n=$(wc -l < "$L/names.txt")
+          { for f in $(seq 1000000 250 $((1000000+n-1))); do for s in head parent; do echo "$s $f 250"; done; done; for f in $(seq 0 500 59500) $(seq 300000 500 329500) $(seq 900000 500 949500); do for s in head parent; do echo "$s $f 500"; done; done; } | xargs -P 4 -L 1 bash -c 'one "$@"' _; echo "states: $SECONDS s"
+          timeout 1200 node "$P/mini.mjs" "$L" "$T/seq-head" "$T/seq-parent" 40 | tee "$L/mini.log" | cut -c1-900
+          for s in head parent; do RV_MODE=list RV_IN="$L/small.txt" timeout 300 "$T/seq-$s" --exact rv_seq --nocapture > "$L/small-$s.txt" 2>&1; done; head -c 60000 "$L/small-head.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-states, path: '${{ runner.temp }}/logs', retention-days: 7 }
