@@ -133,8 +133,10 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 (*node).dirty &= !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT);
             }
-            self.limit_moved_page(&mut CommitStats::default());
-            self.tell_scroll_moves();
+            if self.transform_changed {
+                self.limit_moved_page(&mut CommitStats::default());
+                self.tell_scroll_moves();
+            }
             true
         };
 

@@ -245,6 +245,7 @@ impl TaffyLayout {
 
     /// The frame of a box, and its [`Self::spread`] if that is more than the frame. One lookup for a box that nothing runs
     /// out of, as the page asks for each of its boxes after a layout.
+    #[inline]
     pub(crate) fn placed_with_spread(&self, id: LayoutNodeId) -> (Frame, Option<Sides>) {
         let Ok(l) = self.tree.layout(id) else { return Default::default() };
         let css = |v| self.grid.css(v);
@@ -429,14 +430,14 @@ impl TaffyLayout {
     /// `wraps` its content shows all that the page reaches.
     pub(crate) fn page_end(&self, reach: f32, content: f32, window: f32, wraps: bool) -> f32 {
         let Some(page) = &self.page else { return if reach > window { reach } else { content } };
-        let end = self.tree.layout(page.ids[0]).map_or(0., |l| self.grid.css(l.location.y + l.size.height + l.margin.bottom));
+        let Ok(l) = self.tree.layout(page.ids[0]) else { return reach };
+        let end = self.grid.css(l.location.y + l.size.height + l.margin.bottom);
         if end.max(reach) > window || page.grows && wraps {
-            end.max(reach)
-        } else if page.grows {
-            end.max(content)
-        } else {
-            content
+            return end.max(reach);
         }
+        // What runs out of a box makes the page higher too, and the layout knows that without the transforms.
+        let inside = self.grid.css(l.location.y + l.border.top + l.scrollable_overflow_rect.bottom());
+        (if page.grows { end.max(inside).max(content) } else { content }).min(window)
     }
 }
 

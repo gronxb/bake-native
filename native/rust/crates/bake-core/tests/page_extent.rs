@@ -407,11 +407,16 @@ fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
         for (by_state, transition) in [(false, ""), (true, ""), (true, "; transition: transform 100ms linear")] {
             unsafe {
                 let to = |step: usize| format!("transform: translate({}px, {}px)", steps[step].0 * side, steps[step].1);
-                let states = format!(".box:hover {{ {} }} .box:active {{ {} }}", to(0), to(2));
+                let states = format!(".state {{ transform: translateX(0) }} .state:hover {{ {} }} .state:active {{ {} }}", to(0), to(2));
                 let mut doc = page(&format!("body {{ margin: 0 }} {css} {states}"), &[&format!("{BOX}{transition}")]);
                 let root = doc.root;
                 let child = (&(*root).children)[0];
-                doc.set_class_list(child, "box");
+                // The first transform of a box runs a layout, because it holds fixed boxes from then on.
+                if by_state {
+                    doc.set_class_list(child, "state");
+                } else {
+                    doc.set_style(child, StyleKey::TranslateX, 0., UNIT_POINT);
+                }
                 doc.commit(WINDOW.0, WINDOW.1);
                 let (runs, resting) = (doc.layout_runs, bounding_client_rect(child).x);
                 let mut now = 0.;
