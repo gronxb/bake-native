@@ -1,0 +1,42 @@
+name: Review probe
+on:
+  push:
+    branches: ['keep/review-1723-3']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: p, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: head, ref: 5ed395229812be3e7867602772426419f5084a7e, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: parent, ref: 883f12d4746eb8bd3d02bc9e919cc67646c55875, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: mut, ref: 5ed395229812be3e7867602772426419f5084a7e, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Probe
+        run: |
+          export W="$GITHUB_WORKSPACE" L="$RUNNER_TEMP/logs"; mkdir -p "$L"
+          test "$(git -C head rev-parse HEAD)" = "5ed395229812be3e7867602772426419f5084a7e"; test "$(git -C parent rev-parse HEAD)" = "883f12d4746eb8bd3d02bc9e919cc67646c55875"
+          gunzip p/cases.json.gz p/seq.json.gz
+          set -o pipefail
+          bash p/run1.sh 2>&1 | tee "$L/run1.log"
+      - uses: actions/upload-artifact@v4
+        with: { name: p5, path: '${{ runner.temp }}/logs/p5.log', retention-days: 7 }
+      - name: All
+        run: |
+          export W="$GITHUB_WORKSPACE" L="$RUNNER_TEMP/logs"
+          bash p/run.sh 2>&1 | tee "$L/run.log"
+          grep -q RUN-END "$L/run.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
