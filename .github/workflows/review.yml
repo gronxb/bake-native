@@ -1,0 +1,47 @@
+name: Acceptance probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1716-acc3']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+  LANDED: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+  PARENT: 2b96f6cbaef17bba65f9b0297bd9caa050062d57
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: acc-probe, persist-credentials: false }
+      - name: Commits and what changed
+        run: |
+          mv acc-probe/probe "$RUNNER_TEMP/probe"; rm -rf acc-probe; mkdir -p "$RUNNER_TEMP/logs" "$RUNNER_TEMP/a" "$RUNNER_TEMP/b"
+          echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$RUNNER_TEMP/probe" >> "$GITHUB_ENV"; echo "D=$RUNNER_TEMP" >> "$GITHUB_ENV"
+          test "$(git rev-parse HEAD)" = "$LANDED"; test "$(git rev-parse HEAD^)" = "$PARENT"; git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          git diff --stat HEAD^ HEAD; git diff HEAD^ HEAD --numstat -- native/rust/crates/bake-core/tests/paint_order.rs
+          git show HEAD^:native/rust/crates/bake-core/tests/paint_order.rs > "$RUNNER_TEMP/old_paint_order.rs"
+          cp -r native/rust "$RUNNER_TEMP/rust"
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Random pages, the core and Chromium
+        run: |
+          pnpm --filter @bake-native/e2e-tests exec playwright install chromium > "$L/browser.log" 2>&1; true
+          W=$(ls -d "$GITHUB_WORKSPACE"/node_modules/.pnpm/playwright-core@*/node_modules/playwright-core | head -1)
+          test -d "$W"; cp "$P/acc_order.rs" native/rust/crates/bake-core/tests/
+      - name: Two wrong rules that the 35 tests do not see
+        run: |
+          W=$(ls -d "$GITHUB_WORKSPACE"/node_modules/.pnpm/playwright-core@*/node_modules/playwright-core | head -1); mkdir -p "$D/c"; export C="$D/c"
+          node "$RUNNER_TEMP/probe/gen.mjs" "$C" 500 0 31415; WORKERS=4 node "$P/chrome.mjs" "$C" "$W"
+          node "$P/mutants.mjs" native/rust
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
