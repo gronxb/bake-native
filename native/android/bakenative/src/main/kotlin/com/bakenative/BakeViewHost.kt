@@ -34,7 +34,6 @@ class BakeViewHost(
 ) {
     companion object {
         internal const val TAG = "bn"
-        internal const val NODE_KEY_MASK = 0x0000FFFFFFFFFFFFL
     }
 
     internal val density: Float = context.resources.displayMetrics.density
@@ -64,6 +63,7 @@ class BakeViewHost(
         String,
         (method: String, args: List<Any?>, resolve: (Any?) -> Unit, reject: (String) -> Unit) -> Unit,
     >()
+    /** By the whole node ID: its upper half is the generation of a slot that other nodes use again. */
     internal val nodeViews = HashMap<Long, WeakReference<View>>()
     internal val viewNodePtrs = WeakHashMap<View, Long>()
 
@@ -428,6 +428,7 @@ class BakeViewHost(
         view: View?, nodeKey: Long, viewName: String, cmdName: String, argsObj: Any?,
     ): Array<Any?> = invokeViewCommandJsiImpl(view, nodeKey, viewName, cmdName, argsObj)
 
+    /** `nodeKey` is the whole node ID, as `onDispatchEvent` gives it. */
     fun invokeViewCommand(nodeKey: Long, viewName: String, cmdName: String, args: List<Any?> = emptyList()): Any? {
         return unwrapTypedResult(invokeViewCommandTyped(nodeKey, viewName, cmdName, args), "view command error")
     }
