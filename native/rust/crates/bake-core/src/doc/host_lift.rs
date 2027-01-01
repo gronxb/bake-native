@@ -114,9 +114,12 @@ impl<H: NativeHostConfig> Doc<H> {
         lift_changed: bool,
         stats: &mut CommitStats,
     ) {
-        if (*node).applied.snapped_frame != Some(emit_frame) || lift_changed {
+        let last = (*node).applied.snapped_frame;
+        if last != Some(emit_frame) || lift_changed {
             let lifted = (*node).applied.lifted;
-            if !(*node).view.is_null() {
+            // A lifted view counts from another view, so its place in its parent says nothing to the host.
+            let is_same = lifted.is_some() && !lift_changed && last.is_some_and(|last| (last.w, last.h) == (emit_frame.w, emit_frame.h));
+            if !(*node).view.is_null() && !is_same {
                 if self.host.supports(|h| h.set_frame.is_some()) {
                     self.host.set_frame(
                         H::view_from_raw((*node).view),
