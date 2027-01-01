@@ -1,0 +1,57 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1741-3']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '37e97458a7ae0911f105b11090fe980f54a89b3c', BASE_SHA: 'c1606bfc794845affc5e032fc91439f3117ba8d2', CASES_SHA: 7bcfadca9346c1d52b90cfa8a967e4a2770311ab }
+jobs:
+  cases:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '37e97458a7ae0911f105b11090fe980f54a89b3c', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c1606bfc794845affc5e032fc91439f3117ba8d2', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 7bcfadca9346c1d52b90cfa8a967e4a2770311ab, path: cases, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C cases rev-parse HEAD)" = "$CASES_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "B=$PWD/cases" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc -V
+      - name: README, run the cases, steps 1 to 3
+        run: |
+          one() { export T=$PWD/$1 O=$PWD/out-$1 CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1"; mkdir "$O"
+            cp $B/probe/rv_pages.rs $T/native/rust/crates/bake-core/tests/
+            (cd $T/native/rust; RV_IN=$B/data/pages.json RV_OUT=$O/out.jsonl cargo test -p bake-core --features url-ffi --test rv_pages) > "$L/pages-$1.log" 2>&1 || { tail -40 "$L/pages-$1.log"; return 1; }
+            node $B/probe/check.mjs $O/out.jsonl > "$L/check-$1.txt"; }
+          (one head) & a=$!; (one parent) & o=$!; r=0; wait $a || r=1; wait $o || r=1
+          for s in head parent; do echo "WRONG LINES $s $(grep -c ^WRONG "$L/check-$s.txt")"; cat "$L/check-$s.txt"; done; exit $r
+      - name: The tests at the head and at the parent
+        if: ${{ !cancelled() }}
+        shell: bash {0}
+        run: |
+          for s in head parent; do mv $s/native/rust/crates/bake-core/tests/rv_pages.rs "$RUNNER_TEMP/rv-$s.rs"; cp $B/probe/pseudo_text_cases.rs $s/native/rust/crates/bake-core/tests/; done
+          for s in head parent; do
+            (cd $s/native/rust; CARGO_TARGET_DIR="$RUNNER_TEMP/t-$s" cargo test -p bake-core --features url-ffi --test pseudo_text_cases --no-fail-fast) > "$L/cases-$s.log" 2>&1; echo "== $s, exit $?"
+            grep -E "^test |^(error|warning)|panicked|left:|right:" -A3 "$L/cases-$s.log" | grep -vE "^--$|RUST_BACKTRACE" | cut -c1-300 | head -90; done
+      - name: README, each patch alone
+        if: ${{ !cancelled() }}
+        shell: bash {0}
+        run: |
+          export CARGO_TARGET_DIR="$RUNNER_TEMP/t-head"; T=$PWD/head; F=native/rust/crates/bake-core/tests/pseudo_text_cases.rs; t() { (cd $T/native/rust; cargo test -p bake-core --features url-ffi "$@"); }
+          for p in tree-label-272 tree-value-297 tree-text-393; do
+            (cd $T; git apply $B/revert/$p.patch) || { echo "PATCH $p does not apply"; continue; }; git -C $T diff --stat | tail -1
+            t --test pseudo_text_cases the_tree > "$L/$p.log" 2>&1; echo "== $p: the_tree exit $?"; grep -E "^test |^error|panicked|text in a child:" "$L/$p.log" | cut -c1-300
+            mv $T/$F "$RUNNER_TEMP/"
+            t --no-fail-fast > "$L/$p-all.log" 2>&1; echo "== $p: all tests of bake-core without the new file, exit $?"; awk '/^test result/{p+=$4;f+=$6;n++}END{print "SUITES",n,"passed",p,"failed",f}' "$L/$p-all.log"
+            mv "$RUNNER_TEMP/pseudo_text_cases.rs" $T/$F
+            (cd $T; git apply -R $B/revert/$p.patch); git -C $T diff --quiet && echo "back to the head"; done
+          t --test pseudo_text_cases the_tree 2>&1 | grep "^test "
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
