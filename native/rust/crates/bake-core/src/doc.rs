@@ -249,6 +249,7 @@ pub struct DocCore {
     /// A `<label>`, its text, its `for` or an id changed: the next commit names every labelable
     /// element again (a label names a control elsewhere in the tree).
     labels_dirty: bool,
+    renamed: names::Renamed,
     pub external_header: bool,
     pub external_tabbar: bool,
     banners: Vec<*mut Node>,
@@ -333,6 +334,7 @@ impl DocCore {
             root_font_size: 16.0,
             safe_insets: [0.0; 4],
             labels_dirty: false,
+            renamed: Default::default(),
             external_header: false,
             external_tabbar: false,
             banners: Vec::new(),
