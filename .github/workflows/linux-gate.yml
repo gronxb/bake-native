@@ -1,0 +1,71 @@
+name: Linux gate of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/linux-gate-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+
+jobs:
+  gate:
+    name: ${{ matrix.issue }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { issue: 1746, part: plat, gradle: false, head: 433536b4000b2888ed90b9ae960de0a856a5b6ee, base: 92b7b56feecc217034a238492ca1aae5a527bbfd }
+    env:
+      HEAD_SHA: ${{ matrix.head }}
+      BASE_SHA: ${{ matrix.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit under test
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD; git log --format="%H %P" "$BASE_SHA..HEAD"
+          git update-ref refs/remotes/origin/main "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs/empty"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc of the published toolchain
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          test -x "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: The platform file tests with hermesc, both commits
+        run: |
+          set +e
+          for s in head:$HEAD_SHA parent:$BASE_SHA; do n=${s%%:*}
+            git checkout -q -f "${s##*:}"; echo "AT $n $(git rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')" | tee -a "$L/rows.txt"
+            node tools/check.ts --base "$BASE_SHA" --only js-build,native-tools --no-cache > "$L/$n.build" 2>&1; echo "BUILD $n $?" | tee -a "$L/rows.txt"
+            CARGO_TARGET_DIR="$PWD/native/rust/target/tools" CARGO_BUILD_BUILD_DIR="$PWD/native/rust/target/tools/build" pnpm exec vitest run tests/fail-closed/platform-files.test.ts packages/cli/src/platform-files packages/cli/test/platform-files > "$L/$n.log" 2>&1
+            echo "ROW $n exit $? $(grep -aE ' (Tests|Test Files) ' "$L/$n.log" | tr -s ' ' | tr '\n' ' ')" | tee -a "$L/rows.txt"; grep -aE '✓|×|Error|hermesc' "$L/$n.log" | cut -c1-260 | head -30
+          done
+          ! grep -E '^ROW .* exit [1-9]' "$L/rows.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.issue }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/logs
