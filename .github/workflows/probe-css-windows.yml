@@ -1,0 +1,37 @@
+name: probe CSS checker on Windows
+on:
+  push:
+    branches: [keep/css-checker-cache-b]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_TARGET_DIR: ${{ github.workspace }}\out
+  CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}\out
+  BASE: 0e0978fc42607457484710787093aaa4a3902461
+jobs:
+  time:
+    runs-on: windows-2022
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - name: Parent, new, new, parent, each without and with the crates of others
+        run: |
+          $new = git rev-parse HEAD
+          git fetch -q --depth=1 origin $env:BASE
+          foreach ($c in $env:BASE, $new, $new, $env:BASE) {
+            git checkout -q $c
+            if (Test-Path out) { Remove-Item -Recurse -Force out }
+            cargo fetch --locked --manifest-path native/rust/Cargo.toml -q
+            foreach ($kind in 'no cache', 'cache') {
+              $s = Get-Date
+              cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint -q
+              if ($LASTEXITCODE) { exit 1 }
+              "RESULT $c $kind $([int]((Get-Date) - $s).TotalSeconds) s $((Get-Item out/release/bake-css-lint.exe).Length) bytes"
+              $kept = 'deps', '.fingerprint', 'build' | ForEach-Object { "out/release/$_" } | Where-Object { Test-Path $_ }
+              Get-ChildItem $kept | Where-Object Name -match '^(lib)?bake[-_]' | Remove-Item -Recurse -Force
+              Remove-Item out/release/bake-css-lint.exe
+            }
+          }
