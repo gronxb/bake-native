@@ -16,8 +16,10 @@ use crate::tags::Tag;
 
 mod aspect_ratio;
 mod specified;
+mod text_align;
 pub use aspect_ratio::AspectRatio;
 pub use specified::{Dim, ResolveCtx, StyleEntry, StyleSpecified};
+pub use text_align::TextAlignWord;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct InheritedStyle {
@@ -30,7 +32,10 @@ pub struct InheritedStyle {
     /// Unitless CSS `line-height` factor (`NO_LINE_HEIGHT_FACTOR_BITS` when `normal` or fixed length).
     pub line_height_factor_bits: u32,
     pub letter_spacing: f32,
-    pub text_align: u8,     // 0=left/start, 1=center, 2=right/end, 3=justify
+    /// The side, with the direction in it: 0=left, 1=center, 2=right, 3=justify.
+    pub text_align: u8,
+    /// The word behind a side of 0 or 2. A child that reads the other way takes the word, not the side.
+    pub text_align_word: TextAlignWord,
     pub text_transform: u8, // 0=none, 1=upper, 2=lower, 3=capitalize
     pub white_space: u8,    // 0=normal, 1=nowrap, 2=pre, 3=pre-wrap, 4=pre-line
     pub word_break: u8,
@@ -60,6 +65,7 @@ impl Default for InheritedStyle {
             line_height_factor_bits: NO_LINE_HEIGHT_FACTOR_BITS,
             letter_spacing: 0.0,
             text_align: 0,
+            text_align_word: TextAlignWord::Start,
             text_transform: 0,
             white_space: 0,
             word_break: 0,
@@ -299,7 +305,10 @@ impl StyleComputed {
             dpr,
         );
 
-        let inherited = InheritedStyle {
+        let (text_align, text_align_word) = spec
+            .get(StyleKey::TextAlign)
+            .map_or((parent_inherited.text_align, parent_inherited.text_align_word), |e| TextAlignWord::of_number(e.value));
+        let mut inherited = InheritedStyle {
             direction: u8_val(StyleKey::Direction, parent_inherited.direction),
             color: color_val(StyleKey::Color, parent_inherited.color, parent_inherited.color),
             font_size,
@@ -314,7 +323,8 @@ impl StyleComputed {
             line_height_factor_bits,
             letter_spacing: num_px(StyleKey::LetterSpacing, font_size)
                 .unwrap_or(parent_inherited.letter_spacing),
-            text_align: u8_val(StyleKey::TextAlign, parent_inherited.text_align),
+            text_align,
+            text_align_word,
             text_transform: u8_val(StyleKey::TextTransform, parent_inherited.text_transform),
             white_space: u8_val(StyleKey::WhiteSpace, parent_inherited.white_space),
             word_break: u8_val(StyleKey::WordBreak, parent_inherited.word_break),
@@ -328,6 +338,7 @@ impl StyleComputed {
             font_variant_numeric: parent_inherited.font_variant_numeric,
             underline_offset_bits: parent_inherited.underline_offset_bits,
         };
+        inherited.settle_text_align();
 
         let radius_px = |k: StyleKey, font_size: f32| -> Option<f32> {
             spec.get(k).and_then(|e| match e.unit {
