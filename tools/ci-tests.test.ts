@@ -16,10 +16,13 @@ import {
   e2eGlobs,
   missingRuns,
   notOnLinux,
+  ONLY_IN_CI,
+  onlyInCiProblems,
   runProblems,
   shardFiles,
   skippedFiles,
   SLOW_FILES,
+  stepsOn,
   testFiles,
   testFilters,
   UNIT_JOB,
@@ -211,6 +214,13 @@ describe('the changed test files that no Linux job runs', () => {
   });
 });
 
+test('a changed test that only the Windows job runs is named', () => {
+  const jobs: CiJob[] = [{ name: 'win', platform: 'win32', stages: [], native: [/\.rs$/] }];
+  assert.deepEqual(notOnLinux(['a.rs'], assignTests(['a.rs'], new Map(), steps, jobs), jobs), [
+    'a.rs: only in win (Windows, before the merge)',
+  ]);
+});
+
 describe('a changed copy of a registry test', () => {
   const own = 'registry/modules/m/MTest.kt';
   const copy = 'app/m/MTest.kt';
@@ -318,6 +328,9 @@ describe('files that run by hand', () => {
     assert.deepEqual(skippedFiles([counts('a.test.ts', 1, 7)], []), []);
     // One run of the job skipped it, another did not.
     assert.deepEqual(skippedFiles([counts('a.test.ts', 0, 8), counts('a.test.ts', 8, 0)], []), []);
+    // A test that failed ran, and a file without a test skipped none.
+    assert.deepEqual(skippedFiles([{ ...counts('a.test.ts', 0, 7), failed: 1 }], []), []);
+    assert.deepEqual(skippedFiles([counts('a.test.ts', 0, 0)], []), []);
   });
 
   test('a changed one is named with its command', () => {
@@ -357,6 +370,18 @@ if (vitest?.endsWith('vitest.mjs')) {
     });
     assert.match(stderr, /✗ tools\/ci-tests\.test\.ts: every test was skipped/);
     assert.equal(status, 1);
+  });
+
+  test('a changed file that a command leaves out is named', () => {
+    // Since the first commit every file has changed.
+    const first = spawnSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { encoding: 'utf8' }).stdout.split(
+      '\n',
+    )[0]!;
+    const local = cli(['check', '--base', first], () => ({}));
+    assert.match(local.stdout, /^SKIPPED tools\/ci-tests\.test\.ts: no local stage runs it/m);
+    // It has its own `main` and no `#[test]`.
+    const linux = cli(['not-on-linux', '--base', first], () => ({ GITHUB_STEP_SUMMARY: '' }));
+    assert.match(linux.stdout, /^- native\/rust\/crates\/bake-host-gpui\/tests\/last_window\.rs: only in /m);
   });
 
   test('counts', () => {
@@ -401,21 +426,122 @@ describe('E2E specs', () => {
       'tests: [...more]',
       "tests: ['a/x.e2e.ts', more]",
       "tests: ['a/{x,y}.e2e.ts']",
+      "tests: ['a/x.e2e.ts', 'a/{x,y}.e2e.ts']",
       'testDir',
     ])
       assert.throws(() => config(bad), /e2e\.config\.ts: cannot read its list of tests/, bad);
   });
 });
 
-test('the command of the android job is the one in its workflow', () => {
-  const yml = readFileSync(new URL('../.github/workflows/parity.yml', import.meta.url), 'utf8');
-  const name = /test_name=(\S+)/.exec(yml)![1]!;
-  const script = yml.replace(/\\\r?\n\s*/g, '').replace('"$test_name"', name);
-  const commands = [...script.matchAll(/^\s*(cargo test .*?)(?: \||$)/gm)].map((m) => m[1]);
-  assert.deepEqual(CI_JOBS.find((job) => job.name === 'android')!.cargo, commands);
+/** The text of each job in the two workflows, with every command on one line. */
+const workflowJobs = new Map(
+  ['parity.yml', 'macos.yml'].flatMap((file) => {
+    const yml = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+    return yml
+      .slice(yml.indexOf('\njobs:\n'))
+      .split(/\n(?= {2}[\w-]+:\n)/)
+      .map((job) => [/^ {2}([\w-]+):/.exec(job)?.[1] ?? '', job.replace(/\\\n\s*/g, '')] as const);
+  }),
+);
+
+test('the cargo commands of each job are the ones in its workflow', () => {
+  for (const { name, cargo = [] } of CI_JOBS) {
+    const job = workflowJobs.get(name)!;
+    const test = /test_name=(\S+)/.exec(job)?.[1] ?? '';
+    const commands = [...job.replace('"$test_name"', test).matchAll(/^\s*(?:run: )?(cargo test .*?)(?: \||$)/gm)];
+    assert.deepEqual(
+      cargo,
+      commands.map((m) => m[1]),
+      name,
+    );
+  }
+});
+
+test('the jobs that own the Swift and Rust tests of the registry modules run them', () => {
+  const { modules } = CI_JOBS.find((job) => job.name === 'apple-host')!;
+  const command = 'run: node tools/registry-module-tests.ts --target';
+  const lines = (job: string) =>
+    workflowJobs
+      .get(job)!
+      .split('\n')
+      .map((line) => line.trim());
+  assert.ok(lines('apple-host').includes(`${command} mac`));
+  assert.ok(lines('windows').includes(`${command} windows`));
+  for (const module of readdirSync(new URL('../registry/modules', import.meta.url)))
+    assert.ok(modules!.test(`registry/modules/${module}/AnyTests.swift`), module);
+});
+
+test('no test command of a workflow can fail and leave its job green', () => {
+  const runs =
+    /\b(?:cargo test|vitest run|pnpm check|swift test)\b|tools\/(?:registry-module-tests|ci-tests-cli|ci-gradle-tests)\.ts/;
+  for (const { name } of [...CI_JOBS, { name: UNIT_JOB }]) {
+    const job = workflowJobs.get(name)!;
+    assert.doesNotMatch(job, /continue-on-error/, name);
+    const commands = job.split('\n').filter((line) => runs.test(line) && !/^\s*(?:#|- name:)/.test(line));
+    assert.ok(commands.length > 0, name);
+    // `|| true`, `; true` and `&` hide the result of a command.
+    for (const line of commands) assert.doesNotMatch(line, /\|\||;|&(?!&)/, `${name}: ${line.trim()}`);
+  }
+  const windows = workflowJobs
+    .get('windows')!
+    .split('\n')
+    .map((line) => line.trim());
+  assert.ok(windows.includes('run: pnpm exec vitest run tests/native-programs/desktop-issues.test.ts'));
+});
+
+test('the stages of each job are the ones its workflow names', () => {
+  for (const { name, stages } of CI_JOBS) {
+    const named = [...workflowJobs.get(name)!.matchAll(/pnpm check --only (\S+)/g)].flatMap((m) => m[1]!.split(','));
+    // These two only build what the tests need.
+    assert.deepEqual(
+      stages,
+      named.filter((id) => id !== 'js-build' && id !== 'rust-apple'),
+      name,
+    );
+  }
+});
+
+describe('a test that only CI runs', () => {
+  const jobs: CiJob[] = [
+    { name: 'mac', platform: 'darwin', stages: ['b'], native: [/^native\//], modules: /^registry\/\w+\.swift$/ },
+    { name: 'windows', platform: 'win32', stages: [], native: [] },
+  ];
+  const rust = new Map([['windows', new Set(['a/staged.rs', 'a/window.rs'])]]);
+  const files = ['native/ATests.swift', 'registry/MTests.swift', 'a/staged.rs', 'a/window.rs', 'tools/b.test.ts'];
+  const problems = (...list: RegExp[]) =>
+    onlyInCiProblems(
+      assignTests(files, new Map(), steps, jobs, {}, { rust, e2e: [] }),
+      new Set(['a/staged.rs']),
+      jobs,
+      list.map((files) => ({ files, reason: 'why' })),
+    );
+
+  test('is in the list, and no other test is', () => {
+    assert.deepEqual(problems(/^registry/, /window/), []);
+    assert.deepEqual(problems(/^registry/), [
+      'a/window.rs: no stage runs it; add it to one, or to ONLY_IN_CI with the reason',
+    ]);
+    assert.match(problems(/window/).join(), /^registry\/MTests\.swift: no stage runs it/);
+    assert.deepEqual(problems(/^registry/, /^a/), ['a/staged.rs: a stage runs it, so ONLY_IN_CI must not name it']);
+    assert.deepEqual(problems(/^registry/, /window/, /^native/), [
+      'native/ATests.swift: a stage runs it, so ONLY_IN_CI must not name it',
+    ]);
+    assert.deepEqual(problems(/^registry/, /window/, /gone/), ['ONLY_IN_CI: no test file matches /gone/']);
+  });
+
+  test('has a reason', () => {
+    for (const { files, reason } of ONLY_IN_CI) assert.ok(reason.trim(), String(files));
+  });
 });
 
 describe('a changed test file without a stage on this computer', () => {
+  test('is looked for in the stages of this system', () => {
+    const all = { linux: { l: [] }, darwin: { d: [] }, win32: { w: [] } };
+    assert.equal(stepsOn(all, 'win32'), all.win32);
+    assert.equal(stepsOn(all, 'darwin'), all.darwin);
+    assert.equal(stepsOn(all, 'freebsd'), all.linux);
+  });
+
   test('is named with the command that runs it', () => {
     const files = ['packages/new.test.ts', 'tools/a.test.ts', 'native/ios/ATests.swift'];
     assert.deepEqual(withoutLocalStage([...files, 'packages/gone.test.ts'], files, { a: steps().a }), [
