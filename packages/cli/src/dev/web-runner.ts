@@ -21,6 +21,7 @@ import type { DevTiming, EmitFn } from '../dev-native-session.ts';
 import {
   buildErrorPayload,
   type DevErrorPayload,
+  formatSymbolicatedError,
   symbolicateError,
   type WebFrameResolver,
 } from '../dev-symbolicate.ts';
@@ -203,6 +204,16 @@ export async function createWebRunner(
           webResolver: resolveWebFrame,
         })
           .then((payload) => {
+            // `hmr`: the page repeats an error of the dev server, which the round's `build` event already has.
+            if (payload.kind !== 'hmr')
+              emit({
+                event: 'error',
+                target: 'web',
+                kind: payload.kind,
+                title: payload.title,
+                formatted: formatSymbolicatedError(payload),
+                payload,
+              });
             devtools?.emitException('web', payload);
             onError?.(payload);
             if (!res.writableEnded) {
