@@ -1,0 +1,10 @@
+// node ab.mjs <set> pages.json expected.json.gz with.jsonl without.jsonl: the names that only one of two sides has right, against Chromium.
+import { createReadStream, readFileSync } from 'node:fs'; import { gunzipSync } from 'node:zlib'; import { createInterface } from 'node:readline';
+const [, , set, pf, ef, ...fs] = process.argv, { pages } = JSON.parse(readFileSync(pf)), d = JSON.parse(gunzipSync(readFileSync(ef))), exp = d.rows ?? d;
+const it = fs.map((f) => createInterface({ input: createReadStream(f) })[Symbol.asyncIterator]()), ws = (s) => (s ?? '').replace(/\s+/g, ' ').trim(), SKIP = new Set(['ignored', 'absent', 'generic', 'none', 'StaticText', 'LabelText']);
+const only = [new Map(), new Map()], ex = [[], []]; let looked = 0, differ = 0;
+for (const p of pages) { const r = []; for (const i of it) r.push(JSON.parse((await i.next()).value)); for (const v of ['own', 'child']) r[0][v].forEach((_, k) => p.nodes.forEach((_, i) => { const w = exp[p.id][k]?.[i]; if (!w || SKIP.has(w[3])) return; const e = r.map((x) => x[v][k].v.e[i]); if (e.some((x) => !x)) return; looked++;
+  const n = e.map((x) => ws(x.h?.[3])), W = ws(w[4]); if (n[0] === n[1]) return; differ++; n.forEach((x, q) => { if (x === W && n[1 - q] !== W) { only[q].set(p.id, (only[q].get(p.id) ?? 0) + 1); ex[q].push(`${p.id}/${k}/${i} ${v} want ${JSON.stringify(W)} with ${JSON.stringify(n[0])} without ${JSON.stringify(n[1])}`); } }); })); }
+const sum = (m) => [...m.values()].reduce((a, b) => a + b, 0), both = [...only[0].keys()].filter((id) => only[1].has(id));
+console.log(`AB ${set}: ${pages.length} pages, ${looked} names, ${differ} differ; only right WITH the rule: ${sum(only[0])} rows on ${only[0].size} pages; only right WITHOUT it: ${sum(only[1])} rows on ${only[1].size} pages; pages in both: ${both.join(' ') || 'none'}`);
+['with', 'without'].forEach((x, q) => { console.log(`AB ${set} ${x}: pages ${[...only[q].keys()].join(' ')}`); ex[q].slice(0, 25).forEach((e) => console.log(`AB    ${x} ${e.slice(0, 300)}`)); });
