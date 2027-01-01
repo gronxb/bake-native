@@ -1,3 +1,4 @@
+use super::stylesheets::Texts;
 use super::*;
 #[cfg(not(target_arch = "wasm32"))]
 use std::time::Instant;
@@ -9,14 +10,14 @@ impl DocCore {
             self.drop_old_scale(old_pixel);
             self.clear_measurements();
             self.css.set_environment(w, h, self.dark_mode, self.dpr);
-            self.mark_all_dirty();
+            self.mark_all_dirty(Texts::Send);
         }
         if self.layout_state.viewport_changed(w, h) {
             self.layout_state.invalidate();
             self.page_background_changed(page_background::Change::Viewport);
             (*self.root).dirty |= DIRTY_LAYOUT;
             if self.css.set_environment(w, h, self.dark_mode, self.dpr) {
-                self.mark_all_dirty();
+                self.mark_all_dirty(Texts::Compare);
             }
         } else if !self.layout_dirty()
             && (*self.root).dirty == 0
