@@ -7,7 +7,7 @@
     "typecheck": {
       "executor": "nx:run-commands",
       "options": {
-        "command": "tsrs --noEmit"
+        "command": "tsc --noEmit"
       }
     },
     "lint": {

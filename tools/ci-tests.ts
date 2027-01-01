@@ -42,7 +42,7 @@ export const CI_JOBS: readonly CiJob[] = [
   {
     name: 'js-and-rules',
     platform: 'linux',
-    stages: ['rules', 'deps', 'names', 'brownfield', 'react', 'swift-api', 'e2e-helpers', 'licenses'],
+    stages: ['rules', 'deps', 'names', 'typecheck', 'brownfield', 'react', 'swift-api', 'e2e-helpers', 'licenses'],
     native: [],
   },
   {

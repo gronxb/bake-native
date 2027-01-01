@@ -246,7 +246,8 @@ export function classify(path) {
 
 /**
  * The stages, in start order (the longest chains first: the scheduler starts the first ready
- * stage in this list when a slot frees). `areas`: the change areas the stage checks; `needs`: stages that
+ * stage in this list when a slot frees). `areas`: the change areas the stage checks; `files`: paths that
+ * start it whatever their area; `needs`: stages that
  * must finish first (prerequisites run whenever a stage that needs them runs, whatever changed);
  * `slow`: skipped by --quick; `prereq`: only runs for the stages that need it; `soft`: a
  * prerequisite its stages run without when it cannot run (no cargo).
@@ -295,6 +296,16 @@ export const STAGES = [
     id: 'names',
     areas: ['js', 'docs', 'rust', 'apple', 'otherhost', 'rust-otherhost', 'bench', 'e2e', 'version'],
     title: 'no legacy names or v2 regressions',
+  },
+  // The types of the JavaScript packages come from their built `dist`.
+  {
+    id: 'typecheck',
+    areas: [],
+    // Of the other JSON files, those that a module imports. `check-plan.test.ts` compares them with the compiler's list.
+    files:
+      /\.[cm]?[jt]sx?$|(?:^|\/)(?:tsconfig[^/]*|package)\.json$|^(?:docs\/src\/data\/benchmarks|packages\/core\/src\/native-support|registry\/r\/index)\.json$/,
+    needs: ['js-build'],
+    title: 'types of every project (pnpm typecheck)',
   },
   {
     id: 'swift-api',
@@ -422,8 +433,11 @@ export function plan(changed, { full = false, quick = false, cargo = true } = {}
       skip.push({ id: s.id, why: '--quick' });
       continue;
     }
-    if (!isFull && !s.areas.some((a) => areas.has(a))) {
-      skip.push({ id: s.id, why: `checks ${list(s.areas)}; the change is ${list(areas)}` });
+    if (!isFull && !s.areas.some((a) => areas.has(a)) && !files.some((f) => s.files?.test(f.path))) {
+      const why = s.files
+        ? 'no changed file is one that it reads'
+        : `checks ${list(s.areas)}; the change is ${list(areas)}`;
+      skip.push({ id: s.id, why });
       continue;
     }
     want.add(s.id);

@@ -4,8 +4,8 @@ name: CI
 # runner holds the Android SDK, Playwright and several Rust target trees at once. The macOS half runs after
 # the merge, in macos.yml.
 #   - plan: decides if this run needs the heavy jobs (`tools/ci-linux-plan.ts`)
-#   - js-and-rules: rules, deps (fail-closed, SSOT sync, oracles), names, brownfield, react, swift-api,
-#     e2e-helpers, licenses. The only fast job here
+#   - js-and-rules: rules, deps (fail-closed, SSOT sync, oracles), names, typecheck, brownfield, react,
+#     swift-api, e2e-helpers, licenses. The only fast job here
 #   - heavy, android: JNI allocation, android-host, android-api, kotlin-api
 #   - heavy, android-modules: the Kotlin tests of the registry modules, the demo and the Brownfield app. Only
 #     when a file that they read changed
@@ -98,8 +98,8 @@ jobs:
           shared-key: ci-js-rules-tools
           cache-on-failure: true
           save-if: ${{ env.SAVE_CACHES == 'true' }}
-      - name: pnpm check (JS, rules, deps, fail-closed, oracles, react, licenses)
-        run: pnpm check --only rules,deps,names,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
+      - name: pnpm check (JS, rules, deps, types, fail-closed, oracles, react, licenses)
+        run: pnpm check --only rules,deps,names,typecheck,brownfield,react,swift-api,e2e-helpers,licenses --no-cache
       - name: Files and tests of this job
         run: node tools/ci-tests-cli.ts counts --job js-and-rules
       - name: Every test file has a job, and the exceptions only shrink
