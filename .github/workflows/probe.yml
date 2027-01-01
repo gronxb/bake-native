@@ -1,0 +1,40 @@
+name: Review probe
+on:
+  push:
+    branches: ['keep/1723-state-63']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: p, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: head, ref: daabc9d9a828739c997c8619f430ca6f7b50bb07, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: parent, ref: 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Values
+        run: |
+          export W="$GITHUB_WORKSPACE" L="$RUNNER_TEMP/logs" OUT="$RUNNER_TEMP/out"; mkdir -p "$L" "$OUT"
+          for s in head parent; do git -C $s rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "daabc9d9a828739c997c8619f430ca6f7b50bb07"; test "$(git -C head rev-parse HEAD^)" = "5db6c3c6c4e422d82758742f3aa2d460c2d81c8b"; test "$(git -C parent rev-parse HEAD)" = "5db6c3c6c4e422d82758742f3aa2d460c2d81c8b"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; gunzip p/*.gz
+          set -o pipefail; bash p/vals2.sh 2>&1 | tee "$L/first.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: out, path: '${{ runner.temp }}/out', retention-days: 7 }
+      - name: The rest
+        run: |
+          export W="$GITHUB_WORKSPACE" L="$RUNNER_TEMP/logs" OUT="$RUNNER_TEMP/out"
+          bash p/none2.sh 2>&1 | tee "$L/second.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
