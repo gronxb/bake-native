@@ -1,9 +1,0 @@
-{
-  "name": "@bake-native/example-binary-fetch",
-  "private": true,
-  "license": "Apache-2.0",
-  "type": "module",
-  "scripts": { "server": "node server.ts" },
-  "dependencies": { "octane": "catalog:octane" },
-  "devDependencies": { "@bake-native/octane": "workspace:*" }
-}

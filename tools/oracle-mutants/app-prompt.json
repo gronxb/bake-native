@@ -1,8 +1,0 @@
-[
- {"id":"outer-spaces","source":"docs/src/lib/app-prompt.ts","find":"idea.trim()","replace":"idea.trimStart()","intent":"retain trailing blanks","author":"Codex"},
- {"id":"change-idea","source":"docs/src/lib/app-prompt.ts","find":"${project}","replace":"${project.toUpperCase()}","intent":"uppercase request","author":"Codex"},
- {"id":"example","source":"docs/src/lib/app-prompt.ts","find":"ask me what I want to build and wait for my answer","replace":"make a shopping app","intent":"choose a default app","author":"Codex"},
- {"id":"skip-preview","source":"docs/src/lib/app-prompt.ts","find":" --dry-run --json","replace":" --json","intent":"install before checking","author":"Codex"},
- {"id":"always-build","source":"docs/src/lib/app-prompt.ts","find":"If no module or view fits","replace":"Even when a module fits","intent":"always generate native code","author":"Codex"},
- {"id":"skip-check","source":"docs/src/lib/app-prompt.ts","find":" check --json","replace":" build --json","intent":"skip validation","author":"Codex"}
-]

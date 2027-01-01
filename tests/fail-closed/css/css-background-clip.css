@@ -1,8 +1,0 @@
-/* expect: css-background-clip
-   target: ios, mac, android, windows */
-/* Native paints a background within the border box or the padding box: the content box and the
-   text mask fail closed, as a longhand and through the `background` shorthand. */
-.text { background-clip: text; color: transparent; }
-.content { background-clip: content-box; }
-.shorthand { background: content-box red; }
-.second-box { background: padding-box content-box red; }

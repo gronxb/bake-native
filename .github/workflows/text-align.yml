@@ -1,0 +1,68 @@
+# Not for main. Rust tests and the pages of a review: text-align in right-to-left text. Nothing secret, nothing uploaded.
+name: Text align in rtl
+on:
+  push:
+    branches: [keep/text-align-rtl-6]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  BASE: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+  BEFORE: c67033277782d453bc46b95163bbffbdd90873ec
+  HEAD_SHA: cfe609947ac04702a9b0194bcd2c6064ee7f5ecb
+defaults:
+  run: { shell: bash }
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: cfe609947ac04702a9b0194bcd2c6064ee7f5ecb, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: bf8796a37c5c624ea682c1fbf776750dbe174ef8, path: base, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: c67033277782d453bc46b95163bbffbdd90873ec, path: before, persist-credentials: false }
+      - name: Commits and compiler
+        run: |
+          for d in head base before; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1 && rustup default stable; rustc --version; mkdir -p $RUNNER_TEMP/l; echo "L=$RUNNER_TEMP/l" >> "$GITHUB_ENV"
+      - name: bake-core
+        run: |
+          cd head/native/rust; export CARGO_TARGET_DIR=$RUNNER_TEMP/th
+          x=0; cargo test --locked -p bake-core --features url-ffi --no-fail-fast > $L/core.log 2>&1 || x=$?
+          grep -E '^(error|test .*FAILED)|panicked' -A12 $L/core.log | head -200; awk '/^test result:/{p+=$4;f+=$6}END{print "COUNTS core passed",p,"failed",f}' $L/core.log; exit $x
+      - name: The other crates
+        if: ${{ !cancelled() }}
+        run: |
+          cd head/native/rust; export CARGO_TARGET_DIR=$RUNNER_TEMP/th
+          x=0; cargo test --locked -p bake-css -p bake-abi -p bake-host-android -p bake-wasm --no-fail-fast > $L/others.log 2>&1 || x=$?
+          grep -E '^(error|test .*FAILED)|panicked' -A12 $L/others.log | head -120; awk '/^test result:/{p+=$4;f+=$6}END{print "COUNTS others passed",p,"failed",f}' $L/others.log; exit $x
+      - name: bake check names unicode-bidi plaintext
+        if: ${{ !cancelled() }}
+        run: |
+          cd head/native/rust; export CARGO_TARGET_DIR=$RUNNER_TEMP/th; cargo build --locked -q -p bake-css-lint
+          b=$(find $RUNNER_TEMP/th -name bake-css-lint -type f -perm -u+x | head -1); $b --help 2>&1 | head -12; for t in ios android mac windows; do echo "== $t"; $b --target $t ../../tests/fail-closed/css/css-unicode-bidi.css 2>&1 | cut -c1-400 | head -8; done; true
+      - name: The new tests are red before
+        if: ${{ !cancelled() }}
+        run: |
+          cp head/native/rust/crates/bake-core/tests/text_align_direction.rs before/native/rust/crates/bake-core/tests/
+          cd before/native/rust; CARGO_TARGET_DIR=$RUNNER_TEMP/tp cargo test --locked -p bake-core --features url-ffi --test text_align_direction --no-fail-fast > $L/red.log 2>&1; grep -E '^test |panicked' -A3 $L/red.log | head -90; true
+      - name: Pages
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; P=$PWD/tools/rev; R=$L/pages; mkdir -p $R; cp $P/expect.tsv $P/pages.txt $R/; node $P/numbers.mjs $PWD/base $PWD/head | tee $R/numbers.txt
+          for d in base head; do k=parent; f=probe1729.rs; g=tp; [ $d = head ] && k=head && f=probe1729-head.rs && g=th
+            cp $P/$f $d/native/rust/crates/bake-core/tests/probe1729.rs
+            for n in old new; do (cd $d/native/rust; PAGES=$R/pages.txt SHEET=$P/page.css NUMBERS=$R/numbers.txt NUM=$n OUT=$R/$k-$n.tsv READ=$R/$k-read.tsv CARGO_TARGET_DIR=$RUNNER_TEMP/$k cargo test -q -p bake-core --test probe1729 2>&1 | tail -15); done; done
+          LIST=1 node $P/compare.mjs $R > $R/compare.log; echo "compare exit $?"; cut -c1-330 $R/compare.log
+          RES=$R python3 $P/show.py 621/0/2 633/0/2 639/0/2 621/0/1 639/0/1 458/0/1 468/0/3 683/2/4 606/1 695/3 2593/3 2729/3 1805/6 1942/1 | cut -c1-400
+      - name: The rule of the desktop host
+        if: ${{ !cancelled() }}
+        run: |
+          { echo '#![allow(dead_code)] mod bake_css { #[derive(Debug,Clone,Copy,PartialEq)] pub enum CssTextAlign { Start, Left, Center, Right, End, Justify } } #[derive(Debug,Clone,Copy,PartialEq)] pub enum TextAlignWord { Start, End, Side, LeftOrStart, RightOrEnd }'; f=head/native/rust/crates/bake-host-gpui/src/scene/geometry.rs; sed -n '/^pub(crate) fn resolve_physical_text_align/,/^}/p' $f; sed -n '/    fn resolve_physical_text_align_flips/,/^    }/p' $f | sed 's/^    fn/#[test] fn/'; } > $L/g.rs; rustc --edition 2021 --test -o $L/g $L/g.rs && $L/g

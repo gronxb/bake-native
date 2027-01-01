@@ -1,8 +1,0 @@
-/* Geist Sans italic (Vercel Geist v1.9.2, variable, weights 100-900). SIL Open Font License 1.1: see OFL.txt.
-   Select 'geist-italic' in bake.config.ts fonts; then font-family: "Geist". */
-@font-face {
-  font-family: "Geist";
-  src: url("./Geist-Italic-Variable.ttf") format("truetype");
-  font-weight: 100 900;
-  font-style: italic;
-}

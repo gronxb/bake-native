@@ -1,6 +1,0 @@
-{
-  "name": "@bake-native/example-react-binary-fetch",
-  "private": true,
-  "type": "module",
-  "dependencies": { "@bake-native/react": "*", "react": "*", "react-dom": "*", "vite": "*" }
-}

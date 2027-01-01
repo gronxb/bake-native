@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <!-- Material 3's dynamic dark surface (neutral tone 6 ~ system_neutral1_900). -->
-    <color name="brownfield_bg">@android:color/system_neutral1_900</color>
-</resources>

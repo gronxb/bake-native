@@ -1,8 +1,0 @@
-/* Geist Mono (Vercel Geist v1.9.2, variable, weights 100-900). SIL Open Font License 1.1: see OFL.txt.
-   Select 'geist-mono' in bake.config.ts fonts; then font-family: "Geist Mono". */
-@font-face {
-  font-family: "Geist Mono";
-  src: url("./GeistMono-Variable.ttf") format("truetype");
-  font-weight: 100 900;
-  font-style: normal;
-}

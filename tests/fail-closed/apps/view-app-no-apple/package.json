@@ -1,1 +1,0 @@
-{ "name": "view-app-no-apple", "private": true, "type": "module", "devDependencies": { "@bake-native/core": "workspace:*" }, "bakenative": { "views": { "Gauge": { "android": "android/src/main/kotlin" } } } }

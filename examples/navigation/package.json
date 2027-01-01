@@ -1,9 +1,0 @@
-{
-  "name": "@bake-native/navigation-example",
-  "private": true,
-  "type": "module",
-  "description": "@bake-native/octane/ui: the system navigation bar (Header) over a CSS page (large title, transparent header, bar items)",
-  "scripts": { "build": "bake build --target web,mac,ios" },
-  "dependencies": { "octane": "catalog:octane" },
-  "devDependencies": { "@bake-native/octane": "workspace:*", "vite": "8.3.8" }
-}

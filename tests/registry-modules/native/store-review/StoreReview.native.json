@@ -1,7 +1,0 @@
-{
-  "android": {
-    "maven": [
-      { "coordinate": "com.google.android.play:review:2.0.2", "license": "LicenseRef-Play-Core-SDK-Terms" }
-    ]
-  }
-}

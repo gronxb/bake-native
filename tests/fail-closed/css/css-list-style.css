@@ -1,2 +1,0 @@
-/* expect: css-list-style */
-ul { list-style: none; list-style-type: disc; list-style-position: inside; list-style-image: url(bullet.png); }

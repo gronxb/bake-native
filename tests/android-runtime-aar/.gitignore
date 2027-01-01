@@ -1,7 +1,0 @@
-build/
-.gradle/
-.kotlin/
-dist/
-.oct/
-.bake/
-native/views/generated/

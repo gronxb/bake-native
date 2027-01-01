@@ -1,4 +1,0 @@
-/* expect: css-filter-function
-   target: ios, mac, android, windows, web
-   `opacity()` draws */
-.a { filter: opacity(0.5); }

@@ -1,6 +1,0 @@
-{
-  "name": "@bake-native/test-virtual-react",
-  "private": true,
-  "type": "module",
-  "description": "A React List whose rows hold state, a press handler and a layout handler: a row mounted for another item takes over the views of the row before it and nothing else (bake-abi tests/react_list.rs)."
-}

@@ -1,2 +1,0 @@
-/* expect: css-media-feature */
-@media (min-widht: 600px) { .a { color: red; } }

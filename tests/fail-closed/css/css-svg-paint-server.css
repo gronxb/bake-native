@@ -1,3 +1,0 @@
-/* expect: css-svg-paint-server */
-/* Gradients (url()) are drawn by inline SVG; context paints are not. */
-.icon { fill: context-fill; }

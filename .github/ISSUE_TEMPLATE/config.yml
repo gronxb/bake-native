@@ -1,8 +1,0 @@
-blank_issues_enabled: false
-contact_links:
-  - name: Documentation
-    url: https://bake-native.com
-    about: Guides and reference, including what each platform supports.
-  - name: Report a security vulnerability
-    url: https://github.com/gronxb/bake-native/security/advisories/new
-    about: Report security problems privately, not in a public issue.

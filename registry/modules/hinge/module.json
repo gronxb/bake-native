@@ -1,6 +1,0 @@
-{
-  "name": "hinge",
-  "version": "1.0.2",
-  "description": "Observe hinge angle in degrees and system posture on iPhone Duo and Android foldables.",
-  "bake": ">=0.0.1"
-}

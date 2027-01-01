@@ -1,6 +1,0 @@
-{
-  "name": "@bake-native/test-react-web-commit",
-  "private": true,
-  "type": "module",
-  "dependencies": { "@bake-native/react": "*", "react": "*", "react-dom": "*", "vite": "*" }
-}

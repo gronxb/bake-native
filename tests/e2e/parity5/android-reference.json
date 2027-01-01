@@ -1,7 +1,0 @@
-{
-  "//": "parity5 Android with PARITY5_ANDROID_REFERENCE=webview: the Android System WebView each device's reference was pinned to (android.e2e.ts). A cell whose WebView reports another version notes that its reference changed.",
-  "webview": {
-    "sdk_gphone64_x86_64": "113.0.5672.136",
-    "SM-A185N": "147.0.7727.137"
-  }
-}

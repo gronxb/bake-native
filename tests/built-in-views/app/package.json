@@ -1,6 +1,0 @@
-{
-  "name": "@bake-native/test-built-in-views",
-  "private": true,
-  "type": "module",
-  "description": "One card three ways: built-in views the build turns into host elements, the components themselves, and the host elements written out. built-in-views.test.ts builds it and compares what each mounts."
-}

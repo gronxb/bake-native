@@ -1,6 +1,0 @@
-/* expect: (none)
-   Stacking (z-index, isolation), and anchor positioning. */
-.trigger { anchor-name: --menu; position: relative; z-index: 1; isolation: isolate; }
-.menu { inset: auto; margin: 0; position-anchor: --menu; top: calc(anchor(bottom) + 4px); left: anchor(left);
-  min-width: anchor-size(width); position-try-fallbacks: flip-block, flip-block flip-inline; }
-.tip { position: absolute; bottom: anchor(--menu top, 0px); right: anchor(--menu right); max-height: anchor-size(--menu height); z-index: -1; }

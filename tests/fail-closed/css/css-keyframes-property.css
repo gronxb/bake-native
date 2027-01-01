@@ -1,3 +1,0 @@
-/* expect: css-keyframes-property */
-/* Layout properties other than height do not animate on native (height relays out per frame). */
-@keyframes grow { from { width: 0; color: red; } to { width: 100px; } }

@@ -1,4 +1,0 @@
-if(NOT TARGET imported-hermesc)
-  add_executable(imported-hermesc IMPORTED)
-  set_target_properties(imported-hermesc PROPERTIES IMPORTED_LOCATION "@HERMESC@")
-endif()

@@ -1,5 +1,0 @@
-{
-  "extends": "../../../../packages/react/tsconfig.native.json",
-  "compilerOptions": { "paths": { "renderer": ["../../../../packages/react/src/index.d.ts"] } },
-  "include": ["*.tsx"]
-}

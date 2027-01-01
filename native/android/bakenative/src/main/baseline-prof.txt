@@ -1,8 +1,0 @@
-# Baseline profile of the BakeNative runtime library: merged into every app that uses it
-# (assets/dexopt/baseline.prof) and installed by androidx.profileinstaller, so ART compiles these
-# ahead of time instead of interpreting and JIT-compiling them while the first screens open.
-# A screen of thousands of views runs this code thousands of times on its first frame (BakeView
-# creation, props, measure, layout and the first draw): on a Galaxy A18 the first draw of Stress
-# views (2,433 views) waited on the JIT. The library is small, so all of it is hot and startup.
-HSPLcom/bakenative/**;->**(**)**
-Lcom/bakenative/**;

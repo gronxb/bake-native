@@ -1,9 +1,0 @@
-{
-  "name": "@bake-native/tabs-example",
-  "private": true,
-  "type": "module",
-  "description": "@bake-native/octane/ui: a native tab bar (TabBar) under the system navigation bar, each tab a CSS page that keeps its scroll position",
-  "scripts": { "build": "bake build --target web,mac,ios,android" },
-  "dependencies": { "octane": "catalog:octane" },
-  "devDependencies": { "@bake-native/octane": "workspace:*", "vite": "8.3.8" }
-}

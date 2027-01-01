@@ -1,8 +1,0 @@
-{
-  "mcpServers": {
-    "e2e": {
-      "command": "node",
-      "args": ["tests/e2e/mcp.ts"]
-    }
-  }
-}

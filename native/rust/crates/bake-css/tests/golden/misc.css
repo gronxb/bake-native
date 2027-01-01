@@ -1,6 +1,0 @@
-:root { --label: "héllo, wörld"; --w: calc(100% - 2rem); color-scheme: light dark; accent-color: #ff415a }
-.m { width: var(--w); margin: 0 auto; padding: 1px 2px 3px 4px; inset: 0 auto; position: absolute; z-index: auto;
-     border-top: thick double red; border-right: 2px solid; border-radius: 1px 2px 3px 4px / 5px;
-     font: 600 1em/1.5 -apple-system, BlinkMacSystemFont; grid-row: span 2 / 4; grid-area: 2 / 3 / span 2;
-     grid-template-rows: [a] 100px auto minmax(min-content, 2fr) repeat(2, 10%) fit-content(50%); }
-input { accent-color: auto } button { appearance: none } textarea { appearance: auto }

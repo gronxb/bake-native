@@ -1,2 +1,0 @@
-/* expect: css-html-overlay */
-.panel::backdrop { background: black; }

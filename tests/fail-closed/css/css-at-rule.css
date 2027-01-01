@@ -1,2 +1,0 @@
-/* expect: css-at-rule */
-@scope (.app) { .a { color: red } }

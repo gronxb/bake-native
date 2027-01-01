@@ -1,8 +1,0 @@
-/* expect: (none)
-   target: ios, mac, android, windows */
-/* background-clip: border-box and padding-box are painted on every native target (shadcn/ui's
-   bg-clip-padding), as a longhand and through the `background` shorthand. */
-.a { border: 1px solid rgb(0 0 0 / 0.1); background-clip: padding-box; background-color: white; }
-.b { background-clip: border-box; }
-.c { background: padding-box white; }
-.d { background: border-box padding-box white; }

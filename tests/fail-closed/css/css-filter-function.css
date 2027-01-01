@@ -1,2 +1,0 @@
-/* expect: css-filter-function */
-.a { filter: blur(2px) sepia(0.4); }

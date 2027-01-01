@@ -1,6 +1,0 @@
-html, body, #root { margin: 0; height: 100%; display: flex; flex-direction: column; }
-.offers { flex: 1; padding: 18px; gap: 12px; background-color: #fcf8f0; }
-.title { font-size: 26px; font-weight: 700; color: #193036; }
-.subtitle { font-size: 15px; color: #344d54; }
-.offer { width: 240px; height: 144px; flex-shrink: 0; justify-content: center; padding: 16px; }
-.product { width: 144px; color: #ffffff; font-size: 22px; font-weight: 600; }

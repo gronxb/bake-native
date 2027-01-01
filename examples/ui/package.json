@@ -1,9 +1,0 @@
-{
-  "name": "@bake-native/ui-example",
-  "private": true,
-  "type": "module",
-  "description": "@bake-native/octane/ui: one screen of Universal components (after @expo/ui) with a header and a tab bar, the same source on every target",
-  "scripts": { "build": "bake build --target web,windows,mac,ios,android" },
-  "dependencies": { "octane": "catalog:octane" },
-  "devDependencies": { "@bake-native/octane": "workspace:*", "vite": "8.3.8" }
-}

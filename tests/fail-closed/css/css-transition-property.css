@@ -1,3 +1,0 @@
-/* expect: css-transition-property */
-/* Layout properties do not animate on native (one layout per frame); paint properties do. */
-.a { transition: color 1s, width 1s; }

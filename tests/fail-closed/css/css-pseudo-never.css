@@ -1,2 +1,0 @@
-/* expect: css-pseudo-never */
-.a:visited { color: red; }

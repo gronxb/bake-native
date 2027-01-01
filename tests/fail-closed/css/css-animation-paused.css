@@ -1,2 +1,0 @@
-/* expect: css-animation-paused */
-.a { animation: spin 1s linear infinite paused; }

@@ -1,8 +1,0 @@
-:root { --accent: #ff415a; font-size: 18px; }
-div { display: grid; grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr)) 2fr;
-      grid-column: 2 / span 3; gap: 0.75rem calc(10% + 4px); padding: 1em 2%;
-      border: 1px dashed var(--accent); border-radius: 50% / 10px; color: light-dark(#111, #eee);
-      font: italic 700 13px/1.4 "SF Pro", system-ui, sans-serif; letter-spacing: 0.02em;
-      text-decoration: underline; white-space: pre-wrap; opacity: 0.5; z-index: 3;
-      max-width: 42rem; min-height: 100vh; flex: 2 0 30%; align-self: flex-end; order: -1;
-      background: rgba(1, 2, 3, 0.25); overflow: hidden auto; cursor: pointer; }
