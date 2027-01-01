@@ -371,6 +371,15 @@ impl DocCore {
                     }
                 }
             }
+            if css_diff.font_family || css_diff.font_synthesis {
+                self.pass_font_to_texts(node, css_diff.font_family);
+            }
+            // The text of a paragraph is that of the parts it shows, and the spaces at their edges.
+            if new_computed.display != old_computed.display
+                && (*node).parent.as_ref().is_some_and(|parent| parent.kind.is_text_host())
+            {
+                (*node).dirty |= DIRTY_TEXT;
+            }
             if (*node).kind == Tag::TextInput {
                 // The initial family is a name to a field's width, unlike no family at all.
                 let family_changed =
@@ -475,12 +484,33 @@ impl DocCore {
 
         self.sync_layout_box(node, dirty_children, eff_w, eff_h);
     }
+
+    /// The font of `node` changed. An anonymous text has no style of its own to see that by: it reads the font here.
+    unsafe fn pass_font_to_texts(&mut self, node: *mut Node, family: bool) {
+        for &c in &(*node).children {
+            if !is_sent_text_run(c) {
+                continue;
+            }
+            (*c).dirty |= DIRTY_TEXT;
+            if family {
+                (*c).unbroken_from.set(f32::INFINITY);
+                self.layout.mark_dirty((*c).layout_id);
+                self.layout_state.invalidate();
+            }
+        }
+    }
 }
 
+/// An anonymous text that the host has. A new one is sent in any case.
+unsafe fn is_sent_text_run(node: *const Node) -> bool {
+    node.as_ref().is_some_and(|n| n.applied.text_meta.is_some() && is_text_run(n))
+}
+
+/// The box of `node` places its children in another way. In a flex container the spaces at the ends of an anonymous text go.
 unsafe fn mark_layout_children_dirty(node: *mut Node) {
     for &c in &(*node).children {
         if !c.is_null() {
-            (*c).dirty |= DIRTY_LAYOUT;
+            (*c).dirty |= if is_sent_text_run(c) { DIRTY_LAYOUT | DIRTY_TEXT } else { DIRTY_LAYOUT };
             if (*c).computed.display == DISPLAY_CONTENTS {
                 mark_layout_children_dirty(c);
             }
