@@ -3,7 +3,7 @@
 // a host compiled out for this target is not. Both adapters use the same native support table.
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, realpathSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 // @ts-ignore -- bake-native/compiler is built into packages/cli/dist/compiler.js without .d.ts
 import {
@@ -47,6 +47,7 @@ import { jsxRuntime } from './host-calls.ts';
 export { hostCalls } from './host-calls.ts';
 import { checkReactList } from './react-list-check.ts';
 import { createReactDomStubs } from './react-dom-stubs.ts';
+import { chunkSources } from './chunk-sources.ts';
 import { hasMemberTag, namesEveryComponent } from './jsx-tags.ts';
 import { instrumentCheckedHost, type CheckedHostEdit } from './checked-host-instrument.ts';
 export * from '../src/primitives.contract.js';
@@ -689,9 +690,10 @@ export function reactChecks(root, target, catalog = []) {
             if (!bySource.has(id)) bySource.set(id, []);
             bySource.get(id).push([row, col]);
           }
+        const named = chunkSources(chunk.moduleIds ?? [], dirname(join(options.dir, chunk.fileName)));
         for (const [id, points] of bySource) {
           const source = map.sourcesContent?.[id],
-            path = resolve(dirname(join(options.dir, chunk.fileName)), map.sources[id]);
+            path = named(map.sources[id]);
           const isJsxFile = /\.[jt]sx$/.test(path);
           if (
             !source ||
@@ -702,10 +704,9 @@ export function reactChecks(root, target, catalog = []) {
             )
           )
             continue;
-          const normalized = path.replaceAll('\\', '/');
-          const adapterUI = normalized.startsWith(adapter + '/ui/');
-          if (ownModule(normalized) && !adapterUI) continue;
-          if (/\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(normalized)) continue;
+          const adapterUI = path.startsWith(adapter + '/ui/');
+          if (ownModule(path) && !adapterUI) continue;
+          if (/\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(path)) continue;
           const lines = lineStartsOf(source);
           const offsets = [...new Set<number>(points.map(([row, col]: any) => lines[row] + col))].sort((a, b) => a - b);
           const live = (start, end) => {
@@ -718,7 +719,7 @@ export function reactChecks(root, target, catalog = []) {
             }
             return offsets[lo] < end;
           };
-          const wrapper = wrappers.get(normalized);
+          const wrapper = wrappers.get(path);
           if (wrapper) {
             const { program } = parseSync(path, source);
             walk(program, (node) => {
@@ -734,7 +735,7 @@ export function reactChecks(root, target, catalog = []) {
             });
           } else {
             const relFile = relative(root, path).replaceAll('\\', '/');
-            const viewImportsMap = imports.get(normalized);
+            const viewImportsMap = imports.get(path);
             const checkKey = createHash('sha256')
               .update(
                 `${target}\0${adapterUI ? 1 : 0}\0${relFile}\0${source}\0${offsets.join(',')}\0${viewImportsMap?.cacheKey ?? ''}`,
