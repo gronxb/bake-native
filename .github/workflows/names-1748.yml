@@ -1,0 +1,29 @@
+# Counts the instructions of one commit on a change and on its parent. It is on this branch only.
+name: Instruction count
+on:
+  push:
+    branches: ['keep/1748-cost*']
+permissions:
+  contents: read
+env:
+  BASE: 49c86b5d97522c62b45dd2675e5e224b81f07d6c
+  CHANGE: 46eb0edf2cde088ae79ff655fa5385ea5ac76401
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind && valgrind --version && rustc --version
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+      - run: bash tools/names-probe/ir.sh "$PWD" "$PWD/tools/names-probe"
