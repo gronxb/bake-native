@@ -1,0 +1,105 @@
+name: The commands of byHand, on Linux
+
+on:
+  push:
+    branches: [keep/by-hand-commands-linux]
+
+permissions:
+  contents: read
+
+env:
+  SHA: 726c0cebc369548b0ca9e60587464fee69e4d739
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+jobs:
+  by-hand:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA"
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: The guard and its tests
+        if: ${{ !cancelled() }}
+        run: |
+          time node tools/ci-tests-cli.ts check
+          pnpm exec vitest run tools/ci-tests-cargo.test.ts tools/ci-tests.test.ts tools/check-plan.test.ts --reporter verbose
+      - name: Rules
+        if: ${{ !cancelled() }}
+        run: node tools/check.ts --only rules
+      - name: Taffy with all its features
+        if: ${{ !cancelled() }}
+        run: cargo test --no-fail-fast --manifest-path native/rust/vendor/taffy/Cargo.toml --lib --all-features
+      - name: What two reasons ask for (fontTools, vendor/hermes at the pinned commit)
+        if: ${{ !cancelled() }}
+        id: pin
+        run: |
+          python3 -m venv "$RUNNER_TEMP/fonts" && "$RUNNER_TEMP/fonts/bin/pip" install -q fonttools
+          echo "$RUNNER_TEMP/fonts/bin" >> "$GITHUB_PATH"
+          rustup target add $(node -e "import('./tools/release/runtime-triples.ts').then(({ RUNTIME_TRIPLES: t }) => console.log(Object.values(t).flat().join(' ')))")
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v4
+        if: ${{ !cancelled() }}
+        with:
+          repository: facebook/hermes
+          ref: ${{ steps.pin.outputs.commit }}
+          path: vendor/hermes
+          persist-credentials: false
+      - name: Each command, as it is written
+        if: ${{ !cancelled() }}
+        run: |
+          cat > "$RUNNER_TEMP/byhand.py" <<'PY'
+          # Runs every byHand command that Linux can run, exactly as it is written, and counts its tests.
+          import glob, json, os, re, shlex, shutil, subprocess, sys, time, xml.etree.ElementTree as xml
+          entries = json.load(open('tools/ci-test-exceptions.json'))['byHand']
+          groups = {}
+          for e in entries: groups.setdefault(e['command'], []).append(e['file'])
+          bad = 0
+          def linux(c, files):
+              if '--target mac' in c or c.endswith(('-p bake-host-gpui', '-p bake-text-windows')) or '-p bake-host-gpui ' in c: return False
+              return not ('--target windows' in c and '--if-available' not in c)
+          for command, files in groups.items():
+              if not linux(command, files):
+                  print('OTHER', len(files), command); continue
+              for d in glob.glob('native/android/*/build/test-results') + glob.glob('examples/android-brownfield/app/build/test-results'): shutil.rmtree(d)
+              start = time.time()
+              print('::group::' + command, flush=True)
+              r = subprocess.run(shlex.split(command), stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+              print(r.stdout[-6000:] if r.returncode == 0 else r.stdout[-20000:])
+              print('::endgroup::')
+              text = re.sub(r'\x1b\[[0-9;]*m', '', r.stdout)
+              ran = [0, 0, 0]; classes = []
+              for f in glob.glob('native/android/*/build/test-results/testDebugUnitTest/*.xml') + glob.glob('examples/android-brownfield/app/build/test-results/testDebugUnitTest/*.xml'):
+                  s = xml.parse(f).getroot(); n = int(s.get('tests')); bad_ones = int(s.get('failures')) + int(s.get('errors')); sk = int(s.get('skipped'))
+                  ran = [ran[0] + n - sk - bad_ones, ran[1] + bad_ones, ran[2] + sk]; classes.append(s.get('name').split('.')[-1] + ':' + str(n))
+              for m in re.finditer(r'test result: \w+\. (\d+) passed; (\d+) failed; (\d+) ignored', text): ran = [a + int(b) for a, b in zip(ran, m.groups())]
+              m = re.search(r'^Ran (\d+) test', text, re.M)
+              if m: ran[0] += int(m[1])
+              m = re.search(r'^\s+Tests\s+(.*)$', text, re.M)
+              if m:
+                  for i, word in enumerate(('passed', 'failed', 'skipped')):
+                      k = re.search(r'(\d+) ' + word, m[1]); ran[i] += int(k[1]) if k else 0
+              ok = r.returncode == 0 and ran[0] > 0 and ran[1] == 0; bad += not ok
+              print('RESULT', 'ok ' if ok else 'BAD', 'exit', r.returncode, 'passed', ran[0], 'failed', ran[1], 'skipped', ran[2], f'{time.time()-start:.0f}s', len(files), 'files |', command, '|', ' '.join(classes), flush=True)
+          sys.exit(bad > 0)
+          PY
+          python3 "$RUNNER_TEMP/byhand.py"
