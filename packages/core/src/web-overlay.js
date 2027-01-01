@@ -13,7 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
-import { focusAsTab, inRowOrder, isTabStop } from './web-tab-order.js';
+import { focusAsTab, inRowOrder, isTabStop, keepTabIn } from './web-tab-order.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -91,11 +91,15 @@ function createContainer(container) {
       press = null;
       release(start, hit(e), dragged);
     });
-    on('keydown', (e) => {
-      if (!current || e.key !== 'Tab') return;
+    // After the handlers of the app, as the browser does. A handler that stops the event leaves Tab to the browser,
+    // which stays among the layers too: the rest of the page is inert.
+    const untrap = keepTabIn(doc, (e) => {
+      if (!current || !e.composedPath().includes(container)) return false;
       e.preventDefault();
       focusAsTab(cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el);
+      return true;
     });
+    events.signal.addEventListener('abort', untrap);
     on('focusin', (e) => {
       // `autoFocus` acts before the effect that shows its layer.
       const opening = e.target.closest('.bake-modal');
