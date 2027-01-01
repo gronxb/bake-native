@@ -1,0 +1,14 @@
+name: Which wrong changes the page tests catch
+on: { push: { branches: [keep/1723-wrong-19] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 1, CARGO_TERM_COLOR: never }
+jobs:
+  wrong:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    strategy: { fail-fast: false, matrix: { part: [0, 1] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && git log -2 --format='%H %T'
+      - run: python3 .github/probe/mut.py ${{ matrix.part }} 2
