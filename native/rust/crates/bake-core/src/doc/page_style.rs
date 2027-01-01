@@ -150,17 +150,17 @@ impl DocCore {
         }
     }
 
-    /// How far what the window places reaches past its left edge, in device pixels. The layout does not count that.
+    /// How far what the window places reaches past its left edge, in device pixels, and an `html` without an area. The
+    /// layout counts neither.
     pub(super) unsafe fn placed_before_window(&self) -> f64 {
         let (run, last) = self.placed_before.get();
         if run == self.layout.runs {
             return last;
         }
-        let before = if self.layout.page_holds_none(PlacedFrom::Absolute) && !self.layout.page_on_window() {
-            self.first_start(&(*self.root).children).min(self.layout.page_boxes_start())
-        } else {
-            0.
-        };
+        let mut before = self.layout.page_boxes_start();
+        if self.layout.page_holds_none(PlacedFrom::Absolute) {
+            before = before.min(self.first_start(&(*self.root).children));
+        }
         let before = f64::from((-before).max(0.));
         self.placed_before.set((self.layout.runs, before));
         before

@@ -246,13 +246,20 @@ impl TaffyLayout {
         counts.then(|| l.location.x + self.spread(id).0)
     }
 
-    /// The leftmost start of the boxes of the page itself that the window places, or 0, in device pixels.
+    /// The leftmost start of the boxes of the page itself that the window places, or 0, in device pixels. An `html` in the
+    /// flow counts as in [`Self::html_right`], from the right edge of the window.
     pub(crate) fn page_boxes_start(&self) -> f32 {
         let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return 0. };
         (0..=page.holder).filter(|&i| i != 1 || page.body).fold(0., |first: f32, i| {
             let from = self.placed_from(page, i);
-            let in_window = from == PlacedFrom::Absolute && self.page_box_of(page, from, i).is_none();
-            first.min(if in_window { self.start_in_window(page.ids[i]).unwrap_or(0.) } else { 0. })
+            first.min(match from {
+                PlacedFrom::Flow if i == 0 => {
+                    let window = self.tree.layout(page.window).map_or(0., |l| l.size.width);
+                    self.tree.layout(page.ids[0]).map_or(0., |l| window - (l.margin.left + l.size.width + l.margin.right))
+                }
+                PlacedFrom::Absolute if self.page_box_of(page, from, i).is_none() => self.start_in_window(page.ids[i]).unwrap_or(0.),
+                _ => 0.,
+            })
         })
     }
 
