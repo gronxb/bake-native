@@ -1,7 +1,7 @@
 //! Shared CSS text typography and placeholder helpers used by all native hosts
 //! (`bake-abi` Apple/UIKit, `bake-host-android`, and `bake-host-gpui`).
 
-use bake_css::{ColorScheme, ComputedStyle, CssShadow, Length, Rgba, parse_color_with_current};
+use bake_css::{ColorScheme, ComputedStyle, CssShadow, CssTextShadows, Length, Rgba, parse_color_with_current};
 use bake_host::FONT_SYNTHESIS_ALL;
 
 use crate::node::Node;
@@ -114,15 +114,54 @@ pub unsafe fn inherited_font_variant_numeric(node: *const Node) -> u8 {
     0
 }
 
-/// The `text-shadow` that `node`'s text is drawn with. A text run has no style of its own, so it takes the
-/// nearest one, and that has inherited the property: an empty list there is `none`.
+/// The `text-shadow` that `node` inherits, as its style has it. To draw it, use [`text_shadows`]: that has the color
+/// of the text. A text run has no style of its own, so it takes the nearest one, and that has inherited the property:
+/// an empty list there is `none`.
 ///
 /// # Safety
 /// The ancestor chain of `node` must be valid pointers (or null).
 pub unsafe fn inherited_text_shadow(node: &Node) -> &[CssShadow] {
+    nearest_text_shadow(node).map_or(&[], |shadows| shadows)
+}
+
+/// The `text-shadow` of `node`'s text for a host that draws with the text color itself: each layer, and the share of
+/// the text color's alpha when it has no color of its own. It stays the same when only the text color changes.
+///
+/// # Safety
+/// The ancestor chain of `node` must be valid pointers (or null).
+pub unsafe fn text_shadow_layers(node: &Node) -> impl Iterator<Item = (CssShadow, Option<f64>)> + '_ {
+    nearest_text_shadow(node).into_iter().flat_map(CssTextShadows::layers)
+}
+
+/// The color field of a layer in the text that a host reads: `0xAARRGGBB` in decimal, or `c` and the share of the text
+/// color's alpha (`c1` is the text color itself).
+pub fn write_shadow_color(out: &mut String, layer: &CssShadow, share: Option<f64>) {
+    use std::fmt::Write;
+    let _ = match share {
+        Some(share) => write!(out, "c{share}"),
+        None => write!(out, "{}", rgba_to_argb_u32(layer.color)),
+    };
+}
+
+/// The shadows that `node`'s text is drawn with. A layer without a color has the color that the text has now, also
+/// from an inline style or half way through a transition.
+///
+/// # Safety
+/// The ancestor chain of `node` must be valid pointers (or null).
+pub unsafe fn text_shadows(node: &Node) -> impl Iterator<Item = CssShadow> + '_ {
+    let current = argb_u32_to_rgba(node.computed.inherited.color);
+    nearest_text_shadow(node).into_iter().flat_map(move |shadows| shadows.in_color(current))
+}
+
+unsafe fn nearest_text_shadow(node: &Node) -> Option<&CssTextShadows> {
     std::iter::successors(Some(node), |n| n.parent.as_ref())
         .find_map(|n| n.css_computed.as_deref())
-        .map_or(&[] as &[CssShadow], |style| style.fx.text_shadow.as_slice())
+        .map(|style| &style.fx.text_shadow)
+}
+
+fn argb_u32_to_rgba(argb: u32) -> Rgba {
+    let byte = |shift: u32| f64::from((argb >> shift) & 0xFF);
+    Rgba::from_u8(byte(16), byte(8), byte(0), byte(24) / 255.0)
 }
 
 /// The color a field's placeholder is drawn with (`0xAARRGGBB`): `placeholderTextColor` when it is a valid color,
@@ -134,8 +173,7 @@ pub fn resolve_placeholder_argb(
     current: u32,
     scheme: ColorScheme,
 ) -> u32 {
-    let byte = |shift: u32| f64::from((current >> shift) & 0xFF);
-    let current = Rgba::from_u8(byte(16), byte(8), byte(0), byte(24) / 255.0);
+    let current = argb_u32_to_rgba(current);
     let color = placeholder_text_color
         .and_then(|raw| parse_color_with_current(raw, current, scheme))
         .or_else(|| rule.filter(|r| r.declared.contains_key("color")).map(|r| r.color))

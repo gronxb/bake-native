@@ -391,12 +391,13 @@ impl StyleResolver {
                     (P::Filter, None) => crate::rare_set!(s.fx, filter, Vec::new()),
                     (P::BackdropFilter, Some(r)) => crate::rare_set!(s.fx, backdrop_filter, crate::effects::filters(r, &len, &col, current).unwrap_or_default()),
                     (P::BackdropFilter, None) => crate::rare_set!(s.fx, backdrop_filter, Vec::new()),
-                    (_, Some(r)) => {
-                        let v = crate::effects::shadows(r, p == P::BoxShadow, &len, &col, current).unwrap_or_default();
-                        if p == P::BoxShadow { crate::rare_set!(s.fx, box_shadow, v) } else { crate::rare_set!(s.fx, text_shadow, v) }
+                    (P::TextShadow, r) => {
+                        let v = r.as_ref().and_then(|r| crate::effects::text_shadows(r, &len, current, scheme));
+                        crate::rare_set!(s.fx, text_shadow, v.unwrap_or_default());
                     }
-                    (_, None) => {
-                        if p == P::BoxShadow { crate::rare_set!(s.fx, box_shadow, Vec::new()) } else { crate::rare_set!(s.fx, text_shadow, Vec::new()) }
+                    (_, r) => {
+                        let v = r.as_ref().and_then(|r| crate::effects::shadows(r, true, &len, &col, current));
+                        crate::rare_set!(s.fx, box_shadow, v.unwrap_or_default());
                     }
                 }
             }

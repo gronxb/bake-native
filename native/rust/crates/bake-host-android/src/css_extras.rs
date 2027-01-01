@@ -17,8 +17,8 @@ use bake_core::tags::{
     VIEW_KIND_TEXTAREA,
 };
 use bake_core::text_extras::{
-    font_synthesis_bits, inherited_font_variant_numeric, inherited_text_shadow, inherited_underline_offset,
-    rgba_to_argb_u32,
+    font_synthesis_bits, inherited_font_variant_numeric, inherited_underline_offset, text_shadow_layers,
+    write_shadow_color,
 };
 use bake_css::{CssFilterOp, CssShadow};
 use bake_core::tags::VIEW_KIND_VIEW;
@@ -73,7 +73,7 @@ unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
     // A field draws no underline and no shadow.
     if !input && let Some(n) = node.as_ref() {
         text.underline = canonical_underline_offset_bits(inherited_underline_offset(node));
-        text.shadows = format_text_shadows(inherited_text_shadow(n));
+        text.shadows = format_text_shadows(text_shadow_layers(n));
     }
     // Synthesis comes from the nearest style, family from the nearest one that names a family.
     let mut styles = std::iter::successors(node.as_ref(), |n| n.parent.as_ref())
@@ -87,21 +87,15 @@ unsafe fn text_extras(node: *const Node, input: bool) -> TextExtras {
     text
 }
 
-fn format_text_shadows(shadows: &[CssShadow]) -> String {
+fn format_text_shadows(shadows: impl Iterator<Item = (CssShadow, Option<f64>)>) -> String {
     let mut out = String::new();
-    for (idx, s) in shadows.iter().enumerate() {
+    for (idx, (s, share)) in shadows.enumerate() {
         if idx > 0 {
             out.push(';');
         }
         use std::fmt::Write;
-        let _ = write!(
-            out,
-            "{:.3},{:.3},{:.3},{}",
-            s.x,
-            s.y,
-            s.blur,
-            rgba_to_argb_u32(s.color)
-        );
+        let _ = write!(out, "{:.3},{:.3},{:.3},", s.x, s.y, s.blur);
+        write_shadow_color(&mut out, &s, share);
     }
     out
 }
@@ -537,10 +531,10 @@ mod tests {
             inner.font_family = Arc::default();
             inner.font_synthesis_weight = false;
             inner.font_synthesis_style = true;
-            inner.fx.write().text_shadow.push(CssShadow {
+            inner.fx.write().text_shadow = vec![CssShadow {
                 x: 2., y: 3., blur: 4., spread: 0., inset: false,
                 color: bake_css::Rgba { r: 0., g: 0., b: 0., a: 1. },
-            });
+            }].into();
             (*parent).css_computed = Some(Arc::new(outer));
             (*child).css_computed = Some(Arc::new(inner));
             let actual = text_extras(child, false);
@@ -573,6 +567,37 @@ mod tests {
             });
             doc.commit(320., 480.);
             assert_eq!(texts.map(|text| text_extras(text, false).shadows), ["1.000,2.000,3.000,4278190080", ""]);
+        }
+    }
+
+    /// A shadow without a color says that it follows the text color, and the view draws it with the color it has. So
+    /// another text color is the same string, and no call to the view.
+    #[test]
+    fn a_shadow_without_a_color_says_that_it_follows_the_text() {
+        use bake_core::{doc::Doc, tags::Tag};
+        use bake_host::MockHostConfig;
+        for (shadow, expected) in [
+            ("1px 2px 3px", "1.000,2.000,3.000,c1"),
+            ("1px 2px 3px currentColor, 4px 5px lime", "1.000,2.000,3.000,c1;4.000,5.000,0.000,4278255360"),
+            ("1px 2px color-mix(in srgb, currentColor 50%, transparent)", "1.000,2.000,0.000,c0.5"),
+            // No share of the text color says this, so it is sent as a color: half red, half blue.
+            ("1px 2px color-mix(in srgb, currentColor 50%, blue)", "1.000,2.000,0.000,4286578816"),
+            ("1px 2px 3px lime", "1.000,2.000,3.000,4278255360"),
+            ("none", ""),
+        ] {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            unsafe {
+                let outer = doc.create_node(Tag::View);
+                doc.set_attr(outer, "style", Some(&format!("color: red; text-shadow: {shadow}")));
+                doc.insert_node(doc.root, outer, std::ptr::null_mut());
+                let text = doc.create_node(Tag::Text);
+                doc.insert_node(outer, text, std::ptr::null_mut());
+                for color in ["blue", "#008000", "red"] {
+                    doc.set_attr(text, "style", Some(&format!("color: {color}")));
+                    doc.commit(320., 480.);
+                    assert_eq!(text_extras(text, false).shadows, expected, "{shadow} on {color}");
+                }
+            }
         }
     }
 

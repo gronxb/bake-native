@@ -261,6 +261,13 @@ pub(super) fn encode_computed(style: &ComputedStyle, w: &mut StyleBinaryWriter) 
     put!(141, bg.mask.repeat, |w, v| w.u8(u8::from(v.x) | (u8::from(v.y) << 1)));
     put!(142, bg.mask.mode, |w, v| w.string(v.as_str()));
     put!(143, border_width_specified, |w, v| w.edges(v, |w, x| w.f64(*x)));
+    // Which layers of field 101 take the color of the text. Without it every layer has its own color.
+    put!(144, fx.text_shadow.current, |w, v| {
+        w.u32(v.len() as u32);
+        for share in v {
+            w.optional(share, |w, x| w.f64(*x));
+        }
+    });
     w.u8(0xFF);
 }
 
@@ -414,7 +421,7 @@ pub(super) fn decode_computed(r: &mut StyleBinaryReader<'_>) -> Result<ComputedS
                 })?
             }
             100 => crate::rare_set!(s.fx, box_shadow, r.shadows()?),
-            101 => crate::rare_set!(s.fx, text_shadow, r.shadows()?),
+            101 => crate::rare_set!(s.fx, text_shadow, r.shadows()?.into()),
             102 => crate::rare_set!(s.fx, outline_style, r.raw(CssOutlineStyle::from_keyword)?),
             103 => crate::rare_set!(s.fx, outline_width, r.f64()?),
             104 => crate::rare_set!(s.fx, outline_color, r.optional(|r| r.rgba())?),
@@ -511,6 +518,14 @@ pub(super) fn decode_computed(r: &mut StyleBinaryReader<'_>) -> Result<ComputedS
             }
             142 => crate::rare_set!(s.bg, mask.mode, r.raw(crate::mask::CssMaskMode::from_keyword)?),
             143 => s.border_width_specified = r.edges(|r| r.f64())?,
+            144 => {
+                let layers = s.fx.text_shadow.len();
+                if layers == 0 || r.u32()? as usize != layers {
+                    return Err(StyleBinaryError::BadValue(144));
+                }
+                let current = (0..layers).map(|_| r.optional(|r| r.f64())).collect::<Result<_, _>>()?;
+                s.fx.write().text_shadow.current = current;
+            }
             _ => return Err(StyleBinaryError::UnknownField(id)),
         }
     }

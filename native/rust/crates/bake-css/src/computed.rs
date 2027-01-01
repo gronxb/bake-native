@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::border::MEDIUM_LINE_WIDTH;
-use crate::effects::{CssFilterOp, CssShadow};
+use crate::effects::{CssFilterOp, CssShadow, CssTextShadows};
 use crate::gradients::{ConicGradient, LinearGradient, RadialGradient};
 use crate::motion::{self, AnimationSpec, IndividualTransforms, TransformOp, TransitionSpec};
 use crate::rare::{Rare, RareGroup};
@@ -428,7 +428,7 @@ pub struct EffectsStyle {
     /// `box-shadow`, first layer on top; empty == none.
     pub box_shadow: Vec<CssShadow>,
     /// `text-shadow` (inherited), first layer on top; empty == none.
-    pub text_shadow: Vec<CssShadow>,
+    pub text_shadow: CssTextShadows,
     /// `filter`; empty == none.
     pub filter: Vec<CssFilterOp>,
     /// `backdrop-filter`; empty == none.
@@ -448,7 +448,7 @@ impl RareGroup for EffectsStyle {
     fn initial() -> &'static Self {
         static INITIAL: std::sync::LazyLock<EffectsStyle> = std::sync::LazyLock::new(|| EffectsStyle {
             box_shadow: Vec::new(),
-            text_shadow: Vec::new(),
+            text_shadow: CssTextShadows::default(),
             filter: Vec::new(),
             backdrop_filter: Vec::new(),
             outline_style: CssOutlineStyle::None,
