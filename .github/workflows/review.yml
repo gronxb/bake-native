@@ -1,0 +1,125 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1733-17']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: 'b9aa2451ae92b9675a46d7c1e2aa2149affbf75b'
+  BASE_SHA: '0c8de7a55fcfb64eadac49d3d4f4d327d27944fd'
+jobs:
+  probes:
+    strategy:
+      fail-fast: false
+      matrix: { part: [cost] }
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'b9aa2451ae92b9675a46d7c1e2aa2149affbf75b', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '0c8de7a55fcfb64eadac49d3d4f4d327d27944fd', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"
+          git -C head diff --stat HEAD^ HEAD; mkdir -p "$RUNNER_TEMP"/{logs,core,hermes/lib}
+          cp -r head head-i; cp -r parent parent-i; W=$PWD; q=probes/probe/prepare.mjs
+          for t in head parent head-i parent-i; do node $q $t linux; done; for t in head-i parent-i; do node $q $t probe; done; node $q parent-i graft head; for t in head-i parent-i; do node $q $t calls; done
+          if [ ${{ matrix.part }} = cost ]; then for t in head parent; do cp probes/probe/rvcost.rs $t/native/rust/crates/bake-core/tests/; done; sudo apt-get update > /dev/null 2>&1; sudo apt-get install -y --no-install-recommends valgrind > /dev/null; valgrind --version; fi
+          if [ ${{ matrix.part }} = wrong ]; then node $q head-i wrong; fi
+          if [ ${{ matrix.part }} = fix ]; then node $q head fix; node $q head-i fix; git -C head diff --stat; fi
+          { echo "W=$W"; echo "L=$RUNNER_TEMP/logs"; echo "RV_OUT=$RUNNER_TEMP/core"; echo "RV_P=$W/probes/probe"; echo "RV_HERMES=$RUNNER_TEMP/hermes"; echo "BAKE_HERMES_ARTIFACTS=$RUNNER_TEMP/hermes"; echo "LD_LIBRARY_PATH=$RUNNER_TEMP/hermes/lib"; } >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; nproc
+      - name: The core probe of both commits
+        if: matrix.part == 'core'
+        run: |
+          b() { (cd "$W/$1/native/rust" && CARGO_TARGET_DIR="$RUNNER_TEMP/$2" cargo test -p bake-core --features url-ffi --test rv1733 --no-run > "$L/build-$2.log" 2>&1); }
+          b head-i ih & h=$!; b parent-i ip & p=$!; r=0; wait $h || r=1; wait $p || r=1; for f in ih ip; do grep -E "^error" -A9 "$L/build-$f.log" | head -80 || true; done; [ $r = 0 ]
+          x() { (cd "$W/$1/native/rust"; realpath "$(grep -oE '\(.*/rv1733-[0-9a-f]+\)' "$L/build-$2.log" | tr -d '()' | tail -1)"); }; X1=$(x head-i ih); X0=$(x parent-i ip); ls -l "$X1" "$X0"
+          for f in author dir rnd page span mini aim new; do for w in 0 1; do echo "$X1 head $f $w"; echo "$X0 parent $f $w"; echo "$X1 head $f $w 1"; done; done | xargs -P 4 -L 1 bash -c 'w=; [ $3 = 1 ] && w=1; FLAT=${4:-} F=$2 WIN=$w SIDE=$1 "$0" dump --nocapture > "$L/dump-$1-$2-$3-${4:-0}.log" 2>&1 || { echo "FAILED $1 $2 $3"; tail -5 "$L/dump-$1-$2-$3-${4:-0}.log"; }'
+          grep -hoE "SAME .* head .*" "$L"/dump-*.log | awk '{a+=$10;b+=$12} END {print "OLD AND NEW CALL equal "a" different "b}'
+          ls -l "$RV_OUT"
+          echo "X1=$X1" >> "$GITHUB_ENV"; echo "X0=$X0" >> "$GITHUB_ENV"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && matrix.part == 'core' }}
+        with: { name: core, path: '${{ runner.temp }}/core', retention-days: 7 }
+      - name: Work, and reads after changes
+        if: matrix.part == 'core' && '' == ''
+        run: |
+          SIDE=head "$X1" work --nocapture 2>&1 | tee "$L/work.log" | grep -E "WORK|result|panicked"; SIDE=parent "$X0" work --nocapture 2>&1 | tee -a "$L/work.log" | grep -E "WORK|result|panicked"
+          for q in "" 90210017; do for s in head parent; do X=$X1; [ $s = parent ] && X=$X0; SQ=$q SEQ=1600 SIDE=$s timeout 400 "$X" sequences --nocapture > "$L/seq-$s-$q.log" 2>&1 || echo "sequences $s exit $?"; echo "seed ${q:-first} $s"; grep -E "SEQ|result|panicked" "$L/seq-$s-$q.log" | cut -c1-700 | head -20; done; done
+      - name: The repair of the review on a copy, same pages
+        if: ${{ !cancelled() && matrix.part == 'fix' }}
+        run: |
+          cd "$W/head-i/native/rust"; export CARGO_TARGET_DIR="$RUNNER_TEMP/ih"
+          cargo test -p bake-core --features url-ffi --test rv1733 --no-run > "$L/fix-build.log" 2>&1 || { grep -E "^error" -A12 "$L/fix-build.log" | head -90; exit 1; }
+          X=$(realpath "$(grep -oE '\(.*/rv1733-[0-9a-f]+\)' "$L/fix-build.log" | tr -d '()' | tail -1)")
+          for f in author dir rnd page span mini aim new; do for w in 0 1; do v=; [ $w = 1 ] && v=1; F=$f WIN=$v SIDE=fix "$X" dump > "$L/fix-dump-$f-$w.log" 2>&1 || { echo "FAILED $f $w"; tail -5 "$L/fix-dump-$f-$w.log"; }; done; done; ls -l "$RV_OUT"
+          SIDE=fix "$X" work --nocapture 2>&1 | tee "$L/fix-work.log" | grep -E "WORK|result|panicked" || true
+          SEQ=1600 SIDE=fix timeout 400 "$X" sequences --nocapture > "$L/fix-seq.log" 2>&1 || echo "sequences exit $?"; grep -E "SEQ|result|panicked" "$L/fix-seq.log" | cut -c1-700 | head -20
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && matrix.part == 'fix' }}
+        with: { name: fix, path: '${{ runner.temp }}/core', retention-days: 7 }
+      - name: Instructions and allocations of the release build, without the counters of the review
+        if: matrix.part == 'cost'
+        run: |
+          b() { (cd "$W/$1/native/rust" && CARGO_TARGET_DIR="$RUNNER_TEMP/$2" cargo test --release -p bake-core --features url-ffi --test rvcost --no-run > "$L/build-$2.log" 2>&1); }
+          b head ch & h=$!; b parent cp & p=$!; r=0; wait $h || r=1; wait $p || r=1; for f in ch cp; do grep -E "^error" -A9 "$L/build-$f.log" | head -60 || true; done; [ $r = 0 ]
+          x() { (cd "$W/$1/native/rust"; realpath "$(grep -oE '\(.*/rvcost-[0-9a-f]+\)' "$L/build-$2.log" | tr -d '()' | tail -1)"); }; grep -h Finished "$L"/build-c?.log
+          cd "$RUNNER_TEMP"; bash "$RV_P/cost.sh" "$(x head ch)" "$(x parent cp)" 2>&1 | tee "$L/cost.log"
+      - name: The pinned Hermes for Linux, and next to it all tests of bake-core
+        if: ${{ !cancelled() && matrix.part != 'core' && matrix.part != 'cost' && (success() || matrix.part != 'fix') }}
+        run: |
+          if [ ${{ matrix.part }} = tests ]; then (cd "$W/head/native/rust" && CARGO_TARGET_DIR="$RUNNER_TEMP/th" cargo test -p bake-core --features url-ffi --no-fail-fast > "$L/core-head.log" 2>&1 && echo "exit 0" >> "$L/core-head.log" || echo "exit not 0" >> "$L/core-head.log") & c=$!; fi
+          which ninja clang++ cmake || sudo apt-get install -y --no-install-recommends ninja-build clang
+          sha=$(node -p "require('./head/packages/core/compat.json').hermes.commit"); s="$RV_HERMES/src"
+          git init -q "$s"; git -C "$s" fetch -q --depth 1 https://github.com/facebook/hermes.git "$sha"; git -C "$s" checkout -q --detach FETCH_HEAD; git -C "$s" rev-parse HEAD
+          cmake -S "$s" -B "$RV_HERMES/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DHERMES_UNICODE_LITE=ON -DHERMES_ENABLE_INTL=OFF -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_DEBUGGER=OFF -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_ENABLE_LIBFUZZER=OFF -DHERMES_ENABLE_FUZZILLI=OFF -DHERMES_BUILD_SHARED_JSI=OFF > "$L/cmake.log" 2>&1 || { tail -40 "$L/cmake.log"; exit 1; }
+          time cmake --build "$RV_HERMES/build" --target hermesvm hermesc > "$L/hermes.log" 2>&1 || { grep -n "error" "$L/hermes.log" | head; tail -30 "$L/hermes.log"; exit 1; }
+          cp "$(find "$RV_HERMES/build" -name 'libhermesvm.so' | head -1)" "$RV_HERMES/lib/"; ls -l "$RV_HERMES/lib"
+          if [ -n "${c:-}" ]; then wait $c || true; grep -E "^test result" "$L/core-head.log" | awk '{p+=$4;f+=$6;i+=$8} END {print "bake-core at the head: "p" passed "f" failed "i" ignored, "NR" files"}'; tail -1 "$L/core-head.log"; grep -E "FAILED|^error" "$L/core-head.log" | sort | uniq | head -30 || true; fi
+      - name: The new tests on the product code of the parent, and the calls
+        if: ${{ !cancelled() && matrix.part == 'tests' }}
+        run: |
+          r() { (cd "$W/$1/native/rust"; export CARGO_TARGET_DIR="$RUNNER_TEMP/$2"; cargo test -p bake-core --features url-ffi --lib --no-fail-fast -- layout_queries > "$L/unit-$3.log" 2>&1 || true; cargo test -p bake-jsi --test native_doc_tests --no-fail-fast -- --nocapture --test-threads=1 > "$L/jsi-$3.log" 2>&1 || true); }
+          r head-i ih head & r parent-i ip parent & wait
+          for s in head parent; do echo "== $s"; grep -E "^test |^test result|^error" "$L/unit-$s.log"; grep -E "^error" -A6 "$L/jsi-$s.log" | head -30 || true; grep -oE "(CALLS|KIND) .*" "$L/jsi-$s.log" | cut -c1-900; grep -E "^test result|^    [a-z_]+$" "$L/jsi-$s.log"; done
+      - name: All tests of bake-abi and bake-jsi at the head
+        if: ${{ !cancelled() && matrix.part == 'tests' }}
+        run: |
+          export BAKE_HERMESC="$(find "$RV_HERMES/build" -name hermesc -type f | head -1)"; cd "$W/head/native/rust"; export CARGO_TARGET_DIR="$RUNNER_TEMP/th"
+          for p in "bake-abi --features hermes" "bake-jsi"; do cargo test -p $p --no-fail-fast > "$L/all-${p%% *}.log" 2>&1 || true; grep -E "^test result" "$L/all-${p%% *}.log" | awk -v n="${p%% *}" '{p+=$4;f+=$6;i+=$8} END {print n" at the head: "p" passed "f" failed "i" ignored"}'; grep -E "FAILED|^error" "$L/all-${p%% *}.log" | sort | uniq | head -30 || true; done
+          git -C "$W/head" status --short
+      - name: The repair of the review, all tests
+        if: matrix.part == 'fix'
+        run: |
+          (cd "$W/head/native/rust" && CARGO_TARGET_DIR="$RUNNER_TEMP/th" cargo test -p bake-core --features url-ffi --no-fail-fast > "$L/fix-core.log" 2>&1 || true) & c=$!
+          cd "$W/head-i/native/rust"; export CARGO_TARGET_DIR="$RUNNER_TEMP/ih"
+          cargo test -p bake-jsi --test native_doc_tests --no-fail-fast -- --nocapture --test-threads=1 > "$L/fix-jsi.log" 2>&1 || true; grep -oE "(CALLS|KIND) .*" "$L/fix-jsi.log" | cut -c1-900; grep -E "^test result|^    [a-z_]+$|^error" "$L/fix-jsi.log" || true
+          wait $c; grep -E "^test result" "$L/fix-core.log" | awk '{p+=$4;f+=$6;i+=$8} END {print "bake-core with the repair: "p" passed "f" failed "i" ignored"}'; grep -E "FAILED|^error" "$L/fix-core.log" | sort | uniq | head -30 || true
+      - name: Wrong changes
+        if: ${{ !cancelled() && matrix.part == 'wrong' }}
+        run: |
+          cd "$W/head-i/native/rust"; export CARGO_TARGET_DIR="$RUNNER_TEMP/ih"
+          cargo test -p bake-core --features url-ffi --lib --test rv1733 --no-run > "$L/build-a.log" 2>&1 || { grep -E "^error" -A9 "$L/build-a.log" | head -80; exit 1; }
+          cargo test -p bake-jsi --test native_doc_tests --no-run > "$L/build-b.log" 2>&1 || { grep -E "^error" -A9 "$L/build-b.log" | head -80; exit 1; }
+          e() { grep -oE "\(.*/$1-[0-9a-f]+\)" "$2" | tr -d '()' | tail -1 | xargs realpath; }
+          node "$RV_P/wrong.mjs" "$(e bake_core "$L/build-a.log")" "$(e rv1733 "$L/build-a.log")" "$(e native_doc_tests "$L/build-b.log")" "$PWD/crates/bake-core" | tee "$L/wrong.log"
+          X=$(e rv1733 "$L/build-a.log"); mkdir -p "$RUNNER_TEMP/m52"; for f in late new inset; do for v in "" 1; do echo "$f ${v:-0}"; done; done | xargs -P 4 -L 1 bash -c 'v=; [ $2 = 1 ] && v=1; RV_OUT="$RUNNER_TEMP/m52" MUT=52 F=$1 WIN=$v SIDE=head "$0" dump > "$L/m52-$1-$2.log" 2>&1 || echo "FAILED m52 $1 $2"' "$X"; ls -l "$RUNNER_TEMP/m52"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && matrix.part == 'wrong' }}
+        with: { name: m52, path: '${{ runner.temp }}/m52', retention-days: 7 }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: 'logs-${{ matrix.part }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
