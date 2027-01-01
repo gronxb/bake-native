@@ -20,11 +20,11 @@ jobs:
       matrix:
         include:
           - part: signal-engine
-            sha: 2b96f6cbaef17bba65f9b0297bd9caa050062d57
-            tree: 69d99a8eaeb608f9b740905d83c8a34a939dab07
+            sha: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+            tree: 1978100e66f54a5a209e63322cea5c8e8d9bcc93
           - part: rust
-            sha: 2b96f6cbaef17bba65f9b0297bd9caa050062d57
-            tree: 69d99a8eaeb608f9b740905d83c8a34a939dab07
+            sha: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+            tree: 1978100e66f54a5a209e63322cea5c8e8d9bcc93
     runs-on: windows-2022
     timeout-minutes: 150
     defaults:
