@@ -1,0 +1,11 @@
+// Glass on glass: a row of pages like the confirmed case. Only letters of the card's title that no blur changes are moved.
+import { ch, cp, done, drop, judge, mix, read, snap, wh, wp } from './rlib.ts';
+const t = (x: string, css: string, c = '') => `<p class="${c}" style="margin:0;position:absolute;color:#1d1d1f;white-space:nowrap;text-rendering:geometricPrecision;font:18px/26px B;${css}">${x}</p>`;
+const B = (r: number) => `backdrop-filter:blur(${r}px)`, kinds: Record<string, (r: number) => string> = {
+  'header at the left': (r) => `<div style="position:absolute;inset:0 auto 0 0;width:60px;${B(r)}"></div>`, 'bar above': (r) => `<div style="position:absolute;inset:0 0 auto;height:26px;${B(r)}"></div>`, 'bar far from the letters (control)': (r) => `<div style="position:absolute;inset:0 0 auto auto;width:40px;${B(r)};height:10px"></div>` };
+const jobs = Object.entries(kinds).flatMap(([k, f]) => [1, 1.25, 2, 3].flatMap((scale) => [2, 4, 8].map((r) => ({ k, f, scale, r })))), sum = new Map<string, number[]>();
+await Promise.all(Array.from({ length: 5 }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) { const html = (m: number, x: (h: string) => string = (h) => h) => x(`<style>.m{margin-left:${m}px!important}</style><div style="position:relative;height:110px;overflow:hidden">${t('Words far behind that the card blurs', 'left:30px;top:34px')}<div style="position:absolute;inset:0;background:#fff6;${B(j.r)}">${t('A title on the card<br>with a second line', 'left:10px;top:10px', 'm')}</div>${j.f(j.r)}</div>`), o = { scale: j.scale };
+  const h: any = await snap(wh, html(0), o), b: any = await snap(wp, html(0), o), q = await snap(wp, html(0.25 / j.scale), { ...o, noText: false }), n = await snap(wp, html(0, (x) => x.replace(/blur\(\d+px\)("><\/div><\/div>)$/, 'blur(0px)$1')), { ...o, noText: false });
+  const [a, c] = [read(h.png), read(n.png)], f = mix(h.site + '-m.png', q.png, h.png, (x, y) => [0, 1, 2].every((k) => a.data[(y * a.width + x) * 4 + k] === c.data[(y * a.width + x) * 4 + k]));
+  const v = sum.get(j.k) ?? [0, 0, 0]; v[0]++; if (judge(cp, f, h, b.dump).ok) { v[1]++; if (!judge(ch, f, h, h.dump).ok) v[2]++; } sum.set(j.k, v); drop(h, b, q, n); } }));
+for (const [k, v] of sum) console.log('TWO', k, '| rows, pass at parent, of these fail at head:', v.join(' ')); await done();

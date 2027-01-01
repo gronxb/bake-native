@@ -1,0 +1,38 @@
+name: Review of the backdrop text comparison r
+on:
+  push:
+    branches: ['keep/review-1720-s4']
+permissions:
+  contents: read
+env: { NO_COLOR: 1, CI: 1 }
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /rv && sudo chown -R "$USER" /rv && mv probe/in /rv/in && rm -rf probe && mkdir -p /rv/t0 /rv/t1 /rv/t2 /rv/t3 /rv/log
+      - uses: actions/checkout@v4
+        with: { ref: 0841d5bd115283c3eed64159158b91b88d389f98, fetch-depth: 3, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers and folders
+        run: |
+          git rev-parse HEAD HEAD^{tree}; test "$(git rev-parse HEAD^)" = 2b96f6cbaef17bba65f9b0297bd9caa050062d57
+          git fetch -q --depth=1 origin main:refs/remotes/origin/main || true
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /rv/log/pw.log 2>&1 || { tail -20 /rv/log/pw.log; exit 1; }
+          for i in 1 2 3; do git worktree add -q --detach /rv/w$i HEAD; (cd /rv/w$i && pnpm install --frozen-lockfile --prefer-offline > /rv/log/i$i.log 2>&1 || tail /rv/log/i$i.log); done
+      - name: Cases and random pages
+        run: |
+          T=tests/e2e/parity5; for f in web compare; do git show 2b96f6cbaef17bba65f9b0297bd9caa050062d57:$T/$f.ts > $T/$f.par.ts; done; cp /rv/in/*.ts $T/
+          TMPDIR=/rv/t0 node $T/cost.ts 2>&1 | tee /rv/log/cost.log
+          i=0; for p in abcd two plain under; do (TMPDIR=/rv/t$i node $T/$p.ts > /rv/log/$p.log 2>&1) & i=$((i+1)); done; wait
+          grep -v '^ok' /rv/log/abcd.log | cut -c1-250; cut -c1-200 /rv/log/two.log /rv/log/plain.log /rv/log/under.log
+          for i in 0 1 2 3; do (SEED=50417731 N=1600 PART=$i/4 J=2 TIME=2400 TMPDIR=/rv/t$i node $T/rand.ts > /rv/log/rand$i.log 2>&1) & done; wait
+          grep -h '^RESULT\|^distinct\|^fam\|^FAM' /rv/log/rand?.log; (grep -h '^CASE' /rv/log/rand?.log || true) | cut -d' ' -f2 | sort | uniq -c
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs, path: /rv/log }
