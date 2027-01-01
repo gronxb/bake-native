@@ -94,7 +94,7 @@ describe('what cargo test compiles', () => {
   test('a test target needs its features, and test = false takes it out', () => {
     const own = (rest: string) => ({
       'crates/a/Cargo.toml': `[package]\nname = "a"\n[features]\nextra = []\n[[test]]\nname = "t"\nharness = false\n${rest}`,
-      'crates/a/tests/t.rs': 'fn main() {}',
+      'crates/a/tests/t.rs': 'fn main() { run() }',
     });
     assert.deepEqual(ran(own('')), ['crates/a/tests/t.rs']);
     assert.deepEqual(ran(own('required-features = ["extra"]')), []);
@@ -129,7 +129,34 @@ describe('what cargo test compiles', () => {
     const file = 'crates/a/tests/t.rs';
     for (const text of ['', '// later', 'fn helper() {}', 'mod m { #[cfg(windows)]\n#[test]\nfn t() {} }'])
       assert.deepEqual(ran({ [file]: text }), [], text);
-    assert.deepEqual(ran({ [file]: 'fn main() {}' }), [file]);
+    assert.deepEqual(ran({ [file]: 'fn main() { run() }' }), [file]);
+  });
+
+  test('a main that only prints on this system runs nothing', () => {
+    const file = 'crates/a/tests/t.rs';
+    const only = (os: string, print: string) => ({
+      [file]: `#[cfg(target_os = "${os}")]
+fn main() {
+    the_test::main()
+}
+#[cfg(not(target_os = "${os}"))]
+fn main() {
+    ${print}
+}
+#[cfg(target_os = "${os}")]
+mod the_test { pub fn main() { run() } }`,
+    });
+    for (const print of ['println!("DID NOT RUN: {}", "(why)");', '// why\n eprint!("a");\n println!("b")', ''])
+      for (const [os, want] of [
+        ['windows', []],
+        ['macos', [file]],
+      ] as const)
+        assert.deepEqual(ran(only(os, print)), want, `${os}: ${print}`);
+    // A print that calls something, or anything beside it, may be the test.
+    for (const body of ['println!("{}", check())', 'println!("start"); check()', 'if !check() { panic!() }'])
+      assert.deepEqual(ran({ [file]: `fn main() { ${body} }` }), [file], body);
+    // The `main` of a module is no program.
+    assert.deepEqual(ran({ [file]: 'mod m { pub fn main() { run() } }' }), []);
   });
 
   test('a package that the workspace names and excludes is an error', () => {

@@ -95,9 +95,13 @@ export function readCfg(text: string, cfg: Cfg): { on: boolean; rest: string } {
 }
 
 const STRING = String.raw`"(?:[^"\\]|\\[\s\S])*"`;
+/** A `main` that only prints: what a test with its own `main` has on a system where it cannot run. */
+const IDLE_MAIN =
+  String.raw`\bfn\s+main\s*\(\s*\)\s*\{(?:\s|;|\/\/.*|\/\*[\s\S]*?\*\/` +
+  String.raw`|\be?print(?:ln)?!\s*\((?:[^()"]|${STRING})*\))*\}`;
 const RUST_TOKEN = new RegExp(
   String.raw`\/\/.*|\/\*[\s\S]*?\*\/|\bb?r(#*)"[\s\S]*?"\1|${STRING}|'(?:[^'\\\n]|\\(?:u\{\w+\}|x\w\w|.))'` +
-    String.raw`|(#!?\[(?:[^[\]"]|${STRING}|\[(?:[^[\]"]|${STRING})*\])*\]|#!?\[|\bmod\s+\w+|\bfn\s+\$?\w+|\binclude!\s*\(\s*"[^"]*"|\bcfg_if!|[{};])`,
+    String.raw`|(#!?\[(?:[^[\]"]|${STRING}|\[(?:[^[\]"]|${STRING})*\])*\]|#!?\[|\bmod\s+\w+|${IDLE_MAIN}|\bfn\s+\$?\w+|\binclude!\s*\(\s*"[^"]*"|\bcfg_if!|[{};])`,
   'g',
 );
 
@@ -112,11 +116,13 @@ export interface Sources {
 }
 
 /**
- * Follows the modules of a target from its root file. Returns whether `cfg` keeps the root file, and each test
- * with its path in the crate and whether `cargo test` runs it: compiled and not `#[ignore]`.
+ * Follows the modules of a target from its root file. Returns whether `cfg` keeps the root file, whether the target
+ * has a `main` of its own that does more than print, and each test with its path in the crate and whether
+ * `cargo test` runs it: compiled and not `#[ignore]`.
  */
 export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
   const tests: { file: string; name: string; on: boolean }[] = [];
+  let main = false;
   const walk = (file: string, folder: string, path: readonly string[], parentOn: boolean): boolean => {
     const blocks = [{ on: parentOn, path, folder }];
     let attributes: string[] = [];
@@ -144,6 +150,7 @@ export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
       if (token.startsWith('#![')) here.on &&= holds(token);
       else if (token.startsWith('#[')) attributes.push(token);
       else if (token.startsWith('fn')) {
+        if (/^fn\s+main$/.test(token) && !here.path.length && here.on && attributes.every(holds)) main = true;
         if (attributes.some((a) => /^#\[\s*(?:\w+::)*test\b/.test(a))) {
           const ignored = attributes.some((a) => /^#\[\s*ignore\b/.test(a));
           const on = here.on && !ignored && attributes.every(holds);
@@ -172,7 +179,7 @@ export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
     if (blocks.length !== 1) fail('its braces do not match');
     return blocks[0]!.on;
   };
-  return { on: walk(root, posix.dirname(root), [], true), tests };
+  return { on: walk(root, posix.dirname(root), [], true), main, tests };
 }
 
 /** A target whose tests `cargo test` runs: the library, a program or a file of `tests/`. */
@@ -301,12 +308,13 @@ export function rustFilesRun(
     for (const target of cargoTargets(path, toml, rust)) {
       if (run.flags.has('--lib') && target.kind !== 'lib') continue;
       if (!target.test || !target.needs.every((f) => on.has(f))) continue;
-      const { on: kept, tests } = walkRust(target.path, cfg, sources);
+      const { on: kept, main, tests } = walkRust(target.path, cfg, sources);
       const named = (test: string) =>
         !run.names.length || run.names.some((n) => (run.exact ? n === test : test.includes(n)));
       for (const t of tests) if (t.on && named(t.name)) found.add(t.file);
-      // A program with its own `main`, or a root file that only names modules. A file with neither runs nothing.
-      const runs = tests.some((t) => t.on) || sources.tokens(target.path).includes('fn main');
+      // A program with its own `main`, or a root file that only names modules. A file with neither runs nothing, and
+      // so does a `main` that only prints on this system.
+      const runs = main || tests.some((t) => t.on);
       if (target.kind === 'test' && kept && runs && !run.names.length && !tests.some((t) => t.file === target.path))
         found.add(target.path);
     }
