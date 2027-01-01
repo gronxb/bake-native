@@ -1,0 +1,26 @@
+limit-always|bake-core/src/doc/scroll_limit.rs|s/\(new != old, !did_scroll/(true, !did_scroll/
+start-never|bake-core/src/doc/scroll_limit.rs|s/ \|\| start\(new\) != start\(old\)\)/)/
+start-always|bake-core/src/doc/scroll_limit.rs|s/!did_scroll \|\| start\(new\) != start\(old\)\)/new != old)/
+new-scroller|bake-core/src/doc/scroll_limit.rs|s/!did_scroll \|\| start/start/
+was-scroller|bake-core/src/doc/scroll_limit.rs|s/\(false, !\(\*node\)\.is_root && did_scroll\)/(false, false)/
+root-scrolls|bake-core/src/doc/scroll_limit.rs|s/if \(\*node\)\.is_root \|\| !scrolls \{/if !scrolls {/
+start-right|bake-core/src/doc/scroll_start.rs|s/right && !clipped\.0/right/
+start-low|bake-core/src/doc/scroll_start.rs|s/low && !clipped\.1/low/
+range-x|bake-core/src/doc/interaction.rs|s/if clipped\.0 \{ 0\. \} else \{ metrics\.1\.0 \}/metrics.1.0/
+range-y|bake-core/src/doc/interaction.rs|s/if clipped\.1 \{ 0\. \} else \{ metrics\.1\.1 \}/metrics.1.1/
+root-clips|bake-core/src/doc/interaction.rs|s/else if !n\.is_root \{/else {/
+cascade-scroll|bake-css/src/resolver/cascade.rs|s/CssOverflow::Auto \| CssOverflow::Scroll \| CssOverflow::Hidden\)/CssOverflow::Auto | CssOverflow::Hidden)/
+note-without-layout|bake-core/src/doc/scroll_limit.rs|s/if layout_ran && \(start_moved/if (start_moved/
+note-never|bake-core/src/doc/scroll_limit.rs|s/if layout_ran && \(start_moved/if false && (start_moved/
+layout-ran-true|bake-core/src/doc/host_apply.rs|s/self\.limit_scroll\(node, layout_ran, new_view\)/self.limit_scroll(node, true, new_view)/
+kind-back|bake-core/src/doc/computed_style.rs|s/if !scrolls\(x\) && !scrolls\(y\) \{/if n.kind == Tag::ScrollView \&\& !scrolls(x) \&\& !scrolls(y) {/
+kind-not-scrollview|bake-core/src/doc/computed_style.rs|s/if !scrolls\(x\) && !scrolls\(y\) \{/if n.kind != Tag::ScrollView \&\& !scrolls(x) \&\& !scrolls(y) {/
+no-exception|bake-core/src/doc/computed_style.rs|s/if !scrolls\(x\) && !scrolls\(y\) \{/if false {/
+only-x-asks|bake-core/src/doc/computed_style.rs|s/if !scrolls\(x\) && !scrolls\(y\) \{/if !scrolls(x) {/
+only-y-asks|bake-core/src/doc/computed_style.rs|s/if !scrolls\(x\) && !scrolls\(y\) \{/if !scrolls(y) {/
+one-axis-enough|bake-core/src/doc/computed_style.rs|s/if !scrolls\(x\) && !scrolls\(y\) \{/if !scrolls(x) || !scrolls(y) {/
+visible-scrolls|bake-core/src/doc/computed_style.rs|s/!matches!\(axis, "clip" \| "visible"\)/axis != "clip"/
+hidden-scrolls-not|bake-core/src/doc/computed_style.rs|s/!matches!\(axis, "clip" \| "visible"\)/!matches!(axis, "clip" | "visible" | "hidden")/
+clip-never-x|bake-core/src/doc/computed_style.rs|s/\(x == "clip", y == "clip"\)/(false, y == "clip")/
+clip-never-y|bake-core/src/doc/computed_style.rs|s/\(x == "clip", y == "clip"\)/(x == "clip", false)/
+css-words-only|bake-core/src/doc/computed_style.rs|s/let \(x, y\) = overflow_keywords\(n\);\n    let scrolls/let (x, y) = n.css_computed.as_deref().map_or(overflow_keywords(n), |css| (css.overflow_x.as_str(), css.overflow_y.as_str()));\n    let scrolls/
