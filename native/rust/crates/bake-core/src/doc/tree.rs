@@ -93,6 +93,9 @@ impl DocCore {
         if (*child).holds_transform || (*child).computed.has_transform {
             note_in_ancestors(child);
         }
+        if (*child).holds_kept_text || (*child).kept_text {
+            kept_text::note_kept_text_around(child);
+        }
 
         self.layout_state.invalidate();
         mark_dirty(child, DIRTY_INHERIT | DIRTY_LAYOUT);

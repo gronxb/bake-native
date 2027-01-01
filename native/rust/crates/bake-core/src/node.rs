@@ -85,6 +85,9 @@ pub struct Node {
     pub(crate) page_holds_fixed: bool,
     /// Whether something in it has or had a transform. The layout knows only where that was before it.
     pub(crate) holds_transform: bool,
+    /// Whether the last layout does not know its words (`doc/kept_text.rs`), and whether something in it is such a text.
+    pub(crate) kept_text: bool,
+    pub(crate) holds_kept_text: bool,
     /// Whether it was at the end of the page before that (`DocCore::note_animated_transform`).
     pub(crate) animated_from_end: bool,
     /// The run (`DocCore::transform_run`) in which an animation moved it and the page has not asked for its end since.
@@ -242,6 +245,8 @@ impl Node {
             is_root,
             page_holds_fixed: false,
             holds_transform: false,
+            kept_text: false,
+            holds_kept_text: false,
             animated_from_end: false,
             animated_in: 0,
             on_own_screen: false,

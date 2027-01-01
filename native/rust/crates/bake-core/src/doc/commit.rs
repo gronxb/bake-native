@@ -97,6 +97,7 @@ impl<H: NativeHostConfig> Doc<H> {
         if self.blur_hidden_focus() {
             self.restyle_commit(w, h, &mut stats);
         }
+        self.lay_out_moved_texts();
         let root = self.root;
 
         // 3. Run Taffy layout ONLY if layout_dirty or viewport changed

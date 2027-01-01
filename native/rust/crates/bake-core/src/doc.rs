@@ -32,6 +32,7 @@ mod host_lift;
 mod interaction;
 pub(crate) mod inline_text;
 pub use inline_text::{PROBE_SLACK, PaintFragment, RunDirection, fit_piece};
+mod kept_text;
 mod keyboard;
 pub use keyboard::{KeyboardFrame, SCROLL_FOCUS};
 mod layout_dump;
@@ -245,6 +246,8 @@ pub struct DocCore {
     page_start: std::cell::Cell<(u64, f64)>,
     /// A commit without a layout changed a transform, which can move the end of the page.
     transform_changed: bool,
+    /// The boxes with a new transform in this commit that hold texts which no layout has measured (`kept_text.rs`).
+    moved_over_texts: Vec<*mut Node>,
     /// Another number each time the page asks for its end. A node that an animation moved since has it too
     /// (`Node::animated_in`).
     transform_run: u32,
@@ -340,6 +343,7 @@ impl DocCore {
             page_holds: None,
             page_start: Default::default(),
             transform_changed: false,
+            moved_over_texts: Vec::new(),
             transform_run: 1,
             #[cfg(test)]
             limits_asked: 0,
