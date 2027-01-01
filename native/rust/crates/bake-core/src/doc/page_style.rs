@@ -379,6 +379,9 @@ impl DocCore {
         let own = Sides { left: 0., right: f.w, down: f.h };
         let spread = spread.unwrap_or(own);
         let mut inside = false;
+        // The scroller decides once, on the box with all that runs out of it.
+        let scroller = ends.scroller[kind].take();
+        let others = scroller.map(|scroller| (scroller, ends.held.take(), ends.content));
         if !is_text && spread != own || !has_area {
             let (clips, edges) = (((*c).computed.overflow_x != 0, (*c).computed.overflow_y != 0), sides_of(at, own));
             let cut = around.cut.cut(Sides {
@@ -397,23 +400,27 @@ impl DocCore {
             }
         }
         // A box without an area counts only with what runs out of it.
-        if !has_area && !inside {
-            return false;
-        }
-        let sides = sides_of(at, if is_text { spread } else { own }).cut(around.cut).cut(ends.reach[kind]);
-        let content = if around.is_inside { 0. } else { (placed.ty + f.h).min(ends.reach[kind].down) };
-        let Some(scroller) = ends.scroller[kind] else {
+        let mut counts = has_area || inside;
+        if counts {
+            let sides = sides_of(at, if is_text { spread } else { own }).cut(around.cut).cut(ends.reach[kind]);
+            let content = if around.is_inside { 0. } else { (placed.ty + f.h).min(ends.reach[kind].down) };
             ends.content = ends.content.max(content);
             ends.held = Some(ends.held.map_or(sides, |held| held.join(sides)));
-            return true;
-        };
-        let is_beside = if self.reads_from_right() { placed.tx < scroller.x + scroller.w } else { sides.right > scroller.x };
-        if sides.down <= scroller.y || !is_beside {
-            return inside;
         }
-        ends.content = ends.content.max(content);
-        ends.alone_sides = Some(ends.alone_sides.map_or(sides, |alone| alone.join(sides)));
-        true
+        if let Some((scroller, held, content)) = others {
+            ends.scroller[kind] = Some(scroller);
+            let this = std::mem::replace(&mut ends.held, held).filter(|this| {
+                let is_beside = if self.reads_from_right() { this.left < scroller.x + scroller.w } else { this.right > scroller.x };
+                this.down > scroller.y && is_beside
+            });
+            counts = this.is_some();
+            if let Some(this) = this {
+                ends.alone_sides = Some(ends.alone_sides.map_or(this, |alone| alone.join(this)));
+            } else {
+                ends.content = content;
+            }
+        }
+        counts
     }
 
     /// Sets the boxes of the page, and on `resolved`, the root node's own style, what comes from them.

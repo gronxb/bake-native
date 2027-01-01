@@ -37,7 +37,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 112] = [
+    let cases: [(&str, &[&str], f32, f32); 118] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -176,7 +176,13 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         (CUT, &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
         ("html { overflow: auto } body { overflow-y: hidden }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
         ("html { overflow: auto } body { overflow: auto }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
-        (CUT, &["position: absolute; top: 0; left: 0; width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
+        (CUT, &["position: absolute; top: 0; left: 0; width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),        // A box before the start of the page counts as soon as what runs out of it reaches in.
+        ("", &["height: 50px", "position: absolute; left: -300px; top: 30px; width: 100px; height: 50px > width: 400px; height: 247px; flex-shrink: 0"], 0., 117.),
+        ("", &["height: 50px", "position: absolute; left: -300px; top: 30px; width: 100px; height: 276px > width: 20px; height: 20px; position: relative; left: 320px"], 0., 146.),
+        ("", &["height: 50px", "position: absolute; left: -300px; top: 30px; width: 100px; height: 276px > width: 200px; height: 20px; flex-shrink: 0"], 0., 0.),
+        ("", &["height: 50px", "position: absolute; top: -300px; left: 30px; width: 500px; height: 50px > width: 20px; height: 300px; flex-shrink: 0"], 0., 0.),
+        ("html { direction: rtl }", &["height: 50px", "position: absolute; right: -300px; top: 30px; width: 100px; height: 276px > width: 20px; height: 20px; position: relative; right: 320px"], 0., 146.),
+        ("html { direction: rtl }", &["height: 50px", "position: absolute; right: -300px; top: 30px; width: 100px; height: 276px > width: 200px; height: 20px; flex-shrink: 0"], 0., 0.),
     ];
     let mut wrong = vec![];
     for (css, kids, right, down) in cases {
