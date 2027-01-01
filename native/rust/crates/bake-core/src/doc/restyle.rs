@@ -173,6 +173,16 @@ impl DocCore {
                 paint::propagate_non_atomic_text_decoration(&(*(*node).parent).computed, &mut new_computed);
             }
 
+            if new_computed.display == DISPLAY_CONTENTS && !(*node).is_root {
+                if (*node).element_state.intersects(bake_css::ElementState::MODAL) {
+                    // One in the top layer always has a box (CSS Positioned Layout 4 §3.1).
+                    new_computed.display = DISPLAY_BLOCK;
+                } else {
+                    // Nothing is placed from a box that is not there, nor is it placed itself.
+                    new_computed.position = POSITION_STATIC;
+                }
+            }
+
             // HTML/SVG presentational `width` / `height` attributes act as zero-specificity
             // fallback hints so CSS rules (e.g. `.size-4`, `[&_svg:not([class*='size-'])]:size-4`)
             // and inline styles always take precedence over `<svg width="24" height="24">`.

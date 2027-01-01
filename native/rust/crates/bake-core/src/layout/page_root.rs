@@ -78,6 +78,11 @@ impl PageBoxes {
         self.scrolls != (false, false)
     }
 
+    /// Whether box `i` cuts what runs out of it, in any axis.
+    fn cuts_any(&self, i: usize) -> bool {
+        i == 1 && (self.cuts != (false, false) || self.scrolls_body()) || i == 2 && self.root_cuts != (false, false)
+    }
+
     /// The boxes from `before` outwards.
     fn around(&self, before: usize) -> impl Iterator<Item = usize> + '_ {
         (0..before).rev().filter(|&i| i != 1 || self.body)
@@ -418,7 +423,7 @@ impl TaffyLayout {
             let scrolls_in_body = in_body && page.scrolls_body();
             let Ok(l) = self.tree.layout(page.ids[i]) else { continue };
             let over = &l.scrollable_overflow_rect;
-            let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls_body()) || i == 2 && page.root_cuts != (false, false);
+            let cuts = page.cuts_any(i);
             let mut spill = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
             let has_area = l.size.width > 0. && l.size.height > 0.;
             let from = self.placed_from(page, i);
@@ -437,7 +442,8 @@ impl TaffyLayout {
                     continue;
                 }
             }
-            if on_window && !scrolls_in_body || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
+            let is_empty = l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0.;
+            if on_window && !scrolls_in_body || is_empty && !(i + 1..=page.holder).any(|k| self.places_area(page, i, k)) {
                 continue;
             }
             let this = self.page_box_sides(page, i);
@@ -463,6 +469,19 @@ impl TaffyLayout {
             sides = sides.join(Sides { left: css(x), right: css(x + f64::from(l.size.width)), down: css(y + f64::from(l.size.height)) });
         }
         Some(sides)
+    }
+
+    /// Whether box `i` of the page places box `k` of it and that shows something. Both count as one then, also an `i` that
+    /// has no area.
+    fn places_area(&self, page: &PageBoxes, i: usize, k: usize) -> bool {
+        let from = self.placed_from(page, k);
+        if from == PlacedFrom::Flow || self.page_box_of(page, from, k) != Some(i) {
+            return false;
+        }
+        let own = self.page_box_sides(page, k);
+        let all = if page.cuts_any(k) { own } else { self.with_all_in_it(page, k) };
+        let height = self.tree.layout(page.ids[k]).map_or(0., |l| self.grid.css(l.size.height));
+        all.right > all.left && all.down > own.down - height
     }
 
     /// Where box `i` of the page lies in the window with all that runs out of it. To the left the layout passes nothing on

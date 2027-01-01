@@ -584,10 +584,9 @@ impl StyleComputed {
     /// True when CSS `transform` (even `translateX(0px)`) or `backdrop-filter: blur(...)`
     /// causes this element to establish a containing block for `position: fixed` descendants.
     pub fn establishes_fixed_cb(&self) -> bool {
-        self.has_transform
-            || self.animates_transform
-            || !self.transform.is_identity()
-            || self.backdrop_blur > 0.0
+        // `display: contents` has no box that could hold one.
+        (self.has_transform || self.animates_transform || !self.transform.is_identity() || self.backdrop_blur > 0.0)
+            && self.display != crate::tags::DISPLAY_CONTENTS
     }
 
     /// True when any layout-relevant field differs from `other` (excluding pure visual/paint props).

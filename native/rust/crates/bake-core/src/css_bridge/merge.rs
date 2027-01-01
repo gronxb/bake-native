@@ -48,6 +48,16 @@ fn box_sizing_code(css: &CssComputed) -> u8 {
     }
 }
 
+pub(crate) fn position_code(position: CssPosition) -> u8 {
+    match position {
+        CssPosition::Static => POSITION_STATIC,
+        CssPosition::Relative => POSITION_RELATIVE,
+        CssPosition::Absolute => POSITION_ABSOLUTE,
+        CssPosition::Fixed => POSITION_FIXED,
+        CssPosition::Sticky => POSITION_STICKY,
+    }
+}
+
 pub(crate) fn flex_direction_code(css: &CssComputed) -> u8 {
     match css.flex_direction {
         CssFlexDirection::Row => 0,
@@ -114,13 +124,7 @@ pub fn merge_css_and_inline(
         CssFlexWrap::WrapReverse => 2,
     };
 
-    let position = match css.position {
-        CssPosition::Static => POSITION_STATIC,
-        CssPosition::Relative => POSITION_RELATIVE,
-        CssPosition::Absolute => POSITION_ABSOLUTE,
-        CssPosition::Fixed => POSITION_FIXED,
-        CssPosition::Sticky => POSITION_STICKY,
-    };
+    let position = position_code(css.position);
 
     // The cascade has the inline size in it where a value of the style needs the size.
     let font_size = if css.has_inline_font_size { None } else {

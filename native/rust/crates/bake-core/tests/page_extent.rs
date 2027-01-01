@@ -1625,3 +1625,40 @@ fn a_page_keeps_its_place_when_body_scrolls_no_longer_by_itself() {
         assert_eq!((*root).scroll_y, 40.);
     }
 }
+
+/// A box of the page that places another one counts as one with it, also without a height. Chromium's values.
+#[test]
+fn a_box_of_the_page_without_a_height_counts_with_the_one_that_it_places() {
+    const LEFT: &str = "position: absolute; top: 95px; left: -255px; width: 183px; height: 369px";
+    const FLOW: &str = "margin-left: -255px; width: 183px; height: 369px; flex-shrink: 0";
+    const BODY: &str = "body { height: 90dvh; position: absolute; top: 36px }";
+    let cases: [(&str, &str, &str, f32, f32); 15] = [
+        ("html { transform: translateX(0) }", BODY, LEFT, 0., 340.),
+        ("html { transform: translateX(0) }", BODY, FLOW, 0., 245.),
+        ("html { transform: translateX(0) }", "body { height: 0; position: absolute; top: 36px }", LEFT, 0., 340.),
+        ("html { transform: translateX(0) }", "body { height: 90dvh; position: fixed; top: 36px }", LEFT, 0., 340.),
+        ("html { transform: translateX(0) }", "#root { position: absolute; top: 5px }", FLOW, 0., 214.),
+        ("html { position: relative }", BODY, LEFT, 0., 340.),
+        ("html { position: absolute; width: 50px }", BODY, LEFT, 0., 340.),
+        ("body { position: relative }", "#root { position: absolute; top: 5px }", FLOW, 0., 214.),
+        // The window places them.
+        ("", BODY, LEFT, 0., 0.),
+        ("html { position: relative }", "body { height: 90dvh; position: fixed; top: 36px }", LEFT, 0., 0.),
+        // This `html` has no width either.
+        ("html { position: absolute }", BODY, LEFT, 0., 0.),
+        // One that shows nothing takes nothing with it.
+        ("html { position: absolute; width: 600px }", "body { position: absolute }", "", 0., 0.),
+        ("html { position: absolute; width: 600px }", "body { position: absolute }", "height: 200px; width: 20px; flex-shrink: 0", 320., 40.),
+        ("body { position: absolute; width: 50px; left: 300px; top: 30px }", "#root { position: absolute; top: 5px; left: -300px }", "", 0., 0.),
+        ("body { position: absolute; width: 50px; left: 300px; top: 30px }", "#root { position: absolute; top: 5px; left: -300px }", "height: 200px; width: 20px", 70., 75.),
+    ];
+    unsafe {
+        for (html, body, kid, x, y) in cases {
+            let css = format!("body {{ margin: 0 }} {html} {body}");
+            let mut doc = page(&css, if kid.is_empty() { &[] } else { std::slice::from_ref(&kid) });
+            doc.commit(WINDOW.0, WINDOW.1);
+            let extent = doc.page_extent();
+            assert_eq!(((extent.width - 280.).max(0.), (extent.height - 160.).max(0.)), (x, y), "{html} {body} {kid}");
+        }
+    }
+}
