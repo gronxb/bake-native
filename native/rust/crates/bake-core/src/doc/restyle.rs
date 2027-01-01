@@ -371,6 +371,16 @@ impl DocCore {
                     }
                 }
             }
+            if css_diff.font_family || css_diff.font_synthesis {
+                self.pass_font_to_texts(node, css_diff.font_family);
+            }
+            // The text of a paragraph is that of the parts it shows, and the spaces at their edges.
+            if new_computed.display != old_computed.display
+                && let Some(parent) = (*node).parent.as_mut()
+                && parent.kind.is_text_host()
+            {
+                parent.dirty |= DIRTY_TEXT;
+            }
             if (*node).kind == Tag::TextInput {
                 // The initial family is a name to a field's width, unlike no family at all.
                 let family_changed =
@@ -475,12 +485,48 @@ impl DocCore {
 
         self.sync_layout_box(node, dirty_children, eff_w, eff_h);
     }
+
+    /// The font of `node` changed. An anonymous text has no style of its own to see that by: it reads the font here.
+    unsafe fn pass_font_to_texts(&mut self, node: *mut Node, family: bool) {
+        for &c in &(*node).children {
+            if !is_sent_text_run(c) {
+                continue;
+            }
+            (*c).dirty |= DIRTY_TEXT;
+            if family {
+                (*c).unbroken_from.set(f32::INFINITY);
+                self.layout.mark_dirty((*c).layout_id);
+                self.layout_state.invalidate();
+            }
+        }
+    }
 }
 
+/// An anonymous text that the host has. A new one is sent in any case.
+unsafe fn is_sent_text_run(node: *const Node) -> bool {
+    node.as_ref().is_some_and(|n| n.applied.text_meta.is_some() && is_text_run(n))
+}
+
+/// Whether the spaces at the ends of an anonymous text go in a box with this `display` ([`flex_trimmed_text`]).
+pub(super) fn has_items(display: u8) -> bool {
+    matches!(display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
+}
+
+/// Whether the host has an anonymous text with spaces at its ends and it is drawn without them now, or the other way
+/// round. While the box is hidden nothing is drawn.
+unsafe fn has_other_ends(run: *const Node, display: u8) -> bool {
+    const SPACES: [char; 5] = [' ', '\t', '\n', '\r', '\x0c'];
+    is_sent_text_run(run)
+        && display != DISPLAY_NONE
+        && (*run).applied.text_is_item != has_items(display)
+        && (*run).text.as_deref().is_some_and(|text| text.starts_with(SPACES) || text.ends_with(SPACES))
+}
+
+/// The box of `node` places its children in another way.
 unsafe fn mark_layout_children_dirty(node: *mut Node) {
     for &c in &(*node).children {
         if !c.is_null() {
-            (*c).dirty |= DIRTY_LAYOUT;
+            (*c).dirty |= if has_other_ends(c, (*node).computed.display) { DIRTY_LAYOUT | DIRTY_TEXT } else { DIRTY_LAYOUT };
             if (*c).computed.display == DISPLAY_CONTENTS {
                 mark_layout_children_dirty(c);
             }
