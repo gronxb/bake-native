@@ -723,6 +723,87 @@ fn e2_static_stacking_contexts_paint_after_flow() {
     }
 }
 
+/// The limit that the support list names under "Which box is in front", and its workaround.
+/// Chromium 159 paints and hits `layer` in front of `other` in every case here.
+#[test]
+fn a_static_layer_box_stays_in_a_plain_wrapper_without_position_relative() {
+    let styles = ["opacity:.5", "transform:translateX(3px)", "filter:blur(0)", "isolation:isolate", "backdrop-filter:blur(2px)", "z-index:1"];
+    for (css, other_is_first) in styles.iter().flat_map(|css| [(*css, false), (*css, true)]) {
+        for (tag, wrap_class, role, box_class, in_front) in [
+            (Tag::View, "", None, "", false),
+            (Tag::View, "", None, "rel", true),
+            // These keep what is in them, but can come to the front themselves.
+            (Tag::View, "clip", None, "rel", false),
+            (Tag::View, "scroll", None, "rel", false),
+            (Tag::Custom, "", None, "rel", false),
+            (Tag::View, "clip rel", None, "", true),
+            (Tag::View, "scroll rel", None, "", true),
+            (Tag::Custom, "rel", None, "", true),
+            (Tag::View, "rel", Some("button"), "", true),
+            (Tag::View, "rel", Some("link"), "", true),
+            // A button or a link lets only a positioned box with a `z-index` out.
+            (Tag::View, "", Some("button"), "rel", css == "z-index:1"),
+            (Tag::View, "", Some("link"), "rel", css == "z-index:1"),
+        ] {
+            let mut doc = mock_doc();
+            unsafe {
+                doc.load_stylesheet(&format!("body {{ margin: 0 }} .box {{ {css}; width: 100px; height: 60px }}
+                     .first {{ position: absolute; left: 0; top: 0; width: 100px; height: 60px }}
+                     .later {{ width: 100px; height: 60px; margin-top: -60px }}
+                     .rel {{ position: relative }} .clip {{ overflow: hidden }} .scroll {{ overflow: auto }}"));
+                let root = doc.root;
+                let first = other_is_first.then(|| div(&mut doc, root, "first"));
+                let wrap = doc.create_node(tag);
+                doc.set_class_list(wrap, wrap_class);
+                doc.set_attr(wrap, "role", role);
+                doc.insert_node(root, wrap, null_mut());
+                let layer = div(&mut doc, wrap, &format!("box {box_class}"));
+                let other = first.unwrap_or_else(|| div(&mut doc, root, "later"));
+                doc.commit(240., 200.);
+
+                let case = format!("{css} {box_class:?} in {tag:?} {wrap_class:?} {role:?}, other first: {other_is_first}");
+                let order = match (in_front, box_class) {
+                    (true, "rel") => vec![wrap, other, layer],
+                    (true, _) => vec![other, wrap],
+                    (false, _) => vec![wrap, other],
+                };
+                assert_eq!(paint_children(root, &doc.overlays), order, "{case}");
+                assert_eq!(children(&doc, (*root).view), order.iter().map(|&n| (*n).view).collect::<Vec<_>>(), "{case}");
+                assert_eq!(hit_test(root, &doc.overlays, 50., 30.), if in_front { layer } else { other }, "{case}");
+            }
+        }
+    }
+}
+
+/// Chromium 159 paints and hits `layer` in front of `next` only in the cases with a `z-index`.
+#[test]
+fn a_box_in_a_list_row_stays_behind_the_next_row_also_with_a_z_index() {
+    for css in ["opacity:.5", "opacity:.5; position:relative", "z-index:1", "z-index:1; position:relative"] {
+        let mut doc = mock_doc();
+        unsafe {
+            doc.load_stylesheet(&format!("body {{ margin: 0 }} .list {{ width: 100px; height: 200px }}
+                 .row {{ width: 100px; height: 64px }}
+                 .box {{ {css}; height: 100px }} .next {{ height: 64px }}"));
+            let root = doc.root;
+            let list = doc.create_node(Tag::List);
+            doc.set_class_list(list, "list");
+            doc.insert_node(root, list, null_mut());
+            let row = div(&mut doc, list, "row");
+            let wrap = div(&mut doc, row, "");
+            let layer = div(&mut doc, wrap, "box");
+            let second = div(&mut doc, list, "row");
+            let next = div(&mut doc, second, "next");
+            doc.commit(240., 200.);
+            doc.set_list_slot_layout(row, Some(0), 0., 0.);
+            doc.set_list_slot_layout(second, Some(1), 0., 64.);
+
+            assert_order(&doc, list, [row, second]);
+            assert_eq!(hit_test(root, &doc.overlays, 50., 32.), layer, "{css}: in its own row");
+            assert_eq!(hit_test(root, &doc.overlays, 50., 80.), next, "{css}: over the next row");
+        }
+    }
+}
+
 #[test]
 fn e3_each_side_constrains_all_four_corners() {
     let mut doc = mock_doc();
