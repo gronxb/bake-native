@@ -16,78 +16,8 @@ const spec = (name, file) => join(repo, 'registry/modules', name, file);
 
 /** [spec, { out, langs, swiftImports?, kotlinPackage?, rustCrate? }] */
 export const TARGETS: [string, Record<string, any>][] = [
-  // Built into BakeNativeApple (every Apple host registers them).
-  [
-    join(repo, 'native/specs/Platform.native.ts'),
-    { out: 'native/apple/Runtime/generated', langs: ['swift'], swiftImports: [] },
-  ],
-  [
-    join(repo, 'native/specs/Platform.native.ts'),
-    {
-      out: 'native/android/bakenative/src/main/kotlin/com/bakenative/generated',
-      langs: ['kotlin'],
-      kotlinPackage: 'com.bakenative.generated',
-    },
-  ],
-  [
-    join(repo, 'native/specs/Storage.native.ts'),
-    { out: 'native/apple/Runtime/generated', langs: ['swift'], swiftImports: [] },
-  ],
-  // alert() / confirm() (packages/core/src/dialogs.js): every host registers it.
-  [
-    join(repo, 'native/specs/BakeDialogs.native.ts'),
-    { out: 'native/apple/Runtime/generated', langs: ['swift'], swiftImports: [] },
-  ],
-  [
-    join(repo, 'native/specs/BakeDialogs.native.ts'),
-    {
-      out: 'native/android/bakenative/src/main/kotlin/com/bakenative/generated',
-      langs: ['kotlin'],
-      kotlinPackage: 'com.bakenative.generated',
-    },
-  ],
-  [spec('haptics', 'Haptics.native.ts'), { out: 'native/apple/Runtime/generated', langs: ['swift'], swiftImports: [] }],
-  // Registry modules with Kotlin tests: their contracts for native/android/registry-modules, which
-  // compiles registry/modules/<name>/*.kt as an app does (Swift and Rust: tools/registry-module-tests.ts).
-  ...[
-    'app-info/AppInfo.native.ts',
-    'kv-storage/KvStorage.native.ts',
-    'linking/Linking.native.ts',
-    'secure-storage/SecureStorage.native.ts',
-    'store-review/StoreReview.native.ts',
-  ].map((f): [string, Record<string, any>] => [
-    join(repo, 'registry/modules', f),
-    {
-      out: 'native/android/registry-modules/src/main/kotlin/com/bakenative/generated',
-      langs: ['kotlin'],
-      kotlinPackage: 'com.bakenative.generated',
-    },
-  ]),
-  // The generator's golden: compiled and exercised by the Apple host tests (NativeModuleSpecTests).
-  [
-    join(repo, 'tests/native-specs/Probe.native.ts'),
-    { out: 'native/apple-tests/generated', langs: ['swift'], swiftImports: ['BakeNativeApple'] },
-  ],
-  // Events on Apple: compiled and exercised by NativeModuleEventTests (Android and Rust test theirs by hand).
-  [
-    join(repo, 'tests/native-specs/Ticker.native.ts'),
-    { out: 'native/apple-tests/generated', langs: ['swift'], swiftImports: ['BakeNativeApple'] },
-  ],
-  // ... by the Android modules' JVM tests (ProbeSpecTest) and the Rust runtime's tests (probe_spec.rs).
-  [
-    join(repo, 'tests/native-specs/Probe.native.ts'),
-    {
-      out: 'native/android/modules/src/test/kotlin/com/bakenative/modules/golden',
-      langs: ['kotlin'],
-      kotlinPackage: 'com.bakenative.modules.golden',
-    },
-  ],
-  [
-    join(repo, 'tests/native-specs/Probe.native.ts'),
-    { out: 'native/rust/crates/bake-runtime/tests/generated', langs: ['rust'] },
-  ],
-  // ... and by the web's (packages/core/src/native-args.test.ts): the same rejected calls
-  // (tests/native-specs/argument-errors.json) on every host.
+  // The generator's golden, run by packages/core/src/native-args.test.ts with the rejected calls of
+  // tests/native-specs/argument-errors.json.
   [join(repo, 'tests/native-specs/Probe.native.ts'), { out: 'tests/native-specs/generated', langs: ['web'] }],
   // The registry modules' web glue, for their web implementations in a browser (tests/e2e/system-modules).
   ...['clipboard', 'linking', 'share'].map((name): [string, Record<string, any>] => [
@@ -96,41 +26,13 @@ export const TARGETS: [string, Record<string, any>][] = [
   ]),
 ];
 
-// The `bake native new` templates, rendered for a module named Example, compiled by the hosts'
-// tests: Kotlin (native/android/modules scaffold) and Rust (bake-runtime tests/native_module_template.rs).
-const templates = join(repo, 'packages/cli/templates/module');
-const render = (tpl, pkg) =>
-  readFileSync(join(templates, tpl), 'utf8')
-    .replaceAll('__NAME__', 'Example')
-    .replaceAll('__KEBAB__', 'example')
-    .replaceAll('__SNAKE__', 'example')
-    .replaceAll('__PACKAGE__', pkg);
-const RENDERED = [
-  ['__NAME__.native.ts', 'tests/native-specs/Example.native.ts', ''],
-  [
-    '__NAME__.kt',
-    'native/android/modules/src/test/kotlin/com/bakenative/modules/scaffold/Example.kt',
-    'com.bakenative.modules.scaffold',
-  ],
-  [
-    '__NAME__Test.kt',
-    'native/android/modules/src/test/kotlin/com/bakenative/modules/scaffold/ExampleTest.kt',
-    'com.bakenative.modules.scaffold',
-  ],
-  ['__SNAKE__.rs', 'native/rust/crates/bake-runtime/tests/templates/example_module.rs', ''],
-];
-const example = join(repo, 'tests/native-specs/Example.native.ts');
-TARGETS.push(
-  [
-    example,
-    {
-      out: 'native/android/modules/src/test/kotlin/com/bakenative/generated',
-      langs: ['kotlin'],
-      kotlinPackage: 'com.bakenative.generated',
-    },
-  ],
-  [example, { out: 'native/rust/crates/bake-runtime/tests/generated', langs: ['rust'] }],
-);
+// The spec template of `bake native new`, rendered for a module named Example.
+const template = readFileSync(join(repo, 'packages/cli/templates/module/__NAME__.native.ts'), 'utf8')
+  .replaceAll('__NAME__', 'Example')
+  .replaceAll('__KEBAB__', 'example')
+  .replaceAll('__SNAKE__', 'example')
+  // Line ends are not content: with core.autocrlf the template (so the rendering) has CRLF.
+  .replace(/\r\n/g, '\n');
 
 /** JSON as the hosts write native-modules.json (Foundation's prettyPrinted + sortedKeys). */
 export function foundationPretty(v, ind = '') {

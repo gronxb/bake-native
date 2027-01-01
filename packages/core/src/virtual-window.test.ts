@@ -1,43 +1,53 @@
-// The List slot formula, pinned for every host. `BAKE_WRITE_VECTORS=1` rewrites
-// the vector file from virtual-window.js (the source of truth); otherwise it must match.
+// The window of a List against its definition: which rows touch the viewport and its overscan, found by looking
+// at every row instead of by a division.
 import { test } from 'vitest';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 import { virtualFirst, virtualLast, virtualPool, virtualSlotRow } from './virtual-window.js';
 
-const file = fileURLToPath(new URL('../../../native/rust/schema/tests/virtual_list_vectors.json', import.meta.url));
+const LISTS = [
+  { itemHeight: 64, count: 5000, overscan: 1, top: 312.5, height: 844 },
+  { itemHeight: 64, count: 30, overscan: 1, top: 0, height: 844 },
+  { itemHeight: 44.5, count: 1000, overscan: 0.5, top: 1000, height: 300 },
+  { itemHeight: 64, count: 200, overscan: 0, top: 128, height: 640 },
+  // A list that is not measured yet counts as 800 px high.
+  { itemHeight: 100, count: 200, overscan: 1, top: 50, height: 0 },
+  { itemHeight: 64, count: 0, overscan: 1, top: 0, height: 844 },
+];
+const OFFSETS = [0, 1, 100, 128, 311.5, 312.5, 1155.5, 1156.5, 2000, 5000.25, 12345.75, 24000, 99999, 318500, 320000];
 
-function vectors() {
-  const out = [];
-  const lists = [
-    { itemHeight: 64, count: 5000, pool: 43, overscan: 1, top: 312.5, height: 844 },
-    { itemHeight: 64, count: 30, pool: 43, overscan: 1, top: 0, height: 844 },
-    { itemHeight: 44.5, count: 1000, pool: 12, overscan: 0.5, top: 1000, height: 300 },
-    { itemHeight: 100, count: 200, pool: 20, overscan: 1, top: 50, height: 0 },
-  ];
-  const ys = [0, 1, 100, 311.5, 312.5, 1155.5, 1156.5, 2000, 5000.25, 12345.75, 24000, 99999, 318500, 320000];
-  for (const l of lists) {
-    for (const y of ys) {
-      const first = virtualFirst(y, l.top, l.height, l.itemHeight, l.overscan, l.count, l.pool);
-      const rows = [];
-      for (let s = 0; s < l.pool; s++) {
-        const i = virtualSlotRow(first, s, l.pool);
-        rows.push(i < l.count ? i : -1);
-      }
-      // The window's end and the pool a list of this shape grows to (from none).
-      const last = virtualLast(y, l.top, l.height, l.itemHeight, l.overscan, l.count);
-      const pool = virtualPool(l.height, l.itemHeight, l.overscan, 0);
-      out.push({ ...l, scrollY: y, first, rows, last, minPool: pool });
+test('the window holds the rows that touch the viewport and its overscan, and no row before them', () => {
+  for (const { itemHeight, count, overscan, top, height } of LISTS) {
+    const seen = height || 800;
+    const pool = virtualPool(height, itemHeight, overscan, 0);
+    for (const y of OFFSETS) {
+      const from = y - seen * overscan;
+      const to = y + seen + seen * overscan;
+      const rows = Array.from({ length: count }, (_, row) => row);
+      const firstTouched = rows.find((row) => top + (row + 1) * itemHeight > from) ?? count;
+      const end = rows.filter((row) => top + row * itemHeight < to).length;
+      const where = `${JSON.stringify({ itemHeight, count, overscan, top, height })} at ${y}`;
+
+      const first = virtualFirst(y, top, height, itemHeight, overscan, count, pool);
+      // At the end of the list the window stays full, so that every slot keeps a row.
+      assert.equal(first, Math.max(0, Math.min(firstTouched, count - pool)), `first row, ${where}`);
+      assert.equal(virtualLast(y, top, height, itemHeight, overscan, count), end, `end, ${where}`);
+      assert.ok(end <= first + pool, `the pool holds every row that is touched, ${where}`);
+      const shown = Array.from({ length: pool }, (_, slot) => virtualSlotRow(first, slot, pool));
+      assert.deepEqual(
+        shown.sort((a, b) => a - b),
+        Array.from({ length: pool }, (_, i) => first + i),
+        `each row of the window in one slot, ${where}`,
+      );
     }
   }
-  return out;
-}
+});
 
-test('virtual-window vectors', () => {
-  const v = vectors();
-  if (process.env.BAKE_WRITE_VECTORS) writeFileSync(file, JSON.stringify(v, null, 0).replace(/\},\{/g, '},\n{') + '\n');
-  assert.deepEqual(JSON.parse(readFileSync(file, 'utf8')), v);
+test('the pool is the rows of the window plus two, and only grows', () => {
+  const needed = virtualPool(844, 64, 1, 0);
+  // 3 * 844 px of 64 px rows: 39.6.
+  assert.equal(needed, 40 + 2);
+  assert.equal(virtualPool(844, 64, 1, needed - 1), needed);
+  assert.equal(virtualPool(844, 64, 1, needed + 5), needed + 5);
 });
 
 test('a slot keeps its row while the row stays in the window', () => {
