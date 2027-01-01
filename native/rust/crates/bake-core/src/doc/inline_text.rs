@@ -426,7 +426,7 @@ impl Builder {
     ) {
         let dpr = metrics.dpr;
         let n = &*ptr;
-        if let Some(raw) = n.text.as_deref() {
+        if let Some(raw) = n.text_outside_children() {
             let transformed = apply_text_transform(raw, n.computed.inherited.text_transform);
             self.push(ptr, &transformed, s.white_space);
             self.items.push(InlineItem::Text {
