@@ -8,6 +8,9 @@ use crate::layout::{PageHolds, PageStyles, PlacedFrom, Sides, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
 
+/// What the sums of `f32` can lose, far below a device pixel. So near an end a box counts as at it.
+const ROUNDING: f32 = 1. / 64.;
+
 /// The last styles of the page, and all that they were made from.
 pub(super) struct PageStyle {
     /// The build of the stylesheets (none: no stylesheet), what is inherited, the window, the size of `rem`, the scale,
@@ -247,6 +250,14 @@ impl DocCore {
             || !was_elsewhere && new != old && self.moves_with_others(node);
     }
 
+    /// Whether the page could end where the host has `node` now, or where it was when the page last asked.
+    pub(super) unsafe fn was_at_page_end(&self, node: *const Node) -> bool {
+        if self.is_drawn_elsewhere(node) {
+            return (*node).animated_from_end;
+        }
+        self.moves_with_others(node) || self.reaches_page_end(node, [(*node).applied.transform.unwrap_or_default(); 2])
+    }
+
     /// Whether a box around `node` or in it has moved too since the page last asked for its end, or moves in this commit.
     /// Then nobody knows where `node` was.
     unsafe fn moves_with_others(&self, node: *const Node) -> bool {
@@ -330,11 +341,11 @@ impl DocCore {
         own.into_iter().flatten().any(|own| {
             let (left, top, right, down) = bounds_of(Transform2D::multiply(around, own), spread);
             let sideways = if self.reads_from_right() {
-                (left > 0. || left == 0. && limit.0 == 0.) && right <= w + limit.0.abs()
+                (left > ROUNDING || left == 0. && limit.0 == 0.) && right <= w + limit.0.abs()
             } else {
-                left >= 0. && (right <= w || right < w + limit.0)
+                left >= 0. && (right <= w || right < w + limit.0 - ROUNDING)
             };
-            !(sideways && top >= 0. && (down < self.page_height || !self.wraps_content && down <= h))
+            !(sideways && top >= 0. && (down < self.page_height - ROUNDING || !self.wraps_content && down <= h))
         })
     }
 

@@ -105,6 +105,20 @@ impl DocCore {
         lower
     }
 
+    /// Where the page ends after the transforms, which can be above the end that the layout knows. A `body` that scrolls by
+    /// itself has another one. Only for a page with a transform.
+    unsafe fn drawn_end(&self) -> f32 {
+        let root = &*self.root;
+        if !root.holds_transform {
+            return f32::INFINITY;
+        }
+        if self.layout.body_scrolls() {
+            return f32::NEG_INFINITY;
+        }
+        let down = root.scroll_limit.1;
+        self.layout.grid().device(if down > 0. { self.viewport_h + down } else { self.page_height })
+    }
+
     /// Asks the last layout how much room `node` has, and keeps the answer. `laid_out`: the text in that layout.
     unsafe fn ask_room(&mut self, node: *const Node, laid_out: Option<&str>) -> Room {
         let n = &*node;
@@ -112,7 +126,7 @@ impl DocCore {
         let font = &n.computed.inherited;
         let no_width = self.has_no_width(n);
         let mut room = Room {
-            height: if no_width { -1.0 } else { self.layout.room_inside(id, self.drawn_lower(node)) },
+            height: if no_width { -1.0 } else { self.layout.room_inside(id, self.drawn_lower(node), self.drawn_end()) },
             content: self.layout.leaf_content_height(id),
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),

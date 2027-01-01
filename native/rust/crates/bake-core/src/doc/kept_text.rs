@@ -17,7 +17,8 @@ impl DocCore {
     /// Call when `node` has another style than `old`. Most boxes hold no such text, or do not move.
     pub(super) unsafe fn note_move_of_texts(&mut self, node: *mut Node, old: &StyleComputed) {
         let n = &*node;
-        if !n.kept_text && !n.holds_kept_text {
+        let holds = n.kept_text || n.holds_kept_text;
+        if !holds && !(*self.root).holds_kept_text {
             return;
         }
         let new = &n.computed;
@@ -26,7 +27,7 @@ impl DocCore {
         };
         // A transition begins at the old place.
         if place(new) != place(old) || old.animates_transform || !self.motion.is_empty() && self.motion.is_transform_animated(node) {
-            self.moved_over_texts.push(node);
+            self.look_at_texts(node, holds);
         }
     }
 
@@ -34,9 +35,19 @@ impl DocCore {
     pub(super) unsafe fn note_texts_after(&mut self, completions: &[MotionCompletion]) {
         for c in completions {
             let node = c.node;
-            if !node.is_null() && !(*node).removed && ((*node).kept_text || (*node).holds_kept_text) {
-                self.moved_over_texts.push(node);
+            if !node.is_null() && !(*node).removed && (*self.root).holds_kept_text {
+                self.look_at_texts(node, (*node).kept_text || (*node).holds_kept_text);
             }
+        }
+    }
+
+    /// Notes the texts to measure before the page asks for its end: those in `node`, or all when `node` was at that end,
+    /// since another one can be the last now.
+    unsafe fn look_at_texts(&mut self, node: *mut Node, holds: bool) {
+        if self.was_at_page_end(node) {
+            self.moved_over_texts.push(self.root);
+        } else if holds {
+            self.moved_over_texts.push(node);
         }
     }
 }
@@ -156,6 +167,63 @@ mod tests {
                 let (mut new, ..) = page(words, true);
                 assert_eq!(got, ends(&mut new), "{moves}, {words}, late {late}");
                 assert_eq!(doc.layout_runs - runs, layouts, "{moves}, {words}, late {late}");
+            }
+        }
+    }
+
+    /// Words that end above the last box of the page need no layout, until that box is drawn higher up: then the page ends
+    /// with the words. In any order, the page is as high as a new one.
+    #[test]
+    fn a_page_ends_with_the_words_when_its_last_box_moves_up() {
+        const LONG: &str = "one two three four five six seven eight nine ten eleven twelve";
+        unsafe {
+            for (style, moves) in [
+                ("", "transform: translateY(-600px)"),
+                ("", "transform: translateY(-600px) rotate(10deg)"),
+                ("", "animation: go 100ms forwards"),
+                ("", "transform: translateY(-600px); transition: transform 100ms"),
+                ("transform: translateY(-600px)", ""),
+                ("transform: translateY(-600px)", "opacity: 0.5"),
+            ] {
+                let page = |first: &str, moved: bool| {
+                    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                    doc.load_stylesheet(&format!(
+                        "html, body {{ margin: 0 }} @keyframes go {{ to {{ transform: translateY(-600px) }} }}
+                         .last {{ height: 300px; flex-shrink: 0; {style} }} .last:hover {{ {moves} }}"
+                    ));
+                    let (root, above) = (doc.root, doc.create_node(Tag::View));
+                    doc.set_attr(above, "style", Some("height: 800px; flex-shrink: 0"));
+                    doc.insert_node(root, above, null_mut());
+                    let (text, last) = (doc.create_node(Tag::Text), doc.create_node(Tag::View));
+                    doc.set_attr(text, "style", Some("font-size: 16px; line-height: 20px; width: 50px; height: 20px; flex-shrink: 0"));
+                    doc.insert_node(root, text, null_mut());
+                    doc.set_class_list(last, "last");
+                    doc.insert_node(root, last, null_mut());
+                    doc.set_text(text, first);
+                    doc.input.set_hover(if moved { last } else { null_mut() });
+                    doc.commit(390., 844.);
+                    (doc, text, last)
+                };
+                let ends = |doc: &mut Doc<MockHostConfig>| {
+                    for now in [0., 50., 100., 150.] {
+                        doc.tick_motion_and_flush(now);
+                    }
+                    doc.page_extent()
+                };
+                let want = ends(&mut page(LONG, true).0);
+                assert_ne!(want, ends(&mut page("a", true).0), "SETUP: {style}, {moves}: the page ends with the words");
+                for words_first in [true, false] {
+                    let (mut doc, text, last) = page("a", false);
+                    for words in [words_first, !words_first] {
+                        if words {
+                            doc.set_text(text, LONG);
+                        } else {
+                            doc.input.set_hover(last);
+                        }
+                        doc.commit(390., 844.);
+                    }
+                    assert_eq!(ends(&mut doc), want, "{style}, {moves}, words first {words_first}");
+                }
             }
         }
     }

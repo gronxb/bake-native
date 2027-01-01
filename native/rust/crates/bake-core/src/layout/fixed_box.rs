@@ -162,17 +162,18 @@ impl TaffyLayout {
     /// the next box around it that scrolls, or of what that box holds without it. Below 0 when any content has to be
     /// measured. `lower`: how much lower
     /// transforms draw the box in the page. The box itself is room in any case.
-    pub(crate) fn room_inside(&self, id: LayoutNodeId, lower: f32) -> f32 {
+    /// `drawn_end`: where the page ends after the transforms, in device pixels. Infinite: where the layout says.
+    pub(crate) fn room_inside(&self, id: LayoutNodeId, lower: f32, drawn_end: f32) -> f32 {
         let box_room = || self.tree.layout(id).map_or(-1.0, |l| l.size.height - l.border.top - l.border.bottom - l.padding.top);
-        let room = self.device_room(id).map_or(-1.0, |room| {
+        let room = self.device_room(id, drawn_end).map_or(-1.0, |room| {
             let room = self.grid.css(room);
-            if lower > 0. { room.min((room - lower).max(self.grid.css(box_room()))) } else { room }
+            if lower > 0. || drawn_end < f32::INFINITY { room.min((room - lower).max(self.grid.css(box_room()))) } else { room }
         });
         // The old content has to end inside too.
         if self.leaf_content_height(id) <= room { room } else { -1.0 }
     }
 
-    fn device_room(&self, id: LayoutNodeId) -> Option<f32> {
+    fn device_room(&self, id: LayoutNodeId, drawn_end: f32) -> Option<f32> {
         let own = self.tree.layout(id).ok()?;
         let old = self.leaf_content_height(id);
         // What runs out of a box that scrolls itself is its own range.
@@ -199,6 +200,7 @@ impl TaffyLayout {
                 // [`Self::page_end`]. The boxes that hang on the window are not in what the window holds.
                 let own_end = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
                 let end = if is_page && !self.page_fills(outer) { held } else { held.max(own_end) };
+                let end = if is_page { end.min(drawn_end) } else { end };
                 return Some(end - (start - l.border.top));
             }
             inner = outer;
