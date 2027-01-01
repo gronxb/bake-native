@@ -1,0 +1,50 @@
+name: Compare two exact commits on Linux
+
+# A push to this branch checks the commits named below. It changes nothing.
+on:
+  push:
+    branches: ['keep/review-1719-acc1']
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: values, calls and tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      HEAD_SHA: 2ce545f1859f83e8a15c8109a06a998aacb4bec9
+      PAR_SHA: 883f12d4746eb8bd3d02bc9e919cc67646c55875
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2ce545f1859f83e8a15c8109a06a998aacb4bec9
+          path: ws/head
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 883f12d4746eb8bd3d02bc9e919cc67646c55875
+          path: ws/par
+          persist-credentials: false
+      - name: Values, calls, random pages and tests
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          uname -m; nproc; free -m; df -h /; rustc --version
+          mv probe/files ws/files
+          bash ws/files/run.sh "$PWD/ws"
+      - name: Pack
+        if: ${{ !cancelled() }}
+        run: |
+          cat ws/logs/summary.txt
+          gzip -r ws/logs
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs
+          path: ws/logs
+          retention-days: 7
