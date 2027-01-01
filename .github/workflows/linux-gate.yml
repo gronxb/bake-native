@@ -1,0 +1,182 @@
+name: Linux gate of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/linux-gate-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+
+jobs:
+  gate:
+    name: ${{ matrix.issue }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { issue: 1744, part: own, gradle: false, head: 6cc2037dae04fd1d501dca7fa64789a77924809d, base: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f }
+    env:
+      HEAD_SHA: ${{ matrix.head }}
+      BASE_SHA: ${{ matrix.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit under test
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD; git log --format="%H %P" "$BASE_SHA..HEAD"
+          git update-ref refs/remotes/origin/main "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs/empty"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc of the published toolchain
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          test -x "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: Browsers and ffmpeg
+        if: matrix.part == 'stages' || matrix.part == 'rules' || (matrix.part == 'others' || matrix.part == 'own') || startsWith(matrix.part, 'vitest-')
+        run: |
+          node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium
+          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
+          sudo apt-get install -y --no-install-recommends ffmpeg
+      - uses: actions/setup-java@v4
+        if: matrix.part == 'stages'
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        if: matrix.part == 'stages'
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+
+      - name: Planned stages
+        if: matrix.part == 'stages'
+        env:
+          BAKE_RUST_APPLE_CACHE: 0
+        run: |
+          node tools/check.ts --plan --base "$BASE_SHA" | tee "$L/plan.log"
+          got=$(sed -n 's/^▸ run ([^)]*): //p' "$L/plan.log" | tr -d ' ')
+          test -n "$got"
+          echo "plan $got"
+          # The CSS linter first: a test that builds a web page must not count its cold compile.
+          node tools/check.ts --base "$BASE_SHA" --only native-tools --no-cache 2>&1 | tee "$L/native-tools-first.log"
+          find native/rust/target/tools -type f -name bake-css-lint -path '*release*' -exec sha256sum {} + -exec ls -l --time-style=full-iso {} +
+          BAKE_TEST_COUNTS="$L/counts.jsonl" node tools/check.ts --base "$BASE_SHA" --only "$got" --no-cache --keep-going --jobs 2
+      - name: Stage logs and changed files
+        if: ${{ !cancelled() && matrix.part == 'stages' }}
+        run: |
+          cp -r .bake-check/logs "$L/stages"
+          git status --short
+          git checkout -q -- .
+          for f in "$L"/stages/*; do echo "==== $f"; grep -E '(^|\s)(Tests|Test Files) |^test result|^✗|^error|FAIL|skipped' "$f" | cut -c1-220 | tail -40 || true; done
+      - name: Gradle tests
+        if: ${{ !cancelled() && matrix.part == 'stages' && matrix.gradle }}
+        run: node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation
+      - name: Tests that no stage runs
+        if: ${{ !cancelled() && matrix.part == 'stages' }}
+        run: pnpm exec vitest run packages/core/src/signal/geometry.test.ts tools/build-android-aar/natives.test.ts
+
+      - name: The rules stage and the test files that no stage runs
+        if: matrix.part == 'rules'
+        run: |
+          set -o pipefail
+          node tools/check.ts --plan --base "$BASE_SHA" | tee "$L/plan.log"
+          node tools/check.ts --base "$BASE_SHA" --only native-tools --no-cache 2>&1 | tee "$L/native-tools-first.log"
+          BAKE_TEST_COUNTS="$L/counts.jsonl" node tools/check.ts --base "$BASE_SHA" --only js-build,rules --no-cache --keep-going --jobs 2 2>&1 | tee "$L/rules.log"
+      - name: Build the JS packages
+        if: (matrix.part == 'others' || matrix.part == 'own')
+        run: pnpm check --only js-build --no-cache
+      - name: Build the CSS checker first, as the unit-tests job of CI does
+        if: ${{ !cancelled() && (matrix.part == 'rules' || (matrix.part == 'others' || matrix.part == 'own')) }}
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/native/rust/target/tools
+          CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/native/rust/target/tools/build
+        run: |
+          host=$(rustc -vV | sed -n 's/^host: //p')
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          echo "BAKE_CSS_LINT=$CARGO_TARGET_DIR/$host/release/bake-css-lint" >> "$GITHUB_ENV"
+      - name: Test files that no stage runs
+        if: ${{ !cancelled() && (matrix.part == 'rules' || matrix.part == 'others') }}
+        run: |
+          set -o pipefail
+          ls -l "$BAKE_CSS_LINT"; pnpm exec vitest run --maxWorkers=2 packages/cli/test/native.test.ts packages/core/src/virtual-window.test.ts tests/aot-check/aot-check.test.ts tests/event-current-target/event-current-target.test.ts tests/native-programs/desktop-issues.test.ts tools/check-web-stages.test.ts tools/ci-caches.test.ts tools/ci-gate.test.ts tools/ci-gradle-tests.test.ts tools/ci-linux-plan.test.ts tools/ci-macos-files.test.ts tools/ci-main-plan.test.ts tools/ci-parity-plan.test.ts tools/ci-tests-cargo.test.ts tools/ci-tests.test.ts tools/doc-availability.test.ts 2>&1 | tee "$L/by-hand.log"
+
+      - name: Changed test files that no stage runs, at the head, and the red files at the parent
+        if: ${{ !cancelled() && matrix.part == 'own' }}
+        run: |
+          set +e; F="packages/cli/src/file-lookup.test.ts packages/cli/test/every-error.test.ts packages/cli/test/intrinsic-tags.test.ts tests/built-in-views/built-in-views.test.ts tests/fail-closed/renderer-rules.test.ts"
+          pnpm exec vitest run --maxWorkers=3 --reporter=verbose $F > "$L/own-head.log" 2>&1; echo "head exit $?"
+          grep -E 'Tests  |Test Files|FAIL|^ *×|AssertionError' "$L/own-head.log" | cut -c1-300 | sort -u | head -40
+          git checkout -q -- .; git checkout -q "$BASE_SHA" || exit 1; git rev-parse HEAD; pnpm check --only js-build --no-cache > "$L/parent-build.log" 2>&1 || exit 1
+          pnpm exec vitest run --maxWorkers=3 --reporter=verbose packages/cli/test/intrinsic-tags.test.ts tests/built-in-views/built-in-views.test.ts tests/fail-closed/renderer-rules.test.ts > "$L/own-parent.log" 2>&1; echo "parent exit $?"
+          grep -E 'Tests  |Test Files|FAIL|^ *×|AssertionError' "$L/own-parent.log" | cut -c1-300 | sort -u | head -40; git checkout -q "$HEAD_SHA"
+
+      - name: The doc-page test at the head and at the parent
+        if: ${{ !cancelled() && matrix.part == 'rules' }}
+        run: |
+          git status --short; git checkout -q -- .
+          pnpm exec vitest run tools/doc-page.test.ts > "$L/doc-head.log" 2>&1 || true
+          git checkout -q "$BASE_SHA"; git rev-parse HEAD; pnpm exec vitest run tools/doc-page.test.ts > "$L/doc-parent.log" 2>&1 || true; git checkout -q "$HEAD_SHA"
+          for f in head parent; do echo "== $f"; grep -E '✓|✗|×|Tests |AssertionError' "$L/doc-$f.log" | cut -c1-300; done
+
+      - name: Rust workspace without bake-jsi and bake-host-gpui
+        if: matrix.part == 'rust'
+        run: |
+          set -o pipefail
+          cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --exclude bake-jsi --exclude bake-host-gpui --features bake-core/url-ffi,bake-svg/raster --no-fail-fast 2>&1 | tee "$L/rust.log"
+      - name: Typecheck of the whole repository
+        if: matrix.part == 'typecheck'
+        run: |
+          pnpm build
+          set -o pipefail
+          pnpm exec nx run-many -t typecheck --skip-nx-cache --parallel=2 2>&1 | tee "$L/typecheck.log"
+      - name: Root typecheck with a larger thread stack
+        if: matrix.part == 'typecheck-root'
+        env:
+          RUST_MIN_STACK: 2147483648
+        run: |
+          pnpm build
+          ulimit -s unlimited || ulimit -s hard || true
+          set -o pipefail
+          pnpm exec tsrs --noEmit 2>&1 | tee "$L/typecheck-root.log"
+      - name: All Vitest files
+        if: ${{ !cancelled() && startsWith(matrix.part, 'vitest-') }}
+        run: |
+          pnpm build
+          set -o pipefail
+          part="${{ matrix.part }}"; part="${part#vitest-}"
+          pnpm exec vitest run --shard "${part/of//}" --reporter=default --reporter=json --outputFile="$L/vitest-all.json" 2>&1 | tee "$L/vitest-all.log"
+
+      - name: End state
+        if: ${{ !cancelled() }}
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          git status --short
+          df -h /
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.issue }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/logs
+          retention-days: 7
