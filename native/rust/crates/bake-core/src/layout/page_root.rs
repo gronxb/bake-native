@@ -348,6 +348,7 @@ impl TaffyLayout {
             let Ok(l) = self.tree.layout(page.ids[i]) else { continue };
             let over = &l.scrollable_overflow_rect;
             let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls_body());
+            if std::env::var("DBG").is_ok() { eprintln!("  box {i} at {:?} size {:?} loc {:?} over {:?} {:?} rev {:?} chain {in_body} {on_window}", self.page_box_sides(page, i), l.size, l.location, (over.left(), over.right()), (over.top(), over.bottom()), over.is_reversed()); }
             let spill = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
             if on_window && !scrolls_in_body || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
                 continue;

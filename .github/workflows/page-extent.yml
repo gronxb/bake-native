@@ -1,0 +1,12 @@
+name: What the page reads
+on: { push: { branches: [keep/1723-dbg-49] } }
+permissions: { contents: read }
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && git log -2 --format='%H %T'
+      - run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_dbg -- --nocapture

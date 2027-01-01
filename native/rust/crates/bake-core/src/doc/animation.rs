@@ -66,6 +66,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
 
         self.note_motion(touched.iter().copied(), pending);
+        if std::env::var("DBG").is_ok() { eprintln!("  tick {now_ms}: done {} pending {pending} now {} dirty {:?} {:?} runs {}", completions.len(), self.has_pending_changes(), touched.iter().map(|&n| (*n).dirty).collect::<Vec<_>>(), touched.iter().map(|&n| (*n).computed.transform).collect::<Vec<_>>(), self.layout.runs); }
         let mut needs_full_commit = self.has_pending_changes();
 
         for &node in &touched {

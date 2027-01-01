@@ -194,6 +194,7 @@ impl DocCore {
         let left = self.page_reach().map_or(0., |page| page.sides.left.min(0.));
         // The sum of the places can miss a whole pixel by less than the smallest step of the layout.
         let start = (f64::from(-self.layout.grid().device(left)) + 1. / 128.).floor();
+        if std::env::var("DBG").is_ok() { eprintln!("  asked start {start} run {} at {}", self.layout.runs, std::panic::Location::caller()); }
         self.page_start.set((self.layout.runs, start));
         start
     }
@@ -210,6 +211,7 @@ impl DocCore {
     /// Call for each frame of an animation. The page asks for its end at the end of it.
     #[inline]
     pub(super) unsafe fn note_animated_transform(&mut self, node: *mut Node) {
+        if std::env::var("DBG").is_ok() { eprintln!("  animated {:?} run {}", (*node).computed.transform, self.transform_run); }
         if !self.is_drawn_elsewhere(node) {
             (*node).animated_in = self.transform_run;
             note_in_ancestors(node);
@@ -226,6 +228,7 @@ impl DocCore {
     /// Asks for the end of the page again at the end of the commit, if the box was or is at that end or past it. Most are
     /// not, so this looks only at the boxes around it.
     pub(super) unsafe fn note_resting_transform(&mut self, node: *mut Node, old: Transform2D) {
+        if std::env::var("DBG").is_ok() { eprintln!("  rests {:?} old {old:?} in {} run {}", (*node).computed.transform, (*node).animated_in, self.transform_run); }
         if self.is_drawn_elsewhere(node) {
             (*node).animated_in = 0;
             self.layout.forget_rooms();
