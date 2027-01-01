@@ -1,0 +1,47 @@
+# Checks that a name follows the element it comes from, against the parent. It is on this branch only.
+name: Names from another element
+on:
+  push:
+    branches: ['keep/1748-names*']
+permissions:
+  contents: read
+env:
+  BASE: e03a3ff1ffbf1e7058a5e1359828a5671018aefc
+  RED: 965fad6cfe39e28c299ad30bb6e2ba8ee51b08a8
+  CHANGE: 06a560b3d6d83aa49ac9dd842d1c02a5d4ac71dc
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: &start
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The new tests without the change and with it, and a probe
+        if: ${{ github.job == 'tests' }}
+        run: |
+          set +e; T="cargo test --locked -p bake-core --features url-ffi"
+          cp tools/names-probe/rv_pseudo.rs head/native/rust/crates/bake-core/tests/
+          (cd red/native/rust && $T --test label_references > "$RUNNER_TEMP/red.log" 2>&1) & 
+          (cd head/native/rust && $T --test label_references --test rv_pseudo -- --nocapture > "$RUNNER_TEMP/head.log" 2>&1; echo $? > "$RUNNER_TEMP/head.exit") & wait
+          echo "== without the change"; grep '^test \|^error\|panicked' -A3 "$RUNNER_TEMP/red.log"; echo "== with it"; grep -v '^warning\|^ *Compiling' "$RUNNER_TEMP/head.log" | tail -120
+          [ "$(grep -c '^test .* FAILED' "$RUNNER_TEMP/red.log")" = 4 ] && [ "$(cat "$RUNNER_TEMP/head.exit")" = 0 ]
+      - name: bake-core, bake-abi, bake-host-android
+        if: ${{ github.job == 'crates' }}
+        run: |
+          cd head/native/rust
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi; a=$?
+          cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android && test $a = 0
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: *start
