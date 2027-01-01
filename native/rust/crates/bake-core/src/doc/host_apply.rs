@@ -93,6 +93,21 @@ impl<H: NativeHostConfig> Doc<H> {
         );
     }
 
+    /// Gives the page its end again when this commit changed a transform without a layout. One that starts at its right end
+    /// can start elsewhere now, and then all in it gets a new place.
+    pub(super) unsafe fn limit_moved_page(&mut self, stats: &mut CommitStats) {
+        if !std::mem::take(&mut self.transform_changed) {
+            return;
+        }
+        self.layout.forget_rooms();
+        let root = self.root;
+        if self.page_start_moved() {
+            let page = Frame { x: 0., y: 0., w: self.viewport_w, h: self.viewport_h };
+            self.apply_tree_inner(root, false, true, false, (0., 0.), (0., 0.), page, (0., 0.), stats);
+        }
+        self.limit_scroll(root, false, false);
+    }
+
     unsafe fn apply_tree_inner(
         &mut self,
         node: *mut Node,
@@ -484,6 +499,8 @@ impl<H: NativeHostConfig> Doc<H> {
                     || (*node).computed.transform_origin_px_y != 0.)))
                 && self.apply_view_transform(node, false)
             {
+                // The end of an animation counts, not each frame of it.
+                self.transform_changed |= !layout_ran && !self.motion.is_transform_animated(node);
                 stats.host_calls += 1;
             }
 

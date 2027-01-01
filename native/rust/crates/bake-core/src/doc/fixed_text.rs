@@ -93,7 +93,7 @@ impl DocCore {
         let font = &n.computed.inherited;
         let no_width = self.has_no_width(n);
         let mut room = Room {
-            height: if no_width { -1.0 } else { self.layout.room_inside(id) },
+            height: if no_width { -1.0 } else { self.layout.room_inside(id, is_turned(node)) },
             content: self.layout.leaf_content_height(id),
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),
@@ -160,6 +160,18 @@ unsafe fn sized_by_text(node: *const Node) -> bool {
 unsafe fn is_not_shown(mut node: *const Node) -> bool {
     while !node.is_null() {
         if (*node).computed.display == DISPLAY_NONE {
+            return true;
+        }
+        node = (*node).parent;
+    }
+    false
+}
+
+/// Whether `node` or a box around it has a transform, which the layout knows nothing of. The page counts it
+/// (`page_style.rs`).
+unsafe fn is_turned(mut node: *const Node) -> bool {
+    while !node.is_null() && !(*node).is_root {
+        if !(*node).computed.transform.is_identity() {
             return true;
         }
         node = (*node).parent;

@@ -258,8 +258,8 @@ impl TaffyLayout {
         spread
     }
 
-    /// Where `body` cuts off what runs out of it. One that scrolls by itself cuts nothing where it scrolls to, and down it
-    /// ends with its own range. In one without an area nobody sees a thing.
+    /// Where `body` cuts off what runs out of it. One that scrolls by itself cuts nothing where it scrolls to.
+    /// In one without an area nobody sees a thing.
     fn body_cut(&self, page: &PageBoxes) -> Sides {
         let has_area = self.tree.layout(page.ids[1]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
         if !has_area && (page.cuts.0 || page.scrolls.0) && (page.cuts.1 || page.scrolls.1) {

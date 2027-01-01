@@ -240,6 +240,10 @@ pub struct DocCore {
     page_style: Option<page_style::PageStyle>,
     /// See `page_start`: the layout it is from, and the answer.
     page_start: std::cell::Cell<(u64, f64)>,
+    /// A commit without a layout changed a transform, which can move the end of the page.
+    transform_changed: bool,
+    #[cfg(test)]
+    limits_asked: usize,
     /// See `set_wraps_content`.
     wraps_content: bool,
     pub dpr: f32,
@@ -328,6 +332,9 @@ impl DocCore {
             page_background: Default::default(),
             page_style: None,
             page_start: Default::default(),
+            transform_changed: false,
+            #[cfg(test)]
+            limits_asked: 0,
             wraps_content: false,
             dpr: 1.0,
             dark_mode: false,

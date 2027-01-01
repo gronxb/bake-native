@@ -35,6 +35,10 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Call when the children of the scroll view have the boxes of the last layout. `layout_ran`: in this commit. `new_view`:
     /// its host view is one of this commit.
     pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, layout_ran: bool, new_view: bool) {
+        #[cfg(test)]
+        {
+            self.limits_asked += 1;
+        }
         let new = if (*node).is_root {
             // The hosts scroll the page over this extent.
             let PageExtent { width, height, .. } = self.page_extent();
@@ -106,8 +110,8 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Android report this as a `scroll` event, and a browser sends none.
     pub(super) unsafe fn clip_moves(&self, node: *const Node, did_scroll: bool) -> (bool, bool) {
         let scrolls = (*node).effective_view_kind() == VIEW_KIND_SCROLL;
-        if (*node).is_root || !scrolls {
-            return (false, !(*node).is_root && did_scroll);
+        if !scrolls {
+            return (false, did_scroll);
         }
         let (old, new) = ((*node).scroll_limit, self.scroll_end(node, self.node_scroll_metrics(node).1));
         let start = |limit: (f32, f32)| (start_of(limit.0), start_of(limit.1));
@@ -167,7 +171,34 @@ impl DocCore {
 
 #[cfg(test)]
 mod tests {
-    use super::limited;
+    use super::{Doc, Tag, limited};
+    use bake_host::MockHostConfig;
+    use std::ptr::null_mut;
+
+    /// A commit without a layout asks for the limit of a scroll view again only when `clip` changed it.
+    #[test]
+    fn a_commit_that_changes_no_limit_asks_for_none() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            let scroll = doc.create_node(Tag::ScrollView);
+            doc.set_attr(scroll, "style", Some("overflow: auto; width: 100px; height: 100px"));
+            doc.insert_node(doc.root, scroll, null_mut());
+            let content = doc.create_node(Tag::View);
+            doc.set_attr(content, "style", Some("width: 300px; height: 300px; flex-shrink: 0"));
+            doc.insert_node(scroll, content, null_mut());
+            doc.commit(390., 844.);
+            for (style, asks) in [
+                ("overflow: auto; width: 100px; height: 100px; background-color: red", 0),
+                ("overflow: auto clip; width: 100px; height: 100px; background-color: red", 1),
+                ("overflow: auto clip; width: 100px; height: 100px; background-color: blue", 0),
+            ] {
+                let (asked, runs) = (doc.limits_asked, doc.layout_runs);
+                doc.set_attr(scroll, "style", Some(style));
+                doc.commit(390., 844.);
+                assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (asks, 0), "{style}");
+            }
+        }
+    }
 
     #[test]
     fn only_an_offset_from_inside_moves_and_only_to_the_new_limit() {

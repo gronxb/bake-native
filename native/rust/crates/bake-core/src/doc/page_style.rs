@@ -3,7 +3,7 @@
 //! paint themselves are up to three generated boxes, the first children of the root node.
 use super::*;
 use crate::css_bridge::{PageLooks, page_box_style, page_looks};
-use crate::events::{TOP_LAYER_STATES, node_local_transform};
+use crate::events::{TOP_LAYER_STATES, local_transform};
 use crate::layout::{PageStyles, PlacedFrom, Sides, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
@@ -154,6 +154,16 @@ impl DocCore {
         start
     }
 
+    /// Asks for the start again after a transform without a layout. Whether it is another one.
+    pub(super) unsafe fn page_start_moved(&self) -> bool {
+        if !self.reads_from_right() {
+            return false;
+        }
+        let before = self.page_start();
+        self.page_start.set((u64::MAX, before));
+        self.page_start() != before
+    }
+
     /// Whether the window holds the page, so that it does not scroll. A root that wraps its content shows all of it, also
     /// what hangs on a window that is as high as it.
     fn is_on_window(&self) -> bool {
@@ -231,7 +241,7 @@ impl DocCore {
             return self.extend_page(&(*c).children, Around { at: placed, ..around }, ends);
         }
         let kind = around.kind;
-        let at = Transform2D::multiply(placed, node_local_transform(&*c, f.w, f.h));
+        let at = Transform2D::multiply(placed, local_transform(&*c, (*c).computed.transform, f.w, f.h));
         let has_area = self.wraps_content || f.w > 0. && f.h > 0.;
         let is_text = (*c).kind == Tag::Text;
         let (own, spread) = (Sides { left: 0., right: f.w, down: f.h }, self.layout.spread((*c).layout_id));
