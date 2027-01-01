@@ -2,7 +2,7 @@
 //! for the GPUI scene builder. No `bake-core` DOM traversal or GPUI window dependency.
 
 pub(crate) use bake_core::paint_effects::replay::{blend_rgb, composite_argb_over};
-use bake_core::style::{Frame, GradientSpec, ShadowSpec, Transform2D};
+use bake_core::style::{Frame, GradientSpec, ShadowSpec, TextAlignWord, Transform2D};
 use bake_core::tags::Tag;
 
 use super::{PaintContent, PaintRecord};
@@ -132,15 +132,19 @@ pub(super) fn center_rect_in_viewport(w: f32, h: f32, vp: Frame) -> Frame {
 }
 
 /// The side of a text (`0 = left`, `1 = center`, `2 = right`, `3 = justify`) from the number that all hosts get: 0 is
-/// the start of the direction and 2 its end. The core has read the CSS for it, so the style says nothing more here.
+/// the start of the direction and 2 its end. Only the 0 and the 2 of older JavaScript in rtl can each be two sides. There
+/// the stylesheet says which, as it always has here.
 pub(crate) fn resolve_physical_text_align(
     align: u8,
-    _css_align: Option<bake_css::CssTextAlign>,
+    word: TextAlignWord,
+    css_align: Option<bake_css::CssTextAlign>,
     rtl: bool,
 ) -> u8 {
-    match align {
-        0 if rtl => 2,
-        2 if rtl => 0,
+    use bake_css::CssTextAlign;
+    match (align, word) {
+        (0, TextAlignWord::LeftOrStart) if rtl => if css_align == Some(CssTextAlign::Left) { 0 } else { 2 },
+        (2, TextAlignWord::RightOrEnd) if rtl => if css_align == Some(CssTextAlign::End) { 0 } else { 2 },
+        (0 | 2, _) if rtl => 2 - align,
         _ => align,
     }
 }
@@ -205,10 +209,21 @@ mod tests {
     #[test]
     fn resolve_physical_text_align_flips_start_and_end_under_rtl() {
         use bake_css::CssTextAlign;
-        // The side comes from the number alone, whatever the style says: `left` in rtl arrives as 2.
-        for css in [None, Some(CssTextAlign::Start), Some(CssTextAlign::Left), Some(CssTextAlign::Right), Some(CssTextAlign::End)] {
-            assert_eq!([0, 1, 2, 3].map(|align| resolve_physical_text_align(align, css, false)), [0, 1, 2, 3], "{css:?}");
-            assert_eq!([0, 1, 2, 3].map(|align| resolve_physical_text_align(align, css, true)), [2, 1, 0, 3], "{css:?}");
+        let all = [None, Some(CssTextAlign::Start), Some(CssTextAlign::Left), Some(CssTextAlign::Right), Some(CssTextAlign::End)];
+        let sides = |word, css, rtl| [0, 1, 2, 3].map(|align| resolve_physical_text_align(align, word, css, rtl));
+        for css in all {
+            // The side comes from the number alone, whatever the style says: `left` in rtl arrives as 2.
+            for word in [TextAlignWord::Start, TextAlignWord::End, TextAlignWord::Side] {
+                assert_eq!(sides(word, css, false), [0, 1, 2, 3], "{css:?}");
+                assert_eq!(sides(word, css, true), [2, 1, 0, 3], "{css:?}");
+            }
+            // The numbers of older JavaScript keep their sides, which the stylesheet decides in rtl.
+            let left = css == Some(CssTextAlign::Left);
+            let end = css == Some(CssTextAlign::End);
+            assert_eq!(sides(TextAlignWord::LeftOrStart, css, false)[0], 0, "{css:?}");
+            assert_eq!(sides(TextAlignWord::RightOrEnd, css, false)[2], 2, "{css:?}");
+            assert_eq!(sides(TextAlignWord::LeftOrStart, css, true)[0], if left { 0 } else { 2 }, "{css:?}");
+            assert_eq!(sides(TextAlignWord::RightOrEnd, css, true)[2], if end { 0 } else { 2 }, "{css:?}");
         }
     }
 }

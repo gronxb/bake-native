@@ -774,4 +774,23 @@ mod tests {
             assert_eq!(ordered, vec![d, c, b, a]);
         }
     }
+
+    /// The preview has no direction, so it takes the side and not the number that a host gets.
+    #[test]
+    fn a_text_has_its_side_in_rtl() {
+        use bake_core::style_keys::{StyleKey, UNIT_POINT};
+        for (number, side) in [(0.5, 0), (0.25, 2), (1., 1)] {
+            let mut doc = Doc::new_with_host(StudioHost, ());
+            unsafe {
+                let text = doc.create_node(Tag::Text);
+                doc.set_text(text, "words");
+                doc.insert_node(doc.root, text, std::ptr::null_mut());
+                doc.set_style(text, StyleKey::Direction, 1., UNIT_POINT);
+                doc.set_style(text, StyleKey::TextAlign, number, UNIT_POINT);
+                doc.commit(200., 200.);
+                let content = build_paint_content(&doc, &*text, VIEW_KIND_TEXT, 1., 1., 1.);
+                assert!(matches!(content, PaintContentDto::Text { text_align, .. } if text_align == side), "{number}");
+            }
+        }
+    }
 }

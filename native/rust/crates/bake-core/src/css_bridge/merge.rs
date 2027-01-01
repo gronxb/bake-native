@@ -137,10 +137,14 @@ pub fn merge_css_and_inline(
         parent_inherited.text_align_word == word
             && TextAlignWord::comes_from_parent(css.declared.get("text-align").map(String::as_str))
     };
+    let old_parent = of_parent(TextAlignWord::LeftOrStart) || of_parent(TextAlignWord::RightOrEnd);
     let (text_align, text_align_word) = match css.text_align {
         // The stylesheet has no word for a 0 or a 2 of older JavaScript, so the parent says whether this was one.
         CssTextAlign::Start if of_parent(TextAlignWord::LeftOrStart) => (0, TextAlignWord::LeftOrStart),
         CssTextAlign::End if of_parent(TextAlignWord::RightOrEnd) => (2, TextAlignWord::RightOrEnd),
+        // `match-parent` has made a side of it. In rtl that is the other one, for a start is on the right.
+        CssTextAlign::Left if old_parent => (0, TextAlignWord::LeftOrStart),
+        CssTextAlign::Right if old_parent => (2, TextAlignWord::RightOrEnd),
         CssTextAlign::Start => (0, TextAlignWord::Start),
         CssTextAlign::End => (2, TextAlignWord::End),
         CssTextAlign::Left => (0, TextAlignWord::Side),

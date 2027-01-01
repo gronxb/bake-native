@@ -1,7 +1,6 @@
 //! One Taffy leaf per Text paragraph. Descendant Text nodes retain DOM geometry
 //! and event identity, but never create competing host text views.
 use super::*;
-use crate::style::TextAlignWord;
 use crate::text_extras::inherited_font_synthesis;
 use bake_host::{ResolvedTextRun, paint::PaintItem};
 use bake_text::inline::{AtomicMetrics, BoxFragment, InlineBox, InlineItem, InlineLayout, InlineLine, InlineParagraph};
@@ -301,7 +300,7 @@ impl ParagraphState {
     }
 }
 
-unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
+pub(super) unsafe fn inherited_css(n: &Node) -> Option<&bake_css::ComputedStyle> {
     if let Some(cs) = n.css_computed.as_deref() {
         return Some(cs);
     }
@@ -345,16 +344,7 @@ pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
         LineHeight::Normal
     };
     s.rtl = i.direction == 1;
-    // The side, which has the direction and a style object in it. The stylesheet alone does not. Only below a 0 of older
-    // JavaScript in rtl, which can be `left` or `start`, it says which: there the stylesheet has always decided.
-    let css_left = s.text_align.physical(true) == TextAlign::Left;
-    s.text_align = match i.text_align {
-        1 => TextAlign::Center,
-        2 => TextAlign::Right,
-        3 => TextAlign::Justify,
-        _ if s.rtl && i.text_align_word == TextAlignWord::LeftOrStart && !css_left => TextAlign::Right,
-        _ => TextAlign::Left,
-    };
+    s.text_align = i.paragraph_side(|| s.text_align);
     s.white_space = match i.white_space {
         1 => WhiteSpace::Nowrap,
         2 => WhiteSpace::Pre,

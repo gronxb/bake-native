@@ -9,7 +9,7 @@ mod support;
 
 use bake_core::node::Node;
 use bake_core::style_keys::{StyleKey, UNIT_POINT, UNIT_UNSET};
-use bake_core::tags::Tag;
+use bake_core::tags::{Tag, VIEW_KIND_TEXTAREA};
 use bake_host::{HostCall, MockViewId};
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
@@ -50,7 +50,8 @@ const KINDS: [&str; 3] = ["text", "paragraph with an inline box", "field"];
 const CSS: &str = "body { margin: 0 } .ltr { direction: ltr } .rtl { direction: rtl } .p { width: 200px } .i { width: 200px }
     .b { display: inline-block; width: 10px; height: 10px }
     .start { text-align: start } .center { text-align: center } .right { text-align: right } .end { text-align: end }
-    .justify { text-align: justify } .left { text-align: left } .inherit { text-align: inherit } .unset { text-align: unset }";
+    .justify { text-align: justify } .left { text-align: left } .inherit { text-align: inherit } .unset { text-align: unset }
+    .match { text-align: match-parent }";
 
 struct Page {
     doc: Box<MockDoc>,
@@ -442,6 +443,107 @@ fn an_older_core_reads_the_new_numbers_as_the_old_ones() {
         assert_eq!(read, before, "{word} is {number}");
         if let Some(row) = ROWS.iter().find(|row| row.word == word) {
             assert_eq!(row.number.to_bits(), number.to_bits(), "{word}");
+        }
+    }
+}
+
+/// `match-parent` below an older 0 or 2 makes a side of it, and the child keeps the number: each place has always given it
+/// its own side, which a `left` or a `right` of today would not (#1729).
+#[test]
+fn match_parent_keeps_a_number_of_an_older_bundle() {
+    // Of the parent in rtl, and what a text, a paragraph and a field of a child in rtl have then.
+    for (number, text, paragraph, field) in [(0., 2, Right, 4), (2., 0, Left, 5)] {
+        for below in ["rtl match", "rtl match-above"] {
+            unsafe {
+                let mut page = page("rtl", below);
+                if below == "rtl match-above" {
+                    // The word goes through an element that has it from `match-parent`.
+                    let between = page.doc.create_node(Tag::View);
+                    page.doc.set_class_list(between, "match");
+                    page.doc.insert_node(page.parent, between, null_mut());
+                    for kid in page.kids {
+                        page.doc.insert_node(between, kid, null_mut());
+                        page.doc.set_class_list(kid, "i rtl inherit");
+                    }
+                }
+                page.doc.set_style(page.parent, StyleKey::TextAlign, number, UNIT_POINT);
+                page.doc.commit(400., 400.);
+                assert_eq!(sent(&page, 0), (text, 1), "text, {number}, {below}");
+                assert_eq!(placed_side(&page), paragraph, "paragraph, {number}, {below}");
+                assert_eq!(sent(&page, 2), (field, 1), "field, {number}, {below}");
+            }
+        }
+    }
+}
+
+/// A textarea is a field too.
+#[test]
+fn a_textarea_gets_the_number_of_a_field() {
+    for (number, want) in [(0., 5), (2., 4), (0.25, 0), (0.5, 2)] {
+        unsafe {
+            let mut page = page("rtl", "");
+            let area = page.doc.create_node(Tag::TextInput);
+            page.doc.set_attribute(area, "multiline", "true");
+            page.doc.insert_node(page.parent, area, null_mut());
+            page.doc.set_style(area, StyleKey::TextAlign, number, UNIT_POINT);
+            page.doc.commit(400., 400.);
+            assert_eq!((*area).effective_view_kind(), VIEW_KIND_TEXTAREA, "SETUP");
+            page.kids[0] = area;
+            assert_eq!(sent(&page, 0), (want, 1), "{number}");
+        }
+    }
+}
+
+/// Below an older 0 only the stylesheet says where a paragraph stands, so a new class moves it, in the same commit. Also one
+/// of the parent, whose word it takes.
+#[test]
+fn a_new_class_below_an_older_0_moves_a_paragraph() {
+    for of_parent in [false, true] {
+        unsafe {
+            let mut page = page("rtl left", "");
+            let node = if of_parent { page.parent } else { page.kids[1] };
+            let class = |word: &str| if of_parent { format!("p rtl {word}") } else { format!("i {word}") };
+            page.doc.set_style(node, StyleKey::TextAlign, 0., UNIT_POINT);
+            for (word, want) in [("left", Left), ("start", Right), ("left", Left)] {
+                page.doc.set_class_list(node, &class(word));
+                page.doc.commit(400., 400.);
+                // Below the parent the paragraph takes the 0. A style object is no `left` to a child, so it stands at the start.
+                assert_eq!(placed_side(&page), if of_parent { Right } else { want }, "{word}, of the parent: {of_parent}");
+            }
+        }
+    }
+}
+
+/// A commit in which no text moves and no host gets another number sends no text, whatever the side in the core does.
+#[test]
+fn a_change_that_moves_no_text_sends_none() {
+    struct Case {
+        what: &'static str,
+        kid: &'static str,
+        from: f64,
+        to: Option<f64>,
+    }
+    let case = |what, kid, from, to| Case { what, kid, from, to };
+    for Case { what, kid, from, to } in [
+        case("an older 0 over the start of today", "", 0.25, Some(0.)),
+        case("an older 0 is taken back", "", 0., None),
+        case("the parent loses `left`, the child reads the other way", "ltr start", 0.5, None),
+        case("the parent loses an older 2, the child reads the other way", "ltr start", 2., None),
+        case("the parent loses `left`, the child has a word of its own", "left", 0.5, None),
+        case("the parent goes from `end` to `right`, the child is centred", "center", 2.25, Some(2.5)),
+    ] {
+        unsafe {
+            let mut page = page("rtl", kid);
+            page.doc.set_style(page.parent, StyleKey::TextAlign, from, UNIT_POINT);
+            page.doc.commit(400., 400.);
+            let before = (sent(&page, 0), placed_side(&page), sent(&page, 2));
+            page.doc.host.calls.clear();
+            let (value, unit) = to.map_or((0., UNIT_UNSET), |to| (to, UNIT_POINT));
+            page.doc.set_style(page.parent, StyleKey::TextAlign, value, unit);
+            page.doc.commit(400., 400.);
+            assert_eq!((sent(&page, 0), placed_side(&page), sent(&page, 2)), before, "SETUP: {what}");
+            let texts = page.doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetText { .. })).count();
+            assert_eq!(texts, 0, "{what}");
         }
     }
 }

@@ -3,6 +3,7 @@ use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
 use crate::node::GeneratedKind;
 use crate::style::TextAlignWord;
+use bake_text::TextAlign;
 
 /// Whether a text in a line, or the line itself, can have got another box: a name has a space around each box that is no
 /// part of a line. What the app declares counts too, because a text without a `display` computes to the same value as
@@ -309,14 +310,23 @@ impl DocCore {
             let new_child_clamp = line_clamp::node_child_clamp_context(&*node, &new_computed, parent_clamp);
             let clamp_changed = new_computed.number_of_lines != old_computed.number_of_lines
                 || new_computed.text_overflow != old_computed.text_overflow;
-            let text_align_changed = new_computed.inherited.text_align != old_inherited.text_align
-                || new_computed.inherited.white_space != old_inherited.white_space
-                // Only below a 0 of older JavaScript the stylesheet has a say beside the side (`inline_text`).
+            let white_space_changed = new_computed.inherited.white_space != old_inherited.white_space;
+            let field = paint::is_field(&*node);
+            // Where the host puts the text, and where the core puts a paragraph.
+            let side = |i: &InheritedStyle, css: Option<&bake_css::ComputedStyle>| {
+                let css = || css.or_else(|| inline_text::inherited_css(&*node)).map_or(TextAlign::Start, |c| c.text_align.into());
+                (i.host_text_align(field), i.paragraph_side(css))
+            };
+            let text_align_changed = white_space_changed
+                || side(&new_computed.inherited, (*node).css_computed.as_deref())
+                    != side(&old_inherited, prev_css.as_deref());
+            // A child that takes `text-align` is restyled itself. Only below a 0 of older JavaScript a child without a
+            // stylesheet of its own asks the one of its parent (`paragraph_side`).
+            let children_move = white_space_changed
+                || new_computed.inherited.direction != old_inherited.direction
                 || new_computed.inherited.text_align_word == TextAlignWord::LeftOrStart
                     && prev_css.as_deref().map(|c| c.text_align)
                         != (*node).css_computed.as_deref().map(|c| c.text_align);
-            let parent_align_changed =
-                text_align_changed || new_computed.inherited.direction != old_inherited.direction;
             if new_computed != (*node).computed || css_diff.grid || text_align_changed {
                 let layout_changed =
                     new_computed.layout_differs(&(*node).computed) || css_diff.grid || text_align_changed;
@@ -343,7 +353,7 @@ impl DocCore {
                 let list_columns_changed = (*node).effective_view_kind() == VIEW_KIND_LIST
                     && (new_computed.list_flags != old_computed.list_flags
                         || new_computed.column_gap.or(new_computed.gap) != old_computed.column_gap.or(old_computed.gap));
-                if parent_align_changed || new_computed.display != old_computed.display || list_columns_changed {
+                if children_move || new_computed.display != old_computed.display || list_columns_changed {
                     mark_layout_children_dirty(node);
                     if list_columns_changed {
                         self.layout_state.invalidate();
@@ -353,7 +363,7 @@ impl DocCore {
                 (*node).dirty |= DIRTY_VISUAL;
             }
             let text_inherited_changed = inherited_changed
-                && new_computed.inherited.sends_other_text_than(&old_inherited);
+                && new_computed.inherited.sends_other_text_than(&old_inherited, field);
             if (*node).kind.is_text_host()
                 && (text_inherited_changed
                     || css_diff.font_family

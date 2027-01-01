@@ -111,6 +111,11 @@ pub(super) fn build_applied_visual(node: &Node) -> AppliedVisual {
     visual
 }
 
+/// An `<input>` or a `<textarea>`.
+pub(super) fn is_field(node: &Node) -> bool {
+    matches!(node.effective_view_kind(), VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA)
+}
+
 pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedTextMeta {
     let effective_max_lines = if node.computed.inherited.white_space == 1 {
         1
@@ -128,7 +133,7 @@ pub(super) fn build_applied_text_meta(node: &Node, insets: [f32; 4]) -> AppliedT
         weight: node.computed.inherited.font_weight,
         italic: u8::from(node.computed.inherited.font_style != 0),
         max_lines: effective_max_lines,
-        text_align: node.computed.inherited.host_text_align(matches!(node.effective_view_kind(), VIEW_KIND_INPUT | VIEW_KIND_TEXTAREA)),
+        text_align: node.computed.inherited.host_text_align(is_field(node)),
         text_decoration: node.computed.text_decoration,
         // A line clamp ends its last line in an ellipsis whatever `text-overflow` says. Under
         // `white-space: nowrap` a text has no line after the first, so a clamp cuts nothing and

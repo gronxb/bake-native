@@ -3,6 +3,7 @@
 use super::InheritedStyle;
 use crate::style_keys::{TEXT_ALIGN_END, TEXT_ALIGN_LEFT, TEXT_ALIGN_RIGHT};
 use crate::tags::Tag;
+use bake_text::TextAlign;
 
 /// What a text field gets in rtl for [`TextAlignWord::RightOrEnd`] and [`TextAlignWord::LeftOrStart`]. Android has put
 /// them at the end and the start of its own language. iOS reads an unknown number as the start, which is the right,
@@ -95,13 +96,27 @@ impl InheritedStyle {
         host_number(self.text_align, self.text_align_word, self.direction == 1, field)
     }
 
-    /// Whether a text has to be sent again with this after `old`. The core tells which cursor shows. A new word of
-    /// `text-align` moves nothing when the side and the numbers of the host stay.
-    pub(crate) fn sends_other_text_than(&self, old: &Self) -> bool {
-        let same_side = self.text_align == old.text_align
-            && [false, true].iter().all(|&field| self.host_text_align(field) == old.host_text_align(field));
-        let text_align_word = if same_side { old.text_align_word } else { self.text_align_word };
-        Self { cursor: old.cursor, text_align_word, ..*self } != *old
+    /// Whether a text has to be sent again with this after `old`. The core tells which cursor shows. Of `text-align` a host
+    /// gets only the number.
+    pub(crate) fn sends_other_text_than(&self, old: &Self, field: bool) -> bool {
+        let Self { cursor, text_align, text_align_word, .. } = *old;
+        self.host_text_align(field) != old.host_text_align(field)
+            || Self { cursor, text_align, text_align_word, ..*self } != *old
+    }
+
+    /// The side of a paragraph that the core places. It has the direction and a style object in it, which the stylesheet
+    /// alone has not. Only below a 0 of older JavaScript in rtl, which can be `left` or `start`, `css` says which: there
+    /// the stylesheet has always decided.
+    pub(crate) fn paragraph_side(&self, css: impl FnOnce() -> TextAlign) -> TextAlign {
+        match self.text_align {
+            1 => TextAlign::Center,
+            2 => TextAlign::Right,
+            3 => TextAlign::Justify,
+            _ if self.direction == 1 && self.text_align_word == TextAlignWord::LeftOrStart => {
+                if css().physical(true) == TextAlign::Left { TextAlign::Left } else { TextAlign::Right }
+            }
+            _ => TextAlign::Left,
+        }
     }
 }
 
