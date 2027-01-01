@@ -137,8 +137,8 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("html { overflow: auto } body { overflow-y: hidden }", &[WIDE], 320., 340.),
         ("html { direction: rtl }", &[LINE, "position: absolute; top: 300px; right: -700px; width: 600px; height: 50px"], 0., 0.),
         ("html { overflow: auto } body { overflow: auto } #root { width: 400px }", &["width: 50px; height: 100px"], 120., 0.),
-        // What runs out to the left of a body that scrolls from its left end.
-        ("html { overflow: auto } body { overflow: auto } #root { direction: rtl }", &["width: 600px; height: 50px; flex-shrink: 0"], 0., 0.),
+        // What runs out to the left of a body that scrolls from its left end, in a page that reads from the right.
+        ("html { overflow: auto; direction: rtl } body { overflow: auto; direction: ltr } #root { direction: rtl }", &["width: 600px; height: 50px; flex-shrink: 0"], 0., 0.),
         // A body that scrolls also goes to what is fixed in it.
         ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 320., 340.),
         // A parent without a box of its own, in a page that starts beside the corner of the window.
@@ -730,13 +730,15 @@ unsafe fn page_with_text(css: &str, size: &str) -> (Box<MockDoc>, [*mut Node; 3]
     let [around, other] = [0, 1].map(|i| (&(*doc.root).children)[i]);
     doc.set_class_list(around, "state");
     let text = doc.create_node(Tag::Text);
-    doc.set_attr(text, "style", Some(&format!("font-size: 16px; line-height: 20px; width: 100px; flex-shrink: 0; {size}")));
+    doc.set_attr(text, "style", Some(&format!("font-family: Times; font-size: 16px; line-height: 20px; width: 100px; flex-shrink: 0; {size}")));
     doc.insert_node(around, text, null_mut());
     write(&mut doc, text, 1);
     write(&mut doc, text, 2);
     write(&mut doc, text, 1);
     (doc, [around, other, text])
 }
+
+thread_local!(static MEASURED: std::cell::Cell<u32> = const { std::cell::Cell::new(0) });
 
 /// Commits a text of so many lines of 20 px. How many layouts run.
 unsafe fn write(doc: &mut MockDoc, text: *mut Node, lines: usize) -> u64 {
@@ -803,6 +805,18 @@ fn a_text_with_room_runs_no_layout_in_a_moved_box() {
             }
             let runs = [2, 3, 1].map(|lines| write(&mut doc, text, lines));
             assert_eq!(runs, [0; 3], "{state}");
+            // Nor does the host measure a text that has too few letters to run out.
+            doc.styled_measure = Some(|_, _, _, _, _, _, _, _, _, _| {
+                MEASURED.set(MEASURED.get() + 1);
+                None
+            });
+            let measured = ["$1", "$2", "a price"].map(|price| {
+                MEASURED.set(0);
+                doc.set_text(text, price);
+                doc.commit(WINDOW.0, WINDOW.1);
+                MEASURED.get() > 0
+            });
+            assert_eq!(measured, [false, false, true], "{state}");
         }
         // After an animation that ends where it stands, and after one that a layout ends.
         for with_layout in [false, true] {
