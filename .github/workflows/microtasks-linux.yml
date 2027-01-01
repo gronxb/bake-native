@@ -1,0 +1,60 @@
+name: Microtasks at the end of the outermost call (Hermes on Linux with hermesc, no Intl)
+on:
+  push:
+    branches: [keep/microtasks-outermost-linux-h]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  SHA: 'f588658bc7b06fdb116c1cc81b2ef0ac2a0ee44d'
+  FIRST: a0287fb777cc6777323770976032cb940440ff2f
+  BASE: 8fd41c2face3bf05fd71d3f07b940d60b9fd98b9
+jobs:
+  hermes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probe, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'f588658bc7b06fdb116c1cc81b2ef0ac2a0ee44d', path: tree, persist-credentials: false }
+      - name: Commit and tree
+        working-directory: tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'; test "$(git rev-parse HEAD)" = "$SHA"
+          git fetch -q --depth 1 origin "$FIRST"; git fetch -q --depth 1 origin "$BASE"
+          H="$RUNNER_TEMP/hermes"; mkdir -p "$H/lib"; { echo "RV_HERMES=$H"; echo "BAKE_HERMES_ARTIFACTS=$H"; echo "LD_LIBRARY_PATH=$H/lib"; } >> "$GITHUB_ENV"
+      - name: The pinned Hermes for Linux
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends ninja-build clang > /dev/null
+          sha=$(node -p "require('./tree/packages/core/compat.json').hermes.commit"); s="$RV_HERMES/src"
+          git init -q "$s"; git -C "$s" fetch -q --depth 1 https://github.com/facebook/hermes.git "$sha"; git -C "$s" checkout -q --detach FETCH_HEAD; git -C "$s" rev-parse HEAD
+          cmake -S "$s" -B "$RV_HERMES/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DHERMES_UNICODE_LITE=ON -DHERMES_ENABLE_INTL=OFF -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_DEBUGGER=OFF -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_ENABLE_LIBFUZZER=OFF -DHERMES_ENABLE_FUZZILLI=OFF -DHERMES_BUILD_SHARED_JSI=OFF > cmake.log 2>&1 || { tail -40 cmake.log; exit 1; }
+          cmake --build "$RV_HERMES/build" --target hermesvm hermesc > hermes.log 2>&1 || { tail -30 hermes.log; exit 1; }
+          cp "$(find "$RV_HERMES/build" -name 'libhermesvm.so' | head -1)" "$RV_HERMES/lib/"; ls -l "$RV_HERMES/lib"
+      - name: A Linux branch in build.rs, for this run only
+        working-directory: tree
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+          node -e 'const fs=require("fs"),f="native/rust/crates/bake-jsi/build.rs",at="    // Apple targets (macOS, iOS, iOS Simulator)\n",s=fs.readFileSync(f,"utf8");if(s.split(at).length!==2)throw Error("build.rs");fs.writeFileSync(f,s.replace(at,()=>fs.readFileSync("../probe/t1732/linux_build.txt","utf8")+at))'
+          cat > ../one.sh <<'S'
+          cargo test --manifest-path native/rust/Cargo.toml -p bake-jsi --test dispatch_throw_tests > ../$1.log 2>&1; x=$?
+          echo "== $1: exit $x"; grep -E "^error|^test result" ../$1.log | head -8; grep -E "^test .*FAILED" ../$1.log || true; grep -q "^test result" ../$1.log || { tail -40 ../$1.log; exit 2; }; exit $x
+          S
+      - name: The repair
+        working-directory: tree
+        run: bash ../one.sh repair || { sed -n '/^failures:/,$p' ../repair.log; exit 1; }
+      - name: All of bake-jsi with hermesc and the Intl text
+        if: ${{ !cancelled() }}
+        working-directory: tree
+        run: |
+          T=native/rust/crates/bake-jsi/tests; bad=0; H="$(find "$RV_HERMES/build" -name hermesc -type f | head -1)"; ls -l "$H"
+          all() { x=0; cargo test --manifest-path native/rust/Cargo.toml -p bake-jsi --no-fail-fast > ../all.log 2>&1 || x=$?; echo "== all, $1: exit $x"; grep -E '^test result' ../all.log | awk '{p+=$4;f+=$6;i+=$8}END{print "passed "p" failed "f" ignored "i}'; grep -E "^test .*FAILED|^error|^test (hermes_10k|a_patch_bundle)" ../all.log || true; grep -A4 "panicked at" ../all.log | cut -c1-400 | head -40 || true; }
+          intl() {
+            node -e 'const fs=require("fs"),f="native/rust/crates/bake-jsi/tests/hermes_tests.rs",a="new Intl.NumberFormat(\x27en-US\x27, { style: \x27currency\x27, currency: \x27USD\x27 }).format(1234.5)",s=fs.readFileSync(f,"utf8");if(s.split(a).length!==2)throw Error("Intl line");fs.writeFileSync(f,s.replace(a,()=>"\x27$1,234.50\x27"))'
+            git diff HEAD --stat -- $T
+          }
+          intl; BAKE_HERMESC="$H" all "head, hermesc and Intl text"; exit $x
