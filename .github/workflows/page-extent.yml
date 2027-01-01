@@ -1,0 +1,13 @@
+name: The page tests
+on: { push: { branches: [keep/1723-pre-58] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && git log -2 --format='%H %T'
+      - run: cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --lib --test page_extent --test page_hold --test page_root --test random_screens --test rtl_scroll_box --test scroll_limit --test fixed_box_overflow --test computed_overflow --test native_host_oracles
