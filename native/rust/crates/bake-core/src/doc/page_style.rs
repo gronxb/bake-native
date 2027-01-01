@@ -12,7 +12,7 @@ pub(super) struct PageStyle {
     /// The build of the stylesheets (none: no stylesheet), what is inherited, the window, the size of `rem`, the scale,
     /// `wraps_content`.
     from: (Option<u32>, InheritedStyle, (f32, f32), f32, f32, bool),
-    styles: PageStyles,
+    pub(super) styles: PageStyles,
     looks: PageLooks,
 }
 
