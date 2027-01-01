@@ -1,0 +1,41 @@
+name: probe docs preview host
+on:
+  push:
+    branches: [keep/docs-preview-host-run-a]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+jobs:
+  docs:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 3
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: cat /etc/hosts
+      - run: pnpm check --only js-build --no-cache
+      - name: Build the site before and after, each also with a busy process
+        run: |
+          cp docs/waku.config.ts "$RUNNER_TEMP/after.ts"
+          git show HEAD~2:docs/waku.config.ts > "$RUNNER_TEMP/before.ts"
+          diff "$RUNNER_TEMP/before.ts" "$RUNNER_TEMP/after.ts" || true
+          one() { # <name> <config> <busy ms>
+            cp "$RUNNER_TEMP/$2.ts" docs/waku.config.ts; rm -rf docs/dist
+            code=0
+            SPY_LOG="$RUNNER_TEMP/$1.spy" SPY_BUSY=$3 NODE_OPTIONS="--import $PWD/probe-spy.mjs" pnpm docs:build > "$RUNNER_TEMP/$1.log" 2>&1 || code=$?
+            echo "== $1: exit $code"; cat "$RUNNER_TEMP/$1.spy"
+            grep -nE "fetch failed|ETIMEDOUT|files? generated" "$RUNNER_TEMP/$1.log" || true
+            [ $code = 0 ] && (cd docs/dist && find . -type f | sort | xargs sha256sum) > "$RUNNER_TEMP/$1.sums" || tail -40 "$RUNNER_TEMP/$1.log"
+          }
+          one before before 0; one after after 0; one again after 0
+          one before-busy before 400; one after-busy after 400
+          cd "$RUNNER_TEMP"; for n in before after again after-busy; do awk '{print $2}' $n.sums > $n.names; wc -l $n.names; done
+          diff before.names after.names && echo "same names before and after"
+          diff after.names after-busy.names && echo "same names, busy"
+          echo "contents, before and after:"; diff before.sums after.sums | head -40 || true
+          echo "contents, after and again:"; diff after.sums again.sums | head -40 || true
