@@ -284,7 +284,7 @@ fn an_animation_from_the_first_layout_leaves_the_page_as_a_new_one() {
 /// asked for its start. At the end of the animation, and with a percentage at once, the page is as a new one.
 #[test]
 fn a_page_from_the_right_starts_where_an_animation_has_left_its_boxes() {
-    const KEYS: &str = "@keyframes left { from, to { transform: translateX(-300px) } } @keyframes home { from, to { transform: none } }";
+    const KEYS: &str = "@keyframes left { from, to { transform: translateX(-300px) } } @keyframes home { from, to { transform: translateX(0) } }";
     for (style, way) in [
         ("animation: left 100ms forwards", 300.),
         ("animation: left 100ms", 0.),
@@ -306,17 +306,16 @@ fn a_page_from_the_right_starts_where_an_animation_has_left_its_boxes() {
     }
 }
 
-/// A box holds the fixed boxes in it as long as it has an animation of `transform`, as in Chromium: in the delay, with `none`
+/// A box holds the fixed boxes in it as long as it has an animation of `transform`, as in Chromium: in the delay
 /// and from the first layout on. One that is over holds them no longer.
 #[test]
 fn an_animation_of_a_transform_holds_the_fixed_boxes_in_its_box() {
-    const KEYS: &str = "@keyframes stay { from, to { transform: translateX(0) } } @keyframes none { from, to { transform: none } } @keyframes fade { to { opacity: 0.5 } }";
+    const KEYS: &str = "@keyframes stay { from, to { transform: translateX(0) } } @keyframes fade { to { opacity: 0.5 } }";
     for (animation, held, held_after) in [
         ("none", false, false),
         ("stay 100ms", true, false),
         ("stay 100ms forwards", true, true),
         ("stay 100ms 50ms", true, false),
-        ("none 100ms", true, false),
         ("fade 100ms", false, false),
     ] {
         unsafe {

@@ -205,8 +205,8 @@ pub struct StyleComputed {
     // Transforms
     pub transform: Transform2D,
     pub has_transform: bool,
-    /// Whether an animation that is not over names `transform`. It holds the placed boxes too, also in its delay and with
-    /// `transform: none` (Web Animations 1 §5.4.1).
+    /// Whether an animation that is not over names `transform`. It holds the placed boxes too, also in its delay, as in
+    /// Chromium.
     pub animates_transform: bool,
     /// `transform-origin` as `percent% + px` of the border box on each axis (resolved with the
     /// laid-out frame: [`StyleComputed::transform_origin_pct`]).

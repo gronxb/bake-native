@@ -334,6 +334,8 @@ impl DocCore {
         if self.is_on_window() && port.is_none() {
             return None;
         }
+        let from_right = self.reads_from_right();
+        let (boxes, is_holder_gone) = self.layout.page_boxes_sides();
         // What `html` scrolls to, and `body`.
         let mut ends = [PageEnds::default(), PageEnds::default()];
         let part = |from| usize::from(port.is_some() && self.layout.scrolls_in_body(from));
@@ -349,6 +351,10 @@ impl DocCore {
         let in_flow = &mut ends[part(PlacedFrom::Flow)];
         limit(in_flow, 0, PlacedFrom::Flow);
         self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, in_flow);
+        // A transform can still bring them into the page.
+        if is_holder_gone && !wraps {
+            in_flow.held = in_flow.held.filter(|held| if from_right { held.left < self.viewport_w } else { held.right > 0. });
+        }
         for (kind, from) in [(1, PlacedFrom::Absolute), (2, PlacedFrom::Fixed)] {
             let mut nodes = self.placed_by_page(from).peekable();
             if nodes.peek().is_none() {
@@ -360,8 +366,6 @@ impl DocCore {
                 self.extend_page_by_placed(node, Around { kind, ..around }, placed);
             }
         }
-        let boxes = self.layout.page_boxes_sides();
-        let from_right = self.reads_from_right();
         let window = if from_right { (f32::INFINITY, f32::INFINITY) } else { (f32::NEG_INFINITY, 0.) };
         let window = Start { left: window.0, right: window.1, top: 0. };
         let content = ends[0].content.max(ends[1].content);

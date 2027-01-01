@@ -343,13 +343,15 @@ impl TaffyLayout {
     }
 
     /// How far the boxes of the page itself make it scroll, and how far the one in a `body` that scrolls by itself makes
-    /// that scroll. One without an area counts only together with what runs out of it.
-    pub(crate) fn page_boxes_sides(&self) -> [Sides; 2] {
+    /// that scroll. One without an area counts only together with what runs out of it. And whether the box of the children
+    /// lies before the page with all that runs out of it, beside `html`.
+    pub(crate) fn page_boxes_sides(&self) -> ([Sides; 2], bool) {
         let mut sides = [Sides::default(), Sides::NONE];
-        let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return sides };
-        let mut is_body_gone = false;
+        let (mut is_body_gone, mut is_holder_gone) = (false, false);
+        let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return (sides, false) };
         for i in (0..=page.holder).filter(|&i| i != 1 || page.body) {
             if is_body_gone && self.page_box_of(page, self.placed_from(page, i), i) == Some(1) {
+                is_holder_gone |= i == page.holder;
                 continue;
             }
             let (in_body, on_window) = self.page_chain(page, self.placed_from(page, i), i);
@@ -372,12 +374,13 @@ impl TaffyLayout {
             // Beside `html`, one without an area lies where all that runs out of it does, which can be before the page.
             if reach.is_some_and(|reach| reach <= 0.) && self.page_box_of(page, self.placed_from(page, i), i).is_none() {
                 is_body_gone |= i == 1;
+                is_holder_gone |= i == page.holder;
                 continue;
             }
             let part = &mut sides[usize::from(scrolls_in_body)];
             *part = part.join(if in_body && !scrolls_in_body { this.cut(self.body_cut(page)) } else { this });
         }
-        sides
+        (sides, is_holder_gone)
     }
 
     /// From where to where box `i` of the page goes in the window with what runs out of it. To the left the layout passes

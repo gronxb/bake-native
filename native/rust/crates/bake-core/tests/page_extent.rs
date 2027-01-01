@@ -37,7 +37,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 122] = [
+    let cases: [(&str, &[&str], f32, f32); 125] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -67,6 +67,9 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("html { height: 100px } body { position: absolute; width: 0; height: 400px }", &["width: 50px; height: 50px; position: absolute; left: 20px; top: 0"], 0., 240.),
         ("html { height: 100px } body { position: absolute; width: 0; height: 400px }", &["width: 50px; height: 50px; position: absolute; left: -80px; top: 0"], 0., 0.),
         ("html { height: 100px; direction: rtl } body { position: absolute; width: 0; height: 400px }", &["width: 50px; height: 50px; position: absolute; right: -80px; top: 0"], 0., 0.),
+        ("html { height: 100px } #root { position: absolute; left: -90px; width: 0 }", &["width: 50px; height: 300px; flex-shrink: 0"], 0., 0.),
+        ("html { height: 100px } #root { position: absolute; left: -90px; width: 0 }", &["width: 50px; height: 300px; flex-shrink: 0; transform: translateX(100px)"], 0., 140.),
+        ("html { height: 100px } body { position: absolute; width: 0; height: 30px } #root { position: absolute; left: -90px }", &["width: 50px; height: 300px; flex-shrink: 0; transform: translateX(100px)"], 0., 140.),
         // A body that scrolls shows the margin of `#root` and its own padding at the end.
         ("html { direction: rtl; overflow: auto } body { overflow: auto; padding: 5px } #root { width: 400px }", &["height: 50px"], 130., 0.),
         ("html { direction: rtl; overflow: auto } body { overflow: auto; padding: 5px } #root { width: 400px; margin-left: 30px }", &["height: 50px"], 160., 0.),
