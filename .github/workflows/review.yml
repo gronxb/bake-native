@@ -1,0 +1,60 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1739-1']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '958df79ee4ba9ec60bb1c6e6064dcdf0754598b1', BASE_SHA: '2ce545f1859f83e8a15c8109a06a998aacb4bec9', CPP2: 92b7b56feecc217034a238492ca1aae5a527bbfd }
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '958df79ee4ba9ec60bb1c6e6064dcdf0754598b1', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '2ce545f1859f83e8a15c8109a06a998aacb4bec9', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 92b7b56feecc217034a238492ca1aae5a527bbfd, path: cpp1732, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent cpp1732; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C cpp1732 rev-parse HEAD)" = "$CPP2"
+          diff -rq head/native parent/native && echo "native is the same at head and parent"
+          H="$RUNNER_TEMP/hermes"; mkdir -p "$H/lib" "$RUNNER_TEMP/logs"; { echo "L=$RUNNER_TEMP/logs"; echo "RV_HERMES=$H"; echo "BAKE_HERMES_ARTIFACTS=$H"; echo "LD_LIBRARY_PATH=$H/lib"; } >> "$GITHUB_ENV"
+      - name: The pinned Hermes for Linux
+        run: |
+          which ninja clang++ cmake || { sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends ninja-build clang > /dev/null; }
+          sha=$(node -p "require('./head/packages/core/compat.json').hermes.commit"); s="$RV_HERMES/src"
+          git init -q "$s"; git -C "$s" fetch -q --depth 1 https://github.com/facebook/hermes.git "$sha"; git -C "$s" checkout -q --detach FETCH_HEAD; git -C "$s" rev-parse HEAD
+          cmake -S "$s" -B "$RV_HERMES/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DHERMES_UNICODE_LITE=ON -DHERMES_ENABLE_INTL=OFF -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_DEBUGGER=OFF -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_ENABLE_LIBFUZZER=OFF -DHERMES_ENABLE_FUZZILLI=OFF -DHERMES_BUILD_SHARED_JSI=OFF > "$L/cmake.log" 2>&1 || { tail -40 "$L/cmake.log"; exit 1; }
+          cmake --build "$RV_HERMES/build" --target hermesvm hermesc > "$L/hermes.log" 2>&1 || { tail -30 "$L/hermes.log"; exit 1; }
+          cp "$(find "$RV_HERMES/build" -name 'libhermesvm.so' | head -1)" "$RV_HERMES/lib/"
+      - name: The pages as bytecode
+        run: |
+          C="$(find "$RV_HERMES/build" -name hermesc -type f | head -1)"
+          for v in head parent; do c=$([ $v = head ] && echo head || echo base)
+            npx -y esbuild@0.28.2 probes/probe/page.js --bundle --format=iife --target=es2020 --alias:@signal=$PWD/$v/packages/core/src/signal --alias:@connect=$PWD/probes/probe/connect-$c.js --outfile=$v.js --log-level=warning
+            "$C" -Xes6-block-scoping -O -emit-binary -out $v.hbc $v.js 2>&1 | grep error || true; done; sha256sum *.hbc
+      - name: Builds (the C++ of the head, and the C++ with the microtask repair of #1732)
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+          for t in head cpp1732; do node -e 'const fs=require("fs"),f=process.argv[1]+"/native/rust/crates/bake-jsi/build.rs",at="    // Apple targets (macOS, iOS, iOS Simulator)\n",s=fs.readFileSync(f,"utf8");if(s.split(at).length!==2)throw Error("build.rs");fs.writeFileSync(f,s.replace(at,()=>fs.readFileSync("probes/probe/linux_build.txt","utf8")+at))' $t; cp probes/probe/listener_throw_probe.rs $t/native/rust/crates/bake-jsi/tests/; done
+          b() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-jsi --test listener_throw_probe --no-run > "$L/build-$1.log" 2>&1 || { grep -E "^error" -A8 "$L/build-$1.log" | head -50; return 1; }; }
+          b head & a=$!; b cpp1732 & o=$!; r=0; wait $a || r=1; wait $o || echo "C++ of #1732 did not build"; exit $r
+      - name: Rows
+        if: ${{ !cancelled() }}
+        run: |
+          for t in head cpp1732; do for v in head parent; do n=$v$([ $t = head ] || echo -cpp1732)
+            PROBE_BUNDLE="$PWD/$v.hbc" CARGO_TARGET_DIR="$RUNNER_TEMP/t-$t" cargo test --manifest-path $t/native/rust/Cargo.toml -p bake-jsi --test listener_throw_probe -- --nocapture > "$L/rows-$n.log" 2>&1 || true; grep -E "ROWS|panicked|^test result" "$L/rows-$n.log" || true; done; done
+          node probes/probe/compare.mjs probes/probe/expected.json head="$L/rows-head.log" parent="$L/rows-parent.log" head-cpp1732="$L/rows-head-cpp1732.log" parent-cpp1732="$L/rows-parent-cpp1732.log"
+      - name: The tests of the microtask repair
+        if: ${{ !cancelled() }}
+        run: CARGO_TARGET_DIR="$RUNNER_TEMP/t-cpp1732" cargo test --manifest-path cpp1732/native/rust/Cargo.toml -p bake-jsi --test dispatch_throw_tests > "$L/dispatch-throw.log" 2>&1 || true; grep -E "^test |^error" "$L/dispatch-throw.log"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
