@@ -21,53 +21,58 @@ jobs:
           ref: ${{ env.SHA }}
           persist-credentials: false
       - uses: ./.github/actions/node-and-pnpm
-      - name: The root with tsc, and the files it reads
+      - name: Newer versions of tsrs on the whole root and on the one file, 60 s at most
         shell: bash
         run: |
           set +e
           T=$RUNNER_TEMP
-          time node_modules/.bin/tsc --noEmit --pretty false > "$T/tsc.txt" 2>&1
-          echo "$(grep -c 'error TS' "$T/tsc.txt") errors of tsc, by file"
-          grep 'error TS' "$T/tsc.txt" | sed -E 's/\(.*//' | sort | uniq -c | sort -rn
-          echo "--- every error"; grep 'error TS' "$T/tsc.txt" | cut -c1-280
-          node_modules/.bin/tsc --noEmit --listFilesOnly | sed "s|^$PWD/||" | grep -v node_modules > "$T/files.txt"
-          echo "--- $(wc -l < "$T/files.txt") files"; cut -d/ -f1-2 "$T/files.txt" | sort | uniq -c | sort -rn
-          echo "--- vendor, generated, fixtures, built files"
-          grep -iE 'vendor/|generated|fixture|/dist/|\.d\.[cm]?ts$|templates/' "$T/files.txt"
-      - name: Each file by itself with tsrs, 20 s at most
+          node_modules/.bin/tsc --noEmit --pretty false > "$T/tsc.txt" 2>&1
+          echo '{"extends":"./tsconfig.json","include":[],"files":["tools/ci-gate.test.ts"]}' > tsconfig.zz1.json
+          one() {
+            v=$1
+            mkdir -p "$T/$v"; (cd "$T/$v" && npm init -y > /dev/null && npm install --silent --ignore-scripts "tsrs@$v")
+            b=$T/$v/node_modules/.bin/tsrs
+            s=$(date +%s%N); timeout -s KILL 60 "$b" --noEmit --pretty false > "$T/$v.txt" 2>&1; c=$?
+            e=$(date +%s%N); timeout -s KILL 20 "$b" -p tsconfig.zz1.json --noEmit --pretty false > "$T/$v.one" 2>&1; d=$?
+            echo "== tsrs $v ($("$b" --version 2>&1 | head -1)): root exit $c, $(( (e - s) / 1000000 )) ms, $(grep -c 'error TS' "$T/$v.txt") errors; the one file exit $d, $(( ($(date +%s%N) - e) / 1000000 )) ms"
+            diff <(grep 'error TS' "$T/tsc.txt" | sort) <(grep 'error TS' "$T/$v.txt" | sort) | cut -c1-240 | head -12
+          }
+          for v in 7.1.0-rc.2 7.1.0-rc.3 7.1.0 7.1.2; do one "$v"; done
+          exit 0
+      - name: The smallest part of the file that does not end
         shell: bash
+        timeout-minutes: 9
         run: |
           set +e
-          cat > "$RUNNER_TEMP/one.sh" <<'S'
-          f=$1; n=$(echo "$f" | tr '/' '~')
-          printf '{"extends":"./tsconfig.json","include":[],"files":["%s"]}' "$f" > "tsconfig.zz~$n.json"
-          timeout -s KILL 20 node_modules/.bin/tsrs -p "tsconfig.zz~$n.json" --noEmit --pretty false > /dev/null 2>&1
-          c=$?
-          if [ $c -gt 2 ]; then
-            echo "$c $(node_modules/.bin/tsc -p "tsconfig.zz~$n.json" --noEmit --listFilesOnly | grep -vc node_modules) $f"
-          fi
-          rm "tsconfig.zz~$n.json"
+          cat > "$RUNNER_TEMP/reduce.mjs" <<'S'
+          import { spawn } from 'node:child_process';
+          import { readFileSync, writeFileSync, rmSync } from 'node:fs';
+          let count = 0;
+          const hangs = (lines) => new Promise((done) => {
+            const n = ++count;
+            const file = `tools/zz${n}.test.ts`, config = `tsconfig.zz-${n}.json`;
+            writeFileSync(file, lines.join('\n') + '\n');
+            writeFileSync(config, JSON.stringify({ extends: './tsconfig.json', include: [], files: [file] }));
+            const child = spawn('node_modules/.bin/tsrs', ['-p', config, '--noEmit'], { stdio: 'ignore', detached: true });
+            let late = false;
+            const timer = setTimeout(() => { late = true; try { process.kill(-child.pid, 'SIGKILL'); } catch {} }, 3000);
+            child.on('close', () => { clearTimeout(timer); rmSync(file); rmSync(config); done(late); });
+          });
+          let lines = readFileSync('tools/ci-gate.test.ts', 'utf8').split('\n');
+          console.log('whole file hangs:', await hangs(lines));
+          const stop = Date.now() + 7 * 60000;
+          for (let size = lines.length >> 1; size >= 1 && Date.now() < stop; ) {
+            let removed = false;
+            for (let at = 0; at < lines.length && Date.now() < stop; ) {
+              const tries = [0, 1, 2, 3].map((k) => at + k * size).filter((a) => a < lines.length);
+              const found = await Promise.all(tries.map((a) => hangs([...lines.slice(0, a), ...lines.slice(a + size)])));
+              const k = found.indexOf(true);
+              if (k >= 0) { lines.splice(tries[k], size); at = tries[k]; removed = true; } else at += 4 * size;
+            }
+            console.log(`size ${size}: ${lines.length} lines left, ${count} runs`);
+            if (!removed || size > 1) { if (size === 1) break; size >>= 1; }
+          }
+          console.log('---- smallest'); console.log(lines.join('\n')); console.log('---- end');
           S
-          time xargs -P 4 -I{} bash "$RUNNER_TEMP/one.sh" {} < "$RUNNER_TEMP/files.txt" > "$RUNNER_TEMP/crash.txt"
-          pkill -9 tsrs
-          echo "files that do not end alone: $(wc -l < "$RUNNER_TEMP/crash.txt"), smallest first (exit, files read, name)"
-          sort -k2,2n "$RUNNER_TEMP/crash.txt" | head -80
-          echo "--- the root without them"
-          node -e '
-            const fs = require("fs");
-            const bad = fs.readFileSync(process.argv[1], "utf8").trim().split("\n").map((l) => l.split(" ")[2]);
-            const files = fs.readFileSync(process.argv[2], "utf8").trim().split("\n").filter((f) => !bad.includes(f));
-            fs.writeFileSync("tsconfig.zz.json", JSON.stringify({ extends: "./tsconfig.json", include: [], files }));
-          ' "$RUNNER_TEMP/crash.txt" "$RUNNER_TEMP/files.txt"
-          time timeout -s KILL 60 node_modules/.bin/tsrs -p tsconfig.zz.json --noEmit --pretty false | grep -c 'error TS'
-      - name: Newer versions of tsrs, 60 s at most
-        shell: bash
-        run: |
-          set +e
-          for v in 7.1.0-rc.3 7.1.0 7.1.2; do
-            mkdir -p "$RUNNER_TEMP/$v"; (cd "$RUNNER_TEMP/$v" && npm init -y > /dev/null && npm install --silent --ignore-scripts "tsrs@$v")
-            s=$(date +%s%N)
-            timeout -s KILL 60 "$RUNNER_TEMP/$v/node_modules/.bin/tsrs" --noEmit --pretty false > "$RUNNER_TEMP/$v.txt" 2>&1
-            echo "== tsrs $v: exit $?, $(( ($(date +%s%N) - s) / 1000000 )) ms, $(grep -c 'error TS' "$RUNNER_TEMP/$v.txt") errors"
-            diff <(grep 'error TS' "$RUNNER_TEMP/tsc.txt" | sort) <(grep 'error TS' "$RUNNER_TEMP/$v.txt" | sort) | cut -c1-240 | head -12
-          done
+          node "$RUNNER_TEMP/reduce.mjs"
+          exit 0
