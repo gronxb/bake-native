@@ -76,11 +76,50 @@ Function un.onInit
   SetShellVarContext __SHELL_CTX__
 FunctionEnd
 
+; Defines are filled in before a line is split, and the app name may have an apostrophe: quote them with backticks.
+
+; The executable of the installed version when this one replaces it under another name, else empty.
+Var BakeOldExe
+
 Section "Install"
   SetRegView 64
   SetShellVarContext __SHELL_CTX__
 
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM "${MAINBINARYNAME}.exe"'
+  ; Its key still has the value of the last install ("<dir>\<name>.exe,0"). Only a plain .exe name directly in
+  ; $INSTDIR counts: a path, a wildcard, the uninstaller or this name (StrCmp ignores case) is left alone.
+  ReadRegStr $BakeOldExe __REG_ROOT__ "${UNINSTALL_KEY}" "DisplayIcon"
+  ClearErrors
+  StrLen $0 "$INSTDIR\"
+  StrCpy $1 $BakeOldExe $0
+  StrCmp $1 "$INSTDIR\" 0 bake_old_none
+  StrCpy $BakeOldExe $BakeOldExe "" $0
+  StrCpy $1 $BakeOldExe "" -6
+  StrCmp $1 ".exe,0" 0 bake_old_none
+  StrCpy $BakeOldExe $BakeOldExe -2
+  StrCmp $BakeOldExe ".exe" bake_old_none
+  StrCmp $BakeOldExe "uninstall.exe" bake_old_none
+  StrCmp $BakeOldExe "${MAINBINARYNAME}.exe" bake_old_none
+  StrCpy $0 0
+  bake_old_char:
+    StrCpy $1 $BakeOldExe 1 $0
+    StrCmp $1 "" bake_old_stop
+    StrCmp $1 "\" bake_old_none
+    StrCmp $1 "/" bake_old_none
+    StrCmp $1 ":" bake_old_none
+    StrCmp $1 "*" bake_old_none
+    StrCmp $1 "?" bake_old_none
+    StrCmp $1 '"' bake_old_none
+    IntOp $0 $0 + 1
+    Goto bake_old_char
+  bake_old_stop:
+    nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM "$BakeOldExe"'
+    Pop $0
+    Goto bake_old_read
+  bake_old_none:
+    StrCpy $BakeOldExe ""
+  bake_old_read:
+
+  nsExec::ExecToLog `"$SYSDIR\taskkill.exe" /F /IM "${MAINBINARYNAME}.exe"`
   Pop $0
   Sleep 250
 
@@ -90,6 +129,13 @@ Section "Install"
   RMDir /r "$INSTDIR\bundle"
 __DELETE_RESOURCES__
   File /r "${STAGE_DIR}\*.*"
+
+  ; The new files are in place. An old executable that cannot be deleted does not fail the install.
+  StrCmp $BakeOldExe "" bake_old_done
+__KEEP_RESOURCES__
+  Delete "$INSTDIR\$BakeOldExe"
+  ClearErrors
+  bake_old_done:
 
   WriteUninstaller "$INSTDIR\uninstall.exe"
 
@@ -115,14 +161,14 @@ __DELETE_RESOURCES__
     ReadEnvStr $1 "USERNAME"
     StrCmp $1 "SYSTEM" +3 0
     StrCmp $1 "" +2 0
-    Exec '"$WINDIR\explorer.exe" "${APP_EXE}"'
+    Exec `"$WINDIR\explorer.exe" "${APP_EXE}"`
 SectionEnd
 
 Section "Uninstall"
   SetRegView 64
   SetShellVarContext __SHELL_CTX__
 
-  nsExec::ExecToLog '"$SYSDIR\taskkill.exe" /F /IM "${MAINBINARYNAME}.exe"'
+  nsExec::ExecToLog `"$SYSDIR\taskkill.exe" /F /IM "${MAINBINARYNAME}.exe"`
   Pop $0
   Sleep 250
 

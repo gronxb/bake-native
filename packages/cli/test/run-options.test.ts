@@ -227,6 +227,16 @@ test('resolveDesktopExecutable and desktopLaunchSpec resolve macOS .app and Wind
   });
 });
 
+test('Windows launch never substitutes a helper for an invalid or missing packaged executable', () => {
+  const stage = tempDir('bake-win-missing-exe-');
+  writeFileSync(join(stage, 'AHelper.exe'), '');
+  const shell = join(stage, 'Shell.json');
+  writeFileSync(shell, JSON.stringify({ executable: 'B3Code.exe' }));
+  assert.throws(() => resolveDesktopExecutable('windows', stage), /not found at .*B3Code\.exe/);
+  writeFileSync(shell, JSON.stringify({ executable: '../outside.exe' }));
+  assert.throws(() => resolveDesktopExecutable('windows', stage), /Invalid Windows executable/);
+});
+
 test('runDesktopCommand builds debug host for HMR dev and release host for one-shot launch', async () => {
   const root = tempDir('bake-run-desktop-');
   const out = join(root, 'dist');
@@ -314,10 +324,12 @@ test('runDesktopCommand builds debug host for HMR dev and release host for one-s
 
   // Windows dev mode: hands the resolved .exe path to HMR dev runner.
   mkdirSync(join(root, 'windows'), { recursive: true });
-  writeFileSync(join(root, 'windows/Cargo.toml'), '[package]\nname = "demo"\n[[bin]]\nname = "Demo"\n');
+  writeFileSync(join(root, 'windows/Cargo.toml'), '[package]\nname = "demo"\n[[bin]]\nname = "native-host"\n');
   const winDir = join(out, 'standalone/windows');
   mkdirSync(winDir, { recursive: true });
-  writeFileSync(join(winDir, 'Demo.exe'), '');
+  writeFileSync(join(winDir, 'AHelper.exe'), '');
+  writeFileSync(join(winDir, 'B3Code Studio.exe'), '');
+  writeFileSync(join(winDir, 'Shell.json'), JSON.stringify({ executable: 'B3Code Studio.exe' }));
   devInput = undefined;
   await runDesktopCommand(
     {
@@ -331,7 +343,7 @@ test('runDesktopCommand builds debug host for HMR dev and release host for one-s
       styles: [],
       strictAot: true,
       viewport: '800x600',
-      desktop: { app: { appId: 'com.example.demo' } },
+      desktop: { app: { appId: 'com.example.demo', name: 'B3Code Studio' } },
     } as any,
     'windows',
     (async (input: unknown) => {
@@ -349,7 +361,7 @@ test('runDesktopCommand builds debug host for HMR dev and release host for one-s
   );
   assert.equal(packagerInput.release, false);
   assert.equal(devInput.target, 'windows');
-  assert.equal(devInput.host, join(winDir, 'Demo.exe'));
+  assert.equal(devInput.host, join(winDir, 'B3Code Studio.exe'));
 });
 
 test('bake run CLI validates desktop and web targets and macos alias before building', () => {
