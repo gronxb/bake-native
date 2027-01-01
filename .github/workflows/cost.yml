@@ -1,0 +1,24 @@
+name: Cost of an offset read (measuring only)
+on: push
+permissions: { contents: read }
+jobs:
+  cost:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      matrix: { side: [base, repair, shorter] }
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe }
+      - uses: actions/checkout@v4
+        with: { path: tree, ref: "${{ matrix.side == 'base' && 'be86788daf412046e30fe74bf597d3aa74225444' || '6ed7975235edae795929afa4791c0e97a0a05acd' }}" }
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind
+      - run: |
+          cp probe/cost.rs tree/native/rust/crates/bake-core/tests/cost.rs
+          [ "${{ matrix.side }}" != shorter ] || cp probe/offsets2.rs tree/native/rust/crates/bake-core/src/doc/layout_queries/offsets.rs
+          cd tree/native/rust
+          export CARGO_PROFILE_RELEASE_STRIP=none
+          P=$(cargo test --release -p bake-core --test cost --no-run --message-format=json | jq -r 'select(.executable != null and .target.name == "cost") | .executable')
+          one() { DEPTH=$1 KIND=$2 READS=$3 WHOLE=$4 RUST_TEST_THREADS=1 valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null "$P" 2>&1 | awk '/I *refs/{gsub(",","",$NF); print $NF}'; }
+          for d in 3 60; do for k in flow absolute fixed; do for w in 0 1; do a=$(one $d $k 0 $w); b=$(one $d $k 20000 $w)
+            echo "COST ${{ matrix.side }} depth $d $k $([ $w = 1 ] && echo 'offsets+rect' || echo offsets) $(( (b - a) / 20000 ))"; done; done; done
