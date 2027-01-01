@@ -1,0 +1,47 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1745-1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'eb46fa991d34a764437150737b36a17a8f51695c', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '4e4fbe874d92ea9a2880fc2f01c796a0a62c04fa', path: parent, persist-credentials: false }
+      - run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = 'eb46fa991d34a764437150737b36a17a8f51695c'; test "$(git -C parent rev-parse HEAD)" = '4e4fbe874d92ea9a2880fc2f01c796a0a62c04fa'
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustup target add aarch64-unknown-linux-musl
+      - name: Cold release build of the tool, one after the other, for the times
+        run: |
+          for d in parent head; do
+            (cd $d/native/rust && cargo fetch --locked -q)
+            /usr/bin/time -f "$d %e s %M KB" -a -o "$L/build-time.txt" cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d
+            cp $RUNNER_TEMP/t-$d/release/bake-css-lint $L/lint-x64-$d
+          done
+          ls -l $L; cat $L/build-time.txt
+      - name: arm64 tool and the tests of the crates, side by side
+        env:
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          set +e
+          (cargo build --locked --release --manifest-path head/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target aarch64-unknown-linux-musl --target-dir $RUNNER_TEMP/arm > $L/arm.log 2>&1; echo "arm $?" >> $L/status.txt) &
+          (cargo test --locked --manifest-path head/native/rust/Cargo.toml -p bake-wasm --features bake-wasm/first-screen -p bake-css-lint --target-dir $RUNNER_TEMP/test --no-fail-fast > $L/cargo-test.log 2>&1; echo "tests $?" >> $L/status.txt) &
+          wait
+          cp $RUNNER_TEMP/arm/aarch64-unknown-linux-musl/release/bake-css-lint $L/lint-arm64-head
+          cat $L/status.txt; tail -5 $L/arm.log; grep -E '^test result|FAILED|panicked' $L/cargo-test.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
