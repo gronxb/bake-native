@@ -1271,6 +1271,27 @@ fn a_page_from_right_to_left_starts_at_a_whole_pixel() {
     }
 }
 
+/// `overflow-x: hidden` on `html` holds the window for a finger, and not a `body` that scrolls sideways by itself. In Chromium
+/// a wheel over `body` moves it then.
+#[test]
+fn a_finger_moves_a_body_that_scrolls_in_an_html_that_does_not() {
+    for (css, width, moves) in [
+        ("html { overflow: hidden auto } body { overflow: auto }", 600., true),
+        ("html { overflow: hidden auto } body { overflow: auto hidden }", 600., true),
+        ("html { overflow: hidden auto } body { overflow: hidden auto }", WINDOW.0, false),
+        ("html { overflow: hidden auto }", 600., false),
+        ("body { overflow: hidden auto }", 600., false),
+        ("html { overflow: auto } body { overflow: auto }", 600., true),
+    ] {
+        unsafe {
+            let mut doc = page(&format!("body {{ margin: 0; height: 100px }} {css}"), &["width: 600px; height: 50px; flex-shrink: 0"]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            let extent = doc.page_extent();
+            assert_eq!((extent.width.max(WINDOW.0), extent.scrolls_sideways && extent.width > WINDOW.0), (width, moves), "{css}");
+        }
+    }
+}
+
 /// How far each page scrolls to the right and down, beside Chromium.
 unsafe fn compare(cases: &[(&str, &str, f32, f32)]) {
     let mut wrong = vec![];

@@ -178,7 +178,7 @@ impl DocCore {
         if self.root.is_null() {
             return PageExtent::default();
         }
-        let Some(PageReach { sides, content, .. }) = self.page_reach() else { return PageExtent::default() };
+        let Some(PageReach { sides, content, body, .. }) = self.page_reach() else { return PageExtent::default() };
         PageExtent {
             // To the left it scrolls as far as the layout has moved its content to the right.
             width: if self.reads_from_right() {
@@ -187,7 +187,8 @@ impl DocCore {
                 sides.right
             },
             height: if self.is_on_window() { sides.down } else { self.layout.page_end(sides.down, content, self.viewport_h, self.wraps_content) },
-            scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
+            // What the window holds does not hold a `body` that scrolls by itself.
+            scrolls_sideways: body.0 > 0. || !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
         }
     }
 
