@@ -232,7 +232,7 @@ unsafe fn client_box(n: &Node, frame: Frame) -> Frame {
 
 /// Whether CSS makes `n` an inline box, which has no client box. What the styles say counts, and not how a paragraph lays
 /// it out: an item of a flex box and a box out of the flow are blocks (CSS Display 3 §2.7).
-unsafe fn is_piece_of_a_line(n: &Node) -> bool {
+pub(super) unsafe fn is_piece_of_a_line(n: &Node) -> bool {
     if !matches!(n.kind, Tag::View | Tag::Text) || is_out_of_flow(n) {
         return false;
     }
