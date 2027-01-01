@@ -34,8 +34,12 @@ export const GATED_JOBS: Readonly<Record<string, { readonly heavy: boolean }>> =
   android: { heavy: true },
   'web-and-docs': { heavy: true },
   'unit-tests': { heavy: true },
+  'android-modules': { heavy: true },
   windows: { heavy: true },
 };
+
+/** Jobs that the plan leaves out when no file that they read changed (`tools/ci-linux-plan.ts`). */
+export const PLANNED_JOBS: readonly string[] = ['android-modules', 'windows'];
 
 /** `event` is `github.event_name`, `ref` is `github.ref`. */
 export function decideGate(
@@ -70,7 +74,7 @@ export function decideGate(
     } else if (planned && event === 'pull_request') {
       notRun.push(job);
       lines.push(`     ${job}: did not run`);
-    } else if (job === 'windows' && plan?.result === 'success' && plan.outputs?.['windows'] === 'false') {
+    } else if (PLANNED_JOBS.includes(job) && plan?.result === 'success' && plan.outputs?.[job] === 'false') {
       report(true, job, 'skipped, no file that it reads changed');
     } else {
       report(false, job, 'skipped, but the plan did not say so');

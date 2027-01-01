@@ -7,6 +7,8 @@ name: CI
 #   - js-and-rules: rules, deps (fail-closed, SSOT sync, oracles), names, brownfield, react, swift-api,
 #     e2e-helpers, licenses. The only fast job here
 #   - heavy, android: JNI allocation, android-host, android-api, kotlin-api
+#   - heavy, android-modules: the Kotlin tests of the registry modules, the demo and the Brownfield app. Only
+#     when a file that they read changed
 #   - heavy, unit-tests (sharded): every Vitest file that no other job names (`tools/ci-tests.ts`), so a new
 #     test file runs without being listed anywhere, and the files of its list ALSO_ON_LINUX
 #   - heavy, web-and-docs: web-virtual, docs (Playwright Chromium + WebKit, WASM)
@@ -62,6 +64,7 @@ jobs:
     outputs:
       heavy: ${{ steps.plan.outputs.heavy }}
       reason: ${{ steps.plan.outputs.reason }}
+      android-modules: ${{ steps.plan.outputs.android-modules }}
       windows: ${{ steps.plan.outputs.windows }}
     steps:
       - uses: actions/checkout@v4
@@ -270,7 +273,57 @@ jobs:
       # pnpm check keeps Gradle's output in its own log. A task that ran no test is red here.
       - name: Gradle tests of this job
         if: ${{ !cancelled() }}
-        run: node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation :bakenative-demo:testDebugUnitTest :registry-modules:testDebugUnitTest
+        run: node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation
+
+  # Beside `android`, which is the longest job.
+  android-modules:
+    name: Android Modules & Apps (Linux)
+    needs: plan
+    if: needs.plan.outputs['android-modules'] == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: |
+          sdks=$(node tools/ci-robolectric-sdks.ts)
+          echo "sdks=$sdks" >> "$GITHUB_OUTPUT"
+      - name: Restore Gradle and Robolectric Maven jars
+        id: gradle
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-modules-gradle-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts', 'examples/android-brownfield/**/*.gradle.kts') }}
+          restore-keys: |
+            android-modules-gradle-${{ runner.os }}-
+      - name: pnpm check (android-modules)
+        run: pnpm check --only android-modules --no-cache
+      - name: Save Gradle and Robolectric Maven jars
+        if: env.SAVE_CACHES == 'true' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-modules-gradle-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts', 'examples/android-brownfield/**/*.gradle.kts') }}
+      - name: Files and tests of this job
+        run: node tools/ci-tests-cli.ts counts --job android-modules
+      - name: Gradle tests of this job
+        if: ${{ !cancelled() }}
+        run: node tools/ci-gradle-tests.ts native/android :bakenative-demo:testDebugUnitTest :registry-modules:testDebugUnitTest
       - name: Gradle tests of the Brownfield app
         if: ${{ !cancelled() }}
         run: node tools/ci-gradle-tests.ts examples/android-brownfield :app:testDebugUnitTest
@@ -420,6 +473,7 @@ jobs:
       - js-and-rules
       - catalog-bundles
       - android
+      - android-modules
       - web-and-docs
       - unit-tests
       - windows

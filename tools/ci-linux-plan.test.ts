@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { test } from 'vitest';
 import { COMPAT, compatIssues } from '../packages/cli/src/compat.ts';
 import { detectPrChangedFiles, mergedPullHead, repoRoot, runGit } from './ci-github.ts';
-import { FAST_ONLY, needsScaffold, needsWindows, planLinux } from './ci-linux-plan.ts';
+import { FAST_ONLY, needsJob, needsScaffold, planLinux } from './ci-linux-plan.ts';
 
 const repository = 'o/r';
 const pr = (headBranch: string | undefined, headRepository: string | undefined = repository) => ({
@@ -98,7 +98,7 @@ test('the Windows job runs in a full run, unless every file is known not to matt
     'examples/app/src/App.tsrx',
     '.github/workflows/macos.yml',
   ];
-  assert.equal(needsWindows(train, true, other), false);
+  assert.equal(needsJob('windows', train, true, other), false);
   for (const file of [
     'native/rust/crates/bake-text-windows/src/lib.rs',
     'native/rust/crates/bake-core/src/lib.rs',
@@ -117,13 +117,70 @@ test('the Windows job runs in a full run, unless every file is known not to matt
     'pnpm-lock.yaml',
     'new-file',
   ])
-    assert.equal(needsWindows(train, true, [...other, file]), true, file);
-  for (const files of [null, []]) assert.equal(needsWindows(train, true, files), true);
+    assert.equal(needsJob('windows', train, true, [...other, file]), true, file);
+  for (const files of [null, []]) assert.equal(needsJob('windows', train, true, files), true);
   for (const name of ['schedule', 'workflow_dispatch'])
-    assert.equal(needsWindows({ name, repository }, true, other), true);
-  assert.equal(needsWindows({ name: 'push', repository }, true, other), false);
+    assert.equal(needsJob('windows', { name, repository }, true, other), true);
+  assert.equal(needsJob('windows', { name: 'push', repository }, true, other), false);
   // A single pull request, or a commit of main whose train has passed.
-  assert.equal(needsWindows(pr('fix/x'), false, ['native/rust/Cargo.lock']), false);
+  assert.equal(needsJob('windows', pr('fix/x'), false, ['native/rust/Cargo.lock']), false);
+});
+
+test('the Android modules job runs in a full run, unless every file is known not to matter', () => {
+  const runs = (...files: string[]) => needsJob('android-modules', pr('train/7'), true, files);
+  const other = [
+    'docs/content/docs/index.mdx',
+    'native/rust/crates/bake-core/src/lib.rs',
+    'native/uikit/Sources/A.swift',
+    'native/android/bakenative/src/test/kotlin/com/bakenative/ATest.kt',
+    'registry/modules/share/share.rs',
+    'packages/react/src/index.ts',
+    'packages/codegen/src/a.test.ts',
+    'examples/app/src/App.tsrx',
+    'tests/e2e/scenarios/a.e2e.ts',
+  ];
+  assert.equal(runs(...other), false);
+  for (const file of [
+    'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt',
+    'native/android/bakenative-demo/src/test/kotlin/com/bakenative/demo/ATest.kt',
+    'native/android/gradle/libs.versions.toml',
+    'registry/modules/share/Share.kt',
+    'registry/modules/share/Share.native.ts',
+    'registry/modules/share/module.json',
+    'examples/android-brownfield/app/src/main/kotlin/A.kt',
+    'examples/brownfield-modules.ts',
+    'tests/registry-modules/native/share/Share.kt',
+    'packages/codegen/src/index.ts',
+    'packages/compiler/src/index.ts',
+    'packages/core/src/index.js',
+    'packages/create-bake-app/templates/base/android/app/src/debug/kotlin/gestures/A.kt',
+    'packages/new/index.ts',
+    'tools/registry-module-tests.ts',
+    '.github/workflows/parity.yml',
+    'pnpm-lock.yaml',
+    'new-file',
+  ])
+    assert.equal(runs(...other, file), true, file);
+});
+
+test('the Android modules job runs for every file that its builds name', () => {
+  const builds = [
+    'examples/android-brownfield/app/build.gradle.kts',
+    'examples/android-brownfield/settings.gradle.kts',
+    'native/android/bakenative-demo/build.gradle.kts',
+    'native/android/registry-modules/build.gradle.kts',
+  ];
+  const named = builds.flatMap((build) =>
+    [...readFileSync(join(repoRoot, build), 'utf8').matchAll(/"((?:\.\.\/)+[\w./-]+)/g)]
+      .map((m) => join(build, '..', m[1]!))
+      // What a build writes.
+      .filter((path) => existsSync(join(repoRoot, path)) && !/\/build(?:\/|$)/.test(path)),
+  );
+  assert.ok(named.length >= 3, named.join());
+  for (const path of named) {
+    const kotlin = runGit(['ls-files', '--', `${path}/*.kt`]).split('\n').filter((file) => file && !/\/src\/\w*[tT]est\w*\//.test(file));
+    for (const file of kotlin) assert.ok(needsJob('android-modules', pr('train/7'), true, [file]), file);
+  }
 });
 
 test('the Windows job runs for every file that its tests open', () => {
@@ -145,7 +202,7 @@ test('the Windows job runs for every file that its tests open', () => {
   );
   assert.ok(files.length > 100, String(files.length));
   const missed = [...new Set([...rust, ...files])].filter(
-    (f) => !f.endsWith('.md') && !needsWindows(pr('train/7'), true, [f]),
+    (f) => !f.endsWith('.md') && !needsJob('windows', pr('train/7'), true, [f]),
   );
   assert.deepEqual(missed, []);
 });

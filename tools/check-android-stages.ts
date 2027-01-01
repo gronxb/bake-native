@@ -23,6 +23,13 @@ export function androidStages(
         '--project-dir',
         'native/android',
         ':bakenative:testDebugUnitTest',
+      ]),
+    ],
+    'android-modules': () => [
+      step('Android demo app unit tests', 'sh', [
+        'native/android/gradlew',
+        '--project-dir',
+        'native/android',
         ':bakenative-demo:testDebugUnitTest',
       ]),
       step('Registry modules (tools/registry-module-tests.ts)', 'node', [

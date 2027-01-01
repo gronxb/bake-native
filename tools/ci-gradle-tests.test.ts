@@ -98,11 +98,15 @@ describe('the command', () => {
   });
 });
 
-test('the Android job counts each test task, also after a red stage', () => {
+test('the Android jobs count each test task, also after a red stage', () => {
   const yml = readFileSync(resolve(import.meta.dirname, '../.github/workflows/parity.yml'), 'utf8');
   assert.match(
     yml,
-    /if: \$\{\{ !cancelled\(\) \}\}\n +run: node tools\/ci-gradle-tests\.ts native\/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation :bakenative-demo:testDebugUnitTest :registry-modules:testDebugUnitTest\n/,
+    /if: \$\{\{ !cancelled\(\) \}\}\n +run: node tools\/ci-gradle-tests\.ts native\/android :bakenative:testDebugUnitTest :bakenative:testDebugAllocation\n/,
+  );
+  assert.match(
+    yml,
+    /if: \$\{\{ !cancelled\(\) \}\}\n +run: node tools\/ci-gradle-tests\.ts native\/android :bakenative-demo:testDebugUnitTest :registry-modules:testDebugUnitTest\n/,
   );
   assert.match(
     yml,

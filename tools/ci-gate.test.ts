@@ -6,17 +6,17 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
-import { decideGate, GATED_JOBS, type JobNeed } from './ci-gate.ts';
-import { type CiEvent, FAST_ONLY, needsWindows, planLinux } from './ci-linux-plan.ts';
+import { decideGate, GATED_JOBS, type JobNeed, PLANNED_JOBS } from './ci-gate.ts';
+import { type CiEvent, FAST_ONLY, needsJob, planLinux } from './ci-linux-plan.ts';
 
 const workflows = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), '.github/workflows');
 const EVENTS = ['pull_request', 'push', 'schedule', 'workflow_dispatch'];
 const MAIN = 'refs/heads/main';
-const HEAVY = ['catalog-bundles', 'android', 'web-and-docs', 'unit-tests', 'windows'];
+const HEAVY = ['catalog-bundles', 'android', 'web-and-docs', 'unit-tests', 'android-modules', 'windows'];
 const FAST = ['plan', 'js-and-rules'];
 
 /** Every job ran and passed. */
-function allPassed(plan: Record<string, string> = { heavy: 'true', reason: 'every job', windows: 'true' }): Record<string, JobNeed> {
+function allPassed(plan: Record<string, string> = { heavy: 'true', reason: 'every job' }): Record<string, JobNeed> {
   const needs: Record<string, JobNeed> = {};
   for (const job of Object.keys(GATED_JOBS)) needs[job] = { result: 'success' };
   needs['catalog-bundles'] = {
@@ -73,7 +73,7 @@ test('a single pull request is red after green fast checks, and says why and wha
   assert.equal(
     summary,
     'CI gate: fast checks only, the train runs the rest. The fast checks passed. ' +
-      'Did not run: catalog-bundles, android, web-and-docs, unit-tests, windows.',
+      'Did not run: catalog-bundles, android, web-and-docs, unit-tests, android-modules, windows.',
   );
   // A red fast check is not hidden behind that text.
   const red = decideGate({ ...fastOnly(), 'js-and-rules': { result: 'failure' } }, 'pull_request');
@@ -140,7 +140,8 @@ function runWorkflow(
   changed: readonly string[] | null = null,
 ) {
   const { heavy, reason } = planLinux(event, main);
-  const all = allPassed({ heavy: String(heavy), reason, windows: String(needsWindows(event, heavy, changed)) });
+  const planned = PLANNED_JOBS.map((job) => [job, String(needsJob(job, event, heavy, changed))]);
+  const all = allPassed({ heavy: String(heavy), reason, ...Object.fromEntries(planned) });
   const started: string[] = [];
   const needs: Record<string, JobNeed> = {};
   for (const id of Object.keys(GATED_JOBS)) {
@@ -191,20 +192,21 @@ test('the heavy jobs run for a train, the release pull request, by hand and dail
   assert.match(ci, /^ {2}pull_request:\n {2}\w/m);
 });
 
-test('a train passes without the Windows job only when the plan says that it reads none of the files', () => {
+test('a train passes without a planned job only when the plan says that it reads none of the files', () => {
   const train = { name: 'pull_request', repository: 'o/r', headRepository: 'o/r', headBranch: 'train/7' };
   const without = runWorkflow(train, MAIN, undefined, ['docs/a.md']);
-  assert.ok(!without.started.includes('windows') && without.started.includes('android'));
+  assert.ok(!PLANNED_JOBS.some((job) => without.started.includes(job)) && without.started.includes('android'));
   assert.equal(without.passed, true);
   const changed = runWorkflow(train, MAIN, undefined, ['native/rust/crates/bake-text-windows/src/lib.rs']);
-  assert.ok(changed.started.includes('windows'));
+  assert.ok(changed.started.includes('windows') && !changed.started.includes('android-modules'));
+  assert.ok(runWorkflow(train, MAIN, undefined, ['registry/modules/share/Share.kt']).started.includes('android-modules'));
   for (const result of ['skipped', 'failure']) {
     assert.equal(decideGate({ ...changed.needs, windows: { result } }, 'pull_request').passed, false, result);
   }
   // No other job may use this way, and a failed plan says nothing.
   assert.equal(decideGate({ ...without.needs, android: { result: 'skipped' } }, 'pull_request').passed, false);
   const plan = { ...without.needs['plan']!, result: 'failure' };
-  assert.match(decideGate({ ...without.needs, plan }, 'pull_request').summary, /plan, windows/);
+  assert.match(decideGate({ ...without.needs, plan }, 'pull_request').summary, /plan, android-modules, windows/);
 });
 
 test('the Android job checks the JNI allocations in every run', () => {

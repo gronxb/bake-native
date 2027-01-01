@@ -50,8 +50,14 @@ export const CI_JOBS: readonly CiJob[] = [
     cargo: [
       'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-android --lib --no-default-features --features jvm-test -- host_jni::jvm_test::live_document_commit_direct_writes_and_generational_event_round_trip --exact --show-output',
     ],
+    native: [/^native\/android\/bakenative\/src\/test\//],
+  },
+  // Beside `android`, which is the longest Linux job.
+  {
+    name: 'android-modules',
+    platform: 'linux',
+    stages: ['android-modules'],
     native: [
-      /^native\/android\/bakenative\/src\/test\//,
       /^native\/android\/bakenative-demo\/src\/test\//,
       /^examples\/android-brownfield\/app\/src\/test(?:Debug)?\//,
       // The registry modules, and their tests in a real root.
