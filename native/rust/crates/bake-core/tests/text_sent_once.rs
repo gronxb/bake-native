@@ -809,7 +809,7 @@ fn a_line_follows_a_container_rule_for_one_of_its_parts() {
                 let base = format!("{container} {{ container-type: inline-size }}");
                 let css = format!("{base} @container (min-width: 250px) {{ .part {{ {rule} }} }}");
                 // What the page is without a query.
-                let want = drawn(&*unsafe { open(&format!("{base} .part {{ {rule} }}"), tail, WIDE) });
+                let want = drawn(&open(&format!("{base} .part {{ {rule} }}"), tail, WIDE));
                 for by in ["a new page", "the width", "the stylesheet"] {
                     unsafe {
                         let mut doc = match by {

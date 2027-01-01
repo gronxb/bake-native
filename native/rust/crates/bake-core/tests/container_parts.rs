@@ -246,47 +246,65 @@ fn with_class(class: &'static str) -> &'static str {
     }
 }
 
-/// Pages from random changes that were drawn wrong: what they are, the stylesheet before and after, and the classes.
+/// Pages from random changes that were drawn wrong. Each step adds a stylesheet and gives some elements another class.
 #[test]
 fn texts_in_containers_of_random_pages_are_drawn_as_on_a_new_page() {
-    const FONT: &str = ".c4 { container-type: inline-size } @container (min-width: 150px) { .c2 { font-family: Thin } }";
-    const GRID: &str = ".c2 { container-type: inline-size } @container (min-width: 150px) { .c0 { display: grid; color: red } } .c7 { display: block }";
-    const PRE: &str = ".c1 { font-family: Thin; display: grid } .c4 { container-type: inline-size } @container (min-width: 150px) { .c1 { display: inline-flex; white-space: pre } }";
-    const LINE: &str = ".c3 { container-type: inline-size } @container (min-width: 150px) { .c7 { display: grid } }";
-    let cases: [(&str, [&str; 2], &[Item], &[(usize, &str)]); 4] = [
+    type Step = (&'static str, &'static [(usize, &'static str)]);
+    const CASES: [(&str, &[Item], &[Step]); 4] = [
         (
             "a container in a grid",
-            [".c1 { display: grid }", &format!(".c1 {{ display: grid }} {FONT}")],
             &[(0, "c1", ""), (1, "c4", ""), (2, "c4 c2", ""), (3, "", " some words ")],
-            &[],
+            &[
+                (".c1 { display: grid; white-space: pre-line }", &[]),
+                (".c4 { container-type: inline-size } @container (min-width: 150px) { .c2 { font-family: Thin } }", &[]),
+            ],
         ),
-        ("another container", [GRID, GRID], &[(0, "c2", ""), (1, "i", ""), (2, "c7 c0", ""), (3, "", "two lines")], &[(2, "c2")]),
-        ("a container without its look", [PRE, PRE], &[(0, "p", ""), (1, "c1 c2", ""), (2, "c2", ""), (3, "", " two lines ")], &[(2, "c4")]),
+        (
+            "another container",
+            &[(0, "c2", ""), (1, "i", ""), (2, "c7 c0", ""), (3, "", "two lines")],
+            &[
+                (".c2 { container-type: inline-size } @container (min-width: 150px) { .c0 { display: grid; color: red } }", &[]),
+                (".c7 { display: block }", &[(2, "c2")]),
+            ],
+        ),
+        (
+            "a part that becomes the container",
+            &[(0, "p", ""), (1, "c1 c2", ""), (2, "c2", ""), (3, "", " two lines ")],
+            &[
+                (".c4 { container-type: inline-size } @container (min-width: 150px) { .c1 { display: inline-flex; white-space: pre } }", &[]),
+                (".c1 { display: grid } @container (min-width: 150px) { .c2 { font-family: Thin } }", &[]),
+                ("", &[(2, "c4")]),
+            ],
+        ),
         (
             "a line that goes",
-            ["", LINE],
-            &[(0, "c3", ""), (1, "i", ""), (2, "", " "), (1, "c7", ""), (4, "", "ends ")],
-            &[],
+            &[(0, "c3", ""), (1, "i", ""), (2, "c3", ""), (3, "", " two lines "), (1, "i", ""), (5, "", " ")],
+            &[
+                ("", &[]),
+                (".c3 { container-type: inline-size } @container (min-width: 150px) { .c3 { display: grid; white-space: pre-line } }", &[]),
+            ],
         ),
     ];
     let mut wrong = Vec::new();
-    for (name, [before, after], items, classes) in &cases {
+    for (name, items, steps) in CASES {
         let mut last = items.to_vec();
-        for &(i, class) in *classes {
-            last[i - 1].1 = class;
-        }
+        let mut css = vec![steps[0].0];
         unsafe {
-            let mut live = open(&[before], items, WIDE);
-            live.doc.set_stylesheet("0", after);
-            for &(i, class) in *classes {
-                live.doc.set_class_list(live.nodes[i], class);
-            }
-            if let Some(what) = settles(&mut live, WIDE, &open(&[after], &last, WIDE)) {
-                wrong.push(format!("{name}: {what}"));
+            let mut live = open(&css, items, WIDE);
+            for &(sheet, classes) in &steps[1..] {
+                live.doc.set_stylesheet(&css.len().to_string(), sheet);
+                css.push(sheet);
+                for &(i, class) in classes {
+                    live.doc.set_class_list(live.nodes[i], class);
+                    last[i - 1].1 = class;
+                }
+                if let Some(what) = settles(&mut live, WIDE, &open(&css, &last, WIDE)) {
+                    wrong.push(format!("{name}, with {sheet}: {what}"));
+                }
             }
         }
     }
-    assert_none(&wrong, cases.len());
+    assert_none(&wrong, CASES.len());
 }
 
 /// The box around the restyled ones can be the container itself. It lays them out in their new order.
