@@ -1,0 +1,83 @@
+name: Type check stage of two exact commits
+on:
+  push:
+    branches: ['keep/review-1747-3']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  NX_DAEMON: 'false'
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: mv probe/probe "$RUNNER_TEMP/p" && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: 0e0978fc42607457484710787093aaa4a3902461, fetch-depth: 0, clean: false, persist-credentials: false }
+      - name: The commits
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD)" = $H && test "$(git rev-parse HEAD^)" = $P || exit 1
+          git update-ref refs/remotes/origin/main $P; git diff --stat $P $H; nproc; free -m | head -2
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: List test without dist and with it
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          L() { pnpm exec vitest run tools/check-plan.test.ts -t 'of the JSON files' --reporter=verbose > "$T/o" 2>&1; r=$?; grep -E 'of the JSON|Tests |Error' "$T/o" | head -6; }
+          ls -d packages/*/dist; mkdir "$T/d"; for d in packages/*/dist; do mkdir -p "$T/d/$(dirname $d)"; mv $d "$T/d/$d"; done; ls -d packages/*/dist
+          L; want "no dist" 0 $r; L; want "no dist, again" 0 $r
+          for d in packages/*/; do [ -d "$T/d/${d}dist" ] && mv "$T/d/${d}dist" ${d}dist; done; pnpm check --only js-build --no-cache | grep '✓'
+          L; want "after js-build" 0 $r
+          echo "jobs that name the file:"; grep -n 'check-plan.test' tools/check*.ts .github/workflows/*.yml | head; node tools/ci-tests-cli.ts check | head -12
+          echo "--- broken lists must be red"; t=node_modules/typescript/bin/tsc; cp $t "$T/tsc"
+          rm $t; L; want "no tsc" n $r
+          echo '' > $t; L; want "tsc prints nothing" n $r
+          echo 'process.exit(1)' > $t; L; want "tsc fails" n $r
+          printf 'if(process.cwd().endsWith("/docs"))process.exit(0);\n' | cat - > "$T/x"; cp "$T/tsc" node_modules/typescript/bin/real.js; echo "if(!process.cwd().endsWith('/docs'))await import('./real.js')" > $t; L; want "empty only for docs" n $r
+          rm node_modules/typescript/bin/real.js; cp "$T/tsc" $t
+          mv docs/node_modules "$T/dn"; L; echo "docs without node_modules: exit $r"; mv "$T/dn" docs/node_modules
+          L; want "restored" 0 $r; git status --short; exit $bad
+      - name: Tests of the commit, and of CI
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          pnpm exec vitest run tools/check-plan.test.ts tools/ci-*.test.ts --reporter=verbose > "$T/o" 2>&1; want "tests at the head" 0 $?; grep -E 'Tests |Test Files |FAIL|×' "$T/o"; grep 'check-plan.test' "$T/o"
+          git checkout -q $P -- tools/check-plan.ts tools/check.ts tools/ci-tests.ts; pnpm exec vitest run tools/check-plan.test.ts > "$T/o" 2>&1; want "new tests on the product of the parent" n $?; grep -E 'Tests |FAIL' "$T/o" | sort -u; clean
+          git checkout -q b0ef83acf9c5f8b15a89827fe94de742f35269d2 -- tools/check-plan.ts; pnpm exec vitest run tools/check-plan.test.ts > "$T/o" 2>&1; want "new tests on the plan of the first version" n $?; grep -E 'Tests |FAIL' "$T/o" | sort -u; clean
+          pnpm check --only rules --base $P --no-cache --keep-going > "$T/o" 2>&1; want "rules" 0 $?; grep -E '◂|Tests ' .bake-check/logs/rules.log; node tools/check-changeset.ts --base $P; want "changeset" 0 $?; exit $bad
+      - name: JSON files
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          pl() { node tools/check.ts --plan --base $H 2>&1 | grep '▸ run'; }
+          for f in registry/r/index.json packages/core/src/native-support.json docs/src/data/benchmarks.json; do echo >> $f; pl | grep -q typecheck; want "$f alone selects" 0 $?; clean; done
+          n=0; for f in $(git ls-files '*.json' | grep -vE '(^|/)(tsconfig[^/]*|package)\.json$'); do echo $f; done > "$T/js"; node --input-type=module -e 'const {plan}=await import(process.cwd()+"/tools/check-plan.ts");const l=(await import("node:fs")).readFileSync(process.argv[1],"utf8").trim().split("\n");const y=l.filter(f=>plan([f]).run.includes("typecheck"));console.log(l.length,"other JSON files, select the stage:",y.length,y.filter(f=>!plan([f]).full))' "$T/js"
+          node -e 'const f="registry/r/index.json",fs=require("fs"),j=JSON.parse(fs.readFileSync(f));delete Object.values(Object.values(j.modules)[0].versions)[0].bake;fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")'
+          pl; pnpm check --only typecheck --base $H --no-cache > "$T/o" 2>&1; want "index.json without one bake: stage" n $?; grep '✗' "$T/o"; errs .bake-check/logs/typecheck.log
+          timeout -k 5 300 pnpm check --base $H --no-cache > "$T/o" 2>&1; want "index.json without one bake: pnpm check" n $?; grep -E '▸ run|✗' "$T/o"; clean
+          sed -i 's/"updatedAt": "[^"]*"/"updatedAt": 7/' docs/src/data/benchmarks.json; git diff --stat; timeout -k 5 300 pnpm check --base $H --no-cache > "$T/o" 2>&1; want "benchmarks.json with a number as date: pnpm check" n $?; grep -E '▸ run|✗' "$T/o"; errs .bake-check/logs/typecheck.log; clean
+          node -e 'const f="packages/core/src/native-support.json",fs=require("fs"),j=JSON.parse(fs.readFileSync(f));delete j.elements;fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")'; stagecmds; want "native-support.json without elements: root $ra packages $rb" n $((ra+rb)); errs "$T/a.log"; clean; exit $bad
+      - name: Plans of 200 commits and time of the plan
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          mkdir -p "$T/h" "$T/q"; git archive $H tools | tar x -C "$T/h"; git archive $P tools | tar x -C "$T/q"
+          node "$T/p/plan-compare.ts" "$PWD" "$T/h" "$T/q" $P
+          tp() { for i in 1 2 3 4 5 6 7 8 9 10; do s=$(date +%s%N); node tools/check.ts --plan --base $P > /dev/null 2>&1; echo $(( ($(date +%s%N)-s)/1000000 )); done | sort -n | tr '\n' ' '; echo ms; }
+          echo 'x' > docs/zz.md; echo head; tp; git checkout -q $P -- $SIX; echo parent; tp; git checkout -q $H -- $SIX; echo head; tp; clean
+      - name: The list of CI at the head
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          pnpm check --only $HL --no-cache --keep-going > "$T/o" 2>&1; want "CI list at the head" 0 $?; grep -E '^(✓|✗|total)' "$T/o"; grep 'check-plan' .bake-check/logs/deps.log | head -3; exit $bad
+      - name: Wrong changes
+        if: ${{ !cancelled() }}
+        run: node "$RUNNER_TEMP/p/mutants.ts"
