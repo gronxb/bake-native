@@ -4,7 +4,6 @@
 //! The layout places a box from the box that holds it, which is not always its parent in the document, so the way goes from
 //! holder to holder. A Modal is held by the window, and nothing above it counts.
 use super::*;
-use crate::events::sticky_offset_for_node;
 use crate::node::list_slot_offset;
 use crate::tags::{DISPLAY_INLINE, VIEW_KIND_LIST};
 
@@ -44,7 +43,7 @@ impl DocCore {
         }
         let parent = self.offset_parent(node);
         let (x, y) = self.offset_from(node, parent);
-        let (sticky_x, sticky_y) = sticky_offset_for_node(node);
+        let (sticky_x, sticky_y) = self.sticky_way(node);
         let x = x + first_piece(node) - parent.as_ref().map_or(0., |parent| first_piece(parent));
         // The offsets count from the padding edge of a block, but from the corner of a piece of a line and of `<body>`.
         let [top, _, _, left] = match parent.as_ref() {
@@ -143,7 +142,7 @@ impl DocCore {
     /// browser. A transform on `<body>` alone moves no child of it in the flow.
     fn page_holder(&self, is_fixed: bool) -> Option<(usize, &StyleComputed)> {
         self.page_boxes().find(|&(i, style)| {
-            let holds_fixed = style.establishes_fixed_cb();
+            let holds_fixed = self.layout.page_box_holds_fixed(i);
             if is_fixed { holds_fixed } else { style.position != POSITION_STATIC || i == ROOT && holds_fixed }
         })
     }
@@ -155,9 +154,7 @@ impl DocCore {
             let is_fixed = node.computed.position == POSITION_FIXED;
             let Some(styles) = self.page_style.as_ref().map(|page| &page.styles) else { return (0., 0.) };
             let holds = |(i, s): (usize, &StyleComputed)| {
-                // A filter on the root element of a document holds nothing (Filter Effects 1 §5).
-                let for_fixed = if i == HTML { s.has_transform || !s.transform.is_identity() } else { s.establishes_fixed_cb() };
-                s.display != DISPLAY_CONTENTS && (for_fixed || !is_fixed && s.position != POSITION_STATIC)
+                s.display != DISPLAY_CONTENTS && (self.layout.page_box_holds_fixed(i) || !is_fixed && s.position != POSITION_STATIC)
             };
             let Some(i) = styles.iter().enumerate().rposition(holds) else { return (0., 0.) };
             i
@@ -170,8 +167,7 @@ impl DocCore {
     }
 }
 
-/// `<html>`, `<body>` and `#root` in [`PageStyles`](crate::layout::PageStyles).
-const HTML: usize = 0;
+/// `<body>` and `#root` in [`PageStyles`](crate::layout::PageStyles).
 const BODY: usize = 1;
 const ROOT: usize = 2;
 
