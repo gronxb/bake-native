@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import type { IncomingMessage, ServerResponse } from 'node:http';
+import { join } from 'node:path';
 import { describe, test } from 'vitest';
 import {
   buildWebFsAllowList,
@@ -180,7 +181,7 @@ describe('buildWebFsAllowList, renderWebDevIndexHtml, openBrowserCommand & openB
     assert.deepEqual(allow, [
       '/work/app',
       '/real/app',
-      '/work/app/node_modules',
+      join('/work/app', 'node_modules'),
       '/pkg/core',
       '/pkg/cli',
       '/shared/theme',
