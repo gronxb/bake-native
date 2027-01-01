@@ -767,7 +767,8 @@ fn a_text_that_an_animation_moves_past_the_end_makes_the_page_longer() {
 }
 
 /// A layout in the middle of an animation counts the box where it is. It goes on, stands at its end before the last frame,
-/// and the page still ends there. Chromium: 420.
+/// and the page still ends there. Chromium: 420 when no layout runs in the middle. When one does, it has the old height until
+/// its next layout, and then 420 too.
 #[test]
 fn a_layout_in_the_middle_of_an_animation_is_not_the_end_of_it() {
     unsafe {
