@@ -1,0 +1,50 @@
+# Checks the repair of a text beside a pseudo-element against its parent. It is on this branch only.
+name: Text beside a pseudo-element
+on:
+  push:
+    branches: ['keep/1741-pseudo-text*']
+permissions:
+  contents: read
+env:
+  BASE: e03a3ff1ffbf1e7058a5e1359828a5671018aefc
+  RED: 36cfe9aa1edcfcf19c973089b8a131989a6c2767
+  CHANGE: e2a5a983e39934795ad9110f623c74feead7f9fd
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: &start
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The new test without the repair
+        if: ${{ github.job == 'tests' }}
+        run: |
+          cd red/native/rust; set +e
+          cargo test --locked -p bake-core --features url-ffi --test pseudo_elements 2>&1 | tee "$RUNNER_TEMP/red.log"
+          grep -q 'a_text_beside_a_pseudo_element_is_the_same_on_the_element_and_in_a_child ... FAILED' "$RUNNER_TEMP/red.log"
+      - name: The same test with it
+        if: ${{ !cancelled() && github.job == 'tests' }}
+        run: cd head/native/rust && cargo test --locked -p bake-core --features url-ffi --test pseudo_elements
+      - name: bake-core, bake-abi, bake-host-android
+        if: ${{ !cancelled() && github.job == 'tests' }}
+        run: |
+          cd head/native/rust
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi; a=$?
+          cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android && test $a = 0
+      - name: Compare with the parent
+        if: ${{ github.job == 'compare' }}
+        run: bash tools/probe/pages.sh "$PWD" "$PWD/tools/probe/probes"
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: *start
