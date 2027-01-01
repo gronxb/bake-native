@@ -1069,4 +1069,17 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     XCTAssertEqual(fallbackTap.client.x, 24, accuracy: 0.001)
     XCTAssertEqual(fallbackTap.client.y, 186, accuracy: 0.001)
   }
+
+  func testAPageScrollsOnlyWhereItIsFreeAndSticksOut() {
+    let visible = CGSize(width: 390, height: 600)
+    for (width, height, sideways, down, scrolls) in [
+      (390, 600, true, true, false), (390.5, 600.5, true, true, false), (390, 700, true, true, true), (600, 600, true, true, true),
+      (600, 600, false, true, false), (600, 700, false, true, true), (390, 700, true, false, false), (600, 700, true, false, true),
+    ] as [(CGFloat, CGFloat, Bool, Bool, Bool)] {
+      XCTAssertEqual(
+        BakeRootLayoutLogic.pageScrolls(
+          content: CGSize(width: width, height: height), visible: visible, sideways: sideways, down: down),
+        scrolls, "\(width) x \(height), sideways \(sideways), down \(down)")
+    }
+  }
 }
