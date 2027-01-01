@@ -37,7 +37,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 111] = [
+    let cases: [(&str, &[&str], f32, f32); 112] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -137,6 +137,8 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("html { overflow: auto } body { overflow-y: hidden }", &[WIDE], 320., 340.),
         ("html { direction: rtl }", &[LINE, "position: absolute; top: 300px; right: -700px; width: 600px; height: 50px"], 0., 0.),
         ("html { overflow: auto } body { overflow: auto } #root { width: 400px }", &["width: 50px; height: 100px"], 120., 0.),
+        // What runs out to the left of a body that scrolls from its left end.
+        ("html { overflow: auto } body { overflow: auto } #root { direction: rtl }", &["width: 600px; height: 50px; flex-shrink: 0"], 0., 0.),
         // A body that scrolls also goes to what is fixed in it.
         ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 320., 340.),
         // A parent without a box of its own, in a page that starts beside the corner of the window.
@@ -717,6 +719,112 @@ fn a_longer_text_in_a_moved_box_moves_the_end_of_the_page() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
+/// A page with a box `.state` that has a text in it, and a second box that changes nothing but the layout.
+unsafe fn page_with_text(css: &str, size: &str) -> (Box<MockDoc>, [*mut Node; 3]) {
+    let css = format!(
+        "html, body, #root {{ height: 100%; margin: 0 }} .state {{ transform: translateY(0); transform-origin: 0 0 }} @keyframes low {{ from, to {{ transform: translateY(20px) }} }}
+         @keyframes down {{ from {{ transform: translateY(0) }} to {{ transform: translateY(100px) }} }}
+         @keyframes early {{ from {{ transform: translateY(0) }} 50%, to {{ transform: translateY(400px) }} }} {css}"
+    );
+    let mut doc = page(&css, &["flex-shrink: 0", "position: absolute; width: 10px; height: 10px"]);
+    let [around, other] = [0, 1].map(|i| (&(*doc.root).children)[i]);
+    doc.set_class_list(around, "state");
+    let text = doc.create_node(Tag::Text);
+    doc.set_attr(text, "style", Some(&format!("font-size: 16px; line-height: 20px; width: 100px; flex-shrink: 0; {size}")));
+    doc.insert_node(around, text, null_mut());
+    write(&mut doc, text, 1);
+    write(&mut doc, text, 2);
+    write(&mut doc, text, 1);
+    (doc, [around, other, text])
+}
+
+/// Commits a text of so many lines of 20 px. How many layouts run.
+unsafe fn write(doc: &mut MockDoc, text: *mut Node, lines: usize) -> u64 {
+    let runs = doc.layout_runs;
+    let letter = if (*text).text.as_deref().is_some_and(|old| old.starts_with('t')) { "T" } else { "t" };
+    doc.set_text(text, &format!("{letter}en letter").repeat(lines));
+    doc.commit(WINDOW.0, WINDOW.1);
+    doc.layout_runs - runs
+}
+
+/// The last change of the text comes in the middle of the animation, when its lines still end inside the window. In the last
+/// frame they do not. Chromium: 200.
+#[test]
+fn a_text_that_an_animation_moves_past_the_end_makes_the_page_longer() {
+    unsafe {
+        let (mut doc, [around, _, text]) = page_with_text(".state:hover { animation: down 100ms linear forwards }", "height: 20px");
+        doc.input.set_hover(around);
+        doc.commit(WINDOW.0, WINDOW.1);
+        for now in [0., 50.] {
+            doc.tick_motion_and_flush(now);
+        }
+        write(&mut doc, text, 5);
+        for now in [100., 200.] {
+            doc.tick_motion_and_flush(now);
+        }
+        assert_eq!(doc.content_height(), 200.);
+    }
+}
+
+/// A layout in the middle of an animation counts the box where it is. It goes on, stands at its end before the last frame,
+/// and the page still ends there. Chromium: 420.
+#[test]
+fn a_layout_in_the_middle_of_an_animation_is_not_the_end_of_it() {
+    unsafe {
+        let (mut doc, [around, other, _]) = page_with_text(".state:hover { animation: early 100ms linear forwards }", "height: 20px");
+        doc.input.set_hover(around);
+        doc.commit(WINDOW.0, WINDOW.1);
+        for now in [0., 20.] {
+            doc.tick_motion_and_flush(now);
+        }
+        let runs = doc.layout_runs;
+        doc.set_attr(other, "style", Some("position: absolute; width: 20px; height: 10px"));
+        doc.commit(WINDOW.0, WINDOW.1);
+        assert_eq!(doc.layout_runs - runs, 1, "SETUP");
+        for now in [60., 100., 200.] {
+            doc.tick_motion_and_flush(now);
+        }
+        assert_eq!(doc.content_height(), 420.);
+    }
+}
+
+/// A text that ends inside its own box, or inside the window after an animation, runs no layout.
+#[test]
+fn a_text_with_room_runs_no_layout_in_a_moved_box() {
+    unsafe {
+        // Turned or scaled, past the end of the window, and in the middle of an animation.
+        for state in ["transform: scale(3)", "transform: translateY(150px)", "animation: down 100ms linear forwards"] {
+            let (mut doc, [around, _, text]) = page_with_text(&format!(".state:hover {{ {state} }}"), "height: 60px");
+            doc.input.set_hover(around);
+            doc.commit(WINDOW.0, WINDOW.1);
+            for now in [0., 50.] {
+                doc.tick_motion_and_flush(now);
+            }
+            let runs = [2, 3, 1].map(|lines| write(&mut doc, text, lines));
+            assert_eq!(runs, [0; 3], "{state}");
+        }
+        // After an animation that ends where it stands, and after one that a layout ends.
+        for with_layout in [false, true] {
+            let (mut doc, [around, other, text]) = page_with_text(".state:hover { animation: low 100ms linear forwards }", "height: 20px");
+            doc.input.set_hover(around);
+            doc.commit(WINDOW.0, WINDOW.1);
+            for now in [0., 50.] {
+                doc.tick_motion_and_flush(now);
+            }
+            write(&mut doc, text, 1);
+            if with_layout {
+                doc.input.set_hover(null_mut());
+                doc.set_attr(other, "style", Some("position: absolute; width: 20px; height: 10px"));
+                doc.commit(WINDOW.0, WINDOW.1);
+            }
+            for now in [100., 200.] {
+                doc.tick_motion_and_flush(now);
+            }
+            assert_eq!(write(&mut doc, text, 3), 0, "a layout ends it: {with_layout}");
+        }
+    }
+}
+
 /// Commits another style of `node`. How many offsets and heights of the page the host gets.
 unsafe fn calls_of(doc: &mut MockDoc, node: *mut Node, style: &str) -> (usize, usize) {
     let count = |doc: &MockDoc| {
@@ -917,6 +1025,18 @@ fn a_page_from_right_to_left_starts_at_a_whole_pixel() {
                 doc.scroll_to(root, -999., 0., false);
                 assert_eq!((*root).scroll_x, 0., "{case}");
                 assert!(near(bounding_client_rect(child).x, left + range), "{case}: at the end");
+            }
+        }
+    }
+    // A width of whole device pixels is a third or so of a CSS pixel, and the sum of the places can miss it. The same in Chromium.
+    for (dpr, pixels) in [(2.625, [57., 61., 101.]), (2.75, [13., 26., 52.]), (3.5, [31., 62., 117.])] {
+        for range in pixels {
+            unsafe {
+                let kid = format!("width: {}px; height: 50px; flex-shrink: 0", WINDOW.0 + range / dpr);
+                let mut doc = page("html { direction: rtl } body { margin: 0 }", &[&kid]);
+                doc.dpr = dpr;
+                doc.commit(WINDOW.0, WINDOW.1);
+                assert!(((*doc.root).scroll_x * dpr - range).abs() < 1e-2, "{range} device pixels at {dpr}: {}", (*doc.root).scroll_x * dpr);
             }
         }
     }
