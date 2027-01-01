@@ -1,0 +1,45 @@
+# Runs the tests of bake-core on a change, and counts the crossings into Java on it and on its parent. It is on this branch only.
+name: Core tests
+on:
+  push:
+    branches: ['keep/1748-test*']
+permissions:
+  contents: read
+env:
+  BASE: 49c86b5d97522c62b45dd2675e5e224b81f07d6c
+  OLD: 46eb0edf2cde088ae79ff655fa5385ea5ac76401
+  CHANGE: e9a0a70b4eae507c948e5f86c66759cadf6be420
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 0, filter: 'blob:none', persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"; git -C tools worktree add -q ../old "$OLD"
+          for tree in head par old; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+      - name: bake-core, all tests
+        run: cd head/native/rust && cargo test --locked -p bake-core --features url-ffi --no-fail-fast
+      - name: The same names on the parent
+        if: ${{ !cancelled() }}
+        run: |
+          cp head/native/rust/crates/bake-core/tests/label_table.rs par/native/rust/crates/bake-core/tests/; cd par/native/rust
+          cargo test --locked -p bake-core --features url-ffi --test label_table 2>&1 | grep 'seed\|^error\|test result\|left\|right\|class' || true
+      - name: The visited nodes on the commit before, which must fail
+        if: ${{ !cancelled() }}
+        run: |
+          python3 tools/names-probe/old_visits.py {head,old}/native/rust/crates/bake-core; cd old/native/rust
+          cargo test --locked -p bake-core --features url-ffi --lib new_words_in_a_label_look > "$RUNNER_TEMP/old" 2>&1 && exit 1; tail -25 "$RUNNER_TEMP/old"; grep -q 'assertion `left == right` failed' "$RUNNER_TEMP/old"
+      - name: Crossings into Java
+        if: ${{ !cancelled() }}
+        run: |
+          for t in par head; do mkdir -p $t/native/rust/crates/bake-host-android/tests; cp tools/names-probe/rv_cross.rs $t/native/rust/crates/bake-host-android/tests/
+            (cd $t/native/rust && cargo test --locked -p bake-host-android --test rv_cross -- --nocapture > "$RUNNER_TEMP/cross.$t" 2>&1) || tail -30 "$RUNNER_TEMP/cross.$t"; echo "== cross $t"; grep -o 'CROSS .*' "$RUNNER_TEMP/cross.$t"; done
