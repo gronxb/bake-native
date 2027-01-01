@@ -150,7 +150,8 @@ function platform(cache: string, family: Family, apis: string[]) {
     try {
       const out = join(tmp, 'sdk');
       mkdirSync(out);
-      execFileSync('tar', ['-xzmf', '-', '-C', out], { input });
+      // Not `-C`: GNU tar on Windows cannot open a path with a drive letter and backslashes there.
+      execFileSync('tar', ['-xzmf', '-'], { input, cwd: out });
       if (readFileSync(join(out, 'version.txt'), 'utf8').trim() !== sdkVersion)
         throw new Error('Incompatible FormatJS SDK version');
       writeFileSync(join(out, 'index.json'), manifest);
