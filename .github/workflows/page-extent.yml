@@ -1,0 +1,21 @@
+name: What an html with a backdrop-filter holds
+on: { push: { branches: [keep/1723-html-glass-2] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && git log -2 --format='%H %T'
+      - name: without the line, must fail
+        run: |
+          f=native/rust/crates/bake-core/src/layout/page_root.rs; cp $f "$RUNNER_TEMP/kept"
+          grep -c 'next.contains_out_of_flow = style.has_transform;' $f
+          sed -i '/next.contains_out_of_flow = style.has_transform;/d' $f; git diff --stat
+          if cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test page_extent what_holds > "$RUNNER_TEMP/red" 2>&1; then cat "$RUNNER_TEMP/red"; exit 1; fi
+          cat "$RUNNER_TEMP/red"; grep -q 'what_holds_a_placed_box_on_each_box_of_the_page ... FAILED' "$RUNNER_TEMP/red"; cp "$RUNNER_TEMP/kept" $f; git diff --exit-code
+      - name: as it is, all tests
+        run: cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core -p bake-css -p bake-abi -p bake-host-android --features bake-core/url-ffi
