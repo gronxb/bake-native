@@ -137,12 +137,18 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 (*node).dirty &= !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT);
             }
-            if self.transform_changed {
-                self.limit_moved_page(&mut CommitStats::default());
-                self.tell_scroll_moves();
-            }
             true
         };
+        // One that ends where it stands changes no transform, and the page asks for its end all the same.
+        for c in &completions {
+            if !c.node.is_null() && !(*c.node).removed && self.animated_transforms.contains(&c.node.cast_const()) {
+                self.note_transform(c.node, (*c.node).computed.transform);
+            }
+        }
+        if self.transform_changed {
+            self.limit_moved_page(&mut CommitStats::default());
+            self.tell_scroll_moves();
+        }
 
         let hooks = self.hooks;
         if let Some(cb) = hooks.on_motion_end {
