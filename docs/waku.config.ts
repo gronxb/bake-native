@@ -12,6 +12,9 @@ export default defineConfig({
   // the prerendered pages from Workers static assets. Deployed to bake-native.com.
   unstable_adapter: 'waku/adapters/cloudflare',
   vite: {
+    // The build fetches the pages from its own preview server. `localhost` can be two addresses, and Node gives
+    // the first one only 250 ms.
+    preview: { host: '127.0.0.1' },
     resolve: {
       tsconfigPaths: true,
       dedupe: ['waku'],
