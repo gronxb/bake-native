@@ -18,13 +18,15 @@ pub(crate) struct CssDiff {
     pub font_size_share: bool,
     pub svg: bool,
     pub other_inherited: bool,
+    /// The descendants ask another container.
+    pub container: bool,
 }
 
 impl CssDiff {
     /// True when any inherited CSS property tracked here changed and descendants must restyle.
     #[inline]
     pub(crate) fn propagates_to_children(self) -> bool {
-        self.custom_props || self.font_family || self.font_synthesis || self.font_size_share || self.svg || self.other_inherited
+        self.custom_props || self.font_family || self.font_synthesis || self.font_size_share || self.svg || self.other_inherited || self.container
     }
 }
 
@@ -43,7 +45,16 @@ pub(crate) fn diff_css_computed(
         font_size_share: css_font_size_share_changed(prev, next),
         svg: css_svg_changed(prev, next),
         other_inherited: css_other_inherited_changed(prev, next),
+        container: css_container_changed(prev, next),
     }
+}
+
+/// Whether a node became a query container, stopped being one, or has another type or name.
+fn css_container_changed(prev: Option<&CssComputed>, next: Option<&CssComputed>) -> bool {
+    use bake_css::CssContainerType::Normal;
+    let of = |css: Option<&CssComputed>| css.map_or(Normal, |css| css.c1.container_type);
+    let names = |css: Option<&CssComputed>| css.map(|css| css.c1.container_name.clone());
+    of(prev) != of(next) || (of(next) != Normal && names(prev) != names(next))
 }
 
 /// Whether a node's inherited CSS custom properties (`--*`) changed between commits.
@@ -104,7 +115,8 @@ pub(crate) fn css_visual_changed(
     }
 }
 
-/// Whether inherited `font-family` (stored only on `ComputedStyle`) changed.
+/// Whether inherited `font-family` (stored only on `ComputedStyle`) changed. A node without a style has no family, and
+/// the host gets that as another one than the initial `Times`.
 /// Uses `Arc::ptr_eq` as an O(1) fast path so unchanged subtrees avoid slice comparisons.
 #[inline]
 pub(crate) fn css_font_family_changed(
@@ -115,8 +127,7 @@ pub(crate) fn css_font_family_changed(
         (Some(a), Some(b)) => {
             !Arc::ptr_eq(&a.font_family, &b.font_family) && a.font_family != b.font_family
         }
-        (None, Some(b)) => b.font_family.as_slice() != ["Times"],
-        (Some(a), None) => a.font_family.as_slice() != ["Times"],
+        (None, Some(_)) | (Some(_), None) => true,
         (None, None) => false,
     }
 }
@@ -263,8 +274,8 @@ mod tests {
 
         // font-family fast path & value equality
         assert!(!css_font_family_changed(None, None));
-        assert!(!css_font_family_changed(None, Some(&def)));
-        assert!(!css_font_family_changed(Some(&def), None));
+        assert!(css_font_family_changed(None, Some(&def)));
+        assert!(css_font_family_changed(Some(&def), None));
         let mut mono = ComputedStyle::default();
         mono.font_family = Arc::new(vec!["monospace".to_owned()]);
         let mono_shared = mono.clone();
