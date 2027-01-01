@@ -278,7 +278,7 @@ pub(crate) unsafe fn label_element_name(node: *const Node, references: Option<&R
     }
     labels.sort_by(|&a, &b| order_in_page(a, b));
     for label in labels {
-        collect_text(label, node, if is_in_hidden(label) { Texts::InHidden } else { Texts::Shown }, false, &mut NameText::new(&mut out));
+        collect_text(label, node, if false && is_in_hidden(label) { Texts::InHidden } else { Texts::Shown }, false, &mut NameText::new(&mut out));
     }
     out
 }
