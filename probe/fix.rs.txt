@@ -1,0 +1,55 @@
+    /// Where `node` is from the corner of `end`, its `offsetParent`, or from the window for null.
+    unsafe fn offset_from(&self, node: *const Node, end: *const Node) -> (f32, f32) {
+        let (mut device, mut css) = ((0., 0.), (0., 0.));
+        let mut cur = node;
+        while !cur.is_null() && !std::ptr::eq(cur, end) && !(*cur).is_root {
+            let n = &*cur;
+            let in_flow = !is_layer(n) && !is_out_of_flow(n);
+            if !n.applied.place.is_some() {
+                let frame = n.applied.frame.unwrap_or_default();
+                css = (css.0 + frame.x, css.1 + frame.y);
+                cur = n.parent;
+            } else if in_flow && (*n.parent).effective_view_kind() == VIEW_KIND_LIST {
+                let (slot, [top, _, _, left]) = (list_slot_offset(cur), borders(&(*n.parent).computed));
+                css = (css.0 + slot.0 + left, css.1 + slot.1 + top);
+                cur = n.parent;
+            } else {
+                let holder = if in_flow { n.parent as *const Node } else { self.layout_holder(cur) };
+                let (_, place) = self.layout.placed(n.layout_id);
+                let page = if !holder.is_null() && (*holder).is_root { self.layout.page_offset(placed_from(n)) } else { (0., 0.) };
+                device = (device.0 + place.0 + page.0, device.1 + place.1 + page.1);
+                cur = holder;
+            }
+        }
+        let grid = self.layout.grid();
+        let mut from = (0., 0.);
+        if !end.is_null() && (*end).is_root {
+            let corner = if is_out_of_flow(&*node) { self.layout.page_offset(placed_from(&*node)) } else { self.page_corner() };
+            device = (device.0 - corner.0, device.1 - corner.1);
+        } else if !std::ptr::eq(cur, end) {
+            // The way went around `end`: both count from the window.
+            from = self.offset_from(end, std::ptr::null());
+        }
+        (grid.exact(device.0) as f32 + css.0 - from.0, grid.exact(device.1) as f32 + css.1 - from.1)
+    }
+
+    /// The box that the layout placed `node` from, for a layer and a box out of the flow. Null for the window. A
+    /// `display: contents` with a position is one too, so this is not always the `offsetParent`.
+    unsafe fn layout_holder(&self, node: *const Node) -> *const Node {
+        if is_layer(&*node) {
+            return std::ptr::null();
+        }
+        let is_fixed = (*node).computed.position == POSITION_FIXED;
+        let mut cur = (*node).parent as *const Node;
+        while !(*cur).is_root {
+            let c = &*cur;
+            if c.computed.establishes_fixed_cb() || !is_fixed && (is_layer(c) || c.computed.position != POSITION_STATIC) {
+                break;
+            }
+            if is_layer(c) {
+                return std::ptr::null();
+            }
+            cur = c.parent;
+        }
+        cur
+    }
