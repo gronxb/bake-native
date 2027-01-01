@@ -64,7 +64,12 @@ export function lowerViews(
   file: string,
   target: string,
   _web = false,
-  authoring: { importSource?: string; warn?: (message: string) => void } | null = {},
+  authoring: {
+    importSource?: string;
+    warn?: (message: string) => void;
+    /** Takes each refused place, so that one build reports them all. Without it the first one is thrown. */
+    refuse?: (error: Error) => void;
+  } | null = {},
 ) {
   if (!authoring || /\.web\.[^.]+$/.test(file) || (!code.includes('<') && !code.includes('createElement'))) return null;
   const { program, errors } = parseSync(file, code);
@@ -75,6 +80,11 @@ export function lowerViews(
   const imports = new Map<string, string>();
   const where = (node) => file + ':' + loc(file, code, node.start).line + ': ';
   let jsx = false;
+  function refuse(issue: Parameters<typeof authoringError>[0], start: number, tag: number) {
+    const error = authoringError(issue, file, code, start, tag);
+    if (!authoring?.refuse) throw error;
+    authoring.refuse(error);
+  }
   function alias(component: string) {
     if (!imports.has(component)) {
       let local = component;
@@ -101,15 +111,14 @@ export function lowerViews(
             nameOf(callee.property) === 'createElement' &&
             !local.has('React'));
         if (globalFactory || (ref?.module === 'react' && ref.name === 'createElement'))
-          throw authoringError(
+          refuse(
             refused ?? {
               id: 'element-create',
               subject: tag.value,
               message: `Use JSX <${tag.value}> or <${component}> instead of createElement('${tag.value}').`,
             },
-            file,
-            code,
             node.start,
+            tag.start,
           );
       }
     }
@@ -136,13 +145,13 @@ export function lowerViews(
       }
       if (tag && /^[a-z]/.test(tag) && !tag.startsWith('bake-')) {
         const issue = authoringIssue(tag, inSvg);
-        if (issue) throw authoringError(issue, file, code, node.start);
+        if (issue) refuse(issue, node.start, node.start);
         if (tag === 'input') {
           const type = opening.attributes.find((a) => a.name?.name === 'type');
           if (type) {
             const value = (type.value?.expression ?? type.value)?.value;
             const problem = inputIssue(value, target);
-            if (problem) throw authoringError(problem, file, code, type.start);
+            if (problem) refuse(problem, type.start, node.start);
             output.remove(type.start, type.end);
           }
         }
