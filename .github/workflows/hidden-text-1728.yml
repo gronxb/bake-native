@@ -24,4 +24,4 @@ jobs:
       - run: |
           git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
           for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
-      - run: bash tools/hidden-text/newpages2.sh "$PWD" "$PWD/tools/hidden-text/probes"
+      - run: bash tools/hidden-text/plain.sh "$PWD" "$PWD/tools/hidden-text/probes"
