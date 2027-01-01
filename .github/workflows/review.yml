@@ -1,0 +1,88 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-7']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '277728eb4a85d17512cd5e938bafddf61da9ebd2', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = '277728eb4a85d17512cd5e938bafddf61da9ebd2'; test "$(git -C parent rev-parse HEAD)" = 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'; git -C head update-ref refs/remotes/origin/main 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do git -C $d rev-parse HEAD:native/rust/crates/bake-css HEAD:native/rust/crates/bake-css-lint HEAD:native/rust/Cargo.lock HEAD:packages/core/compat.json; cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d 2>&1 | tail -1; cp $RUNNER_TEMP/t-$d/release/bake-css-lint $RUNNER_TEMP/lint-$d; echo "LINT_$d=$RUNNER_TEMP/lint-$d" >> "$GITHUB_ENV"; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Every app with a .tsrx or .tsx, both sides, parts 0 and 2 of 4
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          for s in head parent; do l=LINT_$s; for k in 0 2; do BAKE_CSS_LINT=${!l} node $P/corpus.mjs run $s $L/corpus-$s-$k.json $k/4 2>&1 | tee $L/corpus-$s-$k.log & done; done; wait
+          for s in head parent; do node -e "const f=require('fs'),r=(k)=>JSON.parse(f.readFileSync('$L/corpus-$s-'+k+'.json'));const o={...r(0),...r(2)};f.writeFileSync('$L/corpus-$s-a.json',JSON.stringify(o));console.log('$s','a','apps',Object.keys(o).length)"; done
+          node $P/corpus.mjs cmp $L/corpus-head-a.json $L/corpus-parent-a.json 2>&1 | tee $L/corpus-a.txt | cut -c1-900
+      - name: The same file many times, one process
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for s in head parent; do l=LINT_$s; export BAKE_CSS_LINT=${!l}; timeout 1200 node $P/repeat.mjs $s 2>&1 | tee $L/repeat-$s.txt; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-a, path: '${{ runner.temp }}/logs', retention-days: 7 }
+  b:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '277728eb4a85d17512cd5e938bafddf61da9ebd2', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = '277728eb4a85d17512cd5e938bafddf61da9ebd2'; test "$(git -C parent rev-parse HEAD)" = 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'; git -C head update-ref refs/remotes/origin/main 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do git -C $d rev-parse HEAD:native/rust/crates/bake-css HEAD:native/rust/crates/bake-css-lint HEAD:native/rust/Cargo.lock HEAD:packages/core/compat.json; cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d 2>&1 | tail -1; cp $RUNNER_TEMP/t-$d/release/bake-css-lint $RUNNER_TEMP/lint-$d; echo "LINT_$d=$RUNNER_TEMP/lint-$d" >> "$GITHUB_ENV"; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Every app with a .tsrx or .tsx, both sides, parts 1 and 3 of 4
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          for s in head parent; do l=LINT_$s; for k in 1 3; do BAKE_CSS_LINT=${!l} node $P/corpus.mjs run $s $L/corpus-$s-$k.json $k/4 2>&1 | tee $L/corpus-$s-$k.log & done; done; wait
+          for s in head parent; do node -e "const f=require('fs'),r=(k)=>JSON.parse(f.readFileSync('$L/corpus-$s-'+k+'.json'));const o={...r(1),...r(3)};f.writeFileSync('$L/corpus-$s-b.json',JSON.stringify(o));console.log('$s','b','apps',Object.keys(o).length)"; done
+          node $P/corpus.mjs cmp $L/corpus-head-b.json $L/corpus-parent-b.json 2>&1 | tee $L/corpus-b.txt | cut -c1-900
+      - name: bake dev and the output folder
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for s in head parent; do l=LINT_$s; export BAKE_CSS_LINT=${!l}; node $P/dev.mjs $s 2>&1 | tee $L/dev-$s.txt; node $P/out.mjs $s 2>&1 | tee $L/out-$s.txt; done
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs-b, path: '${{ runner.temp }}/logs', retention-days: 7 }

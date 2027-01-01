@@ -1,0 +1,2 @@
+// node onlyweb.mjs <cases> : keeps the Octane cases (a .tsrx file) and the web target, in place
+import { readFileSync, writeFileSync } from 'node:fs'; const f = process.argv[2], a = JSON.parse(readFileSync(f)), b = a.filter((k) => Object.keys(k.files).some((x) => x.endsWith('.tsrx')) && k.targets.includes('web')).map((k) => ({ ...k, targets: ['web'] })); writeFileSync(f, JSON.stringify(b)); console.log(f.split('/').pop(), 'cases', a.length, '-> Octane web', b.length);
