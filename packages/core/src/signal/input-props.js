@@ -1,4 +1,5 @@
 import { CUSTOM_TYPE, TAG_ID } from './tags.js';
+import { setWritableProp, syncTargetValue } from './element-props.js';
 import { givesSwiftUiProp, sendSwiftUiTree } from './swift-ui.js';
 
 export function isTextFieldRec(rec) {
@@ -87,7 +88,7 @@ export function syncUncontrolledCheckableChange(
  * Controlled checkable inputs: after `change` listeners run, if `props.checked` was not updated
  * to match the native toggle, restore `lastChecked`, `target.checked`, and native `checked` attr.
  */
-export function restoreControlledCheckable(bn, targetRec, targetEl, type, setWritableProp, scheduleDirectCommit) {
+function restoreControlledCheckable(bn, targetRec, targetEl, type, scheduleDirectCommit) {
   if (type !== 'change' || targetRec.destroyed || !isCheckableRec(targetRec)) return;
   if (targetRec.props?.checked === undefined) return;
   const controlled = Boolean(targetRec.props.checked);
@@ -244,15 +245,7 @@ export function applyInputPropsPayload(bn, rec, props, isInitial) {
  * Preserves active non-ASCII IME composition (Hangul/CJK syllables) until `compositionend`
  * while still snapping back ASCII/digit edits even when Gboard attaches a composing span.
  */
-export function restoreControlledTextInput(
-  bn,
-  targetRec,
-  targetEl,
-  type,
-  inputMetaObj,
-  syncTargetValue,
-  scheduleDirectCommit,
-) {
+function restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit) {
   if ((type !== 'input' && type !== 'compositionend') || targetRec.destroyed) return;
   const composingSample = inputMetaObj?.data ? String(inputMetaObj.data) : String(targetRec.lastValue ?? '');
   if (type === 'input' && Boolean(inputMetaObj?.isComposing) && /[^\x00-\x7F]/.test(composingSample)) return;
@@ -271,4 +264,15 @@ export function restoreControlledTextInput(
   targetRec.lastInputPayload = '';
   applyInputPropsPayload(bn, targetRec, p, false);
   if (typeof scheduleDirectCommit === 'function') scheduleDirectCommit();
+}
+
+/** Both restores, after the listeners of an event. `thrown`: a listener threw, and its error wins over one in here. */
+export function restoreControlled(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit, thrown = false) {
+  try {
+    restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit);
+    restoreControlledCheckable(bn, targetRec, targetEl, type, scheduleDirectCommit);
+  } catch (error) {
+    if (!thrown) throw error;
+    console.error(error);
+  }
 }
