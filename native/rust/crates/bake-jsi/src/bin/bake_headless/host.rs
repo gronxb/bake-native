@@ -110,9 +110,20 @@ impl NativeHostConfig for HeadlessHost {
     fn invoke_module(&mut self, _: &ModuleCall) {}
 }
 
+// Outside `tests`: a path in an inline module starts in a folder of its name, and there is none.
+#[cfg(test)]
+#[path = "../../../../bake-core/tests/support/main_pointer.rs"]
+#[allow(unsafe_op_in_unsafe_fn)]
+mod main_pointer;
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn it_answers_for_a_mouse() {
+        main_pointer::check(|| bake_core::doc::Doc::new_with_host(HeadlessHost::new(), HeadlessHost::ROOT), true);
+    }
 
     #[test]
     fn only_first_frame_content_is_recorded_but_view_counts_continue() {

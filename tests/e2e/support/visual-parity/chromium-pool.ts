@@ -5,7 +5,8 @@ import { fileURLToPath } from 'node:url';
 import { chromium, type Browser, type Page } from 'playwright';
 import { serve } from '../../../parity/lib/serve.ts';
 import { chromiumArgs, NO_TEXT_CSS } from '../../parity5/web.ts';
-import type { CssMask, Size } from './geometry.ts';
+import { isMobile } from '../platform.ts';
+import type { CssMask, NativePlatform, Size } from './geometry.ts';
 import type { Rgba, TextBox } from './text-aa.ts';
 import { webBuildOnDisk } from './web-build-disk.ts';
 import { ensureWebPage, type WebBuildRecord } from './web-build.ts';
@@ -38,6 +39,8 @@ export interface ChromiumCaptureOptions {
   readonly scale: number;
   /** Color scheme matching the native capture. */
   readonly colorScheme: 'light' | 'dark';
+  /** What the page is compared with. A phone has `hover: none` and `pointer: coarse`, as its host answers. */
+  readonly platform: NativePlatform;
   /** Reference CSS (Geist font-face + mobile font-smoothing) injected after load. */
   readonly injectCss: string;
   /** Output path for the reference screenshot PNG. */
@@ -364,6 +367,7 @@ export class ChromiumParityPool {
       reducedMotion: 'reduce',
       locale: 'en-US',
       timezoneId: 'UTC',
+      hasTouch: isMobile(options.platform),
     });
 
     try {

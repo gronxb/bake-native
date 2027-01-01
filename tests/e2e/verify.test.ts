@@ -135,15 +135,17 @@ test('the repository verifier runs app E2E and reports first-screen regressions'
   assert.equal(broken.report.captures.length, 0);
 });
 
-/** `bake verify` for the mac against a simulated debug host on the real inspect transport. */
-async function verifyMac(
+/** `bake verify` for a native target against a simulated debug host on the real inspect transport. */
+async function verifyNative(
   t,
   {
+    target = 'mac',
     html,
     x = () => 2,
     nodes,
-  }: { html: string; x?: (scheme: string) => number; nodes: (x: number, fontScale: number) => unknown[] },
+  }: { target?: 'mac' | 'ios'; html: string; x?: (scheme: string) => number; nodes: (x: number, fontScale: number) => unknown[] },
 ) {
+  const sizes = target === 'mac' ? ['desktop'] : ['phone', 'tablet'];
   const root = fixture(t);
   const bundle = join(root, 'bundles');
   const artifacts = join(root, 'artifacts');
@@ -203,7 +205,7 @@ async function verifyMac(
     JSON.stringify({
       port: server.address().port,
       pid: process.pid,
-      platform: 'macos',
+      platform: target === 'mac' ? 'macos' : 'ios-sim',
       token: 'fixture',
     }),
   );
@@ -212,7 +214,7 @@ async function verifyMac(
     `
     import { writeFileSync } from 'node:fs';
     export default ({ target, size }) => {
-      if (target !== 'mac' || size !== 'desktop') throw new Error('unexpected native target or size');
+      if (target !== '${target}' || !${JSON.stringify(sizes)}.includes(size)) throw new Error('unexpected native target or size');
       return {
         pid: ${process.pid}, env: { BAKE_INSPECT_DIR: ${JSON.stringify(root)} },
         close: () => writeFileSync(${JSON.stringify(join(root, 'closed'))}, '')
@@ -226,7 +228,7 @@ async function verifyMac(
     root,
     artifacts,
     bundle,
-    targets: ['mac'],
+    targets: [target],
     connect,
     captures,
     findings,
@@ -237,7 +239,7 @@ async function verifyMac(
     },
   });
   assert.ok(existsSync(join(root, 'closed')));
-  assert.equal(captures.length, 6);
+  assert.equal(captures.length, 6 * sizes.length);
   return {
     findings,
     evidence: (cell) => JSON.parse(readFileSync(join(artifacts, `${cell}.json`), 'utf8')),
@@ -250,7 +252,7 @@ const nativeBox = (x) => ({ path: '0', tag: 'div', rect: [x, 4, 12, 16], backgro
 
 test('verify captures through native inspect and finds a box shift against Chromium', async (t) => {
   // Dark alone contains the 4px drift.
-  const { findings, evidence } = await verifyMac(t, {
+  const { findings, evidence } = await verifyNative(t, {
     html: webBox,
     x: (scheme) => (scheme === 'dark' ? 6 : 2),
     nodes: (x) => [nativeBox(x)],
@@ -270,7 +272,7 @@ test('verify captures through native inspect and finds a box shift against Chrom
 
 test('verify gives the same result for a native view with and without elements of the app in it', async (t) => {
   const verify = async (role: string, inside: (fontScale: number) => unknown[]) => {
-    const { findings, evidence } = await verifyMac(t, {
+    const { findings, evidence } = await verifyNative(t, {
       html: `${webBox}<div style="position: absolute; left: 20px; top: 30px; width: 30px; height: 20px"></div>`,
       nodes: (x, fontScale) => [
         nativeBox(x),
@@ -296,4 +298,28 @@ test('verify gives the same result for a native view with and without elements o
   // The same elements in a box of the app are found by all three checks.
   const checks = (await verify('box', elements)).findings.map(({ check }) => check);
   for (const check of ['a11y.contrast', 'text.overflow', 'parity.rect']) assert.ok(checks.includes(check), check);
+});
+
+// The box is at 2px for a mouse and at 6px for touch. A host that draws it at the other place differs in every cell.
+test.each([
+  ['ios', 6, ['phone', 'tablet']],
+  ['mac', 2, ['desktop']],
+] as const)('verify compares %s with Chromium for its main pointer', async (target, left, sizes) => {
+  const verify = (x: number) =>
+    verifyNative(undefined, {
+      target,
+      html: `<style>@media (pointer: coarse) and (hover: none) { #root > div { left: 6px !important } }</style>${webBox}`,
+      x: () => x,
+      nodes: () => [nativeBox(x)],
+    });
+  assert.deepEqual((await verify(left)).findings, []);
+  const cells = sizes.flatMap((size) => ['light', 'dark', 'large-text'].map((name) => `${target}-${size}-${name}`));
+  const { findings } = await verify(8 - left);
+  assert.deepEqual(
+    findings.map(({ check, cell }) => [check, cell]),
+    cells.flatMap((cell) => [
+      ['parity.rect', cell],
+      ['parity.pixel', cell],
+    ]),
+  );
 });

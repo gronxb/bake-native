@@ -105,12 +105,13 @@ function measureWeb() {
   };
 }
 
-async function webCapture(browser: any, url: string, { width, height, scale, scheme, fontScale, png }: any) {
+async function webCapture(browser: any, url: string, { width, height, scale, scheme, fontScale, png, touch }: any) {
   const context = await browser.newContext({
     viewport: { width, height },
     deviceScaleFactor: scale,
     colorScheme: scheme,
     reducedMotion: 'reduce',
+    hasTouch: touch,
   });
   try {
     const page = await context.newPage();
@@ -402,7 +403,7 @@ export async function captureVerification({
               if (variant.fontScale !== 1) checkOverflow(base, dump, dump.width, add);
               else if (!base) base = dump;
               const ref = shot(capture.cell + '-chromium', dump.width, dump.height, dump.scale);
-              const reference = await webCapture(browser, url, { ...ref, ...variant });
+              const reference = await webCapture(browser, url, { ...ref, ...variant, touch: target === 'ios' });
               await save(ref, reference);
               const comparison = compareCaptureParity(
                 PNG,

@@ -7,9 +7,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { PNG } from 'pngjs';
 import { test } from 'vitest';
+import { judge } from './cell.ts';
 import { comparePixelsAttributed, TEXT_AA, textAA } from './compare.ts';
 import { layerCuts } from './layer-paint.ts';
 import { windowAround } from './page-view.ts';
+import { out } from './variants.ts';
 import { chromiumSnap } from './web.ts';
 
 test('Chromium records what each layer over a text paints', async () => {
@@ -395,5 +397,37 @@ test('Chromium records how far an outline goes, and the child that dims the page
     );
   } finally {
     rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+// `judge` names the target, so this goes through it: what each target is compared with in a run.
+test('a phone is compared with Chromium for touch, a desktop with Chromium for a mouse', async () => {
+  const variant = `main-pointer-${process.pid}`;
+  const site = join(out, 'variants', variant);
+  const webDir = join(site, 'dist/web');
+  try {
+    mkdirSync(webDir, { recursive: true });
+    writeFileSync(
+      join(webDir, 'index.html'),
+      '<!doctype html><style>#bar { width: 10px; height: 10px } @media (pointer: coarse) and (hover: none) { #bar { width: 20px } }</style>' +
+        '<body style="margin: 0"><div id="root"><div id="bar">x</div></div></body>',
+    );
+    const page = { webDir, width: 100, height: 40, scale: 1, scheme: 'light' };
+    const tree = await chromiumSnap({ ...page, json: join(site, 'web.json'), png: join(site, 'web.png') });
+    writeFileSync(join(webDir, 'parity5-source.txt'), '');
+    const widths: Record<string, number> = {};
+    for (const platform of ['ios', 'android', 'mac', 'windows']) {
+      const dir = join(site, platform);
+      // What a build leaves beside the bundle.
+      mkdirSync(join(site, 'dist', platform), { recursive: true });
+      writeFileSync(join(site, 'dist', platform, 'parity5-source.txt'), '');
+      const dump = { phase: 'hydrated', viewport: [100, 40], scale: 1, colorScheme: 'light', fontScale: 1, tree };
+      await judge({ dir, platform, variant, hydrated: { dump, png: join(site, 'web.png') } });
+      const { nodes } = JSON.parse(readFileSync(join(dir, 'chromium.json'), 'utf8'));
+      widths[platform] = nodes.find((n: any) => n.path === '0').rect[2];
+    }
+    assert.deepEqual(widths, { ios: 20, android: 20, mac: 10, windows: 10 });
+  } finally {
+    rmSync(site, { recursive: true, force: true });
   }
 }, 60_000);

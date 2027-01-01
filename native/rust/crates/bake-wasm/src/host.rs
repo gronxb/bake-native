@@ -97,10 +97,22 @@ impl NativeHostConfig for StudioHost {
     fn invoke_module(&mut self, _: &ModuleCall) {}
 }
 
+// Outside `tests`: a path in an inline module starts in a folder of its name, and this crate has none.
+#[cfg(all(test, not(target_arch = "wasm32")))]
+#[path = "../../bake-core/tests/support/main_pointer.rs"]
+#[allow(unsafe_op_in_unsafe_fn)]
+mod main_pointer;
+
 #[cfg(all(test, not(target_arch = "wasm32")))]
 mod tests {
     use super::*;
     use bake_core::doc::Doc;
+
+    /// Also where it shows an app at the size of a phone.
+    #[test]
+    fn studio_answers_for_a_mouse() {
+        main_pointer::check(|| Doc::new_with_host(StudioHost, ()), true);
+    }
 
     #[test]
     fn native_studio_uses_the_document_estimate() {

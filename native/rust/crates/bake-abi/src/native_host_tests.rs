@@ -616,3 +616,16 @@ fn scroll_snap_reads_the_current_drag_options() {
         bake_native_doc_free(doc);
     }
 }
+
+#[path = "../../bake-core/tests/support/main_pointer.rs"]
+mod main_pointer;
+
+#[test]
+fn an_iphone_answers_for_touch() {
+    let mut mock = MockHostConfig::new();
+    let root = mock.root_view().0 as *mut c_void;
+    mock.with_c_vtable(|table| {
+        let table = *table;
+        main_pointer::check(|| NativeDoc::new_with_host(table, root), false);
+    });
+}
