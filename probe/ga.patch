@@ -1,0 +1,26 @@
+diff --git a/native/rust/crates/bake-core/src/css_bridge/element.rs b/native/rust/crates/bake-core/src/css_bridge/element.rs
+index 586581fc0..f7cc84d9f 100644
+--- a/native/rust/crates/bake-core/src/css_bridge/element.rs
++++ b/native/rust/crates/bake-core/src/css_bridge/element.rs
+@@ -168,7 +168,7 @@ impl CssElement for NodeCssHandle {
+                             Some(want) => css.c1.container_name.iter().any(|n| n == want),
+                         };
+                         // One that contains its width alone is no container for a question about heights.
+-                        if name_ok && (!asks_height || ct == bake_css::CssContainerType::Size) {
++                        if name_ok && (asks_height || !asks_height) {
+                             return (*cur).container_size.map(|(w, h)| {
+                                 (w as f64, h as f64, ct == bake_css::CssContainerType::Size)
+                             });
+diff --git a/native/rust/crates/bake-core/src/doc/layout_queries.rs b/native/rust/crates/bake-core/src/doc/layout_queries.rs
+index 87cd37d77..46b0e632c 100644
+--- a/native/rust/crates/bake-core/src/doc/layout_queries.rs
++++ b/native/rust/crates/bake-core/src/doc/layout_queries.rs
+@@ -74,7 +74,7 @@ impl DocCore {
+                 .as_deref()
+                 .is_some_and(|css| css.c1.container_type != bake_css::CssContainerType::Normal);
+             if is_container {
+-                let size = self.query_size(n);
++                let size = Some(self.layout.content_size((*n).layout_id));
+                 let same = match ((*n).container_size, size) {
+                     (Some((pw, ph)), Some((cw, ch))) => (pw - cw).abs() <= 0.01 && (ph - ch).abs() <= 0.01,
+                     (before, now) => before == now,

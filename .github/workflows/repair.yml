@@ -1,0 +1,66 @@
+# Not for main. Tests and review probes of one exact commit. Nothing secret.
+name: Unchanged texts, repaired
+on:
+  push:
+    branches: [keep/1728-containers-t1]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: b9a8dd5e0a5b675c041d47790a784305564e04e3, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 0e0978fc42607457484710787093aaa4a3902461, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 713212837a43b44c53ee60032887031ba75a2463, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 7fb54cedadddb06afe2088188eecff2e4041c2ac, path: before, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent old; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = b9a8dd5e0a5b675c041d47790a784305564e04e3
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version; nproc
+          mkdir -p "$RUNNER_TEMP/logs"; W=$PWD; cp -r head head-i; for d in head-i parent old before; do cp probes/probe/*.rs $d/native/rust/crates/bake-core/tests/; done
+          for d in parent old; do cp head/native/rust/crates/bake-core/tests/{text_follows_its_box,text_sent_once,container_parts}.rs $d/native/rust/crates/bake-core/tests/; cp head/native/rust/crates/bake-core/tests/fixtures/container-parts* $d/native/rust/crates/bake-core/tests/fixtures/; done
+          printf '#!/bin/bash\nfind "$1" -type f -perm -u+x -name "$2-*" ! -name "*.d" | head -1\n' > "$RUNNER_TEMP/exe"; chmod +x "$RUNNER_TEMP/exe"
+          { echo "W=$W"; echo "L=$RUNNER_TEMP/logs"; echo "P=$W/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - name: The new tests and the review cases
+        run: |
+          set +e; bad=0
+          for d in head-i parent old; do cd "$W/$d/native/rust"; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --no-fail-fast --profile unit-perf -p bake-core --features url-ffi --test text_follows_its_box --test text_font_review_cases --test text_sent_once --test container_parts > "$L/new-$d.log" 2>&1; e=$?; [ $d = head-i ] && bad=$e; echo "== $d exit $e"; grep -E "^test |^(error|warning: unused)|panicked|wrong in|^test result" -A14 "$L/new-$d.log" | cut -c1-700 | head -230; done; exit $bad
+      - name: All tests at the head
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd "$W/head/native/rust"; r=0; export CARGO_TARGET_DIR="$T/t-head" CARGO_BUILD_BUILD_DIR="$T/t-head"
+          for p in "bake-core --features url-ffi" bake-css bake-abi bake-host-android bake-wasm; do n=${p%% *}; cargo test --locked --no-fail-fast -p $p > "$L/all-$n.log" 2>&1; e=$?; [ $e = 0 ] || r=1; awk -v n=$n -v e=$e '/^test result/{p+=$4;f+=$6;i+=$8} END {print "ALL "n": "p" passed, "f" failed, "i" ignored, exit "e}' "$L/all-$n.log"; grep -E "^(error|warning)|FAILED|panicked" -A8 "$L/all-$n.log" | head -80; done; rm -rf "$T/t-head"; exit $r
+      - name: Calls, sizes and instructions
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; export RUST_MIN_STACK=268435456
+          for d in head-i parent old before; do (cd "$W/$d/native/rust"; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_text --test rv_cost --test rv_instr --test rv_frame --test container_loop_7918 > "$L/build-$d.log" 2>&1 || grep -E "^error" -A12 "$L/build-$d.log" | head -60); done
+          x() { "$T/exe" "$T/t-$1" "$2"; }
+          for t in rv_text rv_cost rv_instr rv_frame; do sha256sum "$(x head-i $t)" "$(x parent $t)" "$(x old $t)" | cut -c1-120; [ "$(sha256sum < "$(x head-i $t)")" != "$(sha256sum < "$(x parent $t)")" ] || { echo "the same program twice: $t"; exit 1; }; done
+          for d in head-i parent old; do "$(x $d rv_cost)" rv_calls --nocapture 2>&1 | grep -o 'CALLS .*' > "$L/calls-$d.txt"; echo "== $d"; cut -c1-240 "$L/calls-$d.txt"; "$(x $d rv_text)" rv_fixed --nocapture 2>&1 | grep FIXED-TOTAL; "$(x $d rv_cost)" rv_time --nocapture 2>/dev/null | grep -o 'SIZE.*' | head -3; done
+          for k in 1 2 3; do for d in head-i parent; do { "$(x $d rv_cost)" rv_time --nocapture; "$(x $d rv_frame)" --nocapture --test-threads 1; } 2>/dev/null | grep -o 'TIME.*\|FRAME.*\|SIZE.*' | sed "s/^/$d $k /"; done; done | sort -k3 -s | cut -c1-260
+          "$(x head-i container_loop_7918)" --nocapture 2>&1 | grep C7918 | cut -c1-500
+          sudo apt-get update > /dev/null 2>&1; sudo apt-get install -y --no-install-recommends valgrind > /dev/null 2>&1; valgrind --version
+          ir() { RV_KIND=$1 RV_N=$2 valgrind --tool=callgrind --callgrind-out-file=/dev/null "$X" --exact rv_instr --test-threads 1 2>&1 | grep -oE 'refs: *[0-9,]+' | tr -dc 0-9; }; export -f ir
+          for d in head-i parent old before; do for k in deeptext deepclass deepsheet plain upper fixed holder line hiddenpart class boxclass display height sheet frame containertext containersheet containerheight; do echo "$d $k"; done; done | xargs -P 4 -L 1 bash -c 'X=$("$T/exe" "$T/t-$0" rv_instr); export X; a=$(ir $1 40); b=$(ir $1 120); echo "INSTR $1 $0 $(( (b-a)/80 ))"' | sort | tee "$L/instr.txt"
+          for d in head-i parent; do for k in firstplain300 firstplain1000 firstplain3000 firstgrid300 firstgrid1000 firstgrid3000; do echo "$d $k"; done; done | xargs -P 4 -L 1 bash -c 'X=$("$T/exe" "$T/t-$0" rv_instr); export X; a=$(ir $1 1); b=$(ir $1 3); echo "FIRST $1 $0 $(( (b-a)/2 ))"' | sort | tee "$L/first.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-tests, path: '${{ runner.temp }}/logs', retention-days: 7 }
