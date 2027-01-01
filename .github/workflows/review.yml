@@ -1,0 +1,74 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1731-1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: 'd0cddc5665acdf55eafd8244270970c25e2c7130'
+  BASE_SHA: '404e885fcfe5e772c6798cc88348399682e5367b'
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'd0cddc5665acdf55eafd8244270970c25e2c7130', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '404e885fcfe5e772c6798cc88348399682e5367b', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: branch, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"
+          git -C head diff --stat HEAD^ HEAD; cp -r branch/probe probe; mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; lscpu | grep -E "Model name|^CPU\(s\)"
+      - name: Fonts and tools
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends valgrind fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-hosny-amiri fonts-firacode fonts-dejavu-core fonts-ebgaramond fonts-junicode fonts-material-design-icons-iconfont > "$L/apt.log" 2>&1 || { tail -5 "$L/apt.log"; exit 1; }
+      - name: Build of the comparison
+        run: |
+          python3 probe/prepare.py head parent probe; cd probe
+          cargo build --release > "$L/build.log" 2>&1 || { grep -E "^error" -A14 "$L/build.log" | head -150; exit 1; }
+          cp target/release/rv1731 "$RUNNER_TEMP/rv"; grep -A1 'name = "rustybuzz"' Cargo.lock
+      - name: Comparison
+        run: |
+          r() { n=$1; shift; "$RUNNER_TEMP/rv" "$@" > "$L/$n.log" 2>&1 || echo "exit $? of $n" | tee -a "$L/$n.log"; }
+          r random random 240 1731 & r real real 300 1731 & r slack slack 260 & r reuse reuse 240 & wait
+          r collapse collapse 60 & r flags flags & r counts counts & wait
+          for n in random real slack reuse collapse flags; do echo "=== $n"; cut -c1-900 "$L/$n.log"; done
+          echo "=== counts"; grep -c "^COUNT" "$L/counts.log"; grep -c "same false" "$L/counts.log" || true; grep "RISE" "$L/counts.log" | head -20 || true; grep "normal; 100" "$L/counts.log"
+      - name: Instructions
+        if: ${{ !cancelled() }}
+        run: bash probe/steps.sh "$RUNNER_TEMP/rv" "$L/steps" | tee "$L/steps.log"
+      - name: Time, parent and head by turns
+        if: ${{ !cancelled() }}
+        run: '"$RUNNER_TEMP/rv" time | tee "$L/time.log"'
+      - name: The tests of the head
+        if: ${{ !cancelled() }}
+        run: |
+          cd head/native/rust; r=0
+          cargo test -p bake-text --no-fail-fast -- --nocapture > "$L/head-bake-text.log" 2>&1 || r=1
+          cargo test -p bake-core --features url-ffi --no-fail-fast > "$L/head-bake-core.log" 2>&1 || r=1
+          for t in text core; do echo "bake-$t: $(grep -c '^test .* ok$' "$L/head-bake-$t.log") lines ok"; grep -E "^test result|FAILED|panicked|^error" "$L/head-bake-$t.log" | sort | uniq -c | head -60; done
+          grep -E "Questions|One question|Held for|Regional|checks|questions and letters" "$L/head-bake-text.log" | head -40 || true; exit $r
+      - name: The new tests on the product code of the parent
+        if: ${{ !cancelled() }}
+        run: |
+          git -C parent checkout -q -- .; git -C parent status --short | head; python3 probe/splice.py head parent; git -C parent diff --stat; cd parent/native/rust
+          cargo test -p bake-text --test line_break_work --no-fail-fast -- --nocapture > "$L/parent-new.log" 2>&1 || true
+          cargo test -p bake-core --features url-ffi --lib a_piece_ends_between_two_flags > "$L/parent-new-core.log" 2>&1 || true
+          grep -hE "^test |^test result|panicked|^error|px:" "$L/parent-new.log" "$L/parent-new-core.log" | cut -c1-300 | head -40
+      - name: Wrong changes
+        if: ${{ !cancelled() }}
+        run: |
+          git -C parent checkout -q -- .; python3 probe/prepare.py head parent probe; python3 probe/mutants.py "$PWD/head" "$PWD/probe" "$L" | tee "$L/mutants.log"; git -C head status --short
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }

@@ -1,0 +1,35 @@
+# mutants.py <head> <probe> <logs>: each wrong change alone, seen by this comparison and by the tests of bake-text.
+import sys,subprocess,re,os
+head,probe,logs=sys.argv[1:]; S=head+'/native/rust/crates/bake-text/src/'
+M=[
+('control: the whole advance counts, not half','layout.rs','advance_share(&self.text, i) / 2.0,','advance_share(&self.text, i),'),
+('margin 4 px -> 2 px','line_search.rs','const MARGIN: f64 = 4.0;','const MARGIN: f64 = 2.0;'),
+('margin 4 px -> -40 px','line_search.rs','const MARGIN: f64 = 4.0;','const MARGIN: f64 = -40.0;'),
+('no least of what follows','line_search.rs','least = least.min(*at);','least = *at;'),
+('the skipped places do not limit the reuse','line_search.rs','self.below = self.below.min(bound);','let _ = bound;'),
+('a surprise is forgotten','line_search.rs','if fits(end(far)) { self.surprised = true } else { left = far }','if !fits(end(far)) { left = far }'),
+('the widest place is not asked','line_search.rs','if fits(end(far)) { self.surprised = true } else { left = far }','left = far;'),
+('one halving too many is skipped','line_search.rs','        Some(count >> turn)\n','        Some(count >> (turn + 1))\n'),
+('the last break is kept after a line feed','line_search.rs','            last = first;\n','            last = last.max(first);\n'),
+('the line feed is searched once only','line_search.rs','if self.hard_end <= start {','if self.hard_end == 0 {'),
+('joined parts count in full','line_search.rs','    if joined || extends(c) {\n        return 0.0;','    if joined || extends(c) {\n        return 1.0;'),
+('hanging spaces count','layout.rs',"c if c == 0x0A || hangs(c) && self.block.white_space != WhiteSpace::BreakSpaces => 0.0,",'0x0A => 0.0,'),
+('a tab counts as a stop','layout.rs','map_or(0.0, |&(_, stop)| stop.letter_spacing.min(0.0))','map_or(0.0, |&(_, stop)| stop.interval)'),
+('negative box edges are left out','inline.rs','below += self.boxes[b].edge(0).min(0.0)','below += self.boxes[b].edge(0).max(0.0)'),
+('the kerning of seams is left out','inline.rs','below += between.min(0.0) - layout_unit(self.block.text.scale);','below += (between - between) * layout_unit(1.0);'),
+('the width of an atomic inline is doubled','inline.rs','atomic = Some(atomics.get(k).map_or(0.0, |a| a.width)),','atomic = Some(atomics.get(k).map_or(0.0, |a| a.width * 2.0)),'),
+]
+env={**os.environ}
+def sh(cmd,cwd,log):
+    p=subprocess.run(cmd,cwd=cwd,shell=True,capture_output=True,text=True,env=env); open(log,'w').write(p.stdout+p.stderr); return p.returncode,p.stdout+p.stderr
+def one(k,name):
+    _,o=sh('cargo build --profile quick 2>&1 && ./target/quick/rv1731 quick 36',probe,f'{logs}/mut-{k}-probe.log'); seen=re.findall(r'^SEEN .*',o,re.M) or ['NO RESULT '+' / '.join(re.findall(r'^error.*|panicked.*',o,re.M))[:300]]
+    c,o=sh('cargo test -p bake-text --no-fail-fast 2>&1',head+'/native/rust',f'{logs}/mut-{k}-tests.log'); red=re.findall(r'^test (\S+) \.\.\. FAILED',o,re.M)
+    print(f'MUTANT {k} {name}: {seen[0]}; tests of bake-text: {"red: "+", ".join(sorted(set(red))) if red else ("exit %d, none red"%c)}',flush=True)
+one(0,'no change')
+for k,(name,f,old,new) in enumerate(M,1):
+    s=open(S+f).read()
+    if s.count(old)!=1: print(f'MUTANT {k} {name}: TEXT FOUND {s.count(old)} TIMES',flush=True); continue
+    open(S+f,'w').write(s.replace(old,new))
+    try: one(k,name)
+    finally: open(S+f,'w').write(s)
