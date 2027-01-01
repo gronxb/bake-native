@@ -1,4 +1,5 @@
 import { pointerFields } from './coalesced-pointer.js';
+import { createEventErrors, createFlow, runListeners, safeCheck } from './event-phases.js';
 import { dispatchSwiftUiEvent } from './swift-ui.js';
 import { createLayoutRounds } from './layout-events.js';
 import { BUBBLING_EVENTS, EVENT_TO_MASK, MEDIA_EVENTS, SCROLL_EVENTS, eventDetails } from './event-types.js';
@@ -38,7 +39,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
   const activeAriaModals = new Map(); // currently open/connected aria-modal rec -> prevFocusId
   const closeStack = [];
   let reportedCloseTargets = false;
-  let externalRefListenerRunner = null;
+  const errors = createEventErrors();
+  const page = { runElementListeners: null, isInactive: null, errors };
   let boundMediaApi = null;
   let boundRoot = null;
   let boundElementFn = null;
@@ -209,9 +211,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       matchTypes.push('focusout');
       if (reportedFocusedId === targetRec.id) reportedFocusedId = null;
     }
-    let stopped = false;
-    let immediate = false;
-    let prevented = false;
+    const flow = createFlow();
     const cancelable = extraProps?.cancelable !== undefined ? Boolean(extraProps.cancelable) : true;
     const event = {
       type,
@@ -222,17 +222,17 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       timeStamp: Date.now(),
       ...(extraProps || null),
       get defaultPrevented() {
-        return prevented;
+        return flow.prevented;
       },
       preventDefault() {
-        if (event.cancelable !== false) prevented = true;
+        if (event.cancelable !== false) flow.prevented = true;
       },
       stopPropagation() {
-        stopped = true;
+        flow.stopped = true;
       },
       stopImmediatePropagation() {
-        stopped = true;
-        immediate = true;
+        flow.stopped = true;
+        flow.immediate = true;
         event.__immediate = true;
       },
       persist() {},
@@ -249,76 +249,25 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       }
     }
 
-    const invokeListenersPhase = (rec, phaseSuffix, fired) => {
-      if (!rec.listeners || !root) return;
-      for (let t = 0; t < matchTypes.length; t++) {
-        if (immediate) break;
-        const set = rec.listeners.get(matchTypes[t] + phaseSuffix);
-        if (!set) continue;
-        for (const lid of [...set]) {
-          if (immediate) break;
-          if (fired.has(lid)) continue;
-          fired.add(lid);
-          root.dispatchEvent(lid, event);
-        }
-      }
-    };
-
-    const invokeRefPhase = (rec, phaseSuffix) => {
-      const invokedKeys = new Set();
-      for (let t = 0; t < matchTypes.length; t++) {
-        if (immediate) break;
-        const keyName = matchTypes[t] + phaseSuffix;
-        if (invokedKeys.has(keyName)) continue;
-        invokedKeys.add(keyName);
-        if (rec.refListeners) {
-          const set = rec.refListeners.get(keyName);
-          if (set) {
-            for (const fn of [...set]) {
-              if (immediate) break;
-              if (typeof fn === 'function') fn.call(event.currentTarget, event);
-              else if (fn && typeof fn.handleEvent === 'function') fn.handleEvent(event);
-            }
-          }
-        }
-        if (externalRefListenerRunner && !immediate) {
-          externalRefListenerRunner(rec.id, keyName, event);
-        }
-      }
-    };
-
-    const run = () => {
-      for (let p = path.length - 1; p >= 1; p--) {
-        if (stopped || immediate) break;
-        const rec = path[p];
-        event.currentTarget = effElementFn(rec.id);
-        event.eventPhase = 1;
-        const fired = new Set();
-        invokeListenersPhase(rec, 'capture', fired);
-        if (!immediate) invokeRefPhase(rec, 'capture');
-      }
-      for (let p = 0; p < path.length; p++) {
-        if (stopped || immediate) break;
-        const rec = path[p];
-        event.currentTarget = effElementFn(rec.id);
-        event.eventPhase = p === 0 ? 2 : 3;
-        const fired = new Set();
-        if (p === 0) {
-          invokeListenersPhase(rec, 'capture', fired);
-          if (!immediate) invokeRefPhase(rec, 'capture');
-        }
-        if (!immediate) invokeListenersPhase(rec, '', fired);
-        if (!immediate) invokeRefPhase(rec, '');
-      }
-    };
-
-    try {
-      runInEventScope(root, run, fromCall);
-    } finally {
-      event.currentTarget = null;
-      event.eventPhase = 0;
-    }
+    // Inside an event of the host its errors belong to that one.
+    const own = !errors.open;
+    if (own) errors.begin();
+    runPhases(root, effElementFn, event, flow, path, matchTypes, null, fromCall);
+    if (own) errors.end();
     return event;
+  }
+
+  /** The listeners of one event, with what the renderer commits after them. Its errors wait in `errors`. */
+  function runPhases(root, elementFn, event, flow, path, matchTypes, refreshed = null, fromCall = false) {
+    const run = () => runListeners(page, root, elementFn, event, flow, path, matchTypes);
+    try {
+      if (!refreshed) runInEventScope(root, run, fromCall);
+      else runRefreshEvent(bn, refreshed, () => runInEventScope(root, run), scheduleDirectCommit);
+    } catch (error) {
+      errors.add(error);
+    }
+    event.currentTarget = null;
+    event.eventPhase = 0;
   }
 
   const pressEvents = createPressEvents(dispatchSyntheticEvent, runInEventScope);
@@ -435,7 +384,20 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
 
   const unwatchViewport = watchViewportChange(() => layoutRounds.tell(boundRoot));
 
+  /** Runs an event of the host to its end, also when a listener throws. Then its first error leaves. */
   function dispatchFromNative(root, elementFn, closeRequestFn, key, rawType, payload, extra, mediaApiArg) {
+    let bits = 0;
+    errors.begin();
+    try {
+      bits = dispatchToPage(root, elementFn, closeRequestFn, key, rawType, payload, extra, mediaApiArg);
+    } catch (error) {
+      errors.add(error);
+    }
+    errors.end(later.logsErrors);
+    return bits;
+  }
+
+  function dispatchToPage(root, elementFn, closeRequestFn, key, rawType, payload, extra, mediaApiArg) {
     if (disposed) return 0;
     if (root) boundRoot = root;
     if (typeof elementFn === 'function') boundElementFn = elementFn;
@@ -475,9 +437,10 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       };
       try {
         runInEventScope(root, runClose);
-      } finally {
-        syncCloseTargets();
+      } catch (error) {
+        errors.add(error);
       }
+      syncCloseTargets();
       return handledClose ? 1 : 0;
     }
 
@@ -499,14 +462,21 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const event = { type, slot, target, currentTarget: target };
       if (type === 'bind') event.position = numPayload - slot * 16777216;
       if (type === 'bind') event.endPress = pressEvents.endInSlot(targetRec, slot);
-      if (listeners.size === 1) {
-        const id = listeners.values().next().value;
-        runInEventScope(root, () => root.dispatchEvent(id, event));
-      } else {
-        const run = () => {
-          for (const id of [...listeners]) root.dispatchEvent(id, event);
-        };
-        runInEventScope(root, run);
+      const only = listeners.size === 1; // No copy of the set for each row.
+      const tell = () => {
+        for (const id of only ? listeners : [...listeners]) {
+          try {
+            root.dispatchEvent(id, event);
+          } catch (error) {
+            if (!page.isInactive?.(error)) errors.add(error);
+          }
+          if (only) return;
+        }
+      };
+      try {
+        runInEventScope(root, tell);
+      } catch (error) {
+        errors.add(error);
       }
       return 1;
     }
@@ -515,7 +485,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       if (!isConnectedToRoot(target)) return 0;
       const details = eventDetails(extra, strPayload);
       try {
-        return dispatchSwiftUiEvent(targetRec, target, details, root, elementFn, externalRefListenerRunner);
+        return dispatchSwiftUiEvent(targetRec, target, details, root, elementFn, page.runElementListeners);
       } finally {
         restoreControlledSwiftUi(bn, targetRec, target, details, scheduleDirectCommit);
       }
@@ -730,10 +700,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       } else matchTypes.push('requestclose', 'close');
     }
 
-    let stopped = false;
-    let immediate = false;
-    let prevented = false;
-    let handled = false;
+    const flow = createFlow();
 
     const valStr =
       type === 'input'
@@ -882,17 +849,17 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
           }
         : null),
       get defaultPrevented() {
-        return prevented;
+        return flow.prevented;
       },
       preventDefault() {
-        if (event.cancelable !== false) prevented = true;
+        if (event.cancelable !== false) flow.prevented = true;
       },
       stopPropagation() {
-        stopped = true;
+        flow.stopped = true;
       },
       stopImmediatePropagation() {
-        stopped = true;
-        immediate = true;
+        flow.stopped = true;
+        flow.immediate = true;
         event.__immediate = true;
       },
       persist() {},
@@ -939,85 +906,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       for (let cur = stays ? null : targetRec.parent; cur; cur = cur.parent) path.push(cur);
     }
 
-    const invokeListenersPhase = (rec, phaseSuffix, fired) => {
-      if (!rec.listeners) return;
-      for (let t = 0; t < matchTypes.length; t++) {
-        if (immediate) break;
-        const set = rec.listeners.get(matchTypes[t] + phaseSuffix);
-        if (!set) continue;
-        for (const lid of [...set]) {
-          if (immediate) break;
-          if (fired.has(lid)) continue;
-          fired.add(lid);
-          handled = true;
-          root.dispatchEvent(lid, event);
-        }
-      }
-    };
-
-    const invokeRefPhase = (rec, phaseSuffix) => {
-      const invokedKeys = new Set();
-      for (let t = 0; t < matchTypes.length; t++) {
-        if (immediate) break;
-        const keyName = matchTypes[t] + phaseSuffix;
-        if (invokedKeys.has(keyName)) continue;
-        invokedKeys.add(keyName);
-        if (rec.refListeners) {
-          const set = rec.refListeners.get(keyName);
-          if (set) {
-            for (const fn of [...set]) {
-              if (immediate) break;
-              handled = true;
-              if (typeof fn === 'function') fn.call(event.currentTarget, event);
-              else if (fn && typeof fn.handleEvent === 'function') fn.handleEvent(event);
-            }
-          }
-        }
-        if (externalRefListenerRunner && !immediate) {
-          if (rec.refListenerKeys?.has(keyName)) handled = true;
-          externalRefListenerRunner(rec.id, keyName, event);
-        }
-      }
-    };
-
-    const runDispatch = () => {
-      // 1. Capture phase (ancestors top-down: JSX *Capture listeners + refListeners capture)
-      for (let p = path.length - 1; p >= 1; p--) {
-        if (stopped || immediate) break;
-        const rec = path[p];
-        event.currentTarget = elementFn(rec.id);
-        event.eventPhase = 1;
-        const fired = new Set();
-        invokeListenersPhase(rec, 'capture', fired);
-        if (!immediate) invokeRefPhase(rec, 'capture');
-      }
-      // 2. Target & Bubble phases (bottom-up)
-      for (let p = 0; p < path.length; p++) {
-        if (stopped || immediate) break;
-        const rec = path[p];
-        event.currentTarget = elementFn(rec.id);
-        event.eventPhase = p === 0 ? 2 : 3;
-        const fired = new Set();
-        if (p === 0) {
-          invokeListenersPhase(rec, 'capture', fired);
-          if (!immediate) invokeRefPhase(rec, 'capture');
-        }
-        if (!immediate) invokeListenersPhase(rec, '', fired);
-        if (!immediate) invokeRefPhase(rec, '');
-      }
-    };
-
-    try {
-      const run = () => runInEventScope(root, runDispatch);
-      if (type === 'refresh') runRefreshEvent(bn, targetRec, run, scheduleDirectCommit);
-      else run();
-    } catch (error) {
-      restoreControlled(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit, true);
-      throw error;
-    } finally {
-      event.currentTarget = null;
-      event.eventPhase = 0;
-    }
+    runPhases(root, elementFn, event, flow, path, matchTypes, type === 'refresh' ? targetRec : null);
     if (toggleClick && event.defaultPrevented) {
       revertCheckableClick(targetRec, targetEl, toggleClick, setWritableProp);
     }
@@ -1027,7 +916,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         if (isTextFieldRec(control)) focusNode(control.id);
         const plan = planLabelCheckableActivation(control);
         const send = (name, value, extraArg = '') =>
-          dispatchFromNative(root, elementFn, closeRequestFn, control.key, name, value, extraArg, mediaApiArg);
+          dispatchToPage(root, elementFn, closeRequestFn, control.key, name, value, extraArg, mediaApiArg);
         const result = send('click', plan.next, plan.isCheckable ? { checked: Boolean(plan.next) } : '');
         if (plan.willToggle && !(result & 2) && isConnectedToRoot(control)) {
           if (control.props.checked == null) {
@@ -1037,15 +926,19 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
           send('input', plan.next);
           send('change', plan.next);
         }
-        handled = true;
+        flow.handled = true;
       }
     }
-    restoreControlled(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit);
+    try {
+      restoreControlled(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit);
+    } catch (error) {
+      errors.add(error, (other) => other);
+    }
     if (type === 'dismiss' || type === 'toggle') {
       schedulePostBatchFlush();
     }
     if (liftedPointer) liftPointerBoundary(root, elementFn, liftedPointer);
-    return (handled ? 1 : 0) | (event.defaultPrevented ? 2 : 0);
+    return (flow.handled ? 1 : 0) | (event.defaultPrevented ? 2 : 0);
   }
 
   return {
@@ -1079,14 +972,19 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         focusChangeListener = typeof fn === 'function' ? fn : null;
       },
       setRefListenerRunner(fn) {
-        externalRefListenerRunner = typeof fn === 'function' ? fn : null;
+        page.runElementListeners = typeof fn === 'function' ? fn : null;
       },
       setMediaApi(api) {
         boundMediaApi = api || null;
       },
-      setHostContext(root, elementFn) {
+      /** From now on an event of the host logs its error and returns its answer. Without this it throws the error. */
+      logEventErrors() {
+        later.logsErrors = true;
+      },
+      setHostContext(root, elementFn, isInactiveListenerError) {
         if (root) boundRoot = root;
         if (typeof elementFn === 'function') boundElementFn = elementFn;
+        if (typeof isInactiveListenerError === 'function') page.isInactive = safeCheck(isInactiveListenerError);
       },
       focus(id) {
         focusNode(id);
