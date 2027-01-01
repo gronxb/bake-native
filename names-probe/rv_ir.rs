@@ -1,0 +1,120 @@
+//! `RV_N` commits on a page with 1,000 texts in rows. For callgrind: the difference of two values of `RV_N` is the cost without the setup.
+#![allow(unsafe_op_in_unsafe_fn)]
+mod support;
+use bake_core::{node::Node, tags::Tag};
+use bake_host::HostCall;
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::{cell::Cell, ptr::null_mut};
+use support::{MockDoc, mock_doc};
+struct Count;
+thread_local! { static N: Cell<u64> = const { Cell::new(0) }; }
+#[global_allocator]
+static A: Count = Count;
+unsafe impl GlobalAlloc for Count {
+    unsafe fn alloc(&self, l: Layout) -> *mut u8 { let _ = N.try_with(|n| n.set(n.get() + 1)); System.alloc(l) }
+    unsafe fn dealloc(&self, p: *mut u8, l: Layout) { System.dealloc(p, l) }
+}
+unsafe fn row(d: &mut MockDoc, i: usize) -> *mut Node {
+    let (row, text) = (d.create_node(Tag::View), d.create_node(Tag::Text));
+    d.set_attr(row, "id", Some(&format!("row{i}"))); d.set_class_list(text, "p"); d.set_text(text, &format!("text number {i:04}"));
+    d.insert_node(row, text, null_mut()); row
+}
+/// 1,000 rows of a text and a field, a text that is no label, and a chain of 1,000 boxes. `labels`: each text names its field.
+/// The middle row is a container. Then one class changes, `n` times.
+unsafe fn labels(n: usize, change: &str, reference: &str, rows: usize) {
+    let mut d = mock_doc();
+    d.set_stylesheet("a", ".card { container-type: inline-size; width: 300px } .narrow { width: 100px } .m::before { content: '*' } .early::before { content: '+' } .look { color: red }
+        @container (max-width: 200px) { .m::before { content: '-' } }");
+    let root = d.root;
+    let (mut card, mut label, mut box_) = (null_mut(), null_mut(), root);
+    for i in 0..if change == "deep" { 0 } else { rows } {
+        let (row, text, field) = (d.create_node(Tag::View), d.create_node(Tag::Text), d.create_node(Tag::TextInput));
+        d.set_text(text, &format!("label {i:04}")); d.set_attr(field, "id", Some(&format!("f{i}")));
+        if reference == "labels" { d.set_attr(text, "for", Some(&format!("f{i}"))); }
+        if i == rows / 2 { d.set_class_list(row, "card"); d.set_class_list(text, "m"); (card, label) = (row, text); }
+        d.insert_node(row, text, null_mut()); d.insert_node(row, field, null_mut()); d.insert_node(root, row, null_mut());
+    }
+    if reference == "one" { let t = d.create_node(Tag::Text); d.set_attr(t, "for", Some("f1")); d.set_text(t, "one"); d.insert_node(root, t, null_mut()); }
+    for _ in 0..if change == "deep" { 1000 } else { 1 } { let next = d.create_node(Tag::View); d.insert_node(box_, next, null_mut()); box_ = next; }
+    let outer = *(&(*root).children).last().unwrap();
+    let other = d.create_node(Tag::Text); d.set_text(other, "other"); d.insert_node(box_, other, null_mut());
+    d.commit(320., 480.);
+    d.host.calls.clear(); d.host.calls.reserve(100_000);
+    let (mut allocations, mut names) = (Vec::with_capacity(n), 0);
+    for i in 0..n {
+        let on = i % 2 == 0;
+        let (before, a) = (d.host.calls.len(), N.with(Cell::get));
+        match change {
+            "still" | "deep" => d.set_class_list(outer, if on { "look" } else { "" }),
+            "early" => d.set_class_list(label, if on { "m early" } else { "m" }),
+            "own" => _ = d.set_text(label, if on { "other" } else { "label" }),
+            "own10" => for row in 0..10 { let text = (&(*(&(*root).children)[row]).children)[0]; d.set_text(text, if on { "other" } else { "label" }); },
+            // Every text of the rows, and none of them is a label.
+            "many" => for row in 0..rows { let text = (&(*(&(*root).children)[row]).children)[0]; d.set_text(text, &format!("words {} {row:04}", i % 10)); },
+            "late" => d.set_class_list(card, if on { "card narrow" } else { "card" }),
+            _ => unreachable!(),
+        }
+        d.commit(320., 480.);
+        allocations.push(N.with(Cell::get) - a);
+        names += d.host.calls[before..].iter().filter(|c| matches!(c, HostCall::SetA11y { .. })).count();
+        if std::env::var("RV_TRACE").is_ok() {
+            let told: Vec<String> = d.host.calls[before..].iter().filter(|c| matches!(c, HostCall::SetA11y { .. })).map(|c| format!("{c:?}").chars().take(160).collect()).collect();
+            let field = (&(*(&(*root).children)[rows / 2]).children)[1];
+            println!("STEP {change}-{reference} commit {i}: {} allocations, field has `{}`, a new page `{}`, told {told:?}", allocations[i], (*field).applied.a11y.as_ref().unwrap().label, bake_core::a11y::compute_applied_a11y(field).label);
+        }
+    }
+    let calls = d.host.calls.len(); allocations.sort();
+    println!("CALLS {calls} names {names} allocations median {} max {}", allocations[n / 2], allocations[n - 1]);
+}
+#[test]
+fn rv_ir() { unsafe {
+    let n: usize = std::env::var("RV_N").unwrap().parse().unwrap();
+    // What changes, and what has a reference: `text`, `fixed`, `rows`, `hide` and `none`, `other`, `target`.
+    let case = std::env::var("RV_STYLE").unwrap();
+    let mut parts = case.split('-');
+    let (change, reference) = (parts.next().unwrap(), parts.next().unwrap());
+    if matches!(change, "still" | "deep" | "early" | "late" | "own" | "own10" | "many") { return labels(n, change, reference, parts.next().map_or(1000, |rows| rows.parse().unwrap())); }
+    let rows: usize = parts.next().map_or(1000, |rows| rows.parse().unwrap());
+    let mut d = mock_doc();
+    d.set_stylesheet("a", &format!(".p {{ color: black; {} }} .gone {{ display: none }}", if change == "fixed" { "width: 200px; height: 20px" } else { "" }));
+    let root = d.root;
+    let middle = format!("row{}", rows / 2);
+    if !matches!(reference, "none" | "label" | "for" | "ten") {
+        let named = d.create_node(Tag::View);
+        d.set_attr(named, "role", Some("group")); d.set_attr(named, "aria-labelledby", Some(if reference == "target" { &middle } else { "title" }));
+        d.insert_node(root, named, null_mut());
+        let title = d.create_node(Tag::Text); d.set_attr(title, "id", Some("title")); d.set_text(title, "title"); d.insert_node(root, title, null_mut());
+    }
+    if reference == "label" { let t = d.create_node(Tag::Text); d.set_attr(t, "for", Some("row1")); d.set_text(t, "one"); d.insert_node(root, t, null_mut()); }
+    let list = d.create_node(Tag::View); d.insert_node(root, list, null_mut());
+    for i in 0..rows { let r = row(&mut d, i); d.insert_node(list, r, null_mut()); }
+    // The text that changes is the label of a field.
+    if reference == "for" {
+        d.set_attr((&(*(&(*list).children)[rows / 2]).children)[0], "for", Some("field"));
+        let field = d.create_node(Tag::TextInput); d.set_attr(field, "id", Some("field")); d.insert_node(root, field, null_mut());
+    }
+    // Ten texts change, each the label of a field of its own.
+    if reference == "ten" { for i in 0..10 {
+        d.set_attr((&(*(&(*list).children)[i]).children)[0], "for", Some(&format!("field{i}")));
+        let field = d.create_node(Tag::TextInput); d.set_attr(field, "id", Some(&format!("field{i}"))); d.insert_node(root, field, null_mut());
+    } }
+    d.commit(320., 480.);
+    d.host.calls.clear(); d.host.calls.reserve(100_000);
+    let (mut allocations, mut names) = (Vec::with_capacity(n), 0);
+    for i in 0..n {
+        let text = format!("text number {:04}", 2000 + i);
+        let at = (&(*list).children)[if matches!(reference, "target" | "for") { rows / 2 } else { i * 7 % rows }];
+        let (before, a) = (d.host.calls.len(), N.with(Cell::get));
+        match change {
+            "text" | "fixed" if reference == "ten" => for i in 0..10 { d.set_text((&(*(&(*list).children)[i]).children)[0], &text); },
+            "text" | "fixed" => { d.set_text((&(*at).children)[0], &text); }
+            "hide" => d.set_class_list(at, if (*at).classes.is_empty() { "gone" } else { "" }),
+            _ => { let first = (&(*list).children)[0]; d.remove_node(list, first); let r = row(&mut d, rows + i); d.insert_node(list, r, null_mut()); }
+        }
+        d.commit(320., 480.);
+        allocations.push(N.with(Cell::get) - a);
+        names += d.host.calls[before..].iter().filter(|c| matches!(c, HostCall::SetA11y { .. })).count();
+    }
+    let calls = d.host.calls.len(); allocations.sort();
+    println!("CALLS {calls} names {names} allocations median {} max {}", allocations[n / 2], allocations[n - 1]);
+} }
