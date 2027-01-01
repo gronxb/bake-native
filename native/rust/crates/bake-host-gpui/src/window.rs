@@ -89,6 +89,7 @@ pub struct BakeGpuiView {
     last_render_at: Rc<Cell<Option<Instant>>>,
     focus_handle: FocusHandle,
     _appearance_sub: Subscription,
+    _activation_sub: Subscription,
     _tick_task: Task<()>,
 }
 
@@ -177,6 +178,12 @@ impl BakeGpuiView {
                 h.commit_current();
             }
             cx.notify();
+        });
+
+        let activation_sub = cx.observe_window_activation(window, |view, window, _| {
+            if !window.is_window_active() {
+                view.host.borrow_mut().window_lost_focus();
+            }
         });
 
         let last_render_at: Rc<Cell<Option<Instant>>> = Rc::new(Cell::new(None));
@@ -331,6 +338,7 @@ impl BakeGpuiView {
             last_render_at,
             focus_handle,
             _appearance_sub: appearance_sub,
+            _activation_sub: activation_sub,
             _tick_task: tick_task,
         }
     }
