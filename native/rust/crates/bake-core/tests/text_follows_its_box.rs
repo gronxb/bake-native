@@ -53,13 +53,15 @@ struct Page {
     size: (f32, f32),
     safe_top: f32,
     rtl: bool,
+    /// Only the text without an element.
+    alone: bool,
 }
 
 struct Live {
     doc: Box<MockDoc>,
     outer: [*mut Node; 2],
     boxes: [*mut Node; 2],
-    texts: [*mut Node; 2],
+    texts: Vec<*mut Node>,
 }
 
 fn plain(css: &[&str]) -> Page {
@@ -74,6 +76,7 @@ fn plain(css: &[&str]) -> Page {
         size: (320., 480.),
         safe_top: 0.,
         rtl: false,
+        alone: false,
     }
 }
 
@@ -114,9 +117,9 @@ unsafe fn open(page: &Page) -> Live {
     };
     let outer = page.outer.map(|class| add(root, Tag::View, class));
     let boxes = [add(outer[page.box_at], Tag::View, page.boxes[0]), add(outer[1], Tag::View, page.boxes[1])];
-    let texts = [0, 1].map(|_| add(boxes[page.at], Tag::Text, ""));
+    let texts: Vec<_> = (0..if page.alone { 1 } else { 2 }).map(|_| add(boxes[page.at], Tag::Text, "")).collect();
     doc.set_attr(texts[0], "data-bake-text", Some(""));
-    for text in texts {
+    for &text in &texts {
         doc.set_text(text, WORDS);
     }
     if page.style.is_some() {
@@ -137,7 +140,7 @@ unsafe fn change(live: &mut Live, old: &Page, new: &Page, moves_first: bool) {
             live.doc.insert_node(live.outer[new.box_at], live.boxes[0], before);
         }
         if old.at != new.at {
-            for text in live.texts {
+            for &text in &live.texts {
                 live.doc.insert_node(live.boxes[new.at], text, null_mut());
             }
         }
@@ -179,11 +182,12 @@ unsafe fn change(live: &mut Live, old: &Page, new: &Page, moves_first: bool) {
 /// What the host has of a text: its box and its runs.
 type Told = (Option<Frame>, OwnedTextRuns);
 
-unsafe fn told(live: &Live) -> [Told; 2] {
-    live.texts.map(|text| {
+unsafe fn told(live: &Live) -> Vec<Told> {
+    let all = live.texts.iter().map(|&text| {
         let view = &live.doc.host.views[&MockViewId((*text).view as usize)];
         (view.frame, view.text_runs.clone().expect("the host has the text"))
-    })
+    });
+    all.collect()
 }
 
 fn sent(live: &Live) -> usize {
@@ -200,7 +204,7 @@ unsafe fn check(case: &str, old: &Page, new: &Page, wrong: &mut Vec<String>) {
         for (from, to) in [(0, 1), (1, 0), (0, 1)] {
             live.doc.host.calls.clear();
             change(&mut live, [old, new][from], [old, new][to], moves_first);
-            let changed = (0..2).filter(|&i| pages[from][i].1 != pages[to][i].1).count();
+            let changed = (0..live.texts.len()).filter(|&i| pages[from][i].1 != pages[to][i].1).count();
             let (now, sent) = (told(&live), sent(&live));
             if now != pages[to] {
                 let i = usize::from(now[0] == pages[to][0]);
@@ -296,6 +300,18 @@ fn a_text_follows_each_change_of_its_boxes() {
                 unsafe { check(&format!("{value}: {way}, {together}"), &old, &new, &mut wrong) };
             }
         }
+    }
+    none_wrong(cases, &wrong);
+}
+
+/// Nothing else on the page asks for a layout.
+#[test]
+fn a_text_alone_in_its_box_gets_the_size_of_its_new_font() {
+    let (mut wrong, mut cases) = (Vec::new(), 0);
+    for (way, old, new) in ways("font-family: Mono") {
+        cases += 1;
+        let [old, new] = [old, new].map(|page| Page { alone: true, ..page });
+        unsafe { check(way, &old, &new, &mut wrong) };
     }
     none_wrong(cases, &wrong);
 }
