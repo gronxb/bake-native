@@ -231,3 +231,32 @@ fn fractional_grid_tracks_carry_subpixel_remainders_past_gaps_and_minima() {
         }
     }
 }
+
+/// Chromium 159: 341 in each. The window is 160 high, and that limited the rows before.
+#[test]
+fn a_placed_grid_is_as_high_as_an_item_that_clips() {
+    for position in ["absolute", "fixed", "relative"] {
+        for display in ["grid", "flex", "flex; flex-direction: column", "block"] {
+            for overflow in ["hidden", "scroll", "clip", "visible"] {
+                for more in ["", "top: 20px", "bottom: 20px", "grid-template-rows: 1fr"] {
+                    unsafe {
+                        let mut doc = mock_doc();
+                        doc.load_stylesheet("body { margin: 0 }");
+                        let outer = doc.create_node(Tag::View);
+                        doc.set_attr(outer, "style", Some(&format!("position: {position}; display: {display}; {more}")));
+                        let item = doc.create_node(Tag::View);
+                        doc.set_attr(item, "style", Some(&format!("width: 50px; overflow: {overflow}")));
+                        let inner = doc.create_node(Tag::View);
+                        doc.set_attr(inner, "style", Some("height: 341px; flex-shrink: 0"));
+                        doc.insert_node(doc.root, outer, std::ptr::null_mut());
+                        doc.insert_node(outer, item, std::ptr::null_mut());
+                        doc.insert_node(item, inner, std::ptr::null_mut());
+                        doc.commit(280., 160.);
+                        let heights = [outer, item].map(|node| doc.node_layout_frame(node).h);
+                        assert_eq!(heights, [341., 341.], "{position} {display} {overflow} {more}");
+                    }
+                }
+            }
+        }
+    }
+}

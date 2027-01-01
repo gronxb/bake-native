@@ -654,7 +654,11 @@ pub(crate) fn layout_oof_box<Tree: LayoutContainingBlock>(
             height: f32_max(area_height - non_auto_margin.vertical_axis_sum(), 0.0),
         });
     }
-    let available_space = available_space.maybe_clamp(min_size, max_size).map(AvailableSpace::Definite);
+    let available_space = Size {
+        // BAKE PATCH 26: an automatic height is the height of the content, however low the containing block is.
+        height: AvailableSpace::MaxContent,
+        ..available_space.maybe_clamp(min_size, max_size).map(AvailableSpace::Definite)
+    };
 
     // Resolve any sizing keywords (min-content, max-content, fit-content, fit-content(...),
     // stretch) in the size styles. An explicitly sized axis takes precedence over the
