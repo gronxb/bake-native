@@ -1,0 +1,45 @@
+diff --git a/native/rust/crates/bake-core/src/a11y/name.rs b/native/rust/crates/bake-core/src/a11y/name.rs
+index 5245ac3c6..0402522a7 100644
+--- a/native/rust/crates/bake-core/src/a11y/name.rs
++++ b/native/rust/crates/bake-core/src/a11y/name.rs
+@@ -112,7 +112,7 @@ unsafe fn collect_text(
+     }
+     let apart = !(in_line && continues_the_line(n));
+     name.gap |= apart;
+-    if let Some(txt) = n.text.as_deref() {
++    if let Some(txt) = n.text_outside_children() {
+         name.push(&crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform));
+     }
+     let in_line = lays_out_a_line(n);
+diff --git a/native/rust/crates/bake-core/src/doc/inline_text.rs b/native/rust/crates/bake-core/src/doc/inline_text.rs
+index f52d9d69f..6c0738d05 100644
+--- a/native/rust/crates/bake-core/src/doc/inline_text.rs
++++ b/native/rust/crates/bake-core/src/doc/inline_text.rs
+@@ -426,7 +426,7 @@ impl Builder {
+     ) {
+         let dpr = metrics.dpr;
+         let n = &*ptr;
+-        if let Some(raw) = n.text.as_deref() {
++        if let Some(raw) = n.text_outside_children() {
+             let transformed = apply_text_transform(raw, n.computed.inherited.text_transform);
+             self.push(ptr, &transformed, s.white_space);
+             self.items.push(InlineItem::Text {
+diff --git a/native/rust/crates/bake-core/src/doc/pseudo.rs b/native/rust/crates/bake-core/src/doc/pseudo.rs
+index 9271ace07..f91b8c019 100644
+--- a/native/rust/crates/bake-core/src/doc/pseudo.rs
++++ b/native/rust/crates/bake-core/src/doc/pseudo.rs
+@@ -29,6 +29,14 @@ pub(crate) fn eval_pseudo_content(items: &[ContentItem], host: &Node) -> String
+     out
+ }
+ 
++impl Node {
++    /// The text that stands in this element itself. Between `::before` and `::after` an anonymous child has it.
++    pub(crate) unsafe fn text_outside_children(&self) -> Option<&str> {
++        let in_child = self.children.iter().any(|&c| (*c).generated == Some(GeneratedKind::AnonymousText));
++        self.text.as_deref().filter(|_| !in_child)
++    }
++}
++
+ impl DocCore {
+     /// Generated boxes participate in layout and painting, but never selector traversal.
+     pub(super) unsafe fn sync_pseudos(
