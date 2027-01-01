@@ -1,0 +1,211 @@
+name: Window tests of exact commits (Windows)
+
+on:
+  push:
+    branches: [keep/gate-404e-window]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+jobs:
+  window:
+    name: ${{ matrix.part }} ${{ matrix.sha }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - part: window_focus
+            sha: 404e885fcfe5e772c6798cc88348399682e5367b
+            tree: 50390eeff30ec2a9744ce20ef750c6660e8bb5a1
+          - part: desktop-issues
+            sha: 404e885fcfe5e772c6798cc88348399682e5367b
+            tree: 50390eeff30ec2a9744ce20ef750c6660e8bb5a1
+          - part: pictures and last_window
+            sha: 404e885fcfe5e772c6798cc88348399682e5367b
+            tree: 50390eeff30ec2a9744ce20ef750c6660e8bb5a1
+    runs-on: windows-2022
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    env:
+      SHA: ${{ matrix.sha }}
+      TREE: ${{ matrix.tree }}
+      # desktop-issues looks for its programs in native/rust/target.
+      CARGO_TARGET_DIR: ${{ github.workspace }}\native\rust\target
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.sha }}
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA" && test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          git status
+          test -z "$(git status --porcelain)"
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      # Git Bash has its own `link` first in the PATH.
+      - name: Linker of MSVC
+        run: |
+          linker="${VCToolsInstallDir}bin\\HostX64\\x64\\link.exe"
+          test -f "$(cygpath -u "$linker")"
+          echo "$linker"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> "$GITHUB_ENV"
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - name: Hermes pin
+        id: pin
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+      - name: Restore the Hermes VM
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+      - name: Build the Hermes VM
+        if: steps.hermes.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install ninja -y --no-progress
+          tools/build-hermes/windows.ps1 -SkipSmoke
+      # GPUI takes the first DXGI adapter that gives a Direct3D 11 device. This asks in the same order.
+      - name: GPU adapter
+        shell: pwsh
+        run: |
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Gpu {
+            [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(ref Guid id, out IntPtr factory);
+            [DllImport("d3d11.dll")] static extern int D3D11CreateDevice(IntPtr adapter, int type, IntPtr software, uint flags,
+              int[] levels, uint count, uint sdk, out IntPtr device, out int level, out IntPtr context);
+            delegate int Enum(IntPtr self, uint index, out IntPtr adapter);
+            delegate int Desc(IntPtr self, IntPtr desc);
+            static T At<T>(IntPtr o, int slot) {
+              return Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(o), slot * IntPtr.Size));
+            }
+            public static void Print() {
+              var id = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+              IntPtr factory;
+              Marshal.ThrowExceptionForHR(CreateDXGIFactory1(ref id, out factory));
+              bool taken = false;
+              for (uint i = 0; ; i++) {
+                IntPtr adapter;
+                if (At<Enum>(factory, 12)(factory, i, out adapter) != 0) break;
+                IntPtr desc = Marshal.AllocHGlobal(512);
+                Marshal.ThrowExceptionForHR(At<Desc>(adapter, 10)(adapter, desc));
+                IntPtr device, context; int level;
+                int hr = D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0x20, new[] { 0xb100, 0xb000, 0xa100 }, 3, 7, out device, out level, out context);
+                bool first = hr == 0 && !taken;
+                taken |= hr == 0;
+                Console.WriteLine("ADAPTER {0}: {1}, vendor {2:x4}, device {3:x4}, software {4}, D3D11 result {5:x8}, level {6:x}{7}",
+                  i, Marshal.PtrToStringUni(desc), Marshal.ReadInt32(desc, 256), Marshal.ReadInt32(desc, 260),
+                  (Marshal.ReadInt32(desc, 304) & 2) != 0, hr, level, first ? " <- GPUI takes this one" : "");
+              }
+              if (!taken) Console.WriteLine("ADAPTER none gives a Direct3D 11 device");
+            }
+          }
+          "@
+          [Gpu]::Print()
+          Add-Type -AssemblyName System.Windows.Forms
+          "screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds), session $((Get-Process -Id $PID).SessionId), interactive $([Environment]::UserInteractive)"
+      # Runs a command, says how long it took, and names the Direct3D libraries that the program under test had loaded.
+      - name: Runner script
+        shell: pwsh
+        run: |
+          @'
+          param([string]$Process, [string]$Command)
+          $look = Start-Job -ArgumentList $Process {
+            param($name)
+            $seen = @{}
+            while ($true) {
+              foreach ($p in Get-Process -Name $name -ErrorAction SilentlyContinue) {
+                foreach ($m in $p.Modules) {
+                  if ($m.ModuleName -match '^(d3d|dxgi|dcomp)' -and -not $seen[$m.ModuleName]) {
+                    $seen[$m.ModuleName] = $true
+                    $m.ModuleName
+                  }
+                }
+              }
+              Start-Sleep -Milliseconds 400
+            }
+          }
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          Invoke-Expression $Command | Out-Host
+          $code = $LASTEXITCODE
+          "END exit code $code after $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s: $Command"
+          Stop-Job $look
+          "LOADED by ${Process}: $((Receive-Job $look -ErrorAction SilentlyContinue) -join ', ')"
+          exit $code
+          '@ | Set-Content "$env:RUNNER_TEMP\run.ps1"
+
+      - name: Compile window_focus
+        id: focus
+        if: matrix.part == 'window_focus'
+        timeout-minutes: 45
+        shell: pwsh
+        run: cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test window_focus
+      - name: Compile the other tests
+        id: compile
+        if: matrix.part == 'pictures and last_window'
+        timeout-minutes: 45
+        shell: pwsh
+        run: >-
+          cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui
+          --test last_window --test text_lines_paint --test picture_edges
+      - name: window_focus
+        if: ${{ !cancelled() && steps.focus.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\run.ps1" "window_focus-*" "cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test window_focus"'
+      - name: last_window
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\run.ps1" "last_window-*" "cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test last_window"'
+      - name: text_lines_paint
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\run.ps1" "text_lines_paint-*" "cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint"'
+      - name: picture_edges
+        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
+        timeout-minutes: 10
+        shell: pwsh
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
+        run: '& "$env:RUNNER_TEMP\run.ps1" "picture_edges-*" "cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test picture_edges"'
+
+      - name: Programs, packages and CSS checker for desktop-issues
+        id: programs
+        if: matrix.part == 'desktop-issues'
+        timeout-minutes: 45
+        shell: pwsh
+        run: |
+          $PSNativeCommandUseErrorActionPreference = $true
+          cargo build --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --bin bake_gpui_check --bin bake_desktop
+          pnpm check --only js-build --no-cache
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir native/rust/target/tools -p bake-css-lint --bin bake-css-lint
+          "BAKE_CSS_LINT=$PWD\native\rust\target\tools\release\bake-css-lint.exe" >> $env:GITHUB_ENV
+          Get-Item native/rust/target/debug/bake_gpui_check.exe, native/rust/target/debug/bake_desktop.exe | Format-Table Name, Length, LastWriteTime
+          Get-ChildItem native/hermes/artifacts/windows/x64
+      - name: desktop-issues
+        if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\run.ps1" "bake_desktop" "pnpm exec vitest run tests/e2e/desktop-issues.test.ts --reporter verbose"'
+      - name: Files after the tests
+        if: ${{ !cancelled() }}
+        run: git rev-parse HEAD && git status --short
