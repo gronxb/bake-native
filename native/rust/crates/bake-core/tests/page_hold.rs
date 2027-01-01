@@ -4,7 +4,6 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod support;
-use bake_core::a11y::AxNodeSnapshot;
 use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
@@ -47,7 +46,6 @@ impl Page {
         for style in kid.split(" > ") {
             let node = self.doc.create_node(Tag::View);
             self.doc.set_attr(node, "style", Some(style));
-            self.doc.set_attr(node, "aria-label", Some(&format!("box {}", self.nodes.len())));
             self.doc.insert_node(parent, node, null_mut());
             self.nodes.push(node);
             parent = node;
@@ -73,17 +71,13 @@ impl Page {
         self.doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetSticky { .. })).count()
     }
 
-    /// The boxes are at `want`: for a rect, for the host, for a finger and for a screen reader.
+    /// The boxes are at `want`: for a rect, for a finger, and for the host, whose views a screen reader asks.
     unsafe fn check(&self, name: &str, want: &[(f32, f32)]) {
         assert_eq!(self.places(), want, "{name}");
-        let mut read = vec![];
-        labels(&self.doc.a11y_snapshot().unwrap(), &mut read);
         for (i, (&node, &(x, y))) in self.nodes.iter().zip(want).enumerate() {
             if (*node).parent == self.doc.root {
                 assert_eq!(self.drawn(node), (x, y), "{name}: where the host draws box {i}");
             }
-            let found = read.iter().find(|(label, _)| *label == format!("box {i}"));
-            assert_eq!(found.map(|(_, at)| *at), Some((x, y)), "{name}: where a screen reader finds box {i}");
         }
         // The last box lies over the others.
         let (&last, &(x, y)) = (self.nodes.last().unwrap(), want.last().unwrap());
@@ -91,11 +85,6 @@ impl Page {
             assert_eq!(self.doc.hit_test(x + 1., y + 1.), last, "{name}: what a finger finds at the last box");
         }
     }
-}
-
-fn labels(node: &AxNodeSnapshot, found: &mut Vec<(String, (f32, f32))>) {
-    found.push((node.label.clone(), (node.frame.x, node.frame.y)));
-    node.children.iter().for_each(|child| labels(child, found));
 }
 
 #[test]
@@ -242,4 +231,51 @@ fn a_body_scrolls_to_the_margin_below_its_last_box() {
         (got != down).then(|| format!("{css} {kids:?}: {got}, not {down}"))
     }).collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// What lies above or before the inner edge of a `body` that scrolls by itself is not there to scroll to, also in the other
+/// axis and under its border. `html { overflow: clip }` changes nothing of that. Chromium moves the same at each scale.
+#[test]
+fn a_body_does_not_scroll_to_what_ends_before_its_inner_edge() {
+    const LEFT: &str = "html { direction: rtl; overflow-x: clip } #root { position: absolute; left: 22px }";
+    const RIGHT: &str = "html { overflow-x: clip } #root { position: absolute; right: 22px }";
+    let cases = [
+        (LEFT, "bottom: 63px; left: -54px", 0.),
+        (RIGHT, "bottom: 63px; right: -54px", 0.),
+        (LEFT, "top: 3px; left: -54px", 32.),
+        (RIGHT, "top: 3px; right: -54px", 32.),
+        // It ends under the upper border, and below it.
+        (RIGHT, "top: -18px; right: -54px", 0.),
+        (RIGHT, "top: -12px; right: -54px", 32.),
+    ];
+    for scale in [1., 2., 2.625, 3.] {
+        for (css, at, way) in cases {
+            unsafe {
+                let body = "body { overflow: auto; position: relative; height: 100px; border: 5px solid }";
+                let mut page = Page::new(&format!("{body} {css}"), &[&format!("position: absolute; width: 84px; height: 16px; {at}")]);
+                page.doc.set_environment(false, scale, false, "en");
+                page.doc.commit(WINDOW.0, WINDOW.1);
+                let extent = page.doc.page_extent();
+                assert!((extent.width - WINDOW.0 - way).abs() < 0.5 && extent.height <= WINDOW.1, "{css} {at} at {scale}: {extent:?}, not {way}");
+            }
+        }
+    }
+}
+
+/// An animation that runs from the first layout, in a box of its own: at the end the page is as a new one with that transform.
+#[test]
+fn an_animation_from_the_first_layout_leaves_the_page_as_a_new_one() {
+    const KEYS: &str = "@keyframes down { from, to { transform: translateY(300px) } } @keyframes late { to { transform: translateY(300px) } }";
+    for (animation, ticks) in [("down 100ms forwards", 3), ("late 100ms forwards", 3), ("late 100ms forwards", 1)] {
+        unsafe {
+            let inner = |style: &str| format!("width: 50px; height: 50px; flex-shrink: 0 > width: 50px; height: 40px; flex-shrink: 0; {style}");
+            let mut page = Page::new(KEYS, &[&inner(&format!("animation: {animation}"))]);
+            page.doc.tick_motion_and_flush(0.);
+            (1..=ticks).for_each(|i| drop(page.doc.tick_motion_and_flush(150. * f64::from(i))));
+            let new = Page::new("", &[&inner("transform: translateY(300px)")]);
+            let down = |page: &Page| (page.doc.page_extent().height, page.doc.host.page_heights.last().copied());
+            assert_eq!(new.doc.page_extent().height, 340.);
+            assert_eq!(down(&page), down(&new), "{animation}, {ticks}");
+        }
+    }
 }

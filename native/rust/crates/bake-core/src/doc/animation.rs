@@ -142,7 +142,7 @@ impl<H: NativeHostConfig> Doc<H> {
         };
         // One that ends where it stands changes no transform, and the page asks for its end all the same.
         for c in &completions {
-            if !c.node.is_null() && !(*c.node).removed && self.animated_transforms.contains(&c.node.cast_const()) {
+            if !c.node.is_null() && !(*c.node).removed && self.is_drawn_elsewhere(c.node) {
                 self.note_transform(c.node, (*c.node).computed.transform);
             }
         }

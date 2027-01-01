@@ -209,22 +209,29 @@ impl DocCore {
 
     /// Call for each frame of an animation. The page asks for its end at the end of it.
     #[inline]
-    pub(super) fn note_animated_transform(&mut self, node: *const Node) {
-        if self.animated_transforms.last() != Some(&node) && !self.animated_transforms.contains(&node) {
-            self.animated_transforms.push(node);
-            unsafe { note_in_ancestors(node) };
+    pub(super) unsafe fn note_animated_transform(&mut self, node: *mut Node) {
+        if !self.is_drawn_elsewhere(node) {
+            (*node).animated_in = self.transform_run;
+            note_in_ancestors(node);
             self.layout.forget_rooms();
         }
+    }
+
+    /// Whether an animation has moved `node` since the last layout, and the page has not asked for its end since.
+    #[inline]
+    pub(super) unsafe fn is_drawn_elsewhere(&self, node: *const Node) -> bool {
+        (*node).animated_in == self.transform_run
     }
 
     /// Asks for the end of the page again at the end of the commit, if the box was or is at that end or past it. Most are
     /// not, so this looks only at the boxes around it.
     pub(super) unsafe fn note_resting_transform(&mut self, node: *mut Node, old: Transform2D) {
-        if let Some(found) = self.animated_transforms.iter().position(|&animated| animated == node.cast_const()) {
-            self.animated_transforms.swap_remove(found);
+        if self.is_drawn_elsewhere(node) {
+            (*node).animated_in = 0;
             self.layout.forget_rooms();
             self.transform_changed = true;
         }
+        note_in_ancestors(node);
         let new = (*node).computed.transform;
         if (Transform2D { tx: old.tx, ..new }) != old {
             self.layout.forget_rooms();

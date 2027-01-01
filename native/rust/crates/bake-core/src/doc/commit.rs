@@ -129,7 +129,8 @@ impl<H: NativeHostConfig> Doc<H> {
                 &mut stats,
             );
             self.settle_page_holds(&mut stats);
-            self.animated_transforms.clear();
+            // 0 is no run: a node starts with it.
+            self.transform_run = self.transform_run.wrapping_add(1).max(1);
             // This layout has asked for the end of the page, and each way without a layout asks at once.
             debug_assert!(!self.transform_changed);
             // After `apply_tree`: the views have their new heights.

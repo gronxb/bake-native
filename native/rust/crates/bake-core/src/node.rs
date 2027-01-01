@@ -85,6 +85,8 @@ pub struct Node {
     pub(crate) page_holds_fixed: bool,
     /// Whether something in it has or had a transform. The layout knows only where that was before it.
     pub(crate) holds_transform: bool,
+    /// The run (`DocCore::transform_run`) in which an animation moved it and the page has not asked for its end since.
+    pub(crate) animated_in: u32,
     /// The host shows this page on a screen of its own, over the root's page.
     pub(crate) on_own_screen: bool,
     /// Somebody asked for the colour of this page, or of one in it (`doc::page_background`).
@@ -238,6 +240,7 @@ impl Node {
             is_root,
             page_holds_fixed: false,
             holds_transform: false,
+            animated_in: 0,
             on_own_screen: false,
             page_asked: Default::default(),
             parent: std::ptr::null_mut(),

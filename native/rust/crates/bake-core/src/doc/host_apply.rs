@@ -122,7 +122,7 @@ impl<H: NativeHostConfig> Doc<H> {
             note_in_ancestors(node);
         }
         // One that stays where an animation had it is not new, and the page has not asked for its end yet.
-        if !layout_ran && (is_new || self.animated_transforms.contains(&node.cast_const())) {
+        if !layout_ran && (is_new || self.is_drawn_elsewhere(node)) {
             self.note_transform(node, old);
         }
         is_new

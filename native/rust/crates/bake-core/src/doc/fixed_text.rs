@@ -92,7 +92,7 @@ impl DocCore {
         let mut lower = 0.;
         while !(*node).is_root {
             let tf = (*node).computed.transform;
-            let only_moves = (tf.a, tf.b, tf.c, tf.d) == (1., 0., 0., 1.) && !self.animated_transforms.contains(&node);
+            let only_moves = (tf.a, tf.b, tf.c, tf.d) == (1., 0., 0., 1.) && !self.is_drawn_elsewhere(node);
             lower += if only_moves { tf.ty.max(0.) } else { f32::INFINITY };
             node = (*node).parent;
             if node.is_null() || self.layout.scrolls((*node).layout_id) {

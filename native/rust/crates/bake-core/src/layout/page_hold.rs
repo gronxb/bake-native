@@ -100,7 +100,7 @@ impl TaffyLayout {
                 right: sides.right - css(l.border.right),
                 down: sides.down - css(l.border.bottom),
             },
-            top: sides.down - css(l.size.height),
+            top: sides.down - css(l.size.height) + css(l.border.top),
             scrolls: page.scrolls,
             from_right: self.starts_at_end(page.ids[1]).0,
         })
