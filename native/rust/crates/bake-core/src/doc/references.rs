@@ -1,0 +1,184 @@
+//! Which elements take a name or an error from the element with an id, and which labels name it: one table by id.
+use super::*;
+use crate::a11y::name::{find_node_by_id, label_for};
+use crate::a11y::named_by_another;
+use std::collections::{HashMap, HashSet};
+
+#[cfg(test)]
+thread_local! {
+    /// How often a page was searched for the elements with the ids of the table.
+    pub(super) static SEARCHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+    /// How many nodes were looked at to find who names whom.
+    pub(crate) static VISITS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// What the page says about one id.
+#[derive(Default)]
+struct Named {
+    /// The elements with the id in their `aria-labelledby` or `aria-errormessage`.
+    by: HashSet<*mut Node>,
+    /// The labels with the id in their `for`.
+    labels: HashSet<*mut Node>,
+    /// The elements with the id, in the order of the page. `None` until they are looked up, and again after an
+    /// element with the id comes, goes or moves.
+    elements: Option<Vec<*mut Node>>,
+}
+
+/// The ids that an `aria-labelledby`, an `aria-errormessage` or a `for` names. Empty in a page without them.
+#[derive(Default)]
+pub(crate) struct References {
+    by_id: HashMap<Box<str>, Named>,
+    /// These are asked for their name and their error again, by [`Doc::send_names`] or by the next commit.
+    pub(super) asked: HashSet<*mut Node>,
+    /// The labels that only got other words: the next commit names their controls again.
+    pub(super) relabelled: HashSet<*mut Node>,
+}
+
+unsafe fn referenced_ids<'a>(node: *const Node) -> impl Iterator<Item = &'a str> {
+    let a11y: &'a crate::a11y::A11yProps = &(*node).a11y;
+    [&a11y.labelled_by, &a11y.error_message].into_iter().flatten().flat_map(|ids| ids.split_whitespace())
+}
+
+impl References {
+    pub(super) fn is_empty(&self) -> bool {
+        self.by_id.is_empty()
+    }
+
+    /// Whether someone is to be asked for a new name.
+    pub(super) fn waits(&self) -> bool {
+        !self.relabelled.is_empty() || !self.asked.is_empty()
+    }
+
+    pub(super) unsafe fn add(&mut self, node: *mut Node) {
+        for id in referenced_ids(node) {
+            self.by_id.entry(id.into()).or_default().by.insert(node);
+        }
+    }
+
+    pub(super) unsafe fn add_label(&mut self, label: *mut Node) {
+        if let Some(id) = label_for(&*label) {
+            self.by_id.entry(id.into()).or_default().labels.insert(label);
+        }
+    }
+
+    /// The labels whose `for` is `id`, in no order. Some can be outside the page.
+    pub(crate) fn labels(&self, id: &str) -> impl Iterator<Item = *const Node> {
+        self.by_id.get(id).into_iter().flat_map(|named| named.labels.iter().map(|&label| label.cast_const()))
+    }
+
+    fn forget_in(&mut self, id: &str, forget: impl FnOnce(&mut Named)) {
+        if let Some(named) = self.by_id.get_mut(id) {
+            forget(named);
+            if named.by.is_empty() && named.labels.is_empty() {
+                self.by_id.remove(id);
+            }
+        }
+    }
+
+    /// Call it before the ids of `node` change and before `node` is freed.
+    pub(super) unsafe fn forget(&mut self, node: *mut Node) {
+        if self.by_id.is_empty() {
+            return;
+        }
+        for id in referenced_ids(node) {
+            self.forget_in(id, |named| _ = named.by.remove(&node));
+        }
+        self.asked.remove(&node);
+    }
+
+    /// Call it before the `for` of `label` changes and before `label` is freed.
+    pub(super) unsafe fn forget_label(&mut self, label: *mut Node) {
+        self.relabelled.remove(&label);
+        if self.by_id.is_empty() {
+            return;
+        }
+        if let Some(id) = label_for(&*label) {
+            self.forget_in(id, |named| _ = named.labels.remove(&label));
+        }
+    }
+
+    /// The id of `node` is not where it was.
+    pub(super) unsafe fn forget_target(&mut self, node: *const Node) {
+        if let Some(named) = (*node).id.as_deref().and_then(|id| self.by_id.get_mut(id)) {
+            named.elements = None;
+        }
+    }
+
+    /// The id of `node` comes, goes, hides or shows: asks who points at it.
+    pub(super) unsafe fn ask(&mut self, node: *const Node) {
+        self.forget_target(node);
+        self.ask_for(node);
+    }
+
+    pub(super) unsafe fn ask_for(&mut self, target: *const Node) {
+        if self.by_id.is_empty() {
+            return;
+        }
+        if let Some(named) = (*target).id.as_deref().and_then(|id| self.by_id.get(id)) {
+            self.asked.extend(&named.by);
+        }
+    }
+
+    /// The elements of the page with `id`. Searches the page only after one of them can have changed, and then for
+    /// all ids of the table together.
+    pub(super) unsafe fn elements(&mut self, root: *mut Node, id: &str) -> &[*mut Node] {
+        if self.by_id.get(id).is_some_and(|named| named.elements.is_none()) {
+            #[cfg(test)]
+            SEARCHES.set(SEARCHES.get() + 1);
+            self.by_id.values_mut().for_each(|named| named.elements.get_or_insert_default().clear());
+            self.find_elements(root);
+        }
+        let found = self.by_id.get(id).and_then(|named| named.elements.as_deref()).unwrap_or_default();
+        debug_assert_eq!(
+            found.first().map_or(std::ptr::null(), |&first| first.cast_const()),
+            if self.by_id.contains_key(id) { find_node_by_id(root, id) } else { std::ptr::null() },
+            "an element with the id `{id}` came or went unseen"
+        );
+        found
+    }
+
+    /// Asks the elements with `id` that a label can name.
+    pub(super) unsafe fn ask_labelable(&mut self, root: *mut Node, id: &str) {
+        let mut asked = std::mem::take(&mut self.asked);
+        for &node in self.elements(root, id) {
+            #[cfg(test)]
+            VISITS.set(VISITS.get() + 1);
+            if named_by_another(&*node) {
+                asked.insert(node);
+            }
+        }
+        self.asked = asked;
+    }
+
+    unsafe fn find_elements(&mut self, node: *mut Node) {
+        if node.is_null() || (*node).removed {
+            return;
+        }
+        #[cfg(test)]
+        VISITS.set(VISITS.get() + 1);
+        if let Some(named) = (*node).id.as_deref().and_then(|id| self.by_id.get_mut(id)) {
+            named.elements.get_or_insert_default().push(node);
+        }
+        (*node).children.iter().for_each(|&child| self.find_elements(child));
+    }
+
+    /// The first element of the page with `id`, which an element of the table names.
+    pub(super) unsafe fn target(&mut self, root: *mut Node, id: &str) -> *const Node {
+        self.elements(root, id).first().map_or(std::ptr::null(), |&first| first)
+    }
+
+    /// All of `node` comes, goes, hides or shows: asks who points at an element in it.
+    pub(super) unsafe fn ask_inside(&mut self, node: *const Node) {
+        if self.by_id.is_empty() || node.is_null() {
+            return;
+        }
+        self.ask(node);
+        (*node).children.iter().for_each(|&child| self.ask_inside(child));
+    }
+
+    pub(super) unsafe fn mark_asked(&mut self) {
+        if !self.asked.is_empty() {
+            self.asked.drain().for_each(|node| mark_dirty(node, DIRTY_A11Y));
+        }
+    }
+}
