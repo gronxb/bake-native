@@ -426,7 +426,8 @@ fn clip_on_the_root_keeps_the_range_of_the_page() {
             doc.load_stylesheet(&format!("body {{ margin: 0 }} html {{ overflow: {overflow} }}"));
             // `#root` is as high as its content, so its own `clip` cuts nothing.
             if own {
-                doc.set_attr(doc.root, "style", Some("overflow: auto clip"));
+                let root = doc.root;
+                doc.set_attr(root, "style", Some("overflow: auto clip"));
             }
             let content = doc.create_node(Tag::View);
             doc.set_attr(content, "style", Some("width: 100px; height: 3000px; flex-shrink: 0"));
