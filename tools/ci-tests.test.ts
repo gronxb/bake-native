@@ -318,6 +318,9 @@ describe('files that run by hand', () => {
     assert.deepEqual(skippedFiles([counts('a.test.ts', 1, 7)], []), []);
     // One run of the job skipped it, another did not.
     assert.deepEqual(skippedFiles([counts('a.test.ts', 0, 8), counts('a.test.ts', 8, 0)], []), []);
+    // A test that failed ran, and a file without a test skipped none.
+    assert.deepEqual(skippedFiles([{ ...counts('a.test.ts', 0, 7), failed: 1 }], []), []);
+    assert.deepEqual(skippedFiles([counts('a.test.ts', 0, 0)], []), []);
   });
 
   test('a changed one is named with its command', () => {
@@ -357,6 +360,18 @@ if (vitest?.endsWith('vitest.mjs')) {
     });
     assert.match(stderr, /✗ tools\/ci-tests\.test\.ts: every test was skipped/);
     assert.equal(status, 1);
+  });
+
+  test('a changed file that a command leaves out is named', () => {
+    // Since the first commit every file has changed.
+    const first = spawnSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { encoding: 'utf8' }).stdout.split(
+      '\n',
+    )[0]!;
+    const local = cli(['check', '--base', first], () => ({}));
+    assert.match(local.stdout, /^SKIPPED tools\/ci-tests\.test\.ts: no local stage runs it/m);
+    // It has its own `main` and no `#[test]`.
+    const linux = cli(['not-on-linux', '--base', first], () => ({ GITHUB_STEP_SUMMARY: '' }));
+    assert.match(linux.stdout, /^- native\/rust\/crates\/bake-host-gpui\/tests\/last_window\.rs: only in /m);
   });
 
   test('counts', () => {
@@ -401,6 +416,7 @@ describe('E2E specs', () => {
       'tests: [...more]',
       "tests: ['a/x.e2e.ts', more]",
       "tests: ['a/{x,y}.e2e.ts']",
+      "tests: ['a/x.e2e.ts', 'a/{x,y}.e2e.ts']",
       'testDir',
     ])
       assert.throws(() => config(bad), /e2e\.config\.ts: cannot read its list of tests/, bad);

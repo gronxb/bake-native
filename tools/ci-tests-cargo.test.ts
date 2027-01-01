@@ -25,6 +25,11 @@ describe('what cargo test compiles', () => {
     ];
   };
   const lib = (text: string) => ({ 'crates/a/src/lib.rs': text });
+  /** The package `a` with the test file `tests/t.rs` that has its own `main`. */
+  const own = (text: string) => ({
+    'crates/a/Cargo.toml': '[package]\nname = "a"\n[[test]]\nname = "t"\nharness = false',
+    'crates/a/tests/t.rs': text,
+  });
 
   test('follows the modules of each target', () => {
     const files = {
@@ -92,6 +97,47 @@ describe('what cargo test compiles', () => {
     assert.deepEqual(ran(files, '--manifest-path vendor/v/Cargo.toml'), ['vendor/v/src/lib.rs']);
   });
 
+  // Each is a file with a test that no command runs. All of it is read for a Mac.
+  const package_ = '[package]\nname = "a"\n';
+  test.each<[string, Record<string, string>]>([
+    ['autotests = false', { 'crates/a/Cargo.toml': `${package_}autotests = false`, 'crates/a/tests/t.rs': TEST }],
+    ['autobins = false', { 'crates/a/Cargo.toml': `${package_}autobins = false`, 'crates/a/src/bin/b.rs': TEST }],
+    [
+      'the library is in another place',
+      { 'crates/a/Cargo.toml': `${package_}[lib]\npath = "src/new.rs"`, 'crates/a/src/new.rs': '', ...lib(TEST) },
+    ],
+    ['its own main in a file for Windows', own('#![cfg(windows)]\nfn main() { run() }')],
+    ['not(unix)', lib(`#[cfg(not(unix))]\n${TEST}`)],
+    ['all() with one that does not hold', lib(`#[cfg(all(unix, windows))]\n${TEST}`)],
+    ['a release build', lib(`#[cfg(not(debug_assertions))]\n${TEST}`)],
+    ['panic = "abort"', lib(`#[cfg(panic = "abort")]\n${TEST}`)],
+    ['32 bit', lib(`#[cfg(target_pointer_width = "32")]\n${TEST}`)],
+    ['a Mac with an Intel processor', lib(`#[cfg(target_arch = "x86_64")]\n${TEST}`)],
+    ['no system of Apple', lib(`#[cfg(not(target_vendor = "apple"))]\n${TEST}`)],
+    ['a block for Windows', lib(`#[cfg(windows)]\nconst _: () = { ${TEST} };`)],
+    [
+      'include! in a module for Windows',
+      { ...lib('#[cfg(windows)]\nmod m { include!("p.rs"); }'), 'crates/a/src/p.rs': TEST },
+    ],
+    ['a comment in a comment', lib(`/* /* */ ${TEST} */`)],
+    ['a macro that nothing uses', lib(`macro_rules! gone { ($n:ident) => { #[test]\nfn $n() {} }; }`)],
+  ])('runs no test: %s', (_, files) => assert.deepEqual(ran(files), []));
+
+  test('a macro that the file uses makes its tests', () => {
+    const text = 'macro_rules! each { ($n:ident) => { #[test]\nfn $n() {} }; }\neach!(one);';
+    assert.deepEqual(ran(lib(text)), ['crates/a/src/lib.rs']);
+  });
+
+  test('the root of a test target does not run because of a test in its module', () => {
+    const files = {
+      'crates/a/tests/c/main.rs': 'mod m;\n#[test]\n#[ignore]\nfn t() {}',
+      'crates/a/tests/c/m.rs': TEST,
+    };
+    assert.deepEqual(ran(files), ['crates/a/tests/c/m.rs']);
+    // One that only names modules does.
+    assert.deepEqual(ran({ ...files, 'crates/a/tests/c/main.rs': 'mod m;' }).sort(), Object.keys(files).sort());
+  });
+
   test('comments, strings and characters are no code', () => {
     assert.deepEqual(ran(lib(`// ${TEST.replace('\n', ' ')}\n/* ${TEST} */\nconst A: &str = r#"" ${TEST} {"#;`)), []);
     assert.deepEqual(
@@ -114,21 +160,29 @@ describe('what cargo test compiles', () => {
     const optional = `[dependencies]\n${use.replace(' }', ', optional = true }')}\n[features]\nmore = ["dep:a"]`;
     assert.equal(ran(user(optional)).length, 0);
     assert.equal(ran(user(`${optional}\ndefault = ["more"]`)).length, 1);
+    // The command does not name `h`, so its one user alone decides if its default features are on.
+    const through = (more: string) => ({
+      ...files,
+      'crates/b/Cargo.toml': `[package]\nname = "b"\n[dependencies]\nh = { path = "../../h"${more} }`,
+      'h/Cargo.toml': `[package]\nname = "h"\n${optional.replace('../a', '../crates/a')}\ndefault = ["more"]`,
+    });
+    assert.equal(ran(through('')).length, 1);
+    assert.equal(ran(through(', default-features = false')).length, 0);
     const byDefault = { ...files, 'crates/a/Cargo.toml': `${a}\ndefault = ["extra"]` };
     assert.equal(ran(byDefault).length, 1);
     assert.equal(ran(byDefault, '-p a --no-default-features').length, 0);
   });
 
   test('a test target needs its features, and test = false takes it out', () => {
-    const own = (rest: string) => ({
+    const needs = (rest: string) => ({
       'crates/a/Cargo.toml': `[package]\nname = "a"\n[features]\nextra = []\n[[test]]\nname = "t"\nharness = false\n${rest}`,
       'crates/a/tests/t.rs': 'fn main() { run() }',
     });
-    assert.deepEqual(ran(own('')), ['crates/a/tests/t.rs']);
-    assert.deepEqual(ran(own('required-features = ["extra"]')), []);
-    assert.equal(ran(own('required-features = ["extra"]'), '-p a --features extra').length, 1);
-    assert.deepEqual(ran(own('test = false')), []);
-    const targets = cargoTargets('crates/a/Cargo.toml', parseToml('', own('test = false')['crates/a/Cargo.toml']), [
+    assert.deepEqual(ran(needs('')), ['crates/a/tests/t.rs']);
+    assert.deepEqual(ran(needs('required-features = ["extra"]')), []);
+    assert.equal(ran(needs('required-features = ["extra"]'), '-p a --features extra').length, 1);
+    assert.deepEqual(ran(needs('test = false')), []);
+    const targets = cargoTargets('crates/a/Cargo.toml', parseToml('', needs('test = false')['crates/a/Cargo.toml']), [
       'crates/a/tests/t.rs',
     ]);
     assert.deepEqual(
@@ -157,13 +211,15 @@ describe('what cargo test compiles', () => {
     const file = 'crates/a/tests/t.rs';
     for (const text of ['', '// later', 'fn helper() {}', 'mod m { #[cfg(windows)]\n#[test]\nfn t() {} }'])
       assert.deepEqual(ran({ [file]: text }), [], text);
-    assert.deepEqual(ran({ [file]: 'fn main() { run() }' }), [file]);
+    assert.deepEqual(ran(own('fn main() { run() }')), [file]);
+    // The harness of Rust has the `main` then.
+    assert.deepEqual(ran({ [file]: 'fn main() { run() }' }), []);
   });
 
   test('a main that only prints on this system runs nothing', () => {
     const file = 'crates/a/tests/t.rs';
-    const only = (os: string, print: string) => ({
-      [file]: `#[cfg(target_os = "${os}")]
+    const only = (os: string, print: string) =>
+      own(`#[cfg(target_os = "${os}")]
 fn main() {
     the_test::main()
 }
@@ -172,8 +228,7 @@ fn main() {
     ${print}
 }
 #[cfg(target_os = "${os}")]
-mod the_test { pub fn main() { run() } }`,
-    });
+mod the_test { pub fn main() { run() } }`);
     for (const print of ['println!("DID NOT RUN: {}", "(why)");', '// why\n eprint!("a");\n println!("b")', ''])
       for (const [os, want] of [
         ['windows', []],
@@ -182,9 +237,9 @@ mod the_test { pub fn main() { run() } }`,
         assert.deepEqual(ran(only(os, print)), want, `${os}: ${print}`);
     // A print that calls something, or anything beside it, may be the test.
     for (const body of ['println!("{}", check())', 'println!("start"); check()', 'if !check() { panic!() }'])
-      assert.deepEqual(ran({ [file]: `fn main() { ${body} }` }), [file], body);
+      assert.deepEqual(ran(own(`fn main() { ${body} }`)), [file], body);
     // The `main` of a module is no program.
-    assert.deepEqual(ran({ [file]: 'mod m { pub fn main() { run() } }' }), []);
+    assert.deepEqual(ran(own('mod m { pub fn main() { run() } }')), []);
   });
 
   test('a package that the workspace names and excludes is an error', () => {
@@ -201,6 +256,7 @@ mod the_test { pub fn main() { run() } }`,
     at(`#[cfg(all(test)]\n${TEST}`, /lib\.rs: cannot read/);
     at(`#[cfg_attr(windows, ignore)]\n${TEST}`, /cannot read #\[cfg_attr/);
     at(`cfg_if! { if #[cfg(windows)] { mod a; } else { mod b; } }\n${TEST}`, /cannot read cfg_if!/);
+    at(`cfg_select! { windows => { ${TEST} } _ => {} }`, /cannot read cfg_select!/);
     at('mod gone;', /no file for the module gone/);
     at('mod m {', /braces do not match/);
     at('fn f() {} }', /braces do not match/);

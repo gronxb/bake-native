@@ -98,19 +98,49 @@ export function readCfg(text: string, cfg: Cfg): { on: boolean; rest: string } {
 }
 
 const STRING = String.raw`"(?:[^"\\]|\\[\s\S])*"`;
+const LITERAL = String.raw`\bb?r(#*)"[\s\S]*?"\1|${STRING}|'(?:[^'\\\n]|\\(?:u\{\w+\}|x\w\w|.))'`;
 /** A `main` that only prints: what a test with its own `main` has on a system where it cannot run. */
 const IDLE_MAIN =
-  String.raw`\bfn\s+main\s*\(\s*\)\s*\{(?:\s|;|\/\/.*|\/\*[\s\S]*?\*\/` +
-  String.raw`|\be?print(?:ln)?!\s*\((?:[^()"]|${STRING})*\))*\}`;
+  String.raw`\bfn\s+main\s*\(\s*\)\s*\{(?:\s|;` + String.raw`|\be?print(?:ln)?!\s*\((?:[^()"]|${STRING})*\))*\}`;
 const RUST_TOKEN = new RegExp(
-  String.raw`\/\/.*|\/\*[\s\S]*?\*\/|\bb?r(#*)"[\s\S]*?"\1|${STRING}|'(?:[^'\\\n]|\\(?:u\{\w+\}|x\w\w|.))'` +
-    String.raw`|(#!?\[(?:[^[\]"]|${STRING}|\[(?:[^[\]"]|${STRING})*\])*\]|#!?\[|\bmod\s+\w+|${IDLE_MAIN}|\bfn\s+\$?\w+|\binclude!\s*\(\s*"[^"]*"|\bcfg_if!|[{};])`,
+  LITERAL +
+    String.raw`|(#!?\[(?:[^[\]"]|${STRING}|\[(?:[^[\]"]|${STRING})*\])*\]|#!?\[|\bmod\s+\w+|${IDLE_MAIN}|\bfn\s+\$?\w+|\binclude!\s*\(\s*"[^"]*"|\bcfg_(?:if|select)!|\bmacro_rules!\s*\w+|[{};])`,
   'g',
 );
 
-/** The attributes, modules, functions, includes and braces of a Rust file, without comments and strings. */
-export const rustTokens = (text: string): string[] =>
-  [...text.matchAll(RUST_TOKEN)].flatMap((m) => (m[2] ? [m[2]] : []));
+/** Comments of Rust can stand in each other. */
+function withoutComments(text: string): string {
+  const next = new RegExp(String.raw`\/\/.*|\/\*|${LITERAL}`, 'g');
+  let out = '';
+  let from = 0;
+  for (let m = next.exec(text); m; m = next.exec(text)) {
+    if (!m[0].startsWith('/')) continue;
+    out += `${text.slice(from, m.index)} `;
+    from = next.lastIndex;
+    for (let depth = m[0] === '/*' ? 1 : 0; depth && from < text.length; from++) {
+      const two = text.slice(from, from + 2);
+      if (two === '/*' || two === '*/') {
+        depth += two === '/*' ? 1 : -1;
+        from++;
+      }
+    }
+    next.lastIndex = from;
+  }
+  return out + text.slice(from);
+}
+
+/**
+ * The attributes, modules, functions, includes, macros and braces of a Rust file, without comments and strings.
+ * Of the macros only those that the file does not use: their tests do not exist. A use in another file is not seen,
+ * and a macro that uses itself counts as used.
+ */
+export const rustTokens = (text: string): string[] => {
+  const code = withoutComments(text);
+  return [...code.matchAll(RUST_TOKEN)].flatMap(([, , token]) => {
+    const macro = token && /^macro_rules!\s*(\w+)/.exec(token)?.[1];
+    return !token || (macro && new RegExp(String.raw`\b${macro}!`).test(code)) ? [] : [token];
+  });
+};
 
 /** The Rust files of the repository and their `rustTokens`. */
 export interface Sources {
@@ -119,14 +149,14 @@ export interface Sources {
 }
 
 /**
- * Follows the modules of a target from its root file. Returns whether `cfg` keeps the root file, whether the target
- * has a `main` of its own that does more than print, and each test with its path in the crate and whether
+ * Follows the modules of a target from its root file. Returns whether the target has a `main` of its own that
+ * is compiled and does more than print, and each test with its path in the crate and whether
  * `cargo test` runs it: compiled and not `#[ignore]`.
  */
 export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
   const tests: { file: string; name: string; on: boolean }[] = [];
   let main = false;
-  const walk = (file: string, folder: string, path: readonly string[], parentOn: boolean): boolean => {
+  const walk = (file: string, folder: string, path: readonly string[], parentOn: boolean): void => {
     const blocks = [{ on: parentOn, path, folder }];
     let attributes: string[] = [];
     const fail = (why: string): never => {
@@ -149,7 +179,7 @@ export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
       const here = blocks.at(-1) ?? fail('its braces do not match');
       const word = token.split(/\s+/)[1]!;
       if (token === '#[' || token === '#![') fail('cannot read an attribute');
-      if (token === 'cfg_if!') fail('cannot read cfg_if!, use #[cfg]');
+      if (/^cfg_\w+!$/.test(token)) fail(`cannot read ${token}, use #[cfg]`);
       if (token.startsWith('#![')) here.on &&= holds(token);
       else if (token.startsWith('#[')) attributes.push(token);
       else if (token.startsWith('fn')) {
@@ -175,14 +205,15 @@ export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
           walk(target, given ? posix.dirname(target) : next.folder, next.path, true);
         }
       } else if (token === '{' && !/^mod\b/.test(list[i - 1] ?? '')) {
-        blocks.push({ ...here, on: here.on && attributes.every(holds) });
+        const unused = list[i - 1]?.startsWith('macro_rules!');
+        blocks.push({ ...here, on: here.on && !unused && attributes.every(holds) });
       } else if (token === '}') blocks.pop();
       if (!token.startsWith('#')) attributes = [];
     }
     if (blocks.length !== 1) fail('its braces do not match');
-    return blocks[0]!.on;
   };
-  return { on: walk(root, posix.dirname(root), [], true), main, tests };
+  walk(root, posix.dirname(root), [], true);
+  return { main, tests };
 }
 
 /** A target whose tests `cargo test` runs: the library, a program or a file of `tests/`. */
@@ -191,6 +222,8 @@ interface CargoTarget {
   readonly name: string;
   readonly path: string;
   readonly test: boolean;
+  /** Without the harness of Rust the file has its own `main`. With it, nothing calls a `main`. */
+  readonly harness: boolean;
   readonly needs: readonly string[];
 }
 
@@ -204,6 +237,7 @@ export function cargoTargets(manifest: string, toml: Table, rust: readonly strin
       name: given.name ?? posix.basename(path.replace(/\/main\.rs$/, ''), '.rs'),
       path,
       test: given.test !== false,
+      harness: given.harness !== false,
       needs: given['required-features'] ?? [],
     });
   const own = rust.filter((f) => f.startsWith(`${dir}/`)).map((f) => f.slice(dir.length + 1));
@@ -332,14 +366,14 @@ export function rustFilesRun(
       if (run.targets.length ? target.kind !== 'test' || !run.targets.includes(target.name) : !target.test) continue;
       if (!target.needs.every((f) => on.has(f))) continue;
       missing.delete(target.name);
-      const { on: kept, main, tests } = walkRust(target.path, cfg, sources);
+      const { main, tests } = walkRust(target.path, cfg, sources);
       const named = (test: string) =>
         !run.names.length || run.names.some((n) => (run.exact ? n === test : test.includes(n)));
       for (const t of tests) if (t.on && named(t.name)) found.add(t.file);
       // A program with its own `main`, or a root file that only names modules. A file with neither runs nothing, and
       // so does a `main` that only prints on this system.
-      const runs = main || tests.some((t) => t.on);
-      if (target.kind === 'test' && kept && runs && !run.names.length && !tests.some((t) => t.file === target.path))
+      const runs = (main && !target.harness) || tests.some((t) => t.on);
+      if (target.kind === 'test' && runs && !run.names.length && !tests.some((t) => t.file === target.path))
         found.add(target.path);
     }
   }
