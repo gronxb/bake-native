@@ -130,7 +130,7 @@ test('the Android modules job runs in a full run, unless every file is known not
   const runs = (...files: string[]) => needsJob('android-modules', pr('train/7'), true, files);
   const other = [
     'docs/content/docs/index.mdx',
-    'native/rust/crates/bake-core/src/lib.rs',
+    'native/rust/crates/bake-host-gpui/src/lib.rs',
     'native/uikit/Sources/A.swift',
     'native/android/bakenative/src/test/kotlin/com/bakenative/ATest.kt',
     'registry/modules/share/share.rs',
@@ -140,27 +140,58 @@ test('the Android modules job runs in a full run, unless every file is known not
     'tests/e2e/scenarios/a.e2e.ts',
   ];
   assert.equal(runs(...other), false);
-  for (const file of [
-    'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt',
-    'native/android/bakenative-demo/src/test/kotlin/com/bakenative/demo/ATest.kt',
-    'native/android/gradle/libs.versions.toml',
-    'registry/modules/share/Share.kt',
-    'registry/modules/share/Share.native.ts',
-    'registry/modules/share/module.json',
-    'examples/android-brownfield/app/src/main/kotlin/A.kt',
-    'examples/brownfield-modules.ts',
-    'tests/registry-modules/native/share/Share.kt',
-    'packages/codegen/src/index.ts',
-    'packages/compiler/src/index.ts',
-    'packages/core/src/index.js',
-    'packages/create-bake-app/templates/base/android/app/src/debug/kotlin/gestures/A.kt',
-    'packages/new/index.ts',
-    'tools/registry-module-tests.ts',
-    '.github/workflows/parity.yml',
-    'pnpm-lock.yaml',
-    'new-file',
-  ])
-    assert.equal(runs(...other, file), true, file);
+  const kinds: Record<string, string[]> = {
+    'the modules': [
+      'registry/modules/share/Share.kt',
+      'registry/modules/share/Share.native.ts',
+      'registry/modules/share/module.json',
+      'registry/modules/audio/AudioTest.kt',
+      'registry/modules/screen-utils/ScreenUtils.kt',
+      'tests/registry-modules/native/share/Share.kt',
+      'native/android/registry-modules/root-tests/ATest.kt',
+    ],
+    'the apps': [
+      'native/android/bakenative-demo/src/test/kotlin/com/bakenative/demo/ATest.kt',
+      'examples/android-brownfield/app/src/main/kotlin/A.kt',
+      'examples/brownfield-modules.ts',
+      'packages/create-bake-app/templates/base/android/app/src/debug/kotlin/gestures/A.kt',
+    ],
+    'the Android host': [
+      'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt',
+      'native/android/bakenative/src/main/res/values/ids.xml',
+      'native/android/bakenative/src/main/AndroidManifest.xml',
+      'native/rust/crates/bake-host-android/src/lib.rs',
+      'native/rust/crates/bake-text-android/src/lib.rs',
+    ],
+    'bake-core': ['native/rust/crates/bake-core/src/lib.rs', 'native/rust/crates/bake-core/Cargo.toml'],
+    'other shared sources': [
+      'native/rust/crates/bake-css/src/lib.rs',
+      'native/rust/crates/bake-abi/src/lib.rs',
+      'native/rust/crates/bake-jsi/src/lib.rs',
+      'native/rust/vendor/taffy/src/lib.rs',
+      'native/hermes/HermesBridge/HermesBridge.cpp',
+      'packages/codegen/src/index.ts',
+      'packages/compiler/src/index.ts',
+      'packages/core/src/index.js',
+      'packages/new/index.ts',
+      'tools/registry-module-tests.ts',
+      'tools/check-android-stages.ts',
+      '.github/workflows/parity.yml',
+      'new-file',
+    ],
+    Gradle: [
+      'native/android/build.gradle.kts',
+      'native/android/settings.gradle.kts',
+      'native/android/gradle.properties',
+      'native/android/gradle/wrapper/gradle-wrapper.properties',
+      'native/android/bakenative/build.gradle.kts',
+      'native/android/registry-modules/build.gradle.kts',
+      'examples/android-brownfield/app/build.gradle.kts',
+    ],
+    'versions and lock files': ['native/android/gradle/libs.versions.toml', 'native/rust/Cargo.lock', 'pnpm-lock.yaml'],
+  };
+  for (const [kind, files] of Object.entries(kinds))
+    for (const file of files) assert.equal(runs(...other, file), true, `${kind}: ${file}`);
 });
 
 test('the Android modules job runs for every file that its builds name', () => {

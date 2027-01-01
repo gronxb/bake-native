@@ -64,11 +64,12 @@ export function needsScaffold(
 
 /** For each planned job the files that it does not read. Any other file runs it: an unknown file too. */
 const NOT_READ: Readonly<Record<string, readonly RegExp[]>> = {
-  // Kotlin and JVM tests, without the native library.
+  // The Android host and all that it is made of start it: these tests compile against it.
   'android-modules': [
     /^(?:\.changeset|\.agents|\.claude|\.styleseed|benchmarks|docs)\/|^[^/]+\.md$/,
     /^\.github\/(?!actions\/|workflows\/parity\.yml$)/,
-    /^native\/(?:hermes|rust|uikit|uikit-tests)\//,
+    /^native\/(?:uikit|uikit-tests|rust\/apple)\//,
+    /^native\/rust\/crates\/bake-(?:css-lint|host-gpui|text-windows|wasm)\/(?:src|tests)\//,
     /^native\/android\/bakenative\/src\/(?:test|androidTest|sharedTest)\//,
     /^examples\/(?!android-brownfield\/|brownfield-modules\.ts$)/,
     /^registry\/.*\.(?:rs|swift)$/,
