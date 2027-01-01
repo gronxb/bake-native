@@ -12,7 +12,7 @@ use crate::node::Node;
 use crate::style::Frame;
 use bake_host::NativeHostConfig;
 use bake_text::inline::{BoxFragment, InlineLine};
-use bake_text::{TextSystem, cluster_boundary, hangs};
+use bake_text::{TextSystem, cluster_ends, hangs};
 use std::ops::Range;
 
 /// How much wider than its room a part may be when it was measured alone: each measure has a rounding of its own.
@@ -401,7 +401,7 @@ fn line_items(
 }
 
 /// The longest part of `text` (`width` wide) from its first letter on, or up to its last one with
-/// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_boundary`, the rule line breaking
+/// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_ends`, the rule line breaking
 /// uses) and no wider than `avail` and `slack`: its bytes and its width. When not even one grapheme fits, that
 /// grapheme if `keep_one`, else `None`. A host that cuts a line itself uses it too.
 pub fn fit_piece(
@@ -418,18 +418,7 @@ pub fn fit_piece(
     }
     // The byte ends of the graphemes. Every ASCII character is a grapheme, except in "\r\n".
     let ascii = text.is_ascii() && !text.contains('\r');
-    let mut ends: Vec<usize> = Vec::new();
-    if !ascii {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        let mut at = 0;
-        for (byte, c) in text.char_indices() {
-            if cluster_boundary(&units, &[], at) {
-                ends.push(byte);
-            }
-            at += c.len_utf16();
-        }
-        ends.push(text.len());
-    }
+    let ends = if ascii { Vec::new() } else { cluster_ends(text) };
     let count = if ascii { text.len() } else { ends.len() };
     let end = |i: usize| if ascii { i + 1 } else { ends[i] };
     // The part with `i + 1` graphemes.
@@ -595,6 +584,26 @@ mod tests {
             assert!(run(&mut frags, &boxes, line(pill_x, 54.0, 16.0), 150.0, rtl, true));
             assert_eq!(boxes, [pill(pill_x, 54.0)]);
             assert_eq!(frags[1].frame.x, ell_x, "rtl {rtl}");
+        }
+    }
+
+    #[test]
+    fn a_piece_ends_between_two_flags_and_never_in_one() {
+        // One more letter in each part. The last indicator has no second one.
+        for parts in [vec!["🇰🇷", "🇯🇵", "a", "🇩🇪", "🇫🇷", "🇦"], vec!["e\u{301}", "🇦🇧", "🇨", "x", "🇩🇪", "가"], vec!["👩‍🚀", "🇦\u{301}", "🇨🇩", "🇪"]] {
+            let text = parts.concat();
+            let width = |s: &str| s.len() as f32;
+            for kept in 1..parts.len() {
+                let (first, last) = (parts[..kept].concat(), parts[parts.len() - kept..].concat());
+                // With one byte of room less, the part is one letter shorter.
+                for (room, letters) in [(first.len(), kept), (first.len() - 1, kept - 1)] {
+                    let found = fit_piece(&text, width(&text), room as f32, 0.0, false, false, width);
+                    let end = parts[..letters].concat().len();
+                    assert_eq!(found.map(|(part, _)| part), (letters > 0).then_some(0..end), "{text}, {room}");
+                }
+                let found = fit_piece(&text, width(&text), last.len() as f32, 0.0, false, true, width);
+                assert_eq!(found.map(|(part, _)| part), Some(text.len() - last.len()..text.len()), "{text}, last {kept}");
+            }
         }
     }
 
