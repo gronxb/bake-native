@@ -1,0 +1,20 @@
+name: Where a frame goes
+on: { push: { branches: [keep/1723-prof-51] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal && rustup default stable
+          sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+          for s in b9aa2451ae92b9675a46d7c1e2aa2149affbf75b d90a9b2555aa608b206f5a253535fc3d0b480f40; do
+            git checkout -q $s; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/probe/cost.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_PROFILE_RELEASE_LTO=off CARGO_PROFILE_RELEASE_STRIP=none CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo test --release --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_cost --no-run --message-format json | grep '"zz_cost"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 > exe
+            exe=$(tail -1 exe)
+            for f in 0 100; do ( export CASE=inside NODES=10 FRAMES=$f; valgrind --tool=callgrind --callgrind-out-file=c.$f "$exe" --nocapture > o.$f 2>&1 ); callgrind_annotate --threshold=100 --show-percs=no c.$f | grep -E '^ *[0-9,]+ ' | sed "s/^ */PROF ${s:0:8} $f /" | cut -c1-260 | grep -v ' 0 ' | head -700; done
+          done
