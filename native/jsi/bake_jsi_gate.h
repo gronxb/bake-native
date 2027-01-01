@@ -28,6 +28,8 @@ public:
   }
   const bool &closed() const { return closed_; }
   bool inCall() const { return calls_ > 0; }
+  // Microtasks run at the end of the outermost call, and not any more when the page is closed.
+  bool runsMicrotasks() const { return calls_ == 1 && !closed_; }
 
 private:
   uint32_t calls_ = 0;
