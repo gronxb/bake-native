@@ -127,6 +127,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
+            println!("COND|58 layout, changed {}, animated {}", self.transform_changed, !self.animated_transforms.is_empty());
             self.animated_transforms.clear();
             // After `apply_tree`: the views have their new heights.
             if let Some(field) = field {

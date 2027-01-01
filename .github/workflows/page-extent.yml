@@ -1,0 +1,18 @@
+name: How often a dropped condition is true
+on: { push: { branches: [keep/1723-cond-1] } }
+permissions: { contents: read }
+env: { CARGO_TERM_COLOR: never }
+jobs:
+  cond:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && git log -2 --format='%H %T'
+      - run: |
+          set -o pipefail; c="cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi"
+          $c --test zz_pages -- --nocapture --test-threads 1 > "$RUNNER_TEMP/p" 2>&1 || { tail -40 "$RUNNER_TEMP/p"; exit 1; }
+          echo "PAGES"; grep -a 'COND|' "$RUNNER_TEMP/p" | grep -o 'COND|.*' | sort | uniq -c
+          $c --lib --test page_extent --test page_root --test random_screens --test fixed_box_overflow --test scroll_limit -- --nocapture --test-threads 1 > "$RUNNER_TEMP/t" 2>&1 || true
+          echo "TESTS"; grep -a 'COND|' "$RUNNER_TEMP/t" | grep -o 'COND|.*' | sort | uniq -c; grep -a 'test result' "$RUNNER_TEMP/t"

@@ -318,6 +318,7 @@ impl DocCore {
             let placed = self.layout.placed_with_spread((*c).layout_id);
             let from = *from.get_or_insert_with(|| self.placed_at(c));
             let f = placed.0;
+            if is_plain && (*c).computed.display == DISPLAY_NONE { println!("COND|37 none, with a size {}", f.w > 0. && f.h > 0.); }
             if is_plain
                 && placed.1.is_none()
                 && f.w > 0.
@@ -388,6 +389,7 @@ impl DocCore {
             });
             let around = Around { at, kind, cut, is_inside: around.is_inside || has_area };
             if has_area || clips == (false, false) {
+                if !has_area { println!("COND|28 no area"); }
                 inside = self.extend_page(&(*c).children, around, ends);
                 for &id in self.layout.placed_from_box((*c).layout_id) {
                     if let Some(node) = self.layout.node_context(id) {

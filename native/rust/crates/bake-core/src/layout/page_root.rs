@@ -161,6 +161,7 @@ impl TaffyLayout {
         page.hidden = styles.iter().any(|style| style.display == DISPLAY_NONE);
         page.grows = styles[0].height == Dim::Auto;
         let (x, y) = (styles[1].overflow_x, styles[1].overflow_y);
+        if body && x == 2 && y == 1 { println!("COND|69 cuts"); }
         page.cuts = (body && (x == 1 || x == 2 && y == 1), body && y == 1);
         page.scrolls = (body && x == 2, body && y == 2);
         page.limits = page.cuts != (false, false) || page.scrolls != (false, false) || styles.iter().any(|style| style.position == POSITION_FIXED);
@@ -228,6 +229,7 @@ impl TaffyLayout {
         if !page.limits && from != PlacedFrom::Fixed {
             return Sides::ALL;
         }
+        if from == PlacedFrom::Fixed && page.scrolls != (false, false) && self.page_chain(page, from, page.holder + 1) == (true, true) { println!("COND|81 fixed in a fixed body that scrolls"); }
         match self.page_chain(page, from, page.holder + 1) {
             // What a `body` scrolls by itself moves the page also when `body` does not. Without a range of its own it ends at
             // the window: nobody can go to what hangs below.
