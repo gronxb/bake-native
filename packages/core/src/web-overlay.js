@@ -13,7 +13,7 @@ import {
   update,
 } from './overlay.js';
 import { webLayers } from './back-handler.js';
-import { focusAsTab, inRowOrder, isTabStop } from './web-tab-order.js';
+import { focusAsTab, inRowOrder, isTabStop, keepTabIn } from './web-tab-order.js';
 
 export function overlayOptions(props) {
   const passThrough = props.passThrough ?? false;
@@ -43,6 +43,7 @@ function createContainer(container) {
   let events;
   let styles;
   let press;
+  let untrap; // ends `trapTab`, while a layer keeps the focus
   let shown = []; // the layers in the browser's top layer, lowest first
   const focusable = (root) =>
     inRowOrder(
@@ -91,11 +92,6 @@ function createContainer(container) {
       press = null;
       release(start, hit(e), dragged);
     });
-    on('keydown', (e) => {
-      if (!current || e.key !== 'Tab') return;
-      e.preventDefault();
-      focusAsTab(cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el);
-    });
     on('focusin', (e) => {
       // `autoFocus` acts before the effect that shows its layer.
       const opening = e.target.closest('.bake-modal');
@@ -124,6 +120,15 @@ function createContainer(container) {
     };
     on('wheel', contain);
     on('touchmove', contain);
+  }
+
+  // After the handlers of the app, as the browser does. A handler that stops the event leaves Tab to the browser,
+  // which stays among the layers too: the rest of the page is inert.
+  function trapTab(e) {
+    if (!e.composedPath().includes(container)) return false;
+    e.preventDefault();
+    focusAsTab(cycle(controls(), doc.activeElement, e.shiftKey) ?? current.el);
+    return true;
   }
 
   // Puts the layers above the whole page. The browser stacks popovers in the order they are shown, so all
@@ -206,6 +211,8 @@ function createContainer(container) {
     for (const el of inert) el.inert = false;
     inert.clear();
     current = reachable(stack)[0];
+    if (current) untrap ??= keepTabIn(doc, trapTab);
+    else untrap = untrap?.();
     settle();
     if (closed) leave(closed, closed === prev);
     else if (current !== prev) {
