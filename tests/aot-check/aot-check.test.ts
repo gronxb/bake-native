@@ -116,8 +116,8 @@ const FIX = {
 // Sites in examples/* kept on the slow path on purpose, each with an `bake-allow` and its reason.
 // Everything else is fixed in the example (a new finding fails the test; so does a removed allow).
 const ALLOWED_EXAMPLE_SITES = [
-  // Four category tiles, each a different <Art> drawing (a `@switch` over the kind).
-  'examples/norrow/src/Shop.tsrx:102 aot-template-program',
+  // <Image> counts its load events, so a row is no plain host row.
+  'examples/images/src/App.tsrx:25 aot-template-program',
 ];
 
 // ---------------------------------------------------------------- rule 4 oracle (native build)
@@ -382,10 +382,8 @@ test('examples pass strict AOT (only the listed bake-allow sites) and @bake-nati
       .join('/')}/${f.file}:${f.line} ${f.rule}`;
   assert.deepEqual(found.map(label), [], found.map(({ r, root }) => formatReport(r, root)).join('\n'));
   assert.deepEqual(allowed.map(label).sort(), [...ALLOWED_EXAMPLE_SITES].sort());
-  assert.ok(
-    allowed.every(({ f }) => f.reason),
-    'every bake-allow in examples gives a reason',
-  );
+  const unexplained = allowed.filter(({ f }) => !f.reason?.trim());
+  assert.deepEqual(unexplained.map(label), [], 'every bake-allow in examples gives a reason');
   const lib = checkProject(join(repo, 'packages/core'), { dirs: ['.'] });
   assert.deepEqual(lib.findings, [], formatReport(lib, join(repo, 'packages/core')));
   assert.ok(files + lib.files >= 25, `checked ${files + lib.files} .tsrx files`);

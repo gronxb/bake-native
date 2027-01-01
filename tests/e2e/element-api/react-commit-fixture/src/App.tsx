@@ -1,12 +1,13 @@
-import { useLayoutEffect, useRef, useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
+
+// The ref of a view has no DOM methods. This app runs on the web only, so it reads the document.
+const find = (id: string) => document.querySelector<HTMLElement>(`[data-testid="${id}"]`)!;
 
 export default function App() {
   const [width, setWidth] = useState(40);
-  const lead = useRef<HTMLDivElement>(null);
-  const follower = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
-    const first = lead.current!;
-    const after = follower.current!;
+    const first = find('lead');
+    const after = find('layout-effect');
     const left = first.getBoundingClientRect().left;
     after.dataset.observed = [
       width,
@@ -17,13 +18,15 @@ export default function App() {
   }, [width]);
   return (
     <>
-      <button onClick={() => setWidth(104)}>Resize</button>
-      <div style={{ display: 'flex', width: 240 }}>
-        <div ref={lead} style={{ width, flexShrink: 0 }}>
-          {width}
-        </div>
-        <div ref={follower} data-testid="layout-effect" style={{ width: 24, flexShrink: 0 }} />
-      </div>
+      <pressable role="button" onClick={() => setWidth(104)}>
+        <text>Resize</text>
+      </pressable>
+      <view style={{ flexDirection: 'row', width: 240 }}>
+        <view data-testid="lead" style={{ width, flexShrink: 0 }}>
+          <text>{width}</text>
+        </view>
+        <view data-testid="layout-effect" style={{ width: 24, flexShrink: 0 }} />
+      </view>
     </>
   );
 }
