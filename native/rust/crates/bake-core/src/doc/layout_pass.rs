@@ -262,7 +262,10 @@ unsafe fn paragraph_marks(node: *const Node) -> u16 {
         if marks & OTHER_TEXT != 0 {
             break;
         }
-        marks |= paragraph_marks(c);
+        // A hidden part is not in the text, and keeps its marks until it shows. Its new `display` marks the node around it.
+        if (*c).computed.display != DISPLAY_NONE {
+            marks |= paragraph_marks(c);
+        }
     }
     marks
 }
