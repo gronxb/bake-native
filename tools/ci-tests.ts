@@ -2,11 +2,14 @@
 // (tools/ci-tests-cli.ts reads them).
 //
 // A TypeScript or JavaScript test belongs to the first job whose `pnpm check` stages name it. Every
-// other one belongs to `unit-tests`, so a new test file runs without being named anywhere. Swift,
-// Kotlin and Rust tests belong to the job whose build picks up their directory. A test file that
-// belongs to no job is an error unless tools/ci-test-exceptions.json gives the reason. The Android tests
-// that need a device are a group of their own: a person runs them, no CI job (tools/android-device-tests/).
+// other one belongs to `unit-tests`, so a new test file runs without being named anywhere. Swift and
+// Kotlin tests belong to the job whose build picks up their directory, Rust tests to the job whose
+// `cargo test` compiles them (manifest, module tree, `cfg`). A test file that belongs to no job is an
+// error unless tools/ci-test-exceptions.json gives the command that runs it, or says that nothing does.
+// Two groups run by hand and never count as run by CI: the Android tests that need a device
+// (tools/android-device-tests/) and the E2E specs, which belong to a registered E2E config.
 // The files of ALSO_ON_LINUX run in a macOS job and in `unit-tests`.
+import { posix } from 'node:path';
 import { isDeviceTest } from './android-device-tests/list.ts';
 
 export const UNIT_JOB = 'unit-tests';
@@ -27,8 +30,10 @@ export interface CiJob {
   readonly platform: 'linux' | 'darwin';
   /** `pnpm check --only <stages>` in .github/workflows/parity.yml. */
   readonly stages: readonly string[];
-  /** Native test files that the job's Swift, Gradle and cargo commands build and run. */
+  /** Test files that the job's Swift and Gradle commands build and run. */
   readonly native: readonly RegExp[];
+  /** `cargo test` commands of the workflow itself. Those of the stages come from the stages. */
+  readonly cargo?: readonly string[];
 }
 
 export const CI_JOBS: readonly CiJob[] = [
@@ -42,10 +47,11 @@ export const CI_JOBS: readonly CiJob[] = [
     name: 'android',
     platform: 'linux',
     stages: ['android-host', 'android-api', 'kotlin-api'],
-    // jvm_test.rs needs the feature `jvm-test`, which only this job turns on.
+    cargo: [
+      'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-android --lib --no-default-features --features jvm-test -- host_jni::jvm_test::live_document_commit_direct_writes_and_generational_event_round_trip --exact --show-output',
+    ],
     native: [
       /^native\/android\/bakenative\/src\/test\//,
-      /\/host_jni\/jvm_test\.rs$/,
       // The modules that the android-host stage names, and their tests in a real root.
       /^registry\/modules\/(audio|screen-utils)\/\w+Test\.kt$/,
       /^native\/android\/registry-modules\/root-tests\//,
@@ -56,8 +62,7 @@ export const CI_JOBS: readonly CiJob[] = [
     name: 'signal-engine-and-rust',
     platform: 'darwin',
     stages: ['signal-engine', 'rust'],
-    // bake-text-windows is empty off Windows.
-    native: [/^native\/rust\/crates\/(?!bake-text-windows\/)/],
+    native: [],
   },
   {
     name: 'apple-host',
@@ -97,19 +102,22 @@ export const ALSO_ON_LINUX: Readonly<Record<string, SharedTest>> = {
 
 const JS_TEST = /\.(?:test|spec)\.[cm]?[jt]sx?$/;
 const NATIVE_TEST = /Tests?\.(?:swift|kt)$|\/androidTest\/.*\.kt$|\/(?:uikit-tests|Tests)\/.*\.swift$/;
+const PYTHON_TEST = /(?:^|\/)test_\w+\.py$/;
+const E2E_SPEC = /\.e2e\.ts$/;
+/** The files that Vitest collects. */
+const VITEST_FILE = /\.test\.tsx?$/;
 
 /** Files that look like tests of this repository and are not. */
 const NOT_OUR_TESTS: readonly RegExp[] = [
-  /^native\/rust\/vendor\//, // a vendored crate's own tests
   /^packages\/cli\/templates\//, // `bake module` writes these into an app
   /\/BakeViewHitTest\.kt$/, // hit testing
 ];
 
 export const isJsTest = (file: string): boolean => JS_TEST.test(file);
 
-/** Every test file among the tracked `files`; `rustTests` are the .rs files with a `#[test]`. */
+/** Every test file among the tracked `files`; `rustTests` are the .rs files with a `#[test]` and the Cargo test targets. */
 export function testFiles(files: readonly string[], rustTests: readonly string[]): string[] {
-  const found = files.filter((f) => JS_TEST.test(f) || NATIVE_TEST.test(f));
+  const found = files.filter((f) => [JS_TEST, NATIVE_TEST, PYTHON_TEST, E2E_SPEC].some((r) => r.test(f)));
   return [...new Set([...found, ...rustTests])].filter((f) => !NOT_OUR_TESTS.some((r) => r.test(f))).sort();
 }
 
@@ -134,7 +142,17 @@ export interface Assignment {
   readonly copies: readonly string[];
   /** Run by hand on an Android device, not by CI. */
   readonly device: readonly string[];
+  /** Run by hand with a registered E2E config, not by CI. */
+  readonly e2e: readonly string[];
   readonly unowned: readonly string[];
+}
+
+/** What file names alone do not tell. */
+export interface Found {
+  /** The Rust files whose tests each job compiles and runs (tools/ci-tests-cargo.ts). */
+  readonly rust: ReadonlyMap<string, ReadonlySet<string>>;
+  /** The globs of the registered E2E configs (`e2eGlobs`). */
+  readonly e2e: readonly RegExp[];
 }
 
 /**
@@ -147,6 +165,7 @@ export function assignTests(
   stepsOf: (job: CiJob) => StageSteps,
   ciJobs: readonly CiJob[] = CI_JOBS,
   also: Readonly<Record<string, SharedTest>> = ALSO_ON_LINUX,
+  { rust, e2e: specs }: Found = { rust: new Map(), e2e: [] },
 ): Assignment {
   const jobs = new Map<string, string[]>([...ciJobs.map((j) => j.name), UNIT_JOB].map((name) => [name, []]));
   const filters = ciJobs.map((job) => {
@@ -159,6 +178,7 @@ export function assignTests(
   const shared: string[] = [];
   const copies: string[] = [];
   const device: string[] = [];
+  const e2e: string[] = [];
   const unowned: string[] = [];
   for (const file of files) {
     if (isJsTest(file)) {
@@ -172,13 +192,14 @@ export function assignTests(
       }
       continue;
     }
-    const job = ciJobs.find((j) => j.native.some((r) => r.test(file)));
+    const job = ciJobs.find((j) => j.native.some((r) => r.test(file)) || rust.get(j.name)?.has(file));
     if (job) jobs.get(job.name)!.push(file);
+    else if (E2E_SPEC.test(file)) (specs.some((glob) => glob.test(file)) ? e2e : unowned).push(file);
     else if (isDeviceTest(file)) device.push(file);
     else if (!file.startsWith('registry/') && registry.has(blobOf.get(file))) copies.push(file);
     else unowned.push(file);
   }
-  return { jobs, shared, copies, device, unowned };
+  return { jobs, shared, copies, device, e2e, unowned };
 }
 
 /** The changed test files that no Linux job runs, or that Linux runs in part: a line each, for a person to read. */
@@ -187,10 +208,12 @@ export function notOnLinux(
   a: Assignment,
   ciJobs: readonly CiJob[] = CI_JOBS,
   also: Readonly<Record<string, SharedTest>> = ALSO_ON_LINUX,
+  byHand: readonly RunByHand[] = [],
 ): string[] {
   const where = new Map<string, string>();
   for (const f of a.unowned) where.set(f, 'no CI job runs it');
   for (const f of a.device) where.set(f, 'only by hand, on an Android device');
+  for (const f of a.e2e) where.set(f, 'only by hand, with its E2E config');
   for (const f of a.copies) where.set(f, "a copy, CI runs the registry's own file");
   for (const { name, platform } of ciJobs)
     if (platform === 'darwin') for (const f of a.jobs.get(name) ?? []) where.set(f, `only in ${name} (macOS)`);
@@ -199,10 +222,21 @@ export function notOnLinux(
     if (missing) where.set(f, `on Linux in part: ${missing}`);
     else where.delete(f);
   }
+  for (const { file, command } of byHand) where.set(file, `only by hand: ${command}`);
   return [...new Set(changed)]
     .filter((f) => where.has(f))
     .sort()
     .map((f) => `${f}: ${where.get(f)}`);
+}
+
+/** The changed Vitest files that no stage of this computer names: what a person types to run each. */
+export function withoutLocalStage(changed: readonly string[], files: readonly string[], local: StageSteps): string[] {
+  const named = Object.values(local).flatMap((steps) => steps.flatMap((s) => testFilters(s) ?? []));
+  const tests = new Set(files);
+  return [...new Set(changed)]
+    .filter((f) => VITEST_FILE.test(f) && tests.has(f) && !named.some((n) => f.includes(n)))
+    .sort()
+    .map((f) => `${f}: no local stage runs it. Run: pnpm exec vitest run ${f}`);
 }
 
 export interface FailingTest {
@@ -221,9 +255,29 @@ export interface FileWithoutJob {
   readonly issue: number;
 }
 
+/** A file that no CI job runs, with what a person types at the repository root to run it. */
+export interface RunByHand extends FileWithoutJob {
+  readonly command: string;
+}
+
 export interface Exceptions {
   readonly failing: readonly FailingTest[];
+  /** Nothing runs these, not even a command. */
   readonly noJob: readonly FileWithoutJob[];
+  readonly byHand: readonly RunByHand[];
+}
+
+const PROGRAMS = new Set(['cargo', 'gh', 'node', 'pnpm', 'python3', 'sh', 'swift']);
+
+/** Why `command` cannot be typed at the repository root, or null. `exists` knows the tracked files and folders. */
+export function commandProblem(command: string, exists: (path: string) => boolean): string | null {
+  if (/[^\w\s./:=@-]/.test(command)) return 'needs a plain command, without shell syntax';
+  const [program, ...words] = command.trim().split(/\s+/);
+  if (!PROGRAMS.has(program!)) return `"${program}" is not a program that runs tests here`;
+  const paths = words.filter((w) => w.includes('/'));
+  if (!paths.length) return 'its command names no file of the repository';
+  const gone = paths.find((path) => !exists(path));
+  return gone ? `its command names ${gone}, which does not exist` : null;
 }
 
 const keyOf = (e: { file: string; test?: string }): string => (e.test === undefined ? e.file : `${e.file} > ${e.test}`);
@@ -232,24 +286,39 @@ const keyOf = (e: { file: string; test?: string }): string => (e.test === undefi
 export function assignmentProblems(
   a: Assignment,
   list: Exceptions,
-  base: Exceptions | null,
+  base: Pick<Exceptions, 'failing' | 'noJob'> | null,
   also: Readonly<Record<string, SharedTest>> = {},
+  exists: (path: string) => boolean = () => true,
 ): string[] {
   const out: string[] = [];
   const shared = new Set(a.shared);
   for (const f of Object.keys(also))
     if (!shared.has(f)) out.push(`${f}: remove it from ALSO_ON_LINUX, no macOS job runs it or the file is gone`);
   const noJob = new Set(list.noJob.map((e) => e.file));
-  for (const f of a.unowned) if (!noJob.has(f)) out.push(`${f}: no CI job runs this test file`);
+  const byHand = new Set(list.byHand.map((e) => e.file));
+  for (const f of a.unowned)
+    if (!noJob.has(f) && !byHand.has(f))
+      out.push(`${f}: ${E2E_SPEC.test(f) ? 'no registered E2E config collects it' : 'no CI job runs this test file'}`);
   const unowned = new Set(a.unowned);
   for (const e of list.noJob)
     if (!unowned.has(e.file)) out.push(`${e.file}: remove it from "noJob", a job runs it or the file is gone`);
+  // Which Vitest files skip every test is known only after a run (`skippedFiles`).
+  const vitest = new Set([...a.jobs.values()].flat().filter((f) => VITEST_FILE.test(f)));
+  for (const e of list.byHand) {
+    if (noJob.has(e.file)) out.push(`${e.file}: listed in "noJob" and in "byHand"`);
+    if (!unowned.has(e.file) && !vitest.has(e.file))
+      out.push(`${e.file}: remove it from "byHand", a job runs it or the file is gone`);
+    const problem = e.command?.trim() && commandProblem(e.command, exists);
+    if (problem) out.push(`${e.file}: ${problem}`);
+  }
   const unit = new Set(a.jobs.get(UNIT_JOB));
   for (const e of list.failing)
     if (!unit.has(e.file)) out.push(`${keyOf(e)}: remove it from "failing", ${UNIT_JOB} does not run this file`);
-  for (const kind of ['failing', 'noJob'] as const) {
+  for (const e of list.byHand) if (!e.command?.trim()) out.push(`${e.file}: needs a command`);
+  for (const kind of ['failing', 'noJob', 'byHand'] as const) {
     const seen = new Set<string>();
-    const before = base && new Set(base[kind].map(keyOf));
+    // "byHand" may grow: a test that needs Windows has no other place.
+    const before = base && kind !== 'byHand' ? new Set(base[kind].map(keyOf)) : null;
     for (const e of list[kind]) {
       const key = keyOf(e);
       if (seen.has(key)) out.push(`${key}: listed twice in "${kind}"`);
@@ -330,6 +399,18 @@ export interface FileCounts {
   readonly skipped: number;
 }
 
+/** The files that ran no test: an error for each that "byHand" does not list, and for each listed one that did run. */
+export function skippedFiles(ran: readonly FileCounts[], byHand: readonly RunByHand[]): string[] {
+  const listed = new Set(byHand.map((e) => e.file));
+  // A job can report a file more than once; one run with a test is enough.
+  const active = new Set(ran.filter((c) => c.passed + c.failed > 0).map((c) => c.file));
+  const skipped = new Set(ran.filter((c) => c.skipped > 0 && !active.has(c.file)).map((c) => c.file));
+  return [
+    ...[...skipped].filter((f) => !listed.has(f)).map((f) => `${f}: every test was skipped, so nothing ran it`),
+    ...[...active].filter((f) => listed.has(f)).map((f) => `${f}: runs now; remove it from "byHand"`),
+  ];
+}
+
 /** The log of what ran: a line per file, sorted by name, then the sum. */
 export function countLines(title: string, files: readonly FileCounts[]): string[] {
   const text = (c: Omit<FileCounts, 'file'>) =>
@@ -395,5 +476,22 @@ export function runProblems(
 /** Files of a job that its Vitest runs did not report. */
 export function missingRuns(owned: readonly string[], ran: ReadonlySet<string>): string[] {
   // Native files and `node --test` files are not Vitest's.
-  return owned.filter((f) => /\.test\.tsx?$/.test(f) && !ran.has(f));
+  return owned.filter((f) => VITEST_FILE.test(f) && !ran.has(f));
+}
+
+/** The `tests` globs of an E2E config as patterns on repository paths. Refuses a list it cannot read in full. */
+export function e2eGlobs(config: string, text: string): RegExp[] {
+  const code = text.replace(/^\s*\/\/.*$/gm, '');
+  // The model QA tests join the list only when their variable is set.
+  const list = /\btests(?: =|:) \[((?:[^[\]]|\[[^[\]]*\])*)\]/
+    .exec(code)?.[1]!
+    .replace(/\.\.\.\(process\.env\.\w+ === '1' \? \[([^[\]]*)\] : \[\]\)/g, '$1');
+  const globs = [...(list ?? '').matchAll(/'([^']*)'/g)].map((m) => m[1]!);
+  const rest = (list ?? '').replace(/'[^']*'/g, '').replace(/[\s,]/g, '');
+  if (!globs.length || rest || globs.some((g) => !/^[\w./*-]+\.e2e\.ts$/.test(g)))
+    throw new Error(`${config}: cannot read its list of tests`);
+  const wild: Record<string, string> = { '**/': '(?:.*/)?', '*': '[^/]*', '.': '\\.' };
+  return globs.map(
+    (g) => new RegExp(`^${posix.join(posix.dirname(config), g).replace(/\*\*\/|\*|\./g, (m) => wild[m]!)}$`),
+  );
 }
