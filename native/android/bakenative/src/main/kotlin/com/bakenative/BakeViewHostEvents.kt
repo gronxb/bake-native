@@ -179,7 +179,7 @@ internal fun BakeViewHost.setHandlersImpl(view: View, nodePtr: Long, mask: Int) 
     if (nodePtr != 0L) {
         val previous = viewNodePtrs[view]
         if (previous != null && previous != nodePtr) handlerBindings.remove(previous)
-        nodeViews[nodePtr and BakeViewHost.NODE_KEY_MASK] = WeakReference(view)
+        nodeViews[nodePtr] = WeakReference(view)
         viewNodePtrs[view] = nodePtr
         if (mask == 0) handlerBindings.remove(nodePtr)
         else if (previous != nodePtr || nodePtr !in handlerBindings) {
