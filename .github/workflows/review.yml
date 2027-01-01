@@ -1,0 +1,36 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1716-4']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '7e4a498a94e7c4e768d7781a1664e6b4d460b846', BASE_SHA: 'feca7cae5e1fafd86a7f8a979c2c83595637638d' }
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '7e4a498a94e7c4e768d7781a1664e6b4d460b846', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'feca7cae5e1fafd86a7f8a979c2c83595637638d', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc -V
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends valgrind > /dev/null; valgrind --version
+      - name: The wrong changes that the tests let live
+        run: |
+          node probes/probe/gen.mjs 2400 20270101 pages.json; cp probes/probe/rv_kill.rs head/native/rust/crates/bake-core/tests/; cp -r head head2
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t0" node probes/probe/kill.mjs $PWD/head/native/rust/crates 0/2 > "$L/kill0.txt" 2>&1 & a=$!
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t1" node probes/probe/kill.mjs $PWD/head2/native/rust/crates 1/2 > "$L/kill1.txt" 2>&1 & b=$!
+          r=0; wait $a || r=1; wait $b || r=1; cut -c1-700 "$L"/kill?.txt; exit $r
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
