@@ -1,0 +1,73 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1749-g1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      H: 2b96f6cbaef17bba65f9b0297bd9caa050062d57
+      P: 0e0978fc42607457484710787093aaa4a3902461
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: mv probe/probe "$RUNNER_TEMP/p" && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: 2b96f6cbaef17bba65f9b0297bd9caa050062d57, fetch-depth: 0, clean: false, persist-credentials: false }
+      - name: The commits and the trees
+        run: |
+          set -e; git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD)" = $H; test "$(git rev-parse HEAD^)" = $P
+          git update-ref refs/remotes/origin/main $P; T=$RUNNER_TEMP; echo "T=$T" >> "$GITHUB_ENV"; mkdir -p $T/logs $T/o/{h,p,h2,p2}; echo "L=$T/logs" >> "$GITHUB_ENV"
+          git worktree add -q --detach $T/ht $H; git worktree add -q --detach $T/pt $P; git worktree add -q --detach $T/hm $H; git -C $T/pt rev-parse HEAD
+          R=native/rust/crates; for f in $R/bake-core/tests/main_pointer.rs $R/bake-core/tests/support/main_pointer.rs $R/bake-core/tests/touch_press.rs $R/bake-abi/src/native_host_tests.rs $R/bake-host-android/src/batch/tests.rs $R/bake-host-android/src/batch/tests/main_pointer.rs $R/bake-wasm/src/host.rs; do mkdir -p $(dirname $T/pt/$f); cp $T/ht/$f $T/pt/$f; done
+          for t in ht pt; do python3 $T/p/attach.py $T/$t $T/p; git -C $T/$t status --short; done; python3 $T/p/mutants.py $T/hm; git -C $T/hm diff --stat | tail -1; nproc
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustc -V
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Rules, changeset and the CI plan tests, beside the builds
+        run: |
+          nohup bash -c 'node tools/check-changeset.ts --base $P; echo "changeset exit $?"; node tools/check-repo-rules.ts; echo "rules exit $?"; node tools/check-deps.ts; echo "deps exit $?"; pnpm exec vitest run tools/ci-tests.test.ts tools/ci-linux-plan.test.ts tools/ci-main-plan.test.ts tools/ci-macos-files.test.ts tools/ci-gate.test.ts tools/ci-parity-plan.test.ts; echo "ci tests exit $?"' > $L/node.log 2>&1 & echo $! > $T/node.pid
+      - name: Build head and parent
+        run: |
+          b() { for a in "-p bake-core --test main_pointer --test touch_press --test match_media --test review_probe" "-p bake-abi -p bake-host-android -p bake-wasm --lib"; do
+            (cd $T/$1/native/rust && CARGO_TARGET_DIR=$T/t-$1 cargo test --locked --no-run --message-format=json $a) >> $L/$1.json 2>> $L/$1-build.log || { echo "$1 BUILD FAILED"; grep -E '^error' -A12 $L/$1-build.log | head -80; jq -r 'select(.reason=="compiler-message" and .message.level=="error")|.message.rendered' $L/$1.json | head -80; return 1; }; done
+            jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable)|[.target.name,.executable]|@tsv' $L/$1.json | tee $T/$1.exe; }
+          b ht & a=$!; b pt & c=$!; wait $a; x=$?; wait $c; y=$?; exit $((x+y))
+      - name: Values and calls
+        run: |
+          r() { while IFS=$'\t' read -r n e; do PROBE=$T/p PROBE_OUT=$T/o/$2 PROBE_OTHER=$3 "$e" review_ --test-threads 4 2>&1 | grep -E 'panicked|^test |error' -A3 | grep -v '^--' ; done < $T/$1.exe; }
+          export -f r; (unset X; for s in "ht h" "pt p"; do set -- $s; while IFS=$'\t' read -r n e; do env PROBE=$T/p PROBE_OUT=$T/o/$2 "$e" review_ > $L/probe-$2-$n.log 2>&1 || { echo "$2 $n FAILED"; grep -A4 panicked $L/probe-$2-$n.log; }; done < $T/$1.exe & done; wait)
+          r ht h2 $T/o/p > $L/other-h.log & r pt p2 $T/o/h > $L/other-p.log & wait; grep -h FAILED $L/other-*.log; ls $T/o/*
+          node $T/p/compare.mjs $T/p/truth.json $T/o/h $T/o/p 2>&1 | tee $L/compare.log
+          echo "== files of the other side: head reads the parent's, the parent reads the head's"; for h in ios android mock callbacks studio; do for s in h p; do a=$(grep '^file-light' $T/o/$s/$h.txt | cut -d' ' -f2); b=$(grep '^otherfile-light' $T/o/${s}2/$h.txt | cut -d' ' -f2); test -n "$b" && test "$a" = "$b" && echo "$s $h same as its own file" || echo "$s $h DIFFERENT"; done; done | tee -a $L/compare.log
+          cp -r $T/o $L/values; rm -f $L/values/*/*.baked
+      - name: The tests of the commit, at head and on the product of the parent
+        if: ${{ !cancelled() }}
+        run: |
+          for t in ht pt; do while IFS=$'\t' read -r n e; do [ $n = review_probe ] && continue; d=$(ls -d $T/$t/native/rust/crates/*/ | grep -E "/(bake-core|bake-abi|bake-host-android|bake-wasm)/$" | while read d; do case "$n:$d" in main_pointer:*bake-core/|touch_press:*bake-core/|match_media:*bake-core/|bake_abi:*bake-abi/|bakenative:*android/|bake_wasm:*wasm/) echo $d;; esac; done); (cd $d; "$e") > $L/test-$t-$n.log 2>&1; echo "$t $n $(grep '^test result' $L/test-$t-$n.log)"; grep -E '\.\.\. FAILED' $L/test-$t-$n.log; done < $T/$t.exe; done
+      - name: Wrong changes
+        if: ${{ !cancelled() }}
+        run: |
+          for a in "-p bake-core --test main_pointer --test touch_press --test match_media" "-p bake-abi -p bake-host-android -p bake-wasm -p bake-css --lib"; do (cd $T/hm/native/rust && CARGO_TARGET_DIR=$T/t-ht cargo test --locked --no-run --message-format=json $a) >> $L/hm.json 2>> $L/hm-build.log || { grep -E '^error' -A12 $L/hm-build.log | head -60; jq -r 'select(.reason=="compiler-message" and .message.level=="error")|.message.rendered' $L/hm.json | head -60; exit 1; }; done
+          jq -r 'select(.reason=="compiler-artifact" and .profile.test and .executable)|[.target.name,.executable]|@tsv' $L/hm.json > $T/hm.exe
+          one() { export BAKE_MUT=$1; k=; while IFS=$'\t' read -r n e; do f=; case $n in bake_abi|bake_wasm|bakenative) f=answers_for;; bake_css) f=chromium_tests;; esac; o=$("$e" $f 2>&1) || k="$k $n[$(echo "$o" | grep -oE '^test .* FAILED' | sed 's/^test //; s/ \.\.\. FAILED//' | tr '\n' ' ')]"; done < $T/hm.exe; echo "$1: ${k:-LIVES}"; }; export -f one
+          one none; printf '%s\n' ios-const android-const mock-const callbacks-const studio-const not-copied inverted environment-reset dark-reset font-reset safe-area-reset replace-reset sheet-reset load-reset inline-reset modal-not-copied modal-scope page-scope match-media listener-reset file-reset hover-mixed-up any-hover-fixed pointer-mixed-up any-pointer-fixed no-pointer tap-hovers tap-hovers-while-held | xargs -P4 -I{} bash -c 'one {}' | tee $L/mutants.log
+      - name: Rules
+        if: ${{ !cancelled() }}
+        run: |
+          for i in $(seq 60); do kill -0 $(cat $T/node.pid) 2>/dev/null || break; sleep 5; done; grep -E 'exit|Tests |Test Files|FAIL|×|rror' $L/node.log | head -40; git status --short | head; git rev-parse HEAD 'HEAD^{tree}'
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }

@@ -1,0 +1,1720 @@
+	q q0
+	q q1
+	q q2
+	q q3
+	q q4
+	q q5
+	q q6
+	q q7
+	q q8
+	q q9
+	q q10
+	q q11
+	q q12
+	q q13
+	q q14
+	q q15
+	q q16
+	q q17
+	q q18
+	q q19
+	q q20
+	q q21
+	q q22
+	q q23
+	q q24
+	q q25
+	q q26
+	q q27
+	q q28
+	q q29
+	q q30
+	q q31
+	q q32
+	q q33
+	q q34
+	q q35
+	q q36
+	q q37
+	q q38
+	q q39
+	q q40
+	q q41
+	q q42
+	q q43
+	q q44
+	q q45
+	q q46
+	q q47
+	q q48
+	q q49
+	q q50
+	q q51
+	q q52
+	q q53
+	q q54
+	q q55
+	q q56
+	q q57
+	q q58
+	q q59
+	q q60
+	q q61
+	q q62
+	q q63
+	q q64
+	q q65
+	q q66
+	q q67
+	q q68
+	q q69
+	q q70
+	q q71
+	q q72
+	q q73
+	q q74
+	q q75
+	q q76
+	q q77
+	q q78
+	q q79
+	q q80
+	q q81
+	q q82
+	q q83
+	q q84
+	q q85
+	q q86
+	q q87
+	q q88
+	q q89
+	q q90
+	q q91
+	q q92
+	q q93
+	q q94
+	q q95
+	q q96
+	q q97
+	q q98
+	q q99
+	q q100
+	q q101
+	q q102
+	q q103
+	q q104
+	q q105
+	q q106
+	q q107
+	q q108
+	q q109
+	q q110
+	q q111
+	q q112
+	q q113
+	q q114
+	q q115
+	q q116
+	q q117
+	q q118
+	q q119
+	q q120
+	q q121
+	q q122
+	q q123
+	q q124
+	q q125
+	q q126
+	q q127
+	q q128
+	q q129
+	q q130
+	q q131
+	q q132
+	q q133
+	q q134
+	q q135
+	q q136
+	q q137
+	q q138
+	q q139
+	q q140
+	q q141
+	q q142
+	q q143
+	q q144
+	q q145
+	q q146
+	q q147
+	q q148
+	q q149
+	q q150
+	q q151
+	q q152
+	q q153
+	q q154
+	q q155
+	q q156
+	q q157
+	q q158
+	q q159
+	q q160
+	q q161
+	q q162
+	q q163
+	q q164
+	q q165
+	q q166
+	q q167
+	q q168
+	q q169
+	q q170
+	q q171
+	q q172
+	q q173
+	q q174
+	q q175
+	q q176
+	q q177
+	q q178
+	q q179
+	q q180
+	q q181
+	q q182
+	q q183
+	q q184
+	q q185
+	q q186
+	q q187
+	q q188
+	q q189
+	q q190
+	q q191
+	q q192
+	q q193
+	q q194
+	q q195
+	q q196
+	q q197
+	q q198
+	q q199
+	q q200
+	q q201
+	q q202
+	q q203
+	q q204
+	q q205
+	q q206
+	q q207
+	q q208
+	q q209
+	q q210
+	q q211
+	q q212
+	q q213
+	q q214
+	q q215
+	q q216
+	q q217
+	q q218
+	q q219
+	q q220
+	q q221
+	q q222
+	q q223
+	q q224
+	q q225
+	q q226
+	q q227
+	q q228
+	q q229
+	q q230
+	q q231
+	q q232
+	q q233
+	q q234
+	q q235
+	q q236
+	q q237
+	q q238
+	q q239
+	q q240
+	q q241
+	q q242
+	q q243
+	q q244
+	q q245
+	q q246
+	q q247
+	q q248
+	q q249
+	q q250
+	q q251
+	q q252
+	q q253
+	q q254
+	q q255
+	q q256
+	q q257
+	q q258
+	q q259
+	q q260
+	q q261
+	q q262
+	q q263
+	q q264
+	q q265
+	q q266
+	q q267
+	q q268
+	q q269
+	q q270
+	q q271
+	q q272
+	q q273
+	q q274
+	q q275
+	q q276
+	q q277
+	q q278
+	q q279
+	q q280
+	q q281
+	q q282
+	q q283
+	q q284
+	q q285
+	q q286
+	q q287
+	q q288
+	q q289
+	q q290
+	q q291
+	q q292
+	q q293
+	q q294
+	q q295
+	q q296
+	q q297
+	q q298
+	q q299
+	q q300
+	q q301
+	q q302
+	q q303
+	q q304
+	q q305
+	q q306
+	q q307
+	q q308
+	q q309
+	q q310
+	q q311
+	q q312
+	q q313
+	q q314
+	q q315
+	q q316
+	q q317
+	q q318
+	q q319
+	q q320
+	q q321
+	q q322
+	q q323
+	q q324
+	q q325
+	q q326
+	q q327
+	q q328
+	q q329
+	q q330
+	q q331
+	q q332
+	q q333
+	q q334
+	q q335
+	q q336
+	q q337
+	q q338
+	q q339
+	q q340
+	q q341
+	q q342
+	q q343
+	q q344
+	q q345
+	q q346
+	q q347
+	q q348
+	q q349
+	q q350
+	q q351
+	q q352
+	q q353
+	q q354
+	q q355
+	q q356
+	q q357
+	q q358
+	q q359
+	q q360
+	q q361
+	q q362
+	q q363
+	q q364
+	q q365
+	q q366
+	q q367
+	q q368
+	q q369
+	q q370
+	q q371
+	q q372
+	q q373
+	q q374
+	q q375
+	q q376
+	q q377
+	q q378
+	q q379
+	q q380
+	q q381
+	q q382
+	q q383
+	q q384
+	q q385
+	q q386
+	q q387
+	q q388
+	q q389
+	q q390
+	q q391
+	q q392
+	q q393
+	q q394
+	q q395
+	q q396
+	q q397
+	q q398
+	q q399
+	q q400
+	q q401
+	q q402
+	q q403
+	q q404
+	q q405
+	q q406
+	q q407
+	q q408
+	q q409
+	q q410
+	q q411
+	q q412
+	q q413
+	q q414
+	q q415
+	q q416
+	q q417
+	q q418
+	q q419
+	q q420
+	q q421
+	q q422
+	q q423
+	q q424
+	q q425
+	q q426
+	q q427
+	q q428
+	q q429
+	q q430
+	q q431
+	q q432
+	q q433
+	q q434
+	q q435
+	q q436
+	q q437
+	q q438
+	q q439
+	q q440
+	q q441
+	q q442
+	q q443
+	q q444
+	q q445
+	q q446
+	q q447
+	q q448
+	q q449
+	q q450
+	q q451
+	q q452
+	q q453
+	q q454
+	q q455
+	q q456
+	q q457
+	q q458
+	q q459
+	q q460
+	q q461
+	q q462
+	q q463
+	q q464
+	q q465
+	q q466
+	q q467
+	q q468
+	q q469
+	q q470
+	q q471
+	q q472
+	q q473
+	q q474
+	q q475
+	q q476
+	q q477
+	q q478
+	q q479
+	q q480
+	q q481
+	q q482
+	q q483
+	q q484
+	q q485
+	q q486
+	q q487
+	q q488
+	q q489
+	q q490
+	q q491
+	q q492
+	q q493
+	q q494
+	q q495
+	q q496
+	q q497
+	q q498
+	q q499
+	q q500
+	q q501
+	q q502
+	q q503
+	q q504
+	q q505
+	q q506
+	q q507
+	q q508
+	q q509
+	q q510
+	q q511
+	q q512
+	q q513
+	q q514
+	q q515
+	q q516
+	q q517
+	q q518
+	q q519
+	q q520
+	q q521
+	q q522
+	q q523
+	q q524
+	q q525
+	q q526
+	q q527
+	q q528
+	q q529
+	q q530
+	q q531
+	q q532
+	q q533
+	q q534
+	q q535
+	q q536
+	q q537
+	q q538
+	q q539
+	q q540
+	q q541
+	q q542
+	q q543
+	q q544
+	q q545
+	q q546
+	q q547
+	q q548
+	q q549
+	q q550
+	q q551
+	q q552
+	q q553
+	q q554
+	q q555
+	q q556
+	q q557
+	q q558
+	q q559
+	q q560
+	q q561
+	q q562
+	q q563
+	q q564
+	q q565
+	q q566
+	q q567
+	q q568
+	q q569
+	q q570
+	q q571
+	q q572
+	q q573
+	q q574
+	q q575
+	q q576
+	q q577
+	q q578
+	q q579
+	q q580
+	q q581
+	q q582
+	q q583
+	q q584
+	q q585
+	q q586
+	q q587
+	q q588
+	q q589
+	q q590
+	q q591
+	q q592
+	q q593
+	q q594
+	q q595
+	q q596
+	q q597
+	q q598
+	q q599
+	q q600
+	q q601
+	q q602
+	q q603
+	q q604
+	q q605
+	q q606
+	q q607
+	q q608
+	q q609
+	q q610
+	q q611
+	q q612
+	q q613
+	q q614
+	q q615
+	q q616
+	q q617
+	q q618
+	q q619
+	q q620
+	q q621
+	q q622
+	q q623
+	q q624
+	q q625
+	q q626
+	q q627
+	q q628
+	q q629
+	q q630
+	q q631
+	q q632
+	q q633
+	q q634
+	q q635
+	q q636
+	q q637
+	q q638
+	q q639
+	q q640
+	q q641
+	q q642
+	q q643
+	q q644
+	q q645
+	q q646
+	q q647
+	q q648
+	q q649
+	q q650
+	q q651
+	q q652
+	q q653
+	q q654
+	q q655
+	q q656
+	q q657
+	q q658
+	q q659
+	q q660
+	q q661
+	q q662
+	q q663
+	q q664
+	q q665
+	q q666
+	q q667
+	q q668
+	q q669
+	q q670
+	q q671
+	q q672
+	q q673
+	q q674
+	q q675
+	q q676
+	q q677
+	q q678
+	q q679
+	q q680
+	q q681
+	q q682
+	q q683
+	q q684
+	q q685
+	q q686
+	q q687
+	q q688
+	q q689
+	q q690
+	q q691
+	q q692
+	q q693
+	q q694
+	q q695
+	q q696
+	q q697
+	q q698
+	q q699
+	q q700
+	q q701
+	q q702
+	q q703
+	q q704
+	q q705
+	q q706
+	q q707
+	q q708
+	q q709
+	q q710
+	q q711
+	q q712
+	q q713
+	q q714
+	q q715
+	q q716
+	q q717
+	q q718
+	q q719
+	q q720
+	q q721
+	q q722
+	q q723
+	q q724
+	q q725
+	q q726
+	q q727
+	q q728
+	q q729
+	q q730
+	q q731
+	q q732
+	q q733
+	q q734
+	q q735
+	q q736
+	q q737
+	q q738
+	q q739
+	q q740
+	q q741
+	q q742
+	q q743
+	q q744
+	q q745
+	q q746
+	q q747
+	q q748
+	q q749
+	q q750
+	q q751
+	q q752
+	q q753
+	q q754
+	q q755
+	q q756
+	q q757
+	q q758
+	q q759
+	q q760
+	q q761
+	q q762
+	q q763
+	q q764
+	q q765
+	q q766
+	q q767
+	q q768
+	q q769
+	q q770
+	q q771
+	q q772
+	q q773
+	q q774
+	q q775
+	q q776
+	q q777
+	q q778
+	q q779
+	q q780
+	q q781
+	q q782
+	q q783
+	q q784
+	q q785
+	q q786
+	q q787
+	q q788
+	q q789
+	q q790
+	q q791
+	q q792
+	q q793
+	q q794
+	q q795
+	q q796
+	q q797
+	q q798
+	q q799
+	q q800
+	q q801
+	q q802
+	q q803
+	q q804
+	q q805
+	q q806
+	q q807
+	q q808
+	q q809
+	q q810
+	q q811
+	q q812
+	q q813
+	q q814
+	q q815
+	q q816
+	q q817
+	q q818
+	q q819
+	q q820
+	q q821
+	q q822
+	q q823
+	q q824
+	q q825
+	q q826
+	q q827
+	q q828
+	q q829
+	q q830
+	q q831
+	q q832
+	q q833
+	q q834
+	q q835
+	q q836
+	q q837
+	q q838
+	q q839
+	q q840
+	q q841
+	q q842
+	q q843
+	q q844
+	q q845
+	q q846
+	q q847
+	q q848
+	q q849
+	q q850
+	q q851
+	q q852
+	q q853
+	q q854
+	q q855
+	q q856
+	q q857
+	q q858
+	q q859
+	q q860
+	q q861
+	q q862
+	q q863
+	q q864
+	q q865
+	q q866
+	q q867
+	q q868
+	q q869
+	q q870
+	q q871
+	q q872
+	q q873
+	q q874
+	q q875
+	q q876
+	q q877
+	q q878
+	q q879
+	q q880
+	q q881
+	q q882
+	q q883
+	q q884
+	q q885
+	q q886
+	q q887
+	q q888
+	q q889
+	q q890
+	q q891
+	q q892
+	q q893
+	q q894
+	q q895
+	q q896
+	q q897
+	q q898
+	q q899
+	q q900
+	q q901
+	q q902
+	q q903
+	q q904
+	q q905
+	q q906
+	q q907
+	q q908
+	q q909
+	q q910
+	q q911
+	q q912
+	q q913
+	q q914
+	q q915
+	q q916
+	q q917
+	q q918
+	q q919
+	q q920
+	q q921
+	q q922
+	q q923
+	q q924
+	q q925
+	q q926
+	q q927
+	q q928
+	q q929
+	q q930
+	q q931
+	q q932
+	q q933
+	q q934
+	q q935
+	q q936
+	q q937
+	q q938
+	q q939
+	q q940
+	q q941
+	q q942
+	q q943
+	q q944
+	q q945
+	q q946
+	q q947
+	q q948
+	q q949
+	q q950
+	q q951
+	q q952
+	q q953
+	q q954
+	q q955
+	q q956
+	q q957
+	q q958
+	q q959
+	q q960
+	q q961
+	q q962
+	q q963
+	q q964
+	q q965
+	q q966
+	q q967
+	q q968
+	q q969
+	q q970
+	q q971
+	q q972
+	q q973
+	q q974
+	q q975
+	q q976
+	q q977
+	q q978
+	q q979
+	q q980
+	q q981
+	q q982
+	q q983
+	q q984
+	q q985
+	q q986
+	q q987
+	q q988
+	q q989
+	q q990
+	q q991
+	q q992
+	q q993
+	q q994
+	q q995
+	q q996
+	q q997
+	q q998
+	q q999
+	q q1000
+	q q1001
+	q q1002
+	q q1003
+	q q1004
+	q q1005
+	q q1006
+	q q1007
+	q q1008
+	q q1009
+	q q1010
+	q q1011
+	q q1012
+	q q1013
+	q q1014
+	q q1015
+	q q1016
+	q q1017
+	q q1018
+	q q1019
+	q q1020
+	q q1021
+	q q1022
+	q q1023
+	q q1024
+	q q1025
+	q q1026
+	q q1027
+	q q1028
+	q q1029
+	q q1030
+	q q1031
+	q q1032
+	q q1033
+	q q1034
+	q q1035
+	q q1036
+	q q1037
+	q q1038
+	q q1039
+	q q1040
+	q q1041
+	q q1042
+	q q1043
+	q q1044
+	q q1045
+	q q1046
+	q q1047
+	q q1048
+	q q1049
+	q q1050
+	q q1051
+	q q1052
+	q q1053
+	q q1054
+	q q1055
+	q q1056
+	q q1057
+	q q1058
+	q q1059
+	q q1060
+	q q1061
+	q q1062
+	q q1063
+	q q1064
+	q q1065
+	q q1066
+	q q1067
+	q q1068
+	q q1069
+	q q1070
+	q q1071
+	q q1072
+	q q1073
+	q q1074
+	q q1075
+	q q1076
+	q q1077
+	q q1078
+	q q1079
+	q q1080
+	q q1081
+	q q1082
+	q q1083
+	q q1084
+	q q1085
+	q q1086
+	q q1087
+	q q1088
+	q q1089
+	q q1090
+	q q1091
+	q q1092
+	q q1093
+	q q1094
+	q q1095
+	q q1096
+	q q1097
+	q q1098
+	q q1099
+	q q1100
+	q q1101
+	q q1102
+	q q1103
+	q q1104
+	q q1105
+	q q1106
+	q q1107
+	q q1108
+	q q1109
+	q q1110
+	q q1111
+	q q1112
+	q q1113
+	q q1114
+	q q1115
+	q q1116
+	q q1117
+	q q1118
+	q q1119
+	q q1120
+	q q1121
+	q q1122
+	q q1123
+	q q1124
+	q q1125
+	q q1126
+	q q1127
+	q q1128
+	q q1129
+	q q1130
+	q q1131
+	q q1132
+	q q1133
+	q q1134
+	q q1135
+	q q1136
+	q q1137
+	q q1138
+	q q1139
+	q q1140
+	q q1141
+	q q1142
+	q q1143
+	q q1144
+	q q1145
+	q q1146
+	q q1147
+	q q1148
+	q q1149
+	q q1150
+	q q1151
+	q q1152
+	q q1153
+	q q1154
+	q q1155
+	q q1156
+	q q1157
+	q q1158
+	q q1159
+	q q1160
+	q q1161
+	q q1162
+	q q1163
+	q q1164
+	q q1165
+	q q1166
+	q q1167
+	q q1168
+	q q1169
+	q q1170
+	q q1171
+	q q1172
+	q q1173
+	q q1174
+	q q1175
+	q q1176
+	q q1177
+	q q1178
+	q q1179
+	q q1180
+	q q1181
+	q q1182
+	q q1183
+	q q1184
+	q q1185
+	q q1186
+	q q1187
+	q q1188
+	q q1189
+	q q1190
+	q q1191
+	q q1192
+	q q1193
+	q q1194
+	q q1195
+	q q1196
+	q q1197
+	q q1198
+	q q1199
+	q q1200
+	q q1201
+	q q1202
+	q q1203
+	q q1204
+	q q1205
+	q q1206
+	q q1207
+	q q1208
+	q q1209
+	q q1210
+	q q1211
+	q q1212
+	q q1213
+	q q1214
+	q q1215
+	q q1216
+	q q1217
+	q q1218
+	q q1219
+	q q1220
+	q q1221
+	q q1222
+	q q1223
+	q q1224
+	q q1225
+	q q1226
+	q q1227
+	q q1228
+	q q1229
+	q q1230
+	q q1231
+	q q1232
+	q q1233
+	q q1234
+	q q1235
+	q q1236
+	q q1237
+	q q1238
+	q q1239
+	q q1240
+	q q1241
+	q q1242
+	q q1243
+	q q1244
+	q q1245
+	q q1246
+	q q1247
+	q q1248
+	q q1249
+	q q1250
+	q q1251
+	q q1252
+	q q1253
+	q q1254
+	q q1255
+	q q1256
+	q q1257
+	q q1258
+	q q1259
+	q q1260
+	q q1261
+	q q1262
+	q q1263
+	q q1264
+	q q1265
+	q q1266
+	q q1267
+	q q1268
+	q q1269
+	q q1270
+	q q1271
+	q q1272
+	q q1273
+	q q1274
+	q q1275
+	q q1276
+	q q1277
+	q q1278
+	q q1279
+	q q1280
+	q q1281
+	q q1282
+	q q1283
+	q q1284
+	q q1285
+	q q1286
+	q q1287
+	q q1288
+	q q1289
+	q q1290
+	q q1291
+	q q1292
+	q q1293
+	q q1294
+	q q1295
+	q q1296
+	q q1297
+	q q1298
+	q q1299
+	q q1300
+	q q1301
+	q q1302
+	q q1303
+	q q1304
+	q q1305
+	q q1306
+	q q1307
+	q q1308
+	q q1309
+	q q1310
+	q q1311
+	q q1312
+	q q1313
+	q q1314
+	q q1315
+	q q1316
+	q q1317
+	q q1318
+	q q1319
+	q q1320
+	q q1321
+	q q1322
+	q q1323
+	q q1324
+	q q1325
+	q q1326
+	q q1327
+	q q1328
+	q q1329
+	q q1330
+	q q1331
+	q q1332
+	q q1333
+	q q1334
+	q q1335
+	q q1336
+	q q1337
+	q q1338
+	q q1339
+	q q1340
+	q q1341
+	q q1342
+	q q1343
+	q q1344
+	q q1345
+	q q1346
+	q q1347
+	q q1348
+	q q1349
+	q q1350
+	q q1351
+	q q1352
+	q q1353
+	q q1354
+	q q1355
+	q q1356
+	q q1357
+	q q1358
+	q q1359
+	q q1360
+	q q1361
+	q q1362
+	q q1363
+	q q1364
+	q q1365
+	q q1366
+	q q1367
+	q q1368
+	q q1369
+	q q1370
+	q q1371
+	q q1372
+	q q1373
+	q q1374
+	q q1375
+	q q1376
+	q q1377
+	q q1378
+	q q1379
+	q q1380
+	q q1381
+	q q1382
+	q q1383
+	q q1384
+	q q1385
+	q q1386
+	q q1387
+	q q1388
+	q q1389
+	q q1390
+	q q1391
+	q q1392
+	q q1393
+	q q1394
+	q q1395
+	q q1396
+	q q1397
+	q q1398
+	q q1399
+group group/a g	w hover:w-[7px]
+group group/a g	w pointer-coarse:w-[7px]
+group group/a g	w pointer-fine:w-[7px]
+group group/a g	w pointer-none:w-[7px]
+group group/a g	w any-pointer-coarse:w-[7px]
+group group/a g	w any-pointer-fine:w-[7px]
+group group/a g	w any-pointer-none:w-[7px]
+group group/a g	w group-hover:w-[7px]
+group group/a g	w group-hover/a:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w not-hover:w-[7px]
+group group/a g	w group-not-hover:w-[7px]
+group group/a g	w not-pointer-coarse:w-[7px]
+group group/a g	w not-pointer-fine:w-[7px]
+group group/a g	w not-any-pointer-coarse:w-[7px]
+group group/a g	w dark:w-[7px]
+group group/a g	w portrait:w-[7px]
+group group/a g	w landscape:w-[7px]
+group group/a g	w first:w-[7px]
+group group/a g	w [@media(hover:hover)]:w-[7px]
+group group/a g	w [@media(any-hover:none)]:w-[7px]
+group group/a g	w max-sm:w-[7px]
+group group/a g	w sm:w-[7px]
+group group/a g	w in-hover:w-[7px]
+group group/a g	w has-hover:w-[7px]
+group group/a g	w active:w-[7px]
+group group/a g	w focus:w-[7px]
+group group/a g	w not-pointer-fine:first:w-[7px]
+group group/a g	w portrait:any-pointer-fine:w-[7px]
+group group/a g	w active:not-any-pointer-coarse:w-[7px]
+group group/a g	w not-any-pointer-coarse:pointer-coarse:w-[7px]
+group group/a g	w group-hover/a:group-not-hover:w-[7px]
+group group/a g	w hover:any-pointer-none:landscape:w-[7px]
+group group/a g	w not-pointer-coarse:group-not-hover:w-[7px]
+group group/a g	w [@media(any-hover:none)]:in-hover:hover:w-[7px]
+group group/a g	w first:pointer-none:w-[7px]
+group group/a g	w sm:w-[7px]
+group group/a g	w pointer-fine:w-[7px]
+group group/a g	w pointer-coarse:sm:w-[7px]
+group group/a g	w any-pointer-coarse:hover:landscape:w-[7px]
+group group/a g	w any-pointer-coarse:group-hover/a:w-[7px]
+group group/a g	w in-hover:w-[7px]
+group group/a g	w peer-hover:in-hover:group-hover:w-[7px]
+group group/a g	w peer-hover:[@media(any-hover:none)]:hover:w-[7px]
+group group/a g	w any-pointer-fine:w-[7px]
+group group/a g	w [@media(any-hover:none)]:w-[7px]
+group group/a g	w [@media(hover:hover)]:w-[7px]
+group group/a g	w [@media(hover:hover)]:pointer-coarse:w-[7px]
+group group/a g	w landscape:w-[7px]
+group group/a g	w any-pointer-none:w-[7px]
+group group/a g	w group-hover:w-[7px]
+group group/a g	w hover:w-[7px]
+group group/a g	w pointer-coarse:w-[7px]
+group group/a g	w not-any-pointer-coarse:not-pointer-fine:w-[7px]
+group group/a g	w active:group-not-hover:not-any-pointer-coarse:w-[7px]
+group group/a g	w in-hover:not-pointer-fine:w-[7px]
+group group/a g	w group-hover:first:w-[7px]
+group group/a g	w pointer-none:group-hover/a:any-pointer-coarse:w-[7px]
+group group/a g	w [@media(hover:hover)]:pointer-fine:w-[7px]
+group group/a g	w pointer-coarse:w-[7px]
+group group/a g	w landscape:w-[7px]
+group group/a g	w max-sm:[@media(hover:hover)]:group-not-hover:w-[7px]
+group group/a g	w active:sm:pointer-none:w-[7px]
+group group/a g	w first:[@media(hover:hover)]:w-[7px]
+group group/a g	w first:w-[7px]
+group group/a g	w landscape:[@media(hover:hover)]:w-[7px]
+group group/a g	w dark:not-any-pointer-coarse:pointer-none:w-[7px]
+group group/a g	w any-pointer-coarse:max-sm:not-hover:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w focus:hover:first:w-[7px]
+group group/a g	w not-hover:hover:w-[7px]
+group group/a g	w any-pointer-none:not-hover:group-hover:w-[7px]
+group group/a g	w first:portrait:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w active:w-[7px]
+group group/a g	w in-hover:has-hover:group-hover:w-[7px]
+group group/a g	w group-hover:in-hover:peer-hover:w-[7px]
+group group/a g	w sm:w-[7px]
+group group/a g	w not-pointer-fine:group-hover/a:w-[7px]
+group group/a g	w group-not-hover:any-pointer-fine:sm:w-[7px]
+group group/a g	w pointer-coarse:w-[7px]
+group group/a g	w pointer-fine:first:w-[7px]
+group group/a g	w not-any-pointer-coarse:has-hover:hover:w-[7px]
+group group/a g	w active:hover:w-[7px]
+group group/a g	w hover:first:w-[7px]
+group group/a g	w any-pointer-fine:has-hover:not-any-pointer-coarse:w-[7px]
+group group/a g	w first:[@media(any-hover:none)]:w-[7px]
+group group/a g	w group-not-hover:pointer-coarse:w-[7px]
+group group/a g	w dark:hover:w-[7px]
+group group/a g	w first:in-hover:focus:w-[7px]
+group group/a g	w max-sm:dark:w-[7px]
+group group/a g	w not-any-pointer-coarse:has-hover:w-[7px]
+group group/a g	w not-pointer-coarse:portrait:landscape:w-[7px]
+group group/a g	w in-hover:active:w-[7px]
+group group/a g	w [@media(hover:hover)]:w-[7px]
+group group/a g	w not-pointer-coarse:not-hover:any-pointer-fine:w-[7px]
+group group/a g	w any-pointer-none:portrait:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w portrait:landscape:max-sm:w-[7px]
+group group/a g	w any-pointer-none:w-[7px]
+group group/a g	w focus:w-[7px]
+group group/a g	w not-pointer-fine:active:w-[7px]
+group group/a g	w focus:w-[7px]
+group group/a g	w [@media(any-hover:none)]:hover:not-any-pointer-coarse:w-[7px]
+group group/a g	w peer-hover:has-hover:w-[7px]
+group group/a g	w pointer-coarse:[@media(any-hover:none)]:[@media(hover:hover)]:w-[7px]
+group group/a g	w hover:w-[7px]
+group group/a g	w max-sm:pointer-fine:focus:w-[7px]
+group group/a g	w [@media(any-hover:none)]:any-pointer-coarse:w-[7px]
+group group/a g	w any-pointer-coarse:[@media(any-hover:none)]:w-[7px]
+group group/a g	w [@media(any-hover:none)]:any-pointer-none:w-[7px]
+group group/a g	w active:not-pointer-fine:w-[7px]
+group group/a g	w dark:portrait:not-pointer-fine:w-[7px]
+group group/a g	w any-pointer-coarse:w-[7px]
+group group/a g	w [@media(any-hover:none)]:max-sm:w-[7px]
+group group/a g	w [@media(hover:hover)]:w-[7px]
+group group/a g	w [@media(hover:hover)]:w-[7px]
+group group/a g	w pointer-coarse:w-[7px]
+group group/a g	w in-hover:w-[7px]
+group group/a g	w max-sm:dark:group-hover:w-[7px]
+group group/a g	w in-hover:w-[7px]
+group group/a g	w pointer-none:not-any-pointer-coarse:[@media(any-hover:none)]:w-[7px]
+group group/a g	w first:max-sm:w-[7px]
+group group/a g	w active:not-pointer-fine:sm:w-[7px]
+group group/a g	w active:any-pointer-coarse:w-[7px]
+group group/a g	w dark:has-hover:peer-hover:w-[7px]
+group group/a g	w not-hover:pointer-none:peer-hover:w-[7px]
+group group/a g	w pointer-fine:not-hover:w-[7px]
+group group/a g	w sm:group-hover:[@media(any-hover:none)]:w-[7px]
+group group/a g	w hover:w-[7px]
+group group/a g	w pointer-fine:not-hover:w-[7px]
+group group/a g	w has-hover:not-any-pointer-coarse:w-[7px]
+group group/a g	w portrait:group-hover:peer-hover:w-[7px]
+group group/a g	w hover:w-[7px]
+group group/a g	w not-pointer-fine:hover:pointer-coarse:w-[7px]
+group group/a g	w peer-hover:[@media(hover:hover)]:w-[7px]
+group group/a g	w max-sm:w-[7px]
+group group/a g	w first:pointer-none:hover:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w active:w-[7px]
+group group/a g	w group-hover:any-pointer-none:w-[7px]
+group group/a g	w has-hover:max-sm:w-[7px]
+group group/a g	w first:in-hover:w-[7px]
+group group/a g	w sm:w-[7px]
+group group/a g	w pointer-none:pointer-fine:w-[7px]
+group group/a g	w in-hover:not-pointer-coarse:w-[7px]
+group group/a g	w in-hover:w-[7px]
+group group/a g	w active:w-[7px]
+group group/a g	w group-not-hover:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w dark:any-pointer-none:w-[7px]
+group group/a g	w max-sm:not-any-pointer-coarse:portrait:w-[7px]
+group group/a g	w any-pointer-coarse:w-[7px]
+group group/a g	w any-pointer-none:w-[7px]
+group group/a g	w [@media(hover:hover)]:not-hover:w-[7px]
+group group/a g	w group-hover:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w first:in-hover:w-[7px]
+group group/a g	w pointer-none:not-hover:w-[7px]
+group group/a g	w dark:any-pointer-none:group-hover/a:w-[7px]
+group group/a g	w any-pointer-fine:[@media(hover:hover)]:w-[7px]
+group group/a g	w not-hover:dark:w-[7px]
+group group/a g	w active:group-not-hover:[@media(any-hover:none)]:w-[7px]
+group group/a g	w first:w-[7px]
+group group/a g	w pointer-none:max-sm:w-[7px]
+group group/a g	w pointer-none:not-any-pointer-coarse:w-[7px]
+group group/a g	w not-pointer-fine:peer-hover:pointer-none:w-[7px]
+group group/a g	w portrait:first:max-sm:w-[7px]
+group group/a g	w focus:any-pointer-coarse:w-[7px]
+group group/a g	w not-pointer-coarse:active:w-[7px]
+group group/a g	w pointer-none:sm:in-hover:w-[7px]
+group group/a g	w first:group-not-hover:active:w-[7px]
+group group/a g	w dark:group-hover:focus:w-[7px]
+group group/a g	w [@media(hover:hover)]:in-hover:peer-hover:w-[7px]
+group group/a g	w group-hover/a:not-pointer-fine:w-[7px]
+group group/a g	w max-sm:w-[7px]
+group group/a g	w dark:has-hover:focus:w-[7px]
+group group/a g	w first:w-[7px]
+group group/a g	w peer-hover:focus:w-[7px]
+group group/a g	w [@media(any-hover:none)]:pointer-none:w-[7px]
+group group/a g	w landscape:w-[7px]
+group group/a g	w [@media(any-hover:none)]:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w portrait:w-[7px]
+group group/a g	w [@media(hover:hover)]:not-any-pointer-coarse:peer-hover:w-[7px]
+group group/a g	w max-sm:pointer-fine:w-[7px]
+group group/a g	w not-pointer-fine:pointer-coarse:w-[7px]
+group group/a g	w any-pointer-coarse:w-[7px]
+group group/a g	w portrait:w-[7px]
+group group/a g	w in-hover:pointer-none:w-[7px]
+group group/a g	w in-hover:has-hover:w-[7px]
+group group/a g	w group-hover/a:not-hover:has-hover:w-[7px]
+group group/a g	w group-not-hover:peer-hover:w-[7px]
+group group/a g	w group-hover:pointer-fine:w-[7px]
+group group/a g	w landscape:sm:w-[7px]
+group group/a g	w not-pointer-fine:w-[7px]
+group group/a g	w active:w-[7px]
+group group/a g	w any-pointer-none:first:max-sm:w-[7px]
+group group/a g	w not-hover:w-[7px]
+group group/a g	w dark:landscape:any-pointer-coarse:w-[7px]
+group group/a g	w dark:any-pointer-coarse:w-[7px]
+group group/a g	w group-not-hover:pointer-coarse:w-[7px]
+group group/a g	w pointer-none:w-[7px]
+group group/a g	w landscape:w-[7px]
+group group/a g	w active:pointer-none:peer-hover:w-[7px]
+group group/a g	w focus:w-[7px]
+group group/a g	w first:max-sm:w-[7px]
+group group/a g	w not-any-pointer-coarse:has-hover:w-[7px]
+group group/a g	w not-pointer-coarse:[@media(any-hover:none)]:any-pointer-none:w-[7px]
+group group/a g	w max-sm:w-[7px]
+group group/a g	w any-pointer-coarse:w-[7px]
+group group/a g	w focus:in-hover:not-pointer-coarse:w-[7px]
+group group/a g	w active:group-not-hover:w-[7px]
+group group/a g	w group-hover:w-[7px]
+group group/a g	w first:landscape:w-[7px]
+group group/a g	w group-hover:sm:group-not-hover:w-[7px]
+group group/a g	w not-pointer-coarse:peer-hover:w-[7px]
+group group/a g	w group-hover/a:max-sm:has-hover:w-[7px]
+group group/a g	w any-pointer-fine:w-[7px]
+group group/a g	w group-not-hover:group-hover/a:not-hover:w-[7px]
+group group/a g	w not-any-pointer-coarse:w-[7px]
+group group/a g	w any-pointer-coarse:w-[7px]
+group group/a g	w sm:not-pointer-fine:w-[7px]
+group group/a g	w [@media(hover:hover)]:landscape:sm:w-[7px]
+group group/a g	w portrait:w-[7px]
+group group/a g	w pointer-fine:not-pointer-coarse:w-[7px]
+group group/a g	w group-hover:not-pointer-coarse:w-[7px]
+group group/a g	w portrait:not-hover:w-[7px]
+group group/a g	w pointer-fine:[@media(any-hover:none)]:w-[7px]
+group group/a g	w any-pointer-coarse:pointer-none:w-[7px]
+group group/a g	w first:[@media(any-hover:none)]:active:w-[7px]
+group group/a g	w group-hover:w-[7px]
+group group/a g	w group-hover:w-[7px]
+group group/a g	w focus:not-hover:[@media(hover:hover)]:w-[7px]
+group group/a g	w [@media(hover:hover)]:hover:w-[7px]
+group group/a g	w [@media(hover:hover)]:w-[7px]
+group group/a g	w pointer-fine:not-pointer-coarse:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w portrait:peer-hover:[@media(any-hover:none)]:w-[7px]
+group group/a g	w [@media(any-hover:none)]:dark:w-[7px]
+group group/a g	w group-not-hover:any-pointer-none:w-[7px]
+group group/a g	w group-hover/a:has-hover:w-[7px]
+group group/a g	w pointer-fine:max-sm:group-not-hover:w-[7px]
+group group/a g	w group-hover:any-pointer-none:w-[7px]
+group group/a g	w any-pointer-fine:w-[7px]
+group group/a g	w any-pointer-coarse:dark:sm:w-[7px]
+group group/a g	w peer-hover:portrait:any-pointer-fine:w-[7px]
+group group/a g	w any-pointer-fine:group-not-hover:first:w-[7px]
+group group/a g	w group-hover:w-[7px]
+group group/a g	w not-pointer-coarse:peer-hover:sm:w-[7px]
+group group/a g	w portrait:w-[7px]
+group group/a g	w active:not-pointer-coarse:w-[7px]
+group group/a g	w [@media(any-hover:none)]:dark:sm:w-[7px]
+group group/a g	w any-pointer-none:pointer-fine:w-[7px]
+group group/a g	w any-pointer-none:focus:w-[7px]
+group group/a g	w first:pointer-fine:w-[7px]
+group group/a g	w pointer-none:any-pointer-coarse:any-pointer-fine:w-[7px]
+group group/a g	w [@media(hover:hover)]:w-[7px]
+group group/a g	w active:[@media(any-hover:none)]:landscape:w-[7px]
+group group/a g	w group-not-hover:not-pointer-coarse:any-pointer-coarse:w-[7px]
+group group/a g	w in-hover:max-sm:w-[7px]
+group group/a g	w max-sm:group-not-hover:has-hover:w-[7px]
+group group/a g	w hover:not-hover:w-[7px]
+group group/a g	w pointer-fine:w-[7px]
+group group/a g	w hover:max-sm:w-[7px]
+group group/a g	w not-hover:has-hover:pointer-coarse:w-[7px]
+group group/a g	w pointer-fine:w-[7px]
+group group/a g	w any-pointer-none:w-[7px]
+group group/a g	w group-not-hover:not-pointer-coarse:w-[7px]
+group group/a g	w max-sm:not-hover:w-[7px]
+group group/a g	w sm:[@media(any-hover:none)]:w-[7px]
+group group/a g	w not-pointer-fine:portrait:pointer-none:w-[7px]
+group group/a g	w pointer-coarse:w-[7px]
+group group/a g	w landscape:w-[7px]
+group group/a g	w in-hover:first:not-pointer-coarse:w-[7px]
+group group/a g	w group-hover:w-[7px]
+group group/a g	w sm:w-[7px]
+group group/a g	w pointer-coarse:w-[7px]
+group group/a g	w not-any-pointer-coarse:[@media(hover:hover)]:sm:w-[7px]
+group group/a g	w not-pointer-coarse:w-[7px]
+group group/a g	w portrait:w-[7px]
+group group/a g	w active:not-hover:w-[7px]
+group group/a g	w not-pointer-fine:portrait:has-hover:w-[7px]
+group group/a g	w portrait:not-pointer-fine:hover:w-[7px]
+group group/a g	w [@media(any-hover:none)]:pointer-fine:w-[7px]
+group group/a g	w in-hover:w-[7px]
+group group/a g	w not-hover:active:w-[7px]
+group group/a g	w dark:pointer-none:sm:w-[7px]
+group group/a g	w max-sm:landscape:[@media(hover:hover)]:w-[7px]
+group group/a g	w group-hover:portrait:any-pointer-none:w-[7px]
+group group/a g	w any-pointer-none:landscape:w-[7px]
+group group/a g	w pointer-coarse:active:w-[7px]
+group group/a g	w hover:w-[7px]
+group group/a g	w landscape:any-pointer-fine:w-[7px]
+group group/a g	w first:w-[7px]
+group group/a g	w not-pointer-fine:group-hover:w-[7px]
+group group/a g	w max-sm:any-pointer-fine:sm:w-[7px]
+group group/a g	w pointer-fine:group-hover:has-hover:w-[7px]
+group group/a g	w first:any-pointer-none:w-[7px]
+group group/a g	w focus:group-not-hover:first:w-[7px]
+group group/a g	w focus:not-pointer-coarse:w-[7px]
+group group/a g	w dark:hover:w-[7px]
+group group/a g	w not-hover:sm:w-[7px]
+group group/a g	w any-pointer-none:w-[7px]
+group group/a g	w pointer-coarse:sm:not-hover:w-[7px]
+group group/a g	w any-pointer-coarse:dark:hover:w-[7px]
+group group/a g	w not-pointer-coarse:w-[7px]
+group group/a g	w first:not-pointer-coarse:not-pointer-fine:w-[7px]
+group group/a g	w not-pointer-fine:group-not-hover:w-[7px]
+group group/a g	w peer-hover:first:w-[7px]
+group group/a g	w group-not-hover:any-pointer-none:w-[7px]
+group group/a g	w focus:not-pointer-coarse:w-[7px]
+group group/a g	w sm:pointer-fine:w-[7px]
+group group/a g	w any-pointer-coarse:w-[7px]
+group group/a g	w landscape:active:w-[7px]
+group group/a g	w any-pointer-none:w-[7px]
+group group/a g	w peer-hover:w-[7px]
+group group/a g	w dark:not-hover:active:w-[7px]
+group group/a g	w pointer-none:w-[7px]
+group group/a g	w has-hover:landscape:w-[7px]
