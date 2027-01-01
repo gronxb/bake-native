@@ -12,8 +12,8 @@ namespace jsi = facebook::jsi;
 
 namespace {
 
-// Ensures microtasks still drain when a host-dispatched callback throws, while
-// preserving normal exception propagation on the non-throwing path.
+// Every call of the host into JavaScript that can throw has one: the microtasks run after an error too, as in a browser.
+// The host gets that error, and not one of a microtask. Without an error `drainNow` lets the one of a microtask through.
 struct MicrotaskDrainGuard {
   jsi::Runtime &rt;
   const bool *closed;
@@ -259,8 +259,9 @@ void JsiBridge::drainMicrotasks() {
 
 void JsiBridge::evalBundle(const uint8_t *bytes, size_t len, const std::string &source_url) {
   auto buf = std::make_shared<OwnedBuffer>(bytes, len);
+  MicrotaskDrainGuard guard{rt_, env_.closed};
   rt_.evaluateJavaScript(buf, source_url);
-  drainMicrotasks();
+  guard.drainNow();
 }
 
 namespace {
@@ -355,13 +356,14 @@ int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, 
   jsi::Function fn = fnVal.getObject(rt_).getFunction(rt_);
   jsi::Value extraVal = key ? keyPayload(rt_, *key) : detail::valueToJsi(rt_, extra);
   if (!key) countFromStart(rt_, doc_.ctx, starts_at_an_end_, node, type, extra, extraVal, payload);
+  MicrotaskDrainGuard guard{rt_, env_.closed};
   jsi::Value res = fn.call(
       rt_,
       jsi::Value(node_event_key(node)),
       jsi::String::createFromUtf8(rt_, type),
       jsi::Value(payload),
       extraVal);
-  drainMicrotasks();
+  guard.drainNow();
   if (res.isNumber()) {
     return static_cast<int>(res.getNumber());
   }
@@ -375,6 +377,7 @@ void JsiBridge::dispatchHostEvent(const char *name, const bake_jsi_value *payloa
   std::string evName = name ? name : "";
   jsi::Value val = detail::valueToJsi(rt_, payload);
 
+  MicrotaskDrainGuard guard{rt_, env_.closed};
   jsi::Value bnFn = rt_.global().getProperty(rt_, "__bnHostEvent");
   if (bnFn.isObject() && bnFn.getObject(rt_).isFunction(rt_)) {
     bnFn.getObject(rt_).getFunction(rt_).call(
@@ -393,7 +396,7 @@ void JsiBridge::dispatchHostEvent(const char *name, const bake_jsi_value *payloa
         jsi::Value(rt_, val));
   }
 
-  drainMicrotasks();
+  guard.drainNow();
 }
 
 bool JsiBridge::dispatchStreamChunk(uint32_t stream_id, const uint8_t *bytes, size_t len) {
@@ -410,8 +413,9 @@ bool JsiBridge::dispatchStreamChunk(uint32_t stream_id, const uint8_t *bytes, si
       std::memcpy(ab.data(rt_), bytes, len);
     }
   }
+  MicrotaskDrainGuard guard{rt_, env_.closed};
   fnVal.getObject(rt_).getFunction(rt_).call(rt_, jsi::Value(static_cast<double>(stream_id)), u8Val);
-  drainMicrotasks();
+  guard.drainNow();
   return true;
 }
 
