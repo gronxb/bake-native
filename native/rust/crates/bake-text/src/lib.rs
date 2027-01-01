@@ -43,6 +43,7 @@ mod letter_marks;
 mod letters;
 pub mod line_cache;
 mod line_fit;
+mod line_search;
 mod style;
 mod system;
 
@@ -54,6 +55,8 @@ pub use faces::{ChainEntry, FaceSource, FontFace, FontFaceSet};
 pub use fixed::FixedBackend;
 pub use letters::cluster_boundary;
 pub use line_fit::{ceil_px, host_room, layout_unit, line_fits, snapped_width};
+#[doc(hidden)]
+pub use line_search::advance_share;
 pub use layout::{Line, TAB_SIZE, TextLayout, TruncPiece, ellipsis, hangs, line_height, single_line_width, soft_wrap_opportunities};
 pub use style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, WordBreak, baseline_offset, line_breaking, round_device};
 pub use system::TextSystem;
