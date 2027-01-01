@@ -1,0 +1,136 @@
+name: Checks for 1716
+on:
+  push:
+    branches: ['keep/1716-803fee58248c-ci']
+permissions:
+  contents: read
+env:
+  BASE: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+  CHANGE: 803fee58248c72ee658bcab6da63cc94dc18173e
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+jobs:
+  android-and-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHANGE }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: .ci-1716
+          sparse-checkout: tools/ci-1716
+          persist-credentials: false
+      - name: The commits
+        run: |
+          test "$(git rev-parse HEAD)" = "$CHANGE"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          git log -1 --format='change %H, parent %P'
+          mv .ci-1716 "$RUNNER_TEMP/scripts"
+          git status --short
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: echo "sdks=$(node tools/ci-robolectric-sdks.ts)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          restore-keys: |
+            android-gradle-robolectric-${{ runner.os }}-
+      - name: Touch tests, the base's Kotlin with the new test (red)
+        run: |
+          file=native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHitTest.kt
+          git checkout "$BASE" -- "$file"
+          git diff --quiet "$BASE" -- native/android/bakenative/src/main
+          filter=()
+          for c in BakeReparentTouchTest BakeHitTestLogicTest BakeNegativeZRangeTouchTest BakeOverflowHitTestTest BakePointerMovesTest BakeTabTouchTest BakeTapGestureTest BakeTouchStreamTest HostIsolationAndPointerTest PointerOnlyChildTest; do
+            filter+=(--tests "com.bakenative.$c")
+          done
+          printf '%s\n' "${filter[@]}" > "$RUNNER_TEMP/filter"
+          code=0
+          sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest "${filter[@]}" > "$RUNNER_TEMP/red.log" 2>&1 || code=$?
+          echo "gradle exit $code"
+          tail -60 "$RUNNER_TEMP/red.log"
+          test "$code" != 0
+          node "$RUNNER_TEMP/scripts/tools/ci-1716/junit.mjs" native/android/bakenative/build/test-results/testDebugUnitTest red
+          git checkout "$CHANGE" -- "$file"
+          rm -r native/android/bakenative/build/test-results/testDebugUnitTest
+      - name: Touch tests, the change (green)
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout "$CHANGE" -- native/android
+          git diff --quiet "$CHANGE" -- native
+          mapfile -t filter < "$RUNNER_TEMP/filter"
+          code=0
+          sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest "${filter[@]}" > "$RUNNER_TEMP/green.log" 2>&1 || code=$?
+          echo "gradle exit $code"
+          tail -60 "$RUNNER_TEMP/green.log"
+          node "$RUNNER_TEMP/scripts/tools/ci-1716/junit.mjs" native/android/bakenative/build/test-results/testDebugUnitTest green
+          test "$code" = 0
+      - name: Repository rules test
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run tools/check-repo-rules.test.ts
+  counts-and-timing:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: scripts
+          sparse-checkout: tools/ci-1716
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHANGE }}
+          path: change
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && rustc -V && nproc && lscpu | grep 'Model name'
+      - name: The same measuring programs in both
+        run: |
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+          test "$(git -C change rev-parse HEAD)" = "$CHANGE"
+          for side in base change; do
+            echo "$side $(git -C $side rev-parse HEAD)"
+            cp scripts/tools/ci-1716/zz_counts.rs $side/native/rust/crates/bake-core/tests/
+            cp scripts/tools/ci-1716/zz_timing.rs $side/native/rust/crates/bake-css/examples/
+          done
+      - name: Allocations and host calls
+        run: |
+          for side in base change; do
+            (cd $side/native/rust && cargo test --locked -p bake-core --test zz_counts -- --nocapture) > $side.log 2>&1 || { tail -80 $side.log; exit 1; }
+            grep 'test result' $side.log
+            grep -o 'COUNT .*' $side.log > $side.counts
+            test "$(wc -l < $side.counts)" = 28
+            echo "== $side"; cat $side.counts
+          done
+          echo '== different lines'; diff base.counts change.counts || true
+      - name: Timing programs
+        if: ${{ !cancelled() }}
+        run: |
+          for side in base change; do
+            (cd $side/native/rust && cargo build --locked --release -p bake-css --example zz_timing) > build.log 2>&1 || { tail -60 build.log; exit 1; }
+            cp $side/native/rust/target/release/examples/zz_timing $side.exe
+            sha256sum $side.exe
+          done
+      - name: Stylesheet load, 12 rounds of base, change, change, base
+        if: ${{ !cancelled() }}
+        run: node scripts/tools/ci-1716/rounds.mjs ./base.exe ./change.exe 'change/docs/src/pages/(home)/landing.css' 12
