@@ -404,7 +404,11 @@ unsafe fn hit_test_node<const ANY: bool>(
 /// A sticky ancestor already carries its descendants by its own displacement.
 /// Resolve from the scrollport inward so each descendant consumes only the remainder.
 unsafe fn sticky_scrollport(node: *const Node) -> Frame {
-    let mut anc = (*node).parent;
+    // A lifted box does not scroll with what it was lifted out of, but a box in between that the page holds carries it.
+    let (mut anc, host) = ((*node).parent, host_parent(node));
+    while anc != host && !anc.is_null() && (*anc).applied.sticky.is_none() {
+        anc = (*anc).parent;
+    }
     while !anc.is_null() {
         let n = &*anc;
         if n.is_root || matches!(n.effective_view_kind(), VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
@@ -432,7 +436,7 @@ pub(crate) unsafe fn sticky_offset_for_node(node: *const Node) -> (f32, f32) {
     sc.offset_for_scroll(vp.x, vp.y, vp.w, vp.h)
 }
 
-const TOP_LAYER_STATES: ElementState = ElementState::MODAL;
+pub(crate) const TOP_LAYER_STATES: ElementState = ElementState::MODAL;
 
 /// Absolute origin of `node`'s parent in root coordinates.
 pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
@@ -474,8 +478,12 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
 
 /// Transform of `node` around its local `transform-origin` in `node`'s own border-box coordinates.
 #[inline]
-fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
-    let tf = n.presented_transform();
+pub(crate) fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
+    local_transform(n, n.presented_transform(), w, h)
+}
+
+/// `tf` around the origin that `n` turns around.
+pub(crate) fn local_transform(n: &Node, tf: Transform2D, w: f32, h: f32) -> Transform2D {
     if tf.is_identity() {
         return Transform2D::IDENTITY;
     }

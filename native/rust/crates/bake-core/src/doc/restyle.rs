@@ -329,6 +329,10 @@ impl DocCore {
                 }
                 self.glasses.note_style(node, &(*node).computed, &new_computed);
                 (*node).computed = new_computed;
+                if new_computed.has_transform && !old_computed.has_transform {
+                    note_in_ancestors(node);
+                }
+                self.note_move_of_texts(node, &old_computed);
                 if hidden_changed && !self.banners.is_empty() {
                     self.recompute_visible_banner();
                 }
@@ -366,7 +370,9 @@ impl DocCore {
                     (*node).unbroken_from.set(f32::INFINITY);
                     self.layout.mark_dirty((*node).layout_id);
                     // Another font can run out of a fixed box by another amount.
-                    if !self.font_keeps_layout(node) {
+                    if self.font_keeps_layout(node) {
+                        self.note_kept_text(node);
+                    } else {
                         self.layout_state.invalidate();
                     }
                 }
