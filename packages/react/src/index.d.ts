@@ -96,7 +96,8 @@ export interface LayoutChangeEvent {
   readonly nativeEvent: { readonly layout: LayoutRectangle; readonly target: number | null };
 }
 
-interface KeyboardEventLike {
+/** What `onKeyDown` and `onKeyUp` handlers receive. `KeyboardEvent` is the software keyboard event of `Keyboard`. */
+export interface KeyboardEventLike {
   readonly key?: string;
   readonly code?: string;
   readonly shiftKey?: boolean;

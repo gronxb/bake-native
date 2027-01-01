@@ -62,6 +62,7 @@ export {
   type DefinedCustomViewComponent,
   type ImageBackgroundProps,
   type KeyboardAvoidingViewProps,
+  type KeyboardEventLike,
   type KeyboardStickyViewOffset,
   type KeyboardStickyViewProps,
   type ModalProps,
