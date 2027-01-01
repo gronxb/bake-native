@@ -281,7 +281,7 @@ export function fontAssets(root: string) {
       return names.get(i)!;
     };
     const re = new RegExp(`${FONT_PLACEHOLDER.replace(/[/.]/g, '\\$&')}(\\d+)/[^"')]*`, 'g');
-    // The rules native registers (outside @supports not (-bake-native: true)), with placeholders.
+    // The rules native registers, with placeholders.
     // (Parsed with each placeholder as a plain relative file name: the parser rejects schemes.)
     const used = new Set<number>();
     const probe = css.replace(
@@ -332,11 +332,34 @@ export function fontFaceBlocks(css: string): { start: number; end: number; text:
   return out;
 }
 
-/** Pure-JS `@font-face` extractor (Signal Engine, zero legacy binary dependency). */
+/**
+ * Whether an `@supports` query asks for a host that is not native. The build has answered every query
+ * that asks for anything else (`lowerSupports`), so only the count of `not` is left to read.
+ */
+function isWebOnlyQuery(params: string): boolean {
+  const query = /^((?:not)*)-bake-native:true$/i.exec(params.replace(/[\s()]/g, ''));
+  return query !== null && (query[1].length / 'not'.length) % 2 === 1;
+}
+
+/** The `@supports` blocks that native skips, with everything in them: [start, end] offsets. */
+function webOnlyBlocks(css: string): [number, number][] {
+  const blocks: [number, number][] = [];
+  if (!/@supports/i.test(css)) return blocks;
+  vitePostcss()
+    .parse(css)
+    .walkAtRules(/^supports$/i, (rule: any) => {
+      if (isWebOnlyQuery(rule.params)) blocks.push([rule.source.start.offset, rule.source.end.offset]);
+    });
+  return blocks;
+}
+
+/** The `@font-face` rules native registers: those outside web-only `@supports` blocks. */
 function fontFacesOf(css: string): FontFace[] {
   if (!/@font-face/i.test(css)) return [];
   const faces: FontFace[] = [];
+  const webOnly = webOnlyBlocks(css);
   for (const block of fontFaceBlocks(css)) {
+    if (webOnly.some(([start, end]) => start < block.start && block.start < end)) continue;
     const body = block.text.slice(block.text.indexOf('{') + 1, block.text.lastIndexOf('}')).trim();
     const fam = /font-family\s*:\s*['"]?([^'";]+)['"]?/i.exec(body)?.[1]?.trim();
     const weight = /font-weight\s*:\s*([^;]+)/i.exec(body)?.[1]?.trim() ?? '400';
