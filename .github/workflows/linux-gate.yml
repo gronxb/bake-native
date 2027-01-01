@@ -1,0 +1,81 @@
+name: Linux gate of one exact commit
+
+# A push to this branch checks the commits listed below. It changes nothing.
+on:
+  push:
+    branches: ['keep/linux-gate-*']
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+
+jobs:
+  gate:
+    name: ${{ matrix.issue }} ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        include:
+          - { issue: 1731, part: first, gradle: false, head: feca7cae5e1fafd86a7f8a979c2c83595637638d, base: 433536b4000b2888ed90b9ae960de0a856a5b6ee }
+    env:
+      HEAD_SHA: ${{ matrix.head }}
+      BASE_SHA: ${{ matrix.base }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.head }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The commit under test
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^
+          test "$(git rev-parse HEAD)" = "$HEAD_SHA"
+          git merge-base --is-ancestor "$BASE_SHA" HEAD; git log --format="%H %P" "$BASE_SHA..HEAD"
+          git update-ref refs/remotes/origin/main "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs/empty"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown aarch64-apple-ios aarch64-apple-ios-sim aarch64-apple-darwin
+      - uses: ./.github/actions/node-and-pnpm
+      - name: hermesc of the published toolchain
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund "$(node tools/ci-toolchain.ts)"
+          mkdir -p "$RUNNER_TEMP/bake-bin"
+          cp "$dir/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" "$RUNNER_TEMP/bake-bin/hermesc"
+          test -x "$RUNNER_TEMP/bake-bin/hermesc"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/bake-bin/hermesc" >> "$GITHUB_ENV"
+      - name: The linter first, then the stage of the test, unchanged limits
+        run: |
+          set -o pipefail
+          T=native/rust/target/tools
+          one() { # <label> <sha>
+            git checkout -q -f "$2" || return; test "$(git rev-parse HEAD)" = "$2" || return
+            rm -rf "$T"
+            node tools/check.ts --base "$BASE_SHA" --only native-tools --no-cache > "$L/$1.tools" 2>&1; t=$?
+            bin=$(find "$T" -type f -name bake-css-lint -path '*release*' | head -1)
+            echo "LINTER $1 exit=$t head=$(git rev-parse HEAD) tree=$(git rev-parse 'HEAD^{tree}') css=$(git rev-parse HEAD:native/rust/crates/bake-css) lint=$(git rev-parse HEAD:native/rust/crates/bake-css-lint) built=$(date -u -r "$bin" +%T) sha256=$(sha256sum "$bin" | cut -c1-16)" | tee -a "$L/rows.txt"
+            git status --short | head
+            echo "START $1 $(date -u +%T)" | tee -a "$L/rows.txt"
+            node tools/check.ts --base "$BASE_SHA" --only signal-js --no-cache > "$L/$1.stage" 2>&1; s=$?
+            cp .bake-check/logs/signal-js.log "$L/$1.log"
+            echo "ROW $1 stage_exit=$s $(grep -aoE '(✓|×) Octane screen importing.*' "$L/$1.log" | head -1) | $(grep -aE ' Tests ' "$L/$1.log" | tail -1) | linter after: $(sha256sum "$bin" | cut -c1-16) $(date -u -r "$bin" +%T)" | tee -a "$L/rows.txt"
+            grep -aE 'Finished `release|Compiling' "$L/$1.log" | head -3
+          }
+          set +e
+          one head1 "$HEAD_SHA"; one parent1 "$BASE_SHA"; one head2 "$HEAD_SHA"; one parent2 "$BASE_SHA"; one head3 "$HEAD_SHA"
+          cat "$L/rows.txt"; test "$(grep -c '^ROW' "$L/rows.txt")" = 5 && ! grep -E '^ROW .*stage_exit=[1-9]' "$L/rows.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.issue }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/logs
