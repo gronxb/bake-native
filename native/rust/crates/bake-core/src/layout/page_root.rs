@@ -234,8 +234,8 @@ impl TaffyLayout {
             return Sides::ALL;
         }
         match self.page_chain(page, from, page.holder + 1) {
-            // `body` scrolls to it, also where the window holds `body`.
-            (true, _) if page.scrolls_body() => self.body_cut(page),
+            // Its range is taken from its own edges, also where the window holds `body`.
+            (true, _) if page.scrolls_body() => Sides::ALL,
             (_, true) => Sides::default(),
             (true, _) => self.body_cut(page),
             _ => Sides::ALL,
@@ -271,29 +271,18 @@ impl TaffyLayout {
         spread
     }
 
-    /// Where `body` cuts off what runs out of it. One that scrolls by itself cuts nothing where it scrolls to.
-    /// One without an area that cuts both ways shows nothing.
+    /// Where `body` cuts off what runs out of it. One without an area that cuts both ways shows nothing.
     fn body_cut(&self, page: &PageBoxes) -> Sides {
         let has_area = self.tree.layout(page.ids[1]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
         if !has_area && page.cuts == (true, true) {
             return Sides::default();
         }
-        let mut cut = self.page_box_sides(page, 1);
-        if page.scrolls.0 && self.body_from_right(page) || !page.cuts.0 && !page.scrolls.0 {
-            cut.left = f32::NEG_INFINITY;
+        let sides = self.page_box_sides(page, 1);
+        Sides {
+            left: if page.cuts.0 { sides.left } else { f32::NEG_INFINITY },
+            right: if page.cuts.0 { sides.right } else { f32::INFINITY },
+            down: if page.cuts.1 { sides.down } else { f32::INFINITY },
         }
-        if page.scrolls.0 && !self.body_from_right(page) || !page.cuts.0 && !page.scrolls.0 {
-            cut.right = f32::INFINITY;
-        }
-        if page.scrolls.1 || !page.cuts.1 {
-            cut.down = f32::INFINITY;
-        }
-        cut
-    }
-
-    /// Whether `body` scrolls by itself from its right end.
-    fn body_from_right(&self, page: &PageBoxes) -> bool {
-        self.starts_at_end(page.ids[1]).0
     }
 
     /// Where box `i` of the page lies in the window.
@@ -365,7 +354,7 @@ impl TaffyLayout {
             }
             let this = self.page_box_sides(page, i);
             let part = &mut sides[usize::from(scrolls_in_body)];
-            *part = part.join(if in_body { this.cut(self.body_cut(page)) } else { this });
+            *part = part.join(if in_body && !scrolls_in_body { this.cut(self.body_cut(page)) } else { this });
         }
         sides
     }

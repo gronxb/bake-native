@@ -44,8 +44,12 @@ pub(crate) struct BodyPort {
 }
 
 impl BodyPort {
-    /// How far it scrolls to content that goes to `content`, sideways and down.
+    /// How far it scrolls to content that goes to `content`, sideways and down. Not at all if both together have no area.
     pub(crate) fn range(&self, content: Sides) -> (f32, f32) {
+        let all = self.edges.join(content);
+        if all.right <= all.left || all.down <= self.top {
+            return (0., 0.);
+        }
         let sideways = if self.from_right { self.edges.left - content.left } else { content.right - self.edges.right };
         let way = |scrolls: bool, way: f32| if scrolls { way.max(0.) } else { 0. };
         (way(self.scrolls.0, sideways), way(self.scrolls.1, content.down - self.edges.down))
@@ -64,7 +68,7 @@ fn is_held((in_body, on_window): (bool, bool), html: bool, body: bool) -> bool {
 }
 
 impl TaffyLayout {
-    /// Whether a box of the page can stay in the window, or `body` ends what it goes to. Not on an ordinary page.
+    /// Whether a box of the page can stay in the window while another moves. Never on an ordinary page.
     pub(crate) fn page_has_limits(&self) -> bool {
         self.page.as_ref().is_some_and(|page| page.limits)
     }
@@ -122,10 +126,41 @@ impl TaffyLayout {
             sides.join(Sides {
                 left: css(x, left - l.margin.left - body.padding.left),
                 right: css(x, left + l.size.width + l.margin.right + body.padding.right),
-                down: css(y, top + l.size.height + l.margin.bottom + body.padding.bottom),
+                down: css(y, top + l.size.height + self.margin_below(id, style.display == Display::Block) + body.padding.bottom),
             })
         })
     }
+
+    /// The margin below box `id`. In a block (`collapses`) those of the last boxes in it count with it as one, and in an empty
+    /// box the one above it too, which its place has already.
+    fn margin_below(&self, mut id: LayoutNodeId, collapses: bool) -> f32 {
+        let (mut most, mut least, mut above) = (0f32, 0f32, 0.);
+        while let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) {
+            (most, least) = (most.max(l.margin.bottom), least.min(l.margin.bottom));
+            if !collapses || style.display != Display::Block {
+                break;
+            }
+            let in_flow = |id: &LayoutNodeId| {
+                self.tree.style(*id).is_ok_and(|s| s.display != Display::None && !matches!(s.position, Position::Absolute | Position::Fixed))
+            };
+            let last = self.tree.children(id).unwrap_or_default().into_iter().rev().find(in_flow);
+            match last {
+                Some(last) if lets_margins_out(style, l) => id = last,
+                None if l.size.height == 0. => {
+                    (most, least, above) = (most.max(l.margin.top), least.min(l.margin.top), l.margin.top);
+                    break;
+                }
+                _ => break,
+            }
+        }
+        most + least - above
+    }
+}
+
+/// Whether a margin of what is in the block can go through its lower edge (CSS 2.2 §8.3.1).
+fn lets_margins_out(style: &Style, l: &taffy::Layout) -> bool {
+    let is_open = l.padding.bottom + l.border.bottom == 0. && style.overflow == Default::default();
+    style.display == Display::Block && is_open && style.size.height == Dimension::auto()
 }
 
 /// How far `left`, `right`, `top` and `bottom` move a box with `position: relative` in a block of this size (CSS 2.2 §9.4.3).
@@ -163,6 +198,9 @@ mod tests {
         assert_eq!(port.range(content), (30., 0.));
         assert_eq!(BodyPort { from_right: true, ..port }.range(content), (30., 0.));
         assert_eq!(BodyPort { scrolls: (false, true), ..port }.range(Sides { down: 140., ..content }), (0., 40.));
+        // Nothing has an area there, and then nothing scrolls.
+        let flat = BodyPort { edges: Sides { down: 0., ..edges }, ..port };
+        assert_eq!([0., 10.].map(|down| flat.range(Sides { down, ..content })), [(0., 0.), (30., 10.)]);
     }
 
     #[test]
