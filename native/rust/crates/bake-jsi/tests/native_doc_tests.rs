@@ -1361,7 +1361,258 @@ textChip | textE | display:inline-block | 0 0 42 12 0 0 42 12 textE
 textInChip | textChip | display:inline-block;--text:abcdefg | 0 0 42 12 0 0 42 12 textE
 textF | root | position:relative;width:60px;height:20px;flex-shrink:0;font-size:10px;line-height:10px;white-space:pre-wrap | 0 1055 60 20 0 0 60 20 root
 textLead | textF | --text:abcdef | 0 0 36 10 0 0 0 0 textF
-textPiece | textF | display:inline;--text:abc abcdefgh | 36 0 60 20 0 0 0 0 textF";
+textPiece | textF | display:inline;--text:abc abcdefgh | 36 0 60 20 0 0 0 0 textF
+blurred | root | backdrop-filter:blur(4px);margin:6px;width:60px;height:20px;flex-shrink:0 | 6 1081 60 20 0 0 60 20 root
+modalInBlur | blurred | position:fixed;inset:0;width:100%;height:100% | 0 0 320 480 0 0 320 480 -
+fixedInBlur | modalInBlur | position:fixed;top:15px;left:6px;width:10px;height:10px | 6 15 10 10 0 0 10 10 -
+absInBlur | modalInBlur | position:absolute;top:25px;left:6px;width:10px;height:10px | 6 25 10 10 0 0 10 10 modalInBlur
+absInTurned | modalInTurned | position:absolute;top:25px;left:6px;width:10px;height:10px | 6 25 10 10 0 0 10 10 modalInTurned
+padded | root | padding:9px;width:60px;height:30px;flex-shrink:0 | 0 1107 60 30 0 0 60 30 root
+modalInPadded | padded | position:fixed;inset:0;width:100%;height:100% | 0 0 320 480 0 0 320 480 -
+fixedInPadded | modalInPadded | position:fixed;top:15px;left:6px;width:10px;height:10px | 6 15 10 10 0 0 10 10 -
+absInPadded | modalInPadded | position:absolute;top:25px;left:6px;width:10px;height:10px | 6 25 10 10 0 0 10 10 modalInPadded
+listHolds | root | position:relative;width:200px;height:90px;flex-shrink:0 | 0 1137 200 90 0 0 200 90 root
+holdsRow1 | listHolds | height:40px;flex-shrink:0 | 0 0 200 40 0 0 200 40 listHolds
+turnedRow1 | holdsRow1 | transform:translate(7px,3px);width:60px;height:20px;flex-shrink:0 | 0 0 60 20 0 0 60 20 listHolds
+modalTurned1 | turnedRow1 | position:fixed;inset:0;width:100%;height:100% | 0 0 320 480 0 0 320 480 -
+fixedTurned1 | modalTurned1 | position:fixed;top:8px;left:6px;width:10px;height:10px | 6 8 10 10 0 0 10 10 -
+absTurned1 | modalTurned1 | position:absolute;top:25px;left:6px;width:10px;height:10px | 6 25 10 10 0 0 10 10 modalTurned1
+blurRow1 | holdsRow1 | backdrop-filter:blur(4px);width:60px;height:20px;flex-shrink:0 | 0 20 60 20 0 0 60 20 listHolds
+modalBlur1 | blurRow1 | position:fixed;inset:0;width:100%;height:100% | 0 0 320 480 0 0 320 480 -
+fixedBlur1 | modalBlur1 | position:fixed;top:8px;left:6px;width:10px;height:10px | 6 8 10 10 0 0 10 10 -
+absBlur1 | modalBlur1 | position:absolute;top:25px;left:6px;width:10px;height:10px | 6 25 10 10 0 0 10 10 modalBlur1
+holdsRow2 | listHolds | height:40px;flex-shrink:0 | 0 40 200 40 0 0 200 40 listHolds
+turnedRow2 | holdsRow2 | transform:translate(7px,3px);width:60px;height:20px;flex-shrink:0 | 0 40 60 20 0 0 60 20 listHolds
+modalTurned2 | turnedRow2 | position:fixed;inset:0;width:100%;height:100% | 0 0 320 480 0 0 320 480 -
+fixedTurned2 | modalTurned2 | position:fixed;top:8px;left:6px;width:10px;height:10px | 6 8 10 10 0 0 10 10 -
+absTurned2 | modalTurned2 | position:absolute;top:25px;left:6px;width:10px;height:10px | 6 25 10 10 0 0 10 10 modalTurned2
+blurRow2 | holdsRow2 | backdrop-filter:blur(4px);width:60px;height:20px;flex-shrink:0 | 0 60 60 20 0 0 60 20 listHolds
+modalBlur2 | blurRow2 | position:fixed;inset:0;width:100%;height:100% | 0 0 320 480 0 0 320 480 -
+fixedBlur2 | modalBlur2 | position:fixed;top:8px;left:6px;width:10px;height:10px | 6 8 10 10 0 0 10 10 -
+absBlur2 | modalBlur2 | position:absolute;top:25px;left:6px;width:10px;height:10px | 6 25 10 10 0 0 10 10 modalBlur2
+modalStatic | away | position:static;inset:0;width:100%;height:100% | 0 0 320 480 0 0 320 480 -
+absInStatic | modalStatic | position:absolute;top:25px;left:6px;width:10px;height:10px | 6 25 10 10 0 0 10 10 modalStatic
+listStatic | root | position:static;margin:7px 0 0 9px;border:solid red;border-width:2px 3px 5px 7px;width:200px;height:150px;flex-shrink:0 | 9 1234 200 150 7 2 190 143 root
+staticRow1 | listStatic | height:40px;flex-shrink:0 | 16 1236 190 40 0 0 190 40 root
+inStaticRow1 | staticRow1 | margin:5px;width:20px;height:10px | 21 1241 20 10 0 0 20 10 root
+absStaticRow1 | staticRow1 | position:absolute;top:3px;left:2px;width:10px;height:10px | 2 3 10 10 0 0 10 10 root
+staticRow2 | listStatic | height:40px;flex-shrink:0 | 16 1276 190 40 0 0 190 40 root
+inStaticRow2 | staticRow2 | margin:5px;width:20px;height:10px | 21 1281 20 10 0 0 20 10 root
+listInStatic | staticRow2 | position:relative;width:90px;height:20px;flex-shrink:0 | 16 1296 90 20 0 0 90 20 root
+relRowInStatic1 | listInStatic | height:40px;flex-shrink:0 | 0 0 90 40 0 0 90 40 listInStatic
+relRowInStatic2 | listInStatic | height:40px;flex-shrink:0 | 0 40 90 40 0 0 90 40 listInStatic
+staticRow3 | listStatic | height:40px;flex-shrink:0 | 16 1316 190 40 0 0 190 40 root
+listStaticIn | staticRow3 | position:static;width:90px;height:20px;flex-shrink:0 | 16 1316 90 20 0 0 90 20 root
+staticInStatic1 | listStaticIn | height:40px;flex-shrink:0 | 16 1316 90 40 0 0 90 40 root
+staticInStatic2 | listStaticIn | height:40px;flex-shrink:0 | 16 1356 90 40 0 0 90 40 root
+flexHolds | root | position:relative;width:60px;height:20px;flex-shrink:0 | 0 1384 60 20 0 0 60 20 root
+flexNoBox | flexHolds | display:contents | 0 0 0 0 0 0 0 0 -
+textInNoBox | flexNoBox | display:inline;border:1px solid red;font-size:10px;line-height:10px;--text:abc | 0 0 60 12 1 1 58 10 flexHolds
+textG | root | position:relative;width:300px;height:20px;flex-shrink:0;font-size:10px;line-height:12px | 0 1404 300 20 0 0 300 20 root
+textFlexG | textG | display:inline-flex | 0 0 60 14 0 0 60 14 textG
+textBlockG | textFlexG | display:block;border:1px solid red;--text:ab | 0 0 14 14 1 1 12 12 textG
+textChipG | textFlexG | display:inline-block;border:1px solid red;--text:abc | 14 0 20 14 1 1 18 12 textG
+textPlainG | textFlexG | border:1px solid red;--text:abcd | 34 0 26 14 1 1 24 12 textG
+textH | root | position:relative;width:300px;height:30px;flex-shrink:0;font-size:10px;line-height:12px | 0 1424 300 30 0 0 300 30 root
+textFlexH | textH | display:inline-flex;position:relative;border:2px solid red | 0 0 88 16 2 2 84 12 textH
+textBlockH | textFlexH | display:block;width:30px;height:12px;--text:ab | 0 0 30 12 0 0 30 12 textFlexH
+textChipH | textFlexH | display:inline-block;width:30px;height:12px;--text:abc | 30 0 30 12 0 0 30 12 textFlexH
+textPlainH | textFlexH | --text:abcd | 60 0 24 12 0 0 24 12 textFlexH
+textI | root | position:relative;width:300px;height:20px;flex-shrink:0;font-size:10px;line-height:12px | 0 1454 300 20 0 0 300 20 root
+textFlexI | textI | display:inline-flex | 0 0 54 12 0 0 54 12 textI
+textBlockI | textFlexI | display:block | 0 0 12 12 0 0 12 12 textI
+textInBlockI | textBlockI | --text:ab | 0 1 12 10 0 0 0 0 textI
+textChipI | textFlexI | display:inline-block | 12 0 18 12 0 0 18 12 textI
+textInChipI | textChipI | --text:abc | 12 1 18 10 0 0 0 0 textI
+textPlainI | textFlexI | color:red | 30 0 24 12 0 0 24 12 textI
+textInPlainI | textPlainI | --text:abcd | 30 1 24 10 0 0 0 0 textI
+padHolds | root | position:relative;width:100px;height:40px;border:2px solid red;padding:3px;flex-shrink:0 | 0 1474 100 40 2 2 96 36 root
+padInside | padHolds | margin:5px;height:20px;flex-shrink:0 | 8 8 80 20 0 0 80 20 padHolds
+noBoxAbs | padInside | display:contents;position:absolute;transform:translate(7px,3px) | 0 0 0 0 0 0 0 0 -
+inNoBoxAbs | noBoxAbs | width:20px;height:10px;flex-shrink:0 | 8 8 20 10 0 0 20 10 padHolds
+textJ | root | position:relative;width:200px;height:20px;flex-shrink:0;font-size:10px;line-height:20px;--text:ab | 0 1514 200 20 0 0 200 20 root
+textEdgeJ | textJ | position:relative;border:3px solid red;padding:0 4px;--text:cd | 12 2 38 16 0 0 0 0 textJ
+textInEdgeJ | textEdgeJ | --text:ef | 19 3 12 10 0 0 0 0 textEdgeJ";
+
+/// As above, in a page that has an offset and a root with a border of its own.
+const OFFSET_PAGE: &str = "body{margin:11px 0 0 7px;padding:5px 0 0 3px;border:2px solid red} #root{border:4px solid red;padding:1px}";
+const OFFSET_BOXES_IN_PAGE: &str = "\
+flow | root | margin:4px 0 0 6px;width:20px;height:10px;flex-shrink:0 | 23 27 20 10 0 0 20 10 root
+rel | root | position:relative;left:3px;width:60px;height:30px;border:2px solid red;flex-shrink:0 | 20 37 60 30 2 2 56 26 root
+inRel | rel | width:20px;height:10px | 0 0 20 10 0 0 20 10 rel
+abs | root | position:absolute;left:5px;top:6px;width:20px;height:10px | 5 6 20 10 0 0 20 10 root
+fixed | root | position:fixed;left:5px;top:6px;width:20px;height:10px | 5 6 20 10 0 0 20 10 -
+list | root | width:100px;height:60px;border:1px solid red;flex-shrink:0 | 17 67 100 60 1 1 98 58 root
+row1 | list | height:40px;flex-shrink:0 | 0 0 98 40 0 0 98 40 list
+row2 | list | height:40px;flex-shrink:0 | 0 40 98 40 0 0 98 40 list
+listFlat | root | position:static;width:100px;height:90px;border:1px solid red;flex-shrink:0 | 17 127 100 90 1 1 98 88 root
+flatRow1 | listFlat | height:40px;flex-shrink:0 | 18 128 98 40 0 0 98 40 root
+flatRow2 | listFlat | height:40px;flex-shrink:0 | 18 168 98 40 0 0 98 40 root
+modal | root | position:fixed;inset:0;width:100%;height:100%;padding:10px | 0 0 320 480 0 0 320 480 -
+inModal | modal | width:20px;height:10px | 10 10 20 10 0 0 20 10 modal
+fixedInModal | modal | position:fixed;top:15px;left:6px;width:10px;height:10px | 6 15 10 10 0 0 10 10 -
+modalFlat | rel | position:static;inset:0;width:100%;height:100%;margin:12px 0 0 17px | 17 12 320 480 0 0 320 480 -
+inFlat | modalFlat | width:20px;height:10px | 0 0 20 10 0 0 20 10 modalFlat
+absInFlat | modalFlat | position:absolute;top:25px;left:6px;width:10px;height:10px | 6 25 10 10 0 0 10 10 modalFlat
+fixedInFlat | modalFlat | position:fixed;top:15px;left:6px;width:10px;height:10px | 6 15 10 10 0 0 10 10 -";
+
+/// Boxes that not the `offsetParent` places: a paragraph, or a box of the layout for `display: contents`. Without page styles.
+const OFFSET_HELD: &str = "\
+wOuter | root | margin:5px 0 0 9px;border:2px solid red;width:200px;height:40px;flex-shrink:0;font-size:10px;line-height:12px | 9 5 200 40 2 2 196 36 root
+textOutK | wOuter | font-size:10px;line-height:12px | 11 7 196 12 0 0 196 12 root
+textMidK | textOutK | color:red | 11 8 40 10 0 0 0 0 root
+textFlexK | textMidK | display:inline-flex;vertical-align:top;width:40px;height:12px | 11 7 40 12 0 0 40 12 root
+textFixedK | textFlexK | position:fixed;--text:ab | 11 7 12 12 0 0 12 12 -
+absHoldL | root | position:absolute;left:30px;top:40px;width:120px;height:40px;border:3px solid red | 30 40 120 40 3 3 114 34 root
+textOutL | absHoldL | font-size:10px;line-height:12px | 0 0 114 12 0 0 114 12 absHoldL
+textFlexL | textOutL | display:inline-flex;vertical-align:top;width:40px;height:12px | 0 0 40 12 0 0 40 12 absHoldL
+textFixedL | textFlexL | position:fixed;--text:ab | 33 43 12 12 0 0 12 12 -
+relHoldL | root | position:relative;margin:4px 0 0 6px;border:1px solid red;width:150px;height:60px;flex-shrink:0 | 6 49 150 60 1 1 148 58 root
+absInRelL | relHoldL | position:absolute;left:30px;top:20px;width:110px;height:30px;border:3px solid red | 30 20 110 30 3 3 104 24 relHoldL
+textOutM | absInRelL | font-size:10px;line-height:12px | 0 0 104 12 0 0 104 12 absInRelL
+textFlexM | textOutM | display:inline-flex;vertical-align:top;width:40px;height:12px | 0 0 40 12 0 0 40 12 absInRelL
+textFixedM | textFlexM | position:fixed;--text:ab | 40 73 12 12 0 0 12 12 -
+fixedHoldN | root | position:fixed;left:30px;top:20px;width:110px;height:30px;border:3px solid red | 30 20 110 30 3 3 104 24 -
+textOutN | fixedHoldN | font-size:10px;line-height:12px | 0 0 104 12 0 0 104 12 fixedHoldN
+textFlexN | textOutN | display:inline-flex;vertical-align:top;width:40px;height:12px | 0 0 40 12 0 0 40 12 fixedHoldN
+textFixedN | textFlexN | position:fixed;--text:ab | 33 23 12 12 0 0 12 12 -
+movedHoldO | root | transform:translate(3px,2px);margin:4px 0 0 6px;border:2px solid red;width:110px;height:30px;flex-shrink:0 | 6 113 110 30 2 2 106 26 root
+absInMovedO | movedHoldO | position:absolute;left:10px;top:5px;border:1px solid red;width:60px;height:20px | 10 5 60 20 1 1 58 18 movedHoldO
+textOutO | absInMovedO | font-size:10px;line-height:12px | 0 0 58 12 0 0 58 12 absInMovedO
+textFlexO | textOutO | display:inline-flex;vertical-align:top;width:40px;height:12px | 0 0 40 12 0 0 40 12 absInMovedO
+textFixedO | textFlexO | position:fixed;--text:ab | 11 6 12 12 0 0 12 12 movedHoldO
+relB | root | position:relative;width:120px;height:60px;flex-shrink:0;border:solid red;border-width:1px 7px 4px 4px | 0 143 120 60 4 1 109 55 root
+noBoxB | relB | display:contents;position:sticky | 0 0 0 0 0 0 0 0 -
+absB | noBoxB | position:absolute;left:20px;top:18px;width:20px;height:10px | 20 18 20 10 0 0 20 10 relB
+noBoxRelB | relB | display:contents;position:relative | 0 0 0 0 0 0 0 0 -
+absRelB | noBoxRelB | position:absolute;left:21px;top:17px;width:20px;height:10px | 21 17 20 10 0 0 20 10 relB
+inAbsRelB | noBoxRelB | width:20px;height:10px;flex-shrink:0 | 0 0 20 10 0 0 20 10 relB";
+
+/// The same boxes in a page whose `<body>` and `#root` have margins, borders and padding.
+const OFFSET_HELD_PAGE: &str = "body{margin:11px 0 0 7px;padding:5px 0 0 3px;border:2px solid red;position:relative} #root{border:4px solid red;padding:1px;margin:2px 0 0 5px}";
+const OFFSET_HELD_IN_PAGE: &str = "\
+wOuter | root | margin:5px 0 0 9px;border:2px solid red;width:200px;height:40px;flex-shrink:0;font-size:10px;line-height:12px | 24 19 200 40 2 2 196 36 root
+textOutK | wOuter | font-size:10px;line-height:12px | 26 21 196 12 0 0 196 12 root
+textMidK | textOutK | color:red | 26 22 40 10 0 0 0 0 root
+textFlexK | textMidK | display:inline-flex;vertical-align:top;width:40px;height:12px | 26 21 40 12 0 0 40 12 root
+textFixedK | textFlexK | position:fixed;--text:ab | 33 32 12 12 0 0 12 12 -
+absHoldL | root | position:absolute;left:30px;top:40px;width:120px;height:40px;border:3px solid red | 32 42 120 40 3 3 114 34 root
+textOutL | absHoldL | font-size:10px;line-height:12px | 0 0 114 12 0 0 114 12 absHoldL
+textFlexL | textOutL | display:inline-flex;vertical-align:top;width:40px;height:12px | 0 0 40 12 0 0 40 12 absHoldL
+textFixedL | textFlexL | position:fixed;--text:ab | 42 56 12 12 0 0 12 12 -
+relHoldL | root | position:relative;margin:4px 0 0 6px;border:1px solid red;width:150px;height:60px;flex-shrink:0 | 21 63 150 60 1 1 148 58 root
+absInRelL | relHoldL | position:absolute;left:30px;top:20px;width:110px;height:30px;border:3px solid red | 30 20 110 30 3 3 104 24 relHoldL
+textOutM | absInRelL | font-size:10px;line-height:12px | 0 0 104 12 0 0 104 12 absInRelL
+textFlexM | textOutM | display:inline-flex;vertical-align:top;width:40px;height:12px | 0 0 40 12 0 0 40 12 absInRelL
+textFixedM | textFlexM | position:fixed;--text:ab | 62 98 12 12 0 0 12 12 -
+fixedHoldN | root | position:fixed;left:30px;top:20px;width:110px;height:30px;border:3px solid red | 30 20 110 30 3 3 104 24 -
+textOutN | fixedHoldN | font-size:10px;line-height:12px | 0 0 104 12 0 0 104 12 fixedHoldN
+textFlexN | textOutN | display:inline-flex;vertical-align:top;width:40px;height:12px | 0 0 40 12 0 0 40 12 fixedHoldN
+textFixedN | textFlexN | position:fixed;--text:ab | 33 23 12 12 0 0 12 12 -
+movedHoldO | root | transform:translate(3px,2px);margin:4px 0 0 6px;border:2px solid red;width:110px;height:30px;flex-shrink:0 | 21 127 110 30 2 2 106 26 root
+absInMovedO | movedHoldO | position:absolute;left:10px;top:5px;border:1px solid red;width:60px;height:20px | 10 5 60 20 1 1 58 18 movedHoldO
+textOutO | absInMovedO | font-size:10px;line-height:12px | 0 0 58 12 0 0 58 12 absInMovedO
+textFlexO | textOutO | display:inline-flex;vertical-align:top;width:40px;height:12px | 0 0 40 12 0 0 40 12 absInMovedO
+textFixedO | textFlexO | position:fixed;--text:ab | 11 6 12 12 0 0 12 12 movedHoldO
+relB | root | position:relative;width:120px;height:60px;flex-shrink:0;border:solid red;border-width:1px 7px 4px 4px | 15 157 120 60 4 1 109 55 root
+noBoxB | relB | display:contents;position:sticky | 0 0 0 0 0 0 0 0 -
+absB | noBoxB | position:absolute;left:20px;top:18px;width:20px;height:10px | 20 18 20 10 0 0 20 10 relB
+noBoxRelB | relB | display:contents;position:relative | 0 0 0 0 0 0 0 0 -
+absRelB | noBoxRelB | position:absolute;left:21px;top:17px;width:20px;height:10px | 21 17 20 10 0 0 20 10 relB
+inAbsRelB | noBoxRelB | width:20px;height:10px;flex-shrink:0 | 0 0 20 10 0 0 20 10 relB";
+
+/// Shapes that no larger page can hold, each with its page styles: a `display: contents` out of the flow takes its content out
+/// of it too, `<html>` with a filter places a fixed box here, a text starts in the middle of a line, and `#root` has no box.
+const OFFSET_ALONE: &[(&str, &str)] = &[
+    ("", "\
+relD | root | position:relative;margin:11px 0 0 13px;width:150px;height:60px;flex-shrink:0;border:solid red;border-width:1px 7px 4px 4px | 13 11 150 60 4 1 139 55 root
+noBoxD | relD | display:contents;position:fixed | 0 0 0 0 0 0 0 0 -
+inNoBoxD | noBoxD | width:30px;height:20px;flex-shrink:0 | 0 0 30 20 0 0 30 20 relD"),
+    (OFFSET_HELD_PAGE, "\
+tall | root | position:absolute;left:100px;top:0;width:30px;height:700px | 102 2 30 700 0 0 30 700 root
+noBoxD | root | display:contents;position:fixed | 0 0 0 0 0 0 0 0 -
+inNoBoxD | noBoxD | width:30px;height:20px;flex-shrink:0 | 15 14 30 20 0 0 30 20 root"),
+    ("body{margin:11px 0 0 7px} #root{border:4px solid red;margin:2px 0 0 5px;position:relative}", "\
+tall | root | position:absolute;left:100px;top:0;width:30px;height:700px | 100 0 30 700 0 0 30 700 root
+noBoxD | root | display:contents;position:fixed | 0 0 0 0 0 0 0 0 -
+inNoBoxD | noBoxD | width:30px;height:20px;flex-shrink:0 | 0 0 30 20 0 0 30 20 root"),
+    ("html{margin:3px;border:1px solid red;backdrop-filter:blur(2px)} body{margin:11px 0 0 7px;padding:5px 0 0 3px;border:2px solid red} #root{border:4px solid red;padding:1px;margin:2px 0 0 5px}", "\
+autoE | root | position:fixed;width:20px;height:10px | 26 29 20 10 0 0 20 10 -
+tall | root | width:30px;height:700px;flex-shrink:0 | 23 26 30 700 0 0 30 700 root"),
+    ("", "\
+textOut | root | white-space:normal;width:120px;font-size:20px;line-height:20px | 0 0 120 40 0 0 120 40 root
+textA | textOut | --text:abcdef | 0 0 72 20 0 0 0 0 root
+textRel | textOut | position:relative | 72 0 108 40 0 0 0 0 root
+textB | textRel | --text:abc  | 0 0 36 20 0 0 0 0 textRel
+textC | textRel | --text:abcdefgh | -72 20 96 20 0 0 0 0 textRel"),
+    ("body{margin:8px 0 0 9px} #root{display:contents;position:relative;border:3px solid red}", "\
+tall | root | position:absolute;left:100px;top:0;width:30px;height:700px | 100 0 30 700 0 0 30 700 root
+flow | root | width:30px;height:20px;flex-shrink:0 | 9 8 30 20 0 0 30 20 root
+abs | root | position:absolute;left:7px;top:6px;width:30px;height:20px | 7 6 30 20 0 0 30 20 root"),
+];
+
+/// `OFFSET_PAGE` with a margin on `#root`, and with more on `html`, `body` and `#root`: what each box of `BOXES_IN_PAGES`
+/// has left, top, and as its `offsetParent`, before and after the page scrolled.
+const OFFSET_PAGES: &[([&str; 3], &str)] = &[
+    (["", "", ""], "28 29 root, 25 39 root, 0 0 rel, 5 6 root, 5 6 -, 22 69 root, 23 70 root, 0 0 -, 6 15 -, 22 159 root"),
+    (["", "position:relative", ""], "21 18 root, 18 28 root, 0 0 rel, 7 8 root, 5 6 -, 15 58 root, 16 59 root, 0 0 -, 6 15 -, 15 148 root"),
+    (["", "", "position:relative"], "7 5 root, 4 15 root, 0 0 rel, 5 6 root, 5 6 -, 1 45 root, 2 46 root, 0 0 -, 6 15 -, 1 135 root"),
+    (["", "position:relative", "position:relative"], "7 5 root, 4 15 root, 0 0 rel, 5 6 root, 5 6 -, 1 45 root, 2 46 root, 0 0 -, 6 15 -, 1 135 root"),
+    (["", "", "transform:translate(1px,2px)"], "7 5 root, 4 15 root, 0 0 rel, 5 6 root, 5 6 root, 1 45 root, 2 46 root, 0 0 -, 6 15 -, 1 135 root"),
+    (["", "transform:translate(1px,2px)", ""], "28 29 root, 25 39 root, 0 0 rel, 7 8 root, 7 8 root, 22 69 root, 23 70 root, 0 0 -, 6 15 -, 22 159 root"),
+    (["", "position:relative;transform:translate(1px,2px)", ""], "21 18 root, 18 28 root, 0 0 rel, 7 8 root, 7 8 root, 15 58 root, 16 59 root, 0 0 -, 6 15 -, 15 148 root"),
+    (["margin:3px;border:1px solid red", "", ""], "29 30 root, 26 40 root, 0 0 rel, 5 6 root, 5 6 -, 23 70 root, 24 71 root, 0 0 -, 6 15 -, 23 160 root"),
+    (["margin:3px;border:1px solid red;position:relative", "", ""], "29 30 root, 26 40 root, 0 0 rel, 6 7 root, 5 6 -, 23 70 root, 24 71 root, 0 0 -, 6 15 -, 23 160 root"),
+    (["margin:3px;border:1px solid red", "position:relative", ""], "21 18 root, 18 28 root, 0 0 rel, 7 8 root, 5 6 -, 15 58 root, 16 59 root, 0 0 -, 6 15 -, 15 148 root"),
+    (["", "position:absolute;left:9px;top:8px", ""], "21 18 root, 18 28 root, 0 0 rel, 7 8 root, 5 6 -, 15 58 root, 16 59 root, 0 0 -, 6 15 -, 15 148 root"),
+    (["", "", "position:absolute;left:9px;top:8px"], "7 5 root, 4 15 root, 0 0 rel, 5 6 root, 5 6 -, 1 45 root, 2 46 root, 0 0 -, 6 15 -, 1 135 root"),
+    (["", "position:relative", "display:contents"], "11 11 root, 8 21 root, 0 0 rel, 7 8 root, 5 6 -, 5 51 root, 6 52 root, 0 0 -, 6 15 -, 5 141 root"),
+    (["", "backdrop-filter:blur(2px)", ""], "28 29 root, 25 39 root, 0 0 rel, 7 8 root, 7 8 root, 22 69 root, 23 70 root, 0 0 -, 6 15 -, 22 159 root"),
+    (["", "", "backdrop-filter:blur(2px)"], "7 5 root, 4 15 root, 0 0 rel, 5 6 root, 5 6 root, 1 45 root, 2 46 root, 0 0 -, 6 15 -, 1 135 root"),
+    (["", "position:relative;left:4px;top:3px", ""], "21 18 root, 18 28 root, 0 0 rel, 7 8 root, 5 6 -, 15 58 root, 16 59 root, 0 0 -, 6 15 -, 15 148 root"),
+    (["", "transform:translate(1px,2px)", "position:relative;left:2px"], "7 5 root, 4 15 root, 0 0 rel, 5 6 root, 7 8 root, 1 45 root, 2 46 root, 0 0 -, 6 15 -, 1 135 root"),
+];
+
+/// Name, parent, style, and the sizes, which are the same in each page.
+const BOXES_IN_PAGES: &[(&str, &str)] = &[
+    ("flow | root | margin:4px 0 0 6px;width:20px;height:10px;flex-shrink:0", "20 10 0 0 20 10"),
+    ("rel | root | position:relative;left:3px;width:60px;height:30px;border:2px solid red;flex-shrink:0", "60 30 2 2 56 26"),
+    ("inRel | rel | width:20px;height:10px", "20 10 0 0 20 10"),
+    ("abs | root | position:absolute;left:5px;top:6px;width:20px;height:10px", "20 10 0 0 20 10"),
+    ("fixed | root | position:fixed;left:5px;top:6px;width:20px;height:10px", "20 10 0 0 20 10"),
+    ("listFlat | root | position:static;width:100px;height:90px;border:1px solid red;flex-shrink:0", "100 90 1 1 98 88"),
+    ("flatRow1 | listFlat | height:40px;flex-shrink:0", "98 40 0 0 98 40"),
+    ("modal | root | position:fixed;inset:0;width:100%;height:100%;padding:10px", "320 480 0 0 320 480"),
+    ("fixedInModal | modal | position:fixed;top:15px;left:6px;width:10px;height:10px", "10 10 0 0 10 10"),
+    ("tall | root | width:30px;height:700px;flex-shrink:0", "30 700 0 0 30 700"),
+];
+
+/// A text out of the flow that its paragraph places: what it has left, top, and as its `offsetParent` in each page, as
+/// `OFFSET_PAGES`. The box around the paragraph comes first.
+const OFFSET_TEXTS_IN_PAGES: &[(&str, &str)] = &[
+    ("body{margin:11px 0 0 7px;padding:5px 0 0 3px;border:2px solid red;transform:translate(1px,2px)} #root{border:4px solid red;padding:1px;margin:2px 0 0 5px;position:relative}",
+     "10 6 root, 12 8 root, 12 8 root, 26 21 root, 52 8 root, 52 8 root, 30 40 root, 0 0 absHoldQ, 0 0 absHoldQ, 47 56 root, 1 46 root"),
+    ("html{margin:3px;border:1px solid red} body{margin:11px 0 0 7px;padding:5px 0 0 3px;border:2px solid red} #root{border:4px solid red;padding:1px;margin:2px 0 0 5px}",
+     "32 31 root, 34 33 root, 34 33 root, 37 36 -, 74 33 root, 77 36 root, 30 40 root, 0 0 absHoldQ, 0 0 absHoldQ, 33 43 -, 23 71 root"),
+    ("body{margin:11px 0 0 7px;padding:5px 0 0 3px;border:2px solid red;transform:translate(1px,2px)} #root{border:4px solid red;padding:1px;margin:2px 0 0 5px}",
+     "31 30 root, 33 32 root, 33 32 root, 26 21 root, 73 32 root, 66 21 root, 32 42 root, 0 0 absHoldQ, 0 0 absHoldQ, 35 45 root, 22 70 root"),
+    ("html{margin:3px;border:1px solid red;position:relative} body{margin:11px 0 0 7px;padding:5px 0 0 3px;border:2px solid red} #root{border:4px solid red;padding:1px;margin:2px 0 0 5px}",
+     "32 31 root, 34 33 root, 34 33 root, 37 36 -, 74 33 root, 74 33 root, 31 41 root, 0 0 absHoldQ, 0 0 absHoldQ, 37 47 -, 23 71 root"),
+];
+
+const TEXTS_IN_PAGES: &[(&str, &str)] = &[
+    ("wOuter | root | margin:5px 0 0 9px;border:2px solid red;width:200px;height:40px;flex-shrink:0;font-size:10px;line-height:12px", "200 40 2 2 196 36"),
+    ("textOutK | wOuter | font-size:10px;line-height:12px", "196 12 0 0 196 12"),
+    ("textFlexK | textOutK | display:inline-flex;vertical-align:top;width:40px;height:12px", "40 12 0 0 40 12"),
+    ("textFixedK | textFlexK | position:fixed;--text:ab", "12 12 0 0 12 12"),
+    ("textFlexP | textOutK | display:inline-flex;vertical-align:top;width:40px;height:12px", "40 12 0 0 40 12"),
+    ("textAbsP | textFlexP | position:absolute;--text:ab", "12 12 0 0 12 12"),
+    ("absHoldQ | root | position:absolute;left:30px;top:40px;width:120px;height:40px;border:3px solid red", "120 40 3 3 114 34"),
+    ("textOutQ | absHoldQ | font-size:10px;line-height:12px", "114 12 0 0 114 12"),
+    ("textFlexQ | textOutQ | display:inline-flex;vertical-align:top;width:40px;height:12px", "40 12 0 0 40 12"),
+    ("textFixedQ | textFlexQ | position:fixed;--text:ab", "12 12 0 0 12 12"),
+    ("tall | root | width:30px;height:700px;flex-shrink:0", "30 700 0 0 30 700"),
+];
 
 const SCROLLED: &str = r#"[["scroller", 30, 40], ["relScroller", 30, 40], ["stickScroller", 30, 40], ["rtl", -30, 40], ["relRtl", -30, 40], ["reverse", 0, -40], ["list", 0, 20]]"#;
 
@@ -1379,15 +1630,35 @@ unsafe extern "C" fn beside_native_views(_: *mut c_void, x: *mut f32, y: *mut f3
 /// is not in the corner of its window, which changes none of these values.
 #[test]
 fn an_element_has_the_offsets_and_the_client_size_of_chromium() {
-    // The hosts lay a Modal out in the whole window.
-    read_offset_boxes(true, OFFSET_BOXES);
-    // A host that gives no window lays it out in the page. There the layout still places a fixed box in a Modal from
-    // a box with a transform around the Modal, so that one is left out.
-    let boxes = OFFSET_BOXES.lines().filter(|line| !line.starts_with("fixedInTurned")).collect::<Vec<_>>().join("\n");
-    read_offset_boxes(false, &boxes);
+    // The hosts give a Modal a window of its own. A desktop window without a title bar does not.
+    for modal_window in [true, false] {
+        read_offset_boxes(modal_window, "", OFFSET_BOXES);
+        read_offset_boxes(modal_window, OFFSET_PAGE, OFFSET_BOXES_IN_PAGE);
+        read_offset_boxes(modal_window, "", OFFSET_HELD);
+        read_offset_boxes(modal_window, OFFSET_HELD_PAGE, OFFSET_HELD_IN_PAGE);
+        for (page, boxes) in OFFSET_ALONE {
+            read_offset_boxes(modal_window, page, boxes);
+        }
+        for ([html, body, root], places) in OFFSET_PAGES {
+            let root = if *root == "display:contents" { root.to_string() } else { format!("border:4px solid red;padding:1px;margin:2px 0 0 5px;{root}") };
+            let page = format!("html{{{html}}} body{{margin:11px 0 0 7px;padding:5px 0 0 3px;border:2px solid red;{body}}} #root{{{root}}}");
+            read_offset_boxes(modal_window, &page, &boxes_at(BOXES_IN_PAGES, places));
+        }
+        for (page, places) in OFFSET_TEXTS_IN_PAGES {
+            read_offset_boxes(modal_window, page, &boxes_at(TEXTS_IN_PAGES, places));
+        }
+    }
 }
 
-fn read_offset_boxes(modal_window: bool, boxes: &str) {
+fn boxes_at(boxes: &[(&str, &str)], places: &str) -> String {
+    let rows = boxes.iter().zip(places.split(", ")).map(|((what, size), place)| {
+        let (at, parent) = place.rsplit_once(' ').unwrap();
+        format!("{what} | {at} {size} {parent}")
+    });
+    rows.collect::<Vec<_>>().join("\n")
+}
+
+fn read_offset_boxes(modal_window: bool, page: &str, boxes: &str) {
     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
     unsafe { doc.hooks_mut().font_metrics = Some(letter) };
     if modal_window {
@@ -1397,7 +1668,7 @@ fn read_offset_boxes(modal_window: bool, boxes: &str) {
     let rt = unsafe { BakeRuntime::new(&mut *doc, &env, 320., 480., 1.) };
     let geometry = include_str!("../../../../../packages/core/src/signal/geometry.js").replace("export function", "function");
     eval(&rt, &format!("{geometry}\nglobalThis.readerOf = createGeometryReader;"));
-    eval(&rt, &format!("globalThis.BOXES = `{boxes}`; globalThis.SCROLLED = {SCROLLED};"));
+    eval(&rt, &format!("globalThis.PAGE = `{page}`; globalThis.BOXES = `{boxes}`; globalThis.SCROLLED = {SCROLLED};"));
     eval(&rt, &format!("globalThis.LIST_ITEM_HEIGHT = {};", StyleKey::ListItemHeight as u16));
     eval(
         &rt,
@@ -1406,6 +1677,7 @@ fn read_offset_boxes(modal_window: bool, boxes: &str) {
         Object.keys(b).forEach(function (name) {
             counted[name] = typeof b[name] !== "function" ? b[name] : function () { calls.push(name); return b[name].apply(b, arguments); };
         });
+        if (PAGE) b.stylesheet(PAGE, "page");
         var root = { id: 0, name: "root", handle: b.root(), parent: null };
         var nodes = new Map([[0, root]]), byKey = new Map([[b.key(root.handle), root]]), named = { root: root };
         var rows = BOXES.split("\n").map(function (line, i) {
@@ -1436,10 +1708,13 @@ fn read_offset_boxes(modal_window: bool, boxes: &str) {
             });
         }
         check("before");
-        SCROLLED.forEach(function (to) { b.scrollTo(named[to[0]].handle, to[1], to[2], false); });
+        var tall = named.tall, top = tall && b.elementGeometry(tall.handle)[1];
+        if (tall) b.scrollTo(root.handle, 0, 50, false);
+        SCROLLED.forEach(function (to) { if (named[to[0]]) b.scrollTo(named[to[0]].handle, to[1], to[2], false); });
         b.commit();
         check("after");
-        function report() { if (wrong.length) throw Error(wrong.length + " wrong:\n" + wrong.join("\n")); }
+        if (tall && b.elementGeometry(tall.handle)[1] !== top - 50) wrong.push("the page did not scroll");
+        function report() { if (wrong.length) throw Error(wrong.length + " wrong in " + PAGE + ":\n" + wrong.join("\n")); }
         report();
         // A bundle on an installed app from before `elementGeometry` still reads the window rectangle and the scrolling.
         delete counted.elementGeometry;
