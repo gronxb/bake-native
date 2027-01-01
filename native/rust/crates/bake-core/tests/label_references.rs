@@ -1,0 +1,315 @@
+//! A name from `aria-labelledby` and an error from `aria-errormessage` follow the element they come from.
+//! The expected names are those of Chromium 159 (`Accessibility.getPartialAXTree`) for the same page.
+#![allow(unsafe_op_in_unsafe_fn)]
+mod support;
+
+use bake_core::a11y::{AxNodeSnapshot, compute_applied_a11y};
+use bake_core::baked::{encode_baked_from_doc, load_baked};
+use bake_core::node::Node;
+use bake_core::tags::{DISPLAY_NONE, Tag};
+use bake_host::{HostCall, MockViewId};
+use std::ptr::null_mut;
+use support::{MockDoc, mock_doc};
+
+const CSS: &str = ".gone { display: none } .unseen { visibility: hidden } .seen { visibility: visible }
+    .up { text-transform: uppercase } .fixed { width: 200px; height: 20px }";
+
+unsafe fn child(doc: &mut MockDoc, parent: *mut Node, tag: Tag, attrs: &[(&str, &str)]) -> *mut Node {
+    let node = doc.create_node(tag);
+    attrs.iter().for_each(|(name, value)| doc.set_attr(node, name, Some(value)));
+    if !parent.is_null() {
+        doc.insert_node(parent, node, null_mut());
+    }
+    node
+}
+
+unsafe fn kid(node: *const Node, at: usize) -> *mut Node {
+    (&(*node).children)[at]
+}
+
+/// The name and the error that the host has of `node`.
+unsafe fn sent(doc: &MockDoc, node: *const Node) -> (String, String) {
+    let label = doc.host.views[&MockViewId((*node).view as usize)].a11y.as_ref().map(|a11y| a11y.label.clone());
+    (label.unwrap_or_default(), (*node).applied.a11y.as_ref().unwrap().error.clone())
+}
+
+fn names_sent(doc: &MockDoc) -> usize {
+    doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetA11y { .. })).count()
+}
+
+unsafe fn commit(doc: &mut MockDoc) -> usize {
+    doc.host.calls.clear();
+    doc.commit(320.0, 480.0);
+    names_sent(doc)
+}
+
+/// The group is named by the element `t`, and the field has its error from it. `t` has the text itself or in a child.
+unsafe fn page(doc: &mut MockDoc, in_child: bool, class: &str, id: &str, with_target: bool) {
+    let root = doc.root;
+    child(doc, root, Tag::View, &[("role", "group"), ("aria-labelledby", "t")]);
+    child(doc, root, Tag::TextInput, &[("aria-label", "box"), ("aria-invalid", "true"), ("aria-errormessage", "t")]);
+    let around = child(doc, root, Tag::View, &[]);
+    if with_target {
+        let target = target(doc, in_child, class, id);
+        doc.insert_node(around, target, null_mut());
+    }
+}
+
+unsafe fn target(doc: &mut MockDoc, in_child: bool, class: &str, id: &str) -> *mut Node {
+    let target = child(doc, null_mut(), Tag::Text, &[("class", class), ("id", id)]);
+    let text = if in_child { child(doc, target, Tag::Text, &[("data-bake-text", "1")]) } else { target };
+    doc.set_text(text, "old");
+    target
+}
+
+type Change = unsafe fn(&mut MockDoc, *mut Node, *mut Node);
+/// What changes, the name, the error, and whether the page starts without the target or with another id.
+const CHANGES: [(&str, Change, &str, &str, &str); 11] = [
+    ("a new text", |doc, t, _| doc.set_text(if (*t).children.is_empty() { t } else { kid(t, 0) }, "new"), "new", "new", ""),
+    ("another case", |doc, t, _| doc.set_class_list(t, "up"), "OLD", "OLD", ""),
+    ("a name of its own", |doc, t, _| doc.set_attr(t, "aria-label", Some("own")), "own", "own", ""),
+    ("it hides", |doc, t, _| doc.set_class_list(t, "gone"), "old", "", ""),
+    ("it is hidden for a reader", |doc, t, _| doc.set_attr(t, "aria-hidden", Some("true")), "old", "", ""),
+    ("it goes", |doc, t, around| doc.remove_node(around, t), "", "", ""),
+    ("all go", |doc, _, around| doc.clear_children(around), "", "", ""),
+    ("what is around it goes", |doc, _, around| doc.remove_node((*around).parent, around), "", "", ""),
+    ("its id goes", |doc, t, _| doc.set_attr(t, "id", Some("other")), "", "", ""),
+    ("its id comes", |doc, t, _| doc.set_attr(t, "id", Some("t")), "old", "old", "other id"),
+    ("it comes", |_, _, _| {}, "old", "old", "no target"),
+];
+
+#[test]
+fn a_name_from_another_element_follows_each_change_of_it() {
+    for (what, change, name, error, start) in CHANGES {
+        for (in_child, class, restored) in [(false, "", false), (true, "", false), (false, "fixed", false), (true, "fixed", true), (false, "", true)] {
+            unsafe {
+                let case = format!("{what}, text in a child {in_child}, class `{class}`, restored {restored}");
+                let id = if start == "other id" { "other" } else { "t" };
+                let mut doc = mock_doc();
+                if restored {
+                    let mut source = mock_doc();
+                    page(&mut source, in_child, class, id, start != "no target");
+                    load_baked(&mut doc, &encode_baked_from_doc(&source, CSS, 0, 0, 320.0, 480.0), None).unwrap();
+                } else {
+                    doc.set_stylesheet("app.css", CSS);
+                    page(&mut doc, in_child, class, id, start != "no target");
+                }
+                commit(&mut doc);
+                let [group, field, around] = [0, 1, 2].map(|at| kid(doc.root, at));
+                let first = if start.is_empty() { "old" } else { "" };
+                assert_eq!(sent(&doc, group).0, first, "SETUP: {case}");
+                assert_eq!(sent(&doc, field), ("box".into(), first.into()), "SETUP: {case}");
+                if start == "no target" {
+                    // It is built and has gone through a commit before it comes into the page.
+                    let (outer, inner) = (child(&mut doc, null_mut(), Tag::View, &[]), target(&mut doc, in_child, class, id));
+                    doc.insert_node(outer, inner, null_mut());
+                    commit(&mut doc);
+                    doc.insert_node(around, outer, null_mut());
+                } else {
+                    change(&mut doc, kid(around, 0), around);
+                }
+                commit(&mut doc);
+                assert_eq!(sent(&doc, group).0, name, "{case}");
+                assert_eq!(sent(&doc, field), ("box".into(), error.into()), "{case}");
+                assert_eq!(commit(&mut doc), 0, "{case}: nothing more to send");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_reference_that_goes_or_points_elsewhere_is_asked_for_its_new_element_only() {
+    unsafe {
+        let mut doc = mock_doc();
+        let root = doc.root;
+        let [a, b] = ["a", "b"].map(|id| child(&mut doc, root, Tag::Text, &[("id", id)]));
+        let [one, two] = ["a", "a b"].map(|by| child(&mut doc, root, Tag::View, &[("role", "group"), ("aria-labelledby", by)]));
+        let names = |doc: &mut MockDoc, text: *mut Node, to: &str| {
+            doc.set_text(text, to);
+            let calls = commit(doc);
+            (sent(doc, one).0, sent(doc, two).0, calls)
+        };
+        let own = |one: &str, two: &str, calls| (one.to_owned(), two.to_owned(), calls);
+        names(&mut doc, a, "x");
+        names(&mut doc, b, "y");
+        // A plain text answers with what it shows, so its own name is not sent.
+        assert_eq!(names(&mut doc, a, "xx"), own("xx", "xx y", 2));
+        assert_eq!(names(&mut doc, b, "yy"), own("xx", "xx yy", 1));
+        doc.set_attr(one, "aria-labelledby", Some("b"));
+        assert_eq!(names(&mut doc, a, "xxx"), own("yy", "xxx yy", 2));
+        assert_eq!(names(&mut doc, a, "x"), own("yy", "x yy", 1));
+        doc.set_attr(one, "aria-labelledby", None);
+        assert_eq!(names(&mut doc, b, "y"), own("", "x y", 2));
+        doc.remove_node(root, two);
+        doc.set_text(b, "z");
+        assert_eq!(commit(&mut doc), 0);
+    }
+}
+
+fn find(node: &AxNodeSnapshot, key: u64) -> Option<&AxNodeSnapshot> {
+    if node.node_key == key { Some(node) } else { node.children.iter().find_map(|c| find(c, key)) }
+}
+
+/// A target that shows gives the text that shows. A hidden one, or one in a hidden element, gives all of it.
+#[test]
+fn a_hidden_element_gives_its_text_only_to_who_names_it() {
+    // The class or `aria-hidden` around the target, on it, on the second of its two texts, and what Chromium reads.
+    const SHOWN: [&str; 2] = ["", "seen"];
+    for around in ["", "gone", "unseen", "aria-hidden"] {
+        for on_target in ["", "gone", "unseen", "aria-hidden", "seen"] {
+            for on_child in ["", "gone", "unseen", "aria-hidden", "seen"] {
+                unsafe {
+                    let mut doc = mock_doc();
+                    doc.set_stylesheet("app.css", CSS);
+                    let root = doc.root;
+                    let hide = |how: &'static str| if how == "aria-hidden" { (how, "true") } else { ("class", how) };
+                    let group = child(&mut doc, root, Tag::View, &[("role", "group"), ("aria-labelledby", "t"), ("aria-describedby", "t")]);
+                    let outer = child(&mut doc, root, Tag::View, &[]);
+                    let target = child(&mut doc, outer, Tag::Text, &[("id", "t")]);
+                    let texts = ["other ", "child"].map(|text| {
+                        let node = child(&mut doc, target, Tag::Text, &[]);
+                        doc.set_text(node, text);
+                        node
+                    });
+                    commit(&mut doc);
+                    for (node, how) in [(outer, around), (target, on_target), (texts[1], on_child)] {
+                        let (name, value) = hide(how);
+                        doc.set_attr(node, name, Some(value));
+                        commit(&mut doc);
+                    }
+                    let reachable = match around {
+                        "" => SHOWN.contains(&on_target),
+                        "unseen" => on_target == "seen",
+                        _ => false,
+                    };
+                    let want = if !reachable || SHOWN.contains(&on_child) { "other child" } else { "other" };
+                    let case = format!("around `{around}`, target `{on_target}`, child `{on_child}`");
+                    assert_eq!(sent(&doc, group).0, want, "{case}");
+                    let tree = doc.a11y_snapshot().unwrap();
+                    let desktop = find(&tree, group as usize as u64 & 0x0000_FFFF_FFFF_FFFF).unwrap();
+                    assert_eq!((desktop.label.as_str(), desktop.hint.as_str()), (want, want), "{case}");
+                }
+            }
+        }
+    }
+}
+
+/// A small generator of numbers, so a failure names a page that can be built again.
+struct Dice(u64);
+impl Dice {
+    fn roll(&mut self, sides: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+        (self.0 >> 33) as usize % sides
+    }
+    fn of<'a>(&mut self, from: &[&'a str]) -> &'a str {
+        from[self.roll(from.len())]
+    }
+}
+
+const IDS: [&str; 5] = ["a", "b", "c", "a b", "c a"];
+
+unsafe fn grow(doc: &mut MockDoc, dice: &mut Dice, depth: usize) -> *mut Node {
+    let node = doc.create_node(if depth > 0 && dice.roll(2) == 0 { Tag::View } else { Tag::Text });
+    if (*node).kind == Tag::Text && dice.roll(2) == 0 {
+        doc.set_text(node, dice.of(&["one", "two", ""]));
+    } else if depth > 0 {
+        for _ in 0..dice.roll(3) {
+            let inner = grow(doc, dice, depth - 1);
+            doc.insert_node(node, inner, null_mut());
+        }
+    }
+    if dice.roll(3) == 0 {
+        doc.set_attr(node, "id", Some(dice.of(&IDS[..3])));
+    }
+    if (*node).kind == Tag::View && dice.roll(4) == 0 {
+        doc.set_attr(node, "role", Some("group"));
+        doc.set_attr(node, "aria-labelledby", Some(dice.of(&IDS)));
+    }
+    node
+}
+
+unsafe fn all(node: *mut Node, out: &mut Vec<*mut Node>) {
+    (&(*node).children).iter().for_each(|&c| {
+        out.push(c);
+        all(c, out);
+    });
+}
+
+/// The host is told of an element when it shows. One in a line of text has no view of its own.
+unsafe fn is_sent(node: *const Node) -> bool {
+    let (mut around, mut sent) = (node, !(*node).view.is_null());
+    while !around.is_null() {
+        sent &= (*around).computed.display != DISPLAY_NONE && (around == node || (*around).paragraph.is_none());
+        around = (*around).parent;
+    }
+    sent
+}
+
+#[test]
+fn after_any_change_the_host_has_the_name_that_a_new_page_has() {
+    let (mut changed, mut names) = (0, 0);
+    for seed in 0..1500 {
+        unsafe {
+            let (mut dice, mut doc) = (Dice(seed), mock_doc());
+            doc.set_stylesheet("app.css", CSS);
+            let root = doc.root;
+            child(&mut doc, root, Tag::TextInput, &[("aria-label", "box"), ("aria-invalid", "true"), ("aria-errormessage", "a")]);
+            for _ in 0..4 {
+                let part = grow(&mut doc, &mut dice, 3);
+                doc.insert_node(root, part, null_mut());
+            }
+            commit(&mut doc);
+            let mut waiting: Vec<*mut Node> = Vec::new();
+            for step in 0..12 {
+                let mut nodes = Vec::new();
+                all(root, &mut nodes);
+                let before: Vec<_> = nodes.iter().map(|&n| (n, (*n).applied.a11y.as_ref().map(|a| (a.label.clone(), a.error.clone())))).collect();
+                for _ in 0..1 + dice.roll(2) {
+                    let mut nodes = Vec::new();
+                    all(root, &mut nodes);
+                    let node = nodes[dice.roll(nodes.len())];
+                    match dice.roll(13) {
+                        0..=2 => match nodes.iter().copied().find(|&n| (*n).text.is_some() && dice.roll(3) == 0) {
+                            Some(text) => doc.set_text(text, dice.of(&["new", "one", "three words here", ""])),
+                            None => {}
+                        },
+                        3 => doc.set_attr(node, "id", Some(dice.of(&IDS[..3])).filter(|_| dice.roll(3) > 0)),
+                        4 | 5 => doc.set_class_list(node, dice.of(&["", "gone", "unseen", "seen", "up"])),
+                        6 => doc.set_attr(node, "aria-hidden", Some("true").filter(|_| dice.roll(2) == 0)),
+                        7 => doc.set_attr(node, "aria-label", Some("own").filter(|_| dice.roll(2) == 0)),
+                        8 if (*node).kind == Tag::View => doc.set_attr(node, "aria-labelledby", Some(dice.of(&IDS)).filter(|_| dice.roll(3) > 0)),
+                        9 => doc.remove_node((*node).parent, node),
+                        10 if (*node).kind == Tag::View => doc.clear_children(node),
+                        // Built now, in the page later: a commit can stand between the two.
+                        11 => waiting.push(grow(&mut doc, &mut dice, 2)),
+                        _ => {
+                            let inner = waiting.pop().unwrap_or(nodes[dice.roll(nodes.len())]);
+                            let mut up = node;
+                            while !up.is_null() && up != inner {
+                                up = (*up).parent;
+                            }
+                            if up.is_null() && (*node).kind == Tag::View {
+                                doc.insert_node(node, inner, null_mut());
+                            }
+                        }
+                    }
+                }
+                commit(&mut doc);
+                let mut nodes = Vec::new();
+                all(root, &mut nodes);
+                for &node in nodes.iter().filter(|&&n| (*n).a11y.labelled_by.is_some() || (*n).a11y.error_message.is_some()) {
+                    if !is_sent(node) {
+                        continue;
+                    }
+                    let had = (*node).applied.a11y.as_ref().unwrap();
+                    let now = compute_applied_a11y(node);
+                    names += 1;
+                    changed += usize::from(before.iter().any(|(n, old)| *n == node && old.as_ref().is_some_and(|old| *old != (now.label.clone(), now.error.clone()))));
+                    assert_eq!((&had.label, &had.error), (&now.label, &now.error), "seed {seed}, step {step}");
+                }
+            }
+        }
+    }
+    println!("{names} names, {changed} of them changed");
+    assert!(changed > 1000, "SETUP: the pages change names, {changed} of {names}");
+}
