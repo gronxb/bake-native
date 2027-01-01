@@ -1,0 +1,83 @@
+name: Keys after the window lost focus
+
+on:
+  push:
+    branches: [keep/1740-window-focus]
+
+permissions:
+  contents: read
+
+env:
+  RED: 6cc6a78c6d49eb8f97c279725233094c48458f37
+  FIX: cd558d740d66692c144e50da291ae061f0801181
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+# The same real-window test without the fix, which must fail in two rows, then at the candidate.
+jobs:
+  windows:
+    runs-on: windows-2022
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.FIX }}
+          fetch-depth: 3
+          persist-credentials: false
+      - name: Commits and trees
+        run: |
+          git fetch -q --depth=2 origin "$RED"
+          git rev-parse "$FIX" "$FIX^{tree}" "$FIX^" "$RED" "$RED^{tree}" "$RED^"
+          test "$(git rev-parse "$FIX^")" = bf8796a37c5c624ea682c1fbf776750dbe174ef8 && test "$(git rev-parse "$RED^")" = bf8796a37c5c624ea682c1fbf776750dbe174ef8
+          git diff --stat "$RED" "$FIX"
+          git checkout -q "$RED"
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      # Git Bash has its own `link` first in the PATH.
+      - name: Linker of MSVC
+        run: |
+          linker="${VCToolsInstallDir}bin\\HostX64\\x64\\link.exe"
+          test -f "$(cygpath -u "$linker")"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> "$GITHUB_ENV"
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - name: Hermes pin
+        id: pin
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+      - name: Restore the Hermes VM
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+      - name: Build the Hermes VM
+        if: steps.hermes.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install ninja -y --no-progress
+          tools/build-hermes/windows.ps1 -SkipSmoke
+      - name: Compile
+        timeout-minutes: 45
+        run: cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test window_focus
+      - name: Without the fix
+        timeout-minutes: 10
+        run: |
+          git rev-parse HEAD
+          code=0; cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test window_focus | tee red.txt || code=$?
+          echo "exit $code"
+          test "$code" != 0 && test "$(grep -c '^FAIL' red.txt)" = 2 && test "$(grep '^FAIL' red.txt | grep -c 'Space away back -Space')" = 2
+      - name: With the fix
+        timeout-minutes: 45
+        run: |
+          git checkout -q "$FIX" && git rev-parse HEAD 'HEAD^{tree}'
+          cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test window_focus
+          cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test gpui_host_tests -- keys_
+          cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --lib focus_report
