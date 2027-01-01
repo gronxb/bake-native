@@ -1,4 +1,4 @@
-name: Registry modules, Taffy and JS files of an exact commit (Windows)
+name: Windows programs of an exact commit (Windows)
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - part: modules
+          - part: host
             sha: f43f8f5427900423c7ec9cd1288b9ce518ca2666
             tree: a21bf6e2049bbe35a59b85869b433ec6f1d9e627
     runs-on: windows-2022
@@ -35,7 +35,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.sha }}
-          fetch-depth: 0
           persist-credentials: false
       - name: Commit and tree
         run: |
@@ -126,54 +125,62 @@ jobs:
           foreach ($f in 'Gabriola.ttf', 'bahnschrift.ttf', 'seguiemj.ttf', 'malgun.ttf', 'segoeui.ttf') { "FONT $f $(Test-Path "$env:WINDIR\Fonts\$f")" }
           Get-PSDrive C, D | ForEach-Object { "DISK before $($_.Name): $([math]::Round($_.Free / 1GB, 1)) GB free" }
           Get-Content native/rust/Cargo.toml | Select-String -Context 0, 4 '^\[profile'
-      # The two commands of the stage web-virtual. Then both again, for the time without compiling.
-      - name: Tests of the vendored Taffy
-        timeout-minutes: 15
+      - name: blurred_text with layout-dump
+        timeout-minutes: 45
+        shell: pwsh
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text
+      - name: Runner script
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
-          $failed = 0
-          foreach ($round in 1, 2) {
-            $clock = [Diagnostics.Stopwatch]::StartNew(); cargo test --locked --manifest-path native/rust/vendor/taffy/Cargo.toml --no-fail-fast | Out-Host; $code = $LASTEXITCODE
-            "TAFFY all, round $round, exit $code, $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s"; $failed += [int]($code -ne 0)
-            $clock = [Diagnostics.Stopwatch]::StartNew(); cargo test --locked --manifest-path native/rust/vendor/taffy/Cargo.toml --lib --no-default-features --features 'std,taffy_tree,block_layout,flexbox,grid,content_size,calc' | Out-Host; $code = $LASTEXITCODE
-            "TAFFY bake-core, round $round, exit $code, $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s"; $failed += [int]($code -ne 0)
+          @'
+          param([string]$Process, [string]$Command)
+          $look = Start-Job -ArgumentList $Process {
+            param($name)
+            $seen = @{}
+            while ($true) {
+              foreach ($p in Get-Process -Name $name -ErrorAction SilentlyContinue) {
+                foreach ($m in $p.Modules) {
+                  if ($m.ModuleName -match '^(d3d|dxgi|dcomp)' -and -not $seen[$m.ModuleName]) {
+                    $seen[$m.ModuleName] = $true
+                    $m.ModuleName
+                  }
+                }
+              }
+              Start-Sleep -Milliseconds 400
+            }
           }
-          exit $failed
-      # The tool has a target directory of its own. One test uses the Credential Manager: no secrets of a person are here.
-      - name: Rust tests of the registry modules
-        if: ${{ !cancelled() }}
-        timeout-minutes: 20
-        env:
-          BAKE_TEST_USER_SECRETS: '1'
-        shell: pwsh
-        run: node tools/registry-module-tests.ts --target windows
-      - name: Packages, CSS checker and browsers for the JS tests
-        id: js
-        if: ${{ !cancelled() }}
-        timeout-minutes: 30
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          Invoke-Expression $Command | Out-Host
+          $code = $LASTEXITCODE
+          "END exit code $code after $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s: $Command"
+          Stop-Job $look
+          "LOADED by ${Process}: $((Receive-Job $look -ErrorAction SilentlyContinue) -join ', ')"
+          exit $code
+          '@ | Set-Content "$env:RUNNER_TEMP\run.ps1"
+
+      - name: Programs, packages and CSS checker for desktop-issues
+        id: programs
+        if: ${{ !cancelled() && true }}
+        timeout-minutes: 45
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
+          cargo build --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --bin bake_gpui_check --bin bake_desktop
           pnpm check --only js-build --no-cache
-          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
-          pnpm --filter @bake-native/e2e-tests exec playwright install chromium
-          pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium
-      - name: Changed test files that no stage runs on Windows, each by itself
-        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
-        timeout-minutes: 40
-        run: |
-          failed=0
-          node tools/ci-tests-cli.ts check --base 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd | tee "$RUNNER_TEMP/plan.txt" || { echo "RESULT ci-tests-cli check failed"; failed=1; }
-          sed -n 's/^.*Run: pnpm exec vitest run //p' "$RUNNER_TEMP/plan.txt" | tr -d '\r' > "$RUNNER_TEMP/files.txt"
-          echo "FILES without a stage: $(wc -l < "$RUNNER_TEMP/files.txt")"
-          test -s "$RUNNER_TEMP/files.txt"
-          # Not a changed file itself, but its page is.
-          echo tests/e2e/element-api/react-web-commit.test.ts >> "$RUNNER_TEMP/files.txt"
-          while read -r file; do
-            code=0; node node_modules/vitest/vitest.mjs run "$file" --reporter=verbose < /dev/null || code=$?
-            echo "RESULT $file exit $code"; [ $code = 0 ] || failed=1
-          done < "$RUNNER_TEMP/files.txt"
-          exit $failed
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir native/rust/target/tools -p bake-css-lint --bin bake-css-lint
+          "BAKE_CSS_LINT=$PWD\native\rust\target\tools\release\bake-css-lint.exe" >> $env:GITHUB_ENV
+          Get-Item native/rust/target/debug/bake_gpui_check.exe, native/rust/target/debug/bake_desktop.exe | Format-Table Name, Length, LastWriteTime
+      - name: desktop-issues
+        if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: '& "$env:RUNNER_TEMP\run.ps1" "bake_desktop" "pnpm exec vitest run tests/native-programs/desktop-issues.test.ts --reporter verbose"'
+      - name: native.test.ts
+        if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: node node_modules/vitest/vitest.mjs run packages/cli/test/native.test.ts --reporter=verbose
       - name: After the tests
         if: ${{ !cancelled() }}
         run: |
