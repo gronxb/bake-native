@@ -256,6 +256,8 @@ function checkSource(
             continue;
           }
         }
+        // On web <svg {...p}> passes its props on, as <Svg {...p}> does.
+        if (!native && intrinsic && tagNode.name === 'svg' && attr.node.type === 'JSXSpreadAttribute') continue;
         report(attr.node, 'markup-spread', `Pass props to <${name}> explicitly so the build can check their names.`);
         continue;
       }
