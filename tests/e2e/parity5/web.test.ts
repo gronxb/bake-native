@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { chromium } from 'playwright';
 import { PNG } from 'pngjs';
 import { test } from 'vitest';
 import { comparePixelsAttributed, TEXT_AA, textAA } from './compare.ts';
 import { layerCuts } from './layer-paint.ts';
 import { windowAround } from './page-view.ts';
-import { chromiumSnap } from './web.ts';
+import { chromiumArgs, chromiumSnap } from './web.ts';
 
 test('Chromium records what each layer over a text paints', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'parity5-layer-web-'));
@@ -236,6 +237,129 @@ test('light letters that a host leaves bright above the dimming still fail', asy
     assert.ok(wrong.letters.inkRatio > 1.1, `ink ${wrong.letters.inkRatio}`);
     assert.ok(wrong.letters.why.some((w: string) => w.includes('not a mix of the text colour')));
   } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}, 60_000);
+
+// A small blur keeps the ink of a text, its centre and its colours, which is all that the allowance reads (#595). So text
+// under a box that filters its backdrop gets none. The same box without the blur is judged as before.
+test('text behind a box that blurs its backdrop gets no allowance, and text on it or under a plain tint keeps its own', async () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-backdrop-web-'));
+  const browser = await chromium.launch({ args: chromiumArgs(1) });
+  try {
+    const fill = 'position: absolute; inset: 0';
+    const white = 'background: rgba(255, 255, 255, 0.4)';
+    const black = 'background: rgba(0, 0, 0, 0.1)';
+    const corner =
+      'inset: auto 0 0 auto; margin: 0; padding: 0; border: 0; width: 20px; height: 10px; background: white';
+    const box = (css: string, inner = '') => `<div class="box" style="${fill}; ${css}">${inner}</div>`;
+    const top = (tag: string, open: string, css: string) =>
+      `<style>${tag}::backdrop { ${css} }</style><${tag} ${tag === 'div' ? 'popover="manual"' : ''} style="${corner}"></${tag}>` +
+      `<script>document.currentScript.previousElementSibling.${open}()</script>`;
+    // [name, the font of the text, the box over it with a given blur, the colours that dim the text without the blur]
+    const cases: [string, string, (blur: string) => string, string[] | undefined][] = [
+      ['2px over 18px', '18px/26px', (blur) => box(`${white}; ${blur}`), ['#ffffff66']],
+      ['4px over 32px', 'bold 32px/40px', (blur) => box(`${white}; ${blur}`), ['#ffffff66']],
+      ['taps through', '18px/26px', (blur) => box(`pointer-events: none; ${blur}`), undefined],
+      [
+        'on ::before',
+        '18px/26px',
+        (blur) => `<style>.box::before { content: ""; ${fill}; ${blur} }</style>${box(black)}`,
+        ['#0000001a'],
+      ],
+      ['under a dialog', '18px/26px', (blur) => top('dialog', 'showModal', `${black}; ${blur}`), ['#0000001a']],
+      ['under a popover', '18px/26px', (blur) => top('div', 'showPopover', `${black}; ${blur}`), ['#0000001a']],
+      [
+        'under a clear ::backdrop',
+        '18px/26px',
+        (blur) => top('dialog', 'showModal', `background: none; ${blur}`),
+        undefined,
+      ],
+    ];
+    const words = 'Text behind a panel that blurs';
+    const own = 'Text on it';
+    // Letters as a host may place them: a little beside Chromium's, and inside the allowance.
+    const moved = 'margin-left: 0.25px';
+    const snap = async (name: string, font: string, over: string, behind = '', on = '') => {
+      const site = join(dir, name);
+      mkdirSync(site);
+      const text = 'margin: 0; position: absolute; left: 10px; color: #1d1d1f; white-space: nowrap';
+      writeFileSync(
+        join(site, 'index.html'),
+        '<!doctype html><body style="margin: 0; background: white"><div id="root"><div style="position: relative; height: 100px">' +
+          `<p style="${text}; top: 10px; font: ${font} Arial; ${behind}">${words}</p>${over}` +
+          `<p style="${text}; top: 64px; font: 18px/26px Arial; ${on}">${own}</p></div></div></body>`,
+      );
+      const [png, pngNoText, json] = ['.png', '-notext.png', '.json'].map((end) => join(dir, name + end));
+      const size = { width: 600, height: 100, scale: 1, scheme: 'light' };
+      const dump = await chromiumSnap({ webDir: site, ...size, json, png, pngNoText, browser });
+      return { png, pngNoText, text: dump.nodes.find((n: any) => n.text === words), dump };
+    };
+    type Snap = Awaited<ReturnType<typeof snap>>;
+    const passes = (native: Snap, web: Snap, allowance = true) => {
+      const nodes = web.dump.nodes.map((n: any) => ({ ...n, role: n.text ? 'text' : 'view' }));
+      const host = { source: 'windows', viewport: [600, 100], nodes };
+      const limits = [TEXT_AA.windows, { platform: 'windows' }] as const;
+      const text = textAA(native.png, web.png, web.pngNoText, 1, host, web.dump, ...limits);
+      const diff = join(dir, 'diff.png');
+      return comparePixelsAttributed(
+        native.png,
+        web.png,
+        diff,
+        1,
+        host,
+        web.dump,
+        [],
+        undefined,
+        allowance ? text : undefined,
+      ).ok;
+    };
+    const found = [];
+    for (const [i, [name, font, over]] of cases.entries()) {
+      const blur = `backdrop-filter: blur(${font.includes('32px') ? 4 : 2}px)`;
+      const [blurred, blurredOn, plain, plainMoved] = await Promise.all([
+        snap(`${i}-blurred`, font, over(blur)),
+        snap(`${i}-blurred-on`, font, over(blur), '', moved),
+        snap(`${i}-plain`, font, over('')),
+        snap(`${i}-plain-moved`, font, over(''), moved),
+      ]);
+      found.push({
+        name,
+        equal: passes(blurred, blurred),
+        missingBlur: passes(plain, blurred),
+        // The top layer covers this text too.
+        movedOn: name.startsWith('under') || passes(blurredOn, blurred),
+        dimmed: blurred.text.overlays,
+        plain: passes(plain, plain),
+        plainMoved: passes(plainMoved, plain),
+        // SETUP: the moved letters need the allowance.
+        withoutAllowance: passes(plainMoved, plain, false),
+        plainDimmed: plain.text.overlays,
+      });
+    }
+    assert.deepEqual(
+      found,
+      cases.map(([name, , , dims]) => ({
+        name,
+        equal: true,
+        missingBlur: false,
+        movedOn: true,
+        dimmed: undefined,
+        plain: true,
+        plainMoved: true,
+        withoutAllowance: false,
+        plainDimmed: dims,
+      })),
+    );
+    // A clear box whose `::before` blurs paints nothing itself. The web side alone has to say that it covers the text: a
+    // native dump need not name what a generated box paints.
+    const clear = (css: string) => `<style>.box::before { content: ""; ${fill}; ${css} }</style>${box('')}`;
+    const covers = async (name: string, css: string) =>
+      (await snap(name, '18px/26px', clear(css))).text.layers[0].paints;
+    assert.equal(await covers('clear-blurred', 'backdrop-filter: blur(2px)'), true);
+    assert.equal(await covers('clear-plain', ''), false);
+  } finally {
+    await browser.close();
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);

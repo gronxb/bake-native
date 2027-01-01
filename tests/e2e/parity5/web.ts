@@ -215,6 +215,13 @@ export const MEASURE = () => {
     const width = parseFloat(cs.outlineWidth);
     return [cs.outlineStyle === 'auto' ? Math.max(3, width) : width, parseFloat(cs.outlineOffset)];
   };
+  const active = (value) => !!value && value !== 'none';
+  /** Whether the box, or one it generates, filters what is behind it. */
+  const filtersBackdrop = (el) =>
+    [null, '::before', '::after'].some((which) => {
+      const s = getComputedStyle(el, which);
+      return active(s.backdropFilter) && !(which && (s.display === 'none' || /^(none|normal)$/.test(s.content)));
+    });
   const paintsOf = (el) => {
     const cs = getComputedStyle(el);
     const kinds = [];
@@ -231,7 +238,7 @@ export const MEASURE = () => {
     if (outlineOf(cs)) kinds.push('outline');
     if (!cs.boxShadow || (cs.boxShadow.match(COLOUR) ?? []).some(visible)) kinds.push('box-shadow');
     if (cs.filter !== 'none') kinds.push('filter');
-    if (cs.backdropFilter !== 'none') kinds.push('backdrop-filter');
+    if (filtersBackdrop(el)) kinds.push('backdrop-filter');
     return kinds;
   };
   // The rest of what a box can draw: controls, glyphs, and what no element of the dump stands for.
@@ -264,15 +271,18 @@ export const MEASURE = () => {
   // composited over it; compare.ts judges them with that colour (`overlays`). The DOM has no
   // top layer order: document order of the open ones stands for it.
   const layers = [...document.querySelectorAll(':popover-open, dialog:modal')];
-  const backdrops = layers.map((l) => hex(getComputedStyle(l, '::backdrop').backgroundColor));
-  const overlaysOf = (el) => {
+  // One that filters what is behind it is no tint: it takes the text under it, as a layer that paints does.
+  const backdrops = layers.map((l) => {
+    const bs = getComputedStyle(l, '::backdrop');
+    return { color: hex(bs.backgroundColor), filters: active(bs.backdropFilter) };
+  });
+  const backdropsOver = (el) => {
     let own = -1;
     for (let e = el; e && own < 0; e = e.parentElement) own = layers.indexOf(e);
-    return backdrops.filter((b, k) => k > own && b.length === 9 && b.slice(7) !== '00');
+    return backdrops.slice(own + 1);
   };
   // Under a CSS transform (its own or an ancestor's): Chromium paints the box where the
   // transform puts it, not snapped to device px (compare.ts compares these unsnapped).
-  const active = (value) => !!value && value !== 'none';
   const transformed = (el) => {
     for (let e = el; e && e !== root; e = e.parentElement) {
       const cs = getComputedStyle(e);
@@ -436,7 +446,10 @@ export const MEASURE = () => {
       const shadows =
         cs.textShadow === 'none' ? [] : [...cs.textShadow.matchAll(/rgba?\([^)]+\)/g)].map((m) => hex(m[0]));
       if (shadows.length) n.textShadowColors = shadows;
-      const overlays = layers.length ? overlaysOf(c) : [];
+      const over = backdropsOver(c);
+      const overlays = over
+        .filter((b) => !b.filters && b.color.length === 9 && b.color.slice(7) !== '00')
+        .map((b) => b.color);
       if (cclip) {
         const v = cut(n.rect, cclip);
         if (v.some((q, k) => Math.abs(q - n.rect[k]) > 0.01)) n.clip = cclip;
@@ -530,15 +543,18 @@ export const MEASURE = () => {
                 // A solid-color translucent backdrop/scrim element (e.g. Radix Dialog overlay or RN
                 // Modal backdrop) dims the text underneath rather than occluding it with opaque paint:
                 // treat it as a translucent overlay (like ::backdrop) so textAA composites the scrim
-                // color over the text instead of revoking text AA ownership.
+                // color over the text instead of revoking text AA ownership. Not one that also filters what is
+                // behind it: a missing small blur keeps the ink, its centre and its colours, so the allowance
+                // would hide it (#1720).
                 const ecs = getComputedStyle(e);
                 const eBg = hex(ecs.backgroundColor);
                 // Only over the whole visible text: beside a scrim's edge the glyphs are not dimmed.
-                const over = e.getBoundingClientRect();
-                const covers = over.left <= vx0 && over.top <= vy0 && over.right >= vx1 && over.bottom >= vy1;
+                const box = e.getBoundingClientRect();
+                const covers = box.left <= vx0 && box.top <= vy0 && box.right >= vx1 && box.bottom >= vy1;
                 const isTranslucentScrim =
                   e === top &&
                   covers &&
+                  !filtersBackdrop(e) &&
                   !/^(IMG|SVG|CANVAS|VIDEO)$/i.test(e.tagName) &&
                   !/url\(|gradient\(/.test(ecs.backgroundImage) &&
                   eBg.length === 9 &&
@@ -565,7 +581,8 @@ export const MEASURE = () => {
             }
           }
         }
-        if (seen.size) layered.push([n, seen, c]);
+        const filtered = over.some((b) => b.filters);
+        if (seen.size || filtered) layered.push([n, seen, c, filtered]);
       }
       if (overlays.length) n.overlays = overlays;
       out.push(n);
@@ -588,11 +605,12 @@ export const MEASURE = () => {
   const bodyPEPriority = document.body.style.getPropertyPriority('pointer-events');
   if (bodyPE === 'none') document.body.style.removeProperty('pointer-events');
   // A scrim that lets taps through (`pointer-events: none`, a Modal with passThrough) still dims
-  // the text under it, but hit testing never finds it: let it be hit while the layers are sampled.
+  // the text under it, and so does one that filters what is behind it, but hit testing never finds it: let it
+  // be hit while the layers are sampled.
   const passThrough = [...document.body.querySelectorAll<HTMLElement>('*')]
     .filter((el) => {
       const cs = getComputedStyle(el);
-      return cs.pointerEvents === 'none' && /^#.{6}(?!00|ff)..$/.test(hex(cs.backgroundColor));
+      return cs.pointerEvents === 'none' && (/^#.{6}(?!00|ff)..$/.test(hex(cs.backgroundColor)) || filtersBackdrop(el));
     })
     .map((el) => ({
       el,
@@ -610,7 +628,7 @@ export const MEASURE = () => {
       (c) => c !== root && !SKIP.has(c.tagName.toUpperCase()) && !c.hasAttribute('data-radix-focus-guard'),
     );
     walkChildren(bodyPortals, document.body, '', '', null, rootCount);
-    for (const [n, seen, c] of layered)
+    for (const [n, seen, c, filtered] of layered) {
       n.layers = [...seen].map(([top, paints]) => {
         const q = top.getBoundingClientRect();
         const child = paints ? dimmingChildOf(top, c) : null;
@@ -623,6 +641,9 @@ export const MEASURE = () => {
           ...(child ? { dimsPath: pathOf.get(child) } : {}),
         };
       });
+      // A `::backdrop` has no element in the dump: no path, and the whole window.
+      if (filtered) n.layers.push({ path: null, rect: [sx, sy, innerWidth, innerHeight], paints: true });
+    }
   } finally {
     for (const { el, value, priority } of passThrough) {
       if (value) el.style.setProperty('pointer-events', value, priority);
