@@ -1,0 +1,29 @@
+name: What a frame costs
+on: { push: { branches: [keep/1723-time-68] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  cost:
+    strategy: { fail-fast: false, matrix: { unit: [time, instructions] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal && rustup default stable
+          for s in b9aa2451ae92b9675a46d7c1e2aa2149affbf75b 1c63595405687d57cd9e8c0dfc4d07061df4cefe; do
+            git checkout -q $s; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/probe/time.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_TARGET_DIR="$RUNNER_TEMP/$s" cargo test --release --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_cost --no-run --message-format json | grep '"zz_cost"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1 > "$RUNNER_TEMP/exe.$s"; cp "$(cat "$RUNNER_TEMP/exe.$s")" "$RUNNER_TEMP/bin.$s"; cat "$RUNNER_TEMP/exe.$s"; rm native/rust/crates/bake-core/tests/zz_cost.rs
+          done
+          A="$RUNNER_TEMP/bin.b9aa2451ae92b9675a46d7c1e2aa2149affbf75b"; B="$RUNNER_TEMP/bin.1c63595405687d57cd9e8c0dfc4d07061df4cefe"; C="$RUNNER_TEMP/control"; cp "$A" "$C"; test -x "$A"; test -x "$B"; sha256sum "$A" "$B" "$C"; cmp "$A" "$C"; if cmp -s "$A" "$B"; then echo "parent and new are one program"; exit 1; fi; lscpu | grep 'Model name'
+          one() { case $2 in direct|animation) f=200000;; ends*) case $3 in 10) f=400;; 1000) f=200;; *) f=60;; esac;; *) case $3 in 10) f=8000;; 1000) f=600;; *) f=120;; esac;; esac
+            case $1 in A|P) e=$A;; B) e=$B;; C) e=$C;; esac; CASE=$2 NODES=$3 FRAMES=$f taskset -c 2 "$e" --nocapture > o; echo "TIME $1 $2 $3 $4 $(grep -o 'NANOS [0-9]*' o) $(grep HOSTCALLS o) $(grep KINDS o | cut -d: -f2-)"; }
+          if [ ${{ matrix.unit }} = time ]; then
+          for r in 1 2 3 4 5; do for c in inside style direct animation end ends endsout; do for n in 10 1000 5000; do for x in A B B A P C C P; do one $x $c $n $r; done; done; done; done
+          else
+            sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+            count() { CASE=$2 NODES=$3 FRAMES=$4 valgrind --tool=callgrind --collect-atstart=no --callgrind-out-file=/dev/null "$6" --nocapture 2>&1 | grep -o 'Collected : [0-9]*' | sed "s/^/COUNT $1 $2 $3 $4 $5 /"; }; export -f count
+            for r in 1 2 3 4 5; do for n in 5000 1000 10; do for c in inside style direct animation end ends endsout; do m=100; case $c in direct|animation) m=20000;; ends*) m=20;; esac; for f in $m; do echo "A $c $n $f $r $A"; echo "B $c $n $f $r $B"; done; done; done; done | xargs -P 4 -L 1 bash -c 'count "$@"' _
+            for n in 10 1000 5000; do for c in inside style direct animation end ends endsout; do f=20; for x in A B; do e=$A; [ $x = B ] && e=$B; CASE=$c NODES=$n FRAMES=$f valgrind --tool=callgrind --collect-atstart=no --dump-line=yes --callgrind-out-file=cg "$e" --nocapture > /dev/null 2>&1; python3 "$RUNNER_TEMP/probe/files.py" cg $x $c $n $f; done; done; done
+          fi
