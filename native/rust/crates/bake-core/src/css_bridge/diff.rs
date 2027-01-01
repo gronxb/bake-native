@@ -37,7 +37,7 @@ pub(crate) fn diff_css_computed(
     CssDiff {
         custom_props: custom_props_changed(prev, next),
         grid: css_grid_changed(prev, next),
-        visual: css_visual_changed(prev, next),
+        visual: css_visual_changed(prev, next) || css_clip_changed(prev, next),
         font_family: css_font_family_changed(prev, next),
         font_synthesis: css_font_synthesis_changed(prev, next),
         font_size_share: css_font_size_share_changed(prev, next),
@@ -62,6 +62,14 @@ pub(crate) fn custom_props_changed(
         (Some(a), None) => !a.custom_properties.is_empty(),
         (None, None) => false,
     }
+}
+
+/// Whether `clip` came or went on an axis. `StyleComputed` has one number for `clip` and `hidden`. The boxes of the layout are
+/// the same with both, and only `hidden` has a scroll range, so the node is visited again for it, see `clip_moves`.
+fn css_clip_changed(prev: Option<&CssComputed>, next: Option<&CssComputed>) -> bool {
+    use bake_css::CssOverflow::Clip;
+    let clipped = |css: Option<&CssComputed>| css.map_or((false, false), |css| (css.overflow_x == Clip, css.overflow_y == Clip));
+    clipped(prev) != clipped(next)
 }
 
 /// Whether CSS grid tracks, placement, or percentage/math gaps changed (not mirrored in `StyleComputed`).
