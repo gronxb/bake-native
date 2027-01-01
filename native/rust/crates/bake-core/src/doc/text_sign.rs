@@ -104,6 +104,10 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Where the host cuts is said here too (`CUT_AT_LETTER`): it does not read `white-space`.
     pub(super) unsafe fn text_meta(&mut self, node: &Node, insets: [f32; 4]) -> AppliedTextMeta {
         let mut meta = build_applied_text_meta(node, insets);
+        if node.inline_items != 0 {
+            // The pieces say where each line stands, so a line on another side is no other text.
+            meta.text_align = 0;
+        }
         let cut_here = node.paragraph.as_ref().map(|p| p.has_ellipsis());
         if cut_here == Some(false) && node.inline_items != 0 {
             meta.text_overflow = 0;
