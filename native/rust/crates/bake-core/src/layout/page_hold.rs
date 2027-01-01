@@ -166,7 +166,7 @@ impl TaffyLayout {
         let around = self.tree.parent(id).filter(|&id| self.tree.style(id).is_ok_and(|style| style.size.height != Dimension::auto()));
         let around = around.and_then(|id| Some(self.tree.layout(id).ok()?.content_box_size().height));
         let least = style.min_size.height.maybe_resolve(around, taffy::resolve_length_percentage_calc);
-        let edges = if style.box_sizing == BoxSizing::ContentBox { l.padding.top + l.border.top } else { 0. };
+        let edges = if style.box_sizing == taffy::BoxSizing::ContentBox { l.padding.top + l.border.top } else { 0. };
         let is_content_high =
             style.size.height == Dimension::auto() && least.is_none_or(|least: f32| least == 0. || (least + edges - l.size.height).abs() > NOISE);
         if style.display != Display::Block || !is_open || !is_content_high {
