@@ -23,10 +23,13 @@ final class BakeTextLayoutLogicTests: XCTestCase {
     XCTAssertEqual(BakeTextLayoutLogic.labelAlignment(textAlign: 0, direction: 1), .right)
     XCTAssertEqual(BakeTextLayoutLogic.labelAlignment(textAlign: 2, direction: 1), .left)
 
-    // Text field defaults to natural in LTR and right in RTL
-    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 0, direction: 0), .natural)
+    // A text field: the start is the left in LTR, whatever the language of the device, and the right in RTL
+    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 0, direction: 0), .left)
     XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 0, direction: 1), .right)
-    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 2, direction: 1), .right)
+    // 2 is the end: the right in LTR, the left in RTL, as for a label.
+    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 2, direction: 0), .right)
+    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 2, direction: 1), .left)
+    XCTAssertEqual(BakeTextLayoutLogic.fieldAlignment(textAlign: 1, direction: 1), .center)
   }
 
   func testOnlyATooLargePlaceholderGetsAnOrigin() {
