@@ -1,0 +1,26 @@
+--- a/native/rust/crates/bake-core/src/doc/host_apply.rs
++++ b/native/rust/crates/bake-core/src/doc/host_apply.rs
+@@ -121,7 +121,7 @@
+             // would stay: only the view that leaves with the focus closes it.
+             stats.host_calls += self.detach_view(node);
+             self.clear_hidden_frames(node, stats);
+-            (*node).dirty = 0;
++            (*node).dirty &= DIRTY_TEXT;
+             return;
+         }
+ 
+--- a/native/rust/crates/bake-core/src/doc/layout_queries.rs
++++ b/native/rust/crates/bake-core/src/doc/layout_queries.rs
+@@ -132,6 +132,12 @@
+                         &mut dummy_stats,
+                     );
+                 }
++            }
++            // REVIEW DIAGNOSTIC: the paragraph around the restyled parts.
++            let mut top = c;
++            while (*top).parent.as_ref().is_some_and(|p| p.kind.is_text_host()) { top = (*top).parent; }
++            if (*top).kind.is_text_host() {
++                self.sync_layout_box(top, false, vw, vh);
+             }
+         }
+         true
