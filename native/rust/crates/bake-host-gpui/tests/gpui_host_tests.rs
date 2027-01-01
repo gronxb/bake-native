@@ -406,3 +406,12 @@ mod text_names;
 
 #[path = "gpui_host_tests/paint.rs"]
 mod paint;
+
+#[path = "../../bake-core/tests/support/main_pointer.rs"]
+#[allow(unsafe_op_in_unsafe_fn)]
+mod main_pointer;
+
+#[test]
+fn a_desktop_answers_for_a_mouse() {
+    main_pointer::check(snapshot_doc, true);
+}

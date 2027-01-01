@@ -4,6 +4,7 @@
 import { writeFile } from 'node:fs/promises';
 import { chromium } from 'playwright';
 import { serve } from '../../parity/lib/serve.ts';
+import { isMobile } from '../support/platform.ts';
 import { countLines } from './text-lines.ts';
 
 export const CHROMIUM_ARGS = [
@@ -734,6 +735,8 @@ export async function chromiumSnap(o: SnapOptions) {
       reducedMotion: 'reduce',
       locale: 'en-US',
       timezoneId: 'UTC',
+      // `hover: none` and `pointer: coarse`, as the hosts of iOS and Android answer.
+      hasTouch: isMobile(o.target),
     });
     // The native target this page is compared with, for a variant whose app differs by target.
     if (o.target) await context.addInitScript((target) => (globalThis.__parity5Target = target), o.target);

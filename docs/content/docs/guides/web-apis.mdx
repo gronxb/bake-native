@@ -255,7 +255,8 @@ useEffect(() => watchTheme(setTheme), []);
 | `prefers-color-scheme` | Light or dark setting of the root |
 | `width`, `height`, `orientation`, `aspect-ratio` | Size of the root, not of the screen |
 | `resolution` | Pixel density of the display |
-| `hover`, `pointer`, `prefers-reduced-motion` | Always `hover`, `fine` and `no-preference` for now |
+| `hover`, `pointer`, `any-hover`, `any-pointer` | iOS and Android: `none` and `coarse`, also with a mouse or a stylus and on Mac Catalyst. macOS and Windows: `hover` and `fine` |
+| `prefers-reduced-motion` | Always `no-preference` for now |
 
 Prefer CSS `@media`: a first-render read, like `useColorScheme()`, [costs the instant dark screen](/docs/concepts/instant-first-frame#dark-mode).
 

@@ -290,6 +290,46 @@ fn a_node_removed_after_a_quick_tap_leaves_the_end_to_the_node_around_it() {
     }
 }
 
+/// A phone answers `hover: none`, so nothing would take away a `:hover` that a finger left behind.
+#[test]
+fn a_finger_never_hovers() {
+    unsafe {
+        for (content, steps) in [("tall", [1040, 1100, 1700]), ("short", [1001, 1100, 1700])] {
+            for (ends, lifts) in [("lifts", true), ("scrolls or is canceled", false)] {
+                // It ends before its press shows, when it just shows, and as a long press.
+                for end in steps {
+                    let mut doc = page();
+                    let root = doc.root;
+                    let scroll = add(&mut doc, root, Tag::View, "scroll");
+                    let node = add(&mut doc, scroll, Tag::View, content);
+                    doc.load_stylesheet(".tall:hover, .short:hover, .scroll:hover { opacity: 0.25 }");
+                    doc.commit(320., 640.);
+                    let looks = |doc: &mut MockDoc, when: &str| {
+                        doc.commit(320., 640.);
+                        assert!(doc.input.hovered.is_null(), "{content}, {when}, {ends} at {end}");
+                        for node in [root, scroll, node] {
+                            assert!(!(*node).element_state.contains(ElementState::HOVER), "{content}, {when}");
+                            assert_ne!((*node).computed.opacity, 0.25, "{content}, {when}");
+                        }
+                    };
+                    doc.touch_down(10., 10., 1, 1000, AT_REST);
+                    looks(&mut doc, "down");
+                    doc.touch_tick(end);
+                    looks(&mut doc, "held");
+                    if lifts {
+                        doc.touch_lift(10., 10., end);
+                    } else {
+                        doc.touch_cancel();
+                    }
+                    looks(&mut doc, "ended");
+                    doc.touch_tick(end + 1000);
+                    looks(&mut doc, "later");
+                }
+            }
+        }
+    }
+}
+
 #[test]
 fn a_quick_tap_whose_whole_chain_is_removed_owes_no_one_an_end() {
     unsafe {

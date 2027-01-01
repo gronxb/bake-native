@@ -114,6 +114,15 @@ impl NativeHostConfig for HeadlessHost {
 mod tests {
     use super::*;
 
+    #[path = "../../../../../bake-core/tests/support/main_pointer.rs"]
+    #[allow(unsafe_op_in_unsafe_fn)]
+    mod main_pointer;
+
+    #[test]
+    fn it_answers_for_a_mouse() {
+        main_pointer::check(|| bake_core::doc::Doc::new_with_host(HeadlessHost::new(), HeadlessHost::ROOT), true);
+    }
+
     #[test]
     fn only_first_frame_content_is_recorded_but_view_counts_continue() {
         let mut host = HeadlessHost::new();

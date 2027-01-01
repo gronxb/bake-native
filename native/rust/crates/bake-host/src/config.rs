@@ -32,6 +32,10 @@ pub trait NativeHostConfig {
     /// that draws the switch itself.
     const SYSTEM_DRAWS_SWITCH: bool = true;
 
+    /// The main pointer is a mouse: `@media` and `matchMedia` answer `hover: hover` and `pointer: fine`.
+    /// A host for touch answers `none` and `coarse`, as Chromium on a phone.
+    const HAS_FINE_POINTER: bool = true;
+
     /// Handles round-trip through a node's opaque slot. The null handle maps to null.
     fn view_to_raw(view: Self::View) -> *mut std::ffi::c_void;
     fn view_from_raw(raw: *mut std::ffi::c_void) -> Self::View;

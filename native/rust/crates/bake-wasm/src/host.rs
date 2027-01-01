@@ -102,6 +102,16 @@ mod tests {
     use super::*;
     use bake_core::doc::Doc;
 
+    #[path = "../../../../bake-core/tests/support/main_pointer.rs"]
+    #[allow(unsafe_op_in_unsafe_fn)]
+    mod main_pointer;
+
+    /// Also where it shows an app at the size of a phone.
+    #[test]
+    fn studio_answers_for_a_mouse() {
+        main_pointer::check(|| Doc::new_with_host(StudioHost, ()), true);
+    }
+
     #[test]
     fn native_studio_uses_the_document_estimate() {
         let mut doc = Doc::new_with_host(StudioHost, ());

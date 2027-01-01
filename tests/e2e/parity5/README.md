@@ -74,6 +74,8 @@ rules:
   scale; Chromium runs at exactly that (heights rounded to whole CSS px, which Chromium
   requires), sRGB on both sides (`--force-color-profile=srgb`, `preferredRange = .standard`,
   an sRGB bitmap on macOS), grayscale glyph anti-aliasing in Chromium.
+- The same main pointer: for iOS and Android the page has touch (`hasTouch`), so `@media` gets
+  `hover: none` and `pointer: coarse` as on those hosts. macOS and Windows have a mouse.
 - A Modal fills the whole window, also around a root that is smaller (a page under a navigation
   bar). For a screen with a presented Modal, Chromium's viewport is that window, with the page at
   the root's place; the capture is cut to the root and all boxes are in page coordinates.
