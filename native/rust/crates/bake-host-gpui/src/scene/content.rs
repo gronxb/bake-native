@@ -221,6 +221,7 @@ unsafe fn build_text_content(
         line_height: run.line_height * scale.y,
         text_align: resolve_physical_text_align(
             runs.text_align,
+            n.computed.inherited.text_align_word,
             text_css.map(|s| s.text_align),
             n.computed.inherited.direction == 1,
         ),
