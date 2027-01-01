@@ -5,7 +5,9 @@
 // element in it, and one that is removed or moved is closed without an event.
 import { syncOverlay } from '../src/web-overlay.js';
 
-type Listener = { type: string; fn: (event: object) => void };
+type Listener = { type: string; fn: (event: object) => void; capture?: boolean };
+type Options = boolean | { capture?: boolean };
+const captures = (options?: Options) => (typeof options === 'object' ? options.capture : options) === true;
 /** Layers closed in one change (React removes them and then cleans up, Octane may clean up first), or one by one. */
 export const hows = ['removed first', 'cleaned first', 'one by one'] as const;
 export type How = (typeof hows)[number];
@@ -128,9 +130,33 @@ export class El {
     this.page.activeElement = this.page.body;
     this.fire('focusout', { relatedTarget: null });
   }
+  /** The event passes the window, reaches the root, and then the window again. */
   fire(type: string, props: object) {
-    for (const l of [...this.page.root.listeners])
-      if (l.type === type) l.fn({ target: this, preventDefault() {}, stopImmediatePropagation() {}, ...props });
+    let stopped = false;
+    let ended = false;
+    const event = {
+      target: this,
+      defaultPrevented: false,
+      preventDefault() {
+        event.defaultPrevented = true;
+      },
+      stopPropagation() {
+        stopped = true;
+      },
+      stopImmediatePropagation() {
+        stopped = ended = true;
+      },
+      composedPath: () => this.path(),
+      ...props,
+    };
+    const { root, onWindow } = this.page;
+    for (const way of [onWindow.filter((l) => l.capture), [...root.listeners], onWindow.filter((l) => !l.capture)]) {
+      if (stopped) break;
+      for (const l of way) if (l.type === type && !ended) l.fn(event);
+    }
+  }
+  private path(): El[] {
+    return [this, ...(this.parentElement?.path() ?? [])];
   }
   focus() {
     const relatedTarget = this.page.activeElement;
@@ -156,7 +182,17 @@ export class Page {
   top: El[] = [];
   stolen: string[] = [];
   private readonly observers: { targets: Set<El>; due: boolean; run: () => void }[] = [];
+  onWindow: Listener[] = [];
   readonly defaultView = {
+    addEventListener: (type: string, fn: Listener['fn'], options?: Options) => {
+      const capture = captures(options);
+      if (!this.onWindow.some((l) => l.type === type && l.fn === fn && l.capture === capture))
+        this.onWindow.push({ type, fn, capture });
+    },
+    removeEventListener: (type: string, fn: Listener['fn'], options?: Options) => {
+      const capture = captures(options);
+      this.onWindow = this.onWindow.filter((l) => l.type !== type || l.fn !== fn || l.capture !== capture);
+    },
     queueMicrotask: (task: () => void) => void this.tasks.push(task),
     MutationObserver: this.observer(),
   };
