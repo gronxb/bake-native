@@ -13,11 +13,13 @@ pub(super) struct PageStyle {
     /// `wraps_content`.
     from: (Option<u32>, InheritedStyle, (f32, f32), f32, f32, bool),
     styles: PageStyles,
+    /// Whether the window took an `overflow-x` that does not scroll.
+    holds_sideways: bool,
     looks: PageLooks,
 }
 
 /// The three boxes. Without a stylesheet each fills the one around it, or is as high as its content in a root that
-/// wraps it, and `#root` is a column.
+/// wraps it, and `#root` is a column. And whether the window took an `overflow-x` that does not scroll.
 fn page_styles(
     css: Option<[&CssComputed; 3]>,
     inherited: InheritedStyle,
@@ -25,14 +27,14 @@ fn page_styles(
     root_font_size: f32,
     dpr: f32,
     wraps_content: bool,
-) -> PageStyles {
+) -> (PageStyles, bool) {
     let Some(css) = css else {
         let column = StyleComputed {
             height: if wraps_content { Dim::Auto } else { Dim::Percent(100.) },
             ..StyleComputed::resolve_with_dpr(Tag::View, &StyleSpecified::default(), inherited, w, h, root_font_size, dpr, None)
         };
         let block = StyleComputed { display: DISPLAY_BLOCK, ..column };
-        return [block, block, column];
+        return ([block, block, column], false);
     };
     let mut styles = css.map(|css| {
         let mut style = page_box_style(css, inherited, w, h, root_font_size, dpr);
@@ -58,8 +60,9 @@ fn page_styles(
     }
     // The window takes the `overflow` of html, or of body when html has none (CSS Overflow §3.3).
     let to_window = if (html.overflow_x, html.overflow_y) == (0, 0) { body } else { html };
+    let holds_sideways = to_window.overflow_x == 1 && !matches!(to_window.display, DISPLAY_CONTENTS | DISPLAY_NONE);
     (to_window.overflow_x, to_window.overflow_y) = (0, 0);
-    styles
+    (styles, holds_sideways)
 }
 
 impl DocCore {
@@ -71,6 +74,12 @@ impl DocCore {
         }
     }
 
+    /// Whether the page cannot scroll sideways, however wide its content is: the window or `body` cuts it off there, or
+    /// it lies in a box that is fixed to the window.
+    pub fn page_ends_sideways(&self) -> bool {
+        self.page_style.as_ref().is_some_and(|page| page.holds_sideways) || self.layout.page_ends_sideways()
+    }
+
     /// Sets the boxes of the page, and on `resolved`, the root node's own style, what comes from them.
     pub(super) unsafe fn style_page(&mut self, resolved: &mut StyleComputed, w: f32, h: f32, root_font_size: f32) {
         let page = if self.css.is_empty() { None } else { self.css.page_css() };
@@ -79,7 +88,7 @@ impl DocCore {
         // Every commit that styles a node styles the root as well. Its boxes are made again only from something else.
         if self.page_style.as_ref().is_none_or(|last| last.from != from) {
             let css = page.map(|(css, _)| css);
-            let styles = page_styles(css, resolved.inherited, (w, h), root_font_size, self.dpr, self.wraps_content);
+            let (styles, holds_sideways) = page_styles(css, resolved.inherited, (w, h), root_font_size, self.dpr, self.wraps_content);
             // The style of the root node can stay as it was.
             if self.layout.set_page(&styles, css.map_or([None; 3], |css| css.map(Some)), w, h) {
                 self.layout_state.invalidate();
@@ -87,7 +96,7 @@ impl DocCore {
             }
             let looks = css.map_or([None, None, None], page_looks);
             self.sync_page_boxes(&looks);
-            self.page_style = Some(PageStyle { from, styles, looks });
+            self.page_style = Some(PageStyle { from, styles, holds_sideways, looks });
         } else if page_boxes(&*self.root) == 0
             && let Some(looks) = self.page_style.as_ref().map(|page| &page.looks).filter(|looks| looks.iter().any(Option::is_some))
         {

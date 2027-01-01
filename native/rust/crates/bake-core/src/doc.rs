@@ -114,7 +114,7 @@ use crate::custom_view::{
     CUSTOM_TYPE_SVG,
 };
 use crate::events::{bounding_client_rect, hit_test, move_focus_next, InputState};
-use crate::layout::{DeviceGrid, LayoutEngine, LayoutNodeId, MeasureWidth, TaffyLayout};
+use crate::layout::{DeviceGrid, LayoutEngine, LayoutNodeId, MeasureWidth, PlacedFrom, TaffyLayout};
 use crate::motion::{
     ActiveTransformTransition, ActiveTransition, Easing, MotionCompletion, MotionEngine, MotionProp,
 };
@@ -403,6 +403,13 @@ impl DocCore {
         }
         let root = &*self.root;
         let mut max_bottom = 0.0f32;
+        // A root that wraps its content shows all of it, also what hangs on a window that is as high as it.
+        let wraps = self.wraps_content;
+        if !wraps && self.layout.page_on_window() {
+            return 0.0;
+        }
+        let [in_flow, absolute] = [PlacedFrom::Flow, PlacedFrom::Absolute]
+            .map(|from| if wraps { f32::INFINITY } else { self.layout.page_reach(from) });
         for &c in &root.children[page_boxes(root)..] {
             if !c.is_null()
                 && !(*c).removed
@@ -418,7 +425,8 @@ impl DocCore {
                         let f = self.layout.frame((*c).layout_id);
                         Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
                     });
-                max_bottom = max_bottom.max(f.y + f.h);
+                let reach = if (*c).computed.position == POSITION_ABSOLUTE { absolute } else { in_flow };
+                max_bottom = max_bottom.max(reach.min(f.y + f.h));
             }
         }
         self.layout.page_end(max_bottom, self.viewport_h)
