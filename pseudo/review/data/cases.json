@@ -1,0 +1,19 @@
+[
+  {"defect":"1","page":1768,"state":1,"element":2,"chromiumName":"word","parent":"word","parentTextInChild":"word *","head":"word *","headTextInChild":"word *"},
+  {"defect":"1","page":1769,"state":1,"element":2,"chromiumName":"word","parent":"word","parentTextInChild":"word *","head":"word *","headTextInChild":"word *"},
+  {"defect":"1","page":1828,"state":1,"element":2,"chromiumName":"word","parent":"word","parentTextInChild":"word *","head":"word *","headTextInChild":"word *"},
+  {"defect":"1","page":1829,"state":1,"element":2,"chromiumName":"word","parent":"word","parentTextInChild":"word *","head":"word *","headTextInChild":"word *"},
+  {"defect":"1","page":1888,"state":1,"element":2,"chromiumName":"word","parent":"word","parentTextInChild":"word *","head":"word *","headTextInChild":"word *"},
+  {"defect":"1","page":1889,"state":1,"element":2,"chromiumName":"word","parent":"word","parentTextInChild":"word *","head":"word *","headTextInChild":"word *"},
+  {"defect":"1","page":2544,"state":1,"element":1,"chromiumName":"word","parent":"word","parentTextInChild":"word*","head":"word*","headTextInChild":"word*"},
+  {"defect":"2 label+text","page":1,"state":0,"element":0,"chromiumName":"","treeFields":"[role, label, value, text, hint]","parentTree":["generic","word","","word",""],"headTree":["generic","","","",""],"headTreeTextInChild":["generic","","","",""]},
+  {"defect":"2 label+text","page":76,"state":0,"element":0,"chromiumName":"word*","treeFields":"[role, label, value, text, hint]","parentTree":["heading","word","","word",""],"headTree":["heading","word*","","",""],"headTreeTextInChild":["heading","word*","","",""]},
+  {"defect":"2 value+text","page":163,"state":0,"element":0,"chromiumName":"","treeFields":"[role, label, value, text, hint]","parentTree":["radiogroup","","word","word",""],"headTree":["radiogroup","","","",""],"headTreeTextInChild":["radiogroup","","","",""]},
+  {"defect":"3","page":3248,"state":1,"element":0,"chromiumName":"*Mixed Case","parent":"Mixed Case","parentTextInChild":"*Mixed Case","head":"Mixed Case","headTextInChild":"*Mixed Case"},
+  {"defect":"3","page":2212,"state":1,"element":0,"chromiumName":"line breaklongword long","parent":"longword long","parentTextInChild":"line breaklongword long","head":"longword long","headTextInChild":"line breaklongword long"},
+  {"defect":"parent","page":2583,"state":2,"element":2,"chromiumName":"i a 2","parent":"a","parentTextInChild":"i a 1","head":"i a 1","headTextInChild":"i a 1"},
+  {"defect":"parent","page":3535,"state":4,"element":3,"chromiumName":"* two gaps","parent":"two gaps two gaps","parentTextInChild":"two gaps","head":"two gaps","headTextInChild":"two gaps"},
+  {"defect":"parent","page":3004,"state":3,"element":2,"chromiumName":"","parent":"*","parentTextInChild":"*","head":"*","headTextInChild":"*"},
+  {"defect":"parent","page":1044,"state":1,"element":2,"chromiumName":"new","parent":"some words","parentTextInChild":"some words","head":"some words","headTextInChild":"some words"},
+  {"defect":"parent","page":90,"state":0,"element":0,"chromiumName":"","parent":"word","parentTextInChild":"","head":"word","headTextInChild":""}
+]

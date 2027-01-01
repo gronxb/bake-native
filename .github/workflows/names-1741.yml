@@ -1,0 +1,83 @@
+# The repair of #1741 against its parent and the head before it. It is on this branch only.
+name: Names beside a pseudo-element
+on:
+  push:
+    branches: ['keep/1741-final*']
+permissions:
+  contents: read
+env:
+  RED: 6d3244dc88f41108c63a18e8c22bd48ccf216761
+  OLD: dd02f8274852c7ab3b4532165e3bfcad1a907b8c
+  CHANGE: 0859afee670d51e6b4c23a6f88d458e7dac3faa8
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps: &steps
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 4, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../old "$OLD"; git -C tools worktree add -q ../red "$RED"
+          for tree in head old red; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The tests on all three
+        if: ${{ github.job == 'names' }}
+        run: |
+          set +e; P="$PWD/tools/pseudo"
+          for tree in red old head; do cp $P/fin/rv_kinds.rs $P/review/probe/rv_pages.rs $tree/native/rust/crates/bake-core/tests/; cp $P/probe_cost.rs $tree/native/rust/crates/bake-core/tests/rv_pseudo_cost.rs
+            (cd $tree/native/rust && cargo test --locked --no-fail-fast -p bake-core --features url-ffi --test pseudo_elements -- --nocapture > "$RUNNER_TEMP/$tree.log" 2>&1; echo $? > "$RUNNER_TEMP/$tree.exit") & done; wait
+          for tree in red old head; do echo "== $tree exit $(cat "$RUNNER_TEMP/$tree.exit")"; grep '^test \|^error\|panicked\|PSEUDO-NAMES' -A9 "$RUNNER_TEMP/$tree.log" | cut -c1-420; done
+          [ "$(cat "$RUNNER_TEMP/head.exit")" = 0 ] && [ "$(cat "$RUNNER_TEMP/old.exit")" != 0 ] && [ "$(cat "$RUNNER_TEMP/red.exit")" != 0 ]
+      - name: The eight kinds against Chromium
+        if: ${{ !cancelled() && github.job == 'names' }}
+        run: |
+          for t in red old head; do (cd $t/native/rust && RV_OUT="$RUNNER_TEMP/kinds-$t" cargo test --locked -p bake-core --features url-ffi --test rv_kinds > "$RUNNER_TEMP/k.$t" 2>&1 || tail -30 "$RUNNER_TEMP/k.$t") & done; wait
+          node tools/pseudo/fin/kinds_judge.mjs tools/pseudo/fin/expected.json "$RUNNER_TEMP"/kinds-{red,old,head}
+      - name: The cases of the review and its full set
+        if: ${{ !cancelled() && github.job == 'names' }}
+        run: |
+          B="$PWD/tools/pseudo/review"; node $B/probe/gen.mjs 1800 20270141 pages.json; export RV_IN
+          r() { (cd $1/native/rust && cargo test --locked -p bake-core --features url-ffi --test rv_pages -- --nocapture > "$RUNNER_TEMP/p.$1.$2" 2>&1 || tail -30 "$RUNNER_TEMP/p.$1.$2"); }
+          for t in red old head; do RV_IN=$B/data/pages.json RV_OUT=$PWD/c-$t.jsonl r $t cases & done; wait
+          for t in red old head; do echo "== cases $t"; node $B/probe/check.mjs c-$t.jsonl; done
+          mkdir b-red b-old b-head; for t in red old head; do RV_BAKED=$PWD/b-$t RV_IN=$PWD/pages.json RV_OUT=$PWD/f-$t.jsonl r $t full & done; wait
+          (RV_OTHER=$PWD/b-red RV_IN=$PWD/pages.json RV_OUT=$PWD/t-head.jsonl r head files) & (RV_OTHER=$PWD/b-head RV_IN=$PWD/pages.json RV_OUT=$PWD/t-red.jsonl r red files) & wait
+          C="node --max-old-space-size=6000 $B/probe/compare.mjs pages.json $B/data/expected.json.gz"
+          echo "== parent and repair"; $C f-red.jsonl f-head.jsonl t-red.jsonl t-head.jsonl | cut -c1-420; echo "== old head and repair"; $C f-old.jsonl f-head.jsonl | cut -c1-420
+      - name: What one change costs
+        if: ${{ !cancelled() && github.job == 'names' }}
+        run: |
+          for tree in red old head; do (cd $tree/native/rust && cargo test --locked -p bake-core --features url-ffi --test rv_pseudo_cost -- --nocapture 2>&1 | grep -o 'PCOST.*\|^error.*' > "$RUNNER_TEMP/cost-$tree") & done; wait
+          for tree in red old head; do echo "== cost $tree"; cat "$RUNNER_TEMP/cost-$tree"; done
+      - name: Each line of the snapshot put back alone
+        if: ${{ !cancelled() && github.job == 'names' }}
+        run: |
+          cd head/native/rust; F=crates/bake-core/src/a11y/snapshot.rs; bad=0
+          for line in 272 297 393; do
+            sed -i "${line}s/n.text_outside_children()/n.text.as_deref()/" $F; git diff --quiet -- $F && { echo "::error::line $line did not change"; bad=1; }
+            cargo test --locked -p bake-core --features url-ffi --test pseudo_elements the_accessibility > "$RUNNER_TEMP/m.log" 2>&1 && { echo "::error::line $line: all green"; bad=1; }
+            echo "line $line: $(sed -n "${line}p" $F)"; grep '^test .*FAILED\|^error\[' "$RUNNER_TEMP/m.log"; git checkout -q -- $F
+          done; exit $bad
+      - name: bake-core, bake-abi, bake-host-android, bake-wasm
+        if: ${{ github.job == 'crates' }}
+        run: |
+          cd head/native/rust
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi; a=$?
+          cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android -p bake-wasm && test $a = 0
+      - name: Instructions at each depth
+        if: ${{ !cancelled() && github.job == 'crates' }}
+        run: |
+          sudo apt-get update -q > /dev/null; sudo apt-get install -y -q valgrind > /dev/null; valgrind --version
+          bash tools/pseudo/fin/deep.sh "$PWD" "$PWD/tools/pseudo/fin"
+  crates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps: *steps
