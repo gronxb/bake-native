@@ -1,4 +1,4 @@
-// expect: element-ref-member
+// expect: element-ref-member, view-prop-unknown
 // A View ref is a ViewRef, not a DOM element: `view-ref-supported` has what it offers.
 import { View } from '@bake-native/octane';
 import { useRef, useState } from 'octane';

@@ -28,7 +28,7 @@ export function checkStyles(
   const seen = new Set<string>();
   // Stylesheets are checked as they are bundled. Their sources as written are not CSS the app has.
   const outside = [...styles.sources.filter((s) => /\.tsrx$/.test(s.file)), ...inline].filter((s) => {
-    const key = `${s.file}:${s.line}:${s.css}`;
+    const key = `${s.file}:${s.line}:${s.column}:${s.css}`;
     return !seen.has(key) && seen.add(key);
   });
   const lintTarget = cssLintTarget(opts, target);
