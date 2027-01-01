@@ -21,19 +21,22 @@ fn step() {
 /// With fewer places for the end of a line, or letters in a word, the plain search is as fast.
 const MANY: usize = 32;
 
-/// With fewer lines left, the plain search takes less time than making the [`Floor`].
-const MANY_LINES: u64 = 24;
+/// With fewer lines left, the plain search takes less time than making the [`Floor`]: each line asks about all that is left
+/// once, and the floor costs as much as some tens of such questions. The tests below take less, to need no long texts.
+const MANY_LINES: u64 = if cfg!(test) { 24 } else { 128 };
 
 /// How much wider than its box a line must be at least before it is not asked about: more than all rounding, px.
 const MARGIN: f64 = 4.0;
 
 /// The part of the advance of the unit at `i` that a line has for sure, in a text that the platform shapes again for it. The
-/// search halves it once more. `tests/line_width.rs` of `bake-text-windows` and `LineWidthTests.swift` hold the platforms to it.
+/// search halves it once more. `tests/chromium_corpus.rs` of `bake-text-windows` and `LineWidthTests.swift` hold the platforms to it.
 pub fn advance_share(text: &[u16], i: usize) -> f64 {
     let joined = i > 0 && text[i - 1] == ZWJ;
     let c = match text[i] {
         // Latin, Greek, Cyrillic, ideographs and Hangul, without a mark among them.
         0..=0x02FF | 0x0370..=0x0482 | 0x048A..=0x058F | 0x3400..=0x9FFF | 0xAC00..=0xD7A3 if !joined => return 1.0,
+        // The letters of Hebrew and Arabic, without a mark among them: the last case below.
+        0x05D0..=0x05EA | 0x0620..=0x064A | 0x0671..=0x06D3 if !joined => return 0.5,
         _ => char_at(text, i),
     };
     // The parts of an emoji can each have an advance, and become one picture: only the first one counts.
@@ -134,6 +137,7 @@ impl<'a> LineSearch<'a> {
     }
 
     /// Where the line that starts at `start` ends at the latest: after the next line feed, or at the end of the text.
+    #[inline(always)]
     pub fn hard_end(&mut self, start: usize) -> usize {
         if self.hard_end <= start {
             self.hard_end = self.text[start..].iter().inspect(|_| step()).position(|&c| c == 0x0A).map_or(self.text.len(), |i| start + i + 1);
@@ -150,16 +154,13 @@ impl<'a> LineSearch<'a> {
     /// The end of the line that starts at `start`: the last of the soft `breaks` and the hard end where `fits`. When none
     /// does, the last of `cuts` in the first word, or the first one when none of them fits either. Without a cut it is
     /// the end of that word. `fits` gets the end of a line, and whether it is one of `cuts`.
+    #[inline(always)]
     pub fn line(&mut self, start: usize, breaks: &[usize], cuts: Option<Cuts<'_>>, mut fits: impl FnMut(usize, bool) -> bool) -> usize {
-        let old_hard_end = self.hard_end;
         let hard_end = self.hard_end(start);
         let (mut first, mut last) = self.breaks;
         while first < breaks.len() && breaks[first] <= start {
             step();
             first += 1;
-        }
-        if hard_end != old_hard_end {
-            last = first;
         }
         last = last.max(first);
         while last < breaks.len() && breaks[last] < hard_end {
@@ -170,13 +171,42 @@ impl<'a> LineSearch<'a> {
         let count = last - first + 1;
         let end = |i: usize| if first + i < last { breaks[first + i] } else { hard_end };
         let word_end = end(0);
-        let long_word = cuts.filter(|_| word_end - start >= MANY);
-        // When the rest has lines as long as those before.
-        let many_lines = (self.text.len() - start) as u64 * self.lines > MANY_LINES * start as u64;
+        if self.floor.is_some() || self.pays(start, hard_end, count, cuts.is_some() && word_end - start >= MANY) {
+            return self.line_above_floor(start, count, end, cuts, &mut fits);
+        }
+        if let Some(i) = halve(count, |i| fits(end(i), false)) {
+            return end(i);
+        }
+        let Some(cuts) = cuts else { return word_end };
+        let cuts = inside(cuts(), start, word_end);
+        let cut = halve(cuts.len(), |i| fits(cuts[i] as usize, true));
+        cuts.get(cut.unwrap_or(0)).map_or(word_end, |&i| i as usize)
+    }
+
+    /// Whether the [`Floor`] saves more than it costs: when there are many places to search, and many lines are left up to the
+    /// hard end. They are taken to be as long as those before.
+    #[inline]
+    fn pays(&mut self, start: usize, hard_end: usize, count: usize, long_word: bool) -> bool {
+        let lines = self.lines;
         self.lines += 1;
-        if self.floor.is_none() && many_lines && (count >= MANY || long_word.is_some()) {
+        (count >= MANY || long_word) && (hard_end - start) as u64 * lines > MANY_LINES * start as u64
+    }
+
+    /// [`LineSearch::line`] with the [`Floor`]: the same answer with fewer questions. `end`: the `count` places after the cuts.
+    #[inline(never)]
+    fn line_above_floor(
+        &mut self,
+        start: usize,
+        count: usize,
+        end: impl Fn(usize) -> usize,
+        cuts: Option<Cuts<'_>>,
+        fits: &mut dyn FnMut(usize, bool) -> bool,
+    ) -> usize {
+        if self.floor.is_none() {
             self.floor = Some((self.make_floor)());
         }
+        let word_end = end(0);
+        let long_word = cuts.filter(|_| word_end - start >= MANY);
         // No question about the whole of a long word for each of its lines.
         if let Some(cuts) = long_word
             && let Some(bound) = self.too_wide(start, word_end)
@@ -190,7 +220,7 @@ impl<'a> LineSearch<'a> {
                 self.surprised = true;
             }
         }
-        if let Some(i) = self.last_fit(start, count, end, |end| fits(end, false)) {
+        if let Some(i) = self.last_fit(start, count, &end, |end| fits(end, false)) {
             return end(i);
         }
         let Some(cuts) = cuts else { return word_end };
@@ -406,6 +436,19 @@ mod tests {
             }
         }
         println!("Held for fewer widths in {bounded} of 6000 texts");
+    }
+
+    #[test]
+    fn the_lines_hold_only_up_to_a_place_that_was_left_out() {
+        // The last wide letter has narrowing ones after it. The line with half of them has 811 px and is not asked about for a
+        // narrow box, the one without them has 1000 px and is.
+        let advances: Vec<f64> = (0..240).map(|i| if i < 200 { 1000.0 } else { -9.0 }).collect();
+        let text = Text { units: vec![0x61; 240], advances, breaks: (1..240).collect(), cuts: None };
+        let found = text.lines(100.0, SUM);
+        assert_eq!(found.ends, text.plain_lines(100.0, SUM).ends);
+        assert_ne!(found.ends, text.plain_lines(900.0, SUM).ends, "SETUP: a wider box has other lines");
+        assert!(!found.asked.contains(&(199, 221, false)), "SETUP: the place was asked about");
+        assert_eq!(found.ends, text.plain_lines(found.rejected.next_down(), SUM).ends, "said to hold below {} px", found.rejected);
     }
 
     #[test]

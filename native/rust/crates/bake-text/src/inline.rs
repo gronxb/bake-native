@@ -474,7 +474,12 @@ impl InlineParagraph {
     fn floor(&self, atomics: &[AtomicMetrics]) -> Floor {
         let mut items = self.items.iter().filter(|it| !matches!(it.kind, Kind::Text | Kind::Break)).peekable();
         let mut kerning = self.kerning.iter().peekable();
+        // Most places have neither.
+        let mut next = 0;
         Floor::new(self.len(), |at| {
+            if at < next {
+                return (self.text.least_gain(at), 0.0);
+            }
             let (mut atomic, mut below) = (None, 0.0);
             while let Some(it) = items.next_if(|it| it.start <= at) {
                 match it.kind {
@@ -488,6 +493,7 @@ impl InlineParagraph {
                 // Rounding can take one unit more.
                 below += between.min(0.0) - layout_unit(self.block.text.scale);
             }
+            next = items.peek().map_or(usize::MAX, |it| it.start).min(kerning.peek().map_or(usize::MAX, |&&(offset, _)| offset));
             (atomic.unwrap_or_else(|| self.text.least_gain(at)), below)
         })
     }

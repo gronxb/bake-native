@@ -1,0 +1,31 @@
+name: The line search of 1731 on Linux
+on:
+  push:
+    branches: [keep/1731-line-search-linux-b]
+permissions:
+  contents: read
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PARENT: 404e885fcfe5e772c6798cc88348399682e5367b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 20
+      - run: rustup toolchain install stable --profile minimal; rustup default stable; cargo --version
+      - run: bash b1731/tests.sh
+  numbers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    env:
+      PARENT: 404e885fcfe5e772c6798cc88348399682e5367b
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: 20
+      - run: rustup toolchain install stable --profile minimal; rustup default stable; (sudo apt-get update -qq && sudo apt-get install -y -qq valgrind) > /dev/null; valgrind --version; cargo --version
+      - run: bash b1731/job.sh

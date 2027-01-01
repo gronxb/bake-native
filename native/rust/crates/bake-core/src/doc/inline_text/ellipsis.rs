@@ -12,7 +12,7 @@ use crate::node::Node;
 use crate::style::Frame;
 use bake_host::NativeHostConfig;
 use bake_text::inline::{BoxFragment, InlineLine};
-use bake_text::{TextSystem, cluster_boundary, hangs};
+use bake_text::{TextSystem, cluster_ends, hangs};
 use std::ops::Range;
 
 /// How much wider than its room a part may be when it was measured alone: each measure has a rounding of its own.
@@ -401,7 +401,7 @@ fn line_items(
 }
 
 /// The longest part of `text` (`width` wide) from its first letter on, or up to its last one with
-/// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_boundary`, the rule line breaking
+/// `keep_last`, cut at a grapheme boundary (`bake_text::cluster_ends`, the rule line breaking
 /// uses) and no wider than `avail` and `slack`: its bytes and its width. When not even one grapheme fits, that
 /// grapheme if `keep_one`, else `None`. A host that cuts a line itself uses it too.
 pub fn fit_piece(
@@ -418,24 +418,7 @@ pub fn fit_piece(
     }
     // The byte ends of the graphemes. Every ASCII character is a grapheme, except in "\r\n".
     let ascii = text.is_ascii() && !text.contains('\r');
-    let mut ends: Vec<usize> = Vec::new();
-    if !ascii {
-        let units: Vec<u16> = text.encode_utf16().collect();
-        // The regional indicators in a row before `at`. Two of them are a flag. `cluster_boundary` looks back for the
-        // first one each time.
-        let mut indicators = 0;
-        let mut at = 0;
-        for (byte, c) in text.char_indices() {
-            let indicator = matches!(c, '\u{1F1E6}'..='\u{1F1FF}');
-            let boundary = if indicator && indicators > 0 { indicators % 2 == 0 } else { cluster_boundary(&units, &[], at) };
-            if boundary {
-                ends.push(byte);
-            }
-            indicators = if indicator { indicators + 1 } else { 0 };
-            at += c.len_utf16();
-        }
-        ends.push(text.len());
-    }
+    let ends = if ascii { Vec::new() } else { cluster_ends(text) };
     let count = if ascii { text.len() } else { ends.len() };
     let end = |i: usize| if ascii { i + 1 } else { ends[i] };
     // The part with `i + 1` graphemes.
