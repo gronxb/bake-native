@@ -386,6 +386,10 @@ impl<H: NativeHostConfig> Doc<H> {
             (*node).applied.unbroken = false;
             self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent, false);
         }
+        // Also for a text without a box, which the host gets later: it can name an element that shows.
+        if self.references.waits() {
+            self.send_names();
+        }
     }
 
     /// # Safety
@@ -418,6 +422,11 @@ impl<H: NativeHostConfig> Doc<H> {
     }
 }
 
+/// Whether the last commit took the box of `node` away: it, or an element around it, had `display: none`.
+unsafe fn has_no_box(node: *const Node) -> bool {
+    (*node).paint_ring.0.is_nan() && (*node).applied.frame == Some(Frame::default())
+}
+
 pub enum FloatUpdate {
     Deferred,
     Unchanged,
@@ -443,9 +452,14 @@ impl DocCore {
             && (*node).applied.view_kind == Some(VIEW_KIND_TEXT)
             && (*node).children.is_empty()
             && ((*node).dirty & (DIRTY_STYLE | DIRTY_LAYOUT)) == 0
-            && (*node).applied.text_applied
             && let Some(mut meta) = (*node).applied.text_meta
+            && ((*node).applied.text_applied || has_no_box(node))
         {
+            if has_no_box(node) {
+                // Nobody sees it. The layout that gives it a box sends the last words.
+                (*node).applied.text_applied = false;
+                return false;
+            }
             meta.argb = (*node).computed.inherited.color;
             (*node).applied.text_meta = Some(meta);
             (*node).dirty &= !DIRTY_TEXT;
