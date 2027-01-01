@@ -1,0 +1,51 @@
+name: Acceptance probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1733-a2']
+permissions:
+  contents: read
+env:
+  L: 339c5bf0fc58326fc625d83e0a252be6d2e3bdb1
+  P: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd
+jobs:
+  bridge:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 339c5bf0fc58326fc625d83e0a252be6d2e3bdb1, path: L, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd, path: P, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits, the pages and the probes
+        run: |
+          test "$(git -C L rev-parse HEAD)" = "$L"; test "$(git -C L rev-parse HEAD^)" = "$P"; test "$(git -C P rev-parse HEAD)" = "$P"; for d in L P; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          sudo mkdir /acc1733; sudo chown "$USER" /acc1733; mkdir -p /acc1733/{t,in,log,out}; cp -r probes/probe /acc1733/h
+          mv L P /acc1733/t/; cp -r /acc1733/t/L /acc1733/t/M; cp -r /acc1733/t/P /acc1733/t/C; cd /acc1733
+          python3 h/prepare.py t LPMC; for t in L P M C; do echo "== $t"; git -C t/$t status --short; done
+          node h/gen.mjs in; (cd in && sha256sum -c ../h/pages.sha256)
+          node -e 'const fs=require("fs");for(const f of["modal","page","text"]){const a=JSON.parse(fs.readFileSync(`in/${f}.json`)).filter((_,i)=>i%6===0);fs.writeFileSync(`in/${f}S.json`,JSON.stringify(a))}'
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; nproc; df -h / | tail -1
+      - name: The pinned Hermes, and next to it all tests of bake-core
+        run: |
+          cd /acc1733; . h/lib.sh; (b all-L L -p bake-core --features url-ffi && bash h/run.sh all) > log/all.txt 2>&1 & c=$!
+          which ninja clang++ cmake || { sudo apt-get update > /dev/null; sudo apt-get install -y --no-install-recommends ninja-build clang > /dev/null; }
+          s=hermes/src; git init -q $s; git -C $s fetch -q --depth 1 https://github.com/facebook/hermes.git "$(node -p "require('/acc1733/t/L/packages/core/compat.json').hermes.commit")"; git -C $s checkout -q --detach FETCH_HEAD; git -C $s rev-parse HEAD
+          cmake -S $s -B hermes/build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DHERMES_UNICODE_LITE=ON -DHERMES_ENABLE_INTL=OFF -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_DEBUGGER=OFF -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_ENABLE_LIBFUZZER=OFF -DHERMES_ENABLE_FUZZILLI=OFF -DHERMES_BUILD_SHARED_JSI=OFF > log/cmake.log 2>&1 || { tail -40 log/cmake.log; exit 1; }
+          cmake --build hermes/build --target hermesvm hermesc > log/hermes.log 2>&1 || { tail -30 log/hermes.log; exit 1; }
+          mkdir -p hermes/lib; cp "$(find hermes/build -name libhermesvm.so | head -1)" hermes/lib/; wait $c || true; cat log/all.txt
+      - name: Calls, and the new tests on the code of the parent
+        run: |
+          cd /acc1733; . h/lib.sh; b jsi-L L -p bake-jsi; b jsi-C C -p bake-jsi --test native_doc_tests; bash h/run.sh exes 2> /dev/null || true; bash h/run.sh calls
+      - name: All tests of bake-jsi
+        if: ${{ !cancelled() }}
+        run: cd /acc1733; bash h/run.sh jsiall || true
+      - name: The table of the change with each wrong change
+        if: ${{ !cancelled() }}
+        run: cd /acc1733; . h/lib.sh; b jsi-M M -p bake-jsi --test native_doc_tests; bash h/run.sh exes 2> /dev/null || true; bash h/run.sh mutB
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: /acc1733/log, retention-days: 7 }
