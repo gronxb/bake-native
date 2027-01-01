@@ -46,7 +46,7 @@ export const refCases = [
 ];
 
 /** A scroll offset of an element: a write is refused on native, a read is not. */
-export const scrollWrites = [
+export const scrollWrites: { member: string; body: string; tag?: string }[] = [
   ...['event.currentTarget', 'event.target'].flatMap((el) =>
     ['scrollTop', 'scrollLeft'].flatMap((member) => [
       { member, body: `${el}.${member} = 0;` },

@@ -18,7 +18,11 @@ const { STYLE_KEY, encodeExtraInlineCss, encodePropsStyles } = await import('../
 const { createSignalViewRefs } = await import('../../core/src/signal/view-ref.js');
 const { StyleSheet, hostStyle, styleKind } = await import('./style.js');
 
-function nativeRoot(classify = (name) => name === 'onClick' && { type: 'click', priority: 'discrete' }) {
+type NativeEvent = { type: string; priority?: string };
+function nativeRoot(
+  classify: (name: string) => NativeEvent | false | null = (name) =>
+    name === 'onClick' && { type: 'click', priority: 'discrete' },
+) {
   const batches = [];
   const root = reactRenderer.createRoot({
     id: 'native',
@@ -33,7 +37,7 @@ const created = (batch) =>
   batch.commands.filter((c) => c.op === 'create' && c.type !== '#text').map((c) => [c.type, c.props]);
 
 test('native BottomSheet removes the dialog on dismissal and mounts a fresh sheet on reopen', async () => {
-  const { BottomSheet } = await import('./ui/elements.js');
+  const { BottomSheet }: Pick<typeof import('./ui/index.js'), 'BottomSheet'> = await import('./ui/elements.js');
   const { root, batches } = nativeRoot((name) =>
     name === 'onRequestClose'
       ? { type: 'close', priority: 'discrete' }
@@ -42,7 +46,17 @@ test('native BottomSheet removes the dialog on dismissal and mounts a fresh shee
         : false,
   );
   const changes = [];
-  const render = (isPresented) => h(BottomSheet, { isPresented, onIsPresentedChange: (v) => changes.push(v) }, 'Done');
+  const render = (isPresented) =>
+    h(
+      BottomSheet,
+      {
+        isPresented,
+        onIsPresentedChange: (v) => {
+          changes.push(v);
+        },
+      },
+      'Done',
+    );
   try {
     root.render(() => render(false), {});
     assert.deepEqual(batches.flatMap(created), []);
@@ -348,7 +362,9 @@ test('a render that changes nothing of a view sends nothing for it', async () =>
 test('unsupported input fails on a native target as on the web', (t) => {
   // The CSS engine of the host decides a text value.
   vi.stubGlobal('__bn', { lintInlineStyle: (css) => (css.endsWith(': wide') ? `\`${css}\` is refused` : null) });
-  t.onTestFinished(() => vi.unstubAllGlobals());
+  t.onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const { root } = nativeRoot();
   assert.throws(
     () => root.render(() => h(View, { style: { backfaceVisibility: 'hidden' } }), {}),

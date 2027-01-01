@@ -50,13 +50,13 @@ test.for(['react', 'octane'])('%s keeps a longhand when the shorthand next to it
     await page.goto('http://app.test/');
     const styles = () =>
       page.evaluate(() => {
-        const of = (id: string) => getComputedStyle(document.querySelector(`[data-testid="${id}"]`)!);
+        const of = (id: string) => window.getComputedStyle(document.querySelector(`[data-testid="${id}"]`)!);
         return { flex: of('flex').flex, padding: of('box').padding, margin: of('box').margin };
       });
     assert.deepEqual(await styles(), { flex: '1 3 0%', padding: '4px 20px 10px', margin: '1px 1px 1px 7px' });
     await page.getByTestId('next').click();
     await page.waitForFunction(
-      () => getComputedStyle(document.querySelector('[data-testid="flex"]')!).flexGrow === '2',
+      () => window.getComputedStyle(document.querySelector('[data-testid="flex"]')!).flexGrow === '2',
     );
     assert.deepEqual(await styles(), { flex: '2 3 0%', padding: '4px 40px 20px', margin: '2px 2px 2px 7px' });
   } finally {

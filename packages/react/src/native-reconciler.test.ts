@@ -15,6 +15,7 @@ import * as transformMod from '../../core/src/transform.js';
 const { isTransformOnlyUpdate, isTransformValue, transform } = transformMod as any;
 import { host as checkedHost } from './checked-host.js';
 import { reactRenderer } from './native-reconciler.js';
+import { isHostError } from '../../../tests/fail-closed/fixtures.ts';
 
 function nativeRoot() {
   const batches = [];
@@ -172,12 +173,12 @@ test('React checkbox and radio bind onClick independently of onChange', () => {
       h('bake-custom', {
         id: 'cb-click',
         customTypeId: CUSTOM_TYPE.Checkbox,
-        onClick: (e) => calls.push('cb:' + e.target.checked),
+        onClick: (e: { target: { checked: boolean } }) => calls.push('cb:' + e.target.checked),
       }),
       h('bake-custom', {
         id: 'radio-click',
         customTypeId: CUSTOM_TYPE.Radio,
-        onClick: (e) => calls.push('radio:' + e.target.checked),
+        onClick: (e: { target: { checked: boolean } }) => calls.push('radio:' + e.target.checked),
       }),
       h('bake-custom', {
         id: 'cb-both',
@@ -666,8 +667,7 @@ test('strict host mode throws with bakeHostErrors on unsupported runtime spread 
   assert.throws(
     () => checkedHost('Screen.tsx:12:5', 'ios', 'bake-container', { 'aria-keyshortcuts': 'Alt+S', id: 'x' }),
     (err) => {
-      assert.ok(err instanceof TypeError);
-      assert.ok(Array.isArray(err.bakeHostErrors));
+      assert.ok(isHostError(err));
       assert.equal(err.bakeHostErrors.length, 1);
       assert.equal(err.bakeHostErrors[0].at, 'Screen.tsx:12:5');
       assert.match(err.bakeHostErrors[0].id, /^attribute-/);
@@ -681,8 +681,7 @@ test('strict host mode throws with bakeHostErrors on unsupported runtime spread 
   assert.throws(
     () => checkedHost('Screen.tsx:13:5', 'android', 'bake-container', { contentEditable: 'true' }),
     (err) => {
-      assert.ok(err instanceof TypeError);
-      assert.ok(Array.isArray(err.bakeHostErrors));
+      assert.ok(isHostError(err));
       assert.equal(err.bakeHostErrors[0].at, 'Screen.tsx:13:5');
       assert.match(err.bakeHostErrors[0].id, /^attribute-/);
       assert.match(err.bakeHostErrors[0].message, /contentEditable/i);
@@ -968,7 +967,7 @@ test('prepare() and render() report ErrorBoundary caught render errors via onCau
     }
   }
 
-  function BrokenChild({ msg }: { msg: string }) {
+  function BrokenChild({ msg }: { msg: string }): never {
     throw new Error(msg);
   }
 

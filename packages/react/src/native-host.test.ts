@@ -186,7 +186,7 @@ test('RN drop-in APIs: StyleSheet, List slot rebinding, Switch, TextInput, Modal
         },
       }),
       React.createElement(ActivityIndicator, { size: 'small' }),
-      React.createElement(List, {
+      React.createElement(List<(typeof items)[number]>, {
         data: items,
         itemHeight: 64,
         style: { height: 320 },
@@ -279,7 +279,7 @@ test('controlled TextInput with onChange receives keystrokes on input events wit
     return React.createElement('bake-textinput', {
       value: code,
       placeholder: '000000',
-      onChange: (e) => {
+      onChange: (e: React.ChangeEvent<HTMLInputElement>) => {
         const next = e.target.value.replace(/\D/g, '').slice(0, 6);
         seen.push(next);
         setCode(next);
@@ -733,7 +733,14 @@ test('React Modal stays open across native requests when onRequestClose is the o
   const bn = createMockHost();
   const host = nativeHost(bn);
   const seen = [];
-  host.render(h(Modal, { visible: true, onRequestClose: (event) => seen.push(event.type) }));
+  host.render(
+    h(Modal, {
+      visible: true,
+      onRequestClose: (event?: { type: string }) => {
+        seen.push(event.type);
+      },
+    }),
+  );
   const modal = bn.root().children[0];
   assert.equal(modal.handlers, HANDLER_DISMISS);
   for (const [key, type] of [

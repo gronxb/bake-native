@@ -14,7 +14,7 @@ export function isIosOpen(platform: string, command: string) {
 
 /** True when the outcome is agent-device's xcrun call running out of its time. */
 export function isXcrunLaunchTimeout(outcome: CliOutcome): boolean {
-  if (outcome.ok) return false;
+  if (outcome.ok !== false) return false;
   const error = outcome.error ?? {};
   return /\bxcrun timed out after \d+ ?ms\b/.test(String(error.message ?? error));
 }
@@ -27,6 +27,6 @@ export async function withIosLaunchRetry(
 ): Promise<CliOutcome> {
   const outcome = await run();
   if (!isIosOpen(request.platform, request.command) || !isXcrunLaunchTimeout(outcome)) return outcome;
-  log(`open: ${outcome.ok ? '' : outcome.error?.message}; retrying once`);
+  log(`open: ${outcome.ok === false ? outcome.error?.message : ''}; retrying once`);
   return run();
 }

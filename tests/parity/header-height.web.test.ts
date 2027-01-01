@@ -103,7 +103,7 @@ describe.each(Object.entries(RENDERERS))('%s', (renderer, { file, source }) => {
       ),
     );
     look = await page.evaluate(() => {
-      const style = getComputedStyle(document.querySelector('[data-testid="plain"] header')!);
+      const style = window.getComputedStyle(document.querySelector('[data-testid="plain"] header')!);
       return [style.borderBottomWidth, style.borderBottomStyle, style.backgroundColor];
     });
     itemLooks = await page.evaluate(() =>
@@ -111,7 +111,8 @@ describe.each(Object.entries(RENDERERS))('%s', (renderer, { file, source }) => {
         ['items', 'icon-items'].map((id) => {
           const button = document.querySelector(`[data-testid="${id}"] header button`);
           if (!button) throw new Error(`setup failed: the ${id} header has no button`);
-          const { backgroundColor, borderTopWidth, paddingLeft, color, fontSize, height } = getComputedStyle(button);
+          const { backgroundColor, borderTopWidth, paddingLeft, color, fontSize, height } =
+            window.getComputedStyle(button);
           return [id, { backgroundColor, borderTopWidth, paddingLeft, color, fontSize, height }];
         }),
       ),

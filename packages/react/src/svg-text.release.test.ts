@@ -4,6 +4,7 @@
 // It is left out with its children, the rest is drawn, and the console names each tag once.
 // The build and development report it as an error: svg-text.test.ts (cli), tags.test.ts (core).
 import assert from 'node:assert/strict';
+import type { ReactNode } from 'react';
 import { afterEach, beforeEach, test, vi } from 'vitest';
 
 globalThis.__BAKE_TARGET__ = 'ios';
@@ -23,7 +24,7 @@ const LEFT_OUT = ['text', 'tspan', 'textPath', 'pattern', 'svg-text'];
 const svg = (...children) => h('svg', null, h('path', { d: 'M0 0' }), ...children, h('path', { d: 'M1 1' }));
 const DRAWN = '<svg><path d="M0 0"/><path d="M1 1"/></svg>';
 
-class Boundary extends Component {
+class Boundary extends Component<{ children?: ReactNode }> {
   state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };

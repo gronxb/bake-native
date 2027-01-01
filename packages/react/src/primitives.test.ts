@@ -291,7 +291,9 @@ const REFUSED = ['font-weight: heavy', 'transform: skewX(10deg)'];
 test('unsupported runtime input fails with a supported rewrite', (t) => {
   // The CSS engine of the host decides a text value.
   vi.stubGlobal('__bn', { lintInlineStyle: (css) => (REFUSED.includes(css) ? `\`${css}\` is refused` : null) });
-  t.onTestFinished(() => vi.unstubAllGlobals());
+  t.onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   assert.throws(() => renderToStaticMarkup(h(Pressable, { onHoverIn() {} })), /onHoverIn.*onPress/);
   assert.throws(
     () => renderToStaticMarkup(h(View, { style: [{}, { backfaceVisibility: 'hidden' }] })),
@@ -306,7 +308,9 @@ test('unsupported runtime input fails with a supported rewrite', (t) => {
 test('View takes a CSS transform string of the functions the core draws', (t) => {
   // The CSS engine of the host decides a text value.
   vi.stubGlobal('__bn', { lintInlineStyle: (css) => (REFUSED.includes(css) ? `\`${css}\` is refused` : null) });
-  t.onTestFinished(() => vi.unstubAllGlobals());
+  t.onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const html = renderToStaticMarkup(h(View, { style: { transform: 'translate(4px, 8px) rotate(45deg)' } }));
   assert.match(html, /transform:translate\(4px, 8px\) rotate\(45deg\)/);
   assert.throws(

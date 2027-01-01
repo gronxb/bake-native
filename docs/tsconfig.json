@@ -20,5 +20,6 @@
       "@/*": ["./src/*"]
     }
   },
-  "exclude": ["node_modules", "dist", "public", "data"]
+  // `design` holds engineering notes and their measuring scripts. They are not part of the website.
+  "exclude": ["node_modules", "dist", "public", "data", "design"]
 }

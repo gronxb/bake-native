@@ -152,7 +152,7 @@ export function platformFiles(root: string, target: string, lookup: FileLookup =
           r = resolvePlatform(base, target, lookup.isFile);
           resolvedCache.set(base, r);
         }
-        if (r.error === 'platform-file-ambiguous') {
+        if ('suffix' in r) {
           const names = r.files.map(rel);
           report(
             from,
@@ -160,7 +160,7 @@ export function platformFiles(root: string, target: string, lookup: FileLookup =
             r.error,
             `\`${source}\` is ambiguous on ${target}: ${names.join(' and ')} both match the .${r.suffix} platform files, and the build does not pick one. Instead: keep one of them, or import one file with its extension (platform-file-ambiguous).`,
           );
-        } else if (r.error === 'platform-file-missing') {
+        } else if ('files' in r) {
           const names = r.files.map(rel);
           const stem = rel(base);
           const want = PLATFORM_SUFFIXES[target].map((s) => `${stem}.${s}.tsx`);

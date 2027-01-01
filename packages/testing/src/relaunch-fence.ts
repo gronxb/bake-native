@@ -18,7 +18,7 @@ export function isAndroidRelaunch(platform: string, command: string, flags: Reco
 
 /** True when the outcome is agent-device's foreground fence timing out after the force-stop. */
 export function isForegroundFenceTimeout(outcome: CliOutcome): boolean {
-  if (outcome.ok) return false;
+  if (outcome.ok !== false) return false;
   const error = outcome.error ?? {};
   const details = error.details ?? error;
   if (details.reason === 'android-app-close-timeout' && details.phase === 'foreground') return true;
@@ -37,7 +37,9 @@ export async function withRelaunchFenceRetry(
   const retryable = isAndroidRelaunch(request.platform, request.command, request.flags);
   let outcome = await run();
   for (let attempt = 1; retryable && attempt < attempts && isForegroundFenceTimeout(outcome); attempt++) {
-    log(`open --relaunch: ${outcome.ok ? '' : outcome.error?.message}; retrying (${attempt + 1}/${attempts})`);
+    log(
+      `open --relaunch: ${outcome.ok === false ? outcome.error?.message : ''}; retrying (${attempt + 1}/${attempts})`,
+    );
     if (pauseMs > 0) await new Promise((resolve) => setTimeout(resolve, pauseMs));
     outcome = await run();
   }

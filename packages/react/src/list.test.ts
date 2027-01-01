@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { onTestFinished, test, vi } from 'vitest';
-import { createElement as h, StrictMode, useLayoutEffect, useRef, useState } from 'react';
+import { createElement as h, type ElementType, StrictMode, useLayoutEffect, useRef, useState } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { host } from '@bake-native/core';
 import { List } from './index.js';
@@ -179,7 +179,9 @@ test('scrolling rebinds one native slot and resets its row state; data edits and
 
 test('a page list fills the native viewport before the first scroll and keeps its slots on scroll', (t) => {
   vi.stubGlobal('__bnViewport', { width: 390, height: 120, scale: 3 });
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const { root, commands, scroll } = mountList(t);
   const seen = new Set<number>();
   root.render(List, {
@@ -307,7 +309,7 @@ test('recycleItems preserves the compatible row and its native ref while pressin
 
 // A host that applies the commands as the core does: the tree a screen shows, without ids.
 let subscriber;
-function modelHost(t, { handles: tracksHandles = true, App = List } = {}) {
+function modelHost(t, { handles: tracksHandles = true, App = List }: { handles?: boolean; App?: ElementType } = {}) {
   // Several screens in one test: `host.on` belongs to the screen that is rendering.
   const screen = { scroll: undefined };
   if (!(host.on as any).mock) {
@@ -1012,7 +1014,7 @@ test('StrictMode preserves committed List slots across an abandoned empty render
   function run(interrupt) {
     const events = [];
     const pending = new Promise(() => {});
-    function Hold() {
+    function Hold(): never {
       events.push('suspended');
       throw pending;
     }
@@ -1029,7 +1031,7 @@ test('StrictMode preserves committed List slots across an abandoned empty render
       return h(
         StrictMode,
         null,
-        h(List, {
+        h(List<{ id: string }>, {
           data,
           itemHeight: 40,
           initialCount: 3,
@@ -1160,7 +1162,7 @@ test('a React onLayout handler under an offset root receives only the documented
 test('React List with layout="masonry" encodes masonry flags, column count, and CSS gaps', (t) => {
   const sample = Array.from({ length: 6 }, (_, i) => ({ id: 'card-' + i }));
   const html = renderToStaticMarkup(
-    h(List, {
+    h(List<{ id: string }>, {
       data: sample,
       estimatedItemHeight: 160,
       layout: 'masonry',

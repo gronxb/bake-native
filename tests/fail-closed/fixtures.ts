@@ -32,6 +32,13 @@ export interface FixtureError {
   ticket?: unknown;
 }
 
+/** The TypeError of checked-host.js in strict mode, with what `bake build` reports. */
+export interface HostError extends TypeError {
+  bakeHostErrors: { at: string; id: string; message: string }[];
+}
+export const isHostError = (error: unknown): error is HostError =>
+  error instanceof TypeError && 'bakeHostErrors' in error && Array.isArray(error.bakeHostErrors);
+
 export interface FixtureResult {
   name: string;
   target: string;
@@ -93,7 +100,7 @@ export function buildFixture(name: string, { linkRoot = false } = {}): Promise<F
         target,
         text,
         ok: r.ok,
-        ids: [...new Set((r.errors ?? []).map((e) => e.id))].sort(),
+        ids: [...new Set<string>((r.errors ?? []).map((e) => e.id))].sort(),
         errors: r.errors ?? [],
         diagnostics: r.diagnostics ?? [],
       });

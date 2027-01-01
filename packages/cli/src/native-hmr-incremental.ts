@@ -1228,7 +1228,7 @@ export async function tryIncrementalNativeHmr(
   let nextCss = prev.css;
   if (cssRebuildPromise) {
     const settled = await cssRebuildPromise;
-    if (!settled.ok) throw settled.error;
+    if (settled.ok === false) throw settled.error;
     if (!settled.value) return fallback('css-assets-or-fonts-changed');
     nextCss = settled.value.css;
   }

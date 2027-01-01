@@ -156,7 +156,7 @@ if (opt('--only')) {
 
 // ---------------------------------------------------------------- environment shared by stages
 
-const env = { ...process.env, ...(opt('--base') ? { BAKE_CHECK_BASE: base } : {}) };
+const env: NodeJS.ProcessEnv = { ...process.env, ...(opt('--base') ? { BAKE_CHECK_BASE: base } : {}) };
 let sccache = null;
 const startSccache = () => {
   if (
