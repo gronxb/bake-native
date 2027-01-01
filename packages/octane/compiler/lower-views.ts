@@ -265,9 +265,17 @@ function omittedOnTarget(attr: any, target: string): boolean {
   );
 }
 
+function report(error: Error, refuse?: Authoring['refuse']): void {
+  if (!refuse) throw error;
+  refuse(error);
+}
+
 interface Authoring {
   warn?: (message: string) => void;
-  checkCss?: (css: string) => void;
+  /** `css` stands at `offset` of `source`. */
+  checkCss?: (css: string, source: string, offset: number) => void;
+  /** Takes each refused place, so that one build reports them all. Without it the first one is thrown. */
+  refuse?: (error: Error) => void;
 }
 
 type ScopedNamespace = { source: string; components: ReadonlySet<string> };
@@ -407,7 +415,7 @@ function analyzeViews(
     }
     // A scoped `<style>` block (the parser's own node for it).
     if (n.type === 'JSXStyleElement') {
-      app?.checkCss?.(n.css);
+      app?.checkCss?.(n.css, app.code, app.code.indexOf(n.css, n.start));
       scoped = true;
       return;
     }
@@ -418,7 +426,7 @@ function analyzeViews(
       const name = n.openingElement.name.name;
       if (app && /^[a-z]/.test(name)) {
         const issue = authoringIssue(name, inSvg);
-        if (issue) throw authoringError(issue, app.file, app.code, n.start);
+        if (issue) report(authoringError(issue, app.file, app.code, n.start), app.refuse);
       }
       const tag = tags.get(name);
       if (!inSvg)
@@ -483,9 +491,10 @@ function analyzeViews(
   visit(program);
   if (app && hostProps.length) {
     const issues = elementRefIssues(program, new Set(), [], undefined, undefined, hostProps, target);
-    const [first, ...more] = issues.map((issue) => authoringError(issue, app.file, app.code, issue.start));
+    const errors = issues.map((issue) => authoringError(issue, app.file, app.code, issue.start));
+    if (app.refuse) errors.forEach(app.refuse);
     // A plugin can throw one error only: it carries the others of this file for the report.
-    if (first) throw Object.assign(first, { more });
+    else if (errors.length) throw Object.assign(errors[0], { more: errors.slice(1) });
   }
   const hosts: { element: any; component: ViewComponent }[] = [];
   const aliases: PrimitiveUse[] = svgAliases;
@@ -546,7 +555,7 @@ export function lowerViews(
     const value = (type.value?.expression ?? type.value)?.value;
     if (value === 'text') continue;
     const [issue] = checkElement('input', [['type', value ?? null]], [], target);
-    throw authoringError(issue, file, code, type.start);
+    report(authoringError(issue, file, code, type.start), authoring?.refuse);
   }
   const edits = aliasEdits(aliases, code, parsed.program, scopedElements);
   for (const attr of omitted)

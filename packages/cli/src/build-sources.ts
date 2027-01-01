@@ -27,6 +27,7 @@ import { linkNativeImports } from './native-bundle.ts';
 import {
   failClosed,
   throwErrors,
+  type BuildFinding,
   type CssSource,
   swiftUiTarget,
   intlExtensionUses,
@@ -67,9 +68,11 @@ export async function buildNativeSources(opts: Record<string, any>, gen: string,
     moduleCheck.errors.map((message: string) => ({ file: LOCK_FILE, line: 1, column: 1, id: 'app-module', message })),
     target,
   );
-  const styles = cssSources(opts.root, tools.adapterStyles ?? []);
+  // A hot update stops at the first error.
+  const refused: BuildFinding[] | undefined = opts.hmr ? undefined : [];
+  const styles = cssSources(opts.root, tools.adapterStyles ?? [], false, refused);
   const fonts = fontAssets(opts.root);
-  const bundle = await bundleNative(opts, gen, target, tools, styles.plugins, fonts);
+  const bundle = await bundleNative(opts, gen, target, tools, styles.plugins, fonts, refused);
   const { outputs, errors, jsx, viewList, swiftImports } = bundle;
   const chunks = outputs.filter((o: any) => o.type === 'chunk');
   const dev = opts.hmr ? devModules(chunks, opts.root, { devPreamble: opts.devPreamble }) : null;
