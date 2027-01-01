@@ -120,6 +120,9 @@ pub(crate) fn scalars(text: &[u16]) -> Vec<(usize, u32)> {
     out
 }
 
+/// What a paragraph has in its text for an inline box or an image.
+const ATOMIC: u32 = 0xFFFC;
+
 /// The UTF-16 offsets where a line may start. Next to a space it has none.
 pub(crate) fn line_breaks(text: &[u16]) -> Vec<usize> {
     let chars = scalars(text);
@@ -132,6 +135,10 @@ fn breaks_before(chars: &[(usize, u32)], i: usize) -> bool {
     let (next, last) = (chars[i].1, chars[i - 1].1);
     if next == 0x20 || last == 0x20 {
         return false;
+    }
+    // Chromium breaks beside a box whatever stands there, also a bracket or a no-break space.
+    if next == ATOMIC || last == ATOMIC {
+        return true;
     }
     // Most pairs of a text: two letters of a word, or two syllables. The rules below say the same.
     let letter = |c: u32| u8::try_from(c).is_ok_and(|c| c.is_ascii_alphanumeric());

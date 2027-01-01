@@ -95,10 +95,52 @@ pub enum InlineItem {
     /// The start / end of inline box `i`.
     Open(usize),
     Close(usize),
-    /// The next atomic inline (they are numbered in order: 0, 1, ...).
-    Atomic { parent: Option<usize>, vertical_align: VerticalAlign },
+    /// The next atomic inline (they are numbered in order: 0, 1, ...). `breaks`: whether a line may break before it and
+    /// after it ([`InlineItem::mark_breaks`]).
+    Atomic { parent: Option<usize>, vertical_align: VerticalAlign, breaks: [bool; 2] },
     /// A forced line break (`<br>`).
     Break { parent: Option<usize> },
+}
+
+impl InlineItem {
+    /// Says for each atomic inline whether a line may break beside it. `wraps`: whether the `white-space` of an inline box,
+    /// or of the block for `None`, does; `parent_of`: the box around a box.
+    ///
+    /// Chromium breaks between two items when the one before wraps, or when a box that ends between them stands in one that
+    /// wraps. The item after has no say, and neither has the `white-space` of the atomic inline itself. A space after the
+    /// atomic inline is the exception: there only the box around the atomic inline counts.
+    pub fn mark_breaks(items: &mut [InlineItem], parent_of: impl Fn(usize) -> Option<usize>, wraps: impl Fn(Option<usize>) -> bool) {
+        let mut may_break = true;
+        // The atomic inline just before, and whether the box around it wraps.
+        let mut last: Option<(usize, bool)> = None;
+        for i in 0..items.len() {
+            match &items[i] {
+                InlineItem::Open(_) => continue,
+                InlineItem::Text { text, .. } if text.is_empty() => continue,
+                InlineItem::Close(b) => {
+                    may_break |= wraps(parent_of(*b));
+                    continue;
+                }
+                _ => {}
+            }
+            if let Some((atomic, around)) = last.take() {
+                let space = matches!(&items[i], InlineItem::Text { text, .. } if text.starts_with(' '));
+                if let InlineItem::Atomic { breaks, .. } = &mut items[atomic] {
+                    breaks[1] = if space { around } else { may_break };
+                }
+            }
+            may_break = match &mut items[i] {
+                InlineItem::Atomic { parent, breaks, .. } => {
+                    breaks[0] = may_break;
+                    let around = wraps(*parent);
+                    last = Some((i, around));
+                    around
+                }
+                InlineItem::Text { nowrap, .. } => !*nowrap,
+                _ => true,
+            };
+        }
+    }
 }
 
 /// An atomic inline's margin box as laid out by the caller.
@@ -277,7 +319,7 @@ pub struct InlineParagraph {
     atomic_count: usize,
     /// `[open offset, close offset]` of every inline box.
     box_range: Vec<(usize, usize)>,
-    /// Soft wrap opportunities (the paragraph's, without those after a `nowrap` text).
+    /// Soft wrap opportunities (the paragraph's, without those that a `nowrap` text or box forbids).
     breaks: Vec<usize>,
     /// `overflow-wrap` cuts a word that is wider than its line: which UTF-16 units are in a `nowrap` text. None: no word
     /// is cut.
@@ -293,6 +335,7 @@ pub struct InlineParagraph {
 }
 
 const NEWLINE: u16 = 0x0A;
+const SPACE: u16 = 0x20;
 
 impl InlineParagraph {
     /// `levels`: what [`InlineParagraph::levels`] gives for `items`.
@@ -325,7 +368,7 @@ impl InlineParagraph {
                     text_metrics.push((0.0, 0.0));
                     (Kind::Close(*b), 0, boxes[*b].parent, VerticalAlign::Baseline)
                 }
-                InlineItem::Atomic { parent, vertical_align } => {
+                InlineItem::Atomic { parent, vertical_align, .. } => {
                     runs.push(TextRun::new("\u{FFFC}", style_of(*parent)));
                     atomic_count += 1;
                     text_metrics.push((0.0, 0.0));
@@ -347,12 +390,23 @@ impl InlineParagraph {
         let text = TextLayout::new(backend, runs, block.clone());
         debug_assert_eq!(text.utf16().len(), offset);
         let mut nowrap = vec![false; offset];
+        // Beside an atomic inline, by offset. Two of them in a row say the same about the place between them.
+        let mut beside: Vec<(usize, bool)> = Vec::new();
         for (item, it) in items.iter().zip(&out) {
-            if let InlineItem::Text { nowrap: true, .. } = item {
-                nowrap[it.start..it.end].fill(true);
+            match item {
+                InlineItem::Text { nowrap: true, .. } => nowrap[it.start..it.end].fill(true),
+                InlineItem::Atomic { breaks, .. } => beside.extend([(it.start, breaks[0]), (it.end, breaks[1])]),
+                _ => {}
             }
         }
-        let breaks = text.break_opportunities().iter().copied().filter(|&p| p == 0 || !nowrap[p - 1]).collect();
+        let may_break = |p: usize| match beside.binary_search_by_key(&p, |&(at, _)| at) {
+            _ if p == 0 => true,
+            // The space at the end of a `nowrap` text holds what follows.
+            Ok(i) => beside[i].1 && !(nowrap[p - 1] && text.utf16()[p - 1] == SPACE),
+            // The space at the start of one stays on the line of the atomic inline before it.
+            Err(i) => !nowrap[p - 1] || (text.utf16()[p - 1] == SPACE && i > 0 && beside[i - 1] == (p - 1, true)),
+        };
+        let breaks = text.break_opportunities().iter().copied().filter(|&p| may_break(p)).collect();
         let cuts = (block.overflow_wrap != OverflowWrap::Normal).then_some(nowrap);
         let base_level = u8::from(block.rtl);
         let bidi = levels.is_some() || boxes.iter().any(|b| b.rtl);
