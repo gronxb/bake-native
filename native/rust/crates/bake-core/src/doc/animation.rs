@@ -106,7 +106,14 @@ impl<H: NativeHostConfig> Doc<H> {
                     continue;
                 }
                 if (d & DIRTY_TRANSFORM) != 0 {
-                    self.apply_view_transform(node, false);
+                    // Of an animation only the end counts for the page, not each frame.
+                    let rests_from = if self.motion.is_transform_animated(node) { None } else { Some((*node).applied.transform.unwrap_or_default()) };
+                    if self.apply_view_transform(node, false) {
+                        match rests_from {
+                            None => self.note_animated_transform(node),
+                            Some(old) => self.note_resting_transform(node, old),
+                        }
+                    }
                 }
                 if d & DIRTY_VISUAL != 0 {
                     self.update_paint(node, false);
@@ -121,6 +128,10 @@ impl<H: NativeHostConfig> Doc<H> {
                     }
                 }
                 (*node).dirty &= !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT);
+            }
+            if self.transform_changed {
+                self.limit_moved_page(&mut CommitStats::default());
+                self.tell_scroll_moves();
             }
             true
         };

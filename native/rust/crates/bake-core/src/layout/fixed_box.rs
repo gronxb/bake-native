@@ -60,6 +60,11 @@ impl TaffyLayout {
         (of == u64::from(id) && at == self.rooms.changes + 1).then_some(room)
     }
 
+    /// A transform draws a box higher or lower, and the room depends on it.
+    pub(crate) fn forget_rooms(&mut self) {
+        self.rooms.forget();
+    }
+
     /// Keeps the room until the tree changes. The next layout measures the content in any case, as nobody says which
     /// new content did not need one.
     pub(crate) fn keep_room(&mut self, id: LayoutNodeId, room: Room) {
@@ -155,9 +160,14 @@ impl TaffyLayout {
 
     /// How high the content of `id` can get, no wider than its box, before a scroll range can change: up to the end of
     /// the next box around it that scrolls, or of what that box holds without it. Below 0 when any content has to be
-    /// measured.
-    pub(crate) fn room_inside(&self, id: LayoutNodeId) -> f32 {
-        let room = self.device_room(id).map_or(-1.0, |room| self.grid.css(room));
+    /// measured. `lower`: how much lower
+    /// transforms draw the box in the page. The box itself is room in any case.
+    pub(crate) fn room_inside(&self, id: LayoutNodeId, lower: f32) -> f32 {
+        let box_room = || self.tree.layout(id).map_or(-1.0, |l| l.size.height - l.border.top - l.border.bottom - l.padding.top);
+        let room = self.device_room(id).map_or(-1.0, |room| {
+            let room = self.grid.css(room);
+            if lower > 0. { room.min((room - lower).max(self.grid.css(box_room()))) } else { room }
+        });
         // The old content has to end inside too.
         if self.leaf_content_height(id) <= room { room } else { -1.0 }
     }
