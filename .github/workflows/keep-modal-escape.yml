@@ -1,0 +1,30 @@
+# Not for main. What Escape does in a Modal on the web. Nothing secret, nothing uploaded.
+name: Modal and Escape on the web
+on:
+  push:
+    branches: [keep/modal-escape-order-web]
+permissions:
+  contents: read
+env:
+  BASE: bc286ca82d628d60faf078c28f031e469f4c7eb3
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD^)" = "$BASE"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm --filter @bake-native/e2e-tests exec playwright install --with-deps chromium > /dev/null
+      - name: Build the JS packages
+        run: pnpm check --only js-build --no-cache
+      - name: Build the CSS checker
+        run: |
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint 2>&1 | tail -2
+          f=$(find native/rust/target -name bake-css-lint -type f -perm -u+x | head -1); echo "BAKE_CSS_LINT=$PWD/$f" >> "$GITHUB_ENV"
+      - name: Escape in a dialog and in a Modal
+        run: node tests/e2e/element-api/escape-probe.mjs
