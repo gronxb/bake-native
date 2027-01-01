@@ -1,0 +1,44 @@
+name: Linux checks of one commit
+
+on:
+  push:
+    branches: [keep/microtasks-after-a-throw-linux]
+
+permissions:
+  contents: read
+
+env:
+  SHA: a0287fb777cc6777323770976032cb940440ff2f
+  BASE: 8fd41c2face3bf05fd71d3f07b940d60b9fd98b9
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+jobs:
+  rust:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - run: git rev-parse HEAD 'HEAD^{tree}' && test "$(git rev-parse HEAD)" = "$SHA"
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - name: Tests
+        run: cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-abi -p bake-host-android
+  rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          fetch-depth: 0
+          persist-credentials: false
+      - run: git rev-parse HEAD 'HEAD^{tree}' && test "$(git rev-parse HEAD)" = "$SHA"
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Rules and names
+        run: node tools/check.ts --only rules,names --base "$BASE" --keep-going --no-cache
+      - name: Changeset
+        run: node tools/check-changeset.ts
