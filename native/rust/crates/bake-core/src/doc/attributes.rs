@@ -36,7 +36,9 @@ impl DocCore {
         if name.eq_ignore_ascii_case("id") {
             let next = value.map(|s| s.to_owned());
             if (*node).id != next {
+                self.references.ask(node);
                 (*node).id = next;
+                self.references.ask(node);
                 self.labels_dirty = true;
                 self.layout_state.invalidate();
                 mark_dirty(node, DIRTY_STYLE | DIRTY_LAYOUT | DIRTY_VISUAL | DIRTY_A11Y);
@@ -103,13 +105,17 @@ impl DocCore {
         } else if name.eq_ignore_ascii_case("aria-errormessage") {
             let next: Option<Box<str>> = value.filter(|s| !s.is_empty()).map(|s| s.into());
             if (*node).a11y.error_message != next {
+                self.references.forget(node);
                 (*node).a11y.error_message = next;
+                self.references.add(node);
                 mark_dirty(node, DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("aria-labelledby") {
             let next: Option<Box<str>> = value.filter(|s| !s.is_empty()).map(|s| s.into());
             if (*node).a11y.labelled_by != next {
+                self.references.forget(node);
                 (*node).a11y.labelled_by = next;
+                self.references.add(node);
                 mark_dirty(node, DIRTY_A11Y);
             }
         } else if name.eq_ignore_ascii_case("aria-label")
@@ -149,6 +155,7 @@ impl DocCore {
                 (*node).a11y.hidden = next;
                 mark_dirty(node, DIRTY_A11Y);
                 self.rename_outer(node);
+                self.references.ask_inside(node);
             }
         } else if name.eq_ignore_ascii_case("aria-disabled") {
             let dis = resolve_disabled((*node).get_attr("disabled"), value);

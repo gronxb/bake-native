@@ -251,6 +251,8 @@ pub struct DocCore {
     labels_dirty: bool,
     /// How many restyles there were: a walk in one of them says nothing about the next.
     restyles: u64,
+    /// Who takes a name or an error from an element with an id. Empty on most pages.
+    references: names::References,
     pub external_header: bool,
     pub external_tabbar: bool,
     banners: Vec<*mut Node>,
@@ -336,6 +338,7 @@ impl DocCore {
             safe_insets: [0.0; 4],
             labels_dirty: false,
             restyles: 0,
+            references: Default::default(),
             external_header: false,
             external_tabbar: false,
             banners: Vec::new(),
