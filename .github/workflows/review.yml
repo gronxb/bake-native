@@ -1,0 +1,121 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1729-1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+  HEAD_SHA: dbe630cea9e6e30076445ab58e0293482e8ceae4
+  PARENT_SHA: 883f12d4746eb8bd3d02bc9e919cc67646c55875
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: dbe630cea9e6e30076445ab58e0293482e8ceae4, path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 883f12d4746eb8bd3d02bc9e919cc67646c55875, path: parent, persist-credentials: false }
+      - name: Commits under test
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$PARENT_SHA"; test "$(git -C head rev-parse HEAD^)" = "$PARENT_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"
+          { echo "L=$RUNNER_TEMP/logs"; echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target"; echo "HEADDIR=$GITHUB_WORKSPACE/head"; } >> "$GITHUB_ENV"
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Pages, four mixes of versions
+        run: |
+          P=$GITHUB_WORKSPACE/probes; for d in head parent; do cp $P/probe1729.rs $d/native/rust/crates/bake-core/tests/; done
+          export PAGES=$P/pages.txt SHEET=$P/page.css
+          for d in parent head; do for n in old new; do
+            (cd $d/native/rust && NUM=$n OUT=$L/$d-$n.tsv cargo test -q -p bake-core --test probe1729 2>&1 | tail -15); wc -l $L/$d-$n.tsv; done; done
+          cp $P/expect.tsv $L/; node $P/compare.mjs $L | tee $L/compare.log
+      - name: New test file on the product code of the parent
+        if: ${{ !cancelled() }}
+        run: |
+          T=native/rust/crates/bake-core/tests/text_align_direction.rs; cp head/$T parent/$T
+          (cd parent/native/rust && cargo test -p bake-core --test text_align_direction > $L/parent-new-tests.log 2>&1) && echo PASSED || echo "exit $?"
+          grep -E '^test |^test result|checks differ|error' $L/parent-new-tests.log
+          rm parent/$T
+      - name: Tests of the crates at the head
+        if: ${{ !cancelled() }}
+        run: |
+          rm head/native/rust/crates/bake-core/tests/probe1729.rs; git -C head status --short
+          cd head/native/rust; set -o pipefail
+          cargo test --no-fail-fast -p bake-core -p bake-css -p bake-abi -p bake-host-android -p bake-wasm --features bake-core/url-ffi > $L/head-tests.log 2>&1 || echo "exit $?"
+          awk '/^test result/ {p+=$4; f+=$6; i+=$8} END {print "passed",p,"failed",f,"ignored",i}' $L/head-tests.log; grep -E '^test .*FAILED' $L/head-tests.log || true
+      - name: Swift rule of text and field, real code
+        if: ${{ !cancelled() }}
+        run: |
+          for d in parent head; do
+            { echo 'enum BakeTextAlignmentKind { case left, right, center, justified, natural }'; echo 'enum X {'; sed -n '/static func labelAlignment/,/^  }/p;/static func fieldAlignment/,/^  }/p' $d/native/uikit/Sources/BakeTextLayoutLogic.swift; echo '}'; echo 'for d: UInt8 in 0...1 { for a: UInt8 in 0...4 { print(d, a, X.labelAlignment(textAlign: a, direction: d), X.fieldAlignment(textAlign: a, direction: d)) } }'; } > $RUNNER_TEMP/$d.swift
+            echo "$d: direction number label field"; swift $RUNNER_TEMP/$d.swift; done 2>&1 | tee $L/swift.log
+      - uses: pnpm/action-setup@v4
+        if: ${{ !cancelled() }}
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        if: ${{ !cancelled() }}
+        with: { node-version: 24 }
+      - if: ${{ !cancelled() }}
+        working-directory: head
+        run: pnpm install --frozen-lockfile > $L/pnpm.log 2>&1 || { tail -20 $L/pnpm.log; exit 1; }
+      - name: JavaScript tests
+        if: ${{ !cancelled() }}
+        working-directory: head
+        run: |
+          pnpm exec vitest run packages/core/src/signal packages/core/src/style packages/cli/src/baked packages/cli/src/migrate packages/react/src/primitives packages/octane/src/primitives > $L/vitest.log 2>&1 || echo "exit $?"
+          grep -E 'Tests |Test Files |FAIL' $L/vitest.log | head -30
+          node $GITHUB_WORKSPACE/probes/fmt.mjs $PWD || true
+          f=packages/cli/src/baked-style-format.ts; cp $f $RUNNER_TEMP/f; sed -i "/entry.value === 2.25/d;/entry.value === 2.5/d" $f; git diff --stat
+          pnpm exec vitest run packages/cli/src/baked > $L/vitest-mut.log 2>&1 && echo 'format names removed: NOT NOTICED' || echo 'format names removed: noticed'
+          grep -E 'Tests |FAIL' $L/vitest-mut.log | head; cp $RUNNER_TEMP/f $f
+      - uses: actions/setup-java@v4
+        if: ${{ !cancelled() }}
+        with: { distribution: temurin, java-version: '17' }
+      - uses: android-actions/setup-android@v3
+        if: ${{ !cancelled() }}
+        with: { packages: 'platforms;android-37.0 build-tools;37.0.0' }
+      - name: Kotlin tests
+        if: ${{ !cancelled() }}
+        working-directory: head/native/android
+        run: |
+          K=bakenative/src/main/kotlin/com/bakenative; R=bakenative/build/test-results/testDebugUnitTest
+          g() { rm -rf $R; timeout 1200 ./gradlew --no-daemon -q :bakenative:testDebugUnitTest --tests "$2" > $L/kotlin-$1.log 2>&1; echo "$1 exit $?"; cat $R/*.xml 2>/dev/null | grep -o '<testsuite [^>]*' | sed -E 's/.*tests="([0-9]+)" skipped="([0-9]+)" failures="([0-9]+)" errors="([0-9]+)".*/\1 \2 \3 \4/' | awk '{t+=$1;s+=$2;f+=$3;e+=$4} END {print "  tests",t,"skipped",s,"failures",f,"errors",e}'; grep -h -m2 -E 'AssertionError|ComparisonFailure|^e: ' $L/kotlin-$1.log $R/*.xml | cut -c1-220 || true; }
+          g head '*Text*'
+          m() { cp $3 $RUNNER_TEMP/k; sed -i "$2" $3; git diff --stat -- $3 | tail -1; g "$1" '*Text*Align*'; cp $RUNNER_TEMP/k $3; }
+          m mutant-direction-not-sent '0,/^            direction = direction,$/{//d}' $K/BakeViewHostContent.kt
+          m mutant-4-not-known '/textAlign == 4 -> Gravity.END/d' $K/BakeTextInputView.kt
+          cp $K/BakeTextInputView.kt $RUNNER_TEMP/a; cp $K/BakeViewHostContent.kt $RUNNER_TEMP/b
+          cp ../../../parent/native/android/$K/BakeTextInputView.kt ../../../parent/native/android/$K/BakeViewHostContent.kt $K/
+          g new-test-on-parent-code '*TextFieldAlign*'; cp $RUNNER_TEMP/a $K/BakeTextInputView.kt; cp $RUNNER_TEMP/b $K/BakeViewHostContent.kt; git status --short
+      - name: Wrong changes
+        if: ${{ !cancelled() }}
+        run: timeout 3000 python3 probes/mutants.py | tee $L/mutants.log
+      - name: bake-host-gpui
+        if: ${{ !cancelled() }}
+        timeout-minutes: 18
+        run: |
+          git -C head checkout -q -- . ; git -C head status --short
+          sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libfreetype-dev libasound2-dev clang cmake > $L/apt.log 2>&1 || sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libfreetype-dev libasound2-dev clang cmake > $L/apt.log 2>&1
+          cd head/native/rust
+          timeout 420 cargo check -p bake-host-gpui --lib > $L/gpui-plain.log 2>&1 || echo "as it is: exit $?"; grep -m3 -E '^error|panicked' -A3 $L/gpui-plain.log || true
+          echo 'fn main() {}' > crates/bake-jsi/build.rs
+          timeout 420 cargo check -p bake-host-gpui --lib > $L/gpui-stub.log 2>&1; echo "without the C++ of bake-jsi: exit $?"; grep -E '^error' $L/gpui-stub.log | sort | uniq -c | sort -rn | head -20; tail -3 $L/gpui-stub.log
+          RUSTFLAGS='-C link-arg=-Wl,--unresolved-symbols=ignore-all' timeout 480 cargo test -p bake-host-gpui --lib -- text_align place_line text_lines scene::geometry text_field > $L/gpui-test.log 2>&1; echo "tests: exit $?"; grep -E '^test |^error' $L/gpui-test.log | head -60; tail -3 $L/gpui-test.log
+      - name: gpui rule alone
+        if: ${{ !cancelled() }}
+        run: |
+          for d in parent head; do f=$d/native/rust/crates/bake-host-gpui/src
+            { echo '#![allow(dead_code)] mod bake_css { #[derive(Debug,Clone,Copy,PartialEq)] pub enum CssTextAlign { Start, Left, Center, Right, End, Justify } } #[derive(Debug)] struct LinePlace { line: f32, text: f32, sign: f32 }'; sed -n '/^pub(crate) fn resolve_physical_text_align/,/^}/p' $f/scene/geometry.rs; sed -n '/^pub(crate) fn place_line/,/^}/p' $f/text_lines.rs
+              echo 'fn main() { use bake_css::CssTextAlign::*; for rtl in [false, true] { for css in [Start, Left, Right, End, Justify] { for n in 0..5u8 { let p = resolve_physical_text_align(n, Some(css), rtl); println!("rtl {rtl} css {css:?} number {n}: {p}, line at {} of 160", place_line(p, 200., 40., None, false, rtl).line); } } } }'; } > $RUNNER_TEMP/g.rs; rustc --edition 2021 -A warnings -o $RUNNER_TEMP/g $RUNNER_TEMP/g.rs && $RUNNER_TEMP/g > $L/gpui-rule-$d.log; done; cat $L/gpui-rule-head.log | head -60
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
