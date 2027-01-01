@@ -1,0 +1,74 @@
+name: Microtasks at the end of the outermost call (Windows)
+on:
+  push:
+    branches: [keep/microtasks-outermost-windows-c]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  SHA: '7c933b690340cd516207fdd3a1726a66e3a3151e'
+  FIRST: a0287fb777cc6777323770976032cb940440ff2f
+  BASE: 8fd41c2face3bf05fd71d3f07b940d60b9fd98b9
+jobs:
+  hermes:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '7c933b690340cd516207fdd3a1726a66e3a3151e'
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'; test "$(git rev-parse HEAD)" = "$SHA"
+          git fetch -q --depth 1 origin "$FIRST"; git fetch -q --depth 1 origin "$BASE"
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - name: Hermes pin
+        id: pin
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+      - name: Restore the Hermes VM
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+      - name: Build the Hermes VM
+        if: steps.hermes.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install ninja -y --no-progress
+          tools/build-hermes/windows.ps1 -SkipSmoke
+      - name: The repair, then the first version and the base, which must fail, then all of bake-jsi
+        shell: pwsh
+        run: |
+          $bad = 0; $m = 'native/rust/Cargo.toml'; $t = $env:RUNNER_TEMP
+          function One($n) {
+            cargo test --locked --manifest-path $m -p bake-jsi --test dispatch_throw_tests *> "$t/$n.log"; $x = $LASTEXITCODE
+            Write-Host "== ${n}: exit $x"; $r = @(Select-String -Path "$t/$n.log" -Pattern '^test result|^error|^test .*FAILED'); $r | ForEach-Object { Write-Host $_.Line }
+            if (-not ($r.Line -match '^test result')) { Get-Content "$t/$n.log" -Tail 40 | Write-Host; exit 2 }
+            return $x
+          }
+          if ((One 'repair') -ne 0) { $bad = 1; Get-Content "$t/repair.log" | Select-String -Pattern '^failures:' -Context 0,150 | Write-Host }
+          foreach ($v in @(@('first', $env:FIRST), @('base', $env:BASE))) {
+            git checkout -q $v[1] -- native/jsi
+            if ((One $v[0]) -eq 0) { Write-Host "NOT RED: $($v[0])"; $bad = 1 }
+            Get-Content "$t/$($v[0]).log" | Select-String -Pattern '^failures:' -Context 0,230 | Select-Object -First 1 | Write-Host
+            git checkout -q $env:SHA -- native/jsi
+          }
+          cargo test --locked --manifest-path $m -p bake-jsi --no-fail-fast *> "$t/all.log"; if ($LASTEXITCODE -ne 0) { $bad = 1 }
+          Write-Host '== all of bake-jsi'; Select-String -Path "$t/all.log" -Pattern '^test result|^test .*FAILED|^error|Running' | ForEach-Object { Write-Host $_.Line }
+          exit $bad
