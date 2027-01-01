@@ -37,7 +37,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 86] = [
+    let cases: [(&str, &[&str], f32, f32); 111] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -45,6 +45,38 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         // A margin in it is not part of what runs out of the box around it.
         ("", &["height: 50px; flex-shrink: 0 > display: contents > width: 50px; height: 300px; margin-bottom: 200px; flex-shrink: 0"], 0., 140.),
         ("", &["width: 50px; height: 50px; flex-shrink: 0 > display: contents > width: 300px; height: 30px; margin-right: 200px; flex-shrink: 0"], 20., 0.),
+        // `overflow-x` cuts on both sides what makes the page higher.
+        ("", &["width: 100px; height: 50px; overflow-x: clip; flex-shrink: 0 > width: 600px; height: 500px; flex-shrink: 0"], 0., 340.),
+        ("html { direction: rtl }", &["width: 100px; height: 50px; overflow-x: clip; flex-shrink: 0 > width: 600px; height: 500px; flex-shrink: 0"], 0., 340.),
+        // A body that is fixed, scrolls and holds the fixed boxes in it scrolls to them.
+        ("html { overflow: auto } body { overflow: auto; position: fixed; width: 100%; height: 100%; transform: translateX(0) }", &[FIXED], 320., 340.),
+        ("html { overflow: auto } body { overflow: auto; position: fixed; width: 100%; height: 100%; filter: blur(1px) }", &[FIXED], 320., 340.),
+        ("html { overflow: auto } body { overflow: auto; position: fixed; width: 100%; height: 100%; transform: translateX(0) }", &[PLACED], 320., 340.),
+        // An html out of the flow counts where it lies, and one that is fixed does not.
+        ("html { position: absolute; left: -300px; width: 400px }", &["height: 50px"], 0., 0.),
+        ("html { position: absolute; left: -300px; width: 400px; direction: rtl }", &["height: 50px"], 300., 0.),
+        ("html { position: absolute; right: -300px; width: 400px; direction: rtl }", &["height: 50px"], 0., 0.),
+        ("html { position: fixed; width: 400px; overflow: auto } body { overflow: scroll }", &["height: 50px"], 0., 0.),
+        // A box of the page without an area does not count, and neither does what it cuts off.
+        ("html { height: 100% } body { width: 0; height: 400px }", &["height: 0"], 0., 0.),
+        ("html { height: 100% } #root { width: 0; height: 400px; position: absolute }", &["height: 0"], 0., 0.),
+        ("html { overflow: auto; height: 100% } body { overflow: hidden; height: 0; margin-top: 300px }", &["height: 500px; width: 50px; flex-shrink: 0"], 0., 0.),
+        ("html { overflow: auto; height: 100% } body { overflow: hidden; position: relative; width: 0; height: 400px }", &[PLACED], 0., 0.),
+        // A body that scrolls shows the margin of `#root` and its own padding at the end.
+        ("html { direction: rtl; overflow: auto } body { overflow: auto; padding: 5px } #root { width: 400px }", &["height: 50px"], 130., 0.),
+        ("html { direction: rtl; overflow: auto } body { overflow: auto; padding: 5px } #root { width: 400px; margin-left: 30px }", &["height: 50px"], 160., 0.),
+        ("html { overflow: auto } body { overflow: auto; padding: 5px } #root { width: 400px; margin-right: 30px }", &["height: 50px"], 160., 0.),
+        ("html, body, #root { height: 100% } html { overflow: auto } body { overflow: auto; padding: 5px } #root { padding: 5px }", &["height: 50px"], 0., 20.),
+        ("html, body, #root { height: 100% } html { overflow: auto } body { overflow: auto; padding: 5px } #root { margin-bottom: 30px }", &["height: 50px"], 0., 40.),
+        // From right to left, in a body that scrolls or cuts by itself.
+        ("html { direction: rtl; overflow: auto } body { overflow: auto hidden; position: fixed; width: 100% }", &["width: 500px; height: 50px; flex-shrink: 0"], 220., 0.),
+        ("html { direction: rtl; overflow: auto } body { overflow: auto hidden; width: 400px }", &["width: 600px; height: 50px; flex-shrink: 0"], 320., 0.),
+        ("html { direction: rtl; overflow: auto } body { overflow: hidden; width: 400px }", &["width: 600px; height: 50px; flex-shrink: 0"], 120., 0.),
+        ("html { direction: rtl; overflow: auto; height: 100%; position: relative } body { overflow: auto clip; height: 100% } #root { height: 100px }", &["width: 400px; height: 30px; flex-shrink: 0"], 120., 0.),
+        ("html { direction: rtl; overflow: auto; position: fixed; width: 100%; height: 100% } body { overflow: scroll; height: 100% } #root { height: 100% }", &["width: 150px; height: 400px; margin-right: 300px; flex-shrink: 0"], 170., 240.),
+        // Such a body places each child of a `#root` without a box alone, and nobody scrolls to one before its start.
+        ("html { overflow: auto; height: 100% } body { overflow: auto; height: 100% } #root { display: contents }", &["position: relative; left: -300px; top: 300px; width: 20px; height: 50px"], 0., 0.),
+        ("html { direction: rtl; overflow: auto; height: 100% } body { overflow: auto; height: 100% } #root { display: contents }", &["position: relative; left: 300px; top: 300px; width: 20px; height: 50px"], 0., 0.),
         (CUT, &[WIDE], 0., 340.),
         ("html { overflow: auto } body { overflow: clip }", &[WIDE], 0., 340.),
         ("body { overflow-x: hidden }", &[WIDE], 0., 340.),
@@ -449,6 +481,36 @@ fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
                 assert_eq!(doc.layout_runs, runs, "{css}{transition} {by_state}");
             }
         }
+    }
+}
+
+/// An open dialog lies above the page, and the page does not scroll to its end.
+#[test]
+fn an_open_dialog_in_the_page_does_not_make_it_longer() {
+    unsafe {
+        let mut doc = page("body { margin: 0 }", &["width: 50px; height: 50px; flex-shrink: 0", "width: 600px; height: 900px; flex-shrink: 0"]);
+        let dialog = (&(*doc.root).children)[1];
+        for (is_open, down) in [(false, 950.), (true, WINDOW.1), (false, 950.)] {
+            if is_open {
+                doc.show_modal(dialog);
+            } else {
+                doc.hide_overlay(dialog);
+            }
+            doc.commit(WINDOW.0, WINDOW.1);
+            assert_eq!(doc.page_extent().height.max(WINDOW.1), down, "open {is_open}");
+            assert_eq!(doc.page_extent().width > WINDOW.0, !is_open, "open {is_open}");
+        }
+    }
+}
+
+/// A root that wraps its content ends where the content is drawn.
+#[test]
+fn a_root_that_wraps_its_content_ends_where_a_transform_draws_it() {
+    unsafe {
+        let mut doc = page("body { margin: 0 }", &["height: 50px; flex-shrink: 0 > height: 100px; flex-shrink: 0; transform: translateY(-100px)"]);
+        doc.set_wraps_content(true);
+        doc.commit(WINDOW.0, 844.);
+        assert_eq!(doc.content_height(), 50.);
     }
 }
 
