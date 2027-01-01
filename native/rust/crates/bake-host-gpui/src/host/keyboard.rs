@@ -524,6 +524,11 @@ impl BakeDesktopHost {
         }
     }
 
+    /// Another window has the keyboard: the key up of a held Space may never come, and presses nothing when it does.
+    pub(crate) fn window_lost_focus(&mut self) {
+        self.focus_report.release_space();
+    }
+
     /// `press` on `node` from a key. Returns whether the page or the control took it.
     fn press_by_key(&mut self, node: *mut Node) -> bool {
         if let Some(changed) = self.activate_checkable_control(node, true) {
