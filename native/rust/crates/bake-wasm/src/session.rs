@@ -18,11 +18,11 @@ use crate::inspector::{assign_ids, build_tree_dto};
 use crate::paint::{sort_by_z, visit_paint, PaintInherit, PaintWalkState};
 
 pub struct StudioSession {
-    doc: Box<Doc<StudioHost>>,
+    pub(crate) doc: Box<Doc<StudioHost>>,
     raw_bytes: Vec<u8>,
     header: Option<BakedHeader>,
     embedded_css: String,
-    detected_params: Vec<DetectedParam>,
+    pub(crate) detected_params: Vec<DetectedParam>,
     last_stats: CommitStats,
     node_ptrs: HashMap<u32, *mut Node>,
     snapshot_json: Vec<u8>,
