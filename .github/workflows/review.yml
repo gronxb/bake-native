@@ -1,0 +1,79 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1745-2']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '5fec98027bfd869ccbd2595617a1f2711b54d847', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '30f64c55d37608b2edb9abe1e85a2adb2f93da06', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The tool of the exact commit for the container
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = '5fec98027bfd869ccbd2595617a1f2711b54d847'; test "$(git -C parent rev-parse HEAD)" = '30f64c55d37608b2edb9abe1e85a2adb2f93da06'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L"; echo "L=$L" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal && rustup default stable && rustup target add aarch64-unknown-linux-musl
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build --locked --release --manifest-path head/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target aarch64-unknown-linux-musl --target-dir $RUNNER_TEMP/arm
+          cp $RUNNER_TEMP/arm/aarch64-unknown-linux-musl/release/bake-css-lint $L/lint-arm64-head; ls -l $L
+      - name: The arm64 tool first, for the app checks elsewhere
+        uses: actions/upload-artifact@v4
+        with: { name: tool, path: '${{ runner.temp }}/logs/lint-arm64-head', retention-days: 7 }
+      - name: Install, build, tools
+        run: |
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -20 $L/js-$d.log; exit 1; }; done
+          for d in head parent; do cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d; cp $RUNNER_TEMP/t-$d/release/bake-css-lint $L/lint-x64-$d; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          echo "BAKE_HERMESC=$RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc" >> "$GITHUB_ENV"
+      - name: Same bytes, build time and memory (head and parent in turn)
+        run: |
+          r=0; node review/probe/bytes.mjs "$PWD" "$L" > $L/bytes.log 2>&1 || r=$?; tail -60 $L/bytes.log; exit $r
+      - name: Every app of the repository, four native targets, head and parent
+        if: ${{ !cancelled() }}
+        run: node review/probe/targets.mjs "$PWD" "$L" 2>&1 | tee $L/targets.log
+      - name: Checks and tests of the head
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd head
+          run() { n=$1; shift; "$@" > $L/$n.log 2>&1; echo "$n exit $?" | tee -a $L/status.txt; }
+          export BAKE_CSS_LINT=$L/lint-x64-head
+          run changeset node tools/check-changeset.ts --base 30f64c55d37608b2edb9abe1e85a2adb2f93da06
+          run repo-rules node tools/check-repo-rules.ts
+          run cargo cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-wasm -p bake-css-lint --target-dir $RUNNER_TEMP/test --no-fail-fast
+          run rules-deps-types pnpm check --only rules,deps,typecheck --no-cache
+          run vitest-own pnpm exec vitest run packages/cli/src/first-screen-empty.test.ts packages/cli/cli/config/features.test.ts tests/fail-closed/first-screen-empty.test.ts tests/fail-closed/renderer-first-screen.test.ts tools/ci-css-lint.test.ts tools/vitest-css-lint.test.ts tools/ci-linux-plan.test.ts tools/ci-tests.test.ts tests/bake-config tests/aot-check
+          run vitest-wide pnpm exec vitest run packages/cli packages/compiler tests/fail-closed
+          git status --short; grep -hE '^test result|Tests  |Test Files|FAIL|✗' $L/{cargo,vitest-own,vitest-wide}.log | sort -u | head -80; for f in changeset repo-rules rules-deps-types; do tail -5 $L/$f.log; done
+      - name: The new tests on the product code of the parent (they must fail)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; (cd head && git diff --name-only 30f64c55d37608b2edb9abe1e85a2adb2f93da06 5fec98027bfd869ccbd2595617a1f2711b54d847 -- tests packages tools | grep -E '\.test\.ts$|^tests/' | tar cf - -T -) | tar xf - -C parent
+          cd parent; git status --short; BAKE_CSS_LINT=$L/lint-x64-parent pnpm exec vitest run packages/cli/src/first-screen-empty.test.ts tests/fail-closed/first-screen-empty.test.ts tests/fail-closed/renderer-first-screen.test.ts packages/cli/cli/config/features.test.ts tools/ci-css-lint.test.ts tools/vitest-css-lint.test.ts > $L/new-on-parent.log 2>&1
+          echo "new tests on the parent exit $?"; grep -E 'Tests  |Test Files|FAIL|×' $L/new-on-parent.log | head -60
+      - name: The key of the cached CSS checker, one input at a time, and real builds
+        if: ${{ !cancelled() }}
+        run: node review/probe/cache.mjs head "$L" 2>&1 | tee $L/cache.log
+      - name: Wrong changes, last
+        if: ${{ !cancelled() }}
+        run: python3 review/probe/mutants.py head "$L" "$RUNNER_TEMP/test" 2>&1 | tee $L/mutants.log
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
