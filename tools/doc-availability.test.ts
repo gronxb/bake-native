@@ -42,7 +42,8 @@ test('Universal UI lists every component and public prop checked by the compiler
     readFileSync(new URL(`../docs/content/docs/reference/${slug}.mdx`, import.meta.url), 'utf8'),
   );
   for (const [name, { props }] of Object.entries(UI_COMPONENTS)) {
-    assert.ok(doc.includes('`' + name + '`'), name);
+    // The card of `Picker` also stands for `Picker.Item`.
+    assert.ok(doc.includes('`' + name + '`') || doc.includes(`<Card title="${name.split('.')[0]}"`), name);
     assert.ok(
       topics.some(
         (topic) =>

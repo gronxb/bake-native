@@ -174,7 +174,7 @@ test('native new: a spec and an implementation of its contract per target, with 
   assert.deepEqual(readdirSync(join(only, 'native/haptic')).sort(), ['Haptic.native.ts', 'haptic.rs']);
 });
 
-test('native new: the checked-in renderings of the templates (compiled by the Kotlin and Rust tests) are current', () => {
+test('the checked-in files that the specs generate are current', () => {
   const r = spawnSync(process.execPath, [join(repo, 'tools/native-specs.ts'), '--check'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });
