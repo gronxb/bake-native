@@ -792,17 +792,15 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
             ? payload
             : ''
       : undefined;
-    const eventCancelable = isKeyEvent
-      ? type === 'keydown'
-      : isBeforeInput
-        ? basePayload.cancelable !== false
-        : type === 'cancel'
-          ? true
-          : isCompositionEvent || type === 'input' || resolvedEventType === 'close' || resolvedEventType === 'toggle'
-            ? false
-            : basePayload.cancelable !== undefined
-              ? Boolean(basePayload.cancelable)
-              : true;
+    const eventCancelable = isBeforeInput
+      ? basePayload.cancelable !== false
+      : isKeyEvent || type === 'cancel'
+        ? true
+        : isCompositionEvent || type === 'input' || resolvedEventType === 'close' || resolvedEventType === 'toggle'
+          ? false
+          : basePayload.cancelable !== undefined
+            ? Boolean(basePayload.cancelable)
+            : true;
     const eventValue =
       type === 'input' || type === 'change'
         ? isNumericSlider
@@ -1017,6 +1015,8 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
     } finally {
       event.currentTarget = null;
       event.eventPhase = 0;
+      restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, syncTargetValue, scheduleDirectCommit);
+      restoreControlledCheckable(bn, targetRec, targetEl, type, setWritableProp, scheduleDirectCommit);
     }
     if (toggleClick && event.defaultPrevented) {
       revertCheckableClick(targetRec, targetEl, toggleClick, setWritableProp);
@@ -1040,8 +1040,6 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         handled = true;
       }
     }
-    restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, syncTargetValue, scheduleDirectCommit);
-    restoreControlledCheckable(bn, targetRec, targetEl, type, setWritableProp, scheduleDirectCommit);
     if (type === 'dismiss' || type === 'toggle') {
       schedulePostBatchFlush();
     }

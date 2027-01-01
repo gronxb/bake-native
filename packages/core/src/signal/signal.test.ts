@@ -1,8 +1,9 @@
 import { onTestFinished, test } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 import {
   HANDLER_ANIMATION,
@@ -2054,7 +2055,7 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
         ev.preventDefault(); // input is not cancelable
       } else if (lid === 6) {
         trace.push(`keyup:${ev.key}:${ev.cancelable}`);
-        ev.preventDefault(); // keyup is not cancelable
+        if (preventMode === 'keyup') ev.preventDefault();
       } else if (lid === 7) {
         trace.push(`comp:${ev.type}:${ev.data}:${ev.nativeEvent.data}`);
       }
@@ -2173,24 +2174,29 @@ test('signal-driver dispatches keydown/beforeinput/input(JSON)/keyup/composition
   assert.equal(elementFn(2).value, 'ab');
   assert.deepEqual(trace, ['input:ab:insertText:b:false:ab:insertText:b']);
 
-  // 5. keyup is not cancelable -> returns 1 even if listener calls preventDefault()
+  // 5. keyup is cancelable, as in UI Events: 1 when the listener lets it be, 3 when it prevents it
+  const keyUp = () =>
+    session.dispatchFromNative(
+      root,
+      elementFn,
+      null,
+      inputKey,
+      'keyup',
+      65,
+      JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65, ctrlKey: true }),
+    );
   trace.length = 0;
-  const ku = session.dispatchFromNative(
-    root,
-    elementFn,
-    null,
-    inputKey,
-    'keyup',
-    65,
-    JSON.stringify({ key: 'a', code: 'KeyA', keyCode: 65, ctrlKey: true }),
-  );
-  assert.equal(ku, 1);
+  assert.equal(keyUp(), 1);
+  preventMode = 'keyup';
+  assert.equal(keyUp(), 3);
+  preventMode = null;
   assert.deepEqual(keys, [
     ['keydown', false, false, false],
     ['keydown', true, true, false],
     ['keyup', false, true, false],
+    ['keyup', false, true, false],
   ]);
-  assert.deepEqual(trace, ['keyup:a:false']);
+  assert.deepEqual(trace, ['keyup:a:true', 'keyup:a:true']);
 
   // 6. compositionstart / compositionupdate / compositionend
   trace.length = 0;
@@ -3733,3 +3739,155 @@ test('visibility alone keeps bind-only recycling and reports the data indices', 
   session.dispatchFromNative(root, element, null, bn.key(list), 'visibleitemschange', 0, '{"indices":[1,4]}');
   assert.deepEqual(events, [[8, [1, 4]]]);
 });
+
+// The page of the test below, for each renderer. `act` is what the app does in a listener.
+async function refusingPage(renderer: string) {
+  if (renderer === 'React') {
+    const { createElement: h, useState } = await import('react');
+    const { reactRenderer } = await import('../../../react/src/native-reconciler.js');
+    const App = ({ act }: any) => {
+      const [page, set] = useState({ text: 'a', on: false, shown: true });
+      const listen = (event: any) => act(event, (next: object) => set({ ...page, ...next }));
+      return h(
+        'bake-container',
+        { onKeyDown: listen, onKeyUp: listen },
+        page.shown && h('bake-textinput', { value: page.text, onInput: listen, onCompositionEnd: listen }),
+        page.shown && h('bake-custom', { customTypeId: 10, checked: page.on, onChange: listen }),
+      );
+    };
+    return { adapter: reactRenderer, App };
+  }
+  const { compileNative } = await import('../../../octane/test/native-templates.ts');
+  const { octaneRenderer } = await import('../../../octane/src/octane-renderer.js');
+  const { code } = compileNative(
+    `import { useState } from 'octane';
+    export function App({ act }) @{
+      const [page, set] = useState({ text: 'a', on: false, shown: true });
+      const listen = (event) => act(event, (next) => set({ ...page, ...next }));
+      <bake-container onKeyDown={listen} onKeyUp={listen}>
+        @if (page.shown) {
+          <>
+            <bake-textinput value={page.text} onInput={listen} onCompositionEnd={listen} />
+            <bake-custom customTypeId={10} checked={page.on} onChange={listen} />
+          </>
+        }
+      </bake-container>
+    }`,
+    'refusing-page.tsrx',
+  );
+  const native = createRequire(new URL('../../../octane/package.json', import.meta.url)).resolve(
+    'octane/universal/native',
+  );
+  const linked = code.replace(
+    /(from|import) ["'](?:octane|bake:renderer)["']/g,
+    `$1 ${JSON.stringify(pathToFileURL(native).href)}`,
+  );
+  return { adapter: octaneRenderer, App: (await import('data:text/javascript,' + encodeURIComponent(linked))).App };
+}
+
+test.each(['React', 'Octane'])(
+  '%s: a listener that throws leaves the same page and host as one that returns',
+  async (renderer) => {
+    const { adapter, App } = await refusingPage(renderer);
+    const run = async (throws: boolean) => {
+      const bn: any = createMockHost();
+      const session: any = createSignalSession(bn);
+      const elements = new Map();
+      const element = (id: number) => {
+        if (!elements.has(id)) elements.set(id, { id });
+        return elements.get(id);
+      };
+      const root: any = adapter.createRoot({
+        id: 'native',
+        signal: session,
+        events: {
+          classify: (name: string) =>
+            name.startsWith('on') ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null,
+        },
+        updates: { classify: () => 'update' },
+        getPublicInstance: (_: unknown, id: number) => element(id),
+        hasPublicInstance: (id: number) => elements.has(id),
+        prepareBatch: (_: unknown, batch: any) => ({
+          apply: () => session.applyBatch(batch, root, element),
+          abort() {},
+        }),
+      });
+      session.setHostContext(root, element);
+      const error = new Error('the listener failed');
+      let action: (event: any, set: (next: object) => void) => void = () => {};
+      const act = (event: any, set: (next: object) => void) => {
+        action(event, set);
+        if (throws) throw error;
+      };
+      root.render(App, { act });
+      const [field, checkbox] = bn.root().children[0].children;
+      // What the native controls show: the input of the user, until JavaScript writes another value.
+      const shown: Record<string, unknown> = { field: 'a', checkbox: false };
+      const calls: string[] = [];
+      for (const name of Object.keys(bn)) {
+        if (typeof bn[name] !== 'function' || name === 'root' || name === 'key') continue;
+        const call = bn[name];
+        bn[name] = (...args: any[]) => {
+          calls.push(name);
+          if (name === 'attr' && args[1] === 'value') shown.field = args[2];
+          if (name === 'attr' && args[1] === 'checked') shown.checkbox = args[2] === 'true';
+          if (name === 'customPayload') shown.field = JSON.parse(args[1]).value ?? shown.field;
+          return call(...args);
+        };
+      }
+      const keys = { field: bn.key(field), checkbox: bn.key(checkbox), page: bn.key(bn.root().children[0]) };
+      const rows: unknown[] = [];
+      const send = async (
+        row: string,
+        to: keyof typeof keys,
+        type: string,
+        input: any,
+        extra: unknown,
+        does: typeof action,
+      ) => {
+        action = does;
+        calls.length = 0;
+        if (type === 'input' || type === 'change') shown[to] = input;
+        const dispatch = () =>
+          session.dispatchFromNative(root, element, null, keys[to], type, Number(input) || 0, extra);
+        if (throws) assert.throws(dispatch, (thrown) => thrown === error, `${row}: the error arrives unchanged`);
+        else dispatch();
+        await new Promise((done) => setTimeout(done));
+        rows.push([row, shown.field, shown.checkbox, calls.join(' ')]);
+      };
+      const refuse = () => {};
+      const composing = { inputType: 'insertCompositionText', data: '한', isComposing: true, value: 'ab한' };
+      await send('refused text', 'field', 'input', 'ab', 'ab', refuse);
+      await send('refused check', 'checkbox', 'change', true, 'true', refuse);
+      await send('accepted text', 'field', 'input', 'ab', 'ab', (event, set) => set({ text: event.target.value }));
+      await send('accepted check', 'checkbox', 'change', true, 'true', (event, set) =>
+        set({ text: 'ab', on: event.target.checked }),
+      );
+      await send('refused uncheck', 'checkbox', 'change', false, 'false', refuse);
+      await send('refused text in a composition', 'field', 'input', 'ab한', JSON.stringify(composing), refuse);
+      await send('end of that composition', 'field', 'compositionend', '', '한', refuse);
+      await send('keydown', 'page', 'keydown', 65, { key: 'a' }, refuse);
+      await send('keyup', 'page', 'keyup', 65, { key: 'a' }, refuse);
+      await send('removed by the listener', 'field', 'input', 'abc', 'abc', (_, set) => set({ shown: false }));
+      session.dispose();
+      return rows;
+    };
+    const returned = await run(false);
+    assert.deepEqual(
+      returned.map((row: any) => row.slice(0, 3)),
+      [
+        ['refused text', 'a', false],
+        ['refused check', 'a', false],
+        ['accepted text', 'ab', false],
+        ['accepted check', 'ab', true],
+        ['refused uncheck', 'ab', true],
+        ['refused text in a composition', 'ab한', true],
+        ['end of that composition', 'ab', true],
+        ['keydown', 'ab', true],
+        ['keyup', 'ab', true],
+        ['removed by the listener', 'abc', true],
+      ],
+    );
+    assert.deepEqual(await run(true), returned);
+  },
+);
