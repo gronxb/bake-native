@@ -1,0 +1,84 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1731-4']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: 'feca7cae5e1fafd86a7f8a979c2c83595637638d'
+  BASE_SHA: '433536b4000b2888ed90b9ae960de0a856a5b6ee'
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 170
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'feca7cae5e1fafd86a7f8a979c2c83595637638d', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '433536b4000b2888ed90b9ae960de0a856a5b6ee', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: branch, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"
+          git -C head diff --stat HEAD^ HEAD; cp -r branch/probe probe; mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; lscpu | grep -E "Model name|^CPU\(s\)"
+      - name: Fonts and tools
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends valgrind fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-hosny-amiri fonts-firacode fonts-dejavu-core fonts-ebgaramond fonts-junicode fonts-material-design-icons-iconfont > "$L/apt.log" 2>&1 || { tail -5 "$L/apt.log"; exit 1; }
+      - name: Build of the comparison
+        run: |
+          python3 probe/prepare.py head parent probe
+          mkdir low; cp -r head parent probe low/
+          sed -i 's/if cfg!(test) { 24 } else { 128 }/if cfg!(test) { 24 } else { 1 }/' low/head/native/rust/crates/bake-text/src/line_search.rs; git -C low/head diff --stat; git -C low/head diff | grep -c '^+const MANY_LINES'
+          cd probe; cargo build --release > "$L/build.log" 2>&1 || { grep -E "^error" -A14 "$L/build.log" | head -150; exit 1; }
+          cp target/release/rv1731 "$RUNNER_TEMP/rv"; grep -A1 'name = "rustybuzz"' Cargo.lock
+          cd ../low/probe; cargo build --profile quick > "$L/build-low.log" 2>&1 || { tail -40 "$L/build-low.log"; exit 1; }
+          cp target/quick/rv1731 "$RUNNER_TEMP/rvlow"; rm -rf target
+      - name: Comparison
+        run: |
+          r() { n=$1; b=$2; shift 2; "$RUNNER_TEMP/$b" "$@" > "$L/$n.log" 2>&1 || echo "exit $? of $n" | tee -a "$L/$n.log"; }
+          r random rv random 260 1731 1600 & r random-long rv random 260 4242 5000 & r real rv real 260 1731 & r slack rv slack 220 & wait
+          r edge rv edge & r letters rv letters & r collapse rv collapse 60 & (r flags rv flags; r counts rv counts) & wait
+          r lumps-a rv lumps 75 11 again & r lumps-s rv lumps 75 12 sums & r real-a rv realone 75 13 again & r real-s rv realone 75 14 sums & wait
+          r reuse rv reuse 160 & r low-random rvlow random 160 77 1600 & r low-real rvlow real 160 78 & r low-reuse rvlow reuse 160 & wait
+          for n in random random-long real slack collapse letters flags lumps-a lumps-s real-a real-s reuse low-random low-real low-reuse; do echo "=== $n"; grep -v "^FONT" "$L/$n.log" | cut -c1-900; done
+          echo "=== edge"; grep -c "^EDGE" "$L/edge.log"; grep "^EDGE" "$L/edge.log" | grep -v "wrong 0, more questions 0" | head -20 || true; grep -E "^EDGE sums.*(normal|anywhere)|exit|panicked" "$L/edge.log" | cut -c1-260
+          echo "=== counts"; grep -c "^COUNT" "$L/counts.log"; grep -c "same false" "$L/counts.log" || true; grep "RISE" "$L/counts.log" | head -20 || true; grep "normal; 100" "$L/counts.log"
+      - name: Time, parent and head by turns
+        if: ${{ !cancelled() }}
+        run: |
+          "$RUNNER_TEMP/rv" time | tee "$L/time.log"; echo "=== edge"; "$RUNNER_TEMP/rv" timeedge | tee "$L/timeedge.log"; echo "=== real fonts"; "$RUNNER_TEMP/rv" sweep | grep -v "^FONT" | tee "$L/sweep.log"
+      - name: Instructions
+        if: ${{ !cancelled() }}
+        run: |
+          bash probe/steps.sh "$RUNNER_TEMP/rv" "$L/steps" all | tee "$L/steps.log"; echo "=== edge"; bash probe/steps.sh "$RUNNER_TEMP/rv" "$L/steps-edge" edge | tee "$L/steps-edge.log"
+      - name: The tests of the head
+        if: ${{ !cancelled() }}
+        run: |
+          cd head/native/rust; r=0; git status --short | head
+          cargo test -p bake-text --no-fail-fast -- --nocapture > "$L/head-bake-text.log" 2>&1 || r=1
+          cargo test -p bake-core --features url-ffi --no-fail-fast > "$L/head-bake-core.log" 2>&1 || r=1
+          for t in text core; do echo "bake-$t: $(grep -c '^test .* ok$' "$L/head-bake-$t.log") lines ok"; grep -E "^test result|FAILED|panicked|^error" "$L/head-bake-$t.log" | sort | uniq -c | head -60; done
+          grep -E "Questions|One question|Held for|Regional|checks|questions and letters" "$L/head-bake-text.log" | head -40 || true; exit $r
+      - name: The new tests on the product code of the parent
+        if: ${{ !cancelled() }}
+        run: |
+          git -C parent checkout -q -- .; git -C parent status --short | head; python3 probe/splice.py head parent; git -C parent diff --stat; cd parent/native/rust
+          cargo test -p bake-text --test line_break_work --no-fail-fast -- --nocapture > "$L/parent-new.log" 2>&1 || true
+          cargo test -p bake-core --features url-ffi --lib a_piece_ends_between_two_flags > "$L/parent-new-core.log" 2>&1 || true
+          grep -hE "^test |^test result|panicked|^error|px:" "$L/parent-new.log" "$L/parent-new-core.log" | cut -c1-300 | head -40
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
+      - name: Wrong changes
+        if: ${{ !cancelled() }}
+        run: |
+          git -C parent checkout -q -- .; git -C parent clean -fdq -e target; python3 probe/prepare.py head parent probe; rm -rf probe/target head/native/rust/target parent/native/rust/target low; k=0; df -h . | tail -1
+          for set in 1,10,14,18,9 5,11,15,19,3 2,12,16,20,6 13,17,4,7,8; do k=$((k+1)); mkdir w$k; cp -r head parent probe w$k/; (python3 w$k/probe/mutants.py "$PWD/w$k/head" "$PWD/w$k/probe" "$L" $set) & done; wait

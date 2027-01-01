@@ -1,0 +1,25 @@
+[package]
+name = "rv1731"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+text_h = { package = "bake-text", path = "../head/native/rust/crates/bake-text" }
+text_p = { package = "bake-text", path = "../parent/native/rust/crates/bake-text" }
+rustybuzz = "0.20"
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+debug = 0
+
+# For the wrong changes: quick to build.
+[profile.quick]
+inherits = "release"
+opt-level = 2
+lto = "off"
+codegen-units = 16
+
+[workspace]
