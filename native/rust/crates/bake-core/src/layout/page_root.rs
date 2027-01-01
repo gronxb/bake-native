@@ -293,6 +293,13 @@ impl TaffyLayout {
         })
     }
 
+    /// The boxes that lie in the page and that it places from `from`, [`PlacedFrom::Absolute`] or [`PlacedFrom::Fixed`]. In
+    /// the same list are those of the other one with the same containing block, and boxes of the page. `root` is the window.
+    pub(crate) fn placed_from_page(&self, root: LayoutNodeId, from: PlacedFrom) -> &[LayoutNodeId] {
+        let found = self.page.as_ref().and_then(|page| Some(page.ids[self.page_box_of(page, from, page.holder + 1)?]));
+        self.tree.hoisted_children(found.unwrap_or(root)).unwrap_or_default()
+    }
+
     /// Whether the window places the children of the page that are placed from `from`, and no box of the page.
     pub(crate) fn page_holds_none(&self, from: PlacedFrom) -> bool {
         self.page.as_ref().is_none_or(|page| self.page_box_of(page, from, page.holder + 1).is_none())
@@ -309,17 +316,25 @@ impl TaffyLayout {
     }
 
     /// How far to the right the boxes of the page itself make it scroll, and where the lowest of them ends. One without an
-    /// area does not count.
+    /// area counts only together with what runs out of it.
     pub(crate) fn page_boxes_end(&self) -> (f32, f32) {
         let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return (0., 0.) };
         (0..=page.holder).filter(|&i| i != 1 || page.body).fold((0., 0.), |end: (f32, f32), i| {
             let from = self.placed_from(page, i);
             let (in_body, on_window) = self.page_chain(page, from, i);
-            let has_area = self.tree.layout(page.ids[i]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
+            let (right, mut down) = self.page_box_end(page, i);
+            let has_area = self.tree.layout(page.ids[i]).is_ok_and(|l| {
+                let over = l.scrollable_overflow_rect;
+                let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls != (false, false));
+                let spills = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
+                if l.size.height <= 0. {
+                    down += self.grid.css(if cuts { 0. } else { over.bottom() });
+                }
+                l.size.width.max(spills.0) > 0. && l.size.height.max(spills.1) > 0.
+            });
             if on_window || !has_area {
                 return end;
             }
-            let (right, down) = self.page_box_end(page, i);
             let cut = if in_body { self.body_cut(page, true) } else { (f32::INFINITY, f32::INFINITY) };
             (end.0.max(right.min(cut.0)), end.1.max(down.min(cut.1)))
         })
