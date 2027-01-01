@@ -1,0 +1,142 @@
+# mut.py <part> <parts>: changes one place of the page's reach at a time and runs the page tests. "check": only looks for the places.
+import subprocess,sys
+B='native/rust/crates/bake-core/src/'
+S,R,L='doc/page_style.rs','layout/page_root.rs','doc/scroll_limit.rs'
+A,H,C,F,X,T,I='doc/animation.rs','doc/host_apply.rs','doc/commit.rs','layout/fixed_box.rs','doc/fixed_text.rs','doc/host_lift.rs','doc/interaction.rs'
+O='doc/layout_queries/offsets.rs'
+M=[
+(S,'to_window.overflow_x == 1 &&','to_window.overflow_x == 9 &&'),
+(S,'if (html.overflow_x, html.overflow_y) == (0, 0) { body }','if html.overflow_x == 0 { body }'),
+(S,'!matches!(to_window.display, DISPLAY_CONTENTS | DISPLAY_NONE)','true'),
+(S,'!self.wraps_content && self.layout.page_on_window()','false'),
+(S,'self.is_on_window() && !self.layout.body_scrolls()','self.is_on_window()'),
+(S,'height: if self.is_on_window() {','height: if false {'),
+(S,'scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways)','scrolls_sideways: true'),
+(S,'let is_below = wraps || held.down > 0.;','let is_below = true;'),
+(S,'let is_beside = wraps || self.reads_from_right() || held.right > 0.;','let is_beside = true;'),
+(S,'let is_beside = wraps || self.reads_from_right() || held.right > 0.;','let is_beside = wraps || held.right > 0.;'),
+(S,'ends.held.map_or(boxes, |held| held.join(boxes))','ends.held.unwrap_or_default()'),
+(S,'.join(ends.alone_sides.unwrap_or_default())',''),
+(S,'.join(self.layout.html_sides())',''),
+(S,'(*c).computed.position == position && ','' ),
+(S,'(f64::from(-self.layout.grid().device(left)) + 1. / 128.).floor()','f64::from(-self.layout.grid().device(left))'),
+(S,'(f64::from(-self.layout.grid().device(left)) + 1. / 128.).floor()','(f64::from(-self.layout.grid().device(left)) + 1. / 128.).round()'),
+(S,'(f64::from(-self.layout.grid().device(left)) + 1. / 128.).floor()','(f64::from(-self.layout.grid().device(left)) + 1. / 128.).ceil()'),
+(S,' + 1. / 128.).floor()',').floor()'),
+(R,'next.contains_out_of_flow = style.has_transform;',''),
+(R,'next.contains_out_of_flow = style.has_transform;','next.contains_out_of_flow = false;'),
+
+(S,'has_area || clips == (false, false)','true'),
+(S,'let has_area = self.wraps_content || f.w > 0. && f.h > 0.;','let has_area = true;'),
+(S,'if !is_text && spread != own || !has_area {','if !is_text || !has_area {'),
+(S,'if !is_text && spread != own || !has_area {','if !is_text && spread != own {'),
+(S,'if is_text { spread } else { own }','own'),
+(S,'.cut(around.cut).cut(ends.reach[kind])','.cut(ends.reach[kind])'),
+(S,'.cut(around.cut).cut(ends.reach[kind])','.cut(around.cut)'),
+(S,'left: if clips.0 { edges.left }','left: if false { edges.left }'),
+(S,'right: if clips.0 { edges.right }','right: if false { edges.right }'),
+(S,'down: if clips.1 { edges.down }','down: if false { edges.down }'),
+(S,'for &id in self.layout.placed_from_box((*c).layout_id) {','for &id in [].iter() {'),
+(S,'if !has_area && !inside {','if false {'),
+(S,'let content = if around.is_inside { 0. }','let content = if false { 0. }'),
+(S,'is_inside: around.is_inside || has_area','is_inside: true'),
+(S,'sides.down <= scroller.y || !is_beside','!is_beside'),
+(S,'sides.down <= scroller.y || !is_beside','sides.down <= scroller.y'),
+(S,'placed.tx < scroller.x + scroller.w','true'),
+(S,'&& ends.scroller[kind].is_none();',';'),
+(S,'is_moved_only && cut == Sides::ALL','cut == Sides::ALL'),
+(S,'is_moved_only && cut == Sides::ALL','is_moved_only'),
+(S,'&& placed.1.is_none()',''),
+(S,'&& !(*c).computed.has_transform',''),
+(S,'&& (*c).computed.display != DISPLAY_CONTENTS',''),
+(S,'&& !(*c).element_state.intersects(TOP_LAYER_STATES)\n            {','{'),
+(S,'let sides = sides.cut(ends.reach[kind]);',''),
+(S,'if !is_inside {\n','if false {\n'),
+(S,'counts || plain.is_some()','counts'),
+(S,'self.layout.forget_rooms();\n            self.transform_changed = true;','self.layout.forget_rooms();'),
+(S,'if (Transform2D { tx: old.tx, ..new }) != old {','if false {'),
+(S,'new != old && self.reaches_page_end(node, [old, new])','new != old && self.reaches_page_end(node, [new, new])'),
+(S,'new != old && self.reaches_page_end(node, [old, new])','new != old && self.reaches_page_end(node, [old, old])'),
+(S,'new != old && self.reaches_page_end(node, [old, new])','true'),
+(S,'own.is_some() && in_flow && n.computed.overflow_x','own.is_some() && n.computed.overflow_x'),
+(S,'(left > 0. || left == 0. && limit.0 == 0.) && right <= w + limit.0.abs()','left >= 0.'),
+(S,'left >= 0. && (right <= w || right < w + limit.0)','left >= 0.'),
+(S,'(down < self.page_height || !self.wraps_content && down <= h)','(!self.wraps_content && down <= h)'),
+(S,'(down < self.page_height || !self.wraps_content && down <= h)','down < self.page_height'),
+(S,'self.page_start() != before','false'),
+(A,'if self.transform_changed {','if false {'),
+(A,'None => self.note_animated_transform(node),','None => {}'),
+(A,'Some(old) => self.note_resting_transform(node, old),','Some(_) => {}'),
+(H,'if !layout_ran && (is_new || self.animated_transforms.contains(&node.cast_const())) {','if false {'),
+(C,'self.limit_moved_page(&mut stats);',''),
+(H,'if !layout_ran && (is_new || self.animated_transforms.contains(&node.cast_const())) {','if !layout_ran && is_new {'),
+(X,'self.layout.room_inside(id, self.drawn_lower(node))','self.layout.room_inside(id, 0.)'),
+(X,'if only_moves { tf.ty.max(0.) } else { f32::INFINITY }','tf.ty.max(0.)'),
+(F,'room.min((room - lower).max(self.grid.css(box_room())))','room - lower'),
+(T,'let is_same = lifted.is_some()','let is_same = false && lifted.is_some()'),
+(T,'let is_same = lifted.is_some()','let is_same = true'),
+(T,'lifted.is_some() && !lift_changed &&','lifted.is_some() &&'),
+(I,'limit(n.scroll_limit.0), limit(n.scroll_limit.1)','0., limit(n.scroll_limit.1)'),
+(I,'limit(n.scroll_limit.0), limit(n.scroll_limit.1)','limit(n.scroll_limit.0), 0.'),
+(L,'if self.starts_at_end(node).0 { -sideways } else { sideways }','sideways'),
+(L,'if height != self.page_height &&','if'),
+(R,'page.cuts = (body && x == 1, body && y == 1);','page.cuts = (false, false);'),
+(R,'page.scrolls = (body && x == 2, body && y == 2);','page.scrolls = (false, false);'),
+(R,'|| styles.iter().any(|style| style.position == POSITION_FIXED);',';'),
+(R,'in_body |= i == 1;',''),
+(R,'(in_body, from == PlacedFrom::Fixed)','(in_body, false)'),
+(R,'value.contains(\'(\') && bake_css::is_valid_property_value("filter", value)',"value.contains('(')"),
+(R,'if kept == 1 && said == CssOverflow::Clip {','if false {'),
+(R,'(true, true) if page.scrolls','(true, true) if from != PlacedFrom::Fixed && page.scrolls'),
+(R,'left: if sideways { f32::NEG_INFINITY } else { 0. }','left: 0.'),
+(R,'right: if sideways { f32::INFINITY } else { window.w }','right: f32::INFINITY'),
+(R,'down: if down { f32::INFINITY } else { window.h }','down: f32::INFINITY'),
+(R,'&& l.border.left + over.right() <= l.size.width',''),
+(R,'&& l.border.top + over.bottom() <= l.size.height',''),
+(R,'let is_inside = l.border.left + over.left() >= 0.\n            &&','let is_inside ='),
+(R,'spread.left = css((l.border.left + over.left()).min(0.));',''),
+(R,'(page.cuts.0 || page.scrolls.0) && (page.cuts.1 || page.scrolls.1)','false'),
+(R,'if page.scrolls.0 && self.body_from_right(page) || !page.cuts.0 && !page.scrolls.0 {\n            cut.left','if !page.cuts.0 {\n            cut.left'),
+(R,'if page.scrolls.1 || !page.cuts.1 {','if !page.cuts.1 && !page.scrolls.1 {'),
+(R,'if page.scrolls.0 { range.0 } else { 0. }','range.0'),
+(R,'if page.scrolls.1 { range.1 } else { 0. }','range.1'),
+(R,'Some(1) if page.scrolls != (false, false) => {','Some(1) if false => {'),
+(R,'if self.placed_from(page, 0) != PlacedFrom::Flow {\n            return Sides::default();','if false {\n            return Sides::default();'),
+(R,'self.grid.css(l.margin.left + l.size.width + l.margin.right)','self.grid.css(l.size.width)'),
+(R,'let spill = if cuts { (0., 0.) }','let spill = if false { (0., 0.) }'),
+(R,'if on_window || l.size.width','if l.size.width'),
+(R,'l.size.width.max(spill.0) <= 0. ||','false ||'),
+(R,'this.left -= self.grid.css(l.margin.left + body.padding.left);',''),
+(R,'this.right += self.grid.css(l.margin.right + body.padding.right);',''),
+(R,'this.down += self.grid.css(l.margin.bottom + body.padding.bottom);',''),
+(R,'sides.join(this.cut(self.body_cut(page)))','sides.join(this)'),
+(R,'end.max(reach) > window || page.grows && wraps','end.max(reach) > window'),
+(R,'end.max(reach) > window || page.grows && wraps','end.max(reach) > window || page.grows'),
+(R,'end.max(inside).max(content)','end.max(content)'),
+(R,'(if page.grows { end.max(inside).max(content) } else { content }).min(window)','(if page.grows { end.max(inside).max(content) } else { content })'),
+(O,'let holds_fixed = self.layout.page_box_holds_fixed(i);','let holds_fixed = style.establishes_fixed_cb();'),
+(O,'(self.layout.page_box_holds_fixed(i) || !is_fixed','(s.establishes_fixed_cb() || !is_fixed'),
+(S,'self.animated_transforms.push(node);\n            self.layout.forget_rooms();','self.animated_transforms.push(node);'),
+(S,'self.animated_transforms.swap_remove(found);\n            self.layout.forget_rooms();','self.animated_transforms.swap_remove(found);'),
+(X,' && !self.animated_transforms.contains(&node)',''),
+(A,'self.note_transform(c.node, (*c.node).computed.transform);',''),
+(C,'self.animated_transforms.clear();',''),
+]
+if sys.argv[1]=='check':
+    for i,(f,a,_) in enumerate(M):
+        n=open(B+f).read().count(a)
+        if n!=1: print(i,f,n,a)
+    print(len(M)); sys.exit()
+run=lambda:subprocess.run('cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --lib --test page_extent --test page_root --test random_screens --test rtl_scroll_box --test scroll_limit --test fixed_box_overflow --test computed_overflow --test native_host_oracles'.split(),capture_output=True,text=True)
+first=run(); print('M|unchanged code|exit',first.returncode,flush=True)
+if first.returncode: print(first.stdout[-4000:]); sys.exit(1)
+ONLY={int(x) for x in __import__('os').environ.get('ONLY','').split()}
+k,n=int(sys.argv[1]),int(sys.argv[2])
+for i,(f,a,b) in enumerate(M):
+    if i%n!=k or ONLY and i not in ONLY: continue
+    old=open(B+f).read(); assert old.count(a)==1,(i,a)
+    open(B+f,'w').write(old.replace(a,b))
+    r=run()
+    o=r.stdout+r.stderr
+    what='does not compile' if 'could not compile' in o else 'SURVIVES' if r.returncode==0 else 'caught by '+', '.join(sorted({l.split()[1] for l in o.splitlines() if l.startswith('test ') and l.endswith('FAILED')}))[:200]
+    print(f'M|{i}|{what}|{a[:70]!r} -> {b[:50]!r}',flush=True); open(B+f,'w').write(old)
