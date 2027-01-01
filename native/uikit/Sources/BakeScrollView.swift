@@ -15,6 +15,10 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
   /// How far the content can scroll, from the core. Nil in a scroll view that the core has no range for, as the one of
   /// the page: that one holds its children.
   private var coreRange: CGSize?
+  /// No finger moves it sideways, however wide its content is. A command of the app does (CSS `overflow-x: hidden`).
+  var holdsSideways = false
+  /// Where it stood sideways before the finger came, or where the app has sent it since.
+  private var heldX: CGFloat = 0
   private var drag = BakeScrollDrag()
   var dragOptions = BakeScrollSnap() {
     didSet { drag.updateGrid(dragOptions) }
@@ -331,6 +335,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
     _ scrollView: UIScrollView, withVelocity velocity: CGPoint, targetContentOffset: UnsafeMutablePointer<CGPoint>
   ) {
     targetContentOffset.pointee = snapped(targetContentOffset.pointee)
+    if holdsSideways { targetContentOffset.pointee.x = heldX }
   }
 
   func scrollViewWillBeginDragging(_ scrollView: UIScrollView) {
@@ -341,6 +346,14 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
   }
 
   func scrollViewDidScroll(_ scrollView: UIScrollView) {
+    if !isUserScrolling {
+      heldX = contentOffset.x
+    } else if holdsSideways {
+      // The content can have become narrower since. Not by `contentOffset`, which would end a fling.
+      let inset = adjustedContentInset
+      let x = min(heldX, max(-inset.left, contentSize.width + inset.right - bounds.width))
+      if contentOffset.x != x { bounds.origin.x = x }
+    }
     applyStickyOffsets()
     onScrollOffset?(scrollView.contentOffset, scrollView.bounds.size)
   }
@@ -384,6 +397,7 @@ final class BakeScrollView: UIScrollView, UIScrollViewDelegate, BakeFramedView, 
     let waitsForAnimation = animated && drag.snap.reportsDrag
     // A lift listener can scroll before UIKit raises isDecelerating. Cancel before delegate reentry.
     drag.cancelPendingRest()
+    heldX = contentOffset.x
     super.setContentOffset(contentOffset, animated: animated)
     if interruptsDeceleration && (!waitsForAnimation || contentOffset == self.contentOffset) { settleWhenIdle() }
   }

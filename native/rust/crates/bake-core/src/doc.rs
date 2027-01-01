@@ -50,6 +50,7 @@ mod page_appearance;
 pub use page_appearance::PageLook;
 mod page_background;
 mod page_style;
+pub use page_style::PageExtent;
 mod paint;
 mod display_list;
 mod pseudo;
@@ -237,6 +238,14 @@ pub struct DocCore {
     refresh_writes: Vec<refresh::RefreshWrite>,
     page_background: page_background::PageBackground,
     page_style: Option<page_style::PageStyle>,
+    /// See `page_start`: the layout it is from, and the answer.
+    page_start: std::cell::Cell<(u64, f64)>,
+    /// A commit without a layout changed a transform, which can move the end of the page.
+    transform_changed: bool,
+    /// The boxes that an animation has moved since the last layout. Only compared, never read.
+    animated_transforms: Vec<*const Node>,
+    #[cfg(test)]
+    limits_asked: usize,
     /// See `set_wraps_content`.
     wraps_content: bool,
     pub dpr: f32,
@@ -324,6 +333,11 @@ impl DocCore {
             refresh_writes: Vec::new(),
             page_background: Default::default(),
             page_style: None,
+            page_start: Default::default(),
+            transform_changed: false,
+            animated_transforms: vec![],
+            #[cfg(test)]
+            limits_asked: 0,
             wraps_content: false,
             dpr: 1.0,
             dark_mode: false,
@@ -395,33 +409,6 @@ impl DocCore {
 
     pub fn register_custom_view(&mut self, name: &str) -> CustomViewTypeId {
         self.custom_views.register(name)
-    }
-
-    pub unsafe fn content_height(&self) -> f32 {
-        if self.root.is_null() {
-            return 0.0;
-        }
-        let root = &*self.root;
-        let mut max_bottom = 0.0f32;
-        for &c in &root.children[page_boxes(root)..] {
-            if !c.is_null()
-                && !(*c).removed
-                && !(*c).computed.is_hidden()
-                && (*c).computed.position != POSITION_FIXED
-            {
-                let f = (*c)
-                    .applied
-                    .frame
-                    .unwrap_or_else(|| {
-                        let (x, y) = self.page_offset_of(c, false);
-                        let grid = self.layout.grid();
-                        let f = self.layout.frame((*c).layout_id);
-                        Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
-                    });
-                max_bottom = max_bottom.max(f.y + f.h);
-            }
-        }
-        self.layout.page_end(max_bottom, self.viewport_h)
     }
 }
 
