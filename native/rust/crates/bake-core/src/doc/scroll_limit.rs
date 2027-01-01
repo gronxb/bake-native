@@ -1,6 +1,6 @@
 //! After a layout the offset of a scroll view and of the page lies between 0 and content minus box (CSSOM View §4.5).
-//! Only a layout that changes this limit can move it, and only an offset that was inside before. One that
-//! was outside belongs to the overscroll of the host, which ends it by itself as long as its scroll view is on the screen.
+//! Only a layout or a `clip` that changes this limit can move it, and only an offset that was inside before. One that was
+//! outside belongs to the overscroll of the host, which ends it by itself as long as its scroll view is on the screen.
 use super::*;
 use crate::node::start_of;
 
@@ -94,6 +94,19 @@ impl<H: NativeHostConfig> Doc<H> {
         if changed && !(*node).is_root && !(*node).view.is_null() {
             self.host.set_scroll_range(H::view_from_raw((*node).view), range.0.abs(), range.1.abs());
         }
+    }
+
+    /// For a commit without a layout that visits `node`: whether it has another limit, and whether what is inside needs its
+    /// place again. `clip` that came or went does this. The boxes of the last layout stay right, and the content may start
+    /// at another end. `did_scroll`: the host view was a scroll view until now, where sticky boxes count from its corner.
+    pub(super) unsafe fn clip_moves(&self, node: *const Node, did_scroll: bool) -> (bool, bool) {
+        let scrolls = (*node).effective_view_kind() == VIEW_KIND_SCROLL;
+        if (*node).is_root || !scrolls {
+            return (false, !(*node).is_root && did_scroll);
+        }
+        let (old, new) = ((*node).scroll_limit, self.scroll_end(node, self.node_scroll_metrics(node).1));
+        let start = |limit: (f32, f32)| (start_of(limit.0), start_of(limit.1));
+        (new != old, !did_scroll || start(new) != start(old))
     }
 
     /// Call at the end of a commit, and before an animated scroll in it. The host gets each scroll view that moved since the
