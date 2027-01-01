@@ -100,7 +100,8 @@ async function runChromiumCases(
   layoutResults: Map<string, Record<string, LayoutRect | null>>;
 }> {
   const { chromium } = await loadPlaywright();
-  const browser = await chromium.launch({ headless: true });
+  // Chromium on Linux rounds the advance of each letter to whole pixels, unless it draws without font hinting.
+  const browser = await chromium.launch({ headless: true, args: ['--font-render-hinting=none'] });
   const styleResults = new Map<string, Record<string, string>>();
   const layoutResults = new Map<string, Record<string, LayoutRect | null>>();
   try {
