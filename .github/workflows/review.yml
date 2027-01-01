@@ -1,0 +1,45 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1741-5']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '524004307256c0c4e2ce7be37cf34e23240ec762', BASE_SHA: '0c8de7a55fcfb64eadac49d3d4f4d327d27944fd' }
+jobs:
+  small:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '524004307256c0c4e2ce7be37cf34e23240ec762', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '0c8de7a55fcfb64eadac49d3d4f4d327d27944fd', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Small cases
+        run: |
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$PWD/probes/probe" >> "$GITHUB_ENV"; L="$RUNNER_TEMP/logs"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+          s() { cp probes/probe/rv_small.rs probes/probe/rv_late.rs probes/probe/rv_pages.rs $1/native/rust/crates/bake-core/tests/; CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --no-fail-fast --test rv_small --test rv_late -- --nocapture --test-threads 1 > "$L/small-$1.log" 2>&1; }
+          s head & a=$!; s parent & o=$!; wait $a; wait $o
+          for d in parent head; do echo "== $d"; grep -E "^(test |error|FOCUS|CONTAINER|TEXT|LATE)|FOCUS |CONTAINER |TEXT |LATE " "$L/small-$d.log" | cut -c1-260; done
+        shell: bash {0}
+      - name: Wrong changes against the pages
+        run: |
+          node $P/gen2.mjs 2200 20270909 g2.json
+          node - <<'N' > list.txt
+          const N = 'doc/names.rs', Q = 'doc/pseudo.rs';
+          console.log(JSON.stringify([['no-reach', N, 'restyle | reach as u64', 'restyle'], ['any-reach-stops', N, 'renamed >= now', 'renamed >= restyle'], ['reach-not-seen', N, 'if !seen { Reach::Labels }', 'if !seen { Reach::Nearest }'], ['reach-not-found', N, 'else if found { Reach::NamedByContent }', 'else if found { Reach::Nearest }'], ['reach-content-is-labels', N, 'else if found { Reach::NamedByContent }', 'else if found { Reach::Labels }'], ['equal-only', N, 'renamed >= now', 'renamed == now'], ['stop-at-dirty', N, '(*outer).renamed >= now;', '(*outer).renamed >= now || (*outer).dirty & DIRTY_A11Y != 0;'], ['number-not-raised', 'doc/commit.rs', 'self.restyles += 1;', ''], ['element-not-dirty', Q, '(*element).dirty |= DIRTY_A11Y;', ''], ['no-frame-guard', Q, 'if (*element).applied.frame.is_some() {\n            (*element).dirty |= DIRTY_A11Y;', 'if true {\n            (*element).dirty |= DIRTY_A11Y;'], ['going-not-told', Q, '                    self.page_box_changed(ptr, page_background::Change::Generated);\n                    self.rename_by_pseudo(ptr);', '                    self.page_box_changed(ptr, page_background::Change::Generated);'], ['only-text', Q, 'if tag_differs || text_differs {\n                        self.ren', 'if text_differs {\n                        self.ren']]));
+          N
+          run() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-head" RV_IN=$PWD/g2.json RV_OUT=$PWD/$1.jsonl cargo test --manifest-path head/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages > "$L/wrong-$1.log" 2>&1; }
+          run head || exit 1
+          for i in $(seq 0 11); do
+            name=$(node -e 'const fs=require("fs");const [n,f,a,b]=JSON.parse(fs.readFileSync("list.txt"))[+process.argv[1]];const p="head/native/rust/crates/bake-core/src/"+f;const s=fs.readFileSync(p,"utf8");if(s.split(a).length!==2){console.log("DOES-NOT-FIT-"+n)}else{fs.writeFileSync(p,s.replace(a,()=>b));console.log(n)}' $i)
+            run $name && echo "WRONG CHANGE $name: $(node $P/differ.mjs g2.json head.jsonl $name.jsonl)" || { echo "WRONG CHANGE $name: does not run"; grep -E "^error|panicked" "$L/wrong-$name.log" | head -5; }
+            rm -f $name.jsonl; git -C head checkout -q -- native/rust/crates/bake-core/src; done | tee "$L/wrong.txt" | cut -c1-700
+        shell: bash {0}
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }

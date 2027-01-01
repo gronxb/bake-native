@@ -1,0 +1,5 @@
+// node differ.mjs pages.json head.jsonl other.jsonl: states where the host has other names than at the head.
+import { createReadStream, readFileSync } from 'node:fs'; import { createInterface } from 'node:readline';
+const [, , pf, h, o] = process.argv; const { pages } = JSON.parse(readFileSync(pf)); const L = (f) => createInterface({ input: createReadStream(f) })[Symbol.asyncIterator](); const A = L(h), B = L(o); let n = 0; const ex = [], sets = {};
+for (const p of pages) { const a = JSON.parse((await A.next()).value), b = JSON.parse((await B.next()).value); for (const v of ['own', 'child']) a[v].forEach((s, k) => s.v.e.forEach((r, i) => { const x = r?.h?.[3] ?? '', y = b[v][k].v.e[i]?.h?.[3] ?? ''; if (x !== y) { n++; sets[p.set] = (sets[p.set] ?? 0) + 1; if (ex.length < 3 && ex.at(-1)?.[0] !== p.id) ex.push([p.id, `${p.id}/${v}/${k}/${i} ${JSON.stringify(p.steps[k - 1])} head ${JSON.stringify(x)} wrong ${JSON.stringify(y)}`]); } })); }
+console.log(n, 'names differ', JSON.stringify(sets), ex.map((e) => '\n      ' + e[1]).join(''));
