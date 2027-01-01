@@ -107,7 +107,15 @@ impl<H: NativeHostConfig> Doc<H> {
                 }
                 let view = (*node).view;
                 if (d & DIRTY_TRANSFORM) != 0 {
-                    self.apply_view_transform(node, false);
+                    // Of an animation only the end counts for the page, not each frame. Where nothing ended, all still run.
+                    let runs = completions.is_empty() || self.motion.is_transform_animated(node);
+                    let rests_from = if runs { None } else { Some((*node).applied.transform.unwrap_or_default()) };
+                    if self.apply_view_transform(node, false) {
+                        match rests_from {
+                            None => self.note_animated_transform(node),
+                            Some(old) => self.note_resting_transform(node, old),
+                        }
+                    }
                 }
                 if d & DIRTY_VISUAL != 0 {
                     self.update_paint(node, false);
@@ -132,6 +140,16 @@ impl<H: NativeHostConfig> Doc<H> {
             }
             true
         };
+        // One that ends where it stands changes no transform, and the page asks for its end all the same.
+        for c in &completions {
+            if !c.node.is_null() && !(*c.node).removed && self.is_drawn_elsewhere(c.node) {
+                self.note_transform(c.node, (*c.node).computed.transform);
+            }
+        }
+        if self.transform_changed {
+            self.limit_moved_page(&mut CommitStats::default());
+            self.tell_scroll_moves();
+        }
 
         let hooks = self.hooks;
         if let Some(cb) = hooks.on_motion_end {

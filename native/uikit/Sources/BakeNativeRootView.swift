@@ -556,11 +556,14 @@ public final class BakeNativeRootView: UIView {
         }
       } else {
         let locked = doc.use { core in bake_native_doc_root_scroll_locked(core) } != 0
-        let h = CGFloat(doc.use { core in bake_native_node_content_height(core) })
+        let extent = doc.use { core in bake_native_doc_page_extent(core) }
         let safeFrame = effectiveSafeFrame()
         let vpH = safeFrame.height > 0 ? safeFrame.height : viewportSize.height
         let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
-        let want = (h > visVpH + 1.0) && !locked
+        let vpW = safeFrame.width > 0 ? safeFrame.width : viewportSize.width
+        let want = !locked && BakeRootLayoutLogic.pageScrolls(
+          content: CGSize(width: CGFloat(extent.width), height: CGFloat(extent.height)),
+          visible: CGSize(width: vpW, height: visVpH), sideways: extent.scrolls_sideways, down: scrollsPage)
         if pageScrollView.isScrollEnabled != want {
           pageScrollView.isScrollEnabled = want
         }
