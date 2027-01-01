@@ -133,6 +133,16 @@ impl DocCore {
                     );
                 }
             }
+            // The container is a paragraph, or a part of one, so the text around the restyled parts changed too.
+            if (*c).kind.is_text_host() {
+                let mut paragraph = c;
+                while (*paragraph).parent.as_ref().is_some_and(|parent| parent.kind.is_text_host()) {
+                    paragraph = (*paragraph).parent;
+                }
+                let window = if in_modal { self.overlays.modal_viewport() } else { None };
+                let (w, h) = window.map_or((vw, vh), |window| window.size);
+                self.sync_layout_box(paragraph, false, w, h);
+            }
         }
         true
     }
