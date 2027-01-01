@@ -120,7 +120,8 @@ impl DocCore {
     pub unsafe fn page_extent(&self) -> PageExtent {
         // A root that wraps its content shows all of it, also what hangs on a window that is as high as it.
         let wraps = self.wraps_content;
-        if self.root.is_null() || !wraps && self.layout.page_on_window() {
+        let on_window = !wraps && self.layout.page_on_window();
+        if self.root.is_null() || on_window && !self.layout.body_scrolls() {
             return PageExtent::default();
         }
         let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
@@ -145,7 +146,7 @@ impl DocCore {
         PageExtent {
             // To the left it scrolls as far as the layout has moved its content to the right.
             width: right_edge.unwrap_or_else(|| right.max(alone_end.0).max(self.layout.html_right())),
-            height: self.layout.page_end(down.max(alone_end.1), self.viewport_h),
+            height: if on_window { down } else { self.layout.page_end(down.max(alone_end.1), self.viewport_h) },
             scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
         }
     }

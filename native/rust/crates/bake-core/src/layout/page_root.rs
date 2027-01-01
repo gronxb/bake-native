@@ -210,6 +210,11 @@ impl TaffyLayout {
             return ALL;
         }
         match self.page_chain(page, from, page.holder + 1) {
+            // What a `body` scrolls by itself moves the page also when `body` does not.
+            (true, true) if from != PlacedFrom::Fixed && page.scrolls != (false, false) => {
+                let (cut, window) = (self.body_cut(page, false), self.frame(page.window));
+                (if page.scrolls.0 { cut.0 } else { cut.0.min(window.w) }, if page.scrolls.1 { cut.1 } else { cut.1.min(window.h) })
+            }
             (_, true) => (0., 0.),
             (true, _) => self.body_cut(page, from == PlacedFrom::Fixed),
             _ => ALL,
@@ -317,7 +322,12 @@ impl TaffyLayout {
         })
     }
 
-    /// Whether `html` is fixed to the window, so that nothing in it scrolls.
+    /// Whether `body` scrolls by itself.
+    pub(crate) fn body_scrolls(&self) -> bool {
+        self.page.as_ref().is_some_and(|page| page.scrolls != (false, false))
+    }
+
+    /// Whether `html` is fixed to the window, so that it does not scroll.
     pub(crate) fn page_on_window(&self) -> bool {
         self.page.as_ref().is_some_and(|page| page.limits && self.placed_from(page, 0) == PlacedFrom::Fixed)
     }

@@ -203,3 +203,39 @@ fn a_page_that_no_finger_moves_sideways_still_has_its_width() {
     }
     assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
 }
+
+/// No native host scrolls `body` in the page. So where Chromium does, the page moves as far as one can go there with the
+/// page and `body` together, and no further.
+#[test]
+fn a_body_that_scrolls_by_itself_moves_the_page_to_what_it_scrolls_to() {
+    const TALL: &str = "width: 50px; height: 400px; flex-shrink: 0";
+    const WIDE: &str = "width: 600px; height: 30px; flex-shrink: 0";
+    const ABOVE: &str = "position: absolute; top: -50px; left: 0; width: 50px; height: 500px";
+    const BESIDE: &str = "position: absolute; top: -50px; left: -700px; width: 150px; height: 500px";
+    let cases = [
+        ("html { overflow: auto } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px }", WIDE, 320., 0.),
+        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 100% }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 100% }", WIDE, 320., 0.),
+        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px; position: fixed; width: 400px }", TALL, 0., 240.),
+        ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px }", WIDE, 320., 0.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", ABOVE, 0., 290.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", BESIDE, 0., 0.),
+        ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px; position: relative }", BESIDE, 0., 0.),
+    ];
+    let mut wrong = vec![];
+    for (css, kid, right, down) in cases {
+        let got = unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), &[kid]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            let extent = doc.page_extent();
+            ((extent.width - WINDOW.0).max(0.), (extent.height - WINDOW.1).max(0.))
+        };
+        if got != (right, down) {
+            wrong.push(format!("{css} | {kid}: Chromium {right} {down}, core {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
+}
