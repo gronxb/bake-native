@@ -92,14 +92,14 @@ mod tests {
                 ("transform: translateY(0)", "opacity: 0.5", LONG, 0),
             ] {
                 // `first`: the words of the first layout.
-                let page = |first: &str, class: &str| {
+                let page = |first: &str, moved: bool| {
                     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
                     doc.load_stylesheet(&format!(
                         "html, body {{ margin: 0 }} @keyframes go {{ from {{ transform: translateY(0) }} to {{ transform: translateY(900px) }} }}
-                         .a {{ {style}; width: 100px }} .b {{ {style}; width: 100px; {moves} }}"
+                         .a {{ {style}; width: 100px }} .a:hover {{ {moves} }}"
                     ));
                     let (root, outer) = (doc.root, doc.create_node(Tag::View));
-                    doc.set_class_list(outer, class);
+                    doc.set_class_list(outer, "a");
                     doc.insert_node(root, outer, null_mut());
                     let (inner, text) = (doc.create_node(Tag::View), doc.create_node(Tag::Text));
                     doc.insert_node(outer, inner, null_mut());
@@ -110,6 +110,7 @@ mod tests {
                     doc.set_attr(below, "style", Some("height: 800px; flex-shrink: 0"));
                     doc.insert_node(root, below, null_mut());
                     doc.set_text(text, first);
+                    doc.input.set_hover(if moved { outer } else { null_mut() });
                     doc.commit(390., 844.);
                     (doc, outer, text)
                 };
@@ -119,15 +120,15 @@ mod tests {
                     }
                     doc.page_extent()
                 };
-                let (mut doc, outer, text) = page("a", "a");
+                let (mut doc, outer, text) = page("a", false);
                 let runs = doc.layout_runs;
                 doc.set_text(text, words);
                 doc.commit(390., 844.);
                 assert_eq!(doc.layout_runs, runs, "SETUP: {moves}: the words alone run none");
-                doc.set_class_list(outer, "b");
+                doc.input.set_hover(outer);
                 doc.commit(390., 844.);
                 let got = ends(&mut doc);
-                let (mut new, ..) = page(words, "b");
+                let (mut new, ..) = page(words, true);
                 assert_eq!(got, ends(&mut new), "{moves}, {words}");
                 assert_eq!(doc.layout_runs - runs, layouts, "{moves}, {words}");
             }

@@ -3,7 +3,7 @@
 //! They exist in the layout tree only, like the wrapper of an overlay: made from the cascaded styles, without a
 //! `Doc` node, an id or a view. What places a child of the root asks [`TaffyLayout::page_offset`] once.
 use super::*;
-use crate::sticky::POSITION_FIXED;
+use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style::Dim;
 use crate::tags::DISPLAY_NONE;
 use bake_css::CssOverflow;
@@ -62,6 +62,8 @@ pub(super) struct PageBoxes {
     pub(super) scrolls: (bool, bool),
     /// Whether `body` cuts or scrolls, or one of the three is `position: fixed`. On nearly every page nothing asks further.
     pub(super) limits: bool,
+    /// Whether each of the three lies in the one before it, and nothing cuts there, as on nearly every page.
+    is_plain: bool,
 }
 
 impl PageBoxes {
@@ -97,7 +99,7 @@ impl TaffyLayout {
             let _ = self.tree.set_children(outer, &[inner]);
         }
         let (cuts, scrolls, limits) = ((false, false), (false, false), false);
-        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts, scrolls, limits });
+        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts, scrolls, limits, is_plain: false });
         window
     }
 
@@ -169,6 +171,8 @@ impl TaffyLayout {
         page.cuts = (body && x == 1, body && y == 1);
         page.scrolls = (body && x == 2, body && y == 2);
         page.limits = page.cuts != (false, false) || page.scrolls != (false, false) || styles.iter().any(|style| style.position == POSITION_FIXED);
+        let is_placed = |style: &StyleComputed| matches!(style.position, POSITION_ABSOLUTE | POSITION_FIXED);
+        page.is_plain = !page.limits && !styles.iter().any(is_placed);
         self.page = Some(page);
         changed
     }
@@ -349,6 +353,9 @@ impl TaffyLayout {
         let mut sides = [Sides::default(), Sides::NONE];
         let (mut is_body_gone, mut is_holder_gone) = (false, false);
         let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return (sides, false) };
+        if let Some(plain) = self.plain_boxes_sides(page) {
+            return ([plain, sides[1]], false);
+        }
         for i in (0..=page.holder).filter(|&i| i != 1 || page.body) {
             if is_body_gone && self.page_box_of(page, self.placed_from(page, i), i) == Some(1) {
                 is_holder_gone |= i == page.holder;
@@ -385,6 +392,24 @@ impl TaffyLayout {
             *part = part.join(if in_body && !scrolls_in_body { this.cut(self.body_cut(page)) } else { this });
         }
         (sides, is_holder_gone)
+    }
+
+    /// The same for a page whose boxes lie in each other and have an area each. None: another page.
+    fn plain_boxes_sides(&self, page: &PageBoxes) -> Option<Sides> {
+        if !page.is_plain {
+            return None;
+        }
+        let (mut sides, mut x, mut y) = (Sides::default(), 0., 0.);
+        for i in (0..=page.holder).filter(|&i| i != 1 || page.body) {
+            let l = self.tree.layout(page.ids[i]).ok()?;
+            if l.size.width <= 0. || l.size.height <= 0. {
+                return None;
+            }
+            (x, y) = (x + f64::from(l.location.x), y + f64::from(l.location.y));
+            let css = |end: f64| self.grid.exact(end) as f32;
+            sides = sides.join(Sides { left: css(x), right: css(x + f64::from(l.size.width)), down: css(y + f64::from(l.size.height)) });
+        }
+        Some(sides)
     }
 
     /// Where box `i` of the page lies in the window with all that runs out of it. To the left the layout passes nothing on

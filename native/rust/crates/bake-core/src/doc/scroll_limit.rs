@@ -247,16 +247,16 @@ mod tests {
     fn the_end_of_an_animation_asks_only_when_it_can_change_the_page() {
         unsafe {
             // `first`: where the boxes are without an animation. `to`: where it goes. `each`: every box ends in a frame of its own.
-            // `height`: of the page after it.
-            for (first, to, fill, each, asks, height) in [
-                ("0", "200px", "forwards", false, 0, 400.),
-                ("0", "200px", "forwards", true, 0, 400.),
-                ("0", "200px", "none", true, 0, 200.),
-                ("0", "1200px", "none", true, 0, 200.),
-                ("0", "1200px", "forwards", false, 1, 1400.),
-                ("0", "1200px", "forwards", true, 4, 1400.),
+            // `way`: how far the page scrolls after it, as in Chromium.
+            for (first, to, fill, each, asks, way) in [
+                ("0", "200px", "forwards", false, 0, 0.),
+                ("0", "200px", "forwards", true, 0, 0.),
+                ("0", "200px", "none", true, 0, 0.),
+                ("0", "1200px", "none", true, 0, 0.),
+                ("0", "1200px", "forwards", false, 1, 556.),
+                ("0", "1200px", "forwards", true, 4, 556.),
                 // The commit that starts the animation asks with its first frame.
-                ("1200px", "0", "forwards", false, 0, 200.),
+                ("1200px", "0", "forwards", false, 0, 0.),
             ] {
                 let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
                 doc.load_stylesheet(&format!("body {{ margin: 0 }} @keyframes go {{ from {{ transform: translateY(10px) }} to {{ transform: translateY({to}) }} }}"));
@@ -284,7 +284,7 @@ mod tests {
                     doc.tick_motion_and_flush(f64::from(now) * 50.);
                 }
                 assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (asks, 0), "{first} to {to}, {fill}, each {each}");
-                assert_eq!(doc.page_extent().height, height, "{first} to {to}, {fill}, each {each}");
+                assert_eq!((doc.page_extent().height - 844.).max(0.), way, "{first} to {to}, {fill}, each {each}");
             }
         }
     }
