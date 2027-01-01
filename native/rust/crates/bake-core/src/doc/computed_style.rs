@@ -196,12 +196,11 @@ impl DocCore {
 /// `auto`, and one for `clip` and `hidden`. CSS text says which of the two words it was, the element's style object does not.
 fn overflow_keywords(n: &Node) -> (&'static str, &'static str) {
     let (x, y) = (n.computed.overflow_x, n.computed.overflow_y);
-    let keyword = |axis: StyleKey, number: u8, beside: u8, css: fn(&bake_css::ComputedStyle) -> &'static str| {
+    let keyword = |axis: StyleKey, number: u8, css: fn(&bake_css::ComputedStyle) -> &'static str| {
         let own = [StyleKey::Overflow, axis].into_iter().any(|key| n.style.get(key).is_some());
         let text = n.css_computed.as_deref().filter(|_| !own).map(css);
         match number {
-            // Beside an axis that scrolls, `clip` is `hidden`.
-            1 if text == Some("clip") && beside != 2 => "clip",
+            1 if text == Some("clip") => "clip",
             1 => "hidden",
             2 if text == Some("scroll") => "scroll",
             2 => "auto",
@@ -209,9 +208,21 @@ fn overflow_keywords(n: &Node) -> (&'static str, &'static str) {
         }
     };
     (
-        keyword(StyleKey::OverflowX, x, y, |css| css.overflow_x.as_str()),
-        keyword(StyleKey::OverflowY, y, x, |css| css.overflow_y.as_str()),
+        keyword(StyleKey::OverflowX, x, |css| css.overflow_x.as_str()),
+        keyword(StyleKey::OverflowY, y, |css| css.overflow_y.as_str()),
     )
+}
+
+/// Whether `clip` takes the scroll range of each axis, also beside an axis that scrolls. A box with `clip` and no axis that
+/// scrolls keeps its ranges and its offset, because it has the offset again when it scrolls later. Its host view may stay a scroll
+/// view until then: that of a `ScrollView`, or of a box whose CSS names a scrolling axis that its style object took.
+pub(super) fn clipped_axes(n: &Node) -> (bool, bool) {
+    let (x, y) = overflow_keywords(n);
+    let scrolls = |axis| !matches!(axis, "clip" | "visible");
+    if !scrolls(x) && !scrolls(y) {
+        return (false, false);
+    }
+    (x == "clip", y == "clip")
 }
 
 fn camel_to_kebab(prop: &str) -> String {
