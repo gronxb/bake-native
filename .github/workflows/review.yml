@@ -1,0 +1,106 @@
+name: Acceptance probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1751-a1']
+permissions:
+  contents: read
+env:
+  LANDED: 49c86b5d97522c62b45dd2675e5e224b81f07d6c
+  PARENT: 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  NX_DAEMON: 'false'
+  NO_COLOR: 1
+jobs:
+  acceptance:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: own, persist-credentials: false }
+      - run: mkdir "$RUNNER_TEMP/r" && mv own/probe "$RUNNER_TEMP/probe" && rm -rf own
+      - uses: actions/checkout@v4
+        with:
+          ref: 49c86b5d97522c62b45dd2675e5e224b81f07d6c
+          fetch-depth: 2
+          persist-credentials: false
+      - name: The two commits
+        run: |
+          test "$(git rev-parse HEAD)" = "$LANDED"; test "$(git rev-parse HEAD^)" = "$PARENT"
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^ 'HEAD^^{tree}'; git diff --stat "$PARENT" "$LANDED"
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && rustup target add wasm32-unknown-unknown
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm check --only js-build --no-cache
+      - name: The machine
+        run: |
+          cat > "$RUNNER_TEMP/build.sh" <<'X'
+          # build.sh <name> <commit> <busy ms> <expected: pass|fail>
+          set -u; T="$RUNNER_TEMP"; R="$T/r"
+          git checkout -q --detach "$2" || exit 9
+          [ "$(git rev-parse HEAD)" = "$2" ] || exit 9
+          rm -rf docs/dist; : > "$R/$1.net"; s=$(date +%s); code=0
+          WATCH_OUT="$R/$1.net" HOLD_MS=$3 NODE_OPTIONS="--import $T/probe/watch.mjs" pnpm docs:build > "$R/$1.log" 2>&1 || code=$?
+          echo "==== $1 commit ${2:0:12} busy $3 ms: exit $code, $(( $(date +%s) - s )) s, config $(git hash-object docs/waku.config.ts | cut -c1-12)"
+          cut -d' ' -f2- "$R/$1.net" | awk '!n[$0]++{o[++k]=$0} END{for(i=1;i<=k;i++) print "  " n[o[i]] "x " o[i]}' | head -40
+          grep -E -A6 'fetch failed' "$R/$1.log" | sed 's/^/  log: /'
+          [ $code = 0 ] && cp -r docs/dist "$T/d-$1"
+          [ "$3" = 0 ] || grep -q ' HELD ' "$R/$1.net" || { echo "INVALID: the process was not held"; exit 8; }
+          if [ $code = 0 ]; then got=pass; else got=fail; fi
+          echo "  RESULT $1 $got, expected $4"; [ $got = "$4" ] || exit 1
+          if [ $got = fail ]; then grep -q ' ERROR ETIMEDOUT ' "$R/$1.net" && grep -q 'fetch failed' "$R/$1.log" || { echo "INVALID: another failure"; tail -40 "$R/$1.log"; exit 7; }; fi
+          grep -q ' REQUEST GET http://' "$R/$1.net" || { echo "INVALID: no request was seen"; exit 6; }
+          if [ "$2" = "$LANDED" ]; then
+            pid=$(awk '$2=="LISTEN"{l[$1]=1} $2=="REQUEST" && l[$1]{print $1}' "$R/$1.net" | sort -u)
+            echo "  processes that listen and fetch: $(echo "$pid" | grep -c .)"
+            [ -n "$pid" ] || { echo "INVALID: no such process"; exit 6; }
+            other=$(grep -E "^($(echo "$pid" | paste -sd'|' -)) (LISTEN|ATTEMPT|ACCEPT|CONNECTED|REQUEST|TIMEOUT|REFUSED) " "$R/$1.net" | grep -vE ' (127\.0\.0\.1 |GET http://127\.0\.0\.1:)' || true)
+            [ -z "$other" ] || { echo "ANOTHER ADDRESS: $other"; exit 5; }
+            echo "  ONLY 127.0.0.1"
+          fi
+          X
+          node -v; nproc; grep localhost /etc/hosts || true; getent ahosts localhost || true
+          node -e "console.log('limit for one address', require('net').getDefaultAutoSelectFamilyAttemptTimeout(), 'ms'); require('dns').lookup('localhost', { all: true }, (e, a) => console.log(JSON.stringify(a)))"
+      - name: 1 address, landed commit
+        run: bash "$RUNNER_TEMP/build.sh" landed-full "$LANDED" 0 pass
+      - name: 1 address, parent
+        if: ${{ !cancelled() }}
+        run: bash "$RUNNER_TEMP/build.sh" parent-full "$PARENT" 0 pass
+      - name: 2 busy, three builds each
+        if: ${{ !cancelled() }}
+        run: |
+          bad=0
+          for i in 1 2 3; do
+            bash "$RUNNER_TEMP/build.sh" parent-busy$i "$PARENT" 500 fail || bad=1
+            bash "$RUNNER_TEMP/build.sh" landed-busy$i "$LANDED" 500 pass || bad=1
+          done
+          exit $bad
+      - name: 3 lists of files
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$RUNNER_TEMP"; c() { echo "== $1 | $2"; OUT=r python3 probe/lists.py "d-$1" "d-$2" | tee r/last.txt; }
+          bad=0
+          c parent-full landed-full; grep -q 'LISTS SAME' r/last.txt || bad=1
+          for f in public/404.html "$(cd d-landed-full && find public/assets -name '*.js' | sort | head -1)"; do
+            rm -rf d-control; cp -r d-landed-full d-control; rm "d-control/$f"; echo "control without $f"
+            c parent-full control; grep -q 'LISTS DIFFERENT missing 1 ' r/last.txt || bad=1
+          done
+          exit $bad
+      - name: 4 the other rows of the closing comment
+        if: ${{ !cancelled() }}
+        timeout-minutes: 12
+        run: |
+          bad=0
+          bash "$RUNNER_TEMP/build.sh" parent-quiet1 "$PARENT" 0 pass || bad=1
+          bash "$RUNNER_TEMP/build.sh" landed-busy5s "$LANDED" 5000 pass || bad=1
+          node -e "require('net').createServer().listen(4173, '127.0.0.1', () => console.log('4173 taken'))" & n=$!; sleep 2
+          bash "$RUNNER_TEMP/build.sh" landed-taken "$LANDED" 0 pass || bad=1
+          kill $n
+          cd "$RUNNER_TEMP"
+          for p in "parent-full parent-quiet1" "landed-full landed-busy1" "landed-full landed-taken"; do set -- $p; echo "== $1 | $2"; OUT=r python3 probe/lists.py "d-$1" "d-$2" || bad=1; done
+          exit $bad
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: acceptance
+          path: ${{ runner.temp }}/r
+          retention-days: 7
