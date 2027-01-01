@@ -1,0 +1,61 @@
+# Not for main. Tests of Tab in a Modal on the web, before and after. Nothing secret, nothing uploaded.
+name: Modal gives Tab to the app first
+on:
+  push:
+    branches: [keep/modal-tab-app-first-web]
+permissions:
+  contents: read
+env:
+  BASE: 404e885fcfe5e772c6798cc88348399682e5367b
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD^)" = "$BASE"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - run: pnpm --filter @bake-native/e2e-tests exec playwright install --with-deps chromium > /dev/null
+      - name: Build the JS packages
+        run: pnpm check --only js-build --no-cache
+      - name: Build the CSS checker
+        run: |
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint 2>&1 | tail -2
+          f=$(find native/rust/target -name bake-css-lint -type f -perm -u+x | head -1); echo "BAKE_CSS_LINT=$PWD/$f" >> "$GITHUB_ENV"
+      - name: The new tests on the old code must fail
+        run: |
+          git checkout -q "$BASE" -- packages/core/src/web-overlay.js packages/core/src/web-tab-order.js
+          x=0; NO_COLOR=1 pnpm exec vitest run tests/e2e/element-api/web.test.ts > test.log 2>&1 || x=$?
+          tail -250 test.log; git checkout -q HEAD -- packages; git status --short
+          test $x != 0
+      - name: The new tests on the new code
+        run: NO_COLOR=1 pnpm exec vitest run tests/e2e/element-api/web.test.ts
+      - name: A scrolled List in a Modal, and the stops of Tab
+        if: always()
+        run: NO_COLOR=1 pnpm exec vitest run tests/e2e/list-order
+  oracles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - run: git rev-parse HEAD 'HEAD^{tree}' HEAD^
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Gap check, old code then new code
+        run: |
+          gaps() {
+            x=0; pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --no-store --out "$RUNNER_TEMP/$1" \
+              --source packages/core/src/overlay.js,packages/core/src/web-overlay.js,packages/core/src/web-tab-order.js > $1.log 2>&1 || x=$?
+            echo "== $1: exit $x"; grep -E '^oracle-gaps: (baseline|blocked|gap|done|note)' $1.log || tail -40 $1.log
+          }
+          git checkout -q "$BASE" -- packages/core/src/web-overlay.js packages/core/src/web-tab-order.js
+          gaps old; git checkout -q HEAD -- packages; gaps new
+      - name: Core, React and Octane tests
+        if: always()
+        run: |
+          pnpm check --only js-build --no-cache | tail -3
+          NO_COLOR=1 pnpm exec vitest run packages/core packages/react packages/octane 2>&1 | tail -60
