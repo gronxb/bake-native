@@ -497,6 +497,23 @@ final class BakeRootLayoutLogicTests: XCTestCase {
     )
   }
 
+  func testThePageIsAsWideAsItsWidestViewUnlessItEndsSideways() {
+    for (bits, locked, ends) in [
+      (UInt8(0), false, false), (1, true, false), (2, false, true), (3, true, true),
+    ] {
+      let limits = BakeRootLayoutLogic.pageScrollLimits(bits)
+      XCTAssertEqual(limits.locked, locked, "bits \(bits)")
+      XCTAssertEqual(limits.endsSideways, ends, "bits \(bits)")
+    }
+    for (widest, ends, width) in [
+      (CGFloat(600), false, CGFloat(600)), (600, true, 280), (100, false, 280), (100, true, 280),
+    ] {
+      let got = BakeRootLayoutLogic.pageContentWidth(
+        viewport: 280, widestView: widest, endsSideways: ends)
+      XCTAssertEqual(got, width, "widest view \(widest), ends sideways \(ends)")
+    }
+  }
+
   func testOnlyAWholePageCoversTheFreeArea() {
     func covers(_ root: CGRect, keyboardTop: CGFloat = 810) -> Bool {
       // 390 × 844 with a 59 pt bar above and 34 pt below.

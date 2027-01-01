@@ -241,7 +241,8 @@ extension BakeNativeRootView {
   func updateContentHeightIfNeeded() {
     guard let doc else { return }
     let h = CGFloat(doc.use { core in bake_native_node_content_height(core) })
-    guard h > 0 else { return }
+    // A page that is fixed to the window has no height to scroll over, but still fills the window.
+    guard h > 0 || (!fitsContent && viewportSize.height > 0) else { return }
     let safeFrame = effectiveSafeFrame()
     if fitsContent {
       if abs(h - measuredContentHeight) > 0.5 {
@@ -267,12 +268,14 @@ extension BakeNativeRootView {
       for sub in pageContentView.subviews {
         if sub.frame.maxX > maxSubW { maxSubW = sub.frame.maxX }
       }
-      let contentW = max(vpW, maxSubW)
+      let limits = BakeRootLayoutLogic.pageScrollLimits(
+        doc.use { core in bake_native_doc_root_scroll_locked(core) })
+      let contentW = BakeRootLayoutLogic.pageContentWidth(
+        viewport: vpW, widestView: maxSubW, endsSideways: limits.endsSideways)
       let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
       let scrollable = (scrollsPage && h > visVpH + 1.0)
         || contentW > vpW + 1.0
-      let scrollLocked = doc.use({ core in bake_native_doc_root_scroll_locked(core) }) != 0
-      pageScrollView.isScrollEnabled = scrollable && !scrollLocked
+      pageScrollView.isScrollEnabled = scrollable && !limits.locked
       let targetSize = CGSize(width: max(contentW, 0), height: scrollsPage ? max(visVpH, h) : max(visVpH, 0))
       if abs(pageScrollView.contentSize.height - targetSize.height) > 0.5
         || abs(pageScrollView.contentSize.width - targetSize.width) > 0.5
