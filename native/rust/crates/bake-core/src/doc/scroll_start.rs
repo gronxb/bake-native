@@ -3,6 +3,7 @@
 //! above. A native scroll view has no place there: its offsets count from 0 at the left and at the top. So the content is
 //! moved right or down by its overflow, and the box starts at that offset. `limit_scroll` keeps the way from the start when
 //! the content changes. Only the app sees `scrollLeft` and `scrollTop`, from 0 to minus the range.
+use super::computed_style::clipped_axes;
 use super::*;
 
 /// Whose content starts at its right or lower end, so that an offset of the host is not what the app reads. C++ reads it
@@ -43,7 +44,9 @@ impl DocCore {
         if n.is_root {
             (n.computed.inherited.direction == 1, false)
         } else if n.effective_view_kind() == VIEW_KIND_SCROLL {
-            self.layout.starts_at_end(n.layout_id)
+            // A clipped axis has no range. What runs out at its start is cut, and the content stays at its place.
+            let (clipped, (right, low)) = (clipped_axes(n), self.layout.starts_at_end(n.layout_id));
+            (right && !clipped.0, low && !clipped.1)
         } else {
             (false, false)
         }
