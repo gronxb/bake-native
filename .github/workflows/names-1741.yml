@@ -1,0 +1,34 @@
+# Why one change of a color costs more, and the corrected tests. It is on this branch only.
+name: Names beside a pseudo-element, short
+on:
+  push:
+    branches: ['keep/1741-late*']
+permissions:
+  contents: read
+env:
+  BASE: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd
+  RED: 1110eefdcea6962db52dc90a397ce8b630744b1b
+  REFS: 3c7c395e16e1376adea13a99b4f58c292737fd68
+  CHANGE: 524004307256c0c4e2ce7be37cf34e23240ec762
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  trace:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 4, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"; git -C tools fetch -q --depth 2 origin "$REFS"; git -C tools worktree add -q ../refs "$REFS"
+          for tree in head red par refs; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The names after a late change
+        run: |
+          set +e; bad=0
+          for t in par head refs; do cp tools/pseudo/trace/rv_late.rs $t/native/rust/crates/bake-core/tests/; (cd $t/native/rust && cargo test --locked -p bake-core --features url-ffi --test rv_late -- --nocapture > "$RUNNER_TEMP/t-$t" 2>&1; echo $? > "$RUNNER_TEMP/x-$t") & done; wait
+          for t in par head refs; do echo "== $t exit $(cat "$RUNNER_TEMP/x-$t")"; grep '^LATE\|^error\|panicked' -A3 "$RUNNER_TEMP/t-$t"; [ "$(cat "$RUNNER_TEMP/x-$t")" = 0 ] || bad=1; done; exit $bad
