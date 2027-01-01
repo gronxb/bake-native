@@ -486,6 +486,12 @@ fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
     Transform2D::multiply(at(px, py), Transform2D::multiply(tf, at(-px, -py)))
 }
 
+/// Where the box `f` of `n` ends on the right with the transform of `n`.
+pub(crate) fn transformed_right(n: &Node, f: Frame) -> f32 {
+    let m = node_local_transform(n, f.w, f.h);
+    f.x + m.tx + (m.a * f.w).max(0.) + (m.c * f.h).max(0.)
+}
+
 /// Composes `node`'s local border-box coordinates `[0, w] x [0, h]` into root logical coordinates,
 /// including ancestor and self 2D affine transforms (`rotate()`, `scale()`, `skew()`, `translate()`),
 /// scroll offsets, sticky offsets, virtualized list slot offsets, overlays, and fixed positioning.

@@ -3,7 +3,8 @@
 //! paint themselves are up to three generated boxes, the first children of the root node.
 use super::*;
 use crate::css_bridge::{PageLooks, page_box_style, page_looks};
-use crate::layout::{PageStyles, page_holder};
+use crate::events::transformed_right;
+use crate::layout::{PageStyles, PlacedFrom, page_holder};
 use crate::node::GeneratedKind;
 use crate::style::StyleSpecified;
 
@@ -13,11 +14,25 @@ pub(super) struct PageStyle {
     /// `wraps_content`.
     from: (Option<u32>, InheritedStyle, (f32, f32), f32, f32, bool),
     styles: PageStyles,
+    /// Whether the window took an `overflow-x` that does not scroll.
+    holds_sideways: bool,
     looks: PageLooks,
 }
 
+/// How far the children of the page reach to the right and down, by what each is placed from: [`PlacedFrom`] in its order.
+#[derive(Default)]
+struct PageExtent {
+    /// How far one can take the page.
+    reach: [(f32, f32); 3],
+    /// Whether the window places it, and no box of the page holds it.
+    alone: [bool; 3],
+    /// The end of what the page holds, and of what the window places.
+    held: (f32, f32),
+    alone_end: (f32, f32),
+}
+
 /// The three boxes. Without a stylesheet each fills the one around it, or is as high as its content in a root that
-/// wraps it, and `#root` is a column.
+/// wraps it, and `#root` is a column. And whether the window took an `overflow-x` that does not scroll.
 fn page_styles(
     css: Option<[&CssComputed; 3]>,
     inherited: InheritedStyle,
@@ -25,14 +40,14 @@ fn page_styles(
     root_font_size: f32,
     dpr: f32,
     wraps_content: bool,
-) -> PageStyles {
+) -> (PageStyles, bool) {
     let Some(css) = css else {
         let column = StyleComputed {
             height: if wraps_content { Dim::Auto } else { Dim::Percent(100.) },
             ..StyleComputed::resolve_with_dpr(Tag::View, &StyleSpecified::default(), inherited, w, h, root_font_size, dpr, None)
         };
         let block = StyleComputed { display: DISPLAY_BLOCK, ..column };
-        return [block, block, column];
+        return ([block, block, column], false);
     };
     let mut styles = css.map(|css| {
         let mut style = page_box_style(css, inherited, w, h, root_font_size, dpr);
@@ -58,8 +73,9 @@ fn page_styles(
     }
     // The window takes the `overflow` of html, or of body when html has none (CSS Overflow §3.3).
     let to_window = if (html.overflow_x, html.overflow_y) == (0, 0) { body } else { html };
+    let holds_sideways = to_window.overflow_x == 1 && !matches!(to_window.display, DISPLAY_CONTENTS | DISPLAY_NONE);
     (to_window.overflow_x, to_window.overflow_y) = (0, 0);
-    styles
+    (styles, holds_sideways)
 }
 
 impl DocCore {
@@ -71,6 +87,98 @@ impl DocCore {
         }
     }
 
+    pub unsafe fn content_height(&self) -> f32 {
+        self.page_extent().1
+    }
+
+    /// How far the page reaches from the corner of the window, to the right and down: what it scrolls over. A page that
+    /// does not scroll sideways, however wide its content is, has no width.
+    pub unsafe fn page_extent(&self) -> (f32, f32) {
+        // A root that wraps its content shows all of it, also what hangs on a window that is as high as it.
+        let wraps = self.wraps_content;
+        if self.root.is_null() || !wraps && self.layout.page_on_window() {
+            return (0., 0.);
+        }
+        let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
+        let mut extent = PageExtent { reach: kinds.map(|from| self.layout.page_reach(from)), ..PageExtent::default() };
+        if wraps {
+            extent.reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
+        } else {
+            extent.alone = kinds.map(|from| self.layout.page_holds_none(from));
+        }
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), [0, 1, 2], &mut extent);
+        let (boxes, PageExtent { held, alone_end, .. }) = (self.layout.page_boxes_end(), extent);
+        // Nothing scrolls to what ends above the page or to the left of it. That goes for all that the page holds as one.
+        // A page that reads from right to left scrolls to the left.
+        let is_below = wraps || held.1.max(boxes.1) > 0.;
+        let is_beside = wraps || self.reads_from_right() || held.0.max(boxes.0) > 0.;
+        let holds_sideways = self.page_style.as_ref().is_some_and(|page| page.holds_sideways);
+        let right = if is_below { held.0.max(boxes.0) } else { 0. };
+        let down = if is_beside { held.1 } else { 0. };
+        let right = if holds_sideways { 0. } else { right.max(alone_end.0).max(self.layout.html_right()) };
+        (right, self.layout.page_end(down.max(alone_end.1), self.viewport_h))
+    }
+
+    unsafe fn reads_from_right(&self) -> bool {
+        (*self.root).computed.inherited.direction == 1
+    }
+
+    /// Takes `extent` as far as each child of the page reaches. `from`: where their parent starts. `kinds`: what the page
+    /// places a child from that is in the flow, absolute or fixed. True: one of them counts.
+    unsafe fn extend_page(&self, children: &[*mut Node], from: (f32, f32), kinds: [usize; 3], extent: &mut PageExtent) -> bool {
+        let mut counts = false;
+        for &c in children {
+            if c.is_null() || (*c).removed || (*c).computed.is_hidden() {
+                continue;
+            }
+            if (*c).computed.display == DISPLAY_CONTENTS {
+                let f = (*c).applied.frame.unwrap_or_default();
+                counts |= self.extend_page(&(*c).children, (from.0 + f.x, from.1 + f.y), kinds, extent);
+                continue;
+            }
+            let position = (*c).computed.position;
+            let kind = match position {
+                POSITION_ABSOLUTE => kinds[1],
+                POSITION_FIXED => kinds[2],
+                _ => kinds[0],
+            };
+            let reach = extent.reach[kind];
+            if reach == (0., 0.) {
+                continue;
+            }
+            let f = (*c).applied.frame.unwrap_or_else(|| {
+                let (x, y) = self.page_offset_of(c, false);
+                let grid = self.layout.grid();
+                let f = self.layout.frame((*c).layout_id);
+                Frame { x: f.x + grid.exact(x) as f32, y: f.y + grid.exact(y) as f32, ..f }
+            });
+            let f = Frame { x: from.0 + f.x, y: from.1 + f.y, ..f };
+            // A box without an area counts only with what runs out of it.
+            if !self.wraps_content && !(f.w > 0. && f.h > 0.) {
+                if ((*c).computed.overflow_x, (*c).computed.overflow_y) != (0, 0) {
+                    continue;
+                }
+                let holds_fixed = (*c).computed.establishes_fixed_cb();
+                let holds_absolute = holds_fixed || position != POSITION_STATIC;
+                let inner = [kind, if holds_absolute { kind } else { kinds[1] }, if holds_fixed { kind } else { kinds[2] }];
+                if !self.extend_page(&(*c).children, (f.x, f.y), inner, extent) {
+                    continue;
+                }
+            }
+            let (right, down) = (reach.0.min(transformed_right(&*c, f)), reach.1.min(f.y + f.h));
+            let end = if !extent.alone[kind] {
+                &mut extent.held
+            } else if down > 0. && (right > 0. || self.reads_from_right()) {
+                &mut extent.alone_end
+            } else {
+                continue;
+            };
+            *end = (end.0.max(right), end.1.max(down));
+            counts = true;
+        }
+        counts
+    }
+
     /// Sets the boxes of the page, and on `resolved`, the root node's own style, what comes from them.
     pub(super) unsafe fn style_page(&mut self, resolved: &mut StyleComputed, w: f32, h: f32, root_font_size: f32) {
         let page = if self.css.is_empty() { None } else { self.css.page_css() };
@@ -79,7 +187,7 @@ impl DocCore {
         // Every commit that styles a node styles the root as well. Its boxes are made again only from something else.
         if self.page_style.as_ref().is_none_or(|last| last.from != from) {
             let css = page.map(|(css, _)| css);
-            let styles = page_styles(css, resolved.inherited, (w, h), root_font_size, self.dpr, self.wraps_content);
+            let (styles, holds_sideways) = page_styles(css, resolved.inherited, (w, h), root_font_size, self.dpr, self.wraps_content);
             // The style of the root node can stay as it was.
             if self.layout.set_page(&styles, css.map_or([None; 3], |css| css.map(Some)), w, h) {
                 self.layout_state.invalidate();
@@ -87,7 +195,7 @@ impl DocCore {
             }
             let looks = css.map_or([None, None, None], page_looks);
             self.sync_page_boxes(&looks);
-            self.page_style = Some(PageStyle { from, styles, looks });
+            self.page_style = Some(PageStyle { from, styles, holds_sideways, looks });
         } else if page_boxes(&*self.root) == 0
             && let Some(looks) = self.page_style.as_ref().map(|page| &page.looks).filter(|looks| looks.iter().any(Option::is_some))
         {
