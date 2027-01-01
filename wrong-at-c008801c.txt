@@ -1,0 +1,375 @@
+# c008801c1f1fa77832847c55cc60e531aca376d0: right at 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd and wrong here. Page, text, when, what | the page in words
+2000544 text 1 first letters | a part is the container | display: none | max-width: 200px | half false | then wider false
+2000545 text 1 first letters | a part is the container | display: none | max-width: 200px | half false | then wider true
+2000570 text 1 first letters | a part is the container | display: none | max-width: 200px | half true | then wider false
+2000571 text 1 first letters | a part is the container | display: none | max-width: 200px | half true | then wider true
+2000596 text 1 first letters | a part is the container | display: none | max-width: 300px | half false | then wider false
+2000597 text 1 first letters | a part is the container | display: none | max-width: 300px | half false | then wider true
+2000622 text 1 first letters | a part is the container | display: none | max-width: 300px | half true | then wider false
+2000623 text 1 first letters | a part is the container | display: none | max-width: 300px | half true | then wider true
+2000752 text 1 first letters | a part is the container | text-transform: uppercase | max-width: 200px | half false | then wider false
+2000753 text 1 first letters | a part is the container | text-transform: uppercase | max-width: 200px | half false | then wider true
+2000778 text 1 first letters | a part is the container | text-transform: uppercase | max-width: 200px | half true | then wider false
+2000779 text 1 first letters | a part is the container | text-transform: uppercase | max-width: 200px | half true | then wider true
+2000804 text 1 first letters | a part is the container | text-transform: uppercase | max-width: 300px | half false | then wider false
+2000805 text 1 first letters | a part is the container | text-transform: uppercase | max-width: 300px | half false | then wider true
+2000830 text 1 first letters | a part is the container | text-transform: uppercase | max-width: 300px | half true | then wider false
+2000831 text 1 first letters | a part is the container | text-transform: uppercase | max-width: 300px | half true | then wider true
+2001708 text 2 first letters | inline: stays inline | display: none | (min-width: 0px) | no container around | inline-size, a text around false
+2001710 text 2 first letters | inline: block to inline | display: none | (min-width: 0px) | no container around | inline-size, a text around false
+2001712 text 2 first letters | inline: inline-block to inline | display: none | (min-width: 0px) | no container around | inline-size, a text around false
+2001713 text 2 first letters | inline: stays inline | display: none | (min-width: 0px) | no container around | size, a text around false
+2001714 text 1 first letters | inline: stays inline | display: none | (min-width: 0px) | no container around | inline-size, a text around true
+2001716 text 1 first letters | inline: block to inline | display: none | (min-width: 0px) | no container around | inline-size, a text around true
+2001718 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 0px) | no container around | inline-size, a text around true
+2001725 text 1 first letters | inline: stays inline | display: none | (min-width: 0px) | a container around | inline-size, a text around true
+2001727 text 1 first letters | inline: block to inline | display: none | (min-width: 0px) | a container around | inline-size, a text around true
+2001729 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 0px) | a container around | inline-size, a text around true
+2001736 text 1 first letters | inline: stays inline | display: none | (min-width: 0px) | a container with a name around | inline-size, a text around true
+2001738 text 1 first letters | inline: block to inline | display: none | (min-width: 0px) | a container with a name around | inline-size, a text around true
+2001740 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 0px) | a container with a name around | inline-size, a text around true
+2001747 text 1 first letters | inline: stays inline | display: none | (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2001749 text 1 first letters | inline: block to inline | display: none | (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2001751 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2001796 text 2 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) | no container around | inline-size, a text around false
+2001798 text 2 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) | no container around | inline-size, a text around false
+2001800 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) | no container around | inline-size, a text around false
+2001801 text 2 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) | no container around | size, a text around false
+2001802 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) | no container around | inline-size, a text around true
+2001804 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) | no container around | inline-size, a text around true
+2001806 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) | no container around | inline-size, a text around true
+2001813 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) | a container around | inline-size, a text around true
+2001815 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) | a container around | inline-size, a text around true
+2001817 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) | a container around | inline-size, a text around true
+2001824 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) | a container with a name around | inline-size, a text around true
+2001826 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) | a container with a name around | inline-size, a text around true
+2001828 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) | a container with a name around | inline-size, a text around true
+2001835 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2001837 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2001839 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2002060 text 2 first letters | inline: stays inline | display: none | (max-width: 200px) | no container around | inline-size, a text around false
+2002062 text 2 first letters | inline: block to inline | display: none | (max-width: 200px) | no container around | inline-size, a text around false
+2002064 text 2 first letters | inline: inline-block to inline | display: none | (max-width: 200px) | no container around | inline-size, a text around false
+2002065 text 2 first letters | inline: stays inline | display: none | (max-width: 200px) | no container around | size, a text around false
+2002066 text 1 first letters | inline: stays inline | display: none | (max-width: 200px) | no container around | inline-size, a text around true
+2002068 text 1 first letters | inline: block to inline | display: none | (max-width: 200px) | no container around | inline-size, a text around true
+2002070 text 1 first letters | inline: inline-block to inline | display: none | (max-width: 200px) | no container around | inline-size, a text around true
+2002077 text 1 first letters | inline: stays inline | display: none | (max-width: 200px) | a container around | inline-size, a text around true
+2002079 text 1 first letters | inline: block to inline | display: none | (max-width: 200px) | a container around | inline-size, a text around true
+2002081 text 1 first letters | inline: inline-block to inline | display: none | (max-width: 200px) | a container around | inline-size, a text around true
+2002088 text 1 first letters | inline: stays inline | display: none | (max-width: 200px) | a container with a name around | inline-size, a text around true
+2002090 text 1 first letters | inline: block to inline | display: none | (max-width: 200px) | a container with a name around | inline-size, a text around true
+2002092 text 1 first letters | inline: inline-block to inline | display: none | (max-width: 200px) | a container with a name around | inline-size, a text around true
+2002099 text 1 first letters | inline: stays inline | display: none | (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2002101 text 1 first letters | inline: block to inline | display: none | (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2002103 text 1 first letters | inline: inline-block to inline | display: none | (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2002148 text 2 first letters | inline: stays inline | text-transform: uppercase | (max-width: 200px) | no container around | inline-size, a text around false
+2002150 text 2 first letters | inline: block to inline | text-transform: uppercase | (max-width: 200px) | no container around | inline-size, a text around false
+2002152 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 200px) | no container around | inline-size, a text around false
+2002153 text 2 first letters | inline: stays inline | text-transform: uppercase | (max-width: 200px) | no container around | size, a text around false
+2002154 text 1 first letters | inline: stays inline | text-transform: uppercase | (max-width: 200px) | no container around | inline-size, a text around true
+2002156 text 1 first letters | inline: block to inline | text-transform: uppercase | (max-width: 200px) | no container around | inline-size, a text around true
+2002158 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 200px) | no container around | inline-size, a text around true
+2002165 text 1 first letters | inline: stays inline | text-transform: uppercase | (max-width: 200px) | a container around | inline-size, a text around true
+2002167 text 1 first letters | inline: block to inline | text-transform: uppercase | (max-width: 200px) | a container around | inline-size, a text around true
+2002169 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 200px) | a container around | inline-size, a text around true
+2002176 text 1 first letters | inline: stays inline | text-transform: uppercase | (max-width: 200px) | a container with a name around | inline-size, a text around true
+2002178 text 1 first letters | inline: block to inline | text-transform: uppercase | (max-width: 200px) | a container with a name around | inline-size, a text around true
+2002180 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 200px) | a container with a name around | inline-size, a text around true
+2002187 text 1 first letters | inline: stays inline | text-transform: uppercase | (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2002189 text 1 first letters | inline: block to inline | text-transform: uppercase | (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2002191 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2002236 text 2 first letters | inline: stays inline | display: none | (max-width: 9999px) | no container around | inline-size, a text around false
+2002238 text 2 first letters | inline: block to inline | display: none | (max-width: 9999px) | no container around | inline-size, a text around false
+2002240 text 2 first letters | inline: inline-block to inline | display: none | (max-width: 9999px) | no container around | inline-size, a text around false
+2002241 text 2 first letters | inline: stays inline | display: none | (max-width: 9999px) | no container around | size, a text around false
+2002242 text 1 first letters | inline: stays inline | display: none | (max-width: 9999px) | no container around | inline-size, a text around true
+2002244 text 1 first letters | inline: block to inline | display: none | (max-width: 9999px) | no container around | inline-size, a text around true
+2002246 text 1 first letters | inline: inline-block to inline | display: none | (max-width: 9999px) | no container around | inline-size, a text around true
+2002253 text 1 first letters | inline: stays inline | display: none | (max-width: 9999px) | a container around | inline-size, a text around true
+2002255 text 1 first letters | inline: block to inline | display: none | (max-width: 9999px) | a container around | inline-size, a text around true
+2002257 text 1 first letters | inline: inline-block to inline | display: none | (max-width: 9999px) | a container around | inline-size, a text around true
+2002264 text 1 first letters | inline: stays inline | display: none | (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2002266 text 1 first letters | inline: block to inline | display: none | (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2002268 text 1 first letters | inline: inline-block to inline | display: none | (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2002275 text 1 first letters | inline: stays inline | display: none | (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2002277 text 1 first letters | inline: block to inline | display: none | (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2002279 text 1 first letters | inline: inline-block to inline | display: none | (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2002324 text 2 first letters | inline: stays inline | text-transform: uppercase | (max-width: 9999px) | no container around | inline-size, a text around false
+2002326 text 2 first letters | inline: block to inline | text-transform: uppercase | (max-width: 9999px) | no container around | inline-size, a text around false
+2002328 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 9999px) | no container around | inline-size, a text around false
+2002329 text 2 first letters | inline: stays inline | text-transform: uppercase | (max-width: 9999px) | no container around | size, a text around false
+2002330 text 1 first letters | inline: stays inline | text-transform: uppercase | (max-width: 9999px) | no container around | inline-size, a text around true
+2002332 text 1 first letters | inline: block to inline | text-transform: uppercase | (max-width: 9999px) | no container around | inline-size, a text around true
+2002334 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 9999px) | no container around | inline-size, a text around true
+2002341 text 1 first letters | inline: stays inline | text-transform: uppercase | (max-width: 9999px) | a container around | inline-size, a text around true
+2002343 text 1 first letters | inline: block to inline | text-transform: uppercase | (max-width: 9999px) | a container around | inline-size, a text around true
+2002345 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 9999px) | a container around | inline-size, a text around true
+2002352 text 1 first letters | inline: stays inline | text-transform: uppercase | (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2002354 text 1 first letters | inline: block to inline | text-transform: uppercase | (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2002356 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2002363 text 1 first letters | inline: stays inline | text-transform: uppercase | (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2002365 text 1 first letters | inline: block to inline | text-transform: uppercase | (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2002367 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2002412 text 2 first letters | inline: stays inline | display: none | (width >= 0px) | no container around | inline-size, a text around false
+2002414 text 2 first letters | inline: block to inline | display: none | (width >= 0px) | no container around | inline-size, a text around false
+2002416 text 2 first letters | inline: inline-block to inline | display: none | (width >= 0px) | no container around | inline-size, a text around false
+2002417 text 2 first letters | inline: stays inline | display: none | (width >= 0px) | no container around | size, a text around false
+2002418 text 1 first letters | inline: stays inline | display: none | (width >= 0px) | no container around | inline-size, a text around true
+2002420 text 1 first letters | inline: block to inline | display: none | (width >= 0px) | no container around | inline-size, a text around true
+2002422 text 1 first letters | inline: inline-block to inline | display: none | (width >= 0px) | no container around | inline-size, a text around true
+2002429 text 1 first letters | inline: stays inline | display: none | (width >= 0px) | a container around | inline-size, a text around true
+2002431 text 1 first letters | inline: block to inline | display: none | (width >= 0px) | a container around | inline-size, a text around true
+2002433 text 1 first letters | inline: inline-block to inline | display: none | (width >= 0px) | a container around | inline-size, a text around true
+2002440 text 1 first letters | inline: stays inline | display: none | (width >= 0px) | a container with a name around | inline-size, a text around true
+2002442 text 1 first letters | inline: block to inline | display: none | (width >= 0px) | a container with a name around | inline-size, a text around true
+2002444 text 1 first letters | inline: inline-block to inline | display: none | (width >= 0px) | a container with a name around | inline-size, a text around true
+2002451 text 1 first letters | inline: stays inline | display: none | (width >= 0px) | a container with the same name around | inline-size, a text around true
+2002453 text 1 first letters | inline: block to inline | display: none | (width >= 0px) | a container with the same name around | inline-size, a text around true
+2002455 text 1 first letters | inline: inline-block to inline | display: none | (width >= 0px) | a container with the same name around | inline-size, a text around true
+2002500 text 2 first letters | inline: stays inline | text-transform: uppercase | (width >= 0px) | no container around | inline-size, a text around false
+2002502 text 2 first letters | inline: block to inline | text-transform: uppercase | (width >= 0px) | no container around | inline-size, a text around false
+2002504 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | (width >= 0px) | no container around | inline-size, a text around false
+2002505 text 2 first letters | inline: stays inline | text-transform: uppercase | (width >= 0px) | no container around | size, a text around false
+2002506 text 1 first letters | inline: stays inline | text-transform: uppercase | (width >= 0px) | no container around | inline-size, a text around true
+2002508 text 1 first letters | inline: block to inline | text-transform: uppercase | (width >= 0px) | no container around | inline-size, a text around true
+2002510 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (width >= 0px) | no container around | inline-size, a text around true
+2002517 text 1 first letters | inline: stays inline | text-transform: uppercase | (width >= 0px) | a container around | inline-size, a text around true
+2002519 text 1 first letters | inline: block to inline | text-transform: uppercase | (width >= 0px) | a container around | inline-size, a text around true
+2002521 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (width >= 0px) | a container around | inline-size, a text around true
+2002528 text 1 first letters | inline: stays inline | text-transform: uppercase | (width >= 0px) | a container with a name around | inline-size, a text around true
+2002530 text 1 first letters | inline: block to inline | text-transform: uppercase | (width >= 0px) | a container with a name around | inline-size, a text around true
+2002532 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (width >= 0px) | a container with a name around | inline-size, a text around true
+2002539 text 1 first letters | inline: stays inline | text-transform: uppercase | (width >= 0px) | a container with the same name around | inline-size, a text around true
+2002541 text 1 first letters | inline: block to inline | text-transform: uppercase | (width >= 0px) | a container with the same name around | inline-size, a text around true
+2002543 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (width >= 0px) | a container with the same name around | inline-size, a text around true
+2002593 text 2 first letters | inline: stays inline | display: none | (min-height: 0px) | no container around | size, a text around false
+2002681 text 2 first letters | inline: stays inline | text-transform: uppercase | (min-height: 0px) | no container around | size, a text around false
+2002769 text 2 first letters | inline: stays inline | display: none | (max-height: 9999px) | no container around | size, a text around false
+2002857 text 2 first letters | inline: stays inline | text-transform: uppercase | (max-height: 9999px) | no container around | size, a text around false
+2003116 text 2 first letters | inline: stays inline | display: none | not (min-width: 150px) | no container around | inline-size, a text around false
+2003118 text 2 first letters | inline: block to inline | display: none | not (min-width: 150px) | no container around | inline-size, a text around false
+2003120 text 2 first letters | inline: inline-block to inline | display: none | not (min-width: 150px) | no container around | inline-size, a text around false
+2003121 text 2 first letters | inline: stays inline | display: none | not (min-width: 150px) | no container around | size, a text around false
+2003122 text 1 first letters | inline: stays inline | display: none | not (min-width: 150px) | no container around | inline-size, a text around true
+2003124 text 1 first letters | inline: block to inline | display: none | not (min-width: 150px) | no container around | inline-size, a text around true
+2003126 text 1 first letters | inline: inline-block to inline | display: none | not (min-width: 150px) | no container around | inline-size, a text around true
+2003133 text 1 first letters | inline: stays inline | display: none | not (min-width: 150px) | a container around | inline-size, a text around true
+2003135 text 1 first letters | inline: block to inline | display: none | not (min-width: 150px) | a container around | inline-size, a text around true
+2003137 text 1 first letters | inline: inline-block to inline | display: none | not (min-width: 150px) | a container around | inline-size, a text around true
+2003144 text 1 first letters | inline: stays inline | display: none | not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2003146 text 1 first letters | inline: block to inline | display: none | not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2003148 text 1 first letters | inline: inline-block to inline | display: none | not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2003155 text 1 first letters | inline: stays inline | display: none | not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2003157 text 1 first letters | inline: block to inline | display: none | not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2003159 text 1 first letters | inline: inline-block to inline | display: none | not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2003204 text 2 first letters | inline: stays inline | text-transform: uppercase | not (min-width: 150px) | no container around | inline-size, a text around false
+2003206 text 2 first letters | inline: block to inline | text-transform: uppercase | not (min-width: 150px) | no container around | inline-size, a text around false
+2003208 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | not (min-width: 150px) | no container around | inline-size, a text around false
+2003209 text 2 first letters | inline: stays inline | text-transform: uppercase | not (min-width: 150px) | no container around | size, a text around false
+2003210 text 1 first letters | inline: stays inline | text-transform: uppercase | not (min-width: 150px) | no container around | inline-size, a text around true
+2003212 text 1 first letters | inline: block to inline | text-transform: uppercase | not (min-width: 150px) | no container around | inline-size, a text around true
+2003214 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | not (min-width: 150px) | no container around | inline-size, a text around true
+2003221 text 1 first letters | inline: stays inline | text-transform: uppercase | not (min-width: 150px) | a container around | inline-size, a text around true
+2003223 text 1 first letters | inline: block to inline | text-transform: uppercase | not (min-width: 150px) | a container around | inline-size, a text around true
+2003225 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | not (min-width: 150px) | a container around | inline-size, a text around true
+2003232 text 1 first letters | inline: stays inline | text-transform: uppercase | not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2003234 text 1 first letters | inline: block to inline | text-transform: uppercase | not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2003236 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2003243 text 1 first letters | inline: stays inline | text-transform: uppercase | not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2003245 text 1 first letters | inline: block to inline | text-transform: uppercase | not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2003247 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2003473 text 2 first letters | inline: stays inline | display: none | not (min-height: 1px) | no container around | size, a text around false
+2003561 text 2 first letters | inline: stays inline | text-transform: uppercase | not (min-height: 1px) | no container around | size, a text around false
+2003644 text 2 first letters | inline: stays inline | display: none | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around false
+2003646 text 2 first letters | inline: block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around false
+2003648 text 2 first letters | inline: inline-block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around false
+2003649 text 2 first letters | inline: stays inline | display: none | (min-width: 0px) and (max-width: 9999px) | no container around | size, a text around false
+2003650 text 1 first letters | inline: stays inline | display: none | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around true
+2003652 text 1 first letters | inline: block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around true
+2003654 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around true
+2003661 text 1 first letters | inline: stays inline | display: none | (min-width: 0px) and (max-width: 9999px) | a container around | inline-size, a text around true
+2003663 text 1 first letters | inline: block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | a container around | inline-size, a text around true
+2003665 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | a container around | inline-size, a text around true
+2003672 text 1 first letters | inline: stays inline | display: none | (min-width: 0px) and (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2003674 text 1 first letters | inline: block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2003676 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2003683 text 1 first letters | inline: stays inline | display: none | (min-width: 0px) and (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2003685 text 1 first letters | inline: block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2003687 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 0px) and (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2003732 text 2 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around false
+2003734 text 2 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around false
+2003736 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around false
+2003737 text 2 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | no container around | size, a text around false
+2003738 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around true
+2003740 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around true
+2003742 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | no container around | inline-size, a text around true
+2003749 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | a container around | inline-size, a text around true
+2003751 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | a container around | inline-size, a text around true
+2003753 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | a container around | inline-size, a text around true
+2003760 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2003762 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2003764 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | a container with a name around | inline-size, a text around true
+2003771 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2003773 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2003775 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 0px) and (max-width: 9999px) | a container with the same name around | inline-size, a text around true
+2003820 text 2 first letters | inline: stays inline | display: none | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around false
+2003822 text 2 first letters | inline: block to inline | display: none | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around false
+2003824 text 2 first letters | inline: inline-block to inline | display: none | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around false
+2003825 text 2 first letters | inline: stays inline | display: none | (min-width: 150px) or (max-width: 150px) | no container around | size, a text around false
+2003826 text 1 first letters | inline: stays inline | display: none | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around true
+2003828 text 1 first letters | inline: block to inline | display: none | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around true
+2003830 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around true
+2003837 text 1 first letters | inline: stays inline | display: none | (min-width: 150px) or (max-width: 150px) | a container around | inline-size, a text around true
+2003839 text 1 first letters | inline: block to inline | display: none | (min-width: 150px) or (max-width: 150px) | a container around | inline-size, a text around true
+2003841 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 150px) or (max-width: 150px) | a container around | inline-size, a text around true
+2003848 text 1 first letters | inline: stays inline | display: none | (min-width: 150px) or (max-width: 150px) | a container with a name around | inline-size, a text around true
+2003850 text 1 first letters | inline: block to inline | display: none | (min-width: 150px) or (max-width: 150px) | a container with a name around | inline-size, a text around true
+2003852 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 150px) or (max-width: 150px) | a container with a name around | inline-size, a text around true
+2003859 text 1 first letters | inline: stays inline | display: none | (min-width: 150px) or (max-width: 150px) | a container with the same name around | inline-size, a text around true
+2003861 text 1 first letters | inline: block to inline | display: none | (min-width: 150px) or (max-width: 150px) | a container with the same name around | inline-size, a text around true
+2003863 text 1 first letters | inline: inline-block to inline | display: none | (min-width: 150px) or (max-width: 150px) | a container with the same name around | inline-size, a text around true
+2003908 text 2 first letters | inline: stays inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around false
+2003910 text 2 first letters | inline: block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around false
+2003912 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around false
+2003913 text 2 first letters | inline: stays inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | no container around | size, a text around false
+2003914 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around true
+2003916 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around true
+2003918 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | no container around | inline-size, a text around true
+2003925 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | a container around | inline-size, a text around true
+2003927 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | a container around | inline-size, a text around true
+2003929 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | a container around | inline-size, a text around true
+2003936 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | a container with a name around | inline-size, a text around true
+2003938 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | a container with a name around | inline-size, a text around true
+2003940 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | a container with a name around | inline-size, a text around true
+2003947 text 1 first letters | inline: stays inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | a container with the same name around | inline-size, a text around true
+2003949 text 1 first letters | inline: block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | a container with the same name around | inline-size, a text around true
+2003951 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | (min-width: 150px) or (max-width: 150px) | a container with the same name around | inline-size, a text around true
+2003996 text 2 first letters | inline: stays inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around false
+2003998 text 2 first letters | inline: block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around false
+2004000 text 2 first letters | inline: inline-block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around false
+2004001 text 2 first letters | inline: stays inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | no container around | size, a text around false
+2004002 text 1 first letters | inline: stays inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around true
+2004004 text 1 first letters | inline: block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around true
+2004006 text 1 first letters | inline: inline-block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around true
+2004013 text 1 first letters | inline: stays inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | a container around | inline-size, a text around true
+2004015 text 1 first letters | inline: block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | a container around | inline-size, a text around true
+2004017 text 1 first letters | inline: inline-block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | a container around | inline-size, a text around true
+2004024 text 1 first letters | inline: stays inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | a container with a name around | inline-size, a text around true
+2004026 text 1 first letters | inline: block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | a container with a name around | inline-size, a text around true
+2004028 text 1 first letters | inline: inline-block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | a container with a name around | inline-size, a text around true
+2004035 text 1 first letters | inline: stays inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | a container with the same name around | inline-size, a text around true
+2004037 text 1 first letters | inline: block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | a container with the same name around | inline-size, a text around true
+2004039 text 1 first letters | inline: inline-block to inline | display: none | not ((max-width: 200px) and (min-width: 1px)) | a container with the same name around | inline-size, a text around true
+2004084 text 2 first letters | inline: stays inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around false
+2004086 text 2 first letters | inline: block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around false
+2004088 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around false
+2004089 text 2 first letters | inline: stays inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | no container around | size, a text around false
+2004090 text 1 first letters | inline: stays inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around true
+2004092 text 1 first letters | inline: block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around true
+2004094 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | no container around | inline-size, a text around true
+2004101 text 1 first letters | inline: stays inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | a container around | inline-size, a text around true
+2004103 text 1 first letters | inline: block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | a container around | inline-size, a text around true
+2004105 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | a container around | inline-size, a text around true
+2004112 text 1 first letters | inline: stays inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | a container with a name around | inline-size, a text around true
+2004114 text 1 first letters | inline: block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | a container with a name around | inline-size, a text around true
+2004116 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | a container with a name around | inline-size, a text around true
+2004123 text 1 first letters | inline: stays inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | a container with the same name around | inline-size, a text around true
+2004125 text 1 first letters | inline: block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | a container with the same name around | inline-size, a text around true
+2004127 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | not ((max-width: 200px) and (min-width: 1px)) | a container with the same name around | inline-size, a text around true
+2004172 text 2 first letters | inline: stays inline | display: none | n (min-width: 0px) | no container around | inline-size, a text around false
+2004174 text 2 first letters | inline: block to inline | display: none | n (min-width: 0px) | no container around | inline-size, a text around false
+2004176 text 2 first letters | inline: inline-block to inline | display: none | n (min-width: 0px) | no container around | inline-size, a text around false
+2004177 text 2 first letters | inline: stays inline | display: none | n (min-width: 0px) | no container around | size, a text around false
+2004178 text 1 first letters | inline: stays inline | display: none | n (min-width: 0px) | no container around | inline-size, a text around true
+2004180 text 1 first letters | inline: block to inline | display: none | n (min-width: 0px) | no container around | inline-size, a text around true
+2004182 text 1 first letters | inline: inline-block to inline | display: none | n (min-width: 0px) | no container around | inline-size, a text around true
+2004189 text 1 first letters | inline: stays inline | display: none | n (min-width: 0px) | a container around | inline-size, a text around true
+2004191 text 1 first letters | inline: block to inline | display: none | n (min-width: 0px) | a container around | inline-size, a text around true
+2004193 text 1 first letters | inline: inline-block to inline | display: none | n (min-width: 0px) | a container around | inline-size, a text around true
+2004200 text 1 first letters | inline: stays inline | display: none | n (min-width: 0px) | a container with a name around | inline-size, a text around true
+2004202 text 1 first letters | inline: block to inline | display: none | n (min-width: 0px) | a container with a name around | inline-size, a text around true
+2004204 text 1 first letters | inline: inline-block to inline | display: none | n (min-width: 0px) | a container with a name around | inline-size, a text around true
+2004211 text 1 first letters | inline: stays inline | display: none | n (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2004213 text 1 first letters | inline: block to inline | display: none | n (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2004215 text 1 first letters | inline: inline-block to inline | display: none | n (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2004260 text 2 first letters | inline: stays inline | text-transform: uppercase | n (min-width: 0px) | no container around | inline-size, a text around false
+2004262 text 2 first letters | inline: block to inline | text-transform: uppercase | n (min-width: 0px) | no container around | inline-size, a text around false
+2004264 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | n (min-width: 0px) | no container around | inline-size, a text around false
+2004265 text 2 first letters | inline: stays inline | text-transform: uppercase | n (min-width: 0px) | no container around | size, a text around false
+2004266 text 1 first letters | inline: stays inline | text-transform: uppercase | n (min-width: 0px) | no container around | inline-size, a text around true
+2004268 text 1 first letters | inline: block to inline | text-transform: uppercase | n (min-width: 0px) | no container around | inline-size, a text around true
+2004270 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n (min-width: 0px) | no container around | inline-size, a text around true
+2004277 text 1 first letters | inline: stays inline | text-transform: uppercase | n (min-width: 0px) | a container around | inline-size, a text around true
+2004279 text 1 first letters | inline: block to inline | text-transform: uppercase | n (min-width: 0px) | a container around | inline-size, a text around true
+2004281 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n (min-width: 0px) | a container around | inline-size, a text around true
+2004288 text 1 first letters | inline: stays inline | text-transform: uppercase | n (min-width: 0px) | a container with a name around | inline-size, a text around true
+2004290 text 1 first letters | inline: block to inline | text-transform: uppercase | n (min-width: 0px) | a container with a name around | inline-size, a text around true
+2004292 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n (min-width: 0px) | a container with a name around | inline-size, a text around true
+2004299 text 1 first letters | inline: stays inline | text-transform: uppercase | n (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2004301 text 1 first letters | inline: block to inline | text-transform: uppercase | n (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2004303 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n (min-width: 0px) | a container with the same name around | inline-size, a text around true
+2004348 text 2 first letters | inline: stays inline | display: none | n (max-width: 200px) | no container around | inline-size, a text around false
+2004350 text 2 first letters | inline: block to inline | display: none | n (max-width: 200px) | no container around | inline-size, a text around false
+2004352 text 2 first letters | inline: inline-block to inline | display: none | n (max-width: 200px) | no container around | inline-size, a text around false
+2004353 text 2 first letters | inline: stays inline | display: none | n (max-width: 200px) | no container around | size, a text around false
+2004354 text 1 first letters | inline: stays inline | display: none | n (max-width: 200px) | no container around | inline-size, a text around true
+2004356 text 1 first letters | inline: block to inline | display: none | n (max-width: 200px) | no container around | inline-size, a text around true
+2004358 text 1 first letters | inline: inline-block to inline | display: none | n (max-width: 200px) | no container around | inline-size, a text around true
+2004365 text 1 first letters | inline: stays inline | display: none | n (max-width: 200px) | a container around | inline-size, a text around true
+2004367 text 1 first letters | inline: block to inline | display: none | n (max-width: 200px) | a container around | inline-size, a text around true
+2004369 text 1 first letters | inline: inline-block to inline | display: none | n (max-width: 200px) | a container around | inline-size, a text around true
+2004376 text 1 first letters | inline: stays inline | display: none | n (max-width: 200px) | a container with a name around | inline-size, a text around true
+2004378 text 1 first letters | inline: block to inline | display: none | n (max-width: 200px) | a container with a name around | inline-size, a text around true
+2004380 text 1 first letters | inline: inline-block to inline | display: none | n (max-width: 200px) | a container with a name around | inline-size, a text around true
+2004387 text 1 first letters | inline: stays inline | display: none | n (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2004389 text 1 first letters | inline: block to inline | display: none | n (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2004391 text 1 first letters | inline: inline-block to inline | display: none | n (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2004436 text 2 first letters | inline: stays inline | text-transform: uppercase | n (max-width: 200px) | no container around | inline-size, a text around false
+2004438 text 2 first letters | inline: block to inline | text-transform: uppercase | n (max-width: 200px) | no container around | inline-size, a text around false
+2004440 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | n (max-width: 200px) | no container around | inline-size, a text around false
+2004441 text 2 first letters | inline: stays inline | text-transform: uppercase | n (max-width: 200px) | no container around | size, a text around false
+2004442 text 1 first letters | inline: stays inline | text-transform: uppercase | n (max-width: 200px) | no container around | inline-size, a text around true
+2004444 text 1 first letters | inline: block to inline | text-transform: uppercase | n (max-width: 200px) | no container around | inline-size, a text around true
+2004446 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n (max-width: 200px) | no container around | inline-size, a text around true
+2004453 text 1 first letters | inline: stays inline | text-transform: uppercase | n (max-width: 200px) | a container around | inline-size, a text around true
+2004455 text 1 first letters | inline: block to inline | text-transform: uppercase | n (max-width: 200px) | a container around | inline-size, a text around true
+2004457 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n (max-width: 200px) | a container around | inline-size, a text around true
+2004464 text 1 first letters | inline: stays inline | text-transform: uppercase | n (max-width: 200px) | a container with a name around | inline-size, a text around true
+2004466 text 1 first letters | inline: block to inline | text-transform: uppercase | n (max-width: 200px) | a container with a name around | inline-size, a text around true
+2004468 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n (max-width: 200px) | a container with a name around | inline-size, a text around true
+2004475 text 1 first letters | inline: stays inline | text-transform: uppercase | n (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2004477 text 1 first letters | inline: block to inline | text-transform: uppercase | n (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2004479 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n (max-width: 200px) | a container with the same name around | inline-size, a text around true
+2004524 text 2 first letters | inline: stays inline | display: none | n not (min-width: 150px) | no container around | inline-size, a text around false
+2004526 text 2 first letters | inline: block to inline | display: none | n not (min-width: 150px) | no container around | inline-size, a text around false
+2004528 text 2 first letters | inline: inline-block to inline | display: none | n not (min-width: 150px) | no container around | inline-size, a text around false
+2004529 text 2 first letters | inline: stays inline | display: none | n not (min-width: 150px) | no container around | size, a text around false
+2004530 text 1 first letters | inline: stays inline | display: none | n not (min-width: 150px) | no container around | inline-size, a text around true
+2004532 text 1 first letters | inline: block to inline | display: none | n not (min-width: 150px) | no container around | inline-size, a text around true
+2004534 text 1 first letters | inline: inline-block to inline | display: none | n not (min-width: 150px) | no container around | inline-size, a text around true
+2004541 text 1 first letters | inline: stays inline | display: none | n not (min-width: 150px) | a container around | inline-size, a text around true
+2004543 text 1 first letters | inline: block to inline | display: none | n not (min-width: 150px) | a container around | inline-size, a text around true
+2004545 text 1 first letters | inline: inline-block to inline | display: none | n not (min-width: 150px) | a container around | inline-size, a text around true
+2004552 text 1 first letters | inline: stays inline | display: none | n not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2004554 text 1 first letters | inline: block to inline | display: none | n not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2004556 text 1 first letters | inline: inline-block to inline | display: none | n not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2004563 text 1 first letters | inline: stays inline | display: none | n not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2004565 text 1 first letters | inline: block to inline | display: none | n not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2004567 text 1 first letters | inline: inline-block to inline | display: none | n not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2004612 text 2 first letters | inline: stays inline | text-transform: uppercase | n not (min-width: 150px) | no container around | inline-size, a text around false
+2004614 text 2 first letters | inline: block to inline | text-transform: uppercase | n not (min-width: 150px) | no container around | inline-size, a text around false
+2004616 text 2 first letters | inline: inline-block to inline | text-transform: uppercase | n not (min-width: 150px) | no container around | inline-size, a text around false
+2004617 text 2 first letters | inline: stays inline | text-transform: uppercase | n not (min-width: 150px) | no container around | size, a text around false
+2004618 text 1 first letters | inline: stays inline | text-transform: uppercase | n not (min-width: 150px) | no container around | inline-size, a text around true
+2004620 text 1 first letters | inline: block to inline | text-transform: uppercase | n not (min-width: 150px) | no container around | inline-size, a text around true
+2004622 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n not (min-width: 150px) | no container around | inline-size, a text around true
+2004629 text 1 first letters | inline: stays inline | text-transform: uppercase | n not (min-width: 150px) | a container around | inline-size, a text around true
+2004631 text 1 first letters | inline: block to inline | text-transform: uppercase | n not (min-width: 150px) | a container around | inline-size, a text around true
+2004633 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n not (min-width: 150px) | a container around | inline-size, a text around true
+2004640 text 1 first letters | inline: stays inline | text-transform: uppercase | n not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2004642 text 1 first letters | inline: block to inline | text-transform: uppercase | n not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2004644 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n not (min-width: 150px) | a container with a name around | inline-size, a text around true
+2004651 text 1 first letters | inline: stays inline | text-transform: uppercase | n not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2004653 text 1 first letters | inline: block to inline | text-transform: uppercase | n not (min-width: 150px) | a container with the same name around | inline-size, a text around true
+2004655 text 1 first letters | inline: inline-block to inline | text-transform: uppercase | n not (min-width: 150px) | a container with the same name around | inline-size, a text around true
