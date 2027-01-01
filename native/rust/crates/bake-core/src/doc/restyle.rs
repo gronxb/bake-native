@@ -2,6 +2,7 @@
 use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
 use crate::node::GeneratedKind;
+use crate::style::TextAlignWord;
 
 /// Whether a text in a line, or the line itself, can have got another box: a name has a space around each box that is no
 /// part of a line. What the app declares counts too, because a text without a `display` computes to the same value as
@@ -310,8 +311,10 @@ impl DocCore {
                 || new_computed.text_overflow != old_computed.text_overflow;
             let text_align_changed = new_computed.inherited.text_align != old_inherited.text_align
                 || new_computed.inherited.white_space != old_inherited.white_space
-                || prev_css.as_deref().map(|c| c.text_align)
-                    != (*node).css_computed.as_deref().map(|c| c.text_align);
+                // Only below a 0 of older JavaScript the stylesheet has a say beside the side (`inline_text`).
+                || new_computed.inherited.text_align_word == TextAlignWord::LeftOrStart
+                    && prev_css.as_deref().map(|c| c.text_align)
+                        != (*node).css_computed.as_deref().map(|c| c.text_align);
             let parent_align_changed =
                 text_align_changed || new_computed.inherited.direction != old_inherited.direction;
             if new_computed != (*node).computed || css_diff.grid || text_align_changed {
@@ -349,9 +352,8 @@ impl DocCore {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
-            // The core tells which cursor shows, so a text with a new one is not sent again.
             let text_inherited_changed = inherited_changed
-                && InheritedStyle { cursor: old_inherited.cursor, ..new_computed.inherited } != old_inherited;
+                && new_computed.inherited.sends_other_text_than(&old_inherited);
             if (*node).kind.is_text_host()
                 && (text_inherited_changed
                     || css_diff.font_family
