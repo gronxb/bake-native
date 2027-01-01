@@ -213,7 +213,8 @@ impl DocCore {
     pub(super) unsafe fn note_animated_transform(&mut self, node: *mut Node, old: Transform2D) {
         if !self.is_drawn_elsewhere(node) {
             (*node).animated_in = self.transform_run;
-            (*node).animated_from_end = self.reaches_page_end(node, [old, old]);
+            let from_end = self.moves_with_others(node) || self.reaches_page_end(node, [old, old]);
+            (*node).animated_from_end = from_end;
             note_in_ancestors(node);
             self.layout.forget_rooms();
         }
@@ -242,7 +243,29 @@ impl DocCore {
         let from = if was_elsewhere { new } else { old };
         self.transform_changed = self.transform_changed
             || was_elsewhere && (*node).animated_from_end
-            || (was_elsewhere || new != old) && self.reaches_page_end(node, [from, new]);
+            || (was_elsewhere || new != old) && self.reaches_page_end(node, [from, new])
+            || !was_elsewhere && new != old && self.moves_with_others(node);
+    }
+
+    /// Whether a box around `node` or in it has moved too since the page last asked for its end, or moves in this commit.
+    /// Then nobody knows where `node` was.
+    unsafe fn moves_with_others(&self, node: *const Node) -> bool {
+        let mut around = (*node).parent.cast_const();
+        while !around.is_null() {
+            if self.has_moved(around) {
+                return true;
+            }
+            around = (*around).parent;
+        }
+        self.holds_moved(node)
+    }
+
+    unsafe fn holds_moved(&self, node: *const Node) -> bool {
+        (*node).holds_transform && (&(*node).children).iter().any(|&c| self.has_moved(c) || self.holds_moved(c))
+    }
+
+    unsafe fn has_moved(&self, node: *const Node) -> bool {
+        self.is_drawn_elsewhere(node) || (*node).applied.transform.unwrap_or_default() != (*node).presented_transform()
     }
 
     /// How far `node` goes with what runs out of it, after the transforms in it.

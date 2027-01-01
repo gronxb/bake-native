@@ -289,6 +289,41 @@ mod tests {
         }
     }
 
+    /// Two boxes, one in the other, that move in the same commit: the page ends where the two are afterwards. `css`: of the outer
+    /// one and of the inner one at rest, and with the pointer on the inner one or an animation.
+    #[test]
+    fn a_page_ends_where_two_moved_boxes_end_together() {
+        unsafe {
+            const KEYS: &str = "@keyframes up { from { transform: translateY(600px) } to { transform: translateY(0) } }";
+            for (outer, inner, moved_outer, moved_inner, way) in [
+                ("transform: translateY(600px)", "transform: translateY(600px)", "transform: translateY(0)", "transform: translateY(0)", 0.),
+                ("transform: translateY(0)", "transform: translateY(600px)", "transform: translateY(700px)", "transform: translateY(0)", 0.),
+                ("", "", "animation: up 100ms", "animation: up 100ms", 0.),
+                ("", "", "animation: up 100ms", "animation: up 200ms steps(2)", 0.),
+                ("", "", "animation: up 100ms forwards", "transform: translateY(600px); transition: transform 100ms", 0.),
+                ("transform: translateY(0)", "transform: translateY(0)", "transform: translateY(600px)", "transform: translateY(600px)", 406.),
+            ] {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.load_stylesheet(&format!(
+                    "body {{ margin: 0 }} {KEYS} .o, .i {{ width: 50px; height: 50px }} .o {{ {outer} }} .i {{ {inner} }} .o:hover {{ {moved_outer} }} .i:hover {{ {moved_inner} }}"
+                ));
+                let (root, o, i) = (doc.root, doc.create_node(Tag::View), doc.create_node(Tag::View));
+                doc.set_class_list(o, "o");
+                doc.set_class_list(i, "i");
+                doc.insert_node(root, o, null_mut());
+                doc.insert_node(o, i, null_mut());
+                doc.commit(390., 844.);
+                doc.input.set_hover(i);
+                doc.commit(390., 844.);
+                for now in [0., 50., 100., 150., 200., 250.] {
+                    doc.tick_motion_and_flush(now);
+                }
+                let scrolls = (*root).scroll_limit.1;
+                assert_eq!(scrolls, way, "{moved_outer} | {moved_inner}");
+            }
+        }
+    }
+
     #[test]
     fn only_an_offset_from_inside_moves_and_only_to_the_new_limit() {
         for old in [0., 150., 300.] {

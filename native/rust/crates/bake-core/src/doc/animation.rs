@@ -44,7 +44,7 @@ impl DocCore {
     /// An animation that is over holds the placed boxes in its box no longer. They need another layout.
     unsafe fn let_go_of_placed(&self, completions: &[MotionCompletion]) {
         for c in completions {
-            if c.is_animation && !c.node.is_null() && !(*c.node).removed {
+            if !c.node.is_null() && !(*c.node).removed {
                 let n = &mut *c.node;
                 if self.layout.lets_go(n.layout_id, n.computed.establishes_fixed_cb()) {
                     n.dirty |= DIRTY_STYLE | DIRTY_LAYOUT;

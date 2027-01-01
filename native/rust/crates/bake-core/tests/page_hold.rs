@@ -332,3 +332,20 @@ fn an_animation_of_a_transform_holds_the_fixed_boxes_in_its_box() {
         }
     }
 }
+
+/// A transition to `transform: none` holds the fixed boxes in its box until it is over, as in Chromium.
+#[test]
+fn a_transition_to_no_transform_lets_the_fixed_boxes_go_at_its_end() {
+    unsafe {
+        let outer = "height: 30px; flex-shrink: 0; transition: transform 100ms linear; transform: ";
+        let mut page = Page::new("", &["height: 70px; flex-shrink: 0", &format!("{outer}translateX(10px) > position: fixed; top: 0; left: 0; width: 9px; height: 9px")]);
+        let fixed = *page.nodes.last().unwrap();
+        assert_eq!(bounding_client_rect(fixed).y, 70., "at first");
+        page.doc.set_attr((*fixed).parent, "style", Some(&format!("{outer}none")));
+        page.doc.commit(WINDOW.0, WINDOW.1);
+        for (now, y) in [(0., 70.), (60., 70.), (200., 0.)] {
+            page.doc.tick_motion_and_flush(now);
+            assert_eq!(bounding_client_rect(fixed).y, y, "after {now} ms");
+        }
+    }
+}
