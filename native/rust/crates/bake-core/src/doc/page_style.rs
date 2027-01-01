@@ -178,7 +178,7 @@ impl DocCore {
             self.transform_changed = true;
         }
         let new = (*node).computed.transform;
-        if Transform2D { tx: old.tx, ..new } != old {
+        if (Transform2D { tx: old.tx, ..new }) != old {
             self.layout.forget_rooms();
         }
         self.transform_changed = self.transform_changed || new != old && self.reaches_page_end(node, [old, new]);
