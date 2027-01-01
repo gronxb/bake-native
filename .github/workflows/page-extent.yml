@@ -1,0 +1,18 @@
+name: What many animations cost
+on: { push: { branches: [keep/1723-many-46] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never, CARGO_PROFILE_RELEASE_LTO: 'off', CARGO_PROFILE_RELEASE_STRIP: none }
+jobs:
+  cost:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: p, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: parent, ref: b9aa2451ae92b9675a46d7c1e2aa2149affbf75b, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: head, ref: 2e3d07ec8c9999af159b4f40f29c7fb1d2b0e5b6, persist-credentials: false }
+      - run: |
+          rustup toolchain install stable --profile minimal && rustup default stable; sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+          for s in parent head; do git -C $s rev-parse HEAD 'HEAD^{tree}'; cp p/.github/probe/cost3.rs $s/native/rust/crates/bake-core/tests/; done; bash p/.github/probe/run.sh
