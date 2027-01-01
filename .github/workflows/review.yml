@@ -1,0 +1,77 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1732-5']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: '92b7b56feecc217034a238492ca1aae5a527bbfd'
+  BASE_SHA: '16b2003e58d88a233f440112084494623a0e4060'
+  SIGNAL_SHA: 883f12d4746eb8bd3d02bc9e919cc67646c55875
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '92b7b56feecc217034a238492ca1aae5a527bbfd', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '16b2003e58d88a233f440112084494623a0e4060', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 883f12d4746eb8bd3d02bc9e919cc67646c55875, path: signal, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent signal; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C signal rev-parse HEAD)" = "$SIGNAL_SHA"
+          git -C head diff --stat HEAD^ HEAD; mkdir -p "$RUNNER_TEMP"/{logs,js,hermes/lib}
+          { echo "L=$RUNNER_TEMP/logs"; echo "RV_JS=$RUNNER_TEMP/js"; echo "RV_P=$PWD/probes/probe"; echo "RV_HERMES=$RUNNER_TEMP/hermes"; echo "BAKE_HERMES_ARTIFACTS=$RUNNER_TEMP/hermes"; echo "LD_LIBRARY_PATH=$RUNNER_TEMP/hermes/lib"; echo "H=$PWD/head"; echo "P=$PWD/parent"; } >> "$GITHUB_ENV"
+      - name: The pinned Hermes for Linux, and the JavaScript of both signal commits
+        run: |
+          set -o pipefail
+          which ninja clang++ cmake || sudo apt-get install -y --no-install-recommends ninja-build clang
+          sha=$(node -p "require('./head/packages/core/compat.json').hermes.commit"); s="$RV_HERMES/src"
+          git init -q "$s"; git -C "$s" fetch -q --depth 1 https://github.com/facebook/hermes.git "$sha"; git -C "$s" checkout -q --detach FETCH_HEAD; git -C "$s" rev-parse HEAD
+          cmake -S "$s" -B "$RV_HERMES/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DHERMES_UNICODE_LITE=ON -DHERMES_ENABLE_INTL=OFF -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_DEBUGGER=OFF -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_ENABLE_LIBFUZZER=OFF -DHERMES_ENABLE_FUZZILLI=OFF -DHERMES_BUILD_SHARED_JSI=OFF > "$L/cmake.log" 2>&1 || { tail -40 "$L/cmake.log"; exit 1; }
+          time cmake --build "$RV_HERMES/build" --target hermesvm hermesc > "$L/hermes.log" 2>&1 || { grep -n "error" "$L/hermes.log" | head; tail -30 "$L/hermes.log"; exit 1; }
+          cp "$(find "$RV_HERMES/build" -name 'libhermesvm.so' | head -1)" "$RV_HERMES/lib/"; ls -l "$RV_HERMES/lib"
+          git -C signal worktree add -q ../signal-old HEAD^; (cd "$RUNNER_TEMP" && npm init -y > /dev/null && npm i --no-audit --no-fund esbuild@0.25 > /dev/null)
+          for b in new old; do d=$([ $b = new ] && echo signal || echo signal-old); "$RUNNER_TEMP/node_modules/.bin/esbuild" probes/probe/entry.js --bundle --format=iife --target=es2017 --supported:class=true "--alias:@signal/signal-driver.js=$PWD/$d/packages/core/src/signal/signal-driver.js" --outfile="$RV_JS/$b.js"; done
+          for b in new old; do "$(find "$RV_HERMES/build" -name hermesc -type f | head -1)" -emit-binary -O -Xes6-block-scoping -out "$RV_JS/$b.hbc" "$RV_JS/$b.js" 2>> "$L/hermesc.log" || { tail -20 "$L/hermesc.log"; exit 1; }; done; ls -l "$RV_JS"
+      - name: Builds
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; node probes/probe/prepare.mjs "$H" "$P"
+          cp "$H/native/rust/crates/bake-jsi/tests/dispatch_throw_tests.rs" "$P/native/rust/crates/bake-jsi/tests/"
+          b() { (cd "$1/native/rust" && CARGO_TARGET_DIR="$RUNNER_TEMP/$2" cargo test -p bake-jsi --no-run > "$L/build-$2.log" 2>&1); }
+          b "$H" th & h=$!; b "$P" tp & p=$!; r=0; wait $h || r=1; wait $p || r=1
+          for f in th tp; do grep -E "^error|undefined (symbol|reference)|error:" -A6 "$L/build-$f.log" | head -60; done; exit $r
+      - name: Probe rows
+        run: |
+          for t in "$H th head" "$P tp parent"; do set -- $t; (cd "$1/native/rust"; CARGO_TARGET_DIR="$RUNNER_TEMP/$2" cargo test -p bake-jsi --test rv_probe --no-fail-fast -- --nocapture --test-threads=1 > "$L/probe-$3.log" 2>&1 || true); grep -oE "ROW .*" "$L/probe-$3.log" > "$L/rows-$3.txt"; wc -l "$L/rows-$3.txt"; grep -E "^test result|panicked|signal:" "$L/probe-$3.log"; done
+          for x in parent head; do grep -oE "RND .*" "$L/probe-$x.log" > "$L/rnd-$x.txt"; echo "$x"; node probes/probe/compare.mjs "$L/rnd-$x.txt"; done
+          diff "$L/rows-parent.txt" "$L/rows-head.txt" || true
+      - name: All tests of bake-jsi and bake-abi
+        if: ${{ !cancelled() }}
+        run: |
+          export BAKE_HERMESC="$(find "$RV_HERMES/build" -name hermesc -type f | head -1)"
+          for t in "$H th head" "$P tp parent"; do set -- $t; (cd "$1/native/rust"; export CARGO_TARGET_DIR="$RUNNER_TEMP/$2"; { cargo test -p bake-jsi --no-fail-fast; cargo test -p bake-abi --features hermes --no-fail-fast; } > "$L/all-$3.log" 2>&1 || true); grep -E "^test .*(FAILED|ok|ignored)" "$L/all-$3.log" | sed 's/ \.\.\. / /' | sort > "$L/tests-$3.txt"; echo "$3"; grep -E "^test result" "$L/all-$3.log" | awk '{p+=$4;f+=$6;i+=$8} END {print p" passed "f" failed "i" ignored"}'; grep -E "FAILED|^error" "$L/all-$3.log" | sort | uniq | head -40; done
+          diff "$L/tests-parent.txt" "$L/tests-head.txt" || true
+      - name: The commit tests of React and Octane with the old and the new host rule
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$H"; corepack enable; pnpm install --frozen-lockfile --ignore-scripts > "$L/install.log" 2>&1 || tail -20 "$L/install.log"
+          pnpm --filter "@bake-native/codegen..." --filter "@bake-native/bundler-vite..." run build > "$L/codegen.log" 2>&1 || tail -20 "$L/codegen.log"
+          f=packages/core/test/commit-page-cases.ts
+          t() { pnpm exec vitest run packages/react/src/commit-page.native.test.ts packages/octane/src/commit-page.native.test.ts > "$L/js-$1.log" 2>&1 || true; echo "$1"; grep -E "Tests |Test Files |FAIL|Error:" "$L/js-$1.log" | sort | uniq | head -40; }
+          t as-it-is; node "$GITHUB_WORKSPACE/probes/probe/rule.mjs" $f; git diff --stat; t new-rule
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
