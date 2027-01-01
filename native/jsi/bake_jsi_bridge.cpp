@@ -12,28 +12,6 @@ namespace jsi = facebook::jsi;
 
 namespace {
 
-// Ensures microtasks still drain when a host-dispatched callback throws, while
-// preserving normal exception propagation on the non-throwing path.
-struct MicrotaskDrainGuard {
-  jsi::Runtime &rt;
-  const bool *closed;
-  bool drained = false;
-
-  ~MicrotaskDrainGuard() noexcept {
-    if (!drained && !(closed && *closed)) {
-      try {
-        rt.drainMicrotasks();
-      } catch (...) {
-      }
-    }
-  }
-
-  void drainNow() {
-    drained = true;
-    if (!(closed && *closed)) rt.drainMicrotasks();
-  }
-};
-
 class OwnedBuffer final : public jsi::Buffer {
 public:
   OwnedBuffer(const uint8_t *bytes, size_t len) : data_(bytes, bytes + len) {}
@@ -221,7 +199,6 @@ void installHostBridgeBindings(jsi::Runtime &rt, jsi::Object &bnObj, HostBridgeC
                     rt, jsi::String::createFromUtf8(rt, "fetch transport not installed"));
                 (*reject_slot)->call(rt, errObj);
               }
-              rt.drainMicrotasks();
             }
             return promise;
           }));
@@ -233,8 +210,7 @@ void installHostBridgeBindings(jsi::Runtime &rt, jsi::Object &bnObj, HostBridgeC
           rt,
           jsi::PropNameID::forAscii(rt, "invokeHostEvent"),
           2,
-          [closed = ctx.env.closed](
-              jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+          [](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
             if (count < 1 || !args[0].isString()) return jsi::Value::undefined();
             jsi::String name = args[0].getString(rt);
             jsi::Value payload = (count >= 2) ? jsi::Value(rt, args[1]) : jsi::Value::undefined();
@@ -246,21 +222,15 @@ void installHostBridgeBindings(jsi::Runtime &rt, jsi::Object &bnObj, HostBridgeC
             if (bakeFn.isObject() && bakeFn.getObject(rt).isFunction(rt)) {
               bakeFn.getObject(rt).getFunction(rt).call(rt, name, jsi::Value(rt, payload));
             }
-            if (!(closed && *closed)) rt.drainMicrotasks();
             return jsi::Value::undefined();
           }));
 }
 
 } // namespace detail
 
-void JsiBridge::drainMicrotasks() {
-  if (!(env_.closed && *env_.closed)) rt_.drainMicrotasks();
-}
-
 void JsiBridge::evalBundle(const uint8_t *bytes, size_t len, const std::string &source_url) {
   auto buf = std::make_shared<OwnedBuffer>(bytes, len);
   rt_.evaluateJavaScript(buf, source_url);
-  drainMicrotasks();
 }
 
 namespace {
@@ -337,12 +307,6 @@ int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, 
   if (!type || type[0] == '\0') {
     return 0;
   }
-  // The host reports after its commit. What a media query listener waits for comes first, as in a browser.
-  if (!node && std::strcmp(type, "layout") == 0 && bake_jsi_core_take_media_report(doc_.ctx)) {
-    dispatchHostEvent("__bakeMedia", nullptr);
-    // A listener can have closed the page.
-    if (env_.closed && *env_.closed) return 0;
-  }
   if (key) {
     if (key->down) bake_jsi_core_note_key_down(doc_.ctx, key->ctrl || key->alt || key->meta);
   } else {
@@ -361,7 +325,6 @@ int JsiBridge::dispatchEvent(bake_node *node, const char *type, double payload, 
       jsi::String::createFromUtf8(rt_, type),
       jsi::Value(payload),
       extraVal);
-  drainMicrotasks();
   if (res.isNumber()) {
     return static_cast<int>(res.getNumber());
   }
@@ -392,8 +355,6 @@ void JsiBridge::dispatchHostEvent(const char *name, const bake_jsi_value *payloa
         jsi::String::createFromUtf8(rt_, evName),
         jsi::Value(rt_, val));
   }
-
-  drainMicrotasks();
 }
 
 bool JsiBridge::dispatchStreamChunk(uint32_t stream_id, const uint8_t *bytes, size_t len) {
@@ -411,7 +372,6 @@ bool JsiBridge::dispatchStreamChunk(uint32_t stream_id, const uint8_t *bytes, si
     }
   }
   fnVal.getObject(rt_).getFunction(rt_).call(rt_, jsi::Value(static_cast<double>(stream_id)), u8Val);
-  drainMicrotasks();
   return true;
 }
 
@@ -428,13 +388,11 @@ void JsiBridge::fireTimer(uint32_t id) {
   if (!repeat) {
     timers_.erase(it);
   }
-  MicrotaskDrainGuard guard{rt_, env_.closed};
   if (argv.empty()) {
     fn->call(rt_);
   } else {
     fn->call(rt_, static_cast<const jsi::Value *>(argv.data()), argv.size());
   }
-  guard.drainNow();
 }
 
 void JsiBridge::fireRaf(uint32_t id, double timestamp_ms) {
@@ -442,9 +400,7 @@ void JsiBridge::fireRaf(uint32_t id, double timestamp_ms) {
   if (it == rafs_.end()) return;
   auto fn = it->second;
   rafs_.erase(it);
-  MicrotaskDrainGuard guard{rt_, env_.closed};
   fn->call(rt_, jsi::Value(timestamp_ms));
-  guard.drainNow();
 }
 
 void JsiBridge::settleFetch(
@@ -472,7 +428,6 @@ void JsiBridge::settleFetch(
     res.setProperty(rt_, "body", jsi::String::createFromUtf8(rt_, body_utf8 ? body_utf8 : ""));
     p.resolve->call(rt_, std::move(res));
   }
-  drainMicrotasks();
 }
 
 void JsiBridge::settlePromise(uint32_t req_id, bool ok, const bake_jsi_value *value, const char *error_utf8) {
@@ -494,7 +449,6 @@ void JsiBridge::settlePromise(uint32_t req_id, bool ok, const bake_jsi_value *va
         detail::hostError(
             rt_, msg, p.module ? jsi_core::ErrorSource::AsyncModule : jsi_core::ErrorSource::ViewCommand));
   }
-  drainMicrotasks();
 }
 
 size_t JsiBridge::drainWorkerEvents() {

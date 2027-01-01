@@ -117,11 +117,29 @@ private:
   bake_jsi_runtime *rt_;
 };
 
-// False means entry was refused. Once entered, the bridge reports exceptions through the host console.
+// A microtask that always queues another one that throws would hold the app here for ever. After this many errors the rest
+// waits for the next call.
+constexpr int kMaxMicrotaskErrors = 100;
+
+// The microtask checkpoint of HTML, after a call that returned and after one that threw. A call inside another one (a
+// module or a view that sends an event while a listener runs) leaves the microtasks to the outer one, which has not ended.
+void runMicrotasks(bake_jsi_runtime *rt) {
+  for (int errors = 0; errors < kMaxMicrotaskErrors && rt->gate.runsMicrotasks(); ++errors) {
+    // Hermes stops at a microtask that throws, and has taken it out.
+    try {
+      rt->hermes->drainMicrotasks();
+      return;
+    } catch (const std::exception &e) {
+      reportUncaught(rt, e.what());
+    } catch (...) {
+      reportUncaught(rt, nullptr);
+    }
+  }
+}
+
+// Runs JavaScript inside a Call, then the microtasks. Every exception goes to the host's console.
 template <class Fn>
-bool withBridge(bake_jsi_runtime *rt, Fn call) {
-  Call entered(rt);
-  if (!entered) return false;
+void runScript(bake_jsi_runtime *rt, Fn call) {
   try {
     call(*rt->bridge);
   } catch (const std::exception &e) {
@@ -129,6 +147,15 @@ bool withBridge(bake_jsi_runtime *rt, Fn call) {
   } catch (...) {
     reportUncaught(rt, nullptr);
   }
+  runMicrotasks(rt);
+}
+
+// False means entry was refused.
+template <class Fn>
+bool withBridge(bake_jsi_runtime *rt, Fn call) {
+  Call entered(rt);
+  if (!entered) return false;
+  runScript(rt, call);
   return true;
 }
 
@@ -533,16 +560,20 @@ int bake_jsi_eval_bundle(bake_jsi_runtime *rt, const uint8_t *bytes, size_t len,
                        const char *source_url, char *err_buf, size_t err_cap) {
   Call entered(rt);
   if (!entered || !bytes) return 1;
+  int code = 0;
   try {
     rt->bridge->evalBundle(bytes, len, source_url ? source_url : "app.hbc");
-    return 0;
+    // The first error of a microtask is the answer too, when the bundle itself has none.
+    if (rt->gate.runsMicrotasks()) rt->hermes->drainMicrotasks();
   } catch (const std::exception &e) {
     copyErr(e.what(), err_buf, err_cap);
-    return 2;
+    code = 2;
   } catch (...) {
     copyErr("unknown C++ exception during evalBundle", err_buf, err_cap);
-    return 3;
+    code = 3;
   }
+  if (code != 0) runMicrotasks(rt);
+  return code;
 }
 
 int bake_jsi_dispatch_event(bake_jsi_runtime *rt, bake_node *node, const char *type,
@@ -550,15 +581,15 @@ int bake_jsi_dispatch_event(bake_jsi_runtime *rt, bake_node *node, const char *t
   Call entered(rt);
   if (!entered || !type) return 0;
   if (type[0] == 'p' && std::strcmp(type, "press") == 0 && !bake_node_takes_click(node)) return 0;
-  try {
-    return rt->bridge->dispatchEvent(node, type, payload, extra);
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-    return 0;
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-    return 0;
+  // The host reports after its commit. What a media query listener waits for comes first, as in a browser.
+  if (!node && std::strcmp(type, "layout") == 0 && bake_jsi_core_take_media_report(rt->doc)) {
+    runScript(rt, [](auto &bridge) { bridge.dispatchHostEvent("__bakeMedia", nullptr); });
+    // A listener can have closed the page.
+    if (rt->gate.closed()) return 0;
   }
+  int flags = 0;
+  runScript(rt, [&](auto &bridge) { flags = bridge.dispatchEvent(node, type, payload, extra); });
+  return flags;
 }
 
 int bake_jsi_dispatch_key_event(bake_jsi_runtime *rt, bake_node *node, const bake_jsi_key_event *event) {
@@ -577,15 +608,9 @@ void bake_jsi_dispatch_host_event(bake_jsi_runtime *rt, const char *name, const 
 int bake_jsi_dispatch_stream_chunk(bake_jsi_runtime *rt, uint32_t stream_id, const uint8_t *bytes, size_t len) {
   Call entered(rt);
   if (!entered) return 0;
-  try {
-    return rt->bridge->dispatchStreamChunk(stream_id, bytes, len) ? 1 : 0;
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-    return 0;
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-    return 0;
-  }
+  int handled = 0;
+  runScript(rt, [&](auto &bridge) { handled = bridge.dispatchStreamChunk(stream_id, bytes, len) ? 1 : 0; });
+  return handled;
 }
 
 void bake_jsi_fire_timer(bake_jsi_runtime *rt, uint32_t id) {
@@ -609,15 +634,9 @@ void bake_jsi_settle_promise(bake_jsi_runtime *rt, uint32_t req_id, uint8_t ok,
 size_t bake_jsi_drain_worker_events(bake_jsi_runtime *rt) {
   Call entered(rt);
   if (!entered) return 0;
-  try {
-    return rt->bridge->drainWorkerEvents();
-  } catch (const std::exception &e) {
-    reportUncaught(rt, e.what());
-    return 0;
-  } catch (...) {
-    reportUncaught(rt, nullptr);
-    return 0;
-  }
+  size_t processed = 0;
+  runScript(rt, [&](auto &bridge) { processed = bridge.drainWorkerEvents(); });
+  return processed;
 }
 
 double bake_jsi_take_global_number(bake_jsi_runtime *rt, const char *name, double fallback) {
