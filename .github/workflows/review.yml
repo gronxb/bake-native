@@ -1,0 +1,35 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1745-3']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'dc25cccb831ffe7c831d67c9250ff1a4b435cb82', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6cc2037dae04fd1d501dca7fa64789a77924809d', path: parent, persist-credentials: false }
+      - name: The tool of the exact commit for the container
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = 'dc25cccb831ffe7c831d67c9250ff1a4b435cb82'; test "$(git -C parent rev-parse HEAD)" = '6cc2037dae04fd1d501dca7fa64789a77924809d'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L"; echo "L=$L" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal && rustup default stable && rustup target add aarch64-unknown-linux-musl
+          CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_LINKER=rust-lld cargo build --locked --release --manifest-path head/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target aarch64-unknown-linux-musl --target-dir $RUNNER_TEMP/arm
+          cp $RUNNER_TEMP/arm/aarch64-unknown-linux-musl/release/bake-css-lint $L/lint-arm64-head; ls -l $L
+      - name: The arm64 tool first, for the app checks elsewhere
+        uses: actions/upload-artifact@v4
+        with: { name: tool, path: '${{ runner.temp }}/logs/lint-arm64-head', retention-days: 7 }
