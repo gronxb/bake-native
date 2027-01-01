@@ -39,6 +39,18 @@ export function resolveDesktopExecutable(
     return join(standaloneOutput, 'Contents/MacOS', exe ?? basename(standaloneOutput, '.app'));
   }
   if (standaloneOutput.toLowerCase().endsWith('.exe')) return standaloneOutput;
+  const shell = join(standaloneOutput, 'Shell.json');
+  if (existsSync(shell)) {
+    const { executable } = JSON.parse(readFileSync(shell, 'utf8'));
+    if (executable !== undefined) {
+      if (typeof executable !== 'string' || !/^[^/\\:]+\.exe$/i.test(executable)) {
+        throw new Error(`Invalid Windows executable name in ${shell}.`);
+      }
+      const path = join(standaloneOutput, executable);
+      if (!existsSync(path)) throw new Error(`Windows standalone executable not found at ${path}.`);
+      return path;
+    }
+  }
   if (root) {
     const cargoPath = join(root, 'windows/Cargo.toml');
     if (existsSync(cargoPath)) {

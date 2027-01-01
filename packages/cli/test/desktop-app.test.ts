@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { onTestFinished, test } from 'vitest';
 import { validateConfig } from '../cli/config/validate.ts';
+import { resolveDesktopExecutable } from '../cli/run-command.ts';
 import { desktopPackager } from '../cli/desktop-app.ts';
 import { bundleRequires, releaseCheck } from '@bake-native/compiler';
 import { COMPAT } from '../src/compat.js';
@@ -184,7 +185,7 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
   const out = join(root, 'dist');
   const tc = join(root, 'tc-darwin-arm64');
   writeFakeToolchain(tc, 'mac');
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'receipts-app', version: '1.2.3' }));
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'mobile', version: '1.2.3' }));
   const dataFile = join(root, 'assets/hello.txt');
   mkdirSync(join(root, 'assets'), { recursive: true });
   writeFileSync(dataFile, 'hello');
@@ -199,7 +200,7 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
       viewport: '800x600',
       app: {
         appId: 'com.example.receipts',
-        name: 'Receipts',
+        name: 'B3Code',
         copyright: 'Copyright 2026 Example',
         window: desktopWindow(root, 'mac', { titleBar: 'overlay' }),
       },
@@ -207,7 +208,7 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
         microphoneUsageDescription: 'Notes & messages',
         minimumSystemVersion: '14.0',
         resources: [{ dest: 'data/hello.txt', src: dataFile, isDir: false }],
-        dmg: { styled: false, volumeName: 'Receipts' },
+        dmg: { styled: false, volumeName: 'B3Code' },
         signing: {
           identity: 'Developer ID Application: Example Studio (TEAM123456)',
           hardenedRuntime: true,
@@ -244,8 +245,8 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
 
   const result = await run(artifacts);
   assert.equal(result.mode, 'prebuilt');
-  assert.equal(result.output, join(out, 'standalone/ReceiptsApp.app'));
-  assert.equal(result.installer, join(out, 'standalone/ReceiptsApp_1.2.3_aarch64.dmg'));
+  assert.equal(result.output, join(out, 'standalone/B3Code.app'));
+  assert.equal(result.installer, join(out, 'standalone/B3Code_1.2.3_aarch64.dmg'));
   assert.equal(result.updateManifest, join(out, 'standalone/latest-mac.json'));
 
   // No Cargo invoked!
@@ -255,11 +256,13 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
   const plist = readFileSync(join(result.output, 'Contents/Info.plist'), 'utf8');
   assert.match(plist, /<key>NSMicrophoneUsageDescription<\/key><string>Notes &amp; messages<\/string>/);
   const resDir = join(result.output, 'Contents/Resources');
-  assert.ok(existsSync(join(result.output, 'Contents/MacOS/ReceiptsApp')));
+  const executable = resolveDesktopExecutable('mac', result.output, root);
+  assert.equal(executable, join(result.output, 'Contents/MacOS/B3Code'));
+  assert.equal(readFileSync(executable, 'utf8'), 'fake-gpui-binary');
   assert.ok(existsSync(join(resDir, 'Bundle/app.hbc')));
   assert.equal(readFileSync(join(resDir, 'data/hello.txt'), 'utf8'), 'hello');
   const shell = JSON.parse(readFileSync(join(resDir, 'Shell.json'), 'utf8'));
-  assert.equal(shell.name, 'Receipts');
+  assert.equal(shell.name, 'B3Code');
   assert.equal(shell.window.titleBar, 'overlay');
   assert.equal(shell.updates.url, 'https://releases.example.com/receipts');
 
@@ -276,6 +279,7 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
   assert.equal(codesigns.length, 2, 'app bundle + dmg signed');
   assert.ok(codesigns[0].args.includes('--options') && codesigns[0].args.includes('runtime'));
   assert.ok(codesigns[0].args.includes('--entitlements'));
+  assert.ok(codesigns[0].args.at(-1)?.endsWith('B3Code.app'));
   assert.ok(codesigns[1].args.at(-1)?.endsWith('.dmg'));
 
   const xcruns = calls.filter((c) => c.cmd === 'xcrun');
@@ -288,7 +292,7 @@ test('desktopPackager packages a signed & notarized macOS .app + .dmg + update m
   const feed = JSON.parse(readFileSync(result.updateManifest!, 'utf8'));
   assert.equal(feed.version, '1.2.3');
   assert.equal(feed.native.format, 'dmg');
-  assert.equal(feed.native.fileName, 'ReceiptsApp_1.2.3_aarch64.dmg');
+  assert.equal(feed.native.fileName, 'B3Code_1.2.3_aarch64.dmg');
 });
 
 test('desktopPackager re-packages a macOS .app + .dmg + feed in place, and the feed hash always matches the published dmg', async () => {
@@ -309,7 +313,7 @@ test('desktopPackager re-packages a macOS .app + .dmg + feed in place, and the f
         viewport: '800x600',
         app: {
           appId: 'com.example.receipts',
-          name: 'Receipts',
+          name: 'Receipts & Bills',
           window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
         },
         skipSigning: true,
@@ -348,16 +352,16 @@ test('desktopPackager re-packages a macOS .app + .dmg + feed in place, and the f
   assert.equal(feedMatchesDmg(first), 'dmg-build-1');
   const second = await packageOnce();
   assert.equal(feedMatchesDmg(second), 'dmg-build-2');
-  assert.ok(existsSync(join(second.output, 'Contents/MacOS/ReceiptsApp')));
+  assert.ok(existsSync(resolveDesktopExecutable('mac', second.output, root)));
 
   // A failed run keeps the previous release whole.
   failConvert = true;
   await assert.rejects(packageOnce(), /simulated/);
   assert.equal(feedMatchesDmg(second), 'dmg-build-2');
-  assert.ok(existsSync(join(second.output, 'Contents/MacOS/ReceiptsApp')));
+  assert.ok(existsSync(resolveDesktopExecutable('mac', second.output, root)));
   assert.deepEqual(readdirSync(join(out, 'standalone')).sort(), [
-    'ReceiptsApp.app',
-    'ReceiptsApp_1.2.3_aarch64.dmg',
+    'Receipts & Bills.app',
+    'Receipts & Bills_1.2.3_aarch64.dmg',
     'latest-mac.json',
   ]);
 });
@@ -367,7 +371,11 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
   const out = join(root, 'dist');
   const tc = join(root, 'tc-win32-x64');
   writeFakeToolchain(tc, 'windows');
-  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'receipts-app', version: '2.0.1' }));
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'mobile', version: '2.0.1' }));
+  mkdirSync(join(root, 'windows'));
+  writeFileSync(join(root, 'windows/Cargo.toml'), '[package]\nname = "mobile"\n[[bin]]\nname = "native-host"\n');
+  const helper = join(root, 'AHelper.exe');
+  writeFileSync(helper, 'helper');
   const logoPng = join(root, 'assets/logo.png');
   mkdirSync(join(root, 'assets'), { recursive: true });
   writeFileSync(logoPng, 'fake-png');
@@ -382,12 +390,12 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
       viewport: '800x600',
       app: {
         appId: 'com.example.receipts',
-        name: 'Receipts',
+        name: 'B3Code',
         publisher: 'Example Studio',
         window: desktopWindow(root, 'windows', { titleBar: 'overlay' }),
       },
       windowsPackage: {
-        resources: [],
+        resources: [{ dest: 'AHelper.exe', src: helper, isDir: false }],
         nsis: { mode: 'generated', installMode: 'perUser' },
         msix: {
           publisher: 'CN=Example Studio',
@@ -420,12 +428,13 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
         if (cmd === 'makensis') {
           const nsiPath = args.at(-1)!;
           const defines = readFileSync(join(nsiPath, '..', 'defines.nsh'), 'utf8');
+          assert.ok(defines.includes('!define MAINBINARYNAME "B3Code"'));
           const outFile = /!define OUT_FILE "([^"]+)"/.exec(defines)![1];
           writeFileSync(outFile, 'fake-nsis-setup');
         }
         if (cmd === 'makeappx' && args[0] === 'pack') {
           const stageDir = args[args.indexOf('/d') + 1];
-          assert.ok(existsSync(join(stageDir, 'AppxManifest.xml')));
+          assert.match(readFileSync(join(stageDir, 'AppxManifest.xml'), 'utf8'), /Executable="B3Code\.exe"/);
           assert.ok(existsSync(join(stageDir, 'Assets/StoreLogo.png')));
           const outMsix = args[args.indexOf('/p') + 1];
           writeFileSync(outMsix, 'fake-msix-package');
@@ -439,7 +448,10 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
   assert.equal(result.mode, 'prebuilt');
   assert.equal(result.output, join(out, 'standalone/windows'));
   assert.equal(result.installers?.length, 2);
-  assert.ok(existsSync(join(result.output, 'ReceiptsApp.exe')));
+  assert.equal(readFileSync(join(result.output, 'AHelper.exe'), 'utf8'), 'helper');
+  const executable = resolveDesktopExecutable('windows', result.output, root);
+  assert.equal(executable, join(result.output, 'B3Code.exe'));
+  assert.equal(readFileSync(executable, 'utf8'), 'fake-gpui-binary');
   assert.ok(existsSync(join(result.output, 'hermesvm.dll')));
   assert.ok(existsSync(join(result.output, 'bakenative_hermes.dll')));
   assert.ok(existsSync(join(result.output, 'vcruntime140.dll')));
@@ -449,9 +461,9 @@ test('desktopPackager packages signed Windows prebuilt exe + NSIS + MSIX + updat
   // Signed in exact order: staged .exe -> NSIS setup.exe -> MSIX package.
   const signCalls = calls.filter((c) => c.cmd === 'my-signer');
   assert.equal(signCalls.length, 3);
-  assert.ok(signCalls[0].args.at(-1)?.endsWith('ReceiptsApp.exe'));
-  assert.ok(signCalls[1].args.at(-1)?.endsWith('ReceiptsApp_2.0.1_x64-setup.exe'));
-  assert.ok(signCalls[2].args.at(-1)?.endsWith('ReceiptsApp_2.0.1_x64.msix'));
+  assert.ok(signCalls[0].args.at(-1)?.endsWith('B3Code.exe'));
+  assert.ok(signCalls[1].args.at(-1)?.endsWith('B3Code_2.0.1_x64-setup.exe'));
+  assert.ok(signCalls[2].args.at(-1)?.endsWith('B3Code_2.0.1_x64.msix'));
 
   const feed = JSON.parse(readFileSync(result.updateManifest!, 'utf8'));
   assert.equal(feed.artifacts.length, 2);
@@ -478,7 +490,7 @@ test('desktopPackager re-packages Windows NSIS + MSIX + windows/ + feed in place
         viewport: '800x600',
         app: {
           appId: 'com.example.receipts',
-          name: 'Receipts',
+          name: 'Receipts Studio',
           publisher: 'Example Studio',
           window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
         },
@@ -524,19 +536,268 @@ test('desktopPackager re-packages Windows NSIS + MSIX + windows/ + feed in place
   assert.deepEqual(feedMatchesInstallers(await packageOnce()), ['nsis-build-1', 'msix-build-1']);
   const second = await packageOnce();
   assert.deepEqual(feedMatchesInstallers(second), ['nsis-build-2', 'msix-build-2']);
-  assert.ok(existsSync(join(second.output, 'ReceiptsApp.exe')));
+  assert.ok(existsSync(join(second.output, 'Receipts Studio.exe')));
 
   // A run that fails after the NSIS installer was built publishes nothing.
   failMsix = true;
   await assert.rejects(packageOnce(), /simulated failure/);
   assert.deepEqual(feedMatchesInstallers(second), ['nsis-build-2', 'msix-build-2']);
-  assert.ok(existsSync(join(second.output, 'ReceiptsApp.exe')));
+  assert.ok(existsSync(join(second.output, 'Receipts Studio.exe')));
   assert.deepEqual(readdirSync(join(out, 'standalone')).sort(), [
-    'ReceiptsApp_2.0.1_x64-setup.exe',
-    'ReceiptsApp_2.0.1_x64.msix',
+    'Receipts Studio_2.0.1_x64-setup.exe',
+    'Receipts Studio_2.0.1_x64.msix',
     'latest-windows.json',
     'windows',
   ]);
+});
+
+/** The generated NSIS script of an app, with its defines filled in. */
+async function nsisScript(appName: string, binary: string, resource?: string) {
+  const root = tempDir('bake-nsis-upgrade-');
+  const tc = join(root, 'toolchain');
+  writeFakeToolchain(tc, 'windows');
+  writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'mobile', version: '1.1.0' }));
+  mkdirSync(join(root, 'windows'));
+  writeFileSync(join(root, 'windows/Cargo.toml'), `[package]\nname = "mobile"\n[[bin]]\nname = "${binary}"\n`);
+  const src = join(root, 'resource.exe');
+  writeFileSync(src, 'resource');
+  let script = '';
+  await desktopPackager(
+    {
+      root,
+      out: join(root, 'dist'),
+      target: 'windows',
+      viewport: '800x600',
+      app: {
+        appId: 'com.example.b3code',
+        name: appName,
+        window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+      },
+      windowsPackage: {
+        resources: resource ? [{ dest: resource, src, isDir: false }] : [],
+        nsis: { mode: 'generated', installMode: 'perUser' },
+      },
+    },
+    {
+      platform: 'win32',
+      arch: 'x64',
+      env: { MAKENSIS: 'makensis' },
+      toolchainDir: () => tc,
+      repoCheckout: null,
+      runningExes: () => [],
+      exec: ((_cmd: string, args: string[]) => {
+        if (args.includes('/VERSION')) return 'v3.10';
+        const nsi = args.at(-1)!;
+        const defines = readFileSync(join(nsi, '../defines.nsh'), 'utf8');
+        script = readFileSync(nsi, 'utf8').replace('!include "defines.nsh"', () => defines);
+        writeFileSync(/!define OUT_FILE "([^"]+)"/.exec(defines)![1], 'setup');
+        return '';
+      }) as any,
+    },
+  )(writeFakeBundle(join(root, 'dist/windows')));
+  return script;
+}
+
+interface WindowsPc {
+  dir: string;
+  registry: Map<string, string>;
+  files: Set<string>;
+  running: Set<string>;
+  /** Files that Windows refuses to delete. */
+  locked?: string[];
+}
+
+/** Runs one section of a generated script on `pc` and returns what it did to programs and files. */
+function runNsis(script: string, section: 'Install' | 'Uninstall', pc: WindowsPc, staged: string[] = []): string[] {
+  const defines = new Map([...script.matchAll(/^!define (\w+) "(.*)"$/gm)].map((m) => [m[1], m[2]]));
+  const body = new RegExp(`^Section "${section}"\\n([\\s\\S]*?)^SectionEnd`, 'm').exec(script)![1];
+  const lines = body
+    .replace(/^\s*!ifdef (\w+)\n([\s\S]*?)^\s*!endif$/gm, (_, name, block) => (defines.has(name) ? block : ''))
+    .split('\n')
+    .map((line) => line.trim())
+    .filter((line) => line && !line.startsWith(';') && !line.startsWith('!'));
+  const vars = new Map<string, string>([
+    ['$INSTDIR', pc.dir],
+    ['$SYSDIR', 'C:\\Windows\\System32'],
+    ['$SMPROGRAMS', 'C:\\Start'],
+    ['$WINDIR', 'C:\\Windows'],
+  ]);
+  const expand = (text: string): string =>
+    text
+      .replace(/\$\{(\w+)\}/g, (_, name) => expand(defines.get(name)!))
+      .replace(/\$\w+/g, (name) => vars.get(name) ?? '');
+  const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+  const find = (set: Set<string>, name: string) => [...set].find((entry) => same(entry, name));
+  const log: string[] = [];
+  let steps = 0;
+  for (let i = 0; i < lines.length; i++) {
+    assert.ok(++steps < 5000, 'the script does not end');
+    if (/^\w+:$/.test(lines[i])) continue;
+    const [op, ...raw] = lines[i].match(/"[^"]*"|'[^']*'|\S+/g)!;
+    const args = raw.map((arg) => expand(/^["']/.test(arg) ? arg.slice(1, -1) : arg));
+    const jump = (to: string | undefined) => {
+      if (!to || to === '0') return;
+      if (/^\+\d+$/.test(to)) i += Number(to) - 1;
+      else i = lines.indexOf(`${to}:`);
+      assert.ok(i >= 0, `no label ${to}`);
+    };
+    switch (op) {
+      case 'ReadRegStr':
+        vars.set(raw[0], pc.registry.get(`${args[2]}|${args[3]}`) ?? '');
+        break;
+      case 'WriteRegStr':
+      case 'WriteRegDWORD':
+        pc.registry.set(`${args[1]}|${args[2]}`, args[3]);
+        break;
+      case 'DeleteRegKey':
+        for (const key of pc.registry.keys()) if (key.startsWith(`${args[1]}|`)) pc.registry.delete(key);
+        break;
+      case 'StrLen':
+        vars.set(raw[0], String(args[1].length));
+        break;
+      case 'StrCpy': {
+        const from = args[1].slice(args[3] ? Number(args[3]) : 0);
+        vars.set(raw[0], args[2] ? from.slice(0, Number(args[2])) : from);
+        break;
+      }
+      case 'IntOp':
+        assert.equal(args[2], '+');
+        vars.set(raw[0], String(Number(args[1]) + Number(args[3])));
+        break;
+      case 'StrCmp':
+        jump(same(args[0], args[1]) ? args[2] : args[3]);
+        break;
+      case 'IfSilent':
+        jump(args[1]);
+        break;
+      case 'Goto':
+        jump(args[0]);
+        break;
+      case 'nsExec::ExecToLog': {
+        // The script is only read here: no process is stopped.
+        const [program, options] = args[0].split(/(?<=^"[^"]*") /);
+        assert.equal(program, '"C:\\Windows\\System32\\taskkill.exe"');
+        const image = /^\/F \/IM "(.*)"$/.exec(options)![1];
+        const running = find(pc.running, image);
+        if (running) pc.running.delete(running);
+        log.push(`stop ${image}`);
+        break;
+      }
+      case 'File':
+        for (const name of staged) {
+          assert.ok(!find(pc.running, name), `${name} is replaced while it runs`);
+          const old = find(pc.files, name);
+          if (old) pc.files.delete(old);
+          pc.files.add(name);
+        }
+        log.push('copy files');
+        break;
+      case 'WriteUninstaller':
+        pc.files.add('uninstall.exe');
+        break;
+      case 'Delete': {
+        const name = args[0].startsWith(`${pc.dir}\\`) ? args[0].slice(pc.dir.length + 1) : undefined;
+        if (name === undefined) break;
+        const file = find(pc.files, name);
+        if (file && !pc.locked?.includes(file) && !find(pc.running, file)) pc.files.delete(file);
+        log.push(`delete ${name}`);
+        break;
+      }
+      case 'SetRegView':
+      case 'SetShellVarContext':
+      case 'ClearErrors':
+      case 'Pop':
+      case 'Sleep':
+      case 'SetOutPath':
+      case 'RMDir':
+      case 'CreateDirectory':
+      case 'CreateShortcut':
+      case 'ReadEnvStr':
+      case 'Exec':
+        break;
+      default:
+        assert.fail(`the test does not know ${op}`);
+    }
+  }
+  return log;
+}
+
+const UNINSTALL_KEY = 'Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\B3Code';
+const INSTALL_DIR = 'C:\\Users\\kim\\AppData\\Local\\B3Code';
+const STAGED = ['B3Code.exe', 'Shell.json', 'hermesvm.dll'];
+const pcWith = (old: string | undefined, icon = old && `${INSTALL_DIR}\\${old},0`): WindowsPc => ({
+  dir: INSTALL_DIR,
+  registry: new Map(icon ? [[`${UNINSTALL_KEY}|DisplayIcon`, icon]] : []),
+  files: new Set(old ? [old, 'Shell.json', 'hermesvm.dll', 'uninstall.exe'] : []),
+  running: new Set(old ? [old] : []),
+});
+const PLAIN_INSTALL = ['stop B3Code.exe', 'copy files'];
+
+test('the Windows installer stops the old executable before the copy and deletes it after, through the uninstall', async () => {
+  const script = await nsisScript('B3Code', 'Mobile');
+  const pc = pcWith('Mobile.exe');
+  assert.deepEqual(runNsis(script, 'Install', pc, STAGED), [
+    'stop Mobile.exe',
+    'stop B3Code.exe',
+    'copy files',
+    'delete Mobile.exe',
+  ]);
+  assert.equal(pc.running.size, 0);
+  assert.deepEqual([...pc.files].sort(), ['B3Code.exe', 'Shell.json', 'hermesvm.dll', 'uninstall.exe']);
+  assert.equal(pc.registry.get(`${UNINSTALL_KEY}|DisplayIcon`), `${INSTALL_DIR}\\B3Code.exe,0`);
+  // The next install of the same name has nothing old left to handle.
+  assert.deepEqual(runNsis(script, 'Install', pc, STAGED), PLAIN_INSTALL);
+  runNsis(script, 'Uninstall', pc);
+  assert.deepEqual([...pc.files], [], 'the folder is empty, so it is removed');
+  assert.equal(pc.registry.size, 0);
+});
+
+test('the Windows installer keeps its steps without an old entry and with the same name in any letter case', async () => {
+  const script = await nsisScript('B3Code', 'Mobile');
+  for (const old of [undefined, 'B3Code.exe', 'b3code.EXE']) {
+    const pc = pcWith(old);
+    assert.deepEqual(runNsis(script, 'Install', pc, STAGED), PLAIN_INSTALL, old);
+    assert.ok(pc.files.has('B3Code.exe'), old);
+  }
+});
+
+test('the Windows installer leaves everything alone that is no plain executable name in its folder', async () => {
+  const script = await nsisScript('B3Code', 'Mobile');
+  for (const icon of [
+    'C:\\Windows\\explorer.exe,0',
+    // Another folder whose path is as long as this one.
+    `${INSTALL_DIR.replace('B3Code', 'Others')}\\Mobile.exe,0`,
+    `${INSTALL_DIR} Beta\\Mobile.exe,0`,
+    `${INSTALL_DIR}\\..\\Other\\Mobile.exe,0`,
+    `${INSTALL_DIR}\\tools\\Mobile.exe,0`,
+    `${INSTALL_DIR}\\tools/Mobile.exe,0`,
+    `${INSTALL_DIR}\\*.exe,0`,
+    `${INSTALL_DIR}\\Mobil?.exe,0`,
+    `${INSTALL_DIR}\\C:Mobile.exe,0`,
+    `${INSTALL_DIR}\\x" /IM "Mobile.exe,0`,
+    `${INSTALL_DIR}\\.exe,0`,
+    `${INSTALL_DIR}\\UNINSTALL.exe,0`,
+    `${INSTALL_DIR}\\Mobile.ico,0`,
+    `${INSTALL_DIR}\\Mobile.exe`,
+    `${INSTALL_DIR}\\`,
+    'Mobile.exe,0',
+  ]) {
+    const pc = pcWith('Mobile.exe', icon);
+    assert.deepEqual(runNsis(script, 'Install', pc, STAGED), PLAIN_INSTALL, icon);
+    assert.ok(pc.files.has('Mobile.exe') && pc.running.has('Mobile.exe'), icon);
+  }
+});
+
+test('the Windows installer finishes when the old executable cannot be deleted, and keeps a new file of that name', async () => {
+  const locked = { ...pcWith('Mobile.exe'), locked: ['Mobile.exe'] };
+  runNsis(await nsisScript('B3Code', 'Mobile'), 'Install', locked, STAGED);
+  assert.equal(locked.registry.get(`${UNINSTALL_KEY}|DisplayVersion`), '1.1.0');
+
+  const script = await nsisScript('B3Code', 'Mobile', 'mobile.exe');
+  const pc = pcWith('Mobile.exe');
+  const log = runNsis(script, 'Install', pc, [...STAGED, 'mobile.exe']);
+  assert.deepEqual(log, ['stop Mobile.exe', 'stop B3Code.exe', 'delete mobile.exe', 'copy files']);
+  assert.ok(pc.files.has('mobile.exe'));
 });
 
 test('desktopPackager refuses to replace windows/ while its exe still runs, naming the process, and changes nothing', async () => {
@@ -574,11 +835,11 @@ test('desktopPackager refuses to replace windows/ while its exe still runs, nami
     )(artifacts);
 
   const first = await packageOnce();
-  const exe = join(first.output, 'ReceiptsApp.exe');
+  const exe = join(first.output, 'Receipts.exe');
   writeFileSync(exe, 'build-1');
   running = [{ exe, pids: [4242] }];
   await assert.rejects(packageOnce(), (error: Error) => {
-    assert.match(error.message, /ReceiptsApp\.exe/);
+    assert.match(error.message, /Receipts\.exe/);
     assert.match(error.message, /pid 4242/);
     assert.match(error.message, /[Cc]lose it/);
     return true;
@@ -590,6 +851,66 @@ test('desktopPackager refuses to replace windows/ while its exe still runs, nami
   running = [];
   await packageOnce();
   assert.equal(readFileSync(exe, 'utf8'), 'fake-gpui-binary');
+});
+
+test('desktopPackager copies the Cargo binary of a source build to the configured app name', async () => {
+  for (const target of ['mac', 'windows'] as const) {
+    const root = tempDir(`bake-desktop-source-${target}-`);
+    const tc = join(root, 'toolchain');
+    writeFakeToolchain(tc, target);
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ name: 'mobile', version: '1.0.0' }));
+    const hostDir = join(root, target === 'mac' ? 'macos' : 'windows');
+    const checkout = join(root, 'checkout');
+    for (const dir of [hostDir, join(checkout, 'native/rust')]) {
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'Cargo.toml'), '[package]\nname = "mobile"\n[[bin]]\nname = "native-host"\n');
+    }
+    writeFileSync(join(checkout, 'Package.swift'), '');
+    const run = desktopPackager(
+      {
+        root,
+        out: join(root, 'dist'),
+        target,
+        viewport: '800x600',
+        app: {
+          appId: 'com.example.b3code',
+          name: 'B3Code Studio',
+          window: { startVisible: true, titleBar: 'system', showInTaskbar: true, alwaysOnTop: false },
+        },
+        bakenative: checkout,
+        skipSigning: true,
+        skipInstaller: true,
+      },
+      {
+        platform: target === 'mac' ? 'darwin' : 'win32',
+        arch: target === 'mac' ? 'arm64' : 'x64',
+        env: { BAKE_HERMES_ARTIFACTS: join(tc, 'bin') },
+        toolchainDir: () => tc,
+        runningExes: () => [],
+        exec: ((cmd: string, args: string[], opts?: { cwd?: string }) => {
+          if (cmd === 'cargo') {
+            assert.equal(opts?.cwd, hostDir);
+            const triple = target === 'mac' ? '' : 'x86_64-pc-windows-msvc';
+            const built = join(args[args.indexOf('--target-dir') + 1], triple, 'release');
+            mkdirSync(built, { recursive: true });
+            writeFileSync(join(built, target === 'mac' ? 'native-host' : 'native-host.exe'), 'cargo-binary');
+          }
+          return '';
+        }) as any,
+      },
+    );
+    const artifacts = writeFakeBundle(join(root, 'dist', target));
+    const manifest = JSON.parse(readFileSync(artifacts['manifest.json']!, 'utf8'));
+    writeFileSync(artifacts['manifest.json']!, JSON.stringify({ ...manifest, target }));
+    const result = await run(artifacts);
+    assert.equal(result.mode, 'source');
+    const executable = resolveDesktopExecutable(target, result.output, root);
+    assert.equal(
+      executable,
+      join(result.output, target === 'mac' ? 'Contents/MacOS/B3Code Studio' : 'B3Code Studio.exe'),
+    );
+    assert.equal(readFileSync(executable, 'utf8'), 'cargo-binary');
+  }
 });
 
 test('desktopPackager fails closed with clear guidance when a custom native module requires Cargo without --bakenative', async () => {
@@ -720,7 +1041,7 @@ export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
   const signCalls = calls.filter((c) => c.cmd === 'codesign');
   assert.equal(signCalls.length, 2);
   assert.ok(signCalls[0]!.args.at(-1)?.endsWith(join('Contents', 'Frameworks', 'libBakeAppModules.dylib')));
-  assert.ok(signCalls[1]!.args.at(-1)?.endsWith('PluginMacApp.app'));
+  assert.ok(signCalls[1]!.args.at(-1)?.endsWith('PluginMac.app'));
 });
 
 test('desktopPackager compiles and signs a Windows Rust native module plugin on prebuilt host without --bakenative', async () => {
@@ -811,8 +1132,8 @@ export const Greeting = NativeModuleRegistry.getEnforcing<Greeting>('Greeting');
   const signCalls = calls.filter((c) => c.cmd === 'signtool');
   assert.equal(signCalls.length, 3);
   assert.ok(signCalls[0]!.args.at(-1)?.endsWith('bake_app_modules.dll'));
-  assert.ok(signCalls[1]!.args.at(-1)?.endsWith('PluginWinApp.exe'));
-  assert.ok(signCalls[2]!.args.at(-1)?.endsWith('PluginWinApp_1.0.0_x64-setup.exe'));
+  assert.ok(signCalls[1]!.args.at(-1)?.endsWith('PluginWin.exe'));
+  assert.ok(signCalls[2]!.args.at(-1)?.endsWith('PluginWin_1.0.0_x64-setup.exe'));
 });
 
 test('runDesktopCommand enables managedPlugins only when desktopPackager ran in prebuilt mode', async () => {
