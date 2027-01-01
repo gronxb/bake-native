@@ -14,9 +14,8 @@ import {
   isToggleableRec,
   planLabelCheckableActivation,
   resolveCheckableClickState,
-  restoreControlledCheckable,
+  restoreControlled,
   restoreControlledSwiftUi,
-  restoreControlledTextInput,
   revertCheckableClick,
   syncUncontrolledCheckableChange,
 } from './input-props.js';
@@ -792,17 +791,15 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
             ? payload
             : ''
       : undefined;
-    const eventCancelable = isKeyEvent
-      ? type === 'keydown'
-      : isBeforeInput
-        ? basePayload.cancelable !== false
-        : type === 'cancel'
-          ? true
-          : isCompositionEvent || type === 'input' || resolvedEventType === 'close' || resolvedEventType === 'toggle'
-            ? false
-            : basePayload.cancelable !== undefined
-              ? Boolean(basePayload.cancelable)
-              : true;
+    const eventCancelable = isBeforeInput
+      ? basePayload.cancelable !== false
+      : isKeyEvent || type === 'cancel'
+        ? true
+        : isCompositionEvent || type === 'input' || resolvedEventType === 'close' || resolvedEventType === 'toggle'
+          ? false
+          : basePayload.cancelable !== undefined
+            ? Boolean(basePayload.cancelable)
+            : true;
     const eventValue =
       type === 'input' || type === 'change'
         ? isNumericSlider
@@ -1014,6 +1011,9 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
       const run = () => runInEventScope(root, runDispatch);
       if (type === 'refresh') runRefreshEvent(bn, targetRec, run, scheduleDirectCommit);
       else run();
+    } catch (error) {
+      restoreControlled(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit, true);
+      throw error;
     } finally {
       event.currentTarget = null;
       event.eventPhase = 0;
@@ -1040,8 +1040,7 @@ export function createEventDispatcher(bn, nodes, byKey, rootRec, scheduleDirectC
         handled = true;
       }
     }
-    restoreControlledTextInput(bn, targetRec, targetEl, type, inputMetaObj, syncTargetValue, scheduleDirectCommit);
-    restoreControlledCheckable(bn, targetRec, targetEl, type, setWritableProp, scheduleDirectCommit);
+    restoreControlled(bn, targetRec, targetEl, type, inputMetaObj, scheduleDirectCommit);
     if (type === 'dismiss' || type === 'toggle') {
       schedulePostBatchFlush();
     }
