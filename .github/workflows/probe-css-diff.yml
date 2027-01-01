@@ -1,0 +1,38 @@
+name: probe css-diff
+on:
+  push:
+    branches: [keep/css-diff-line-height-a]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+jobs:
+  css-diff:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - if: runner.os == 'Windows'
+        uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - run: rustup toolchain install stable --profile minimal
+      - run: rustup default stable
+      - if: runner.os == 'Linux'
+        run: node tools/ci-browser-packages.ts @bake-native/parity-tests chromium
+      - run: pnpm --filter @bake-native/parity-tests exec playwright install chromium
+      - name: css-diff
+        run: node tools/conformance/css-diff/run-chromium-diff.ts
+      - name: The same without the line height
+        if: ${{ !cancelled() }}
+        continue-on-error: true
+        run: node -e "const f='tools/conformance/css-diff/text-input.ts',s=fs.readFileSync(f,'utf8');fs.writeFileSync(f,s.replace('; line-height:','; --x:'))" && node tools/conformance/css-diff/run-chromium-diff.ts
+      - name: css-diff tests
+        if: ${{ !cancelled() }}
+        run: git checkout -- tools && pnpm exec vitest run tools/conformance/css-diff
