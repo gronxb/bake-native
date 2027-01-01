@@ -1632,7 +1632,7 @@ fn a_box_of_the_page_without_a_height_counts_with_the_one_that_it_places() {
     const LEFT: &str = "position: absolute; top: 95px; left: -255px; width: 183px; height: 369px";
     const FLOW: &str = "margin-left: -255px; width: 183px; height: 369px; flex-shrink: 0";
     const BODY: &str = "body { height: 90dvh; position: absolute; top: 36px }";
-    let cases: [(&str, &str, &str, f32, f32); 15] = [
+    let cases: [(&str, &str, &str, f32, f32); 16] = [
         ("html { transform: translateX(0) }", BODY, LEFT, 0., 340.),
         ("html { transform: translateX(0) }", BODY, FLOW, 0., 245.),
         ("html { transform: translateX(0) }", "body { height: 0; position: absolute; top: 36px }", LEFT, 0., 340.),
@@ -1641,6 +1641,7 @@ fn a_box_of_the_page_without_a_height_counts_with_the_one_that_it_places() {
         ("html { position: relative }", BODY, LEFT, 0., 340.),
         ("html { position: absolute; width: 50px }", BODY, LEFT, 0., 340.),
         ("body { position: relative }", "#root { position: absolute; top: 5px }", FLOW, 0., 214.),
+        ("body { position: relative; width: 0 }", "#root { position: absolute; top: 5px }", FLOW, 0., 214.),
         // The window places them.
         ("", BODY, LEFT, 0., 0.),
         ("html { position: relative }", "body { height: 90dvh; position: fixed; top: 36px }", LEFT, 0., 0.),

@@ -443,7 +443,7 @@ impl TaffyLayout {
                 }
             }
             let is_empty = l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0.;
-            if on_window && !scrolls_in_body || is_empty && !(i + 1..=page.holder).any(|k| self.places_area(page, i, k)) {
+            if on_window && !scrolls_in_body || is_empty && !self.places_area(page, i) {
                 continue;
             }
             let this = self.page_box_sides(page, i);
@@ -471,17 +471,22 @@ impl TaffyLayout {
         Some(sides)
     }
 
-    /// Whether box `i` of the page places box `k` of it and that shows something. Both count as one then, also an `i` that
-    /// has no area.
-    fn places_area(&self, page: &PageBoxes, i: usize, k: usize) -> bool {
-        let from = self.placed_from(page, k);
-        if from == PlacedFrom::Flow || self.page_box_of(page, from, k) != Some(i) {
-            return false;
-        }
-        let own = self.page_box_sides(page, k);
-        let all = if page.cuts_any(k) { own } else { self.with_all_in_it(page, k) };
-        let height = self.tree.layout(page.ids[k]).map_or(0., |l| self.grid.css(l.size.height));
-        all.right > all.left && all.down > own.down - height
+    /// Whether box `i` of the page, or one in its flow, places another box of it that shows something. All of them count as
+    /// one then, also an `i` that has no area.
+    fn places_area(&self, page: &PageBoxes, i: usize) -> bool {
+        (i + 1..=page.holder).any(|k| {
+            let from = self.placed_from(page, k);
+            if self.page_box_of(page, from, k) != Some(i) {
+                return false;
+            }
+            if from == PlacedFrom::Flow {
+                return self.places_area(page, k);
+            }
+            let own = self.page_box_sides(page, k);
+            let all = if page.cuts_any(k) { own } else { self.with_all_in_it(page, k) };
+            let height = self.tree.layout(page.ids[k]).map_or(0., |l| self.grid.css(l.size.height));
+            all.right > all.left && all.down > own.down - height
+        })
     }
 
     /// Where box `i` of the page lies in the window with all that runs out of it. To the left the layout passes nothing on
