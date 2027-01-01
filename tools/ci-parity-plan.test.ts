@@ -100,6 +100,9 @@ test('the shared core, its harness and the toolchain run both macOS jobs', () =>
     '.cargo/config.toml',
     'vendor/hermes/CMakeLists.txt',
     'native/jsi/bake_jsi.cpp',
+    'packages/codegen/src/specs/rust.ts',
+    'packages/codegen/src/index.ts',
+    'registry/modules/crypto/Crypto.swift',
     'native/hermes/BakeNativeHermes/include/bakenative_native_modules.h',
     'tests/e2e/parity5/fonts/BakeParitySans-Regular.ttf',
   ])
@@ -111,6 +114,10 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'native/uikit/Sources/BakeNativeRootView.swift',
     'native/uikit-tests/BakeUIKitTests.swift',
     'registry/modules/enriched-markdown/EnrichedMarkdown.swift',
+    'registry/modules/share/Share.mac.swift',
+    'registry/modules/share/ShareTests.swift',
+    'registry/modules/share/Share.native.ts',
+    'tools/registry-module-tests.ts',
     'native/rust/apple/Sources/BakeTextCoreText/BakeTextCoreText.swift',
     'Package.swift',
     'tools/build-rust-apple.sh',
@@ -129,8 +136,6 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'tests/fail-closed/css/unsupported.css',
     'packages/compiler/src/index.ts',
     'packages/compiler/src/css/color.ts',
-    'packages/codegen/src/specs/rust.ts',
-    'packages/codegen/src/index.ts',
     'packages/octane/src/renderer.js',
     'packages/react/src/primitives.css',
     'packages/react/src/native-reconciler.js',
@@ -156,6 +161,8 @@ test('job-scoped native changes run only the macOS job that tests them', () => {
     'examples/streaming-chat/server.ts',
     'tests/native-programs/streaming-chat.test.ts',
     'tests/fail-closed/fixtures.ts',
+    'tests/e2e/desktop-issues.test.ts',
+    'tests/modal-dialog/react/src/App.tsx',
   ])
     assert.deepEqual(jobsFor(path), ['signal-engine-and-rust'], path);
 });
@@ -266,7 +273,7 @@ test('macos.yml never runs for a pull request, and no workflow with pull request
   assert.match(on, /push:\n {4}branches: \[main\]\n/);
   for (const file of readdirSync(join(repoRoot, '.github/workflows'))) {
     if (/^ {2}pull_request:/m.test(workflow(file))) {
-      assert.doesNotMatch(workflow(file), /runs-on: (?!ubuntu|\$\{\{)|xcode-27/, file);
+      assert.doesNotMatch(workflow(file), /runs-on: (?!ubuntu|windows|\$\{\{)|xcode-27/, file);
     }
   }
 });

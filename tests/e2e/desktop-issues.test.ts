@@ -53,6 +53,9 @@ function gpuiProcessEnv(): NodeJS.ProcessEnv {
 }
 
 function findOrBuildGpuiBin(binName: 'bake_gpui_check' | 'bake_desktop'): string {
+  // The one that `pnpm check` has built.
+  const given = binName === 'bake_gpui_check' && process.env.BAKE_GPUI_CHECK;
+  if (given) return given;
   const candidates = [
     join(repo, 'native/rust/target/debug', `${binName}${exeExt}`),
     join(repo, 'native/rust/target/release', `${binName}${exeExt}`),

@@ -91,12 +91,13 @@ test('Android host and JNI changes select JVM tests. Windows-only changes skip t
     'names',
     'kotlin-api',
     'android-host',
+    'android-modules',
     'android-api',
   ]);
   assert.ok(ran(['native/android/bakenative/src/test/kotlin/com/bakenative/BakeUnitTest.kt']).includes('android-host'));
   assert.ok(!ran(['native/rust/crates/bake-text-windows/src/lib.rs']).includes('android-host'));
   const q = plan(['native/rust/crates/bake-host-android/src/lib.rs']);
-  assert.deepEqual(q.run, ['js-build', 'rules', 'host-coupling', 'names', 'android-host', 'rust', 'licenses']);
+  assert.deepEqual(q.run, ['js-build', 'rules', 'host-coupling', 'names', 'android-host', 'android-modules', 'rust', 'licenses']);
 });
 
 test('third-party notices: shipped crates, packages and the notices tool run the license check', () => {
@@ -181,6 +182,16 @@ test('the app themes run the Android host tests', () => {
   }
 });
 
+test('the Android unit tests of the apps and modules run for each of them', () => {
+  for (const file of [
+    'examples/android-brownfield/app/src/main/kotlin/com/bakenative/examples/brownfield/MainActivity.kt',
+    'examples/android-brownfield/app/src/test/kotlin/com/bakenative/examples/brownfield/SystemBarPaddingTest.kt',
+    'native/android/bakenative-demo/src/test/kotlin/com/bakenative/demo/RegistrySourcesTest.kt',
+    'registry/modules/haptics/HapticsTest.kt',
+  ])
+    assert.ok(ran([file]).includes('android-modules'), file);
+});
+
 test('Kotlin, Android resources, the app template and the API list run the android-api stage', () => {
   for (const file of [
     'native/android/bakenative/src/main/kotlin/com/bakenative/BakeViews.kt',
@@ -212,6 +223,7 @@ test('Rust core: signal-engine, signal-js, rust, apple-host, apple-text, license
             'brownfield',
             'swift-api',
             'kotlin-api',
+            'android-modules',
             'android-api',
             'docs',
             'e2e-helpers',
@@ -368,7 +380,7 @@ test('after cache hits, a prerequisite runs only for the stages that still run',
 });
 
 test('stages that run Gradle in native/android never run at the same time: they share its build folder', () => {
-  for (const id of ['android-host', 'android-api']) {
+  for (const id of ['android-host', 'android-modules', 'android-api']) {
     const stage = STAGES.find((s) => s.id === id);
     assert.ok(stage?.locks?.includes('native/android:gradle'), id);
   }

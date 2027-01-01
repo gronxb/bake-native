@@ -1,12 +1,12 @@
 import assert from 'node:assert/strict';
 import { describe, test } from 'vitest';
-import { cargoTargets, parseToml, rustFilesRun, rustTokens } from './ci-tests-cargo.ts';
+import { type CargoSystem, cargoTargets, parseToml, rustFilesRun, rustTokens } from './ci-tests-cargo.ts';
 
 describe('what cargo test compiles', () => {
   const WORKSPACE = '[workspace]\nmembers = ["crates/*"]\nexclude = ["vendor/v"]';
   const TEST = '#[test]\nfn t() {}';
   /** The files that `cargo test <args>` runs in a workspace with the package `a` and the given files. */
-  const ran = (files: Record<string, string>, args = '--workspace', system: 'darwin' | 'linux' = 'darwin') => {
+  const ran = (files: Record<string, string>, args = '--workspace', system: CargoSystem = 'darwin') => {
     const all: Record<string, string> = {
       'Cargo.toml': WORKSPACE,
       'crates/a/Cargo.toml': '[package]\nname = "a"',
@@ -60,8 +60,36 @@ describe('what cargo test compiles', () => {
     );
     assert.deepEqual(ran(lib(`#[cfg(target_os = "macos")]\n${TEST}`), '--workspace', 'linux'), []);
     assert.deepEqual(ran(lib(`#[test]\n#[ignore = "slow"]\nfn t() {}`)), []);
+    const both = lib(`${windows}mod a;\n#[cfg(unix)]\nmod b;`);
+    const files = { ...both, 'crates/a/src/a.rs': TEST, 'crates/a/src/b.rs': TEST };
+    assert.deepEqual(ran(files, '--workspace', 'win32'), ['crates/a/src/a.rs']);
+    assert.deepEqual(ran(files), ['crates/a/src/b.rs']);
     // One test that runs is enough, and a cfg ends with its item.
     assert.deepEqual(ran(lib(`${windows}fn f() { g() }\n${windows}use x::y;\n${TEST}`)).length, 1);
+  });
+
+  test('a target with test = false runs only by its name, and then alone', () => {
+    const files = {
+      'crates/a/Cargo.toml': '[package]\nname = "a"\n[[test]]\nname = "shown"\ntest = false',
+      ...lib(TEST),
+      'crates/a/tests/shown.rs': TEST,
+      'crates/a/tests/other/main.rs': TEST,
+    };
+    assert.deepEqual(ran(files).sort(), ['crates/a/src/lib.rs', 'crates/a/tests/other/main.rs']);
+    assert.deepEqual(ran(files, '-p a --test shown'), ['crates/a/tests/shown.rs']);
+    assert.deepEqual(ran(files, '-p a --test other'), ['crates/a/tests/other/main.rs']);
+    assert.throws(() => ran(files, '-p a --test gone'), /cannot run the test gone/);
+  });
+
+  test('a package outside the workspace is tested by its own manifest', () => {
+    const v = '[package]\nname = "v"\n[dependencies.maker]\nversion = "1"\noptional = true';
+    const files = {
+      ...lib(TEST),
+      'vendor/v/Cargo.toml': v,
+      'vendor/v/src/lib.rs': `#![cfg_attr(feature = "maker", doc = "x")]\n#[cfg(feature = "maker")]\nmod m;\n${TEST}`,
+      'vendor/v/src/m.rs': TEST,
+    };
+    assert.deepEqual(ran(files, '--manifest-path vendor/v/Cargo.toml'), ['vendor/v/src/lib.rs']);
   });
 
   test('comments, strings and characters are no code', () => {
@@ -94,7 +122,7 @@ describe('what cargo test compiles', () => {
   test('a test target needs its features, and test = false takes it out', () => {
     const own = (rest: string) => ({
       'crates/a/Cargo.toml': `[package]\nname = "a"\n[features]\nextra = []\n[[test]]\nname = "t"\nharness = false\n${rest}`,
-      'crates/a/tests/t.rs': 'fn main() {}',
+      'crates/a/tests/t.rs': 'fn main() { run() }',
     });
     assert.deepEqual(ran(own('')), ['crates/a/tests/t.rs']);
     assert.deepEqual(ran(own('required-features = ["extra"]')), []);
@@ -129,7 +157,34 @@ describe('what cargo test compiles', () => {
     const file = 'crates/a/tests/t.rs';
     for (const text of ['', '// later', 'fn helper() {}', 'mod m { #[cfg(windows)]\n#[test]\nfn t() {} }'])
       assert.deepEqual(ran({ [file]: text }), [], text);
-    assert.deepEqual(ran({ [file]: 'fn main() {}' }), [file]);
+    assert.deepEqual(ran({ [file]: 'fn main() { run() }' }), [file]);
+  });
+
+  test('a main that only prints on this system runs nothing', () => {
+    const file = 'crates/a/tests/t.rs';
+    const only = (os: string, print: string) => ({
+      [file]: `#[cfg(target_os = "${os}")]
+fn main() {
+    the_test::main()
+}
+#[cfg(not(target_os = "${os}"))]
+fn main() {
+    ${print}
+}
+#[cfg(target_os = "${os}")]
+mod the_test { pub fn main() { run() } }`,
+    });
+    for (const print of ['println!("DID NOT RUN: {}", "(why)");', '// why\n eprint!("a");\n println!("b")', ''])
+      for (const [os, want] of [
+        ['windows', []],
+        ['macos', [file]],
+      ] as const)
+        assert.deepEqual(ran(only(os, print)), want, `${os}: ${print}`);
+    // A print that calls something, or anything beside it, may be the test.
+    for (const body of ['println!("{}", check())', 'println!("start"); check()', 'if !check() { panic!() }'])
+      assert.deepEqual(ran({ [file]: `fn main() { ${body} }` }), [file], body);
+    // The `main` of a module is no program.
+    assert.deepEqual(ran({ [file]: 'mod m { pub fn main() { run() } }' }), []);
   });
 
   test('a package that the workspace names and excludes is an error', () => {

@@ -1,0 +1,138 @@
+name: The new jobs of the test list
+on:
+  push:
+    branches: [keep/new-test-jobs]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  # Only main saves caches. A pull request or another branch restores them and does not spend the
+  # repository's cache quota (`tools/ci-caches.test.ts`).
+  SAVE_CACHES: ${{ github.ref == 'refs/heads/main' }}
+  # Each Vitest run of a job adds its files here (`tools/vitest-counts.ts`); `counts` prints them.
+  BAKE_TEST_COUNTS: /tmp/bake-test-counts.jsonl
+jobs:
+  windows:
+    name: Windows tests
+    runs-on: windows-2022
+    timeout-minutes: 45
+    env:
+      # Nothing counts the one Vitest run here, and Windows has no /tmp.
+      BAKE_TEST_COUNTS: ''
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rust-src; rustup default stable; cargo --version
+      - name: Hermes pin
+        id: pin
+        shell: bash
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+      # e2e.yml has the same key.
+      - name: Restore the Hermes VM
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+      - name: Build the Hermes VM
+        if: steps.hermes.outputs.cache-hit != 'true'
+        run: |
+          choco install ninja -y --no-progress
+          tools/build-hermes/windows.ps1 -SkipSmoke
+      - name: Save the Hermes VM
+        if: env.SAVE_CACHES == 'true' && steps.hermes.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target
+          cache-directories: .bake-check/registry-modules/windows-build
+          shared-key: ci-windows
+          cache-on-failure: true
+          save-if: ${{ env.SAVE_CACHES == 'true' }}
+      # PowerShell, because Git Bash has a `link.exe` of its own. Each step has one command: only the last one of a
+      # script decides its result.
+      - name: Text system
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-text-windows
+      - name: Desktop host
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui
+      - name: Text behind a blur
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text
+      - name: Registry modules
+        if: ${{ !cancelled() }}
+        env:
+          # A hosted runner has no user whose secrets a test could change.
+          BAKE_TEST_USER_SECRETS: '1'
+        run: node tools/registry-module-tests.ts --target windows
+      - name: JS packages
+        run: pnpm check --only js-build --no-cache
+      - name: CSS checker
+        run: cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint
+      - name: Programs of the desktop host
+        run: cargo build --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --bin bake_gpui_check --bin bake_desktop
+      # signal-engine runs this file on a Mac, without the real windows.
+      - name: Desktop programs in real windows
+        env:
+          BAKE_CSS_LINT: ${{ github.workspace }}\native\rust\target\release\bake-css-lint.exe
+        run: pnpm exec vitest run tests/e2e/desktop-issues.test.ts
+
+  android-modules:
+    name: Android Modules & Apps (Linux)
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: |
+          sdks=$(node tools/ci-robolectric-sdks.ts)
+          echo "sdks=$sdks" >> "$GITHUB_OUTPUT"
+      - name: Restore Gradle and Robolectric Maven jars
+        id: gradle
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-modules-gradle-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts', 'examples/android-brownfield/**/*.gradle.kts') }}
+          restore-keys: |
+            android-modules-gradle-${{ runner.os }}-
+      - name: pnpm check (android-modules)
+        run: pnpm check --only android-modules --no-cache
+      - name: Save Gradle and Robolectric Maven jars
+        if: env.SAVE_CACHES == 'true' && steps.gradle.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-modules-gradle-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts', 'examples/android-brownfield/**/*.gradle.kts') }}
+      - name: Gradle tests of this job
+        if: ${{ !cancelled() }}
+        run: node tools/ci-gradle-tests.ts native/android :bakenative-demo:testDebugUnitTest :registry-modules:testDebugUnitTest
+      - name: Gradle tests of the Brownfield app
+        if: ${{ !cancelled() }}
+        run: node tools/ci-gradle-tests.ts examples/android-brownfield :app:testDebugUnitTest
