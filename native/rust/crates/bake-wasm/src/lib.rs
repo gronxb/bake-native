@@ -11,6 +11,7 @@
 
 mod compat;
 mod dto;
+mod first_screen;
 mod format;
 mod host;
 mod inspector;
@@ -20,6 +21,7 @@ mod session;
 use bake_core::baked::BakedError;
 
 pub use dto::DetectedParam;
+pub use first_screen::Screen;
 pub use session::StudioSession;
 
 // ---------------------------------------------------------------------------

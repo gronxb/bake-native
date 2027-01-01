@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 import { firstScreenErrors, rootPropErrors, stackFrames } from './first-screen-report.ts';
+import { type BakedScreen, emptyFirstScreens, unbakeWay } from './first-screen-empty.ts';
 import { pageListIssues } from '@bake-native/compiler';
 import { rootPropParams } from '@bake-native/compiler';
 import type { BuildTools } from './build-bundle.ts';
@@ -209,6 +210,8 @@ interface PreviewOptions {
   excluded?: boolean;
   verifyAdoption?: boolean;
   strictPreview?: boolean;
+  /** `allowEmptyFirstScreen` of bake.config.ts. */
+  allowEmptyFirstScreen?: boolean;
   viewport?: string;
   screens?: {
     names: string[];
@@ -247,6 +250,7 @@ export function previewScreens(
   // presence or enumeration of the host's props.
   const strong = opts.strictPreview === true || opts.verifyAdoption === true;
   let lookups: ReturnType<typeof sourceLookups> | undefined;
+  const bakedScreens: BakedScreen[] = [];
   /** A baked preview's failures, in order: host errors, the values its first render read that a
    *  baked first screen cannot know (one error per place, first-screen-report.ts), then a render
    *  that failed or committed nothing. `label`: the screen, or '' for the app's one. */
@@ -306,6 +310,7 @@ export function previewScreens(
         p.caughtErrors.map((err) => formatCaughtError(err, entry, label, lookups!.where)).join('\n'),
       );
     }
+    const screen = label === '__notFound' ? 'notFound screen: ' : label ? `screen "${label}": ` : '';
     if (loadError || !p.hasCommit) {
       const at = stackFrames(stack)
         .map((f: any) => lookups!.where(f.line, f.column))
@@ -313,9 +318,23 @@ export function previewScreens(
       const what = label === '__notFound' ? 'The notFound screen' : label ? 'The screen' : 'The app';
       throw firstScreenBakeError(
         target,
-        `${label === '__notFound' ? 'notFound screen: ' : label ? `screen "${label}": ` : ''}${at?.file ?? entry}:${at?.line ?? 1}:${at?.column ?? 1}: ${loadError ?? `${what} produced no first commit.`}`,
+        `${screen}${at?.file ?? entry}:${at?.line ?? 1}:${at?.column ?? 1}: ${loadError ?? `${what} produced no first commit.`}`,
       );
     }
+    const root = react ? params?.location : params && lookups.at(params.root);
+    // The app's own first screen is the default one of its router.
+    const home = label ? undefined : p.registeredScreens?.defaultScreen;
+    bakedScreens.push({
+      preview: p,
+      at: root ?? { file: rootFile, line: 1, column: 1 },
+      prefix: home ? `screen "${home}": ` : screen,
+      unbake: unbakeWay({
+        declared: Boolean(opts.screens?.entries?.length),
+        route: Boolean(home || label) && label !== '__notFound',
+        router: Boolean(home || label),
+        strong,
+      }),
+    });
   };
   if (declaredScreens) {
     for (const s of declaredScreens.entries) {
@@ -382,6 +401,9 @@ export function previewScreens(
       }
     }
   }
+  // A refused style or tag can be the reason that a screen is empty: it is reported alone.
+  if (!opts.allowEmptyFirstScreen && !failClosed(errors, opts.root).length)
+    errors.push(...emptyFirstScreens(bakedScreens, target, vp));
   throwErrors(failClosed(errors, opts.root), target);
   return { preview, declaredScreens, screenPreviews, notFoundPreview, vp, warnings };
 }
