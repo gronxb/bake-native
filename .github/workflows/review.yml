@@ -1,0 +1,68 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-4']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'b664ae5d72cea93877b48cfddb60645f960d177c', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '0e0978fc42607457484710787093aaa4a3902461', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = 'b664ae5d72cea93877b48cfddb60645f960d177c'; test "$(git -C parent rev-parse HEAD)" = '0e0978fc42607457484710787093aaa4a3902461'; git -C head update-ref refs/remotes/origin/main '0e0978fc42607457484710787093aaa4a3902461'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do git -C $d rev-parse HEAD:native/rust/crates/bake-css HEAD:native/rust/crates/bake-css-lint HEAD:native/rust/Cargo.lock HEAD:packages/core/compat.json; cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d 2>&1 | tail -1; cp $RUNNER_TEMP/t-$d/release/bake-css-lint $RUNNER_TEMP/lint-$d; echo "LINT_$d=$RUNNER_TEMP/lint-$d" >> "$GITHUB_ENV"; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: What only the native analysis refuses, mixes, notes
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          go() { n=$1; cp $RB/$n.json $L/; for s in head parent; do l=LINT_$s; for k in 0 1; do STEP=12 BAKE_CSS_LINT=${!l} node $P/run.mjs $s $RB/$n.json $L/$n-$s-$k.json $k/2 > $L/$n-$s-$k.log 2>&1 & done; done; wait; for s in head parent; do node -e "const f=require('fs'),r=(k)=>{try{return JSON.parse(f.readFileSync('$L/$n-$s-'+k+'.json'))}catch{return {}}};f.writeFileSync('$L/$n-$s.json',JSON.stringify({...r(0),...r(1)}))"; done; }
+          node $P/final.mjs gen > $RB/final.json; go final; ALL=1 node $P/final.mjs show $L/final.json $L/final-parent.json $L/final-head.json
+          for s in head parent; do RBX=$RB; sed "s#'/w1744'#process.env.RB#" $P/lowerdiff.mjs > $RB/lowerdiff.mjs; node $RB/lowerdiff.mjs $s; done
+          node $P/refs.mjs > $RB/refs.json; node $P/refs2.mjs > $RB/refs2.json; for n in refs refs2; do go $n; cp $L/$n-head.json $L/$n-c0e.json; (cd $L; node $P/refshow.mjs $n); done
+      - name: Unused rules in many shapes
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          go() { n=$1; cp $RB/$n.json $L/; for s in head parent; do l=LINT_$s; for k in 0 1; do STEP=12 BAKE_CSS_LINT=${!l} node $P/run.mjs $s $RB/$n.json $L/$n-$s-$k.json $k/2 > $L/$n-$s-$k.log 2>&1 & done; done; wait; for s in head parent; do node -e "const f=require('fs'),r=(k)=>{try{return JSON.parse(f.readFileSync('$L/$n-$s-'+k+'.json'))}catch{return {}}};f.writeFileSync('$L/$n-$s.json',JSON.stringify({...r(0),...r(1)}))"; done; }
+          node $P/marks.mjs gen $RB/marks.json; node $P/onlyweb.mjs $RB/marks.json; go marks; node $P/marks.mjs show $L/marks.json $L/marks-head.json $L/marks-parent.json
+      - name: Random apps, styles, inline styles, imports, singles, tags of Octane web
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          go() { n=$1; cp $RB/$n.json $L/; for s in head parent; do l=LINT_$s; for k in 0 1; do STEP=12 BAKE_CSS_LINT=${!l} node $P/run.mjs $s $RB/$n.json $L/$n-$s-$k.json $k/2 > $L/$n-$s-$k.log 2>&1 & done; done; wait; for s in head parent; do node -e "const f=require('fs'),r=(k)=>{try{return JSON.parse(f.readFileSync('$L/$n-$s-'+k+'.json'))}catch{return {}}};f.writeFileSync('$L/$n-$s.json',JSON.stringify({...r(0),...r(1)}))"; done; }
+          node $P/gen.mjs 1744 240 $RB/r1.json two; node $P/gen.mjs 2744 40 $RB/r2.json all; node $P/gen.mjs 5744 200 $RB/r4.json two; node $P/sheets.mjs $RB/sheets.json 5 220; node $P/sheets.mjs $RB/sheetsinl.json 6 150 inline; node $P/sheets.mjs $RB/sheetsnew.json 9 150; node $P/same.mjs $RB/same.json; node $P/allow.mjs $RB/allow.json; node $P/imports.mjs $RB/imports.json; node $P/inl.mjs $RB/inl.json 11 60; node $P/singles.mjs $RB/singles.json; node $P/tags.mjs $RB/tags.json; node $P/twin.mjs gen $RB/twin.json 21 40
+          for n in r1 r2 r4 sheets sheetsinl sheetsnew same allow imports inl singles tags twin; do node $P/onlyweb.mjs $RB/$n.json; go $n; echo "== $n"; case $n in
+          r*|imports) N=8 node $P/judge.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; sheets*) N=10 node $P/sheetsj.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; same|allow) node $P/samej.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; inl) node $P/inlk.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; singles) node $P/cmp.mjs $L/$n-head.json $L/$n-parent.json;; tags) node $P/tagsum.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json;; twin) node $P/twin.mjs judge $L/$n.json $L/$n-head.json $L/$n-parent.json;; esac 2>&1 | tee $L/judge-$n.txt | cut -c1-500 | head -120; done
+      - name: Every app with a .tsrx, both sides; repeat and web dev
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          for s in head parent; do l=LINT_$s; for k in 0 1; do BAKE_CSS_LINT=${!l} node $P/corpus.mjs run $s $L/corpus-$s-$k.json $k/2 & done; done; wait
+          for s in head parent; do node -e "const f=require('fs'),r=(k)=>JSON.parse(f.readFileSync('$L/corpus-$s-'+k+'.json'));f.writeFileSync('$L/corpus-$s.json',JSON.stringify({...r(0),...r(1)}))"; done; node $P/corpus.mjs cmp $L/corpus-head.json $L/corpus-parent.json | tee $L/corpus.txt | cut -c1-900 | head -300
+          for s in head parent; do l=LINT_$s; BAKE_CSS_LINT=${!l} timeout 1200 node $P/repeat.mjs $s 2>&1 | tee $L/repeat-$s.txt; BAKE_CSS_LINT=${!l} node $P/dev.mjs $s 2>&1 | tee $L/dev-$s.txt; BAKE_CSS_LINT=${!l} node $P/out.mjs $s 2>&1 | tee $L/out-$s.txt; done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-web, path: '${{ runner.temp }}/logs', retention-days: 7 }
