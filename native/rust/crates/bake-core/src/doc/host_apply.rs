@@ -99,7 +99,6 @@ impl<H: NativeHostConfig> Doc<H> {
         if !std::mem::take(&mut self.transform_changed) {
             return;
         }
-        self.layout.forget_rooms();
         let root = self.root;
         if self.page_start_moved() {
             let page = Frame { x: 0., y: 0., w: self.viewport_w, h: self.viewport_h };
@@ -494,13 +493,15 @@ impl<H: NativeHostConfig> Doc<H> {
             }
 
             // Transform
+            let old_transform = (*node).applied.transform.unwrap_or_default();
             if ((dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout
                 || (resized && ((*node).computed.transform_origin_px_x != 0.
                     || (*node).computed.transform_origin_px_y != 0.)))
                 && self.apply_view_transform(node, false)
             {
-                // The end of an animation counts, not each frame of it.
-                self.transform_changed |= !layout_ran && !self.motion.is_transform_animated(node);
+                if !layout_ran {
+                    self.note_transform(node, old_transform);
+                }
                 stats.host_calls += 1;
             }
 

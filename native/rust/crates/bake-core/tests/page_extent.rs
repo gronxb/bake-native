@@ -6,6 +6,7 @@ use bake_core::doc::PageExtent;
 use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
 use bake_core::tags::Tag;
+use bake_host::HostCall;
 use std::ptr::null_mut;
 use support::{MockDoc, mock_doc};
 
@@ -375,7 +376,7 @@ fn a_page_keeps_its_place_while_its_content_grows_and_shrinks() {
             let first = (&(*root).children)[0];
             ["", "scroll", "width: 500px; height: 900px; flex-shrink: 0", "width: 20px; height: 20px; flex-shrink: 0"].map(|step| {
                 match step {
-                    "scroll" => doc.scroll_to(root, 40., 40., false),
+                    "scroll" => drop(doc.scroll_to(root, 40., 40., false)),
                     "" => {}
                     style => doc.set_attr(first, "style", Some(style)),
                 }
@@ -428,6 +429,63 @@ fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
                     doc.scroll_to(root, if side < 0. { right } else { 0. }, 0., false);
                 }
                 assert_eq!(doc.layout_runs, runs, "{css}{transition}");
+            }
+        }
+    }
+}
+
+/// Commits another style of `node`. How many offsets of the page, heights of the page and calls in all the host gets.
+unsafe fn calls_of(doc: &mut MockDoc, node: *mut Node, style: &str) -> (usize, usize, usize) {
+    let count = |doc: &MockDoc| {
+        let offsets = doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetScrollTo { .. })).count();
+        (offsets, doc.host.page_heights.len(), doc.host.calls.len())
+    };
+    let before = count(doc);
+    doc.set_attr(node, "style", Some(style));
+    doc.commit(WINDOW.0, WINDOW.1);
+    let after = count(doc);
+    (after.0 - before.0, after.1 - before.1, after.2 - before.2)
+}
+
+/// A transform inside the page sends only itself, and one that moves the end of the page sends that once.
+#[test]
+fn a_transform_inside_the_page_sends_the_host_nothing_else() {
+    unsafe {
+        let mut doc = page("body { margin: 0 }", &["width: 50px; height: 50px; flex-shrink: 0", "width: 20px; height: 400px; flex-shrink: 0"]);
+        let child = (&(*doc.root).children)[0];
+        doc.commit(WINDOW.0, WINDOW.1);
+        let turned = |y: i32| format!("width: 50px; height: 50px; flex-shrink: 0; transform: translateY({y}px)");
+        for y in 1..50 {
+            assert_eq!(calls_of(&mut doc, child, &turned(y)), (0, 0, 1), "{y}");
+        }
+        for (y, end) in [(600, 650.), (10, 450.)] {
+            let (offsets, heights, _) = calls_of(&mut doc, child, &turned(y));
+            assert_eq!((offsets, heights, doc.content_height()), (0, 1, end), "{y}");
+        }
+    }
+}
+
+/// A commit sends the offset of the page once when it is another one, and else not.
+#[test]
+fn a_commit_sends_the_offset_of_the_page_only_when_it_moves() {
+    for (css, offsets) in [("", [0, 0, 0, 1, 0]), ("html { direction: rtl }", [0, 1, 0, 1, 0])] {
+        unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), &["width: 300px; height: 400px; flex-shrink: 0"]);
+            let (root, child) = (doc.root, (&(*doc.root).children)[0]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            doc.scroll_to(root, 20., 200., false);
+            let styles = [
+                "width: 300px; height: 500px; flex-shrink: 0",
+                "width: 400px; height: 500px; flex-shrink: 0",
+                "width: 400px; height: 500px; flex-shrink: 0; background-color: red",
+                "width: 20px; height: 20px; flex-shrink: 0",
+                "width: 20px; height: 30px; flex-shrink: 0",
+            ];
+            for (style, want) in styles.into_iter().zip(offsets) {
+                let before = ((*root).scroll_x, (*root).scroll_y);
+                let (sent, ..) = calls_of(&mut doc, child, style);
+                assert_eq!(sent, want, "{css} {style}");
+                assert_eq!(before != ((*root).scroll_x, (*root).scroll_y), want == 1, "SETUP: {css} {style}");
             }
         }
     }

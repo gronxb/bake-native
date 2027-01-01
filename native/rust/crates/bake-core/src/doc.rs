@@ -242,6 +242,8 @@ pub struct DocCore {
     page_start: std::cell::Cell<(u64, f64)>,
     /// A commit without a layout changed a transform, which can move the end of the page.
     transform_changed: bool,
+    /// The boxes that an animation has moved since the last layout. Only compared, never read.
+    animated_transforms: Vec<*const Node>,
     #[cfg(test)]
     limits_asked: usize,
     /// See `set_wraps_content`.
@@ -333,6 +335,7 @@ impl DocCore {
             page_style: None,
             page_start: Default::default(),
             transform_changed: false,
+            animated_transforms: vec![],
             #[cfg(test)]
             limits_asked: 0,
             wraps_content: false,

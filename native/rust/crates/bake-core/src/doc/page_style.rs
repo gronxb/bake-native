@@ -56,6 +56,14 @@ struct Around {
     is_inside: bool,
 }
 
+/// The left, upper, right and lower end of the box `of` after the transform `at`.
+fn bounds_of(at: Transform2D, of: Sides) -> (f32, f32, f32, f32) {
+    let x = [(of.left, 0.), (of.right, 0.), (of.left, of.down), (of.right, of.down)].map(|(x, y)| at.a * x + at.c * y + at.tx);
+    let y = [(of.left, 0.), (of.right, 0.), (of.left, of.down), (of.right, of.down)].map(|(x, y)| at.b * x + at.d * y + at.ty);
+    let (least, most) = (|ends: [f32; 4]| ends.into_iter().fold(f32::INFINITY, f32::min), |ends: [f32; 4]| ends.into_iter().fold(f32::NEG_INFINITY, f32::max));
+    (least(x), least(y), most(x), most(y))
+}
+
 /// Where the box `of` ends after the transform `at`. Upwards it goes to 0.
 fn sides_of(at: Transform2D, of: Sides) -> Sides {
     let ends = |from: f32, to: f32| (from.min(to), from.max(to));
@@ -152,6 +160,68 @@ impl DocCore {
         let start = f64::from(-self.layout.grid().device(left)).round();
         self.page_start.set((self.layout.runs, start));
         start
+    }
+
+    /// Call when `node` has another transform than `old` and no layout runs. Asks for the end of the page again at the end of
+    /// the commit, if the box was or is at that end or past it. Most are not, so this looks only at the boxes around it.
+    /// Of an animation only the end counts, not each frame.
+    pub(super) unsafe fn note_transform(&mut self, node: *mut Node, old: Transform2D) {
+        let found = self.animated_transforms.iter().position(|&animated| animated == node.cast_const());
+        if self.motion.is_transform_animated(node) {
+            if found.is_none() {
+                self.animated_transforms.push(node);
+            }
+            return;
+        }
+        if let Some(found) = found {
+            self.animated_transforms.swap_remove(found);
+            self.transform_changed = true;
+        }
+        let new = (*node).computed.transform;
+        if new.is_identity() != old.is_identity() {
+            self.layout.forget_rooms();
+        }
+        self.transform_changed = self.transform_changed || new != old && self.reaches_page_end(node, [old, new]);
+    }
+
+    /// Whether `node` with one of these transforms touches an end of the page, or lies beside or above it.
+    unsafe fn reaches_page_end(&self, node: *const Node, transforms: [Transform2D; 2]) -> bool {
+        let root = self.root;
+        let (mut around, mut at, mut in_flow) = (Transform2D::IDENTITY, node, true);
+        let mut own = None;
+        while at != root.cast_const() {
+            let (n, Some(offset)) = (&*at, crate::place::offset(at)) else { return false };
+            // What runs out of a box that cuts it changes nothing outside.
+            if own.is_some() && in_flow && n.computed.overflow_x != 0 && n.computed.overflow_y != 0 {
+                return false;
+            }
+            in_flow &= !matches!(n.computed.position, POSITION_ABSOLUTE | POSITION_FIXED);
+            let (grid, f) = (self.layout.grid(), n.applied.frame.unwrap_or_default());
+            let (tx, ty) = (grid.exact(offset.0) as f32, grid.exact(offset.1) as f32);
+            let place = Transform2D { tx, ty, ..Transform2D::IDENTITY };
+            if own.is_none() {
+                own = Some(transforms.map(|tf| Transform2D::multiply(place, local_transform(n, tf, f.w, f.h))));
+            } else {
+                let local = Transform2D::multiply(place, local_transform(n, n.computed.transform, f.w, f.h));
+                around = Transform2D::multiply(local, around);
+            }
+            at = n.parent;
+            if at.is_null() {
+                return false;
+            }
+        }
+        let (spread, limit) = (self.layout.spread((*node).layout_id), (*root).scroll_limit);
+        let (w, h) = (self.viewport_w, self.viewport_h);
+        let fills = !self.wraps_content && self.layout.page_fills((*root).layout_id);
+        own.into_iter().flatten().any(|own| {
+            let (left, top, right, down) = bounds_of(Transform2D::multiply(around, own), spread);
+            let sideways = if self.reads_from_right() {
+                (left > 0. || left == 0. && limit.0 == 0.) && right <= w + limit.0.abs()
+            } else {
+                left >= 0. && (right <= w || right < w + limit.0)
+            };
+            !(sideways && top >= 0. && (down < self.page_height || fills && down <= h))
+        })
     }
 
     /// Asks for the start again after a transform without a layout. Whether it is another one.

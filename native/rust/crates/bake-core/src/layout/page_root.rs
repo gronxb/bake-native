@@ -170,7 +170,7 @@ impl TaffyLayout {
     }
 
     /// Whether `id` is the window and holds a page with a height of its own.
-    pub(super) fn page_fills(&self, id: LayoutNodeId) -> bool {
+    pub(crate) fn page_fills(&self, id: LayoutNodeId) -> bool {
         self.page.as_ref().is_some_and(|page| page.window == id && !page.grows)
     }
 
