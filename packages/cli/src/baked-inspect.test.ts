@@ -41,6 +41,10 @@ test('formats colors, enums, units, params, and byte sizes', () => {
   );
   assert.equal(formatStyleValue({ name: 'borderColor', unit: UNIT_AUTO, unitName: 'auto', value: 0 }), 'currentColor');
   assert.equal(formatStyleValue({ name: 'flexDirection', unit: UNIT_POINT, unitName: 'pt', value: 1 }), 'column');
+  const aligned = [0, 0.25, 0.5, 1, 2, 2.25, 2.5, 3].map((value) => {
+    return formatStyleValue({ name: 'textAlign', unit: UNIT_POINT, unitName: 'pt', value });
+  });
+  assert.deepEqual(aligned, ['left or start', 'start', 'left', 'center', 'right or end', 'end', 'right', 'justify']);
   assert.equal(formatStyleValue({ name: 'justifySelf', unit: UNIT_POINT, unitName: 'pt', value: 3 }), 'end');
   assert.equal(formatStyleValue({ name: 'justifySelf', unit: UNIT_POINT, unitName: 'pt', value: 10 }), 'left');
   assert.equal(formatStyleValue({ name: 'width', unit: UNIT_PERCENT, unitName: '%', value: 50 }), '50%');

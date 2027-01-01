@@ -21,7 +21,7 @@ use crate::line_height::{
 use crate::sticky::{
     POSITION_ABSOLUTE, POSITION_FIXED, POSITION_RELATIVE, POSITION_STATIC, POSITION_STICKY,
 };
-use crate::style::{AspectRatio, Dim, InheritedStyle, StyleComputed, StyleSpecified};
+use crate::style::{AspectRatio, Dim, InheritedStyle, StyleComputed, StyleSpecified, TextAlignWord};
 use crate::style_keys::{StyleKey, UNIT_PERCENT, UNIT_POINT};
 use crate::tags::{
     Tag, DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE,
@@ -133,11 +133,20 @@ pub fn merge_css_and_inline(
         CssLineHeight::Normal | CssLineHeight::Px(_) => NO_LINE_HEIGHT_FACTOR_BITS,
     };
 
-    let text_align = match css.text_align {
-        CssTextAlign::Start | CssTextAlign::Left => 0,
-        CssTextAlign::Center => 1,
-        CssTextAlign::Right | CssTextAlign::End => 2,
-        CssTextAlign::Justify => 3,
+    let of_parent = |word| {
+        parent_inherited.text_align_word == word
+            && TextAlignWord::comes_from_parent(css.declared.get("text-align").map(String::as_str))
+    };
+    let (text_align, text_align_word) = match css.text_align {
+        // The stylesheet has no word for a 0 or a 2 of older JavaScript, so the parent says whether this was one.
+        CssTextAlign::Start if of_parent(TextAlignWord::LeftOrStart) => (0, TextAlignWord::LeftOrStart),
+        CssTextAlign::End if of_parent(TextAlignWord::RightOrEnd) => (2, TextAlignWord::RightOrEnd),
+        CssTextAlign::Start => (0, TextAlignWord::Start),
+        CssTextAlign::End => (2, TextAlignWord::End),
+        CssTextAlign::Left => (0, TextAlignWord::Side),
+        CssTextAlign::Center => (1, TextAlignWord::Side),
+        CssTextAlign::Right => (2, TextAlignWord::Side),
+        CssTextAlign::Justify => (3, TextAlignWord::Side),
     };
 
     let direction = match css.direction {
@@ -217,6 +226,7 @@ pub fn merge_css_and_inline(
         line_height_factor_bits,
         letter_spacing: css.letter_spacing as f32,
         text_align,
+        text_align_word,
         text_transform,
         white_space,
         word_break,
@@ -510,6 +520,8 @@ pub fn merge_css_and_inline(
             };
         }
     }
+    // The stylesheet and the style object can each give the word or the direction.
+    out.inherited.settle_text_align();
 
     out
 }
@@ -682,7 +694,10 @@ fn apply_inline_overrides(dst: &mut StyleComputed, src: &StyleComputed, inline: 
             StyleKey::FontStyle => dst.inherited.font_style = src.inherited.font_style,
             StyleKey::LineHeight => {}
             StyleKey::LetterSpacing => dst.inherited.letter_spacing = src.inherited.letter_spacing,
-            StyleKey::TextAlign => dst.inherited.text_align = src.inherited.text_align,
+            StyleKey::TextAlign => {
+                dst.inherited.text_align = src.inherited.text_align;
+                dst.inherited.text_align_word = src.inherited.text_align_word;
+            }
             StyleKey::TextDecoration => dst.text_decoration = src.text_decoration,
             StyleKey::TextTransform => dst.inherited.text_transform = src.inherited.text_transform,
             StyleKey::WhiteSpace => dst.inherited.white_space = src.inherited.white_space,

@@ -349,9 +349,8 @@ impl DocCore {
             } else if css_diff.visual {
                 (*node).dirty |= DIRTY_VISUAL;
             }
-            // The core tells which cursor shows, so a text with a new one is not sent again.
             let text_inherited_changed = inherited_changed
-                && InheritedStyle { cursor: old_inherited.cursor, ..new_computed.inherited } != old_inherited;
+                && new_computed.inherited.sends_other_text_than(&old_inherited);
             if (*node).kind.is_text_host()
                 && (text_inherited_changed
                     || css_diff.font_family
