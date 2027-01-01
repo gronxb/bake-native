@@ -86,7 +86,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         (CUT, &[LINE, "position: relative; width: 100px; height: 0 > position: absolute; top: 0; left: 0; width: 600px; height: 500px"], 0., 0.),
         ("", &["width: 100px; height: 0; transform: translateX(0) > position: fixed; top: 0; left: 0; width: 600px; height: 500px"], 320., 340.),
         ("", &["width: 200px; height: 50px; overflow-y: clip > width: 400px; height: 500px; flex-shrink: 0"], 120., 0.),
-        ("", &["width: 260px; height: 150px; transform: skewX(45deg)"], 55., 0.),
+        ("", &["width: 50px; height: 150px; margin-left: 200px; transform: rotate(-90deg)"], 20., 0.),
         // Boxes of the page: beside the window, without an area, and with margins.
         ("body { position: absolute; left: -100px }", &["width: 50px; height: 500px"], 0., 0.),
         ("html { position: relative } body { width: 400px }", &["position: absolute; top: 0; left: 0; width: 50px; height: 50px"], 0., 0.),
