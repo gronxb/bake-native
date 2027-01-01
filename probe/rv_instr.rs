@@ -1,0 +1,54 @@
+//! Only the work of N commits after the first screen: RV_KIND, RV_N. Counted from outside (callgrind), N and 2N.
+#![allow(unsafe_op_in_unsafe_fn)]
+mod support;
+use bake_core::{node::Node, tags::Tag};
+use std::ptr::null_mut;
+use support::{MockDoc, mock_doc};
+unsafe fn add(d: &mut MockDoc, parent: *mut Node, tag: Tag, class: &str, text: &str) -> *mut Node {
+    let n = d.create_node(tag);
+    d.set_class_list(n, class);
+    if class.is_empty() { d.set_attr(n, "data-bake-text", Some("")); }
+    if !text.is_empty() { d.set_text(n, text); }
+    d.insert_node(parent, n, null_mut());
+    n
+}
+#[test]
+fn rv_instr() { unsafe {
+    let kind = std::env::var("RV_KIND").unwrap_or_default();
+    let n: usize = std::env::var("RV_N").ok().and_then(|v| v.parse().ok()).unwrap_or(0);
+    if n == 0 { return; }
+    let mut d = mock_doc();
+    d.set_stylesheet("a", ".page { padding: 1px } .p { color: black } .up { text-transform: uppercase } .fix { width: 200px; height: 20px; flex-shrink: 0 } .big { font-size: 20px } .gone { display: none } .move { transition: color 1000000ms linear } .red { color: red } .flex { display: flex } .grid { display: grid }");
+    let root = d.root;
+    let page = add(&mut d, root, Tag::View, "page", "");
+    let mut texts: Vec<*mut Node> = vec![]; let mut own: Vec<*mut Node> = vec![];
+    if kind.starts_with("deep") { let mut at = page; for _ in 0..1000 { at = add(&mut d, at, Tag::View, "p", ""); own.push(at); } for _ in 0..1000 { texts.push(0 as *mut Node); } texts[0] = add(&mut d, at, Tag::Text, "p", "deep text"); }
+    else { for i in 0..1000 { let t = format!("text number {i:04}"); match kind.split(' ').next().unwrap() {
+        "plain" | "class" | "height" | "sheet" => { let x = add(&mut d, page, Tag::Text, "p", &t); texts.push(x); own.push(x); }
+        "upper" => { let x = add(&mut d, page, Tag::Text, "p up", &t); texts.push(x); own.push(x); }
+        "fixed" => { let x = add(&mut d, page, Tag::Text, "p fix", &t); texts.push(x); own.push(x); }
+        "frame" => { let x = add(&mut d, page, Tag::Text, if i < 100 { "p move" } else { "p" }, &t); texts.push(x); own.push(x); }
+        "holder" | "boxclass" | "display" => { let h = add(&mut d, page, Tag::View, "p flex", ""); texts.push(add(&mut d, h, Tag::Text, "", &t)); own.push(h); }
+        _ => { let l = add(&mut d, page, Tag::Text, "p", ""); texts.push(add(&mut d, l, Tag::Text, "", &t)); let q = add(&mut d, l, Tag::Text, "part", ""); add(&mut d, q, Tag::Text, "", " in a part"); let z = add(&mut d, l, Tag::Text, if kind == "hiddenpart" { "gone" } else { "last" }, ""); add(&mut d, z, Tag::Text, "", " last"); own.push(l); }
+    } } }
+    d.commit(320., 480.);
+    if kind == "frame" { for &x in &own[..100] { d.set_class_list(x, "p move red"); } d.commit(320., 480.); d.tick_motion_and_flush(0.); d.tick_motion_and_flush(5.); }
+    for i in 0..n {
+        d.host.calls.clear();
+        let k = i * 7 % 1000;
+        let mut h = 480.;
+        match kind.as_str() {
+            "class" => d.set_class_list(own[500], if i % 2 == 0 { "p big" } else { "p" }),
+            "deeptext" => d.set_text(texts[0], &format!("deep text {i:04}")),
+            "deepclass" => d.set_class_list(own[998], if i % 2 == 0 { "p big" } else { "p" }),
+            "deepsheet" => d.set_stylesheet("m", if i % 2 == 0 { ".other { color: red }" } else { ".another { color: red }" }),
+            "boxclass" => d.set_class_list(own[500], if i % 2 == 0 { "p flex big" } else { "p flex" }),
+            "display" => d.set_class_list(own[500], if i % 2 == 0 { "p grid" } else { "p flex" }),
+            "height" => h = if i % 2 == 0 { 400. } else { 480. },
+            "sheet" => d.set_stylesheet("m", if i % 2 == 0 { ".other { color: red }" } else { ".another { color: red }" }),
+            "frame" => { d.tick_motion_and_flush(10. + 900. * i as f64); continue; }
+            _ => d.set_text(texts[k], &format!("text number {:04}", 2000 + i)),
+        }
+        d.commit(320., h);
+    }
+} }
