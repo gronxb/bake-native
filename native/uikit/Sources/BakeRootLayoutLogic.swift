@@ -24,6 +24,11 @@ struct BakeRootInsets: Equatable, Sendable {
 
 /// Pure layout, safe-area, viewport, scrim, and luminance calculations for `BakeNativeRootView`.
 enum BakeRootLayoutLogic {
+  /// Whether a finger moves the page: its content sticks out of the `visible` box in a direction that is free.
+  static func pageScrolls(content: CGSize, visible: CGSize, sideways: Bool, down: Bool) -> Bool {
+    down && content.height > visible.height + 1 || sideways && content.width > visible.width + 1
+  }
+
   /// The insets the page box keeps clear. The bottom is never one of them: the page runs to
   /// the bottom edge, under the home indicator, as a page does in mobile Safari, and
   /// `env(safe-area-inset-bottom)` (`cssSafeInsets`) tells it how much to clear.
