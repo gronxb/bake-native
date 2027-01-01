@@ -1,0 +1,211 @@
+name: Checks for 1716
+on:
+  push:
+    branches: ['keep/1716-674e67320077-ci']
+permissions:
+  contents: read
+env:
+  BASE: 2ce545f1859f83e8a15c8109a06a998aacb4bec9
+  CHANGE: 674e67320077619699c64d4a08b692d2418bb4d6
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+jobs:
+  android-and-rules:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHANGE }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          path: .ci-1716
+          sparse-checkout: tools/ci-1716
+          persist-credentials: false
+      - name: The commits
+        run: |
+          test "$(git rev-parse HEAD)" = "$CHANGE"
+          test "$(git rev-parse HEAD^)" = "$BASE"
+          git log -1 --format='change %H, parent %P'
+          mv .ci-1716 "$RUNNER_TEMP/scripts"
+          git status --short
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: echo "sdks=$(node tools/ci-robolectric-sdks.ts)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          restore-keys: |
+            android-gradle-robolectric-${{ runner.os }}-
+      - name: Touch tests, the base's Kotlin with the new test (red)
+        run: |
+          file=native/android/bakenative/src/main/kotlin/com/bakenative/BakeViewHitTest.kt
+          git checkout "$BASE" -- "$file"
+          git diff --quiet "$BASE" -- native/android/bakenative/src/main
+          filter=()
+          for c in BakeReparentTouchTest BakeHitTestLogicTest BakeNegativeZRangeTouchTest BakeOverflowHitTestTest BakePointerMovesTest BakeTabTouchTest BakeTapGestureTest BakeTouchStreamTest HostIsolationAndPointerTest PointerOnlyChildTest; do
+            filter+=(--tests "com.bakenative.$c")
+          done
+          printf '%s\n' "${filter[@]}" > "$RUNNER_TEMP/filter"
+          code=0
+          sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest "${filter[@]}" > "$RUNNER_TEMP/red.log" 2>&1 || code=$?
+          echo "gradle exit $code"
+          tail -60 "$RUNNER_TEMP/red.log"
+          test "$code" != 0
+          node "$RUNNER_TEMP/scripts/tools/ci-1716/junit.mjs" native/android/bakenative/build/test-results/testDebugUnitTest red
+          git checkout "$CHANGE" -- "$file"
+          rm -r native/android/bakenative/build/test-results/testDebugUnitTest
+      - name: Touch tests, the change (green)
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout "$CHANGE" -- native/android
+          git diff --quiet "$CHANGE" -- native
+          mapfile -t filter < "$RUNNER_TEMP/filter"
+          code=0
+          sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest "${filter[@]}" > "$RUNNER_TEMP/green.log" 2>&1 || code=$?
+          echo "gradle exit $code"
+          tail -60 "$RUNNER_TEMP/green.log"
+          node "$RUNNER_TEMP/scripts/tools/ci-1716/junit.mjs" native/android/bakenative/build/test-results/testDebugUnitTest green
+          test "$code" = 0
+      - name: Repository rules test
+        if: ${{ !cancelled() }}
+        run: pnpm exec vitest run tools/check-repo-rules.test.ts
+  measure:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: scripts
+          sparse-checkout: tools/ci-1716
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.BASE }}
+          path: base
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHANGE }}
+          path: change
+          persist-credentials: false
+      - run: |
+          rustup toolchain install stable --profile minimal && rustup default stable && rustc -V
+          sudo apt-get update -q && sudo apt-get install -yq valgrind > /dev/null && valgrind --version
+      - name: Allocations and host calls
+        run: |
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+          test "$(git -C change rev-parse HEAD)" = "$CHANGE"
+          for side in base change; do
+            echo "$side $(git -C $side rev-parse HEAD)"
+            cp scripts/tools/ci-1716/zz_counts.rs $side/native/rust/crates/bake-core/tests/
+            (cd $side/native/rust && cargo test --locked -p bake-core --test zz_counts -- --nocapture) > $side.log 2>&1 || { tail -80 $side.log; exit 1; }
+            grep -o 'COUNT .*' $side.log > $side.counts
+            test "$(wc -l < $side.counts)" = 32
+            echo "== $side"; cat $side.counts
+          done
+          echo '== different lines'; diff base.counts change.counts || true
+      - name: Release builds of the same programs
+        if: ${{ !cancelled() }}
+        env:
+          CARGO_PROFILE_RELEASE_STRIP: 'false'
+          CARGO_PROFILE_RELEASE_DEBUG: line-tables-only
+        run: |
+          for side in base change; do
+            cp scripts/tools/ci-1716/zz_load.rs $side/native/rust/crates/bake-css/examples/
+            mkdir -p $side/native/rust/crates/bake-core/examples
+            cp scripts/tools/ci-1716/zz_hover.rs $side/native/rust/crates/bake-core/examples/
+            flags=''; if [ $side = change ]; then flags='--cfg keys'; fi
+            (cd $side/native/rust && cargo rustc --locked --release -p bake-css --example zz_load -- $flags && cargo build --locked --release -p bake-core --example zz_hover) > build.log 2>&1 || { tail -80 build.log; exit 1; }
+            cp $side/native/rust/target/release/examples/zz_load $side-load
+            cp $side/native/rust/target/release/examples/zz_hover $side-hover
+          done
+      - name: Instructions
+        if: ${{ !cancelled() }}
+        run: node scripts/tools/ci-1716/count.mjs 'change/docs/src/pages/(home)/landing.css'
+      - name: Time of one hover and leave
+        if: ${{ !cancelled() }}
+        run: |
+          for round in 1 2 3 4 5 6; do for side in base change change base; do
+            s=$(date +%s%N); ./$side-hover hover-opacity 40000; e=$(date +%s%N)
+            echo "HOVER | $side | $(( (e - s) / 40000 )) ns"
+          done; done | tee hover.txt | sort | uniq -c
+      - name: Functions of the resolver build
+        if: ${{ !cancelled() }}
+        run: |
+          for sheet in 'change/docs/src/pages/(home)/landing.css' synthetic; do for side in base change; do
+            n=10; if [ "$sheet" = synthetic ]; then n=3; fi
+            valgrind --tool=callgrind --callgrind-out-file=cg.out --toggle-collect='*StyleResolver*new*' ./$side-load resolver $n "$sheet" > /dev/null 2>&1
+            echo "== $side $sheet"; callgrind_annotate cg.out | sed 's/^ *//' | grep -E '^[0-9,]+ ' | head -24 | cut -c1-170
+          done; done
+  rust-tests:
+    needs: android-and-rules
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHANGE }}
+          fetch-depth: 2
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: The new tests on the base's sources (red)
+        run: |
+          test "$(git rev-parse HEAD)" = "$CHANGE" && test "$(git rev-parse HEAD^)" = "$BASE"
+          git checkout "$BASE" -- native/rust/crates/bake-core/src native/rust/crates/bake-css/src
+          code=0; (cd native/rust && cargo test --locked -p bake-core --test paint_order --no-fail-fast) > red.log 2>&1 || code=$?
+          echo "base's sources: exit $code"; grep -E '^test .*FAILED|^test result|panicked' -A3 red.log | grep -v '^--' | sed 's/^/RED | /'
+          git checkout "$CHANGE" -- native/rust
+          test $code = 101
+      - name: All tests of bake-css and bake-core
+        if: ${{ !cancelled() }}
+        run: |
+          git diff --quiet "$CHANGE" -- native
+          echo "change $(git rev-parse HEAD)"
+          code=0
+          (cd native/rust && cargo test --locked -p bake-css -p bake-core --no-fail-fast) > test.log 2>&1 || code=$?
+          grep -E '^error|FAILED|panicked' -A12 test.log | head -200 || true
+          grep -E '^warning: ' -A3 test.log | grep -E 'src/(doc/host_lift|invalidation|paint_order)' || true
+          grep '^test result' test.log | awk '{p+=$4;f+=$6;i+=$8} END{print "RUST | programs " NR " passed " p " failed " f " ignored " i}'
+          awk '/^ +Running/{name=$2" "$3} /^test result/{print "FILE | " name " | " $0}' test.log | grep -E 'overflow|clip|scroll|oracles|paint_order|unittests|inline_mixed' | sed 's/; 0 measured.*//; s/(target[^ ]*//'
+          exit $code
+  paint-order-windows:
+    needs: measure
+    if: ${{ !cancelled() }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.CHANGE }}
+          persist-credentials: false
+      - run: rustup toolchain install stable --profile minimal; rustup default stable; rustc -V
+      - name: paint_order with its Windows-only test
+        run: |
+          if ((git rev-parse HEAD) -ne $env:CHANGE) { exit 1 }
+          "change $(git rev-parse HEAD)"
+          Set-Location native/rust
+          cargo test --locked -p bake-core --test paint_order --no-fail-fast
+          exit $LASTEXITCODE
