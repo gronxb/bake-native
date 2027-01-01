@@ -1,0 +1,107 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1728-2']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  PART: 'probes'
+  ONLY: 'no tests'
+defaults:
+  run:
+    shell: bash
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'be86788daf412046e30fe74bf597d3aa74225444', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'c1606bfc794845affc5e032fc91439f3117ba8d2', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '6c4d84305974268f0d698d1b172196574eaf05af', path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent old; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done
+          test "$(git -C head rev-parse HEAD)" = be86788daf412046e30fe74bf597d3aa74225444; test "$(git -C head rev-parse HEAD^)" = c1606bfc794845affc5e032fc91439f3117ba8d2; test "$(git -C parent rev-parse HEAD)" = c1606bfc794845affc5e032fc91439f3117ba8d2; test "$(git -C old rev-parse HEAD)" = 6c4d84305974268f0d698d1b172196574eaf05af
+          mkdir -p "$RUNNER_TEMP/logs"; W=$PWD; cp -r head head-i; for d in head-i parent old; do cp probes/probe/*.rs $d/native/rust/crates/bake-core/tests/; done
+          printf '#!/bin/bash\nfind "$1" -type f -perm -u+x -name "$2-*" ! -name "*.d" | head -1\n' > "$RUNNER_TEMP/exe"; chmod +x "$RUNNER_TEMP/exe"
+          { echo "W=$W"; echo "L=$RUNNER_TEMP/logs"; echo "P=$W/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version; nproc
+      - name: The probes of three commits
+        if: env.PART == 'probes'
+        run: |
+          b() { d=$1; shift; (cd "$W/$d/native/rust" && CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run "$@" > "$L/build-$d-$2.log" 2>&1); }
+          r=0; for d in head-i parent old; do b $d --test rv_seq || { [ $d = old ] || r=1; grep -E "^error" -A12 "$L/build-$d-rv_seq.log" | head -150; }; done
+          [ $r = 0 ] || exit 1
+          cp "$("$T/exe" "$T/t-head-i" rv_seq)" "$T/seq-head"; cp "$("$T/exe" "$T/t-parent" rv_seq)" "$T/seq-parent"; cp "$("$T/exe" "$T/t-old" rv_seq)" "$T/seq-old" || true; ls -l "$T"/seq-*
+      - name: States after changes
+        id: states
+        if: env.PART == 'probes'
+        run: |
+          set +e
+          RV_MODE=names RV_OUT="$L/names.txt" "$T/seq-head" --exact rv_seq > /dev/null; wc -l "$L/names.txt"
+          one() { RV_MODE=file RV_FROM=$2 RV_SEEDS=$3 RV_OUT="$L/seeds-$1-$2.txt" timeout 900 "$T/seq-$1" --exact rv_seq > "$L/seq-$1-$2.log" 2>&1 || echo "FAILED $1 $2: $?"; }; export -f one
+          SECONDS=0; n=$(wc -l < "$L/names.txt")
+          for f in $(seq 1000000 250 $((1000000+n-1))); do for s in head parent old; do [ -e "$T/seq-$s" ] && echo "$s $f 250"; done; done | xargs -P 4 -L 1 bash -c 'one "$@"' _; echo "by hand: $SECONDS s"
+          k=0; while [ $SECONDS -lt 600 ] && [ $k -lt 60 ]; do for s in head parent; do for j in 0 1; do echo "$s $(((k*2+j)*500)) 500"; done; done | xargs -P 4 -L 1 bash -c 'one "$@"' _; k=$((k+1)); done; echo "random: $k thousand, $SECONDS s"
+          [ -e "$T/seq-old" ] && for j in 0 500 1000 1500; do echo "old $j 500"; done | xargs -P 4 -L 1 bash -c 'one "$@"' _
+          timeout 1200 node "$P/mini.mjs" "$L" "$T/seq-head" "$T/seq-parent" 60 "$T/seq-old" | tee "$L/mini.log" | cut -c1-900
+          for s in head parent; do RV_MODE=list RV_IN="$L/small.txt" timeout 300 "$T/seq-$s" --exact rv_seq --nocapture > "$L/small-$s.txt" 2>&1 || true; done; head -c 24000 "$L/small-head.txt"
+          for j in 0 1 2 3; do echo $((j*400)); done | xargs -P 4 -I{} bash -c 'RV_MODE=web RV_FROM={} RV_SEEDS=400 RV_OUT="$L/web-head-{}.jsonl" timeout 600 "$T/seq-head" --exact rv_seq > /dev/null 2>&1; RV_MODE=web RV_FROM={} RV_SEEDS=400 RV_OUT="$L/web-parent-{}.jsonl" timeout 600 "$T/seq-parent" --exact rv_seq > /dev/null 2>&1' ; ls -l "$L"/web-*
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.PART == 'probes' }}
+        with: { name: states, path: '${{ runner.temp }}/logs', retention-days: 7 }
+      - name: Calls
+        if: ${{ !cancelled() && env.PART == 'probes' }}
+        run: |
+          set +e
+          for d in head-i parent old; do for t in rv_cost rv_hidden rv_container rv_hidden_part rv_more_sends rv_transition rv_control rv_frame rv_modal rv_instr rv_text; do (cd "$W/$d/native/rust" && CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test $t > "$L/build-$d-$t.log" 2>&1) || { echo "NO BUILD $d $t"; grep -E "^error" -A9 "$L/build-$d-$t.log" | head -40; }; done & done; wait
+          x() { "$T/exe" "$T/t-$1" "$2"; }
+          for d in head-i parent old; do "$(x $d rv_cost)" rv_calls --nocapture 2>&1 | grep -o 'CALLS .*' > "$L/calls-$d.txt"; done; cut -c1-260 "$L/calls-head-i.txt"; echo "== parent"; cut -c1-260 "$L/calls-parent.txt"
+          for d in head-i parent old; do echo "== $d"; for t in rv_hidden rv_container rv_hidden_part rv_more_sends rv_transition rv_control rv_modal; do "$(x $d $t)" --nocapture --test-threads 1 > "$L/$t-$d.txt" 2>&1 || echo "$t exit not 0"; grep -ho '^TABLE.*\|^TOTAL.*\|CONTAINER-TOTAL.*\|PART .*\|MORE .*\|TRANSITION-TOTAL.*\|CONTROL .*\|MODAL-TOTAL.*\|panicked.*' "$L/$t-$d.txt" | cut -c1-300; done; "$(x $d rv_text)" rv_fixed --nocapture > "$L/fixed-$d.txt" 2>&1; grep 'FIXED-TOTAL' "$L/fixed-$d.txt"; done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() && env.PART == 'probes' }}
+        with: { name: first, path: '${{ runner.temp }}/logs', retention-days: 7 }
+      - name: Allocations, time and instructions
+        if: ${{ !cancelled() && env.PART == 'probes' }}
+        run: |
+          set +e
+          x() { "$T/exe" "$T/t-$1" "$2"; }
+          for k in 1 2 3; do for d in head-i parent; do { "$(x $d rv_cost)" rv_time --nocapture; "$(x $d rv_frame)" --nocapture --test-threads 1; } 2>/dev/null | grep -o 'TIME.*\|FRAME.*\|SIZE.*' | sed "s/^/$d $k /"; done; done | sort -k3 -s | tee "$L/time.txt"
+          sudo apt-get install -y --no-install-recommends valgrind > /dev/null 2>&1; valgrind --version
+          ir() { RV_KIND=$2 RV_N=$3 valgrind --tool=callgrind --callgrind-out-file=/dev/null "$X" --exact rv_instr --test-threads 1 2>&1 | grep -oE 'refs: *[0-9,]+' | tr -dc 0-9; }
+          for d in head-i parent; do X=$(x $d rv_instr); export X; for k in plain upper fixed holder line hiddenpart class boxclass display height sheet frame; do echo "$d $k"; done; done > "$T/kinds"; export -f ir
+          xargs -a "$T/kinds" -P 4 -L 1 bash -c 'X=$("$T/exe" "$T/t-$0" rv_instr); export X; a=$(ir x $1 40); b=$(ir x $1 120); echo "INSTR $1 $0 $(( (b-a)/80 )) for each commit"' | sort | tee "$L/instr.txt"
+      - name: The new tests on the product code of the parent and of the old change
+        if: ${{ !cancelled() && env.PART == 'probes' && env.ONLY != 'no tests' }}
+        run: |
+          set +e
+          for d in parent old; do cp head/native/rust/crates/bake-core/tests/text_sent_once.rs $d/native/rust/crates/bake-core/tests/; (cd $d/native/rust; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" timeout 900 cargo test --locked --profile unit-perf -p bake-core --features url-ffi --test text_sent_once > "$L/new-tests-$d.log" 2>&1 || true); echo "== $d"; grep -E "^test |^error|panicked|^test result" -A2 "$L/new-tests-$d.log" | cut -c1-260 | head -90; done
+      - name: All tests at the head
+        if: ${{ !cancelled() && env.PART == 'probes' && env.ONLY != 'no tests' }}
+        run: |
+          set +e
+          cd "$W/head/native/rust"; git status --short; export CARGO_TARGET_DIR="$T/t-head" CARGO_BUILD_BUILD_DIR="$T/t-head"; rm -rf "$T"/t-old "$T"/t-parent
+          for p in "bake-core --features url-ffi" bake-abi bake-host-android; do n=${p%% *}; cargo test --locked --no-fail-fast -p $p > "$L/all-$n.log" 2>&1; e=$?; grep -E "^test result" "$L/all-$n.log" | awk -v n=$n -v e=$e '{p+=$4;f+=$6;i+=$8} END {print "ALL "n": "p" passed, "f" failed, "i" ignored, "NR" files, exit "e}'; grep -E "FAILED|^error" "$L/all-$n.log" | sort | uniq | head -30; grep -E 'real_shadcn_css_card' "$L/all-$n.log"; done; true
+      - name: Wrong changes
+        if: ${{ !cancelled() && env.PART == 'wrong' }}
+        run: |
+          cd "$W/head-i/native/rust"; export CARGO_TARGET_DIR="$T/w" CARGO_BUILD_BUILD_DIR="$T/w"; mkdir "$T/right"
+          cargo test --locked -p bake-core --features url-ffi --lib --test text_sent_once --test rv_seq --no-run > "$L/build-wrong.log" 2>&1 || { grep -E "^error" -A9 "$L/build-wrong.log" | head; exit 1; }
+          X=$("$T/exe" "$T/w" rv_seq); SECONDS=0
+          RV_MODE=file RV_FROM=1000000 RV_SEEDS=6000 RV_OUT="$T/right/right-hand.txt" "$X" --exact rv_seq > /dev/null; RV_MODE=file RV_FROM=0 RV_SEEDS=700 RV_OUT="$T/right/right-random.txt" "$X" --exact rv_seq > /dev/null; echo "both: $SECONDS s"
+          cd crates/bake-core; node "$P/wrong.mjs" "$PWD" "$T" "$T/right" 7200 | tee "$L/wrong.log"; git -C "$W/head-i" status --short
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
