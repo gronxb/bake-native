@@ -1,5 +1,5 @@
-//! What waits in a microtask runs when a call of the host into JavaScript has ended, also when that call throws: HTML
-//! performs a microtask checkpoint after each callback and each script.
+//! What waits in a microtask runs when the outermost call of the host into JavaScript has ended, also when that call
+//! throws: HTML performs a microtask checkpoint after a callback or a script when no other code of the page runs.
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use std::cell::{Cell, RefCell};
@@ -11,12 +11,15 @@ use bake_host::{HostCall, MockHostConfig};
 use bake_jsi::{
     BakeJsiRuntimeRaw, BakeJsiValueRaw, JsiDocHandle, JsiEnvC, JsiValue, bake_jsi_dispatch_event,
     bake_jsi_dispatch_host_event, bake_jsi_dispatch_stream_chunk, bake_jsi_eval_bundle,
-    bake_jsi_runtime_close, bake_jsi_runtime_free, bake_jsi_runtime_new_with_ops,
+    bake_jsi_fire_raf, bake_jsi_fire_timer, bake_jsi_runtime_close, bake_jsi_runtime_free,
+    bake_jsi_runtime_new_with_ops, bake_jsi_settle_promise,
 };
 
 /// What JavaScript and the bridge told the host, in its order.
 struct Seen {
     rt: Cell<*mut BakeJsiRuntimeRaw>,
+    /// The last timer or animation frame that JavaScript asked for.
+    wanted: Cell<u32>,
     ran: RefCell<Vec<String>>,
     errors: RefCell<Vec<String>>,
 }
@@ -35,9 +38,17 @@ unsafe extern "C" fn log(ctx: *mut c_void, level: c_int, text: *const c_char) {
     }
 }
 
+unsafe extern "C" fn timer(ctx: *mut c_void, id: u32, _delay: f64, _repeat: u8) {
+    (*ctx.cast::<Seen>()).wanted.set(id);
+}
+
+unsafe extern "C" fn frame(ctx: *mut c_void, id: u32) {
+    (*ctx.cast::<Seen>()).wanted.set(id);
+}
+
 unsafe extern "C" fn invoke(
     ctx: *mut c_void,
-    _req: u32,
+    req: u32,
     _module: *const c_char,
     method: *const c_char,
     _args: *const BakeJsiValueRaw,
@@ -49,6 +60,17 @@ unsafe extern "C" fn invoke(
     let method = CStr::from_ptr(method).to_string_lossy().into_owned();
     if method == "close" {
         bake_jsi_runtime_close(seen.rt.get());
+    }
+    if method == "nested" {
+        // A view or a module that sends an event while JavaScript runs, as `video.play()` does.
+        bake_jsi_dispatch_event(seen.rt.get(), null_mut(), c"nested".as_ptr(), 0., null());
+    }
+    if method == "later" {
+        seen.wanted.set(req);
+        return 0;
+    }
+    if method == "settle" {
+        bake_jsi_settle_promise(seen.rt.get(), seen.wanted.get(), 1, null(), null());
     }
     seen.ran.borrow_mut().push(method);
     *out = JsiValue::Null.to_raw();
@@ -65,13 +87,22 @@ const APP: &str = r#"
     globalThis.tell = (what) => __bn.invokeModule("Test", what, []);
     // Each way into JavaScript runs the same code of the test.
     globalThis.step = () => {};
-    globalThis.__bnDispatch = () => step();
+    globalThis.inner = () => {};
+    globalThis.__bnDispatch = (key, type) => type === 'nested' ? inner() : step();
     globalThis.__bnHostEvent = () => step();
     globalThis.__bnStreamChunk = () => step();
     globalThis.label = __bn.create(1);
     __bn.text(label, "before");
     __bn.insert(__bn.root(), label, null);
     __bn.commit();
+    // `scheduleDirectCommit` of packages/core/src/signal/commit-scheduler.js: a commit takes the one that waits with it.
+    let pending = false;
+    globalThis.commit = () => { pending = false; __bn.commit(); tell('commit'); };
+    globalThis.write = (text) => {
+        __bn.text(label, text);
+        if (!pending) queueMicrotask(() => { if (pending) commit(); });
+        pending = true;
+    };
 "#;
 
 impl Page {
@@ -79,12 +110,15 @@ impl Page {
         let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
         let seen = Box::new(Seen {
             rt: Cell::new(null_mut()),
+            wanted: Cell::new(0),
             ran: RefCell::default(),
             errors: RefCell::default(),
         });
         let env = JsiEnvC {
             ctx: std::ptr::from_ref(&*seen).cast_mut().cast(),
             console_log: Some(log),
+            schedule_timeout: Some(timer),
+            request_raf: Some(frame),
             invoke_module: Some(invoke),
             ..Default::default()
         };
@@ -119,8 +153,14 @@ impl Page {
 
     /// Lets the host call JavaScript once, which runs `body`. Gives what the host got back.
     fn call(&mut self, way: Way, body: &str) -> c_int {
+        let ask = match way {
+            Way::Timer => "setTimeout(() => step(), 0);",
+            Way::Frame => "requestAnimationFrame(() => step());",
+            _ => "",
+        };
         if way != Way::Bundle {
-            assert_eq!(self.eval(&format!("step = () => {{ {body} }};")), None);
+            let once = format!("step = () => {{ step = () => {{}}; {body} }}; {ask}");
+            assert_eq!(self.eval(&once), None);
         }
         self.seen.ran.borrow_mut().clear();
         self.seen.errors.borrow_mut().clear();
@@ -144,13 +184,23 @@ impl Page {
             Way::StreamChunk => unsafe {
                 bake_jsi_dispatch_stream_chunk(self.seen.rt.get(), 1, [7].as_ptr(), 1)
             },
+            Way::Timer => {
+                unsafe { bake_jsi_fire_timer(self.seen.rt.get(), self.seen.wanted.get()) };
+                0
+            }
+            Way::Frame => {
+                unsafe { bake_jsi_fire_raf(self.seen.rt.get(), self.seen.wanted.get(), 16.) };
+                0
+            }
             Way::Bundle => {
                 // The host of a bundle gets its error as the answer, and words it as the others are.
                 let error = self.eval(&format!("(() => {{ {body} }})();"));
-                self.seen
-                    .errors
-                    .borrow_mut()
-                    .extend(error.map(|text| format!("Uncaught {text}")));
+                if let Some(text) = error {
+                    self.seen
+                        .errors
+                        .borrow_mut()
+                        .insert(0, format!("Uncaught {text}"));
+                }
                 0
             }
         }
@@ -158,6 +208,25 @@ impl Page {
 
     fn ran(&self) -> Vec<String> {
         self.seen.ran.borrow().clone()
+    }
+
+    /// The first line of each: Hermes adds the stack.
+    fn errors(&self) -> Vec<String> {
+        let first = |text: &String| text.lines().next().unwrap_or("").to_owned();
+        self.seen.errors.borrow().iter().map(first).collect()
+    }
+
+    /// An event that finds no listener.
+    fn next_event(&self) {
+        unsafe {
+            bake_jsi_dispatch_event(
+                self.seen.rt.get(),
+                null_mut(),
+                c"click".as_ptr(),
+                0.,
+                null(),
+            )
+        };
     }
 
     fn texts_sent(&self) -> usize {
@@ -175,36 +244,46 @@ enum Way {
     Event,
     HostEvent,
     StreamChunk,
+    Timer,
+    Frame,
     Bundle,
 }
 
-const WAYS: [Way; 4] = [Way::Event, Way::HostEvent, Way::StreamChunk, Way::Bundle];
+const WAYS: [Way; 6] = [
+    Way::Event,
+    Way::HostEvent,
+    Way::StreamChunk,
+    Way::Timer,
+    Way::Frame,
+    Way::Bundle,
+];
 
-/// Runs `body` each way, and compares what ran and the errors that reached the host.
-fn expect(body: &str, ran: &[&str], error: Option<&str>) {
+/// Runs `body` each way, and compares what ran and the errors that reached the host, both in their order. Nothing may
+/// wait for the next event.
+fn expect(body: &str, ran: &[&str], errors: &[&str]) {
     let mut wrong = Vec::new();
     for way in WAYS {
         let mut page = Page::new();
         page.call(way, body);
-        // Hermes adds the stack.
-        let all = page.seen.errors.borrow();
-        let errors: Vec<_> = all
-            .iter()
-            .map(|text| text.lines().next().unwrap_or(""))
-            .collect();
-        let same_error = match error {
-            None => errors.is_empty(),
-            Some(error) => {
-                errors.len() == 1 && errors[0].starts_with("Uncaught ") && errors[0].contains(error)
-            }
-        };
-        if page.ran() != ran || !same_error {
-            wrong.push(format!("{way:?}: ran {:?}, errors {errors:?}", page.ran()));
+        let now = (page.ran(), page.errors());
+        page.next_event();
+        let same_errors = now.1.len() == errors.len()
+            && std::iter::zip(&now.1, errors)
+                .all(|(got, want)| got.starts_with("Uncaught ") && got.contains(want));
+        if now.0 != ran || !same_errors {
+            wrong.push(format!("{way:?}: ran {:?}, errors {:?}", now.0, now.1));
+        }
+        if (page.ran(), page.errors()) != now {
+            wrong.push(format!(
+                "{way:?}: late {:?}, {:?}",
+                page.ran(),
+                page.errors()
+            ));
         }
     }
     assert!(
         wrong.is_empty(),
-        "expected {ran:?} and {error:?}, got {wrong:#?}"
+        "expected {ran:?} and {errors:?}, got {wrong:#?}"
     );
 }
 
@@ -213,7 +292,7 @@ fn a_microtask_runs_once_after_a_call_that_returns() {
     expect(
         "queueMicrotask(() => tell('microtask')); tell('listener');",
         &["listener", "microtask"],
-        None,
+        &[],
     );
 }
 
@@ -224,31 +303,179 @@ fn a_microtask_runs_once_after_a_call_that_throws() {
          tell('listener');
          throw new Error('from the listener');",
         &["listener", "microtask", "promise"],
-        Some("from the listener"),
+        &["from the listener"],
     );
 }
 
 #[test]
-fn an_error_of_a_microtask_does_not_hide_the_one_of_the_listener() {
+fn an_error_of_a_microtask_is_told_after_the_one_of_the_listener_and_the_others_run() {
+    const MICROTASKS: &str = "
+        queueMicrotask(() => { tell('first'); throw new Error('from the first'); });
+        queueMicrotask(() => tell('second'));
+        queueMicrotask(() => { tell('third'); throw new Error('from the third'); });
+        queueMicrotask(() => tell('fourth'));";
+    let ran = ["first", "second", "third", "fourth"];
     expect(
-        "queueMicrotask(() => { tell('microtask'); throw new Error('from the microtask'); });
-         throw new Error('from the listener');",
-        &["microtask"],
-        Some("from the listener"),
+        &format!("{MICROTASKS} throw new Error('from the listener');"),
+        &ran,
+        &["from the listener", "from the first", "from the third"],
     );
-    expect(
-        "queueMicrotask(() => { tell('microtask'); throw new Error('from the microtask'); });",
-        &["microtask"],
-        Some("from the microtask"),
-    );
+    expect(MICROTASKS, &ran, &["from the first", "from the third"]);
 }
 
 #[test]
-fn a_closed_page_runs_no_microtasks_after_a_throw() {
+fn a_microtask_that_always_queues_one_that_throws_does_not_hold_the_app() {
+    for way in WAYS {
+        let mut page = Page::new();
+        page.call(
+            way,
+            "const again = () => { queueMicrotask(again); throw new Error('again'); };
+             queueMicrotask(again);",
+        );
+        let errors = page.errors().len();
+        assert!((1..=101).contains(&errors), "{way:?}: {errors} errors");
+        // The app goes on, and so does the microtask.
+        page.next_event();
+        assert!(page.errors().len() > errors, "{way:?}");
+        assert!(page.errors().len() <= 2 * 101, "{way:?}");
+    }
+}
+
+/// How the listener of the nested event ends, and its error.
+const ENDS: [(&str, &[&str]); 2] = [
+    ("", &[]),
+    ("throw new Error('from the nested');", &["from the nested"]),
+];
+
+#[test]
+fn a_nested_event_leaves_the_microtasks_to_the_outer_call() {
+    for (end, errors) in ENDS {
+        expect(
+            &format!(
+                "inner = () => {{ queueMicrotask(() => tell('of the nested')); {end} }};
+                 queueMicrotask(() => tell('of the outer'));
+                 tell('nested');
+                 tell('end of the outer');"
+            ),
+            &[
+                "nested",
+                "end of the outer",
+                "of the outer",
+                "of the nested",
+            ],
+            errors,
+        );
+    }
+}
+
+#[test]
+fn a_nested_event_of_a_microtask_leaves_nothing_behind() {
+    for (end, errors) in ENDS {
+        expect(
+            &format!(
+                "inner = () => {{ queueMicrotask(() => tell('of the nested')); {end} }};
+                 queueMicrotask(() => {{ tell('nested'); tell('end of the first'); }});
+                 queueMicrotask(() => tell('second'));"
+            ),
+            &["nested", "end of the first", "second", "of the nested"],
+            errors,
+        );
+    }
+}
+
+#[test]
+fn writes_around_a_nested_event_are_one_commit() {
+    let mut wrong = Vec::new();
+    for way in WAYS {
+        for (end, _) in ENDS {
+            let mut page = Page::new();
+            page.call(
+                way,
+                &format!(
+                    "inner = () => {{ write('nested'); {end} }};
+                     write('before'); tell('nested'); write('after');"
+                ),
+            );
+            let ran = page.ran();
+            if ran != ["nested", "commit"] || page.texts_sent() != 1 {
+                wrong.push(format!(
+                    "{way:?}, end {end:?}: {ran:?}, {} texts",
+                    page.texts_sent()
+                ));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+#[test]
+fn what_a_media_query_listener_queued_runs_before_the_layout_event() {
+    let mut page = Page::new();
+    let ready = page.eval(
+        "__bn.watchMedia(true);
+         __bnHostEvent = () => { queueMicrotask(() => tell('microtask')); throw new Error('media'); };
+         __bnDispatch = (key, type) => tell(type);",
+    );
+    assert_eq!(ready, None);
+    unsafe {
+        page.doc.set_environment(true, 1., false, "en");
+        page.doc.commit(320., 480.);
+        bake_jsi_dispatch_event(
+            page.seen.rt.get(),
+            null_mut(),
+            c"layout".as_ptr(),
+            0.,
+            null(),
+        );
+    }
+    assert_eq!(page.ran(), ["microtask", "layout"]);
+    assert_eq!(page.errors().len(), 1);
+}
+
+#[test]
+fn a_closed_page_runs_no_microtasks() {
+    const QUEUE: &str = "queueMicrotask(() => tell('microtask'));";
+    expect(&format!("{QUEUE} tell('close');"), &["close"], &[]);
     expect(
-        "queueMicrotask(() => tell('microtask')); tell('close'); throw new Error('from the listener');",
+        &format!("{QUEUE} tell('close'); throw new Error('from the listener');"),
         &["close"],
-        Some("from the listener"),
+        &["from the listener"],
+    );
+    // The nested listener closes the page, and the outer one still ends.
+    expect(
+        &format!("inner = () => tell('close'); {QUEUE} tell('nested'); tell('end');"),
+        &["close", "nested", "end"],
+        &[],
+    );
+    expect(
+        &format!("queueMicrotask(() => {{ tell('close'); throw new Error('of it'); }}); {QUEUE}"),
+        &["close"],
+        &["of it"],
+    );
+}
+
+#[test]
+fn a_settled_promise_runs_what_waits_for_it() {
+    const ASK: &str = "__bn.invokeModule('Test', 'later', []).then(() => tell('settled'));";
+    let mut page = Page::new();
+    page.call(Way::Event, ASK);
+    assert_eq!(page.ran(), [""; 0]);
+    unsafe {
+        bake_jsi_settle_promise(
+            page.seen.rt.get(),
+            page.seen.wanted.get(),
+            1,
+            null(),
+            null(),
+        );
+    }
+    assert_eq!(page.ran(), ["settled"]);
+
+    // Inside a listener it waits for the end of that.
+    expect(
+        &format!("{ASK} tell('settle'); tell('end');"),
+        &["settle", "end", "settled"],
+        &[],
     );
 }
 
@@ -263,15 +490,15 @@ fn the_answer_of_a_listener_reaches_the_host() {
         3
     );
     assert_eq!(page.ran(), ["microtask"]);
+    assert_eq!(
+        page.call(
+            Way::Event,
+            "queueMicrotask(() => { throw new Error('later'); }); return 3;"
+        ),
+        3
+    );
     assert_eq!(page.call(Way::Event, "throw new Error('no answer');"), 0);
 }
-
-/// `scheduleDirectCommit` of packages/core/src/signal/commit-scheduler.js: a commit takes the one that waits with it.
-const WRITE: &str = "
-    let pending = true;
-    const commit = () => { pending = false; __bn.commit(); tell('commit'); };
-    queueMicrotask(() => { if (pending) commit(); });
-    __bn.text(label, 'after');";
 
 #[test]
 fn a_change_before_a_throw_reaches_the_screen_with_one_commit() {
@@ -282,7 +509,7 @@ fn a_change_before_a_throw_reaches_the_screen_with_one_commit() {
             let now = if commits_first { "commit();" } else { "" };
             page.call(
                 way,
-                &format!("{WRITE} {now} throw new Error('from the listener');"),
+                &format!("write('after'); {now} throw new Error('from the listener');"),
             );
             assert_eq!(
                 (page.ran().as_slice(), page.texts_sent()),

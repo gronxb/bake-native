@@ -355,7 +355,6 @@ void JsiBridge::dispatchHostEvent(const char *name, const bake_jsi_value *payloa
         jsi::String::createFromUtf8(rt_, evName),
         jsi::Value(rt_, val));
   }
-
 }
 
 bool JsiBridge::dispatchStreamChunk(uint32_t stream_id, const uint8_t *bytes, size_t len) {
