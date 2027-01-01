@@ -1,0 +1,42 @@
+# The repair of #1741 against its parent and the head before it. It is on this branch only.
+name: Names beside a pseudo-element
+on:
+  push:
+    branches: ['keep/1741-pages*']
+permissions:
+  contents: read
+env:
+  BASE: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd
+  RED: 1110eefdcea6962db52dc90a397ce8b630744b1b
+  OLD: 0f340f48fe841001aef1440a85a7951df1fc65ff
+  CHANGE: adcbbafd847de8aa6d4261b22496169907c096bb
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  names:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 4, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../old "$OLD"; git -C tools worktree add -q ../red "$RED"
+          for tree in head old red; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; done
+      - name: The cases of the review and its full set
+        if: ${{ !cancelled() && github.job == 'names' }}
+        run: |
+          B="$PWD/tools/pseudo/review"; node $B/probe/gen.mjs 1800 20270141 pages.json; export RV_IN
+          r() { (cd $1/native/rust && cargo test --locked -p bake-core --features url-ffi --test rv_pages -- --nocapture > "$RUNNER_TEMP/p.$1.$2" 2>&1 || tail -30 "$RUNNER_TEMP/p.$1.$2"); }
+          for t in red old head; do RV_IN=$B/data/pages.json RV_OUT=$PWD/c-$t.jsonl r $t cases & done; wait
+          for t in red old head; do echo "== cases $t"; node $B/probe/check.mjs c-$t.jsonl; done
+          mkdir b-red b-old b-head; for t in red old head; do RV_BAKED=$PWD/b-$t RV_IN=$PWD/pages.json RV_OUT=$PWD/f-$t.jsonl r $t full & done; wait
+          (RV_OTHER=$PWD/b-red RV_IN=$PWD/pages.json RV_OUT=$PWD/t-head.jsonl r head files) & (RV_OTHER=$PWD/b-head RV_IN=$PWD/pages.json RV_OUT=$PWD/t-red.jsonl r red files) & wait
+          C="node --max-old-space-size=6000 $B/probe/compare.mjs pages.json $B/data/expected.json.gz"
+          echo "== parent and repair"; $C f-red.jsonl f-head.jsonl t-red.jsonl t-head.jsonl | cut -c1-420; echo "== old head and repair"; $C f-old.jsonl f-head.jsonl | cut -c1-420
