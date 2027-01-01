@@ -162,6 +162,17 @@ impl DocCore {
         start
     }
 
+    /// Gives the host the transform of `node`. Whether it got one. Kept out of the walk over all boxes, which most leave at once.
+    #[inline(never)]
+    pub(super) unsafe fn apply_new_transform(&mut self, node: *mut Node, layout_ran: bool) -> bool {
+        let old = (*node).applied.transform.unwrap_or_default();
+        let is_new = self.apply_view_transform(node, false);
+        if is_new && !layout_ran {
+            self.note_transform(node, old);
+        }
+        is_new
+    }
+
     /// Call when `node` has another transform than `old` and no layout runs. Asks for the end of the page again at the end of
     /// the commit, if the box was or is at that end or past it. Most are not, so this looks only at the boxes around it.
     /// Of an animation only the end counts, not each frame.
@@ -212,7 +223,6 @@ impl DocCore {
         }
         let (spread, limit) = (self.layout.spread((*node).layout_id), (*root).scroll_limit);
         let (w, h) = (self.viewport_w, self.viewport_h);
-        let fills = !self.wraps_content && self.layout.page_fills((*root).layout_id);
         own.into_iter().flatten().any(|own| {
             let (left, top, right, down) = bounds_of(Transform2D::multiply(around, own), spread);
             let sideways = if self.reads_from_right() {
@@ -220,7 +230,7 @@ impl DocCore {
             } else {
                 left >= 0. && (right <= w || right < w + limit.0)
             };
-            !(sideways && top >= 0. && (down < self.page_height || fills && down <= h))
+            !(sideways && top >= 0. && (down < self.page_height || !self.wraps_content && down <= h))
         })
     }
 
@@ -259,7 +269,7 @@ impl DocCore {
         self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends);
         for (kind, from) in kinds.into_iter().enumerate().skip(1) {
             for node in self.placed_by_page(from) {
-                self.extend_page_by(node, self.page_offset_of(node, false), Around { kind, ..around }, &mut ends);
+                self.extend_page_by_placed(node, Around { kind, ..around }, &mut ends);
             }
         }
         // Nothing scrolls to what ends above the page or before its start. That goes for all that the page holds as one.
@@ -290,26 +300,73 @@ impl DocCore {
 
     /// Takes `ends` as far as each of `children` reaches that is in the flow. True: one of them counts.
     unsafe fn extend_page(&self, children: &[*mut Node], around: Around, ends: &mut PageEnds) -> bool {
-        let mut counts = false;
+        let Around { at, kind, cut, is_inside } = around;
+        let is_moved_only = (at.a, at.b, at.c, at.d) == (1., 0., 0., 1.);
+        let is_plain = is_moved_only && cut == Sides::ALL && ends.scroller[kind].is_none();
         // The same for all that are in the flow of one box.
         let mut from = None;
+        // Most boxes only lie there. This runs for each box of the page after each layout, so these cost no more than a
+        // lookup, and the page cuts them as one.
+        let mut plain: Option<Sides> = None;
+        let mut counts = false;
         for &c in children {
-            if !c.is_null() && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
-                let from = *from.get_or_insert_with(|| self.page_offset_of(c, false));
-                counts |= self.extend_page_by(c, from, around, ends);
+            if c.is_null() || matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
+                continue;
             }
+            let placed = self.layout.placed_with_spread((*c).layout_id);
+            let from = *from.get_or_insert_with(|| self.placed_at(c));
+            let f = placed.0;
+            if is_plain
+                && placed.1.is_none()
+                && f.w > 0.
+                && f.h > 0.
+                && !(*c).computed.has_transform
+                && !matches!((*c).computed.display, DISPLAY_NONE | DISPLAY_CONTENTS)
+                && !(*c).removed
+                && !(*c).element_state.intersects(TOP_LAYER_STATES)
+            {
+                let (left, top) = (f.x + from.0 + at.tx, f.y + from.1 + at.ty);
+                let sides = plain.get_or_insert(Sides { left, right: left + f.w, down: top + f.h });
+                *sides = sides.join(Sides { left, right: left + f.w, down: top + f.h });
+                continue;
+            }
+            counts |= self.extend_page_by(c, placed, from, around, ends);
         }
-        counts
+        if let Some(sides) = plain {
+            let sides = sides.cut(ends.reach[kind]);
+            if !is_inside {
+                ends.content = ends.content.max(sides.down);
+            }
+            ends.held = Some(ends.held.map_or(sides, |held| held.join(sides)));
+        }
+        counts || plain.is_some()
     }
 
-    /// Takes `ends` as far as `c` reaches, which the layout placed `from` there. True: it counts.
-    unsafe fn extend_page_by(&self, c: *mut Node, from: (f64, f64), around: Around, ends: &mut PageEnds) -> bool {
+    /// Where the layout places `c` from.
+    unsafe fn placed_at(&self, c: *const Node) -> (f32, f32) {
+        let (grid, (x, y)) = (self.layout.grid(), self.page_offset_of(c, false));
+        (grid.exact(x) as f32, grid.exact(y) as f32)
+    }
+
+    /// The same for a box that does not stand in the flow of its parent.
+    unsafe fn extend_page_by_placed(&self, c: *mut Node, around: Around, ends: &mut PageEnds) -> bool {
+        self.extend_page_by(c, self.layout.placed_with_spread((*c).layout_id), self.placed_at(c), around, ends)
+    }
+
+    /// Takes `ends` as far as `c` reaches, which the layout `placed` from `from`. True: it counts.
+    unsafe fn extend_page_by(
+        &self,
+        c: *mut Node,
+        (f, spread): (Frame, Option<Sides>),
+        from: (f32, f32),
+        around: Around,
+        ends: &mut PageEnds,
+    ) -> bool {
         if (*c).removed || (*c).computed.display == DISPLAY_NONE || (*c).element_state.intersects(TOP_LAYER_STATES) {
             return false;
         }
-        let (grid, (f, spread)) = (self.layout.grid(), self.layout.placed_with_spread((*c).layout_id));
-        let (x, y) = (f.x + grid.exact(from.0) as f32, f.y + grid.exact(from.1) as f32);
-        let placed = Transform2D::multiply(around.at, Transform2D { tx: x, ty: y, ..Transform2D::IDENTITY });
+        let place = Transform2D { tx: f.x + from.0, ty: f.y + from.1, ..Transform2D::IDENTITY };
+        let placed = Transform2D::multiply(around.at, place);
         if (*c).computed.display == DISPLAY_CONTENTS {
             return self.extend_page(&(*c).children, Around { at: placed, ..around }, ends);
         }
@@ -332,7 +389,7 @@ impl DocCore {
                 inside = self.extend_page(&(*c).children, around, ends);
                 for &id in self.layout.placed_from_box((*c).layout_id) {
                     if let Some(node) = self.layout.node_context(id) {
-                        inside |= self.extend_page_by(node, self.page_offset_of(node, false), around, ends);
+                        inside |= self.extend_page_by_placed(node, around, ends);
                     }
                 }
             }

@@ -493,15 +493,11 @@ impl<H: NativeHostConfig> Doc<H> {
             }
 
             // Transform
-            let old_transform = (*node).applied.transform.unwrap_or_default();
             if ((dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout
                 || (resized && ((*node).computed.transform_origin_px_x != 0.
                     || (*node).computed.transform_origin_px_y != 0.)))
-                && self.apply_view_transform(node, false)
+                && self.apply_new_transform(node, layout_ran)
             {
-                if !layout_ran {
-                    self.note_transform(node, old_transform);
-                }
                 stats.host_calls += 1;
             }
 
