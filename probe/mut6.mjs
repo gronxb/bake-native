@@ -1,0 +1,75 @@
+// Each change must make a test fail. PART=k/n: every n-th mutant, in the checkout given by cwd.
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+const D = 'tests/e2e/parity5/', BOXES = "for (const box of ['', '::before', '::after', '::backdrop'])";
+const W = [
+  ['no ::after', BOXES, "for (const box of ['', '::before', '::backdrop'])"],
+  ['no ::before', BOXES, "for (const box of ['', '::after', '::backdrop'])"],
+  ['no ::backdrop', BOXES, "for (const box of ['', '::before', '::after'])"],
+  ['no element', BOXES, "for (const box of ['::before', '::after', '::backdrop'])"],
+  ['one mark for all boxes', "String(still.length)", "'0'"],
+  ['other filters dropped in the off sheet', "${filter.replace(/blur\\([^)]*\\)/g, 'blur(0px)')}", 'blur(0px)'],
+  ['none instead of blur(0px)', "${filter.replace(/blur\\([^)]*\\)/g, 'blur(0px)')}", 'none'],
+  ['blur(0px) counts (only slower)', '(?!0px\\))', ''],
+  ['reach 0', '2 * parseFloat(blur.slice(5))', '0'],
+  ['all texts in one turn', '!near(o.rect, n.rect)', 'true'],
+  ['only the first turn', 'of turns.entries()', 'of [...turns.entries()].slice(0, 1)'],
+  ['noted without a turn of their own', 'const differs = blurs(on, await look(letters + off));', 'const differs = blurs(screen, sharp);'],
+  ['first filter names no text', 'texts = texts.filter((n) => changed(n, blurs(screen, sharp)));', 'texts = [];'],
+  ['every noted text counts as blurred', "blurred ? 'blurred' : 'letters'", "'blurred'"],
+  ['letters not noted', "n[blurred ? 'blurred' : 'letters'] =", 'if (blurred) n.blurred ='],
+  ['the box of the text, not its letters', 'changed(n, drawn)', 'changed(n, () => true)'],
+  ['no bound by the change behind', '> behind + PIXEL', '> PIXEL'],
+  ['threshold 0', ' + PIXEL_TOLERANCES.channelThreshold', ''],
+  ['threshold 200', 'PIXEL_TOLERANCES.channelThreshold', '200'],
+  ['pixels without the scroll', 'n.rect[k] - scroll[k])', 'n.rect[k])'],
+  ['own text beside elements ignored', '(n.text || n.ownText) && changed', 'n.text && changed'],
+  ['only the red channel', '[i, i + 1, i + 2].some((c) => {', '[i].some((c) => {'],
+  ['transitions stay', 'transition: none !important; ', ''],
+  ['still does not hold the blur', ' backdrop-filter: ${filter} !important; }`);\n      off', ' }`);\n      off'],
+  ['marks stay in the page', 'el.removeAttribute(name)', 'void el'],
+  ['the layer stays in the page', "document.querySelector('[data-parity5-layer]').remove();", ''],
+  ['the importance does not come back', "el.style.setProperty('backdrop-filter', el.style.backdropFilter, 'important')", 'void el'],
+  ['the importance of a style attribute stays', "(el as HTMLElement).style.setProperty('backdrop-filter', filter);", ''],
+  ['no layer first', 'document.documentElement.prepend(first);', 'document.documentElement.append(first);'],
+  ['sheets outside the layer', "`@layer parity5 { ${rules.join('\\n')} }`", "rules.join('\\n')"],
+  ['the whole box of the changed pixels', '+differs((py * width + px) * 4)', '1'],
+  ['the box starts at its text', "return [x0, y0, x1 - x0, deflate", "return [x0 + 1, y0, x1 - x0, deflate"],
+  ['the box one row lower', "return [x0, y0, x1 - x0, deflate", "return [x0, y0 + 1, x1 - x0, deflate"],
+  ['no ::before in a turn', "const at = ['', '::before', '::after']", "const at = ['', '::after']"],
+  ['no ::after in a turn', "const at = ['', '::before', '::after']", "const at = ['', '::before']"],
+  ['filters behind the blur dropped', "${filter.replace(/blur\\([^)]*\\)/g, 'blur(0px)')}", "${filter.replace(/blur\\([^)]*\\).*/g, 'blur(0px)')}"],
+].map((m) => ['web.ts', ...m]);
+const C = [
+  ['nothing taken away', 'if (w.blurred || w.letters) okPx[i] = 0;', ''],
+  ['texts far from any blur too', 'if (w.blurred || w.letters) okPx[i] = 0;', 'okPx[i] = 0;'],
+  ['only the own pixels', 'if (w.blurred || w.letters) okPx[i] = 0;', 'if (w.blurred) okPx[i] = 0;'],
+  ['the letters on the box are not kept', ' || over[i]) continue;', ') continue;'],
+  ['no room around the letters', "noted('letters', Math.ceil(2 * scale))", "noted('letters')"],
+  ['too much room around the letters', "Math.ceil(2 * scale)", "Math.ceil(2 * scale) + 1"],
+  ['room without the scale', "Math.ceil(2 * scale)", "2"],
+  ['the whole blurred text', '!blurred[i] || ', ''],
+  ['each pixel of the box', 'if (!set) continue;', ''],
+  ['only the first text', "for (const { w } of nodes) {\n      if (!w[key]) continue;", "for (const { w } of nodes.filter((n) => n.w[key]).slice(0, 1)) {"],
+  ['only the last text', "for (const { w } of nodes) {\n      if (!w[key]) continue;", "for (const { w } of nodes.filter((n) => n.w[key]).slice(-1)) {"],
+  ['left forgotten', 'left + (i % width)', 'i % width'],
+  ['top forgotten', 'top + Math.floor(i / width)', 'Math.floor(i / width)'],
+  ['one column less', 'Math.min(W, x + by + 1)', 'Math.min(W, x + by)'],
+  ['one row less', 'py <= Math.min(H - 1, y + by)', 'py < Math.min(H - 1, y + by)'],
+  ['the text is not judged', "  if (nodes.some(({ w }) => w.blurred)) {\n", "  if (nodes.some(({ w }) => w.blurred)) {\n    for (let f = failures.length - 1; f >= 0; f--) if (nodes.some((n) => n.w.blurred && n.w.path === failures[f].path)) failures.splice(f, 1);\n"],
+].map((m) => ['compare.ts', ...m]);
+const [part, parts] = process.env.PART.split('/').map(Number);
+const out = `${process.env.TMPDIR}/m${part}.json`;
+const run = () => {
+  spawnSync('pnpm', ['exec', 'vitest', 'run', D + 'web.test.ts', D + 'compare.test.ts', '--reporter=json', `--outputFile=${out}`], { encoding: 'utf8', maxBuffer: 1e9 });
+  const j = JSON.parse(readFileSync(out, 'utf8')); rmSync(out);
+  return { total: j.numTotalTests, failed: j.testResults.flatMap((t) => t.assertionResults).filter((t) => t.status !== 'passed').map((t) => t.title) };
+};
+if (part === 0) { const c = run(); console.log('CLEAN', c.total, 'failed', c.failed.length, c.failed.join(' | ')); }
+for (const [i, [file, name, a, b]] of [...W, ...C].entries()) {
+  if (i % parts !== part || (process.env.ONLY && !process.env.ONLY.split('|').some((o) => name.includes(o)))) continue;
+  const src = readFileSync(D + file, 'utf8');
+  if (src.split(a).length !== 2) { console.log('MUTANT', file, name, 'NOT APPLIED', src.split(a).length - 1); continue; }
+  let t = src.replace(a, () => b);
+  try { writeFileSync(D + file, t); const { total, failed } = run(); console.log('MUTANT', file, name, failed.length ? 'caught' : 'SURVIVED', `${failed.length}/${total}`, failed.slice(0, 2).join(' | ')); } finally { writeFileSync(D + file, src); }
+}
