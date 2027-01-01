@@ -13,6 +13,15 @@ pub(super) struct SpanBox {
     pub(super) lines: u8,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The pieces that [`ParagraphState::first_piece`] has gone over.
+    static PIECES_READ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// The boxes whose first piece does not start at their left edge, and how far it is from there.
+pub(super) struct FirstPieces(std::collections::HashMap<*const Node, f32>);
+
 /// What a placement or a visual refresh changed for the host.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(in crate::doc) struct HostChanges {
@@ -99,6 +108,33 @@ fn text_item(f: &PaintFragment, node_id: [u32; 2], [top, left]: [f32; 2]) -> Pai
 }
 
 impl ParagraphState {
+    /// How far the first piece of a box starts from the left edge of all its pieces, zero for what is no box in here. A
+    /// text that goes on in the next line often starts further right. The first read after a placement goes over the
+    /// pieces once for all boxes.
+    pub(in crate::doc) fn first_piece(&self, node: *const Node) -> f32 {
+        let all = self.first_pieces.get_or_init(|| {
+            // Where the first piece of each box starts, and its left edge. The pieces of a box are in the order of its lines.
+            let mut edges = vec![(None, f64::INFINITY); self.boxes.len()];
+            for piece in &self.layout.boxes {
+                #[cfg(test)]
+                PIECES_READ.with(|count| count.set(count.get() + 1));
+                let (first, left) = &mut edges[piece.inline_box];
+                first.get_or_insert(piece.x);
+                *left = left.min(piece.x);
+            }
+            let moved = self.boxes.iter().zip(edges).filter_map(|(&(node, _), (first, left))| {
+                first.filter(|&first| first > left).map(|first| (node.cast_const(), (first - left) as f32))
+            });
+            Box::new(FirstPieces(moved.collect()))
+        });
+        all.0.get(&node).copied().unwrap_or(0.)
+    }
+
+    #[cfg(test)]
+    pub(in crate::doc) fn pieces_read() -> usize {
+        PIECES_READ.get()
+    }
+
     /// Takes over what the host has, and the storage, from the state this one replaces.
     pub(super) fn adopt(&mut self, mut old: ParagraphState) {
         old.hits.clear();
@@ -281,6 +317,7 @@ impl<H: NativeHostConfig> Doc<H> {
             p.has_ellipsis =
                 ellipsis::apply_paragraph_ellipsis(p, ptr, width, &hooks, &mut m, styled, font, own);
         }
+        p.first_pieces.take();
         p.hits.clear();
         p.box_order.clear();
         p.spans.clear();
