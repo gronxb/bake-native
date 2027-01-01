@@ -1,0 +1,77 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1731-5']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: 'feca7cae5e1fafd86a7f8a979c2c83595637638d'
+  BASE_SHA: '433536b4000b2888ed90b9ae960de0a856a5b6ee'
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'feca7cae5e1fafd86a7f8a979c2c83595637638d', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '433536b4000b2888ed90b9ae960de0a856a5b6ee', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: branch, persist-credentials: false }
+      - name: The commits
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"
+          git -C head diff --stat HEAD^ HEAD; cp -r branch/probe probe; mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; lscpu | grep -E "Model name|^CPU\(s\)"
+      - name: Fonts and tools
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends fonts-liberation fonts-noto-core fonts-noto-cjk fonts-noto-color-emoji fonts-hosny-amiri fonts-firacode fonts-dejavu-core fonts-ebgaramond fonts-junicode fonts-material-design-icons-iconfont > "$L/apt.log" 2>&1 || { tail -5 "$L/apt.log"; exit 1; }
+      - name: Build of the comparison
+        run: |
+          python3 probe/prepare.py head parent probe
+          cd probe; cargo build --release > "$L/build.log" 2>&1 || { grep -E "^error" -A14 "$L/build.log" | head -150; exit 1; }
+          cp target/release/rv1731 "$RUNNER_TEMP/rv"
+      - name: The two callers of cluster_boundaries
+        run: |
+          r() { n=$1; shift; timeout 900 "$RUNNER_TEMP/rv" "$@" > "$L/$n.log" 2>&1 || echo "exit $? of $n" | tee -a "$L/$n.log"; }
+          r flagcuts flagcuts 200 & r found-a found 130 11 again lumps & r found-s found 130 12 sums lumps & wait
+          r found-14 found 130 14 sums any & r found-78 found 130 78 sums any & wait
+          grep -hE "^(PATHS|FOUND|RESULT|exit)|panicked" "$L"/*.log | cut -c1-700
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
+  directwrite:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'feca7cae5e1fafd86a7f8a979c2c83595637638d', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '433536b4000b2888ed90b9ae960de0a856a5b6ee', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: branch, persist-credentials: false }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - name: Lines of flags on DirectWrite
+        shell: pwsh
+        run: |
+          rustup toolchain install stable --profile minimal; rustup default stable
+          foreach ($d in 'head', 'parent') {
+            git -C $d rev-parse HEAD
+            Copy-Item branch/probe/flag_cuts.rs $d/native/rust/crates/bake-text-windows/tests/flag_cuts.rs
+            cargo test --locked --manifest-path $d/native/rust/Cargo.toml -p bake-text-windows --test flag_cuts -- --nocapture > "$d.txt" 2> "$d.err"
+            if ($LASTEXITCODE -ne 0) { Get-Content "$d.err" -Tail 60; Get-Content "$d.txt" -Tail 10; exit 1 }
+            Select-String -Path "$d.txt" -Pattern '^(SUM|BOUNDARY|test result)' | ForEach-Object { "$d " + $_.Line }
+          }
+          $a = @(Select-String -Path head.txt -Pattern '^LINES' | ForEach-Object Line); $b = @(Select-String -Path parent.txt -Pattern '^LINES' | ForEach-Object Line)
+          $n = 0; for ($i = 0; $i -lt [Math]::Max($a.Count, $b.Count); $i++) { if ($a[$i] -cne $b[$i]) { $n++; if ($n -le 6) { "PARENT " + $b[$i]; "HEAD   " + $a[$i] } } }
+          "DIFFERENT $n of $($a.Count) rows (parent $($b.Count))"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: windows, path: '*.txt', retention-days: 7 }
