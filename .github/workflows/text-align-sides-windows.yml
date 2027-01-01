@@ -1,0 +1,44 @@
+# Not for main. The desktop host's tests of one commit on Windows. Nothing secret, nothing uploaded.
+name: Text align sides (Windows)
+on:
+  push:
+    branches: [keep/text-align-sides-windows]
+permissions:
+  contents: read
+env:
+  COMMIT: 4d10b34fa82544c694f46843a2a92f7707382df9
+  TREE: 3b2e83ab9ef1bde1ef741c7699be447f8f2e49bb
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+defaults:
+  run:
+    shell: pwsh
+jobs:
+  desktop:
+    name: Desktop host
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: The commit and the compiler
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          if ((git rev-parse HEAD) -ne $env:COMMIT) { exit 1 }
+          if ((git rev-parse 'HEAD^{tree}') -ne $env:TREE) { exit 1 }
+          rustup toolchain install stable --profile minimal; rustup default stable
+          rustc --version
+      - name: bake-host-gpui
+        working-directory: native/rust
+        run: |
+          cargo test --locked -p bake-host-gpui --no-fail-fast --lib --test native_host_contract --test inline_text_scene --test text_extras_scene --test text_lines_paint 2>&1 | Tee-Object "$env:RUNNER_TEMP/gpui.log"
+          exit $LASTEXITCODE
+      - name: Counts
+        if: ${{ !cancelled() }}
+        run: |
+          Select-String -Path "$env:RUNNER_TEMP/gpui.log" -Pattern '^test result:|FAILED$|^test .*align' | ForEach-Object { $_.Line }
