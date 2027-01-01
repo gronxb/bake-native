@@ -1,0 +1,16 @@
+name: How far a page scrolls
+on: { push: { branches: [keep/1723-extent-41] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: tests of bake-core
+        run: |
+          git checkout -q 4df80b1487241f3561146d2852344844a7b4603c && git rev-parse HEAD 'HEAD^{tree}'
+          cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core -p bake-css -p bake-abi -p bake-host-android --features bake-core/url-ffi
