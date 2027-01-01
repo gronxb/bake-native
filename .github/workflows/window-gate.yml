@@ -1,4 +1,4 @@
-name: Repository tests of an exact commit (Windows)
+name: signal-engine of an exact commit (Windows)
 
 on:
   push:
@@ -19,11 +19,11 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - part: repo-tests
-            sha: 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b
-            tree: 28d3abca519389a59649ca9119931099a6536b38
+          - part: signal-engine
+            sha: 3495b32ec12755d9d9b6a34fa245d3710fc4410e
+            tree: 976cbcaa1804fbf361e0e1a76e23329ebe7d5c42
     runs-on: windows-2022
-    timeout-minutes: 30
+    timeout-minutes: 150
     defaults:
       run:
         shell: bash
@@ -35,8 +35,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.sha }}
-          # check-repo-rules.test.ts compares with main.
-          fetch-depth: 0
           persist-credentials: false
       - name: Commit and tree
         run: |
@@ -45,38 +43,128 @@ jobs:
           git status
           test -z "$(git status --porcelain)"
       - uses: ./.github/actions/node-and-pnpm
-      - name: check-repo-rules.test.ts
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      # Git Bash has its own `link` first in the PATH.
+      - name: Linker of MSVC
+        run: |
+          linker="${VCToolsInstallDir}bin\\HostX64\\x64\\link.exe"
+          test -f "$(cygpath -u "$linker")"
+          echo "$linker"
+          echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> "$GITHUB_ENV"
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      # The published archive of the pinned Hermes, the same file that the other Windows gates use.
+      - name: Hermes of the pinned revision
+        env:
+          ARCHIVE: 3c7b226d13e1fb98a6ae9d39ef5df40ae3538dfc0bc89891dc89726cfbdc1548
+        run: |
+          pin=$(node -p "require('./packages/core/compat.json').hermes.commit")
+          echo "HERMES pinned $pin"
+          test "$pin" = f7b0b8632a926720a777564d1264c027a95bb49f
+          dir="$(cygpath -u "$RUNNER_TEMP")/hermes"; mkdir -p "$dir"; cd "$dir"
+          curl -fsSL --retry 3 -o hermes.tar.gz "https://github.com/$GITHUB_REPOSITORY/releases/download/hermes-win32-x64-$pin-231dc9f73efc957790e8a3d8/hermes.tar.gz"
+          echo "$ARCHIVE *hermes.tar.gz" | sha256sum -c -
+          tar -xzf hermes.tar.gz
+          sha256sum native/hermes/artifacts/windows/x64/*.{dll,lib} out/toolchain/hermesc.exe
+          root="$(cygpath -w "$dir")"
+          echo "BAKE_HERMES_ARTIFACTS=$root\\native\\hermes\\artifacts" >> "$GITHUB_ENV"
+          echo "BAKE_HERMESC=$root\\out\\toolchain\\hermesc.exe" >> "$GITHUB_ENV"
+          echo "$root\\native\\hermes\\artifacts\\windows\\x64" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          # A long path: the runner's own TEMP is a short 8.3 name.
+          mkdir -p "$(cygpath -u "$RUNNER_TEMP")/t"
+          echo "TEMP=$RUNNER_TEMP\\t" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP\\t" >> "$GITHUB_ENV"
+      # GPUI takes the first DXGI adapter that gives a Direct3D 11 device. This asks in the same order.
+      - name: GPU adapter
         shell: pwsh
-        run: node node_modules/vitest/vitest.mjs run tools/check-repo-rules.test.ts --reporter=verbose
-      - name: JS packages
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        run: |
+          Add-Type @"
+          using System;
+          using System.Runtime.InteropServices;
+          public static class Gpu {
+            [DllImport("dxgi.dll")] static extern int CreateDXGIFactory1(ref Guid id, out IntPtr factory);
+            [DllImport("d3d11.dll")] static extern int D3D11CreateDevice(IntPtr adapter, int type, IntPtr software, uint flags,
+              int[] levels, uint count, uint sdk, out IntPtr device, out int level, out IntPtr context);
+            delegate int Enum(IntPtr self, uint index, out IntPtr adapter);
+            delegate int Desc(IntPtr self, IntPtr desc);
+            static T At<T>(IntPtr o, int slot) {
+              return Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(Marshal.ReadIntPtr(o), slot * IntPtr.Size));
+            }
+            public static void Print() {
+              var id = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
+              IntPtr factory;
+              Marshal.ThrowExceptionForHR(CreateDXGIFactory1(ref id, out factory));
+              bool taken = false;
+              for (uint i = 0; ; i++) {
+                IntPtr adapter;
+                if (At<Enum>(factory, 12)(factory, i, out adapter) != 0) break;
+                IntPtr desc = Marshal.AllocHGlobal(512);
+                Marshal.ThrowExceptionForHR(At<Desc>(adapter, 10)(adapter, desc));
+                IntPtr device, context; int level;
+                int hr = D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0x20, new[] { 0xb100, 0xb000, 0xa100 }, 3, 7, out device, out level, out context);
+                bool first = hr == 0 && !taken;
+                taken |= hr == 0;
+                Console.WriteLine("ADAPTER {0}: {1}, vendor {2:x4}, device {3:x4}, software {4}, D3D11 result {5:x8}, level {6:x}{7}",
+                  i, Marshal.PtrToStringUni(desc), Marshal.ReadInt32(desc, 256), Marshal.ReadInt32(desc, 260),
+                  (Marshal.ReadInt32(desc, 304) & 2) != 0, hr, level, first ? " <- GPUI takes this one" : "");
+              }
+              if (!taken) Console.WriteLine("ADAPTER none gives a Direct3D 11 device");
+            }
+          }
+          "@
+          [Gpu]::Print()
+          Add-Type -AssemblyName System.Windows.Forms
+          "screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds), session $((Get-Process -Id $PID).SessionId), interactive $([Environment]::UserInteractive)"
+      - name: Machine
         shell: pwsh
-        run: pnpm check --only js-build --no-cache
-      - name: ci-tests-cli check
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        run: |
+          "cores $env:NUMBER_OF_PROCESSORS, java $env:JAVA_HOME"
+          foreach ($f in 'Gabriola.ttf', 'bahnschrift.ttf', 'seguiemj.ttf', 'malgun.ttf', 'segoeui.ttf') { "FONT $f $(Test-Path "$env:WINDIR\Fonts\$f")" }
+          Get-PSDrive C, D | ForEach-Object { "DISK before $($_.Name): $([math]::Round($_.Free / 1GB, 1)) GB free" }
+          Get-Content native/rust/Cargo.toml | Select-String -Context 0, 4 '^\[profile'
+      - name: "signal-engine:1, compile"
+        id: engine
+        if: matrix.part == 'signal-engine'
+        timeout-minutes: 60
         shell: pwsh
-        run: node tools/ci-tests-cli.ts check --base 339c5bf0fc58326fc625d83e0a252be6d2e3bdb1
-      - name: ci-macos-files.test.ts
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        run: cargo test --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --no-run
+      - name: "signal-engine:1"
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
         shell: pwsh
-        run: node node_modules/vitest/vitest.mjs run tools/ci-macos-files.test.ts --reporter=verbose
-      - name: ci-linux-plan.test.ts
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        run: cargo test --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --no-fail-fast
+      - name: "rust:3, compile"
+        id: perf
+        if: matrix.part == 'rust' || matrix.part == 'list'
+        timeout-minutes: 60
         shell: pwsh
-        run: node node_modules/vitest/vitest.mjs run tools/ci-linux-plan.test.ts --reporter=verbose
-      - name: ci-tests.test.ts
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-run
+      - name: "rust:3"
+        if: ${{ !cancelled() && matrix.part == 'rust' && steps.perf.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
         shell: pwsh
-        run: node node_modules/vitest/vitest.mjs run tools/ci-tests.test.ts --reporter=verbose
+        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast
+      - name: "The corpus of Chromium, with its output"
+        if: ${{ !cancelled() && matrix.part == 'rust' && steps.perf.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast --test chromium_corpus --test synthesis -- --nocapture
+      - name: "Names of the tests"
+        if: ${{ matrix.part == 'list' }}
+        timeout-minutes: 15
+        shell: pwsh
+        # The programs with their own main (last_window, window_focus, atlas_pictures) know no --list and simply run.
+        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast -- --list
       - name: After the tests
         if: ${{ !cancelled() }}
         run: |
           git rev-parse HEAD && git status --short
           df -h /c /d
+          du -sh native/rust/target || true
