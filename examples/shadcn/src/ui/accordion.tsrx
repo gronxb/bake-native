@@ -28,7 +28,6 @@ export function AccordionItem(props) @{
       nativeID={props.id + '-trigger'}
       class="group/accordion-trigger relative flex flex-row flex-1 items-start justify-between gap-4 rounded-lg border border-transparent py-2.5 text-left text-sm font-medium transition-all outline-none hover:underline focus-visible:border-ring"
       onPress={props.onToggle}
-      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === ' ') props.onToggle(); }}
     >
       <Text>{props.title}</Text>
       <svg
