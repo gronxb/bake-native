@@ -181,7 +181,7 @@ mod tests {
         unsafe {
             let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
             doc.load_stylesheet(
-                ".box { overflow: auto; width: 100px; height: 100px } .red { background-color: red } .clip { overflow: auto clip }",
+                ".box { overflow: auto hidden; width: 100px; height: 100px } .box:active { background-color: red } .box:hover { overflow: auto clip }",
             );
             let scroll = doc.create_node(Tag::View);
             doc.set_class_list(scroll, "box");
@@ -190,11 +190,13 @@ mod tests {
             doc.set_attr(content, "style", Some("width: 300px; height: 300px; flex-shrink: 0"));
             doc.insert_node(scroll, content, null_mut());
             doc.commit(390., 844.);
-            for (class, asks) in [("box red", 0), ("box red clip", 1), ("box clip", 0), ("box", 1)] {
+            // A new class runs a layout, and a state does not.
+            for (is_red, clips, asks) in [(true, false, 0), (true, true, 1), (false, true, 0), (false, false, 1)] {
                 let (asked, runs) = (doc.limits_asked, doc.layout_runs);
-                doc.set_class_list(scroll, class);
+                doc.input.set_active(if is_red { scroll } else { null_mut() });
+                doc.input.set_hover(if clips { scroll } else { null_mut() });
                 doc.commit(390., 844.);
-                assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (asks, 0), "{class}");
+                assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (asks, 0), "red {is_red}, clips {clips}");
             }
         }
     }

@@ -144,7 +144,7 @@ impl DocCore {
             } else {
                 sides.right
             },
-            height: if self.is_on_window() { sides.down } else { self.layout.page_end(sides.down, content, self.viewport_h) },
+            height: if self.is_on_window() { sides.down } else { self.layout.page_end(sides.down, content, self.viewport_h, self.wraps_content) },
             scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
         }
     }
@@ -259,7 +259,7 @@ impl DocCore {
         self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends);
         for (kind, from) in kinds.into_iter().enumerate().skip(1) {
             for node in self.placed_by_page(from) {
-                self.extend_page_by(node, Around { kind, ..around }, &mut ends);
+                self.extend_page_by(node, self.page_offset_of(node, false), Around { kind, ..around }, &mut ends);
             }
         }
         // Nothing scrolls to what ends above the page or before its start. That goes for all that the page holds as one.
@@ -291,21 +291,24 @@ impl DocCore {
     /// Takes `ends` as far as each of `children` reaches that is in the flow. True: one of them counts.
     unsafe fn extend_page(&self, children: &[*mut Node], around: Around, ends: &mut PageEnds) -> bool {
         let mut counts = false;
+        // The same for all that are in the flow of one box.
+        let mut from = None;
         for &c in children {
             if !c.is_null() && !matches!((*c).computed.position, POSITION_ABSOLUTE | POSITION_FIXED) {
-                counts |= self.extend_page_by(c, around, ends);
+                let from = *from.get_or_insert_with(|| self.page_offset_of(c, false));
+                counts |= self.extend_page_by(c, from, around, ends);
             }
         }
         counts
     }
 
-    /// Takes `ends` as far as `c` reaches. True: it counts.
-    unsafe fn extend_page_by(&self, c: *mut Node, around: Around, ends: &mut PageEnds) -> bool {
+    /// Takes `ends` as far as `c` reaches, which the layout placed `from` there. True: it counts.
+    unsafe fn extend_page_by(&self, c: *mut Node, from: (f64, f64), around: Around, ends: &mut PageEnds) -> bool {
         if (*c).removed || (*c).computed.display == DISPLAY_NONE || (*c).element_state.intersects(TOP_LAYER_STATES) {
             return false;
         }
-        let (grid, f, (x, y)) = (self.layout.grid(), self.layout.frame((*c).layout_id), self.page_offset_of(c, false));
-        let (x, y) = (f.x + grid.exact(x) as f32, f.y + grid.exact(y) as f32);
+        let (grid, (f, spread)) = (self.layout.grid(), self.layout.placed_with_spread((*c).layout_id));
+        let (x, y) = (f.x + grid.exact(from.0) as f32, f.y + grid.exact(from.1) as f32);
         let placed = Transform2D::multiply(around.at, Transform2D { tx: x, ty: y, ..Transform2D::IDENTITY });
         if (*c).computed.display == DISPLAY_CONTENTS {
             return self.extend_page(&(*c).children, Around { at: placed, ..around }, ends);
@@ -314,7 +317,8 @@ impl DocCore {
         let at = Transform2D::multiply(placed, local_transform(&*c, (*c).computed.transform, f.w, f.h));
         let has_area = self.wraps_content || f.w > 0. && f.h > 0.;
         let is_text = (*c).kind == Tag::Text;
-        let (own, spread) = (Sides { left: 0., right: f.w, down: f.h }, self.layout.spread((*c).layout_id));
+        let own = Sides { left: 0., right: f.w, down: f.h };
+        let spread = spread.unwrap_or(own);
         let mut inside = false;
         if !is_text && spread != own || !has_area {
             let (clips, edges) = (((*c).computed.overflow_x != 0, (*c).computed.overflow_y != 0), sides_of(at, own));
@@ -328,7 +332,7 @@ impl DocCore {
                 inside = self.extend_page(&(*c).children, around, ends);
                 for &id in self.layout.placed_from_box((*c).layout_id) {
                     if let Some(node) = self.layout.node_context(id) {
-                        inside |= self.extend_page_by(node, around, ends);
+                        inside |= self.extend_page_by(node, self.page_offset_of(node, false), around, ends);
                     }
                 }
             }

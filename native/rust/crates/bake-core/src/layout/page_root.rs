@@ -243,6 +243,19 @@ impl TaffyLayout {
         }
     }
 
+    /// The frame of a box, and its [`Self::spread`] if that is more than the frame. One lookup for a box that nothing runs
+    /// out of, as the page asks for each of its boxes after a layout.
+    pub(crate) fn placed_with_spread(&self, id: LayoutNodeId) -> (Frame, Option<Sides>) {
+        let Ok(l) = self.tree.layout(id) else { return Default::default() };
+        let css = |v| self.grid.css(v);
+        let frame = Frame { x: css(l.location.x), y: css(l.location.y), w: css(l.size.width), h: css(l.size.height) };
+        let over = &l.scrollable_overflow_rect;
+        let is_inside = l.border.left + over.left() >= 0.
+            && l.border.left + over.right() <= l.size.width
+            && l.border.top + over.bottom() <= l.size.height;
+        (frame, if is_inside { None } else { Some(self.spread(id)) })
+    }
+
     /// How far a box goes with what runs out of it, from its left and upper edge (CSS Overflow 3 §2.2).
     pub(crate) fn spread(&self, id: LayoutNodeId) -> Sides {
         let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return Sides::default() };
@@ -411,12 +424,19 @@ impl TaffyLayout {
         Frame { x: self.grid.exact(x) as f32, y: self.grid.exact(y) as f32, w, h }
     }
 
-    /// The end of the page that reaches down to `reach`. A page with a height of its own has no end while the window holds
-    /// it: then the boxes of its content alone say how high it is, which end at `content`.
-    pub(crate) fn page_end(&self, reach: f32, content: f32, window: f32) -> f32 {
+    /// The end of the page that reaches down to `reach`. A page that the window holds has no end to scroll to: then the boxes
+    /// of its content alone say how high it is, which end at `content`, and a transform in it changes nothing. A root that
+    /// `wraps` its content shows all that the page reaches.
+    pub(crate) fn page_end(&self, reach: f32, content: f32, window: f32, wraps: bool) -> f32 {
         let Some(page) = &self.page else { return if reach > window { reach } else { content } };
         let end = self.tree.layout(page.ids[0]).map_or(0., |l| self.grid.css(l.location.y + l.size.height + l.margin.bottom));
-        if page.grows || end.max(reach) > window { end.max(reach) } else { content }
+        if end.max(reach) > window || page.grows && wraps {
+            end.max(reach)
+        } else if page.grows {
+            end.max(content)
+        } else {
+            content
+        }
     }
 }
 

@@ -5,6 +5,7 @@ mod support;
 use bake_core::doc::PageExtent;
 use bake_core::events::bounding_client_rect;
 use bake_core::node::Node;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
 use bake_core::tags::Tag;
 use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
 use std::ptr::null_mut;
@@ -402,17 +403,26 @@ fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
         ("", 1., [(400., 300., 170., 190.), (0., 0., 0., 0.), (200., 400., 0., 290.), (0., 0., 0., 0.)]),
         ("html { direction: rtl }", -1., [(400., 300., 170., 190.), (0., 0., 0., 0.), (300., 0., 70., 0.), (0., 0., 0., 0.)]),
     ] {
-        for transition in ["", "; transition: transform 100ms linear"] {
+        // A new `style` attribute or class runs a layout. A state and a style of its own do not.
+        for (by_state, transition) in [(false, ""), (true, ""), (true, "; transition: transform 100ms linear")] {
             unsafe {
-                let mut doc = page(&format!("body {{ margin: 0 }} {css}"), &[BOX]);
+                let to = |step: usize| format!("transform: translate({}px, {}px)", steps[step].0 * side, steps[step].1);
+                let states = format!(".box:hover {{ {} }} .box:active {{ {} }}", to(0), to(2));
+                let mut doc = page(&format!("body {{ margin: 0 }} {css} {states}"), &[&format!("{BOX}{transition}")]);
                 let root = doc.root;
                 let child = (&(*root).children)[0];
+                doc.set_class_list(child, "box");
                 doc.commit(WINDOW.0, WINDOW.1);
                 let (runs, resting) = (doc.layout_runs, bounding_client_rect(child).x);
                 let mut now = 0.;
-                for (x, y, right, down) in steps {
-                    let style = format!("{BOX}{transition}; transform: translate({}px, {y}px)", x * side);
-                    doc.set_attr(child, "style", Some(&style));
+                for (i, (x, y, right, down)) in steps.into_iter().enumerate() {
+                    if by_state {
+                        doc.input.set_hover(if i == 0 { child } else { null_mut() });
+                        doc.input.set_active(if i == 2 { child } else { null_mut() });
+                    } else {
+                        doc.set_style(child, StyleKey::TranslateX, (x * side).into(), UNIT_POINT);
+                        doc.set_style(child, StyleKey::TranslateY, y.into(), UNIT_POINT);
+                    }
                     doc.commit(WINDOW.0, WINDOW.1);
                     for _ in 0..3 {
                         doc.tick_motion_and_flush(now);
@@ -420,7 +430,7 @@ fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
                     }
                     let extent = doc.page_extent();
                     let got = ((extent.width - WINDOW.0).max(0.), (extent.height - WINDOW.1).max(0.));
-                    let case = format!("{css}{transition}: {x}, {y}");
+                    let case = format!("{css}{transition} {by_state}: {x}, {y}");
                     assert_eq!(got, (right, down), "{case}");
                     assert_eq!((*root).scroll_x, if side < 0. { right } else { 0. }, "{case}");
                     assert_eq!(bounding_client_rect(child).x, resting + x * side, "{case}");
@@ -428,7 +438,7 @@ fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
                     assert_eq!((*root).scroll_y, down, "{case}");
                     doc.scroll_to(root, if side < 0. { right } else { 0. }, 0., false);
                 }
-                assert_eq!(doc.layout_runs, runs, "{css}{transition}");
+                assert_eq!(doc.layout_runs, runs, "{css}{transition} {by_state}");
             }
         }
     }
@@ -451,20 +461,24 @@ unsafe fn calls_of(doc: &mut MockDoc, node: *mut Node, style: &str) -> (usize, u
 #[test]
 fn a_transform_inside_the_page_sends_the_host_nothing_else() {
     unsafe {
-        let mut doc = page("body { margin: 0 }", &["width: 50px; height: 50px; flex-shrink: 0", "width: 20px; height: 400px; flex-shrink: 0"]);
-        let child = (&(*doc.root).children)[0];
-        doc.commit(WINDOW.0, WINDOW.1);
         let turned = |y: i32| format!("width: 50px; height: 50px; flex-shrink: 0; transform: translateY({y}px)");
-        for y in 1..50 {
-            let from = doc.host.calls.len();
-            let (offsets, heights) = calls_of(&mut doc, child, &turned(y));
-            assert_eq!((offsets, heights), (0, 0), "{y}");
-            let moves = doc.host.calls[from..].iter().filter(|call| matches!(call, HostCall::SetTransform { .. })).count();
-            assert_eq!(moves, 1, "{y}: {:?}", &doc.host.calls[from..]);
-        }
-        for (y, end) in [(600, 650.), (10, 450.)] {
-            let (offsets, heights) = calls_of(&mut doc, child, &turned(y));
-            assert_eq!((offsets, heights, doc.content_height()), (0, 1, end), "{y}");
+        // The second page fits in the window, and the box moves below the other.
+        for (height, ends) in [(400, [(600, 650.), (10, 450.)]), (20, [(600, 650.), (10, 70.)])] {
+            let other = format!("width: 20px; height: {height}px; flex-shrink: 0");
+            let mut doc = page("body { margin: 0 }", &["width: 50px; height: 50px; flex-shrink: 0", &other]);
+            let child = (&(*doc.root).children)[0];
+            doc.commit(WINDOW.0, WINDOW.1);
+            for y in 1..50 {
+                let from = doc.host.calls.len();
+                let (offsets, heights) = calls_of(&mut doc, child, &turned(y));
+                assert_eq!((offsets, heights), (0, 0), "{height}: {y}");
+                let moves = doc.host.calls[from..].iter().filter(|call| matches!(call, HostCall::SetTransform { .. })).count();
+                assert_eq!(moves, 1, "{height}: {y}: {:?}", &doc.host.calls[from..]);
+            }
+            for (y, end) in ends {
+                let (offsets, heights) = calls_of(&mut doc, child, &turned(y));
+                assert_eq!((offsets, heights, doc.content_height()), (0, 1, end), "{height}: {y}");
+            }
         }
     }
 }
