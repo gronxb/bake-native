@@ -341,8 +341,9 @@ pub(super) unsafe fn paint_effects(
 ) -> bake_css::Rare<bake_css::EffectsStyle> {
     let mut fx = n.css_computed.as_ref().map(|s| s.fx.clone()).unwrap_or_default();
     if n.css_computed.is_none() && matches!(content, PaintContent::Text { .. }) {
-        // A text run has no style of its own.
-        bake_css::rare_set!(fx, text_shadow, bake_core::text_extras::inherited_text_shadow(n).to_vec());
+        // A text run has no style of its own. The painter gives a layer without a color the color of each piece.
+        let shadows = bake_core::text_extras::nearest_text_shadow(n).cloned().unwrap_or_default();
+        bake_css::rare_set!(fx, text_shadow, shadows);
     }
     fx
 }
@@ -364,6 +365,8 @@ pub(super) unsafe fn has_subpixel_transform(node: *const Node, dpr: f32) -> bool
     false
 }
 
+#[cfg(test)]
+mod shadow_tests;
 #[cfg(test)]
 mod tests {
     use super::*;

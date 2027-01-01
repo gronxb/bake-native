@@ -582,7 +582,7 @@ keyword_enum!(
     }
 );
 
-pub use crate::effects::{CssFilterOp, CssShadow};
+pub use crate::effects::{CssFilterOp, CssShadow, CssTextShadows};
 pub use crate::gradients::{AnyGradient, ConicGradient, RadialGradient, RadialShape, RadialSize};
 
 /// `aspect-ratio`: `ratio` is width / height; `auto` set when the value has `auto`

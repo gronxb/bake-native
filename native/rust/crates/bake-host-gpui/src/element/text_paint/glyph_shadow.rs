@@ -61,7 +61,7 @@ pub(super) fn paint_glyph_shadow(
             text_shadows,
             ..
         } = &mut *cache;
-        text_shadows.get(key, &p.rec.css_effects.text_shadow, scale, || {
+        text_shadows.get(key, p.shadows(), scale, || {
             let masks: Vec<_> = placed()
                 .filter_map(|(font, glyph, pos)| {
                     glyphs.glyph_alpha(

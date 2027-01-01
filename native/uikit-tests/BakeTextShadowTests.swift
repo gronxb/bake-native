@@ -195,6 +195,77 @@ final class BakeTextShadowTests: XCTestCase {
     }
   }
 
+  // MARK: A shadow without a colour has the colour of its text (#1721). The core sends `c1` for it.
+
+  func testTheSpecSaysWhichShadowsHaveTheColourOfTheText() {
+    let got = parseBakeTextShadows("1,2,3,c1;1,2,3,c0.5;1,2,3,4278255360;1,2,3,cx")
+    XCTAssertEqual(got.map(\.textAlpha), [1, 0.5, nil])
+    XCTAssertEqual(got.last?.argb, 0xff00_ff00)
+  }
+
+  func testAShadowWithoutAColourHasTheColourAndTheAlphaOfTheText() throws {
+    let at = try picture(label("H", argb: 0xff00_0000, shadow: "")).darkest(0..<50)
+    for (name, argb, shadow, want) in [
+      ("red", red, "60,40,0,c1", [255, 0, 0]), ("half transparent", halfBlack, "60,40,0,c1", [127, 127, 127]),
+      ("half of an opaque text", 0xff00_0000, "60,40,0,c0.5", [127, 127, 127]),
+      ("half of a half transparent text", halfBlack, "60,40,0,c0.5", [191, 191, 191]),
+      ("transparent", 0x0000_0000, "60,40,0,c1", [255, 255, 255]),
+    ] as [(String, UInt32, String, [Int])] {
+      let got = try picture(label("H", argb: argb, shadow: shadow))
+      assertColor(got.color(at.x + 60 * got.scale, at.y + 40 * got.scale), want, name)
+    }
+  }
+
+  func testANewTextColourAloneDrawsTheShadowAgainInThatColour() throws {
+    let label = self.label("H", argb: red, shadow: "60,40,0,c1;120,40,0,\(red)")
+    let at = try picture(label).darkest(0..<50)
+    let overlay = try XCTUnwrap(label.overflowTextView, "the shadow is outside of the box")
+    overlay.layer.displayIfNeeded()
+    XCTAssertFalse(overlay.layer.needsDisplay())
+    var meta = try XCTUnwrap(label.lastMeta)
+    meta.argb = blue
+    label.applyText("H", meta: meta)
+    XCTAssertTrue(overlay.layer.needsDisplay(), "the shadow is drawn again")
+    let got = try picture(label)
+    assertColor(got.color(at.x, at.y), [0, 0, 255], "the text")
+    assertColor(got.color(at.x + 60 * got.scale, at.y + 40 * got.scale), [0, 0, 255], "the shadow without a colour")
+    assertColor(got.color(at.x + 120 * got.scale, at.y + 40 * got.scale), [255, 0, 0], "the red shadow")
+  }
+
+  func testEachInlineRunHasAShadowInItsOwnColour() throws {
+    let label = BakeText(frame: CGRect(x: 0, y: 0, width: 200, height: 40))
+    label.applyTextExtras(fontFamilyCSV: "", fontSynthesis: bakeFontSynthesisAll, textShadowSpec: "90,0,0,c1")
+    let fragments = [CGFloat(4), 44].enumerated().map { index, x in
+      BakeInlineTextFragment(
+        rect: CGRect(x: x, y: 4, width: 30, height: 24), runIndex: index, rtl: false, isEllipsis: false,
+        baseline: 26, ascent: 18, descent: 5, utf16Start: 0, utf16End: 1, line: 0
+      )
+    }
+    label.applyInlinePaint(boxes: [], fragments: fragments)
+    func show(_ colours: [UInt32]) {
+      label.applyInlineRuns(colours.map {
+        BakeInlineRun(
+          text: "H", fontFamily: "", argb: $0, fontSize: 24, weight: 700, italic: false, textDecoration: 0,
+          letterSpacing: 0, lineHeight: 26
+        )
+      })
+    }
+    func assertShadows(_ want: [[Int]], _ state: String) throws {
+      let got = try picture(label)
+      for (points, want) in zip([0..<40, 40..<80], want) {
+        let at = got.darkest(points)
+        assertColor(got.color(at.x + 90 * got.scale, at.y), want, "\(state), the shadow of \(points)")
+      }
+    }
+    show([red, blue])
+    try assertShadows([[255, 0, 0], [0, 0, 255]], "at first")
+    let overlay = label.overflowTextView
+    overlay?.layer.displayIfNeeded()
+    show([red, 0xff00_0000])
+    if let overlay { XCTAssertTrue(overlay.layer.needsDisplay(), "the shadow is drawn again") }
+    try assertShadows([[255, 0, 0], [0, 0, 0]], "after a new colour")
+  }
+
   func testAScreenOfAnotherScaleHasTheSameColours() throws {
     for scale in [CGFloat(2), 3] {
       func drawn(_ shadow: String) throws -> Picture {

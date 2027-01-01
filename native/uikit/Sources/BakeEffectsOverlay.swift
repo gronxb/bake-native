@@ -10,9 +10,12 @@ struct BakeTextShadow: Equatable {
   let dy: CGFloat
   let blur: CGFloat
   let argb: UInt32
+  /// The share of the text colour's alpha for a shadow without a colour of its own. Then `argb` is not used.
+  var textAlpha: CGFloat?
 }
 
-/// Parses semicolon-delimited `dx,dy,blur,argb` text-shadow tuples from the native host.
+/// Parses semicolon-delimited `dx,dy,blur,argb` text-shadow tuples from the native host. In place of `argb`, `c1` is the
+/// colour of the text and `c0.5` that colour with half of its alpha.
 func parseBakeTextShadows(_ spec: String) -> [BakeTextShadow] {
   guard !spec.isEmpty else { return [] }
   var out: [BakeTextShadow] = []
@@ -21,10 +24,13 @@ func parseBakeTextShadows(_ spec: String) -> [BakeTextShadow] {
     guard parts.count == 4,
           let dx = Double(parts[0]),
           let dy = Double(parts[1]),
-          let blur = Double(parts[2]),
-          let argb = UInt32(parts[3])
+          let blur = Double(parts[2])
     else { continue }
-    out.append(BakeTextShadow(dx: CGFloat(dx), dy: CGFloat(dy), blur: CGFloat(blur), argb: argb))
+    let textAlpha = parts[3].first == "c" ? Double(parts[3].dropFirst()) : nil
+    guard let argb = textAlpha == nil ? UInt32(parts[3]) : 0 else { continue }
+    out.append(BakeTextShadow(
+      dx: CGFloat(dx), dy: CGFloat(dy), blur: CGFloat(blur), argb: argb, textAlpha: textAlpha.map { CGFloat($0) }
+    ))
   }
   return out
 }

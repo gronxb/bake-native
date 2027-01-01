@@ -5,8 +5,11 @@
 //! length; percentages are not lengths here) and a color token to a color. The property
 //! parsers validate with dummy resolvers; the cascade resolves with the element's context.
 
+use std::ops::Deref;
+
+use crate::colors::ColorSpec;
 use crate::text;
-use crate::types::Rgba;
+use crate::types::{ColorScheme, Rgba};
 
 /// One computed shadow layer (px).
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -18,6 +21,62 @@ pub struct CssShadow {
     pub spread: f64,
     pub color: Rgba,
     pub inset: bool,
+}
+
+/// A computed `text-shadow`. It reads as its layers in the color of the element that the style belongs to. A layer
+/// without a color of its own takes the color of each text that inherits it ([`Self::in_color`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct CssTextShadows {
+    layers: Vec<CssShadow>,
+    /// For each layer the share of the text color's alpha that it has (`currentColor`: 1), or None for a color of its
+    /// own. Empty when every layer has its own.
+    pub(crate) current: std::sync::Arc<[Option<f64>]>,
+}
+
+impl CssTextShadows {
+    /// The layers, each with the share of the text color's alpha that it has, or None for a color of its own.
+    pub fn layers(&self) -> impl DoubleEndedIterator<Item = (CssShadow, Option<f64>)> + Clone + '_ {
+        self.layers.iter().enumerate().map(|(i, layer)| (*layer, self.current.get(i).copied().flatten()))
+    }
+
+    /// The layers as a text with the color `current` is drawn with them.
+    pub fn in_color(&self, current: Rgba) -> impl DoubleEndedIterator<Item = CssShadow> + Clone + '_ {
+        self.layers().map(move |(layer, share)| match share {
+            Some(share) => CssShadow { color: with_alpha_share(current, share), ..layer },
+            None => layer,
+        })
+    }
+}
+
+impl From<Vec<CssShadow>> for CssTextShadows {
+    /// Layers that all have their own color.
+    fn from(layers: Vec<CssShadow>) -> Self {
+        Self { layers, current: Default::default() }
+    }
+}
+
+impl Deref for CssTextShadows {
+    type Target = [CssShadow];
+
+    fn deref(&self) -> &[CssShadow] {
+        &self.layers
+    }
+}
+
+fn with_alpha_share(current: Rgba, share: f64) -> Rgba {
+    // No color depends on the scheme here.
+    ColorSpec::CurrentColorAlpha(share).resolve(current, ColorScheme::Light)
+}
+
+/// The share of the text color's alpha that `spec` has, or None when it is no plain `currentColor`. A mix with another
+/// color has no such share, so it keeps the color of the element that declares it.
+fn current_share(spec: &ColorSpec, scheme: ColorScheme) -> Option<f64> {
+    match spec {
+        ColorSpec::CurrentColor => Some(1.0),
+        ColorSpec::CurrentColorAlpha(share) => Some(*share),
+        ColorSpec::LightDark(light, dark) => current_share(if scheme == ColorScheme::Dark { dark } else { light }, scheme),
+        _ => None,
+    }
 }
 
 /// One computed filter function.
@@ -50,9 +109,15 @@ pub(crate) type ColorFn<'a> = &'a dyn Fn(&str) -> Option<Rgba>;
 /// One `<shadow>`: `<color>? && <length>{2,4} && inset?` (box) or `<color>? && <length>{2,3}`
 /// (text, drop-shadow: `box` false). The color defaults to `current`.
 fn shadow(raw: &str, box_shadow: bool, length: LenFn, color: ColorFn, current: Rgba) -> Option<CssShadow> {
+    let (layer, own) = layer(raw, box_shadow, length, color)?;
+    Some(CssShadow { color: own.unwrap_or(current), ..layer })
+}
+
+/// One `<shadow>` and the color that it names. The layer itself has none yet.
+fn layer<C>(raw: &str, box_shadow: bool, length: LenFn, color: impl Fn(&str) -> Option<C>) -> Option<(CssShadow, Option<C>)> {
     let tokens: Vec<String> = text::split_top_level(text::trim(raw), b' ').into_iter().filter(|t| !t.is_empty()).collect();
     let mut lens: Vec<f64> = Vec::new();
-    let mut col: Option<Rgba> = None;
+    let mut col: Option<C> = None;
     let mut inset = false;
     // Lengths must be contiguous.
     let mut lens_done = false;
@@ -91,14 +156,8 @@ fn shadow(raw: &str, box_shadow: bool, length: LenFn, color: ColorFn, current: R
     if blur < 0.0 {
         return None;
     }
-    Some(CssShadow {
-        x: lens[0],
-        y: lens[1],
-        blur,
-        spread: lens.get(3).copied().unwrap_or(0.0),
-        color: col.unwrap_or(current),
-        inset,
-    })
+    let spread = lens.get(3).copied().unwrap_or(0.0);
+    Some((CssShadow { x: lens[0], y: lens[1], blur, spread, color: Rgba::TRANSPARENT, inset }, col))
 }
 
 /// `box-shadow` / `text-shadow`: `none` (empty) or a comma-separated list.
@@ -108,6 +167,23 @@ pub(crate) fn shadows(raw: &str, box_shadow: bool, length: LenFn, color: ColorFn
         return Some(Vec::new());
     }
     text::split_top_level(t, b',').iter().map(|p| shadow(p, box_shadow, length, color, current)).collect()
+}
+
+/// `text-shadow` of an element with the color `current`.
+pub(crate) fn text_shadows(raw: &str, length: LenFn, current: Rgba, scheme: ColorScheme) -> Option<CssTextShadows> {
+    let t = text::trim(raw);
+    if text::lower(t) == "none" {
+        return Some(CssTextShadows::default());
+    }
+    let (mut layers, mut current_shares) = (Vec::new(), Vec::new());
+    for part in text::split_top_level(t, b',') {
+        let (layer, own) = layer(&part, false, length, crate::colors::parse)?;
+        let own = own.unwrap_or(ColorSpec::CurrentColor);
+        layers.push(CssShadow { color: own.resolve(current, scheme), ..layer });
+        current_shares.push(current_share(&own, scheme));
+    }
+    let own_colors = current_shares.iter().all(Option::is_none);
+    Some(CssTextShadows { layers, current: if own_colors { Default::default() } else { current_shares.into() } })
 }
 
 /// `<number> | <percentage>` (None: empty, i.e. the default).
