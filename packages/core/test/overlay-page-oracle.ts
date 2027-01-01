@@ -128,9 +128,22 @@ export class El {
     this.page.activeElement = this.page.body;
     this.fire('focusout', { relatedTarget: null });
   }
+  /** The event reaches the root, and then the window. */
   fire(type: string, props: object) {
-    for (const l of [...this.page.root.listeners])
-      if (l.type === type) l.fn({ target: this, preventDefault() {}, stopImmediatePropagation() {}, ...props });
+    const event = {
+      target: this,
+      defaultPrevented: false,
+      preventDefault() {
+        event.defaultPrevented = true;
+      },
+      stopImmediatePropagation() {},
+      composedPath: () => this.path(),
+      ...props,
+    };
+    for (const l of [...this.page.root.listeners, ...this.page.onWindow]) if (l.type === type) l.fn(event);
+  }
+  private path(): El[] {
+    return [this, ...(this.parentElement?.path() ?? [])];
   }
   focus() {
     const relatedTarget = this.page.activeElement;
@@ -156,7 +169,14 @@ export class Page {
   top: El[] = [];
   stolen: string[] = [];
   private readonly observers: { targets: Set<El>; due: boolean; run: () => void }[] = [];
+  onWindow: Listener[] = [];
   readonly defaultView = {
+    addEventListener: (type: string, fn: Listener['fn']) => {
+      if (!this.onWindow.some((l) => l.type === type && l.fn === fn)) this.onWindow.push({ type, fn });
+    },
+    removeEventListener: (type: string, fn: Listener['fn']) => {
+      this.onWindow = this.onWindow.filter((l) => l.type !== type || l.fn !== fn);
+    },
     queueMicrotask: (task: () => void) => void this.tasks.push(task),
     MutationObserver: this.observer(),
   };

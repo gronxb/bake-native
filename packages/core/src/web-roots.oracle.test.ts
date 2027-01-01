@@ -22,11 +22,16 @@ import { BackHandler, requestBack } from './back-handler.js';
 import { El, Page } from '../test/overlay-page-oracle.ts';
 
 class Surface {
+  /** Where an event goes after this. */
+  window?: Surface;
   listeners: { type: string; fn: Function; options: any }[] = [];
   addEventListener(type: string, fn: Function, options: any = {}) {
     const item = { type, fn, options };
     this.listeners.push(item);
     options.signal?.addEventListener('abort', () => this.listeners.splice(this.listeners.indexOf(item), 1));
+  }
+  removeEventListener(type: string, fn: Function) {
+    this.listeners = this.listeners.filter((l) => l.type !== type || l.fn !== fn);
   }
   fire(type: string, props: object = {}) {
     let prevented = false,
@@ -34,15 +39,20 @@ class Surface {
     const event = {
       type,
       target: this,
+      get defaultPrevented() {
+        return prevented;
+      },
       preventDefault() {
         prevented = true;
       },
       stopImmediatePropagation() {
         stopped = true;
       },
+      composedPath: () => [this],
       ...props,
     };
-    for (const entry of [...this.listeners]) if (entry.type === type) entry.fn(event);
+    for (const entry of [...this.listeners, ...(this.window?.listeners ?? [])])
+      if (entry.type === type) entry.fn(event);
     return [prevented, stopped];
   }
 }
@@ -50,14 +60,15 @@ function browser() {
   const calls: string[] = [];
   let hit: object;
   let styles = 0;
+  const window = Object.assign(new Surface(), {
+    MutationObserver: class {
+      observe() {}
+      disconnect() {}
+    },
+  });
   const doc = {
     body: { parentElement: null },
-    defaultView: {
-      MutationObserver: class {
-        observe() {}
-        disconnect() {}
-      },
-    },
+    defaultView: window,
     activeElement: null as any,
     elementFromPoint: () => hit,
     head: {
@@ -73,6 +84,7 @@ function browser() {
   };
   function root(name: string, marked: boolean) {
     const container = Object.assign(new Surface(), {
+      window,
       ownerDocument: doc,
       parentElement: doc.body,
       children: [] as any[],
@@ -166,7 +178,7 @@ function browser() {
     ];
     return { container, modal, floating, show, float, hide, opener, button, second, buttons, pointer, read };
   }
-  return { doc, calls, root, styles: () => styles };
+  return { doc, window, calls, root, styles: () => styles };
 }
 const check = (law: string) => (_: unknown, trace: readonly Observation[], expected: unknown) =>
   differs('result', law, trace[0]?.value, expected) ?? pass;
@@ -407,7 +419,7 @@ oracleProperty<boolean | Around, unknown>({
         fire('keydown', a.button, 'Enter'),
       ]);
       trace.push(
-        a.container.listeners.length === 12 &&
+        a.container.listeners.length + page.window.listeners.length === 12 &&
           a.container.listeners.every((l) => l.options.capture === true && l.options.passive === false),
         page.styles(),
       );
@@ -431,7 +443,7 @@ oracleProperty<boolean | Around, unknown>({
       syncOverlay(a.floating, null);
       trace.push(page.styles(), a.container.listeners.length);
       b.hide();
-      trace.push(page.styles(), b.container.listeners.length);
+      trace.push(page.styles(), b.container.listeners.length + page.window.listeners.length);
       observe('result', trace);
     } catch (e) {
       observe('result', String(e));
