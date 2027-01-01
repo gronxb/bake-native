@@ -1,20 +1,21 @@
 import { vitePostcss } from '@bake-native/bundler-vite';
-import { appSourcePath } from './app-source.ts';
+import { appSourcePath, projectError, refuseInto } from './app-source.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { basename, dirname, extname, join, relative, resolve } from 'node:path';
+import { basename, dirname, extname, join, posix, resolve } from 'node:path';
 import { coreSource as here } from './toolchain.js';
 import {
   type BundledSheet,
   checkPrimitiveSelectors,
   BASELINE_LAYER,
   markSource,
+  parseSync,
   settleBaselineLayer,
   usesCascadeLayers,
   withBaselineFirst,
 } from '@bake-native/compiler';
 import { sha256 } from './native-chunks.ts';
 import { runtimeStylesheets } from './runtime-stylesheets.ts';
-import { type BuildFinding, type CssSource, realpathOr } from './build-checks.ts';
+import { type BuildFinding, type CssSource, namesIn, realpathOr, unscoped } from './build-checks.ts';
 
 interface FontFaceSource {
   url: string;
@@ -69,18 +70,33 @@ const STYLESHEET =
  * Collects the CSS a bundle carries: imported stylesheets and scoped <style> blocks.
  * `sources` holds each as written. `sheets` holds each stylesheet as the app's CSS plugins left it,
  * its `@import`s inlined, which is what the build checks. In the bundled stylesheet each one
- * follows a comment with its name (`markSource`).
+ * follows a comment with its name (`markSource`). `refused` takes the errors of a whole build.
  */
-export function cssSources(root: string, adapterStyles: string[], web = false) {
+export function cssSources(root: string, adapterStyles: string[], web = false, refused?: BuildFinding[]) {
+  const refuse = refuseInto(refused, root);
+  const checked = new Set<string>();
+  function checkSelectors(file: string, code?: string) {
+    if (!file.endsWith('.css') || checked.has(file) || !appSourcePath(root, file)) return;
+    checked.add(file);
+    try {
+      checkPrimitiveSelectors(code ?? readFileSync(file, 'utf8'), file, vitePostcss, refuse);
+    } catch (error) {
+      checked.delete(file);
+      throw projectError(error, root);
+    }
+  }
   const check = {
     name: 'bake-primitive-selectors',
     enforce: 'pre' as const,
+    buildStart() {
+      checked.clear();
+    },
     transform: {
       order: 'pre' as const,
       filter: { id: /\.css(?:\?|$)/ },
       handler(code: string, id: string) {
-        const file = id.split('?')[0];
-        if (file.endsWith('.css') && appSourcePath(root, file)) checkPrimitiveSelectors(code, file, vitePostcss);
+        checked.delete(id.split('?')[0]);
+        checkSelectors(id.split('?')[0], code);
       },
     },
   };
@@ -89,19 +105,22 @@ export function cssSources(root: string, adapterStyles: string[], web = false) {
   let merges = false;
   let viteRoot = root;
   const runtime = web ? null : runtimeStylesheets(root);
-  const rel = (id: string) => relative(root, id.split('?')[0]).replaceAll('\\', '/');
+  const inApp = namesIn(root);
+  const rel = (id: string) => inApp(id.split('?')[0]);
   const nameOf = (id: string) => rel(id) + (/\?.*/.exec(id)?.[0] ?? '');
   function collectScoped(program: any, id: string, source: string) {
-    const sheets: string[] = [];
-    walk(program, (n: any) => {
-      if (n.type !== 'CallExpression' || n.callee?.name !== '__octaneRegisterStyles') return;
-      for (const el of n.arguments[1]?.elements ?? []) {
-        const css = el?.properties?.find((p: any) => (p.key.name ?? p.key.value) === 'css')?.value?.value;
-        if (typeof css === 'string') sheets.push(css);
-      }
-    });
-    const lines = styleTagLines(source);
-    sheets.forEach((css, k) => sources.push({ file: rel(id), line: lines[k] ?? 1, css }));
+    const scopes = styleScopes(source, id);
+    const first = scopes[0]?.blocks[0];
+    for (const css of scopedSheets(program)) {
+      // Scopes with the same text have the same sheet: each sheet takes another one.
+      const { text } = unscoped(css);
+      const at = scopes.findIndex((scope) => scope.text === text);
+      const written = at < 0 ? undefined : scopes.splice(at, 1)[0].blocks;
+      const place = written
+        ? { line: written[0].line, written }
+        : { line: first?.line ?? 1, column: first?.column ?? 1 };
+      sources.push({ file: rel(id), css, ...place });
+    }
   }
   return {
     check,
@@ -113,8 +132,7 @@ export function cssSources(root: string, adapterStyles: string[], web = false) {
       return merges;
     },
     errors: runtime?.errors ?? [],
-    // Under both names: the bundler may resolve a linked package.
-    baseline: [...new Set(defaultStyles(adapterStyles).flatMap((file) => [rel(file), rel(realpathOr(file))]))],
+    baseline: defaultStyles(adapterStyles).map(rel),
     plugins: [
       check,
       ...(runtime ? [runtime.plugin] : []),
@@ -146,6 +164,8 @@ export function cssSources(root: string, adapterStyles: string[], web = false) {
             const combined = this.getCombinedSourcemap();
             // Lightning CSS names its sources from Vite's root.
             const sources = (combined?.sources ?? []).map((s) => (!s || s.startsWith('\0') ? s : resolve(viteRoot, s)));
+            // The files that an `@import` put into this one are no modules.
+            for (const source of sources) if (source && existsSync(source)) checkSelectors(source);
             code = withoutBuildMode(code);
             const name = nameOf(id);
             sheets.set(name, {
@@ -220,6 +240,7 @@ export function fontsAsWritten(text: string) {
  * `css-font-face-missing`, `@font-face` in a component `<style>` is `css-font-face-scoped`.
  */
 export function fontAssets(root: string) {
+  const nameOf = namesIn(root);
   const refs: FontRef[] = []; // { abs, url, file, line, column }
   const errors: BuildFinding[] = [];
   const plugin = {
@@ -230,7 +251,7 @@ export function fontAssets(root: string) {
       filter: { id: /\.css$/, code: /@font-face/i },
       handler(code: string, id: string) {
         if (!/\.css$/.test(id) || id.includes('?') || !/@font-face/i.test(code)) return;
-        const file = relative(root, id).replaceAll('\\', '/');
+        const file = nameOf(id);
         let out = '',
           at = 0;
         for (const block of fontFaceBlocks(code)) {
@@ -249,7 +270,7 @@ export function fontAssets(root: string) {
                   line,
                   column,
                   id: 'css-font-face-missing',
-                  message: `the font file \`${url}\` (${relative(root, abs).replaceAll('\\', '/')}) does not exist: @font-face src must name a .ttf, .otf or .woff2 file in the app (css-font-face-missing).`,
+                  message: `the font file \`${url}\` (${posix.join(posix.dirname(file), url.split(/[?#]/)[0])}) does not exist: @font-face src must name a .ttf, .otf or .woff2 file in the app (css-font-face-missing).`,
                 });
                 return m;
               }
@@ -385,15 +406,58 @@ function walk(node: any, visit: (node: any) => void): void {
   }
 }
 
-/** Line of each `<style>` element in a .tsrx source (its CSS starts on that line), comments skipped. */
-function styleTagLines(text: string): number[] {
-  const blank = text
-    .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
-    .replace(/\/\/[^\n]*/g, (m) => ' '.repeat(m.length));
-  const out: number[] = [];
-  for (const m of blank.matchAll(/<style(?=[\s>])[^>]*>/g))
-    out.push(blank.slice(0, m.index! + m[0].length).split('\n').length);
-  return out;
+/** The CSS of the scoped `<style>` blocks that compiled Octane code registers, one sheet for each scope. */
+function scopedSheets(program: any): string[] {
+  const sheets: string[] = [];
+  walk(program, (n: any) => {
+    if (n.type !== 'CallExpression' || n.callee?.name !== '__octaneRegisterStyles') return;
+    for (const el of n.arguments[1]?.elements ?? []) {
+      const css = el?.properties?.find((p: any) => (p.key.name ?? p.key.value) === 'css')?.value?.value;
+      if (typeof css === 'string') sheets.push(css);
+    }
+  });
+  return sheets;
+}
+
+/** The compiled code for the web check of an Octane file, and the one that has its scoped sheets. Only where `View`
+ *  and `Text` are elements (`ignoreStyles`) does the check find their inline styles. But there Octane turns each rule and
+ *  selector that no element has into a comment: `(unused)`, or `(empty)` around a rule that only holds such rules. A
+ *  file with any comment of that form is compiled again without it. In a file with none, only the scope class inside a
+ *  `:not()` can be absent. */
+export function webPlans<T extends { program: any }>(compile: (ignoreStyles: boolean) => T): { plan: T; sheets: T } {
+  const plan = compile(true);
+  const unused = scopedSheets(plan.program).some((css) => css.includes('/* ('));
+  return { plan, sheets: unused ? compile(false) : plan };
+}
+
+type StyleBlock = NonNullable<CssSource['written']>[number];
+
+/** The `<style>` elements of a .tsrx source by scope. The compiler joins the text of those that are siblings. */
+function styleScopes(source: string, id: string): { text: string; blocks: StyleBlock[] }[] {
+  const scopes: any[][] = [];
+  const visit = (node: any): void => {
+    if (!node || typeof node !== 'object') return;
+    if (node.type === 'JSXStyleElement') return void scopes.push([node]);
+    for (const key in node) {
+      if (key === 'parent') continue;
+      const child = node[key];
+      if (!Array.isArray(child)) {
+        visit(child);
+        continue;
+      }
+      const styles = child.filter((item) => item?.type === 'JSXStyleElement');
+      if (styles.length) scopes.push(styles);
+      for (const item of child) if (item?.type !== 'JSXStyleElement') visit(item);
+    }
+  };
+  visit(parseSync(id.split('?')[0], source, { lang: 'tsrx' }).program);
+  return scopes.map((styles) => {
+    const blocks = styles.map(({ css, start }): StyleBlock => {
+      const before = source.slice(0, source.indexOf(css, source.indexOf('>', start) + 1)).split('\n');
+      return { line: before.length, column: before.at(-1)!.length + 1, css };
+    });
+    return { text: blocks.map((block) => unscoped(block.css).text).join(''), blocks };
+  });
 }
 
 // ---------------------------------------------------------------- targets

@@ -1,5 +1,5 @@
 import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { dirname, join, relative, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { NOTICES, NOTICES_JSON, placedAt, readNoticesJson } from './notices.ts';
 import { emitProductionSymbols, type BundleSourceMapInput } from './symbolication/compose.ts';
 import { BATCH_DIGEST } from '@bake-native/core/host';
@@ -33,7 +33,7 @@ import { packageConfig } from './package.js';
 import { COMPAT, toolchainFor } from './compat.js';
 import { rangeAccepts } from './third-party.js';
 import { LAZY_CHUNK_RUNTIME, sha256, type NativeExtraChunk } from './native-chunks.ts';
-import { throwErrors, webOnlyReport } from './build-checks.ts';
+import { namesIn, throwErrors, webOnlyReport } from './build-checks.ts';
 import { appName } from './app-name.ts';
 import { manifestViewportFit } from './viewport-fit.ts';
 import { type BuildTools, bakeExcluded } from './build-bundle.ts';
@@ -307,10 +307,9 @@ export async function buildNative(opts: Record<string, any>, gen: string, target
   const sourceTexts = sources.map((abs) => ({ abs, text: readFileSync(abs, 'utf8') }));
   // `host.emit` is gone: JS -> native goes through a module the screen registers.
   // Run BEFORE any dev early-patch return so neither incremental nor fallback patches can bypass it.
+  const nameOf = namesIn(opts.root);
   throwErrors(
-    sourceTexts.flatMap(({ abs, text }) =>
-      hostEmitIssues(text).map((i: any) => ({ ...i, file: relative(opts.root, abs) })),
-    ),
+    sourceTexts.flatMap(({ abs, text }) => hostEmitIssues(text).map((i: any) => ({ ...i, file: nameOf(abs) }))),
     target,
   );
   // Production builds emit composed TS/TSX -> HBC sourcemaps into `dist/symbols/<target>/` by default.

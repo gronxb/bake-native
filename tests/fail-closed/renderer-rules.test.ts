@@ -357,11 +357,11 @@ function wide() { return 'wide'; }`);
       created,
       /Instead: visible text or aria-label/,
     ],
-    // A value that the build reads is refused where it is written, before anything is created.
+    // A value that the build reads is refused at the start of its style object, before anything is created.
     [
       '<Row style={{ marginTop: "wide" }}><bake-text>Ready</bake-text></Row>',
       'css-value',
-      [2, 5],
+      [2, 44],
       /`margin-top: wide` is not supported on native targets.* An object in the `style` of a component is checked as CSS/,
     ],
     // One that comes from a function is found when the element is created.
