@@ -1,0 +1,11 @@
+--- a/native/rust/crates/bake-core/src/a11y/snapshot.rs
++++ b/native/rust/crates/bake-core/src/a11y/snapshot.rs
+@@ -269,7 +269,7 @@
+         } else if !labels.is_empty() {
+             labels
+         } else if !role_name_from_author_only(role) || is_grid_row(node, role) {
+-            if let Some(txt) = n.text_outside_children().filter(|s| !s.trim().is_empty()) {
++            if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
+                 crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform)
+                     .into_owned()
+             } else if named_by_content(node) {
