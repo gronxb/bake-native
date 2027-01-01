@@ -11,6 +11,7 @@ use crate::text_extras::font_synthesis_bits;
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub(crate) struct CssDiff {
     pub custom_props: bool,
+    /// What only the layout reads from the CSS: the grid, and `clip` beside an axis that scrolls.
     pub grid: bool,
     pub visual: bool,
     pub font_family: bool,
@@ -36,7 +37,7 @@ pub(crate) fn diff_css_computed(
 ) -> CssDiff {
     CssDiff {
         custom_props: custom_props_changed(prev, next),
-        grid: css_grid_changed(prev, next),
+        grid: css_grid_changed(prev, next) || clip_beside_changed(prev, next),
         visual: css_visual_changed(prev, next),
         font_family: css_font_family_changed(prev, next),
         font_synthesis: css_font_synthesis_changed(prev, next),
@@ -62,6 +63,18 @@ pub(crate) fn custom_props_changed(
         (Some(a), None) => !a.custom_properties.is_empty(),
         (None, None) => false,
     }
+}
+
+/// Whether `clip` came or went beside an axis that scrolls. `StyleComputed` has one number for `clip` and `hidden`, and only
+/// `hidden` has a scroll range. Another number on an axis is a change of `StyleComputed` already.
+fn clip_beside_changed(prev: Option<&CssComputed>, next: Option<&CssComputed>) -> bool {
+    use bake_css::CssOverflow::Clip;
+    // A box with `clip` on both axes does not scroll at all. `visible` can be `auto` still: in a `ScrollView` it is.
+    let clipped = |css: &CssComputed| match (css.overflow_x, css.overflow_y) {
+        (Clip, Clip) => (false, false),
+        (x, y) => (x == Clip, y == Clip),
+    };
+    prev.zip(next).is_some_and(|(a, b)| clipped(a) != clipped(b))
 }
 
 /// Whether CSS grid tracks, placement, or percentage/math gaps changed (not mirrored in `StyleComputed`).
