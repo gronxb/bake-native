@@ -1,18 +1,6 @@
 {
   "failing": [
     {
-      "file": "packages/cli/test/native.test.ts",
-      "test": "native types: the views a host wrote (schema version 2) are checked against their specs",
-      "reason": "it holds an old signature of the Video spec",
-      "issue": 487
-    },
-    {
-      "file": "packages/cli/test/native.test.ts",
-      "test": "native new: the checked-in renderings of the templates (compiled by the Kotlin and Rust tests) are current",
-      "reason": "tools/native-specs.ts --check asks for generated files that are not in the repository",
-      "issue": 487
-    },
-    {
       "file": "packages/cli/test/web-support.test.ts",
       "test": "web and native reject the same host and CSS in App.tsx (sheet)",
       "reason": "product bug: bake check stops at the first refused tag, so the CSS finding is missing",
@@ -31,34 +19,10 @@
       "issue": 552
     },
     {
-      "file": "packages/core/src/virtual-window.test.ts",
-      "test": "virtual-window vectors",
-      "reason": "it reads virtual_list_vectors.json, which is gone",
-      "issue": 487
-    },
-    {
-      "file": "tests/aot-check/aot-check.test.ts",
-      "test": "examples pass strict AOT (only the listed bake-allow sites) and @bake-native/octane has no findings",
-      "reason": "the check skips the listed row of Shop.tsrx, which starts with an imported component, and the list lacks the row of images/App.tsrx; the rule is not decided",
-      "issue": 536
-    },
-    {
-      "file": "tests/e2e/element-api/react-web-commit.test.ts",
-      "test": "the web React layout effect sees the changed DOM and sibling layout on the same commit",
-      "reason": "its app uses <button>, which the build refuses since #235",
-      "issue": 487
-    },
-    {
       "file": "tests/e2e/element-api/web.test.ts",
       "test": "the dialog moves focus in, keeps it in, returns it and unmounts after its exit animation",
       "reason": "product bug: a Modal on the web moves the focus on Tab before the key handler of the app, which then moves it again",
       "issue": 542
-    },
-    {
-      "file": "tests/event-current-target/event-current-target.test.ts",
-      "test": "Octane handlers see their element as currentTarget, at the target and from an ancestor, and null after dispatch",
-      "reason": "its app uses <bake-container>, which the build refuses as no public element",
-      "issue": 487
     },
     {
       "file": "tests/fail-closed/apps-markup.test.ts",
@@ -115,18 +79,6 @@
       "reason": "product bug: a native view that an app declares itself does not build for iOS",
       "error": "unsupported element tag",
       "issue": 559
-    },
-    {
-      "file": "tools/doc-availability.test.ts",
-      "test": "Universal UI lists every component and public prop checked by the compiler",
-      "reason": "it looks for Markdown links, and universal-ui.mdx links its references as cards",
-      "issue": 487
-    },
-    {
-      "file": "tools/doc-page.test.ts",
-      "test": "every doc in docs/design passes, except the living state file a skill reads by section",
-      "reason": "docs/design has a page that breaks the page rules",
-      "issue": 487
     }
   ],
   "noJob": [

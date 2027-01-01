@@ -15,7 +15,7 @@ Unify native hosts behind `bake-host::NativeHostConfig`, safe Rust `bake-service
 1. Preserve every 0-hop path: JSI writes `bake_node*`, 14-bit dirty masks skip clean subtrees, `ViewRef` bypasses layout, fixed-box `<Text>` skips layout, and `.baked` loads directly.
 2. Dispatch statically for GPUI/`MockHostConfig`, via `CHostVTable` on iOS, and via one `on_commit_end()` JNI flush on Android (`0 B/commit`).
 3. Keep 3 W3C UA declarations on `<View>` (`display: flex; flex-direction: column; box-sizing: border-box`) and isolate RN overrides to `reactNativeCompat: true`.
-4. Re-baseline host LOC from ~21k to 104,039 (−5,247 LOC, 0 host ratchets, all files ≤800 lines). See [remaining-host-loc.md](native-host-reconciler-plan/remaining-host-loc.md) for all 153 ≥300-line rows and the runnable counting command.
+4. Re-baseline host LOC from ~21k to 104,039 (−5,247 LOC, 0 host ratchets, all files ≤800 lines).
 
 ### Certification ledger (full run `04e8435e6`, final head `fd4d0a0f4`, retries=0)
 
@@ -67,7 +67,7 @@ All 15 `04e8435e6` full-run failures (4 Windows, 1 macOS, 9 iOS, 1 Android) pass
 | E5 | Full Mac CI gate | `pnpm check --base origin/main --no-cache` (`fd4d0a0f4`, default macOS `TMPDIR`) | 19/19 stages PASS (including `kotlin-api`) | ✅ 2026-12-20 |
 | E6 | 5-platform E2E & catalog | `pnpm e2e:{web,windows,macos,ios,android} --retries 0` (`04e8435e6` full + `fd4d0a0f4` delta) + `check-brownfield` | 66/66 delta PASS, 32/32 Chromium parity PASS, 84 rows / 0 HTML tags | ✅ 2026-12-20 |
 | E7 | A1–A7 benchmarks vs `main` | `tests/e2e/pipeline.bench.config.ts` & `native/rust` release bench (`f01f2bc65` vs `04e8435e6`/`6359d5e65`) | A1, A3 (`layout_runs=0`), A4–A7 PASS (≤3%); A2 tracked in #238 | ✅ 2026-12-20 |
-| E8 | Host LOC & naming audit | [Counting command](native-host-reconciler-plan/remaining-host-loc.md#counting-command-and-filter) + `node tools/check-legacy-names.ts` | 109,286 → 104,039 (−5,247), 153 rows audited, 0 legacy names | ✅ 2026-12-20 |
+| E8 | Host LOC & naming audit | Lines of the host files of PR #235 at `fd4d0a0f4` against `f01f2bc65`, and `node tools/check-legacy-names.ts` | 109,286 → 104,039 (−5,247), 0 legacy names | ✅ 2026-12-20 |
 
 ## Not doing
 
