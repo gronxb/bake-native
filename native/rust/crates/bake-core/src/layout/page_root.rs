@@ -516,7 +516,11 @@ impl TaffyLayout {
     /// Where the boxes that the layout places from a box of the page start in the window, in device pixels. This
     /// is the only place that knows the offset of `#root`.
     pub(crate) fn page_offset(&self, from: PlacedFrom) -> (f64, f64) {
-        self.page.as_ref().map_or((0., 0.), |page| page.offsets[from as usize])
+        self.page.as_ref().map_or((0., 0.), |page| {
+            let offset = page.offsets[from as usize];
+            debug_assert_eq!(offset, self.page_box_offset(page, from, page.holder + 1), "the page moved without a word");
+            offset
+        })
     }
 
     /// The box that children with this position are placed from, in the window. `window`: its size.

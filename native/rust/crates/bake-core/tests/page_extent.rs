@@ -1356,13 +1356,16 @@ fn what_lies_above_a_turned_box_is_a_part_of_the_page() {
         ("skewX(45deg)", 0., 0.),
     ] {
         for kid in [PLACED, FLOWS] {
-            let style = |transform: &str| format!("width: 60px; height: 40px; flex-shrink: 0; position: relative; transform: {transform}");
+            const OUTER: &str = "width: 60px; height: 40px; flex-shrink: 0; position: relative";
             unsafe {
-                compare(&[("", &format!("{} > {kid}", style(transform)), right, down)]);
-                let mut doc = page("body { margin: 0 }", &[&format!("{} > {kid}", style("translateX(0)"))]);
+                compare(&[("", &format!("{OUTER}; transform: {transform} > {kid}"), right, down)]);
+                let css = format!("body {{ margin: 0 }} .state {{ transform: translateX(0) }} .state:hover {{ transform: {transform} }}");
+                let mut doc = page(&css, &[&format!("{OUTER} > {kid}")]);
+                let outer = (&(*doc.root).children)[0];
+                doc.set_class_list(outer, "state");
                 doc.commit(WINDOW.0, WINDOW.1);
-                let (runs, outer) = (doc.layout_runs, (&(*doc.root).children)[0]);
-                doc.set_attr(outer, "style", Some(&style(transform)));
+                let runs = doc.layout_runs;
+                doc.input.set_hover(outer);
                 doc.commit(WINDOW.0, WINDOW.1);
                 assert_eq!(doc.layout_runs, runs, "SETUP: {transform}, {kid}: the transform runs no layout");
                 let root = doc.root;
@@ -1460,5 +1463,53 @@ fn a_box_that_is_placed_after_an_animation_hangs_on_the_window() {
         doc.set_class_list(outer, "go");
         doc.commit(WINDOW.0, WINDOW.1);
         assert_eq!(bounding_client_rect(inner).x, 75.);
+    }
+}
+
+/// Each box lies where it does in a new document, whatever changed on the three boxes of the page, one change after another.
+#[test]
+fn a_box_goes_with_each_change_of_the_page_around_it() {
+    const KIDS: [&str; 3] = [
+        "width: 50px; height: 20px; flex-shrink: 0",
+        "position: absolute; top: 3px; left: 4px; width: 20px; height: 20px",
+        "position: fixed; top: 5px; left: 6px; width: 20px; height: 20px",
+    ];
+    unsafe {
+        let places = |doc: &MockDoc| (&(*doc.root).children).iter().filter(|&&n| (*n).kind == Tag::View).map(|&n| bounding_client_rect(n)).collect::<Vec<_>>();
+        let mut doc = page("", &KIDS);
+        for css in [
+            "",
+            "html { direction: rtl }",
+            "html { direction: rtl } body { width: 200px }",
+            "body { margin: 20px 7px }",
+            "#root { border: 3px solid red; padding: 2em }",
+            "html { font-size: 30px } #root { padding: 1rem 2em }",
+            "body { position: relative; overflow: clip; margin: 11px }",
+            "html { overflow: auto } body { overflow: auto; height: 100px; margin: 9px }",
+            "html { overflow: hidden } body { overflow: hidden; margin: 9px }",
+            "body { transform: translateX(0); margin: 5px }",
+            "body { margin: 5px }",
+            "#root { display: contents } body { padding: 6px }",
+            "body { display: contents } #root { padding: 8px; position: relative }",
+            "html { position: fixed; top: 10px; left: 12px }",
+            "html { height: 100% } body { display: flex; height: 100% } #root { align-self: center }",
+            "",
+        ] {
+            for (window, scale) in [(WINDOW, 1.), ((300., 120.), 2.625), (WINDOW, 1.)] {
+                doc.replace_stylesheet(css);
+                doc.set_environment(false, scale, false, "en");
+                doc.commit(window.0, window.1);
+                let mut new = mock_doc();
+                new.set_environment(false, scale, false, "en");
+                new.load_stylesheet(css);
+                for kid in KIDS {
+                    let node = new.create_node(Tag::View);
+                    new.set_attr(node, "style", Some(kid));
+                    new.insert_node(new.root, node, null_mut());
+                }
+                new.commit(window.0, window.1);
+                assert_eq!(places(&doc), places(&new), "{css}, {window:?}, {scale}");
+            }
+        }
     }
 }
