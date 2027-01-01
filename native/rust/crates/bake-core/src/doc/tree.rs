@@ -47,6 +47,7 @@ impl DocCore {
     }
 
     unsafe fn clear_node_references(&mut self, node: *mut Node) {
+        self.moved_over_texts.retain(|&moved| moved != node);
         if (*node).a11y.role_override == Some(AxRole::Banner) {
             self.sync_banner_role(node, false);
         }

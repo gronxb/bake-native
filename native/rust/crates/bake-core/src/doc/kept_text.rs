@@ -25,8 +25,18 @@ impl DocCore {
             (c.transform, [c.transform_origin_x, c.transform_origin_y, c.transform_origin_px_x, c.transform_origin_px_y])
         };
         // A transition begins at the old place.
-        if place(new) != place(old) || !self.motion.is_empty() && self.motion.is_transform_animated(node) {
+        if place(new) != place(old) || old.animates_transform || !self.motion.is_empty() && self.motion.is_transform_animated(node) {
             self.moved_over_texts.push(node);
+        }
+    }
+
+    /// Call at the end of animations: the page looks at the words in the boxes that they moved. While they ran it did not.
+    pub(super) unsafe fn note_texts_after(&mut self, completions: &[MotionCompletion]) {
+        for c in completions {
+            let node = c.node;
+            if !node.is_null() && !(*node).removed && ((*node).kept_text || (*node).holds_kept_text) {
+                self.moved_over_texts.push(node);
+            }
         }
     }
 }
@@ -83,13 +93,17 @@ mod tests {
     fn a_box_moves_with_the_words_that_its_texts_have_now() {
         const LONG: &str = "one two three four five six seven eight nine ten eleven twelve";
         unsafe {
-            for (style, moves, words, layouts) in [
-                ("transform: translateY(0)", "transform: translateY(900px)", LONG, 1),
-                ("transform: translateY(0)", "transform: scale(9)", LONG, 1),
-                ("transform: translateY(0)", "transform: translateY(900px)", "b", 0),
-                ("transform: translateY(0)", "animation: go 100ms forwards", LONG, 1),
-                ("transform: translateY(0)", "transform: translateY(900px); transition: transform 100ms", LONG, 1),
-                ("transform: translateY(0)", "opacity: 0.5", LONG, 0),
+            // `late`: the words come in the middle of the animation.
+            for (style, moves, words, late, layouts) in [
+                ("transform: translateY(0)", "transform: translateY(900px)", LONG, false, 1),
+                ("transform: translateY(0)", "transform: scale(9)", LONG, false, 1),
+                ("transform: translateY(0)", "transform: translateY(900px)", "b", false, 0),
+                ("transform: translateY(0)", "animation: go 100ms forwards", LONG, false, 1),
+                ("transform: translateY(0)", "transform: translateY(900px); transition: transform 100ms", LONG, false, 1),
+                ("transform: translateY(0)", "opacity: 0.5", LONG, false, 0),
+                ("transform: translateY(0)", "animation: go 100ms forwards", LONG, true, 1),
+                ("transform: translateY(0)", "animation: go 100ms forwards", "b", true, 0),
+                ("transform: translateY(0)", "transform: translateY(900px); transition: transform 100ms", LONG, true, 1),
             ] {
                 // `first`: the words of the first layout.
                 let page = |first: &str, moved: bool| {
@@ -122,15 +136,26 @@ mod tests {
                 };
                 let (mut doc, outer, text) = page("a", false);
                 let runs = doc.layout_runs;
-                doc.set_text(text, words);
-                doc.commit(390., 844.);
-                assert_eq!(doc.layout_runs, runs, "SETUP: {moves}: the words alone run none");
+                if !late {
+                    doc.set_text(text, words);
+                    doc.commit(390., 844.);
+                    assert_eq!(doc.layout_runs, runs, "SETUP: {moves}: the words alone run none");
+                }
                 doc.input.set_hover(outer);
                 doc.commit(390., 844.);
+                if late {
+                    doc.tick_motion_and_flush(0.);
+                    doc.tick_motion_and_flush(50.);
+                    for words in [LONG, "a", words] {
+                        doc.set_text(text, words);
+                        doc.commit(390., 844.);
+                    }
+                    assert_eq!(doc.layout_runs, runs, "{moves}: no words run one while the box moves");
+                }
                 let got = ends(&mut doc);
                 let (mut new, ..) = page(words, true);
-                assert_eq!(got, ends(&mut new), "{moves}, {words}");
-                assert_eq!(doc.layout_runs - runs, layouts, "{moves}, {words}");
+                assert_eq!(got, ends(&mut new), "{moves}, {words}, late {late}");
+                assert_eq!(doc.layout_runs - runs, layouts, "{moves}, {words}, late {late}");
             }
         }
     }

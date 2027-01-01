@@ -9,6 +9,7 @@ impl DocCore {
         let pending = self.has_pending_changes();
         let completions = self.motion.tick(now_ms);
         self.let_go_of_placed(&completions);
+        self.note_texts_after(&completions);
         let active = self.motion.active_nodes();
         self.note_motion(active.iter().copied().chain(completions.iter().map(|c| c.node)), pending);
         // Bubble dirty subtree up for any nodes updated by motion
@@ -67,6 +68,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let pending = self.has_pending_changes();
         let completions = self.motion.tick(now_ms);
         self.let_go_of_placed(&completions);
+        self.note_texts_after(&completions);
+        self.lay_out_moved_texts();
 
         let active = self.motion.active_nodes();
         let mut touched: Vec<*mut Node> = Vec::with_capacity(active.len() + completions.len());

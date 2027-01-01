@@ -348,10 +348,13 @@ impl<H: NativeHostConfig> Doc<H> {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
         }
 
-        let asked_with = (*node).computed.transform;
+        // The page has asked for its start before this box had a size or the first frame of its animation.
+        let mut asked_early = false;
         if !self.motion.animations.is_empty() && (layout_ran || dirty & DIRTY_STYLE != 0) {
+            let asked_with = (*node).computed.transform;
             self.motion.apply_initial_paint(&mut *node);
             dirty |= (*node).dirty;
+            asked_early = layout_ran && asked_with != (*node).computed.transform;
         }
 
         // Post-layout resolution of percentage CSS/inline `transform` / `translate` (or completed
@@ -362,7 +365,9 @@ impl<H: NativeHostConfig> Doc<H> {
             && !self.motion.is_transform_animated(node)
         {
             if self.motion.has_completed_transform_fill(node) {
+                let asked_with = (*node).computed.transform;
                 if self.motion.resolve_completed_transform_fill(node, exact_frame.w, exact_frame.h) {
+                    asked_early |= layout_ran && asked_with != (*node).computed.transform;
                     transform_resolved_post_layout = true;
                 }
             } else if let Some(t) = resolve_inline_percent_transform(
@@ -371,6 +376,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 exact_frame.h,
                 self.effective_root_font_size(),
             ) {
+                asked_early |= layout_ran && t != (*node).computed.transform;
                 (*node).computed.transform = t;
                 transform_resolved_post_layout = true;
             } else if let Some(css) = (*node).css_computed.as_deref() {
@@ -382,14 +388,15 @@ impl<H: NativeHostConfig> Doc<H> {
                         exact_frame.w,
                         exact_frame.h,
                     );
+                    asked_early |= layout_ran && t != (*node).computed.transform;
                     (*node).computed.transform = t;
                     transform_resolved_post_layout = true;
                 }
             }
         }
-
-        // The page has asked for its start before this box had a size or the first frame of its animation.
-        self.transform_changed |= layout_ran && asked_with != (*node).computed.transform && self.reads_from_right();
+        if asked_early && self.reads_from_right() {
+            self.transform_changed = true;
+        }
 
         // Compute scrollport-relative frame for sticky constraints & child traversal (RC-12)
         let my_in_scroll = if window_modal {
