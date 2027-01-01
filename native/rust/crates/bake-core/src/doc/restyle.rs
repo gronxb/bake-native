@@ -1,7 +1,8 @@
 //! Resolve the cascade and propagate inherited styles before syncing each box to Taffy.
 use super::presentation::{extract_svg_root_attr, parse_presentational_dim};
 use super::*;
-use crate::node::GeneratedKind;
+use crate::node::{GeneratedKind, RunFont};
+use crate::text_extras::inherited_font_synthesis;
 
 /// Whether a text in a line, or the line itself, can have got another box: a name has a space around each box that is no
 /// part of a line. What the app declares counts too, because a text without a `display` computes to the same value as
@@ -371,12 +372,19 @@ impl DocCore {
                     }
                 }
             }
+            if is_text_run(&*node) {
+                self.follow_box(node);
+            }
+            // The text of a paragraph is that of the parts it shows, and the spaces at their edges.
+            if new_computed.display != old_computed.display
+                && let Some(parent) = (*node).parent.as_mut()
+                && parent.kind.is_text_host()
+            {
+                parent.dirty |= DIRTY_TEXT;
+            }
             if (*node).kind == Tag::TextInput {
-                // The initial family is a name to a field's width, unlike no family at all.
-                let family_changed =
-                    css_diff.font_family || prev_css.is_some() != (*node).css_computed.is_some();
                 if new_computed.field_sizing_content != old_computed.field_sizing_content
-                    || paint::text_metrics_differ(&old_computed, &new_computed, family_changed)
+                    || paint::text_metrics_differ(&old_computed, &new_computed, css_diff.font_family)
                 {
                     // An inherited font changes no box style, so nothing else lays the field out again.
                     (*node).default_width.set(None);
@@ -475,12 +483,53 @@ impl DocCore {
 
         self.sync_layout_box(node, dirty_children, eff_w, eff_h);
     }
+
+    /// An anonymous text has no style of its own to compare, so it compares what it takes from the boxes around it: a
+    /// box changed, or the text is in another one.
+    unsafe fn follow_box(&mut self, run: *mut Node) {
+        let (families, synthesis) = (text_measure::font_list(&*run), inherited_font_synthesis(run));
+        let old = &(*run).run_font;
+        let other_family = old.families.as_ref() != families;
+        let other_ends = (*run).parent.as_ref().is_some_and(|parent| has_other_ends(run, parent.computed.display));
+        if other_family || old.synthesis != synthesis {
+            (*run).run_font = RunFont { families: families.cloned(), synthesis };
+        } else if !other_ends {
+            return;
+        }
+        (*run).dirty |= DIRTY_TEXT;
+        if other_family || other_ends {
+            (*run).unbroken_from.set(f32::INFINITY);
+            self.layout.mark_dirty((*run).layout_id);
+            self.layout_state.invalidate();
+        }
+    }
 }
 
+/// An anonymous text that the host has. A new one is sent in any case.
+unsafe fn is_sent_text_run(node: *const Node) -> bool {
+    node.as_ref().is_some_and(|n| n.applied.text_meta.is_some() && is_text_run(n))
+}
+
+/// Whether the spaces at the ends of an anonymous text go in a box with this `display` ([`flex_trimmed_text`]).
+pub(super) fn has_items(display: u8) -> bool {
+    matches!(display, DISPLAY_FLEX | DISPLAY_INLINE_FLEX | DISPLAY_GRID)
+}
+
+/// Whether the host has an anonymous text with spaces at its ends and it is drawn without them now, or the other way
+/// round. While the box is hidden nothing is drawn.
+unsafe fn has_other_ends(run: *const Node, display: u8) -> bool {
+    const SPACES: [char; 5] = [' ', '\t', '\n', '\r', '\x0c'];
+    is_sent_text_run(run)
+        && display != DISPLAY_NONE
+        && (*run).applied.text_is_item != has_items(display)
+        && (*run).text.as_deref().is_some_and(|text| text.starts_with(SPACES) || text.ends_with(SPACES))
+}
+
+/// The box of `node` places its children in another way.
 unsafe fn mark_layout_children_dirty(node: *mut Node) {
     for &c in &(*node).children {
         if !c.is_null() {
-            (*c).dirty |= DIRTY_LAYOUT;
+            (*c).dirty |= if has_other_ends(c, (*node).computed.display) { DIRTY_LAYOUT | DIRTY_TEXT } else { DIRTY_LAYOUT };
             if (*c).computed.display == DISPLAY_CONTENTS {
                 mark_layout_children_dirty(c);
             }
