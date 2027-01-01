@@ -38,12 +38,6 @@
     },
     {
       "file": "tests/aot-check/aot-check.test.ts",
-      "test": "a pass-through View or Text is checked as the host element the build puts in its place",
-      "reason": "product bug: an attribute written twice on View or Text is not reported",
-      "issue": 543
-    },
-    {
-      "file": "tests/aot-check/aot-check.test.ts",
       "test": "examples pass strict AOT (only the listed bake-allow sites) and @bake-native/octane has no findings",
       "reason": "it lists an allowed site in Shop.tsrx that is gone; it waits for the decision on the rule",
       "issue": 536

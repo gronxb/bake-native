@@ -221,19 +221,23 @@ export function passThroughViews(program: any) {
   return analyzeViews(program).hosts;
 }
 
-/** Classify the tags Octane will see, keyed by the original opening nodes for diagnostics. */
-export function componentClassifier(program: any, target?: string) {
-  const { hosts, aliases } = analyzeViews(program, target);
+/**
+ * Classify the tags Octane will see, keyed by the original opening nodes for diagnostics.
+ * `isView` is true for every built-in `View` or `Text`, also for one that stays a component.
+ */
+export function classifyTags(program: any, target?: string) {
+  const { hosts, aliases, views } = analyzeViews(program, target);
   const rewritten = new Map<any, boolean>();
   for (const { element } of hosts) rewritten.set(element.openingElement, false);
   for (const { element, hostTag } of aliases) rewritten.set(element.openingElement, !hostTag);
-  return ({ openingElement }: any): boolean => {
+  const isComponent = ({ openingElement }: any): boolean => {
     const component = rewritten.get(openingElement);
     if (component !== undefined) return component;
     const tag = openingElement?.name;
     if (tag?.type === 'JSXMemberExpression' || tag?.type === 'JSXExpressionContainer') return true;
     return typeof tag?.name === 'string' && !/^[a-z]/.test(tag.name) && !tag.name.includes('-');
   };
+  return { isComponent, isView: ({ openingElement }: any): boolean => views.has(openingElement) };
 }
 
 // A host plan lists its listeners by name even when the value is undefined.
@@ -332,6 +336,7 @@ function analyzeViews(
 
   const svgAliases: PrimitiveUse[] = [];
   const memberScopedElements: any[] = [];
+  const views = new Set<any>();
   const warned = new Set<string>();
   const omitted: any[] = [];
   const locals = new Map<string, ViewComponent>();
@@ -445,6 +450,8 @@ function analyzeViews(
           app.warn(`${app.file}:${app.code.slice(0, item.start).split('\n').length}: ${item.message}`);
         }
       }
+      if (!inSvg && member && PACKAGES.has(member.source) && Object.hasOwn(HOST, member.prop))
+        views.add(n.openingElement);
       if (!inSvg && inScope && member) {
         memberScopedElements.push(n);
       }
@@ -493,6 +500,7 @@ function analyzeViews(
       if (inScope && importedPrimitive) scopedElements.push(element);
       continue;
     }
+    if (component === 'View' || component === 'Text') views.add(opening);
     // Web Text infers a heading from aria-level. A bare span cannot do that.
     const needsTextRole =
       target === 'web' && component === 'Text' && opening.attributes.some((a: any) => a.name?.name === 'aria-level');
@@ -507,7 +515,7 @@ function analyzeViews(
       });
     else if (inScope && importedPrimitive) scopedElements.push(element);
   }
-  return { hosts, aliases, omitted, scopedElements };
+  return { hosts, aliases, views, omitted, scopedElements };
 }
 
 /**
