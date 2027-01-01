@@ -8,6 +8,7 @@ use crate::focus_visible::{FocusCause, TouchPress};
 use crate::node::{mark_dirty, Node, DIRTY_STYLE};
 use crate::overlay::OverlayStack;
 use crate::place::OffsetSum;
+use crate::sticky::StickyConstraint;
 use crate::style::{Frame, Transform2D};
 use crate::tags::{Tag, VIEW_KIND_LIST, VIEW_KIND_SCROLL};
 
@@ -404,9 +405,17 @@ unsafe fn hit_test_node<const ANY: bool>(
 /// A sticky ancestor already carries its descendants by its own displacement.
 /// Resolve from the scrollport inward so each descendant consumes only the remainder.
 unsafe fn sticky_scrollport(node: *const Node) -> Frame {
+    let carried = |by: *const Node, sc: StickyConstraint| {
+        let vp = sticky_scrollport(by);
+        let (dx, dy) = sc.offset_for_scroll(vp.x, vp.y, vp.w, vp.h);
+        Frame { x: vp.x - dx, y: vp.y - dy, ..vp }
+    };
     // A lifted box does not scroll with what it was lifted out of, but a box in between that the page holds carries it.
     let (mut anc, host) = ((*node).parent, host_parent(node));
-    while anc != host && !anc.is_null() && (*anc).applied.sticky.is_none() {
+    while anc != host && !anc.is_null() {
+        if let Some(sc) = (*anc).applied.sticky {
+            return carried(anc, sc);
+        }
         anc = (*anc).parent;
     }
     while !anc.is_null() {
@@ -416,9 +425,7 @@ unsafe fn sticky_scrollport(node: *const Node) -> Frame {
             return Frame { x: n.scroll_x, y: n.scroll_y, ..vp };
         }
         if let Some(sc) = n.applied.sticky {
-            let vp = sticky_scrollport(anc);
-            let (dx, dy) = sc.offset_for_scroll(vp.x, vp.y, vp.w, vp.h);
-            return Frame { x: vp.x - dx, y: vp.y - dy, ..vp };
+            return carried(anc, sc);
         }
         anc = host_parent(anc);
     }

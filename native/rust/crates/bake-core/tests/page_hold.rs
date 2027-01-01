@@ -410,3 +410,34 @@ fn a_sticky_box_in_a_fixed_page_stands_where_its_edges_put_it() {
         }
     }
 }
+
+/// An absolute box lies in a scroller that does not place it. The page holds both, so the box stays where it is, also after
+/// the scroller has scrolled, and in a page from right to left.
+#[test]
+fn a_held_box_in_a_scroller_that_does_not_place_it_stays_when_the_scroller_scrolls() {
+    for (css, x, scrolled) in [
+        ("html { position: fixed; width: 100% }", 3., 94.),
+        ("html { position: fixed; width: 100%; direction: rtl }", 3., 94.),
+        ("html { position: fixed; width: 0; direction: rtl }", 283., 94.),
+        ("body { position: fixed; width: 100% }", 3., 94.),
+        (BODY, 3., 94.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; position: relative }", 3., 54.),
+        ("", 3., 54.),
+    ] {
+        unsafe {
+            let scroller = "height: 60px; flex-shrink: 0; overflow: auto";
+            let mut page = Page::new(css, &[&format!("{scroller} > height: 300px; flex-shrink: 0"), "height: 300px; flex-shrink: 0"]);
+            let (root, scroller, node) = (page.doc.root, page.nodes[0], page.doc.create_node(Tag::View));
+            page.doc.set_attr(node, "style", Some("position: absolute; top: 94px; left: 3px; width: 24px; height: 20px"));
+            page.doc.insert_node(scroller, node, null_mut());
+            page.doc.commit(WINDOW.0, WINDOW.1);
+            let at = || (bounding_client_rect(node).x, bounding_client_rect(node).y);
+            assert_eq!(at(), (x, 94.), "{css}, at first");
+            page.doc.scroll_to(scroller, 0., 30., false);
+            assert_eq!((*scroller).scroll_y, 30., "SETUP: {css}");
+            assert_eq!(at(), (x, 94.), "{css}, after the scroller scrolled");
+            page.doc.scroll_to(root, 0., 40., false);
+            assert_eq!(at(), (x, scrolled), "{css}, after the page scrolled");
+        }
+    }
+}
