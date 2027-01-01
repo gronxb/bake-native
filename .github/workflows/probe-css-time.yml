@@ -1,0 +1,33 @@
+name: probe build time of the CSS checker
+on:
+  push:
+    branches: [keep/css-checker-time-a]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  CARGO_TARGET_DIR: ${{ github.workspace }}/out
+  CARGO_BUILD_BUILD_DIR: ${{ github.workspace }}/out/build
+jobs:
+  time:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Each commit without a cache, and with the crates of others built (what the cache keeps)
+        run: |
+          new=$(git rev-parse HEAD^); git fetch -q --depth=1 origin "$BASE"
+          build() { cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint >> log 2>&1 || { tail -30 log; exit 1; }; }
+          for c in "$BASE" "$new" "$new" "$BASE"; do
+            git checkout -q "$c"; rm -rf out; cargo fetch --locked --manifest-path native/rust/Cargo.toml -q
+            s=$(date +%s); build; echo "$c no cache $(( $(date +%s) - s )) s"
+            find out -regextype posix-extended -regex '.*/(deps|\.fingerprint|build)/(lib)?bake[-_].*' -prune -exec rm -rf {} +; rm -f out/*/release/bake-css-lint
+            s=$(date +%s); build; echo "$c cache $(( $(date +%s) - s )) s"
+            b=$(ls out/*/release/bake-css-lint); ls -l "$b"; gzip -9c "$b" | wc -c
+          done
+        env:
+          BASE: 0e0978fc42607457484710787093aaa4a3902461
