@@ -1,0 +1,64 @@
+# Not for main. Tests and review probes of one exact commit. Nothing secret.
+name: Unchanged texts, repaired
+on:
+  push:
+    branches: [keep/1728-containers-s1]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+defaults:
+  run: { shell: bash }
+jobs:
+  states:
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 7fb54cedadddb06afe2088188eecff2e4041c2ac, path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b, path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 713212837a43b44c53ee60032887031ba75a2463, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent old; do echo "$d $(git -C $d rev-parse HEAD 'HEAD^{tree}' | tr '\n' ' ')"; done; test "$(git -C head rev-parse HEAD)" = 7fb54cedadddb06afe2088188eecff2e4041c2ac
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc --version; nproc
+          mkdir -p "$RUNNER_TEMP/logs"; W=$PWD; cp -r head head-i; for d in head-i parent old; do cp probes/probe/*.rs $d/native/rust/crates/bake-core/tests/; done
+          for d in parent old; do cp head/native/rust/crates/bake-core/tests/{text_follows_its_box,text_sent_once,container_parts}.rs $d/native/rust/crates/bake-core/tests/; cp head/native/rust/crates/bake-core/tests/fixtures/container-parts* $d/native/rust/crates/bake-core/tests/fixtures/; done
+          printf '#!/bin/bash\nfind "$1" -type f -perm -u+x -name "$2-*" ! -name "*.d" | head -1\n' > "$RUNNER_TEMP/exe"; chmod +x "$RUNNER_TEMP/exe"
+          { echo "W=$W"; echo "L=$RUNNER_TEMP/logs"; echo "P=$W/probes/probe"; echo "T=$RUNNER_TEMP"; } >> "$GITHUB_ENV"
+      - uses: actions/checkout@v4
+        with: { ref: 9f4e8d05950ca20eca8a53deb6cb535e6dbfbc55, path: boat, persist-credentials: false }
+      - name: Parts of the change alone
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for d in ga ga0; do cp -r head-i $d; (cd $d && git apply "$P/$d.patch" && git diff --stat | tail -3); done
+          for d in head-i ga ga0 parent; do (cd "$W/$d/native/rust"; CARGO_TARGET_DIR="$T/t-$d" CARGO_BUILD_BUILD_DIR="$T/t-$d" cargo test --locked --profile unit-perf -p bake-core --features url-ffi --no-run --test rv_seq --test rv_cost --test rv_text --test text_sent_once --test text_follows_its_box --test container_parts > "$L/build-$d.log" 2>&1 || grep -E "^error" -A12 "$L/build-$d.log" | head -60) & done; wait
+          for d in head-i ga ga0 parent; do cp "$("$T/exe" "$T/t-$d" rv_seq)" "$T/seq-${d%-i}"; done; ls -l "$T"/seq-*
+          x() { "$T/exe" "$T/t-$1" "$2"; }
+          for d in head-i ga ga0 parent; do echo "== $d"; "$(x $d rv_cost)" rv_calls --nocapture 2>&1 | grep -o 'CALLS .*' | cut -c1-240; "$(x $d rv_text)" rv_fixed --nocapture 2>&1 | grep FIXED-TOTAL; for t in text_sent_once text_follows_its_box container_parts; do (cd "$W/$d/native/rust/crates/bake-core"; "$(x $d $t)" 2>&1 | grep -E "^test result|FAILED$"); done; done
+      - name: First screens against Chromium
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          for s in head ga ga0 parent; do for f in 800000 802000; do RV_MODE=web RV_TAIL=1 RV_FROM=$f RV_SEEDS=2000 RV_OUT="$L/r-$s-$f.jsonl" "$T/seq-$s" --exact rv_seq > /dev/null 2>&1 & done; wait; cat "$L"/r-$s-*.jsonl > "$T/rand-$s.jsonl"; RV_MODE=web RV_TAIL=1 RV_FROM=2000000 RV_SEEDS=5184 RV_OUT="$L/web-$s.jsonl" "$T/seq-$s" --exact rv_seq > "$L/web-$s.log" 2>&1; done; wc -l "$T"/rand-*.jsonl
+          for s in head ga ga0; do echo "== the pages of the review, $s"; node boat/compare.mjs "$L/web-$s.jsonl" "$L/web-parent.jsonl" > "$L/compare-$s.txt" 2>&1; echo "exit $?"; grep -v '|' "$L/compare-$s.txt" | cut -c1-200 | head -30; done
+      - name: Against a new page
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          one() { RV_MODE=file RV_FROM=$2 RV_SEEDS=$3 RV_OUT="$L/seeds-$1-$2.txt" timeout 900 "$T/seq-$1" --exact rv_seq > "$L/seq-$1-$2.log" 2>&1 || echo "FAILED $1 $2: $?"; }; export -f one
+          for f in $(seq 800000 500 829500) $(seq 0 500 29500); do for s in head ga ga0 parent; do echo "$s $f 500"; done; done | xargs -P 4 -L 1 bash -c 'one "$@"' _
+          for s in head ga ga0; do mkdir -p "$L/m-$s"; for f in "$L"/seeds-$s-*.txt; do b=${f##*/seeds-$s-}; ln -s "$f" "$L/m-$s/seeds-head-$b"; ln -s "$L/seeds-parent-$b" "$L/m-$s/seeds-parent-$b"; done; echo "== $s"; timeout 1500 node "$P/mini.mjs" "$L/m-$s" "$T/seq-$s" "$T/seq-parent" 15 | grep -E "^SEQ|^EMPTY" | cut -c1-900; RV_MODE=list RV_IN="$L/m-$s/small.txt" timeout 300 "$T/seq-$s" --exact rv_seq --nocapture > "$L/small-$s.txt" 2>&1; done; rm -rf "$L"/m-*/seeds-*
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-states, path: '${{ runner.temp }}/logs', retention-days: 7 }

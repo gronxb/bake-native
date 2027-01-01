@@ -1,0 +1,43 @@
+// chrome.mjs <answers.jsonl> [port] [Chromium program] [part, as 0/4]: the answer of Chromium for each text of pages.jsonl.gz.
+// Each visible letter with its colour and size, whether the element is on the screen, and the number of lines.
+// `past`: a page that goes from a block to an inline box, changed in the browser instead of opened new. Only where the two differ.
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { gunzipSync } from 'node:zlib';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+const [out, port = '9222', chromium = 'chromium', part = '0/1'] = process.argv.slice(2), here = new URL('.', import.meta.url).pathname;
+const dir = mkdtempSync(join(tmpdir(), 'pages-'));
+const chrome = spawn(chromium, ['--headless=new', '--disable-gpu', '--hide-scrollbars', `--remote-debugging-port=${port}`, `--user-data-dir=${dir}`, 'about:blank'], { stdio: 'ignore' });
+let list; for (let i = 0; i < 100 && !list; i++) { await new Promise((f) => setTimeout(f, 200)); list = await fetch(`http://127.0.0.1:${port}/json`).then((r) => r.json()).catch(() => null); }
+const ws = new WebSocket(list.find((t) => t.type === 'page').webSocketDebuggerUrl); await new Promise((f) => (ws.onopen = f));
+let id = 0; const wait = new Map(); ws.onmessage = (m) => { const d = JSON.parse(m.data); if (d.id) { wait.get(d.id)(d); wait.delete(d.id); } };
+const cdp = (method, params = {}) => new Promise((f) => { wait.set(++id, f); ws.send(JSON.stringify({ id, method, params })); });
+const read = (ids) => ids.map((id) => {
+  const e = document.getElementById('n' + id), letters = [], mid = []; if (!e) return { id, missing: true };
+  const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+  while (walk.nextNode()) { const t = walk.currentNode, r = document.createRange(); r.selectNodeContents(t); const rects = [...r.getClientRects()].filter((x) => x.width > 0); if (!rects.length) continue;
+    const c = getComputedStyle(t.parentElement), text = c.textTransform === 'uppercase' ? t.data.toUpperCase() : t.data, [, R, G, B, al] = c.color.match(/(\d+), (\d+), (\d+)(?:, ([\d.]+))?/);
+    const hex = [al === undefined ? 255 : Math.round(al * 255), R, G, B].map((v) => (+v).toString(16).padStart(2, '0')).join('');
+    for (const ch of text.replace(/\s/g, '')) letters.push(ch + hex + '/' + parseFloat(c.fontSize)); rects.forEach((x) => mid.push(x.bottom)); }
+  mid.sort((a, b) => a - b); let lines = 0, last = -99; for (const m of mid) { if (m - last > 11) lines++; last = m; }
+  return { id, on: letters.length > 0, lines, letters: letters.join(' ') };
+});
+const gz = (f) => gunzipSync(readFileSync(here + f)).toString().split('\n').filter(Boolean), rows = [];
+const names = new Map(readFileSync(here + 'pages.txt', 'utf8').split('\n').filter(Boolean).map((l) => [+l.slice(0, 7), l.slice(8)]));
+await cdp('Page.enable');
+const [nth, of] = part.split('/').map(Number);
+for (const [at, line] of gz('pages.jsonl.gz').entries()) {
+  if (at % of !== nth) continue;
+  const page = JSON.parse(line), { seed, ids } = page;
+  await cdp('Emulation.setDeviceMetricsOverride', { width: page.w, height: page.h, deviceScaleFactor: 1, mobile: false });
+  await cdp('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: page.dark ? 'dark' : 'light' }] });
+  const html = `<!doctype html><meta charset=utf-8><style>body{margin:0}div{display:flex;flex-direction:column;box-sizing:border-box}</style>${page.css.map((c) => `<style>${c}</style>`).join('')}<style>*,*::before{transition:none!important;animation-duration:0s!important}</style><body>${page.html}</body>`;
+  const r = await cdp('Runtime.evaluate', { returnByValue: true, expression: `document.open();document.write(${JSON.stringify(html)});document.close();(${read})(${JSON.stringify(ids)})` });
+  const from = /^inline: (block|inline-block) to inline /.exec(names.get(seed))?.[1]; let past = null;
+  if (from) { const old = html.replace('class="i q"', `class="i q ${from === 'block' ? 'k' : 'j'}"`); if (old === html) throw new Error('no class to change in ' + seed);
+    const q = await cdp('Runtime.evaluate', { returnByValue: true, awaitPromise: true, expression: `(async () => { document.open();document.write(${JSON.stringify(old)});document.close(); document.body.offsetWidth; const f = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 0))); await f(); document.querySelector('.q').className = 'i q'; document.body.offsetWidth; await f(); await f(); return (${read})(${JSON.stringify(ids)}); })()` }); past = new Map(q.result.result.value.map((x) => [x.id, x])); }
+  const now = r.result.result.value, before = past && [...past.values()];
+  rows.push(JSON.stringify({ seed, texts: now, ...(before && JSON.stringify(before) !== JSON.stringify(now) && { past: before }) }));
+}
+writeFileSync(out, rows.join('\n') + '\n'); console.log(rows.length, 'pages'); ws.close(); chrome.kill(); process.exit();
