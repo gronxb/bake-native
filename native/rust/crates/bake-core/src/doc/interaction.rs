@@ -247,10 +247,12 @@ impl DocCore {
             return ((sw, sh), ((sw - vw).max(0.0), (sh - vh).max(0.0)));
         }
         let mut metrics = self.layout.scroll_metrics(n.layout_id);
-        if n.is_root && n.computed.inherited.direction == 1 {
-            // A right-to-left page overflows to the left. The layout does not count that as a range.
-            metrics.1.0 = self.layout.grid().exact(self.content_shift(node).0) as f32;
-        } else if !n.is_root {
+        if n.is_root {
+            // The layout of the window counts neither what overflows to its left nor what it places itself.
+            let sideways = if n.scroll_limit.0.is_finite() { n.scroll_limit.0.abs() } else { 0. };
+            metrics.0.0 += sideways - metrics.1.0;
+            metrics.1.0 = sideways;
+        } else {
             let clipped = clipped_axes(n);
             metrics.1 = (if clipped.0 { 0. } else { metrics.1.0 }, if clipped.1 { 0. } else { metrics.1.1 });
         }
