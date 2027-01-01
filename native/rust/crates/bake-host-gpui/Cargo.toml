@@ -35,6 +35,10 @@ required-features = ["layout-dump"]
 name = "last_window"
 harness = false
 
+[[test]]
+name = "window_focus"
+harness = false
+
 # Only by name: it shows a window and takes a picture of it.
 [[test]]
 name = "text_lines_paint"
