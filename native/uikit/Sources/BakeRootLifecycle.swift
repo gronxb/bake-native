@@ -11,9 +11,12 @@ extension BakeNativeRootView {
   /// Every root since its document was made. One that was closed has no document and is skipped.
   private static let openRoots = NSHashTable<BakeNativeRootView>.weakObjects()
 
-  func registerOpenRoot() { Self.openRoots.add(self) }
+  func registerOpenRoot() {
+    Self.openRoots.add(self)
+    BakeFontRegistry.followRegisteredFonts { Self.layOutOpenRootsWithNewFonts() }
+  }
 
-  /// The default font is another one: the pages on screen are laid out again, as after a change of the text size.
+  /// A font is another one: the pages on screen are laid out again, as after a change of the text size.
   static func layOutOpenRootsWithNewFonts() {
     for root in openRoots.allObjects { root.layOutWithNewFonts() }
   }
