@@ -550,17 +550,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 if skip_trivial {
                     (*node).applied.a11y = Some(snap);
                 } else if (*node).applied.a11y.as_ref() != Some(&snap) {
-                    if self.host.supports(|h| h.set_a11y.is_some()) {
-                        self.host.set_a11y(H::view_from_raw(view), &bake_host::ResolvedA11y {
-                            role: snap.role, heading_level: snap.heading_level, flags: snap.flags,
-                            label_ptr: snap.label.as_ptr(), label_len: snap.label.len(),
-                            value_ptr: snap.value.as_ptr(), value_len: snap.value.len(),
-                            test_id_ptr: snap.test_id.as_ptr(), test_id_len: snap.test_id.len(),
-                            ..Default::default()
-                        });
-                        stats.host_calls += 1;
-                    }
-                    (*node).applied.a11y = Some(snap);
+                    stats.host_calls += u32::from(self.send_a11y(node, snap));
                 }
             }
         }
