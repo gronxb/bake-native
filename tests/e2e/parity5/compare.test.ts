@@ -238,6 +238,49 @@ test('textAA bgOff stays reflexive when backdrop-filter blur leaves a 2-level ta
   }
 });
 
+test('textAA allows nothing where a box blurs the letters, and still judges the text', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-blurred-'));
+  try {
+    const [web, noText, none] = ['web', 'notext', 'none'].map((name) => join(dir, `${name}.png`));
+    // Two texts side by side at 2x, on a page that is scrolled both ways.
+    const letters = (x: number, y: number) => y >= 6 && y < 34 && ((x >= 4 && x < 16) || (x >= 24 && x < 36));
+    writeGrayPng(web, 40, 40, (x, y) => (letters(x, y) ? 0 : 255));
+    for (const file of [noText, none]) writeGrayPng(file, 40, 40, () => 255);
+    const text = { ...paint, tag: 'p', role: 'text', text: 'Text' };
+    const page = (blurred?: number[], letters?: number[]) => ({
+      viewport: [20, 20],
+      scroll: [5, 100],
+      nodes: [
+        { ...text, path: '0', rect: [6, 101, 8, 18], ...(blurred ? { blurred } : {}) },
+        { ...text, path: '1', rect: [16, 101, 8, 18], ...(letters ? { letters } : {}) },
+      ],
+    });
+    // The upper half of the page from the middle of the first text on, and more at the right. It blurs the first text.
+    const half = page([10, 100, 20, 10]);
+    const allowed = (dump: ReturnType<typeof page>, native: string) => {
+      const aa = textAA(native, web, noText, 2, dump, dump, TEXT_AA.mac);
+      const at = {
+        left: aa.allow(8, 10),
+        blurred: aa.allow(12, 10),
+        lastRow: aa.allow(12, 19),
+        below: aa.allow(8, 20),
+        other: aa.allow(28, 10),
+      };
+      return { ...at, failures: aa.failures.map((f) => f.path) };
+    };
+    const all = { left: true, blurred: true, lastRow: true, below: true, other: true, failures: [] };
+    assert.deepEqual(allowed(page(), web), all);
+    assert.deepEqual(allowed(half, web), { ...all, blurred: false, lastRow: false });
+    assert.deepEqual(allowed(half, none).failures, ['0', '1']);
+    // A text on the box keeps its letters and a little around them, not the rest of its own box.
+    const on = (letters: number[]) => allowed(page([5, 100, 20, 10], letters), web);
+    assert.deepEqual(on([16, 101, 8, 18]), { ...all, left: false, blurred: false, lastRow: false });
+    assert.deepEqual(on([12.5, 101, 1, 18]), { ...all, left: false, other: false });
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 function writeRgbPng(
   filePath: string,
   width: number,

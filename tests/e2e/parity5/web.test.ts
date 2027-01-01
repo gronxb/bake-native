@@ -5,12 +5,13 @@ import assert from 'node:assert/strict';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { type Browser, chromium } from 'playwright';
 import { PNG } from 'pngjs';
-import { test } from 'vitest';
+import { afterAll, beforeAll, describe, test } from 'vitest';
 import { comparePixelsAttributed, TEXT_AA, textAA } from './compare.ts';
 import { layerCuts } from './layer-paint.ts';
 import { windowAround } from './page-view.ts';
-import { chromiumSnap } from './web.ts';
+import { chromiumArgs, chromiumSnap, snapPage } from './web.ts';
 
 test('Chromium records what each layer over a text paints', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'parity5-layer-web-'));
@@ -239,6 +240,399 @@ test('light letters that a host leaves bright above the dimming still fail', asy
     rmSync(dir, { recursive: true, force: true });
   }
 }, 60_000);
+
+// A small blur keeps the ink of a text, its centre and its colours, which is all that the allowance reads (#595). So
+// nothing is allowed where a box visibly blurs the letters, and everything else is judged as before (#1720). Each test
+// reports all its verdicts at once: none hides behind another.
+describe('text behind a box that blurs its backdrop', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'parity5-backdrop-web-'));
+  let browser: Browser;
+  beforeAll(async () => {
+    browser = await chromium.launch({ args: chromiumArgs(SCALE) });
+  });
+  afterAll(async () => {
+    await browser.close();
+    rmSync(dir, { recursive: true, force: true });
+  });
+
+  // The font of the repository, so that the letters are the same on every system. With `geometricPrecision` they can
+  // stand between two pixels on Linux too.
+  const FONT = 'Bake Parity Sans';
+  const SCALE = 1;
+  const faces = Object.entries({ Regular: 400, Bold: 700 }).map(([name, weight]) => {
+    const data = readFileSync(new URL(`fonts/BakeParitySans-${name}.ttf`, import.meta.url)).toString('base64');
+    return `@font-face { font-family: ${FONT}; font-weight: ${weight}; src: url(data:font/ttf;base64,${data}); }`;
+  });
+  const WORDS = 'Text behind a panel that blurs';
+  const ON = 'Text on it';
+  // Letters as a host may place them: a little beside Chromium's, and inside the allowance.
+  const byQuarter = (scale: number) => `margin-left: ${0.25 / scale}px`;
+  const MOVED = byQuarter(SCALE);
+  const fill = 'position: absolute; inset: 0';
+  const white = 'background: rgba(255, 255, 255, 0.4)';
+  const black = 'background: rgba(0, 0, 0, 0.1)';
+  const p = (words: string, css: string) =>
+    `<p class="t" style="margin: 0; position: absolute; left: 10px; top: 10px; color: #1d1d1f; white-space: nowrap; text-rendering: geometricPrecision; font: 18px/26px ${FONT}; ${css}">${words}</p>`;
+  const box = (css: string, inner = '') => `<div class="box" style="${fill}; ${css}">${inner}</div>`;
+  const generated = (of: string, css: string, size = fill) => `<style>${of} { content: ""; ${size}; ${css} }</style>`;
+  const CORNER = 'inset: auto 0 0 auto; margin: 0; padding: 0; border: 0; width: 20px; height: 10px; background: white';
+  const ALL = 'inset: 0; margin: 0; padding: 0; border: 0; max-width: none; width: 600px; background: white';
+  /** An open modal dialog or popover. */
+  const top = (kind: 'dialog' | 'popover', backdrop: string, style = CORNER, inner = '') => {
+    const [tag, attribute, open] =
+      kind === 'dialog' ? ['dialog', '', 'showModal'] : ['div', ' popover="manual"', 'showPopover'];
+    return (
+      `<style>.${kind}::backdrop { ${backdrop} }</style><${tag} class="${kind}"${attribute} style="${style}">${inner}</${tag}>` +
+      `<script>document.currentScript.previousElementSibling.${open}()</script>`
+    );
+  };
+
+  let count = 0;
+  const snap = async (html: string, o: Record<string, unknown> = {}) => {
+    const file = join(dir, String(count++));
+    mkdirSync(file);
+    writeFileSync(
+      join(file, 'index.html'),
+      `<!doctype html><style>${faces.join('')}</style><body style="margin: 0; background: white"><div id="root"><div style="position: relative; height: 100px">${html}</div></div></body>`,
+    );
+    const [png, pngNoText, json] = ['.png', '-notext.png', '.json'].map((end) => file + end);
+    const size = { width: 600, height: 100, scale: SCALE, scheme: 'light' };
+    const dump = await chromiumSnap({ webDir: file, ...size, json, png, pngNoText, browser, ...o });
+    return {
+      png,
+      pngNoText,
+      dump,
+      text: dump.nodes.find((n: any) => (n.text || n.ownText)?.startsWith('Text behind')),
+    };
+  };
+  type Snap = Awaited<ReturnType<typeof snap>>;
+  /** The verdict, and whether the text behind the box fails by its ink, its place or its colour. */
+  const judge = (native: Snap, web: Snap, allowance = true) => {
+    const nodes = web.dump.nodes.map((n: any) => ({ ...n, role: n.text || n.ownText ? 'text' : 'view' }));
+    const host = { source: 'windows', viewport: web.dump.viewport, nodes };
+    const { scale } = web.dump;
+    const limits = [TEXT_AA.windows, { platform: 'windows' }] as const;
+    const text = textAA(native.png, web.png, web.pngNoText, scale, host, web.dump, ...limits);
+    const diff = join(dir, 'diff.png');
+    const allowed = allowance ? text : undefined;
+    return {
+      ok: comparePixelsAttributed(native.png, web.png, diff, scale, host, web.dump, [], undefined, allowed).ok,
+      textFails: text.failures.some((f) => f.path === web.text.path),
+    };
+  };
+  const passes = (native: Snap, web: Snap, allowance = true) => judge(native, web, allowance).ok;
+
+  /** A page with the blur in place, or with the same boxes and none. `text`: the text that the blur is about. */
+  type Page = (blur: string, text: string) => string;
+  const blur2 = 'backdrop-filter: blur(2px)';
+  const before = (css: string, size?: string) => generated('.box::before', css, size);
+  // `dims`: the colours that dim the text without the blur.
+  const blurred: { name: string; page: Page; font?: string; blur?: string; dims?: string[] }[] = [
+    { name: '2px over 18px', page: (b, t) => t + box(`${white}; ${b}`), dims: ['#ffffff66'] },
+    {
+      name: '4px over 32px',
+      page: (b, t) => t + box(`${white}; ${b}`),
+      font: `bold 32px/40px ${FONT}`,
+      blur: 'backdrop-filter: blur(4px)',
+      dims: ['#ffffff66'],
+    },
+    { name: 'a box that lets taps through', page: (b, t) => t + box(`pointer-events: none; ${b}`) },
+    { name: '::before of a tint', page: (b, t) => before(b) + t + box(black), dims: ['#0000001a'] },
+    { name: '::after of a tint', page: (b, t) => generated('.box::after', b) + t + box(black), dims: ['#0000001a'] },
+    { name: 'a dialog', page: (b, t) => t + top('dialog', `${black}; ${b}`), dims: ['#0000001a'] },
+    { name: 'a popover', page: (b, t) => t + top('popover', `${black}; ${b}`), dims: ['#0000001a'] },
+    { name: 'a clear ::backdrop', page: (b, t) => t + top('dialog', `background: none; ${b}`) },
+    {
+      name: 'a box below a plain ::backdrop',
+      page: (b, t) => t + box(`${white}; ${b}`) + top('dialog', black),
+      dims: ['#0000001a'],
+    },
+    { name: 'a box below a clear box', page: (b, t) => t + box(`${white}; ${b}`) + box('') },
+    { name: 'a box below a tint', page: (b, t) => t + box(b) + box(black), dims: ['#0000001a'] },
+    { name: '::after of the text', page: (b, t) => generated('.t:first-of-type::after', b) + t },
+    { name: '::after of a parent', page: (b, t) => generated('.parent::after', b) + `<div class="parent">${t}</div>` },
+    {
+      name: '::before larger than its element',
+      page: (b, t) =>
+        before(b, 'position: absolute; left: 0; top: 0; width: 600px; height: 60px') +
+        t +
+        '<div class="box" style="position: absolute; width: 12px; height: 12px"></div>',
+    },
+    {
+      name: 'a blur beside another filter',
+      page: (b, t) => t + box(b),
+      blur: 'backdrop-filter: saturate(1.8) blur(2px)',
+    },
+    {
+      name: 'a layer that opened after the one with the text',
+      page: (b, t) => top('popover', '', `${ALL}; height: 100px`, t) + top('dialog', `${black}; ${b}`),
+      dims: ['#0000001a'],
+    },
+    {
+      name: 'text with a styled word in it',
+      page: (b, t) => t.replace('panel', '<b>panel</b>') + box(`${white}; ${b}`),
+      dims: ['#ffffff66'],
+    },
+    {
+      name: 'text below the empty part of a title as wide as the box',
+      page: (b, t) => t + box(`z-index: 1; ${white}; ${b}`, p('.', 'left: 0; right: 0; text-align: right')),
+    },
+    {
+      name: 'text close to four texts that come first, on the box',
+      page: (b, t) => box(`z-index: 1; ${white}; ${b}`, p('.', 'top: 34px').repeat(4)) + t,
+      dims: ['#ffffff66'],
+    },
+  ];
+  test.each(blurred)(
+    '$name: a missing blur fails',
+    async ({ page, font, blur = blur2, dims }) => {
+      const face = font ? `font: ${font}` : '';
+      const on = (css = '') => p(ON, `top: 64px; z-index: 2; ${css}`);
+      const [web, webOn, plain, plainMoved] = [
+        await snap(page(blur, p(WORDS, face)) + on()),
+        await snap(page(blur, p(WORDS, face)) + on(MOVED)),
+        await snap(page('', p(WORDS, face)) + on()),
+        await snap(page('', p(WORDS, `${face}; ${MOVED}`)) + on()),
+      ];
+      const found = {
+        equal: passes(web, web),
+        missingBlur: passes(plain, web),
+        movedOn: passes(webOn, web),
+        plain: passes(plain, plain),
+        plainMoved: passes(plainMoved, plain),
+        // SETUP: the moved letters need the allowance.
+        plainMovedWithoutAllowance: passes(plainMoved, plain, false),
+        plainDims: plain.text.overlays,
+      };
+      assert.deepEqual(found, {
+        equal: true,
+        missingBlur: false,
+        movedOn: true,
+        plain: true,
+        plainMoved: true,
+        plainMovedWithoutAllowance: false,
+        plainDims: dims,
+      });
+    },
+    60_000,
+  );
+
+  // A strong blur leaves so little of a letter that the pixels alone do not show a wrong one: its ink, its place and its
+  // colour are still judged.
+  const wrong: [string, { blur: number; font: string; tint?: number; color?: string; native?: string }][] = [
+    ['no letters', { blur: 20, font: '18px/25px', tint: 0.4 }],
+    ['no letters, small ones', { blur: 20, font: 'bold 12px/17px' }],
+    ['no letters, grey ones', { blur: 12, font: 'bold 12px/17px', color: '#808080' }],
+    ['moved by 2px, a small blur', { blur: 2, font: '12px/17px', tint: 0.4, native: 'left: 12px' }],
+    ['moved by 2px', { blur: 6, font: 'bold 18px/25px', color: '#cc0000', native: 'left: 12px' }],
+    ['moved by 5px', { blur: 6, font: '12px/17px', color: '#cc0000', native: 'left: 15px' }],
+    ['moved by 10px', { blur: 12, font: 'bold 18px/25px', color: '#cc0000', native: 'left: 20px' }],
+    ['red, not black', { blur: 20, font: '18px/25px', tint: 0.4, native: 'color: #cc0000' }],
+    ['red, not black, small ones', { blur: 12, font: '12px/17px', native: 'color: #cc0000' }],
+  ];
+  test.each(wrong)(
+    'wrong letters behind a blur fail: %s',
+    async (_, { blur, font, tint = 0.2, color, native }) => {
+      const at = (css = '') =>
+        snap(
+          p(WORDS, `top: 20px; font: ${font} ${FONT}; color: ${color ?? '#1d1d1f'}; ${css}`) +
+            box(`background: rgba(255, 255, 255, ${tint}); backdrop-filter: blur(${blur}px)`),
+        );
+      const web = await at();
+      const host = native ? await at(native) : { ...web, png: web.pngNoText };
+      const found = { equal: judge(web, web), wrong: judge(host, web) };
+      assert.deepEqual(found, { equal: { ok: true, textFails: false }, wrong: { ok: false, textFails: true } });
+    },
+    60_000,
+  );
+
+  const unseen: [string, Page][] = [
+    ['blur(0px)', (_, t) => t + box(`${white}; backdrop-filter: blur(0px)`)],
+    ['brightness(1)', (_, t) => t + box(`${white}; backdrop-filter: brightness(1)`)],
+    ['a filter that darkens and does not blur', (_, t) => t + box(`${white}; backdrop-filter: brightness(0.9)`)],
+    ['opacity 0', (b, t) => t + box(`pointer-events: none; opacity: 0; ${b}`)],
+    ['opacity 0 on an ancestor of the box', (b, t) => t + box('pointer-events: none; opacity: 0', box(b))],
+    ['a box too faint to see', (b, t) => t + box(`pointer-events: none; opacity: 0.03; ${b}`)],
+    ['visibility hidden', (b, t) => t + box(`visibility: hidden; ${b}`)],
+    [
+      'a small ::before beside the text',
+      (b, t) => before(b, 'position: absolute; right: 0; bottom: 0; width: 20px; height: 20px') + t + box(white),
+    ],
+    ['::before with display none', (b, t) => before(`${b}; display: none`) + t + box(white)],
+    ['::before without content', (b, t) => before(`${b}; content: none`) + t + box(white)],
+    ['::after with display none', (b, t) => generated('.box::after', `${b}; display: none`) + t + box(white)],
+    ['::after without content', (b, t) => generated('.box::after', `${b}; content: none`) + t + box(white)],
+    ['::backdrop with display none', (b, t) => t + top('dialog', `${black}; display: none; ${b}`)],
+    ['::backdrop with opacity 0', (b, t) => t + top('dialog', `${black}; opacity: 0; ${b}`)],
+    [
+      'a popover that opened after the dialog but comes before it',
+      (b, t) =>
+        `<div popover="manual" class="late" style="${ALL}; height: 60px">${t}</div>` +
+        top('dialog', `${black}; ${b}`) +
+        `<script>document.querySelector('.late').showPopover()</script>`,
+    ],
+    ['text in the dialog', (b, t) => top('dialog', `${black}; ${b}`, `${ALL}; height: 100px`, t)],
+    [
+      'text that is fixed to the box',
+      (b, t) => box(`${white}; top: 20px; ${b}`, `<div style="position: fixed; left: 0; top: 0">${t}</div>`),
+    ],
+    ['text in the box', (b, t) => box(`${white}; ${b}`, t)],
+    ['text above the box', (b, t) => `<div style="position: relative; z-index: 1">${t}</div>` + box(`${white}; ${b}`)],
+    [
+      'text on the box right over text that it blurs',
+      (b, t) => p('Other words, behind', 'left: 40px; top: 16px') + box(`${white}; ${b}`, t),
+    ],
+    [
+      'text on a box that also saturates, over text that it blurs',
+      (b, t) =>
+        p('Other words, behind', 'left: 40px; top: 16px') +
+        box(`${white}; ${b && 'backdrop-filter: saturate(3) blur(2px)'}`, t),
+    ],
+    [
+      'text on the box over stripes that it blurs',
+      (b, t) =>
+        box('background: repeating-linear-gradient(90deg, black 0 8px, white 8px 16px)') + box(`${white}; ${b}`, t),
+    ],
+    [
+      'text on the box close to text that it blurs',
+      (b, t) =>
+        '<style>.t { line-height: 14px !important }</style>' +
+        p('gypsy jumping, gypsy jumping', '') +
+        box(`${white}; ${b && 'backdrop-filter: blur(6px)'}`, `<div style="position: absolute; top: 14px">${t}</div>`),
+    ],
+  ];
+  test.each(unseen)(
+    '%s: the text keeps its allowance',
+    async (_, page) => {
+      const web = await snap(page(blur2, p(WORDS, '')));
+      const moved = await snap(page(blur2, p(WORDS, MOVED)));
+      const found = {
+        equal: passes(web, web),
+        moved: passes(moved, web),
+        // SETUP: the moved letters need the allowance.
+        movedWithoutAllowance: passes(moved, web, false),
+      };
+      assert.deepEqual(found, { equal: true, moved: true, movedWithoutAllowance: false });
+    },
+    60_000,
+  );
+
+  test('letters that only one channel shows are seen', async () => {
+    const { text } = await snap(p(WORDS, 'color: #ffff00') + box(blur2));
+    assert.ok(text.blurred);
+  }, 60_000);
+
+  test('only the blur is switched off, not a filter beside it', async () => {
+    const red = p(WORDS, 'color: #b06060');
+    const small = 'position: absolute; right: 0; bottom: 0; width: 20px; height: 20px';
+    const { text } = await snap(
+      red + box('backdrop-filter: saturate(0.2) blur(0.1px)') + `<div style="${small}; ${blur2}"></div>`,
+    );
+    assert.equal(text.blurred, undefined);
+  }, 60_000);
+
+  test('a blur that takes time to change is measured at its end, and the page keeps no marks', async () => {
+    const file = join(dir, 'slow.html');
+    const slow = '<style>.box { transition: backdrop-filter 20s }</style>';
+    const texts = p(WORDS, '') + p(WORDS, 'top: 40px');
+    writeFileSync(file, `<!doctype html><div id="root">${slow}${texts}${box(`${white}; ${blur2}`)}</div>`);
+    const page = await browser.newPage({ viewport: { width: 600, height: 100 }, deviceScaleFactor: SCALE });
+    try {
+      const [png, pngNoText, json] = ['.png', '-notext.png', '.json'].map((end) => file + end);
+      // As in the Android reference, whose capture does not end the transitions.
+      const shot = (path: string) => page.screenshot({ path, animations: 'allow' });
+      const dump = await snapPage({ png, pngNoText, json }, page, `file://${file}`, 'chromium', shot);
+      const found = {
+        noted: dump.nodes.map((n: any) => !!n.blurred),
+        marks: (await page.content()).includes('data-parity5'),
+      };
+      assert.deepEqual(found, { noted: [true, true, false], marks: false });
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  test('a box whose blur is 0px costs no capture', async () => {
+    const file = join(dir, 'zero.html');
+    writeFileSync(
+      file,
+      `<!doctype html><div id="root">${p(WORDS, '')}${box(`${white}; backdrop-filter: blur(0px)`)}</div>`,
+    );
+    const page = await browser.newPage({ viewport: { width: 600, height: 100 }, deviceScaleFactor: SCALE });
+    try {
+      const [png, pngNoText, json] = ['.png', '-notext.png', '.json'].map((end) => file + end);
+      const captures: string[] = [];
+      const shot = (path: string) => (captures.push(path), page.screenshot({ path }));
+      await snapPage({ png, pngNoText, json }, page, `file://${file}`, 'chromium', shot);
+      assert.deepEqual(captures, [png, pngNoText]);
+    } finally {
+      await page.close();
+    }
+  }, 60_000);
+
+  const titles = [1, 2, 3].flatMap((scale) => [
+    { scale, tint: 0.5, blur: 16 },
+    { scale, tint: 0.72, blur: 12 },
+  ]);
+  test.each(titles)(
+    'a title on a panel over rows that it blurs keeps its allowance: tint $tint, blur $blur, $scale x',
+    async ({ scale, tint, blur }) => {
+      const own = await chromium.launch({ args: chromiumArgs(scale) });
+      try {
+        const at = (css = '') =>
+          snap(
+            [0, 20, 40, 60].map((y) => p('A row of a list, with some words in it', `top: ${y}px`)).join('') +
+              box(
+                `background: rgba(255, 255, 255, ${tint}); backdrop-filter: blur(${blur}px)`,
+                p('Text behind no box', `top: 30px; font-weight: bold; ${css}`),
+              ),
+            { scale, browser: own },
+          );
+        const [web, off] = [await at(), await at(byQuarter(scale))];
+        const rows = web.dump.nodes.filter((n: any) => n.text?.startsWith('A row') && n.blurred).length;
+        const found = { equal: passes(web, web), moved: passes(off, web), needed: !passes(off, web, false), rows };
+        assert.deepEqual(found, { equal: true, moved: true, needed: true, rows: 4 });
+      } finally {
+        await own.close();
+      }
+    },
+    60_000,
+  );
+
+  // The pixels of a capture, the boxes of the dump and the window start at different corners.
+  const places: [string, Record<string, unknown>][] = [
+    ['scrolled', { innerScroll: { root: [0, 280] } }],
+    ['scrolled at 2x', { innerScroll: { root: [0, 280] }, scale: 2 }],
+    ['scrolled, with a dialog', { innerScroll: { root: [0, 280] }, dialog: true }],
+    ['inside a window', { rootInWindow: { window: [640, 180], root: [30, 50, 600, 100] } }],
+  ];
+  test.each(places)(
+    '%s: a missing blur fails, and text beside the box keeps its allowance',
+    async (_, { dialog, ...o }) => {
+      const own = o.scale ? await chromium.launch({ args: chromiumArgs(o.scale as number) }) : browser;
+      try {
+        const offset = o.innerScroll ? 300 : 0;
+        const at = (blur: string, css = '') =>
+          snap(
+            `<div style="height: ${offset}px"></div><div style="position: relative; height: 100px">${p(WORDS, '')}` +
+              `<div style="position: absolute; left: 0; top: 0; width: 600px; height: 44px; ${white}; ${dialog ? '' : blur}"></div>${p(ON, `top: 50px; ${css}`)}</div>` +
+              `<div style="height: ${offset}px"></div>${dialog ? top('dialog', `${black}; ${blur}`) : ''}`,
+            { ...o, browser: own },
+          );
+        const [web, moved, plain] = [
+          await at(blur2),
+          await at(blur2, byQuarter((o.scale as number) ?? SCALE)),
+          await at(''),
+        ];
+        const found = { equal: passes(web, web), missingBlur: passes(plain, web), movedBeside: passes(moved, web) };
+        assert.deepEqual(found, { equal: true, missingBlur: false, movedBeside: true });
+      } finally {
+        if (own !== browser) await own.close();
+      }
+    },
+    60_000,
+  );
+});
 
 test('a fixed layer fills the window around an embedded root, in the coordinates of the page', async () => {
   const dir = mkdtempSync(join(tmpdir(), 'parity5-window-'));
