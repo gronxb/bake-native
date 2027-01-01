@@ -118,6 +118,9 @@ impl<H: NativeHostConfig> Doc<H> {
     unsafe fn apply_new_transform(&mut self, node: *mut Node, layout_ran: bool) -> bool {
         let old = (*node).applied.transform.unwrap_or_default();
         let is_new = self.apply_view_transform(node, false);
+        if is_new {
+            note_in_ancestors(node);
+        }
         // One that stays where an animation had it is not new, and the page has not asked for its end yet.
         if !layout_ran && (is_new || self.animated_transforms.contains(&node.cast_const())) {
             self.note_transform(node, old);

@@ -212,6 +212,7 @@ impl DocCore {
     pub(super) fn note_animated_transform(&mut self, node: *const Node) {
         if self.animated_transforms.last() != Some(&node) && !self.animated_transforms.contains(&node) {
             self.animated_transforms.push(node);
+            unsafe { note_in_ancestors(node) };
             self.layout.forget_rooms();
         }
     }
@@ -229,6 +230,33 @@ impl DocCore {
             self.layout.forget_rooms();
         }
         self.transform_changed = self.transform_changed || new != old && self.reaches_page_end(node, [old, new]);
+    }
+
+    /// How far `node` goes with what runs out of it, after the transforms in it.
+    unsafe fn drawn_spread(&self, node: *const Node) -> Sides {
+        let n = &*node;
+        let mut spread = self.layout.spread(n.layout_id);
+        let shows = (n.computed.overflow_x == 0, n.computed.overflow_y == 0);
+        if !n.holds_transform || shows == (false, false) {
+            return spread;
+        }
+        for &c in &n.children {
+            if !(*c).holds_transform && !(*c).computed.has_transform {
+                continue;
+            }
+            let (Some((x, y)), f) = (crate::place::offset(c), (*c).applied.frame.unwrap_or_default()) else { continue };
+            let grid = self.layout.grid();
+            let place = Transform2D { tx: grid.exact(x) as f32, ty: grid.exact(y) as f32, ..Transform2D::IDENTITY };
+            let at = Transform2D::multiply(place, local_transform(&*c, (*c).computed.transform, f.w, f.h));
+            let inner = sides_of(at, self.drawn_spread(c));
+            if shows.0 {
+                (spread.left, spread.right) = (spread.left.min(inner.left), spread.right.max(inner.right));
+            }
+            if shows.1 {
+                spread.down = spread.down.max(inner.down);
+            }
+        }
+        spread
     }
 
     /// Whether `node` with one of these transforms touches an end of the page, or lies beside or above it.
@@ -257,7 +285,7 @@ impl DocCore {
                 return false;
             }
         }
-        let (spread, limit) = (self.layout.spread((*node).layout_id), (*root).scroll_limit);
+        let (spread, limit) = (self.drawn_spread(node), (*root).scroll_limit);
         let (w, h) = (self.viewport_w, self.viewport_h);
         // There the page does not end where its content does.
         if self.layout.body_scrolls() {
@@ -400,6 +428,7 @@ impl DocCore {
                 && !(*c).computed.has_transform
                 && (*c).computed.display != DISPLAY_CONTENTS
                 && !(*c).removed
+                && !(*c).holds_transform
                 && !(*c).element_state.intersects(TOP_LAYER_STATES)
             {
                 let (left, top) = (f.x + from.0 + at.tx, f.y + from.1 + at.ty);
@@ -457,7 +486,7 @@ impl DocCore {
         // The scroller decides once, on the box with all that runs out of it.
         let scroller = ends.scroller[kind].take();
         let others = scroller.map(|scroller| (scroller, ends.held.take(), ends.content));
-        if !is_text && spread != own || !has_area {
+        if !is_text && (spread != own || (*c).holds_transform) || !has_area {
             let (clips, edges) = (((*c).computed.overflow_x != 0, (*c).computed.overflow_y != 0), sides_of(at, own));
             let cut = around.cut.cut(Sides {
                 left: if clips.0 { edges.left } else { f32::NEG_INFINITY },

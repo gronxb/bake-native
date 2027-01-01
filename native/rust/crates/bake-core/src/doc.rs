@@ -472,6 +472,15 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
     !cur.is_null() && (*cur).page_holds_fixed
 }
 
+/// Tells all around `node` that something in them has a transform. Once they know, this stops at the first one.
+unsafe fn note_in_ancestors(node: *const Node) {
+    let mut at = (*node).parent;
+    while !at.is_null() && !(*at).holds_transform {
+        (*at).holds_transform = true;
+        at = (*at).parent;
+    }
+}
+
 /// Convert Taffy's containing-block-relative frame for out-of-flow (`absolute`/`fixed`/`viewport`) boxes
 /// into immediate-DOM-parent-relative coordinates so native subviews land at exact layout positions.
 /// `offset`: from the containing block, in device pixels as the result. `page`: [`DocCore::page_offset_of`].

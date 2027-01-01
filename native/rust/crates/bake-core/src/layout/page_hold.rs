@@ -3,7 +3,7 @@
 //!
 //! In a browser `html` and such a `body` scroll one by one, and each moves only the boxes that it places. A host has one
 //! scroll view for both, which goes as far as both together. So what the one that scrolls does not place is held.
-use super::page_root::{PageBoxes, PlacedFrom, Sides};
+use super::page_root::{PlacedFrom, Sides};
 use super::*;
 use taffy::MaybeResolve;
 use taffy::style::Direction;
@@ -143,6 +143,7 @@ fn relative_way(style: &Style, block: Size<f32>, from_right: bool) -> (f32, f32)
 #[cfg(test)]
 mod tests {
     use super::*;
+    use taffy::prelude::Rect;
 
     #[test]
     fn what_scrolls_says_which_boxes_stay() {
