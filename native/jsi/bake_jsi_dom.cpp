@@ -474,6 +474,31 @@ void installDomBindings(jsi::Runtime &rt, jsi::Object &bnObj, DomBindingsContext
         return o;
       });
 
+  // The whole record of readElementGeometry (packages/core/src/signal/geometry.js) in one call. The last number is the key
+  // of offsetParent, 0 when there is none.
+  bind("elementGeometry", 1,
+      [doc = ctx.doc, env_ctx = ctx.env_ctx, root_origin = ctx.root_window_origin](
+          jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
+        float f[16]{};
+        double parent_key = 0.0;
+        if (bake_node *node = count >= 1 ? unwrapNode(rt, args[0]) : nullptr) {
+          float ox = 0.0f;
+          float oy = 0.0f;
+          if (root_origin) {
+            root_origin(env_ctx, &ox, &oy);
+          }
+          if (bake_node *parent = bake_jsi_core_element_geometry(doc.ctx, node, ox, oy, f)) {
+            parent_key = node_event_key(parent);
+          }
+        }
+        jsi::Array record(rt, 17);
+        for (size_t i = 0; i < 16; i++) {
+          record.setValueAtIndex(rt, i, static_cast<double>(f[i]));
+        }
+        record.setValueAtIndex(rt, 16, parent_key);
+        return record;
+      });
+
   bind("computedStyle", 2,
       [doc = ctx.doc](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *args, size_t count) -> jsi::Value {
         if (count < 2 || !args[1].isString()) {

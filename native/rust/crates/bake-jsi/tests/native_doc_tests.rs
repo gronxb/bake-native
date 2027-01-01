@@ -1263,3 +1263,119 @@ fn scroll_into_view_keeps_an_item_inside_the_border() {
     "#,
     );
 }
+
+/// Each box: its name, its parent, its style, and then what Chromium 159.0.8154.6 gives for it in a page of 320 by 480 px:
+/// `offsetLeft`, `offsetTop`, `offsetWidth`, `offsetHeight`, `clientLeft`, `clientTop`, `clientWidth`, `clientHeight` and
+/// `offsetParent`, where `-` is null and `root` the `<body>`. A box that scrolling changes has a second set, for the boxes
+/// of `SCROLLED`.
+const OFFSET_BOXES: &str = "\
+border | root | margin:11px 0 0 13px;width:100px;height:60px;padding:4px;border:solid red;border-width:2px 3px 5px 7px;flex-shrink:0 | 13 11 100 60 7 2 90 53 root
+inBorder | border | width:20px;height:10px | 24 17 20 10 0 0 20 10 root
+rel | root | position:relative;left:6px;top:8px;width:120px;height:90px;padding:10px;border:solid red;border-width:2px 3px 5px 7px;flex-shrink:0 | 6 79 120 90 7 2 110 83 root
+plain | rel | margin:3px;padding:2px;border:1px solid red;height:50px;flex-shrink:0 | 13 13 84 50 1 1 82 48 rel
+leaf | plain | width:20px;height:10px;flex-shrink:0 | 16 16 20 10 0 0 20 10 rel
+abs | plain | position:absolute;left:5px;top:6px;width:20px;height:10px | 5 6 20 10 0 0 20 10 rel
+relIn | plain | position:relative;left:4px;border:2px solid red;height:16px;flex-shrink:0 | 20 26 78 16 2 2 74 12 rel
+leafIn | relIn | width:8px;height:8px | 0 0 8 8 0 0 8 8 relIn
+scroller | root | overflow:auto;width:100px;height:60px;border:solid red;border-width:2px 3px 5px 7px;flex-shrink:0 | 0 161 100 60 7 2 90 53 root
+inScroller | scroller | width:200px;height:300px;padding:20px;flex-shrink:0 | 7 163 200 300 0 0 200 300 root
+leafScroller | inScroller | width:20px;height:10px | 27 183 20 10 0 0 20 10 root
+relScroller | root | position:relative;overflow:auto;width:100px;height:60px;border:solid red;border-width:2px 3px 5px 7px;flex-shrink:0 | 0 221 100 60 7 2 90 53 root
+inRelScroller | relScroller | width:200px;height:300px;padding:20px;flex-shrink:0 | 0 0 200 300 0 0 200 300 relScroller
+leafRelScroller | inRelScroller | width:20px;height:10px | 20 20 20 10 0 0 20 10 relScroller
+stickScroller | root | overflow:auto;width:100px;height:60px;border:2px solid red;flex-shrink:0 | 0 281 100 60 2 2 96 56 root
+stick | stickScroller | position:sticky;top:5px;height:20px;flex-shrink:0;border:1px solid red | 2 288 96 20 1 1 94 18 root | 2 328 96 20 1 1 94 18 root
+inStick | stick | width:8px;height:8px | 0 0 8 8 0 0 8 8 stick
+fixedInStick | stick | position:fixed;left:3px;top:5px;width:10px;height:10px | 3 5 10 10 0 0 10 10 -
+stickTail | stickScroller | width:200px;height:300px;flex-shrink:0 | 2 303 200 300 0 0 200 300 root
+rtl | root | direction:rtl;overflow:auto;width:100px;height:60px;border:solid red;border-width:2px 3px 5px 7px;flex-shrink:0 | 0 341 100 60 7 2 90 53 root
+inRtl | rtl | width:200px;height:300px;flex-shrink:0 | -103 343 200 300 0 0 200 300 root
+absRtl | rtl | position:absolute;left:3px;top:4px;width:10px;height:10px | 3 4 10 10 0 0 10 10 root
+relRtl | root | position:relative;direction:rtl;overflow:auto;width:100px;height:60px;border:solid red;border-width:2px 3px 5px 7px;flex-shrink:0 | 0 401 100 60 7 2 90 53 root
+inRelRtl | relRtl | width:200px;height:300px;flex-shrink:0 | -110 0 200 300 0 0 200 300 relRtl
+reverse | root | position:relative;flex-direction:column-reverse;overflow:auto;width:100px;height:60px;border:2px solid red;flex-shrink:0 | 0 461 100 60 2 2 96 56 root
+inReverse | reverse | width:50px;height:200px;flex-shrink:0 | 0 -144 50 200 0 0 50 200 reverse
+moved | root | transform:translate(10px,4px);width:60px;height:30px;border:2px solid red;flex-shrink:0 | 0 521 60 30 2 2 56 26 root
+inMoved | moved | width:20px;height:10px | 0 0 20 10 0 0 20 10 moved
+movedSelf | root | transform:scale(2);width:60px;height:30px;border:2px solid red;flex-shrink:0 | 0 551 60 30 2 2 56 26 root
+blur | root | backdrop-filter:blur(4px);width:60px;height:30px;flex-shrink:0 | 0 581 60 30 0 0 60 30 root
+inBlur | blur | width:20px;height:10px | 0 0 20 10 0 0 20 10 blur
+fixed | root | position:fixed;left:9px;top:12px;width:60px;height:30px;border:2px solid red | 9 12 60 30 2 2 56 26 -
+inFixed | fixed | width:20px;height:10px | 0 0 20 10 0 0 20 10 fixed
+movedFixed | moved | position:fixed;left:3px;top:5px;width:10px;height:10px | 3 5 10 10 0 0 10 10 moved
+relMoved | moved | position:relative;left:2px;width:30px;height:12px;border:1px solid red;flex-shrink:0 | 2 10 30 12 1 1 28 10 moved
+fixedInRel | relMoved | position:fixed;left:3px;top:5px;width:10px;height:10px | 3 5 10 10 0 0 10 10 moved
+none | root | display:none;width:60px;height:30px;border:2px solid red | 0 0 0 0 0 0 0 0 -
+inNone | none | width:20px;height:10px | 0 0 0 0 0 0 0 0 -
+hidden | root | visibility:hidden;width:60px;height:30px;border:2px solid red;flex-shrink:0 | 0 611 60 30 2 2 56 26 root
+noStyle | root | border-width:4px;border-style:none;width:60px;height:30px;flex-shrink:0 | 0 641 60 30 0 0 60 30 root
+ring | root | box-shadow:0 0 0 10px red;width:60px;height:30px;flex-shrink:0 | 0 671 60 30 0 0 60 30 root
+inRing | ring | width:20px;height:10px | 0 671 20 10 0 0 20 10 root
+small | root | border:solid red;border-width:2px 3px 5px 7px;width:5px;height:3px;flex-shrink:0 | 0 701 10 7 7 2 0 0 root
+part | root | border:1.5px solid red;width:50.4px;height:30.6px;margin-left:10.3px;flex-shrink:0 | 10 708 50 31 1 1 48 29 root
+inPart | part | width:20.5px;height:10.5px;margin:1.3px | 13 710 21 11 0 0 21 11 root
+modal | root | position:fixed;inset:0;width:100%;height:100%;padding:10px | 0 0 320 480 0 0 320 480 -
+sheet | modal | width:100px;height:60px;border:solid red;border-width:2px 3px 5px 7px;flex-shrink:0 | 10 10 100 60 7 2 90 53 modal
+inSheet | sheet | width:20px;height:10px | 17 12 20 10 0 0 20 10 modal
+relSheet | modal | position:relative;left:3px;height:40px;border:2px solid red;flex-shrink:0 | 13 70 300 40 2 2 296 36 modal
+inRelSheet | relSheet | width:20px;height:10px | 0 0 20 10 0 0 20 10 relSheet";
+
+const SCROLLED: &str = r#"[["scroller", 30, 40], ["relScroller", 30, 40], ["stickScroller", 30, 40], ["rtl", -30, 40], ["relRtl", -30, 40], ["reverse", 0, -40]]"#;
+
+/// packages/core reads an element over the bridge of an app, so nothing here comes from a mock of the bridge.
+#[test]
+fn an_element_has_the_offsets_and_the_client_size_of_chromium() {
+    let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+    let rt = runtime(&mut doc);
+    let geometry = include_str!("../../../../../packages/core/src/signal/geometry.js").replace("export function", "function");
+    eval(&rt, &format!("{geometry}\nglobalThis.readerOf = createGeometryReader;"));
+    eval(&rt, &format!("globalThis.BOXES = `{OFFSET_BOXES}`; globalThis.SCROLLED = {SCROLLED};"));
+    eval(
+        &rt,
+        r#"
+        var b = __bn, calls = [], counted = {}, wrong = [];
+        Object.keys(b).forEach(function (name) {
+            counted[name] = typeof b[name] !== "function" ? b[name] : function () { calls.push(name); return b[name].apply(b, arguments); };
+        });
+        var root = { id: 0, name: "root", handle: b.root(), parent: null };
+        var nodes = new Map([[0, root]]), byKey = new Map([[b.key(root.handle), root]]), named = { root: root };
+        var rows = BOXES.split("\n").map(function (line, i) {
+            var part = line.split(" | "), parent = named[part[1]];
+            var rec = { id: i + 1, name: part[0], handle: b.create(part[0] === "modal" ? 9 : 0), parent: parent };
+            b.attr(rec.handle, "style", part[2]);
+            b.insert(parent.handle, rec.handle);
+            nodes.set(rec.id, rec);
+            byKey.set(b.key(rec.handle), rec);
+            named[rec.name] = rec;
+            return { rec: rec, before: part[3], after: part[4] || part[3] };
+        });
+        b.showModal(named.modal.handle);
+        b.commit();
+        var reader = readerOf({ bn: counted, nodes: nodes, byKey: byKey, rootRec: root });
+        function check(when) {
+            rows.forEach(function (row) {
+                calls = [];
+                var g = reader.readElementGeometry(row.rec.id);
+                if (calls.length > 1) wrong.push(row.rec.name + " asks the core " + calls.length + " times: " + calls);
+                // element-api.js rounds these, as the web does.
+                var is = g.slice(4, 12).map(Math.round).join(" ") + " " + (isNaN(g[16]) ? "-" : nodes.get(g[16]).name);
+                if (is !== row[when]) wrong.push(row.rec.name + " " + when + ": " + is + ", Chromium " + row[when]);
+            });
+        }
+        check("before");
+        SCROLLED.forEach(function (to) { b.scrollTo(named[to[0]].handle, to[1], to[2], false); });
+        b.commit();
+        check("after");
+        function report() { if (wrong.length) throw Error(wrong.length + " wrong:\n" + wrong.join("\n")); }
+        report();
+        // A bundle on an installed app from before `elementGeometry` still reads the window rectangle and the scrolling.
+        delete counted.elementGeometry;
+        function parts(g) { return String([g.slice(0, 4), g.slice(12, 16)]); }
+        rows.forEach(function (row) {
+            var now = reader.readElementGeometry(row.rec.id), whole = b.elementGeometry(row.rec.handle);
+            if (parts(now) !== parts(whole)) wrong.push(row.rec.name + " in parts: " + parts(now) + ", whole: " + parts(whole));
+        });
+        report();
+    "#,
+    );
+}
