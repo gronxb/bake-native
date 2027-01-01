@@ -668,6 +668,15 @@ An absolutely positioned child inside boxes without `position`:
   ]}
 />
 
+### Which box is in front [#paint-order]
+
+<SupportTable
+  columns={["Box","In a browser","On native targets","What to do"]}
+  rows={[
+    ["A box without `position` that has `opacity` below 1, a `transform`, a `filter` such as `blur(0)`, `isolation: isolate`, `backdrop-filter`, or, in a flex container such as a `View`, a `z-index` of 0 or more. Its wrapper has no `position` and none of these styles","Is in front of the boxes before the wrapper that have no `z-index`, and of the boxes after it that have no `position` and none of these styles. Where they overlap, it takes the presses","Is behind the boxes after the wrapper, and behind those before it that have `position` or one of these styles. They take the presses","Set `position: relative` on the box. If the wrapper, or a box between the two, cuts or scrolls its children, or is a button, a link or a native view of your app, set it on the wrapper instead, which brings the whole wrapper to the front"],
+  ]}
+/>
+
 ### Boxes that cut their children [#clipping-boxes]
 
 <SupportTable
