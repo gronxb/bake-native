@@ -121,6 +121,9 @@ impl<H: NativeHostConfig> Doc<H> {
             // would stay: only the view that leaves with the focus closes it.
             stats.host_calls += self.detach_view(node);
             self.clear_hidden_frames(node, stats);
+            // The host still has the old words. What shows the text again can be a rule about another element, which
+            // does not say that the words changed.
+            (*node).applied.text_applied &= dirty & DIRTY_TEXT == 0;
             (*node).dirty = 0;
             return;
         }
@@ -543,22 +546,12 @@ impl<H: NativeHostConfig> Doc<H> {
                 != 0
                 || (*node).applied.a11y.is_none()
             {
-                let snap = compute_applied_a11y(node);
+                let snap = crate::a11y::applied_a11y(node, Some(&self.core.references));
                 let skip_trivial = (*node).applied.a11y.is_none() && snap.is_trivial();
                 if skip_trivial {
                     (*node).applied.a11y = Some(snap);
                 } else if (*node).applied.a11y.as_ref() != Some(&snap) {
-                    if self.host.supports(|h| h.set_a11y.is_some()) {
-                        self.host.set_a11y(H::view_from_raw(view), &bake_host::ResolvedA11y {
-                            role: snap.role, heading_level: snap.heading_level, flags: snap.flags,
-                            label_ptr: snap.label.as_ptr(), label_len: snap.label.len(),
-                            value_ptr: snap.value.as_ptr(), value_len: snap.value.len(),
-                            test_id_ptr: snap.test_id.as_ptr(), test_id_len: snap.test_id.len(),
-                            ..Default::default()
-                        });
-                        stats.host_calls += 1;
-                    }
-                    (*node).applied.a11y = Some(snap);
+                    stats.host_calls += u32::from(self.send_a11y(node, snap));
                 }
             }
         }
