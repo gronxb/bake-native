@@ -1,0 +1,23 @@
+name: Probe page scroll on the Android host
+on:
+  push:
+    branches: ['keep/page-scroll-1723-**']
+permissions:
+  contents: read
+env:
+  FIX: 9222666189135aeb455e9b249a6bfeb88ad44555
+jobs:
+  android-host:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: ${{ env.FIX }}
+      - run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$FIX"
+      - run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
+      - working-directory: native/rust
+        run: cargo test --no-fail-fast --locked -p bake-host-android
