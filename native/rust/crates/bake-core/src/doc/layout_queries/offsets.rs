@@ -1,8 +1,8 @@
 //! The `offset*` and `client*` members of an element and its `offsetParent` (CSSOM View §6 and §7), from the last layout.
 //! Nothing is kept for them: a read adds up the places that the layout has.
 //!
-//! The layout places a box from the box that holds it, which is not always its parent in the document. So a read goes from
-//! holder to holder and never over a box in between. A Modal is held by the window, and nothing above it counts.
+//! The layout places a box from the box that holds it, which is not always its parent in the document. For a box out of the
+//! flow that is its `offsetParent`, so the way ends there. A Modal is held by the window, and nothing above it counts.
 use super::*;
 use crate::events::sticky_offset_for_node;
 use crate::node::list_slot_offset;
@@ -42,71 +42,107 @@ impl DocCore {
         if n.is_root {
             return OffsetBox { client, offset: frame, ..OffsetBox::NONE };
         }
-        let parent = offset_parent(node);
+        let parent = self.offset_parent(node);
         let (x, y) = self.offset_from(node, parent);
         let (sticky_x, sticky_y) = sticky_offset_for_node(node);
         let x = x + first_piece(node) - parent.as_ref().map_or(0., |parent| first_piece(parent));
-        // The offsets count from the padding edge of a block, but from the corner of a piece of a line. In the page they count
-        // from its own corner, as in the `<body>` of a browser.
+        // The offsets count from the padding edge of a block, but from the corner of a piece of a line and of `<body>`.
         let [top, _, _, left] = match parent.as_ref() {
-            Some(parent) if !parent.is_root && !is_piece_of_a_line(parent) => borders(parent),
+            Some(parent) if parent.is_root => match self.page_holder(n.computed.position == POSITION_FIXED) {
+                Some((ROOT, style)) => borders(style),
+                _ => [0.; 4],
+            },
+            Some(parent) if !is_piece_of_a_line(parent) => borders(&parent.computed),
             _ => [0.; 4],
         };
         OffsetBox { parent, offset: Frame { x: x + sticky_x - left, y: y + sticky_y - top, ..frame }, client }
     }
 
-    /// Where `node` is from the corner of `end`, one of the boxes that hold it, or from the window for null.
+    /// Where `node` is from the corner of `end`, its `offsetParent`, or from the window for null.
     unsafe fn offset_from(&self, node: *const Node, end: *const Node) -> (f32, f32) {
         // Device pixels add without loss, see `place`.
         let (mut device, mut css) = ((0., 0.), (0., 0.));
         let mut cur = node;
-        while !cur.is_null() && !std::ptr::eq(cur, end) && !(*cur).is_root {
+        while !std::ptr::eq(cur, end) && !(*cur).is_root {
             let n = &*cur;
-            let is_layer = is_layer(n);
-            let in_flow = !is_layer && !is_out_of_flow(n);
+            let in_flow = !is_layer(n) && !is_out_of_flow(n);
             if !n.applied.place.is_some() {
                 // Its paragraph placed it, from its parent.
                 let frame = n.applied.frame.unwrap_or_default();
                 css = (css.0 + frame.x, css.1 + frame.y);
-                cur = n.parent;
             } else if in_flow && (*n.parent).effective_view_kind() == VIEW_KIND_LIST {
                 // The list places its rows, not the layout. They start inside its border.
-                let (slot, [top, _, _, left]) = (list_slot_offset(cur), borders(&*n.parent));
+                let (slot, [top, _, _, left]) = (list_slot_offset(cur), borders(&(*n.parent).computed));
                 css = (css.0 + slot.0 + left, css.1 + slot.1 + top);
-                cur = n.parent;
             } else {
-                let holder = if in_flow { n.parent } else { self.layout_holder(cur) };
                 let (_, place) = self.layout.placed(n.layout_id);
-                let page = if holder.is_null() { (0., 0.) } else { self.page_offset_of(cur, is_layer) };
-                device = (device.0 + place.0 + page.0, device.1 + place.1 + page.1);
-                cur = holder;
+                device = (device.0 + place.0, device.1 + place.1);
+                if !in_flow {
+                    // `end` holds it, and its insets are from there. What the document has in between does not count.
+                    break;
+                }
+                if (*n.parent).is_root {
+                    let (flow, corner) = (self.layout.page_offset(PlacedFrom::Flow), self.page_corner());
+                    device = (device.0 + flow.0 - corner.0, device.1 + flow.1 - corner.1);
+                }
             }
+            cur = n.parent;
         }
         let grid = self.layout.grid();
         (grid.exact(device.0) as f32 + css.0, grid.exact(device.1) as f32 + css.1)
     }
 
-    /// The box that the last layout placed `node` from, for a layer and a box out of the flow. Null for the window.
-    unsafe fn layout_holder(&self, node: *const Node) -> *const Node {
-        if is_layer(&*node) {
-            return std::ptr::null();
-        }
+    /// The nearest box that would hold an absolutely positioned one. None for a layer above the page, and for a fixed box that
+    /// only the window holds.
+    unsafe fn offset_parent(&self, node: *const Node) -> *mut Node {
         let is_fixed = (*node).computed.position == POSITION_FIXED;
+        let mut layer = is_layer(&*node);
         let mut cur = (*node).parent;
-        while !(*cur).is_root {
+        while !layer {
             let c = &*cur;
-            if c.computed.establishes_fixed_cb() || !is_fixed && (is_layer(c) || c.computed.position != POSITION_STATIC) {
-                break;
+            if c.is_root {
+                let held = !is_fixed || self.page_holder(true).is_some();
+                return if held { cur } else { std::ptr::null_mut() };
             }
-            // A layer with a window of its own has a layout of its own.
-            if self.overlays.modal_viewport().is_some() && self.overlays.in_window(c) {
-                return std::ptr::null();
+            // `display: contents` has no box that could hold one.
+            let has_box = c.computed.display != DISPLAY_CONTENTS;
+            layer = is_layer(c);
+            if has_box && (c.computed.establishes_fixed_cb() || !is_fixed && (layer || c.computed.position != POSITION_STATIC)) {
+                return cur;
             }
             cur = c.parent;
         }
-        cur
+        std::ptr::null_mut()
+    }
+
+    /// `#root` and `<body>`, as far as they have a box. Both are the root node for JavaScript.
+    fn page_boxes(&self) -> impl Iterator<Item = (usize, &StyleComputed)> {
+        let styles = self.page_style.iter().flat_map(|page| page.styles.iter().enumerate().skip(BODY).rev());
+        styles.filter(|(_, style)| style.display != DISPLAY_CONTENTS)
+    }
+
+    /// The box of the page that a child counts from: a `#root` or a `<body>` that holds it, as the `offsetParent` in a
+    /// browser. A transform on `<body>` alone moves no child of it in the flow.
+    fn page_holder(&self, is_fixed: bool) -> Option<(usize, &StyleComputed)> {
+        self.page_boxes().find(|&(i, style)| {
+            let holds_fixed = style.establishes_fixed_cb();
+            if is_fixed { holds_fixed } else { style.position != POSITION_STATIC || i == ROOT && holds_fixed }
+        })
+    }
+
+    /// Where the box that the page counts from starts in the window, in device pixels. `<html>` has no offsets, so what is
+    /// around it does not count.
+    fn page_corner(&self) -> (f64, f64) {
+        let i = self.page_holder(false).map_or(0, |(i, _)| i);
+        let ((x, y), Some(id)) = (self.layout.page_box_origin(i), self.layout.page_box_id(i)) else { return (0., 0.) };
+        let (_, place) = self.layout.placed(id);
+        (x + place.0, y + place.1)
     }
 }
+
+/// `<body>` and `#root` in [`PageStyles`](crate::layout::PageStyles).
+const BODY: usize = 1;
+const ROOT: usize = 2;
 
 /// Whether `node` is in the page and nothing hides it with `display: none`.
 unsafe fn is_rendered(mut node: *const Node) -> bool {
@@ -127,30 +163,7 @@ fn is_layer(n: &Node) -> bool {
     n.element_state.contains(bake_css::ElementState::MODAL)
 }
 
-/// The nearest box that would hold an absolutely positioned one. None for a layer above the page, and for a fixed box that
-/// only the window holds.
-unsafe fn offset_parent(node: *const Node) -> *mut Node {
-    let is_fixed = (*node).computed.position == POSITION_FIXED;
-    let mut layer = is_layer(&*node);
-    let mut cur = (*node).parent;
-    while !layer {
-        let c = &*cur;
-        if c.is_root {
-            return if is_fixed { std::ptr::null_mut() } else { cur };
-        }
-        // `display: contents` has no box that could hold one.
-        let has_box = c.computed.display != DISPLAY_CONTENTS;
-        layer = is_layer(c);
-        if has_box && (c.computed.establishes_fixed_cb() || !is_fixed && (layer || c.computed.position != POSITION_STATIC)) {
-            return cur;
-        }
-        cur = c.parent;
-    }
-    std::ptr::null_mut()
-}
-
-/// How far the first piece of a box in a paragraph starts from the left edge of all its pieces. A text that goes on in the next
-/// line often starts further right, and the offsets count from there.
+/// How far the first piece of a box in a paragraph starts from the left edge of all its pieces. The offsets count from there.
 unsafe fn first_piece(node: *const Node) -> f32 {
     if !is_piece_of_a_line(&*node) {
         return 0.;
@@ -159,37 +172,11 @@ unsafe fn first_piece(node: *const Node) -> f32 {
     while !(*root).applied.place.is_some() && !(*root).parent.is_null() {
         root = (*root).parent;
     }
-    let Some(paragraph) = (*root).paragraph.as_ref().filter(|_| !std::ptr::eq(root, node)) else { return 0. };
-    let Ok(index) = box_index(&*root, node, 0) else { return 0. };
-    let pieces = || paragraph.layout.boxes.iter().filter(move |piece| piece.inline_box == index);
-    let Some(line) = pieces().map(|piece| piece.line).min() else { return 0. };
-    let left = |line: Option<usize>| {
-        let on_it = pieces().filter(|piece| line.is_none_or(|line| piece.line == line));
-        on_it.map(|piece| piece.x).fold(f64::INFINITY, f64::min)
-    };
-    (left(Some(line)) - left(None)) as f32
-}
-
-/// The number that a paragraph has for the box of `node`: it counts what is in `around` in document order, without what is
-/// hidden. `Err` has the next number when `node` is not in there.
-unsafe fn box_index(around: &Node, node: *const Node, mut next: usize) -> Result<usize, usize> {
-    for &child in &around.children {
-        if std::ptr::eq(child, node) {
-            return Ok(next);
-        }
-        if (*child).computed.display != DISPLAY_NONE {
-            match box_index(&*child, node, next + 1) {
-                Err(after) => next = after,
-                found => return found,
-            }
-        }
-    }
-    Err(next)
+    (*root).paragraph.as_ref().map_or(0., |paragraph| paragraph.first_piece(node))
 }
 
 /// A ring has the widths of a border, but takes no room.
-fn borders(n: &Node) -> [f32; 4] {
-    let c = &n.computed;
+fn borders(c: &StyleComputed) -> [f32; 4] {
     if c.border_is_ring {
         return [0.; 4];
     }
@@ -200,7 +187,7 @@ unsafe fn client_box(n: &Node, frame: Frame) -> Frame {
     if is_piece_of_a_line(n) {
         return Frame::default();
     }
-    let [top, right, bottom, left] = borders(n);
+    let [top, right, bottom, left] = borders(&n.computed);
     Frame { x: left, y: top, w: (frame.w - left - right).max(0.), h: (frame.h - top - bottom).max(0.) }
 }
 
@@ -239,6 +226,7 @@ unsafe fn is_in_text(mut n: &Node) -> bool {
 mod tests {
     use super::*;
     use crate::style_keys::UNIT_POINT;
+    use crate::doc::inline_text::ParagraphState;
     use bake_host::MockHostConfig;
 
     unsafe fn child(doc: &mut Doc<MockHostConfig>, parent: *mut Node, tag: Tag, class: &str) -> *mut Node {
@@ -295,6 +283,111 @@ mod tests {
         }
     }
 
+    /// A paragraph with a span for each class and text.
+    unsafe fn paragraph(doc: &mut Doc<MockHostConfig>, spans: &[(&str, &str)]) -> (*mut Node, Vec<*mut Node>) {
+        let root = doc.root;
+        let p = child(doc, root, Tag::Text, "p");
+        let nodes = spans.iter().map(|&(class, text)| {
+            let node = child(doc, p, Tag::Text, class);
+            doc.set_text(node, text);
+            node
+        });
+        let nodes = nodes.collect();
+        doc.commit(300., 200.);
+        (p, nodes)
+    }
+
+    const LINES: &str = ".p { position: relative; width: 120px; font-size: 20px; line-height: 20px; } .wide { width: 250px; }
+        .none { display: none; } .padded { padding-left: 24px; } .small { font-size: 10px; }";
+
+    /// The spans are read one after another, and the last one must not cost more than the first.
+    #[test]
+    fn reading_every_span_goes_over_the_paragraph_once() {
+        for count in [500, 1000, 2000] {
+            let mut doc = doc_with(LINES);
+            unsafe {
+                let start = ParagraphState::pieces_read();
+                let (p, spans) = paragraph(&mut doc, &vec![("", "abcd abcd abc "); count]);
+                assert_eq!(ParagraphState::pieces_read(), start, "no reader, no work");
+                let pieces = (*p).paragraph.as_ref().unwrap().layout.boxes.len();
+                assert!((count..=2 * count).contains(&pieces), "{pieces}");
+                for _ in 0..2 {
+                    let moved = spans.iter().filter(|&&span| doc.offset_box(span).offset.x > (*span).applied.frame.unwrap().x);
+                    assert!(moved.count() > count / 4);
+                    assert_eq!(ParagraphState::pieces_read() - start, pieces, "{count} spans");
+                }
+                doc.commit(300., 200.);
+                assert_eq!(ParagraphState::pieces_read() - start, pieces, "a frame after a reader does no work either");
+            }
+        }
+    }
+
+    /// What was read before a change must not come back after it: each page has the values of one built new.
+    #[test]
+    fn a_changed_paragraph_has_no_old_offsets() {
+        type Change = unsafe fn(&mut Doc<MockHostConfig>, *mut Node, &mut Vec<*mut Node>);
+        let changes: [(&str, Change, &str, &[(&str, &str)]); 7] = [
+            ("text", |doc, _, s| unsafe { doc.set_text(s[0], "abcd") }, "p", &[("", "abcd"), ("", "abc abcdefgh"), ("", "ab abcdef")]),
+            ("width", |doc, p, _| unsafe { doc.set_class_list(p, "p wide") }, "p wide", &[("", "abcdef"), ("", "abc abcdefgh"), ("", "ab abcdef")]),
+            ("padding", |doc, _, s| unsafe { doc.set_class_list(s[1], "padded") }, "p", &[("", "abcdef"), ("padded", "abc abcdefgh"), ("", "ab abcdef")]),
+            ("font", |doc, _, s| unsafe { doc.set_class_list(s[0], "small") }, "p", &[("small", "abcdef"), ("", "abc abcdefgh"), ("", "ab abcdef")]),
+            ("hidden", |doc, _, s| unsafe { doc.set_class_list(s[0], "none") }, "p", &[("none", "abcdef"), ("", "abc abcdefgh"), ("", "ab abcdef")]),
+            ("removed", |doc, p, s| unsafe { doc.remove_node(p, s.remove(0)) }, "p", &[("", "abc abcdefgh"), ("", "ab abcdef")]),
+            ("moved", |doc, p, s| unsafe { doc.insert_node(p, s[2], s[0]); s.rotate_right(1) }, "p", &[("", "ab abcdef"), ("", "abcdef"), ("", "abc abcdefgh")]),
+        ];
+        for (what, change, class, like) in changes {
+            let (mut doc, mut new) = (doc_with(LINES), doc_with(LINES));
+            unsafe {
+                let (p, mut spans) = paragraph(&mut doc, &[("", "abcdef"), ("", "abc abcdefgh"), ("", "ab abcdef")]);
+                let read = |doc: &Doc<MockHostConfig>, spans: &[*mut Node]| {
+                    spans.iter().map(|&span| doc.offset_box(span).offset).collect::<Vec<_>>()
+                };
+                let before = read(&doc, &spans);
+                change(&mut doc, p, &mut spans);
+                doc.commit(300., 200.);
+                let (like_p, like_spans) = paragraph(&mut new, like);
+                new.set_class_list(like_p, class);
+                new.commit(300., 200.);
+                assert_eq!(read(&doc, &spans), read(&new, &like_spans), "{what}");
+                assert_ne!(read(&doc, &spans), before, "{what}");
+            }
+        }
+    }
+
+    /// The box around the paragraph gets another width, which changes no style of the paragraph.
+    #[test]
+    fn a_narrower_line_has_no_old_offsets() {
+        let css = ".p { position: relative; font-size: 20px; line-height: 20px; } .wide { width: 250px; } .slim { width: 120px; }";
+        let mut doc = doc_with(css);
+        unsafe {
+            let root = doc.root;
+            let around = child(&mut doc, root, Tag::View, "wide");
+            let p = child(&mut doc, around, Tag::Text, "p");
+            let spans = ["abcdef", "abc abcdefgh"].map(|text| {
+                let node = child(&mut doc, p, Tag::Text, "");
+                doc.set_text(node, text);
+                node
+            });
+            let mut read = |class: &str| {
+                doc.set_class_list(around, class);
+                doc.commit(300., 200.);
+                spans.map(|span| doc.offset_box(span).offset.x)
+            };
+            assert_eq!([read("wide"), read("slim"), read("wide")], [[0., 72.]; 3]);
+        }
+    }
+
+    /// Chromium 159.0.8154.6: letters from right to left split a box within one line. The piece at the left counts.
+    #[test]
+    fn a_text_in_two_directions_counts_from_its_left_piece() {
+        let mut doc = doc_with(".p { position: relative; width: 250px; font-size: 20px; line-height: 20px; }");
+        unsafe {
+            let (_, spans) = paragraph(&mut doc, &[("", "ab \u{5d0}\u{5d1}"), ("", "\u{5d2}\u{5d3} cd")]);
+            let boxes: Vec<_> = spans.iter().map(|&span| doc.offset_box(span).offset).map(|o| (o.x, o.w)).collect();
+            assert_eq!(boxes, [(0., 84.), (36., 84.)]);
+        }
+    }
+
     /// A Modal has the same place wherever it was opened, and so has what it holds.
     #[test]
     fn nothing_above_a_modal_counts() {
@@ -322,11 +415,37 @@ mod tests {
                 };
                 let none = std::ptr::null_mut();
                 assert_eq!([outer, inner, item].map(place), [(none, 0., 0.), (none, 0., 0.), (inner, 5., 5.)]);
-                assert_eq!(place(fixed).0, none);
-                if window {
-                    assert_eq!(place(fixed), (none, 6., 15.));
-                }
+                assert_eq!(place(fixed), (none, 6., 15.));
             }
+        }
+    }
+
+    /// What has no box cannot hold another one, so a position on such a `body` changes nothing.
+    #[test]
+    fn a_body_without_a_box_holds_nothing() {
+        let places = ["", "position: relative;"].map(|position| {
+            let mut doc = doc_with(&format!(
+                "body {{ display: contents; {position} }} #root {{ border: 4px solid red; margin: 2px 0 0 5px; }}
+                 .box {{ width: 20px; height: 10px; }} .away {{ position: absolute; left: 5px; top: 6px; }}",
+            ));
+            unsafe {
+                let root = doc.root;
+                let nodes = ["box", "box away"].map(|class| child(&mut doc, root, Tag::View, class));
+                doc.commit(320., 480.);
+                nodes.map(|node| doc.offset_box(node).offset).map(|o| (o.x, o.y))
+            }
+        });
+        assert_eq!(places, [[(9., 6.), (5., 6.)]; 2]);
+    }
+
+    /// The root node stands for the page. It has its size, but no `offsetParent` and no offsets.
+    #[test]
+    fn the_root_has_no_offset_parent() {
+        let mut doc = doc_with("body { margin: 8px; }");
+        unsafe {
+            doc.commit(320., 480.);
+            let b = doc.offset_box(doc.root);
+            assert_eq!((b.parent, b.offset), (std::ptr::null_mut(), Frame { x: 0., y: 0., w: 320., h: 480. }));
         }
     }
 
