@@ -148,12 +148,16 @@ impl TaffyLayout {
             }
             if let Some(css) = css {
                 // Unlike `hidden`, `clip` makes no scroll container: in a flex `html` the box stays as high as its content.
-                for (overflow, kept, said) in [
-                    (&mut next.overflow.x, style.overflow_x, css.overflow_x),
-                    (&mut next.overflow.y, style.overflow_y, css.overflow_y),
+                for (overflow, least, kept, said) in [
+                    (&mut next.overflow.x, &mut next.min_size.width, style.overflow_x, css.overflow_x),
+                    (&mut next.overflow.y, &mut next.min_size.height, style.overflow_y, css.overflow_y),
                 ] {
                     if kept == 1 && said == CssOverflow::Clip {
                         *overflow = taffy::Overflow::Clip;
+                    }
+                    // One that gave its overflow to the window still gets as small in a flex `html` as one that scrolls.
+                    if kept == 0 && !matches!(said, CssOverflow::Visible | CssOverflow::Clip) && *least == taffy::LengthPercentageAuto::auto() {
+                        *least = taffy::LengthPercentageAuto::length(0.);
                     }
                 }
                 next.contains_out_of_flow |= i > 0 && has_filter(css);
@@ -472,9 +476,9 @@ impl TaffyLayout {
     }
 
     /// Whether box `i` of the page, or one in its flow, places another box of it that shows something. All of them count as
-    /// one then, also an `i` that has no area.
+    /// one then, also an `i` that has no area. One that cuts shows nothing of them.
     fn places_area(&self, page: &PageBoxes, i: usize) -> bool {
-        (i + 1..=page.holder).any(|k| {
+        !page.cuts_any(i) && (i + 1..=page.holder).any(|k| {
             let from = self.placed_from(page, k);
             if self.page_box_of(page, from, k) != Some(i) {
                 return false;
