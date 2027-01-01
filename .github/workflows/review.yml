@@ -1,0 +1,128 @@
+name: Type check stage of two exact commits
+on:
+  push:
+    branches: ['keep/review-1747-1']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  NX_DAEMON: 'false'
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: mv probe/probe "$RUNNER_TEMP/p" && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: b0ef83acf9c5f8b15a89827fe94de742f35269d2, fetch-depth: 260, clean: false, persist-credentials: false }
+      - name: The commits
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD)" = $H && test "$(git rev-parse HEAD^)" = $P || exit 1
+          git update-ref refs/remotes/origin/main $P; git diff --stat $P $H; nproc; free -m | head -2
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Clean checkout, the head as it is
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; find packages -maxdepth 2 -name dist | head; pnpm check --only typecheck > "$T/o" 2>&1; r=$?; tail -32 "$T/o"; want "stage from a clean checkout" 0 $r
+          cut -c1-200 .bake-check/logs/typecheck.log; git status --short; exit $bad
+      - name: pnpm typecheck
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; touch "$T/mark"; s=$(date +%s); timeout -k 5 600 pnpm typecheck > "$T/o" 2>&1; r=$?; tail -25 "$T/o"; want "pnpm typecheck, $(( $(date +%s) - s )) s" 0 $r
+          echo "dist files written by pnpm typecheck: $(find packages/*/dist -type f -newer "$T/mark" | wc -l)"
+          node node_modules/typescript/bin/tsc --noEmit --listFilesOnly | grep -c 'tools/ci-gate.test.ts'; exit $bad
+      - name: What is read
+        if: ${{ !cancelled() }}
+        run: node "$RUNNER_TEMP/p/cover.mjs"
+      - name: Plans of 200 commits of main
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; mkdir -p "$T/h" "$T/q"; git archive $H tools | tar x -C "$T/h"; git archive $P tools | tar x -C "$T/q"
+          node "$T/p/plan-compare.ts" "$PWD" "$T/h" "$T/q" $P; node "$T/p/sel.ts" "$T/h"
+      - name: Warm the CSS checker
+        if: ${{ !cancelled() }}
+        run: pnpm check --only native-tools,js-build --no-cache | tail -5
+      - name: Times, head and parent in turn
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; row() { grep -E '^(js-build|rules|deps|names|typecheck|brownfield|react|swift-api|e2e-helpers|licenses|total) ' "$1" | awk '{printf "%s=%s ", $1, ($1=="total"?$2:$3)} END{print ""}'; }
+          for i in 1 2 3; do pnpm check --only typecheck --no-cache > "$T/o" 2>&1; want "alone $i" 0 $?; row "$T/o"; grep '◂' .bake-check/logs/typecheck.log; done
+          for i in 1 2 3; do
+            git checkout -q $H -- $SIX; pnpm check --only $HL --no-cache --keep-going > "$T/o" 2>&1; want "head list $i" 0 $?; row "$T/o"; grep -E '✗' "$T/o" | head -5
+            echo "dist files written after js-build: $(find packages/*/dist -type f -newer .bake-check/logs/js-build.log | wc -l)"
+            parent; pnpm check --only $PL --no-cache --keep-going > "$T/o" 2>&1; want "parent list $i" 0 $?; row "$T/o"; grep -E '✗' "$T/o" | head -5
+          done; clean; exit $bad
+      - name: Wrong types, parent and head with the whole list of CI
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; F="tools/ci-gate.test.ts benchmarks/trace.ts tests/parity/record-web.ts examples/react-coin-list/quotes.test.ts docs/src/lib/shared.ts examples/codex-relay/src/App.tsx"
+          for f in $F; do seed $f; done; printf '/** @type {string} */\nexport const zz = 1;\n' > docs/src/lib/zz.js
+          pnpm check --only $HL --no-cache --keep-going > "$T/o" 2>&1; want "head list with 7 wrong types" n $?; grep -E '✗' "$T/o"; errs .bake-check/logs/typecheck.log
+          parent; pnpm check --only $PL --no-cache --keep-going > "$T/o" 2>&1; want "parent list with the same 7" 0 $?; grep -E '✗' "$T/o"; clean
+          node --input-type=module -e 'const {decideGate,GATED_JOBS}=await import(process.cwd()+"/tools/ci-gate.ts");for(const r of ["success","failure"]){const n=Object.fromEntries(Object.keys(GATED_JOBS).map(j=>[j,{result:"success",outputs:{shard_1:"true",shard_2:"true",shard_3:"true",shard_4:"true",heavy:"true"}}]));n["js-and-rules"].result=r;console.log("gate with js-and-rules",r,decideGate(n,"pull_request").passed)}'
+          exit $bad
+      - name: One wrong type at a time
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          for f in tools/ci-gate.test.ts benchmarks/trace.ts tests/parity/record-web.ts examples/react-coin-list/quotes.test.ts docs/src/lib/shared.ts examples/codex-relay/src/App.tsx packages/cli/src/app-id.ts packages/codegen/src/merge.ts packages/compiler/src/list-layout.ts packages/create-bake-app/src/themes.ts packages/bundler-vite/src/types.ts; do
+            seed $f; stagecmds; want "$f: root $ra, packages $rb" n $((ra+rb)); errs "$T/a.log" "$T/b.log"; clean; done
+          printf '/** @type {string} */\nexport const zz = 1;\n' > docs/src/lib/zz.js; stagecmds; want "JSDoc in a .js of docs: root $ra, packages $rb" n $((ra+rb)); errs "$T/b.log"; clean
+          echo "--- expected unread, for the list"
+          for f in examples/react-shadcn-base/src/App.tsx tests/scroll/react/src/App.tsx packages/core/src/view-ref.test.ts packages/core/src/style.js packages/core/src/style.d.ts; do [ -f $f ] || { echo "no $f"; continue; }; seed $f; stagecmds; echo "$f: root $ra, packages $rb"; clean; done
+          echo "--- the whole stage"
+          for f in packages/cli/src/app-id.ts packages/codegen/src/merge.ts; do for w in head parent; do [ $w = head ] || parent; seed $f; l=$([ $w = head ] && echo typecheck || echo js-build); pnpm check --only $l --no-cache > "$T/o" 2>&1; echo "$w $f --only $l exit $?"; grep '✗ check' "$T/o"; clean; done; done
+          exit $bad
+      - name: Edges of the stage
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"
+          mv node_modules/typescript/bin/tsc "$T/tsc"; stagecmds; want "no tsc: root" n $ra; echo "packages $rb"; mv "$T/tsc" node_modules/typescript/bin/tsc
+          x=$(find docs/node_modules/.bin -name tsrs); mv $x "$T/tsrsbin"; stagecmds; echo "docs without its tsrs: root $ra packages $rb"; errs "$T/b.log"; mv "$T/tsrsbin" $x
+          git grep -l '"typecheck"' -- '*/package.json' | xargs sed -i '/^    "typecheck"/d'; stagecmds; echo "no package has a script: root $ra packages $rb (fail-open if 0)"; cat "$T/b.log" | head; clean
+          echo "--- a JSON file that the types are read from"
+          node -e 'const f="registry/r/index.json",fs=require("fs"),j=JSON.parse(fs.readFileSync(f));const m=Object.values(j.modules)[0];delete Object.values(m.versions)[0].bake;fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")'
+          stagecmds; echo "index.json without one bake: root $ra packages $rb"; errs "$T/a.log" "$T/b.log"; node tools/check.ts --plan --base $H 2>&1 | grep -E 'typecheck|▸ run'; clean
+          f=docs/src/data/benchmarks.json; node -e 'const f=process.argv[1],fs=require("fs"),j=JSON.parse(fs.readFileSync(f));console.log(Object.keys(j));const k=Object.keys(j).at(-1);delete j[k];console.log("deleted",k);fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")' $f
+          stagecmds; echo "benchmarks.json without a key: root $ra packages $rb"; errs "$T/a.log" "$T/b.log"; node tools/check.ts --plan --base $H 2>&1 | grep -E 'typecheck|▸ run'; clean
+          echo "--- new, deleted and renamed"
+          echo 'export {}' > tests/zz.ts; node tools/check.ts --plan --base $H | grep '▸ run'; clean
+          git rm -q benchmarks/trials.ts; node tools/check.ts --plan --base $H | grep '▸ run'; stagecmds; echo "deleted trials.ts: root $ra"; clean
+          git mv benchmarks/trials.ts benchmarks/trialz.ts; node tools/check.ts --plan --base $H | grep '▸ run'; clean
+          git mv benchmarks/trials.ts benchmarks/trials.txt; node tools/check.ts --plan --base $H | grep '▸ run'; clean
+          echo "--- cache key"; node tools/check.ts --full --print-steps "$T/steps.json" > /dev/null
+          k() { node "$T/p/key.ts" "$T/steps.json"; }; a=$(k); b=$(k); seed packages/compiler/src/list-layout.ts; c=$(k); clean; echo x >> packages/core/src/native-support.json; d=$(k); clean; e=$(k)
+          [ "$a" = "$b" ] && [ "$a" = "$e" ] && [ "$a" != "$c" ] && [ "$a" != "$d" ]; want "key: same twice, other after a change in compiler or JSON" 0 $?
+          exit $bad
+      - name: Tests of the commit, and of CI
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; pnpm exec vitest run tools/check-plan.test.ts tools/ci-*.test.ts > "$T/o" 2>&1; want "tests at the head" 0 $?; grep -E 'Tests |Test Files |FAIL|✗|×' "$T/o" | head
+          git checkout -q $P -- tools/check-plan.ts tools/check.ts tools/ci-tests.ts; pnpm exec vitest run tools/check-plan.test.ts > "$T/o" 2>&1; want "new tests on the product of the parent" n $?; grep -E 'Tests |FAIL' "$T/o" | sort -u | head -12; clean
+          pnpm check --only rules --base $P --no-cache --keep-going > "$T/o" 2>&1; want "rules" 0 $?; grep -E '◂|Tests ' .bake-check/logs/rules.log; node tools/check-changeset.ts --base $P; want "changeset" 0 $?; exit $bad
+      - name: Wrong changes
+        if: ${{ !cancelled() }}
+        run: node "$RUNNER_TEMP/p/mutants.ts"
+      - name: tsc and tsrs on the root project
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; node -e 'const c=new Function("return "+require("fs").readFileSync("tsconfig.json","utf8"))();c.exclude.push("tools/ci-gate.test.ts");require("fs").writeFileSync("tsconfig.rev.json",JSON.stringify(c))'
+          tc() { node node_modules/typescript/bin/tsc "$@"; }; tr_() { timeout -k 5 90 node_modules/.bin/tsrs "$@"; }
+          tc -v; tr_ -v; tc --noEmit -p tsconfig.rev.json --listFiles | grep -v node_modules/typescript | sort > "$T/c1"; tr_ --noEmit -p tsconfig.rev.json --listFiles | grep -v -E 'node_modules/.*(tsrs|typescript)' | sort > "$T/c2"; wc -l "$T/c1" "$T/c2"; diff "$T/c1" "$T/c2" | head -5
+          diff <(tc --showConfig -p tsconfig.rev.json) <(tr_ --showConfig -p tsconfig.rev.json) | head -5
+          printf 'export const a: string = 1;\nexport function f(x: {k: number}) { return x.q; }\nexport const b = [1].map((x) => x.toUpperCase());\nimport { nope } from "./trace.ts";\nf({});\nnotThere;\nlet u: 1 | 2 = 3;\n' > benchmarks/zz.ts
+          tc --noEmit --pretty false -p tsconfig.rev.json > "$T/c1"; echo "tsc $?"; tr_ --noEmit --pretty false -p tsconfig.rev.json > "$T/c2"; echo "tsrs $?"; cat "$T/c1"; echo "diff:"; diff <(sort "$T/c1") <(sort "$T/c2"); rm benchmarks/zz.ts tsconfig.rev.json
+          time tc --noEmit; echo "tsc root $?"; time tr_ --noEmit > "$T/o" 2>&1; echo "tsrs root $? (124 or 137: stopped after 90 s)"; tail -c 300 "$T/o"
+          echo '{"extends":"./tsconfig.json","include":[],"files":["tools/ci-gate.test.ts"]}' > tsconfig.rev.json; tc --noEmit -p tsconfig.rev.json; echo "tsc one file $?"; tr_ --noEmit -p tsconfig.rev.json > "$T/o" 2>&1; echo "tsrs one file $?"; rm tsconfig.rev.json
+      - name: Beside the build of the docs
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; touch "$T/mark"; (pnpm docs:build > "$T/docs.log" 2>&1; echo $? > "$T/docs.exit") & n=0; f=0
+          while [ ! -f "$T/docs.exit" ]; do pnpm -r --if-present typecheck > "$T/b.log" 2>&1 || { f=$((f+1)); errs "$T/b.log"; }; n=$((n+1)); done
+          echo "docs build exit $(cat "$T/docs.exit"), type check beside it: $n runs, $f red"; echo "dist files written by the docs build: $(find packages/*/dist -type f -newer "$T/mark" | wc -l)"; stagecmds; want "after the docs build: root $ra packages $rb" 0 $((ra+rb)); git status --short | head; exit $bad
