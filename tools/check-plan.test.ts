@@ -1,8 +1,13 @@
 // Stage selection of `pnpm check` (tools/check-plan.ts) on made-up diffs.
 //   node --test tools/check-plan.test.ts
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'vitest';
 import { STAGES, classify, plan, withoutCached } from './check-plan.ts';
+import { CI_JOBS, isJsTest, testFilters, type StageSteps } from './ci-tests.ts';
 
 const all = STAGES.map((s) => s.id);
 const ran = (paths, o?: any) => plan(paths, o).run;
@@ -367,4 +372,37 @@ test('stages that run Gradle in native/android never run at the same time: they 
     const stage = STAGES.find((s) => s.id === id);
     assert.ok(stage?.locks?.includes('native/android:gradle'), id);
   }
+});
+
+test('a change of one test file alone selects a stage that runs it, where there is one', () => {
+  const repo = join(import.meta.dirname, '..');
+  const dir = mkdtempSync(join(tmpdir(), 'bake-plan-'));
+  const stagesOf = new Map<string, Set<string>>();
+  const add = (file: string, id: string) => stagesOf.set(file, (stagesOf.get(file) ?? new Set()).add(id));
+  const files = execFileSync('git', ['ls-files', '-z'], { cwd: repo, encoding: 'utf8', maxBuffer: 64 << 20 }).split(
+    '\0',
+  );
+  try {
+    // Some stages name a file on one system only.
+    for (const platform of ['linux', 'darwin', 'win32']) {
+      const out = join(dir, `${platform}.json`);
+      const args = ['tools/check.ts', '--full', '--platform', platform, '--print-steps', out];
+      execFileSync(process.execPath, args, { cwd: repo, stdio: 'pipe' });
+      for (const [id, steps] of Object.entries(JSON.parse(readFileSync(out, 'utf8')) as StageSteps))
+        for (const name of steps.flatMap((s) => testFilters(s) ?? []))
+          for (const file of files) if (isJsTest(file) && file.includes(name)) add(file, id);
+    }
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+  for (const file of files) {
+    for (const job of CI_JOBS) if (job.native.some((r) => r.test(file))) for (const id of job.stages) add(file, id);
+    if (/^native\/rust\/crates\/.*\.rs$/.test(file)) add(file, 'rust');
+  }
+  assert.ok(stagesOf.size > 500);
+  const holes = [...stagesOf].filter(([file, ids]) => !ran([file]).some((id) => ids.has(id)));
+  assert.deepEqual(
+    holes.map(([file, ids]) => `${file}: only ${[...ids].join(', ')}`),
+    [],
+  );
 });

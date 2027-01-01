@@ -3,31 +3,31 @@
     {
       "file": "packages/cli/test/native.test.ts",
       "test": "native types: the views a host wrote (schema version 2) are checked against their specs",
-      "reason": "the Video view signature of the host differs from its spec",
+      "reason": "it holds an old signature of the Video spec",
       "issue": 487
     },
     {
       "file": "packages/cli/test/native.test.ts",
       "test": "native new: the checked-in renderings of the templates (compiled by the Kotlin and Rust tests) are current",
-      "reason": "generated native module files are missing or out of date",
+      "reason": "tools/native-specs.ts --check asks for generated files that are not in the repository",
       "issue": 487
     },
     {
       "file": "packages/cli/test/web-support.test.ts",
       "test": "web and native reject the same host and CSS in App.tsx (sheet)",
-      "reason": "product bug: bake check reports only the first refused tag",
+      "reason": "product bug: bake check stops at the first refused tag, so the CSS finding is missing",
       "issue": 552
     },
     {
       "file": "packages/cli/test/web-support.test.ts",
       "test": "web and native reject the same host and CSS in App.tsrx (sheet)",
-      "reason": "product bug: bake check reports only the first refused tag",
+      "reason": "product bug: bake check stops at the first refused tag, so the CSS finding is missing",
       "issue": 552
     },
     {
       "file": "packages/cli/test/web-support.test.ts",
       "test": "web and native reject the same host and CSS in App.tsrx (scoped)",
-      "reason": "product bug: bake check reports only the first refused tag",
+      "reason": "product bug: bake check stops at the first refused tag, so the CSS finding is missing",
       "issue": 552
     },
     {
@@ -39,7 +39,7 @@
     {
       "file": "tests/aot-check/aot-check.test.ts",
       "test": "examples pass strict AOT (only the listed bake-allow sites) and @bake-native/octane has no findings",
-      "reason": "it lists an allowed site in Shop.tsrx that is gone; it waits for the decision on the rule",
+      "reason": "the check skips the listed row of Shop.tsrx, which starts with an imported component, and the list lacks the row of images/App.tsrx; the rule is not decided",
       "issue": 536
     },
     {
@@ -51,13 +51,13 @@
     {
       "file": "tests/e2e/element-api/web.test.ts",
       "test": "the dialog moves focus in, keeps it in, returns it and unmounts after its exit animation",
-      "reason": "product bug: Tab leaves an open Modal on the web",
+      "reason": "product bug: a Modal on the web moves the focus on Tab before the key handler of the app, which then moves it again",
       "issue": 542
     },
     {
       "file": "tests/event-current-target/event-current-target.test.ts",
       "test": "Octane handlers see their element as currentTarget, at the target and from an ancestor, and null after dispatch",
-      "reason": "its app uses HTML tags, which the build refuses since #235",
+      "reason": "its app uses <bake-container>, which the build refuses as no public element",
       "issue": 487
     },
     {
@@ -112,14 +112,14 @@
     {
       "file": "tests/fail-closed/renderer-rules.test.ts",
       "test": "React native view bindings follow the generated spec and report unsupported uses at the authored element",
-      "reason": "product bug: a native view that an app declares itself does not build",
+      "reason": "product bug: a native view that an app declares itself does not build for iOS",
       "error": "unsupported element tag",
       "issue": 559
     },
     {
       "file": "tools/doc-availability.test.ts",
       "test": "Universal UI lists every component and public prop checked by the compiler",
-      "reason": "the public docs have no reference that covers the props of Host",
+      "reason": "it looks for Markdown links, and universal-ui.mdx links its references as cards",
       "issue": 487
     },
     {
@@ -131,399 +131,677 @@
   ],
   "noJob": [
     {
+      "file": "examples/norrow/native/ios/NorrowShareModuleTests.swift",
+      "reason": "no Swift package builds this app module, so no command runs it",
+      "issue": 1734
+    }
+  ],
+  "byHand": [
+    {
       "file": "examples/android-brownfield/app/src/test/kotlin/bakenative/app/arrangement/FoldGeometryTest.kt",
-      "reason": "no CI job runs the unit tests of this Gradle project yet",
-      "issue": 487
+      "command": "sh examples/android-brownfield/gradlew --project-dir examples/android-brownfield :app:testDebugUnitTest",
+      "reason": "no CI job runs the unit tests of this Gradle project; run node examples/brownfield-modules.ts android first",
+      "issue": 1734
     },
     {
       "file": "examples/android-brownfield/app/src/test/kotlin/com/bakenative/examples/brownfield/ActionBarOverlapTest.kt",
-      "reason": "no CI job runs the unit tests of this Gradle project yet",
-      "issue": 487
+      "command": "sh examples/android-brownfield/gradlew --project-dir examples/android-brownfield :app:testDebugUnitTest",
+      "reason": "no CI job runs the unit tests of this Gradle project; run node examples/brownfield-modules.ts android first",
+      "issue": 1734
     },
     {
       "file": "examples/android-brownfield/app/src/test/kotlin/com/bakenative/examples/brownfield/SystemBarPaddingTest.kt",
-      "reason": "no CI job runs the unit tests of this Gradle project yet",
-      "issue": 487
+      "command": "sh examples/android-brownfield/gradlew --project-dir examples/android-brownfield :app:testDebugUnitTest",
+      "reason": "no CI job runs the unit tests of this Gradle project; run node examples/brownfield-modules.ts android first",
+      "issue": 1734
     },
     {
       "file": "examples/android-brownfield/app/src/testDebug/kotlin/PerfSamplesTest.kt",
-      "reason": "no CI job runs the unit tests of this Gradle project yet",
-      "issue": 487
-    },
-    {
-      "file": "examples/norrow/native/ios/NorrowShareModuleTests.swift",
-      "reason": "no Swift package builds this app module",
-      "issue": 487
+      "command": "sh examples/android-brownfield/gradlew --project-dir examples/android-brownfield :app:testDebugUnitTest",
+      "reason": "no CI job runs the unit tests of this Gradle project; run node examples/brownfield-modules.ts android first",
+      "issue": 1734
     },
     {
       "file": "native/android/bakenative-demo/src/test/kotlin/com/bakenative/demo/RegistrySourcesTest.kt",
-      "reason": "no CI job runs the unit tests of this Gradle project yet",
-      "issue": 487
+      "command": "sh native/android/gradlew --project-dir native/android :bakenative-demo:testDebugUnitTest",
+      "reason": "the android-host stage tests :bakenative only",
+      "issue": 1734
     },
     {
-      "file": "native/rust/crates/bake-text-windows/src/text_props.rs",
-      "reason": "needs Windows: the crate is empty on every other system",
-      "issue": 545
+      "file": "native/rust/crates/bake-host-gpui/src/a11y_windows/bridge.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui",
+      "reason": "needs Windows: its tests are compiled there only; run pnpm hermes first",
+      "issue": 1734
     },
     {
-      "file": "native/rust/crates/bake-text-windows/src/bidi.rs",
-      "reason": "needs Windows: the crate is empty on every other system",
-      "issue": 545
+      "file": "native/rust/crates/bake-host-gpui/src/a11y_windows/provider_tests.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui",
+      "reason": "needs Windows: its tests are compiled there only; run pnpm hermes first",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/crates/bake-host-gpui/src/a11y_windows/providers.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui",
+      "reason": "needs Windows: its tests are compiled there only; run pnpm hermes first",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/crates/bake-host-gpui/src/select_menu/win32_tests.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui",
+      "reason": "needs Windows: its tests are compiled there only; run pnpm hermes first",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/crates/bake-host-gpui/src/window/titlebar_drag.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui",
+      "reason": "needs Windows: its tests are compiled there only; run pnpm hermes first",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/crates/bake-host-gpui/tests/app_font_beside_bold.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui",
+      "reason": "needs Windows: its tests are compiled there only; run pnpm hermes first",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/crates/bake-host-gpui/tests/blurred_text.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text",
+      "reason": "needs the feature layout-dump, which no stage turns on; run pnpm hermes first",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/crates/bake-host-gpui/tests/text_lines_paint.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint",
+      "reason": "its manifest entry has test = false, so cargo test runs it only by name; run pnpm hermes first",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/crates/bake-host-gpui/tests/text_measure_chromium.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui",
+      "reason": "needs Windows: its tests are compiled there only; run pnpm hermes first",
+      "issue": 1734
     },
     {
       "file": "native/rust/crates/bake-text-windows/src/mask.rs",
-      "reason": "needs Windows: the crate is empty on every other system",
-      "issue": 545
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-text-windows",
+      "reason": "needs Windows: the crate has no such test on another system",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/crates/bake-text-windows/src/text_props.rs",
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-text-windows",
+      "reason": "needs Windows: the crate has no such test on another system",
+      "issue": 1734
     },
     {
       "file": "native/rust/crates/bake-text-windows/tests/chromium_corpus.rs",
-      "reason": "needs Windows: the crate is empty on every other system",
-      "issue": 545
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-text-windows",
+      "reason": "needs Windows: the crate has no such test on another system",
+      "issue": 1734
     },
     {
       "file": "native/rust/crates/bake-text-windows/tests/draw.rs",
-      "reason": "needs Windows: the crate is empty on every other system",
-      "issue": 545
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-text-windows",
+      "reason": "needs Windows: the crate has no such test on another system",
+      "issue": 1734
     },
     {
       "file": "native/rust/crates/bake-text-windows/tests/font_face.rs",
-      "reason": "needs Windows: the crate is empty on every other system",
-      "issue": 545
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-text-windows",
+      "reason": "needs Windows: the crate has no such test on another system",
+      "issue": 1734
     },
     {
       "file": "native/rust/crates/bake-text-windows/tests/fonts.rs",
-      "reason": "needs Windows: the crate is empty on every other system",
-      "issue": 545
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-text-windows",
+      "reason": "needs Windows: the crate has no such test on another system",
+      "issue": 1734
     },
     {
       "file": "native/rust/crates/bake-text-windows/tests/rtl.rs",
-      "reason": "needs Windows: the crate is empty on every other system",
-      "issue": 545
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-text-windows",
+      "reason": "needs Windows: the crate has no such test on another system",
+      "issue": 1734
     },
     {
       "file": "native/rust/crates/bake-text-windows/tests/synthesis.rs",
-      "reason": "needs Windows: the crate is empty on every other system",
-      "issue": 545
+      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-text-windows",
+      "reason": "needs Windows: the crate has no such test on another system",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/compute/flexbox.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/compute/grid/explicit_grid.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/compute/grid/implicit_grid.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/compute/grid/placement.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/compute/grid/types/cell_occupancy.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/compute/grid/types/named.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/compute/leaf.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/compute/mod.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/compute/oof.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/style/alignment.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/style/compact_length.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/style/dimension.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/style/flex.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/style/grid.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/style/mod.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/style_helpers.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/tree/cache.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/tree/layout.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/tree/taffy_tree.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/util/front_back_vec_builder.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/util/math.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
+    },
+    {
+      "file": "native/rust/vendor/taffy/src/util/resolve.rs",
+      "command": "cargo test --manifest-path native/rust/vendor/taffy/Cargo.toml",
+      "reason": "the crate is outside the Cargo workspace, and no stage tests it by itself",
+      "issue": 1734
     },
     {
       "file": "registry/modules/activity-result/ActivityResultTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module activity-result",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/activity-result/ActivityResultTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module activity-result",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/activity-result/activity_result.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module activity-result",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/app-info/AppInfoTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module app-info",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/app-info/AppInfoTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module app-info",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/app-info/app_info.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module app-info",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/arrangement-view/ArrangementViewTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module arrangement-view",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/audio/AudioTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module audio",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/audio/audio.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module audio",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/biometrics/BiometricsTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module biometrics",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/biometrics/BiometricsTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module biometrics",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/biometrics/biometrics.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module biometrics --if-available",
+      "reason": "no stage runs the Rust tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/camera-view/CameraViewTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module camera-view",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/clipboard/ClipboardTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module clipboard",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/clipboard/ClipboardTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module clipboard",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/clipboard/clipboard.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module clipboard",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/crypto/CryptoTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module crypto",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/crypto/CryptoTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module crypto",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/crypto/crypto.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module crypto",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/enriched-markdown/EnrichedMarkdownTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module enriched-markdown",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/file-system/FileSystemTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module file-system",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/file-system/FileSystemTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module file-system",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/file-system/file_system.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module file-system",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/haptics/HapticsTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module haptics",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/haptics/HapticsTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module haptics",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/hinge/HingeTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module hinge",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/hinge/HingeTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module hinge",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/hinge/hinge.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module hinge --if-available",
+      "reason": "no stage runs the Rust tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/kv-storage/KvStorageTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module kv-storage",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/kv-storage/KvStorageTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module kv-storage",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/kv-storage/kv_storage.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module kv-storage --if-available",
+      "reason": "no stage runs the Rust tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/lifecycle/LifecycleTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module lifecycle",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/lifecycle/LifecycleTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module lifecycle",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/lifecycle/lifecycle.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module lifecycle --if-available",
+      "reason": "no stage runs the Rust tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/linking/LinkingTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module linking",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/linking/LinkingTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module linking",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/linking/linking.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module linking",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/location/LocationTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module location",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/location/LocationTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module location",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/location/location.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module location --if-available",
+      "reason": "no stage runs the Rust tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/network/NetworkTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module network",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/network/NetworkTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module network",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/network/network.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module network",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/notifications/NotificationsTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module notifications",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/notifications/NotificationsTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module notifications",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/notifications/notifications.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module notifications --if-available",
+      "reason": "no stage runs the Rust tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/permissions/PermissionsTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module permissions",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/permissions/PermissionsTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module permissions",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/permissions/permissions.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module permissions",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/screen-utils/ScreenUtilsTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module screen-utils",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/screen-utils/screen_utils.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module screen-utils",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/secure-storage/SecureStorageTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module secure-storage",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/secure-storage/SecureStorageTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module secure-storage",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/secure-storage/secure_storage.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module secure-storage",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/share/ShareTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module share",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/share/ShareTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module share",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/share/share.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module share --if-available",
+      "reason": "no stage runs the Rust tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/sqlite/SqliteTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module sqlite",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/sqlite/SqliteTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module sqlite",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/sqlite/sqlite.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module sqlite",
+      "reason": "needs Windows: the module calls Win32, and no stage runs there",
+      "issue": 1734
     },
     {
       "file": "registry/modules/store-review/StoreReviewTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module store-review",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
     },
     {
       "file": "registry/modules/store-review/StoreReviewTests.swift",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 544
+      "command": "node tools/registry-module-tests.ts --target mac --module store-review",
+      "reason": "no stage runs the Swift tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/store-review/store_review.rs",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target windows --module store-review --if-available",
+      "reason": "no stage runs the Rust tests of the registry modules",
+      "issue": 1734
     },
     {
       "file": "registry/modules/web-view/WebViewTest.kt",
-      "reason": "registry module tests: the next change of #487 gives them a job",
-      "issue": 487
+      "command": "node tools/registry-module-tests.ts --target android --module web-view",
+      "reason": "the android-host stage runs the tests of two modules only",
+      "issue": 1734
+    },
+    {
+      "file": "tests/e2e/desktop-issues.test.ts",
+      "command": "pnpm exec vitest run tests/e2e/desktop-issues.test.ts",
+      "reason": "skips every test on Linux, and only the Linux unit tests name it; run pnpm hermes first",
+      "issue": 1734
+    },
+    {
+      "file": "tests/e2e/parity5/fonts/test_coverage.py",
+      "command": "python3 -m unittest tests/e2e/parity5/fonts/test_coverage.py",
+      "reason": "no stage runs Python tests; needs the package fontTools",
+      "issue": 1734
+    },
+    {
+      "file": "tools/release/runtime-notices.test.ts",
+      "command": "pnpm exec vitest run tools/release/runtime-notices.test.ts",
+      "reason": "skips every test without vendor/hermes at the pinned commit, which its CI job does not check out; it also needs rust-src and the Rust targets of the runtime",
+      "issue": 1734
     }
   ]
 }
