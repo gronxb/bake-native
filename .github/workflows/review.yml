@@ -1,0 +1,68 @@
+name: Compare two exact commits on Linux
+
+# A push to this branch checks the commits named below. It changes nothing.
+on:
+  push:
+    branches: ['keep/review-1719-d2']
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    name: ${{ matrix.part }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [seeds, rest]
+    timeout-minutes: 175
+    env:
+      HEAD_SHA: a34385f4128a2b02b38621e2d1ed50b2f4f68ffc
+      PAR_SHA: 5ed395229812be3e7867602772426419f5084a7e
+      PART: ${{ matrix.part }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: a34385f4128a2b02b38621e2d1ed50b2f4f68ffc
+          path: ws/head
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 5ed395229812be3e7867602772426419f5084a7e
+          path: ws/par
+          persist-credentials: false
+      - name: Values, calls, random pages and tests
+        run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          echo "DEADLINE=$(( $(date +%s) + 9300 ))" >> "$GITHUB_ENV"
+          uname -m; nproc; free -m; df -h /; rustc --version
+          mv probe/files ws/files
+          bash ws/files/run.sh "$PWD/ws"
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: ws/head/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: CSS values against Chromium
+        if: matrix.part == 'rest'
+        run: bash ws/files/cssdiff.sh "$PWD/ws"
+      - name: Wrong changes
+        if: matrix.part == 'seeds'
+        run: bash ws/files/mutants.sh "$PWD/ws"
+      - name: Pack
+        if: ${{ !cancelled() }}
+        run: |
+          cat ws/logs/summary.txt
+          gzip -r ws/logs
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs-${{ matrix.part }}
+          path: ws/logs
+          retention-days: 7
