@@ -83,7 +83,7 @@ const NOT_READ: Readonly<Record<string, readonly RegExp[]>> = {
     /^docs\/(?!design\/list-place\/)/,
     /^\.github\/(?!actions\/|workflows\/parity\.yml$)/,
     /^native\/(?:android|uikit|uikit-tests|rust\/apple)\//,
-    /^native\/rust\/crates\/bake-(?:host-android|text-android|wasm)\/(?:src|tests)\//,
+    /^native\/rust\/crates\/bake-(?:host-android|text-android)\/(?:src|tests)\//,
     /^registry\/.*\.(?:kt|swift)$/,
     /^packages\/(?:create-bake-app|debugger-frontend|plugin-rozenite|router-core|react-router|octane-router|testing|testing-react|testing-octane)\//,
     /^(?:packages|tools)\/.*\.test\.[jt]sx?$/,

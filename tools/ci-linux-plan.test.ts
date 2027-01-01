@@ -105,6 +105,8 @@ test('the Windows job runs in a full run, unless every file is known not to matt
   for (const file of [
     'native/rust/crates/bake-text-windows/src/lib.rs',
     'native/rust/crates/bake-core/src/lib.rs',
+    // bake-css-lint, which the job builds, lays out first screens with it.
+    'native/rust/crates/bake-wasm/src/lib.rs',
     'native/rust/crates/bake-host-android/Cargo.toml',
     'native/rust/Cargo.lock',
     'native/hermes/HermesBridge/HermesBridge.cpp',

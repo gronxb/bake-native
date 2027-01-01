@@ -38,6 +38,8 @@ import {
   rmSync,
   utimesSync,
   writeFileSync,
+  accessSync,
+  constants,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -278,21 +280,32 @@ function rustApple({ log }) {
 
 const STEPS = {
   // The same command @bake-native/cli's nativeTool runs in a source checkout (toolchain.ts).
-  'native-tools': () => [
-    step('release CSS linter (cargo build --release -p bake-css-lint)', 'cargo', [
-      'build',
-      '--locked',
-      '--release',
-      '--manifest-path',
-      join(repo, 'native/rust/Cargo.toml'),
-      '--target',
-      'host-tuple',
-      '-p',
-      'bake-css-lint',
-      '--bin',
-      'bake-css-lint',
-    ]),
-  ],
+  // Only a CI job that took it from .github/actions/css-checker has the key. BAKE_CSS_LINT alone skips no build.
+  'native-tools': () => {
+    const { BAKE_CSS_LINT: given, BAKE_CSS_LINT_KEY: key } = process.env;
+    if (given && key) {
+      const fn = () => {
+        accessSync(given, constants.X_OK);
+        console.log(`▸ release CSS linter: not built, this CI job gave ${given} (${key})`);
+      };
+      return [{ label: 'release CSS linter given by the CI job', fn }];
+    }
+    return [
+      step('release CSS linter (cargo build --release -p bake-css-lint)', 'cargo', [
+        'build',
+        '--locked',
+        '--release',
+        '--manifest-path',
+        join(repo, 'native/rust/Cargo.toml'),
+        '--target',
+        'host-tuple',
+        '-p',
+        'bake-css-lint',
+        '--bin',
+        'bake-css-lint',
+      ]),
+    ];
+  },
   'signal-engine': () => [
     ...(signalCargo.skipRustUnit
       ? []

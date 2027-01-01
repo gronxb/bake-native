@@ -168,6 +168,14 @@ export function validateBake(bake: unknown, text: string, fail: FailFn): void {
   );
 }
 
+export function validateAllowEmptyFirstScreen(allow: unknown, text: string, fail: FailFn): void {
+  if (allow === undefined || typeof allow === 'boolean') return;
+  fail(
+    locate(text, 'allowEmptyFirstScreen'),
+    `allowEmptyFirstScreen must be true or false (true: a build passes with a first screen that shows nothing), not ${JSON.stringify(allow)}`,
+  );
+}
+
 /**
  * `resumable`: `true` (the default) shows the baked frame and evaluates the app right after it,
  * `'interaction'` waits for the first input, `false` evaluates the app at once.

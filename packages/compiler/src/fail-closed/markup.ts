@@ -72,6 +72,14 @@ function checkCustomCall(node: any, views: Set<string>, out: any[]): void {
   if (props.has('points') && appViewId(props.get('customTypeId'))) out.push(customViewPointsIssue(node.start));
 }
 
+export interface RootPropParams {
+  keys: { name: string; hasDefault: boolean; start: number }[];
+  whole: boolean;
+  start?: number;
+  /** Where the component starts. */
+  root: number;
+}
+
 /**
  * The root component's props as its first parameter declares them: the `App` function whose
  * position `inRoot(start)` says is in src/App.tsrx. `{ keys: [{ name, hasDefault, start }],
@@ -79,12 +87,8 @@ function checkCustomCall(node: any, views: Set<string>, out: any[]): void {
  * is one name (`App(props)`, read key by key) or a rest element; null when there is no such
  * function or it takes nothing.
  */
-export function rootPropParams(
-  program: any,
-  inRoot: (start: number) => boolean,
-): { keys: { name: string; hasDefault: boolean; start: number }[]; whole: boolean; start?: number } | null {
-  let found: { keys: { name: string; hasDefault: boolean; start: number }[]; whole: boolean; start?: number } | null =
-    null;
+export function rootPropParams(program: any, inRoot: (start: number) => boolean): RootPropParams | null {
+  let found: RootPropParams | null = null;
   walkAst(program, (n) => {
     if (
       found ||
@@ -94,9 +98,10 @@ export function rootPropParams(
     )
       return;
     const p = n.params[0];
-    if (!p) return void (found = { keys: [], whole: false });
+    if (!p) return void (found = { keys: [], whole: false, root: n.start });
     const pattern = p.type === 'AssignmentPattern' ? p.left : p;
-    if (pattern.type !== 'ObjectPattern') return void (found = { keys: [], whole: true, start: p.start });
+    if (pattern.type !== 'ObjectPattern')
+      return void (found = { keys: [], whole: true, start: p.start, root: n.start });
     const keys: { name: string; hasDefault: boolean; start: number }[] = [];
     let whole = false;
     for (const prop of pattern.properties) {
@@ -108,7 +113,7 @@ export function rootPropParams(
       if (typeof name !== 'string') continue;
       keys.push({ name, hasDefault: prop.value?.type === 'AssignmentPattern', start: prop.start });
     }
-    found = { keys, whole };
+    found = { keys, whole, root: n.start };
   });
   return found;
 }
