@@ -2,59 +2,124 @@
 
 use super::role::AxRole;
 use crate::node::Node;
-use crate::tags::Tag;
+use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
+use crate::style_keys::StyleKey;
+use crate::tags::{
+    DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE, DISPLAY_INLINE_FLEX, Tag,
+};
 
-/// Collect visible descendant text into `out` (separated by single spaces) as fallback label
-/// for interactive containers like buttons, tabs, links, radios, checkboxes, and headings.
-pub unsafe fn collect_descendant_text(node: *const Node, out: &mut String) {
-    collect_text_ex(node, std::ptr::null(), false, out);
+/// Builds a name from pieces of text. White space collapses to one space, also across pieces, and none is kept at the ends.
+struct NameText<'a> {
+    out: &'a mut String,
+    /// A space goes before the next character.
+    gap: bool,
 }
 
-/// `collect_descendant_text`, leaving out the subtree of `skip` (a label's own control).
-unsafe fn collect_text_except(node: *const Node, skip: *const Node, out: &mut String) {
-    collect_text_ex(node, skip, false, out);
+impl<'a> NameText<'a> {
+    /// Continues `out`: what is already in it came from another element, so a space follows it.
+    fn new(out: &'a mut String) -> Self {
+        Self { out, gap: true }
+    }
+
+    fn push(&mut self, text: &str) {
+        for c in text.chars() {
+            if c.is_ascii_whitespace() {
+                self.gap = true;
+                continue;
+            }
+            if self.gap && !self.out.is_empty() {
+                self.out.push(' ');
+            }
+            self.gap = false;
+            self.out.push(c);
+        }
+    }
+}
+
+/// Collect visible descendant text into `out` as fallback label for interactive containers like
+/// buttons, tabs, links, radios, checkboxes, and headings. See [`collect_text`] for the spaces.
+pub unsafe fn collect_descendant_text(node: *const Node, out: &mut String) {
+    collect_text(node, std::ptr::null(), false, false, &mut NameText::new(out));
+}
+
+/// The name `node` takes from what is inside it.
+pub(super) unsafe fn name_from_children(node: *const Node) -> String {
+    let mut out = String::new();
+    let mut name = NameText::new(&mut out);
+    let in_line = lays_out_a_line(&*node);
+    for &c in &(*node).children {
+        collect_text(c, std::ptr::null(), false, in_line, &mut name);
+    }
+    out
+}
+
+fn declares_display(n: &Node) -> bool {
+    n.style.get(StyleKey::Display).is_some()
+        || n.css_computed.as_ref().is_some_and(|css| css.declared.contains_key("display"))
+}
+
+/// Whether the texts inside `n` continue one line. A `<Text>` does this unless the app makes it a flex or grid container.
+fn lays_out_a_line(n: &Node) -> bool {
+    n.kind == Tag::Text
+        && match n.computed.display {
+            DISPLAY_GRID | DISPLAY_INLINE_FLEX => false,
+            DISPLAY_FLEX => !declares_display(n),
+            _ => true,
+        }
+}
+
+/// Whether `n`, in a line, is a part of that line and no box of its own.
+fn continues_the_line(n: &Node) -> bool {
+    n.kind == Tag::Text
+        && n.control.is_none()
+        && !matches!(n.computed.position, POSITION_ABSOLUTE | POSITION_FIXED)
+        && match n.computed.display {
+            DISPLAY_INLINE => true,
+            DISPLAY_FLEX | DISPLAY_BLOCK => !declares_display(n),
+            _ => false,
+        }
 }
 
 /// WAI-ARIA AccName text traversal. When `include_hidden` is true (an element directly
 /// referenced by `aria-labelledby` / `aria-describedby`), hidden / `aria-hidden` targets still
-/// contribute their text, matching Chromium's AXTree.
-unsafe fn collect_text_ex(
+/// contribute their text, matching Chromium's AXTree. `skip` (a label's own control) gives no text.
+///
+/// Texts of one line (`in_line`) keep only the spaces of the source. A space goes before and after each other
+/// box and each `aria-label`, as in Chromium.
+unsafe fn collect_text(
     node: *const Node,
     skip: *const Node,
     include_hidden: bool,
-    out: &mut String,
+    in_line: bool,
+    name: &mut NameText,
 ) {
-    if node.is_null() || node == skip {
+    if node.is_null() {
+        return;
+    }
+    if node == skip {
+        name.gap = true;
         return;
     }
     let n = &*node;
-    if n.removed
-        || (!include_hidden && (n.computed.is_hidden() || n.a11y.hidden))
-    {
+    if n.removed || (!include_hidden && (n.computed.is_hidden() || n.a11y.hidden)) {
         return;
     }
-    let mut push = |t: &str| {
-        let t = t.trim();
-        if t.is_empty() {
-            return false;
-        }
-        if !out.is_empty() {
-            out.push(' ');
-        }
-        out.push_str(t);
-        true
-    };
-    if n.a11y.label.as_deref().is_some_and(&mut push) {
+    if let Some(label) = n.a11y.label.as_deref().filter(|label| !label.trim().is_empty()) {
+        name.gap = true;
+        name.push(label);
+        name.gap = true;
         return;
     }
+    let apart = !(in_line && continues_the_line(n));
+    name.gap |= apart;
     if let Some(txt) = n.text.as_deref() {
-        let transformed =
-            crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform);
-        push(&transformed);
+        name.push(&crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform));
     }
+    let in_line = lays_out_a_line(n);
     for &c in &n.children {
-        collect_text_ex(c, skip, include_hidden, out);
+        collect_text(c, skip, include_hidden, in_line, name);
     }
+    name.gap |= apart;
 }
 
 /// The error message of an invalid field: the text of the elements its `aria-errormessage`
@@ -189,7 +254,7 @@ pub(super) unsafe fn label_element_name(node: *const Node) -> String {
             None => is_ancestor(label) && first_labelable_descendant(label) == node,
         };
         if names_node {
-            collect_text_except(label, node, &mut out);
+            collect_text(label, node, false, false, &mut NameText::new(&mut out));
         }
     }
     out
@@ -233,7 +298,7 @@ pub(super) unsafe fn resolve_labelled_by(node: *const Node) -> String {
         for id in ids.split_whitespace() {
             let target = find_node_by_id(root, id);
             if !target.is_null() {
-                collect_text_ex(target, std::ptr::null(), true, &mut out);
+                collect_text(target, std::ptr::null(), true, false, &mut NameText::new(&mut out));
             }
         }
     }

@@ -281,3 +281,43 @@ fn a_label_that_shows_or_hides_renames_its_control() {
         assert_eq!(names(&doc, input), (String::new(), String::new()));
     }
 }
+
+/// Chromium 159: the spaces of a name that comes from elsewhere. The control inside its own label and each further
+/// label or id stand apart; the parts of one line do not.
+#[test]
+fn a_label_keeps_the_words_of_its_line_and_stands_apart_from_the_next_one() {
+    let mut doc = new_doc();
+    unsafe {
+        let root = doc.root;
+        // <label><input type=checkbox>un<b>believ</b>able</label>
+        let l = el(&mut doc, root, Tag::Text, &[], None);
+        let divided = el(&mut doc, l, Tag::Switch, &[], None);
+        for part in ["un", "believ", "able"] {
+            text(&mut doc, l, part);
+        }
+        // <label>Allow<input type=checkbox>mail</label>
+        let l = el(&mut doc, root, Tag::Text, &[], None);
+        text(&mut doc, l, "Allow");
+        let between = el(&mut doc, l, Tag::Switch, &[], None);
+        text(&mut doc, l, "mail");
+        // <label for=q>A<b>b</b></label><label for=q>C</label><input id=q>
+        let l = el(&mut doc, root, Tag::Text, &[("for", "q")], None);
+        text(&mut doc, l, "A");
+        text(&mut doc, l, "b");
+        el(&mut doc, root, Tag::Text, &[("for", "q")], Some("C"));
+        let two = el(&mut doc, root, Tag::TextInput, &[("id", "q")], None);
+        // <span id=a1>A<b>b</b></span><span id=a2>C</span><div role=group aria-labelledby="a1 a2">
+        let first = text(&mut doc, root, "");
+        doc.set_attr(first, "id", Some("a1"));
+        text(&mut doc, first, "A");
+        text(&mut doc, first, "b");
+        let second = text(&mut doc, root, "C");
+        doc.set_attr(second, "id", Some("a2"));
+        let by = el(&mut doc, root, Tag::View, &[("role", "group"), ("aria-labelledby", "a1 a2")], None);
+        doc.commit(390.0, 844.0);
+
+        let got = [divided, between, two, by].map(|n| names(&doc, n));
+        let want = ["unbelievable", "Allow mail", "Ab C", "Ab C"].map(|name| (name.to_string(), name.to_string()));
+        assert_eq!(got, want);
+    }
+}
