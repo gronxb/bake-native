@@ -1,0 +1,58 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1716-h1']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '9ba229368df26660be63d58805559b92d2d7943d', BASE_SHA: '2b96f6cbaef17bba65f9b0297bd9caa050062d57' }
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '9ba229368df26660be63d58805559b92d2d7943d', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commit
+        run: |
+          git -C head rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"
+          git -C head diff --stat HEAD^ HEAD; mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc -V
+          cp -r head r0; cp -r head r1; for d in r0 r1; do cp probes/probe/rv_order.rs $d/native/rust/crates/bake-core/tests/; node probes/probe/mutants.mjs $d/native/rust check; done
+          node probes/probe/sent.mjs cases.json; sha256sum cases.json; node probes/probe/rand.mjs rand.json 9000 2027010284; sha256sum rand.json; node -e 'const c=JSON.parse(fs.readFileSync("cases.json"));c.cases=c.cases.filter((_,i)=>i%20===0);delete c.checks;fs.writeFileSync("few.json",JSON.stringify(c))'
+      - name: Builds, side by side
+        run: |
+          b() { CARGO_TARGET_DIR="$RUNNER_TEMP/t$1" cargo test --manifest-path r$1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test paint_order --test rv_order --no-run > "$L/build$1.log" 2>&1 || { grep -E "^error" -A14 "$L/build$1.log" | head -120; return 1; }; }
+          (cd head && git fetch -q --depth 1 origin main:refs/remotes/origin/main && pnpm install --frozen-lockfile > "$L/install.log" 2>&1) & p=$!; b 0 & x=$!; b 1 & y=$!
+          r=0; wait $x || r=1; wait $y || r=1; wait $p || { tail -40 "$L/install.log"; r=1; }; exit $r
+      - name: Tests of the file and my cases
+        run: |
+          t() { CARGO_TARGET_DIR="$RUNNER_TEMP/t0" cargo test --manifest-path r0/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi "$@"; }
+          r=0; t --test paint_order > "$L/paint_order.txt" 2>&1 || r=1; grep -E "test result|FAILED|^test a" "$L/paint_order.txt"
+          RV_IN=$PWD/rand.json RV_OUT=$PWD/rand.tsv t --test rv_order -- --nocapture > "$L/rv_rand.txt" 2>&1 || r=1; grep -E "test result" "$L/rv_rand.txt"; wc -l rand.tsv; gzip -c rand.tsv > "$L/rand.tsv.gz"
+          RV_IN=$PWD/cases.json RV_OUT=$PWD/core.tsv t --test rv_order -- --nocapture > "$L/rv_order.txt" 2>&1 || r=1; grep -E "^LIST|test result" "$L/rv_order.txt"; wc -l core.tsv; gzip -c core.tsv > "$L/core.tsv.gz"; exit $r
+      - name: The page, its generator, and the wrong changes
+        if: ${{ !cancelled() }}
+        run: |
+          docs() { cd head; r=0; k() { local n="$1"; shift; "$@" > "$L/d-$n.txt" 2>&1; local c=$?; echo "DOCS $n exit $c: $(grep -vE '^\s*$' "$L/d-$n.txt" | tail -2 | tr '\n' ' ' | cut -c1-400)"; return $c; }
+            k support node tools/native-support.ts --check || r=1
+            k doc-page node tools/doc-page.ts docs/content/docs/reference/support.mdx || r=1
+            k changeset node tools/check-changeset.ts --base "$BASE_SHA" || r=1
+            k rules node tools/check-repo-rules.ts || r=1
+            k tests pnpm exec vitest run tools/doc-page.test.ts tests/fail-closed/css-rules.test.ts tools/check-plan.test.ts tools/globals-audit.test.ts tools/line-endings.test.ts tools/ci-parity-plan.test.ts || r=1
+            sed -i 's/This brings the whole wrapper to the front/This moves the whole wrapper to the front/' docs/content/docs/reference/support.mdx; k control-page node tools/native-support.ts --check && r=1; git checkout -q -- docs
+            sed -i 's/This brings the whole wrapper to the front/This moves the whole wrapper to the front/' tools/native-support.ts; k control-source node tools/native-support.ts --check && r=1; git checkout -q -- tools
+            node tools/native-support.ts > /dev/null; git diff --stat; git diff --quiet || r=1; echo "DOCS generator leaves a diff: $(git status --porcelain | wc -l) files"; return $r; }
+          (set +e; docs) > "$L/docs.txt" 2>&1 & d=$!
+          mkdir -p w0 w1
+          (cd w0; CARGO_TARGET_DIR="$RUNNER_TEMP/t0" node ../probes/probe/mutants.mjs ../r0/native/rust 0/2 > "$L/m0.txt" 2>&1) & a=$!
+          (cd w1; CARGO_TARGET_DIR="$RUNNER_TEMP/t1" node ../probes/probe/mutants.mjs ../r1/native/rust 1/2 > "$L/m1.txt" 2>&1) & b=$!
+          r=0; wait $d || r=1; cat "$L/docs.txt"; wait $a || r=1; wait $b || r=1; cat "$L/m0.txt" "$L/m1.txt"; exit $r
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }

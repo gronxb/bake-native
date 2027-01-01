@@ -1,0 +1,4 @@
+export const CSS = `body{margin:0}.v{display:flex;flex-direction:column;box-sizing:border-box;flex-shrink:0}.s{width:140px;height:60px}.b{width:100px;height:60px}.up{margin-top:-60px}
+.hid{overflow:hidden}.scr{overflow:auto}.rel{position:relative}.abs{position:absolute;left:0;top:0}.sticky{position:sticky;top:0}.fixed{position:fixed;left:0;top:0}
+.op{opacity:.99}.tr{transform:translateX(3px)}.bl{filter:blur(0)}.iso{isolation:isolate}.bd{backdrop-filter:blur(4px)}.z0{z-index:0}.z1{z-index:1}.z2{z-index:2}
+.list{width:140px;height:200px}.plist{width:140px;height:128px}.row{width:100%;height:64px;flex-shrink:0}.r0{position:absolute;left:0;right:0;top:0;height:64px}.r1{position:absolute;left:0;right:0;top:64px;height:64px}.tall{width:100px;height:100px}.t60{top:60px}.t20{top:20px}.tall2{width:140px;height:200px}.uplist{margin-top:-200px}.upplist{margin-top:-128px}`.replace(/\n/g, '');
