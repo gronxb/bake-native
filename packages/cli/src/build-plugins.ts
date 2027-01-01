@@ -1,8 +1,8 @@
 import { checkRendererPeer, libraryIntrinsics, privateReact, reactLibraryHooks } from './intrinsic-libraries.ts';
-import { appSourcePath, projectError } from './app-source.ts';
+import { appSourcePath, projectError, refuseInto } from './app-source.ts';
 import { existsSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { vitePostcss } from '@bake-native/bundler-vite';
-import { basename, join, matchesGlob, normalize, relative, sep } from 'node:path';
+import { basename, join, matchesGlob, normalize, relative } from 'node:path';
 import {
   UI_SCOPE,
   checkPrimitiveSelectors,
@@ -15,7 +15,7 @@ import {
 import { parseModuleSpec, viewCatalog } from '@bake-native/codegen';
 import { coreSource as here } from './toolchain.js';
 import { nativeRuntimeTransform, octaneClientFile } from './octane-runtime.ts';
-import { failClosed, throwErrors, type BuildFinding, type SwiftImport, realpathOr } from './build-checks.ts';
+import { failClosed, throwErrors, type BuildFinding, type SwiftImport, namesIn, realpathOr } from './build-checks.ts';
 
 export const octaneRenderer = '@bake-native/octane/renderer';
 
@@ -405,11 +405,19 @@ export function builtInViews(
     file: string,
     target: string,
     markWebViews?: boolean,
-    authoring?: { importSource?: string; warn?: (message: string) => void; checkCss: (css: string) => void } | null,
+    authoring?: {
+      importSource?: string;
+      warn?: (message: string) => void;
+      checkCss: (css: string, source: string, offset: number) => void;
+      refuse?: (error: Error) => void;
+    } | null,
   ) => { code: string; count: number; map?: any } | null,
   opts?: Record<string, any>,
   react = false,
+  /** A whole build: takes the errors, to report them with those of the later checks. */
+  refused?: BuildFinding[],
 ) {
+  const refuse = refuseInto(refused, opts?.root);
   const warnings = new Set<string>();
   function warn(message: string) {
     if (warnings.has(message)) return;
@@ -442,7 +450,9 @@ export function builtInViews(
                       if (opts?.vite?.reactNativeCompat && /: prefer <[^>]+> to <[^>]+>\.$/.test(message)) return;
                       warn(message);
                     },
-                checkCss: (css) => checkPrimitiveSelectors(css, file, vitePostcss),
+                refuse,
+                checkCss: (css, source, offset) =>
+                  checkPrimitiveSelectors(css, file, vitePostcss, refuse, source, offset),
               }
             : null,
         );
@@ -455,6 +465,10 @@ export function builtInViews(
   return {
     name: 'bake-built-in-views',
     enforce: 'pre' as const,
+    // A build can bundle twice, for the parts of the runtime that the first pass found.
+    buildStart() {
+      refused?.splice(0);
+    },
     transform,
     ...(react && opts ? reactLibraryHooks(opts.root, transform) : {}),
   };
@@ -469,13 +483,14 @@ export function builtInViews(
 export function directExclude(root: string, direct: any) {
   const globs: string[] = direct?.on === false ? [] : (direct?.exclude ?? []);
   if (!globs.length) return [];
+  const nameOf = namesIn(root);
   return [
     {
       name: 'bake-direct-exclude',
       enforce: 'pre',
       transform(code: string, id: string) {
         if (!id.endsWith('.tsrx')) return null;
-        const rel = relative(root, id).split(sep).join('/');
+        const rel = nameOf(id);
         if (!globs.some((g) => matchesGlob(rel, g))) return null;
         const parsed = parseTsrx(id, code, { lang: 'tsrx' });
         if (parsed.errors?.length) return null;

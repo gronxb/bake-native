@@ -1,24 +1,6 @@
 {
   "failing": [
     {
-      "file": "packages/cli/test/web-support.test.ts",
-      "test": "web and native reject the same host and CSS in App.tsx (sheet)",
-      "reason": "product bug: bake check stops at the first refused tag, so the CSS finding is missing",
-      "issue": 1167
-    },
-    {
-      "file": "packages/cli/test/web-support.test.ts",
-      "test": "web and native reject the same host and CSS in App.tsrx (sheet)",
-      "reason": "product bug: bake check stops at the first refused tag, so the CSS finding is missing",
-      "issue": 1167
-    },
-    {
-      "file": "packages/cli/test/web-support.test.ts",
-      "test": "web and native reject the same host and CSS in App.tsrx (scoped)",
-      "reason": "product bug: bake check stops at the first refused tag, so the CSS finding is missing",
-      "issue": 1167
-    },
-    {
       "file": "tests/e2e/element-api/web.test.ts",
       "test": "the dialog moves focus in, keeps it in, returns it and unmounts after its exit animation",
       "reason": "product bug: a Modal on the web moves the focus on Tab before the key handler of the app, which then moves it again",
