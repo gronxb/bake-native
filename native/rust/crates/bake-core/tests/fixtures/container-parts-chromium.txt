@@ -1,3 +1,6 @@
+//! Chromium 159.0.8154.6, headless, window 320 x 480 at a scale of 1, written by container-parts-chromium.mjs.
+//! ? condition
+//! style of the page | of the text in it | of the text in that one, which holds a part per condition | 1 for each part whose rule applies
 ? (min-width: 150px)
 ? (max-width: 150px)
 ? (max-width: 400px)
@@ -26,8 +29,8 @@
  |  | container: own / inline-size; display: none
  |  | container: own / inline-size; position: absolute
  |  | container: own / inline-size; position: absolute; width: 200px
- |  | container: own / inline-size; display: flex
- |  | container: own / inline-size; display: grid
+ |  | container: own / inline-size; display: flex; height: 60px
+ |  | container: own / inline-size; display: grid; height: 60px
  | display: grid | container: own / inline-size
  | display: grid | container: own / inline-size; display: inline-block
  | display: grid | container: own / inline-size; display: contents
@@ -45,8 +48,8 @@
  |  | container: own / size; display: none
  |  | container: own / size; position: absolute
  |  | container: own / size; position: absolute; width: 200px
- |  | container: own / size; display: flex
- |  | container: own / size; display: grid
+ |  | container: own / size; display: flex; height: 60px
+ |  | container: own / size; display: grid; height: 60px
  | display: grid | container: own / size
  | display: grid | container: own / size; display: inline-block
  | display: grid | container: own / size; display: contents
@@ -64,8 +67,8 @@ container: around / size; height: 200px |  | container: own / inline-size; displ
 container: around / size; height: 200px |  | container: own / inline-size; display: none
 container: around / size; height: 200px |  | container: own / inline-size; position: absolute
 container: around / size; height: 200px |  | container: own / inline-size; position: absolute; width: 200px
-container: around / size; height: 200px |  | container: own / inline-size; display: flex
-container: around / size; height: 200px |  | container: own / inline-size; display: grid
+container: around / size; height: 200px |  | container: own / inline-size; display: flex; height: 60px
+container: around / size; height: 200px |  | container: own / inline-size; display: grid; height: 60px
 container: around / size; height: 200px | display: grid | container: own / inline-size
 container: around / size; height: 200px | display: grid | container: own / inline-size; display: inline-block
 container: around / size; height: 200px | display: grid | container: own / inline-size; display: contents
@@ -83,8 +86,8 @@ container: around / size; height: 200px |  | container: own / size; display: con
 container: around / size; height: 200px |  | container: own / size; display: none
 container: around / size; height: 200px |  | container: own / size; position: absolute
 container: around / size; height: 200px |  | container: own / size; position: absolute; width: 200px
-container: around / size; height: 200px |  | container: own / size; display: flex
-container: around / size; height: 200px |  | container: own / size; display: grid
+container: around / size; height: 200px |  | container: own / size; display: flex; height: 60px
+container: around / size; height: 200px |  | container: own / size; display: grid; height: 60px
 container: around / size; height: 200px | display: grid | container: own / size
 container: around / size; height: 200px | display: grid | container: own / size; display: inline-block
 container: around / size; height: 200px | display: grid | container: own / size; display: contents
@@ -102,8 +105,8 @@ container: own / size; height: 200px |  | container: own / inline-size; display:
 container: own / size; height: 200px |  | container: own / inline-size; display: none
 container: own / size; height: 200px |  | container: own / inline-size; position: absolute
 container: own / size; height: 200px |  | container: own / inline-size; position: absolute; width: 200px
-container: own / size; height: 200px |  | container: own / inline-size; display: flex
-container: own / size; height: 200px |  | container: own / inline-size; display: grid
+container: own / size; height: 200px |  | container: own / inline-size; display: flex; height: 60px
+container: own / size; height: 200px |  | container: own / inline-size; display: grid; height: 60px
 container: own / size; height: 200px | display: grid | container: own / inline-size
 container: own / size; height: 200px | display: grid | container: own / inline-size; display: inline-block
 container: own / size; height: 200px | display: grid | container: own / inline-size; display: contents
@@ -121,8 +124,8 @@ container: own / size; height: 200px |  | container: own / size; display: conten
 container: own / size; height: 200px |  | container: own / size; display: none
 container: own / size; height: 200px |  | container: own / size; position: absolute
 container: own / size; height: 200px |  | container: own / size; position: absolute; width: 200px
-container: own / size; height: 200px |  | container: own / size; display: flex
-container: own / size; height: 200px |  | container: own / size; display: grid
+container: own / size; height: 200px |  | container: own / size; display: flex; height: 60px
+container: own / size; height: 200px |  | container: own / size; display: grid; height: 60px
 container: own / size; height: 200px | display: grid | container: own / size
 container: own / size; height: 200px | display: grid | container: own / size; display: inline-block
 container: own / size; height: 200px | display: grid | container: own / size; display: contents

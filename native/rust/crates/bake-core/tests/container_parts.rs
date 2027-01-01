@@ -108,7 +108,6 @@ fn rows() -> (Vec<&'static str>, Vec<Row>) {
         conditions.iter().enumerate().map(|(i, c)| format!(" @container {c} {{ .p{i} {{ color: red }} }}")).collect();
     let rows = lines.iter().filter(|line| !line.starts_with("? ")).map(|line| {
         let [page, text, part, answers] = line.split(" | ").collect::<Vec<_>>()[..] else { panic!("{line}") };
-        // A rule without a declaration is none.
         let css = format!(".page {{ {page} }} .line {{ {text} }} .box {{ {part} }}{rules}");
         Row { css, answers }
     });
