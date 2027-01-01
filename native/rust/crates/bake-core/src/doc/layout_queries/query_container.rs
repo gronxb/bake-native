@@ -42,20 +42,19 @@ impl DocCore {
         // answer, so what comes from the content is left out here.
         if is_container(&*n) && !out_of_flow && let Some(around) = around {
             let in_grid = self.width_in_grid(&*n, around, rooms);
-            let room = self.room_in(around, rooms);
-            let (laid_out, high) = self.layout.content_size(around.layout_id);
+            let (room, (laid_out, high)) = self.room_around(around, rooms);
             // An item is as high as a row of one line that says its height.
             let stretched = in_row && (s.align_self == 1 || s.align_self == 0 && around.computed.align_items == 0);
             let stretched = stretched && around.computed.height != Dim::Auto && around.computed.flex_wrap == 0;
-            let empty = part_size(s, room, if fills { None } else { Some(0.) }, stretched.then_some(high));
+            let empty = || part_size(s, room, if fills { None } else { Some(0.) }, stretched.then_some(high));
             let narrower = (room - laid_out).abs() > 0.01 && !has_tracks(around);
             if let Some(width) = in_grid {
                 w = width;
             } else if narrower || in_row && s.flex_basis == Dim::Auto && !grows(s) {
-                w = empty.0;
+                w = empty().0;
             }
             if (*n).css_computed.as_deref().is_some_and(|css| css.c1.container_type == CssContainerType::Size) && (stretched || is_as_high_as_its_content(&*n)) {
-                h = empty.1;
+                h = empty().1;
             }
         }
         Some((w, h))

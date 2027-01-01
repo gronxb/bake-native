@@ -128,7 +128,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let hooks = self.hooks;
         if let Some(cb) = hooks.on_motion_end {
             for c in &completions {
-                if !c.node.is_null() && !(*c.node).removed {
+                // The commit above and each of these calls can free a node.
+                if self.nodes.contains(&c.node) && !(*c.node).removed {
                     let mut name_z = c.name.clone();
                     name_z.push('\0');
                     cb(

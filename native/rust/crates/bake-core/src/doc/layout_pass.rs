@@ -14,6 +14,7 @@ impl DocCore {
             fonts: self.fonts.clone(),
         });
 
+        let mut grids = crate::layout::KnownGrids::new();
         // Release the cache borrow between passes so queries can restyle the document.
         for pass in 0..5 {
             {
@@ -49,7 +50,7 @@ impl DocCore {
                     Self::layout_pass(layout, self.root, &self.overlays, w, h, &mut measure);
                 }
             }
-            let containers_changed = self.resolve_container_queries(host, w, h);
+            let containers_changed = self.resolve_container_queries(host, &mut grids, w, h);
             let anchors_changed = self.resolve_anchor_insets(w, h);
             if !containers_changed && !anchors_changed {
                 break;

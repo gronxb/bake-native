@@ -1,5 +1,5 @@
 use super::*;
-use crate::layout::PlacedFrom;
+use crate::layout::{KnownGrids, PlacedFrom};
 
 mod container_room;
 mod grid_columns;
@@ -64,14 +64,14 @@ impl DocCore {
     /// CSS Container Queries Level 1: update each query container's laid-out content-box size
     /// (`container-type: inline-size | size`), and when any changed, re-resolve its descendants'
     /// styles and sync their Taffy styles so the next layout pass sees the matched `@container` rules.
-    pub(super) unsafe fn resolve_container_queries(&mut self, host: &mut impl NativeHostConfig, vw: f32, vh: f32) -> bool {
+    pub(super) unsafe fn resolve_container_queries(&mut self, host: &mut impl NativeHostConfig, known: &mut KnownGrids, vw: f32, vh: f32) -> bool {
         if !self.css.has_container_queries() || self.root.is_null() {
             self.text_widths = TextWidths::default();
             return false;
         }
         let mut changed: Vec<*mut Node> = Vec::new();
         let mut stack = vec![self.root];
-        let mut rooms = container_room::Rooms::new(host);
+        let mut rooms = container_room::Rooms::new(host, known);
         while let Some(n) = stack.pop() {
             if n.is_null() || (*n).removed {
                 continue;

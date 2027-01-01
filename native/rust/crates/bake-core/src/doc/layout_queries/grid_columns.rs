@@ -41,7 +41,7 @@ impl DocCore {
             };
             contents.push((item.layout_id, narrow, whole));
         }
-        let (width, widths) = self.layout.grid_widths(n.layout_id, &contents, room)?;
+        let (width, widths) = self.layout.grid_widths(n.layout_id, &contents, room, rooms.known)?;
         Some((width, items.into_iter().map(|item| item as *const Node).zip(widths).collect()))
     }
 }
