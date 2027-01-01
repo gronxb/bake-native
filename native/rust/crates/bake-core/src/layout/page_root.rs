@@ -231,6 +231,11 @@ impl TaffyLayout {
         self.page.as_ref().is_none_or(|page| self.page_box_of(page, from, page.holder + 1).is_none())
     }
 
+    /// Where `html` ends on the right. It counts also without an area.
+    pub(crate) fn html_right(&self) -> f32 {
+        self.page.as_ref().filter(|page| !page.hidden).map_or(0., |page| self.page_box_end(page, 0).0)
+    }
+
     /// How far to the right the boxes of the page itself make it scroll, and where the lowest of them ends. One without an
     /// area does not count.
     pub(crate) fn page_boxes_end(&self) -> (f32, f32) {

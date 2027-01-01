@@ -115,7 +115,7 @@ impl DocCore {
         let holds_sideways = self.page_style.as_ref().is_some_and(|page| page.holds_sideways);
         let right = if is_below { held.0.max(boxes.0) } else { 0. };
         let down = if is_beside { held.1 } else { 0. };
-        let right = if holds_sideways { 0. } else { right.max(alone_end.0) };
+        let right = if holds_sideways { 0. } else { right.max(alone_end.0).max(self.layout.html_right()) };
         (right, self.layout.page_end(down.max(alone_end.1), self.viewport_h))
     }
 

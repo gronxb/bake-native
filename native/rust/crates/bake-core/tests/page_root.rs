@@ -626,7 +626,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 43] = [
+    let cases: [(&str, &[&str], f32, f32); 45] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -668,6 +668,8 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("", &[LINE, "position: absolute; top: 300px; left: 0; width: 600px; height: 0"], 0., 0.),
         ("", &[LINE, "position: relative; top: -300px; width: 600px; height: 50px"], 320., 0.),
         ("body { position: relative }", &[LINE, "position: absolute; top: 300px; left: -700px; width: 600px; height: 50px"], 0., 190.),
+        ("html { width: 400px }", &[FIXED], 120., 0.),
+        ("html { width: 400px } body { position: fixed; width: 100% }", &[LINE], 120., 0.),
         // What runs out of a box without an area counts, unless that box cuts it.
         ("", &[LINE, "width: 600px; height: 0 > width: 400px; height: 300px; flex-shrink: 0"], 320., 240.),
         ("", &[LINE, "width: 600px; height: 0; overflow: hidden > width: 400px; height: 300px; flex-shrink: 0"], 0., 0.),
