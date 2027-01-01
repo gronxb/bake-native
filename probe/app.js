@@ -1,0 +1,21 @@
+globalThis.tell = function (w) { __bn.invokeModule('T', String(w), []); };
+globalThis.steps = [];
+globalThis.step = function () { var f = steps.pop(); return f ? f() : undefined; };
+globalThis.__bnDispatch = function () { return step(); };
+globalThis.__bnHostEvent = function () { step(); };
+globalThis.__bnStreamChunk = function () { step(); };
+Object.defineProperty(globalThis, 'setting', { set: function () { step(); } });
+globalThis.q = function (w, after) { queueMicrotask(function () { tell(w); if (after) after(); }); };
+globalThis.bad = function (w) { throw new Error(w); };
+globalThis.nest = function (way, f) { steps.push(f); tell('nest:' + way); };
+globalThis.label = __bn.create(1); __bn.text(label, 'start'); __bn.insert(__bn.root(), label, null); __bn.commit();
+globalThis.waits = false;
+globalThis.write = function (t) { __bn.text(label, t); if (waits) return; waits = true; queueMicrotask(function () { waits = false; __bn.commit(); }); };
+globalThis.run = function (p) { p.forEach(one); };
+globalThis.one = function (o) {
+  if (o[0] === 't') tell(o[1]);
+  else if (o[0] === 'x') bad(o[1]);
+  else if (o[0] === 'q') queueMicrotask(function () { run(o[1]); });
+  else if (o[0] === 'p') Promise.resolve().then(function () { run(o[1]); });
+  else nest(o[1], function () { run(o[2]); });
+};

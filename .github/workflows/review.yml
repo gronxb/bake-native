@@ -1,0 +1,73 @@
+name: Acceptance probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1732-acc1']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: '92b7b56feecc217034a238492ca1aae5a527bbfd'
+  BASE_SHA: '16b2003e58d88a233f440112084494623a0e4060'
+  OLD_SHA: 8bec2411a2e121da3bfab87b045f0b67635ec9fa
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '92b7b56feecc217034a238492ca1aae5a527bbfd', path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '16b2003e58d88a233f440112084494623a0e4060', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 8bec2411a2e121da3bfab87b045f0b67635ec9fa, path: old, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent old; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C old rev-parse HEAD)" = "$OLD_SHA"
+          git -C head diff --stat HEAD^ HEAD; (cd head && node tools/check-changeset.ts --base "$BASE_SHA") || echo "changeset check: exit $?"
+          mkdir -p "$RUNNER_TEMP"/{logs,hermes/lib}
+          { echo "L=$RUNNER_TEMP/logs"; echo "RV_P=$PWD/probes/probe"; echo "RV_HERMES=$RUNNER_TEMP/hermes"; echo "BAKE_HERMES_ARTIFACTS=$RUNNER_TEMP/hermes"; echo "LD_LIBRARY_PATH=$RUNNER_TEMP/hermes/lib"; echo "BAKE_HERMESC=$RUNNER_TEMP/hermes/hermesc"; echo "H=$PWD/head"; echo "P=$PWD/parent"; echo "O=$PWD/old"; } >> "$GITHUB_ENV"
+      - name: The pinned Hermes for Linux, with a counter in drainMicrotasks
+        run: |
+          set -o pipefail
+          which ninja clang++ cmake || sudo apt-get install -y --no-install-recommends ninja-build clang
+          sha=$(node -p "require('./head/packages/core/compat.json').hermes.commit"); s="$RV_HERMES/src"
+          git init -q "$s"; git -C "$s" fetch -q --depth 1 https://github.com/facebook/hermes.git "$sha"; git -C "$s" checkout -q --detach FETCH_HEAD; git -C "$s" rev-parse HEAD
+          node probes/probe/prepare.mjs "$s" "$H" "$P" "$O"; git -C "$s" diff
+          cmake -S "$s" -B "$RV_HERMES/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DHERMES_UNICODE_LITE=ON -DHERMES_ENABLE_INTL=OFF -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_DEBUGGER=OFF -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_ENABLE_LIBFUZZER=OFF -DHERMES_ENABLE_FUZZILLI=OFF -DHERMES_BUILD_SHARED_JSI=OFF > "$L/cmake.log" 2>&1 || { tail -40 "$L/cmake.log"; exit 1; }
+          cmake --build "$RV_HERMES/build" --target hermesvm hermesc > "$L/hermes.log" 2>&1 || { grep -n "error" "$L/hermes.log" | head; tail -30 "$L/hermes.log"; exit 1; }
+          cp "$(find "$RV_HERMES/build" -name 'libhermesvm.so' | head -1)" "$RV_HERMES/lib/"; cp "$(find "$RV_HERMES/build" -name hermesc -type f | head -1)" "$RV_HERMES/hermesc"
+          nm -D "$RV_HERMES/lib/libhermesvm.so" | grep rv_drains
+      - name: Builds
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+          for d in "$P" "$O"; do cp "$H/native/rust/crates/bake-jsi/tests/dispatch_throw_tests.rs" "$d/native/rust/crates/bake-jsi/tests/"; done
+          b() { (cd "$1/native/rust" && CARGO_TARGET_DIR="$RUNNER_TEMP/$2" cargo test -p bake-jsi --no-run > "$L/build-$2.log" 2>&1); }
+          b "$H" th & h=$!; b "$P" tp & p=$!; r=0; wait $h || r=1; wait $p || r=1
+          for f in th tp; do grep -E "^error|undefined (symbol|reference)|error:" -A8 "$L/build-$f.log" | head -80; done; exit $r
+      - name: Own rows
+        run: |
+          for t in "$H th head" "$P tp parent"; do set -- $t; (cd "$1/native/rust"; CARGO_TARGET_DIR="$RUNNER_TEMP/$2" cargo test -p bake-jsi --test acc_probe -- --nocapture --test-threads=1 > "$L/rows-$3.txt" 2>&1 || echo "probe exit $?"); grep -aE "^test result|panicked|signal:" "$L/rows-$3.txt"; node probes/probe/judge.mjs "$L/rows-$3.txt" $3; done
+      - name: All tests of bake-jsi and bake-abi, without the probe
+        if: ${{ !cancelled() }}
+        run: |
+          rm -f "$H"/native/rust/crates/bake-jsi/tests/acc_probe.rs "$P"/native/rust/crates/bake-jsi/tests/acc_probe.rs
+          for t in "$H th head" "$P tp parent"; do set -- $t; (cd "$1/native/rust"; export CARGO_TARGET_DIR="$RUNNER_TEMP/$2"; { cargo test -p bake-jsi --no-fail-fast; echo "== abi"; cargo test -p bake-abi --features hermes --no-fail-fast; } > "$L/all-$3.log" 2>&1 || true); echo "== $3"; awk '/^== abi/{print "jsi: "p" passed "f" failed "i" ignored";p=f=i=0} /^test result/{p+=$4;f+=$6;i+=$8} END{print "abi: "p" passed "f" failed "i" ignored"}' "$L/all-$3.log"; grep -aE "^test .*FAILED|^error" "$L/all-$3.log" | sort | uniq -c | head -40; done
+      - name: The landed tests and the own rows on 8bec2411a2e1
+        if: ${{ !cancelled() }}
+        run: |
+          cd "$O/native/rust"; export CARGO_TARGET_DIR="$RUNNER_TEMP/to"
+          cargo test -p bake-jsi --test acc_probe --test dispatch_throw_tests --no-run > "$L/build-old.log" 2>&1 || { echo "DID NOT BUILD"; grep -E "^error" -A8 "$L/build-old.log" | head -40; exit 1; }
+          cargo test -p bake-jsi --test dispatch_throw_tests > "$L/old-tests.log" 2>&1 || true; grep -E "^test " "$L/old-tests.log"
+          cargo test -p bake-jsi --test acc_probe -- --nocapture --test-threads=1 > "$L/rows-old.txt" 2>&1 || true; node "$RV_P/judge.mjs" "$L/rows-old.txt" other
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
