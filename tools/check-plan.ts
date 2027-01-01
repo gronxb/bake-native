@@ -67,18 +67,18 @@ export const RULES = [
   { test: /^docs\//, areas: ['docs'], why: 'docs site' },
   { test: /^LICENSE/, areas: [], why: 'license text' },
   // The native module registry: bake add's tests read it, the docs build serves it (registry/r).
-  // A module's implementations also compile and run their tests on their host
-  // (tools/registry-module-tests.ts: Swift in apple-host, Rust in rust; Kotlin in
-  // native/android/registry-modules).
+  // No stage runs the Swift and Rust tests of the modules, and android-host runs the Kotlin tests of
+  // two of them (audio, screen-utils). tools/registry-module-tests.ts runs the others by hand, with the
+  // commands in tools/ci-test-exceptions.json.
   {
     test: /^registry\/modules\/.*\.swift$/,
     areas: ['js', 'docs', 'apple'],
-    why: 'registry module Swift (apple-host runs its tests)',
+    why: 'registry module Swift (its tests run by hand)',
   },
   {
     test: /^registry\/modules\/.*\.rs$/,
     areas: ['js', 'docs', 'rust-otherhost'],
-    why: 'registry module Rust (the rust stage compiles it for Windows)',
+    why: 'registry module Rust (its tests run by hand)',
   },
   {
     test: /^registry\/modules\/.*\.kt$/,
@@ -89,7 +89,28 @@ export const RULES = [
   {
     test: /^tools\/registry-module-tests\.ts$/,
     areas: ['js', 'apple', 'rust-otherhost'],
-    why: 'registry module tests (apple-host, rust)',
+    why: 'the command that runs the tests of registry modules',
+  },
+  // Tests that a stage of another area than their folder's names.
+  {
+    test: /^packages\/cli\/test\/xcframework\.test\.ts$/,
+    areas: ['js', 'apple'],
+    why: 'test of the Apple runtime build (run by apple-host)',
+  },
+  {
+    test: /^tests\/style-order\/(core|custom-properties)\.test\.ts$/,
+    areas: ['js', 'docs'],
+    why: 'style order on the built docs site (run by the docs stage)',
+  },
+  {
+    test: /^tools\/build-android-aar\/natives\.test\.ts$/,
+    areas: ['js', 'otherhost', 'android'],
+    why: 'native libraries of the Android runtime (run by android-host)',
+  },
+  {
+    test: /^tools\/build-xcframework\/build\.test\.ts$/,
+    areas: ['js', 'apple', 'licenses'],
+    why: 'test of the Apple runtime build (run by deps)',
   },
   { test: /\.md$/, areas: ['docs'], why: 'Markdown' },
   // Read by the Rust tests and generators (include_str!, fixtures, generated code).

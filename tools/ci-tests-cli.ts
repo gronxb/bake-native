@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The CI side of tools/ci-tests.ts:
-//   node tools/ci-tests-cli.ts check                every test file has a job; the exceptions only shrink
+//   node tools/ci-tests-cli.ts check                every test file has a job or an entry in the exceptions list
 //   node tools/ci-tests-cli.ts not-on-linux         changed test files that no Linux job runs; never fails
 //   node tools/ci-tests-cli.ts run --shard 1/4      runs that part of the `unit-tests` job
 //   node tools/ci-tests-cli.ts counts --job <name>  what the job's Vitest runs did ($BAKE_TEST_COUNTS)
@@ -14,19 +14,25 @@ import {
   ALSO_ON_LINUX,
   assignmentProblems,
   assignTests,
+  CI_JOBS,
   countLines,
+  e2eGlobs,
   EXCEPTIONS_PATH,
   missingRuns,
   notOnLinux,
   runProblems,
   shardFiles,
+  skippedFiles,
   testFiles,
   UNIT_JOB,
+  withoutLocalStage,
   type Exceptions,
   type FileCounts,
   type FileResult,
   type StageSteps,
 } from './ci-tests.ts';
+import { cargoTargets, parseToml, rustFilesRun, rustTokens } from './ci-tests-cargo.ts';
+import { E2E_CONFIG, PIPELINE_CONFIGS } from './check-repo-rules.ts';
 import { listProblems, RUNNER, SHARED, testNames } from './android-device-tests/list.ts';
 
 const repo = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -68,10 +74,48 @@ function assignment() {
     const [meta, file] = line.split('\t') as [string, string];
     blobs.set(file, meta.split(' ')[1]!);
   }
-  const rust = git('grep', '--cached', '-lE', '#\\[(tokio::)?test\\]', '--', '*.rs').split('\n').filter(Boolean);
+  const tracked = [...blobs.keys()];
   const steps = { linux: stageSteps('linux'), darwin: stageSteps('darwin') };
-  const files = testFiles([...blobs.keys()], rust);
-  return { files, ...assignTests(files, blobs, (job) => steps[job.platform]) };
+  const { tests, run } = rustTests(tracked, steps);
+  const files = testFiles(tracked, tests);
+  const e2e = [E2E_CONFIG, ...PIPELINE_CONFIGS.keys()].flatMap((config) => e2eGlobs(config, read(config)));
+  return {
+    tracked,
+    steps,
+    files,
+    ...assignTests(files, blobs, (job) => steps[job.platform], CI_JOBS, ALSO_ON_LINUX, { rust: run, e2e }),
+  };
+}
+
+const read = (file: string): string => readFileSync(join(repo, file), 'utf8');
+
+/** The Rust files with a test, the Cargo test targets, and which of them each job compiles and runs. */
+function rustTests(tracked: readonly string[], steps: Record<'linux' | 'darwin', StageSteps>) {
+  const marked = git('grep', '--cached', '-lE', '#\\[([a-z_]+::)*test[](]', '--', '*.rs').split('\n').filter(Boolean);
+  const rust = tracked.filter((f) => f.endsWith('.rs'));
+  // The templates are not packages yet: `bake` fills in their names.
+  const paths = tracked.filter((f) => /(?:^|\/)Cargo\.toml$/.test(f) && !f.includes('/templates/'));
+  const manifests = new Map(paths.map((path) => [path, parseToml(path, read(path))]));
+  const targets = [...manifests].flatMap(([path, toml]) => cargoTargets(path, toml, rust));
+  const known = new Set(rust);
+  const tokens = new Map<string, string[]>();
+  const sources = {
+    has: (file: string) => known.has(file),
+    tokens: (file: string) => tokens.get(file) ?? tokens.set(file, rustTokens(read(file))).get(file)!,
+  };
+  const run = new Map<string, Set<string>>();
+  for (const job of CI_JOBS) {
+    const own = (job.cargo ?? []).map((command) => command.split(' ').slice(1));
+    const ofStages = job.stages
+      .flatMap((id) => steps[job.platform][id] ?? [])
+      .filter(({ cmd, args }) => cmd === 'cargo' && args[0] === 'test')
+      .map(({ args }) => args.map((a) => (a.startsWith(repo) ? relative(repo, a).replaceAll('\\', '/') : a)));
+    const files = [...own, ...ofStages].flatMap((args) => [
+      ...rustFilesRun(args, job.platform, manifests, rust, sources),
+    ]);
+    run.set(job.name, new Set(files));
+  }
+  return { tests: [...marked, ...targets.filter((t) => t.kind === 'test').map((t) => t.path)], run };
 }
 
 const exceptions = (): Exceptions => JSON.parse(readFileSync(join(repo, EXCEPTIONS_PATH), 'utf8')) as Exceptions;
@@ -92,29 +136,45 @@ function finish(problems: readonly string[], ok: string): void {
 function check(): void {
   const a = assignment();
   const list = exceptions();
-  const rows: [string, number][] = [...a.jobs].map(([job, files]) => [job, files.length]);
-  rows.push(['copies of registry tests', a.copies.length]);
+  // A Vitest file that skips every test is in a job and still runs by hand only.
+  const byHand = new Set(list.byHand.map((e) => e.file));
+  const rows: [string, number][] = [...a.jobs].map(([job, files]) => [job, files.filter((f) => !byHand.has(f)).length]);
+  rows.push(['copies of registry tests', a.copies.size]);
   rows.push([`run by hand on a device, NOT by CI: ${RUNNER}, ${testNames().length} tests`, a.device.length]);
-  rows.push(['no job', a.unowned.length]);
+  rows.push(['run by hand with a registered E2E config, NOT by CI', a.e2e.length]);
+  const files = new Set(a.files);
+  rows.push([
+    `run by hand, NOT by CI: the commands in ${EXCEPTIONS_PATH}`,
+    [...byHand].filter((f) => files.has(f)).length,
+  ]);
+  rows.push(['run by nothing', a.unowned.filter((f) => !byHand.has(f)).length]);
   rows.push(['in two jobs, macOS and Linux: counted once', -a.shared.length]);
   const sum = rows.reduce((n, [, count]) => n + count, 0);
   for (const [name, count] of rows) console.log(`${String(count).padStart(5)}  ${name}`);
   console.log(`${String(sum).padStart(5)}  sum; tracked test files: ${a.files.length}`);
-  const problems = assignmentProblems(a, list, baseExceptions(), ALSO_ON_LINUX);
-  const read = (files: readonly string[]) => new Map(files.map((f) => [f, readFileSync(join(repo, f), 'utf8')]));
+  // tools/check.ts prints the lines of a green stage that start with this word.
+  const local =
+    process.platform === 'linux' || process.platform === 'darwin' ? a.steps[process.platform] : stageSteps('win32');
+  for (const line of withoutLocalStage(changedFiles(), a.files, local)) console.log(`SKIPPED ${line}`);
+  const exists = (path: string) => a.tracked.some((f) => f === path || f.startsWith(`${path.replace(/\/$/, '')}/`));
+  const problems = assignmentProblems(a, list, baseExceptions(), ALSO_ON_LINUX, exists);
+  const texts = (files: readonly string[]) => new Map(files.map((f) => [f, read(f)]));
   const shared = git('ls-files', '-z', '--', SHARED).split('\0').filter(Boolean);
-  problems.push(...listProblems(read(a.device), undefined, read(shared)));
+  problems.push(...listProblems(texts(a.device), undefined, texts(shared)));
   if (sum !== a.files.length) problems.push(`the jobs hold ${sum} files, the repository ${a.files.length}`);
   finish(problems, `every test file has a job, is run by hand or has a reason (${list.failing.length} known failures)`);
+}
+
+function changedFiles(): string[] {
+  const mergeBase = git('merge-base', 'HEAD', o.base).trim();
+  return git('diff', '--name-only', '--no-renames', '-z', mergeBase).split('\0').filter(Boolean);
 }
 
 /** A list for the reader. A failure to make it is printed and fails nothing. */
 function printNotOnLinux(): void {
   let text: string;
   try {
-    const mergeBase = git('merge-base', 'HEAD', o.base).trim();
-    const changed = git('diff', '--name-only', '--no-renames', '-z', mergeBase).split('\0').filter(Boolean);
-    const found = notOnLinux(changed, assignment());
+    const found = notOnLinux(changedFiles(), assignment(), CI_JOBS, ALSO_ON_LINUX, exceptions().byHand);
     text = `Changed test files that no Linux job runs: ${found.length || 'none'}\n${found.map((l) => `- ${l}\n`).join('')}`;
   } catch (e) {
     text = `Changed test files that no Linux job runs: unknown (${(e as Error).message.split('\n')[0]})\n`;
@@ -174,7 +234,8 @@ function run(): void {
   console.log(countLines(`${UNIT_JOB} ${o.shard}`, files).join('\n'));
   for (const r of results)
     for (const t of r.tests) if (t.status === 'skipped') console.log(`  skipped: ${r.file} > ${t.name}`);
-  finish(runProblems(selected, results, exceptions().failing), 'only the listed tests fail');
+  const { failing, byHand } = exceptions();
+  finish([...runProblems(selected, results, failing), ...skippedFiles(files, byHand)], 'only the listed tests fail');
 }
 
 function counts(): void {
@@ -182,10 +243,14 @@ function counts(): void {
   if (!owned) throw new Error(`--job ${o.job}: not a job in tools/ci-tests.ts`);
   const file = process.env.BAKE_TEST_COUNTS;
   const lines = file && existsSync(file) ? readFileSync(file, 'utf8').trim().split('\n').filter(Boolean) : [];
-  const ran = new Map(lines.map((l) => JSON.parse(l) as FileCounts).map((r) => [r.file, r]));
+  const all = lines.map((l) => JSON.parse(l) as FileCounts);
+  const ran = new Map(all.map((r) => [r.file, r]));
   console.log(countLines(`${o.job} (owns ${owned.length} test files), Vitest`, [...ran.values()]).join('\n'));
   finish(
-    missingRuns(owned, new Set(ran.keys())).map((f) => `${f}: belongs to ${o.job}, but no Vitest run reported it`),
+    [
+      ...missingRuns(owned, new Set(ran.keys())).map((f) => `${f}: belongs to ${o.job}, but no Vitest run reported it`),
+      ...skippedFiles(all, exceptions().byHand),
+    ],
     'every Vitest file of this job ran',
   );
 }
@@ -193,4 +258,8 @@ function counts(): void {
 const command = { check, run, counts, 'not-on-linux': printNotOnLinux }[positionals[0] as 'check'];
 if (!command)
   throw new Error('usage: node tools/ci-tests-cli.ts check | not-on-linux | run --shard <i>/<n> | counts --job <name>');
-command();
+try {
+  command();
+} catch (e) {
+  finish([(e as Error).message], '');
+}
