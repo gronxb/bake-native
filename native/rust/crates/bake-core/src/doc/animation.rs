@@ -8,6 +8,7 @@ impl DocCore {
     pub unsafe fn tick_motion(&mut self, now_ms: f64) -> Vec<MotionCompletion> {
         let pending = self.has_pending_changes();
         let completions = self.motion.tick(now_ms);
+        self.let_go_of_placed(&completions);
         let active = self.motion.active_nodes();
         self.note_motion(active.iter().copied().chain(completions.iter().map(|c| c.node)), pending);
         // Bubble dirty subtree up for any nodes updated by motion
@@ -39,6 +40,20 @@ impl DocCore {
     }
 }
 
+impl DocCore {
+    /// An animation that is over holds the placed boxes in its box no longer. They need another layout.
+    unsafe fn let_go_of_placed(&self, completions: &[MotionCompletion]) {
+        for c in completions {
+            if c.is_animation && !c.node.is_null() && !(*c.node).removed {
+                let n = &mut *c.node;
+                if self.layout.lets_go(n.layout_id, n.computed.establishes_fixed_cb()) {
+                    n.dirty |= DIRTY_STYLE | DIRTY_LAYOUT;
+                }
+            }
+        }
+    }
+}
+
 impl<H: NativeHostConfig> Doc<H> {
     /// Advance active transitions and `@keyframes` animations to `now_ms`, pushing
     /// compositor/visual/text updates directly to touched views when no layout is dirty
@@ -51,6 +66,7 @@ impl<H: NativeHostConfig> Doc<H> {
         }
         let pending = self.has_pending_changes();
         let completions = self.motion.tick(now_ms);
+        self.let_go_of_placed(&completions);
 
         let active = self.motion.active_nodes();
         let mut touched: Vec<*mut Node> = Vec::with_capacity(active.len() + completions.len());

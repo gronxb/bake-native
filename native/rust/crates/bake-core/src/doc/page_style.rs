@@ -334,23 +334,30 @@ impl DocCore {
         if self.is_on_window() && port.is_none() {
             return None;
         }
-        let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
         // What `html` scrolls to, and `body`.
         let mut ends = [PageEnds::default(), PageEnds::default()];
-        for ends in &mut ends {
+        let part = |from| usize::from(port.is_some() && self.layout.scrolls_in_body(from));
+        // Asked only for what the page has.
+        let limit = |ends: &mut PageEnds, kind: usize, from| {
             if wraps {
-                ends.reach = [Sides::ALL, Sides::ALL, Sides::default()];
+                ends.reach[kind] = if from == PlacedFrom::Fixed { Sides::default() } else { Sides::ALL };
             } else {
-                ends.reach = kinds.map(|from| self.layout.page_reach(from));
-                ends.scroller = kinds.map(|from| self.layout.page_scroller(from));
+                (ends.reach[kind], ends.scroller[kind]) = (self.layout.page_reach(from), self.layout.page_scroller(from));
             }
-        }
-        let part = kinds.map(|from| usize::from(port.is_some() && self.layout.scrolls_in_body(from)));
+        };
         let around = Around { at: Transform2D::IDENTITY, kind: 0, cut: Sides::ALL, is_inside: false };
-        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends[part[0]]);
-        for (kind, from) in kinds.into_iter().enumerate().skip(1) {
-            for node in self.placed_by_page(from) {
-                self.extend_page_by_placed(node, Around { kind, ..around }, &mut ends[part[kind]]);
+        let in_flow = &mut ends[part(PlacedFrom::Flow)];
+        limit(in_flow, 0, PlacedFrom::Flow);
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, in_flow);
+        for (kind, from) in [(1, PlacedFrom::Absolute), (2, PlacedFrom::Fixed)] {
+            let mut nodes = self.placed_by_page(from).peekable();
+            if nodes.peek().is_none() {
+                continue;
+            }
+            let placed = &mut ends[part(from)];
+            limit(placed, kind, from);
+            for node in nodes {
+                self.extend_page_by_placed(node, Around { kind, ..around }, placed);
             }
         }
         let boxes = self.layout.page_boxes_sides();

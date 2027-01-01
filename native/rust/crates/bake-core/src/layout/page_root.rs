@@ -310,6 +310,11 @@ impl TaffyLayout {
         self.tree.hoisted_children(id).unwrap_or_default()
     }
 
+    /// Whether the last layout placed boxes from box `id` although it does not hold them now.
+    pub(crate) fn lets_go(&self, id: LayoutNodeId, holds: bool) -> bool {
+        !holds && !self.placed_from_box(id).is_empty() && self.tree.style(id).is_ok_and(|style| style.contains_out_of_flow)
+    }
+
     /// The box whose corner decides for each child of the page that is placed from `from` by itself whether one can scroll to
     /// it: the window, or a `body` that scrolls by itself, if that places it. None: a box of the page holds them as one.
     pub(crate) fn page_scroller(&self, from: PlacedFrom) -> Option<Frame> {
@@ -342,29 +347,49 @@ impl TaffyLayout {
     pub(crate) fn page_boxes_sides(&self) -> [Sides; 2] {
         let mut sides = [Sides::default(), Sides::NONE];
         let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return sides };
+        let mut is_body_gone = false;
         for i in (0..=page.holder).filter(|&i| i != 1 || page.body) {
+            if is_body_gone && self.page_box_of(page, self.placed_from(page, i), i) == Some(1) {
+                continue;
+            }
             let (in_body, on_window) = self.page_chain(page, self.placed_from(page, i), i);
             let scrolls_in_body = in_body && page.scrolls_body();
             let Ok(l) = self.tree.layout(page.ids[i]) else { continue };
             let over = &l.scrollable_overflow_rect;
             let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls_body());
-            let spill = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
+            let mut spill = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
+            let mut reach = None;
+            if !cuts && i > 0 && (l.size.width <= 0. || l.size.height <= 0.) {
+                let (from, to) = self.way_sideways(page, i);
+                spill.0 = spill.0.max(to - from);
+                let from_right = self.tree.style(page.ids[0]).is_ok_and(|style| style.direction == taffy::Direction::Rtl);
+                reach = Some(if from_right { self.frame(page.window).w - from } else { to });
+            }
             if on_window && !scrolls_in_body || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
                 continue;
             }
             let this = self.page_box_sides(page, i);
             // Beside `html`, one without an area lies where all that runs out of it does, which can be before the page.
-            if (l.size.width <= 0. || l.size.height <= 0.) && i > 0 && self.page_box_of(page, self.placed_from(page, i), i).is_none() {
-                let (spread, from_right) = (self.spread(page.ids[i]), self.starts_at_end(page.ids[0]).0);
-                let end = if from_right { self.frame(page.window).w - this.left - spread.left } else { this.left + spread.right };
-                if end <= 0. {
-                    continue;
-                }
+            if reach.is_some_and(|reach| reach <= 0.) && self.page_box_of(page, self.placed_from(page, i), i).is_none() {
+                is_body_gone |= i == 1;
+                continue;
             }
             let part = &mut sides[usize::from(scrolls_in_body)];
             *part = part.join(if in_body && !scrolls_in_body { this.cut(self.body_cut(page)) } else { this });
         }
         sides
+    }
+
+    /// From where to where box `i` of the page goes in the window with what runs out of it. To the left the layout passes
+    /// nothing on from a `#root` without a width.
+    fn way_sideways(&self, page: &PageBoxes, i: usize) -> (f32, f32) {
+        let (left, spread) = (self.page_box_sides(page, i).left, self.spread(page.ids[i]));
+        let own = (left + spread.left, left + spread.right);
+        let inner = (i + 1..=page.holder).find(|&k| self.page_box_of(page, self.placed_from(page, k), k) == Some(i));
+        inner.map_or(own, |k| {
+            let inner = self.way_sideways(page, k);
+            (own.0.min(inner.0), own.1.max(inner.1))
+        })
     }
 
     /// Where `html` ends with its margin.

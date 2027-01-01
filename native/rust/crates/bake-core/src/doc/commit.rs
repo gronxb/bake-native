@@ -128,11 +128,12 @@ impl<H: NativeHostConfig> Doc<H> {
                 Frame { x: 0.0, y: 0.0, w, h },
                 &mut stats,
             );
+            if std::mem::take(&mut self.transform_changed) && self.page_start_moved() {
+                self.apply_page_again(&mut stats);
+                self.limit_scroll(root, true, false);
+            }
             self.settle_page_holds(&mut stats);
-            // 0 is no run: a node starts with it.
-            self.transform_run = self.transform_run.wrapping_add(1).max(1);
-            // This layout has asked for the end of the page, and each way without a layout asks at once.
-            debug_assert!(!self.transform_changed);
+            self.transform_run = next_run(self.transform_run);
             // After `apply_tree`: the views have their new heights.
             if let Some(field) = field {
                 self.keep_in_view(field);

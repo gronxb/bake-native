@@ -205,6 +205,60 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     assert!(wrong.is_empty(), "{} of {} pages differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
 }
 
+/// A `body` without a width, and all that runs out of it. Beside `html` it counts where one of these lies past the start of
+/// the page. The same in both directions, and also by what is in `#root`. The numbers are of Chromium.
+#[test]
+fn a_body_without_a_width_counts_when_something_in_it_lies_in_the_page() {
+    const KIDS: [&str; 7] = ["START: -80px", "START: 20px", "START: -50px", "END: -80px", "END: 20px", "END: -50px", ""];
+    let bodies = [
+        ("position: absolute", [(0., 0.), (0., 240.), (0., 0.), (0., 240.), (0., 0.), (0., 240.), (0., 240.)]),
+        ("position: absolute; START: 0", [(0., 0.), (0., 240.), (0., 0.), (0., 240.), (0., 0.), (0., 240.), (0., 240.)]),
+        ("position: absolute; END: 0", [(0., 240.), (70., 240.), (0., 240.), (80., 240.), (0., 240.), (50., 240.), (50., 240.)]),
+        ("position: relative", [(0., 240.), (0., 240.), (0., 240.), (0., 240.), (0., 240.), (0., 240.), (0., 240.)]),
+        ("", [(0., 0.), (0., 0.), (0., 0.), (80., 0.), (0., 0.), (50., 0.), (0., 240.)]),
+    ];
+    // For each position of `#root` a long child in a short body and a short one in a long body, for three positions of `body`.
+    let roots = [
+        ("position: absolute", [140., 240., 140., 240., 140., 0.]),
+        ("position: absolute; START: 30px", [140., 240., 140., 240., 140., 0.]),
+        ("position: absolute; START: -90px", [0., 0., 140., 240., 0., 0.]),
+        ("position: relative; START: -60px", [0., 0., 140., 240., 140., 240.]),
+        ("position: relative; START: 60px", [140., 240., 140., 240., 140., 240.]),
+    ];
+    let mut pages: Vec<(String, String, (f32, f32))> = vec![];
+    for (body, ways) in bodies {
+        for (kid, way) in KIDS.into_iter().zip(ways) {
+            let placed = if kid.is_empty() { String::new() } else { format!("; position: absolute; top: 0; {kid}") };
+            pages.push((format!("body {{ {body}; width: 0; height: 400px }}"), format!("width: 50px; height: 50px{placed}"), way));
+        }
+    }
+    for (root, downs) in roots {
+        for (i, down) in downs.into_iter().enumerate() {
+            let body = ["position: absolute", "position: relative", ""][i / 2];
+            let (long, kid) = if i % 2 == 0 { (30, 300) } else { (400, 50) };
+            let css = format!("body {{ {body}; width: 0; height: {long}px }} #root {{ {root} }}");
+            pages.push((css, format!("width: 50px; height: {kid}px; flex-shrink: 0"), (0., down)));
+        }
+    }
+    let mut wrong = vec![];
+    for (direction, start, end) in [("ltr", "left", "right"), ("rtl", "right", "left")] {
+        let physical = |text: &str| text.replace("START", start).replace("END", end);
+        for (css, kid, way) in &pages {
+            let (css, kid) = (physical(css), physical(kid));
+            let got = unsafe {
+                let mut doc = page(&format!("html {{ height: 100px; direction: {direction} }} body {{ margin: 0 }} {css}"), &[&kid]);
+                doc.commit(WINDOW.0, WINDOW.1);
+                let extent = doc.page_extent();
+                ((extent.width - WINDOW.0).max(0.), (extent.height - WINDOW.1).max(0.))
+            };
+            if got != *way {
+                wrong.push(format!("{direction} {css} | {kid}: Chromium {way:?}, core {got:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// A page with a child of the width of the window and one of 600px at its start, in both directions: how far the app
 /// scrolls it sideways, and whether a finger does. At first the other child is at the left edge of the window.
 #[test]

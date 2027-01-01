@@ -279,3 +279,57 @@ fn an_animation_from_the_first_layout_leaves_the_page_as_a_new_one() {
         }
     }
 }
+
+/// In a page that starts at its right end the first frame of an animation comes with the first layout, after the page has
+/// asked for its start. At the end of the animation, and with a percentage at once, the page is as a new one.
+#[test]
+fn a_page_from_the_right_starts_where_an_animation_has_left_its_boxes() {
+    const KEYS: &str = "@keyframes left { from, to { transform: translateX(-300px) } } @keyframes home { from, to { transform: none } }";
+    for (style, way) in [
+        ("animation: left 100ms forwards", 300.),
+        ("animation: left 100ms", 0.),
+        ("transform: translateX(-200px); animation: home 100ms forwards", 0.),
+        ("transform: translateX(-200px); animation: home 100ms", 200.),
+        ("transform: translateX(-50%)", 140.),
+    ] {
+        unsafe {
+            let mut page = Page::new(&format!("html {{ direction: rtl }} {KEYS}"), &[&format!("height: 90px; flex-shrink: 0; {style}")]);
+            for now in [0., 50., 110.] {
+                page.doc.tick_motion_and_flush(now);
+            }
+            assert_eq!(page.doc.page_extent().width - WINDOW.0, way, "{style}");
+            let root = page.doc.root;
+            page.doc.scroll_to(root, -9999., 0., false);
+            let at = page.doc.scroll_from_start(root, ((*root).scroll_x, (*root).scroll_y));
+            assert_eq!(at.0.abs(), way, "{style}");
+        }
+    }
+}
+
+/// A box holds the fixed boxes in it as long as it has an animation of `transform`, as in Chromium: in the delay, with `none`
+/// and from the first layout on. One that is over holds them no longer.
+#[test]
+fn an_animation_of_a_transform_holds_the_fixed_boxes_in_its_box() {
+    const KEYS: &str = "@keyframes stay { from, to { transform: translateX(0) } } @keyframes none { from, to { transform: none } } @keyframes fade { to { opacity: 0.5 } }";
+    for (animation, held, held_after) in [
+        ("none", false, false),
+        ("stay 100ms", true, false),
+        ("stay 100ms forwards", true, true),
+        ("stay 100ms 50ms", true, false),
+        ("none 100ms", true, false),
+        ("fade 100ms", false, false),
+    ] {
+        unsafe {
+            let outer = format!("height: 30px; flex-shrink: 0; animation: {animation} > position: fixed; top: 0; left: 0; width: 9px; height: 9px");
+            let mut page = Page::new(KEYS, &["height: 70px; flex-shrink: 0", &outer]);
+            let fixed = *page.nodes.last().unwrap();
+            let y = |held| if held { 70. } else { 0. };
+            assert_eq!(bounding_client_rect(fixed).y, y(held), "{animation}, at first");
+            page.doc.tick_motion_and_flush(0.);
+            page.doc.tick_motion_and_flush(60.);
+            assert_eq!(bounding_client_rect(fixed).y, y(held), "{animation}, in the middle");
+            page.doc.tick_motion_and_flush(200.);
+            assert_eq!(bounding_client_rect(fixed).y, y(held_after), "{animation}, at the end");
+        }
+    }
+}

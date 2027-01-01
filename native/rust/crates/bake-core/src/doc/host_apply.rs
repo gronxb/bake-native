@@ -124,6 +124,9 @@ impl<H: NativeHostConfig> Doc<H> {
         // One that stays where an animation had it is not new, and the page has not asked for its end yet.
         if !layout_ran && (is_new || self.is_drawn_elsewhere(node)) {
             self.note_transform(node, old);
+        } else if layout_ran && is_new && self.motion.is_transform_animated(node) {
+            // The first frame of an animation comes after the page has asked for its end, so that asks again when it is over.
+            (*node).animated_in = next_run(self.transform_run);
         }
         is_new
     }
@@ -521,6 +524,8 @@ impl<H: NativeHostConfig> Doc<H> {
                     || (*node).computed.transform_origin_px_y != 0.)))
                 && self.apply_new_transform(node, layout_ran)
             {
+                // The page has asked for its start before this box had a size.
+                self.transform_changed |= layout_ran && transform_resolved_post_layout;
                 stats.host_calls += 1;
             }
 

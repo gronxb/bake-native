@@ -473,6 +473,11 @@ pub(crate) unsafe fn has_fixed_cb_ancestor(node: *const Node) -> bool {
 }
 
 /// Tells all around `node` that something in them has a transform. Once they know, this stops at the first one.
+/// 0 is no run: a node starts with it.
+fn next_run(run: u32) -> u32 {
+    run.wrapping_add(1).max(1)
+}
+
 unsafe fn note_in_ancestors(node: *const Node) {
     let mut at = (*node).parent;
     while !at.is_null() && !(*at).holds_transform {
