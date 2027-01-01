@@ -1,0 +1,109 @@
+name: The reused address on macOS, 200 runs
+
+# Runs by hand only. Two exact commits, two test programs of bake-core in two builds. It changes nothing.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  HEAD_SHA: e03a3ff1ffbf1e7058a5e1359828a5671018aefc
+  PAR_SHA: 2ce545f1859f83e8a15c8109a06a998aacb4bec9
+  TEST: a_new_parent_at_the_address_of_an_old_one_starts_without_a_past
+
+jobs:
+  runs:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: e03a3ff1ffbf1e7058a5e1359828a5671018aefc
+          path: head
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 2ce545f1859f83e8a15c8109a06a998aacb4bec9
+          path: par
+          persist-credentials: false
+      - name: The commits
+        run: |
+          set -euo pipefail
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"
+          test "$(git -C par rev-parse HEAD)" = "$PAR_SHA"
+          for d in head par; do echo "$d $(git -C $d rev-parse HEAD) tree $(git -C $d rev-parse 'HEAD^{tree}')"; done
+          test -z "$(git -C head status --porcelain)$(git -C par status --porcelain)"
+          rustup toolchain install stable --profile minimal; rustup default stable
+          sw_vers; uname -m; sysctl -n hw.ncpu; rustc --version
+      - name: Build the test programs
+        run: |
+          set -euo pipefail
+          mkdir -p bin logs
+          build() { # <name> <folder> <test file> <profile of cargo>
+            (cd "$2" && cargo test --locked --manifest-path native/rust/Cargo.toml --profile "$4" -p bake-core --features url-ffi --test "$3" --no-run --message-format=json) > build.json
+            exe=$(jq -r --arg t "$3" 'select(.reason=="compiler-artifact" and .target.name==$t and .executable!=null)|.executable' build.json | tail -1)
+            test -n "$exe"; cp "$exe" "bin/$1-$4"; shasum -a 256 "bin/$1-$4"
+          }
+          edit() { # <folder> <file>: print the count that the test keeps, before it checks the count
+            perl -0pi -e 's/(\n\s*)(assert!\(came_back > 0)/$1eprintln!("CAME_BACK {came_back}");$1$2/ or die' "$1/$2"
+            test "$(grep -c CAME_BACK "$1/$2")" = 1; git -C "$1" diff
+          }
+          T=native/rust/crates/bake-core/tests
+          for p in test unit-perf; do build plain head address_reuse $p; build old-plain par position_selectors $p; done
+          build others head position_selectors test
+          edit head $T/address_reuse.rs; edit par $T/position_selectors.rs
+          for p in test unit-perf; do build count head address_reuse $p; build old-count par position_selectors $p; done
+          git -C head checkout -q -- .
+          perl -0pi -e 's/\n\s*self\.child_changes\.forget\(node\);// or die' head/native/rust/crates/bake-core/src/doc/tree.rs
+          git -C head diff; test "$(git -C head diff --numstat | cut -f1,2)" = "$(printf '0\t1')"
+          for p in test unit-perf; do build without head address_reuse $p; done
+          git -C head checkout -q -- .; git -C par checkout -q -- .
+          ls -l bin
+      - name: Run them
+        run: |
+          set +e -uo pipefail
+          cat > one.sh <<'EOS'
+          #!/bin/bash
+          # one.sh <program> <number> [arguments]: one run, its exit code and its output
+          p=$1; n=$2; shift 2
+          "bin/$p" "$@" --nocapture > "logs/$p.$n.txt" 2>&1; echo "$n $?" > "logs/$p.$n.exit"
+          EOS
+          chmod +x one.sh; bad=0
+          runs() { # <program> <runs> <wanted: pass or fail> [arguments]
+            local p=$1 n=$2 want=$3; shift 3
+            seq "$n" | xargs -P 3 -I{} ./one.sh "$p" {} "$@"
+            local ok=$(cat logs/"$p".*.exit | awk '$2==0' | wc -l | tr -d ' ') all=$(cat logs/"$p".*.exit | wc -l | tr -d ' ')
+            local tests=$(grep -h '^test result' logs/"$p".*.txt | sed 's/; finished.*//' | sort | uniq -c | tr -s ' ' | tr '\n' '|')
+            echo "ROW $p runs $all passed $ok failed $((all-ok)) |$tests" | tee -a logs/summary.txt
+            grep -h '^CAME_BACK' logs/"$p".*.txt | awk '{print $2}' | sort -n | awk -v p="$p" '{a[NR]=$1} END {if (NR) printf "ROUNDS %s runs %d of 200 rounds: lowest %d median %d highest %d\n", p, NR, a[1], a[int((NR+1)/2)], a[NR]}' | tee -a logs/summary.txt
+            [ "$all" = "$n" ] || bad=1
+            [ "$want" = pass ] && [ "$ok" != "$n" ] && bad=1
+            [ "$want" = fail ] && [ "$ok" != 0 ] && bad=1
+            return 0
+          }
+          for p in test unit-perf; do
+            runs plain-$p 200 pass
+            runs count-$p 200 pass
+            runs without-$p 20 fail
+            # The old test may fail here: its numbers are what we want to know, so they do not turn the job red.
+            runs old-plain-$p 200 any --exact "$TEST"
+            runs old-count-$p 200 any --exact "$TEST"
+          done
+          runs others-test 200 pass
+          echo; echo "First failing output of each program:"
+          for p in without-test without-unit-perf old-plain-test old-plain-unit-perf; do
+            f=$(awk '$2!=0 {print FILENAME; exit}' logs/$p.*.exit); [ -z "$f" ] || { echo "== $p"; grep -E 'panicked|overflow|left|right|no address' -A1 "${f%.exit}.txt" | head -8; }
+          done
+          echo; cat logs/summary.txt; echo "bad=$bad"; exit $bad
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with:
+          name: logs
+          path: logs
+          retention-days: 14
