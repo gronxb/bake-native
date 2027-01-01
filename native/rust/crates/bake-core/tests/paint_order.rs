@@ -877,3 +877,468 @@ fn changing_only_a_spread_ring_updates_its_contour_without_replacing_the_border(
         }
     }
 }
+
+/// A box in plain wrappers and a later sibling that overlaps it, as measured in Chromium 159.0.8154.6.
+struct Lifts {
+    doc: Box<Doc>,
+    page: *mut Node,
+    wraps: Vec<*mut Node>,
+    boxed: *mut Node,
+    later: *mut Node,
+}
+
+const LIFTS: &str = "body { margin: 0 }
+    .b { width: 100px; height: 60px; background: blue }
+    .l { width: 100px; height: 60px; margin-top: -50px; background: red }
+    .o99 { opacity: .99 } .o5 { opacity: .5 } .o1 { opacity: 1 } .blur { filter: blur(0) } .iso { isolation: isolate }
+    .tr { transform: translateX(3px) } .bd { backdrop-filter: blur(2px) } .rel { position: relative }
+    .hid { overflow: hidden } .scr { overflow: auto } .op { opacity: .9 }
+    .t { transition: opacity 100ms linear }
+    .press:active { opacity: .5 } .hov:hover { opacity: .5 } .foc:focus { opacity: .5 }
+    .gap:active { transform: scale(.9) } .group:hover .in-group { opacity: .8 }
+    .vars:hover { --o: .5 } .var { opacity: var(--o, 1) }
+    .gen::before { content: ''; width: 10px; height: 10px; opacity: .5 }";
+
+impl Lifts {
+    unsafe fn new(wraps: &[&str], class: &str) -> Lifts {
+        let mut doc = mock_doc();
+        doc.load_stylesheet(LIFTS);
+        let root = doc.root;
+        let page = div(&mut doc, root, "");
+        let mut at = page;
+        let wraps = wraps.iter().map(|class| { at = div(&mut doc, at, class); at }).collect();
+        let boxed = div(&mut doc, at, &format!("b {class}"));
+        let later = div(&mut doc, page, "l");
+        doc.commit(240., 200.);
+        doc.host.calls.clear();
+        Lifts { doc, page, wraps, boxed, later }
+    }
+
+    unsafe fn commit(&mut self) {
+        self.doc.commit(240., 200.);
+    }
+
+    unsafe fn class(&mut self, node: *mut Node, class: &str) {
+        self.doc.set_class_list(node, class);
+        self.commit();
+    }
+
+    unsafe fn host(&self) -> *mut c_void {
+        parent(&self.doc, (*self.boxed).view).unwrap()
+    }
+
+    /// The view hangs outside of the wrappers, and paint order, hit order and view order agree.
+    unsafe fn assert_lifted(&self, what: &str) {
+        assert_eq!(hit_test(self.doc.root, &self.doc.overlays, 50., 30.), self.boxed, "{what}: hit");
+        assert!(self.wraps.iter().all(|&w| (*w).view != self.host()), "{what}: host parent");
+        self.assert_painted_once(what);
+    }
+
+    unsafe fn assert_inside(&self, what: &str) {
+        let wrap = *self.wraps.last().unwrap();
+        assert_eq!(self.host(), (*wrap).view, "{what}: host parent");
+        assert!(paint_children(wrap, &self.doc.overlays).contains(&self.boxed), "{what}: paint list");
+        self.assert_painted_once(what);
+    }
+
+    /// The box is in one paint list, that of its host parent.
+    unsafe fn assert_painted_once(&self, what: &str) {
+        let all = [self.doc.root, self.page].into_iter().chain(self.wraps.iter().copied());
+        let painted: Vec<_> = all.filter(|&n| paint_children(n, &self.doc.overlays).contains(&self.boxed)).collect();
+        assert_eq!(painted.len(), 1, "{what}: paint lists");
+        let host = if painted[0] == self.doc.root { ROOT } else { (*painted[0]).view };
+        assert_eq!(host, self.host(), "{what}: the paint list is that of the host parent");
+    }
+
+    /// How often a view got a place in a view, and how many calls there were. Clears the log.
+    fn inserts(&mut self) -> (usize, usize) {
+        let calls = std::mem::take(&mut self.doc.host.calls);
+        (calls.iter().filter(|call| matches!(call, bake_host::HostCall::InsertChild { .. })).count(), calls.len())
+    }
+
+    /// How often the box moved to another parent or place since the log was cleared.
+    fn moves(&mut self) -> usize {
+        let view = unsafe { (*self.boxed).view as usize };
+        let calls = std::mem::take(&mut self.doc.host.calls);
+        calls.iter().filter(|call| matches!(call, bake_host::HostCall::InsertChild { child, .. } if child.0 == view)).count()
+    }
+}
+
+const LIFTING: [&str; 6] = ["o99", "o5", "blur", "iso", "tr", "bd"];
+
+#[test]
+fn a_static_stacking_context_paints_and_hits_above_a_later_sibling_through_plain_wrappers() {
+    unsafe {
+        for wraps in [&[""][..], &["", ""]] {
+            for class in LIFTING {
+                let s = Lifts::new(wraps, class);
+                s.assert_lifted(&format!("{class} in {wraps:?}"));
+            }
+            for class in ["", "o1"] {
+                let s = Lifts::new(wraps, class);
+                s.assert_inside(&format!("{class:?} in {wraps:?}"));
+                assert_eq!(hit_test(s.doc.root, &s.doc.overlays, 50., 30.), s.later);
+            }
+        }
+    }
+}
+
+/// Chromium paints the box above the later sibling here too. Outside of the wrapper nothing would clip or
+/// scroll it, so it stays: a known limit.
+#[test]
+fn a_static_stacking_context_stays_in_a_wrapper_that_clips_scrolls_or_isolates() {
+    unsafe {
+        for wrap in ["hid", "scr", "op", "rel", "iso", "tr"] {
+            for class in LIFTING {
+                Lifts::new(&[wrap], class).assert_inside(&format!("{class} in {wrap}"));
+            }
+        }
+        let s = Lifts::new(&["hid", ""], "o5");
+        assert_eq!(s.host(), (*s.wraps[0]).view, "it leaves the plain wrapper, not the clip");
+        s.assert_painted_once("plain in hidden");
+        Lifts::new(&["", "hid"], "o5").assert_inside("hidden in plain");
+    }
+}
+
+#[test]
+fn a_changed_style_at_rest_moves_the_view_once() {
+    unsafe {
+        let mut s = Lifts::new(&["", ""], "");
+        let boxed = s.boxed;
+        s.class(boxed, "b o5");
+        s.assert_lifted("opacity .5");
+        assert_eq!(s.moves(), 1);
+        s.class(boxed, "b o99");
+        assert_eq!(s.moves(), 0);
+        s.class(boxed, "b");
+        s.assert_inside("opacity 1");
+        assert_eq!(s.moves(), 1);
+        s.doc.set_style(boxed, StyleKey::Opacity, 0.8, UNIT_POINT);
+        s.commit();
+        s.assert_lifted("inline opacity");
+        s.doc.set_style(boxed, StyleKey::Opacity, 0.0, UNIT_UNSET);
+        s.commit();
+        s.assert_inside("no inline opacity");
+    }
+}
+
+#[test]
+fn a_pressed_hovered_or_focused_look_moves_no_view_in_either_direction() {
+    unsafe {
+        for (class, state) in [("press", 0), ("hov", 1), ("foc", 2), ("var", 1)] {
+            for wrap in ["", "vars"] {
+                let mut s = Lifts::new(&[wrap, ""], class);
+                let (host, boxed) = (s.host(), s.boxed);
+                for target in [boxed, null_mut()] {
+                    match state {
+                        0 => s.doc.input.set_active(target),
+                        1 => s.doc.input.set_hover(target),
+                        _ => { s.doc.input.set_focus(target, true); }
+                    }
+                    s.commit();
+                    assert_eq!(s.host(), host, "{class} in {wrap:?}");
+                    s.assert_painted_once(class);
+                }
+            }
+        }
+        // The pressed look ends the stacking context. The style at rest keeps it lifted.
+        let mut s = Lifts::new(&[""], "o5");
+        s.doc.load_stylesheet(&format!("{LIFTS} .o5:active {{ opacity: 1 }}"));
+        s.commit();
+        s.doc.host.calls.clear();
+        let (host, boxed) = (s.host(), s.boxed);
+        for target in [boxed, null_mut()] {
+            s.doc.input.set_active(target);
+            s.commit();
+            assert_eq!(s.host(), host);
+        }
+        s.assert_lifted("released");
+    }
+}
+
+/// Equal to the counts before static boxes were lifted: one new place among its siblings for each change.
+#[test]
+fn a_press_and_a_direct_setter_cost_what_they_did() {
+    unsafe {
+        for wraps in [&[""][..], &["", ""]] {
+            let mut s = Lifts::new(wraps, "press");
+            let boxed = s.boxed;
+            s.doc.input.set_active(boxed);
+            s.commit();
+            s.doc.input.set_active(null_mut());
+            s.commit();
+            assert_eq!(s.inserts(), (2, 4));
+
+            let mut s = Lifts::new(wraps, "");
+            for opacity in [0.9, 1.] {
+                let boxed = s.boxed;
+                s.doc.set_opacity_direct(boxed, opacity);
+                s.commit();
+                assert_eq!(s.inserts(), (0, 1), "opacity {opacity}");
+                s.assert_inside("direct opacity");
+            }
+        }
+    }
+}
+
+#[test]
+fn a_translucent_icon_stays_in_a_button_with_a_pressed_look() {
+    unsafe {
+        for wrap in ["press", "gap", "hov", "foc", "in-group", "var", "t"] {
+            let mut s = Lifts::new(&["group vars", wrap], "o5");
+            let wrapper = s.wraps[1];
+            s.assert_inside(wrap);
+            for target in [wrapper, null_mut()] {
+                s.doc.input.set_active(target);
+                s.doc.input.set_hover(target);
+                s.commit();
+                s.assert_inside(wrap);
+            }
+            assert_eq!(s.moves(), 0, "{wrap}");
+        }
+        // A rule that comes later counts from then on, and so does its end.
+        let mut s = Lifts::new(&[""], "o5");
+        let wrapper = s.wraps[0];
+        s.class(wrapper, "press");
+        s.assert_inside("the wrapper got a pressed look");
+        s.class(wrapper, "");
+        s.assert_lifted("the wrapper lost its pressed look");
+    }
+}
+
+#[test]
+fn a_transition_moves_no_view_while_it_runs() {
+    unsafe {
+        let mut s = Lifts::new(&[""], "t");
+        let boxed = s.boxed;
+        // The style at rest changed, so the one move is in the commit that starts the transition.
+        for (class, start) in [("b t o5", 0.), ("b t", 1000.)] {
+            s.class(boxed, class);
+            assert_eq!(s.moves(), 1, "{class}");
+            let host = s.host();
+            for t in [0., 25., 50., 75., 100., 150.] {
+                s.doc.tick_motion_and_flush(start + t);
+                assert_eq!(s.host(), host, "{class} at {t}");
+                s.assert_painted_once(class);
+            }
+            s.commit();
+            assert_eq!(s.host(), host, "{class} at its end");
+        }
+        s.assert_inside("opacity 1 again");
+
+        // A wrapper that fades holds its translucent child, and no tick needs a commit.
+        let mut s = Lifts::new(&["t"], "o99");
+        let wrapper = s.wraps[0];
+        s.class(wrapper, "t o5");
+        s.doc.tick_motion_and_flush(0.);
+        s.doc.host.calls.clear();
+        for t in [25., 50., 75.] {
+            assert!(s.doc.tick_motion_and_flush(t), "no commit at {t}");
+            assert_eq!(s.inserts(), (0, 0));
+        }
+        s.doc.tick_motion_and_flush(150.);
+        s.assert_inside("after the fade");
+    }
+}
+
+#[test]
+fn a_direct_fade_of_a_plain_wrapper_moves_its_lifted_child_once() {
+    unsafe {
+        let mut s = Lifts::new(&[""], "o5");
+        let wrapper = s.wraps[0];
+        for tick in 1..=60 {
+            s.doc.set_opacity_direct(wrapper, 1. - tick as f32 / 100.);
+            s.commit();
+            s.assert_inside("fading");
+        }
+        for tick in 1..=60 {
+            s.doc.set_opacity_direct(wrapper, 0.4 + tick as f32 / 100.);
+            s.commit();
+        }
+        s.doc.set_opacity_direct(wrapper, 1.);
+        s.commit();
+        s.assert_inside("the setter that ends the fade");
+        assert_eq!(s.moves(), 1);
+
+        let wrapper = s.wraps[0];
+        s.class(wrapper, "calm");
+        s.assert_lifted("the next ordinary commit");
+        assert_eq!(s.moves(), 1);
+        for tx in [1., 2., 3.] {
+            s.doc.set_transform_direct(wrapper, Transform2D { tx, ..Transform2D::IDENTITY });
+            s.commit();
+            s.assert_inside("moving");
+        }
+        assert_eq!(s.moves(), 1);
+    }
+}
+
+#[test]
+fn a_style_that_changes_under_a_touch_moves_the_view_after_the_touch() {
+    use bake_core::doc::TouchFacts;
+    unsafe {
+        let mut s = Lifts::new(&[""], "");
+        let boxed = s.boxed;
+        // No rule tests `:active` on this box.
+        s.doc.load_stylesheet("body { margin: 0 } .b { width: 100px; height: 60px } .o5 { opacity: .5 }
+            .l { width: 100px; height: 60px; margin-top: -10px }");
+        s.doc.set_handlers(boxed, HANDLER_PRESS);
+        s.commit();
+        s.doc.host.calls.clear();
+        s.doc.touch_down(10., 10., 1, 1000, TouchFacts { mouse: false, stopped_scroll: false, host_can_scroll: false });
+        s.class(boxed, "b o5");
+        s.assert_inside("under the touch");
+        let end = s.doc.touch_lift(10., 10., 1010);
+        assert!(end.commit, "the end of the touch asks for the commit that moves it");
+        s.commit();
+        s.assert_lifted("after the touch");
+    }
+}
+
+#[test]
+fn a_style_at_rest_that_changes_under_the_pointer_is_found_without_the_pointer() {
+    unsafe {
+        let mut s = Lifts::new(&["vars", ""], "hov");
+        let boxed = s.boxed;
+        s.doc.input.set_hover(boxed);
+        s.commit();
+        s.assert_inside("hovered");
+        s.class(boxed, "b hov o5");
+        s.assert_lifted("translucent at rest too");
+        // Chromium paints it on top while the pointer makes it translucent. It goes back once after that.
+        s.doc.host.calls.clear();
+        s.class(boxed, "b hov");
+        s.assert_lifted("only hovered");
+        assert_eq!(s.moves(), 0);
+        s.doc.input.set_hover(null_mut());
+        s.commit();
+        s.assert_inside("the pointer left");
+        assert_eq!(s.moves(), 1);
+    }
+}
+
+#[test]
+fn a_generated_box_lifts_like_an_element() {
+    unsafe {
+        let s = Lifts::new(&["", "gen"], "");
+        let before = *(*s.wraps[1]).children.iter().find(|&&c| (*c).is_generated()).expect("::before");
+        assert_ne!(parent(&s.doc, (*before).view), Some((*s.wraps[1]).view));
+    }
+}
+
+/// Only boxes that are a stacking context at rest pay for this.
+#[test]
+fn a_page_without_such_boxes_makes_the_same_calls() {
+    unsafe {
+        let mut s = Lifts::new(&["", ""], "");
+        let (wrapper, boxed) = (s.wraps[1], s.boxed);
+        s.class(wrapper, "calm");
+        s.class(boxed, "b calm");
+        assert_eq!(s.inserts().0, 0);
+        assert!([s.page, s.wraps[0], wrapper].iter().all(|&n| !(*n).applied.has_lift_candidate));
+    }
+}
+
+/// The style at rest is kept for a look that was seen before. What else changes meanwhile still counts.
+#[test]
+fn a_known_hovered_look_does_not_hide_a_change_of_the_style_at_rest() {
+    unsafe {
+        let hovered = |class: &str, css: &str| {
+            let mut s = Lifts::new(&["", ""], class);
+            if !css.is_empty() {
+                s.doc.load_stylesheet(&format!("{LIFTS} {css}"));
+                s.commit();
+            }
+            // The second time the look is known.
+            for target in [s.boxed, null_mut(), s.boxed] {
+                s.doc.input.set_hover(target);
+                s.commit();
+                s.assert_inside("only hovered");
+            }
+            s
+        };
+        let mut s = hovered("hov", "");
+        let boxed = s.boxed;
+        s.class(boxed, "b hov o5");
+        s.assert_lifted("a class");
+        s.class(boxed, "b hov");
+        s.doc.input.set_hover(null_mut());
+        s.commit();
+        s.assert_inside("the class is gone");
+
+        let mut s = hovered("hov", "");
+        s.doc.set_style(s.boxed, StyleKey::Opacity, 0.8, UNIT_POINT);
+        s.commit();
+        s.assert_lifted("an inline style");
+
+        let mut s = hovered("hov", "");
+        s.doc.set_attr(s.boxed, "style", Some("opacity: .8"));
+        s.commit();
+        s.assert_lifted("a style attribute");
+
+        let mut s = hovered("hov", "");
+        s.doc.load_stylesheet(&format!("{LIFTS} .b {{ opacity: .9 }}"));
+        s.commit();
+        s.assert_lifted("a sheet");
+
+        // A rule that matches only at rest: the hovered look is the same with and without it.
+        let mut s = hovered("hov", ".calm:not(:hover) { opacity: .5 }");
+        let boxed = s.boxed;
+        s.class(boxed, "b hov calm");
+        s.assert_lifted("a rule for the rest only");
+    }
+}
+
+/// As Chromium 159.0.8154.6 paints and hits it: above its sibling, and nothing of it outside of the clip. Chromium
+/// shows the box past an axis that is `visible` beside a clip. Core hit testing clips both axes there, with a
+/// lifted box or without, so those two points are not checked.
+#[test]
+fn a_translucent_box_in_a_plain_wrapper_stays_in_a_holder_that_clips_or_scrolls() {
+    unsafe {
+        for (style, clips_right, clips_below) in [
+            ("overflow: clip", true, true),
+            ("overflow-x: clip", true, false),
+            ("overflow-y: clip", false, true),
+            ("overflow: auto", true, true),
+            ("overflow-x: clip; overflow-y: auto", true, true),
+            ("overflow: hidden", true, true),
+        ] {
+            let mut doc = mock_doc();
+            doc.load_stylesheet(&format!("body {{ margin: 0 }} .h {{ width: 60px; height: 40px; {style} }} .w {{ flex-shrink: 0 }}
+                .b {{ width: 100px; height: 60px; flex-shrink: 0; background: blue; opacity: .9 }}
+                .l {{ width: 100px; height: 60px; flex-shrink: 0; margin-top: -60px; background: red }}"));
+            let root = doc.root;
+            let holder = div(&mut doc, root, "h");
+            let wrap = div(&mut doc, holder, "w");
+            let boxed = div(&mut doc, wrap, "b");
+            let later = div(&mut doc, holder, "l");
+            doc.commit(240., 200.);
+            let host = parent(&doc, (*boxed).view).unwrap();
+            assert!(host == (*holder).view || host == (*wrap).view, "{style}: it left the holder");
+            for (at, _) in [((80., 20.), clips_right), ((30., 50.), clips_below)].into_iter().filter(|point| point.1) {
+                let hit = hit_test(doc.root, &doc.overlays, at.0, at.1);
+                assert!(hit != boxed && hit != later, "{style}: the clip at {at:?}");
+            }
+            assert_eq!(hit_test(doc.root, &doc.overlays, 30., 20.), boxed, "{style}: above its sibling");
+            assert_eq!(host, (*holder).view, "{style}: in the holder itself");
+        }
+    }
+}
+
+/// A lifted box gets a frame of its own when its wrapper moves, and only then.
+#[test]
+fn only_a_lifted_box_whose_wrapper_moves_costs_one_more_frame() {
+    unsafe {
+        let frames = |wrap: &str, class: &str, moves: bool| {
+            let mut s = Lifts::new(&[wrap], class);
+            let (wrapper, later) = (s.wraps[0], s.later);
+            let (node, key) = if moves { (wrapper, StyleKey::MarginTop) } else { (later, StyleKey::Width) };
+            s.doc.set_style(node, key, 7., UNIT_POINT);
+            s.commit();
+            s.doc.host.calls.iter().filter(|call| matches!(call, bake_host::HostCall::SetFrame { .. })).count()
+        };
+        assert_eq!(frames("", "o5", true), frames("", "", true) + 1, "lifted, and the wrapper moves");
+        assert_eq!(frames("", "o5", false), frames("", "", false), "the wrapper does not move");
+        assert_eq!(frames("hid", "o5", true), frames("hid", "", true), "not lifted");
+    }
+}
