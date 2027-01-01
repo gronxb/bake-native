@@ -1,0 +1,45 @@
+
+/// The calls from Rust to the host, by kind and step, over all pages. The same input at each commit.
+#[test]
+fn calls() {
+    let mut all = std::collections::BTreeMap::<(usize, String), usize>::new();
+    let (mut more, mut pages) = ([0usize; 5], 0);
+    for line in include_str!("pages.txt").lines() {
+        let f: Vec<&str> = line.split('|').collect();
+        unsafe {
+            let mut doc = support::mock_doc();
+            doc.load_stylesheet(f[0]);
+            let root = doc.root;
+            let mut first = null_mut();
+            for kid in f[1].split(" / ") {
+                let (outer, inner) = kid.split_once('>').map_or((kid, None), |(a, b)| (a, Some(b)));
+                let node = add(&mut doc, root, outer);
+                if first.is_null() { first = node; }
+                if let Some(inner) = inner { add(&mut doc, node, inner); }
+            }
+            let mut at = 0;
+            let mut sums = vec![];
+            for step in 0..5 {
+                match step {
+                    0 => { doc.commit(280., 160.); }
+                    1 => { doc.commit(280., 160.); }
+                    2 => doc.scroll_to(root, 40., 40., false),
+                    3 => { doc.set_attr(first, "style", Some("width: 500px; height: 900px; flex-shrink: 0")); doc.commit(280., 160.); }
+                    _ => { doc.set_attr(first, "style", Some("width: 20px; height: 20px; flex-shrink: 0")); doc.commit(280., 160.); }
+                }
+                for call in &doc.host.calls[at..] {
+                    let name = format!("{call:?}");
+                    let name = name.split(|c: char| !c.is_alphanumeric()).next().unwrap().to_owned();
+                    *all.entry((step, name)).or_default() += 1;
+                }
+                sums.push(doc.host.calls.len() - at);
+                more[step] += doc.host.calls.len() - at;
+                at = doc.host.calls.len();
+            }
+            println!("N|{pages}|{sums:?}");
+            pages += 1;
+        }
+    }
+    println!("T|{pages} pages|first commit, same again, scrollTo, grows, shrinks|{more:?}");
+    for ((step, name), n) in all { println!("K|{step}|{name}|{n}"); }
+}
