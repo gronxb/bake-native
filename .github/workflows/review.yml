@@ -1,0 +1,69 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1729-4']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+  HEAD_SHA: c67033277782d453bc46b95163bbffbdd90873ec
+  PARENT_SHA: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probes, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: c67033277782d453bc46b95163bbffbdd90873ec, path: head, fetch-depth: 2, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: bf8796a37c5c624ea682c1fbf776750dbe174ef8, path: parent, persist-credentials: false }
+      - name: Commits under test
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$PARENT_SHA"; git -C head rev-parse HEAD^
+          mkdir -p "$RUNNER_TEMP/logs"
+          { echo "L=$RUNNER_TEMP/logs"; echo "CARGO_TARGET_DIR=$RUNNER_TEMP/target"; echo "HEADDIR=$GITHUB_WORKSPACE/head"; } >> "$GITHUB_ENV"
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: Pages, four mixes of versions, and every number
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          P=$GITHUB_WORKSPACE/probes; for d in head parent; do T=$d/native/rust/crates/bake-core/tests; cp $P/probe1729.rs $T/probe1729r.rs; sed '/^\/\/\/ What the core does with every number/,$d' $P/probe1729.rs > $T/probe1729.rs; done
+          export PAGES=$P/pages.txt SHEET=$P/page.css NUMBERS=$L/numbers.txt; cp $P/expect.tsv $P/pages.txt $L/
+          node $P/numbers.mjs $PWD/parent $PWD/head | tee $NUMBERS
+          for d in parent head; do for n in old new; do
+            (cd $d/native/rust && NUM=$n OUT=$L/$d-$n.tsv cargo test -q -p bake-core --test probe1729 2>&1 | tail -25); wc -l $L/$d-$n.tsv; done
+            (cd $d/native/rust && READ=$L/$d-read.tsv NUM=old cargo test -q -p bake-core --test probe1729r readers > $L/$d-readers.log 2>&1; echo "readers $d exit $?"; grep -E '^error|panicked' -A4 $L/$d-readers.log | head -40); done
+          node $P/compare.mjs $L > $L/compare.log; echo "compare exit $?"; cat $L/compare.log | cut -c1-260
+          rm {head,parent}/native/rust/crates/bake-core/tests/probe1729{,r}.rs
+      - name: The command for the author, five pages
+        if: ${{ !cancelled() }}
+        run: bash probes/repro.sh parent head $L/repro 458/0/1 458/0/3 683/2/4 606/1/1 1581/2 602/2/1 621/0/2 695/3 2690/6 2>&1 | tee $L/repro.log | cut -c1-300; git -C head status --short
+      - name: bake-host-gpui
+        if: ${{ !cancelled() }}
+        timeout-minutes: 18
+        run: |
+          set +e
+          git -C head checkout -q -- . ; git -C head status --short
+          sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libfreetype-dev libasound2-dev clang cmake > $L/apt.log 2>&1 || sudo apt-get install -y -qq --no-install-recommends libxkbcommon-dev libxkbcommon-x11-dev libwayland-dev libxcb1-dev libfontconfig-dev libfreetype-dev libasound2-dev clang cmake > $L/apt.log 2>&1
+          cd head/native/rust
+          cargo fetch -q; grep -rn ENOATTR ~/.cargo/registry/src/*/xattr-0.2.3/src; sed -i 's/libc::ENOATTR/libc::ENODATA/g' $(grep -rl ENOATTR ~/.cargo/registry/src/*/xattr-0.2.3/src)
+          echo 'fn main() {}' > crates/bake-jsi/build.rs
+          timeout 600 cargo check -p bake-host-gpui --lib > $L/gpui-stub.log 2>&1; echo "without the C++ of bake-jsi: exit $?"; grep -E '^error' $L/gpui-stub.log | sort | uniq -c | sort -rn | head -20; tail -3 $L/gpui-stub.log
+          RUSTFLAGS='-C link-arg=-Wl,--unresolved-symbols=ignore-all' timeout 480 cargo test -p bake-host-gpui --lib -- text_align place_line text_lines scene::geometry text_field > $L/gpui-test.log 2>&1; echo "tests: exit $?"; grep -E '^test |^error' $L/gpui-test.log | head -60; tail -3 $L/gpui-test.log
+      - name: gpui rule alone
+        if: ${{ !cancelled() }}
+        run: |
+          for d in parent head; do f=$d/native/rust/crates/bake-host-gpui/src
+            { echo '#![allow(dead_code)] mod bake_css { #[derive(Debug,Clone,Copy,PartialEq)] pub enum CssTextAlign { Start, Left, Center, Right, End, Justify } } #[derive(Debug)] struct LinePlace { line: f32, text: f32, sign: f32 }'; sed -n '/^pub(crate) fn resolve_physical_text_align/,/^}/p' $f/scene/geometry.rs; sed -n '/^pub(crate) fn place_line/,/^}/p' $f/text_lines.rs
+              echo 'fn main() { use bake_css::CssTextAlign::*; for rtl in [false, true] { for css in [Start, Left, Right, End, Justify] { for n in 0..5u8 { let p = resolve_physical_text_align(n, Some(css), rtl); println!("rtl {rtl} css {css:?} number {n}: {p}, line at {} of 160", place_line(p, 200., 40., None, false, rtl).line); } } } }'; } > $RUNNER_TEMP/g.rs; rustc --edition 2021 -A warnings -o $RUNNER_TEMP/g $RUNNER_TEMP/g.rs && $RUNNER_TEMP/g > $L/gpui-rule-$d.log; done; cat $L/gpui-rule-head.log | head -60
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
