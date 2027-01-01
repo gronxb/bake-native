@@ -114,7 +114,7 @@ pub(super) unsafe fn apply_paragraph_ellipsis(
             slack,
             |run, part, rtl| match &known {
                 Some(known) => known.of(part),
-                None => measure_inline_str(&*runs[run].node, part, rtl, metrics, styled),
+                None => measure_inline_str(&*runs[run].node, part, 1, rtl, metrics, styled),
             },
         );
     }
