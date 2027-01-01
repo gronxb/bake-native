@@ -204,6 +204,14 @@ function checkSource(
     const swift = binding?.module === '@bake-native/react/ui/swift-ui';
     const intrinsic =
       !binding && (tagNode.type === 'Literal' || (tagNode.type === 'JSXIdentifier' && /^[a-z]/.test(name)));
+    // lowerViews turns <svg> into an imported Svg (possibly aliased) before the web transform.
+    // On web Svg is the string 'svg'. The check gets the written tag, which can also be a component when the app runs.
+    if (!native && shared && instrument && isReactPkg && name === 'Svg') {
+      for (const attr of attributes)
+        if (!attr.name && attr.node.type === 'JSXSpreadAttribute')
+          instrument('spread', attr.value, source.slice(use.start, use.end));
+      return;
+    }
     if (!(view || primitive || universal || swift || (shared && intrinsic))) return componentStyle(attributes);
     if (view) {
       result.views.add(view.tag);
@@ -238,7 +246,7 @@ function checkSource(
     for (const attr of intrinsic ? attributes : attributes.flatMap((a) => spreadProps(a, scope))) {
       if (!attr.name) {
         if ((primitive || uiFromRoot) && attr.node.type === 'JSXSpreadAttribute') continue;
-        if (native && intrinsic && attr.value) {
+        if (intrinsic && attr.value && (native || (name === 'svg' && attr.node.type === 'JSXSpreadAttribute'))) {
           if (call && attr.value.type === 'SpreadElement') {
             instrument?.('element', call);
             continue;
@@ -635,13 +643,11 @@ export function reactChecks(root, target, catalog = []) {
         const path = id.replaceAll('\\', '/');
         const isJsxFile = /\.[jt]sx$/.test(path);
         const jsx = isJsxFile && (!namesEveryComponent(code) || (target !== 'web' && hasMemberTag(code)));
+        const spread = isJsxFile && code.includes('...') && (target !== 'web' || /[sS]vg/.test(code));
         if (
           view ||
           !/\.[cm]?[jt]sx?$/.test(path) ||
-          !(
-            jsx ||
-            (target !== 'web' && (/cloneElement|createElement|jsx/.test(code) || (isJsxFile && code.includes('...'))))
-          )
+          !(jsx || spread || (target !== 'web' && /cloneElement|createElement|jsx/.test(code)))
         )
           return;
         if (ownModule(path) || /\/node_modules\/(react|react-dom|react-reconciler|scheduler)\//.test(path)) return;
