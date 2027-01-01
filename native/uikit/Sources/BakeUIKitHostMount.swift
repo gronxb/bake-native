@@ -138,12 +138,21 @@ extension BakeUIKitHost {
       scheduleCommandFlush()
       return
     }
-    let apply: () -> Void = { [weak rawView] in
+    let apply: () -> Void = { [weak rawView, weak host = self] in
       guard let rawView, let sv = (rawView as? UIScrollView) ?? (rawView.superview as? UIScrollView) else { return }
-      // A scroll command can follow a change to the content frame in the same commit
-      // (including RTL root horizontal overflow applied to `pageContentView` inside `pageScrollView`).
+      // A scroll command can follow a change to the content frame in the same commit.
       if rawView === sv, let bsv = sv as? BakeScrollView {
         bsv.updateContentSizeIfNeeded()
+      } else if sv === (host?.rootView as? BakeNativeRootView)?.pageScrollView {
+        // The core keeps the place inside the page. After a commit that made the page larger, its size comes only later.
+        let inset = sv.adjustedContentInset
+        let next = CGSize(
+          width: max(sv.contentSize.width, CGFloat(x) + sv.bounds.width - inset.left - inset.right),
+          height: max(sv.contentSize.height, CGFloat(y) + sv.bounds.height - inset.top - inset.bottom))
+        if sv.contentSize != next {
+          sv.contentSize = next
+          rawView.frame = CGRect(origin: .zero, size: next)
+        }
       } else {
         var maxW = sv.contentSize.width
         var maxH = sv.contentSize.height
