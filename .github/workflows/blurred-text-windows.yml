@@ -1,0 +1,60 @@
+name: blurred_text on Windows, with the record of each text
+on:
+  push:
+    branches: [keep/blurred-text-windows-b]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  SHA: 'bf8796a37c5c624ea682c1fbf776750dbe174ef8'
+jobs:
+  hermes:
+    runs-on: windows-2022
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: '${{ github.sha }}'
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'; git diff --stat "$SHA" HEAD || true
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - name: Hermes pin
+        id: pin
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+      - name: Restore the Hermes VM
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+      - name: Build the Hermes VM
+        if: steps.hermes.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install ninja -y --no-progress
+          tools/build-hermes/windows.ps1 -SkipSmoke
+      - name: blurred_text as it is on main, then with the record
+        shell: pwsh
+        run: |
+          $c = 'test','--locked','--manifest-path','native/rust/Cargo.toml','-p','bake-host-gpui','--features','layout-dump','--test','blurred_text'
+          Copy-Item probe/blurred_text.rs native/rust/crates/bake-host-gpui/tests/blurred_text.rs
+          (Get-Item native/rust/crates/bake-host-gpui/tests/blurred_text.rs).LastWriteTime = Get-Date
+          cargo @c *> "$env:RUNNER_TEMP/b.log"; Write-Host "== with the record: exit $LASTEXITCODE"; Select-String -Path "$env:RUNNER_TEMP/b.log" -Pattern '^ok|^FAIL|^error|PROBE|panicked' | ForEach-Object { Write-Host $_.Line }
+          if (-not (Select-String -Path "$env:RUNNER_TEMP/b.log" -Pattern 'PROBE' -Quiet)) { Get-Content "$env:RUNNER_TEMP/b.log" -Tail 40; exit 1 }
+          exit 0
