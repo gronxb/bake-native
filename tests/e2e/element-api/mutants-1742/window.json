@@ -1,0 +1,50 @@
+[
+ {
+  "id": "never-removed",
+  "source": "packages/core/src/web-tab-order.js",
+  "find": "if (before && !after) win.removeEventListener('keydown', onKeyDown);",
+  "replace": "void 0;",
+  "intent": "The window keeps the listener after the last trap closed.",
+  "author": "worker"
+ },
+ {
+  "id": "twice",
+  "source": "packages/core/src/web-tab-order.js",
+  "find": "if (!before && after) win.addEventListener('keydown', onKeyDown);",
+  "replace": "if (!before && after) { win.addEventListener('keydown', onKeyDown); win.addEventListener('keydown', (e) => onKeyDown(e)); }",
+  "intent": "A second listener with another function.",
+  "author": "worker"
+ },
+ {
+  "id": "capture",
+  "source": "packages/core/src/web-tab-order.js",
+  "find": "if (!before && after) win.addEventListener('keydown', onKeyDown);",
+  "replace": "if (!before && after) win.addEventListener('keydown', onKeyDown, true);",
+  "intent": "The Modal hears Tab before the app.",
+  "author": "worker"
+ },
+ {
+  "id": "passive",
+  "source": "packages/core/src/web-tab-order.js",
+  "find": "if (!before && after) win.addEventListener('keydown', onKeyDown);",
+  "replace": "if (!before && after) win.addEventListener('keydown', onKeyDown, { passive: true });",
+  "intent": "The listener cannot cancel Tab.",
+  "author": "worker"
+ },
+ {
+  "id": "no-trap-hears",
+  "source": "packages/core/src/web-overlay.js",
+  "find": "if (current) untrap ??= keepTabIn(doc, trapTab);",
+  "replace": "if (stack.length) untrap ??= keepTabIn(doc, trapTab);",
+  "intent": "A layer that lets the focus go hears Tab too.",
+  "author": "worker"
+ },
+ {
+  "id": "any-root",
+  "source": "packages/core/src/web-overlay.js",
+  "find": "const inside = e.composedPath().includes(container);",
+  "replace": "const inside = true;",
+  "intent": "A root takes the Tab of another root.",
+  "author": "worker"
+ }
+]

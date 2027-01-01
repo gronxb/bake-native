@@ -1,0 +1,24 @@
+# Not for main. Tests of Tab in a Modal on the web, before and after. Nothing secret, nothing uploaded.
+name: Modal gives Tab to the app first
+on:
+  push:
+    branches: [keep/modal-tab-app-first-5]
+permissions:
+  contents: read
+env:
+  BASE: 404e885fcfe5e772c6798cc88348399682e5367b
+jobs:
+  gaps_new:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, fetch-depth: 2 }
+      - run: git rev-parse HEAD 'HEAD^{tree}' HEAD^ && test "$(git rev-parse HEAD^)" = "$BASE"
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Gap check
+        run: |
+          set -o pipefail
+          pnpm exec oracle-gaps --package . --config vitest.oracle.config.ts --seed 20261210 --no-store --out "$RUNNER_TEMP/gaps" \
+            --mutants tests/e2e/element-api/mutants-1742 --source packages/core/src/web-overlay.js,packages/core/src/web-tab-order.js 2>&1 | grep --line-buffered -E '^oracle-gaps: |Inputs|FAIL'
+          grep -hE 'Inputs' -r "$RUNNER_TEMP/gaps" | head -3
