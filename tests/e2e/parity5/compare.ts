@@ -62,7 +62,8 @@ export const PIXEL_TOLERANCES = {
  * edges. Nothing else differs, so the allowance is narrow:
  *   where     only pixels of glyph ink: Chromium's capture minus the same page without glyphs
  *             (`chromium-notext.png`, `-webkit-text-fill-color: transparent`), dilated by `inkRadius`
- *             device px, inside a text node whose box matches Chromium's
+ *             device px, inside a text node whose box matches Chromium's, and not where a box blurs
+ *             the glyphs (`blurred` in the web dump)
  *   colour    every such native pixel is a mix of the background under it (from the no-text
  *             capture, moved by the native background's own offset there when it differs by a
  *             level or a few) and the node's colour: per-channel coverage within [-0.15, 1.15] and
@@ -1056,6 +1057,23 @@ export function textAA(nativePNG, webPNG, noTextPNG, scale, native, web, cfg, op
     if (cfg && why.length) failures.push(node);
     if (!node.ok) disallow(k);
   });
+  // Where a box blurs the letters of a text (web.ts `blurred`), nothing is allowed, except for the `letters` of a text on
+  // that box (and 2 CSS px around them, for a host that draws them a little beside). The checks above stay: the pixels
+  // alone do not show letters that a strong blur leaves only a few levels from their background.
+  const inside = ([x, y, width, height], px, py, by = 0) =>
+    (px + 0.5) / scale + sx > x - by &&
+    (px + 0.5) / scale + sx < x + width + by &&
+    (py + 0.5) / scale + sy > y - by &&
+    (py + 0.5) / scale + sy < y + height + by;
+  const blurred = nodes.filter(({ w }) => w.blurred);
+  const over = nodes.filter(({ w }) => w.letters);
+  for (let i = 0; blurred.length && i < okPx.length; i++) {
+    if (!okPx[i]) continue;
+    const [px, py, { w }] = [i % W, Math.floor(i / W), nodes[owner[i]]];
+    if (!w.blurred && !w.letters) continue;
+    if (blurred.some((n) => inside(n.w.blurred, px, py)) && !over.some((n) => inside(n.w.letters, px, py, 2)))
+      okPx[i] = 0;
+  }
   return { allow: (x, y) => x < W && y < H && okPx[y * W + x] === 1, nodes: out, failures };
 }
 
