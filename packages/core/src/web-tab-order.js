@@ -10,6 +10,8 @@
 // passed by, though Chromium and Firefox stop there, and so is a closed shadow root. An iframe gets the
 // focus, not its first control. A link gets it in Safari too, where Tab passes links by unless the user
 // changes that. While a syllable is being typed, Tab goes where the document leads.
+//
+// An open Modal uses the same listener (`keepTabIn`). It is on the window, so the handlers of the app come first.
 
 /** Whether Tab stops at `el`. `tabIndex` alone is not enough: it is -1 for editable text, where Tab stops,
  * and 0 for a link without an address, where it does not. */
@@ -93,6 +95,7 @@ export function focusAsTab(el) {
 function createPage(doc) {
   const win = doc.defaultView;
   const lists = new Set();
+  const traps = new Set();
   let start = null; // where the user last pressed or the focus last was: Tab goes on from there
   let hidden = [];
 
@@ -139,6 +142,7 @@ function createPage(doc) {
 
   const onKeyDown = (e) => {
     if (e.key !== 'Tab' || e.defaultPrevented || e.ctrlKey || e.metaKey) return;
+    for (const trap of traps) if (trap(e)) return;
     const { activeElement, body } = doc;
     const focused = activeElement && activeElement !== body ? activeElement : start;
     // The browser goes on from where the element was. That place is not known here.
@@ -150,29 +154,46 @@ function createPage(doc) {
     if (e.type === 'focusin') show();
   };
   const listeners = [
-    ['keydown', onKeyDown, false],
     ['focusin', onStart, true],
     ['pointerdown', onStart, true],
   ];
+  /** Runs `change`, and has the keys of the page for as long as a list or a trap needs them. */
+  const hear = (change) => {
+    const before = lists.size + traps.size;
+    change();
+    const after = lists.size + traps.size;
+    if (!before && after) win.addEventListener('keydown', onKeyDown);
+    if (before && !after) win.removeEventListener('keydown', onKeyDown);
+  };
   return {
     add(list) {
       if (!lists.size) for (const args of listeners) win.addEventListener(...args);
-      lists.add(list);
+      hear(() => lists.add(list));
     },
     remove(list) {
-      lists.delete(list);
+      hear(() => lists.delete(list));
       if (!lists.size) for (const args of listeners) win.removeEventListener(...args);
+    },
+    trap(move) {
+      hear(() => traps.add(move));
+      return () => hear(() => traps.delete(move));
     },
   };
 }
 
 const pages = new WeakMap();
 
+function pageOf(doc) {
+  if (!pages.has(doc)) pages.set(doc, createPage(doc));
+  return pages.get(doc);
+}
+
+/** Asks `move` about each Tab that no handler has cancelled, before the lists. It answers whether it moved the focus. */
+export const keepTabIn = (doc, move) => pageOf(doc).trap(move);
+
 /** Keeps Tab in the order of the rows of `list` until the returned function runs. */
 export function keepTabOrder(list) {
-  const doc = list.ownerDocument;
-  if (!pages.has(doc)) pages.set(doc, createPage(doc));
-  const page = pages.get(doc);
+  const page = pageOf(list.ownerDocument);
   page.add(list);
   return () => page.remove(list);
 }
