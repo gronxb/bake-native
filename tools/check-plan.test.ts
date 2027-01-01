@@ -211,14 +211,13 @@ test('Kotlin, Android resources, the app template and the API list run the andro
   }
 });
 
-test('Rust core: signal-engine, signal-js, rust, apple-host, apple-text, licenses, web-virtual', () => {
+test('Rust core: native-tools, signal-engine, signal-js, rust, apple-host, apple-text, licenses, web-virtual', () => {
   for (const crate of ['bake-core', 'bake-jsi', 'bake-host-gpui']) {
     assert.deepEqual(
       ran([`native/rust/crates/${crate}/src/lib.rs`]),
       all.filter(
         (s) =>
           ![
-            'native-tools',
             'deps',
             'brownfield',
             'swift-api',
@@ -238,6 +237,9 @@ test('the release CSS linter is built once for the stages that build apps; witho
   const js = ['packages/core/src/build.ts'];
   assert.ok(ran(js).includes('native-tools'));
   assert.ok(ran(js).indexOf('native-tools') < ran(js).indexOf('deps'));
+  // A test of `signal-js` builds a web app in its time limit: it must not compile the linter first.
+  const core = ran(['native/rust/crates/bake-core/src/lib.rs']);
+  assert.ok(core.includes('native-tools') && core.indexOf('native-tools') < core.indexOf('signal-js'));
   const p = plan(js, { cargo: false });
   assert.ok(p.run.includes('deps'), 'deps runs without cargo');
   assert.ok(!p.run.includes('native-tools'));

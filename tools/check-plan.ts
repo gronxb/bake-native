@@ -344,7 +344,7 @@ export const STAGES = [
   {
     id: 'signal-js',
     areas: ['js', 'rust'],
-    needs: ['js-build'],
+    needs: ['js-build', 'native-tools'],
     cargo: true,
     title: 'Signal protocol, React and Octane on the mock host (no native program)',
   },
