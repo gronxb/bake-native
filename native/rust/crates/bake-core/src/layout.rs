@@ -227,6 +227,7 @@ impl TaffyLayout {
                 out
             },
         );
+        self.find_page_offsets();
     }
 
     /// The width of the box's min-content or max-content contribution, of its border box or of its

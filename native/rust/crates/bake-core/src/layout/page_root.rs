@@ -66,6 +66,9 @@ pub(super) struct PageBoxes {
     pub(super) limits: bool,
     /// Whether each of the three lies in the one before it, and nothing cuts there, as on nearly every page.
     is_plain: bool,
+    /// Where the boxes that the children are placed from start in the window, by [`PlacedFrom`] in its order. Every child
+    /// asks for one in each frame, and only a layout or other styles of the page change them.
+    offsets: [(f64, f64); 3],
 }
 
 impl PageBoxes {
@@ -102,7 +105,7 @@ impl TaffyLayout {
         }
         let (cuts, scrolls, limits) = ((false, false), (false, false), false);
         let root_cuts = cuts;
-        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts, root_cuts, scrolls, limits, is_plain: false });
+        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts, root_cuts, scrolls, limits, is_plain: false, offsets: Default::default() });
         window
     }
 
@@ -178,6 +181,7 @@ impl TaffyLayout {
         let is_placed = |style: &StyleComputed| matches!(style.position, POSITION_ABSOLUTE | POSITION_FIXED);
         page.is_plain = !page.limits && !styles.iter().any(is_placed);
         self.page = Some(page);
+        self.find_page_offsets();
         changed
     }
 
@@ -200,6 +204,16 @@ impl TaffyLayout {
             let claims = self.tree.style(page.ids[i]).map(CoreStyle::is_containing_block);
             claims.is_ok_and(|claims| if from == PlacedFrom::Fixed { claims.fixed } else { claims.absolute })
         })
+    }
+
+    /// After each layout, and after other styles of the page.
+    pub(super) fn find_page_offsets(&mut self) {
+        let Some(page) = &self.page else { return };
+        let of = |from| self.page_box_offset(page, from, page.holder + 1);
+        let offsets = [of(PlacedFrom::Flow), of(PlacedFrom::Absolute), of(PlacedFrom::Fixed)];
+        if let Some(page) = &mut self.page {
+            page.offsets = offsets;
+        }
     }
 
     pub(super) fn page_box_offset(&self, page: &PageBoxes, from: PlacedFrom, before: usize) -> (f64, f64) {
@@ -470,7 +484,7 @@ impl TaffyLayout {
     /// Where the boxes that the layout places from a box of the page start in the window, in device pixels. This
     /// is the only place that knows the offset of `#root`.
     pub(crate) fn page_offset(&self, from: PlacedFrom) -> (f64, f64) {
-        self.page.as_ref().map_or((0., 0.), |page| self.page_box_offset(page, from, page.holder + 1))
+        self.page.as_ref().map_or((0., 0.), |page| page.offsets[from as usize])
     }
 
     /// The box that children with this position are placed from, in the window. `window`: its size.

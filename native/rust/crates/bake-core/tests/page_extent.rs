@@ -952,7 +952,8 @@ fn while_an_animation_runs_the_page_ends_where_its_first_frame_does() {
         unsafe {
             let css = format!("body {{ margin: 0 }} @keyframes go {{ from {{ transform: translateY({from}px) }} to {{ transform: translateY({to}px) }} }} .go {{ animation: go 100ms linear forwards }}");
             let mut doc = page(&css, &["height: 20px; flex-shrink: 0"]);
-            doc.set_class_list((&(*doc.root).children)[0], "go");
+            let kid = (&(*doc.root).children)[0];
+            doc.set_class_list(kid, "go");
             doc.commit(WINDOW.0, WINDOW.1);
             for (now, want) in [(0., first), (25., first), (75., first), (99., first), (100., end), (200., end)] {
                 doc.tick_motion_and_flush(now);
