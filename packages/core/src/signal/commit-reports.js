@@ -6,8 +6,8 @@ const AT_ONCE = new Set(['closerequest', 'press', 'pointerdown', 'wheel', 'keydo
 /**
  * Work that waits for the end of the running commit. A host can send an event in the middle of one: iOS
  * reports the blur of a field while the commit takes its row off the screen, and an image from the cache
- * can load there. A renderer takes no new state then. A microtask alone is too early, as JSI empties their
- * queue after each event, also after that one.
+ * can load there. A renderer takes no new state then. A microtask alone is too early: JSI empties their queue
+ * when a call of the host returns, so also after that event.
  */
 export function createLater() {
   const queue = [];

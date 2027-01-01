@@ -1,7 +1,7 @@
 // Element handles on native targets (element-api.js): the box reads a headless UI library makes,
 // with the types CSSOM View gives them on the web.
 import assert from 'node:assert/strict';
-import { test } from 'vitest';
+import { onTestFinished, test } from 'vitest';
 import { installElementApi } from './element-api.js';
 
 /** A handle over one layout record, as __bakeElement's op 0 returns it (17 numbers). */
@@ -93,4 +93,25 @@ test('ownerDocument.documentElement and ownerDocument.body throw TypeError on re
   }
   assert.equal(g.__bakePageHtml, undefined);
   assert.equal(g.__bakePageBody, undefined);
+});
+
+test('a listener that throws does not stop the next one of its element', () => {
+  const { proto, runRefListeners } = installElementApi({ __bakeElement: () => true }, (id: number) => ({ id }));
+  const el = Object.assign(Object.create(proto), { id: 1 });
+  const seen: string[] = [];
+  const logged: unknown[] = [];
+  const { error } = console;
+  console.error = (...args) => void logged.push(...args);
+  onTestFinished(() => void (console.error = error));
+  for (const name of ['first', 'second', 'third', 'last']) {
+    el.addEventListener('click', (event: any) => {
+      seen.push(name);
+      if (name === 'third') event.__immediate = true; // What stopImmediatePropagation() sets.
+      throw name;
+    });
+  }
+  const run = () => runRefListeners(1, 'click', { currentTarget: el });
+  assert.throws(run, (thrown) => thrown === 'first');
+  assert.deepEqual(seen, ['first', 'second', 'third']);
+  assert.deepEqual(logged, ['Uncaught second', 'Uncaught third']);
 });

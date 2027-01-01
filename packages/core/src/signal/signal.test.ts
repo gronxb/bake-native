@@ -1,10 +1,11 @@
-import { onTestFinished, test } from 'vitest';
+import { onTestFinished, test, vi } from 'vitest';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
+import { createHostDispatch } from './event-phases.js';
 import {
   HANDLER_ANIMATION,
   HANDLER_CHANGE,
@@ -3728,12 +3729,18 @@ test('visibility alone keeps bind-only recycling and reports the data indices', 
   const events = [];
   const root = { dispatchEvent: (id, event) => events.push([id, event.indices]) };
   const element = (id) => ({ id });
-  session.applyBatch({ commands: [
-    { op: 'create', id: 1, type: 'bake-list', props: { listFlags: 1 << 11 } },
-    { op: 'insert', id: 1, parent: null },
-    { op: 'event', id: 1, type: 'bind', listener: { id: 7 } },
-    { op: 'event', id: 1, type: 'visibleitemschange', listener: { id: 8 } },
-  ] }, root, element);
+  session.applyBatch(
+    {
+      commands: [
+        { op: 'create', id: 1, type: 'bake-list', props: { listFlags: 1 << 11 } },
+        { op: 'insert', id: 1, parent: null },
+        { op: 'event', id: 1, type: 'bind', listener: { id: 7 } },
+        { op: 'event', id: 1, type: 'visibleitemschange', listener: { id: 8 } },
+      ],
+    },
+    root,
+    element,
+  );
   const list = bn.root().children[0];
   assert.equal(list.handlers, HANDLER_SCROLL | HANDLER_LIST_BIND_ONLY);
   session.dispatchFromNative(root, element, null, bn.key(list), 'visibleitemschange', 0, '{"indices":[1,4]}');
@@ -3915,13 +3922,13 @@ test.each(['React', 'Octane'])(
 );
 
 // A controlled checkbox (id 1) in a container (id 2), without a renderer.
-function controlledCheckbox(listener: (id: number) => void) {
+function controlledCheckbox(listener: (id: number, event: any) => void) {
   const microtasks = bridgeMicrotasks();
   const bn: any = createMockHost();
   const session: any = createSignalSession(bn);
   const elements = [{ id: 0 }, { id: 1 }, { id: 2 }];
   const element = (id: number) => elements[id];
-  const root = { dispatchEvent: listener };
+  const root: any = { dispatchEvent: listener };
   const commands = [
     { op: 'create', id: 2, type: 'bake-container', props: {} },
     { op: 'create', id: 1, type: 'bake-custom', props: { customTypeId: 10, checked: false } },
@@ -3945,7 +3952,7 @@ function controlledCheckbox(listener: (id: number) => void) {
   onTestFinished(() => session.dispose());
   const send = (id: number, type: string) => session.dispatchFromNative(root, element, null, keys[id], type, 1, 'true');
   const update = (props: object) => session.applyBatch({ commands: [{ op: 'update', id: 1, props }] }, root, element);
-  return { bn, session, calls, send, update, microtasks };
+  return { bn, session, calls, send, update, microtasks, scope: root };
 }
 
 test.each(['attr', 'commit'])('the error of a listener wins over one of %s after it', (failing) => {
@@ -4052,3 +4059,437 @@ test('a listener that throws while a batch is written commits no half of it', ()
   page.microtasks.drain();
   assert.deepEqual(page.calls, ['attr', 'commit']);
 });
+
+// A checkbox or radio button in a container, and its label, for each renderer. `act` is what the app does in a listener.
+async function checkablePage(renderer: string) {
+  if (renderer === 'React') {
+    const { createElement: h, Fragment } = await import('react');
+    const { reactRenderer } = await import('../../../react/src/native-reconciler.js');
+    const App = ({ act, kind, state }: any) => {
+      const on = (at: string) => (event: any) => act(at, event);
+      const listeners = { onClick: on('box'), onInput: on('box'), onChange: on('box'), onKeyDown: on('box') };
+      return h(
+        Fragment,
+        null,
+        h(
+          'bake-container',
+          { onClick: on('parent') },
+          h('bake-custom', { id: 'c', customTypeId: kind, ...state, ...listeners }),
+        ),
+        h('bake-container', { 'data-bake-label': true, htmlFor: 'c', onClick: on('label') }),
+      );
+    };
+    return { adapter: reactRenderer, App };
+  }
+  return octanePage(
+    `export function App({ act, kind, state }) @{
+      const on = (at) => (event) => act(at, event);
+      <>
+        <bake-container onClick={on('parent')}>
+          <bake-custom id="c" customTypeId={kind} {...state} onClick={on('box')} onInput={on('box')} onChange={on('box')} onKeyDown={on('box')} />
+        </bake-container>
+        <bake-container data-bake-label={true} htmlFor="c" onClick={on('label')} />
+      </>
+    }`,
+  );
+}
+
+const OCTANE_NATIVE = pathToFileURL(
+  createRequire(new URL('../../../octane/package.json', import.meta.url)).resolve('octane/universal/native'),
+).href;
+
+/** `App` of this source, as the build makes it. */
+async function octanePage(source: string) {
+  const { compileNative } = await import('../../../octane/test/native-templates.ts');
+  const { octaneRenderer } = await import('../../../octane/src/octane-renderer.js');
+  const { code } = compileNative(source, 'page.tsrx');
+  const linked = code.replace(/(from|import) ["'](?:octane|bake:renderer)["']/g, `$1 ${JSON.stringify(OCTANE_NATIVE)}`);
+  return { adapter: octaneRenderer, App: (await import('data:text/javascript,' + encodeURIComponent(linked))).App };
+}
+
+const CHECKBOX = 10;
+const RADIO = 11;
+type Act = (at: string, event: any) => void;
+
+/** A root of the renderer on a session of the mock host. */
+function rendererPage(adapter: any) {
+  const bn: any = createMockHost();
+  const session: any = createSignalSession(bn);
+  const elements = new Map();
+  const element = (id: number) => elements.get(id) ?? (elements.set(id, { id }), elements.get(id));
+  const root: any = adapter.createRoot({
+    id: 'native',
+    signal: session,
+    events: {
+      classify: (name: string) =>
+        /^on[A-Z]/.test(name) ? { type: name.slice(2).toLowerCase(), priority: 'discrete' } : null,
+    },
+    updates: { classify: () => 'update' },
+    getPublicInstance: (_: unknown, id: number) => element(id),
+    hasPublicInstance: (id: number) => elements.has(id),
+    prepareBatch: (_: unknown, batch: any) => ({ apply: () => session.applyBatch(batch, root, element), abort() {} }),
+  });
+  session.setHostContext(root, element, adapter.isInactiveListenerError);
+  onTestFinished(() => session.dispose());
+  return { bn, session, element, root };
+}
+
+/** The page on a host that presses as iOS, Android, macOS and Windows do, with `__bnDispatch` between the two. */
+function pressHost({ adapter, App }: any, microtasks: any, kind: number, controlled: boolean) {
+  const { bn, session, element, root } = rendererPage(adapter);
+  let action: Act = () => {};
+  const heard: string[] = [];
+  let box: any;
+  const act: Act = (at, event) => {
+    if (at === 'box') box = event.currentTarget;
+    heard.push(at === 'box' ? event.type : at);
+    if (event.type === 'click' || event.type === 'keydown') action(at, event);
+  };
+  root.render(App, { act, kind, state: controlled ? { checked: false } : {} });
+  microtasks.drain();
+  const [container, label] = bn.root().children;
+  const keys: Record<string, number> = { box: bn.key(container.children[0]), label: bn.key(label) };
+  let shown = false;
+  let written: boolean | undefined;
+  const toCore: string[] = [];
+  for (const name of Object.keys(bn)) {
+    if (typeof bn[name] !== 'function' || name === 'root' || name === 'key') continue;
+    const call = bn[name];
+    bn[name] = (...args: any[]) => {
+      toCore.push(name);
+      if (name === 'attr' && args[1] === 'checked') written = args[2] === 'true';
+      if (name === 'commit' && written !== undefined) [shown, written] = [written, undefined];
+      return call(...args);
+    };
+  }
+  const logged: string[] = [];
+  const dispatch = createHostDispatch(session, root, element, null);
+  let toPage = 0;
+  const send = (to: string, type: string, payload: number, extra: unknown) => {
+    toPage++;
+    const { error } = console;
+    console.error = (...args) => void logged.push(args.join(' '));
+    try {
+      const answer = dispatch(keys[to], type, payload, extra);
+      microtasks.drain();
+      return answer;
+    } catch {
+      return 0; // `bake_jsi_dispatch_event`
+    } finally {
+      console.error = error;
+    }
+  };
+  return (at: string, does: Act) => {
+    action = does;
+    heard.length = toCore.length = logged.length = toPage = 0;
+    let answer;
+    if (at === 'keydown') answer = send('box', 'keydown', 32, { key: ' ' });
+    else if (at === 'label') answer = send('label', 'press', 0, '');
+    else {
+      const before = shown;
+      shown = true;
+      answer = send('box', 'press', 1, { checked: true });
+      if (answer & 2) shown = before;
+      else for (const type of ['input', 'change']) send('box', type, 1, 'true');
+    }
+    return {
+      checked: Boolean(box?.checked),
+      shown,
+      heard: heard.join(' '),
+      answer,
+      toPage,
+      toCore: toCore.length,
+      logged: [...logged],
+    };
+  };
+}
+
+const boom = new Error('boom');
+const prevent: Act = (_, event) => event.preventDefault();
+/** `act` in the listener at `at`, and a throw after it. */
+const throwAt =
+  (at: string, before: Act = () => {}, others: Act = () => {}): Act =>
+  (where, event) => {
+    if (where !== at) return others(where, event);
+    before(where, event);
+    throw boom;
+  };
+const at =
+  (name: string, does: Act): Act =>
+  (where, event) =>
+    where === name ? does(where, event) : undefined;
+
+// The checked state, the sent events and the answer are those of Chromium 159 (the answer: what the host does).
+const PRESSES: [string, string, Act, Act, [boolean, string, number]][] = [
+  ['throws', 'box', throwAt('box'), () => {}, [true, 'click parent input change', 1]],
+  ['prevents, then throws', 'box', throwAt('box', prevent), at('box', prevent), [false, 'click parent', 3]],
+  [
+    'throws, its parent prevents',
+    'box',
+    throwAt('box', undefined, prevent),
+    at('parent', prevent),
+    [false, 'click parent', 3],
+  ],
+  [
+    'parent prevents, then throws',
+    'box',
+    throwAt('parent', prevent),
+    at('parent', prevent),
+    [false, 'click parent', 3],
+  ],
+];
+const LABEL_PRESSES: typeof PRESSES = [
+  ['label pressed: throws', 'label', throwAt('box'), () => {}, [true, 'label click parent input change', 1]],
+  [
+    'label pressed: prevents, then throws',
+    'label',
+    throwAt('box', prevent),
+    at('box', prevent),
+    [false, 'label click parent', 1],
+  ],
+  [
+    'label pressed: the label throws',
+    'label',
+    throwAt('label'),
+    () => {},
+    [true, 'label click parent input change', 1],
+  ],
+];
+
+test.each(
+  ['React', 'Octane'].flatMap((renderer) =>
+    [CHECKBOX, RADIO].flatMap((kind) => [false, true].map((controlled) => [renderer, kind, controlled] as const)),
+  ),
+)(
+  '%s, type %i, controlled: %s: a listener that throws keeps its answer and the other listeners',
+  async (renderer, kind, controlled) => {
+    const made = await checkablePage(renderer);
+    const microtasks = bridgeMicrotasks();
+    const rows: unknown[] = [];
+    const want: unknown[] = [];
+    for (const [name, where, throwing, returning, [checked, heard, answer]] of [...PRESSES, ...LABEL_PRESSES]) {
+      const { logged, ...threw } = pressHost(made, microtasks, kind, controlled)(where, throwing);
+      const { logged: none, ...returned } = pressHost(made, microtasks, kind, controlled)(where, returning);
+      // The app holds a controlled one at off.
+      rows.push({ name, ...threw, logged });
+      want.push({ name, ...returned, logged: [`Uncaught ${boom.stack}`] });
+      assert.deepEqual(none, []);
+      const on = checked && !controlled;
+      const { checked: now, shown, heard: events, answer: bits } = returned;
+      assert.deepEqual([now, shown, events, bits], [on, on, heard, answer], `${name}, without the throw`);
+    }
+    assert.deepEqual(rows, want);
+  },
+);
+
+test.each(['React', 'Octane'])('%s: the answer to a key is the same when its listener throws', async (renderer) => {
+  const made = await checkablePage(renderer);
+  const microtasks = bridgeMicrotasks();
+  const press = pressHost(made, microtasks, CHECKBOX, false);
+  assert.equal(press('keydown', throwAt('box', prevent)).answer, 3);
+  assert.equal(press('keydown', throwAt('box')).answer, 1);
+});
+
+test('an event of the host keeps its answer when the render after its listeners throws', () => {
+  const page = controlledCheckbox(() => {});
+  page.scope.eventScope = (_: string, run: () => void) => {
+    run();
+    throw new Error('render');
+  };
+  assert.throws(() => page.send(2, 'keydown'), { message: 'render' });
+  assert.equal(page.session.answerAfterThrow(), 1);
+  page.session.setHostContext(page.scope, null);
+  const back = page.session.closeStack;
+  back.push({ kind: 'back', onRequestClose: () => true });
+  assert.throws(() => page.send(0, 'closerequest'), { message: 'render' });
+  assert.equal(page.session.answerAfterThrow(), 1);
+});
+
+test('an event keeps its answer when the host refuses a value after its listeners', () => {
+  const page = controlledCheckbox(() => {});
+  page.bn.attr = () => {
+    throw new Error('attr');
+  };
+  assert.throws(() => page.send(1, 'change'), { message: 'attr' });
+  assert.equal(page.session.answerAfterThrow(), 1);
+});
+
+/** Two boxes next to each other. Each listener has its name as ID, and `listener` gets it. */
+function twoBoxes(types: string[], listener: (name: string) => void) {
+  bridgeMicrotasks();
+  const bn: any = createMockHost();
+  const session: any = createSignalSession(bn);
+  onTestFinished(() => session.dispose());
+  const elements = [{ id: 0 }, { id: 1 }, { id: 2 }];
+  const element = (id: number) => elements[id];
+  const root: any = { dispatchEvent: listener };
+  const commands: any[] = [1, 2].flatMap((id) => [
+    { op: 'create', id, type: 'bake-container', props: {} },
+    { op: 'insert', id, parent: null },
+    ...types.map((type) => ({ op: 'event', id, type, listener: { id: `${type} ${id}` } })),
+  ]);
+  session.applyBatch({ commands }, root, element);
+  session.setHostContext(root, element, (error: any) => error === 'inactive');
+  const keys = bn.root().children.map((child: any) => bn.key(child));
+  const send = (id: number, type: string, payload: number, extra: unknown = '') =>
+    session.dispatchFromNative(root, element, null, keys[id - 1], type, payload, extra);
+  return { root, session, send };
+}
+
+test('the events of a press on another element than the last one all run when each listener throws', () => {
+  const log = vi.spyOn(console, 'error').mockImplementation(() => {});
+  onTestFinished(() => log.mockRestore());
+  const heard: string[] = [];
+  let throws = false;
+  const types = ['pointerdown', 'pointerout', 'pointerleave', 'pointerover', 'pointerenter'];
+  const page = twoBoxes(types, (name) => {
+    heard.push(name);
+    if (throws) throw name;
+  });
+  const extra = { pointerId: 1, pointerType: 'mouse', clientX: 1, clientY: 1 };
+  const press = (id: number) => {
+    heard.length = 0;
+    return page.send(id, 'pointerdown', 0, extra);
+  };
+  press(1);
+  const answer = press(2);
+  const all = [...heard];
+  assert.deepEqual(all, ['pointerout 1', 'pointerleave 1', 'pointerover 2', 'pointerenter 2', 'pointerdown 2']);
+  throws = true;
+  assert.throws(
+    () => press(1),
+    (error) => error === all[0].replace('1', '2'),
+  );
+  const swap = (name: string) => name.replace(/[12]/, (id) => String(3 - Number(id)));
+  assert.deepEqual(heard, all.map(swap));
+  assert.equal(page.session.answerAfterThrow(), answer);
+  assert.deepEqual(
+    log.mock.calls.flat(),
+    heard.slice(1).map((name) => `Uncaught ${name}`),
+  );
+});
+
+test('a row of a list is bound to the end when a listener or the render after it throws', () => {
+  let error: unknown = 'listener';
+  const page = twoBoxes(['bind'], () => {
+    throw error;
+  });
+  assert.throws(
+    () => page.send(1, 'bind', 5),
+    (thrown) => thrown === 'listener',
+  );
+  assert.equal(page.session.answerAfterThrow(), 1);
+  error = 'inactive';
+  assert.equal(page.send(1, 'bind', 5), 1);
+  page.root.eventScope = (_: string, run: () => void) => {
+    run();
+    throw new Error('render');
+  };
+  assert.throws(() => page.send(1, 'bind', 5), { message: 'render' });
+  assert.equal(page.session.answerAfterThrow(), 1);
+});
+
+test('the answer is that of the outer event when an event in its listener throws', () => {
+  const page = controlledCheckbox((id, event) => {
+    if (id === 1) throw new Error('inner');
+    event.preventDefault();
+    assert.throws(() => page.send(1, 'change'), { message: 'inner' });
+    assert.equal(page.session.answerAfterThrow(), 1);
+    throw new Error('outer');
+  });
+  assert.throws(() => page.send(2, 'keydown'), { message: 'outer' });
+  assert.equal(page.session.answerAfterThrow(), 3);
+});
+
+test('a listener that an earlier one removed is not reported', async () => {
+  const { octaneRenderer } = await import('../../../octane/src/octane-renderer.js');
+  const page = controlledCheckbox(() => {
+    throw new Error('inactive universal event listener 2');
+  });
+  assert.throws(() => page.send(2, 'keydown'), { message: /inactive/ });
+  page.session.setHostContext(page.scope, null, octaneRenderer.isInactiveListenerError);
+  assert.equal(page.send(2, 'keydown'), 1);
+});
+
+test.each(['commitDirect', 'update'])(
+  'after %s and then the listener have thrown, the next event that throws still commits',
+  (how) => {
+    let commits = true;
+    const page = controlledCheckbox(() => {
+      if (commits) {
+        commits = false;
+        const commit = () =>
+          how === 'update' ? page.update({ checked: false, title: 'x' }) : page.session.commitDirect();
+        assert.throws(commit, { message: 'commit' });
+      }
+      throw new Error('listener');
+    });
+    const { commit } = page.bn;
+    page.bn.commit = () => {
+      page.bn.commit = commit;
+      throw new Error('commit');
+    };
+    assert.throws(() => page.send(1, 'change'), { message: 'listener' });
+    page.calls.length = 0;
+    assert.throws(() => page.send(1, 'change'), { message: 'listener' });
+    assert.deepEqual(page.calls, ['attr', 'commit'], 'before any microtask');
+  },
+);
+
+// A checkbox without a listener of its own. A capture listener of its handle renders `next`, before the others run.
+test.each(['React', 'Octane'])(
+  '%s: the first, a new and no listener after a render in an earlier one, as in Chromium',
+  async (renderer) => {
+    const microtasks = bridgeMicrotasks();
+    let page: any;
+    let flush: (fn: () => void) => void;
+    if (renderer === 'React') {
+      const { createElement: h, useState } = await import('react');
+      const { reactRenderer, flushSync } = await import('../../../react/src/native-reconciler.js');
+      flush = flushSync;
+      const App = ({ heard, out, first }: any) => {
+        const [name, set] = useState(first);
+        out.set = set;
+        const onClick = name ? () => heard(name) : undefined;
+        return h(
+          'bake-container',
+          { onClick: () => heard('parent') },
+          h('bake-custom', { customTypeId: CHECKBOX, onClick }),
+        );
+      };
+      page = { adapter: reactRenderer, App };
+    } else {
+      const { flushUniversalSync } = await import(OCTANE_NATIVE);
+      flush = flushUniversalSync;
+      page = await octanePage(`import { useState } from 'octane';
+        export function App({ heard, out, first }) @{
+          const [name, set] = useState(first);
+          out.set = set;
+          <bake-container onClick={() => heard('parent')}>
+            <bake-custom customTypeId={10} onClick={name ? () => heard(name) : undefined} />
+          </bake-container>
+        }`);
+    }
+    for (const [first, next, stops, want] of [
+      ['', 'new', false, 'new parent'],
+      ['old', 'new', false, 'new parent'],
+      ['old', '', false, 'parent'],
+      ['old', 'old', true, ''],
+    ] as const) {
+      const { bn, session, element, root } = rendererPage(page.adapter);
+      const heard: string[] = [];
+      const out: any = {};
+      root.render(page.App, { heard: (name: string) => heard.push(name), out, first });
+      microtasks.drain();
+      const box = bn.root().children[0].children[0];
+      session.setRefListenerRunner((_: number, name: string, event: any) => {
+        if (name !== 'clickcapture' || event.currentTarget !== event.target) return;
+        flush(() => out.set(next));
+        if (stops) event.stopPropagation();
+      });
+      const answer = session.dispatchFromNative(root, element, null, bn.key(box), 'press', 1, { checked: true });
+      assert.equal(heard.join(' '), want, `${first || 'none'} -> ${next || 'none'}`);
+      assert.equal(answer & 2, 0);
+    }
+  },
+);
