@@ -58,6 +58,8 @@ pub(super) struct PageBoxes {
     grows: bool,
     /// Whether `body` cuts off what runs out of it, sideways and below (`overflow` that the window did not take).
     cuts: (bool, bool),
+    /// The same for `#root`. No host scrolls that by itself, so each `overflow` other than `visible` cuts.
+    root_cuts: (bool, bool),
     /// Whether `body` scrolls by itself, sideways and down. What is in it moves the page instead.
     pub(super) scrolls: (bool, bool),
     /// Whether `body` cuts or scrolls, or one of the three is `position: fixed`. On nearly every page nothing asks further.
@@ -99,7 +101,8 @@ impl TaffyLayout {
             let _ = self.tree.set_children(outer, &[inner]);
         }
         let (cuts, scrolls, limits) = ((false, false), (false, false), false);
-        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts, scrolls, limits, is_plain: false });
+        let root_cuts = cuts;
+        self.page = Some(PageBoxes { window, ids, holder: 2, body: true, hidden: false, grows: false, cuts, root_cuts, scrolls, limits, is_plain: false });
         window
     }
 
@@ -170,6 +173,7 @@ impl TaffyLayout {
         let (x, y) = (styles[1].overflow_x, styles[1].overflow_y);
         page.cuts = (body && x == 1, body && y == 1);
         page.scrolls = (body && x == 2, body && y == 2);
+        page.root_cuts = (holder == 2 && styles[2].overflow_x != 0, holder == 2 && styles[2].overflow_y != 0);
         page.limits = page.cuts != (false, false) || page.scrolls != (false, false) || styles.iter().any(|style| style.position == POSITION_FIXED);
         let is_placed = |style: &StyleComputed| matches!(style.position, POSITION_ABSOLUTE | POSITION_FIXED);
         page.is_plain = !page.limits && !styles.iter().any(is_placed);
@@ -230,20 +234,22 @@ impl TaffyLayout {
     }
 
     /// How far the children of the page that are placed from `from` can make it scroll, or the `body` around them: to the
-    /// end of a `body` that cuts them off, not at all in a box that is fixed to the window, else as far as they go. A child whose containing block
-    /// lies outside `body` is not cut (CSS Overflow §3).
+    /// end of a `body` or `#root` that cuts them off, not at all in a box that is fixed to the window, else as far as they go. A child whose containing block
+    /// lies outside a box is not cut by it (CSS Overflow §3).
     pub(crate) fn page_reach(&self, from: PlacedFrom) -> Sides {
         let Some(page) = &self.page else { return if from == PlacedFrom::Fixed { Sides::default() } else { Sides::ALL } };
-        if !page.limits && from != PlacedFrom::Fixed {
+        let cuts = page.root_cuts != (false, false) && self.page_box_of(page, from, 3) == Some(2);
+        if !page.limits && !cuts && from != PlacedFrom::Fixed {
             return Sides::ALL;
         }
-        match self.page_chain(page, from, page.holder + 1) {
+        let reach = match self.page_chain(page, from, page.holder + 1) {
             // Its range is taken from its own edges, also where the window holds `body`.
             (true, _) if page.scrolls_body() => Sides::ALL,
             (_, true) => Sides::default(),
-            (true, _) => self.body_cut(page),
+            (true, _) => self.box_cut(page, 1, page.cuts),
             _ => Sides::ALL,
-        }
+        };
+        if cuts { reach.cut(self.box_cut(page, 2, page.root_cuts)) } else { reach }
     }
 
     /// The frame of a box, and its [`Self::spread`] if that is more than the frame. One lookup for a box that nothing runs
@@ -275,17 +281,18 @@ impl TaffyLayout {
         spread
     }
 
-    /// Where `body` cuts off what runs out of it. One without an area that cuts both ways shows nothing.
-    fn body_cut(&self, page: &PageBoxes) -> Sides {
-        let has_area = self.tree.layout(page.ids[1]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
-        if !has_area && page.cuts == (true, true) {
+    /// Where box `i` of the page, which `cuts` sideways and below, cuts off what runs out of it. One without an area that cuts
+    /// both ways shows nothing.
+    fn box_cut(&self, page: &PageBoxes, i: usize, cuts: (bool, bool)) -> Sides {
+        let has_area = self.tree.layout(page.ids[i]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
+        if !has_area && cuts == (true, true) {
             return Sides::default();
         }
-        let sides = self.page_box_sides(page, 1);
+        let sides = self.page_box_sides(page, i);
         Sides {
-            left: if page.cuts.0 { sides.left } else { f32::NEG_INFINITY },
-            right: if page.cuts.0 { sides.right } else { f32::INFINITY },
-            down: if page.cuts.1 { sides.down } else { f32::INFINITY },
+            left: if cuts.0 { sides.left } else { f32::NEG_INFINITY },
+            right: if cuts.0 { sides.right } else { f32::INFINITY },
+            down: if cuts.1 { sides.down } else { f32::INFINITY },
         }
     }
 
@@ -365,7 +372,7 @@ impl TaffyLayout {
             let scrolls_in_body = in_body && page.scrolls_body();
             let Ok(l) = self.tree.layout(page.ids[i]) else { continue };
             let over = &l.scrollable_overflow_rect;
-            let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls_body());
+            let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls_body()) || i == 2 && page.root_cuts != (false, false);
             let mut spill = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
             let has_area = l.size.width > 0. && l.size.height > 0.;
             let from = self.placed_from(page, i);
@@ -389,7 +396,7 @@ impl TaffyLayout {
             }
             let this = self.page_box_sides(page, i);
             let part = &mut sides[usize::from(scrolls_in_body)];
-            *part = part.join(if in_body && !scrolls_in_body { this.cut(self.body_cut(page)) } else { this });
+            *part = part.join(if in_body && !scrolls_in_body { this.cut(self.box_cut(page, 1, page.cuts)) } else { this });
         }
         (sides, is_holder_gone)
     }

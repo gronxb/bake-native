@@ -37,7 +37,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 125] = [
+    let cases: [(&str, &[&str], f32, f32); 146] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -86,6 +86,28 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("html { overflow: auto; height: 100% } body { overflow: auto; height: 100% } #root { display: contents }", &["position: relative; left: -300px; top: 300px; width: 20px; height: 50px"], 0., 0.),
         ("html { direction: rtl; overflow: auto; height: 100% } body { overflow: auto; height: 100% } #root { display: contents }", &["position: relative; left: 300px; top: 300px; width: 20px; height: 50px"], 0., 0.),
         (CUT, &[WIDE], 0., 340.),
+        // `#root` cuts what it places, and no host scrolls it. Without a box it cuts nothing.
+        ("#root { height: 120px; overflow: clip }", &[WIDE], 0., 0.),
+        ("#root { height: 120px; overflow: hidden }", &[WIDE], 0., 0.),
+        ("#root { height: 120px; overflow: auto }", &[WIDE], 0., 0.),
+        ("#root { height: 120px; overflow: scroll }", &[WIDE], 0., 0.),
+        ("#root { height: 120px; overflow: clip visible }", &[WIDE], 0., 340.),
+        ("#root { height: 120px; overflow: visible clip }", &[WIDE], 320., 0.),
+        ("#root { height: 120px; overflow: clip; width: 400px }", &[WIDE], 120., 0.),
+        ("#root { height: 300px; overflow: hidden }", &[WIDE], 0., 140.),
+        ("#root { overflow: hidden }", &[WIDE], 0., 340.),
+        ("#root { height: 120px; overflow: hidden }", &[PLACED], 320., 340.),
+        ("#root { height: 120px; overflow: hidden; position: relative }", &[PLACED], 0., 0.),
+        ("#root { height: 120px; overflow: hidden; position: relative }", &[FIXED], 0., 0.),
+        ("#root { height: 120px; overflow: hidden; transform: translateX(0) }", &[FIXED], 0., 0.),
+        ("#root { height: 0; overflow: hidden }", &[WIDE], 0., 0.),
+        ("#root { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
+        ("html { direction: rtl } #root { height: 120px; overflow: hidden }", &[WIDE], 0., 0.),
+        ("html { direction: rtl } #root { height: 120px; overflow: hidden; width: 400px }", &[WIDE], 120., 0.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px } #root { height: 120px; overflow: hidden }", &[WIDE], 0., 20.),
+        ("html { overflow: auto } body { overflow: hidden; height: 400px } #root { height: 200px; overflow: hidden }", &[WIDE], 0., 240.),
+        ("html, body, #root { height: 100% } #root { overflow: hidden }", &[WIDE], 0., 0.),
+        ("#root { height: 120px; overflow: hidden; margin-top: 100px }", &[WIDE], 0., 60.),
         ("html { overflow: auto } body { overflow: clip }", &[WIDE], 0., 340.),
         ("body { overflow-x: hidden }", &[WIDE], 0., 340.),
         ("html { overflow-x: hidden }", &[WIDE], 0., 340.),
@@ -866,6 +888,27 @@ fn a_text_that_an_animation_moves_past_the_end_makes_the_page_longer() {
             doc.tick_motion_and_flush(now);
         }
         assert_eq!(doc.content_height(), 200.);
+    }
+}
+
+/// The same in an animation that never ends: the page does not wait for its end, or nobody could scroll to the words.
+#[test]
+fn a_text_that_runs_out_of_a_box_that_moves_forever_makes_the_page_longer() {
+    unsafe {
+        for direction in ["normal", "alternate"] {
+            let (mut doc, [around, _, text]) = page_with_text(&format!(".state:hover {{ animation: down 100ms linear infinite {direction} }}"), "height: 20px");
+            doc.input.set_hover(around);
+            doc.commit(WINDOW.0, WINDOW.1);
+            for now in [0., 50.] {
+                doc.tick_motion_and_flush(now);
+            }
+            assert_eq!(doc.content_height(), 160., "SETUP");
+            write(&mut doc, text, 9);
+            for now in [90., 110., 250.] {
+                doc.tick_motion_and_flush(now);
+                assert!(doc.content_height() >= 180., "{direction}, {now} ms: {}", doc.content_height());
+            }
+        }
     }
 }
 

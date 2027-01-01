@@ -87,22 +87,27 @@ impl DocCore {
     }
 
     /// How much lower the page counts `node` because of transforms (`page_style.rs`), which the layout knows nothing of. No
-    /// limit when one turns or scales it. A scroll view around it counts without them. While an animation moves it the page
-    /// does not follow, and looks at its words at the end (`kept_text.rs`).
-    unsafe fn drawn_lower(&self, mut node: *const Node) -> f32 {
-        let (mut lower, moves) = (0., !self.motion.is_empty());
+    /// limit when one turns or scales it. And where the page ends ([`Self::drawn_end`]). A scroll view around it counts without
+    /// them. While an animation moves it the page does not follow, and looks at its words at the end (`kept_text.rs`). One
+    /// without an end leaves only the room in the box itself.
+    unsafe fn drawn_lower(&self, mut node: *const Node) -> (f32, f32) {
+        let (mut lower, moves, mut waits) = (0., !self.motion.is_empty(), false);
         while !(*node).is_root {
             let tf = (*node).computed.transform;
             if !moves || !self.motion.is_transform_animated(node.cast_mut()) {
                 let only_moves = (tf.a, tf.b, tf.c, tf.d) == (1., 0., 0., 1.);
                 lower += if only_moves { tf.ty.max(0.) } else { f32::INFINITY };
+            } else if self.motion.moves_without_end(node) {
+                lower = f32::INFINITY;
+            } else {
+                waits = true;
             }
             node = (*node).parent;
             if node.is_null() || self.layout.scrolls((*node).layout_id) {
-                return 0.;
+                return (0., f32::INFINITY);
             }
         }
-        lower
+        (lower, if waits { f32::INFINITY } else { self.drawn_end() })
     }
 
     /// Where the page ends after the transforms, which can be above the end that the layout knows. A `body` that scrolls by
@@ -125,8 +130,9 @@ impl DocCore {
         let id = n.layout_id;
         let font = &n.computed.inherited;
         let no_width = self.has_no_width(n);
+        let (lower, end) = self.drawn_lower(node);
         let mut room = Room {
-            height: if no_width { -1.0 } else { self.layout.room_inside(id, self.drawn_lower(node), self.drawn_end()) },
+            height: if no_width { -1.0 } else { self.layout.room_inside(id, lower, end) },
             content: self.layout.leaf_content_height(id),
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),

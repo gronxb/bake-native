@@ -189,7 +189,7 @@ mod tests {
                     let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
                     doc.load_stylesheet(&format!(
                         "html, body {{ margin: 0 }} @keyframes go {{ to {{ transform: translateY(-600px) }} }}
-                         .last {{ height: 300px; flex-shrink: 0; {style} }} .last:hover {{ {moves} }}"
+                         .last {{ position: absolute; top: 820px; width: 50px; height: 300px; {style} }} .last:hover {{ {moves} }}"
                     ));
                     let (root, above) = (doc.root, doc.create_node(Tag::View));
                     doc.set_attr(above, "style", Some("height: 800px; flex-shrink: 0"));
