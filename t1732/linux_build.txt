@@ -1,0 +1,22 @@
+    if os == "linux" {
+        let root = PathBuf::from(env::var("RV_HERMES").unwrap());
+        let mut objs = Vec::new();
+        for src in &sources {
+            let obj = out.join(src.file_name().unwrap()).with_extension("o");
+            let mut cmd = Command::new("clang++");
+            cmd.args(["-c", "-std=c++17", "-O1", "-fPIC", "-fexceptions", "-frtti"]);
+            if checks { cmd.arg("-DBAKE_JSI_CHECKS"); }
+            for inc in [root.join("src/API"), root.join("src/API/jsi"), root.join("src/public"), jsi_dir.clone(), bake_core_inc.clone()] { cmd.arg("-I").arg(inc); }
+            assert!(cmd.arg(src).arg("-o").arg(&obj).status().unwrap().success(), "{}", src.display());
+            objs.push(obj);
+        }
+        let a = out.join("libbake_jsi_cpp.a"); let _ = std::fs::remove_file(&a);
+        assert!(Command::new("ar").arg("crs").arg(&a).args(&objs).status().unwrap().success());
+        println!("cargo:rustc-link-search=native={}", out.display());
+        println!("cargo:rustc-link-lib=static=bake_jsi_cpp");
+        println!("cargo:rustc-link-search=native={}", root.join("lib").display());
+        println!("cargo:rustc-link-lib=dylib=hermesvm");
+        println!("cargo:rustc-link-lib=dylib=stdc++");
+        return;
+    }
+
