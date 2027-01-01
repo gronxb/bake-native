@@ -96,12 +96,6 @@
   ],
   "byHand": [
     {
-      "file": "native/rust/crates/bake-host-gpui/tests/blurred_text.rs",
-      "command": "cargo test --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text",
-      "reason": "needs the feature layout-dump, which no stage turns on; run pnpm hermes first",
-      "issue": 1734
-    },
-    {
       "file": "registry/modules/clipboard/ClipboardTests.swift",
       "command": "node tools/registry-module-tests.ts --target mac --module clipboard",
       "reason": "it asks a person, or changes the clipboard or the keychain of one",

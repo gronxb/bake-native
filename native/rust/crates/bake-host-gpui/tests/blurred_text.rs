@@ -20,8 +20,9 @@ use gpui::{
 };
 
 const WINDOW: [f32; 2] = [400.0, 300.0];
+// `absolute`: the root has no set height, so 100% of it is `auto`, and a page without content in the flow is 0 px high.
 const CSS: &str = "body { margin: 0 } \
-    .page { position: relative; width: 100%; height: 100%; background-color: white } \
+    .page { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: white } \
     .title { position: absolute; left: 16px; top: 16px; font-size: 20px; letter-spacing: -1px } \
     .header { position: absolute; left: 0; top: 0; width: 100%; height: 120px; backdrop-filter: blur(8px) } \
     .scroll { position: absolute; left: 0; top: 0; width: 100%; height: 100% } \

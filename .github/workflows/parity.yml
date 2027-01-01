@@ -389,6 +389,9 @@ jobs:
       - name: Desktop host
         if: ${{ !cancelled() }}
         run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui
+      - name: Text behind a blur
+        if: ${{ !cancelled() }}
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text
       - name: Registry modules
         if: ${{ !cancelled() }}
         env:

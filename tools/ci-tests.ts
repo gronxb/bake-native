@@ -99,6 +99,8 @@ export const CI_JOBS: readonly CiJob[] = [
     cargo: [
       'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-text-windows',
       'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui',
+      // Without this feature cargo leaves the file out.
+      'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text',
     ],
     native: [/^registry\/modules\/[\w-]+\/\w+\.rs$/],
   },
