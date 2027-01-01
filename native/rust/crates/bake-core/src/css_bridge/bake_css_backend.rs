@@ -270,10 +270,10 @@ impl CssElement for Part<'_, '_> {
         }
     }
 
-    fn container_query_size(&self, name: Option<&str>) -> Option<(f64, f64, bool)> {
+    fn container_query_size(&self, name: Option<&str>, asks_height: bool) -> Option<(f64, f64, bool)> {
         match self {
-            Self::Xml { host_svg, .. } => host_svg.and_then(|h| h.container_query_size(name)),
-            Self::Host(h) => h.container_query_size(name),
+            Self::Xml { host_svg, .. } => host_svg.and_then(|h| h.container_query_size(name, asks_height)),
+            Self::Host(h) => h.container_query_size(name, asks_height),
         }
     }
 }
