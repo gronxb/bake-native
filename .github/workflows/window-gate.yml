@@ -1,4 +1,4 @@
-name: rust of an exact commit (Windows)
+name: signal-engine of an exact commit (Windows)
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - part: rust
+          - part: signal-engine
             sha: 172f71e757e168a16e9c8249f1d3e58bf9983ab4
             tree: 455ed4751ebe15f904b80b89fa5bdb0bffdf3d6e
     runs-on: windows-2022
@@ -35,8 +35,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           ref: ${{ matrix.sha }}
-          # check-repo-rules.test.ts compares with main.
-          fetch-depth: 0
           persist-credentials: false
       - name: Commit and tree
         run: |
@@ -216,12 +214,12 @@ jobs:
         if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
         timeout-minutes: 15
         shell: pwsh
-        run: '& "$env:RUNNER_TEMP\run.ps1" "bake_desktop" "pnpm exec vitest run tests/e2e/desktop-issues.test.ts --reporter verbose"'
-      - name: check-repo-rules.test.ts
-        if: ${{ !cancelled() }}
-        timeout-minutes: 10
+        run: '& "$env:RUNNER_TEMP\run.ps1" "bake_desktop" "pnpm exec vitest run tests/native-programs/desktop-issues.test.ts --reporter verbose"'
+      - name: blurred_text with layout-dump
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        timeout-minutes: 45
         shell: pwsh
-        run: node node_modules/vitest/vitest.mjs run tools/check-repo-rules.test.ts --reporter=verbose
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text
       - name: After the tests
         if: ${{ !cancelled() }}
         run: |
