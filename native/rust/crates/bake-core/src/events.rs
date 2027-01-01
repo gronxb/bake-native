@@ -474,7 +474,7 @@ pub unsafe fn absolute_origin(node: *const Node) -> (f32, f32) {
 
 /// Transform of `node` around its local `transform-origin` in `node`'s own border-box coordinates.
 #[inline]
-fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
+pub(crate) fn node_local_transform(n: &Node, w: f32, h: f32) -> Transform2D {
     let tf = n.presented_transform();
     if tf.is_identity() {
         return Transform2D::IDENTITY;
