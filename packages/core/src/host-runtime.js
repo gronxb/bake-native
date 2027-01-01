@@ -28,6 +28,7 @@ import { installMatchMedia } from './media-query.js';
 import { installIntlNumberFormatPolyfill } from './intl-number-format.js';
 import { installElementApi } from './element-api.js';
 import { installCanvas } from './signal/canvas.js';
+import { createHostDispatch } from './signal/event-phases.js';
 import { installMediaElement } from './media-element.js';
 import { trackUnhandledRejections } from './uncaught-errors.js';
 import { createFallbackViewRefs } from './view-ref.js';
@@ -492,10 +493,9 @@ export function mountNative(App, adapter) {
   mountedRoot = root;
   if (signalSession) {
     if (typeof signalSession.setHostContext === 'function') {
-      signalSession.setHostContext(root, element);
+      signalSession.setHostContext(root, element, adapter.isInactiveListenerError);
     }
-    globalThis.__bnDispatch = (key, type, payload, extra) =>
-      signalSession.dispatchFromNative(root, element, null, key, type, payload, extra, mediaApi);
+    globalThis.__bnDispatch = createHostDispatch(signalSession, root, element, mediaApi);
     // Register bundled app.css stylesheet when not already embedded by frame.baked
     if (
       typeof globalThis.__bakeAppCss === 'string' &&
