@@ -429,7 +429,7 @@ extension BakeText {
     inline.runs = runs
     inline.textDirty = true
     // The runs come after the pieces, and an underline or a shadow can be outside of the box.
-    if hadUnderline || inline.hasUnderline || hasShadowInTextColor { updateOverflowTextLayer() }
+    if hadUnderline || inline.hasUnderline { updateOverflowTextLayer() }
     setNeedsDisplay()
   }
 

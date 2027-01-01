@@ -468,7 +468,6 @@ class BakeText(context: Context) : View(context), BakeFramedView {
 
     /** A shadow in the color of the text can lie outside the box, where only the parent draws again. */
     internal fun invalidateShadowInTextColor() {
-        if (hasShadowInTextColor) (parent as? View)?.invalidate()
     }
 
     /**
