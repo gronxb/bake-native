@@ -198,6 +198,7 @@ pub struct DocCore {
     pub present_canvas: Option<CanvasPresenter>,
     hooks: DocHooks,
     pub text_cache: bake_services::TextMeasureCache,
+    text_widths: layout_queries::TextWidths,
     fonts: std::rc::Rc<std::cell::RefCell<FontCache>>,
     signs: text_sign::SignCache,
     kerning: inline_text::kerning::KerningCache,
@@ -289,6 +290,7 @@ impl DocCore {
     fn new(hooks: DocHooks) -> Self {
         Self {
             text_cache: bake_services::TextMeasureCache::new(2048),
+            text_widths: Default::default(),
             fonts: Default::default(),
             signs: Default::default(),
             kerning: Default::default(),
@@ -536,7 +538,12 @@ pub unsafe fn flex_trimmed_text<'a>(node: &Node, text: &'a str) -> &'a str {
     ) {
         return text;
     }
-    match node.computed.inherited.white_space {
+    trimmed_item(text, node.computed.inherited.white_space)
+}
+
+/// A text that is an item of a flex or grid box, without the spaces at its ends that collapse.
+fn trimmed_item(text: &str, white_space: u8) -> &str {
+    match white_space {
         0 | 1 => text.trim_matches(|c: char| matches!(c, ' ' | '\t' | '\n' | '\r' | '\x0c')),
         4 => text.trim_matches(|c: char| matches!(c, ' ' | '\t')),
         _ => text,

@@ -105,7 +105,6 @@ impl<H: NativeHostConfig> Doc<H> {
                 if d == 0 {
                     continue;
                 }
-                let view = (*node).view;
                 if (d & DIRTY_TRANSFORM) != 0 {
                     self.apply_view_transform(node, false);
                 }
@@ -116,16 +115,9 @@ impl<H: NativeHostConfig> Doc<H> {
                     let insets = self.text_insets(node);
                     let meta = self.text_meta(&*node, insets);
                     if !(*node).applied.text_applied || (*node).applied.text_meta != Some(meta) {
-                        if self.host.supports(|h| h.set_text.is_some()) {
-                            let raw = (*node).text.as_deref().unwrap_or("");
-                            let s = apply_text_transform(raw, meta.text_transform);
-                            let sent = meta.in_snapped_frame((*node).applied.snapped_insets);
-                            // Neither the text nor its size changes here, so its lines stay.
-                            let unbroken = (*node).applied.unbroken;
-                            self.host.apply_text(view, &s, text_measure::run_font(&*node), sent, unbroken);
-                        }
-                        (*node).applied.text_meta = Some(meta);
-                        (*node).applied.text_applied = true;
+                        // Neither the text nor its size changes here, so its lines stay.
+                        let unbroken = (*node).applied.unbroken;
+                        self.send_text(node, meta, unbroken);
                     }
                 }
                 (*node).dirty &= !(DIRTY_TRANSFORM | DIRTY_VISUAL | DIRTY_TEXT);
@@ -136,7 +128,8 @@ impl<H: NativeHostConfig> Doc<H> {
         let hooks = self.hooks;
         if let Some(cb) = hooks.on_motion_end {
             for c in &completions {
-                if !c.node.is_null() && !(*c.node).removed {
+                // The commit above and each of these calls can free a node.
+                if self.nodes.contains(&c.node) && !(*c.node).removed {
                     let mut name_z = c.name.clone();
                     name_z.push('\0');
                     cb(
