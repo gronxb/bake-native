@@ -152,7 +152,7 @@ pub unsafe fn compute_applied_a11y(node: *const Node) -> AppliedA11y {
             by
         } else if !labels.is_empty() {
             labels
-        } else if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
+        } else if let Some(txt) = n.text_outside_children().filter(|s| !s.trim().is_empty()) {
             crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform).into_owned()
         } else if named_by_content(node) {
             name_from_children(node)
@@ -269,7 +269,7 @@ pub unsafe fn build_a11y_snapshot(
         } else if !labels.is_empty() {
             labels
         } else if !role_name_from_author_only(role) || is_grid_row(node, role) {
-            if let Some(txt) = n.text.as_deref().filter(|s| !s.trim().is_empty()) {
+            if let Some(txt) = n.text_outside_children().filter(|s| !s.trim().is_empty()) {
                 crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform)
                     .into_owned()
             } else if named_by_content(node) {
@@ -294,7 +294,7 @@ pub unsafe fn build_a11y_snapshot(
         .or_else(|| n.control.as_ref().map(|c| c.value.as_str()))
         .or_else(|| {
             if role_name_from_author_only(role) {
-                n.text.as_deref().filter(|s| !s.trim().is_empty())
+                n.text_outside_children().filter(|s| !s.trim().is_empty())
             } else {
                 None
             }
@@ -390,7 +390,7 @@ pub unsafe fn build_a11y_snapshot(
         text: if role == AxRole::Text {
             String::new()
         } else {
-            n.text.as_deref().unwrap_or("").to_owned()
+            n.text_outside_children().unwrap_or("").to_owned()
         },
         frame: abs_frame,
         disabled: n.a11y.disabled || n.control.as_ref().is_some_and(|c| c.disabled),
