@@ -11,9 +11,12 @@ export interface FileLookupIo {
   stat(path: string): boolean;
   /** Whether the path itself is a link. Throws when there is nothing. */
   isLink(path: string): boolean;
-  /** `realpathSync(path)`. */
+  /** `realpathSync(path)`, with the long names of a Windows path. */
   realpath(path: string): string;
 }
+
+/** Windows also knows `runneradmin` as `RUNNER~1`. The bundler uses the long name, and `realpathSync` keeps what it gets. */
+const SHORT_NAME = /~\d/;
 
 export const diskIo: FileLookupIo = {
   *list(dir) {
@@ -27,7 +30,10 @@ export const diskIo: FileLookupIo = {
     }
   },
   isLink: (path) => lstatSync(path).isSymbolicLink(),
-  realpath: (path) => realpathSync(path),
+  realpath(path) {
+    const real = realpathSync(path);
+    return process.platform === 'win32' && SHORT_NAME.test(real) ? realpathSync.native(real) : real;
+  },
 };
 
 /**
@@ -86,7 +92,7 @@ export function createFileLookup(io: FileLookupIo = diskIo): FileLookup {
 
   function realOf(path: string): string {
     const parent = dirname(path);
-    if (parent === path || io.isLink(path)) return io.realpath(path);
+    if (parent === path || SHORT_NAME.test(basename(path)) || io.isLink(path)) return io.realpath(path);
     return resolve(realFolder(parent), basename(path));
   }
 
