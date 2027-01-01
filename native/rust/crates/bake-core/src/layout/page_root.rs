@@ -228,7 +228,7 @@ impl TaffyLayout {
             // What a `body` scrolls by itself moves the page also when `body` does not. Without a range of its own it ends at
             // the window: nobody can go to what hangs below.
             (true, true) if from != PlacedFrom::Fixed && page.scrolls != (false, false) => {
-                let (cut, window) = (self.body_cut(page, false), self.frame(page.window));
+                let (cut, window) = (self.body_cut(page), self.frame(page.window));
                 let own = self.body_range(page);
                 let (sideways, down) = (own.0 > 0., own.1 > 0.);
                 cut.cut(Sides {
@@ -238,39 +238,41 @@ impl TaffyLayout {
                 })
             }
             (_, true) => Sides::default(),
-            (true, _) => self.body_cut(page, from == PlacedFrom::Fixed),
+            (true, _) => self.body_cut(page),
             _ => Sides::ALL,
         }
     }
 
-    /// How far a child of the page goes with what runs out of it, from its left edge to the left (0 or less) and to the
-    /// right (CSS Overflow 3 §2.2).
-    pub(crate) fn spread(&self, id: LayoutNodeId) -> (f32, f32) {
-        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return (0., 0.) };
-        if style.overflow().x != taffy::Overflow::Visible {
-            return (0., self.grid.css(l.size.width));
+    /// How far a box goes with what runs out of it, from its left and upper edge (CSS Overflow 3 §2.2).
+    pub(crate) fn spread(&self, id: LayoutNodeId) -> Sides {
+        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return Sides::default() };
+        let (over, css) = (&l.scrollable_overflow_rect, |v| self.grid.css(v));
+        let mut spread = Sides { left: 0., right: css(l.size.width), down: css(l.size.height) };
+        if style.overflow().x == taffy::Overflow::Visible {
+            spread.left = css((l.border.left + over.left()).min(0.));
+            spread.right = spread.right.max(css(l.border.left + over.right()));
         }
-        let (left, right) = (l.scrollable_overflow_rect.left(), l.scrollable_overflow_rect.right());
-        (self.grid.css((l.border.left + left).min(0.)), self.grid.css((l.border.left + right).max(l.size.width)))
+        if style.overflow().y == taffy::Overflow::Visible {
+            spread.down = spread.down.max(css(l.border.top + over.bottom()));
+        }
+        spread
     }
 
     /// Where `body` cuts off what runs out of it. One that scrolls by itself cuts nothing where it scrolls to, and down it
-    /// ends with its own range. With `stays` it ends as its box does.
-    fn body_cut(&self, page: &PageBoxes, stays: bool) -> Sides {
-        let (own, from_right) = (self.body_range(page), self.body_from_right(page));
+    /// ends with its own range. In one without an area nobody sees a thing.
+    fn body_cut(&self, page: &PageBoxes) -> Sides {
+        let has_area = self.tree.layout(page.ids[1]).is_ok_and(|l| l.size.width > 0. && l.size.height > 0.);
+        if !has_area && (page.cuts.0 || page.scrolls.0) && (page.cuts.1 || page.scrolls.1) {
+            return Sides::default();
+        }
         let mut cut = self.page_box_sides(page, 1);
-        if !stays {
-            if page.scrolls.0 && from_right {
-                cut.left = f32::NEG_INFINITY;
-            } else if page.scrolls.0 {
-                cut.right = f32::INFINITY;
-            }
-            cut.down += own.1;
+        if page.scrolls.0 && self.body_from_right(page) || !page.cuts.0 && !page.scrolls.0 {
+            cut.left = f32::NEG_INFINITY;
         }
-        if !page.cuts.0 && !page.scrolls.0 {
-            (cut.left, cut.right) = (f32::NEG_INFINITY, f32::INFINITY);
+        if page.scrolls.0 && !self.body_from_right(page) || !page.cuts.0 && !page.scrolls.0 {
+            cut.right = f32::INFINITY;
         }
-        if !page.cuts.1 && !page.scrolls.1 {
+        if page.scrolls.1 || !page.cuts.1 {
             cut.down = f32::INFINITY;
         }
         cut
@@ -312,9 +314,20 @@ impl TaffyLayout {
         self.tree.hoisted_children(id).unwrap_or_default()
     }
 
-    /// Whether the window places the children of the page that are placed from `from`, and no box of the page.
-    pub(crate) fn page_holds_none(&self, from: PlacedFrom) -> bool {
-        self.page.as_ref().is_none_or(|page| self.page_box_of(page, from, page.holder + 1).is_none())
+    /// The box whose corner decides for each child of the page that is placed from `from` by itself whether one can scroll to
+    /// it: the window, or a `body` that scrolls by itself, if that places it. None: a box of the page holds them as one.
+    pub(crate) fn page_scroller(&self, from: PlacedFrom) -> Option<Frame> {
+        let window = |page: &PageBoxes| self.frame(page.window);
+        let Some(page) = &self.page else { return Some(Frame::default()) };
+        match self.page_box_of(page, from, page.holder + 1) {
+            None => Some(window(page)),
+            Some(1) if page.scrolls != (false, false) => {
+                let (body, (_, y)) = (self.page_box_sides(page, 1), self.page_box_offset(page, PlacedFrom::Flow, 2));
+                let y = self.grid.exact(y) as f32;
+                Some(Frame { x: body.left, y, w: body.right - body.left, h: body.down - y })
+            }
+            Some(_) => None,
+        }
     }
 
     /// Where an `html` in the flow lies with its margins, from the edge of the window where it starts. That counts also
@@ -328,12 +341,13 @@ impl TaffyLayout {
         Sides { left: self.frame(page.window).w - width, right: width, down: 0. }
     }
 
-    /// How far the boxes of the page itself make it scroll, and where the lowest of them ends. One without an area counts
-    /// only together with what runs out of it.
+    /// How far the boxes of the page itself make it scroll. One without an area counts only together with what runs out of
+    /// it.
     pub(crate) fn page_boxes_sides(&self) -> Sides {
         let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return Sides::default() };
         (0..=page.holder).filter(|&i| i != 1 || page.body).fold(Sides::default(), |sides, i| {
-            let (in_body, on_window) = self.page_chain(page, self.placed_from(page, i), i);
+            let from = self.placed_from(page, i);
+            let (in_body, on_window) = self.page_chain(page, from, i);
             let Ok(l) = self.tree.layout(page.ids[i]) else { return sides };
             let over = &l.scrollable_overflow_rect;
             let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls != (false, false));
@@ -342,22 +356,21 @@ impl TaffyLayout {
                 return sides;
             }
             let mut this = self.page_box_sides(page, i);
-            if l.size.height <= 0. {
-                this.down += self.grid.css(over.bottom());
-            }
             if !in_body {
                 return sides.join(this);
             }
             // A `body` that scrolls by itself goes to the end of `#root` with the margin, and then shows its padding.
-            let from = self.placed_from(page, i);
-            if page.scrolls.0 && from == PlacedFrom::Flow && let Ok(body) = self.tree.layout(page.ids[1]) {
-                if self.body_from_right(page) {
+            if from == PlacedFrom::Flow && let Ok(body) = self.tree.layout(page.ids[1]) {
+                if page.scrolls.0 && self.body_from_right(page) {
                     this.left -= self.grid.css(l.margin.left + body.padding.left);
-                } else {
+                } else if page.scrolls.0 {
                     this.right += self.grid.css(l.margin.right + body.padding.right);
                 }
+                if page.scrolls.1 {
+                    this.down += self.grid.css(l.margin.bottom + body.padding.bottom);
+                }
             }
-            sides.join(this.cut(self.body_cut(page, from == PlacedFrom::Fixed)))
+            sides.join(this.cut(self.body_cut(page)))
         })
     }
 
@@ -398,14 +411,11 @@ impl TaffyLayout {
         Frame { x: self.grid.exact(x) as f32, y: self.grid.exact(y) as f32, w, h }
     }
 
-    /// The end of the page with all that overflows it, except what the window itself places. A page with a height
-    /// of its own has none while the window holds it: `content`, the end of its children, says how high it is then.
+    /// The end of the page, whose content ends at `content`. A page with a height of its own has no end while the window
+    /// holds it: then the content alone says how high it is.
     pub(crate) fn page_end(&self, content: f32, window: f32) -> f32 {
         let Some(page) = &self.page else { return content };
-        let end = self.tree.layout(page.ids[0]).map_or(0., |l| {
-            let inside = l.border.top + l.scrollable_overflow_rect.bottom();
-            self.grid.css(l.location.y + (l.size.height + l.margin.bottom).max(inside))
-        });
+        let end = self.tree.layout(page.ids[0]).map_or(0., |l| self.grid.css(l.location.y + l.size.height + l.margin.bottom));
         if page.grows || end > window { end.max(content) } else { content }
     }
 }

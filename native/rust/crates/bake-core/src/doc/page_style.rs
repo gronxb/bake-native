@@ -34,9 +34,9 @@ pub struct PageExtent {
 struct PageEnds {
     /// How far one can take the page.
     reach: [Sides; 3],
-    /// Whether the window places it, and no box of the page holds it.
-    alone: [bool; 3],
-    /// What the page holds, and what the window places.
+    /// What decides for each of them by itself whether one can scroll to it. None: a box of the page holds them as one.
+    scroller: [Option<Frame>; 3],
+    /// What the page holds as one, and the others.
     held: Option<Sides>,
     alone_sides: Option<Sides>,
 }
@@ -44,13 +44,20 @@ struct PageEnds {
 /// What a child lies in.
 #[derive(Clone, Copy)]
 struct Around {
-    /// From here to the window, with the transforms. `top`: the same down, without them.
+    /// From here to the window, with the transforms.
     at: Transform2D,
-    top: f32,
     /// What the page places it from, or the box around it: the place in [`PageEnds`].
     kind: usize,
-    /// Whether the children count down too. What runs out of a box with an area [`TaffyLayout::page_end`] has.
-    down: bool,
+    /// Where the boxes in between cut it off.
+    cut: Sides,
+}
+
+/// Where the box `of` ends after the transform `at`. Upwards it goes to 0.
+fn sides_of(at: Transform2D, of: Sides) -> Sides {
+    let ends = |from: f32, to: f32| (from.min(to), from.max(to));
+    let (x, skewed_x) = (ends(at.a * of.left, at.a * of.right), ends(0., at.c * of.down));
+    let (y, skewed_y) = (at.d * of.down, (at.b * of.left).max(at.b * of.right));
+    Sides { left: at.tx + x.0 + skewed_x.0, right: at.tx + x.1 + skewed_x.1, down: at.ty + y.max(0.) + skewed_y.max(0.) }
 }
 
 /// The three boxes. Without a stylesheet each fills the one around it, or is as high as its content in a root that
@@ -161,9 +168,9 @@ impl DocCore {
             ends.reach = [Sides::ALL, Sides::ALL, Sides::default()];
         } else {
             ends.reach = kinds.map(|from| self.layout.page_reach(from));
-            ends.alone = kinds.map(|from| self.layout.page_holds_none(from));
+            ends.scroller = kinds.map(|from| self.layout.page_scroller(from));
         }
-        let around = Around { at: Transform2D::IDENTITY, top: 0., kind: 0, down: true };
+        let around = Around { at: Transform2D::IDENTITY, kind: 0, cut: Sides::ALL };
         self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], around, &mut ends);
         for (kind, from) in kinds.into_iter().enumerate().skip(1) {
             for node in self.placed_by_page(from) {
@@ -178,7 +185,14 @@ impl DocCore {
         let held = Sides {
             left: if is_below { held.left } else { 0. },
             right: if is_below { held.right } else { 0. },
-            down: if is_beside { ends.held.map_or(0., |held| held.down) } else { 0. },
+            // Up to the end of the window a page is as high as its content, and no box of its own counts.
+            down: if !is_beside {
+                0.
+            } else if boxes.down > self.viewport_h {
+                held.down
+            } else {
+                ends.held.map_or(0., |held| held.down)
+            },
         };
         Some(held.join(ends.alone_sides.unwrap_or_default()).join(self.layout.html_sides()))
     }
@@ -215,27 +229,29 @@ impl DocCore {
         let (grid, f, (x, y)) = (self.layout.grid(), self.layout.frame((*c).layout_id), self.page_offset_of(c, false));
         let (x, y) = (f.x + grid.exact(x) as f32, f.y + grid.exact(y) as f32);
         let placed = Transform2D::multiply(around.at, Transform2D { tx: x, ty: y, ..Transform2D::IDENTITY });
-        let top = around.top + y;
         if (*c).computed.display == DISPLAY_CONTENTS {
-            return self.extend_page(&(*c).children, Around { at: placed, top, ..around }, ends);
+            return self.extend_page(&(*c).children, Around { at: placed, ..around }, ends);
         }
         let kind = around.kind;
         let at = Transform2D::multiply(placed, node_local_transform(&*c, f.w, f.h));
         let has_area = self.wraps_content || f.w > 0. && f.h > 0.;
         let is_text = (*c).kind == Tag::Text;
-        let spread = self.layout.spread((*c).layout_id);
-        let opens = if has_area {
-            !is_text && (spread.0 < 0. || spread.1 > f.w)
-        } else {
-            ((*c).computed.overflow_x, (*c).computed.overflow_y) == (0, 0)
-        };
+        let (own, spread) = (Sides { left: 0., right: f.w, down: f.h }, self.layout.spread((*c).layout_id));
         let mut inside = false;
-        if opens {
-            let around = Around { at, top, kind, down: around.down && !has_area };
-            inside = self.extend_page(&(*c).children, around, ends);
-            for &id in self.layout.placed_from_box((*c).layout_id) {
-                if let Some(node) = self.layout.node_context(id) {
-                    inside |= self.extend_page_by(node, around, ends);
+        if !is_text && spread != own || !has_area {
+            let (clips, edges) = (((*c).computed.overflow_x != 0, (*c).computed.overflow_y != 0), sides_of(at, own));
+            let cut = around.cut.cut(Sides {
+                left: if clips.0 { edges.left } else { f32::NEG_INFINITY },
+                right: if clips.0 { edges.right } else { f32::INFINITY },
+                down: if clips.1 { edges.down } else { f32::INFINITY },
+            });
+            let around = Around { at, kind, cut };
+            if has_area || clips == (false, false) {
+                inside = self.extend_page(&(*c).children, around, ends);
+                for &id in self.layout.placed_from_box((*c).layout_id) {
+                    if let Some(node) = self.layout.node_context(id) {
+                        inside |= self.extend_page_by(node, around, ends);
+                    }
                 }
             }
         }
@@ -243,26 +259,16 @@ impl DocCore {
         if !has_area && !inside {
             return false;
         }
-        let (from, to) = if is_text { spread } else { (0., f.w) };
-        let (ends_at, skewed) = ((at.a * from, at.a * to), at.c * f.h);
-        let sides = Sides {
-            left: at.tx + ends_at.0.min(ends_at.1) + skewed.min(0.),
-            right: at.tx + ends_at.0.max(ends_at.1) + skewed.max(0.),
-            down: top + f.h,
+        let sides = sides_of(at, if is_text { spread } else { own }).cut(around.cut).cut(ends.reach[kind]);
+        let Some(scroller) = ends.scroller[kind] else {
+            ends.held = Some(ends.held.map_or(sides, |held| held.join(sides)));
+            return true;
         };
-        let mut sides = sides.cut(ends.reach[kind]);
-        let is_beside = if self.reads_from_right() { placed.tx < self.viewport_w } else { sides.right > 0. };
-        let end = if !ends.alone[kind] {
-            &mut ends.held
-        } else if sides.down > 0. && is_beside {
-            &mut ends.alone_sides
-        } else {
+        let is_beside = if self.reads_from_right() { placed.tx < scroller.x + scroller.w } else { sides.right > scroller.x };
+        if sides.down <= scroller.y || !is_beside {
             return inside;
-        };
-        if !around.down {
-            sides.down = f32::NEG_INFINITY;
         }
-        *end = Some(end.map_or(sides, |end| end.join(sides)));
+        ends.alone_sides = Some(ends.alone_sides.map_or(sides, |alone| alone.join(sides)));
         true
     }
 
