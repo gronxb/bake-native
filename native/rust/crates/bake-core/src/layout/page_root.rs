@@ -205,10 +205,12 @@ impl TaffyLayout {
             return ALL;
         }
         match self.page_chain(page, from, page.holder + 1) {
-            // What a `body` scrolls by itself moves the page also when `body` does not.
+            // What a `body` scrolls by itself moves the page also when `body` does not. Without a range of its own it ends at
+            // the window: nobody can go to what hangs below.
             (true, true) if from != PlacedFrom::Fixed && page.scrolls != (false, false) => {
                 let (cut, window) = (self.body_cut(page, false), self.frame(page.window));
-                (if page.scrolls.0 { cut.0 } else { cut.0.min(window.w) }, if page.scrolls.1 { cut.1 } else { cut.1.min(window.h) })
+                let own = self.body_range(page);
+                (if own.0 > 0. { cut.0 } else { cut.0.min(window.w) }, if own.1 > 0. { cut.1 } else { cut.1.min(window.h) })
             }
             (_, true) => (0., 0.),
             (true, _) => self.body_cut(page, from == PlacedFrom::Fixed),
@@ -266,13 +268,20 @@ impl TaffyLayout {
     /// scrolls to, or with `stays` as its box does.
     fn body_cut(&self, page: &PageBoxes, stays: bool) -> (f32, f32) {
         let (x, y) = self.page_box_end(page, 1);
-        let own = self.tree.layout(page.ids[1]).map_or((0., 0.), |l| (self.grid.css(l.scroll_width()), self.grid.css(l.scroll_height())));
+        let own = self.body_range(page);
         let end = |cuts: bool, scrolls: bool, end: f32, own: f32| match (cuts, scrolls) {
             (true, _) => end,
-            (_, true) => end + if stays { 0. } else { own },
+            (_, true) if !stays => end + own,
+            (_, true) => end,
             _ => f32::INFINITY,
         };
         (end(page.cuts.0, page.scrolls.0, x, own.0), end(page.cuts.1, page.scrolls.1, y, own.1))
+    }
+
+    /// How far `body` scrolls by itself, sideways and down.
+    fn body_range(&self, page: &PageBoxes) -> (f32, f32) {
+        let range = self.tree.layout(page.ids[1]).map_or((0., 0.), |l| (self.grid.css(l.scroll_width()), self.grid.css(l.scroll_height())));
+        (if page.scrolls.0 { range.0 } else { 0. }, if page.scrolls.1 { range.1 } else { 0. })
     }
 
     /// Where box `i` of the page ends in the window, to the right and below.
