@@ -29,7 +29,7 @@ export function rustAppleDigest(repo: string, env: NodeJS.ProcessEnv = process.e
       const sub = join(rel, entry.name);
       if (entry.isDirectory()) {
         if (['target', 'artifacts', 'tests', 'benches'].includes(entry.name)) continue;
-        if (rel === 'native/rust/crates' && NON_APPLE_RUST_CRATES.has(entry.name)) continue;
+        if (rel === join('native', 'rust', 'crates') && NON_APPLE_RUST_CRATES.has(entry.name)) continue;
         walkRust(sub);
       } else if (/\.(rs|toml|oschema|h)$/.test(entry.name) || entry.name === 'Cargo.lock') {
         hash.update(sub).update('\0').update(readFileSync(join(repo, sub)));
