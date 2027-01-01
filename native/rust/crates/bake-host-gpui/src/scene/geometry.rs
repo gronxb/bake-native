@@ -131,28 +131,17 @@ pub(super) fn center_rect_in_viewport(w: f32, h: f32, vp: Frame) -> Frame {
     Frame { x, y, w, h }
 }
 
-/// Resolve CSS logical/physical `text-align` to GPUI's physical alignment (`0 = left`, `1 = center`,
-/// `2 = right`, `3 = justify`), honoring `direction: rtl` so `start` aligns right and `end` left
-/// while preserving inline `StyleKey::TextAlign` overrides (where `raw_align` overrides `css_align`).
+/// The side of a text (`0 = left`, `1 = center`, `2 = right`, `3 = justify`) from the number that all hosts get: 0 is
+/// the start of the direction and 2 its end. The core has read the CSS for it, so the style says nothing more here.
 pub(crate) fn resolve_physical_text_align(
-    raw_align: u8,
-    css_align: Option<bake_css::CssTextAlign>,
+    align: u8,
+    _css_align: Option<bake_css::CssTextAlign>,
     rtl: bool,
 ) -> u8 {
-    use bake_css::CssTextAlign;
-    match raw_align {
-        1 => 1,
-        3 => 3,
-        0 => match css_align {
-            Some(CssTextAlign::Left) => 0,
-            _ if rtl => 2,
-            _ => 0,
-        },
-        2 => match css_align {
-            Some(CssTextAlign::End) if rtl => 0,
-            _ => 2,
-        },
-        _ => raw_align,
+    match align {
+        0 if rtl => 2,
+        2 if rtl => 0,
+        _ => align,
     }
 }
 
@@ -216,14 +205,10 @@ mod tests {
     #[test]
     fn resolve_physical_text_align_flips_start_and_end_under_rtl() {
         use bake_css::CssTextAlign;
-        assert_eq!(resolve_physical_text_align(0, Some(CssTextAlign::Start), false), 0);
-        assert_eq!(resolve_physical_text_align(0, Some(CssTextAlign::Start), true), 2);
-        assert_eq!(resolve_physical_text_align(2, Some(CssTextAlign::End), false), 2);
-        assert_eq!(resolve_physical_text_align(2, Some(CssTextAlign::End), true), 0);
-        assert_eq!(resolve_physical_text_align(0, Some(CssTextAlign::Left), true), 0);
-        assert_eq!(resolve_physical_text_align(2, Some(CssTextAlign::Right), true), 2);
-        assert_eq!(resolve_physical_text_align(1, Some(CssTextAlign::Center), true), 1);
-        assert_eq!(resolve_physical_text_align(1, Some(CssTextAlign::Start), false), 1);
-        assert_eq!(resolve_physical_text_align(1, Some(CssTextAlign::Start), true), 1);
+        // The side comes from the number alone, whatever the style says: `left` in rtl arrives as 2.
+        for css in [None, Some(CssTextAlign::Start), Some(CssTextAlign::Left), Some(CssTextAlign::Right), Some(CssTextAlign::End)] {
+            assert_eq!([0, 1, 2, 3].map(|align| resolve_physical_text_align(align, css, false)), [0, 1, 2, 3], "{css:?}");
+            assert_eq!([0, 1, 2, 3].map(|align| resolve_physical_text_align(align, css, true)), [2, 1, 0, 3], "{css:?}");
+        }
     }
 }

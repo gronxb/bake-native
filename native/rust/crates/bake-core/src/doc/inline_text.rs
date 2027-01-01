@@ -344,10 +344,12 @@ pub(super) unsafe fn style(n: &Node, dpr: f32) -> BlockStyle {
         LineHeight::Normal
     };
     s.rtl = i.direction == 1;
+    // The side, which has the direction and a style object in it. The stylesheet alone does not.
     s.text_align = match i.text_align {
         1 => TextAlign::Center,
         2 => TextAlign::Right,
-        _ => s.text_align,
+        3 => TextAlign::Justify,
+        _ => TextAlign::Left,
     };
     s.white_space = match i.white_space {
         1 => WhiteSpace::Nowrap,
