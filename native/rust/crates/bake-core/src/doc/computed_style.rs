@@ -1,5 +1,11 @@
 use super::*;
 
+/// What the styles say about the position of a box that is not there (`display: contents`): it is placed nowhere.
+fn said_position(n: &Node) -> u8 {
+    let css = || n.css_computed.as_deref().map_or(POSITION_STATIC, |css| crate::css_bridge::position_code(css.position));
+    n.style.get(StyleKey::Position).map_or_else(css, |said| said.value as u8)
+}
+
 impl DocCore {
     pub unsafe fn computed_style_prop(&self, node: *const Node, prop: &str) -> String {
         if node.is_null() || prop.is_empty() || prop == "-bake-unsupported" {
@@ -78,7 +84,7 @@ impl DocCore {
                 _ => "block",
             }
             .to_owned(),
-            "position" => match c.position {
+            "position" => match if c.display == DISPLAY_CONTENTS { said_position(n) } else { c.position } {
                 POSITION_STATIC => "static",
                 POSITION_RELATIVE => "relative",
                 POSITION_ABSOLUTE => "absolute",

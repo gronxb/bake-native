@@ -377,6 +377,9 @@ impl<H: NativeHostConfig> Doc<H> {
         (*node).text = Some(text.into());
         (*node).pending_text_width = self.absolute_text_width(node);
         let keeps_layout = surely_fits || self.text_keeps_layout(node, old.as_deref());
+        if keeps_layout && !(*node).kept_text {
+            self.note_kept_text(node);
+        }
         if self.invalidate_text(node, keeps_layout) && self.host.supports(|h| h.set_text.is_some())
             && let Some(meta) = (*node).applied.text_meta
         {

@@ -17,7 +17,7 @@ use crate::sticky::{
 };
 use crate::style::{Dim, StyleComputed};
 use crate::tags::{
-    DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX,
+    DISPLAY_BLOCK, DISPLAY_CONTENTS, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE_BLOCK, DISPLAY_INLINE_FLEX,
     DISPLAY_NONE,
 };
 
@@ -397,7 +397,25 @@ pub(super) fn to_taffy_style(
     }
 
     apply_grid_style(&mut ts, s, css, grid);
-    ts
+    if s.display == DISPLAY_CONTENTS { without_box(ts) } else { ts }
+}
+
+/// The style of the box that stands for one with `display: contents`. CSS has none, so this one is as its content: no
+/// size, no edges and no place of its own. What it says to its children stays.
+fn without_box(ts: Style) -> Style {
+    Style {
+        display: ts.display,
+        direction: ts.direction,
+        text_align: ts.text_align,
+        flex_direction: ts.flex_direction,
+        flex_wrap: ts.flex_wrap,
+        align_items: ts.align_items,
+        align_content: ts.align_content,
+        justify_items: ts.justify_items,
+        justify_content: ts.justify_content,
+        gap: ts.gap,
+        ..Style::default()
+    }
 }
 
 #[cfg(test)]

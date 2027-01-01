@@ -23,6 +23,8 @@ fn the_short_form_of_overflow_has_the_values_of_both_axes() {
         ("overflow-x: hidden", "hidden", "auto", "hidden auto"),
         ("overflow-y: hidden", "auto", "hidden", "auto hidden"),
         ("overflow: hidden auto", "hidden", "auto", "hidden auto"),
+        ("overflow: visible scroll", "auto", "scroll", "auto scroll"),
+        ("overflow: scroll visible", "scroll", "auto", "scroll auto"),
         ("overflow: scroll", "scroll", "scroll", "scroll"),
         ("overflow: clip", "clip", "clip", "clip"),
         ("overflow-x: clip", "clip", "visible", "clip visible"),
@@ -418,10 +420,15 @@ fn a_clipped_axis_that_starts_at_its_lower_end_stays_there() {
 /// page in Chromium 159.0.8154.6 with each of these.
 #[test]
 fn clip_on_the_root_keeps_the_range_of_the_page() {
-    for overflow in ["visible", "clip", "auto clip", "clip auto", "hidden clip"] {
+    for (overflow, own) in ["visible", "clip", "auto clip", "clip auto", "hidden clip"].into_iter().flat_map(|o| [(o, false), (o, true)]) {
         unsafe {
             let mut doc = mock_doc();
             doc.load_stylesheet(&format!("body {{ margin: 0 }} html {{ overflow: {overflow} }}"));
+            // `#root` is as high as its content, so its own `clip` cuts nothing.
+            if own {
+                let root = doc.root;
+                doc.set_attr(root, "style", Some("overflow: auto clip"));
+            }
             let content = doc.create_node(Tag::View);
             doc.set_attr(content, "style", Some("width: 100px; height: 3000px; flex-shrink: 0"));
             doc.insert_node(doc.root, content, null_mut());
