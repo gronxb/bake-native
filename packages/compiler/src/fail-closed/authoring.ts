@@ -29,18 +29,42 @@ export function authoringIssue(tag: string, inSvg: boolean): AuthoringIssue | un
   );
 }
 
-/** The error a renderer throws for `issue` at `start`. The build reports its rule and position. */
-export function authoringError(issue: AuthoringIssue, file: string, code: string, start: number): Error {
-  const before = code.slice(0, start);
-  const line = before.split('\n').length;
-  return Object.assign(new Error(`${file}:${line}: ${issue.message}`), {
+/**
+ * The error a renderer throws for `issue` at `start`. The build reports its rule and position. `tag`: where the tag
+ * starts that the issue is about, null for none. The build leaves out what its later checks find there again.
+ */
+export function authoringError(
+  issue: AuthoringIssue,
+  file: string,
+  code: string,
+  start: number,
+  tag: number | null,
+): Error {
+  const placeOf = (offset: number) => {
+    const before = code.slice(0, offset);
+    return { line: before.split('\n').length, column: offset - before.lastIndexOf('\n') - 1 };
+  };
+  const loc = { file, ...placeOf(start) };
+  return Object.assign(new Error(`${file}:${loc.line}: ${issue.message}`), {
     rule: issue.id,
     subject: issue.subject,
-    loc: { file, line, column: start - before.lastIndexOf('\n') - 1 },
+    loc,
+    tag: tag === null ? null : placeOf(tag),
   });
 }
 
-export function checkPrimitiveSelectors(css: string, file: string, postcss: () => any) {
+/**
+ * Refuses a primitive as a selector. `refuse` takes each one, without it the first is thrown. `source` is the text of
+ * `file`, which has `css` at `offset`.
+ */
+export function checkPrimitiveSelectors(
+  css: string,
+  file: string,
+  postcss: () => any,
+  refuse?: (error: Error) => void,
+  source = css,
+  offset = 0,
+) {
   postcss()
     .parse(css, { from: file })
     .walkRules((rule: any) => {
@@ -48,9 +72,14 @@ export function checkPrimitiveSelectors(css: string, file: string, postcss: () =
       selectorParser((selectors) => {
         selectors.walkTags((node) => {
           if (tags.has(node.value)) {
-            throw new Error(`${file}:${rule.source.start.line}: ${node.value} is a primitive, use a class selector.`);
+            const id = 'css-primitive-selector';
+            const message = `${node.value} is a primitive, use a class selector (${id}).`;
+            const start = offset + rule.source.start.offset + node.sourceIndex;
+            const error = authoringError({ id, subject: node.value, message }, file, source, start, null);
+            if (!refuse) throw error;
+            refuse(error);
           }
         });
-      }).processSync(rule.selector);
+      }).processSync(rule.raws.selector?.raw ?? rule.selector);
     });
 }

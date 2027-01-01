@@ -1,5 +1,5 @@
 import { vitePostcss } from '@bake-native/bundler-vite';
-import { appSourcePath } from './app-source.ts';
+import { appSourcePath, projectError, refuseInto } from './app-source.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { coreSource as here } from './toolchain.js';
@@ -14,7 +14,7 @@ import {
 } from '@bake-native/compiler';
 import { sha256 } from './native-chunks.ts';
 import { runtimeStylesheets } from './runtime-stylesheets.ts';
-import { type BuildFinding, type CssSource, realpathOr } from './build-checks.ts';
+import { type BuildFinding, type CssSource, realpathOr, unscoped } from './build-checks.ts';
 
 interface FontFaceSource {
   url: string;
@@ -69,18 +69,33 @@ const STYLESHEET =
  * Collects the CSS a bundle carries: imported stylesheets and scoped <style> blocks.
  * `sources` holds each as written. `sheets` holds each stylesheet as the app's CSS plugins left it,
  * its `@import`s inlined, which is what the build checks. In the bundled stylesheet each one
- * follows a comment with its name (`markSource`).
+ * follows a comment with its name (`markSource`). `refused` takes the errors of a whole build.
  */
-export function cssSources(root: string, adapterStyles: string[], web = false) {
+export function cssSources(root: string, adapterStyles: string[], web = false, refused?: BuildFinding[]) {
+  const refuse = refuseInto(refused, root);
+  const checked = new Set<string>();
+  function checkSelectors(file: string, code?: string) {
+    if (!file.endsWith('.css') || checked.has(file) || !appSourcePath(root, file)) return;
+    checked.add(file);
+    try {
+      checkPrimitiveSelectors(code ?? readFileSync(file, 'utf8'), file, vitePostcss, refuse);
+    } catch (error) {
+      checked.delete(file);
+      throw projectError(error, root);
+    }
+  }
   const check = {
     name: 'bake-primitive-selectors',
     enforce: 'pre' as const,
+    buildStart() {
+      checked.clear();
+    },
     transform: {
       order: 'pre' as const,
       filter: { id: /\.css(?:\?|$)/ },
       handler(code: string, id: string) {
-        const file = id.split('?')[0];
-        if (file.endsWith('.css') && appSourcePath(root, file)) checkPrimitiveSelectors(code, file, vitePostcss);
+        checked.delete(id.split('?')[0]);
+        checkSelectors(id.split('?')[0], code);
       },
     },
   };
@@ -100,8 +115,14 @@ export function cssSources(root: string, adapterStyles: string[], web = false) {
         if (typeof css === 'string') sheets.push(css);
       }
     });
-    const lines = styleTagLines(source);
-    sheets.forEach((css, k) => sources.push({ file: rel(id), line: lines[k] ?? 1, css }));
+    const { shown, blocks } = styleBlocks(source);
+    for (const css of sheets) {
+      const written = blocksOf(css, shown) ?? blocksOf(css, blocks);
+      const place = written
+        ? { line: written[0].line, written }
+        : { line: blocks[0]?.line ?? 1, column: blocks[0]?.column ?? 1 };
+      sources.push({ file: rel(id), css, ...place });
+    }
   }
   return {
     check,
@@ -146,6 +167,8 @@ export function cssSources(root: string, adapterStyles: string[], web = false) {
             const combined = this.getCombinedSourcemap();
             // Lightning CSS names its sources from Vite's root.
             const sources = (combined?.sources ?? []).map((s) => (!s || s.startsWith('\0') ? s : resolve(viteRoot, s)));
+            // The files that an `@import` put into this one are no modules.
+            for (const source of sources) if (source && existsSync(source)) checkSelectors(source);
             code = withoutBuildMode(code);
             const name = nameOf(id);
             sheets.set(name, {
@@ -385,15 +408,41 @@ function walk(node: any, visit: (node: any) => void): void {
   }
 }
 
-/** Line of each `<style>` element in a .tsrx source (its CSS starts on that line), comments skipped. */
-function styleTagLines(text: string): number[] {
+type StyleBlock = NonNullable<CssSource['written']>[number];
+
+/** The text of each `<style>` element in a .tsrx source and its place. `shown`: those outside comments. */
+function styleBlocks(text: string): { shown: StyleBlock[]; blocks: StyleBlock[] } {
   const blank = text
     .replace(/\/\*[\s\S]*?\*\//g, (m) => m.replace(/[^\n]/g, ' '))
-    .replace(/\/\/[^\n]*/g, (m) => ' '.repeat(m.length));
-  const out: number[] = [];
-  for (const m of blank.matchAll(/<style(?=[\s>])[^>]*>/g))
-    out.push(blank.slice(0, m.index! + m[0].length).split('\n').length);
-  return out;
+    .replace(/(?<!:)\/\/[^\n]*/g, (m) => ' '.repeat(m.length));
+  const shown: StyleBlock[] = [],
+    blocks: StyleBlock[] = [];
+  for (const m of text.matchAll(/<style(?:\s[^>]*)?>([\s\S]*?)<\/style\s*>/g)) {
+    const before = text.slice(0, m.index + m[0].indexOf('>') + 1).split('\n');
+    const block = { line: before.length, column: before.at(-1)!.length + 1, css: m[1] };
+    blocks.push(block);
+    if (blank.startsWith('<style', m.index)) shown.push(block);
+  }
+  return { shown, blocks };
+}
+
+/** The blocks that the compiler joined into `css`, in their order. It joins those of one scope. */
+function blocksOf(css: string, blocks: StyleBlock[]): StyleBlock[] | undefined {
+  const whole = unscoped(css).text;
+  const texts = blocks.map((block) => unscoped(block.css).text);
+  const failed = new Set<string>();
+  const from = (k: number, at: number): StyleBlock[] | undefined => {
+    if (at === whole.length) return [];
+    for (; k < blocks.length; k++) {
+      const key = `${k}:${at}`;
+      if (!texts[k] || failed.has(key) || !whole.startsWith(texts[k], at)) continue;
+      const rest = from(k + 1, at + texts[k].length);
+      if (rest) return [blocks[k], ...rest];
+      failed.add(key);
+    }
+  };
+  const found = from(0, 0);
+  return found?.length ? found : undefined;
 }
 
 // ---------------------------------------------------------------- targets
