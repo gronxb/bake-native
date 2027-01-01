@@ -1,0 +1,52 @@
+name: probe output folders on Windows
+on:
+  push:
+    branches: [keep/output-folder-windows-1]
+permissions:
+  contents: read
+jobs:
+  windows:
+    name: ${{ matrix.name }}
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - { name: new, ref: '' }
+          - { name: parent, ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f }
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: probe
+          sparse-checkout: tools/out-probe.mjs
+          sparse-checkout-cone-mode: false
+      - run: Move-Item probe/tools/out-probe.mjs $env:RUNNER_TEMP/; Remove-Item -Recurse -Force probe
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ matrix.ref }}
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - run: rustup toolchain install stable --profile minimal; rustup default stable
+      - name: CSS checker
+        run: cargo build --locked --release --manifest-path native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint
+      - name: JS packages
+        run: pnpm check --only js-build --no-cache
+      - name: hermesc
+        shell: bash
+        run: |
+          dir="$RUNNER_TEMP/bake-toolchain"
+          npm --prefix "$dir" install --no-save --no-audit --no-fund @bake-native/toolchain-win32-x64@latest
+          f=$(find "$dir/node_modules/@bake-native" -name 'hermesc.exe' | head -1); test -n "$f"
+          cp "$f" "$RUNNER_TEMP/hermesc.exe"; echo "BAKE_HERMESC=$(cygpath -w "$RUNNER_TEMP/hermesc.exe")" >> "$GITHUB_ENV"
+      - name: Output folders
+        shell: pwsh
+        env:
+          BAKE_CSS_LINT: ${{ github.workspace }}\native\rust\target\release\bake-css-lint.exe
+        run: node $env:RUNNER_TEMP/out-probe.mjs $env:GITHUB_WORKSPACE
+      - name: Unit tests
+        if: ${{ !cancelled() && matrix.name == 'new' }}
+        run: pnpm exec vitest run packages/react/compiler --reporter verbose
