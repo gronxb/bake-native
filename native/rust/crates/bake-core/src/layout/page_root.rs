@@ -6,6 +6,7 @@ use super::*;
 use crate::sticky::POSITION_FIXED;
 use crate::style::Dim;
 use crate::tags::DISPLAY_NONE;
+use bake_css::CssOverflow;
 use taffy::style::CoreStyle;
 
 /// html, body, `#root`: outermost first.
@@ -56,12 +57,6 @@ fn has_filter(css: &CssComputed) -> bool {
     !css.fx.filter.is_empty() || css.declared.get("filter").is_some_and(is_valid)
 }
 
-/// Whether the sheet says `clip` for this axis. The cascade makes `hidden` of it beside an axis that scrolls, and
-/// Chromium does not.
-fn says_clip(css: &CssComputed, property: &str) -> bool {
-    css.declared.get(property).is_some_and(|value| value.eq_ignore_ascii_case("clip"))
-}
-
 /// The box that holds the children of the page.
 pub(crate) fn holder(styles: &PageStyles) -> usize {
     (1..3).rev().find(|&i| styles[i].display != DISPLAY_CONTENTS).unwrap_or(0)
@@ -109,11 +104,11 @@ impl TaffyLayout {
             }
             if let Some(css) = css {
                 // Unlike `hidden`, `clip` makes no scroll container: in a flex `html` the box stays as high as its content.
-                for (overflow, kept, property) in [
-                    (&mut next.overflow.x, style.overflow_x, "overflow-x"),
-                    (&mut next.overflow.y, style.overflow_y, "overflow-y"),
+                for (overflow, kept, said) in [
+                    (&mut next.overflow.x, style.overflow_x, css.overflow_x),
+                    (&mut next.overflow.y, style.overflow_y, css.overflow_y),
                 ] {
-                    if kept == 1 && says_clip(css, property) {
+                    if kept == 1 && said == CssOverflow::Clip {
                         *overflow = taffy::Overflow::Clip;
                     }
                 }
@@ -231,8 +226,7 @@ impl TaffyLayout {
     /// right, in device pixels (CSS Overflow 3 §2.2).
     fn spread(&self, id: LayoutNodeId) -> (f32, f32) {
         let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return (0., 0.) };
-        let keeps = self.scrolls(id) || style.overflow().x != taffy::Overflow::Visible || style.contain().contains_scrollable_overflow();
-        if keeps {
+        if style.overflow().x != taffy::Overflow::Visible {
             return (0., l.size.width);
         }
         let (left, right) = (l.scrollable_overflow_rect.left(), l.scrollable_overflow_rect.right());

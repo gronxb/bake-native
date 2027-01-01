@@ -206,9 +206,6 @@ impl DocCore {
                 _ => around.kinds[0],
             };
             let reach = ends.reach[kind];
-            if reach == (0., 0.) {
-                continue;
-            }
             let f = (*c).applied.frame.unwrap_or_else(|| {
                 let (x, y) = self.page_offset_of(c, false);
                 let grid = self.layout.grid();

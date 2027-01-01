@@ -34,7 +34,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 74] = [
+    let cases: [(&str, &[&str], f32, f32); 81] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -82,6 +82,15 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("", &[LINE, "width: 600px; height: 0 > width: 400px; height: 300px; flex-shrink: 0"], 320., 240.),
         ("", &[LINE, "width: 600px; height: 0; overflow: hidden > width: 400px; height: 300px; flex-shrink: 0"], 0., 0.),
         ("", &[LINE, "width: 600px; height: 0 > position: fixed; top: 0; left: 0; width: 600px; height: 500px"], 0., 0.),
+        // What is placed from such a box, or runs out of it on one side only.
+        (CUT, &[LINE, "position: relative; width: 100px; height: 0 > position: absolute; top: 0; left: 0; width: 600px; height: 500px"], 0., 0.),
+        ("", &["width: 100px; height: 0; transform: translateX(0) > position: fixed; top: 0; left: 0; width: 600px; height: 500px"], 320., 340.),
+        ("", &["width: 200px; height: 50px; overflow-y: clip > width: 400px; height: 500px; flex-shrink: 0"], 120., 0.),
+        ("", &["width: 260px; height: 150px; transform: skewX(45deg)"], 55., 0.),
+        // Boxes of the page: beside the window, without an area, and with margins.
+        ("body { position: absolute; left: -100px }", &["width: 50px; height: 500px"], 0., 0.),
+        ("html { position: relative } body { width: 400px }", &["position: absolute; top: 0; left: 0; width: 50px; height: 50px"], 0., 0.),
+        ("html { width: 280px; margin: 0 20px }", &[FIXED], 40., 0.),
         // A body that cuts below and would scroll sideways.
         ("html { overflow: auto } body { overflow-y: hidden }", &[WIDE], 0., 340.),
         ("html { direction: rtl }", &[LINE, "position: absolute; top: 300px; right: -700px; width: 600px; height: 50px"], 0., 0.),
@@ -153,6 +162,7 @@ fn a_page_that_no_finger_moves_sideways_still_has_its_width() {
         ("body { overflow-x: hidden }", "static", 320., false),
         ("body { overflow-x: hidden }", "absolute", 320., false),
         ("body { overflow-x: hidden }", "fixed", 0., false),
+        ("html { overflow-y: clip } body { overflow-x: hidden }", "static", 0., false),
         ("html { overflow-x: clip }", "static", 320., false),
         ("html { overflow-x: clip }", "absolute", 320., false),
         ("", "static", 0., false),
@@ -175,8 +185,8 @@ fn a_page_that_no_finger_moves_sideways_still_has_its_width() {
     ];
     let mut wrong = vec![];
     for (i, (css, position, range, finger)) in cases.into_iter().enumerate() {
-        // From the ninth row on html takes the window, and body cuts.
-        let cut = if i < 8 { "" } else { CUT };
+        // From the tenth row on html takes the window, and body cuts.
+        let cut = if i < 9 { "" } else { CUT };
         for (direction, side, sign) in [("ltr", "left", 1.), ("rtl", "right", -1.)] {
             let (got, want) = unsafe {
                 let css = format!("html {{ direction: {direction} }} body {{ margin: 0 }} {cut} {css}");
@@ -225,6 +235,8 @@ fn a_body_that_scrolls_by_itself_moves_the_page_to_what_it_scrolls_to() {
         ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 100% }", WIDE, 320., 0.),
         ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px; position: fixed; width: 400px }", TALL, 0., 240.),
         ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto; position: fixed; width: 100%; height: 500px } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px; position: fixed; width: 400px }", WIDE, 0., 0.),
         ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px }", WIDE, 320., 0.),
         ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", ABOVE, 0., 290.),
         ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", BESIDE, 0., 0.),
@@ -243,4 +255,44 @@ fn a_body_that_scrolls_by_itself_moves_the_page_to_what_it_scrolls_to() {
         }
     }
     assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// How far a page that reads from right to left goes to the left.
+#[test]
+fn a_page_from_right_to_left_reaches_what_the_window_places() {
+    let cases = [
+        ("", "position: absolute; top: 0; right: 0; width: 600px; height: 30px", 320.),
+        ("", "display: contents > position: absolute; top: 0; right: 0; width: 600px; height: 30px", 320.),
+        ("", "position: absolute; top: -50px; right: 0; width: 600px; height: 50px", 0.),
+        ("", "position: absolute; top: 10px; right: 0; width: 600px; height: 0", 0.),
+        ("body { position: relative }", "position: absolute; top: 0; right: 0; width: 600px; height: 30px", 320.),
+        ("html { position: relative; left: 200px } body { position: absolute; left: -100px; width: 100% }", "height: 50px", 0.),
+        ("html { width: 280px; margin: 0 20px }", "position: fixed; top: 0; left: 0; width: 20px; height: 20px", 40.),
+    ];
+    for (css, kid, range) in cases {
+        let got = unsafe {
+            let mut doc = page(&format!("html {{ direction: rtl }} body {{ margin: 0 }} {css}"), &[kid]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            doc.page_extent().width - WINDOW.0
+        };
+        assert_eq!(got, range, "{css} | {kid}");
+    }
+}
+
+/// A text that runs out of its box counts with all its letters, from the inner edge of the border on.
+#[test]
+fn a_text_that_runs_out_of_its_box_makes_the_page_wider() {
+    for (border, edge) in [("", 0.), ("; border-left: 10px solid", 10.)] {
+        unsafe {
+            let mut doc = page("body { margin: 0 }", &[]);
+            let text = doc.create_node(Tag::Text);
+            doc.set_attr(text, "style", Some(&format!("width: 100px; height: 30px; white-space: nowrap{border}")));
+            doc.set_text(text, "one line with many more letters than fit into the window of this page");
+            doc.insert_node(doc.root, text, null_mut());
+            doc.commit(WINDOW.0, WINDOW.1);
+            let letters = doc.node_scroll_metrics(text).0.0;
+            assert!(letters > WINDOW.0, "{letters}");
+            assert_eq!(doc.page_extent().width, edge + letters, "{border}");
+        }
+    }
 }

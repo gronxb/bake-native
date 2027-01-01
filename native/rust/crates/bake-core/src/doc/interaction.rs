@@ -1,3 +1,4 @@
+use super::computed_style::clipped_axes;
 use super::*;
 use bake_host::FocusChange;
 
@@ -251,6 +252,9 @@ impl DocCore {
             let sideways = if n.scroll_limit.0.is_finite() { n.scroll_limit.0.abs() } else { 0. };
             metrics.0.0 += sideways - metrics.1.0;
             metrics.1.0 = sideways;
+        } else {
+            let clipped = clipped_axes(n);
+            metrics.1 = (if clipped.0 { 0. } else { metrics.1.0 }, if clipped.1 { 0. } else { metrics.1.1 });
         }
         metrics
     }

@@ -4,6 +4,8 @@ export function createCommitScheduler(bn, schedulePostBatchFlush, later) {
   let inBatch = false;
   let pending = false;
   let dirty = false;
+  let commits = 0; // Running now. An event of one can start another.
+  let dispatching = 0;
 
   function flush() {
     pending = false;
@@ -15,9 +17,11 @@ export function createCommitScheduler(bn, schedulePostBatchFlush, later) {
   /** A commit without a batch. `applyBatch` has its own pair around the writes and the commit. */
   function flushAlone() {
     later.enter();
+    commits++;
     try {
       return flush();
     } finally {
+      commits--;
       later.leave();
     }
   }
@@ -31,6 +35,27 @@ export function createCommitScheduler(bn, schedulePostBatchFlush, later) {
   }
 
   return {
+    /**
+     * `dispatch`, and after a throw the commit that waits. The host runs no microtask then, so the commit would wait
+     * for the next event. The outermost event commits, and none that comes in a running commit.
+     */
+    commitAfterThrow(dispatch) {
+      return (root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi) => {
+        dispatching++;
+        try {
+          return dispatch(root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi);
+        } catch (error) {
+          try {
+            if (dispatching === 1 && commits === 0) flushPending();
+          } catch (other) {
+            console.error(other);
+          }
+          throw error;
+        } finally {
+          dispatching--;
+        }
+      };
+    },
     markDirty() {
       dirty = true;
     },
@@ -50,10 +75,12 @@ export function createCommitScheduler(bn, schedulePostBatchFlush, later) {
       let focusKey;
       inBatch = true;
       later.enter();
+      commits++;
       try {
         if (writeBatch(batch)) focusKey = flush();
       } finally {
         inBatch = false;
+        commits--;
         later.leave();
       }
       // Layout and modal focus wait until the renderer has activated new event listeners.
