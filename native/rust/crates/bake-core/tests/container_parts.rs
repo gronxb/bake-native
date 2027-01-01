@@ -1,0 +1,356 @@
+//! A text in a text can be a query container (`container-type`). The rules of its `@container` conditions apply as in
+//! Chromium, and the texts around the restyled ones reach the host.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+
+use bake_core::{node::Node, tags::Tag};
+use bake_host::{HostCall, MockViewId};
+use std::ptr::null_mut;
+use support::{MockDoc, mock_doc};
+
+const CHROMIUM: &str = include_str!("fixtures/container-parts-chromium.txt");
+const WIDE: f32 = 320.;
+
+/// An element: its parent by index, its class and its text. Without a class it is a text with no element of its own.
+type Item = (usize, &'static str, &'static str);
+
+struct Live {
+    doc: Box<MockDoc>,
+    nodes: Vec<*mut Node>,
+}
+
+/// `items` stand in a `View` of the class `page`, which is item 0. Those of the class `v` are `View`s too.
+unsafe fn open(css: &[&str], items: &[Item], width: f32) -> Live {
+    let mut doc = mock_doc();
+    // The letters of `Thin` are narrow.
+    doc.styled_measure = Some(|_, families, text, size, _, _, _, width, _, _| {
+        let letter = if families.iter().any(|family| family == "Thin") { 0.25 } else { 0.5 };
+        let all = text.chars().count() as f32 * letter * size;
+        Some((all.min(width), (all / width.max(size)).ceil().max(1.) * size * 1.25))
+    });
+    for (i, css) in css.iter().enumerate() {
+        doc.set_stylesheet(&i.to_string(), css);
+    }
+    let root = doc.root;
+    let mut nodes = vec![doc.create_node(Tag::View)];
+    doc.set_class_list(nodes[0], "page");
+    doc.insert_node(root, nodes[0], null_mut());
+    for &(parent, class, text) in items {
+        let is_view = class.split(' ').any(|c| c == "v");
+        let node = doc.create_node(if is_view { Tag::View } else { Tag::Text });
+        doc.set_class_list(node, class);
+        if class.is_empty() {
+            doc.set_attr(node, "data-bake-text", Some(""));
+        }
+        if !text.is_empty() {
+            doc.set_text(node, text);
+        }
+        doc.insert_node(nodes[parent], node, null_mut());
+        nodes.push(node);
+    }
+    doc.commit(width, 480.);
+    Live { doc, nodes }
+}
+
+/// What the host draws: each text with its place and its pieces.
+unsafe fn drawn(doc: &MockDoc) -> Vec<String> {
+    let mut all = Vec::new();
+    let mut stack = vec![(doc.root, String::new())];
+    while let Some((node, path)) = stack.pop() {
+        let n = &*node;
+        if !n.is_root && (!n.view_attached || n.view.is_null()) {
+            continue;
+        }
+        let id = MockViewId(n.view as usize);
+        if n.kind == Tag::Text && let Some(view) = doc.host.views.get(&id) {
+            let runs = view.text_runs.as_ref().map(|text| &text.runs);
+            all.push(format!("{path} {:?} {runs:?} {:?}", view.frame, doc.host.paint.get(&id)));
+        }
+        stack.extend(n.children.iter().enumerate().map(|(i, &child)| (child, format!("{path}/{i}"))));
+    }
+    all.sort();
+    all
+}
+
+fn sent(doc: &MockDoc) -> usize {
+    doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetText { .. })).count()
+}
+
+/// Commits `live` as a page that is equal to a new one. The next commits then send no text.
+unsafe fn settles(live: &mut Live, width: f32, new: &Live) -> Option<String> {
+    live.doc.commit(width, 480.);
+    let (now, want) = (drawn(&live.doc), drawn(&new.doc));
+    if now != want {
+        return Some(format!("\n  host {now:?}\n  new  {want:?}"));
+    }
+    live.doc.host.calls.clear();
+    live.doc.commit(width, 479.);
+    live.doc.commit(width, 480.);
+    let again = sent(&live.doc);
+    (again != 0 || drawn(&live.doc) != want).then(|| format!("{again} texts sent by commits without a change"))
+}
+
+fn assert_none(wrong: &[String], all: usize) {
+    assert!(wrong.is_empty(), "{} of {all} wrong: {}", wrong.len(), wrong[..wrong.len().min(8)].join("\n"));
+}
+
+/// The page of a row of the file: a part per condition, in a text in a text.
+struct Row {
+    css: String,
+    answers: &'static str,
+}
+
+fn rows() -> (Vec<&'static str>, Vec<Row>) {
+    let lines: Vec<&str> = CHROMIUM.lines().filter(|line| !line.starts_with("//!")).collect();
+    let conditions: Vec<&str> = lines.iter().filter_map(|line| line.strip_prefix("? ")).collect();
+    let rules: String =
+        conditions.iter().enumerate().map(|(i, c)| format!(" @container {c} {{ .p{i} {{ color: red }} }}")).collect();
+    let rows = lines.iter().filter(|line| !line.starts_with("? ")).map(|line| {
+        let [page, text, part, answers] = line.split(" | ").collect::<Vec<_>>()[..] else { panic!("{line}") };
+        let css = format!(".page {{ {page} }} .line {{ {text} }} .box {{ {part} }}{rules}");
+        Row { css, answers }
+    });
+    (conditions, rows.collect())
+}
+
+fn parts(count: usize) -> Vec<Item> {
+    const CLASSES: [&str; 20] = [
+        "p0", "p1", "p2", "p3", "p4", "p5", "p6", "p7", "p8", "p9", "p10", "p11", "p12", "p13", "p14", "p15", "p16",
+        "p17", "p18", "p19",
+    ];
+    let mut items: Vec<Item> = vec![(0, "line", ""), (1, "box", "")];
+    for class in &CLASSES[..count] {
+        items.extend([(2, *class, ""), (items.len() + 1, "", "w")]);
+    }
+    items
+}
+
+unsafe fn answers(live: &Live, count: usize) -> String {
+    let red = |i: &usize| (*live.nodes[3 + 2 * i]).computed.inherited.color == 0xffff_0000;
+    (0..count).map(|i| if red(&i) { '1' } else { '0' }).collect()
+}
+
+/// An inline box cannot contain its size. It is the container, but the size is unknown, and no condition about it holds.
+#[test]
+fn a_condition_about_a_text_in_a_text_holds_as_in_chromium() {
+    let (conditions, rows) = rows();
+    let items = parts(conditions.len());
+    let mut wrong = Vec::new();
+    for row in &rows {
+        let now = unsafe { answers(&open(&[&row.css], &items, WIDE), conditions.len()) };
+        for (i, condition) in conditions.iter().enumerate().filter(|&(i, _)| now.as_bytes()[i] != row.answers.as_bytes()[i]) {
+            wrong.push(format!("{condition} is {}: {}", &now[i..=i], row.css.split(" @").next().unwrap()));
+        }
+    }
+    assert!(rows.len() > 100, "SETUP: {} rows", rows.len());
+    assert_none(&wrong, rows.len() * conditions.len());
+}
+
+/// The same text goes from each kind of box to each other one. The answers are those of a page that starts there.
+#[test]
+fn a_container_that_becomes_another_box_answers_as_a_new_page() {
+    let (conditions, rows) = rows();
+    let items = parts(conditions.len());
+    let (mut all, mut wrong) = (0, Vec::new());
+    for page in rows.chunks(rows.len() / 6) {
+        for from in page {
+            unsafe {
+                let mut live = open(&[&from.css], &items, WIDE);
+                for to in page {
+                    for next in [to, from] {
+                        live.doc.set_stylesheet("0", &next.css);
+                        live.doc.commit(WIDE, 480.);
+                        all += 1;
+                        let now = answers(&live, conditions.len());
+                        if now != next.answers {
+                            wrong.push(format!("{now}, not {}: {}", next.answers, next.css.split(" @").next().unwrap()));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert_none(&wrong, all);
+}
+
+/// Texts in texts, where an inner one is the container (`k`) and one inside it gets the rule (`t`).
+const TREES: [(&str, &[Item]); 6] = [
+    ("two", &[(0, "o", ""), (1, "k", ""), (2, "t", ""), (3, "", " some words ")]),
+    ("with a tail", &[(0, "o", ""), (1, "k", ""), (2, "t", ""), (3, "", "un"), (1, "", "tail")]),
+    ("the run in the container", &[(0, "o", ""), (1, "k", ""), (2, "", "un"), (2, "t", ""), (4, "", "words ")]),
+    ("a text between", &[(0, "o", ""), (1, "m", ""), (2, "k", ""), (3, "m", ""), (4, "t", ""), (5, "", " some words ")]),
+    ("containers in containers", &[(0, "o k", ""), (1, "k", ""), (2, "k", ""), (3, "t k", ""), (4, "t", ""), (5, "", " some words ")]),
+    ("beside an empty line", &[(0, "o k", ""), (1, "m", ""), (2, "", " "), (1, "t k", ""), (4, "", "ends ")]),
+];
+
+/// The rule of a part of a part comes after the layout, and the host gets each text around it.
+#[test]
+fn a_line_follows_a_container_rule_for_a_part_of_a_part() {
+    const OUTER: [&str; 5] = ["", ".o { display: grid }", ".o { display: flex }", ".o { display: block }", ".o { display: inline-block; width: 90% }"];
+    const INNER: [&str; 6] = [
+        "", ".k { display: block }", ".k { display: inline-block; width: 80% }", ".k { display: grid }", ".m { display: grid }",
+        ".m, .t { display: block }",
+    ];
+    const RULES: [&str; 8] = [
+        "font-family: Thin", "color: red", "letter-spacing: 1px", "text-transform: uppercase", "display: none", "display: grid",
+        "display: block; white-space: pre-line", "display: inline-block",
+    ];
+    const OWN: &str = ".k { container-type: inline-size }";
+    const LATER: &str = ".c { container-type: inline-size }";
+    let (mut all, mut seen, mut wrong) = (0, 0, Vec::new());
+    for (tree, items) in TREES {
+        let containers: Vec<Item> = items.iter().map(|&(parent, class, text)| (parent, with_class(class), text)).collect();
+        for look in OUTER.iter().flat_map(|outer| INNER.iter().map(move |inner| format!("{outer} {inner}"))) {
+            for rule in RULES {
+                let rule = format!("@container (min-width: 150px) {{ .t {{ {rule} }} }}");
+                let ways = ["a stylesheet", "the class of the container", "the width"];
+                for way in ways {
+                    unsafe {
+                        let (mut live, new) = match way {
+                            "a stylesheet" => (open(&[&look, OWN], items, WIDE), open(&[&look, OWN, &rule], items, WIDE)),
+                            "the width" => (open(&[&look, OWN, &rule], items, 120.), open(&[&look, OWN, &rule], items, WIDE)),
+                            _ => (open(&[&look, LATER, &rule], items, WIDE), open(&[&look, LATER, &rule], &containers, WIDE)),
+                        };
+                        let before = drawn(&live.doc);
+                        match way {
+                            "a stylesheet" => live.doc.set_stylesheet("2", &rule),
+                            "the width" => {}
+                            _ => {
+                                for (&node, (_, class, _)) in live.nodes[1..].iter().zip(&containers) {
+                                    live.doc.set_class_list(node, class);
+                                }
+                            }
+                        }
+                        all += 1;
+                        seen += usize::from(before != drawn(&new.doc));
+                        if let Some(what) = settles(&mut live, WIDE, &new) {
+                            wrong.push(format!("{tree}, {look}, {rule}, by {way}: {what}"));
+                        }
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen > all / 4, "SETUP: {seen} of {all} pages change");
+    assert_none(&wrong, all);
+}
+
+/// `c` makes a container of each `k`.
+fn with_class(class: &'static str) -> &'static str {
+    match class {
+        "k" => "k c",
+        "o k" => "o k c",
+        "t k" => "t k c",
+        class => class,
+    }
+}
+
+/// Pages from random changes that were drawn wrong. Each step adds a stylesheet and gives some elements another class.
+#[test]
+fn texts_in_containers_of_random_pages_are_drawn_as_on_a_new_page() {
+    type Step = (&'static str, &'static [(usize, &'static str)]);
+    const CASES: [(&str, &[Item], &[Step]); 4] = [
+        (
+            "a container in a grid",
+            &[(0, "c1", ""), (1, "c4", ""), (2, "c4 c2", ""), (3, "", " some words ")],
+            &[
+                (".c1 { display: grid; white-space: pre-line }", &[]),
+                (".c4 { container-type: inline-size } @container (min-width: 150px) { .c2 { font-family: Thin } }", &[]),
+            ],
+        ),
+        (
+            "another container",
+            &[(0, "c2", ""), (1, "i", ""), (2, "c7 c0", ""), (3, "", "two lines")],
+            &[
+                (".c2 { container-type: inline-size } @container (min-width: 150px) { .c0 { display: grid; color: red } }", &[]),
+                (".c7 { display: block }", &[(2, "c2")]),
+            ],
+        ),
+        (
+            "a part that becomes the container",
+            &[(0, "p", ""), (1, "c1 c2", ""), (2, "c2", ""), (3, "", " two lines ")],
+            &[
+                (".c4 { container-type: inline-size } @container (min-width: 150px) { .c1 { display: inline-flex; white-space: pre } }", &[]),
+                (".c1 { display: grid } @container (min-width: 150px) { .c2 { font-family: Thin } }", &[]),
+                ("", &[(2, "c4")]),
+            ],
+        ),
+        (
+            "a line that goes",
+            &[(0, "c3", ""), (1, "i", ""), (2, "c3", ""), (3, "", " two lines "), (1, "i", ""), (5, "", " ")],
+            &[
+                ("", &[]),
+                (".c3 { container-type: inline-size } @container (min-width: 150px) { .c3 { display: grid; white-space: pre-line } }", &[]),
+            ],
+        ),
+    ];
+    let mut wrong = Vec::new();
+    for (name, items, steps) in CASES {
+        let mut last = items.to_vec();
+        let mut css = vec![steps[0].0];
+        unsafe {
+            let mut live = open(&css, items, WIDE);
+            for &(sheet, classes) in &steps[1..] {
+                live.doc.set_stylesheet(&css.len().to_string(), sheet);
+                css.push(sheet);
+                for &(i, class) in classes {
+                    live.doc.set_class_list(live.nodes[i], class);
+                    last[i - 1].1 = class;
+                }
+                if let Some(what) = settles(&mut live, WIDE, &open(&css, &last, WIDE)) {
+                    wrong.push(format!("{name}, with {sheet}: {what}"));
+                }
+            }
+        }
+    }
+    assert_none(&wrong, CASES.len());
+}
+
+/// The box around the restyled ones can be the container itself. It lays them out in their new order.
+#[test]
+fn a_container_orders_its_boxes_by_its_own_rule() {
+    const BOXES: &str = ".v { container-type: inline-size; flex-direction: column } .a, .b { height: 20px }";
+    const RULE: &str = "@container (min-width: 150px) { .a { order: 1 } }";
+    let items: [Item; 3] = [(0, "v", ""), (1, "a", "first"), (1, "b", "second")];
+    unsafe {
+        let new = open(&[BOXES, ".a { order: 1 }"], &items, WIDE);
+        let queried = open(&[BOXES, RULE], &items, WIDE);
+        assert_eq!(drawn(&queried.doc), drawn(&new.doc), "a new page");
+        let mut live = open(&[BOXES, RULE], &items, 120.);
+        assert_ne!(drawn(&live.doc), drawn(&new.doc), "SETUP: the order is another one");
+        assert_eq!(settles(&mut live, WIDE, &new), None, "a wider page");
+    }
+}
+
+/// A Modal has a window of its own. The container in it is laid out by the height of that one.
+#[test]
+fn a_container_in_a_modal_is_laid_out_by_the_window_of_the_modal() {
+    const BOX: &str = ".v { container-type: inline-size; display: grid; grid-template-rows: 50vh 20px } .b { height: 20px }";
+    const RULE: &str = "@container (min-width: 150px) { .a { height: 30px } }";
+    let open = |css: &[&str]| unsafe {
+        let mut doc = mock_doc();
+        for (i, css) in css.iter().enumerate() {
+            doc.set_stylesheet(&i.to_string(), css);
+        }
+        let root = doc.root;
+        let modal = doc.create_node(Tag::Modal);
+        doc.insert_node(root, modal, null_mut());
+        let around = doc.create_node(Tag::View);
+        doc.set_class_list(around, "v");
+        doc.insert_node(modal, around, null_mut());
+        for class in ["a", "b"] {
+            let part = doc.create_node(Tag::View);
+            doc.set_class_list(part, class);
+            doc.insert_node(around, part, null_mut());
+        }
+        doc.set_modal_viewport(WIDE, 800., 0., 0., 0., 0.);
+        doc.show_modal(modal);
+        doc.commit(WIDE, 400.);
+        let places = (&(*around).children).iter().map(|&part| (*part).applied.frame.map(|f| (f.y, f.h))).collect::<Vec<_>>();
+        (places, doc)
+    };
+    let want = open(&[BOX, ".a { height: 30px }"]).0;
+    assert_eq!(want[1], Some((400., 20.)), "SETUP: half of the window of the Modal");
+    assert_eq!(open(&[BOX, RULE]).0, want);
+}

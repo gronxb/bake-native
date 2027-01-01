@@ -2,6 +2,7 @@ use super::*;
 use crate::layout::PlacedFrom;
 
 mod offsets;
+mod query_container;
 
 impl DocCore {
     /// What the layout's place of `node` leaves out, in device pixels: a box that no other box of the document
@@ -73,10 +74,13 @@ impl DocCore {
                 .as_deref()
                 .is_some_and(|css| css.c1.container_type != bake_css::CssContainerType::Normal);
             if is_container {
-                let (cw, ch) = self.layout.content_size((*n).layout_id);
-                let prev = (*n).container_size;
-                if prev.is_none_or(|(pw, ph)| (pw - cw).abs() > 0.01 || (ph - ch).abs() > 0.01) {
-                    (*n).container_size = Some((cw, ch));
+                let size = self.query_size(n);
+                let same = match ((*n).container_size, size) {
+                    (Some((pw, ph)), Some((cw, ch))) => (pw - cw).abs() <= 0.01 && (ph - ch).abs() <= 0.01,
+                    (before, now) => before == now,
+                };
+                if !same {
+                    (*n).container_size = size;
                     changed.push(n);
                 }
             }
@@ -131,6 +135,18 @@ impl DocCore {
                         vh,
                         &mut dummy_stats,
                     );
+                }
+            }
+            // As after every restyle, the boxes around the restyled ones follow, from the inside out: the container, and
+            // each text around it, because its parts are parts of their text.
+            let window = if in_modal { self.overlays.modal_viewport() } else { None };
+            let (w, h) = window.map_or((vw, vh), |window| window.size);
+            let mut around = c;
+            loop {
+                self.sync_layout_box(around, false, w, h);
+                around = (*around).parent;
+                if around.is_null() || !(*around).kind.is_text_host() {
+                    break;
                 }
             }
         }

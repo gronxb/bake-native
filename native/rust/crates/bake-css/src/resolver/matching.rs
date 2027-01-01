@@ -38,7 +38,7 @@ impl StyleResolver {
             return true;
         }
         cs.iter().all(|cq| {
-            el.container_query_size(cq.name.as_deref()).is_some_and(|(w, h, both)| {
+            el.container_query_size(cq.name.as_deref(), cq.asks_height).is_some_and(|(w, h, both)| {
                 media::matches_container(&cq.condition, w, h, both, &self.environment)
             })
         })
