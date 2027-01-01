@@ -81,14 +81,9 @@ enum BakeTextLayoutLogic {
     }
   }
 
-  /// Resolves text field / textarea alignment from `text_align` and `direction` (`1` = RTL).
+  /// A text field or textarea stands as a label does. `.natural` would follow the language of the device or of the typed text.
   static func fieldAlignment(textAlign: UInt8, direction: UInt8) -> BakeTextAlignmentKind {
-    switch textAlign {
-    case 1: .center
-    case 2: .right
-    case 3: .justified
-    default: direction == 1 ? .right : .natural
-    }
+    labelAlignment(textAlign: textAlign, direction: direction)
   }
 
   /// How far the text of a field moves up in a line of `lineHeight`. TextKit puts the space that a CSS
