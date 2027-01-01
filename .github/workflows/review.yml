@@ -1,0 +1,154 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-3']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'b84376abd5c886c5630dbf97a867387baca46ac1', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '49c86b5d97522c62b45dd2675e5e224b81f07d6c', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = 'b84376abd5c886c5630dbf97a867387baca46ac1'; test "$(git -C parent rev-parse HEAD)" = '49c86b5d97522c62b45dd2675e5e224b81f07d6c'; git -C head update-ref refs/remotes/origin/main '49c86b5d97522c62b45dd2675e5e224b81f07d6c'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do git -C $d rev-parse HEAD:native/rust/crates/bake-css HEAD:native/rust/crates/bake-css-lint HEAD:native/rust/Cargo.lock HEAD:packages/core/compat.json; cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d 2>&1 | tail -1; cp $RUNNER_TEMP/t-$d/release/bake-css-lint $RUNNER_TEMP/lint-$d; echo "LINT_$d=$RUNNER_TEMP/lint-$d" >> "$GITHUB_ENV"; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Tests of the commit on the head, by name
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd head; export BAKE_CSS_LINT=$LINT_head
+          pnpm exec vitest run --maxWorkers=2 --reporter=verbose packages/cli/test/every-error.test.ts packages/cli/test/web-support.test.ts packages/cli/test/intrinsic-tags.test.ts tests/built-in-views/built-in-views.test.ts tests/fail-closed/renderer-rules.test.ts tests/fail-closed/apps-markup.test.ts tests/fail-closed/app-rules.test.ts tests/fail-closed/app-fixtures.test.ts packages/cli/test/dev.test.ts tools/ci-tests.test.ts tools/ci-linux-plan.test.ts > $L/own-head.log 2>&1; echo "own tests head exit $?"; grep -E 'Tests  |Test Files|FAIL|×|[Pp]age error|SwiftUI|swift' $L/own-head.log | cut -c1-220 | sort -u | head -60
+      - name: Changeset and rules
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd head; export BAKE_CSS_LINT=$LINT_head
+          node tools/check-changeset.ts --base 49c86b5d97522c62b45dd2675e5e224b81f07d6c; echo "changeset exit $?"; node tools/check-repo-rules.ts; echo "repo-rules exit $?"; node tools/ci-tests-cli.ts check; echo "ci-tests-cli exit $?"; node tools/ci-tests-cli.ts not-on-linux | tail -20; git status --short
+      - name: Wider test folders of the head
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd head; export BAKE_CSS_LINT=$LINT_head; timeout 1500 pnpm exec vitest run --maxWorkers=4 packages/cli packages/compiler packages/react/compiler packages/octane/compiler tests/fail-closed tests/built-in-views > $L/wide-head.log 2>&1; echo "wide exit $?"; grep -E 'Tests  |Test Files|FAIL' $L/wide-head.log | cut -c1-220 | sort -u | head -60
+      - name: The new tests on the product of the parent, and the failing files of the head on the parent
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; export BAKE_CSS_LINT=$LINT_parent; f=$(grep -ohE 'FAIL +[^ ]+\.test\.ts' $L/own-head.log $L/wide-head.log | awk '{print $2}' | grep -v every-error | sort -u | tr '\n' ' '); echo "files that fail on the head: $f"
+          [ -n "$f" ] && (cd parent && timeout 1200 pnpm exec vitest run --maxWorkers=3 $f > $L/failing-on-parent.log 2>&1; grep -E 'Tests  |FAIL' $L/failing-on-parent.log | cut -c1-220 | sort -u | head -60)
+          (cd head && tar cf - packages/cli/test/every-error.test.ts packages/cli/test/intrinsic-tags.test.ts tests/built-in-views tests/fail-closed) | tar xf - -C parent
+          (cd parent && timeout 900 pnpm exec vitest run --maxWorkers=3 packages/cli/test/every-error.test.ts packages/cli/test/web-support.test.ts packages/cli/test/intrinsic-tags.test.ts tests/built-in-views/built-in-views.test.ts tests/fail-closed/renderer-rules.test.ts > $L/own-parent.log 2>&1; echo "new tests on parent product exit $?"; grep -E 'Tests  |Test Files|FAIL' $L/own-parent.log | cut -c1-200 | sort -u | head -40)
+      - name: Wrong changes, last
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for i in 0 1 2; do cp -r head m$i; done; export BAKE_CSS_LINT=$LINT_head; NOML=1 node $P/gen.mjs 77 24 $RB/mini.json two
+          for i in 0 1 2; do node $P/mutants.mjs m$i $i/3 $L > $L/mutants-$i.txt 2>&1 & done; wait; cat $L/mutants-?.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-tests, path: '${{ runner.temp }}/logs', retention-days: 7 }
+  styles:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'b84376abd5c886c5630dbf97a867387baca46ac1', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '49c86b5d97522c62b45dd2675e5e224b81f07d6c', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = 'b84376abd5c886c5630dbf97a867387baca46ac1'; test "$(git -C parent rev-parse HEAD)" = '49c86b5d97522c62b45dd2675e5e224b81f07d6c'; git -C head update-ref refs/remotes/origin/main '49c86b5d97522c62b45dd2675e5e224b81f07d6c'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do git -C $d rev-parse HEAD:native/rust/crates/bake-css HEAD:native/rust/crates/bake-css-lint HEAD:native/rust/Cargo.lock HEAD:packages/core/compat.json; cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d 2>&1 | tail -1; cp $RUNNER_TEMP/t-$d/release/bake-css-lint $RUNNER_TEMP/lint-$d; echo "LINT_$d=$RUNNER_TEMP/lint-$d" >> "$GITHUB_ENV"; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Equal and nested styles, a comment at one of them, inline styles beside them
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; node $P/sheets.mjs $RB/sheets.json 5 220; node $P/sheets.mjs $RB/sheetsinl.json 6 150 inline; node $P/same.mjs $RB/same.json; node $P/allow.mjs $RB/allow.json
+          go() { n=$1; for s in head parent; do l=LINT_$s; for k in 0 1; do STEP=12 BAKE_CSS_LINT=${!l} node $P/run.mjs $s $RB/$n.json $L/$n-$s-$k.json $k/2 > $L/$n-$s-$k.log 2>&1 & done; done; wait; for s in head parent; do node -e "const f=require('fs'),r=(k)=>{try{return JSON.parse(f.readFileSync('$L/$n-$s-'+k+'.json'))}catch{return {}}};f.writeFileSync('$L/$n-$s.json',JSON.stringify({...r(0),...r(1)}))"; done; cp $RB/$n.json $L/; }
+          for n in same allow; do go $n; node $P/samej.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json | tee $L/judge-$n.txt; done
+          for n in sheets sheetsinl; do go $n; N=10 node $P/sheetsj.mjs $L/$n.json $L/$n-head.json $L/$n-parent.json | tee $L/judge-$n.txt | cut -c1-900; done
+      - name: The same file many times in one process, native and web dev
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for s in head parent; do l=LINT_$s; BAKE_CSS_LINT=${!l} timeout 1200 node $P/repeat.mjs $s 2>&1 | tee $L/repeat-$s.txt; done
+      - name: Every app of the repository with a .tsrx file, both sides
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for s in head parent; do l=LINT_$s; for k in 0 1; do BAKE_CSS_LINT=${!l} node $P/corpus.mjs run $s $L/corpus-$s-$k.json $k/2 & done; done; wait
+          for s in head parent; do node -e "const f=require('fs'),r=(k)=>JSON.parse(f.readFileSync('$L/corpus-$s-'+k+'.json'));f.writeFileSync('$L/corpus-$s.json',JSON.stringify({...r(0),...r(1)}))"; done; node $P/corpus.mjs cmp $L/corpus-head.json $L/corpus-parent.json | tee $L/corpus.txt | cut -c1-900 | head -300
+      - name: Imports, inline styles, single errors, tags, hidden errors
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; node $P/imports.mjs $RB/imports.json; node $P/inl.mjs $RB/inl.json 11 60; node $P/singles.mjs $RB/singles.json; node $P/tags.mjs $RB/tags.json; node $P/probes.mjs $RB/probes.json
+          go() { n=$1; for s in head parent; do l=LINT_$s; for k in 0 1; do STEP=12 BAKE_CSS_LINT=${!l} node $P/run.mjs $s $RB/$n.json $L/$n-$s-$k.json $k/2 > $L/$n-$s-$k.log 2>&1 & done; done; wait; for s in head parent; do node -e "const f=require('fs'),r=(k)=>{try{return JSON.parse(f.readFileSync('$L/$n-$s-'+k+'.json'))}catch{return {}}};f.writeFileSync('$L/$n-$s.json',JSON.stringify({...r(0),...r(1)}))"; done; cp $RB/$n.json $L/; }
+          go imports; N=12 node $P/judge.mjs $L/imports.json $L/imports-head.json $L/imports-parent.json | cut -c1-500; go inl; node $P/inlj.mjs $L/inl.json $L/inl-head.json $L/inl-parent.json | tail -60 | cut -c1-500
+          go singles; node $P/cmp.mjs $L/singles-head.json $L/singles-parent.json | cut -c1-500 | head -150; go tags; node $P/tagsum.mjs $L/tags.json $L/tags-head.json $L/tags-parent.json | cut -c1-500 | head -60; go probes
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-styles, path: '${{ runner.temp }}/logs', retention-days: 7 }
+  apps:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: 'b84376abd5c886c5630dbf97a867387baca46ac1', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '49c86b5d97522c62b45dd2675e5e224b81f07d6c', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = 'b84376abd5c886c5630dbf97a867387baca46ac1'; test "$(git -C parent rev-parse HEAD)" = '49c86b5d97522c62b45dd2675e5e224b81f07d6c'; git -C head update-ref refs/remotes/origin/main '49c86b5d97522c62b45dd2675e5e224b81f07d6c'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do git -C $d rev-parse HEAD:native/rust/crates/bake-css HEAD:native/rust/crates/bake-css-lint HEAD:native/rust/Cargo.lock HEAD:packages/core/compat.json; cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d 2>&1 | tail -1; cp $RUNNER_TEMP/t-$d/release/bake-css-lint $RUNNER_TEMP/lint-$d; echo "LINT_$d=$RUNNER_TEMP/lint-$d" >> "$GITHUB_ENV"; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Output folder, exit codes, bake dev
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for s in head parent; do l=LINT_$s; export BAKE_CSS_LINT=${!l}; node $P/out.mjs $s 2>&1 | tee $L/out-$s.txt; node $P/dev.mjs $s 2>&1 | tee $L/dev-$s.txt; done
+      - name: Random apps with an independent list
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; node $P/gen.mjs 1744 240 $RB/r1.json two; node $P/gen.mjs 2744 40 $RB/r2.json all; CMD=build node $P/gen.mjs 3744 50 $RB/r3.json two
+          for n in r1 r2 r3; do for s in head parent; do l=LINT_$s; for k in 0 1; do BAKE_CSS_LINT=${!l} node $P/run.mjs $s $RB/$n.json $L/$n-$s-$k.json $k/2 > $L/$n-$s-$k.log 2>&1 & done; done; wait; for s in head parent; do node -e "const f=require('fs'),r=(k)=>{try{return JSON.parse(f.readFileSync('$L/$n-$s-'+k+'.json'))}catch{return {}}};f.writeFileSync('$L/$n-$s.json',JSON.stringify({...r(0),...r(1)}))"; done; cp $RB/$n.json $L/; echo "== $n"; N=8 node $P/judge.mjs $RB/$n.json $L/$n-head.json $L/$n-parent.json | tee $L/judge-$n.txt; done
+      - name: Apps without errors, same bytes and time
+        if: ${{ !cancelled() }}
+        run: node $P/bytes.mjs $L 2>&1 | tee $L/bytes.txt
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-apps, path: '${{ runner.temp }}/logs', retention-days: 7 }
