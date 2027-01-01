@@ -1,0 +1,50 @@
+# Checks one commit against its parent. It is on this branch only.
+name: Hidden text
+on:
+  push:
+    branches: ['keep/1728-sent-once*']
+permissions:
+  contents: read
+env:
+  BASE: a34385f4128a2b02b38621e2d1ed50b2f4f68ffc
+  RED: 7aa8685972b2b85715c14c12c6e6b9c7b1df331b
+  CHANGE: 6a984a205c50916f3b9b74a4003d2a9423e158a7
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: &start
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../red "$RED"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head red par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+      - name: The new test without the repair
+        if: ${{ github.job == 'tests' }}
+        run: |
+          cd red/native/rust; set +e
+          cargo test --locked -p bake-core --features url-ffi --test text_sent_once 2>&1 | tee "$RUNNER_TEMP/red.log" | cut -c1-300 | tail -90
+          grep -q 'a_text_that_changed_while_hidden_is_new_when_it_shows ... FAILED' "$RUNNER_TEMP/red.log"
+      - name: The same test with it
+        if: ${{ !cancelled() && github.job == 'tests' }}
+        run: cd head/native/rust && cargo test --locked -p bake-core --features url-ffi --test text_sent_once -- --nocapture
+      - name: bake-core, bake-abi, bake-host-android
+        if: ${{ !cancelled() && github.job == 'tests' }}
+        run: |
+          cd head/native/rust
+          cargo test --locked --no-fail-fast -p bake-core --features url-ffi; a=$?
+          cargo test --locked --no-fail-fast -p bake-abi -p bake-host-android && test $a = 0
+      - name: Compare with the parent
+        if: ${{ github.job == 'compare' }}
+        run: bash tools/hidden-text/compare.sh "$PWD" "$PWD/tools/hidden-text/probes"
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps: *start
