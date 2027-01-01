@@ -1,0 +1,33 @@
+name: Review of the backdrop text comparison b
+on:
+  push:
+    branches: ['keep/review-1720-s2']
+permissions:
+  contents: read
+env: { NO_COLOR: 1, CI: 1 }
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /rv && sudo chown -R "$USER" /rv && mv probe/in /rv/in && rm -rf probe && mkdir -p /rv/t0 /rv/t1 /rv/t2 /rv/t3 /rv/log
+      - uses: actions/checkout@v4
+        with: { ref: 35f861e378517d9da8d6b3dcf43fd36890e2b442, fetch-depth: 3, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers and folders
+        run: |
+          git rev-parse HEAD HEAD^{tree}; test "$(git rev-parse HEAD^)" = 0e0978fc42607457484710787093aaa4a3902461
+          git fetch -q --depth=1 origin main:refs/remotes/origin/main || true
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /rv/log/pw.log 2>&1 || { tail -20 /rv/log/pw.log; exit 1; }
+          for i in 1 2 3; do git worktree add -q --detach /rv/w$i HEAD; (cd /rv/w$i && pnpm install --frozen-lockfile --prefer-offline > /rv/log/i$i.log 2>&1 || tail /rv/log/i$i.log); done
+      - name: Wrong changes
+        run: |
+          W="$PWD"; for i in 0 1 2 3; do (d=/rv/w$i; [ $i = 0 ] && d="$W"; cd "$d"; PART=$i/4 TMPDIR=/rv/t$i node /rv/in/mut.mjs > /rv/log/mut$i.log 2>&1) & done; wait; cat /rv/log/mut?.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: logs, path: /rv/log }
