@@ -1,0 +1,72 @@
+name: probe CSS checker cache
+on:
+  push:
+    branches: [keep/css-checker-cache-g]
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  # As on main, so that the second job finds what the first one saves. Only this branch can read it.
+  SAVE_CACHES: 'true'
+defaults:
+  run:
+    shell: bash
+jobs:
+  miss:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - shell: pwsh
+        run: rustup toolchain install stable --profile minimal --component rust-src; rustup default stable
+      - run: echo "start $(date +%s)"
+      - uses: ./.github/actions/css-checker
+      - run: |
+          echo "end $(date +%s)"
+          cat "$RUNNER_TEMP"/_runner_file_commands/step_summary_* || true
+          ls -l native/rust/target/ci-css-lint; sha256sum "$BAKE_CSS_LINT"; "$BAKE_CSS_LINT" --version
+          node all-css.mjs "$BAKE_CSS_LINT"
+          mkdir -p fs && tar -xzf first-screens.tgz -C fs && node first-screens.mjs "$BAKE_CSS_LINT" fs
+          export GITHUB_OUTPUT=keys.txt; node tools/ci-css-lint.ts key; cat keys.txt
+  hit:
+    needs: miss
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      - shell: pwsh
+        run: rustup toolchain install stable --profile minimal --component rust-src; rustup default stable
+      - run: echo "start $(date +%s)"
+      - uses: ./.github/actions/css-checker
+      - run: |
+          echo "end $(date +%s)"
+          cat "$RUNNER_TEMP"/_runner_file_commands/step_summary_* || true
+          ls -l native/rust/target/ci-css-lint; sha256sum "$BAKE_CSS_LINT"; "$BAKE_CSS_LINT" --version
+          node all-css.mjs "$BAKE_CSS_LINT"
+          mkdir -p fs && tar -xzf first-screens.tgz -C fs && node first-screens.mjs "$BAKE_CSS_LINT" fs
+          export GITHUB_OUTPUT=keys.txt; node tools/ci-css-lint.ts key; cat keys.txt
+      # A new build of the same sources gives the same answers.
+      - shell: pwsh
+        run: node tools/ci-css-lint.ts build
+      - run: |
+          sha256sum "$BAKE_CSS_LINT"
+          node all-css.mjs "$BAKE_CSS_LINT"
+          mkdir -p fs && tar -xzf first-screens.tgz -C fs && node first-screens.mjs "$BAKE_CSS_LINT" fs
