@@ -1,0 +1,74 @@
+# Not for main. The event rows of a listener that throws, on real Hermes. Nothing secret, nothing uploaded.
+name: Listener that throws (Hermes on Linux)
+on:
+  push:
+    branches: [keep/listener-throw-hermes-linux-7]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  SHA: 958df79ee4ba9ec60bb1c6e6064dcdf0754598b1
+  TREE: 778eaba3d62c4452e577df7451b80643970f9ecc
+  BASE: 2ce545f1859f83e8a15c8109a06a998aacb4bec9
+  JSI: 0520f513f30d68d1f9005d14e3d17a0083b40c43
+  JSI_BASE: 8fd41c2face3bf05fd71d3f07b940d60b9fd98b9
+jobs:
+  hermes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probe, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '958df79ee4ba9ec60bb1c6e6064dcdf0754598b1', path: tree, persist-credentials: false }
+      - name: Commit and tree
+        working-directory: tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'; test "$(git rev-parse HEAD)" = "$SHA"; test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          for c in "$BASE" "$JSI" "$JSI_BASE"; do git fetch -q --depth 1 origin "$c"; done
+          mkdir ../base; git archive "$BASE" packages/core | tar -x -C ../base
+          H="$RUNNER_TEMP/hermes"; mkdir -p "$H/lib"; { echo "RV_HERMES=$H"; echo "BAKE_HERMES_ARTIFACTS=$H"; echo "LD_LIBRARY_PATH=$H/lib"; } >> "$GITHUB_ENV"
+      - name: The pinned Hermes for Linux
+        run: |
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends ninja-build clang > /dev/null
+          sha=$(node -p "require('./tree/packages/core/compat.json').hermes.commit"); s="$RV_HERMES/src"
+          git init -q "$s"; git -C "$s" fetch -q --depth 1 https://github.com/facebook/hermes.git "$sha"; git -C "$s" checkout -q --detach FETCH_HEAD; git -C "$s" rev-parse HEAD
+          cmake -S "$s" -B "$RV_HERMES/build" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DHERMES_UNICODE_LITE=ON -DHERMES_ENABLE_INTL=OFF -DHERMES_ENABLE_NAPI=OFF -DHERMES_ENABLE_DEBUGGER=OFF -DHERMES_ENABLE_TEST_SUITE=OFF -DHERMES_ENABLE_LIBFUZZER=OFF -DHERMES_ENABLE_FUZZILLI=OFF -DHERMES_BUILD_SHARED_JSI=OFF > cmake.log 2>&1 || { tail -40 cmake.log; exit 1; }
+          cmake --build "$RV_HERMES/build" --target hermesvm hermesc > hermes.log 2>&1 || { tail -30 hermes.log; exit 1; }
+          cp "$(find "$RV_HERMES/build" -name 'libhermesvm.so' | head -1)" "$RV_HERMES/lib/"
+      - name: The two pages as bytecode
+        run: |
+          C="$(find "$RV_HERMES/build" -name hermesc -type f | head -1)"
+          for v in head base; do
+            r=$([ $v = head ] && echo tree || echo base)
+            npx -y esbuild@0.28.2 probe/t1739/page.js --bundle --format=iife --target=es2020 --alias:@signal=$PWD/$r/packages/core/src/signal --alias:@connect=$PWD/probe/t1739/connect-$v.js --outfile=$v.js --log-level=warning
+            "$C" -Xes6-block-scoping -O -emit-binary -out $v.hbc $v.js 2>&1 | grep -E "error" || true; ls -l $v.hbc
+          done; sha256sum head.hbc base.hbc
+      - name: A Linux branch in build.rs, for this run only
+        working-directory: tree
+        run: |
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable
+          node -e 'const fs=require("fs"),f="native/rust/crates/bake-jsi/build.rs",at="    // Apple targets (macOS, iOS, iOS Simulator)\n",s=fs.readFileSync(f,"utf8");if(s.split(at).length!==2)throw Error("build.rs");fs.writeFileSync(f,s.replace(at,()=>fs.readFileSync("../probe/t1739/linux_build.txt","utf8")+at))'
+          cp ../probe/t1739/listener_throw_probe.rs native/rust/crates/bake-jsi/tests/
+          cat > ../one.sh <<'S'
+          x=0; PROBE_BUNDLE="$GITHUB_WORKSPACE/$2.hbc" cargo test --manifest-path native/rust/Cargo.toml -p bake-jsi --test listener_throw_probe -- --nocapture > ../$1.log 2>&1 || x=$?
+          echo "== $1: cargo $x"; [ $x = 0 ] || { tail -60 ../$1.log; exit 3; }
+          node ../probe/t1739/compare.mjs ../$1.log ../probe/t1739/expected.json
+          S
+      - name: The change
+        working-directory: tree
+        run: bash ../one.sh head head
+      - name: The base must differ
+        if: ${{ !cancelled() }}
+        working-directory: tree
+        run: |
+          x=0; bash ../one.sh base base || x=$?; test $x = 1
+      - name: The change with the microtask repair of bake-jsi
+        if: ${{ !cancelled() }}
+        working-directory: tree
+        run: |
+          git diff --binary "$JSI_BASE" "$JSI" -- native/jsi | git apply; git diff --stat -- native/jsi
+          bash ../one.sh head-with-repair head
