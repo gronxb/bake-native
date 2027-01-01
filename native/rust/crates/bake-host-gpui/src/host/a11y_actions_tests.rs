@@ -400,6 +400,7 @@ fn checkbox_and_radio_fire_press_before_input_and_change_on_click_keyboard_and_a
     // 2. Keyboard Space on focused checkbox: press -> input -> change (unchecking).
     let before = events(&host).len();
     host.handle_key_down(" ", false);
+    host.handle_key_up(" ", None);
     assert_eq!(
         &events(&host)[before..],
         ["cb:press:0:false", "cb:input:0:false", "cb:change:0:false"]

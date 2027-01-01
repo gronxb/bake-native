@@ -428,6 +428,7 @@ impl BakeDesktopHost {
             "key" => {
                 let key = value.or(target).ok_or_else(|| "key action missing key".to_owned())?;
                 self.handle_key_down(key, false);
+                self.handle_key_up(key, None);
                 self.commit_current();
                 Ok(())
             }

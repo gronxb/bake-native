@@ -59,5 +59,6 @@ fn tab_goes_past_the_role_none_and_enter_and_space_press_a_box_without_a_role() 
     assert_eq!(host.doc.input.focused, plain);
     host.handle_key_down("enter", false);
     host.handle_key_down("space", false);
+    host.handle_key_up("space", None);
     assert_eq!(presses(&host), ["plain", "plain"]);
 }

@@ -4,11 +4,14 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 use bake_core::controls::ControlKind;
+use bake_core::node::Node;
+use bake_core::style_keys::HANDLER_PRESS;
 use bake_jsi::{JsiValue, KeyEvent};
 
 use crate::text_edit::TextEditState;
 
 use super::BakeDesktopHost;
+use super::control_activation::is_checkable_control_kind;
 use super::handle::KeyDownOutcome;
 use super::text_commit::commit_value;
 
@@ -489,21 +492,26 @@ impl BakeDesktopHost {
             self.handle_select_key(focused, &norm_key, alt, ctrl, meta, js_handled)
         {
             return outcome;
-        } else if norm_key == "Enter" || norm_key == " " {
-            if let Some(dirty) = self.activate_checkable_control(focused, true) {
-                if dirty {
-                    return handled;
-                }
-                return KeyDownOutcome {
-                    dirty: js_handled,
-                    stop_propagation: js_handled,
-                };
+        }
+
+        // An `<input>` on the web: Enter does nothing there.
+        let checkable = unsafe { (*focused).control.as_ref() }.is_some_and(|c| is_checkable_control_kind(c.kind));
+        if norm_key == " " {
+            // As in a browser, the key up presses (`release_space`), however often the key repeats.
+            self.focus_report.hold_space(focused as usize);
+            let pressable = checkable || unsafe { (*focused).handlers } & HANDLER_PRESS != 0;
+            if js_handled {
+                self.commit_current();
             }
-            if let Some(rt) = &self.runtime {
-                if rt.dispatch_event(focused, "press", 0.0, Some(&keyboard_press())) {
-                    self.commit_current();
-                    return handled;
-                }
+            return KeyDownOutcome {
+                dirty: js_handled,
+                stop_propagation: js_handled || pressable,
+            };
+        }
+        if norm_key == "Enter" && !(ctrl || alt || meta || checkable) {
+            self.focus_report.release_space();
+            if self.press_by_key(focused) {
+                return handled;
             }
         }
 
@@ -514,6 +522,21 @@ impl BakeDesktopHost {
             dirty: js_handled,
             stop_propagation: js_handled,
         }
+    }
+
+    /// `press` on `node` from a key. Returns whether the page or the control took it.
+    fn press_by_key(&mut self, node: *mut Node) -> bool {
+        if let Some(changed) = self.activate_checkable_control(node, true) {
+            return changed;
+        }
+        let taken = self
+            .runtime
+            .as_ref()
+            .is_some_and(|rt| rt.dispatch_event(node, "press", 0.0, Some(&keyboard_press())));
+        if taken {
+            self.commit_current();
+        }
+        taken
     }
 
     pub fn handle_key_up(&mut self, key: &str, key_char: Option<&str>) -> bool {
@@ -529,7 +552,10 @@ impl BakeDesktopHost {
         alt: bool,
         meta: bool,
     ) -> bool {
+        let (key, code, key_code) = normalize_key_info(key, key_char);
+        let held = (key == " ").then(|| self.focus_report.release_space()).flatten();
         let focused = self.doc.input.focused;
+        let id = unsafe { focused.as_ref().map(|n| u64::from(n.layout_id)) };
         let target = if !focused.is_null() {
             focused
         } else if self.root_listens_for_keys() {
@@ -538,8 +564,7 @@ impl BakeDesktopHost {
             return false;
         };
         if let Some(rt) = &self.runtime {
-            let (key, code, key_code) = normalize_key_info(key, key_char);
-            let ok = rt.dispatch_key_event(target, KeyEvent {
+            let flags = rt.dispatch_key_event(target, KeyEvent {
                 key: &key,
                 code: &code,
                 key_code,
@@ -549,11 +574,17 @@ impl BakeDesktopHost {
                 alt,
                 meta,
                 ..Default::default()
-            }) != 0;
-            if ok {
+            });
+            let pressed = flags & 2 == 0
+                && held == Some(focused as usize)
+                // A `keyup` listener can remove the node or move focus.
+                && id.and_then(|id| self.live_node(id)).is_some_and(|node| {
+                    node == self.doc.input.focused && self.press_by_key(node)
+                });
+            if flags != 0 && !pressed {
                 self.commit_current();
             }
-            return ok;
+            return flags != 0 || pressed;
         }
         false
     }

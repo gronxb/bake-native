@@ -551,3 +551,115 @@ fn legacy_select_has_no_native_picker_or_options_menu() {
     let key = bake_host_gpui::a11y::node_key_of(select as usize);
     assert!(!host.a11y_perform_action(key, "showOptions", None));
 }
+
+type KeyRow = (&'static str, &'static str, &'static str, &'static str);
+
+/// What a page hears on a focused element in Chromium 159.0.8154.6 on macOS: `d` keydown, `u` keyup, `P` click.
+/// The first column is a `<button>`, alone and with the role link, switch or checkbox, as a `Pressable` is on the
+/// web. The second is an `<input>` checkbox, switch or radio. All of one column gave the same.
+/// A step is a key with its modifiers; `-` lets it go, `Tab` and `Shift+Tab` move focus away and back.
+const KEY_PRESSES: &[KeyRow] = &[
+    // What `preventDefault` stops, steps, button, input.
+    ("", "Enter -Enter", "dPu", "du"),
+    ("", "Enter Enter Enter -Enter", "dPdPdPu", "dddu"),
+    ("keydown", "Enter Enter -Enter", "ddu", "ddu"),
+    ("first keydown", "Enter Enter -Enter", "ddPu", "ddu"),
+    ("keyup", "Enter -Enter", "dPu", "du"),
+    ("", "Enter Tab -Enter", "dP", "d"),
+    ("", "Enter Tab Shift+Tab -Enter", "dPu", "du"),
+    ("", "Enter Escape -Escape -Enter", "dPu", "du"),
+    ("", "Control+Enter -Enter", "du", "du"),
+    ("", "Alt+Enter -Enter", "du", "du"),
+    ("", "Meta+Enter -Enter", "du", "du"),
+    ("", "Shift+Enter -Enter", "dPu", "du"),
+    ("", "Space -Space", "duP", "duP"),
+    ("", "Space Space Space -Space", "ddduP", "ddduP"),
+    ("keydown", "Space Space -Space", "ddu", "ddu"),
+    ("first keydown", "Space Space -Space", "dduP", "dduP"),
+    ("keyup", "Space -Space", "du", "du"),
+    ("", "Space Tab -Space", "d", "d"),
+    ("", "Space Tab Shift+Tab -Space", "du", "du"),
+    ("", "Space Escape -Escape -Space", "duP", "duP"),
+    ("", "Control+Space -Space", "duP", "duP"),
+    ("", "Alt+Space -Space", "duP", "duP"),
+    ("", "Meta+Space -Space", "duP", "duP"),
+    ("", "Shift+Space -Space", "duP", "duP"),
+    ("", "Space Enter -Enter -Space", "ddPuu", "dduuP"),
+    ("", "-Space", "u", "u"),
+];
+
+/// Runs `steps` on the element that `create` makes, first in a page with a second button.
+fn heard(create: &str, prevent: &str, steps: &str) -> String {
+    let mut host = BakeDesktopHost::new(320.0, 480.0, 1.0);
+    let js = format!(
+        r#"
+        var x = {create};
+        var other = __bn.create({view});
+        [x, other].forEach(function (node) {{
+            __bn.handlers(node, {press});
+            __bn.insert(__bn.root(), node, null);
+        }});
+        var me = __bn.key(x), first = true;
+        globalThis.__bnDispatch = function (key, type, payload, extra) {{
+            if (key !== me) return 0;
+            if (type === "press") {{ console.log("P"); return 1; }}
+            if ((type !== "keydown" && type !== "keyup") || (extra.key !== "Enter" && extra.key !== " ")) return 0;
+            console.log(type === "keydown" ? "d" : "u");
+            var stops = "{prevent}" === type || ("{prevent}" === "first keydown" && type === "keydown" && first);
+            first = false;
+            return stops ? 3 : 0;
+        }};
+        __bn.commit();
+        "#,
+        view = Tag::View as u32,
+        press = HANDLER_PRESS,
+    );
+    host.boot_hermes_and_eval(js.as_bytes(), "key_presses.js").expect("eval");
+    host.build_scene(320.0, 480.0, 1.0);
+    host.handle_key_down("tab", false);
+    let x = unsafe { (&(*host.document().root).children)[0] };
+    assert_eq!(host.document().input.focused, x, "Tab focuses it");
+    let seen = host.logs().len();
+    for step in steps.split(' ') {
+        if let Some(key) = step.strip_prefix('-') {
+            host.handle_key_up(&key.to_lowercase(), None);
+            continue;
+        }
+        let (held, key) = step.split_once('+').unwrap_or(("", step));
+        let on = |name| held == name;
+        host.handle_key_down_with_modifiers(&key.to_lowercase(), on("Shift"), on("Control"), on("Alt"), on("Meta"));
+    }
+    host.logs()[seen..].iter().map(|(_, m)| m.as_str()).collect()
+}
+
+fn assert_key_presses(elements: &[(&str, String)], expected: impl Fn(&KeyRow) -> &'static str) {
+    let wrong: Vec<String> = elements
+        .iter()
+        .flat_map(|(name, create)| KEY_PRESSES.iter().map(move |row| (name, create, row)))
+        .filter_map(|(name, create, row)| {
+            let (got, want) = (heard(create, row.0, row.1), expected(row));
+            (got != want).then(|| format!("{name}: {} (prevents {:?}): {got}, Chromium {want}", row.1, row.0))
+        })
+        .collect();
+    assert!(wrong.is_empty(), "{} differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+#[test]
+fn keys_press_a_focused_button_as_in_chromium() {
+    let button = |role: &str| {
+        format!(r#"(function () {{ var n = __bn.create({}); __bn.attr(n, "role", "{role}"); return n; }})()"#, Tag::View as u32)
+    };
+    let elements = ["button", "link", "switch", "checkbox"].map(|role| (role, button(role)));
+    assert_key_presses(&elements, |row| row.2);
+}
+
+#[test]
+fn keys_change_a_focused_checkbox_radio_and_switch_as_in_chromium() {
+    use bake_core::custom_view::{CUSTOM_TYPE_CHECKBOX, CUSTOM_TYPE_RADIO};
+    let elements = [
+        ("checkbox", format!("__bn.createCustom({CUSTOM_TYPE_CHECKBOX})")),
+        ("radio", format!("__bn.createCustom({CUSTOM_TYPE_RADIO})")),
+        ("switch", format!("__bn.create({})", Tag::Switch as u32)),
+    ];
+    assert_key_presses(&elements, |row| row.3);
+}

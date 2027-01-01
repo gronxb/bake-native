@@ -26,11 +26,16 @@ pub struct FocusMove<N> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FocusReport<N> {
     told: Option<N>,
+    /// What Space went down on. Its key up presses it, unless focus leaves before that.
+    space_down: Option<N>,
 }
 
 impl<N> Default for FocusReport<N> {
     fn default() -> Self {
-        Self { told: None }
+        Self {
+            told: None,
+            space_down: None,
+        }
     }
 }
 
@@ -41,11 +46,22 @@ impl<N: Copy + PartialEq> FocusReport<N> {
         self.told
     }
 
+    /// Space went down on `node`, which has focus.
+    pub fn hold_space(&mut self, node: N) {
+        self.space_down = Some(node);
+    }
+
+    /// Space went up, or another press came first: what it was held on.
+    pub fn release_space(&mut self) -> Option<N> {
+        self.space_down.take()
+    }
+
     /// `now` has focus: the move the page has not heard of yet, if there is one.
     pub fn update(&mut self, now: Option<N>) -> Option<FocusMove<N>> {
         if self.told == now {
             return None;
         }
+        self.space_down = self.space_down.filter(|&node| Some(node) == now);
         let blurred = std::mem::replace(&mut self.told, now);
         Some(FocusMove {
             blurred,
@@ -159,6 +175,26 @@ impl BakeDesktopHost {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_focus_move_ends_the_hold_of_space() {
+        let mut report = FocusReport::default();
+        report.update(Some(1));
+        report.hold_space(1);
+        report.update(Some(1));
+        assert_eq!(report.release_space(), Some(1));
+        assert_eq!(report.release_space(), None);
+
+        report.hold_space(1);
+        report.update(Some(2));
+        report.update(Some(1));
+        assert_eq!(report.release_space(), None, "away and back");
+
+        // The page moved focus to 2 and has not heard of it when the key goes down there.
+        report.hold_space(2);
+        report.update(Some(2));
+        assert_eq!(report.release_space(), Some(2));
+    }
 
     #[test]
     fn each_move_is_told_once_with_what_lost_focus() {

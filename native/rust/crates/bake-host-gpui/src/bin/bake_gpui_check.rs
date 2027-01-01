@@ -176,6 +176,7 @@ fn run_script(
                 let alt = step.get("alt").and_then(|v| v.as_bool()).unwrap_or(false);
                 let meta = step.get("meta").and_then(|v| v.as_bool()).unwrap_or(false);
                 host.handle_key_down_with_modifiers(key, shift, ctrl, alt, meta);
+                host.handle_key_up(key, None);
                 pump_once(host);
             }
             "a11yAction" => {
