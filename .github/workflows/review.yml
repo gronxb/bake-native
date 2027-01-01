@@ -1,0 +1,58 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1741-9']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '28f585c3295492d16a536d73cf339f6e552b4f47', BASE_SHA: '0c8de7a55fcfb64eadac49d3d4f4d327d27944fd' }
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    strategy: { fail-fast: false, matrix: { sets: ['x141'] } }
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '28f585c3295492d16a536d73cf339f6e552b4f47', path: head, persist-credentials: false, fetch-depth: 50 }
+      - uses: actions/checkout@v4
+        with: { ref: '0c8de7a55fcfb64eadac49d3d4f4d327d27944fd', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$PWD/probes/probe" >> "$GITHUB_ENV"
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc -V; nproc
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends valgrind > /dev/null
+          git -C head fetch -q --depth 1 origin a840253d97aad31e3c7e57d29f0f82edc43f018b; echo "== product files that differ from a840253d"; git -C head diff --stat a840253d97aad31e3c7e57d29f0f82edc43f018b HEAD
+      - name: Build of the probe
+        run: |
+          for d in head parent; do cp $P/rv_pages.rs $P/rv_refs.rs $P/rv_small.rs $P/rv_late.rs $P/rv_extra.rs $d/native/rust/crates/bake-core/tests/; done
+          b() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages --test rv_refs --test rv_small --test rv_late --test rv_extra --no-run > "$L/build-$1.log" 2>&1 || { grep -E "^error" -A14 "$L/build-$1.log" | head -90; return 1; }; }
+          b head & a=$!; b parent & o=$!; r=0; wait $a || r=1; wait $o || r=1; exit $r
+      - name: Small cases
+        if: ${{ true }}
+        shell: bash {0}
+        run: |
+          s() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --no-fail-fast --test rv_refs --test rv_small --test rv_late --test rv_extra -- --nocapture --test-threads 1 > "$L/small-$1.log" 2>&1; }
+          s head & a=$!; s parent & o=$!; wait $a; wait $o
+          for d in parent head; do echo "== $d"; grep -E "^test |^error|panicked|EXTRA |FOCUS |CONTAINER |TEXT |LATE |DIRECT |AFTER |REFS |left:|right:|existed|came or went" "$L/small-$d.log" | cut -c1-300; done
+          V=$(find $RUNNER_TEMP/t-head/debug -type f -name "rv_refs-*" -perm -u+x | head -1); ls "$V"; RV_ROUNDS=60 valgrind --error-exitcode=9 "$V" --nocapture --test-threads 1 nodes_that_are_freed > "$L/valgrind.log" 2>&1; echo "valgrind exit $?"; grep -E "ERROR SUMMARY|Invalid|REFS" "$L/valgrind.log" | head
+      - name: Pages against Chromium
+        run: |
+          node $P/gen4.mjs 900 20280101 g4.json; node $P/gen3.mjs 1600 20271313 g3.json; node $P/gen2.mjs 2200 20270909 g2.json; node $P/gen2.mjs 2200 20271313 g2n.json; node $P/gen.mjs 1800 20270909 g1.json; node $P/gen.mjs 1800 20270141 x141.json; node $P/gen.mjs 1800 20271313 g1n.json; sha256sum *.json
+          run() { mkdir -p b-$1; RV_IN=$PWD/$2.json RV_BAKED=$PWD/b-$1 RV_OUT=$PWD/$1-$2.jsonl CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages -- --nocapture > "$L/pages-$1-$2.log" 2>&1 || { tail -20 "$L/pages-$1-$2.log"; return 1; }; }
+          bad=0
+          for g in ${{ matrix.sets }}; do
+            r=0; (run head $g) & a=$!; (run parent $g) & o=$!; c=; wait $a || r=1; wait $o || r=1; [ -z "$c" ] || wait $c || r=1; if [ $r != 0 ]; then echo "$g DOES NOT RUN"; bad=1; continue; fi
+            echo "=== NAMES $g"; ls -la head-$g.jsonl | cut -c20-60; node --max-old-space-size=6000 $P/names.mjs $g.json $P/expected-$g.json.gz parent-$g.jsonl head-$g.jsonl $([ -z "$c" ] || echo nostop-$g.jsonl) > "$L/names-$g.txt" || bad=1; cut -c1-360 "$L/names-$g.txt"
+            case $g in g4) for s in head parent; do gzip -kc $s-$g.jsonl > "$L/$s-$g.jsonl.gz"; done;; esac
+            if [ $g = g4 ]; then echo "=== control, sides exchanged"; node --max-old-space-size=6000 $P/names.mjs g4.json $P/expected-g4.json.gz head-g4.jsonl parent-g4.jsonl | grep -E "RIGHT->WRONG|ONLY HEAD" | grep -v "^   *[0-9]*/"; fi
+            case $g in g[3-9]) false;; *) true;; esac && node --max-old-space-size=6000 $P/rows.mjs $g.json $P/expected-$g.json.gz parent-$g.jsonl head-$g.jsonl "$L/rows-$g.txt"
+            case $g in g1*|x141) echo "=== COMPARE $g"; mv b-head b-h-$g; mv b-parent b-p-$g; f() { RV_IN=$PWD/$2.json RV_OTHER=$PWD/$3 RV_OUT=$PWD/$1-t.jsonl CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages > "$L/files-$1.log" 2>&1 || echo FILES FAILED; }; f head $g b-p-$g & a=$!; f parent $g b-h-$g & o=$!; wait $a; wait $o; node --max-old-space-size=6000 $P/compare.mjs $g.json $P/expected-$g.json.gz parent-$g.jsonl head-$g.jsonl parent-t.jsonl head-t.jsonl > "$L/compare-$g.txt" || bad=1; grep -E "right->wrong|wrong->right|right both|wrong both|^CALLS|^FILES|^KINDS" "$L/compare-$g.txt" | grep -v "^ .*==" | cut -c1-300; rm -rf b-?-$g;; esac
+            rm -f *-$g.jsonl; rm -rf b-head b-parent b-nostop; df -h . | tail -1
+          done; exit $bad
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: 'logs-${{ strategy.job-index }}', path: '${{ runner.temp }}/logs', retention-days: 7 }
