@@ -353,6 +353,14 @@ impl TaffyLayout {
                 continue;
             }
             let this = self.page_box_sides(page, i);
+            // Beside `html`, one without an area lies where all that runs out of it does, which can be before the page.
+            if (l.size.width <= 0. || l.size.height <= 0.) && i > 0 && self.page_box_of(page, self.placed_from(page, i), i).is_none() {
+                let (spread, from_right) = (self.spread(page.ids[i]), self.starts_at_end(page.ids[0]).0);
+                let end = if from_right { self.frame(page.window).w - this.left - spread.left } else { this.left + spread.right };
+                if end <= 0. {
+                    continue;
+                }
+            }
             let part = &mut sides[usize::from(scrolls_in_body)];
             *part = part.join(if in_body && !scrolls_in_body { this.cut(self.body_cut(page)) } else { this });
         }
