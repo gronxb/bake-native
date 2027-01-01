@@ -1,0 +1,14 @@
+import { createServer } from 'node:http';
+import { readFileSync } from 'node:fs';
+import { extname, join } from 'node:path';
+import { chromium } from 'playwright';
+const [label, dir] = process.argv.slice(2);
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css' };
+const server = createServer((q, s) => { const path = new URL(q.url, 'http://x').pathname; try { const b = readFileSync(join(dir, path === '/' ? 'index.html' : path)); s.writeHead(200, { 'content-type': types[extname(path) || '.html'] ?? 'application/octet-stream' }).end(b); } catch { s.writeHead(404).end(); } });
+await new Promise((r) => server.listen(0, '127.0.0.1', r));
+const browser = await chromium.launch(); const p = await browser.newPage({ viewport: { width: 390, height: 844 } });
+await p.goto(`http://127.0.0.1:${server.address().port}`); await p.getByTestId('open-dialog').click(); await p.getByTestId('dialog').waitFor();
+const at = () => p.evaluate(() => `${document.activeElement?.dataset?.testid ?? document.activeElement?.localName}, dialog ${document.querySelector('[data-testid=dialog]') ? 'there' : 'gone'}, page inert ${document.querySelector('.page')?.inert}`);
+await p.getByTestId('dialog-last').click(); console.log(label, '| right after the click:', await at());
+await p.getByTestId('dialog').waitFor({ state: 'detached' }); await p.waitForTimeout(100); console.log(label, '| after the exit animation:', await at());
+console.log(label, '| log:', await p.getByTestId('log').textContent()); await browser.close(); server.close();
