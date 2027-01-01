@@ -1,0 +1,62 @@
+# Not for main. Repeats one test of bake-core on Linux and Windows, before and after a change (#1737).
+# Nothing secret, nothing uploaded, no cache saved.
+name: Address reuse test
+
+on:
+  push:
+    branches: ['keep/address-reuse-1737*']
+
+permissions:
+  contents: read
+
+env:
+  BASE: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+  COMMIT: 366a9a3e258edea1d00a4bbe3b0be541127db83a
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+
+jobs:
+  repeat:
+    name: ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-2022]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - name: Long paths
+        if: runner.os == 'Windows'
+        run: git config --global core.longpaths true
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: base, ref: '${{ env.BASE }}', persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { path: head, ref: '${{ env.COMMIT }}', persist-credentials: false }
+      - name: The commits and the compiler
+        run: |
+          test "$(git -C base rev-parse HEAD)" = "$BASE"
+          test "$(git -C head rev-parse HEAD)" = "$COMMIT"
+          git -C head rev-parse HEAD 'HEAD^{tree}'
+          rustup toolchain install stable --profile minimal && rustup default stable
+          rustc -vV
+      - uses: ilammy/msvc-dev-cmd@v1
+        if: runner.os == 'Windows'
+        with:
+          arch: x64
+      # Git Bash has a `link` of its own, so the linker is named.
+      - name: The linker
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $linker = Join-Path $env:VCToolsInstallDir 'bin\Hostx64\x64\link.exe'
+          if (!(Test-Path -LiteralPath $linker)) { throw "no linker: $linker" }
+          "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> $env:GITHUB_ENV
+      - name: Repeat
+        run: bash probe/probe.sh "$PWD/base" "$PWD/head" "$PWD/out" 200
