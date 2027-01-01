@@ -1,0 +1,47 @@
+# Names of fields and groups on pages full of labels, against Chromium. It is on this branch only.
+name: Label pages
+on:
+  push:
+    branches: ['keep/1748-pages*']
+permissions:
+  contents: read
+env:
+  BASE: 5db6c3c6c4e422d82758742f3aa2d460c2d81c8b
+  OLD: 28f585c3295492d16a536d73cf339f6e552b4f47
+  CHANGE: 2a0eab178c03641208ace3c515aa58a8ebfab4b7
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 4, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: The names on the parent, the commit before and the change
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../old "$OLD"; git -C tools worktree add -q ../par "$BASE"; P=$PWD/tools/labels
+          for t in par old head; do echo "$t $(git -C $t rev-parse HEAD) tree $(git -C $t rev-parse 'HEAD^{tree}')"; done
+          node $P/gen3.mjs 1200 20270102 g3.json; cmp g3.json $P/g3.json
+          for t in par old head; do cp $P/rv_pages.rs $t/native/rust/crates/bake-core/tests/; (cd $t/native/rust && cargo test --locked -p bake-core --features url-ffi --test rv_pages --no-run > "$RUNNER_TEMP/b.$t" 2>&1 || { echo "FAILED $t"; tail -30 "$RUNNER_TEMP/b.$t"; }) & done; wait
+          cat > run.sh <<'SH'
+          for t in par old head; do (cd $t/native/rust && RV_IN=$OLDPWD/$1.json RV_OUT=$OLDPWD/$t-$1.jsonl cargo test --locked -p bake-core --features url-ffi --test rv_pages > "$RUNNER_TEMP/$t-$1.log" 2>&1 || { echo "FAILED $t $1"; tail -30 "$RUNNER_TEMP/$t-$1.log"; }) & done; wait
+          SH
+          bash run.sh g3; node --max-old-space-size=6000 $P/names3.mjs g3.json $P/expected-g3.json.gz parent=par-g3.jsonl before=old-g3.jsonl change=head-g3.jsonl | tee out.txt; rm -f *.jsonl; grep -q 'names field: all' out.txt
+      - name: The tests of names on the change
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd head/native/rust; cargo test --locked --no-fail-fast -p bake-core --features url-ffi --lib --test pseudo_elements --test label_references --test label_inputs --test late_names --test label_names > "$RUNNER_TEMP/t.log" 2>&1; r=$?
+          grep '^test result\|^test .*FAILED\|^error\|^warning: unused\|panicked' -A12 "$RUNNER_TEMP/t.log" | cut -c1-600 | head -150; exit $r
+      - name: The pages of the review, 900 of them with ten commits each
+        if: ${{ !cancelled() }}
+        run: |
+          P=$PWD/tools/labels; node $P/r/gen4.mjs 900 20280101 g4.json; node $P/r/gen5.mjs 700 20280202 g5.json; node $P/r/gen3.mjs 1600 20271313 r3.json; cp $P/r/expected-g3.json.gz $P/r/expected-r3.json.gz; N='node --max-old-space-size=6000'; sha256sum *.json
+          for g in g4 g5 r3; do bash run.sh $g; $N $P/r/rw.mjs $g $g.json $P/r/expected-$g.json.gz parent=par-$g.jsonl before=old-$g.jsonl change=head-$g.jsonl
+            V=${g/r3/g3}; for t in old head; do echo "== verdict $g $t"; $N $P/r/verdict.mjs $V $g.json $P/r/expected-$g.json.gz par-$g.jsonl $t-$g.jsonl | cut -c1-420 || true; done; rm -f *.jsonl; done
