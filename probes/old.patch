@@ -1,0 +1,433 @@
+diff --git a/native/rust/crates/bake-core/src/text_extras.rs b/native/rust/crates/bake-core/src/text_extras.rs
+index e6e838922..141d87f15 100644
+--- a/native/rust/crates/bake-core/src/text_extras.rs
++++ b/native/rust/crates/bake-core/src/text_extras.rs
+@@ -143,17 +143,17 @@ pub fn write_shadow_color(out: &mut String, layer: &CssShadow, share: Option<f64
+     };
+ }
+ 
+-/// The layers that a text with the color `argb` is drawn with. A layer without a color has the color that the text has
+-/// now, also from an inline style or half way through a transition.
+-pub fn text_shadows(shadows: &CssTextShadows, argb: u32) -> impl DoubleEndedIterator<Item = CssShadow> + Clone + '_ {
+-    shadows.in_color(argb_u32_to_rgba(argb))
+-}
+-
+-/// The `text-shadow` that `node` inherits, with the mark of each layer that takes the color of the text it is drawn for.
++/// The shadows that `node`'s text is drawn with. A layer without a color has the color that the text has now, also
++/// from an inline style or half way through a transition.
+ ///
+ /// # Safety
+ /// The ancestor chain of `node` must be valid pointers (or null).
+-pub unsafe fn nearest_text_shadow(node: &Node) -> Option<&CssTextShadows> {
++pub unsafe fn text_shadows(node: &Node) -> impl Iterator<Item = CssShadow> + '_ {
++    let current = argb_u32_to_rgba(node.computed.inherited.color);
++    nearest_text_shadow(node).into_iter().flat_map(move |shadows| shadows.in_color(current))
++}
++
++unsafe fn nearest_text_shadow(node: &Node) -> Option<&CssTextShadows> {
+     std::iter::successors(Some(node), |n| n.parent.as_ref())
+         .find_map(|n| n.css_computed.as_deref())
+         .map(|style| &style.fx.text_shadow)
+diff --git a/native/rust/crates/bake-core/tests/inherited_text_shadow.rs b/native/rust/crates/bake-core/tests/inherited_text_shadow.rs
+index 5b6cfb60a..c106f5246 100644
+--- a/native/rust/crates/bake-core/tests/inherited_text_shadow.rs
++++ b/native/rust/crates/bake-core/tests/inherited_text_shadow.rs
+@@ -6,7 +6,7 @@ use bake_core::baked::{encode_baked_from_doc, load_baked};
+ use bake_core::doc::Doc;
+ use bake_core::node::Node;
+ use bake_core::tags::Tag;
+-use bake_core::text_extras::{inherited_text_shadow, nearest_text_shadow, rgba_to_argb_u32, text_shadows};
++use bake_core::text_extras::{inherited_text_shadow, rgba_to_argb_u32, text_shadows};
+ use bake_host::MockHostConfig;
+ 
+ const RED: u32 = 0xffff_0000;
+@@ -40,8 +40,7 @@ unsafe fn blue_in_red(doc: &mut MockDoc, shadow: &str) -> [*mut Node; 2] {
+ }
+ 
+ unsafe fn colors(node: *mut Node) -> Vec<u32> {
+-    let Some(shadows) = nearest_text_shadow(&*node) else { return Vec::new() };
+-    text_shadows(shadows, (*node).computed.inherited.color).map(|shadow| rgba_to_argb_u32(shadow.color)).collect()
++    text_shadows(&*node).map(|shadow| rgba_to_argb_u32(shadow.color)).collect()
+ }
+ 
+ #[test]
+@@ -153,3 +152,19 @@ fn a_restored_file_has_the_color_of_each_text() {
+         assert_eq!(colors(text), [BLUE, LIME]);
+     }
+ }
++
++/// One paragraph is one native text with one list of shadows, and a desktop host gets them in the color of the outer
++/// text. Chromium gives the shadow of the inner text the color of the inner text, as the iOS and Android views do. This
++/// row records the difference, so a change shows.
++#[test]
++fn a_text_inside_a_paragraph_is_drawn_with_the_shadow_of_the_paragraph() {
++    unsafe {
++        let mut doc = mock_doc("");
++        let paragraph = append_to_root(&mut doc, Tag::Text, "color: red; text-shadow: 1px 2px");
++        let inner = append(&mut doc, paragraph, Tag::Text, "color: blue");
++        doc.set_text(inner, "Label");
++        doc.commit(320., 480.);
++        assert!((*inner).view.is_null(), "the inner text has no native text of its own");
++        assert_eq!(colors(paragraph), [RED]);
++    }
++}
+diff --git a/native/rust/crates/bake-css/src/binary/fields.rs b/native/rust/crates/bake-css/src/binary/fields.rs
+index 79cbd093b..5fe928068 100644
+--- a/native/rust/crates/bake-css/src/binary/fields.rs
++++ b/native/rust/crates/bake-css/src/binary/fields.rs
+@@ -264,7 +264,7 @@ pub(super) fn encode_computed(style: &ComputedStyle, w: &mut StyleBinaryWriter)
+     // Which layers of field 101 take the color of the text. Without it every layer has its own color.
+     put!(144, fx.text_shadow.current, |w, v| {
+         w.u32(v.len() as u32);
+-        for share in v.iter() {
++        for share in v {
+             w.optional(share, |w, x| w.f64(*x));
+         }
+     });
+diff --git a/native/rust/crates/bake-css/src/effects.rs b/native/rust/crates/bake-css/src/effects.rs
+index 2604fb4a5..7dd081f38 100644
+--- a/native/rust/crates/bake-css/src/effects.rs
++++ b/native/rust/crates/bake-css/src/effects.rs
+@@ -30,17 +30,17 @@ pub struct CssTextShadows {
+     layers: Vec<CssShadow>,
+     /// For each layer the share of the text color's alpha that it has (`currentColor`: 1), or None for a color of its
+     /// own. Empty when every layer has its own.
+-    pub(crate) current: std::sync::Arc<[Option<f64>]>,
++    pub(crate) current: Vec<Option<f64>>,
+ }
+ 
+ impl CssTextShadows {
+     /// The layers, each with the share of the text color's alpha that it has, or None for a color of its own.
+-    pub fn layers(&self) -> impl DoubleEndedIterator<Item = (CssShadow, Option<f64>)> + Clone + '_ {
++    pub fn layers(&self) -> impl Iterator<Item = (CssShadow, Option<f64>)> + '_ {
+         self.layers.iter().enumerate().map(|(i, layer)| (*layer, self.current.get(i).copied().flatten()))
+     }
+ 
+     /// The layers as a text with the color `current` is drawn with them.
+-    pub fn in_color(&self, current: Rgba) -> impl DoubleEndedIterator<Item = CssShadow> + Clone + '_ {
++    pub fn in_color(&self, current: Rgba) -> impl Iterator<Item = CssShadow> + '_ {
+         self.layers().map(move |(layer, share)| match share {
+             Some(share) => CssShadow { color: with_alpha_share(current, share), ..layer },
+             None => layer,
+@@ -51,7 +51,7 @@ impl CssTextShadows {
+ impl From<Vec<CssShadow>> for CssTextShadows {
+     /// Layers that all have their own color.
+     fn from(layers: Vec<CssShadow>) -> Self {
+-        Self { layers, current: Default::default() }
++        Self { layers, current: Vec::new() }
+     }
+ }
+ 
+@@ -175,15 +175,17 @@ pub(crate) fn text_shadows(raw: &str, length: LenFn, current: Rgba, scheme: Colo
+     if text::lower(t) == "none" {
+         return Some(CssTextShadows::default());
+     }
+-    let (mut layers, mut current_shares) = (Vec::new(), Vec::new());
++    let mut out = CssTextShadows::default();
+     for part in text::split_top_level(t, b',') {
+         let (layer, own) = layer(&part, false, length, crate::colors::parse)?;
+         let own = own.unwrap_or(ColorSpec::CurrentColor);
+-        layers.push(CssShadow { color: own.resolve(current, scheme), ..layer });
+-        current_shares.push(current_share(&own, scheme));
++        out.layers.push(CssShadow { color: own.resolve(current, scheme), ..layer });
++        out.current.push(current_share(&own, scheme));
+     }
+-    let own_colors = current_shares.iter().all(Option::is_none);
+-    Some(CssTextShadows { layers, current: if own_colors { Default::default() } else { current_shares.into() } })
++    if out.current.iter().all(Option::is_none) {
++        out.current = Vec::new();
++    }
++    Some(out)
+ }
+ 
+ /// `<number> | <percentage>` (None: empty, i.e. the default).
+diff --git a/native/rust/crates/bake-host-gpui/src/backdrop/default_font_tests.rs b/native/rust/crates/bake-host-gpui/src/backdrop/default_font_tests.rs
+index 62d4fcfca..485d6a1f0 100644
+--- a/native/rust/crates/bake-host-gpui/src/backdrop/default_font_tests.rs
++++ b/native/rust/crates/bake-host-gpui/src/backdrop/default_font_tests.rs
+@@ -45,7 +45,7 @@ fn paint(cache: &mut SvgImageCache, default_font: Option<&str>, drawn: &mut [usi
+     assert!(line.is_some());
+     let color = bake_css::Rgba { r: 1.0, g: 0.0, b: 0.0, a: 1.0 };
+     let shadow = bake_css::CssShadow { x: 1.0, y: 1.0, blur: 4.0, spread: 0.0, color, inset: false };
+-    let shadow = cache.text_shadows.get(ShadowedText::Line(title()), std::iter::once(shadow), 1.0, || {
++    let shadow = cache.text_shadows.get(ShadowedText::Line(title()), &[shadow], 1.0, || {
+         drawn[1] += 1;
+         Some(TextMask { alpha: vec![255; 4], size: [2, 2], offset: [0.0, 0.0] })
+     });
+diff --git a/native/rust/crates/bake-host-gpui/src/element/text_paint.rs b/native/rust/crates/bake-host-gpui/src/element/text_paint.rs
+index 0dfef40e7..840ee7e0f 100644
+--- a/native/rust/crates/bake-host-gpui/src/element/text_paint.rs
++++ b/native/rust/crates/bake-host-gpui/src/element/text_paint.rs
+@@ -138,11 +138,6 @@ impl<'a> TextPaintParams<'a> {
+         placed.then(|| fragments.iter().map(|fragment| self.fragment(fragment)))
+     }
+ 
+-    /// The shadows of this piece, the first one on top. A layer without a color has the color of the piece.
+-    pub(crate) fn shadows(&self) -> impl DoubleEndedIterator<Item = bake_css::CssShadow> + Clone + '_ {
+-        bake_core::text_extras::text_shadows(&self.rec.css_effects.text_shadow, self.color_argb)
+-    }
+-
+     /// The rule for the lines of a text without pieces.
+     pub(crate) fn line_rule(&self) -> LineRule {
+         LineRule {
+diff --git a/native/rust/crates/bake-host-gpui/src/element/text_paint/glyph_shadow.rs b/native/rust/crates/bake-host-gpui/src/element/text_paint/glyph_shadow.rs
+index e179ed84b..0289846ec 100644
+--- a/native/rust/crates/bake-host-gpui/src/element/text_paint/glyph_shadow.rs
++++ b/native/rust/crates/bake-host-gpui/src/element/text_paint/glyph_shadow.rs
+@@ -61,7 +61,7 @@ pub(super) fn paint_glyph_shadow(
+             text_shadows,
+             ..
+         } = &mut *cache;
+-        text_shadows.get(key, p.shadows(), scale, || {
++        text_shadows.get(key, &p.rec.css_effects.text_shadow, scale, || {
+             let masks: Vec<_> = placed()
+                 .filter_map(|(font, glyph, pos)| {
+                     glyphs.glyph_alpha(
+diff --git a/native/rust/crates/bake-host-gpui/src/element/text_paint/raster.rs b/native/rust/crates/bake-host-gpui/src/element/text_paint/raster.rs
+index 1bc3aaf5d..ebc6914c9 100644
+--- a/native/rust/crates/bake-host-gpui/src/element/text_paint/raster.rs
++++ b/native/rust/crates/bake-host-gpui/src/element/text_paint/raster.rs
+@@ -103,7 +103,7 @@ pub(super) fn paint_custom_face_text(
+             rtl: p.rtl,
+             font_variant_numeric: p.font_variant_numeric,
+         };
+-        for shadow in p.shadows().rev() {
++        for shadow in p.rec.css_effects.text_shadow.iter().rev() {
+             let shadow_mask_argb = if shadow.blur > 0.0 {
+                 p.color_argb
+             } else {
+@@ -120,7 +120,7 @@ pub(super) fn paint_custom_face_text(
+             let shadow = svg_cache
+                 .borrow_mut()
+                 .text_shadows
+-                .get(text, std::iter::once(shadow), scale, || {
++                .get(text, std::slice::from_ref(shadow), scale, || {
+                     // macOS makes the edges of a shadow as strong as those of white letters.
+                     let ink = if cfg!(target_os = "macos") { 0xFFFF_FFFF } else { shadow_mask_argb };
+                     let line = raster_line(0xFFFF_FFFF, ink)?;
+diff --git a/native/rust/crates/bake-host-gpui/src/scene/content.rs b/native/rust/crates/bake-host-gpui/src/scene/content.rs
+index 6423201de..3cd170d51 100644
+--- a/native/rust/crates/bake-host-gpui/src/scene/content.rs
++++ b/native/rust/crates/bake-host-gpui/src/scene/content.rs
+@@ -340,10 +340,12 @@ pub(super) unsafe fn paint_effects(
+     content: &PaintContent,
+ ) -> bake_css::Rare<bake_css::EffectsStyle> {
+     let mut fx = n.css_computed.as_ref().map(|s| s.fx.clone()).unwrap_or_default();
+-    if n.css_computed.is_none() && matches!(content, PaintContent::Text { .. }) {
+-        // A text run has no style of its own. The painter gives a layer without a color the color of each piece.
+-        let shadows = bake_core::text_extras::nearest_text_shadow(n).cloned().unwrap_or_default();
+-        bake_css::rare_set!(fx, text_shadow, shadows);
++    if matches!(content, PaintContent::Text { .. }) {
++        // A text run has no style of its own, and a layer without a color has the color of each text.
++        let shadows = || bake_core::text_extras::text_shadows(n);
++        if !shadows().eq(fx.text_shadow.iter().copied()) {
++            fx.write().text_shadow = shadows().collect::<Vec<_>>().into();
++        }
+     }
+     fx
+ }
+@@ -365,8 +367,6 @@ pub(super) unsafe fn has_subpixel_transform(node: *const Node, dpr: f32) -> bool
+     false
+ }
+ 
+-#[cfg(test)]
+-mod shadow_tests;
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+@@ -425,6 +425,37 @@ mod tests {
+         }
+     }
+ 
++    /// Chromium 159: a shadow without a color has the color of each text, one with its own color keeps it.
++    #[test]
++    fn a_shadow_without_a_color_has_the_color_of_its_text() {
++        unsafe {
++            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
++            doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
++                Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
++            });
++            doc.set_stylesheet("test", ".outer { color: red; text-shadow: 1px 2px, 3px 4px lime } .blue { color: blue }");
++            let outer = doc.create_node(Tag::View);
++            doc.set_attr(outer, "class", Some("outer"));
++            doc.insert_node(doc.root, outer, std::ptr::null_mut());
++            let texts = ["", "blue"].map(|class| {
++                let text = doc.create_node(Tag::Text);
++                doc.set_attr(text, "class", Some(class));
++                doc.set_text(text, "Label");
++                doc.insert_node(outer, text, std::ptr::null_mut());
++                text
++            });
++            doc.commit(320., 480.);
++            let colors = texts.map(|text| {
++                let view = doc.host.retained(&*text).unwrap();
++                let paint = view.paint_list().unwrap().box_paint().unwrap();
++                let content = build_text_content(&*text, view, &paint, PaintScale::new(1., 1.), 0);
++                let fx = paint_effects(&*text, &content);
++                fx.text_shadow.iter().map(|s| bake_core::text_extras::rgba_to_argb_u32(s.color)).collect::<Vec<_>>()
++            });
++            assert_eq!(colors, [[0xffff_0000, 0xff00_ff00], [0xff00_00ff, 0xff00_ff00]]);
++        }
++    }
++
+     #[test]
+     fn inline_paragraph_preserves_text_shadow_underline_offset_tabular_nums_and_per_side_borders() {
+         unsafe {
+diff --git a/native/rust/crates/bake-host-gpui/src/scene/content/shadow_tests.rs b/native/rust/crates/bake-host-gpui/src/scene/content/shadow_tests.rs
+deleted file mode 100644
+index 54ae1b177..000000000
+--- a/native/rust/crates/bake-host-gpui/src/scene/content/shadow_tests.rs
++++ /dev/null
+@@ -1,112 +0,0 @@
+-//! Chromium 159: a `text-shadow` without a color has the color of each piece of a paragraph, one with its own color
+-//! keeps it.
+-
+-use bake_core::style::Frame;
+-use bake_core::text_extras::rgba_to_argb_u32;
+-
+-use super::*;
+-use crate::element::TextPaintParams;
+-use crate::native_host::GpuiNativeHost;
+-use crate::scene::layer_record;
+-
+-const RED: u32 = 0xffff_0000;
+-const LIME: u32 = 0xff00_ff00;
+-const BLUE: u32 = 0xff00_00ff;
+-
+-unsafe fn append(doc: &mut Doc, parent: *mut Node, tag: Tag, style: &str, text: &str) -> *mut Node {
+-    let node = doc.create_node(tag);
+-    doc.set_attr(node, "style", Some(style));
+-    if !text.is_empty() {
+-        doc.set_text(node, text);
+-    }
+-    doc.insert_node(parent, node, std::ptr::null_mut());
+-    node
+-}
+-
+-/// A box with `outer`, in it a paragraph with `paragraph`, and in that "A" and then "B" with `inner`.
+-unsafe fn two_pieces(outer: &str, paragraph: &str, inner: &str) -> (Box<Doc>, [*mut Node; 3]) {
+-    let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+-    doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+-        Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+-    });
+-    let root = doc.root;
+-    let outer = append(&mut doc, root, Tag::View, outer, "");
+-    let paragraph = append(&mut doc, outer, Tag::Text, paragraph, "");
+-    append(&mut doc, paragraph, Tag::Text, "", "A");
+-    let inner = append(&mut doc, paragraph, Tag::Text, inner, "B");
+-    doc.commit(320., 480.);
+-    (doc, [outer, paragraph, inner])
+-}
+-
+-/// Each piece that the painter draws for `node`, with the colors of its shadows.
+-unsafe fn drawn(doc: &Doc, node: *mut Node) -> Vec<(String, Vec<u32>)> {
+-    let view = doc.host.retained(&*node).unwrap();
+-    let paint = view.paint_list().unwrap().box_paint().unwrap();
+-    let mut record = layer_record(Frame::default(), 0);
+-    record.content = build_text_content(&*node, view, &paint, PaintScale::new(1., 1.), 0);
+-    record.css_effects = paint_effects(&*node, &record.content);
+-    let whole = TextPaintParams::of_record(&record, gpui::Bounds::default(), None, None).unwrap();
+-    let colors = |p: &TextPaintParams<'_>| {
+-        (p.text.to_owned(), p.shadows().map(|shadow| rgba_to_argb_u32(shadow.color)).collect())
+-    };
+-    match whole.pieces() {
+-        Some(pieces) => pieces.map(|piece| colors(&piece)).collect(),
+-        None => vec![colors(&whole)],
+-    }
+-}
+-
+-fn pieces(a: &[u32], b: &[u32]) -> Vec<(String, Vec<u32>)> {
+-    vec![("A".to_owned(), a.to_vec()), ("B".to_owned(), b.to_vec())]
+-}
+-
+-#[test]
+-fn each_piece_of_a_paragraph_colors_a_shadow_that_names_no_color() {
+-    let rows: [(&str, &str, &str, &[u32], &[u32]); 7] = [
+-        ("color: red; text-shadow: 0 60px", "color: blue", "color: red", &[BLUE], &[RED]),
+-        ("color: red", "color: blue; text-shadow: 0 60px", "color: red", &[BLUE], &[RED]),
+-        ("color: red; text-shadow: 0 60px", "color: blue", "", &[BLUE], &[BLUE]),
+-        ("color: red; text-shadow: 0 60px lime", "color: blue", "color: red", &[LIME], &[LIME]),
+-        ("text-shadow: 1px 2px, 3px 4px lime", "color: blue", "color: red", &[BLUE, LIME], &[RED, LIME]),
+-        // A strong word in a faint paragraph, and the other way around.
+-        ("text-shadow: 0 60px", "color: #0000ff80", "color: red", &[0x8000_00ff], &[RED]),
+-        ("text-shadow: 0 60px", "color: blue", "color: #ff000080", &[BLUE], &[0x80ff_0000]),
+-    ];
+-    for (outer, paragraph, inner, a, b) in rows {
+-        unsafe {
+-            let (doc, [_, node, _]) = two_pieces(outer, paragraph, inner);
+-            assert_eq!(drawn(&doc, node), pieces(a, b), "{outer} | {paragraph} | {inner}");
+-        }
+-    }
+-}
+-
+-#[test]
+-fn a_new_color_of_one_piece_takes_only_its_own_shadow_with_it() {
+-    unsafe {
+-        let (mut doc, [_, paragraph, inner]) =
+-            two_pieces("color: red; text-shadow: 0 60px", "color: blue", "color: red");
+-        for (node, style, a, b) in [
+-            (inner, "color: lime", BLUE, LIME),
+-            (paragraph, "color: red", RED, LIME),
+-            (inner, "", RED, RED),
+-        ] {
+-            doc.set_attr(node, "style", Some(style));
+-            doc.commit(320., 480.);
+-            assert_eq!(drawn(&doc, paragraph), pieces(&[a], &[b]), "{style}");
+-        }
+-    }
+-}
+-
+-/// A text without pieces is drawn whole, also a run without a style of its own.
+-#[test]
+-fn a_whole_text_colors_its_shadow() {
+-    unsafe {
+-        let (mut doc, [outer, ..]) = two_pieces("color: red; text-shadow: 1px 2px, 3px 4px lime", "", "");
+-        let label = append(&mut doc, outer, Tag::Text, "color: blue", "Label");
+-        let run = doc.create_node(Tag::Text);
+-        doc.set_text(run, "Run");
+-        doc.insert_node(outer, run, std::ptr::null_mut());
+-        doc.commit(320., 480.);
+-        assert_eq!(drawn(&doc, label), [("Label".to_owned(), vec![BLUE, LIME])]);
+-        assert_eq!(drawn(&doc, run), [("Run".to_owned(), vec![RED, LIME])]);
+-    }
+-}
+diff --git a/native/rust/crates/bake-host-gpui/src/text_shadows.rs b/native/rust/crates/bake-host-gpui/src/text_shadows.rs
+index 59e5e0f64..8989fafd2 100644
+--- a/native/rust/crates/bake-host-gpui/src/text_shadows.rs
++++ b/native/rust/crates/bake-host-gpui/src/text_shadows.rs
+@@ -85,13 +85,13 @@ impl TextShadows {
+     pub fn get(
+         &mut self,
+         text: ShadowedText,
+-        shadows: impl Iterator<Item = CssShadow> + Clone,
++        shadows: &[CssShadow],
+         scale: f32,
+         mask: impl FnOnce() -> Option<TextMask>,
+     ) -> Option<TextShadow> {
+         let key = Key {
+             text,
+-            shadows: shadows.clone().map(|shadow| bits(&shadow)).collect(),
++            shadows: shadows.iter().map(bits).collect(),
+             scale_bits: scale.to_bits(),
+         };
+         let kept = self
+@@ -103,9 +103,8 @@ impl TextShadows {
+                     size,
+                     offset,
+                 } = mask()?;
+-                let shadows: SmallVec<[CssShadow; 1]> = shadows.collect();
+                 let (pixels, x, y) =
+-                    crate::effects::raster_text_shadows(&alpha, size[0], size[1], &shadows, scale)?;
++                    crate::effects::raster_text_shadows(&alpha, size[0], size[1], shadows, scale)?;
+                 Some(Kept {
+                     size: [pixels.width(), pixels.height()],
+                     picture: self.pictures.make(pixels),
+@@ -181,7 +180,7 @@ mod tests {
+             shadows.forget_unused();
+             pictures.next_frame(|_| panic!("the last frame showed all of them"));
+             for (text, shadow, scale) in &cases {
+-                let shadow = shadows.get(line(text), std::iter::once(*shadow), *scale, || {
++                let shadow = shadows.get(line(text), std::slice::from_ref(shadow), *scale, || {
+                     drawn += 1;
+                     Some(TextMask {
+                         alpha: vec![255; 4],
