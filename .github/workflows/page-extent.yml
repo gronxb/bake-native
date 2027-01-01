@@ -1,0 +1,26 @@
+name: What a frame costs
+on: { push: { branches: [keep/1723-miss-1] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  cost:
+    strategy: { fail-fast: false, matrix: { unit: [misses] } }
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: |
+          cp -r .github/probe "$RUNNER_TEMP/probe"; rustup toolchain install stable --profile minimal && rustup default stable
+          for s in b9aa2451ae92b9675a46d7c1e2aa2149affbf75b 1c63595405687d57cd9e8c0dfc4d07061df4cefe; do
+            git checkout -q $s; git rev-parse HEAD 'HEAD^{tree}'; cp "$RUNNER_TEMP/probe/time.rs" native/rust/crates/bake-core/tests/zz_cost.rs
+            CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_DEBUG=line-tables-only CARGO_TARGET_DIR="$RUNNER_TEMP/$s" cargo test --release --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_cost --no-run --message-format json | grep '"zz_cost"' | grep -o '"executable":"[^"]*"' | cut -d'"' -f4 | tail -1 > "$RUNNER_TEMP/exe.$s"; cp "$(cat "$RUNNER_TEMP/exe.$s")" "$RUNNER_TEMP/bin.$s"; cat "$RUNNER_TEMP/exe.$s"; rm native/rust/crates/bake-core/tests/zz_cost.rs
+          done
+          A="$RUNNER_TEMP/bin.b9aa2451ae92b9675a46d7c1e2aa2149affbf75b"; B="$RUNNER_TEMP/bin.1c63595405687d57cd9e8c0dfc4d07061df4cefe"; C="$RUNNER_TEMP/control"; cp "$A" "$C"; test -x "$A"; test -x "$B"; sha256sum "$A" "$B" "$C"; cmp "$A" "$C"; if cmp -s "$A" "$B"; then echo "parent and new are one program"; exit 1; fi; lscpu | grep 'Model name'
+          one() { case $2 in direct|animation) f=200000;; ends*) case $3 in 10) f=400;; 1000) f=200;; *) f=60;; esac;; *) case $3 in 10) f=8000;; 1000) f=600;; *) f=120;; esac;; esac
+            case $1 in A|P) e=$A;; B) e=$B;; C) e=$C;; esac; CASE=$2 NODES=$3 FRAMES=$f taskset -c 2 "$e" --nocapture > o; echo "TIME $1 $2 $3 $4 $(grep -o 'NANOS [0-9]*' o) $(grep HOSTCALLS o) $(grep KINDS o | cut -d: -f2-)"; }
+            sudo apt-get update -qq; sudo apt-get install -y valgrind > /dev/null
+            one() { e=$A; [ $1 = B ] && e=$B; CASE=$2 NODES=$3 FRAMES=$4 valgrind --tool=callgrind --cache-sim=yes --LL=1048576,16,64 --D1=32768,8,64 --collect-atstart=no --dump-line=yes --callgrind-out-file="cg.$1.$2.$3" "$e" --nocapture > "o.$1.$2.$3" 2>&1; }
+            one A inside 5000 20 & one B inside 5000 20 & one A end 5000 20 & one B end 5000 20 & wait; one A ends 1000 20 & one B ends 1000 20 & one B endsout 1000 20 & wait
+            grep -h SIZE o.A.inside.5000 o.B.inside.5000
+            for c in inside.5000 end.5000 ends.1000 endsout.1000; do for x in A B; do [ -f "cg.$x.$c" ] && python3 "$RUNNER_TEMP/probe/lines.py" "cg.$x.$c" $x ${c%.*} ${c#*.} 20; done; done; exit 0
