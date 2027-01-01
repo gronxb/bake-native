@@ -1,0 +1,54 @@
+name: Type check stage of two exact commits
+on:
+  push:
+    branches: ['keep/review-1747-2']
+permissions:
+  contents: read
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  NX_DAEMON: 'false'
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  types:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: mv probe/probe "$RUNNER_TEMP/p" && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: b0ef83acf9c5f8b15a89827fe94de742f35269d2, fetch-depth: 260, clean: false, persist-credentials: false }
+      - name: The commits
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD)" = $H && test "$(git rev-parse HEAD^)" = $P || exit 1
+          git update-ref refs/remotes/origin/main $P; git diff --stat $P $H; nproc; free -m | head -2
+      - run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+      - uses: ./.github/actions/node-and-pnpm
+      - name: JSON files that the types are read from
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; pnpm check --only js-build > "$T/o" 2>&1; echo "js-build $?"
+          echo "--- a JSON file that the types are read from"
+          node -e 'const f="registry/r/index.json",fs=require("fs"),j=JSON.parse(fs.readFileSync(f));const m=Object.values(j.modules)[0];delete Object.values(m.versions)[0].bake;fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")'
+          stagecmds; echo "index.json without one bake: root $ra packages $rb"; errs "$T/a.log" "$T/b.log"; node tools/check.ts --plan --base $H 2>&1 | grep -E 'typecheck|▸ run'; clean
+          f=docs/src/data/benchmarks.json; node -e 'const f=process.argv[1],fs=require("fs"),j=JSON.parse(fs.readFileSync(f));console.log(Object.keys(j));const k=Object.keys(j).at(-1);delete j[k];console.log("deleted",k);fs.writeFileSync(f,JSON.stringify(j,null,2)+"\n")' $f
+          stagecmds; echo "benchmarks.json without a key: root $ra packages $rb"; errs "$T/a.log" "$T/b.log"; node tools/check.ts --plan --base $H 2>&1 | grep -E 'typecheck|▸ run'; clean
+      - name: Tests of the commit, with every failure
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; pnpm exec vitest run tools/check-plan.test.ts tools/ci-*.test.ts > "$T/o" 2>&1; echo "head exit $?"; grep -E 'Tests |Test Files |FAIL' "$T/o" | sort -u; grep -n -A25 'FAIL' "$T/o" | head -150
+      - name: The new tests on the product of the parent
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; git checkout -q $P -- tools/check-plan.ts tools/check.ts tools/ci-tests.ts; pnpm exec vitest run tools/check-plan.test.ts > "$T/o" 2>&1; echo "exit $? (not 0 is right)"; grep -E 'Tests |FAIL' "$T/o" | sort -u | head -20; clean
+      - name: Rules and changeset
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; pnpm check --only rules --base $P --no-cache --keep-going > "$T/o" 2>&1; echo "rules exit $?"; tail -30 "$T/o"; tail -60 .bake-check/logs/rules.log; node tools/check-changeset.ts --base $P; echo "changeset exit $?"
+      - name: The same tests at the parent
+        if: ${{ !cancelled() }}
+        run: |
+          . "$RUNNER_TEMP/p/lib.sh"; git checkout -q --detach $P; pnpm exec vitest run tools/check-plan.test.ts tools/ci-*.test.ts > "$T/o" 2>&1; echo "parent exit $?"; grep -E 'Tests |Test Files |FAIL' "$T/o" | sort -u
