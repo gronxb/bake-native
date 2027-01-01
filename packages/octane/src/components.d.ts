@@ -72,7 +72,8 @@ export interface ScrollViewProps extends ViewProps {
   showsVerticalScrollIndicator?: boolean;
 }
 
-interface KeyboardEventLike {
+/** What `onKeyDown` and `onKeyUp` handlers receive. `KeyboardEvent` is the software keyboard event of `Keyboard`. */
+export interface KeyboardEventLike {
   readonly key?: string;
   readonly code?: string;
   readonly shiftKey?: boolean;
