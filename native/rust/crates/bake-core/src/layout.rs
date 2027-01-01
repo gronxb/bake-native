@@ -6,6 +6,7 @@ mod fixed_box;
 mod flex_text;
 mod grid;
 mod measure;
+mod page_hold;
 mod page_root;
 mod style_map;
 
@@ -30,7 +31,8 @@ use crate::tags::{
 };
 
 pub(crate) use measure::LayoutEnv;
-pub(crate) use page_root::{PageStyles, PlacedFrom, holder as page_holder};
+pub(crate) use page_hold::PageHolds;
+pub(crate) use page_root::{PageStyles, PlacedFrom, Sides, holder as page_holder};
 pub use measure::{MeasureWidth, HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 
 pub type LayoutNodeId = taffy::NodeId;
@@ -76,6 +78,8 @@ pub struct TaffyLayout {
     env: LayoutEnv,
     grid: DeviceGrid,
     page: Option<page_root::PageBoxes>,
+    /// The boxes that hold no placed boxes any more, for the next layout.
+    let_go: std::collections::HashSet<LayoutNodeId>,
 }
 
 impl Default for TaffyLayout {
@@ -96,6 +100,7 @@ impl TaffyLayout {
             env: LayoutEnv::default(),
             grid: DeviceGrid::ONE,
             page: None,
+            let_go: Default::default(),
             runs: 0,
             #[cfg(test)]
             child_writes: 0,
@@ -225,6 +230,7 @@ impl TaffyLayout {
                 out
             },
         );
+        self.find_page_offsets();
     }
 
     /// The width of the box's min-content or max-content contribution, of its border box or of its
@@ -444,6 +450,7 @@ impl LayoutEngine for TaffyLayout {
             width: AvailableSpace::Definite(self.grid.cut(w)),
             height: AvailableSpace::Definite(self.grid.cut(h)),
         };
+        self.settle_let_go();
         self.compute_in(root, avail, measure);
     }
 
