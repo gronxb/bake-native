@@ -1,0 +1,31 @@
+# Counts the instructions of one commit on a change and on its parent. It is on this branch only.
+name: Instruction count
+on:
+  push:
+    branches: ['keep/1748-cost*']
+permissions:
+  contents: read
+env:
+  BASE: 524004307256c0c4e2ce7be37cf34e23240ec762
+  CHANGE: a840253d97aad31e3c7e57d29f0f82edc43f018b
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+defaults:
+  run:
+    shell: bash
+jobs:
+  count:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: tools, fetch-depth: 8, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: sudo apt-get update -q && sudo apt-get install -y -q valgrind && valgrind --version && rustc --version
+      - name: What is checked out
+        run: |
+          git -C tools worktree add -q ../head "$CHANGE"; git -C tools worktree add -q ../par "$BASE"
+          for tree in head par; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
+      - name: Each commit of a late change
+        run: |
+          for t in par head; do cp tools/names-probe/rv_ir.rs $t/native/rust/crates/bake-core/tests/; (cd $t/native/rust; echo "== $t"; for c in late-labels early-labels; do RV_TRACE=1 RV_N=6 RV_STYLE=$c cargo test --locked -p bake-core --features url-ffi --test rv_ir -- --nocapture 2>&1 | grep '^STEP\|^CALLS\|^error\|^test \|panicked'; done); done
