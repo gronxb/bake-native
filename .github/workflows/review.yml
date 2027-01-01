@@ -1,0 +1,61 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1741-14']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '1b5663052e3cc79d5a7b38a0c6bbf8d5bb44d297', BASE_SHA: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f' }
+jobs:
+  pages:
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '1b5663052e3cc79d5a7b38a0c6bbf8d5bb44d297', path: head, persist-credentials: false, fetch-depth: 2 }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits, Chromium and the letters
+        run: |
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$PWD/probes/probe" >> "$GITHUB_ENV"
+          (rustup toolchain install stable --profile minimal && rustup default stable) > /dev/null 2>&1; rustc -V; nproc
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends fonts-liberation valgrind > /dev/null; fc-match "Liberation Mono"
+          mkdir pw; cd pw; npm init -y > /dev/null; npm i playwright-core@1.65.1 > /dev/null 2>&1; npx playwright-core install --with-deps --only-shell chromium > "$RUNNER_TEMP/logs/chromium.log" 2>&1; c=$(find ~/.cache/ms-playwright -type f -name 'chrome-headless-shell' | head -1); "$c" --version; echo "CHROME=$c" >> "$GITHUB_ENV"; echo "PWREQ=$PWD/node_modules/playwright-core/package.json" >> "$GITHUB_ENV"
+      - name: Build of the probe
+        run: |
+          for d in head parent; do cp $P/rv_*.rs $d/native/rust/crates/bake-core/tests/; rm $d/native/rust/crates/bake-core/tests/rv_calls.rs; done
+          b() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages --test rv_refs --test rv_table --no-run > "$L/build-$1.log" 2>&1 || { grep -E "^error" -A14 "$L/build-$1.log" | head -90; return 1; }; }
+          b head & a=$!; b parent & o=$!; r=0; wait $a || r=1; wait $o || r=1; exit $r
+      - name: Random changes against the table of ids
+        shell: bash {0}
+        run: |
+          x() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" RV_ROUNDS=$2 cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --no-fail-fast --test rv_refs --test rv_table -- --nocapture --test-threads 2 > "$L/table-$1.log" 2>&1; }
+          x head 40000 & a=$!; x parent 4000 & o=$!; wait $a; wait $o
+          for d in parent head; do echo "== $d"; grep -E "^test |^error|panicked|TABLE|COUNT|STALE|REFS" "$L/table-$d.log" | cut -c1-600 | head -60; done
+          V=$(find $RUNNER_TEMP/t-head/debug -type f -name "rv_table-*" -perm -u+x | head -1); RV_ROUNDS=150 valgrind --error-exitcode=9 "$V" --nocapture --test-threads 1 rv_table > "$L/valgrind.log" 2>&1; echo "valgrind exit $?"; grep -E "ERROR SUMMARY|Invalid|TABLE rounds" "$L/valgrind.log" | head
+      - name: Pages against Chromium
+        shell: bash {0}
+        run: |
+          node $P/limits.mjs lim.json; node $P/gen.mjs 1800 20270141 x141.json; node $P/gen4.mjs 900 20280101 g4.json; node $P/causes.mjs make x141.json causes.json
+          node $P/gen.mjs 1800 20290111 n1.json; node $P/gen2.mjs 1600 20290212 n2.json; node $P/gen3.mjs 1600 20290313 n3.json; node $P/gen4.mjs 900 20290414 n4.json; node $P/gen5.mjs 700 20290515 n5.json; node $P/gen6.mjs 60 20290616 n6.json; node $P/gen7.mjs 900 20290717 n7.json; sha256sum *.json
+          run() { mkdir -p b-$1; RV_IN=$PWD/$2.json RV_BAKED=$PWD/b-$1 RV_OUT=$PWD/$1-$2.jsonl CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages -- --nocapture > "$L/pages-$1-$2.log" 2>&1 || { tail -20 "$L/pages-$1-$2.log"; return 1; }; }
+          # Chromium in four parts at a time
+          web() { local n=$(node -p "JSON.parse(require('fs').readFileSync('$1.json')).pages.length") i; for i in 0 1 2 3; do PART=$((n*i/4))-$((n*(i+1)/4)) node $P/chrome.mjs $1.json web-$1-$i.gz > web-$1-$i.log 2>&1 & done; wait; node -e 'const f=require("fs"),z=require("zlib"),q=[0,1,2,3].map(i=>JSON.parse(z.gunzipSync(f.readFileSync(`web-${process.argv[1]}-${i}.gz`)))),rows=q.flatMap(x=>x.rows);if(rows.length!=process.argv[2])throw "rows "+rows.length;f.writeFileSync(`expected-${process.argv[1]}.json.gz`,z.gzipSync(JSON.stringify({version:q[0].version,rows})));console.log("Chromium",q[0].version,process.argv[1],rows.length)' $1 $n || cat web-$1-*.log | tail -5; rm -f web-$1-*; }
+          bad=0
+          for g in lim g4 n7 n3 n4 n5 n6 n2 n1 x141 causes; do t0=$(date +%s)
+            web $g; cp expected-$g.json.gz "$L/"
+            # The same pages in the browser of the last review: names must be equal.
+            [ ! -f $P/expected-$g.json.gz ] || node -e 'const f=require("fs"),z=require("zlib"),[a,b]=process.argv.slice(1).map(p=>JSON.parse(z.gunzipSync(f.readFileSync(p))).rows);let n=0,d=0,k=0;a.forEach((p,i)=>p.forEach((s,j)=>s.forEach((e,m)=>{n++;const o=b[i]?.[j]?.[m];if(JSON.stringify(e?.slice(3))!==JSON.stringify(o?.slice(3)))d++;if(e&&o&&!/[가-힣]/.test(e[0])&&(Math.abs(e[1]-o[1])>.6||Math.abs(e[2]-o[2])>.6))k++})));console.log("SAME BROWSER: elements",n,"other names",d,"other sizes",k)' expected-$g.json.gz $P/expected-$g.json.gz
+            t1=$(date +%s); (run head $g) & a=$!; (run parent $g) & o=$!; r=0; wait $a || r=1; wait $o || r=1; if [ $r != 0 ]; then echo "$g DOES NOT RUN"; bad=1; continue; fi
+            if [ $g = causes ]; then node $P/causes.mjs check causes.json expected-causes.json.gz head-causes.jsonl | tee "$L/causes.txt"; rm -f *-$g.jsonl; continue; fi
+            o=; [ $g != x141 ] || o=$P/rows-old.txt; LUCK=$L/luck-$g.txt node --max-old-space-size=6000 $P/verdict.mjs $g $g.json expected-$g.json.gz parent-$g.jsonl head-$g.jsonl $o > "$L/verdict-$g.txt" || true; grep -q VERDICT "$L/verdict-$g.txt" || bad=1; cut -c1-400 "$L/verdict-$g.txt"
+            case $g in lim|n7) for s in head parent; do gzip -kc $s-$g.jsonl > "$L/$s-$g.jsonl.gz"; done;; n4) echo "=== control, sides exchanged"; node --max-old-space-size=6000 $P/verdict.mjs $g $g.json expected-$g.json.gz head-$g.jsonl parent-$g.jsonl | grep -E "VERDICT|FAULT" | cut -c1-200;; esac
+            rm -f *-$g.jsonl; rm -rf b-head b-parent; echo "$g took $(($(date +%s)-t0)) s, of it Chromium $((t1-t0)) s"
+          done; exit $bad
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
