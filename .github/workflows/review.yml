@@ -1,0 +1,40 @@
+name: Backdrop text comparison h
+on:
+  push:
+    branches: ['keep/review-1720-r32']
+permissions:
+  contents: read
+env:
+  NO_COLOR: 1
+  CI: 1
+defaults:
+  run:
+    shell: bash --noprofile --norc -o pipefail {0}
+jobs:
+  parity5:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: probe, persist-credentials: false }
+      - run: sudo mkdir -p /w1720/tmp && sudo chown -R "$USER" /w1720 && mv probe/probe /w1720/in && rm -rf probe
+      - uses: actions/checkout@v4
+        with: { ref: d4ed89b555b4e17c3381cb32d2d0a7e68c18289f, clean: false, persist-credentials: false }
+      - uses: ./.github/actions/node-and-pnpm
+      - name: Browsers
+        run: |
+          (node tools/ci-browser-packages.ts @bake-native/parity-tests webkit chromium && pnpm --filter @bake-native/parity-tests exec playwright install webkit chromium && sudo apt-get install -y --no-install-recommends ffmpeg) > /w1720/pw.log 2>&1 || { tail -20 /w1720/pw.log; exit 1; }
+      - name: The files under test
+        run: |
+          cd tests/e2e/parity5; cp web.ts /w1720/web.base.ts; cp compare.ts /w1720/compare.base.ts; cp -r /w1720/in/p5/. .; git status --short; sha256sum web.ts compare.ts web.test.ts compare.test.ts
+      - name: The exact commit, rules and typecheck
+        run: |
+          S=5c9a740bef7d56b57f94bb6b2bb3de9738f64678; P=d4ed89b555b4e17c3381cb32d2d0a7e68c18289f
+          git fetch -q --unshallow origin; git fetch -q origin $S; git checkout -qf $S; git clean -fdq tests/e2e/parity5; git update-ref refs/remotes/origin/main $P
+          git rev-parse HEAD 'HEAD^{tree}' HEAD^; test "$(git rev-parse HEAD)" = $S; test -z "$(git status --porcelain)"
+          rustup toolchain install stable --profile minimal --component rust-src > /dev/null 2>&1 && rustup default stable && rustup target add wasm32-unknown-unknown
+          pnpm install --frozen-lockfile | tail -2
+          node tools/check.ts --plan --base $P
+          node tools/check.ts --base $P --only native-tools --no-cache 2>&1 | tail -15
+          BAKE_TEST_COUNTS=/w1720/counts.jsonl node tools/check.ts --base $P --only js-build,rules,typecheck --no-cache --keep-going --jobs 2 2>&1 | tee /w1720/rt.log; r=$?
+          for f in .bake-check/logs/*; do echo "==== $f"; grep -E '(^|\s)(Tests|Test Files) |^✗|^error|FAIL|skipped|rules:|files ok' "$f" | cut -c1-220 | tail -40 || true; done; cat /w1720/counts.jsonl | cut -c1-300; exit $r
