@@ -1,8 +1,9 @@
+use bake_core::baked::{encode_baked_from_doc, load_baked};
 use bake_core::doc::Doc;
 use bake_core::ffi::{bake_node_first_child, bake_node_next_sibling};
-use bake_core::node::GeneratedKind;
+use bake_core::node::{GeneratedKind, Node};
 use bake_core::tags::Tag;
-use bake_host::MockHostConfig;
+use bake_host::{MockHostConfig, MockViewId};
 
 fn make_doc() -> Box<Doc<MockHostConfig>> {
     Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID)
@@ -208,5 +209,266 @@ fn newly_generated_pseudo_element_with_transition_does_not_start_frame0_transiti
             !doc.motion.is_empty(),
             "subsequent ::after opacity change (0 -> 1) should start its transition"
         );
+    }
+}
+
+/// A `<Text>` with one string has the text itself, and one with more in it has a child for each string.
+unsafe fn labelled_page(doc: &mut Doc<MockHostConfig>, tag: Tag, classes: &str, role: Option<&str>, in_child: bool) {
+    let (row, element) = (doc.create_node(Tag::View), doc.create_node(tag));
+    let root = doc.root;
+    doc.set_class_list(row, "row");
+    doc.set_class_list(element, classes);
+    doc.set_attr(element, "id", Some("label"));
+    doc.set_attr(element, "role", role);
+    if in_child {
+        let text = doc.create_node(Tag::Text);
+        doc.set_attr(text, "data-bake-text", Some("1"));
+        doc.set_text(text, "some words");
+        doc.insert_node(element, text, std::ptr::null_mut());
+    } else {
+        doc.set_text(element, "some words");
+    }
+    let named = doc.create_node(Tag::View);
+    doc.set_class_list(named, "named");
+    doc.set_attr(named, "role", Some("group"));
+    doc.set_attr(named, "aria-labelledby", Some("label"));
+    doc.insert_node(row, element, std::ptr::null_mut());
+    doc.insert_node(row, named, std::ptr::null_mut());
+    doc.insert_node(root, row, std::ptr::null_mut());
+}
+
+unsafe fn element_of(doc: &Doc<MockHostConfig>) -> *mut Node {
+    let row = (&(*doc.root).children)[0];
+    (&(*row).children)[0]
+}
+
+/// What the host has of the element, of the texts in it and of the box that takes its name from it. A restored paragraph
+/// has empty runs too, and they draw nothing.
+unsafe fn shown(doc: &Doc<MockHostConfig>) -> Vec<String> {
+    let element = element_of(doc);
+    let named = (&(*(*element).parent).children)[1];
+    let parts = [element, named].into_iter().chain((&(*element).children).iter().copied());
+    let views = parts.filter_map(|node| doc.host.views.get(&MockViewId((*node).view as usize)));
+    views
+        .map(|view| {
+            let runs = view.text_runs.iter().flat_map(|all| &all.runs).filter(|run| !run.text.is_empty());
+            format!("{:?} {:?} {:?}", runs.collect::<Vec<_>>(), view.frame, view.a11y)
+        })
+        .collect()
+}
+
+/// The words on the screen, without the spaces at the ends of a flex item.
+unsafe fn words(doc: &Doc<MockHostConfig>) -> String {
+    let element = element_of(doc);
+    let parts = std::iter::once(element).chain((&(*element).children).iter().copied());
+    let views = parts.filter_map(|node| doc.host.views.get(&MockViewId((*node).view as usize)));
+    let runs = views.flat_map(|view| view.text_runs.iter().flat_map(|all| &all.runs));
+    runs.map(|run| run.text.trim()).filter(|text| !text.is_empty()).collect::<Vec<_>>().join(" ")
+}
+
+unsafe fn name_by_the_label(doc: &Doc<MockHostConfig>) -> String {
+    let named = (&(*(*element_of(doc)).parent).children)[1];
+    doc.host.views[&MockViewId((*named).view as usize)].a11y.as_ref().unwrap().label.clone()
+}
+
+#[test]
+fn a_text_beside_a_pseudo_element_is_the_same_on_the_element_and_in_a_child() {
+    const SIGNS: [(&str, &str, &str); 3] = [
+        ("before", "- some words", "- new"),
+        ("after", "some words !", "new !"),
+        ("before after", "- some words !", "- new !"),
+    ];
+    const CSS: &str = ".row { flex-direction: row; align-items: flex-start } .named { width: 10px; height: 10px }
+        .before::before { content: \"- \" } .after::after { content: \" !\"; color: red }
+        .box { width: 200px; height: 30px } .capitals { text-transform: uppercase }";
+    for (signs, first, later) in SIGNS {
+        for look in ["", "box", "capitals"] {
+            for (tag, role) in [Tag::Text, Tag::View].into_iter().flat_map(|tag| [(tag, None), (tag, Some("heading"))]) {
+                for restored in [false, true] {
+                    unsafe {
+                        let with = format!("{signs} {look}");
+                        let [mut own, mut child] = [false, true].map(|in_child| {
+                            let mut doc = make_doc();
+                            if restored {
+                                let mut source = make_doc();
+                                labelled_page(&mut source, tag, &with, role, in_child);
+                                let bytes = encode_baked_from_doc(&source, CSS, 0, 0, 320.0, 480.0);
+                                load_baked(&mut doc, &bytes, None).unwrap();
+                            } else {
+                                doc.set_stylesheet("app.css", CSS);
+                                labelled_page(&mut doc, tag, &with, role, in_child);
+                            }
+                            doc.commit(320.0, 480.0);
+                            doc
+                        });
+                        let mut check = |step: &str, classes: &str, text: &str, want: &str| {
+                            for (doc, in_child) in [(&mut own, false), (&mut child, true)] {
+                                let element = element_of(doc);
+                                doc.set_class_list(element, classes);
+                                let kids = &(*element).children;
+                                let run = kids.iter().copied().find(|&kid| (*kid).generated.is_none());
+                                doc.set_text(if in_child { run.unwrap() } else { element }, text);
+                                // A name from another element does not follow its text yet, so the box asks for it again.
+                                let named = (&(*(*element).parent).children)[1];
+                                doc.set_attr(named, "aria-labelledby", None);
+                                doc.set_attr(named, "aria-labelledby", Some("label"));
+                                doc.commit(320.0, 480.0);
+                            }
+                            let case = format!("{tag:?} `{with}`, role {role:?}, restored {restored}: {step}");
+                            let want = if look == "capitals" { want.to_uppercase() } else { want.to_owned() };
+                            assert_eq!(words(&child), want, "SETUP: {case}");
+                            assert_eq!(name_by_the_label(&child).replace(' ', ""), want.replace(' ', ""), "SETUP: {case}");
+                            // A View draws no text of its own. The renderers put each string in it into a child.
+                            if tag == Tag::Text {
+                                assert_eq!(words(&own), want, "{case}");
+                            }
+                            // Without a role and a pseudo-element, only a Text with its own text has the role of a text.
+                            if classes != look || (tag == Tag::Text && role.is_some()) {
+                                assert_eq!(shown(&own), shown(&child), "{case}");
+                            }
+                        };
+                        check("the first screen", &with, "some words", first);
+                        check("a new text", &with, "new", later);
+                        check("the class goes", look, "new", "new");
+                        check("a text without it", look, "some words", "some words");
+                        check("the class comes back", &with, "some words", first);
+                        check("a class and a text", look, "new", "new");
+                        check("both back", &with, "some words", first);
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// A box with a role around a text with a role, `role` on one of the two. `class` on the box chooses the pseudo-elements.
+unsafe fn named_page(css: &str, on_box: bool, role: &str, in_child: bool, look: &str, class: &str) -> Box<Doc<MockHostConfig>> {
+    let mut doc = make_doc();
+    doc.set_stylesheet("app.css", css);
+    let (outer, element, root) = (doc.create_node(Tag::View), doc.create_node(Tag::Text), doc.root);
+    doc.set_class_list(outer, class);
+    doc.set_class_list(element, look);
+    doc.set_attr(if on_box { outer } else { element }, "role", Some(role));
+    if in_child {
+        let text = doc.create_node(Tag::Text);
+        doc.set_attr(text, "data-bake-text", Some("1"));
+        doc.set_text(text, "word");
+        doc.insert_node(element, text, std::ptr::null_mut());
+    } else {
+        doc.set_text(element, "word");
+    }
+    doc.insert_node(outer, element, std::ptr::null_mut());
+    doc.insert_node(root, outer, std::ptr::null_mut());
+    doc.commit(320.0, 480.0);
+    doc
+}
+
+/// The names that the host has of the box and of the text.
+unsafe fn names(doc: &Doc<MockHostConfig>) -> [String; 2] {
+    let outer = (&(*doc.root).children)[0];
+    [outer, (&(*outer).children)[0]].map(|node| {
+        let view = doc.host.views.get(&MockViewId((*node).view as usize));
+        view.and_then(|view| view.a11y.as_ref()).map(|a11y| a11y.label.clone()).unwrap_or_default()
+    })
+}
+
+fn names_sent(doc: &Doc<MockHostConfig>) -> usize {
+    doc.host.calls.iter().filter(|call| matches!(call, bake_host::HostCall::SetA11y { .. })).count()
+}
+
+/// The expected names are those of Chromium 159 for the same page.
+#[test]
+fn a_name_follows_a_pseudo_element_that_loses_or_gets_its_words() {
+    const CSS: &str = r#".fr { display: flex; flex-direction: row } .ce::after { content: "*" } .on .ce::after { content: "" }
+        .ab::before { content: "*"; position: absolute } .on .ab::before { content: "" }"#;
+    for (look, with) in [("fr ce", "word *"), ("ab", "* word")] {
+        for (on_box, role) in [(false, "heading"), (true, "button"), (true, "link"), (true, "checkbox")] {
+            for in_child in [false, true] {
+                unsafe {
+                    let mut doc = named_page(CSS, on_box, role, in_child, look, "");
+                    let case = format!("`{look}`, role {role}, text in a child {in_child}");
+                    let at = usize::from(!on_box);
+                    assert_eq!(names(&doc)[at], with, "{case}: the first screen");
+                    for (class, want) in [("on", "word"), ("", with), ("on", "word")] {
+                        doc.host.calls.clear();
+                        let outer = (&(*doc.root).children)[0];
+                        doc.set_class_list(outer, class);
+                        doc.commit(320.0, 480.0);
+                        assert_eq!(names(&doc)[at], want, "{case}: class `{class}`");
+                        assert_eq!(names_sent(&doc), 1, "{case}: class `{class}`");
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
+fn after_a_change_of_a_pseudo_element_the_names_are_those_of_a_new_page() {
+    // What one pseudo-element can be: nothing, a box without words, words in the line and words in a box of their own.
+    const LOOKS: [&str; 8] = [
+        "", r#"content: """#, r#"content: "*""#, r#"content: "+ +""#, r#"content: ""; position: absolute"#,
+        r#"content: "*"; position: absolute"#, r#"content: "*"; display: flex"#, r#"content: "*"; visibility: hidden"#,
+    ];
+    let mut css = String::from(".fr { display: flex; flex-direction: row } .in { display: inline }");
+    for (at, look) in LOOKS.iter().enumerate() {
+        css += &format!(".b{at} .x::before {{ {look} }} .a{at} .x::after {{ {look} }}");
+    }
+    let (mut changed, mut wrong) = (0, Vec::new());
+    for side in ["b", "a", "b2 a"] {
+        for (on_box, role) in [(false, "heading"), (false, "button"), (true, "button"), (true, "heading"), (true, "group")] {
+            for (look, in_child) in ["x", "x fr", "x in"].into_iter().flat_map(|look| [(look, false), (look, true)]) {
+                for (from, to) in (0..LOOKS.len()).flat_map(|from| (0..LOOKS.len()).map(move |to| (from, to))) {
+                    unsafe {
+                        let class = |at: usize| format!("{side}{at}");
+                        let [old, new] = [from, to].map(|at| names(&named_page(&css, on_box, role, in_child, look, &class(at))));
+                        let mut doc = named_page(&css, on_box, role, in_child, look, &class(from));
+                        for (at, had, want) in [(to, &old, &new), (from, &new, &old)] {
+                            doc.host.calls.clear();
+                            let outer = (&(*doc.root).children)[0];
+                            doc.set_class_list(outer, &class(at));
+                            doc.commit(320.0, 480.0);
+                            let (got, differ) = (names(&doc), (0..2).filter(|&i| had[i] != want[i]).count());
+                            changed += differ;
+                            if got != *want || names_sent(&doc) != differ {
+                                wrong.push(format!("`{}` to `{}`, {side}, `{look}`, role {role} on the box {on_box}, text in a child {in_child}: {got:?}, a new page {want:?}, {} names sent for {differ}", LOOKS[from], LOOKS[to], names_sent(&doc)));
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    println!("PSEUDO-NAMES {changed} names changed, {} steps are wrong", wrong.len());
+    assert!(changed > 1000, "SETUP: {changed}");
+    assert!(wrong.is_empty(), "{} wrong:\n{}", wrong.len(), wrong[..wrong.len().min(12)].join("\n"));
+}
+
+/// What a desktop reader gets. The element with its own text has the same tree as the one with the text in a child.
+#[test]
+fn the_accessibility_tree_has_a_text_beside_a_pseudo_element_once() {
+    use bake_core::a11y::AxNodeSnapshot;
+    fn told(node: &AxNodeSnapshot, out: &mut Vec<[String; 4]>) {
+        out.push([format!("{:?}", node.role), node.label.clone(), node.value.clone(), node.text.clone()]);
+        node.children.iter().for_each(|child| told(child, out));
+    }
+    const CSS: &str = r#".before::before { content: "- " } .after::after { content: " !" }"#;
+    for signs in ["before", "after", "before after"] {
+        for tag in [Tag::Text, Tag::View] {
+            for role in [None, Some("heading"), Some("button"), Some("group"), Some("status"), Some("row"), Some("listitem")] {
+                unsafe {
+                    let [own, child] = [false, true].map(|in_child| {
+                        let mut doc = make_doc();
+                        doc.set_stylesheet("app.css", CSS);
+                        labelled_page(&mut doc, tag, signs, role, in_child);
+                        doc.commit(320.0, 480.0);
+                        let mut out = Vec::new();
+                        told(&doc.a11y_snapshot().unwrap(), &mut out);
+                        out
+                    });
+                    assert_eq!(own, child, "{tag:?} `{signs}`, role {role:?}");
+                }
+            }
+        }
     }
 }
