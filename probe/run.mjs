@@ -1,0 +1,27 @@
+// node run.mjs <tree> <cases.json> <out.json> [shard/of]  -> many `bake check|build --json|text` in ONE process (dist/bake.js imported again with a query)
+import { mkdirSync, writeFileSync, readFileSync, rmSync, symlinkSync, existsSync, readdirSync } from 'node:fs'; import { join, dirname } from 'node:path';
+const [tree, casesFile, out, shard = '0/1'] = process.argv.slice(2); const [s, of] = shard.split('/').map(Number);
+const RB = process.env.RB ?? '/w1744', T = `${RB}/${tree}`, cases = JSON.parse(readFileSync(casesFile)).filter((_, i) => i % of === s), res = {};
+const W = `${RB}/apps/${tree}-${s}-${process.pid}`; const so = process.stdout.write.bind(process.stdout), se = process.stderr.write.bind(process.stderr);
+let n = 0; const real = process.exit; 
+export async function bake(args) {
+  let o = '', e = '', done; const cl = console.log, ce = console.error, cw = console.warn; process.exitCode = undefined;
+  process.stdout.write = (x) => ((o += x), true); process.stderr.write = (x) => ((e += x), true);
+  const argv = process.argv; process.argv = ['node', T + '/packages/cli/dist/bake.js', ...args];
+  try { await import(`${T}/packages/cli/dist/bake.js?n=${n++}`); const json = args.includes('--json'), t0 = Date.now();
+    while (Date.now() - t0 < 110000) { await new Promise((r) => setTimeout(r, 15)); if (process.exitCode !== undefined && (!json || /\n$/.test(o) || /\n$/.test(e))) break; }
+    await new Promise((r) => setTimeout(r, 40));
+  } finally { process.stdout.write = so; process.stderr.write = se; process.argv = argv; }
+  const code = process.exitCode; process.exitCode = 0; return { code, o, e };
+}
+for (const c of cases) {
+  const root = join(W, c.name); rmSync(root, { recursive: true, force: true }); mkdirSync(join(root, 'src'), { recursive: true }); symlinkSync(T + '/node_modules', join(root, 'node_modules'), 'junction');
+  for (const [f, t] of Object.entries(c.files)) { mkdirSync(dirname(join(root, f)), { recursive: true }); writeFileSync(join(root, f), t); }
+  const t0 = Date.now(), r = await bake([c.cmd ?? 'check', '--root', root, '-t', c.targets.join(), ...(c.text ? [] : ['--json']), ...(c.args ?? [])]);
+  const clean = (x) => x.replaceAll(root, '$ROOT');
+  let rep = null; if (!c.text) try { rep = JSON.parse(r.o || r.e); } catch {}
+  res[c.name] = { code: r.code, ms: Date.now() - t0, dist: existsSync(join(root, 'dist')) ? readdirSync(join(root, 'dist')) : null, ...(rep ? { ok: rep.ok, diag: rep.diagnostics, targets: Object.fromEntries(Object.entries(rep.targets).map(([t, x]) => [t, { ok: x.ok, errors: x.errors?.map((e) => ({ ...e, message: clean(e.message) })), diagnostics: x.diagnostics?.map(clean), warnings: x.warnings?.map(clean) }])) } : { o: clean(r.o).slice(0, 6000), e: clean(r.e).slice(0, 6000) }) };
+  writeFileSync(out, JSON.stringify(res, null, 1)); if (process.env.V) so(c.name + ' ' + res[c.name].ms + '\n');
+  if (!process.env.KEEP) rmSync(root, { recursive: true, force: true });
+}
+writeFileSync(out, JSON.stringify(res, null, 1)); console.log(tree, shard, 'cases', cases.length); real(0);
