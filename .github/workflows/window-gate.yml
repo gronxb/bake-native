@@ -1,4 +1,4 @@
-name: rust of an exact commit (Windows)
+name: signal-engine of an exact commit (Windows)
 
 on:
   push:
@@ -19,7 +19,7 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - part: rust
+          - part: signal-engine
             sha: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd
             tree: f520ae07ef33fea6825daf347865f598bcefc975
     runs-on: windows-2022
