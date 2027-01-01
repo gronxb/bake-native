@@ -1,0 +1,122 @@
+# Not for main. The Rust and Kotlin tests of one commit: text-align in right-to-left text.
+# The setup steps are those of parity.yml. Nothing secret, nothing uploaded, no cache saved.
+name: Text align sides (Linux)
+
+on:
+  push:
+    branches: [keep/text-align-sides-linux]
+
+permissions:
+  contents: read
+
+env:
+  COMMIT: 05c831a905d1fb145698a618ee97e2f8afd79e25
+  TREE: 7d6f6ff38325fe32fb6b8d8f44e7cd05c911c438
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  # Without debug information the many test programs fit on the disk.
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: The commit and the compiler
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+          rustup toolchain install stable --profile minimal --component rust-src && rustup default stable
+          rustc --version
+      - name: bake-core
+        working-directory: native/rust
+        run: cargo test --locked -p bake-core --features url-ffi --no-fail-fast 2>&1 | tee "$RUNNER_TEMP/core.log"
+      - name: bake-css, bake-abi, bake-host-android, bake-wasm
+        if: ${{ !cancelled() }}
+        working-directory: native/rust
+        run: >-
+          cargo test --locked -p bake-css -p bake-abi -p bake-host-android -p bake-wasm --no-fail-fast 2>&1
+          | tee "$RUNNER_TEMP/others.log"
+      - name: Counts
+        if: ${{ !cancelled() }}
+        run: |
+          for part in core others; do
+            log="$RUNNER_TEMP/$part.log"
+            grep -E '^test .*FAILED$' "$log" || echo "$part: no red test"
+            awk -v part="$part" '/^test result:/ {
+              for (i = 2; i <= NF; i++) {
+                if ($i == "passed;") p += $(i - 1)
+                if ($i == "failed;") f += $(i - 1)
+                if ($i == "ignored;") g += $(i - 1)
+              } }
+              END { printf "COUNTS %s passed %d failed %d ignored %d\n", part, p, f, g; if (f || !p) exit 1 }' "$log"
+          done
+
+  kotlin:
+    name: Kotlin
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.COMMIT }}
+          persist-credentials: false
+      - name: The commit
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$COMMIT"
+          test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platforms;android-37.0 build-tools;37.0.0'
+      - name: Robolectric SDK levels
+        id: robolectric
+        run: |
+          sdks=$(node tools/ci-robolectric-sdks.ts)
+          echo "sdks=$sdks" >> "$GITHUB_OUTPUT"
+      - name: Restore Gradle and Robolectric Maven jars
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+            ~/.m2/repository
+          key: android-gradle-robolectric-${{ runner.os }}-sdk${{ steps.robolectric.outputs.sdks }}-${{ hashFiles('native/android/gradle/libs.versions.toml', 'native/android/gradle/wrapper/gradle-wrapper.properties', 'native/android/**/*.gradle.kts') }}
+          restore-keys: |
+            android-gradle-robolectric-${{ runner.os }}-
+      # The text field classes, and every class that draws text through BakeViewHostContent.
+      - name: Text field and text tests
+        run: >-
+          sh native/android/gradlew --project-dir native/android :bakenative:testDebugUnitTest
+          --tests '*TextField*' --tests '*BakeControlAndImeTest' --tests '*Text*' --tests '*Rtl*'
+          --tests '*LinesOfTheCoreTest' --tests '*LineOneStepWiderThanItsBoxTest'
+      - name: Counts
+        if: ${{ !cancelled() }}
+        run: |
+          reports=native/android/bakenative/build/test-results/testDebugUnitTest
+          grep -hoE '<testsuite [^>]*' "$reports"/*.xml | sed -E 's/ (timestamp|hostname|time)="[^"]*"//g'
+          node tools/ci-gradle-tests.ts native/android :bakenative:testDebugUnitTest
+          # These five must have run.
+          for class in TextFieldAlignTest TextFieldFontTest TextFieldInsetsTest TextFieldScrollTest BakeControlAndImeTest; do
+            test -f "$reports/TEST-com.bakenative.$class.xml"
+          done
