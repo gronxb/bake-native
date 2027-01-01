@@ -1,0 +1,37 @@
+name: How far a page scrolls
+on: { push: { branches: [keep/1723-extent-16] } }
+permissions: { contents: read }
+env: { CARGO_INCREMENTAL: 0, CARGO_TERM_COLOR: never }
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: cp -r .github/probe "$RUNNER_TEMP/probe" && rustup toolchain install stable --profile minimal && rustup default stable
+      - name: parent
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout -q e03a3ff1ffbf1e7058a5e1359828a5671018aefc && git rev-parse HEAD 'HEAD^{tree}'
+          p="$RUNNER_TEMP/probe"; t=native/rust/crates/bake-core/tests
+          cat "$p/probe.rs" "$p/parent.rs" > $t/zz_pages.rs; cp "$p/pages.txt" $t/pages.txt
+          CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_pages -- --nocapture
+      - name: new
+        if: ${{ !cancelled() }}
+        run: |
+          git checkout -q 7b6f6d1726f786d9f0a7eea21d7a4c10b787973d && git rev-parse HEAD 'HEAD^{tree}'
+          p="$RUNNER_TEMP/probe"; t=native/rust/crates/bake-core/tests
+          cat "$p/probe.rs" "$p/new.rs" > $t/zz_pages.rs; cp "$p/pages.txt" $t/pages.txt
+          CARGO_TARGET_DIR="$RUNNER_TEMP/target" cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test zz_pages -- --nocapture
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0, persist-credentials: false }
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - name: tests of bake-core
+        run: |
+          git checkout -q 7b6f6d1726f786d9f0a7eea21d7a4c10b787973d && git rev-parse HEAD 'HEAD^{tree}'
+          cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-core -p bake-abi -p bake-host-android --features bake-core/url-ffi
