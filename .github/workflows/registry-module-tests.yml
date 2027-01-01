@@ -1,49 +1,75 @@
-# The own tests of registry modules on Windows itself: started by hand, one run for the modules you name.
-#
-# Everywhere else these tests are only compiled for Windows. Some reach a store of the user, such as Credential
-# Manager. A hosted runner has no user, so BAKE_TEST_USER_SECRETS is set here and in no other file: a test that needs
-# such a store says SKIPPED without it. The run has no secret and keeps no file; its log is the result.
-#
-#   gh workflow run registry-module-tests.yml --ref <branch> -f modules="secure-storage file-system"
-name: Registry module tests (Windows)
+name: Two macOS steps of 08dba0457a13
 
+# It has the file name of a workflow on main, so that `gh workflow run registry-module-tests.yml --ref <this branch>`
+# can start it. Nothing else starts it.
 on:
   workflow_dispatch:
-    inputs:
-      modules:
-        description: Names of modules in registry/modules, with spaces between them
-        type: string
-        required: true
-        default: secure-storage
 
 permissions:
   contents: read
 
+env:
+  SHA: 08dba0457a132629f96b62de5277a274d941d63c
+  TREE: a21bf6e2049bbe35a59b85869b433ec6f1d9e627
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+# The two commands are those of .github/workflows/macos.yml at that commit.
+# A step that fails makes the job red. The steps after it run all the same, because each one is a group of its own.
 jobs:
-  windows:
-    runs-on: windows-2022
-    timeout-minutes: 30
+  macos:
+    runs-on: xcode-27
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
         with:
+          ref: ${{ env.SHA }}
           persist-credentials: false
-      - uses: pnpm/action-setup@v4
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 24
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile # builds @bake-native/compiler, which the test tool loads
-      - name: Rust
-        shell: bash
-        run: rustup toolchain install stable --profile minimal && rustup default stable && cargo --version
-      - name: The modules' own tests
-        shell: bash
-        env:
-          MODULES: ${{ inputs.modules }}
-          BAKE_TEST_USER_SECRETS: '1'
+      - name: Commit and tree
         run: |
-          set -f
-          args=()
-          for name in $MODULES; do args+=(--module "$name"); done
-          [ ${#args[@]} -gt 0 ] || { echo "name at least one module"; exit 1; }
-          node tools/registry-module-tests.ts --target windows "${args[@]}"
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA" && test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - name: Select Xcode 27.2
+        run: |
+          sudo xcode-select --switch /Applications/Xcode_27.2.app/Contents/Developer
+          xcodebuild -version
+      - uses: ./.github/actions/node-and-pnpm
+      - run: rustup component add rust-src && cargo --version
+      - name: Hermes cache key
+        id: key
+        run: |
+          sha=$(sed -n 's/.*pinnedSHA = "\([0-9a-f]*\)".*/\1/p' tools/build-hermes/Plugins/BuildHermes/plugin.swift)
+          test -n "$sha"
+          echo "key=hermes-$sha-$(node tools/ci-hermes-inputs.ts apple)-macosx-iphoneos-iphonesimulator-static-${{ runner.os }}-${{ runner.arch }}" >> "$GITHUB_OUTPUT"
+      - name: Restore Hermes
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: ${{ steps.key.outputs.key }}
+      - name: Build Hermes
+        if: steps.hermes.outputs.cache-hit != 'true'
+        run: |
+          swift package --package-path tools/build-hermes --allow-writing-to-package-directory \
+            --allow-writing-to-directory "$PWD" --allow-network-connections all build-hermes --platforms macosx,iphoneos,iphonesimulator --static
+      - name: Restore cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target
+          shared-key: ci-signal-rust
+          save-if: false
+      - name: The commands are those of macos.yml
+        run: |
+          grep -Fx '        run: node tools/registry-module-tests.ts --target mac' .github/workflows/macos.yml
+          grep -F 'run: cargo test --locked --manifest-path native/rust/Cargo.toml --profile unit-perf -p bake-host-gpui --test text_lines_paint' .github/workflows/macos.yml
+      - name: Registry modules
+        if: ${{ !cancelled() }}
+        timeout-minutes: 15
+        run: node tools/registry-module-tests.ts --target mac
+      - name: Painted lines of a text, in a window
+        if: ${{ !cancelled() }}
+        timeout-minutes: 35
+        run: cargo test --locked --manifest-path native/rust/Cargo.toml --profile unit-perf -p bake-host-gpui --test text_lines_paint
