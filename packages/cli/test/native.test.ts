@@ -1,7 +1,7 @@
 // bake native: types from the specs and from hosts' schemas (the union of several), the views a
 // host wrote, and the module scaffold. The generator itself: native-specs.test.ts.
 import assert from 'node:assert/strict';
-import { viewSpecJson } from '@bake-native/codegen';
+import { readViewSpec } from '@bake-native/codegen';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -77,12 +77,14 @@ test('native types: several schemas give the union; a member must agree everywhe
 
 test('native types: the views a host wrote (schema version 2) are checked against their specs', (t) => {
   const root = tmp(t);
-  const video = viewSpecJson(
+  const video = readViewSpec(
     readFileSync(new URL('../../core/src/views/Video.native.ts', import.meta.url), 'utf8'),
     'Video.native.ts',
   );
   assert.ok(video.name === 'Video');
-  const signature = 'ae26a0af39526134';
+  // Written out: the files in packages/core/src/views/generated have it too, and installed hosts keep theirs.
+  const signature = 'acc4c6092ddcd2d4';
+  assert.equal(video.signature, signature);
   const ios = { version: 2, modules: [], views: [{ name: 'Video', signature }] };
   const windows = { version: 2, modules: [], views: [{ name: 'Video', signature }] };
   writeFileSync(join(root, 'ios.json'), JSON.stringify(ios));
@@ -91,12 +93,12 @@ test('native types: the views a host wrote (schema version 2) are checked agains
   let r = run(['native', 'types', '--root', root, '--schema', 'ios.json', '--schema', 'windows.json']);
   assert.equal(r.status, 0, r.out);
   assert.match(r.out, /views Video/);
-  assert.match(readFileSync(join(root, 'src/native.d.ts'), 'utf8'), /\/\/   Video ae26a0af39526134\n/);
+  assert.match(readFileSync(join(root, 'src/native.d.ts'), 'utf8'), /\/\/   Video acc4c6092ddcd2d4\n/);
   r = run(['native', 'types', '--root', root, '--schema', 'ios.json', '--schema', 'android.json']);
   assert.equal(r.status, 0, r.out);
   assert.match(
     readFileSync(join(root, 'src/native.d.ts'), 'utf8'),
-    /\/\/   Video ae26a0af39526134 \(only in ios\.json\)/,
+    /\/\/   Video acc4c6092ddcd2d4 \(only in ios\.json\)/,
   );
   // Two hosts built from different versions of the spec.
   windows.views[0].signature = '0000000000000000';
@@ -105,14 +107,14 @@ test('native types: the views a host wrote (schema version 2) are checked agains
   assert.notEqual(r.status, 0);
   assert.match(
     r.out,
-    /native view Video differs between ios\.json \(signature ae26a0af39526134\) and windows\.json \(0000000000000000\)/,
+    /native view Video differs between ios\.json \(signature acc4c6092ddcd2d4\) and windows\.json \(0000000000000000\)/,
   );
   // One host built from another version of the spec than the app has.
   r = run(['native', 'types', '--root', root, '--schema', 'windows.json']);
   assert.notEqual(r.status, 0);
   assert.match(
     r.out,
-    /Video: the host implements signature 0000000000000000, @bake-native\/core\/views\/Video\.native\.ts is ae26a0af39526134/,
+    /Video: the host implements signature 0000000000000000, @bake-native\/core\/views\/Video\.native\.ts is acc4c6092ddcd2d4/,
   );
   // A view no spec declares.
   writeFileSync(
@@ -169,7 +171,7 @@ test('native new: a spec and an implementation of its contract per target, with 
   assert.deepEqual(readdirSync(join(only, 'native/haptic')).sort(), ['Haptic.native.ts', 'haptic.rs']);
 });
 
-test('native new: the checked-in renderings of the templates (compiled by the Kotlin and Rust tests) are current', () => {
+test('the checked-in files that the specs generate are current', () => {
   const r = spawnSync(process.execPath, [join(repo, 'tools/native-specs.ts'), '--check'], { encoding: 'utf8' });
   assert.equal(r.status, 0, r.stdout + r.stderr);
 });

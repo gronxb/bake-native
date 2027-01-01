@@ -131,16 +131,29 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
     appleHost: true,
     reason: 'fixture or CLI module used by both macOS jobs',
   },
-  // Named compiler and codegen imports of xcframework.ts and packaged-swift.ts, including their dependencies.
+  // `apple-host` runs the Swift tests of the registry modules, `signal-engine` builds crypto.
   {
-    test: /^packages\/(?:compiler\/(?:package\.json|src\/(?:bundle-compat|host-members|package-root)\.ts)|codegen\/src\/(?:registry\/(?:files|types)|specs\/(?:schema|swift|types))\.ts)$/,
+    test: /^(?:registry\/modules\/crypto\/(?:module\.json|[\w.]+\.(?:swift|native\.ts))$|packages\/codegen\/(?:package\.json$|src\/(?!.*\.test\.ts$)))/,
     signalEngineAndRust: true,
     appleHost: true,
-    reason: 'compiler or codegen input to the Apple framework build',
+    reason: 'registry module Swift tests / codegen, used by both macOS jobs',
+  },
+  {
+    test: /^(?:registry\/modules\/[\w-]+\/(?:module\.json|[\w.]+\.(?:swift|native\.ts))$|tools\/registry-module-tests\.ts$|packages\/codegen\/test\/app-directories-cases\.ts$)/,
+    signalEngineAndRust: false,
+    appleHost: true,
+    reason: 'Swift tests of the registry modules',
+  },
+  // Named compiler imports of xcframework.ts and packaged-swift.ts, including their dependencies.
+  {
+    test: /^packages\/compiler\/(?:package\.json|src\/(?:bundle-compat|host-members|package-root)\.ts)$/,
+    signalEngineAndRust: true,
+    appleHost: true,
+    reason: 'compiler input to the Apple framework build',
   },
   // Apple SwiftPM package, UIKit host/tests, and Apple CI scripts.
   {
-    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|registry\/modules\/enriched-markdown\/EnrichedMarkdown\.swift$|examples\/codex-relay\/assets\/fonts\/GeistMono-Regular\.ttf$|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
+    test: /^(?:Package\.swift|Package\.resolved|\.swiftpm\/|native\/uikit\/|native\/uikit-tests\/|examples\/codex-relay\/assets\/fonts\/GeistMono-Regular\.ttf$|tools\/build-rust-apple\.sh$|tools\/apple-boot-sim\.ts$|tools\/apple-host-tests\.ts$|packages\/cli\/test\/xcframework\.test\.ts$)/,
     signalEngineAndRust: false,
     appleHost: true,
     reason: 'Apple host / SwiftPM / iOS Simulator tooling',
@@ -161,7 +174,7 @@ export const PARITY_MACOS_RULES: readonly PathRule[] = [
   },
   // Fixtures, headless tests, and examples executed by `signal-engine` / `rust`.
   {
-    test: /^(?:tests\/conformance\/|tests\/native-programs\/|tests\/fail-closed\/(?:css\/|(?!.*\.test\.ts$)[^/]+\.ts$)|tests\/e2e\/(?:bake-studio|codex-relay|support\/codex-relay|react-shadcn-base(?!\/catalog\.test\.ts$))\/|examples\/(?:codex-relay|react-shadcn-base|rn-migration|streaming-chat)\/|registry\/modules\/crypto\/|tests\/registry-modules\/native\/(?:app-info|network)\/)/,
+    test: /^(?:tests\/conformance\/|tests\/(?:native-programs|native-dialogs|page-visibility|modal-dialog|visual-viewport)\/|tests\/fail-closed\/(?:css\/|(?!.*\.test\.ts$)[^/]+\.ts$)|tests\/e2e\/(?:bake-studio|codex-relay|support\/codex-relay|react-shadcn-base(?!\/catalog\.test\.ts$))\/|examples\/(?:codex-relay|react-shadcn-base|rn-migration|streaming-chat)\/|registry\/modules\/crypto\/|tests\/registry-modules\/native\/(?:app-info|network)\/)/,
     signalEngineAndRust: true,
     appleHost: false,
     reason: 'signal-engine / Rust test fixture or example',
