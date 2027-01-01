@@ -360,7 +360,6 @@ export function bakeMacosEngine(options: MacosEngineOptions) {
             button: 'left',
             clickCount: 1,
             holdMs: TAP_HOLD_MS,
-            modifiers: action.modifiers,
           });
           await pause(FRAME_PAUSE_MS, context.signal);
           return;
@@ -370,7 +369,6 @@ export function bakeMacosEngine(options: MacosEngineOptions) {
             button: 'left',
             clickCount: 2,
             holdMs: TAP_HOLD_MS,
-            modifiers: action.modifiers,
           });
           await pause(FRAME_PAUSE_MS, context.signal);
           return;
@@ -380,7 +378,6 @@ export function bakeMacosEngine(options: MacosEngineOptions) {
             button: 'right',
             clickCount: 1,
             holdMs: TAP_HOLD_MS,
-            modifiers: action.modifiers,
           });
           await pause(FRAME_PAUSE_MS, context.signal);
           return;

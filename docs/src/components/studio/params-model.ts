@@ -1,4 +1,4 @@
-import type { DetectedParam } from './types';
+import type { DetectedParam } from './types.ts';
 
 export type BakedParamGroup = 'query' | 'route' | 'param';
 

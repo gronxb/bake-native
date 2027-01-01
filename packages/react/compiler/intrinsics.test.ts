@@ -169,7 +169,9 @@ async function loadApp(code: string) {
 
 test('react-dom renders the primitives as browser elements', async () => {
   vi.stubGlobal('__BAKE_TARGET__', 'web');
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const { renderToStaticMarkup } = await import('react-dom/server');
   const { createElement } = await import('react');
   const source = `export const App = p => <view><view {...p} key="k"/>

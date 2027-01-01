@@ -253,7 +253,9 @@ test('the source map keeps every position of the module', () => {
 
 test('intrinsics mount the same fibers as components and a simple view reuses the written props', async () => {
   vi.stubGlobal('__BAKE_TARGET__', 'ios');
-  onTestFinished(() => vi.unstubAllGlobals());
+  onTestFinished(() => {
+    vi.unstubAllGlobals();
+  });
   const { transformWithOxc } = await import('vite');
   const { lowerViews } = await import('../compiler/intrinsics.ts');
   const { reactRenderer } = await import('./native-reconciler.js');

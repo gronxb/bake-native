@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { test } from 'vitest';
-import { isPublicDocPath, isPublicGuidePath, lintDoc } from './doc-page.ts';
+import { isPublicDocPath, isPublicGuidePath, type LintOptions, lintDoc } from './doc-page.ts';
 
 const example = readFileSync(new URL('../.agents/skills/doc-page/example.md', import.meta.url), 'utf8');
-const rules = (text, opts) => [...new Set(lintDoc(text, opts).map((f) => f.rule))].sort();
+const rules = (text, opts?: LintOptions) => [...new Set(lintDoc(text, opts).map((f) => f.rule))].sort();
 
 test('the worked example passes', () => {
   assert.deepEqual(lintDoc(example), []);
@@ -151,7 +151,7 @@ test('public website MDX docs require visuals and reject internal proof tables o
 test('a public page owes a platform statement, and a demo-category page owes a demo', () => {
   const page = (...lines) =>
     ['---', 'title: Sheet', '---', '', ...lines, '', '## Open it', '', 'Press **Open**.', '', '```ts', 'export default {};', '```', ''].join('\n');
-  const owed = { kind: 'public', guide: true, availability: true, demo: true };
+  const owed: LintOptions = { kind: 'public', guide: true, availability: true, demo: true };
   assert.deepEqual(rules(page('A sheet slides up.'), owed), ['availability', 'demo']);
   assert.deepEqual(rules(page('<Availability scope="renderer" />'), owed), ['demo']);
   assert.deepEqual(rules(page('<Availability scope="renderer" />', '', '<TeaserVideo video="uiSheetIos" />'), owed), []);

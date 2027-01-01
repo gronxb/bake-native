@@ -8,6 +8,7 @@ import { host, clone } from '../../packages/react/src/checked-host.js';
 import { validatePrimitiveProp } from '../../packages/react/src/primitives.contract.js';
 import { createMockHost } from '../../packages/core/src/signal/mock-host.js';
 import { nativeHost } from '../../packages/react/test/native-host.ts';
+import { isHostError } from '../fail-closed/fixtures.ts';
 
 const NATIVE_TARGETS = ['ios', 'android', 'mac', 'windows'] as const;
 
@@ -234,8 +235,7 @@ test('fail-closed: checked-host defaults to drop+warn on spread attributes and t
     assert.throws(
       () => host('StrictHost.tsx:2', 'mac', 'bake-container', { contentEditable: 'true', id: 'keep' }),
       (err: any) => {
-        assert.ok(err instanceof TypeError);
-        assert.ok(Array.isArray(err.bakeHostErrors));
+        assert.ok(isHostError(err));
         assert.equal(err.bakeHostErrors.length, 1);
         assert.equal(err.bakeHostErrors[0].at, 'StrictHost.tsx:2');
         assert.match(err.bakeHostErrors[0].id, /^attribute-/);
@@ -246,8 +246,7 @@ test('fail-closed: checked-host defaults to drop+warn on spread attributes and t
     assert.throws(
       () => host('StrictHost.tsx:3', 'android', 'bake-container', { role: 'marquee' }),
       (err: any) =>
-        err instanceof TypeError &&
-        Array.isArray(err.bakeHostErrors) &&
+        isHostError(err) &&
         err.bakeHostErrors[0]?.at === 'StrictHost.tsx:3' &&
         /^attribute-/.test(err.bakeHostErrors[0]?.id ?? ''),
     );
@@ -258,8 +257,7 @@ test('fail-closed: checked-host defaults to drop+warn on spread attributes and t
     assert.throws(
       () => host('StrictHost.tsx:4', 'windows', 'bake-container', { draggable: 'true' }),
       (err: any) =>
-        err instanceof TypeError &&
-        Array.isArray(err.bakeHostErrors) &&
+        isHostError(err) &&
         err.bakeHostErrors[0]?.at === 'StrictHost.tsx:4' &&
         /^attribute-/.test(err.bakeHostErrors[0]?.id ?? '') &&
         /draggable/i.test(err.bakeHostErrors[0]?.message ?? ''),

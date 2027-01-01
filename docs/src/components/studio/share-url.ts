@@ -1,4 +1,4 @@
-import { parsePrefixedUrlParams } from './params-model';
+import { parsePrefixedUrlParams } from './params-model.ts';
 
 export const MAX_DECOMPRESSED_BAKED_BYTES = 16 * 1024 * 1024; // 16 MiB zip-bomb guard
 export const SHARE_URL_WARN_CHARS = 32_000;

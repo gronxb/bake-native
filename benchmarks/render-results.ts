@@ -19,6 +19,7 @@ import { fileURLToPath } from 'node:url';
 import { buildLandingBenchmarks } from '../docs/src/lib/landing-benchmarks-core.ts';
 import { NITRO_VERSION } from './nitro-version.ts';
 import {
+  type BallRow,
   benchmarkCases,
   comparisonGap,
   isBallCountSustained,
@@ -353,7 +354,7 @@ function renderBallsDeviceSection(dev, unitMem, includeDeclarative) {
     const minCpu = Math.min(...arr.map((r) => r.cpuMsPerSec));
     const ranked = rankBalls(arr, dev.refreshHz, c);
     const rankOf = new Map(ranked.map((r, i) => [r.id ?? r.shortName, i + 1]));
-    const byId = new Map(arr.map((r) => [r.id ?? r.shortName, r]));
+    const byId = new Map<string, BallRow>(arr.map((r) => [r.id ?? r.shortName, r]));
     const cells = armIds.map((id) => {
       const r = byId.get(id);
       if (!r) return '—';
@@ -411,7 +412,7 @@ function renderBallsDeviceSection(dev, unitMem, includeDeclarative) {
       const arr = dev.B.ballsDeclarative[String(c)] ?? [];
       const ranked = rankBalls(arr, dev.refreshHz);
       const rankOf = new Map(ranked.map((r, i) => [r.id ?? r.shortName, i + 1]));
-      const byId = new Map(arr.map((r) => [r.id ?? r.shortName, r]));
+      const byId = new Map<string, BallRow>(arr.map((r) => [r.id ?? r.shortName, r]));
       const cells = dArmIds.map((id) => {
         const r = byId.get(id);
         if (!r) return '—';

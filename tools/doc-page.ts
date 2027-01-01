@@ -91,8 +91,15 @@ const PROOF_HEAD = ['#', 'check', 'how', 'expect', 'seen'];
 export const isPublicDocPath = (file) => /(?:^|[\\/])docs[\\/]content[\\/]docs[\\/].*\.mdx$/i.test(file);
 export const isPublicGuidePath = (file) => /(?:^|[\\/])docs[\\/]content[\\/]docs[\\/](?:guides|modules)[\\/].*\.mdx$/i.test(file);
 
+export interface LintOptions {
+  kind?: 'design' | 'public';
+  guide?: boolean;
+  availability?: boolean;
+  demo?: boolean;
+}
+
 /** @returns {{ line: number, rule: string, message: string }[]} */
-export function lintDoc(text, options = {}) {
+export function lintDoc(text, options: LintOptions = {}) {
   const kind = options.kind ?? 'design';
   const isPublic = kind === 'public';
   const isGuide = Boolean(options.guide);

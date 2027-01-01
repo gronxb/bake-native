@@ -33,12 +33,11 @@ test('SwiftUI arrangement forwards the style, axes and both child views', () => 
     return h(
       Host,
       null,
-      h(
-        SwiftUI.ArrangementView,
-        { arrangement: 'split', axes: 'vertical' },
-        h(Text, null, 'Editor'),
-        h(Text, null, 'Preview'),
-      ),
+      h(SwiftUI.ArrangementView, {
+        arrangement: 'split',
+        axes: 'vertical',
+        children: [h(Text, { key: 'editor' }, 'Editor'), h(Text, { key: 'preview' }, 'Preview')],
+      }),
     );
   }
   const root = reactRenderer.createRoot({ id: 'native' });

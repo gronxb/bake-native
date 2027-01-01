@@ -15,6 +15,7 @@ import { SUPPORT } from 'bake-native/compiler';
 import { describe, test } from 'vitest';
 import * as checkedHost from '../src/checked-host.js';
 import { reactChecks } from './compiler.ts';
+import { isHostError } from '../../../tests/fail-closed/fixtures.ts';
 
 const root = dirname(fileURLToPath(import.meta.url));
 
@@ -518,7 +519,7 @@ export function makeSpreadArgs(args) {
           { id: 'bad' },
           null,
         ),
-      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+      (err) => isHostError(err) && err.bakeHostErrors[0]?.id === 'element-iframe',
     );
     assert.equal(badCalls, 1, 'getTag() returning unsupported tag must still be evaluated only once');
 
@@ -538,7 +539,7 @@ export function makeSpreadArgs(args) {
           oneArgBadCalls++;
           return 'marquee';
         }),
-      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-unknown',
+      (err) => isHostError(err) && err.bakeHostErrors[0]?.id === 'element-unknown',
     );
     assert.equal(oneArgBadCalls, 1);
 
@@ -601,7 +602,7 @@ export function makeSpreadArgs(args) {
     try {
       assert.throws(
         () => mod.makeFromCall(() => 'bake-container', { title: 'tip' }, null),
-        (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'attribute-title',
+        (err) => isHostError(err) && err.bakeHostErrors[0]?.id === 'attribute-title',
       );
     } finally {
       (globalThis as any).__bakeBaking = prevBaking;
@@ -635,7 +636,7 @@ export function makeSpreadArgs(args) {
     assert.equal(condDyn.type, 'bake-text');
     assert.throws(
       () => mod.makeCondSpread(false, () => 'iframe', { id: 'c3' }),
-      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+      (err) => isHostError(err) && err.bakeHostErrors[0]?.id === 'element-iframe',
     );
 
     const spreadEl = mod.makeSpreadArgs(['bake-container', { id: 's1' }, 'body']);
@@ -643,7 +644,7 @@ export function makeSpreadArgs(args) {
     assert.deepEqual(spreadEl.props, { id: 's1', children: 'body' });
     assert.throws(
       () => mod.makeSpreadArgs(['iframe']),
-      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+      (err) => isHostError(err) && err.bakeHostErrors[0]?.id === 'element-iframe',
     );
 
     // 10. TypeScript generic type arguments on createElement are cleanly rewritten.
@@ -745,7 +746,7 @@ export function makeCondTagSpread(cond, getTag, rest) {
 
     assert.throws(
       () => mod.makeCondTagSpread(false, () => 'iframe', [{ id: 'bad' }, 'child']),
-      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+      (err) => isHostError(err) && err.bakeHostErrors[0]?.id === 'element-iframe',
     );
     assert.throws(
       () => mod.makeCondTagSpread(true, () => 'bake-text', [{ onDragStart: () => {} }, 'child']),
@@ -829,7 +830,7 @@ export function callOptClone(getEl, props) {
     assert.deepEqual(optFnEl.props, { id: 'f', children: 'hi' });
     assert.throws(
       () => liveMod.callOptFn(() => 'iframe', null, null),
-      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-iframe',
+      (err) => isHostError(err) && err.bakeHostErrors[0]?.id === 'element-iframe',
     );
 
     let memberCalls = 0;
@@ -845,7 +846,7 @@ export function callOptClone(getEl, props) {
     assert.equal(optMemberEl.type, 'bake-text');
     assert.throws(
       () => liveMod.callOptMember(() => 'marquee', null, null),
-      (err: any) => err instanceof TypeError && err.bakeHostErrors?.[0]?.id === 'element-unknown',
+      (err) => isHostError(err) && err.bakeHostErrors[0]?.id === 'element-unknown',
     );
 
     let keyCalls = 0;
