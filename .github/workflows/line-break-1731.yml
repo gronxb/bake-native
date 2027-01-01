@@ -33,17 +33,19 @@ jobs:
           for tree in change base; do echo "$tree $(git -C $tree rev-parse HEAD) tree $(git -C $tree rev-parse 'HEAD^{tree}')"; git -C $tree status --short; done
           test "$(git -C change rev-parse HEAD)" = "$CHANGE"
           test "$(git -C base rev-parse HEAD)" = "$BASE"
-      - name: Compile the tests of the change
-        run: cd change/native/rust && cargo test --no-run --locked -p bake-text
-      - name: bake-text
-        run: cd change/native/rust && cargo test --locked --no-fail-fast -p bake-text -- --nocapture
-      - name: The new test fails on the base
-        if: ${{ !cancelled() }}
+      - name: Build the measurement
         run: |
-          cp change/native/rust/crates/bake-text/tests/line_break_work.rs base/native/rust/crates/bake-text/tests/
-          cd base/native/rust
-          set +e
-          cargo test --locked --no-fail-fast -p bake-text --test line_break_work -- --nocapture 2>&1 | tee "$RUNNER_TEMP/red.log"
-          test "${PIPESTATUS[0]}" -ne 0 || exit 1
-          grep -q 'a_long_text_is_linear_work ... FAILED\|^    a_long_text_is_linear_work' "$RUNNER_TEMP/red.log" || exit 1
-          rm crates/bake-text/tests/line_break_work.rs
+          cp tools/measure-1731/zz_measure.rs base/native/rust/crates/bake-text/tests/
+          cp tools/measure-1731/zz_measure.rs change/native/rust/crates/bake-text/tests/
+          mkdir try && cp -R change/native change/.cargo try/ 2>/dev/null || cp -R change/native try/
+          cp tools/native/rust/crates/bake-text/src/line_search.rs try/native/rust/crates/bake-text/src/
+          for tree in base change try; do (cd $tree/native/rust && cargo test --no-run --locked --profile unit-perf -p bake-text --test zz_measure) & done; wait
+      - name: Measure
+        run: |
+          for tree in base change try try change base; do
+            echo "== $tree"
+            (cd $tree/native/rust && cargo test --locked --profile unit-perf -p bake-text --test zz_measure a_times -- --nocapture --test-threads 1 2>&1 | grep 'pre-wrap\|label\|paragraph\|^error\|test result')
+          done
+      - name: Lines used again
+        run: |
+          for tree in base change; do echo "== $tree"; (cd $tree/native/rust && cargo test --locked --profile unit-perf -p bake-text --test zz_measure c_reuse -- --nocapture 2>&1 | tail -60); done

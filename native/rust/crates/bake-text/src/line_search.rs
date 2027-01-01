@@ -181,6 +181,7 @@ impl<'a> LineSearch<'a> {
 
     /// The last place that [`halve`] asks about before it comes to one that can fit, when it asks about others before it.
     fn far(&mut self, start: usize, count: usize, end: impl Fn(usize) -> usize) -> Option<usize> {
+        self.floor.as_ref()?;
         // As long as no place fits, the one it asks about in turn `n` is `count >> n`.
         let mut turn = usize::BITS - count.leading_zeros();
         while turn > 1 && self.too_wide(start, end(count >> turn)).is_none() {

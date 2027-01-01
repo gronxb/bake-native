@@ -212,3 +212,39 @@ fn b_dump() {
     }
     println!("DUMP {cases} cases, used again but wrong {wrong_reuse}, of these with the sum of the advances {wrong_sums}, passes {passes}");
 }
+
+/// The smallest text whose lines are wrong when they are used again.
+#[test]
+fn c_reuse() {
+    let mut r = Rng(3);
+    let (mut best, mut kinds): (Option<(usize, String)>, std::collections::BTreeMap<String, usize>) = (None, Default::default());
+    for case in 0..60000 {
+        let spacing = r.of(&[0.0, 0.0, -0.5, -3.0, -9.0, 1.0, 5.0]);
+        let st = TextStyle { font_size: 10.0, letter_spacing: spacing, ..Default::default() };
+        let white_space = r.of(&[WhiteSpace::Normal, WhiteSpace::PreWrap, WhiteSpace::PreLine, WhiteSpace::BreakSpaces]);
+        let block = BlockStyle { text: st.clone(), white_space, overflow_wrap: r.of(&[OverflowWrap::Normal, OverflowWrap::Anywhere]), word_break: r.of(&[WordBreak::Normal, WordBreak::BreakAll]), ..Default::default() };
+        let text: String = (0..r.int(1, 7)).map(|_| r.of(&["a", "b", "V", " ", "-", "\u{3000}", "\t", "\n", "가"])).collect();
+        set_caching(true);
+        let make = || TextLayout::new(Arc::new(FixedBackend), vec![TextRun::new(text.clone(), st.clone())], block.clone());
+        let widths: Vec<f64> = (0..4).map(|_| r.int(0, 50) as f64 / 2.0).collect();
+        let kept = make();
+        for (i, &w) in widths.iter().enumerate() {
+            let used = kept.cached_lines(Some(w)).to_vec();
+            set_caching(false);
+            let fresh = make().lines(Some(w));
+            set_caching(true);
+            if used == fresh { continue; }
+            *kinds.entry(format!("letter-spacing {spacing}, {white_space:?}, ends differ {}", used.iter().map(|l| l.end).ne(fresh.iter().map(|l| l.end)))).or_default() += 1;
+            // The widths before it that matter.
+            let alone = make();
+            let first = alone.cached_lines(Some(w)).to_vec() != fresh;
+            let size = text.chars().count() * 10 + if first { 0 } else { i };
+            if best.as_ref().is_none_or(|b| size < b.0) {
+                best = Some((size, format!("case {case}: {text:?}, {block:?}, font size 10, FixedBackend, widths {:?}, max-content measured {:?}\n  used again {used:?}\n  new pass   {fresh:?}", if first { &widths[i..=i] } else { &widths[..=i] }, make().measure(None))));
+            }
+            break;
+        }
+    }
+    println!("REUSE {kinds:#?}");
+    println!("REUSE smallest {}", best.map_or("none".into(), |b| b.1));
+}
