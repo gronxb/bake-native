@@ -1,0 +1,617 @@
+//! What the page scrolls over, beside Chromium 159.0.8154.6 in a window of 280 x 160. Only iOS scrolls a page sideways.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::doc::PageExtent;
+use bake_core::events::bounding_client_rect;
+use bake_core::node::Node;
+use bake_core::style_keys::{StyleKey, UNIT_POINT};
+use bake_core::tags::Tag;
+use bake_host::{HostCall, MockHostConfig, NativeHostConfig};
+use std::ptr::null_mut;
+use support::{MockDoc, mock_doc};
+
+const WINDOW: (f32, f32) = (280., 160.);
+
+unsafe fn page(css: &str, kids: &[&str]) -> Box<MockDoc> {
+    let mut doc = mock_doc();
+    doc.load_stylesheet(css);
+    for kid in kids {
+        let mut parent = doc.root;
+        for style in kid.split(" > ") {
+            let node = doc.create_node(Tag::View);
+            doc.set_attr(node, "style", Some(style));
+            doc.insert_node(parent, node, null_mut());
+            parent = node;
+        }
+    }
+    doc
+}
+
+/// How far a finger scrolls each page to the right and down. What the page reaches depends on the box that a child is placed from, the same way in both axes.
+/// Where `body` scrolls by itself, the numbers are of the page and `body` together, as far as that shows more.
+#[test]
+fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
+    const WIDE: &str = "width: 600px; height: 500px; flex-shrink: 0";
+    const CUT: &str = "html { overflow: auto } body { overflow: hidden }";
+    const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
+    const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
+    const LINE: &str = "height: 100px; flex-shrink: 0";
+    let cases: [(&str, &[&str], f32, f32); 84] = [
+        ("", &[WIDE], 320., 340.),
+        ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
+        ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
+        ("body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
+        (CUT, &[WIDE], 0., 340.),
+        ("html { overflow: auto } body { overflow: clip }", &[WIDE], 0., 340.),
+        ("body { overflow-x: hidden }", &[WIDE], 0., 340.),
+        ("html { overflow-x: hidden }", &[WIDE], 0., 340.),
+        ("html { overflow-x: clip }", &[WIDE], 0., 340.),
+        ("html { overflow: auto } body { overflow-y: clip; position: fixed; width: 100% }", &[WIDE], 0., 0.),
+        ("html { overflow: auto } body { overflow: hidden } #root { position: fixed; width: 100% }", &[WIDE], 0., 0.),
+        // A body that cuts and is wider than the window.
+        ("html { overflow: auto } body { overflow: hidden; width: 400px }", &[WIDE], 120., 340.),
+        // A static body does not hold an absolute child, so it does not cut it. One with a position does.
+        ("html { overflow-y: auto } body { overflow-x: hidden }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        (CUT, &[LINE, PLACED], 320., 340.),
+        ("html { overflow: auto } body { overflow: hidden; position: relative }", &[LINE, PLACED], 0., 0.),
+        ("html { overflow: auto } body { overflow: hidden } #root { position: relative }", &[LINE, PLACED], 0., 0.),
+        (CUT, &[LINE, "position: absolute; top: -450px; left: -500px; width: 600px; height: 500px"], 0., 0.),
+        (CUT, &[LINE, "position: absolute; top: -50px; left: -100px; width: 600px; height: 500px"], 220., 290.),
+        // What the window holds does not scroll, with other content or alone.
+        ("", &["position: fixed; left: 0; width: 600px; height: 50px"], 0., 0.),
+        ("", &[FIXED], 0., 0.),
+        ("", &[LINE, FIXED], 0., 0.),
+        (CUT, &[LINE, FIXED], 0., 0.),
+        ("html { transform: translateX(0) }", &[LINE, FIXED], 320., 340.),
+        ("html { overflow: auto } body { overflow: hidden; transform: translateX(0) }", &[LINE, FIXED], 0., 0.),
+        // A transform and a margin count, and so does a box of the page itself.
+        ("", &["width: 100px; height: 50px; transform: translateX(300px)"], 120., 0.),
+        ("", &["width: 200px; height: 50px; margin-left: 200px"], 120., 0.),
+        ("body { width: 400px }", &[LINE], 120., 0.),
+        // Without an area nothing counts, and nothing that the window places above the page or beside it. In a page that
+        // holds it, it counts with the rest.
+        ("", &["width: 600px; height: 0"], 0., 0.),
+        ("body { width: 400px }", &[FIXED], 0., 0.),
+        ("", &[LINE, "position: absolute; top: -50px; left: 0; width: 600px; height: 50px"], 0., 0.),
+        ("html { overflow: auto } body { position: absolute; top: -100px; width: 400px }", &[LINE], 0., 0.),
+        ("", &[LINE, "position: absolute; top: 300px; left: -700px; width: 600px; height: 50px"], 0., 0.),
+        ("", &[LINE, "position: absolute; top: 300px; left: 0; width: 600px; height: 0"], 0., 0.),
+        ("", &[LINE, "position: relative; top: -300px; width: 600px; height: 50px"], 320., 0.),
+        ("body { position: relative }", &[LINE, "position: absolute; top: 300px; left: -700px; width: 600px; height: 50px"], 0., 190.),
+        ("html { width: 400px }", &[FIXED], 120., 0.),
+        ("html { width: 400px } body { position: fixed; width: 100% }", &[LINE], 120., 0.),
+        // A hidden box counts as a visible one does.
+        ("", &["width: 600px; height: 500px; flex-shrink: 0; visibility: hidden"], 320., 340.),
+        ("", &["width: 20px; height: 20px; visibility: hidden > width: 600px; height: 500px; flex-shrink: 0"], 320., 340.),
+        ("", &["height: 5px; flex-shrink: 0 > position: absolute; top: 700px; width: 10px; height: 20px"], 0., 560.),
+        // What runs out of a box without an area counts, unless that box cuts it.
+        ("", &[LINE, "width: 600px; height: 0 > width: 400px; height: 300px; flex-shrink: 0"], 320., 240.),
+        ("", &[LINE, "width: 600px; height: 0; overflow: hidden > width: 400px; height: 300px; flex-shrink: 0"], 0., 0.),
+        ("", &[LINE, "width: 600px; height: 0 > position: fixed; top: 0; left: 0; width: 600px; height: 500px"], 0., 0.),
+        // What is placed from such a box, or runs out of it on one side only.
+        (CUT, &[LINE, "position: relative; width: 100px; height: 0 > position: absolute; top: 0; left: 0; width: 600px; height: 500px"], 0., 0.),
+        ("", &["width: 100px; height: 0; transform: translateX(0) > position: fixed; top: 0; left: 0; width: 600px; height: 500px"], 320., 340.),
+        ("", &["width: 200px; height: 50px; overflow-y: clip > width: 400px; height: 500px; flex-shrink: 0"], 120., 0.),
+        ("", &["width: 50px; height: 150px; margin-left: 200px; transform: rotate(-90deg)"], 20., 0.),
+        // Boxes of the page: beside the window, without an area, and with margins.
+        ("body { position: absolute; left: -100px }", &["width: 50px; height: 500px"], 0., 0.),
+        ("html { position: relative } body { width: 400px }", &["position: absolute; top: 0; left: 0; width: 50px; height: 50px"], 0., 0.),
+        ("html { width: 280px; margin: 0 20px }", &[FIXED], 40., 0.),
+        // A body that cuts below and scrolls sideways by itself.
+        ("html { overflow: auto } body { overflow-y: hidden }", &[WIDE], 320., 340.),
+        ("html { direction: rtl }", &[LINE, "position: absolute; top: 300px; right: -700px; width: 600px; height: 50px"], 0., 0.),
+        ("html { overflow: auto } body { overflow: auto } #root { width: 400px }", &["width: 50px; height: 100px"], 120., 0.),
+        // A body that scrolls also goes to what is fixed in it.
+        ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 320., 340.),
+        // A parent without a box of its own, in a page that starts beside the corner of the window.
+        ("body { margin: 20px 40px }", &["display: contents > width: 600px; height: 500px; flex-shrink: 0"], 360., 380.),
+        ("body { margin: 20px 40px }", &["display: contents > position: absolute; top: 0; left: 0; width: 600px; height: 500px"], 320., 340.),
+        ("body { position: relative; left: 40px }", &["display: contents > width: 400px; height: 50px; transform: scale(2)"], 360., 0.),
+        // One edge past the window, or a start before it.
+        ("html { overflow-y: auto } body { overflow-x: hidden }", &["height: 400px", "position: absolute; top: 0; right: -100px; width: 600px; height: 30px"], 100., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden }", &["width: 600px; height: 500px; flex-shrink: 0; margin-left: -50px"], 270., 340.),
+        ("html { overflow: auto } body { overflow-x: auto; overflow-y: clip }", &[WIDE], 320., 340.),
+        // A body that keeps one axis, and who is in it.
+        ("html { overflow: auto } body { overflow-y: hidden }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden; position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden } #root { position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden; position: absolute }", &["width: 50px; height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden }", &["height: 400px", FIXED], 0., 240.),
+        ("html { overflow: auto } body { overflow-y: clip }", &["height: 400px", FIXED], 0., 240.),
+        // The page ends at the right end of a body that is wider than the window or starts beside it.
+        ("html { overflow: auto } body { overflow-x: clip; width: 400px }", &["height: 500px"], 120., 340.),
+        ("html { overflow: auto } body { overflow-x: clip; width: 400px }", &["height: 500px", FIXED], 120., 340.),
+        ("html { overflow: scroll; width: 100%; position: relative; margin: 5px 6px 2px } body { position: absolute; width: 100%; margin: 16px 9px 20px; overflow-x: hidden }", &["height: 400px"], 15., 261.),
+        // A filter that is no value holds nothing. Beside `hidden` a `clip` stays one, and the box as high as its content.
+        ("body { margin-top: 20px; height: 100px; --f: nope(1px); filter: var(--f) }", &["position: absolute; top: 0; left: 0; width: 100px; height: 450px"], 0., 290.),
+        ("body { margin-top: 20px; height: 100px; filter: blur(1px) }", &["position: absolute; top: 0; left: 0; width: 100px; height: 450px"], 0., 310.),
+        ("html { height: 75px; display: flex; flex-direction: column; align-items: flex-start; overflow: auto } body { overflow: hidden clip }", &["height: 261px; width: 50px"], 0., 101.),
+        // What runs out of a view counts, unless the view or the body keeps it.
+        ("", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
+        ("", &["width: 200px; height: 50px; border-left: 10px solid > width: 400px; height: 20px; flex-shrink: 0"], 130., 0.),
+        ("", &["width: 200px; height: 50px; overflow: hidden > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
+        ("", &["width: 200px; height: 50px; overflow-x: clip > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
+        ("", &["width: 200px; height: 50px; transform: scale(2) > width: 300px; height: 20px; flex-shrink: 0"], 220., 0.),
+        ("", &["width: 200px; height: 50px > width: 600px; height: 20px; flex-shrink: 0; transform: scale(0.5)"], 170., 0.),
+        ("", &["width: 200px; height: 50px; transform: translateX(50px) > width: 400px; height: 20px; flex-shrink: 0 > width: 500px; height: 10px; flex-shrink: 0"], 270., 0.),
+        ("", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0; transform: translateX(-300px)"], 0., 0.),
+        (CUT, &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
+        ("html { overflow: auto } body { overflow-y: hidden }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
+        ("html { overflow: auto } body { overflow: auto }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
+        (CUT, &["position: absolute; top: 0; left: 0; width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
+    ];
+    let mut wrong = vec![];
+    for (css, kids, right, down) in cases {
+        let (got_right, got_down) = unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), kids);
+            doc.commit(WINDOW.0, WINDOW.1);
+            let PageExtent { width, height, scrolls_sideways } = doc.page_extent();
+            assert_eq!(height, doc.content_height());
+            (if scrolls_sideways { (width - WINDOW.0).max(0.) } else { 0. }, (height - WINDOW.1).max(0.))
+        };
+        if (got_right - right).abs() > 0.5 || (got_down - down).abs() > 0.5 {
+            wrong.push(format!("{css} | {kids:?}: Chromium {right} {down}, core {got_right} {got_down}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} pages differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+}
+
+/// A page with a child of the width of the window and one of 600px at its start, in both directions: how far the app
+/// scrolls it sideways, and whether a finger does. At first the other child is at the left edge of the window.
+#[test]
+fn a_page_that_no_finger_moves_sideways_still_has_its_width() {
+    const CUT: &str = "html { overflow-y: auto } body { overflow-x: hidden }";
+    let cases = [
+        ("", "static", 320., true),
+        ("", "absolute", 320., true),
+        ("", "fixed", 0., false),
+        ("body { overflow-x: hidden }", "static", 320., false),
+        ("body { overflow-x: hidden }", "absolute", 320., false),
+        ("body { overflow-x: hidden }", "fixed", 0., false),
+        ("html { overflow-y: clip } body { overflow-x: hidden }", "static", 0., false),
+        ("html { overflow-x: clip }", "static", 320., false),
+        ("html { overflow-x: clip }", "absolute", 320., false),
+        ("", "static", 0., false),
+        ("", "absolute", 320., true),
+        ("", "fixed", 0., false),
+        ("html { position: relative }", "absolute", 320., true),
+        ("html { position: relative }", "fixed", 0., false),
+        ("html { position: absolute; width: 100% }", "absolute", 320., true),
+        ("html { position: absolute; width: 100% }", "fixed", 0., false),
+        ("body { position: relative }", "absolute", 0., false),
+        ("body { transform: translateX(0) }", "absolute", 0., false),
+        ("body { transform: translateX(0) }", "fixed", 0., false),
+        ("html { position: absolute; width: 100% }", "static", 0., false),
+        ("body { position: absolute; width: 100%; overflow: visible }", "static", 320., true),
+        ("html { width: 400px } #root { position: fixed; width: 100% }", "static", 120., true),
+        ("#root { position: relative }", "absolute", 0., false),
+        ("html { position: fixed; width: 100% }", "static", 0., false),
+        ("html { position: fixed; width: 100% }", "absolute", 0., false),
+        ("html { position: fixed; width: 100% }", "fixed", 0., false),
+    ];
+    let mut wrong = vec![];
+    for (i, (css, position, range, finger)) in cases.into_iter().enumerate() {
+        // From the tenth row on html takes the window, and body cuts.
+        let cut = if i < 9 { "" } else { CUT };
+        for (direction, side, sign) in [("ltr", "left", 1.), ("rtl", "right", -1.)] {
+            let (got, want) = unsafe {
+                let css = format!("html {{ direction: {direction} }} body {{ margin: 0 }} {cut} {css}");
+                let kid = format!("position: {position}; top: 0; {side}: 0; width: 600px; height: 30px");
+                let mut doc = page(&css, &["height: 400px", &kid]);
+                doc.commit(WINDOW.0, WINDOW.1);
+                let (root, child) = (doc.root, (&(*doc.root).children)[0]);
+                let extent = doc.page_extent();
+                let start = (*root).scroll_x;
+                let moves = extent.scrolls_sideways && extent.width > WINDOW.0;
+                let first = bounding_client_rect(child).x;
+                doc.scroll_to(root, sign * 100., 0., false);
+                let after = bounding_client_rect(child).x;
+                let way = f32::min(range, 100.);
+                // The offset of the host counts from the left.
+                let from = if sign < 0. { range } else { 0. };
+                let got = (extent.width.max(WINDOW.0) - WINDOW.0, moves, start, first, after);
+                (got, (range, finger, from, 0., -sign * way))
+            };
+            if got != want {
+                wrong.push(format!("{direction} {cut} {css} | {position}: Chromium {want:?}, core {got:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// No native host scrolls `body` in the page. So where Chromium does, the page moves as far as one can go there with the
+/// page and `body` together, and no further.
+///
+/// This is not the number of Chromium for the page alone. Of 6,000 random pages 7 had that number while an `overflow-x` on
+/// `html` still locked the page, and do not now. The first row is such a page: in Chromium the page moves 0 and `body`
+/// 300, and here the page moves the 240 that show the end of `body`. With 0 nobody could reach it.
+#[test]
+fn a_body_that_scrolls_by_itself_moves_the_page_to_what_it_scrolls_to() {
+    const TALL: &str = "width: 50px; height: 400px; flex-shrink: 0";
+    const WIDE: &str = "width: 600px; height: 30px; flex-shrink: 0";
+    const ABOVE: &str = "position: absolute; top: -50px; left: 0; width: 50px; height: 500px";
+    const BESIDE: &str = "position: absolute; top: -50px; left: -700px; width: 150px; height: 500px";
+    let cases = [
+        ("html { overflow-x: hidden; overflow-y: auto } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px }", WIDE, 320., 0.),
+        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 100% }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 100% }", WIDE, 320., 0.),
+        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px; position: fixed; width: 400px }", TALL, 0., 240.),
+        ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto; position: fixed; width: 100%; height: 500px } body { overflow: auto; height: 100px }", TALL, 0., 240.),
+        ("html { overflow: auto } body { overflow-x: hidden; overflow-y: auto; height: 100px; position: fixed; width: 400px }", WIDE, 0., 0.),
+        ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px }", WIDE, 320., 0.),
+        ("html { overflow-y: auto; position: fixed; width: 100% } body { overflow-x: hidden }", TALL, 0., 0.),
+        // A fixed body that is larger than the window, and does not scroll on that side.
+        ("html { overflow: auto } body { overflow-x: auto; overflow-y: hidden; height: 300px; position: fixed; width: 100% }", TALL, 0., 0.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; position: fixed; width: 400px }", "width: 390px; height: 30px; flex-shrink: 0", 0., 0.),
+        ("html { overflow: auto } body { overflow: auto; position: fixed; width: 100% }", TALL, 0., 0.),
+        ("html { overflow: auto } body { overflow: auto; position: fixed; width: 400px }", WIDE, 320., 0.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", ABOVE, 0., 290.),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", BESIDE, 0., 0.),
+        ("html { overflow: auto; position: fixed; width: 100% } body { overflow: auto; height: 100px; position: relative }", BESIDE, 0., 0.),
+    ];
+    let mut wrong = vec![];
+    for (css, kid, right, down) in cases {
+        let got = unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), &[kid]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            let extent = doc.page_extent();
+            ((extent.width - WINDOW.0).max(0.), (extent.height - WINDOW.1).max(0.))
+        };
+        if got != (right, down) {
+            wrong.push(format!("{css} | {kid}: Chromium {right} {down}, core {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// How far a page that reads from right to left goes to the left.
+#[test]
+fn a_page_from_right_to_left_reaches_what_the_window_places() {
+    let cases = [
+        ("", "position: absolute; top: 0; right: 0; width: 600px; height: 30px", 320.),
+        ("", "display: contents > position: absolute; top: 0; right: 0; width: 600px; height: 30px", 320.),
+        ("", "position: absolute; top: -50px; right: 0; width: 600px; height: 50px", 0.),
+        ("", "position: absolute; top: 10px; right: 0; width: 600px; height: 0", 0.),
+        ("body { position: relative }", "position: absolute; top: 0; right: 0; width: 600px; height: 30px", 320.),
+        ("html { position: relative; left: 200px } body { position: absolute; left: -100px; width: 100% }", "height: 50px", 0.),
+        ("html { width: 280px; margin: 0 20px }", "position: fixed; top: 0; left: 0; width: 20px; height: 20px", 40.),
+    ];
+    for (css, kid, range) in cases {
+        let got = unsafe {
+            let mut doc = page(&format!("html {{ direction: rtl }} body {{ margin: 0 }} {css}"), &[kid]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            doc.page_extent().width - WINDOW.0
+        };
+        assert_eq!(got, range, "{css} | {kid}");
+    }
+}
+
+/// A text that runs out of its box counts with all its letters, from the inner edge of the border on.
+#[test]
+fn a_text_that_runs_out_of_its_box_makes_the_page_wider() {
+    for (border, edge) in [("", 0.), ("; border-left: 10px solid", 10.)] {
+        unsafe {
+            let mut doc = page("body { margin: 0 }", &[]);
+            let text = doc.create_node(Tag::Text);
+            doc.set_attr(text, "style", Some(&format!("width: 100px; height: 30px; white-space: nowrap{border}")));
+            doc.set_text(text, "one line with many more letters than fit into the window of this page");
+            doc.insert_node(doc.root, text, null_mut());
+            doc.commit(WINDOW.0, WINDOW.1);
+            let letters = doc.node_scroll_metrics(text).0.0;
+            assert!(letters > WINDOW.0, "{letters}");
+            assert_eq!(doc.page_extent().width, edge + letters, "{border}");
+        }
+    }
+}
+
+/// What a renderer does to a tall box in one commit, and where a page that was scrolled to 300 is then. A keyed move is
+/// one insertion of the same node. A new key or another parent removes the node and makes a new one.
+#[test]
+fn a_commit_that_moves_or_replaces_the_tall_box_keeps_the_place_of_the_page() {
+    for (act, height, top) in [("move", 1500., 300.), ("replace", 1500., 300.), ("remove", WINDOW.1, 0.)] {
+        unsafe {
+            let mut doc = page("body { margin: 0 }", &["height: 1500px; flex-shrink: 0", "height: 0"]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            let (root, tall) = (doc.root, (&(*doc.root).children)[0]);
+            doc.scroll_to(root, 0., 300., false);
+            if act != "move" {
+                doc.remove_node(root, tall);
+            }
+            if act != "remove" {
+                let node = if act == "move" { tall } else { doc.create_node(Tag::View) };
+                doc.set_attr(node, "style", Some("height: 1500px; flex-shrink: 0"));
+                doc.insert_node(root, node, null_mut());
+            }
+            doc.commit(WINDOW.0, WINDOW.1);
+            let got = (doc.page_extent().height.max(WINDOW.1), (*root).scroll_y);
+            assert_eq!(got, (height, top), "{act}");
+        }
+    }
+}
+
+/// Each page at the first layout, after the app scrolls it to (40, 40), after its first child grows to 500 x 900, and after
+/// that shrinks to 20 x 20: how far it scrolls to the right and down, and where it is. All numbers are of Chromium. Where
+/// `body` scrolls by itself they are of the page and `body` together, both scrolled.
+#[test]
+fn a_page_keeps_its_place_while_its_content_grows_and_shrinks() {
+    type Steps = [(f32, f32, f32, f32); 4];
+    let cases: [(&str, &[&str], Steps); 16] = [
+        // A wide child, from both sides, and where no finger moves the page sideways.
+        ("", &["width: 600px; height: 500px; flex-shrink: 0"], [(320., 340., 0., 0.), (320., 340., 40., 40.), (220., 740., 40., 40.), (0., 0., 0., 0.)]),
+        ("html { direction: rtl }", &["width: 600px; height: 500px; flex-shrink: 0"], [(320., 340., 320., 0.), (320., 340., 320., 40.), (220., 740., 220., 40.), (0., 0., 0., 0.)]),
+        ("html { overflow-x: hidden }", &["width: 600px; height: 500px; flex-shrink: 0"], [(320., 340., 0., 0.), (320., 340., 40., 40.), (220., 740., 40., 40.), (0., 0., 0., 0.)]),
+        // An absolute child of a static one: the page places it.
+        ("", &["width: 20px; height: 50px; flex-shrink: 0", "width: 20px; height: 50px; flex-shrink: 0 > position: absolute; top: 0; left: 0; width: 600px; height: 400px"], [(320., 240., 0., 0.), (320., 240., 40., 40.), (320., 790., 40., 40.), (320., 240., 40., 40.)]),
+        ("html { direction: rtl }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 20px; height: 50px; flex-shrink: 0 > position: absolute; top: 0; right: 0; width: 600px; height: 400px"], [(320., 240., 320., 0.), (320., 240., 320., 40.), (320., 790., 320., 40.), (320., 240., 320., 40.)]),
+        // `html` beside the corner, with a child without an area.
+        ("html { position: relative; left: 40px }", &["width: 150px; height: 0; flex-shrink: 0 > width: 20px; height: 50px; flex-shrink: 0"], [(40., 0., 0., 0.), (40., 0., 40., 0.), (260., 740., 40., 0.), (40., 0., 40., 0.)]),
+        // A transform to the left in a page that starts at the right, and one that turns a child down.
+        ("html { direction: rtl }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 150px; height: 50px; flex-shrink: 0; transform: translateX(-300px)"], [(170., 0., 170., 0.), (170., 0., 170., 0.), (220., 790., 220., 0.), (170., 0., 170., 0.)]),
+        ("", &["width: 20px; height: 50px; flex-shrink: 0", "width: 20px; height: 400px; flex-shrink: 0; transform: rotate(90deg)"], [(0., 290., 0., 0.), (0., 290., 0., 40.), (220., 1140., 0., 40.), (0., 260., 0., 40.)]),
+        // A `body` that scrolls by itself, from both sides.
+        ("html { overflow: auto } body { overflow: auto; height: 100px }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 600px; height: 400px; flex-shrink: 0"], [(320., 290., 0., 0.), (320., 290., 40., 40.), (320., 1140., 40., 40.), (320., 260., 40., 40.)]),
+        ("html { direction: rtl; overflow: auto } body { overflow: auto; height: 100px }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 600px; height: 400px; flex-shrink: 0"], [(320., 290., 320., 0.), (320., 290., 320., 40.), (320., 1140., 320., 40.), (320., 260., 320., 40.)]),
+        // What is fixed in such a `body`, and what ends above its start.
+        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", &["width: 20px; height: 50px; flex-shrink: 0", "position: fixed; top: 0; left: 0; width: 600px; height: 400px"], [(320., 240., 0., 0.), (320., 240., 40., 40.), (320., 740., 40., 40.), (320., 240., 40., 40.)]),
+        ("html { overflow: auto } body { overflow: auto; height: 100px; filter: blur(1px) }", &["width: 20px; height: 50px; flex-shrink: 0", "position: absolute; top: -600px; left: 0; width: 600px; height: 400px"], [(0., 0., 0., 0.), (0., 0., 0., 0.), (220., 740., 0., 0.), (0., 0., 0., 0.)]),
+        // A `body` without an area.
+        ("html { direction: rtl; margin: 0 20px; overflow: auto } body { overflow: auto; position: absolute }", &["width: 20px; height: 50px; flex-shrink: 0", "position: fixed; top: 0; left: 0; width: 20px; height: 20px"], [(0., 0., 0., 0.), (0., 0., 0., 0.), (240., 740., 240., 0.), (0., 0., 0., 0.)]),
+        // A `body` that cuts.
+        ("html { overflow: auto } body { overflow: hidden }", &["width: 20px; height: 50px; flex-shrink: 0", "width: 20px; height: 50px; flex-shrink: 0 > width: 600px; height: 400px; flex-shrink: 0"], [(0., 0., 0., 0.), (0., 0., 0., 0.), (0., 790., 0., 0.), (0., 0., 0., 0.)]),
+        // The window holds the second child.
+        ("", &["width: 20px; height: 50px; flex-shrink: 0", "position: fixed; top: 0; left: 0; width: 600px; height: 400px"], [(0., 0., 0., 0.), (0., 0., 0., 0.), (220., 740., 0., 0.), (0., 0., 0., 0.)]),
+        // Hidden boxes.
+        ("", &["width: 20px; height: 50px; flex-shrink: 0; visibility: hidden", "width: 600px; height: 400px; flex-shrink: 0; visibility: hidden"], [(320., 290., 0., 0.), (320., 290., 40., 40.), (320., 1140., 40., 40.), (320., 260., 40., 40.)]),
+    ];
+    let mut wrong = vec![];
+    for (css, kids, want) in cases {
+        let got: Steps = unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), kids);
+            let root = doc.root;
+            let first = (&(*root).children)[0];
+            ["", "scroll", "width: 500px; height: 900px; flex-shrink: 0", "width: 20px; height: 20px; flex-shrink: 0"].map(|step| {
+                match step {
+                    "scroll" => drop(doc.scroll_to(root, 40., 40., false)),
+                    "" => {}
+                    style => doc.set_attr(first, "style", Some(style)),
+                }
+                doc.commit(WINDOW.0, WINDOW.1);
+                let extent = doc.page_extent();
+                let range = |size: f32, window: f32| (size - window).max(0.);
+                (range(extent.width, WINDOW.0), range(extent.height, WINDOW.1), (*root).scroll_x, (*root).scroll_y)
+            })
+        };
+        if got != want {
+            wrong.push(format!("{css} | {kids:?}:\n  Chromium {want:?}\n  core     {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// A transform that changes runs no layout, and the page still ends where the box is drawn. A transition counts when it is
+/// over. All numbers are of Chromium.
+#[test]
+fn a_transform_that_changes_without_a_layout_moves_the_end_of_the_page() {
+    const BOX: &str = "width: 50px; height: 50px; flex-shrink: 0";
+    for (css, side, steps) in [
+        ("", 1., [(400., 300., 170., 190.), (0., 0., 0., 0.), (200., 400., 0., 290.), (0., 0., 0., 0.)]),
+        ("html { direction: rtl }", -1., [(400., 300., 170., 190.), (0., 0., 0., 0.), (300., 0., 70., 0.), (0., 0., 0., 0.)]),
+    ] {
+        // A new `style` attribute or class runs a layout. A state and a style of its own do not.
+        for (by_state, transition) in [(false, ""), (true, ""), (true, "; transition: transform 100ms linear")] {
+            unsafe {
+                let to = |step: usize| format!("transform: translate({}px, {}px)", steps[step].0 * side, steps[step].1);
+                let states = format!(".state {{ transform: translateX(0) }} .state:hover {{ {} }} .state:active {{ {} }}", to(0), to(2));
+                let mut doc = page(&format!("body {{ margin: 0 }} {css} {states}"), &[&format!("{BOX}{transition}")]);
+                let root = doc.root;
+                let child = (&(*root).children)[0];
+                // The first transform of a box runs a layout, because it holds fixed boxes from then on.
+                if by_state {
+                    doc.set_class_list(child, "state");
+                } else {
+                    doc.set_style(child, StyleKey::TranslateX, 0., UNIT_POINT);
+                }
+                doc.commit(WINDOW.0, WINDOW.1);
+                let (runs, resting) = (doc.layout_runs, bounding_client_rect(child).x);
+                let mut now = 0.;
+                for (i, (x, y, right, down)) in steps.into_iter().enumerate() {
+                    if by_state {
+                        doc.input.set_hover(if i == 0 { child } else { null_mut() });
+                        doc.input.set_active(if i == 2 { child } else { null_mut() });
+                    } else {
+                        doc.set_style(child, StyleKey::TranslateX, (x * side).into(), UNIT_POINT);
+                        doc.set_style(child, StyleKey::TranslateY, y.into(), UNIT_POINT);
+                    }
+                    doc.commit(WINDOW.0, WINDOW.1);
+                    for _ in 0..3 {
+                        doc.tick_motion_and_flush(now);
+                        now += 100.;
+                    }
+                    let extent = doc.page_extent();
+                    let got = ((extent.width - WINDOW.0).max(0.), (extent.height - WINDOW.1).max(0.));
+                    let case = format!("{css}{transition} {by_state}: {x}, {y}");
+                    assert_eq!(got, (right, down), "{case}");
+                    assert_eq!((*root).scroll_x, if side < 0. { right } else { 0. }, "{case}");
+                    assert_eq!(bounding_client_rect(child).x, resting + x * side, "{case}");
+                    doc.scroll_to(root, if side < 0. { 0. } else { 999. }, 999., false);
+                    assert_eq!((*root).scroll_y, down, "{case}");
+                    doc.scroll_to(root, if side < 0. { right } else { 0. }, 0., false);
+                }
+                assert_eq!(doc.layout_runs, runs, "{css}{transition} {by_state}");
+            }
+        }
+    }
+}
+
+/// Commits another style of `node`. How many offsets and heights of the page the host gets.
+unsafe fn calls_of(doc: &mut MockDoc, node: *mut Node, style: &str) -> (usize, usize) {
+    let count = |doc: &MockDoc| {
+        let offsets = doc.host.calls.iter().filter(|call| matches!(call, HostCall::SetScrollTo { .. })).count();
+        (offsets, doc.host.page_heights.len())
+    };
+    let before = count(doc);
+    doc.set_attr(node, "style", Some(style));
+    doc.commit(WINDOW.0, WINDOW.1);
+    let after = count(doc);
+    (after.0 - before.0, after.1 - before.1)
+}
+
+/// A transform inside the page sends only itself, and one that moves the end of the page sends that once.
+#[test]
+fn a_transform_inside_the_page_sends_the_host_nothing_else() {
+    unsafe {
+        let turned = |y: i32| format!("width: 50px; height: 50px; flex-shrink: 0; transform: translateY({y}px)");
+        // The second page fits in the window, and the box moves below the other.
+        for (height, ends) in [(400, [(600, 650.), (10, 450.)]), (20, [(600, 650.), (10, 70.)])] {
+            let other = format!("width: 20px; height: {height}px; flex-shrink: 0");
+            let mut doc = page("body { margin: 0 }", &["width: 50px; height: 50px; flex-shrink: 0", &other]);
+            let child = (&(*doc.root).children)[0];
+            doc.commit(WINDOW.0, WINDOW.1);
+            for y in 1..50 {
+                let from = doc.host.calls.len();
+                let (offsets, heights) = calls_of(&mut doc, child, &turned(y));
+                assert_eq!((offsets, heights), (0, 0), "{height}: {y}");
+                let moves = doc.host.calls[from..].iter().filter(|call| matches!(call, HostCall::SetTransform { .. })).count();
+                assert_eq!(moves, 1, "{height}: {y}: {:?}", &doc.host.calls[from..]);
+            }
+            for (y, end) in ends {
+                let (offsets, heights) = calls_of(&mut doc, child, &turned(y));
+                assert_eq!((offsets, heights, doc.content_height()), (0, 1, end), "{height}: {y}");
+            }
+        }
+    }
+}
+
+/// A commit sends the offset of the page once when it is another one, and else not.
+#[test]
+fn a_commit_sends_the_offset_of_the_page_only_when_it_moves() {
+    for (css, offsets) in [("", [0, 0, 0, 1, 0]), ("html { direction: rtl }", [0, 1, 0, 1, 0])] {
+        unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), &["width: 300px; height: 400px; flex-shrink: 0"]);
+            let (root, child) = (doc.root, (&(*doc.root).children)[0]);
+            doc.commit(WINDOW.0, WINDOW.1);
+            doc.scroll_to(root, 20., 200., false);
+            let styles = [
+                "width: 300px; height: 500px; flex-shrink: 0",
+                "width: 400px; height: 500px; flex-shrink: 0",
+                "width: 400px; height: 500px; flex-shrink: 0; background-color: red",
+                "width: 20px; height: 20px; flex-shrink: 0",
+                "width: 20px; height: 30px; flex-shrink: 0",
+            ];
+            for (style, want) in styles.into_iter().zip(offsets) {
+                let before = ((*root).scroll_x, (*root).scroll_y);
+                let (sent, _) = calls_of(&mut doc, child, style);
+                assert_eq!(sent, want, "{css} {style}");
+                assert_eq!(before != ((*root).scroll_x, (*root).scroll_y), want == 1, "SETUP: {css} {style}");
+            }
+        }
+    }
+}
+
+/// A box that the host draws in another view than its parent keeps its frame when only its parent moves.
+#[test]
+fn a_lifted_box_that_stays_gets_no_frame() {
+    unsafe {
+        let mut doc = page("body { margin: 0 }", &[
+            "width: 20px; height: 20px; flex-shrink: 0",
+            "width: 100px; height: 50px; flex-shrink: 0 > position: absolute; top: 5px; left: 5px; width: 30px; height: 30px",
+        ]);
+        let first = (&(*doc.root).children)[0];
+        let placed = (&(*(&(*doc.root).children)[1]).children)[0];
+        doc.commit(WINDOW.0, WINDOW.1);
+        let view = MockHostConfig::view_from_raw((*placed).view);
+        let (from, place) = (doc.host.calls.len(), bounding_client_rect(placed));
+        doc.set_attr(first, "style", Some("width: 20px; height: 70px; flex-shrink: 0"));
+        doc.commit(WINDOW.0, WINDOW.1);
+        let frames = doc.host.calls[from..].iter().filter(|call| matches!(call, HostCall::SetFrame { view: v, .. } if *v == view)).count();
+        assert_eq!((frames, bounding_client_rect(placed)), (0, place));
+    }
+}
+
+/// A `filter` on `body` or `#root` holds the placed boxes in it, for the end of the page and for `offsetLeft` and `offsetTop`
+/// alike. On `html` it holds none. The numbers are of Chromium.
+#[test]
+fn a_filter_on_the_page_is_where_the_offsets_count_from() {
+    const KIDS: [&str; 3] = [
+        "position: absolute; top: 30px; left: 20px; width: 50px; height: 10px",
+        "position: fixed; top: 30px; left: 20px; width: 50px; height: 10px",
+        "width: 60px; height: 10px; flex-shrink: 0 > position: absolute; top: 5px; left: 5px; width: 9px; height: 9px",
+    ];
+    for (css, placed, flow, nested) in [
+        ("#root { margin: 10px 0 0 7px; filter: blur(1px) }", (20., 30.), (0., 0.), (5., 5.)),
+        ("body { margin: 10px 0 0 7px; filter: blur(1px) }", (20., 30.), (7., 10.), (5., 5.)),
+        ("body { margin: 10px 0 0 7px; filter: blur(1px) } #root { margin: 4px; filter: blur(1px) }", (20., 30.), (0., 0.), (5., 5.)),
+        ("html { margin: 10px 0 0 7px; filter: blur(1px) }", (20., 30.), (0., 0.), (5., 5.)),
+        ("#root { margin: 10px 0 0 7px; border: 3px solid; filter: blur(1px) }", (20., 30.), (0., 0.), (5., 5.)),
+        ("body { margin: 10px 0 0 7px; border: 3px solid; filter: blur(1px) }", (23., 33.), (10., 13.), (8., 8.)),
+        ("html { direction: rtl } #root { width: 400px; filter: blur(1px) }", (20., 30.), (340., 0.), (5., 5.)),
+    ] {
+        unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), &KIDS);
+            doc.commit(WINDOW.0, WINDOW.1);
+            let all = (&(*doc.root).children).clone();
+            let kids = &all[all.len() - KIDS.len()..];
+            let at = |node: *mut Node| {
+                let offset = doc.offset_box(node).offset;
+                (offset.x, offset.y)
+            };
+            assert_eq!([at(kids[0]), at(kids[1]), at(kids[2]), at((&(*kids[2]).children)[0])], [placed, placed, flow, nested], "{css}");
+        }
+    }
+}
+
+/// A page from right to left whose content ends between two pixels. What is drawn, the range and `scrollLeft` agree. In
+/// Chromium each of these scrolls by 100 with one, two and three device pixels to a CSS pixel, and the child is at `left`
+/// before. Here a part of a CSS pixel counts too, as far as it is whole device pixels.
+#[test]
+fn a_page_from_right_to_left_starts_at_a_whole_pixel() {
+    for (kid, left) in [
+        ("width: 380.375px; height: 50px; flex-shrink: 0", -100.375),
+        ("width: 380.5px; height: 50px; flex-shrink: 0", -100.5),
+        ("width: 380.625px; height: 50px; flex-shrink: 0", -100.625),
+        ("position: absolute; left: -100.375px; width: 100px; height: 50px", -100.375),
+        ("width: 360px; height: 50px; flex-shrink: 0; transform: translateX(-20.375px)", -100.375),
+    ] {
+        for dpr in [1., 2., 3.] {
+            unsafe {
+                let mut doc = page("html { direction: rtl } body { margin: 0 }", &[kid]);
+                doc.dpr = dpr;
+                doc.commit(WINDOW.0, WINDOW.1);
+                let (case, root) = (format!("{kid}, {dpr}"), doc.root);
+                let range = (-left * dpr).floor() / dpr;
+                let near = |a: f32, b: f32| (a - b).abs() < 1e-3;
+                assert!((100. ..101.).contains(&range), "SETUP: {case}");
+                assert!(near(doc.page_extent().width, WINDOW.0 + range), "{case}: {:?}", doc.page_extent());
+                assert!(near(doc.node_scroll_metrics(root).1.0, range), "{case}: {:?}", doc.node_scroll_metrics(root));
+                assert!(near((*root).scroll_x, range), "{case}: starts at {}", (*root).scroll_x);
+                let sent = doc.host.calls.iter().rev().find_map(|call| match call {
+                    HostCall::SetScrollTo { x, .. } => Some(*x),
+                    _ => None,
+                });
+                assert!(sent.is_some_and(|x| near(x, range)), "{case}: the host is at {sent:?}");
+                let child = *(&(*root).children).last().unwrap();
+                let pixel = |x: f32| (x * dpr - (x * dpr).round()).abs() < 1e-2;
+                assert!(pixel((*root).scroll_x), "{case}: between two pixels");
+                assert!(near(bounding_client_rect(child).x, left), "{case}: child at {}", bounding_client_rect(child).x);
+                let scroll_left = |doc: &MockDoc, offset| doc.scroll_from_start(root, (offset, 0.)).0;
+                assert_eq!(scroll_left(&doc, (*root).scroll_x), 0., "{case}");
+                assert!(near(scroll_left(&doc, 0.), -range), "{case}: {}", scroll_left(&doc, 0.));
+                doc.scroll_to(root, -999., 0., false);
+                assert_eq!((*root).scroll_x, 0., "{case}");
+                assert!(near(bounding_client_rect(child).x, left + range), "{case}: at the end");
+            }
+        }
+    }
+    // What does not reach over a whole pixel does not scroll.
+    unsafe {
+        let mut doc = page("html { direction: rtl } body { margin: 0 }", &["width: 280.625px; height: 50px; flex-shrink: 0"]);
+        doc.commit(WINDOW.0, WINDOW.1);
+        assert_eq!((doc.page_extent().width, (*doc.root).scroll_x), (WINDOW.0, 0.));
+    }
+}
