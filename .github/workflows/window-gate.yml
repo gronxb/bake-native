@@ -19,15 +19,18 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - part: window_focus
-            sha: 404e885fcfe5e772c6798cc88348399682e5367b
-            tree: 50390eeff30ec2a9744ce20ef750c6660e8bb5a1
+          - part: window_focus, pictures and last_window
+            sha: e9f9df8d95bfadaa62687ae90ac88cf975463ce8
+            tree: c7268629e1bde000981c8209daf5e856f8d42a1b
           - part: desktop-issues
-            sha: 404e885fcfe5e772c6798cc88348399682e5367b
-            tree: 50390eeff30ec2a9744ce20ef750c6660e8bb5a1
-          - part: pictures and last_window
-            sha: 404e885fcfe5e772c6798cc88348399682e5367b
-            tree: 50390eeff30ec2a9744ce20ef750c6660e8bb5a1
+            sha: e9f9df8d95bfadaa62687ae90ac88cf975463ce8
+            tree: c7268629e1bde000981c8209daf5e856f8d42a1b
+          - part: window_focus, pictures and last_window
+            sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
+            tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
+          - part: desktop-issues
+            sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
+            tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
     runs-on: windows-2022
     timeout-minutes: 75
     defaults:
@@ -153,13 +156,13 @@ jobs:
 
       - name: Compile window_focus
         id: focus
-        if: matrix.part == 'window_focus'
+        if: matrix.part != 'desktop-issues'
         timeout-minutes: 45
         shell: pwsh
         run: cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test window_focus
       - name: Compile the other tests
         id: compile
-        if: matrix.part == 'pictures and last_window'
+        if: matrix.part != 'desktop-issues'
         timeout-minutes: 45
         shell: pwsh
         run: >-
