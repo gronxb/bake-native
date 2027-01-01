@@ -27,11 +27,13 @@ export type StageSteps = Readonly<Record<string, readonly CiStep[]>>;
 
 export interface CiJob {
   readonly name: string;
-  readonly platform: 'linux' | 'darwin';
-  /** `pnpm check --only <stages>` in .github/workflows/parity.yml. */
+  readonly platform: 'linux' | 'darwin' | 'win32';
+  /** `pnpm check --only <stages>` in its workflow: parity.yml, or macos.yml on a Mac. */
   readonly stages: readonly string[];
-  /** Test files that the job's Swift and Gradle commands build and run. */
+  /** Test files that the Swift and Gradle commands of its stages build and run. */
   readonly native: readonly RegExp[];
+  /** Test files that its workflow runs with tools/registry-module-tests.ts. No stage starts that script for them. */
+  readonly modules?: RegExp;
   /** `cargo test` commands of the workflow itself. Those of the stages come from the stages. */
   readonly cargo?: readonly string[];
 }
@@ -50,18 +52,35 @@ export const CI_JOBS: readonly CiJob[] = [
     cargo: [
       'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-android --lib --no-default-features --features jvm-test -- host_jni::jvm_test::live_document_commit_direct_writes_and_generational_event_round_trip --exact --show-output',
     ],
+    native: [/^native\/android\/bakenative\/src\/test\//],
+  },
+  // Beside `android`, which is the longest Linux job.
+  {
+    name: 'android-modules',
+    platform: 'linux',
+    stages: ['android-modules'],
     native: [
-      /^native\/android\/bakenative\/src\/test\//,
-      // The modules that the android-host stage names, and their tests in a real root.
-      /^registry\/modules\/(audio|screen-utils)\/\w+Test\.kt$/,
+      /^native\/android\/bakenative-demo\/src\/test\//,
+      /^examples\/android-brownfield\/app\/src\/test(?:Debug)?\//,
+      // The registry modules, and their tests in a real root.
+      /^registry\/modules\/[\w-]+\/\w+Test\.kt$/,
       /^native\/android\/registry-modules\/root-tests\//,
     ],
   },
-  { name: 'web-and-docs', platform: 'linux', stages: ['web-virtual', 'docs'], native: [] },
+  {
+    name: 'web-and-docs',
+    platform: 'linux',
+    stages: ['web-virtual', 'docs'],
+    native: [],
+  },
   {
     name: 'signal-engine-and-rust',
     platform: 'darwin',
     stages: ['signal-engine', 'rust'],
+    // It shows a window, so no stage runs it on a person's computer.
+    cargo: [
+      'cargo test --locked --manifest-path native/rust/Cargo.toml --profile unit-perf -p bake-host-gpui --test text_lines_paint',
+    ],
     native: [],
   },
   {
@@ -69,6 +88,48 @@ export const CI_JOBS: readonly CiJob[] = [
     platform: 'darwin',
     stages: ['apple-host', 'apple-text'],
     native: [/^native\/uikit-tests\//, /^native\/rust\/apple\/Tests\//],
+    modules: /^registry\/modules\/[\w-]+\/\w+Tests\.swift$/,
+  },
+  // Last: it owns only what no Mac runs.
+  {
+    name: 'windows',
+    platform: 'win32',
+    stages: [],
+    cargo: [
+      'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-text-windows',
+      'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui',
+      // Without this feature cargo leaves the file out.
+      'cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --features layout-dump --test blurred_text',
+    ],
+    native: [],
+    modules: /^registry\/modules\/[\w-]+\/\w+\.rs$/,
+  },
+];
+
+export interface OnlyInCi {
+  readonly files: RegExp;
+  readonly reason: string;
+}
+
+/** The Swift, Kotlin and Rust tests that a CI job runs and no stage of `pnpm check`, on any system. */
+export const ONLY_IN_CI: readonly OnlyInCi[] = [
+  {
+    files: /^registry\/modules\/[\w-]+\/\w+Tests\.swift$/,
+    reason:
+      'the modules are in no Swift package of the repository: tools/registry-module-tests.ts --target mac writes one and builds it, 72 s on GitHub',
+  },
+  {
+    files: /^registry\/modules\/[\w-]+\/\w+\.rs$/,
+    reason:
+      'the modules are in no Cargo workspace: tools/registry-module-tests.ts --target windows writes a package, and only Windows runs all of it',
+  },
+  {
+    files: /\/bake-host-gpui\/tests\/blurred_text\.rs$/,
+    reason: 'it needs the feature layout-dump, which counts what is drawn and is off in the workspace build',
+  },
+  {
+    files: /\/bake-host-gpui\/tests\/text_lines_paint\.rs$/,
+    reason: 'it shows a window on the screen of the computer and takes a picture of it',
   },
 ];
 
@@ -192,7 +253,9 @@ export function assignTests(
       }
       continue;
     }
-    const job = ciJobs.find((j) => j.native.some((r) => r.test(file)) || rust.get(j.name)?.has(file));
+    const job = ciJobs.find(
+      (j) => j.native.some((r) => r.test(file)) || j.modules?.test(file) || rust.get(j.name)?.has(file),
+    );
     if (job) jobs.get(job.name)!.push(file);
     else if (E2E_SPEC.test(file)) (specs.some((glob) => glob.test(file)) ? e2e : unowned).push(file);
     else if (isDeviceTest(file)) device.push(file);
@@ -216,7 +279,9 @@ export function notOnLinux(
   for (const f of a.device) where.set(f, 'only by hand, on an Android device');
   for (const f of a.e2e) where.set(f, 'only by hand, with its E2E config');
   for (const { name, platform } of ciJobs)
-    if (platform === 'darwin') for (const f of a.jobs.get(name) ?? []) where.set(f, `only in ${name} (macOS)`);
+    if (platform !== 'linux')
+      for (const f of a.jobs.get(name) ?? [])
+        where.set(f, `only in ${name} (${platform === 'darwin' ? 'macOS' : 'Windows, before the merge'})`);
   for (const f of a.shared) {
     const missing = also[f]?.notOnLinux;
     if (missing) where.set(f, `on Linux in part: ${missing}`);
@@ -230,6 +295,35 @@ export function notOnLinux(
     .sort()
     .map((f) => `${f}: ${where.get(f)}`);
 }
+
+/**
+ * The Swift, Kotlin and Rust tests of a CI job that no stage runs must be in `list`, and no other file.
+ * `staged`: the Rust files that the stages run, each on its own system.
+ */
+export function onlyInCiProblems(
+  a: Assignment,
+  staged: ReadonlySet<string>,
+  ciJobs: readonly CiJob[] = CI_JOBS,
+  list: readonly OnlyInCi[] = ONLY_IN_CI,
+): string[] {
+  const out: string[] = [];
+  const used = new Set<OnlyInCi>();
+  for (const job of ciJobs)
+    for (const file of a.jobs.get(job.name) ?? []) {
+      if (isJsTest(file)) continue;
+      const entry = list.find((e) => e.files.test(file));
+      if (entry) used.add(entry);
+      const inStage = staged.has(file) || job.native.some((r) => r.test(file));
+      if (inStage && entry) out.push(`${file}: a stage runs it, so ONLY_IN_CI must not name it`);
+      if (!inStage && !entry) out.push(`${file}: no stage runs it; add it to one, or to ONLY_IN_CI with the reason`);
+    }
+  for (const e of list) if (!used.has(e)) out.push(`ONLY_IN_CI: no test file matches ${e.files}`);
+  return out;
+}
+
+/** The stages as they are on `platform`; on any other system those of Linux. */
+export const stepsOn = (steps: Readonly<Record<CiJob['platform'], StageSteps>>, platform: string): StageSteps =>
+  Object.hasOwn(steps, platform) ? steps[platform as CiJob['platform']] : steps.linux;
 
 /** The changed Vitest files that no stage of this computer names: what a person types to run each. */
 export function withoutLocalStage(changed: readonly string[], files: readonly string[], local: StageSteps): string[] {
@@ -319,7 +413,7 @@ export function assignmentProblems(
   for (const e of list.byHand) if (!e.command?.trim()) out.push(`${e.file}: needs a command`);
   for (const kind of ['failing', 'noJob', 'byHand'] as const) {
     const seen = new Set<string>();
-    // "byHand" may grow: a test that needs Windows has no other place.
+    // "byHand" may grow: a test can need what no CI job has.
     const before = base && kind !== 'byHand' ? new Set(base[kind].map(keyOf)) : null;
     for (const e of list[kind]) {
       const key = keyOf(e);
