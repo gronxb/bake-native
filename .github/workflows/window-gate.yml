@@ -1,4 +1,4 @@
-name: signal-engine of an exact commit (Windows)
+name: dev tests of an exact commit (Windows)
 
 on:
   push:
@@ -19,9 +19,9 @@ jobs:
       max-parallel: 2
       matrix:
         include:
-          - part: signal-engine
-            sha: 0c8de7a55fcfb64eadac49d3d4f4d327d27944fd
-            tree: f520ae07ef33fea6825daf347865f598bcefc975
+          - part: js-dev
+            sha: 433536b4000b2888ed90b9ae960de0a856a5b6ee
+            tree: 963e7e483e45bc364b4cc3aefb2d8d14f3bc7ea9
     runs-on: windows-2022
     timeout-minutes: 150
     defaults:
@@ -125,96 +125,22 @@ jobs:
           foreach ($f in 'Gabriola.ttf', 'bahnschrift.ttf', 'seguiemj.ttf', 'malgun.ttf', 'segoeui.ttf') { "FONT $f $(Test-Path "$env:WINDIR\Fonts\$f")" }
           Get-PSDrive C, D | ForEach-Object { "DISK before $($_.Name): $([math]::Round($_.Free / 1GB, 1)) GB free" }
           Get-Content native/rust/Cargo.toml | Select-String -Context 0, 4 '^\[profile'
-      - name: "signal-engine:1, compile"
-        id: engine
-        if: matrix.part == 'signal-engine'
-        timeout-minutes: 60
-        shell: pwsh
-        run: cargo test --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --no-run
-      - name: "signal-engine:1"
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        timeout-minutes: 40
-        env:
-          BAKE_CHECK_DESKTOP_TESTS: '1'
-        shell: pwsh
-        run: cargo test --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --no-fail-fast
-      - name: text_lines_paint by name
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        timeout-minutes: 15
-        shell: pwsh
-        run: cargo test --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --test text_lines_paint
-      - name: "rust:3, compile"
-        id: perf
-        if: matrix.part == 'rust' || matrix.part == 'list'
-        timeout-minutes: 60
-        shell: pwsh
-        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-run
-      - name: "rust:3"
-        if: ${{ !cancelled() && matrix.part == 'rust' && steps.perf.outcome == 'success' }}
-        timeout-minutes: 40
-        env:
-          BAKE_CHECK_DESKTOP_TESTS: '1'
-        shell: pwsh
-        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast
-      - name: "The corpus of Chromium, with its output"
-        if: ${{ !cancelled() && matrix.part == 'rust' && steps.perf.outcome == 'success' }}
-        timeout-minutes: 15
-        shell: pwsh
-        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast --test chromium_corpus --test synthesis -- --nocapture
-      - name: "Names of the tests"
-        if: ${{ matrix.part == 'list' }}
-        timeout-minutes: 15
-        shell: pwsh
-        # The programs with their own main (last_window, window_focus, atlas_pictures) know no --list and simply run.
-        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast -- --list
-      - name: Runner script
-        if: matrix.part == 'signal-engine'
-        shell: pwsh
-        run: |
-          @'
-          param([string]$Process, [string]$Command)
-          $look = Start-Job -ArgumentList $Process {
-            param($name)
-            $seen = @{}
-            while ($true) {
-              foreach ($p in Get-Process -Name $name -ErrorAction SilentlyContinue) {
-                foreach ($m in $p.Modules) {
-                  if ($m.ModuleName -match '^(d3d|dxgi|dcomp)' -and -not $seen[$m.ModuleName]) {
-                    $seen[$m.ModuleName] = $true
-                    $m.ModuleName
-                  }
-                }
-              }
-              Start-Sleep -Milliseconds 400
-            }
-          }
-          $clock = [Diagnostics.Stopwatch]::StartNew()
-          Invoke-Expression $Command | Out-Host
-          $code = $LASTEXITCODE
-          "END exit code $code after $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s: $Command"
-          Stop-Job $look
-          "LOADED by ${Process}: $((Receive-Job $look -ErrorAction SilentlyContinue) -join ', ')"
-          exit $code
-          '@ | Set-Content "$env:RUNNER_TEMP\run.ps1"
-
-      # On the packages that the tests above have built.
-      - name: Programs, packages and CSS checker for desktop-issues
-        id: programs
-        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
-        timeout-minutes: 45
+      - name: Packages, CSS checker and Chromium for the JS tests
+        id: js
+        timeout-minutes: 30
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          cargo build --locked --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --bin bake_gpui_check --bin bake_desktop
           pnpm check --only js-build --no-cache
-          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir native/rust/target/tools -p bake-css-lint --bin bake-css-lint
-          "BAKE_CSS_LINT=$PWD\native\rust\target\tools\release\bake-css-lint.exe" >> $env:GITHUB_ENV
-          Get-Item native/rust/target/debug/bake_gpui_check.exe, native/rust/target/debug/bake_desktop.exe | Format-Table Name, Length, LastWriteTime
-      - name: desktop-issues
-        if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
-        timeout-minutes: 15
-        shell: pwsh
-        run: '& "$env:RUNNER_TEMP\run.ps1" "bake_desktop" "pnpm exec vitest run tests/e2e/desktop-issues.test.ts --reporter verbose"'
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+          pnpm --filter @bake-native/e2e-tests exec playwright install chromium
+      - name: The dev tests in one set
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        timeout-minutes: 40
+        run: |
+          git ls-files packages/cli | grep -iE 'dev.*\.test\.ts$' > "$RUNNER_TEMP/dev.txt"
+          wc -l < "$RUNNER_TEMP/dev.txt"
+          node node_modules/vitest/vitest.mjs run $(cat "$RUNNER_TEMP/dev.txt") --reporter=verbose
       - name: After the tests
         if: ${{ !cancelled() }}
         run: |
