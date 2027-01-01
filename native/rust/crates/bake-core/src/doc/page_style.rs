@@ -323,7 +323,7 @@ impl DocCore {
                 && f.w > 0.
                 && f.h > 0.
                 && !(*c).computed.has_transform
-                && !matches!((*c).computed.display, DISPLAY_NONE | DISPLAY_CONTENTS)
+                && (*c).computed.display != DISPLAY_CONTENTS
                 && !(*c).removed
                 && !(*c).element_state.intersects(TOP_LAYER_STATES)
             {
@@ -386,7 +386,7 @@ impl DocCore {
                 right: if clips.0 { edges.right } else { f32::INFINITY },
                 down: if clips.1 { edges.down } else { f32::INFINITY },
             });
-            let around = Around { at, kind, cut, is_inside: around.is_inside || has_area };
+            let around = Around { at, kind, cut, is_inside: true };
             if has_area || clips == (false, false) {
                 inside = self.extend_page(&(*c).children, around, ends);
                 for &id in self.layout.placed_from_box((*c).layout_id) {

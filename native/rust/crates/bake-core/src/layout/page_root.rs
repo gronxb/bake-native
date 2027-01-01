@@ -54,11 +54,9 @@ pub(super) struct PageBoxes {
     hidden: bool,
     /// Whether the height of `html` comes from its content.
     grows: bool,
-    /// Whether `body` cuts off what runs out of it, sideways and below (`overflow` that the window did not take). One that
-    /// would scroll sideways by itself, as no host does, and cuts below, cuts sideways too.
+    /// Whether `body` cuts off what runs out of it, sideways and below (`overflow` that the window did not take).
     cuts: (bool, bool),
-    /// Whether `body` scrolls by itself, sideways and down. What is in it moves the page instead, except what is fixed in it
-    /// and the box of `#root`.
+    /// Whether `body` scrolls by itself, sideways and down. What is in it moves the page instead, except the box of `#root`.
     scrolls: (bool, bool),
     /// Whether `body` cuts or scrolls, or one of the three is `position: fixed`. On nearly every page nothing asks further.
     limits: bool,
@@ -161,7 +159,7 @@ impl TaffyLayout {
         page.hidden = styles.iter().any(|style| style.display == DISPLAY_NONE);
         page.grows = styles[0].height == Dim::Auto;
         let (x, y) = (styles[1].overflow_x, styles[1].overflow_y);
-        page.cuts = (body && (x == 1 || x == 2 && y == 1), body && y == 1);
+        page.cuts = (body && x == 1, body && y == 1);
         page.scrolls = (body && x == 2, body && y == 2);
         page.limits = page.cuts != (false, false) || page.scrolls != (false, false) || styles.iter().any(|style| style.position == POSITION_FIXED);
         self.page = Some(page);
@@ -231,7 +229,7 @@ impl TaffyLayout {
         match self.page_chain(page, from, page.holder + 1) {
             // What a `body` scrolls by itself moves the page also when `body` does not. Without a range of its own it ends at
             // the window: nobody can go to what hangs below.
-            (true, true) if from != PlacedFrom::Fixed && page.scrolls != (false, false) => {
+            (true, true) if page.scrolls != (false, false) => {
                 let (cut, window) = (self.body_cut(page), self.frame(page.window));
                 let own = self.body_range(page);
                 let (sideways, down) = (own.0 > 0., own.1 > 0.);
