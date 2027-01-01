@@ -1,0 +1,60 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1731-6']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  HEAD_SHA: 'feca7cae5e1fafd86a7f8a979c2c83595637638d'
+  BASE_SHA: '433536b4000b2888ed90b9ae960de0a856a5b6ee'
+jobs:
+  directwrite:
+    runs-on: windows-2022
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: 'feca7cae5e1fafd86a7f8a979c2c83595637638d', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '433536b4000b2888ed90b9ae960de0a856a5b6ee', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: branch, persist-credentials: false }
+      - uses: ilammy/msvc-dev-cmd@v1
+        with: { arch: x64 }
+      - uses: actions/checkout@v4
+        with: { ref: 'feca7cae5e1fafd86a7f8a979c2c83595637638d', path: fixed, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Lines of flags on DirectWrite and in Chromium
+        shell: pwsh
+        env: { NOTO: e20cbc2bbec1926686be9f9bee7d1d2cfa1fea0e, PYTHONUTF8: 1 }
+        run: |
+          [Console]::OutputEncoding = [Text.Encoding]::UTF8; $OutputEncoding = [Text.Encoding]::UTF8
+          rustup toolchain install stable --profile minimal; rustup default stable; rustc -V
+          python branch/probe/fixed.py fixed/native/rust/crates/bake-text/src/letters.rs; if ($LASTEXITCODE) { exit 1 }
+          git -C fixed diff
+          $env:CARGO_TARGET_DIR = "$pwd\target-shared"  # the registry crates are built once for the three trees
+          $env:TEXTS = (Resolve-Path branch/probe/texts.json).Path
+          $chrome = "$env:ProgramFiles\Google\Chrome\Application\chrome.exe"
+          foreach ($font in 'NotoColorEmoji_WindowsCompatible.ttf', 'Noto-COLRv1.ttf', 'NotoColorEmoji.ttf') {
+            $b = "$pwd\bundle-$font"; $o = "$pwd\out\$font"; New-Item -ItemType Directory -Force "$b\fonts", $o | Out-Null
+            curl.exe -sSfL -o "$b\fonts\$font" "https://raw.githubusercontent.com/googlefonts/noto-emoji/$env:NOTO/2D/fonts/$font"; if ($LASTEXITCODE) { exit 1 }
+            "FONT $font $((Get-Item "$b\fonts\$font").Length) bytes, sha256 $((Get-FileHash "$b\fonts\$font").Hash), noto-emoji $env:NOTO"
+            $env:BUNDLE = $b; $env:FONT_FILE = $font
+            foreach ($d in 'head', 'parent', 'fixed') {
+              git -C $d rev-parse HEAD
+              Copy-Item branch/probe/flag_cuts.rs $d/native/rust/crates/bake-text-windows/tests/flag_cuts.rs
+              cmd /c "cargo test --locked --manifest-path $d/native/rust/Cargo.toml -p bake-text-windows --test flag_cuts -- --nocapture > $o\$d.txt 2> $o\$d.err"
+              if ($LASTEXITCODE -ne 0) { Get-Content "$o\$d.err" -Tail 60; Get-Content "$o\$d.txt" -Tail 10; exit 1 }
+              Select-String -Path "$o\$d.txt" -Pattern '^test result' | ForEach-Object { "$d " + $_.Line }
+            }
+            node branch/probe/chrome.mjs $chrome "$b\fonts\$font" $env:TEXTS "$o\chrome.json"; if ($LASTEXITCODE) { exit 1 }
+            node branch/probe/cmp.mjs $o $env:TEXTS $font; if ($LASTEXITCODE) { exit 1 }
+          }
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: windows, path: out, retention-days: 7 }
