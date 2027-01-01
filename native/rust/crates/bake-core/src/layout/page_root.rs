@@ -38,7 +38,7 @@ pub(super) struct PageBoxes {
     /// Whether `body` scrolls by itself, sideways and down. What is in it moves the page instead, except what is fixed in it
     /// and the box of `#root`.
     scrolls: (bool, bool),
-    /// Whether `body` cuts or one of the three is `position: fixed`. On nearly every page nothing asks further.
+    /// Whether `body` cuts or scrolls, or one of the three is `position: fixed`. On nearly every page nothing asks further.
     limits: bool,
 }
 
@@ -143,7 +143,7 @@ impl TaffyLayout {
         let (x, y) = (styles[1].overflow_x, styles[1].overflow_y);
         page.cuts = (body && (x == 1 || x == 2 && y == 1), body && y == 1);
         page.scrolls = (body && x == 2, body && y == 2);
-        page.limits = page.cuts != (false, false) || styles.iter().any(|style| style.position == POSITION_FIXED);
+        page.limits = page.cuts != (false, false) || page.scrolls != (false, false) || styles.iter().any(|style| style.position == POSITION_FIXED);
         self.page = Some(page);
         changed
     }
@@ -263,11 +263,17 @@ impl TaffyLayout {
         })
     }
 
-    /// Where `body` cuts off what runs out of it, to the right and below. `stays`: also what it would scroll to by itself.
+    /// Where `body` cuts off what runs out of it, to the right and below. One that scrolls by itself ends with all that it
+    /// scrolls to, or with `stays` as its box does.
     fn body_cut(&self, page: &PageBoxes, stays: bool) -> (f32, f32) {
         let (x, y) = self.page_box_end(page, 1);
-        let end = |cuts: bool, scrolls: bool, end: f32| if cuts || stays && scrolls { end } else { f32::INFINITY };
-        (end(page.cuts.0, page.scrolls.0, x), end(page.cuts.1, page.scrolls.1, y))
+        let own = self.tree.layout(page.ids[1]).map_or((0., 0.), |l| (self.grid.css(l.scroll_width()), self.grid.css(l.scroll_height())));
+        let end = |cuts: bool, scrolls: bool, end: f32, own: f32| match (cuts, scrolls) {
+            (true, _) => end,
+            (_, true) => end + if stays { 0. } else { own },
+            _ => f32::INFINITY,
+        };
+        (end(page.cuts.0, page.scrolls.0, x, own.0), end(page.cuts.1, page.scrolls.1, y, own.1))
     }
 
     /// Where box `i` of the page ends in the window, to the right and below.
