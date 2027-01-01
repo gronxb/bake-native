@@ -160,15 +160,14 @@ impl TaffyLayout {
 
     /// How high the content of `id` can get, no wider than its box, before a scroll range can change: up to the end of
     /// the next box around it that scrolls, or of what that box holds without it. Below 0 when any content has to be
-    /// measured. `lower`: how much lower
-    /// transforms draw the box in the page. The box itself is room in any case.
-    /// `drawn_end`: where the page ends after the transforms, in device pixels. Infinite: where the layout says. Below 0:
-    /// nobody knows, so only the box itself is room.
+    /// measured. `lower`: how much lower transforms draw the box in the page. The box itself is room in any case.
+    /// `drawn_end`: where the page ends after the transforms, in device pixels. Infinite: where the layout says.
     pub(crate) fn room_inside(&self, id: LayoutNodeId, lower: f32, drawn_end: f32) -> f32 {
         let box_room = || self.tree.layout(id).map_or(-1.0, |l| l.size.height - l.border.top - l.border.bottom - l.padding.top);
         let room = self.device_room(id, drawn_end).map_or(-1.0, |room| {
             let room = self.grid.css(room);
-            if lower > 0. || drawn_end < f32::INFINITY { room.min((room - lower).max(self.grid.css(box_room()))) } else { room }
+            let own = || self.grid.css(box_room());
+            if room == f32::NEG_INFINITY { own() } else if lower > 0. { room.min((room - lower).max(own())) } else { room }
         });
         // The old content has to end inside too.
         if self.leaf_content_height(id) <= room { room } else { -1.0 }
@@ -194,15 +193,19 @@ impl TaffyLayout {
             start += m.location.y;
             let is_page = self.tree.parent(outer).is_none();
             if is_page || self.scrolls(outer) {
+                // Nor does a `body` that scrolls by itself.
+                if self.is_body(outer) {
+                    return Some(f32::NEG_INFINITY);
+                }
                 // When the old content ran out, what the box holds can end where that one did.
                 let held = if fitted { l.scrollable_overflow_rect.bottom() } else { 0.0 };
-                let held = if is_page { held.min(drawn_end) } else { held };
+                // The page does not count all that the layout does, such as a text that runs out of a box without a height.
+                let held = if is_page && held > drawn_end + END { drawn_end } else { held };
                 // What a scroll box holds never ends above its own end, and a page with a height of its own counts only
                 // what ends below the window. A page as high as its content ends with all that runs out of it, see
                 // [`Self::page_end`]. The boxes that hang on the window are not in what the window holds.
                 let own_end = l.size.height - l.border.top - l.border.bottom - l.scrollbar_size.height;
                 let end = if is_page && !self.page_fills(outer) { held } else { held.max(own_end) };
-                let end = if is_page && drawn_end < 0.0 { drawn_end } else { end };
                 return Some(end - (start - l.border.top));
             }
             inner = outer;
@@ -248,6 +251,8 @@ impl TaffyLayout {
 
 /// Device pixels: far below one unit of layout (1/64), and above what the sums of `f32` lose.
 const NOISE: f32 = 1.0 / 1024.0;
+/// The same for the end of the page, which goes through CSS pixels.
+const END: f32 = 1.0 / 64.0;
 
 #[cfg(test)]
 mod tests {

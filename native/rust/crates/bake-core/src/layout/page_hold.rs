@@ -161,7 +161,10 @@ impl TaffyLayout {
     fn margins_out(&self, id: LayoutNodeId, margins: &mut Margins) -> bool {
         let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return false };
         let is_open = l.padding.bottom + l.border.bottom == 0. && style.overflow == Default::default();
-        let least = style.min_size.height.maybe_resolve(None::<f32>, taffy::resolve_length_percentage_calc);
+        // A part of a height that comes from the content is none.
+        let around = self.tree.parent(id).filter(|&id| self.tree.style(id).is_ok_and(|style| style.size.height != Dimension::auto()));
+        let around = around.and_then(|id| Some(self.tree.layout(id).ok()?.content_box_size().height));
+        let least = style.min_size.height.maybe_resolve(around, taffy::resolve_length_percentage_calc);
         let is_content_high = style.size.height == Dimension::auto() && least.is_none_or(|least: f32| least == 0. || least < l.size.height);
         if style.display != Display::Block || !is_open || !is_content_high {
             return false;
@@ -196,7 +199,7 @@ impl Margins {
 }
 
 /// How far `left`, `right`, `top` and `bottom` move a box with `position: relative` in a block of this size (CSS 2.2 §9.4.3).
-fn relative_way(style: &Style, block: Size<f32>, from_right: bool) -> (f32, f32) {
+pub(super) fn relative_way(style: &Style, block: Size<f32>, from_right: bool) -> (f32, f32) {
     if style.position != Position::Relative {
         return (0., 0.);
     }

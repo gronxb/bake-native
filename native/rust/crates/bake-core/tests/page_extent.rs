@@ -1270,3 +1270,195 @@ fn a_page_from_right_to_left_starts_at_a_whole_pixel() {
         assert_eq!((doc.page_extent().width, (*doc.root).scroll_x), (WINDOW.0, 0.));
     }
 }
+
+/// How far each page scrolls to the right and down, beside Chromium.
+unsafe fn compare(cases: &[(&str, &str, f32, f32)]) {
+    let mut wrong = vec![];
+    for &(css, kid, right, down) in cases {
+        let mut doc = page(&format!("body {{ margin: 0 }} {css}"), &[kid]);
+        doc.commit(WINDOW.0, WINDOW.1);
+        let extent = doc.page_extent();
+        let got = ((extent.width - WINDOW.0).max(0.), (extent.height - WINDOW.1).max(0.));
+        if got != (right, down) {
+            wrong.push(format!("{css} | {kid}: Chromium {right} {down}, core {got:?}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
+}
+
+/// How far the page scrolls down.
+unsafe fn scrolled(doc: &mut MockDoc) -> f32 {
+    let root = doc.root;
+    doc.scroll_to(root, 0., 9999., false);
+    let at = (*root).scroll_y;
+    doc.scroll_to(root, 0., 0., false);
+    at
+}
+
+/// The margin below the last box goes through the end of a box that is as high as its content, and not through that of one that
+/// a `min-height` makes higher. A part of a height that comes from the content is none (CSS 2.2 §10.7).
+#[test]
+fn a_margin_stays_in_a_box_that_its_least_height_makes_higher() {
+    const HIGH: &str = "width: 50px; height: 140px; flex-shrink: 0; margin-bottom: 35px";
+    const LOW: &str = "width: 50px; height: 20px; flex-shrink: 0; margin-bottom: 35px";
+    let css = |body: &str, root: &str| format!("html {{ overflow: auto; height: 100% }} body {{ overflow: auto; {body} }} #root {{ display: block; {root} }}");
+    for (body, root, down) in [
+        ("height: 160px", "min-height: 100%", 0.),
+        ("height: 160px", "min-height: 50%", 15.),
+        ("height: 160px", "min-height: 0%", 15.),
+        ("height: 160px", "min-height: 160px", 0.),
+        ("height: 160px", "min-height: 60px", 15.),
+        ("height: 100%", "min-height: 100%", 0.),
+        ("height: 100%", "min-height: 50%", 15.),
+        ("min-height: 160px", "min-height: 100%", 15.),
+        ("max-height: 160px", "min-height: 100%", 15.),
+        ("max-height: 160px", "min-height: 160px", 0.),
+        ("min-height: 100px; max-height: 160px", "min-height: 100%", 15.),
+    ] {
+        let css = css(body, root);
+        unsafe { compare(&[(&css, HIGH, 0., down), (&css, LOW, 0., 0.)]) };
+    }
+}
+
+/// `top` moves what `html` paints, but the page also reaches to where `html` would end without it (CSS Overflow 3 §2.2).
+#[test]
+fn a_page_also_reaches_to_where_html_ends_before_it_moves_up() {
+    const HIGH: &str = "width: 50px; height: 300px; flex-shrink: 0";
+    const LOW: &str = "width: 50px; height: 100px; flex-shrink: 0";
+    unsafe {
+        compare(&[
+            ("html { position: relative; top: -13px }", HIGH, 0., 140.),
+            ("html { position: relative; top: -13px }", "width: 50px; height: 165px; flex-shrink: 0", 0., 5.),
+            ("html { position: relative; top: -13px }", LOW, 0., 0.),
+            ("html { position: relative; bottom: 13px }", HIGH, 0., 140.),
+            ("html { position: relative; top: 13px }", HIGH, 0., 153.),
+            ("html { position: relative; top: -10% }", HIGH, 0., 140.),
+            ("html { position: relative; top: -400px }", HIGH, 0., 140.),
+            ("html { position: relative; top: -13px; margin: 5px 0 7px }", HIGH, 0., 152.),
+            ("html { position: relative; top: -13px; height: 0 }", HIGH, 0., 127.),
+            ("html { position: relative; top: -13px } body { overflow: auto; height: 200px }", HIGH, 0., 127.),
+        ]);
+    }
+}
+
+/// A box that is turned draws what lies above it beside or below it. Each page also with the transform that comes later,
+/// without a layout.
+#[test]
+fn what_lies_above_a_turned_box_is_a_part_of_the_page() {
+    const PLACED: &str = "position: absolute; top: -300px; left: 5px; width: 20px; height: 30px";
+    const FLOWS: &str = "margin-top: -300px; width: 20px; height: 30px; flex-shrink: 0";
+    for (transform, right, down) in [
+        ("rotate(90deg)", 70., 0.),
+        ("rotate(-90deg)", 0., 0.),
+        ("rotate(180deg)", 0., 180.),
+        ("scaleY(-1)", 0., 180.),
+        ("scaleX(-1)", 0., 0.),
+        ("skewX(45deg)", 0., 0.),
+    ] {
+        for kid in [PLACED, FLOWS] {
+            let style = |transform: &str| format!("width: 60px; height: 40px; flex-shrink: 0; position: relative; transform: {transform}");
+            unsafe {
+                compare(&[("", &format!("{} > {kid}", style(transform)), right, down)]);
+                let mut doc = page("body { margin: 0 }", &[&format!("{} > {kid}", style("translateX(0)"))]);
+                doc.commit(WINDOW.0, WINDOW.1);
+                let (runs, outer) = (doc.layout_runs, (&(*doc.root).children)[0]);
+                doc.set_attr(outer, "style", Some(&style(transform)));
+                doc.commit(WINDOW.0, WINDOW.1);
+                assert_eq!(doc.layout_runs, runs, "SETUP: {transform}, {kid}: the transform runs no layout");
+                let root = doc.root;
+                doc.scroll_to(root, 9999., 9999., false);
+                assert_eq!(((*root).scroll_x, (*root).scroll_y), (right, down), "{transform}, {kid}, later");
+            }
+        }
+    }
+}
+
+/// Words count also where their text has no width or no height.
+#[test]
+fn the_words_of_a_text_without_an_area_are_a_part_of_the_page() {
+    for (size, down) in [
+        ("width: 100px; height: 0", 140.),
+        ("width: 100px; height: 0; overflow: hidden", 0.),
+        ("width: 100px; height: 0; position: absolute; top: 0; left: 0", 140.),
+        ("width: 100px; height: 0; position: absolute; top: -300px; left: 0", 0.),
+    ] {
+        unsafe {
+            let mut doc = page("html, body { margin: 0 }", &[]);
+            let text = doc.create_node(Tag::Text);
+            doc.set_attr(text, "style", Some(&format!("font-family: Times; font-size: 16px; line-height: 20px; flex-shrink: 0; {size}")));
+            doc.insert_node(doc.root, text, null_mut());
+            write(&mut doc, text, 15);
+            assert_eq!(scrolled(&mut doc), down, "{size}");
+        }
+    }
+}
+
+/// The layout also counts a box without a width, and the page does not. So where the page ends decides whether the words of a
+/// text need a layout. A `body` that scrolls by itself has an end of its own.
+#[test]
+fn a_text_makes_the_page_longer_beside_a_box_without_a_width() {
+    unsafe {
+        for (css, range) in [
+            ("html, body { margin: 0 }", 40.),
+            ("html { overflow: auto } body { margin: 0; overflow: auto; height: 130px }", 70.),
+            ("html { overflow: auto } body { margin: 0; overflow: auto; height: 130px } .o { transform: translateX(0) }", 70.),
+        ] {
+            let mut doc = page(css, &["height: 100px; flex-shrink: 0", "width: 0; height: 180px; flex-shrink: 0; margin-bottom: -180px"]);
+            let first = (&(*doc.root).children)[0];
+            doc.set_class_list(first, "o");
+            let text = doc.create_node(Tag::Text);
+            doc.set_attr(text, "style", Some("font-family: Times; font-size: 16px; line-height: 20px; width: 100px; height: 20px; flex-shrink: 0"));
+            doc.insert_node(doc.root, text, null_mut());
+            write(&mut doc, text, 1);
+            assert_eq!(scrolled(&mut doc), 0., "SETUP: {css}");
+            assert_eq!(write(&mut doc, text, 5), 1, "{css}: the words need a layout");
+            assert_eq!(scrolled(&mut doc), range, "{css}");
+        }
+    }
+}
+
+/// An animation of a box in one with `display: contents` is over: the page ends where the box lies then.
+#[test]
+fn the_end_of_an_animation_in_a_box_without_a_box_moves_the_end_of_the_page() {
+    unsafe {
+        for outer in ["display: contents", "display: contents; position: fixed; top: 0"] {
+            let css = "html, body { margin: 0 } @keyframes low { from, to { transform: translateY(300px) } } .low { animation: low 100ms linear }";
+            let mut doc = page(css, &[&format!("{outer} > width: 20px; height: 20px; flex-shrink: 0")]);
+            let inner = (&(*(&(*doc.root).children)[0]).children)[0];
+            doc.set_class_list(inner, "low");
+            doc.commit(WINDOW.0, WINDOW.1);
+            doc.tick_motion_and_flush(0.);
+            doc.tick_motion_and_flush(50.);
+            assert_eq!(scrolled(&mut doc), 160., "SETUP: {outer}");
+            doc.tick_motion_and_flush(100.);
+            doc.tick_motion_and_flush(200.);
+            assert_eq!(scrolled(&mut doc), 0., "{outer}");
+        }
+    }
+}
+
+/// A box with an animation of `transform` holds the placed boxes in it, and no longer when the animation is over. A box that is
+/// placed after that hangs on the window. Chromium: 155.
+#[test]
+fn a_box_that_is_placed_after_an_animation_hangs_on_the_window() {
+    unsafe {
+        let css = "html, body { margin: 0 } @keyframes go { from, to { transform: translateY(0) } } .go { animation: go 100ms linear }";
+        let mut doc = page(css, &["width: 200px; height: 50px > width: 100px; height: 20px"]);
+        let outer = (&(*doc.root).children)[0];
+        let inner = (&(*outer).children)[0];
+        doc.set_class_list(outer, "go");
+        doc.commit(WINDOW.0, WINDOW.1);
+        for now in [0., 50., 100., 200.] {
+            doc.tick_motion_and_flush(now);
+        }
+        doc.set_attr(inner, "style", Some("position: absolute; top: 5px; right: 25px; width: 100px; height: 20px"));
+        doc.commit(WINDOW.0, WINDOW.1);
+        assert_eq!(bounding_client_rect(inner).x, 155.);
+        // While one runs it holds them again.
+        doc.set_class_list(outer, "");
+        doc.commit(WINDOW.0, WINDOW.1);
+        doc.set_class_list(outer, "go");
+        doc.commit(WINDOW.0, WINDOW.1);
+        assert_eq!(bounding_client_rect(inner).x, 75.);
+    }
+}

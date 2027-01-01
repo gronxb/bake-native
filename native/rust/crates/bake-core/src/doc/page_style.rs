@@ -101,6 +101,11 @@ fn bounds_of(at: Transform2D, of: Sides) -> (f32, f32, f32, f32) {
     (least(x), least(y), most(x), most(y))
 }
 
+/// Whether `at` draws what lies above a box beside or below it.
+fn is_turned(at: Transform2D) -> bool {
+    at.b != 0. || at.c != 0. || at.d < 0.
+}
+
 /// Where the box `of` ends after the transform `at`. Upwards it goes to 0.
 fn sides_of(at: Transform2D, of: Sides) -> Sides {
     let ends = |from: f32, to: f32| (from.min(to), from.max(to));
@@ -312,7 +317,8 @@ impl DocCore {
         let (mut around, mut at, mut in_flow) = (Transform2D::IDENTITY, node, true);
         let mut own = None;
         while at != root.cast_const() {
-            let (n, Some(offset)) = (&*at, crate::place::offset(at)) else { return false };
+            // A box with `display: contents` has no place, and then nobody knows. Without a layout none has one yet.
+            let (n, Some(offset)) = (&*at, crate::place::offset(at)) else { return (*at).computed.display == DISPLAY_CONTENTS };
             // What runs out of a box that cuts it changes nothing outside.
             if own.is_some() && in_flow && n.computed.overflow_x != 0 && n.computed.overflow_y != 0 {
                 return false;
@@ -339,7 +345,12 @@ impl DocCore {
             return true;
         }
         own.into_iter().flatten().any(|own| {
-            let (left, top, right, down) = bounds_of(Transform2D::multiply(around, own), spread);
+            let at = Transform2D::multiply(around, own);
+            // The spread says nothing of what lies above the box.
+            if is_turned(at) && ((*node).holds_transform || self.layout.runs_out_above((*node).layout_id)) {
+                return true;
+            }
+            let (left, top, right, down) = bounds_of(at, spread);
             let sideways = if self.reads_from_right() {
                 (left > ROUNDING || left == 0. && limit.0 == 0.) && right <= w + limit.0.abs()
             } else {
@@ -411,7 +422,11 @@ impl DocCore {
         let window = Start { left: window.0, right: window.1, top: 0. };
         let content = ends[0].content.max(ends[1].content);
         let [html, body] = ends;
-        let mut sides = html.all(boxes[0], wraps, window, Sides::default()).join(self.layout.html_sides());
+        let mut own = self.layout.html_sides();
+        if wraps {
+            own.down = 0.;
+        }
+        let mut sides = html.all(boxes[0], wraps, window, Sides::default()).join(own);
         let Some(port) = port else { return Some(PageReach { sides, content, html: (0., 0.), body: (0., 0.) }) };
         let start = if port.from_right { (port.edges.right, f32::INFINITY) } else { (f32::NEG_INFINITY, port.edges.left) };
         let inside = body.all(boxes[1], false, Start { left: start.0, right: start.1, top: port.top }, Sides::NONE);
@@ -535,15 +550,17 @@ impl DocCore {
         }
         let kind = around.kind;
         let at = Transform2D::multiply(placed, local_transform(&*c, (*c).computed.transform, f.w, f.h));
-        let has_area = self.wraps_content || f.w > 0. && f.h > 0.;
         let is_text = (*c).kind == Tag::Text;
         let own = Sides { left: 0., right: f.w, down: f.h };
         let spread = spread.unwrap_or(own);
+        // The words of a text have one too.
+        let (w, h) = if is_text { (spread.right - spread.left, spread.down) } else { (f.w, f.h) };
+        let has_area = self.wraps_content || w > 0. && h > 0.;
         let mut inside = false;
         // The scroller decides once, on the box with all that runs out of it.
         let scroller = ends.scroller[kind].take();
         let others = scroller.map(|scroller| (scroller, ends.held.take(), ends.content));
-        if !is_text && (spread != own || (*c).holds_transform) || !has_area {
+        if !is_text && (spread != own || (*c).holds_transform || is_turned(at) && self.layout.runs_out_above((*c).layout_id)) || !has_area {
             let (clips, edges) = (((*c).computed.overflow_x != 0, (*c).computed.overflow_y != 0), sides_of(at, own));
             let cut = around.cut.cut(Sides {
                 left: if clips.0 { edges.left } else { f32::NEG_INFINITY },

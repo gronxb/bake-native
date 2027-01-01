@@ -110,16 +110,9 @@ impl DocCore {
         (lower, if waits { f32::INFINITY } else { self.drawn_end() })
     }
 
-    /// Where the page ends after the transforms, which can be above the end that the layout knows. A `body` that scrolls by
-    /// itself has another one. Only for a page with a transform.
+    /// Where the page ends, which can be above the end that the layout knows.
     unsafe fn drawn_end(&self) -> f32 {
         let root = &*self.root;
-        if !root.holds_transform {
-            return f32::INFINITY;
-        }
-        if self.layout.body_scrolls() {
-            return f32::NEG_INFINITY;
-        }
         let down = root.scroll_limit.1;
         self.layout.grid().device(if down > 0. { self.viewport_h + down } else { self.page_height })
     }

@@ -78,6 +78,8 @@ pub struct TaffyLayout {
     env: LayoutEnv,
     grid: DeviceGrid,
     page: Option<page_root::PageBoxes>,
+    /// The boxes that hold no placed boxes any more, for the next layout.
+    let_go: std::collections::HashSet<LayoutNodeId>,
 }
 
 impl Default for TaffyLayout {
@@ -98,6 +100,7 @@ impl TaffyLayout {
             env: LayoutEnv::default(),
             grid: DeviceGrid::ONE,
             page: None,
+            let_go: Default::default(),
             runs: 0,
             #[cfg(test)]
             child_writes: 0,
@@ -447,6 +450,7 @@ impl LayoutEngine for TaffyLayout {
             width: AvailableSpace::Definite(self.grid.cut(w)),
             height: AvailableSpace::Definite(self.grid.cut(h)),
         };
+        self.settle_let_go();
         self.compute_in(root, avail, measure);
     }
 

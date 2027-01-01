@@ -2,6 +2,7 @@
 //!
 //! They exist in the layout tree only, like the wrapper of an overlay: made from the cascaded styles, without a
 //! `Doc` node, an id or a view. What places a child of the root asks [`TaffyLayout::page_offset`] once.
+use super::page_hold::relative_way;
 use super::*;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style::Dim;
@@ -335,9 +336,38 @@ impl TaffyLayout {
         self.tree.hoisted_children(id).unwrap_or_default()
     }
 
-    /// Whether the last layout placed boxes from box `id` although it does not hold them now.
-    pub(crate) fn lets_go(&self, id: LayoutNodeId, holds: bool) -> bool {
-        !holds && !self.placed_from_box(id).is_empty() && self.tree.style(id).is_ok_and(|style| style.contains_out_of_flow)
+    /// Call when box `id` does not hold the placed boxes in it any more. Whether the last layout placed some from it, and so
+    /// another one has to run. If not, the next one takes care that it gets none.
+    pub(crate) fn lets_go(&mut self, id: LayoutNodeId) -> bool {
+        if !self.tree.style(id).is_ok_and(|style| style.contains_out_of_flow) {
+            return false;
+        }
+        let has_placed = !self.placed_from_box(id).is_empty();
+        if !has_placed {
+            self.let_go.insert(id);
+        }
+        has_placed
+    }
+
+    /// Call before a layout. A box can hold them again by now.
+    pub(super) fn settle_let_go(&mut self) {
+        for id in std::mem::take(&mut self.let_go) {
+            let holds = self.node_context(id).is_none_or(|node| unsafe { (*node).computed.establishes_fixed_cb() });
+            if !holds && let Ok(style) = self.tree.style(id) {
+                let style = Style { contains_out_of_flow: false, ..style.clone() };
+                let _ = self.tree.set_style(id, style);
+            }
+        }
+    }
+
+    /// Whether `id` is a `body` that scrolls by itself.
+    pub(super) fn is_body(&self, id: LayoutNodeId) -> bool {
+        self.page.as_ref().is_some_and(|page| page.ids[1] == id && page.scrolls_body())
+    }
+
+    /// Whether something runs out of a box at its upper edge.
+    pub(crate) fn runs_out_above(&self, id: LayoutNodeId) -> bool {
+        self.tree.layout(id).is_ok_and(|l| l.border.top + l.scrollable_overflow_rect.top() < 0.)
     }
 
     /// The box whose corner decides for each child of the page that is placed from `from` by itself whether one can scroll to
@@ -356,15 +386,17 @@ impl TaffyLayout {
         }
     }
 
-    /// Where an `html` in the flow lies with its margins, from the edge of the window where it starts. That counts also
-    /// without an area, but then not where `left` moves it.
+    /// Where an `html` in the flow lies with its margins, from the edge of the window where it starts, before `left` and `top`
+    /// move it. That counts also without an area (CSS Overflow 3 §2.2).
     pub(crate) fn html_sides(&self) -> Sides {
         let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return Sides::default() };
         if self.placed_from(page, 0) != PlacedFrom::Flow {
             return Sides::default();
         }
         let width = self.tree.layout(page.ids[0]).map_or(0., |l| self.grid.css(l.margin.left + l.size.width + l.margin.right));
-        Sides { left: self.frame(page.window).w - width, right: width, down: 0. }
+        let (Ok(window), Ok(style)) = (self.tree.layout(page.window), self.tree.style(page.ids[0])) else { return Sides::default() };
+        let up = self.grid.css(-relative_way(style, window.size, false).1).max(0.);
+        Sides { left: self.frame(page.window).w - width, right: width, down: if up > 0. { self.html_end() + up } else { 0. } }
     }
 
     /// How far the boxes of the page itself make it scroll, and how far the one in a `body` that scrolls by itself makes
