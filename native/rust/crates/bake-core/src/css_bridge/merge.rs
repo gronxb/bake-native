@@ -448,6 +448,7 @@ pub fn merge_css_and_inline(
         touch_action,
         transform,
         has_transform: !css.transform.is_empty(),
+        animates_transform: false,
         transform_origin_x,
         transform_origin_y,
         transform_origin_px_x,
