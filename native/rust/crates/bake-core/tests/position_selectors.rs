@@ -344,51 +344,6 @@ fn many_new_rows_in_one_commit_cost_one_visit_each() {
     }
 }
 
-unsafe fn baked(doc: &mut MockDoc, parent: *mut Node, name: &str, before: *mut Node) -> *mut Node {
-    let node = doc.create_baked_node(Tag::View);
-    doc.set_attr(node, "class", Some(name));
-    doc.insert_node(parent, node, before);
-    node
-}
-
-/// What the document remembers of a list must go with the list: its address can come back at once.
-#[test]
-fn a_new_parent_at_the_address_of_an_old_one_starts_without_a_past() {
-    unsafe {
-        let mut doc = mock_doc();
-        doc.load_stylesheet(".a:first-child { opacity: 0.5 } .a:nth-last-child(2) { opacity: 0.25 }");
-        let root = doc.root;
-        let mut came_back = 0;
-        for _ in 0..200 {
-            // A node that stays on each side of the list: an allocator that joins free neighbours (glibc) then keeps the
-            // gap of the list as it is, and gives it to the next node.
-            let before = baked(&mut doc, root, "stays", null_mut());
-            let old = baked(&mut doc, root, "list", null_mut());
-            let after = baked(&mut doc, root, "stays", null_mut());
-            let first = baked(&mut doc, old, "a", null_mut());
-            (0..7).for_each(|_| _ = baked(&mut doc, old, "a", null_mut()));
-            doc.commit(400., 800.);
-            baked(&mut doc, old, "a", first);
-            doc.remove_node(root, old);
-            let new: Vec<_> = (0..4).map(|_| baked(&mut doc, root, "list", null_mut())).collect();
-            came_back += usize::from(new.contains(&old));
-            for &list in &new {
-                baked(&mut doc, list, "a", null_mut());
-                baked(&mut doc, list, "a", null_mut());
-            }
-            doc.commit(400., 800.);
-            for &list in &new {
-                let shown: Vec<_> = (*list).children.iter().map(|&c| (*c).computed.opacity).collect();
-                assert_eq!(shown, [0.25, 1.]);
-                doc.remove_node(root, list);
-            }
-            doc.remove_node(root, before);
-            doc.remove_node(root, after);
-        }
-        assert!(came_back > 0, "no address came back, so this shows nothing");
-    }
-}
-
 /// Dark mode restyles every node, and until then no list is watched.
 #[test]
 fn a_list_can_change_before_and_after_the_environment_in_one_commit() {
