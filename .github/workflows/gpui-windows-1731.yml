@@ -1,0 +1,75 @@
+name: Desktop host tests (Windows)
+
+on:
+  push:
+    branches: [keep/1731-gpui-windows]
+
+permissions:
+  contents: read
+
+env:
+  SHA: 37a1a83fbe318b60c03575c61782ea06c03c5cc6
+  TREE: 2433bf051b1723b78811ced0703f1df6d30ff6c8
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+# Cargo runs in PowerShell: in Git Bash, Git's own link.exe comes before the linker of MSVC.
+jobs:
+  gpui:
+    runs-on: windows-2022
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA" && test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - name: Hermes pin
+        id: pin
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+      - name: Restore the Hermes VM
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+      - name: Build the Hermes VM
+        if: steps.hermes.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install ninja -y --no-progress
+          tools/build-hermes/windows.ps1 -SkipSmoke
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target
+          cache-directories: .bake-check/registry-modules/windows-build
+          shared-key: run-every-test-windows
+          add-job-id-key: false
+          cache-on-failure: true
+          save-if: false
+      - name: bake-host-gpui, compile
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        shell: pwsh
+        run: cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui
+      - name: bake-host-gpui
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        shell: pwsh
+        run: cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-host-gpui
