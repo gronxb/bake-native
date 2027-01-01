@@ -1,0 +1,65 @@
+name: Review of one exact commit
+on:
+  push:
+    branches: ['keep/review-1744-5']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  NO_COLOR: 1
+  NX_DAEMON: 'false'
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@v4
+        with: { path: review, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '30f64c55d37608b2edb9abe1e85a2adb2f93da06', path: head, fetch-depth: 0, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '2b96f6cbaef17bba65f9b0297bd9caa050062d57', path: parent, persist-credentials: false }
+      - uses: pnpm/action-setup@v4
+        with: { package_json_file: head/package.json }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: Install, build, CSS checker of each side, hermesc of the published toolchain
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = '30f64c55d37608b2edb9abe1e85a2adb2f93da06'; test "$(git -C parent rev-parse HEAD)" = '2b96f6cbaef17bba65f9b0297bd9caa050062d57'; git -C head update-ref refs/remotes/origin/main '2b96f6cbaef17bba65f9b0297bd9caa050062d57'
+          L="$RUNNER_TEMP/logs"; mkdir -p "$L" apps; { echo "L=$L"; echo "RB=$PWD"; echo "P=$PWD/review/probe"; } >> "$GITHUB_ENV"; nproc; free -m
+          rustup toolchain install stable --profile minimal && rustup default stable
+          for d in head parent; do (cd $d && pnpm install --frozen-lockfile > $L/install-$d.log 2>&1 && pnpm build > $L/js-$d.log 2>&1) || { tail -30 $L/js-$d.log $L/install-$d.log; exit 1; }; done
+          for d in head parent; do git -C $d rev-parse HEAD:native/rust/crates/bake-css HEAD:native/rust/crates/bake-css-lint HEAD:native/rust/Cargo.lock HEAD:packages/core/compat.json; cargo build --locked --release --manifest-path $d/native/rust/Cargo.toml -p bake-css-lint --bin bake-css-lint --target-dir $RUNNER_TEMP/t-$d 2>&1 | tail -1; cp $RUNNER_TEMP/t-$d/release/bake-css-lint $RUNNER_TEMP/lint-$d; echo "LINT_$d=$RUNNER_TEMP/lint-$d" >> "$GITHUB_ENV"; done
+          npm --prefix $RUNNER_TEMP/tc install --no-save --no-audit --no-fund "$(cd head && node tools/ci-toolchain.ts)"
+          cp $RUNNER_TEMP/tc/node_modules/@bake-native/toolchain-linux-x64/bin/hermesc $RUNNER_TEMP/hermesc; test -x $RUNNER_TEMP/hermesc; echo "BAKE_HERMESC=$RUNNER_TEMP/hermesc" >> "$GITHUB_ENV"
+      - name: Tests of the commit on the head, by name
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd head; export BAKE_CSS_LINT=$LINT_head
+          pnpm exec vitest run --maxWorkers=2 --reporter=verbose packages/cli/test/every-error.test.ts packages/cli/test/web-support.test.ts packages/cli/test/intrinsic-tags.test.ts tests/built-in-views/built-in-views.test.ts tests/fail-closed/renderer-rules.test.ts tests/fail-closed/apps-markup.test.ts tests/fail-closed/app-rules.test.ts tests/fail-closed/app-fixtures.test.ts packages/cli/test/dev.test.ts tools/ci-tests.test.ts tools/ci-linux-plan.test.ts tools/check-plan.test.ts > $L/own-head.log 2>&1; echo "own tests head exit $?"; grep -E 'Tests  |Test Files|FAIL|×|[Pp]age error|SwiftUI|swift' $L/own-head.log | cut -c1-220 | sort -u | head -60
+      - name: Changeset and rules
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd head; export BAKE_CSS_LINT=$LINT_head
+          node tools/check-changeset.ts --base 2b96f6cbaef17bba65f9b0297bd9caa050062d57; echo "changeset exit $?"; node tools/check-repo-rules.ts; echo "repo-rules exit $?"; node tools/ci-tests-cli.ts check; echo "ci-tests-cli exit $?"; node tools/ci-tests-cli.ts not-on-linux | tail -20; git status --short
+      - name: Wider test folders of the head
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; cd head; export BAKE_CSS_LINT=$LINT_head; n=0; for part in "tests/fail-closed tests/built-in-views" "packages/compiler packages/react/compiler packages/octane/compiler" packages/cli; do n=$((n+1)); timeout 1900 pnpm exec vitest run --maxWorkers=4 --reporter=verbose $part > $L/wide$n.log 2>&1; echo "wide: $part exit $? ok $(grep -cE '^ *✓' $L/wide$n.log) red $(grep -cE '^ *×' $L/wide$n.log)"; grep -E 'Tests  |Test Files|FAIL|^ *×' $L/wide$n.log | cut -c1-220 | sort -u | head -40; done; cat $L/wide[123].log > $L/wide-head.log
+      - name: The new tests on the product of the parent, and the failing files of the head on the parent
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; export BAKE_CSS_LINT=$LINT_parent; f=$(grep -ohE 'FAIL +[^ ]+\.test\.ts' $L/own-head.log $L/wide-head.log | awk '{print $2}' | grep -v every-error | sort -u | tr '\n' ' '); echo "files that fail on the head: $f"
+          [ -n "$f" ] && (cd parent && timeout 1200 pnpm exec vitest run --maxWorkers=3 $f > $L/failing-on-parent.log 2>&1; grep -E 'Tests  |FAIL' $L/failing-on-parent.log | cut -c1-220 | sort -u | head -60)
+          (cd head && tar cf - packages/cli/test/every-error.test.ts packages/cli/test/intrinsic-tags.test.ts tests/built-in-views tests/fail-closed) | tar xf - -C parent
+          (cd parent && timeout 900 pnpm exec vitest run --maxWorkers=3 packages/cli/test/every-error.test.ts packages/cli/test/web-support.test.ts packages/cli/test/intrinsic-tags.test.ts tests/built-in-views/built-in-views.test.ts tests/fail-closed/renderer-rules.test.ts > $L/own-parent.log 2>&1; echo "new tests on parent product exit $?"; grep -E 'Tests  |Test Files|FAIL' $L/own-parent.log | cut -c1-200 | sort -u | head -40)
+      - name: Wrong changes, last
+        if: ${{ !cancelled() }}
+        run: |
+          set +e; for i in 0 1 2; do cp -r head m$i; done; export BAKE_CSS_LINT=$LINT_head FILES=build-web.ts,build-css.ts; NOML=1 node $P/gen.mjs 77 24 $RB/mini.json two; node $P/final.mjs gen > $RB/final.json; node $P/onlyweb.mjs $RB/final.json
+          for i in 0 1 2; do timeout 6000 node $P/mutants.mjs m$i $i/3 $L 2>&1 | tee $L/mutants-$i.txt & done; wait
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs-tests, path: '${{ runner.temp }}/logs', retention-days: 7 }
