@@ -36,8 +36,9 @@ export function createCommitScheduler(bn, schedulePostBatchFlush, later) {
 
   return {
     /**
-     * `dispatch`, and after a throw the commit that waits. The host runs no microtask then, so the commit would wait
-     * for the next event. The outermost event commits, and none that comes in a running commit.
+     * `dispatch`, and after a throw the commit that waits. A caller that lets the error through to C++ gets no
+     * microtask then (`__bnDispatch` catches it, so there they run). So the commit would wait for the next event.
+     * The outermost event commits, and none that comes in a running commit.
      */
     commitAfterThrow(dispatch) {
       return (root, elementFn, closeRequestFn, key, type, payload, extra, mediaApi) => {
