@@ -84,6 +84,7 @@ impl<H: NativeHostConfig> Doc<H> {
             node,
             layout_ran,
             false,
+            false,
             snapped_origin,
             scroll_origin,
             parent_in_scroll,
@@ -96,6 +97,8 @@ impl<H: NativeHostConfig> Doc<H> {
         &mut self,
         node: *mut Node,
         layout_ran: bool,
+        // No layout ran, and the content around this box starts at another place now.
+        moved: bool,
         recheck_lifts: bool,
         snapped_origin: (f32, f32),
         scroll_origin: (f32, f32),
@@ -107,7 +110,7 @@ impl<H: NativeHostConfig> Doc<H> {
         let text_width = (*node).pending_text_width.take();
         let lift_recheck = recheck_lifts
             && ((*node).applied.has_lift_candidate || crate::paint_order::can_lift(&*node));
-        if !layout_ran && dirty == 0 && !lift_recheck {
+        if !layout_ran && !moved && dirty == 0 && !lift_recheck {
             return;
         }
 
@@ -157,9 +160,10 @@ impl<H: NativeHostConfig> Doc<H> {
             (rf, PagePlace::ORIGIN, (0.0, 0.0), rf)
         } else if hidden {
             (Frame::default(), PagePlace::ORIGIN, (0., 0.), Frame::default())
-        } else if layout_ran || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
+        } else if layout_ran || moved || (dirty & DIRTY_LAYOUT) != 0 || text_width.is_some() {
             let (mut raw, from_block) = self.layout.placed((*node).layout_id);
-            if !layout_ran && let Some(width) = text_width {
+            // The layout does not know the width of a text that changed without one, in this commit or an earlier one.
+            if !layout_ran && let Some(width) = text_width.or(old_frame.map(|f| f.w)) {
                 raw.w = width;
             }
             let mut offset = offset_in_parent(node, from_block, self.page_offset_of(node, is_top_layer), is_top_layer, grid);
@@ -231,6 +235,9 @@ impl<H: NativeHostConfig> Doc<H> {
             let moved = !at_origin && old_frame.is_some_and(|f| (f.x, f.y) != (my_frame.x, my_frame.y));
             self.note_layout_box(handlers, resized || moved_in_page, resized || moved);
         }
+
+        let did_scroll = (*node).applied.view_kind == Some(VIEW_KIND_SCROLL);
+        let (new_limit, moves_content) = if layout_ran { (true, false) } else { self.clip_moves(node, did_scroll) };
 
         // Recreate host view cleanly if effective view kind changed (e.g. `<input type="range">`
         // switching from INPUT -> CONTROL, or CSS `overflow: auto` switching VIEW -> SCROLL).
@@ -618,6 +625,7 @@ impl<H: NativeHostConfig> Doc<H> {
             self.apply_tree_inner(
                 c,
                 layout_ran,
+                moved || moves_content,
                 child_recheck_lifts,
                 my_snapped_origin,
                 child_scroll_origin,
@@ -630,7 +638,7 @@ impl<H: NativeHostConfig> Doc<H> {
         (*node).applied.has_lift_candidate = has_candidate;
         self.attach_host_children(node, stats);
         // The children have their new places, so the host knows its content too.
-        if layout_ran && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
+        if new_limit && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
             self.limit_scroll(node, new_view);
         } else if new_view && vk == VIEW_KIND_SCROLL {
             self.tell_scroll_range(node, None);
