@@ -297,12 +297,13 @@ pub unsafe extern "C" fn bake_native_node_content_height(doc: *const NativeDoc) 
     (*doc).content_height()
 }
 
-/// How far the page reaches to the right and down, what it scrolls over. No width: it does not scroll sideways.
+/// What the page scrolls over, `bake_core::doc::PageExtent`.
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
 pub struct PageExtent {
     pub width: f32,
     pub height: f32,
+    pub scrolls_sideways: bool,
 }
 
 /// # Safety
@@ -312,8 +313,8 @@ pub unsafe extern "C" fn bake_native_doc_page_extent(doc: *const NativeDoc) -> P
     if doc.is_null() {
         return PageExtent::default();
     }
-    let (width, height) = (*doc).page_extent();
-    PageExtent { width, height }
+    let bake_core::doc::PageExtent { width, height, scrolls_sideways } = (*doc).page_extent();
+    PageExtent { width, height, scrolls_sideways }
 }
 
 /// # Safety

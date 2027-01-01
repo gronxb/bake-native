@@ -267,10 +267,11 @@ extension BakeNativeRootView {
       let vpW = safeFrame.width > 0 ? safeFrame.width : viewportSize.width
       let contentW = max(vpW, CGFloat(extent.width))
       let visVpH = max(1, vpH - pageScrollView.adjustedContentInset.top - pageScrollView.adjustedContentInset.bottom)
-      let scrollable = (scrollsPage && h > visVpH + 1.0)
-        || contentW > vpW + 1.0
       let scrollLocked = doc.use({ core in bake_native_doc_root_scroll_locked(core) }) != 0
-      pageScrollView.isScrollEnabled = scrollable && !scrollLocked
+      pageScrollView.holdsSideways = !extent.scrolls_sideways
+      pageScrollView.isScrollEnabled = !scrollLocked && BakeRootLayoutLogic.pageScrolls(
+        content: CGSize(width: contentW, height: h), visible: CGSize(width: vpW, height: visVpH),
+        sideways: extent.scrolls_sideways, down: scrollsPage)
       let targetSize = CGSize(width: max(contentW, 0), height: scrollsPage ? max(visVpH, h) : max(visVpH, 0))
       if abs(pageScrollView.contentSize.height - targetSize.height) > 0.5
         || abs(pageScrollView.contentSize.width - targetSize.width) > 0.5

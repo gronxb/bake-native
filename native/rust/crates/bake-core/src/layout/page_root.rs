@@ -231,9 +231,14 @@ impl TaffyLayout {
         self.page.as_ref().is_none_or(|page| self.page_box_of(page, from, page.holder + 1).is_none())
     }
 
-    /// Where `html` ends on the right. It counts also without an area.
+    /// Where an `html` in the flow ends on the right with its margins. That counts also without an area, but then not
+    /// where `left` moves it.
     pub(crate) fn html_right(&self) -> f32 {
-        self.page.as_ref().filter(|page| !page.hidden).map_or(0., |page| self.page_box_end(page, 0).0)
+        let Some(page) = self.page.as_ref().filter(|page| !page.hidden) else { return 0. };
+        if self.placed_from(page, 0) != PlacedFrom::Flow {
+            return 0.;
+        }
+        self.tree.layout(page.ids[0]).map_or(0., |l| self.grid.css(l.margin.left + l.size.width + l.margin.right))
     }
 
     /// How far to the right the boxes of the page itself make it scroll, and where the lowest of them ends. One without an

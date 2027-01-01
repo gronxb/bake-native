@@ -486,8 +486,8 @@ uint8_t  bake_native_doc_overlay_at(const BakeNativeDoc *doc, uint32_t index, ba
 bake_node *bake_native_doc_light_dismiss_target(const BakeNativeDoc *doc, const bake_node *hit);
 void    *bake_native_doc_open_sheet_view(const BakeNativeDoc *doc);
 float    bake_native_node_content_height(const BakeNativeDoc *doc);
-/* How far the page reaches to the right and down, what it scrolls over. No width: it does not scroll sideways. */
-typedef struct { float width; float height; } bake_page_extent;
+/* What the page scrolls over. Without `scrolls_sideways` only a command of the app moves it sideways. */
+typedef struct { float width; float height; bool scrolls_sideways; } bake_page_extent;
 bake_page_extent bake_native_doc_page_extent(const BakeNativeDoc *doc);
 uint32_t bake_native_node_list_flags(const bake_node *node);
 void     bake_native_node_get_rect(const bake_node *node, bake_frame *out);

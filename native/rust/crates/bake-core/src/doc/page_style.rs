@@ -19,9 +19,19 @@ pub(super) struct PageStyle {
     looks: PageLooks,
 }
 
+/// What a page scrolls over, from the corner of the window.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct PageExtent {
+    /// How wide its content is, and how far a command of the app goes. One that reads from right to left starts at the end.
+    pub width: f32,
+    pub height: f32,
+    /// Whether a finger moves it sideways too: not with `overflow-x: hidden` (CSS Overflow 3 §3.1).
+    pub scrolls_sideways: bool,
+}
+
 /// How far the children of the page reach to the right and down, by what each is placed from: [`PlacedFrom`] in its order.
 #[derive(Default)]
-struct PageExtent {
+struct PageEnds {
     /// How far one can take the page.
     reach: [(f32, f32); 3],
     /// Whether the window places it, and no box of the page holds it.
@@ -88,44 +98,48 @@ impl DocCore {
     }
 
     pub unsafe fn content_height(&self) -> f32 {
-        self.page_extent().1
+        self.page_extent().height
     }
 
-    /// How far the page reaches from the corner of the window, to the right and down: what it scrolls over. A page that
-    /// does not scroll sideways, however wide its content is, has no width.
-    pub unsafe fn page_extent(&self) -> (f32, f32) {
+    pub unsafe fn page_extent(&self) -> PageExtent {
         // A root that wraps its content shows all of it, also what hangs on a window that is as high as it.
         let wraps = self.wraps_content;
         if self.root.is_null() || !wraps && self.layout.page_on_window() {
-            return (0., 0.);
+            return PageExtent::default();
         }
         let kinds = [PlacedFrom::Flow, PlacedFrom::Absolute, PlacedFrom::Fixed];
-        let mut extent = PageExtent { reach: kinds.map(|from| self.layout.page_reach(from)), ..PageExtent::default() };
+        let mut ends = PageEnds { reach: kinds.map(|from| self.layout.page_reach(from)), ..PageEnds::default() };
         if wraps {
-            extent.reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
+            ends.reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
         } else {
-            extent.alone = kinds.map(|from| self.layout.page_holds_none(from));
+            ends.alone = kinds.map(|from| self.layout.page_holds_none(from));
         }
-        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), [0, 1, 2], &mut extent);
-        let (boxes, PageExtent { held, alone_end, .. }) = (self.layout.page_boxes_end(), extent);
+        self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), [0, 1, 2], &mut ends);
+        let (boxes, PageEnds { held, alone_end, .. }) = (self.layout.page_boxes_end(), ends);
         // Nothing scrolls to what ends above the page or to the left of it. That goes for all that the page holds as one.
-        // A page that reads from right to left scrolls to the left.
         let is_below = wraps || held.1.max(boxes.1) > 0.;
         let is_beside = wraps || self.reads_from_right() || held.0.max(boxes.0) > 0.;
-        let holds_sideways = self.page_style.as_ref().is_some_and(|page| page.holds_sideways);
         let right = if is_below { held.0.max(boxes.0) } else { 0. };
         let down = if is_beside { held.1 } else { 0. };
-        let right = if holds_sideways { 0. } else { right.max(alone_end.0).max(self.layout.html_right()) };
-        (right, self.layout.page_end(down.max(alone_end.1), self.viewport_h))
+        PageExtent {
+            // To the left it scrolls as far as the layout has moved its content to the right.
+            width: if self.reads_from_right() {
+                self.viewport_w + self.layout.grid().exact(self.content_shift(self.root).0) as f32
+            } else {
+                right.max(alone_end.0).max(self.layout.html_right())
+            },
+            height: self.layout.page_end(down.max(alone_end.1), self.viewport_h),
+            scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
+        }
     }
 
     unsafe fn reads_from_right(&self) -> bool {
         (*self.root).computed.inherited.direction == 1
     }
 
-    /// Takes `extent` as far as each child of the page reaches. `from`: where their parent starts. `kinds`: what the page
+    /// Takes `ends` as far as each child of the page reaches. `from`: where their parent starts. `kinds`: what the page
     /// places a child from that is in the flow, absolute or fixed. True: one of them counts.
-    unsafe fn extend_page(&self, children: &[*mut Node], from: (f32, f32), kinds: [usize; 3], extent: &mut PageExtent) -> bool {
+    unsafe fn extend_page(&self, children: &[*mut Node], from: (f32, f32), kinds: [usize; 3], ends: &mut PageEnds) -> bool {
         let mut counts = false;
         for &c in children {
             if c.is_null() || (*c).removed || (*c).computed.is_hidden() {
@@ -133,7 +147,7 @@ impl DocCore {
             }
             if (*c).computed.display == DISPLAY_CONTENTS {
                 let f = (*c).applied.frame.unwrap_or_default();
-                counts |= self.extend_page(&(*c).children, (from.0 + f.x, from.1 + f.y), kinds, extent);
+                counts |= self.extend_page(&(*c).children, (from.0 + f.x, from.1 + f.y), kinds, ends);
                 continue;
             }
             let position = (*c).computed.position;
@@ -142,7 +156,7 @@ impl DocCore {
                 POSITION_FIXED => kinds[2],
                 _ => kinds[0],
             };
-            let reach = extent.reach[kind];
+            let reach = ends.reach[kind];
             if reach == (0., 0.) {
                 continue;
             }
@@ -161,15 +175,15 @@ impl DocCore {
                 let holds_fixed = (*c).computed.establishes_fixed_cb();
                 let holds_absolute = holds_fixed || position != POSITION_STATIC;
                 let inner = [kind, if holds_absolute { kind } else { kinds[1] }, if holds_fixed { kind } else { kinds[2] }];
-                if !self.extend_page(&(*c).children, (f.x, f.y), inner, extent) {
+                if !self.extend_page(&(*c).children, (f.x, f.y), inner, ends) {
                     continue;
                 }
             }
             let (right, down) = (reach.0.min(transformed_right(&*c, f)), reach.1.min(f.y + f.h));
-            let end = if !extent.alone[kind] {
-                &mut extent.held
+            let end = if !ends.alone[kind] {
+                &mut ends.held
             } else if down > 0. && (right > 0. || self.reads_from_right()) {
-                &mut extent.alone_end
+                &mut ends.alone_end
             } else {
                 continue;
             };

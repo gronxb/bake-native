@@ -1,0 +1,168 @@
+//! What the page scrolls over, beside Chromium 159.0.8154.6 in a window of 280 x 160. Only iOS scrolls a page sideways.
+#![allow(unsafe_op_in_unsafe_fn)]
+
+mod support;
+use bake_core::doc::PageExtent;
+use bake_core::events::bounding_client_rect;
+use bake_core::node::Node;
+use bake_core::tags::Tag;
+use std::ptr::null_mut;
+use support::{MockDoc, mock_doc};
+
+const WINDOW: (f32, f32) = (280., 160.);
+
+unsafe fn page(css: &str, kids: &[&str]) -> Box<MockDoc> {
+    let mut doc = mock_doc();
+    doc.load_stylesheet(css);
+    for kid in kids {
+        let mut parent = doc.root;
+        for style in kid.split(" > ") {
+            let node = doc.create_node(Tag::View);
+            doc.set_attr(node, "style", Some(style));
+            doc.insert_node(parent, node, null_mut());
+            parent = node;
+        }
+    }
+    doc
+}
+
+/// How far a finger scrolls each page to the right and down. What the page reaches depends on the box that a child is placed from, the same way in both axes.
+#[test]
+fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
+    const WIDE: &str = "width: 600px; height: 500px; flex-shrink: 0";
+    const CUT: &str = "html { overflow: auto } body { overflow: hidden }";
+    const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
+    const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
+    const LINE: &str = "height: 100px; flex-shrink: 0";
+    let cases: [(&str, &[&str], f32, f32); 45] = [
+        ("", &[WIDE], 320., 340.),
+        ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
+        ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
+        ("body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
+        (CUT, &[WIDE], 0., 340.),
+        ("html { overflow: auto } body { overflow: clip }", &[WIDE], 0., 340.),
+        ("body { overflow-x: hidden }", &[WIDE], 0., 340.),
+        ("html { overflow-x: hidden }", &[WIDE], 0., 340.),
+        ("html { overflow-x: clip }", &[WIDE], 0., 340.),
+        ("html { overflow: auto } body { overflow-y: clip; position: fixed; width: 100% }", &[WIDE], 0., 0.),
+        ("html { overflow: auto } body { overflow: hidden } #root { position: fixed; width: 100% }", &[WIDE], 0., 0.),
+        // A body that cuts and is wider than the window.
+        ("html { overflow: auto } body { overflow: hidden; width: 400px }", &[WIDE], 120., 340.),
+        // A static body does not hold an absolute child, so it does not cut it. One with a position does.
+        ("html { overflow-y: auto } body { overflow-x: hidden }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        (CUT, &[LINE, PLACED], 320., 340.),
+        ("html { overflow: auto } body { overflow: hidden; position: relative }", &[LINE, PLACED], 0., 0.),
+        ("html { overflow: auto } body { overflow: hidden } #root { position: relative }", &[LINE, PLACED], 0., 0.),
+        (CUT, &[LINE, "position: absolute; top: -450px; left: -500px; width: 600px; height: 500px"], 0., 0.),
+        (CUT, &[LINE, "position: absolute; top: -50px; left: -100px; width: 600px; height: 500px"], 220., 290.),
+        // What the window holds does not scroll, with other content or alone.
+        ("", &["position: fixed; left: 0; width: 600px; height: 50px"], 0., 0.),
+        ("", &[FIXED], 0., 0.),
+        ("", &[LINE, FIXED], 0., 0.),
+        (CUT, &[LINE, FIXED], 0., 0.),
+        ("html { transform: translateX(0) }", &[LINE, FIXED], 320., 340.),
+        ("html { overflow: auto } body { overflow: hidden; transform: translateX(0) }", &[LINE, FIXED], 0., 0.),
+        // A transform and a margin count, and so does a box of the page itself.
+        ("", &["width: 100px; height: 50px; transform: translateX(300px)"], 120., 0.),
+        ("", &["width: 200px; height: 50px; margin-left: 200px"], 120., 0.),
+        ("body { width: 400px }", &[LINE], 120., 0.),
+        // Without an area nothing counts, and nothing that the window places above the page or beside it. In a page that
+        // holds it, it counts with the rest.
+        ("", &["width: 600px; height: 0"], 0., 0.),
+        ("body { width: 400px }", &[FIXED], 0., 0.),
+        ("", &[LINE, "position: absolute; top: -50px; left: 0; width: 600px; height: 50px"], 0., 0.),
+        ("html { overflow: auto } body { position: absolute; top: -100px; width: 400px }", &[LINE], 0., 0.),
+        ("", &[LINE, "position: absolute; top: 300px; left: -700px; width: 600px; height: 50px"], 0., 0.),
+        ("", &[LINE, "position: absolute; top: 300px; left: 0; width: 600px; height: 0"], 0., 0.),
+        ("", &[LINE, "position: relative; top: -300px; width: 600px; height: 50px"], 320., 0.),
+        ("body { position: relative }", &[LINE, "position: absolute; top: 300px; left: -700px; width: 600px; height: 50px"], 0., 190.),
+        ("html { width: 400px }", &[FIXED], 120., 0.),
+        ("html { width: 400px } body { position: fixed; width: 100% }", &[LINE], 120., 0.),
+        // What runs out of a box without an area counts, unless that box cuts it.
+        ("", &[LINE, "width: 600px; height: 0 > width: 400px; height: 300px; flex-shrink: 0"], 320., 240.),
+        ("", &[LINE, "width: 600px; height: 0; overflow: hidden > width: 400px; height: 300px; flex-shrink: 0"], 0., 0.),
+        ("", &[LINE, "width: 600px; height: 0 > position: fixed; top: 0; left: 0; width: 600px; height: 500px"], 0., 0.),
+        // A body that cuts below and would scroll sideways.
+        ("html { overflow: auto } body { overflow-y: hidden }", &[WIDE], 0., 340.),
+        // A body that scrolls keeps what is fixed in it.
+        ("html { overflow: auto } body { overflow: auto; transform: translateX(0) }", &[LINE, FIXED], 0., 0.),
+        // A parent without a box of its own, in a page that starts beside the corner of the window.
+        ("body { margin: 20px 40px }", &["display: contents > width: 600px; height: 500px; flex-shrink: 0"], 360., 380.),
+        ("body { margin: 20px 40px }", &["display: contents > position: absolute; top: 0; left: 0; width: 600px; height: 500px"], 320., 340.),
+        ("body { position: relative; left: 40px }", &["display: contents > width: 400px; height: 50px; transform: scale(2)"], 360., 0.),
+    ];
+    let mut wrong = vec![];
+    for (css, kids, right, down) in cases {
+        let (got_right, got_down) = unsafe {
+            let mut doc = page(&format!("body {{ margin: 0 }} {css}"), kids);
+            doc.commit(WINDOW.0, WINDOW.1);
+            let PageExtent { width, height, scrolls_sideways } = doc.page_extent();
+            assert_eq!(height, doc.content_height());
+            (if scrolls_sideways { (width - WINDOW.0).max(0.) } else { 0. }, (height - WINDOW.1).max(0.))
+        };
+        if (got_right - right).abs() > 0.5 || (got_down - down).abs() > 0.5 {
+            wrong.push(format!("{css} | {kids:?}: Chromium {right} {down}, core {got_right} {got_down}"));
+        }
+    }
+    assert!(wrong.is_empty(), "{} of {} pages differ:\n{}", wrong.len(), cases.len(), wrong.join("\n"));
+}
+
+/// A page with a child of the width of the window and one of 600px at its start, in both directions: how far the app
+/// scrolls it sideways, and whether a finger does. At first the other child is at the left edge of the window.
+#[test]
+fn a_page_that_no_finger_moves_sideways_still_has_its_width() {
+    const CUT: &str = "html { overflow-y: auto } body { overflow-x: hidden }";
+    let cases = [
+        ("", "static", 320., true),
+        ("", "absolute", 320., true),
+        ("", "fixed", 0., false),
+        ("body { overflow-x: hidden }", "static", 320., false),
+        ("body { overflow-x: hidden }", "absolute", 320., false),
+        ("body { overflow-x: hidden }", "fixed", 0., false),
+        ("html { overflow-x: clip }", "static", 320., false),
+        ("html { overflow-x: clip }", "absolute", 320., false),
+        ("", "static", 0., false),
+        ("", "absolute", 320., true),
+        ("", "fixed", 0., false),
+        ("html { position: relative }", "absolute", 320., true),
+        ("html { position: relative }", "fixed", 0., false),
+        ("html { position: absolute; width: 100% }", "absolute", 320., true),
+        ("html { position: absolute; width: 100% }", "fixed", 0., false),
+        ("body { position: relative }", "absolute", 0., false),
+        ("body { transform: translateX(0) }", "absolute", 0., false),
+        ("body { transform: translateX(0) }", "fixed", 0., false),
+        ("#root { position: relative }", "absolute", 0., false),
+        ("html { position: fixed; width: 100% }", "static", 0., false),
+        ("html { position: fixed; width: 100% }", "absolute", 0., false),
+        ("html { position: fixed; width: 100% }", "fixed", 0., false),
+    ];
+    let mut wrong = vec![];
+    for (i, (css, position, range, finger)) in cases.into_iter().enumerate() {
+        // From the ninth row on html takes the window, and body cuts.
+        let cut = if i < 8 { "" } else { CUT };
+        for (direction, side, sign) in [("ltr", "left", 1.), ("rtl", "right", -1.)] {
+            let (got, want) = unsafe {
+                let css = format!("html {{ direction: {direction} }} body {{ margin: 0 }} {cut} {css}");
+                let kid = format!("position: {position}; top: 0; {side}: 0; width: 600px; height: 30px");
+                let mut doc = page(&css, &["height: 400px", &kid]);
+                doc.commit(WINDOW.0, WINDOW.1);
+                let (root, child) = (doc.root, (&(*doc.root).children)[0]);
+                let extent = doc.page_extent();
+                let start = (*root).scroll_x;
+                let moves = extent.scrolls_sideways && extent.width > WINDOW.0;
+                let first = bounding_client_rect(child).x;
+                doc.scroll_to(root, sign * 100., 0., false);
+                let after = bounding_client_rect(child).x;
+                let way = f32::min(range, 100.);
+                // The offset of the host counts from the left.
+                let from = if sign < 0. { range } else { 0. };
+                let got = (extent.width.max(WINDOW.0) - WINDOW.0, moves, start, first, after);
+                (got, (range, finger, from, 0., -sign * way))
+            };
+            if got != want {
+                wrong.push(format!("{direction} {cut} {css} | {position}: Chromium {want:?}, core {got:?}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{} pages differ:\n{}", wrong.len(), wrong.join("\n"));
+}

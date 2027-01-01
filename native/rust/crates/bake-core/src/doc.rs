@@ -50,6 +50,7 @@ mod page_appearance;
 pub use page_appearance::PageLook;
 mod page_background;
 mod page_style;
+pub use page_style::PageExtent;
 mod paint;
 mod display_list;
 mod pseudo;
