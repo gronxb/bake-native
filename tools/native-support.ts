@@ -573,6 +573,72 @@ export function supportMarkdown(css) {
     ),
     '',
   );
+  out.push('### Which box is in front [#paint-order]', '');
+  out.push(
+    table(
+      ['Term', 'Meaning'],
+      [
+        [
+          'The limit',
+          'On native targets, a box with a layer style and no `position`, inside a plain wrapper, can be behind a box that it covers in a browser',
+        ],
+        [
+          'Layer style',
+          '`opacity` below 1, a `transform`, a `filter` such as `blur(0)`, `isolation: isolate`, a `backdrop-filter` such as `blur(4px)`, or, in a flex container such as a `View`, a `z-index` of 0 or more',
+        ],
+        [
+          'Plain wrapper',
+          'A box that holds this box but not the box it overlaps, with no `position` and no layer style. There can be several, one in the other',
+        ],
+        ['Before, after', 'The order in your code of the outermost plain wrapper and the boxes beside it'],
+        [
+          'What the table covers',
+          'Common cases, not every layout. The box that it overlaps stands beside the outermost plain wrapper. For another layout, compare with a browser',
+        ],
+        [
+          'Where `position: relative` can fail',
+          'A box with it can stay behind a box beside it with `position: absolute` or `fixed` when a box around both cuts or scrolls its children or is a `KeyboardAvoidingView`. In a link or a button it can stay behind one with `position: fixed`. It can also stay behind a `KeyboardStickyView` that comes after it',
+        ],
+        [
+          'To set `position: relative`',
+          'Also remove any `top`, `right`, `bottom` or `left` of that box: they start to move it. In a `View`, the box can then also cover a box with `position: sticky` that comes after it, and a box before it with a higher `z-index` that is sticky or has no `position`. Set `position: relative` on the one without `position` too. Boxes with `position: absolute` in it, at any depth, can then be placed from it, and are cut and scrolled with it if it cuts or scrolls',
+        ],
+      ],
+    ),
+    '',
+  );
+  out.push(
+    table(
+      ['Box', 'In a browser', 'On native targets', 'What to do'],
+      [
+        [
+          'A box with a layer style and no `position`, in a plain wrapper. No box here has a negative `z-index`',
+          'Is in front of the boxes before the wrapper that have no `z-index`, and of the boxes after it that have no `position` and no layer style. Where they overlap, it takes the presses',
+          'Is behind every box after the wrapper, and behind the boxes before it that have `position` or a layer style. Those boxes take the presses',
+          'Set `position: relative` on the box',
+        ],
+        [
+          'The same box, when a plain wrapper around it cuts or scrolls its children, or is a `KeyboardAvoidingView`, a `KeyboardStickyView`, a native view of your app, or a link or a button, such as a `Pressable` by default',
+          'As above',
+          'Can be behind the same boxes as above, also with `position: relative`',
+          'Set `position: relative` on that wrapper, the outermost one if there are several, and the `z-index` of the box if it has one. This brings the whole wrapper to the front',
+        ],
+        [
+          'A box with a layer style and no `position`, after a box with `position`, also one that you changed as above. No box here has a negative `z-index`',
+          'Is in front, unless the box before it has a higher `z-index`',
+          'Can be behind the box before it',
+          'Set `position: relative` on it too, or on its wrapper as the second row says',
+        ],
+        [
+          'A box with a `z-index` above 0 in a row of a `List`',
+          'Is in front of the next row, and of the boxes after the `List`, where these have no `z-index` or a lower one',
+          'Can be behind the next row, and behind the boxes after the `List` that have `position` or a layer style. Except where `position: relative` can fail, neither happens in a `List` without `style` if the box has `position: relative` or `absolute` and is in no wrapper that the second row of this table names',
+          'In a `List` without `style`, set `position: relative` on the box, or on its wrapper as the second row says. In a `List` with a `style`, keep the box inside its row. To bring it in front of a box after the `List`, set `position: relative` and the `z-index` on the `List`. This brings the whole `List` to the front',
+        ],
+      ],
+    ),
+    '',
+  );
   out.push('### Boxes that cut their children [#clipping-boxes]', '');
   out.push(
     table(
