@@ -1,0 +1,54 @@
+# Not for main. What Escape does in a Modal on the desktop host. Nothing secret, nothing uploaded.
+name: Modal and Escape (Windows)
+on:
+  push:
+    branches: [keep/modal-escape-order-windows]
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: 0
+  CARGO_PROFILE_TEST_DEBUG: 0
+defaults:
+  run:
+    shell: pwsh
+jobs:
+  desktop:
+    name: Desktop host
+    runs-on: windows-2022
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: The commit and the compiler
+        run: |
+          git rev-parse HEAD
+          git rev-parse 'HEAD^{tree}'
+          if ((git rev-parse 'HEAD^') -ne 'bc286ca82d628d60faf078c28f031e469f4c7eb3') { exit 1 }
+          rustup toolchain install stable --profile minimal; rustup default stable
+          rustc --version
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - name: Hermes pin
+        id: pin
+        shell: bash
+        run: |
+          echo "inputs=$(node tools/ci-hermes-inputs.ts windows)" >> "$GITHUB_OUTPUT"
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+          fail-on-cache-miss: true
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: bake-host-gpui
+        working-directory: native/rust
+        run: |
+          $env:PATH = "$env:GITHUB_WORKSPACE\native\hermes\artifacts\windows\x64;$env:PATH"
+          cargo test --locked -p bake-host-gpui --test gpui_host_tests escape_probe -- --nocapture

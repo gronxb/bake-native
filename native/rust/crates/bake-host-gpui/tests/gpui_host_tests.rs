@@ -406,3 +406,6 @@ mod text_names;
 
 #[path = "gpui_host_tests/paint.rs"]
 mod paint;
+
+#[path = "gpui_host_tests/escape_probe.rs"]
+mod escape_probe;
