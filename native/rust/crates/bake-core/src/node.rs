@@ -81,6 +81,17 @@ pub struct Node {
     pub doc: *mut c_void,
     pub kind: Tag,
     pub is_root: bool,
+    /// On the root: whether `html`, `body` or `#root` holds the fixed boxes in it, and not the window.
+    pub(crate) page_holds_fixed: bool,
+    /// Whether something in it has or had a transform. The layout knows only where that was before it.
+    pub(crate) holds_transform: bool,
+    /// Whether the last layout does not know its words (`doc/kept_text.rs`), and whether something in it is such a text.
+    pub(crate) kept_text: bool,
+    pub(crate) holds_kept_text: bool,
+    /// Whether it was at the end of the page before that (`DocCore::note_animated_transform`).
+    pub(crate) animated_from_end: bool,
+    /// The run (`DocCore::transform_run`) in which an animation moved it and the page has not asked for its end since.
+    pub(crate) animated_in: u32,
     /// The host shows this page on a screen of its own, over the root's page.
     pub(crate) on_own_screen: bool,
     /// Somebody asked for the colour of this page, or of one in it (`doc::page_background`).
@@ -232,6 +243,12 @@ impl Node {
             doc,
             kind,
             is_root,
+            page_holds_fixed: false,
+            holds_transform: false,
+            kept_text: false,
+            holds_kept_text: false,
+            animated_from_end: false,
+            animated_in: 0,
             on_own_screen: false,
             page_asked: Default::default(),
             parent: std::ptr::null_mut(),

@@ -86,14 +86,53 @@ impl DocCore {
             && is_ascii(text)
     }
 
+    /// How much lower the page counts `node` because of transforms (`page_style.rs`), which the layout knows nothing of. No
+    /// limit when one turns or scales it. And where the page ends ([`Self::drawn_end`]). A scroll view around it counts without
+    /// them. While an animation moves it the page does not follow, and looks at its words at the end (`kept_text.rs`). One
+    /// without an end leaves only the room in the box itself.
+    unsafe fn drawn_lower(&self, mut node: *const Node) -> (f32, f32) {
+        let (mut lower, moves, mut waits) = (0., !self.motion.is_empty(), false);
+        while !(*node).is_root {
+            let tf = (*node).computed.transform;
+            if !moves || !self.motion.is_transform_animated(node.cast_mut()) {
+                let only_moves = (tf.a, tf.b, tf.c, tf.d) == (1., 0., 0., 1.);
+                lower += if only_moves { tf.ty.max(0.) } else { f32::INFINITY };
+            } else if self.motion.moves_without_end(node) {
+                lower = f32::INFINITY;
+            } else {
+                waits = true;
+            }
+            node = (*node).parent;
+            if node.is_null() || self.layout.scrolls((*node).layout_id) {
+                return (0., f32::INFINITY);
+            }
+        }
+        (lower, if waits { f32::INFINITY } else { self.drawn_end() })
+    }
+
+    /// Where the page ends after the transforms, which can be above the end that the layout knows. A `body` that scrolls by
+    /// itself has another one. Only for a page with a transform.
+    unsafe fn drawn_end(&self) -> f32 {
+        let root = &*self.root;
+        if !root.holds_transform {
+            return f32::INFINITY;
+        }
+        if self.layout.body_scrolls() {
+            return f32::NEG_INFINITY;
+        }
+        let down = root.scroll_limit.1;
+        self.layout.grid().device(if down > 0. { self.viewport_h + down } else { self.page_height })
+    }
+
     /// Asks the last layout how much room `node` has, and keeps the answer. `laid_out`: the text in that layout.
     unsafe fn ask_room(&mut self, node: *const Node, laid_out: Option<&str>) -> Room {
         let n = &*node;
         let id = n.layout_id;
         let font = &n.computed.inherited;
         let no_width = self.has_no_width(n);
+        let (lower, end) = self.drawn_lower(node);
         let mut room = Room {
-            height: if no_width { -1.0 } else { self.layout.room_inside(id) },
+            height: if no_width { -1.0 } else { self.layout.room_inside(id, lower, end) },
             content: self.layout.leaf_content_height(id),
             hides_overflow: self.layout.hides_overflow(id),
             ascii: laid_out.is_none_or(str::is_ascii),
