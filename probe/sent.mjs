@@ -1,0 +1,39 @@
+// Scenes for each sentence of the page, no random ones. A check: in tree k, engine e, box a is in front of box b (or not).
+import fs from 'node:fs'; import { CSS } from './css.mjs';
+const V = (cls = '', ...ch) => ({ cls, ch }), B = (cls = '') => ({ cls, ch: [], leaf: true }), K = (k, pos, ...ch) => ({ ...{ plain: {}, clip: { cls: 'hid' }, scroll: { cls: 'scr' }, sv: { cls: 'scr', tag: 'ScrollView' }, btn: { role: 'button' }, link: { role: 'link' }, cust: { tag: 'Custom' }, kav1: { key: 1 }, kav2: { key: 2 }, ksv: { key: 4 } }[k], ch, pos });
+const KP = (pos, ...ch) => ({ cls: '', pos, ch: [{ cls: '', key: 3, ch }] }); // KeyboardAvoidingView behavior="position": a View around the one that moves
+const hold = (k, pos, ...ch) => k === 'kav3' ? KP(pos, ...ch) : K(k, pos, ...ch); const HOLD = ['clip', 'scroll', 'sv', 'kav1', 'kav2', 'kav3', 'ksv', 'cust', 'btn', 'link'];
+const LAY = ['op', 'tr', 'bl', 'iso', 'bd', 'z0', 'z1', 'op z1']; const z = s => s.match(/z\d/)?.[0] ?? '', zn = s => +(z(s)[1] ?? 0);
+const around = (d, ...ch) => { for (let i = 0; i < d; i++) ch = [V('', ...ch)]; return ch; };
+const seen = new Map(), cases = [], checks = []; let id = 0;
+function tree(ch) { const n = []; (function go(list, p, sized) { let flow = 0; for (const x of list) { x.i = n.length; const c = [x.cls, x.pos].filter(Boolean).join(' '); const out = /\b(abs|fixed|r0|r1)\b/.test(c); const row = [p, x.tag ?? 'View', ['v', x.own ?? (x.leaf ? 'b' : 's'), x.noup ? '' : !out && flow++ ? 'up' : '', c].filter(Boolean).join(' '), x.role ?? '', x.key ?? 0]; n.push(row); go(x.ch, x.i); } })(ch, -1); const j = JSON.stringify(n); if (seen.has(j)) return seen.get(j); const k = String(id++); seen.set(j, k); cases.push({ k, n }); return k; }
+const P = [], push = (s, k, a, b, y, named, g, e = 'both') => P.push({ s, k, a: a.i, b: b.i, y, named, g, e });
+const AR = ['none', 'clip', 'scroll', 'sv', 'kav1', 'kav2', 'kav3', 'ksv', 'cust', 'btn', 'link', 'btn in clip', 'clip in btn', 'link in kav1'];
+const CUT = ['clip', 'scroll', 'sv', 'kav1', 'kav2'];
+// The line "Where position: relative can fail", literally
+const named = (ar, o, at) => { const h = ar.split(' in '); if (o === 'KSV' && at === 'after') return 'later KeyboardStickyView'; if (/\b(abs|fixed)\b/.test(o) && h.some(q => CUT.includes(q))) return `${o.match(/abs|fixed/)[0]} ${at} in ${ar}`; if (/\bfixed\b/.test(o) && h.some(q => q === 'btn' || q === 'link')) return `fixed ${at} in ${ar}`; return ''; };
+const holder = (ar, i, big, ...ch) => { ch = around(i, ...ch); if (big) ch.forEach(c => { if (i) c.own = 'list'; }); if (ar === 'none') return ch; let t; for (const q of ar.split(' in ')) { t = hold(q, '', ...(t ? [t] : ch)); if (big) for (let n = t; n && !ch.includes(n); n = n.ch.length === 1 && !ch.includes(n.ch[0]) ? n.ch[0] : null) n.own = 'list'; } return [t]; };
+const box = o => o === 'KSV' ? { cls: '', ch: [], own: 'b', key: 4 } : o === 'KAV3' ? null : o === 'CUST' ? { cls: '', ch: [], own: 'b', tag: 'Custom' } : o === 'BTN' ? { cls: '', ch: [], own: 'b', role: 'button' } : o === 'SV' ? { cls: 'scr', ch: [], own: 'b', tag: 'ScrollView' } : B(o);
+const other = o => { if (o !== 'KAV3') { const y = box(o); return [y, y]; } const y = B(''); return [y, KP('', y)]; };
+const bare = (d, ar, i) => d === 0 && ar === 'none' && i === 0;
+const NON = ['', 'KSV', 'KAV3', 'CUST', 'BTN', 'SV'];
+for (const [d, i] of [[0, 0], [1, 0], [0, 1]]) for (const ar of AR) for (const s of ['op', 'z0', 'op z1']) {
+  const go = (row, mk, x, o, at) => { const [y, yt] = other(o); const t = mk(x); const k = tree(around(d, ...holder(ar, i, false, ...(at === 'before' ? [yt, t] : [t, yt])))); push(row, k, x, y, 0, named(ar, o, at), `${ar} | ${o || 'plain'} ${at}`); };
+  const wraps = { '1 advice': [x => V('', x), ' rel'] }; for (const h of ['clip', 'kav1', 'kav3', 'ksv', 'cust', 'btn']) wraps['2 advice ' + h] = [x => { const t = hold(h, ('rel ' + z(s)).trim(), x); return t; }, ''];
+  for (const w in wraps) { const [mk, r] = wraps[w]; for (const o of [...NON, 'rel', 'abs', 'fixed', 'sticky', 'op', 'iso', 'rel op', 'abs op', 'fixed op']) go(w, mk, B(s + r), o, 'before'); for (const o of NON) go(w, mk, B(s + r), o, 'after'); if (zn(s)) for (const o of ['rel', 'abs', 'fixed', 'op', 'iso']) go(w + ', z-index over a later box', mk, B(s + r), o, 'after'); }
+  for (const o of ['rel', 'abs', 'fixed', 'sticky', 'rel op', 'rel z0', 'rel z1', 'abs z1', 'fixed z1']) if (zn(o) <= zn(s)) go('3 advice', x => x, B(s + ' rel'), o, 'before');
+  // sticky, which the changed box can cover
+  for (const [o, at] of [['sticky', 'after'], ['sticky z1', 'after'], ['sticky z1', 'before'], ['sticky z2', 'before']]) if (zn(o) > zn(s) || (zn(o) === zn(s) && at === 'after')) for (const r of ['', ' rel']) { const x = B(s + r), y = B(o), t = V('', x); const k = tree(around(d, ...holder(ar, i, false, ...(at === 'before' ? [y, t] : [t, y])))); push(r ? 'sticky, changed' : 'sticky, unchanged', k, y, x, 0, '', `${bare(d, ar, i) ? 'page' : ar === 'none' ? 'View' : ar} | ${o} ${at}`); } }
+// Row 4
+const KEEP = ['clip', 'scroll', 'sv', 'kav1', 'kav2', 'kav3', 'ksv', 'cust', 'btn', 'link'];
+for (const [d, i] of [[0, 0], [1, 0], [0, 1]]) for (const ar of AR) for (const styled of [false, true]) for (const s of ['z1', 'z2']) for (const w of ['', 'plain2', ...KEEP]) for (const bp of ['', ' rel', ' abs']) {
+  const os = bp && !styled && !KEEP.includes(w) ? ['', 'rel', 'abs', 'fixed', 'sticky', 'op', 'tr', 'iso', 'z0', 'rel z0', 'KSV', 'KAV3', 'CUST', 'BTN', 'SV', ...(s === 'z2' ? ['z1', 'rel z1', 'abs z1', 'fixed z1'] : [])] : ['', 'rel', 'abs', 'op'];
+  const ns = bp && !styled && !KEEP.includes(w) ? ['', 'rel', 'abs', 'op', 'iso', 'z0', 'rel z0', 'sticky', ...(s === 'z2' ? ['rel z1', 'abs z1'] : [])] : [''];
+  const mk = (o, no, adv) => { let lp = '', wp = '', b = bp; if (adv) { if (styled) lp = 'rel ' + z(s); else if (KEEP.includes(w)) wp = 'rel ' + z(s); else b = ' rel'; }
+    const x = { ...B(s + b), own: 'tall' }, nx = { ...B(no), own: 'b' }; let t = x; if (w === 'plain' || w === 'plain2') { t = V('', t); t.own = 'tall'; if (w === 'plain2') { t = V('', t); t.own = 'tall'; } } else if (w) { t = hold(w, wp, x); for (let q = t; q !== x; q = q.ch[0]) q.own = 'tall'; }
+    const r0 = { own: styled ? 'row' : 'r0', cls: '', ch: [t], noup: true }, r1 = { own: styled ? 'row' : 'r1', cls: '', ch: [nx], noup: true }; const l = { own: styled ? 'list' : 'plist', cls: styled ? lp : 'rel', tag: styled ? 'List' : 'View', ch: [r0, r1], noup: true };
+    const [y, yt] = other(o); yt.noup = true; yt.own = 'b' + (/abs|fixed/.test(o) ? '' : styled ? ' uplist' : ' upplist'); const k = tree(around(d, ...holder(ar, i, true, l, yt))); return [k, x, nx, y]; };
+  const inside = !styled && bp && !KEEP.includes(w);
+  for (const o of os) { if (bare(d, ar, i) && /^z/.test(o)) continue; { const [k, x, , y] = mk(o, '', false); push(inside ? '4 neither, after' : '4 can, after', k, x, y, 0, inside ? named(ar, o, 'after') : 'CAN', inside ? `${ar} | ${o || 'plain'}` : `${styled ? 'style' : 'no style'} | ${o || 'plain'}`); } if (bp !== ' abs') { const [k, x, , y] = mk(o, '', true); push('4 advice, after', k, x, y, 0, named(ar, o, 'after'), `${styled ? 'style' : 'no style'} ${w} | ${ar} | ${o || 'plain'}`); } }
+  for (const no of ns) { { const [k, x, nx] = mk('', no, false); push(inside ? '4 neither, next row' : '4 can, next row', k, x, nx, 1, inside ? '' : 'CAN', inside ? `${ar} | next ${no || 'plain'}` : `${styled ? 'style' : 'no style'}${bp} ${w}`); } if (!styled && bp !== ' abs') { const [k, x, nx] = mk('', no, true); push('4 advice, next row', k, x, nx, 1, '', `${w} | ${ar} | next ${no || 'plain'}`); } } }
+fs.writeFileSync(process.argv[2], JSON.stringify({ css: CSS, cases, checks: P })); console.log(cases.length, 'trees', P.length, 'pairs');
