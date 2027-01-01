@@ -30,7 +30,8 @@
 use std::sync::Arc;
 
 use crate::backend::{FontMetrics, TextBackend};
-use crate::{layout::TextLayout, line_fit::{line_fits, snapped_width}};
+use crate::{layout::TextLayout, line_fit::{layout_unit, line_fits, snapped_width}};
+use crate::line_search::{Floor, LineSearch};
 use crate::style::{BlockStyle, LineHeight, OverflowWrap, TextAlign, TextRun, TextStyle, WhiteSpace, baseline_offset, round_device};
 
 mod bidi;
@@ -449,54 +450,46 @@ impl InlineParagraph {
     /// 71.390625 + 95.625 + 227.015625 = 394.03125 px do not fit 394 px.
     /// `cuts`: [`InlineParagraph::cuts`], when a word may be cut.
     fn break_lines(&self, width: Option<f64>, atomics: &[AtomicMetrics], cuts: Option<&[bool]>) -> Vec<(usize, usize)> {
-        let text = self.text.utf16();
-        let len = text.len();
-        let breaks = &self.breaks;
-        let wraps = self.block.white_space.wraps();
+        let room = width.filter(|_| self.block.white_space.wraps());
+        let floor = || self.floor(atomics);
+        let mut search = LineSearch::new(self.text.utf16(), room.unwrap_or(f64::INFINITY), &floor);
+        // Beside a `nowrap` text, but not inside it.
+        let word_cuts = || self.text.word_cuts(|i| cuts.is_none_or(|nowrap| !(nowrap[i - 1] && nowrap[i])));
         let mut lines = Vec::new();
         let mut start = 0;
-        let mut b = 0;
-        while start < len {
-            let hard_end = text[start..].iter().position(|&c| c == NEWLINE).map_or(len, |i| start + i + 1);
-            let w = match width {
-                Some(w) if wraps => w,
-                _ => {
-                    lines.push((start, hard_end));
-                    start = hard_end;
-                    continue;
-                }
-            };
-            while b < breaks.len() && breaks[b] <= start {
-                b += 1;
-            }
-            let mut e = b;
-            while e < breaks.len() && breaks[e] < hard_end {
-                e += 1;
-            }
-            let candidate = |k: usize| if k < e { breaks[k] } else { hard_end };
-            let fits = |end| line_fits(self.line_width(start, end, atomics), w, self.block.text.scale);
-            let (mut lo, mut hi) = (b, e + 1);
-            let mut fit = None;
-            while lo < hi {
-                let mid = (lo + hi) / 2;
-                let end = candidate(mid);
-                if fits(end) {
-                    fit = Some(end);
-                    lo = mid + 1;
-                } else {
-                    hi = mid;
-                }
-            }
-            let end = match (fit, cuts) {
-                (Some(end), _) => end,
-                (None, None) => candidate(b),
-                // Beside a `nowrap` text, but not inside it.
-                (None, Some(nowrap)) => self.text.cut_word(start, candidate(b), |i| !(nowrap[i - 1] && nowrap[i]), fits),
+        while start < self.len() {
+            let end = match room {
+                Some(w) => search.line(start, &self.breaks, if cuts.is_some() { Some(&word_cuts) } else { None }, |end, _| {
+                    line_fits(self.line_width(start, end, atomics), w, self.block.text.scale)
+                }),
+                None => search.hard_end(start),
             };
             lines.push((start, end));
             start = end;
         }
         lines
+    }
+
+    /// How wide the parts of the paragraph are at least, for [`LineSearch`].
+    fn floor(&self, atomics: &[AtomicMetrics]) -> Floor {
+        let mut items = self.items.iter().filter(|it| !matches!(it.kind, Kind::Text | Kind::Break)).peekable();
+        let mut kerning = self.kerning.iter().peekable();
+        Floor::new(self.len(), |at| {
+            let (mut atomic, mut below) = (None, 0.0);
+            while let Some(it) = items.next_if(|it| it.start <= at) {
+                match it.kind {
+                    Kind::Open(b) => below += self.boxes[b].edge(0).min(0.0),
+                    Kind::Close(b) => below += self.boxes[b].edge(1).min(0.0),
+                    Kind::Atomic(k) => atomic = Some(atomics.get(k).map_or(0.0, |a| a.width)),
+                    Kind::Text | Kind::Break => {}
+                }
+            }
+            while let Some(&(_, between)) = kerning.next_if(|&&(offset, _)| offset <= at) {
+                // Rounding can take one unit more.
+                below += between.min(0.0) - layout_unit(self.block.text.scale);
+            }
+            (atomic.unwrap_or_else(|| self.text.least_gain(at)), below)
+        })
     }
 
     /// Widest line when lines break only at forced breaks (max-content) or at every soft wrap
