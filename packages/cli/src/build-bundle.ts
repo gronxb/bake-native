@@ -16,7 +16,7 @@ import { markupIssues, scanBundleCapabilities } from '@bake-native/compiler';
 import { NATIVE_RENDERER } from './toolchain.js';
 import { formatjsEnabled, intlPlan } from '@bake-native/compiler';
 import { nodeGlobalPlugin } from './node-global.ts';
-import { platformFiles, withPlatformFindings } from './platform-files.ts';
+import { type PlatformFinding, platformFiles, withPlatformFindings } from './platform-files.ts';
 import { DEV_HOT, lazyRouteScreensPlugin } from './native-chunks.ts';
 import {
   applyWorkerPlaceholders,
@@ -198,6 +198,7 @@ export async function bundleNative(
   { build, octane, parseAst, react, compiler, adapter, refreshRuntime }: BuildTools,
   stylePlugins: unknown[],
   fonts: { plugin: unknown; errors: BuildFinding[] },
+  refused?: BuildFinding[],
 ) {
   const hmr = opts.hmr;
   const isHmr = Boolean(hmr);
@@ -236,7 +237,7 @@ export async function bundleNative(
   const resumableVendorSplit = Boolean(react && opts.resumable && opts.bake && !bakeExcluded(opts));
   const refreshEntryFile = react && refreshRuntime ? join(dirname(refreshRuntime), 'refresh-native.js') : undefined;
 
-  const views = builtInViews(target, jsx?.lowerViews ?? compiler?.lowerViews, opts, !!react);
+  const views = builtInViews(target, jsx?.lowerViews ?? compiler?.lowerViews, opts, !!react, refused);
   const bundle = (caps: NativeCapabilities) => {
     modules = movedModules(opts.root);
     builtins = nodeBuiltinImports(opts.root);
@@ -248,7 +249,11 @@ export async function bundleNative(
     loadedModules = new Set<string>();
     moduleImports = new Map<string, string[]>();
     return withPlatformFindings(
-      platform,
+      {
+        get errors() {
+          return [...(refused ?? []), ...platform!.errors] as PlatformFinding[];
+        },
+      },
       (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), target),
       () =>
         ui.guard(target, () =>
@@ -399,6 +404,7 @@ export async function bundleNative(
     outputs = await bundle(finalCaps);
   }
   const errors: BuildFinding[] = [
+    ...(refused ?? []),
     ...removed.errors,
     ...ui.errors,
     ...(jsx?.errors ?? []),
