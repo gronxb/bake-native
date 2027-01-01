@@ -74,6 +74,14 @@ export function createGeometryReader({ bn, nodes, byKey, rootRec }) {
   // 17-slot layout record for `__bakeElement(0, id)` / `element-api.js`:
   // [0..3] boundingClientRect, [4..7] offset*, [8..11] client*, [12..13] scroll*, [14..15] scrollSize, [16] offsetParent id.
   function readElementGeometry(id) {
+    const rec = nodes.get(id);
+    if (rec?.handle && typeof bn.elementGeometry === 'function') {
+      const g = bn.elementGeometry(rec.handle);
+      const parent = g[16] ? byKey.get(g[16]) : null;
+      g[16] = parent && !parent.destroyed ? parent.id : NaN;
+      return g;
+    }
+    // An installed app from before this call has only the parts.
     const r = getRect(id);
     const o = getOffsetMetrics(id);
     const size = getScrollSize(id);

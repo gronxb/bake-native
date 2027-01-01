@@ -120,3 +120,38 @@ test('the offset of an element is the one of the core, in the same call as its s
   bn.scrollSize = () => old as typeof size;
   assert.deepEqual(geo.getScrollOffset(5), { x: 25, y: -25 });
 });
+
+test('one call to the core gives the whole record', () => {
+  const box = { id: 5, handle: {}, destroyed: false };
+  const parent = { id: 9, handle: {}, destroyed: false };
+  const record = [180, 260, 160, 80, 16, 24, 80, 40, 7, 2, 70, 33, -30, 40, 200, 300];
+  const calls: string[] = [];
+  let key = 2;
+  const bn = {
+    elementGeometry: (handle: any) => (calls.push('elementGeometry'), [...(handle === box.handle ? record : []), key]),
+    rect: () => calls.push('rect'),
+    offsetMetrics: () => calls.push('offsetMetrics'),
+    scrollSize: () => calls.push('scrollSize'),
+  };
+  const nodes = new Map([box, parent].map((rec) => [rec.id, rec]));
+  const geo = createGeometryReader({ bn, nodes, byKey: new Map([[2, parent]]), rootRec: null } as any);
+  assert.deepEqual(geo.readElementGeometry(5), [...record, 9]);
+  assert.deepEqual(calls, ['elementGeometry']);
+  // No offsetParent, one that JavaScript does not know, and one that is gone.
+  for (key of [0, 3]) assert.ok(Number.isNaN(geo.readElementGeometry(5)[16]));
+  key = 2;
+  parent.destroyed = true;
+  assert.ok(Number.isNaN(geo.readElementGeometry(5)[16]));
+});
+
+test('an installed app without that call is asked for the parts, as before', () => {
+  const rec = { id: 5, handle: {}, destroyed: false };
+  const calls: string[] = [];
+  const bn = {
+    rect: () => (calls.push('rect'), { x: 1, y: 2, width: 30, height: 40 }),
+    scrollSize: () => (calls.push('scrollSize'), { width: 50, height: 60, x: 7, y: 8 }),
+  };
+  const geo = createGeometryReader({ bn, nodes: new Map([[5, rec]]), byKey: new Map(), rootRec: null } as any);
+  assert.deepEqual(geo.readElementGeometry(5), [1, 2, 30, 40, 1, 2, 30, 40, 0, 0, 30, 40, 7, 8, 50, 60, NaN]);
+  assert.deepEqual(calls, ['rect', 'rect', 'scrollSize']);
+});

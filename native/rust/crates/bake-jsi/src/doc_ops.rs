@@ -560,6 +560,28 @@ pub unsafe extern "C" fn bake_jsi_core_measure_in_window(
     out.cast::<[f32; 4]>().write([f.x, f.y, f.w, f.h]);
 }
 
+/// Everything that an element says of its geometry, in the order of `readElementGeometry` in
+/// packages/core/src/signal/geometry.js. Gives back `offsetParent`, null when there is none.
+#[unsafe(no_mangle)]
+pub unsafe extern "C" fn bake_jsi_core_element_geometry(
+    ctx: Ctx,
+    node: *mut Node,
+    root_x: f32,
+    root_y: f32,
+    out: *mut f32,
+) -> *mut Node {
+    let Some(doc) = core_owner(ctx, node) else { return null_mut() };
+    let (rect, own) = (doc.measure_in_window(node, root_x, root_y), doc.offset_box(node));
+    let ((left, top), (size, _)) = (doc.scroll_offset(node), doc.node_scroll_metrics(node));
+    out.cast::<[[f32; 4]; 4]>().write([
+        [rect.x, rect.y, rect.w, rect.h],
+        [own.offset.x, own.offset.y, own.offset.w, own.offset.h],
+        [own.client.x, own.client.y, own.client.w, own.client.h],
+        [left, top, size.0, size.1],
+    ]);
+    own.parent
+}
+
 /// `MediaQueryList.media` for a query. As for a computed style: the length, and as much of the text as fits.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn bake_jsi_core_media_text(query: *const u8, len: usize, buf: *mut u8, cap: usize) -> usize {
