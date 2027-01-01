@@ -5,7 +5,7 @@ use crate::node::Node;
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style_keys::StyleKey;
 use crate::tags::{
-    DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE, DISPLAY_INLINE_FLEX, Tag,
+    DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE, DISPLAY_INLINE_FLEX, DISPLAY_NONE, Tag,
 };
 
 /// Builds a name from pieces of text. White space collapses to one space, also across pieces, and none is kept at the ends.
@@ -80,9 +80,8 @@ fn continues_the_line(n: &Node) -> bool {
         }
 }
 
-/// WAI-ARIA AccName text traversal. When `include_hidden` is true (an element directly
-/// referenced by `aria-labelledby` / `aria-describedby`), hidden / `aria-hidden` targets still
-/// contribute their text, matching Chromium's AXTree. `skip` (a label's own control) gives no text.
+/// WAI-ARIA AccName text traversal. With `include_hidden`, hidden and `aria-hidden` elements give their text
+/// too, see [`referenced_text`]. `skip` (a label's own control) gives no text.
 ///
 /// Texts of one line (`in_line`) keep only the spaces of the source. A space goes before and after each other
 /// box and each `aria-label`, as in Chromium.
@@ -291,18 +290,32 @@ pub(super) unsafe fn is_grid_row(node: *const Node, role: AxRole) -> bool {
 }
 
 pub(super) unsafe fn resolve_labelled_by(node: *const Node) -> String {
-    let n = &*node;
+    referenced_text(node, (*node).a11y.labelled_by.as_deref())
+}
+
+/// The text of the elements that `ids` names, for `aria-labelledby` and `aria-describedby`. As in Chromium, a target
+/// that is hidden, or is in a hidden element, gives all of its text. One that shows gives the text that shows.
+pub(super) unsafe fn referenced_text(node: *const Node, ids: Option<&str>) -> String {
     let mut out = String::new();
-    if let Some(ids) = n.a11y.labelled_by.as_deref() {
-        let root = root_of(node);
-        for id in ids.split_whitespace() {
-            let target = find_node_by_id(root, id);
-            if !target.is_null() {
-                collect_text(target, std::ptr::null(), true, false, &mut NameText::new(&mut out));
-            }
+    for id in ids.unwrap_or("").split_whitespace() {
+        let target = find_node_by_id(root_of(node), id);
+        if !target.is_null() {
+            collect_text(target, std::ptr::null(), is_out_of_reach(target), false, &mut NameText::new(&mut out));
         }
     }
     out
+}
+
+/// Whether a screen reader cannot reach `node`. `visibility` is inherited, so an element in a hidden one can show.
+unsafe fn is_out_of_reach(node: *const Node) -> bool {
+    let mut around = node;
+    while !around.is_null() {
+        if (*around).a11y.hidden || (*around).computed.display == DISPLAY_NONE {
+            return true;
+        }
+        around = (*around).parent;
+    }
+    (*node).computed.is_hidden()
 }
 
 pub unsafe fn effective_role(node: *const Node) -> AxRole {

@@ -1,9 +1,8 @@
 //! Applied native a11y computation and full subtree accessibility snapshots.
 
 use super::name::{
-    collect_descendant_text, effective_expanded, effective_role, error_message_text, find_node_by_id,
-    is_grid_row,
-    label_element_name, name_from_children, resolve_labelled_by, root_of,
+    effective_expanded, effective_role, error_message_text, is_grid_row, label_element_name,
+    name_from_children, referenced_text, resolve_labelled_by,
 };
 use super::role::{role_name_from_author_only, AxRole, TriState};
 use super::text_value::plain_child_text_value;
@@ -333,15 +332,7 @@ pub unsafe fn build_a11y_snapshot(
     let node_key = super::reach::node_key(node);
     let mut hint = n.a11y.hint.as_deref().unwrap_or("").to_owned();
     if hint.is_empty() {
-        if let Some(ids) = n.a11y.described_by.as_deref() {
-            let root_ptr = root_of(node);
-            for id in ids.split_whitespace() {
-                let target = find_node_by_id(root_ptr, id);
-                if !target.is_null() {
-                    collect_descendant_text(target, &mut hint);
-                }
-            }
-        }
+        hint = referenced_text(node, n.a11y.described_by.as_deref());
     }
     // An invalid field's error is part of its description, after any other (Chromium).
     let error = error_message_text(node);
