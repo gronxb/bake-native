@@ -385,6 +385,7 @@ impl<H: NativeHostConfig> Doc<H> {
             // No layout breaks this text into lines.
             (*node).applied.unbroken = false;
             self.host.apply_text((*node).view, &s, text_measure::run_font(&*node), sent, false);
+            self.send_names();
         }
     }
 

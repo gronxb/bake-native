@@ -1,11 +1,11 @@
 //! WAI-ARIA AccName text traversal, HTML label association, and tree-dependent role/state helpers.
 
 use super::role::AxRole;
-use crate::node::Node;
+use crate::node::{GeneratedKind, Node};
 use crate::sticky::{POSITION_ABSOLUTE, POSITION_FIXED};
 use crate::style_keys::StyleKey;
 use crate::tags::{
-    DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE, DISPLAY_INLINE_FLEX, Tag,
+    DISPLAY_BLOCK, DISPLAY_FLEX, DISPLAY_GRID, DISPLAY_INLINE, DISPLAY_INLINE_FLEX, DISPLAY_NONE, Tag,
 };
 
 /// Builds a name from pieces of text. White space collapses to one space, also across pieces, and none is kept at the ends.
@@ -39,7 +39,7 @@ impl<'a> NameText<'a> {
 /// Collect visible descendant text into `out` as fallback label for interactive containers like
 /// buttons, tabs, links, radios, checkboxes, and headings. See [`collect_text`] for the spaces.
 pub unsafe fn collect_descendant_text(node: *const Node, out: &mut String) {
-    collect_text(node, std::ptr::null(), false, false, &mut NameText::new(out));
+    collect_text(node, std::ptr::null(), Texts::Shown, false, &mut NameText::new(out));
 }
 
 /// The name `node` takes from what is inside it.
@@ -48,7 +48,7 @@ pub(super) unsafe fn name_from_children(node: *const Node) -> String {
     let mut name = NameText::new(&mut out);
     let in_line = lays_out_a_line(&*node);
     for &c in &(*node).children {
-        collect_text(c, std::ptr::null(), false, in_line, &mut name);
+        collect_text(c, std::ptr::null(), Texts::Shown, in_line, &mut name);
     }
     out
 }
@@ -80,16 +80,33 @@ fn continues_the_line(n: &Node) -> bool {
         }
 }
 
-/// WAI-ARIA AccName text traversal. When `include_hidden` is true (an element directly
-/// referenced by `aria-labelledby` / `aria-describedby`), hidden / `aria-hidden` targets still
-/// contribute their text, matching Chromium's AXTree. `skip` (a label's own control) gives no text.
+fn is_pseudo(n: &Node) -> bool {
+    matches!(n.generated, Some(GeneratedKind::Before | GeneratedKind::After))
+}
+
+fn is_block(n: &Node) -> bool {
+    matches!(n.computed.display, DISPLAY_BLOCK | DISPLAY_FLEX) && declares_display(n)
+}
+
+/// Which texts a name takes.
+#[derive(Clone, Copy, PartialEq)]
+enum Texts {
+    /// Those that show and are not `aria-hidden`.
+    Shown,
+    /// All, see [`referenced_text`].
+    All,
+    /// All, in an element with `display: none`. It has no box, so `text-transform` does not change its letters, as in Chromium.
+    Unrendered,
+}
+
+/// WAI-ARIA AccName text traversal. `skip` (a label's own control) gives no text.
 ///
 /// Texts of one line (`in_line`) keep only the spaces of the source. A space goes before and after each other
-/// box and each `aria-label`, as in Chromium.
+/// box and each `aria-label`, as in Chromium. The words of a pseudo-element count only in an element that shows.
 unsafe fn collect_text(
     node: *const Node,
     skip: *const Node,
-    include_hidden: bool,
+    mut texts: Texts,
     in_line: bool,
     name: &mut NameText,
 ) {
@@ -101,8 +118,14 @@ unsafe fn collect_text(
         return;
     }
     let n = &*node;
-    if n.removed || (!include_hidden && (n.computed.is_hidden() || n.a11y.hidden)) {
+    if n.removed || (texts == Texts::Shown && (n.computed.is_hidden() || n.a11y.hidden)) {
         return;
+    }
+    if is_pseudo(n) && (texts != Texts::Shown || n.text.is_none()) {
+        return;
+    }
+    if n.computed.display == DISPLAY_NONE {
+        texts = Texts::Unrendered;
     }
     if let Some(label) = n.a11y.label.as_deref().filter(|label| !label.trim().is_empty()) {
         name.gap = true;
@@ -112,19 +135,28 @@ unsafe fn collect_text(
     }
     let apart = !(in_line && continues_the_line(n));
     name.gap |= apart;
-    if let Some(txt) = n.text.as_deref() {
-        name.push(&crate::doc::apply_text_transform(txt, n.computed.inherited.text_transform));
+    if let Some(txt) = n.text_outside_children() {
+        let transform = if texts == Texts::Unrendered { 0 } else { n.computed.inherited.text_transform };
+        name.push(&crate::doc::apply_text_transform(txt, transform));
     }
     let in_line = lays_out_a_line(n);
     for &c in &n.children {
-        collect_text(c, skip, include_hidden, in_line, name);
+        collect_text(c, skip, texts, in_line, name);
     }
-    name.gap |= apart;
+    // A block in a line ends it after the element that holds the block.
+    let holds_block = || n.children.iter().any(|&c| !c.is_null() && is_pseudo(&*c) && is_block(&*c));
+    name.gap |= apart || texts != Texts::Unrendered && holds_block();
 }
 
 /// The error message of an invalid field: the text of the elements its `aria-errormessage`
 /// names, while `aria-invalid` is true (Chromium exposes it only then). Empty otherwise.
 pub unsafe fn error_message_text(node: *const Node) -> String {
+    let root = root_of(node);
+    error_message_from(node, |id| find_node_by_id(root, id))
+}
+
+/// [`error_message_text`], with `find` to look up an id.
+pub(crate) unsafe fn error_message_from(node: *const Node, mut find: impl FnMut(&str) -> *const Node) -> String {
     let mut out = String::new();
     if node.is_null() || !(*node).a11y.invalid {
         return out;
@@ -132,9 +164,8 @@ pub unsafe fn error_message_text(node: *const Node) -> String {
     let Some(ids) = (*node).a11y.error_message.as_deref() else {
         return out;
     };
-    let root = root_of(node);
     for id in ids.split_whitespace() {
-        let target = find_node_by_id(root, id);
+        let target = find(id);
         if !target.is_null() {
             collect_descendant_text(target, &mut out);
         }
@@ -149,7 +180,7 @@ pub(super) unsafe fn root_of(mut node: *const Node) -> *const Node {
     node
 }
 
-pub(super) unsafe fn find_node_by_id(cur: *const Node, id: &str) -> *const Node {
+pub(crate) unsafe fn find_node_by_id(cur: *const Node, id: &str) -> *const Node {
     if cur.is_null() || (*cur).removed {
         return std::ptr::null();
     }
@@ -171,7 +202,7 @@ pub fn is_labelable(n: &Node) -> bool {
         && !n.get_attr("type").is_some_and(|t| t.eq_ignore_ascii_case("hidden"))
 }
 
-fn label_for(n: &Node) -> Option<&str> {
+pub(crate) fn label_for(n: &Node) -> Option<&str> {
     n.get_attr("for").or_else(|| n.get_attr("htmlFor"))
 }
 
@@ -218,7 +249,14 @@ pub fn named_by_another(n: &Node) -> bool {
     is_labelable(n)
 }
 
-pub(super) unsafe fn label_element_name(node: *const Node) -> String {
+#[cfg(test)]
+thread_local! {
+    /// How often a page was searched for its labels.
+    pub(crate) static LABEL_SEARCHES: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
+}
+
+/// The name that the labels of `node` give it. `page_labels` has the labels of the page once one element looked for them.
+pub(super) unsafe fn label_element_name(node: *const Node, page_labels: &mut Option<Vec<*const Node>>) -> String {
     let mut out = String::new();
     if !is_labelable(&*node) {
         return out;
@@ -234,27 +272,34 @@ pub(super) unsafe fn label_element_name(node: *const Node) -> String {
         false
     };
     let id = (*node).id.as_deref().filter(|id| !id.is_empty());
-    let mut labels = Vec::new();
-    if id.is_some() {
-        collect_labels(root_of(node), &mut labels);
+    let mut around = Vec::new();
+    let labels = if id.is_some() {
+        page_labels.get_or_insert_with(|| {
+            #[cfg(test)]
+            LABEL_SEARCHES.set(LABEL_SEARCHES.get() + 1);
+            let mut found = Vec::new();
+            collect_labels(root_of(node), &mut found);
+            found
+        })
     } else {
         // Only a wrapping label can label an element without an id.
         let mut cur = (*node).parent as *const Node;
         while !cur.is_null() {
             if names_another(&*cur) {
-                labels.push(cur);
+                around.push(cur);
             }
             cur = (*cur).parent;
         }
-        labels.reverse();
-    }
-    for label in labels {
+        around.reverse();
+        &mut around
+    };
+    for &mut label in labels {
         let names_node = match label_for(&*label) {
             Some(f) => id == Some(f),
             None => is_ancestor(label) && first_labelable_descendant(label) == node,
         };
         if names_node {
-            collect_text(label, node, false, false, &mut NameText::new(&mut out));
+            collect_text(label, node, Texts::Shown, false, &mut NameText::new(&mut out));
         }
     }
     out
@@ -291,18 +336,40 @@ pub(super) unsafe fn is_grid_row(node: *const Node, role: AxRole) -> bool {
 }
 
 pub(super) unsafe fn resolve_labelled_by(node: *const Node) -> String {
-    let n = &*node;
+    referenced_text(node, (*node).a11y.labelled_by.as_deref())
+}
+
+/// The text of the elements that `ids` names, for `aria-labelledby` and `aria-describedby`. As in Chromium, a target
+/// that is hidden, or is in a hidden element, gives all of its text. One that shows gives the text that shows.
+pub(super) unsafe fn referenced_text(node: *const Node, ids: Option<&str>) -> String {
+    referenced_from(ids, |id| find_node_by_id(root_of(node), id))
+}
+
+/// [`referenced_text`], with `find` to look up an id.
+pub(crate) unsafe fn referenced_from(ids: Option<&str>, mut find: impl FnMut(&str) -> *const Node) -> String {
     let mut out = String::new();
-    if let Some(ids) = n.a11y.labelled_by.as_deref() {
-        let root = root_of(node);
-        for id in ids.split_whitespace() {
-            let target = find_node_by_id(root, id);
-            if !target.is_null() {
-                collect_text(target, std::ptr::null(), true, false, &mut NameText::new(&mut out));
-            }
+    for id in ids.unwrap_or("").split_whitespace() {
+        let target = find(id);
+        if !target.is_null() {
+            collect_text(target, std::ptr::null(), texts_of(target), false, &mut NameText::new(&mut out));
         }
     }
     out
+}
+
+/// The texts that `node` gives to an element that names it. A screen reader cannot reach a hidden one, so it gives all.
+/// `visibility` is inherited, so an element in a hidden one can show.
+unsafe fn texts_of(node: *const Node) -> Texts {
+    let mut hidden = (*node).computed.is_hidden();
+    let mut around = node;
+    while !around.is_null() {
+        if (*around).computed.display == DISPLAY_NONE {
+            return Texts::Unrendered;
+        }
+        hidden |= (*around).a11y.hidden;
+        around = (*around).parent;
+    }
+    if hidden { Texts::All } else { Texts::Shown }
 }
 
 pub unsafe fn effective_role(node: *const Node) -> AxRole {
