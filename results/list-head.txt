@@ -1,0 +1,386 @@
+LIST plain box, wrapper at 0,0: inline opacity of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 0,0: inline opacity of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST plain box, wrapper at 0,0: inline opacity of the wrapper on | = 2 calls, 1 with the same value again
+LIST plain box, wrapper at 0,0: inline opacity of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 0,0: inline opacity of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST plain box, wrapper at 0,0: inline opacity of the wrapper off | = 2 calls, 1 with the same value again
+LIST plain box, wrapper at 0,0: transform class of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 0,0: transform class of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST plain box, wrapper at 0,0: transform class of the wrapper on | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 3.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST plain box, wrapper at 0,0: transform class of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST plain box, wrapper at 0,0: transform class of the wrapper on | = 4 calls, 1 with the same value again
+LIST plain box, wrapper at 0,0: transform class of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 0,0: transform class of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST plain box, wrapper at 0,0: transform class of the wrapper off | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST plain box, wrapper at 0,0: transform class of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST plain box, wrapper at 0,0: transform class of the wrapper off | = 4 calls, 1 with the same value again
+LIST plain box, wrapper at 0,0: clip of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST plain box, wrapper at 0,0: clip of the wrapper on | = 1 calls, 0 with the same value again
+LIST plain box, wrapper at 0,0: clip of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST plain box, wrapper at 0,0: clip of the wrapper off | = 1 calls, 0 with the same value again
+LIST plain box, wrapper at 0,0: wrapper hidden | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 10.0 } }
+LIST plain box, wrapper at 0,0: wrapper hidden | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 0,0: wrapper hidden | RemoveChild { parent: page, child: WRAPPER }
+LIST plain box, wrapper at 0,0: wrapper hidden | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST plain box, wrapper at 0,0: wrapper hidden | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST plain box, wrapper at 0,0: wrapper hidden | SetFrame { view: later, frame: Frame { x: 0.0, y: -50.0, w: 100.0, h: 60.0 } }
+LIST plain box, wrapper at 0,0: wrapper hidden | = 6 calls, 1 with the same value again
+LIST plain box, wrapper at 0,0: wrapper shown | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 70.0 } }
+LIST plain box, wrapper at 0,0: wrapper shown | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 0,0: wrapper shown | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }
+LIST plain box, wrapper at 0,0: wrapper shown | SetVisual { view: WRAPPER opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 0,0: wrapper shown | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST plain box, wrapper at 0,0: wrapper shown | SetVisual { view: BOX opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 0,0: wrapper shown | SetFrame { view: later, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST plain box, wrapper at 0,0: wrapper shown | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST plain box, wrapper at 0,0: wrapper shown | = 8 calls, 3 with the same value again
+LIST box with a transition, wrapper at 0,0: fade down | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST box with a transition, wrapper at 0,0: fade down | InsertChild { parent: root, child: BOX, index: 1 }
+LIST box with a transition, wrapper at 0,0: fade down | = 2 calls, 1 with the same value again
+LIST box with a transition, wrapper at 0,0: fade up | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST box with a transition, wrapper at 0,0: fade up | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST box with a transition, wrapper at 0,0: fade up | = 2 calls, 1 with the same value again
+LIST plain box, wrapper at 7,0: inline opacity of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 7,0: inline opacity of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST plain box, wrapper at 7,0: inline opacity of the wrapper on | = 2 calls, 1 with the same value again
+LIST plain box, wrapper at 7,0: inline opacity of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 7,0: inline opacity of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST plain box, wrapper at 7,0: inline opacity of the wrapper off | = 2 calls, 1 with the same value again
+LIST plain box, wrapper at 7,0: transform class of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 7,0: transform class of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST plain box, wrapper at 7,0: transform class of the wrapper on | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 3.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST plain box, wrapper at 7,0: transform class of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST plain box, wrapper at 7,0: transform class of the wrapper on | = 4 calls, 1 with the same value again
+LIST plain box, wrapper at 7,0: transform class of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 7,0: transform class of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST plain box, wrapper at 7,0: transform class of the wrapper off | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST plain box, wrapper at 7,0: transform class of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST plain box, wrapper at 7,0: transform class of the wrapper off | = 4 calls, 1 with the same value again
+LIST plain box, wrapper at 7,0: clip of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST plain box, wrapper at 7,0: clip of the wrapper on | = 1 calls, 0 with the same value again
+LIST plain box, wrapper at 7,0: clip of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST plain box, wrapper at 7,0: clip of the wrapper off | = 1 calls, 0 with the same value again
+LIST plain box, wrapper at 7,0: wrapper hidden | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 10.0 } }
+LIST plain box, wrapper at 7,0: wrapper hidden | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 7,0: wrapper hidden | RemoveChild { parent: page, child: WRAPPER }
+LIST plain box, wrapper at 7,0: wrapper hidden | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST plain box, wrapper at 7,0: wrapper hidden | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST plain box, wrapper at 7,0: wrapper hidden | SetFrame { view: later, frame: Frame { x: 0.0, y: -50.0, w: 100.0, h: 60.0 } }
+LIST plain box, wrapper at 7,0: wrapper hidden | = 6 calls, 1 with the same value again
+LIST plain box, wrapper at 7,0: wrapper shown | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 70.0 } }
+LIST plain box, wrapper at 7,0: wrapper shown | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 7,0: wrapper shown | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }
+LIST plain box, wrapper at 7,0: wrapper shown | SetVisual { view: WRAPPER opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 7,0: wrapper shown | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST plain box, wrapper at 7,0: wrapper shown | SetVisual { view: BOX opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST plain box, wrapper at 7,0: wrapper shown | SetFrame { view: later, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST plain box, wrapper at 7,0: wrapper shown | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST plain box, wrapper at 7,0: wrapper shown | = 8 calls, 3 with the same value again
+LIST box with a transition, wrapper at 7,0: fade down | SetFrame { view: BOX, frame: Frame { x: 7.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST box with a transition, wrapper at 7,0: fade down | InsertChild { parent: root, child: BOX, index: 1 }
+LIST box with a transition, wrapper at 7,0: fade down | = 2 calls, 0 with the same value again
+LIST box with a transition, wrapper at 7,0: fade up | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST box with a transition, wrapper at 7,0: fade up | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST box with a transition, wrapper at 7,0: fade up | = 2 calls, 0 with the same value again
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper on | = 4 calls, 2 with the same value again
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box, wrapper at 0,0: inline opacity of the wrapper off | = 4 calls, 2 with the same value again
+LIST translucent box, wrapper at 0,0: transform class of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: transform class of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST translucent box, wrapper at 0,0: transform class of the wrapper on | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 3.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST translucent box, wrapper at 0,0: transform class of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: transform class of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST translucent box, wrapper at 0,0: transform class of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST translucent box, wrapper at 0,0: transform class of the wrapper on | = 6 calls, 2 with the same value again
+LIST translucent box, wrapper at 0,0: transform class of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: transform class of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST translucent box, wrapper at 0,0: transform class of the wrapper off | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST translucent box, wrapper at 0,0: transform class of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: transform class of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST translucent box, wrapper at 0,0: transform class of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box, wrapper at 0,0: transform class of the wrapper off | = 6 calls, 2 with the same value again
+LIST translucent box, wrapper at 0,0: clip of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST translucent box, wrapper at 0,0: clip of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: clip of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST translucent box, wrapper at 0,0: clip of the wrapper on | = 3 calls, 1 with the same value again
+LIST translucent box, wrapper at 0,0: clip of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST translucent box, wrapper at 0,0: clip of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: clip of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box, wrapper at 0,0: clip of the wrapper off | = 3 calls, 1 with the same value again
+LIST translucent box, wrapper at 0,0: wrapper hidden | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 10.0 } }
+LIST translucent box, wrapper at 0,0: wrapper hidden | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: wrapper hidden | RemoveChild { parent: page, child: WRAPPER }
+LIST translucent box, wrapper at 0,0: wrapper hidden | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST translucent box, wrapper at 0,0: wrapper hidden | RemoveChild { parent: root, child: BOX }
+LIST translucent box, wrapper at 0,0: wrapper hidden | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST translucent box, wrapper at 0,0: wrapper hidden | SetFrame { view: later, frame: Frame { x: 0.0, y: -50.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 0,0: wrapper hidden | = 7 calls, 1 with the same value again
+LIST translucent box, wrapper at 0,0: wrapper shown | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 70.0 } }
+LIST translucent box, wrapper at 0,0: wrapper shown | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: wrapper shown | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }
+LIST translucent box, wrapper at 0,0: wrapper shown | SetVisual { view: WRAPPER opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: wrapper shown | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 0,0: wrapper shown | SetVisual { view: BOX opacity: 0.5 }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 0,0: wrapper shown | SetFrame { view: later, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 0,0: wrapper shown | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST translucent box, wrapper at 0,0: wrapper shown | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box, wrapper at 0,0: wrapper shown | = 9 calls, 3 with the same value again
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper on | = 4 calls, 1 with the same value again
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 7.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box, wrapper at 7,0: inline opacity of the wrapper off | = 4 calls, 1 with the same value again
+LIST translucent box, wrapper at 7,0: transform class of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 7,0: transform class of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper on | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 3.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper on | = 6 calls, 1 with the same value again
+LIST translucent box, wrapper at 7,0: transform class of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 7,0: transform class of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper off | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 7.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box, wrapper at 7,0: transform class of the wrapper off | = 6 calls, 1 with the same value again
+LIST translucent box, wrapper at 7,0: clip of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST translucent box, wrapper at 7,0: clip of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: clip of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST translucent box, wrapper at 7,0: clip of the wrapper on | = 3 calls, 0 with the same value again
+LIST translucent box, wrapper at 7,0: clip of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST translucent box, wrapper at 7,0: clip of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 7.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: clip of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box, wrapper at 7,0: clip of the wrapper off | = 3 calls, 0 with the same value again
+LIST translucent box, wrapper at 7,0: wrapper hidden | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 10.0 } }
+LIST translucent box, wrapper at 7,0: wrapper hidden | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 7,0: wrapper hidden | RemoveChild { parent: page, child: WRAPPER }
+LIST translucent box, wrapper at 7,0: wrapper hidden | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST translucent box, wrapper at 7,0: wrapper hidden | RemoveChild { parent: root, child: BOX }
+LIST translucent box, wrapper at 7,0: wrapper hidden | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST translucent box, wrapper at 7,0: wrapper hidden | SetFrame { view: later, frame: Frame { x: 0.0, y: -50.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: wrapper hidden | = 7 calls, 1 with the same value again
+LIST translucent box, wrapper at 7,0: wrapper shown | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 70.0 } }
+LIST translucent box, wrapper at 7,0: wrapper shown | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 7,0: wrapper shown | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: wrapper shown | SetVisual { view: WRAPPER opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 7,0: wrapper shown | SetFrame { view: BOX, frame: Frame { x: 7.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: wrapper shown | SetVisual { view: BOX opacity: 0.5 }   <- SAME VALUE AGAIN
+LIST translucent box, wrapper at 7,0: wrapper shown | SetFrame { view: later, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST translucent box, wrapper at 7,0: wrapper shown | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST translucent box, wrapper at 7,0: wrapper shown | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box, wrapper at 7,0: wrapper shown | = 9 calls, 3 with the same value again
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper on | = 4 calls, 2 with the same value again
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box, wrapper at 0,0: inline opacity of the wrapper off | = 4 calls, 2 with the same value again
+LIST relative box, wrapper at 0,0: transform class of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: transform class of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST relative box, wrapper at 0,0: transform class of the wrapper on | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 3.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST relative box, wrapper at 0,0: transform class of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: transform class of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST relative box, wrapper at 0,0: transform class of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST relative box, wrapper at 0,0: transform class of the wrapper on | = 6 calls, 2 with the same value again
+LIST relative box, wrapper at 0,0: transform class of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: transform class of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST relative box, wrapper at 0,0: transform class of the wrapper off | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST relative box, wrapper at 0,0: transform class of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: transform class of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST relative box, wrapper at 0,0: transform class of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box, wrapper at 0,0: transform class of the wrapper off | = 6 calls, 2 with the same value again
+LIST relative box, wrapper at 0,0: clip of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST relative box, wrapper at 0,0: clip of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: clip of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST relative box, wrapper at 0,0: clip of the wrapper on | = 3 calls, 1 with the same value again
+LIST relative box, wrapper at 0,0: clip of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST relative box, wrapper at 0,0: clip of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: clip of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box, wrapper at 0,0: clip of the wrapper off | = 3 calls, 1 with the same value again
+LIST relative box, wrapper at 0,0: wrapper hidden | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 10.0 } }
+LIST relative box, wrapper at 0,0: wrapper hidden | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: wrapper hidden | RemoveChild { parent: page, child: WRAPPER }
+LIST relative box, wrapper at 0,0: wrapper hidden | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST relative box, wrapper at 0,0: wrapper hidden | RemoveChild { parent: root, child: BOX }
+LIST relative box, wrapper at 0,0: wrapper hidden | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST relative box, wrapper at 0,0: wrapper hidden | SetFrame { view: later, frame: Frame { x: 0.0, y: -50.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 0,0: wrapper hidden | = 7 calls, 1 with the same value again
+LIST relative box, wrapper at 0,0: wrapper shown | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 70.0 } }
+LIST relative box, wrapper at 0,0: wrapper shown | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: wrapper shown | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }
+LIST relative box, wrapper at 0,0: wrapper shown | SetVisual { view: WRAPPER opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: wrapper shown | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 0,0: wrapper shown | SetVisual { view: BOX opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 0,0: wrapper shown | SetFrame { view: later, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 0,0: wrapper shown | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST relative box, wrapper at 0,0: wrapper shown | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box, wrapper at 0,0: wrapper shown | = 9 calls, 3 with the same value again
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper on | = 4 calls, 1 with the same value again
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 7.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box, wrapper at 7,0: inline opacity of the wrapper off | = 4 calls, 1 with the same value again
+LIST relative box, wrapper at 7,0: transform class of the wrapper on | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 7,0: transform class of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST relative box, wrapper at 7,0: transform class of the wrapper on | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 3.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST relative box, wrapper at 7,0: transform class of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: transform class of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST relative box, wrapper at 7,0: transform class of the wrapper on | InsertChild { parent: root, child: WRAPPER, index: 1 }
+LIST relative box, wrapper at 7,0: transform class of the wrapper on | = 6 calls, 1 with the same value again
+LIST relative box, wrapper at 7,0: transform class of the wrapper off | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 7,0: transform class of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST relative box, wrapper at 7,0: transform class of the wrapper off | SetTransform { view: WRAPPER, transform: Transform2D { a: 1.0, b: 0.0, c: 0.0, d: 1.0, tx: 0.0, ty: 0.0 }, ox: 50.0, oy: 50.0 }
+LIST relative box, wrapper at 7,0: transform class of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 7.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: transform class of the wrapper off | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST relative box, wrapper at 7,0: transform class of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box, wrapper at 7,0: transform class of the wrapper off | = 6 calls, 1 with the same value again
+LIST relative box, wrapper at 7,0: clip of the wrapper on | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST relative box, wrapper at 7,0: clip of the wrapper on | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: clip of the wrapper on | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST relative box, wrapper at 7,0: clip of the wrapper on | = 3 calls, 0 with the same value again
+LIST relative box, wrapper at 7,0: clip of the wrapper off | SetVisual { view: WRAPPER opacity: 1.0 }
+LIST relative box, wrapper at 7,0: clip of the wrapper off | SetFrame { view: BOX, frame: Frame { x: 7.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: clip of the wrapper off | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box, wrapper at 7,0: clip of the wrapper off | = 3 calls, 0 with the same value again
+LIST relative box, wrapper at 7,0: wrapper hidden | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 10.0 } }
+LIST relative box, wrapper at 7,0: wrapper hidden | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 7,0: wrapper hidden | RemoveChild { parent: page, child: WRAPPER }
+LIST relative box, wrapper at 7,0: wrapper hidden | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST relative box, wrapper at 7,0: wrapper hidden | RemoveChild { parent: root, child: BOX }
+LIST relative box, wrapper at 7,0: wrapper hidden | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 0.0, h: 0.0 } }
+LIST relative box, wrapper at 7,0: wrapper hidden | SetFrame { view: later, frame: Frame { x: 0.0, y: -50.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: wrapper hidden | = 7 calls, 1 with the same value again
+LIST relative box, wrapper at 7,0: wrapper shown | SetFrame { view: page, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 70.0 } }
+LIST relative box, wrapper at 7,0: wrapper shown | SetVisual { view: page opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 7,0: wrapper shown | SetFrame { view: WRAPPER, frame: Frame { x: 7.0, y: 0.0, w: 233.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: wrapper shown | SetVisual { view: WRAPPER opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 7,0: wrapper shown | SetFrame { view: BOX, frame: Frame { x: 7.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: wrapper shown | SetVisual { view: BOX opacity: 1.0 }   <- SAME VALUE AGAIN
+LIST relative box, wrapper at 7,0: wrapper shown | SetFrame { view: later, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST relative box, wrapper at 7,0: wrapper shown | InsertChild { parent: page, child: WRAPPER, index: 0 }
+LIST relative box, wrapper at 7,0: wrapper shown | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box, wrapper at 7,0: wrapper shown | = 9 calls, 3 with the same value again
+LIST plain box: wrapper moved to the end | SetFrame { view: later, frame: Frame { x: 0.0, y: -50.0, w: 100.0, h: 60.0 } }
+LIST plain box: wrapper moved to the end | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 10.0, w: 240.0, h: 60.0 } }
+LIST plain box: wrapper moved to the end | InsertChild { parent: page, child: WRAPPER, index: 1 }
+LIST plain box: wrapper moved to the end | = 3 calls, 0 with the same value again
+LIST plain box: direct fade of the wrapper, tick 1 | InsertChild { parent: page, child: WRAPPER, index: 1 }
+LIST plain box: direct fade of the wrapper, tick 1 | = 1 calls, 0 with the same value again
+LIST plain box: direct fade of the wrapper, tick 2 | SetOpacityDirect { view: WRAPPER, opacity: 0.8 }
+LIST plain box: direct fade of the wrapper, tick 2 | = 1 calls, 0 with the same value again
+LIST plain box: direct fade of the wrapper, tick 3 | SetOpacityDirect { view: WRAPPER, opacity: 0.7 }
+LIST plain box: direct fade of the wrapper, tick 3 | = 1 calls, 0 with the same value again
+LIST plain box: direct fade of the wrapper, end | InsertChild { parent: page, child: WRAPPER, index: 1 }
+LIST plain box: direct fade of the wrapper, end | = 1 calls, 0 with the same value again
+LIST plain box: next ordinary commit | = 0 calls, 0 with the same value again
+LIST plain box in the first pane of a native view: mount | CreateView { kind: Custom, custom_type: 100, returned: NATIVE }
+LIST plain box in the first pane of a native view: mount | SetFrame { view: NATIVE, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }
+LIST plain box in the first pane of a native view: mount | SetVisual { view: NATIVE opacity: 1.0 }
+LIST plain box in the first pane of a native view: mount | CreateView { kind: View, custom_type: 0, returned: pane0 }
+LIST plain box in the first pane of a native view: mount | SetFrame { view: pane0, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }
+LIST plain box in the first pane of a native view: mount | SetVisual { view: pane0 opacity: 1.0 }
+LIST plain box in the first pane of a native view: mount | CreateView { kind: View, custom_type: 0, returned: BOX }
+LIST plain box in the first pane of a native view: mount | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST plain box in the first pane of a native view: mount | SetVisual { view: BOX opacity: 1.0 }
+LIST plain box in the first pane of a native view: mount | InsertChild { parent: pane0, child: BOX, index: 0 }
+LIST plain box in the first pane of a native view: mount | CreateView { kind: View, custom_type: 0, returned: pane1 }
+LIST plain box in the first pane of a native view: mount | SetFrame { view: pane1, frame: Frame { x: 0.0, y: 60.0, w: 240.0, h: 0.0 } }
+LIST plain box in the first pane of a native view: mount | SetVisual { view: pane1 opacity: 1.0 }
+LIST plain box in the first pane of a native view: mount | InsertChild { parent: NATIVE, child: pane0, index: 0 }
+LIST plain box in the first pane of a native view: mount | InsertChild { parent: NATIVE, child: pane1, index: 1 }
+LIST plain box in the first pane of a native view: mount | InsertChild { parent: root, child: NATIVE, index: 0 }
+LIST plain box in the first pane of a native view: mount | = 16 calls, 0 with the same value again
+LIST translucent box: wrapper moved to the end | SetFrame { view: later, frame: Frame { x: 0.0, y: -50.0, w: 100.0, h: 60.0 } }
+LIST translucent box: wrapper moved to the end | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 10.0, w: 240.0, h: 60.0 } }
+LIST translucent box: wrapper moved to the end | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST translucent box: wrapper moved to the end | InsertChild { parent: page, child: WRAPPER, index: 1 }
+LIST translucent box: wrapper moved to the end | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box: wrapper moved to the end | = 5 calls, 0 with the same value again
+LIST translucent box: direct fade of the wrapper, tick 1 | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box: direct fade of the wrapper, tick 1 | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST translucent box: direct fade of the wrapper, tick 1 | InsertChild { parent: page, child: WRAPPER, index: 1 }
+LIST translucent box: direct fade of the wrapper, tick 1 | = 3 calls, 0 with the same value again
+LIST translucent box: direct fade of the wrapper, tick 2 | SetOpacityDirect { view: WRAPPER, opacity: 0.8 }
+LIST translucent box: direct fade of the wrapper, tick 2 | = 1 calls, 0 with the same value again
+LIST translucent box: direct fade of the wrapper, tick 3 | SetOpacityDirect { view: WRAPPER, opacity: 0.7 }
+LIST translucent box: direct fade of the wrapper, tick 3 | = 1 calls, 0 with the same value again
+LIST translucent box: direct fade of the wrapper, end | InsertChild { parent: page, child: WRAPPER, index: 1 }
+LIST translucent box: direct fade of the wrapper, end | = 1 calls, 0 with the same value again
+LIST translucent box: next ordinary commit | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST translucent box: next ordinary commit | InsertChild { parent: root, child: BOX, index: 1 }
+LIST translucent box: next ordinary commit | = 2 calls, 0 with the same value again
+LIST translucent box in the first pane of a native view: mount | CreateView { kind: Custom, custom_type: 100, returned: NATIVE }
+LIST translucent box in the first pane of a native view: mount | SetFrame { view: NATIVE, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }
+LIST translucent box in the first pane of a native view: mount | SetVisual { view: NATIVE opacity: 1.0 }
+LIST translucent box in the first pane of a native view: mount | CreateView { kind: View, custom_type: 0, returned: pane0 }
+LIST translucent box in the first pane of a native view: mount | SetFrame { view: pane0, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }
+LIST translucent box in the first pane of a native view: mount | SetVisual { view: pane0 opacity: 1.0 }
+LIST translucent box in the first pane of a native view: mount | CreateView { kind: View, custom_type: 0, returned: BOX }
+LIST translucent box in the first pane of a native view: mount | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST translucent box in the first pane of a native view: mount | SetVisual { view: BOX opacity: 0.5 }
+LIST translucent box in the first pane of a native view: mount | CreateView { kind: View, custom_type: 0, returned: pane1 }
+LIST translucent box in the first pane of a native view: mount | SetFrame { view: pane1, frame: Frame { x: 0.0, y: 60.0, w: 240.0, h: 0.0 } }
+LIST translucent box in the first pane of a native view: mount | SetVisual { view: pane1 opacity: 1.0 }
+LIST translucent box in the first pane of a native view: mount | InsertChild { parent: NATIVE, child: pane0, index: 0 }
+LIST translucent box in the first pane of a native view: mount | InsertChild { parent: NATIVE, child: pane1, index: 1 }
+LIST translucent box in the first pane of a native view: mount | InsertChild { parent: NATIVE, child: BOX, index: 2 }
+LIST translucent box in the first pane of a native view: mount | InsertChild { parent: root, child: NATIVE, index: 0 }
+LIST translucent box in the first pane of a native view: mount | = 16 calls, 0 with the same value again
+LIST relative box: wrapper moved to the end | SetFrame { view: later, frame: Frame { x: 0.0, y: -50.0, w: 100.0, h: 60.0 } }
+LIST relative box: wrapper moved to the end | SetFrame { view: WRAPPER, frame: Frame { x: 0.0, y: 10.0, w: 240.0, h: 60.0 } }
+LIST relative box: wrapper moved to the end | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST relative box: wrapper moved to the end | InsertChild { parent: page, child: WRAPPER, index: 1 }
+LIST relative box: wrapper moved to the end | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box: wrapper moved to the end | = 5 calls, 0 with the same value again
+LIST relative box: direct fade of the wrapper, tick 1 | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box: direct fade of the wrapper, tick 1 | InsertChild { parent: WRAPPER, child: BOX, index: 0 }
+LIST relative box: direct fade of the wrapper, tick 1 | InsertChild { parent: page, child: WRAPPER, index: 1 }
+LIST relative box: direct fade of the wrapper, tick 1 | = 3 calls, 0 with the same value again
+LIST relative box: direct fade of the wrapper, tick 2 | SetOpacityDirect { view: WRAPPER, opacity: 0.8 }
+LIST relative box: direct fade of the wrapper, tick 2 | = 1 calls, 0 with the same value again
+LIST relative box: direct fade of the wrapper, tick 3 | SetOpacityDirect { view: WRAPPER, opacity: 0.7 }
+LIST relative box: direct fade of the wrapper, tick 3 | = 1 calls, 0 with the same value again
+LIST relative box: direct fade of the wrapper, end | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 10.0, w: 100.0, h: 60.0 } }
+LIST relative box: direct fade of the wrapper, end | InsertChild { parent: page, child: WRAPPER, index: 1 }
+LIST relative box: direct fade of the wrapper, end | InsertChild { parent: root, child: BOX, index: 1 }
+LIST relative box: direct fade of the wrapper, end | = 3 calls, 0 with the same value again
+LIST relative box: next ordinary commit | = 0 calls, 0 with the same value again
+LIST relative box in the first pane of a native view: mount | CreateView { kind: Custom, custom_type: 100, returned: NATIVE }
+LIST relative box in the first pane of a native view: mount | SetFrame { view: NATIVE, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }
+LIST relative box in the first pane of a native view: mount | SetVisual { view: NATIVE opacity: 1.0 }
+LIST relative box in the first pane of a native view: mount | CreateView { kind: View, custom_type: 0, returned: pane0 }
+LIST relative box in the first pane of a native view: mount | SetFrame { view: pane0, frame: Frame { x: 0.0, y: 0.0, w: 240.0, h: 60.0 } }
+LIST relative box in the first pane of a native view: mount | SetVisual { view: pane0 opacity: 1.0 }
+LIST relative box in the first pane of a native view: mount | CreateView { kind: View, custom_type: 0, returned: BOX }
+LIST relative box in the first pane of a native view: mount | SetFrame { view: BOX, frame: Frame { x: 0.0, y: 0.0, w: 100.0, h: 60.0 } }
+LIST relative box in the first pane of a native view: mount | SetVisual { view: BOX opacity: 1.0 }
+LIST relative box in the first pane of a native view: mount | CreateView { kind: View, custom_type: 0, returned: pane1 }
+LIST relative box in the first pane of a native view: mount | SetFrame { view: pane1, frame: Frame { x: 0.0, y: 60.0, w: 240.0, h: 0.0 } }
+LIST relative box in the first pane of a native view: mount | SetVisual { view: pane1 opacity: 1.0 }
+LIST relative box in the first pane of a native view: mount | InsertChild { parent: NATIVE, child: pane0, index: 0 }
+LIST relative box in the first pane of a native view: mount | InsertChild { parent: NATIVE, child: pane1, index: 1 }
+LIST relative box in the first pane of a native view: mount | InsertChild { parent: NATIVE, child: BOX, index: 2 }
+LIST relative box in the first pane of a native view: mount | InsertChild { parent: root, child: NATIVE, index: 0 }
+LIST relative box in the first pane of a native view: mount | = 16 calls, 0 with the same value again

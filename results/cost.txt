@@ -1,0 +1,33 @@
+COST shadcn styles.css              parent     2815060     2815075 head     2857325     2857317  change +1.50 %  spread 0.00 %
+COST plain, 100 rules               parent      974045      974044 head      992312      997799  change +2.16 %  spread 0.55 %
+COST landing.css                    parent     6596728     6597821 head     6717198     6779409  change +2.29 %  spread 0.92 %
+COST plain, 1000 rules              parent     7865286     7865291 head     7998658     7998653  change +1.70 %  spread 0.00 %
+COST mixed, 100 rules               parent      985554      985461 head     1010110     1009566  change +2.47 %  spread 0.05 %
+COST mixed, 1000 rules              parent     7142279     7152671 head     7290132     7294377  change +2.03 %  spread 0.15 %
+COST hover, 100 rules               parent      791635      791637 head      812051      812051  change +2.58 %  spread 0.00 %
+COST hover, 1000 rules              parent     5252372     5252369 head     5479681     5479684  change +4.33 %  spread 0.00 %
+COST layers, 100 rules              parent      822283      822281 head      844353      844362  change +2.68 %  spread 0.00 %
+COST plain, 10000 rules             parent    70801792    70801828 head    72297093    72297280  change +2.11 %  spread 0.00 %
+COST mixed, 10000 rules             parent    71018431    71010062 head    72985347    72984345  change +2.77 %  spread 0.01 %
+COST layers, 1000 rules             parent     5905584     5905580 head     6076948     6076945  change +2.90 %  spread 0.00 %
+COST hover, 10000 rules             parent    51059405    51059687 head    53498783    53498769  change +4.78 %  spread 0.00 %
+COST vars, 100 rules                parent      829643      829645 head      820167      823765  change -0.93 %  spread 0.44 %
+COST vars, 1000 rules               parent     5135472     5135361 head     5335317     5335316  change +3.89 %  spread 0.00 %
+COST layers, 10000 rules            parent    55423249    55423079 head    57298960    57299068  change +3.38 %  spread 0.00 %
+COST vars, 10000 rules              parent    51704482    51704317 head    53700599    53700805  change +3.86 %  spread 0.00 %
+FADE 10 boxes fade-plain, instructions per tick: parent 1724 head 1725 fixed 1734 fixed 1732 head 1730 parent 1716
+FADE 10 boxes fade-layer, instructions per tick: parent 1725 head 3369 fixed 1737 fixed 1739 head 3374 parent 1721
+FADE 10 boxes fade-kept, instructions per tick: parent 1723 head 3146 fixed 1733 fixed 1735 head 3145 parent 1720
+FADE 10 boxes fade-rel, instructions per tick: parent 46982 head 49086 fixed 160266 fixed 160255 head 49083 parent 46974
+FADE 50 boxes fade-plain, instructions per tick: parent 1756 head 1765 fixed 1795 fixed 1745 head 1782 parent 1780
+FADE 50 boxes fade-layer, instructions per tick: parent 1759 head 9840 fixed 1780 fixed 1776 head 9836 parent 1740
+FADE 50 boxes fade-kept, instructions per tick: parent 1755 head 8670 fixed 1798 fixed 1776 head 8670 parent 1798
+FADE 50 boxes fade-rel, instructions per tick: parent 212890 head 222033 fixed 741282 fixed 741298 head 222053 parent 212926
+FADE 250 boxes fade-plain, instructions per tick: parent 1802 head 1888 fixed 1836 fixed 1816 head 1810 parent 1739
+FADE 250 boxes fade-kept, instructions per tick: parent 1862 head 36209 fixed 1830 fixed 1686 head 36293 parent 1739
+FADE 250 boxes fade-layer, instructions per tick: parent 1767 head 42141 fixed 2383 fixed 1719 head 42034 parent 1719
+FADE 250 boxes fade-rel, instructions per tick: parent 1045152 head 1089488 fixed 3607930 fixed 3607937 head 1089451 parent 1045181
+FADE 1000 boxes fade-plain, instructions per tick: parent 1913 head 1798 fixed 1800 fixed 1793 head 1466 parent 2177
+FADE 1000 boxes fade-kept, instructions per tick: parent 2144 head 139703 fixed 1460 fixed 1948 head 140176 parent 2030
+FADE 1000 boxes fade-layer, instructions per tick: parent 1581 head 163029 fixed 199 fixed 8035 head 162580 parent 2143
+FADE 1000 boxes fade-rel, instructions per tick: parent 4165959 head 4342344 fixed 14402273 fixed 14402539 head 4341681 parent 4165840

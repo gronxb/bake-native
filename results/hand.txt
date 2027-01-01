@@ -1,0 +1,65 @@
+HAND Z1 negative z-index on a static translucent block child of a wrapper with a background
+HAND    start        hit   {"rw":0,"wr":0,"ww":12,"rr":60} 
+HAND    start        shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 0 repaired 1
+HAND    calm         hit   {"rw":0,"wr":0,"ww":12,"rr":60} 
+HAND    calm         shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 0 repaired 1
+HAND Z2 z-index 2 on a static translucent block child, later sibling relative z-index 1
+HAND    start        hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 2 parent 2 head 1 repaired 2
+HAND    start        shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 2 parent 2 head 1 repaired 2
+HAND    calm         hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 2 parent 2 head 1 repaired 2
+HAND    calm         shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 2 parent 2 head 1 repaired 2
+HAND Z3 as Z1 without z-index
+HAND    start        hit   {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    start        shown {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    calm         hit   {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    calm         shown {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND F flex item with z-index, then a transformed item, in one flex wrapper
+HAND    start        hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 2 repaired 1
+HAND    start        shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 2 repaired 1
+HAND    calm         hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 2 repaired 1
+HAND    calm         shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 2 repaired 1
+HAND S two wrappers with a translucent box, the later has a hovered look
+HAND    start        hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND    start        shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND    calm         hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND    calm         shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND S2 the same with a transition
+HAND    start        hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND    start        shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND    calm         hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND    calm         shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND C the later wrapper clips
+HAND    start        hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND    start        shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND    calm         hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND    calm         shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 3 parent 3 head 1 repaired 3
+HAND D1 no wrapper: a box at opacity .98 gets direct opacity 1, then a later sibling
+HAND    start        hit   {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    start        shown {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    dop0=1       hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 0 repaired 1
+HAND    dop0=1       shown {"rw":0,"wr":0,"ww":12,"rr":60} 
+HAND    calm         hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 0 repaired 1
+HAND    calm         shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 0 repaired 1
+HAND D2 in a wrapper
+HAND    start        hit   {"rw":0,"wr":12,"ww":0,"rr":60} 
+HAND    start        shown {"rw":0,"wr":12,"ww":0,"rr":60} 
+HAND    dop1=1       hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 2 parent 2 head 1 repaired 2
+HAND    dop1=1       shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 2 parent 2 head 1 repaired 2
+HAND    calm         hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 2 parent 2 head 1 repaired 2
+HAND    calm         shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 2 parent 2 head 1 repaired 2
+HAND D3 the later sibling gets a direct transform
+HAND    start        hit   {"rw":0,"wr":12,"ww":0,"rr":60} 
+HAND    start        shown {"rw":0,"wr":12,"ww":0,"rr":60} 
+HAND    dtr2=3       hit   {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    dtr2=3       shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 2 parent 2 head 1 repaired 2
+HAND    calm         hit   {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    calm         shown {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND P no wrapper: a hovered look ends the layer
+HAND    start        hit   {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    start        shown {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    hover0       hit   {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 0 repaired 1
+HAND    hover0       shown {"rw":12,"wr":0,"ww":0,"rr":60} chromium 1 parent 1 head 0 repaired 1
+HAND    hover-1      hit   {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    hover-1      shown {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    calm         hit   {"rw":0,"wr":0,"ww":0,"rr":72} 
+HAND    calm         shown {"rw":0,"wr":0,"ww":0,"rr":72} 

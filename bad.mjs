@@ -1,0 +1,12 @@
+// bad.mjs <dir of parent/head/fixed.jsonl.gz> <out.json>: the 581 right -> wrong points with cause, page and values
+import fs from 'node:fs'; import zlib from 'node:zlib'; import { judge } from './job/probe/order.mjs';
+const [O, out] = process.argv.slice(2), z = f => zlib.gunzipSync(fs.readFileSync(f)).toString(), { pages } = JSON.parse(fs.readFileSync('pages.json')), ex = JSON.parse(z('job/probe/expected.json.gz')), sty = JSON.parse(z('job/probe/styles.json.gz'));
+const load = f => Object.fromEntries(z(f).trim().split('\n').map(l => { const o = JSON.parse(l); return [o.id, o.rows]; })), [A, B, F] = ['parent', 'head', 'fixed'].map(s => load(`${O}/${s}.jsonl.gz`)); const rows = [], sum = {};
+for (const p of pages) { const cls = p.nodes.map(n => n.c), s = p.nodes.map(n => n.s), dir = {}; [{ k: 'start' }, ...p.steps].forEach((t, j) => { if (t.k === 'class') cls[t.n] = t.v; if (t.k === 'style') s[t.n] = t.v; if (t.k === 'dop' || t.k === 'dtr') dir[t.n] = 1;
+  const q = ex[p.id][j], m = A[p.id][j], n = B[p.id][j], f = F[p.id][j]; if (m.t || n.t) return; const has = (i, ...c) => cls[i].split(' ').some(x => c.includes(x)), up = i => { const r = []; for (; i >= 0; i = p.nodes[i].p) r.push(i); return r; }; const lay = q.q.some((r, i) => r.some((v, k) => Math.abs(v - m.r[i][k]) > .6));
+  const flex = i => p.nodes[i].p >= 0 && has(p.nodes[i].p, 'f', 'fr'), zz = i => has(i, 'z1', 'z2', 'zm') && !has(i, 'rel', 'abs'); let own;
+  for (const w of ['h', 's']) q[w].forEach((v, i) => { if (m[w][i] !== v || n[w][i] === v) return; const all = [...new Set([...up(v), ...up(n[w][i])])];
+    const cause = lay ? 'layout' : all.some(i => zz(i) && !flex(i)) ? 'Z' : all.some(i => i in dir) ? 'D' : all.some(i => zz(i) && flex(i)) ? 'F' : up(v).some(i => has(i, 'hid', 'scr', 'clp', 'hx')) ? 'C' : 'S';
+    own ??= judge(p.nodes, sty[p.id][j], n.r); rows.push({ cause, page: p.id, step: j, kind: w === 'h' ? 'hit' : 'shown', x: i % 9 * 25 + 12.5, y: (i / 9 | 0) * 22 + 10.5, chromium: v, parent: m[w][i], head: n[w][i], repaired: f[w][i], ownBoxes: own[w][i] });
+    const c = sum[cause] ??= { points: 0, pages: new Set(), repairedRight: 0, rightForOwnBoxes: 0 }; c.points++; c.pages.add(p.id); c.repairedRight += f[w][i] === v; c.rightForOwnBoxes += n[w][i] === own[w][i]; }); }); }
+for (const c in sum) sum[c].pages = sum[c].pages.size; console.table(sum); fs.writeFileSync(out, JSON.stringify(rows));

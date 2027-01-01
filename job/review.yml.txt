@@ -1,0 +1,57 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['@BRANCH@']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '@HEAD@', BASE_SHA: '@BASE@' }
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '@HEAD@', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '@BASE@', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc -V
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends valgrind > /dev/null; valgrind --version
+      - name: Builds of the probes
+        run: |
+          cp -r head fixed; node probes/probe/fix.mjs $PWD/fixed/native/rust/crates; git -C fixed diff > "$L/fix.diff"
+          for d in head parent fixed; do c=$d/native/rust/crates; cp probes/probe/rv_pages.rs probes/probe/rv_list.rs probes/probe/rv_fixed.rs $c/bake-core/tests/; mkdir -p $c/bake-css/examples; cp probes/probe/rv_read.rs $c/bake-css/examples/; cp probes/probe/rv_cost.rs $c/bake-core/examples/; done
+          b() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages --test rv_list --test rv_fixed --no-run > "$L/build-$1.log" 2>&1 || { grep -E "^error" -A14 "$L/build-$1.log" | head -150; return 1; }; }
+          b fixed || exit 1; b head & a=$!; b parent & o=$!; r=0; wait $a || r=1; wait $o || r=1; exit $r
+      - name: Random and smallest pages against Chromium
+        run: |
+          node probes/probe/gen.mjs @COUNT@ @SEED@ pages.json; sha256sum pages.json
+          t() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi "${@:2}"; }
+          for d in head parent fixed; do (export RV_IN=$PWD/pages.json RV_OUT=$PWD/$d.jsonl; t $d --test rv_pages > "$L/pages-$d.log" 2>&1; export RV_IN=$PWD/probes/probe/hand.json RV_OUT=$PWD/hand-$d.jsonl; t $d --test rv_pages > "$L/hand-$d.log" 2>&1
+            t $d --test rv_list -- --nocapture --test-threads=1 > "$L/list-$d.txt" 2>&1; t $d --test rv_fixed -- --nocapture --test-threads=1 > "$L/fixed-$d.txt" 2>&1) & done; wait; tail -qn 3 "$L"/*.log
+          for d in head fixed; do node probes/probe/compare.mjs pages.json probes/probe/expected.json.gz parent.jsonl $d.jsonl > "$L/compare-$d.txt"; grep -A1 "^pages\|^without" "$L/compare-$d.txt"; done
+          node probes/probe/hand.mjs > "$L/hand.txt"; gzip -k *.jsonl; cp *.jsonl.gz "$L/"
+      - name: The tests of the repository on the repaired copy
+        if: ${{ !cancelled() }}
+        run: |
+          rm -f fixed/native/rust/crates/bake-core/tests/rv_*.rs
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t-fixed" cargo test --no-fail-fast --manifest-path fixed/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi > "$L/tests-fixed.txt" 2>&1 || true
+          grep -c "^test .* ok$" "$L/tests-fixed.txt"; grep "^test .*FAILED" "$L/tests-fixed.txt" || true
+      - name: The wrong changes that the tests let live
+        if: ${{ !cancelled() }}
+        run: |
+          node probes/probe/gen.mjs @COUNT@ @SEED@ pages.json; rm -f head/native/rust/crates/bake-core/tests/rv_*.rs; cp probes/probe/rv_kill.rs head/native/rust/crates/bake-core/tests/; cp -r head head2
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t0" node probes/probe/kill.mjs $PWD/head/native/rust/crates 0/2 > "$L/kill0.txt" 2>&1 & a=$!
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t1" node probes/probe/kill.mjs $PWD/head2/native/rust/crates 1/2 > "$L/kill1.txt" 2>&1 & b=$!
+          r=0; wait $a || r=1; wait $b || r=1; cut -c1-700 "$L"/kill?.txt; exit $r
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }

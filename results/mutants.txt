@@ -1,0 +1,43 @@
+unchanged true 
+MUTANT killed | a touch does not hold the move | bake-core/src/doc/host_lift.rs | a_style_that_changes_under_a_touch_moves_the_view_after_the_touch result: 
+MUTANT LIVES | the new view waits too | bake-core/src/doc/host_lift.rs |  
+MUTANT LIVES | focus-within is no interaction | bake-core/src/doc/host_lift.rs |  
+MUTANT LIVES | pressed chain is not reset | bake-core/src/doc/host_lift.rs |  
+MUTANT killed | ancestors are not resolved for variables | bake-core/src/doc/host_lift.rs | a_pressed_hovered_or_focused_look_moves_no_view_in_either_direction result: 
+MUTANT LIVES | generated boxes ask as elements | bake-core/src/doc/host_lift.rs |  
+MUTANT LIVES | a lifted box does not hold its own | bake-core/src/doc/host_lift.rs |  
+MUTANT LIVES | transform transitions do not hold | bake-core/src/doc/host_lift.rs |  
+MUTANT LIVES | rest_changed does not note the wait | bake-core/src/doc/host_lift.rs |  
+MUTANT killed | the end of a touch asks no commit | bake-core/src/doc/touch.rs | a_style_that_changes_under_a_touch_moves_the_view_after_the_touch result: 
+MUTANT killed | inline opacity is not read | bake-core/src/paint_order.rs | a_changed_style_at_rest_moves_the_view_once a_known_hovered_look_does_not_hide_a_change_of_the_style_at_rest result: 
+MUTANT LIVES | backdrop blur prop is not read | bake-core/src/paint_order.rs |  
+MUTANT LIVES | stack_key without lifts_at_rest | bake-core/src/paint_order.rs |  
+MUTANT killed | holds_movers never counts static boxes | bake-core/src/paint_order.rs | a_direct_fade_of_a_plain_wrapper_moves_its_lifted_child_once result: 
+MUTANT killed | lift_target does not stop where it was placed | bake-core/src/paint_order.rs | a_direct_fade_of_a_plain_wrapper_moves_its_lifted_child_once a_transition_moves_no_view_while_it_runs a_translucent_icon_stays_in_a_button_with_a_pressed_look 
+MUTANT killed | the kept rest is never used | bake-css/src/invalidation.rs | invalidation::tests::a_style_at_rest_is_kept_only_when_the_shown_rules_tell_it result: 
+MUTANT killed | an unclear rule is not noted | bake-css/src/invalidation.rs | invalidation::tests::a_style_at_rest_is_kept_only_when_the_shown_rules_tell_it result: 
+MUTANT killed | pseudo-elements do not count | bake-css/src/invalidation.rs | invalidation::tests::pseudo_elements_and_variables_are_told_apart result: 
+MUTANT killed | inline variables do not count | bake-css/src/invalidation.rs | invalidation::tests::an_inline_value_that_reads_a_variable_counts_once_a_state_changes_any result: 
+MUTANT LIVES | clip, position and display are no layer | bake-css/src/invalidation.rs |  
+MUTANT LIVES | :nth-child of is not searched | bake-css/src/invalidation.rs |  
+unchanged true 
+MUTANT LIVES | a waiting box is not asked again | bake-core/src/doc/host_lift.rs |  
+MUTANT killed | focus is no interaction | bake-core/src/doc/host_lift.rs | a_pressed_hovered_or_focused_look_moves_no_view_in_either_direction result: 
+MUTANT killed | focused chain is not reset | bake-core/src/doc/host_lift.rs | a_pressed_hovered_or_focused_look_moves_no_view_in_either_direction result: 
+MUTANT killed | states are not put back | bake-core/src/doc/host_lift.rs | a_style_at_rest_that_changes_under_the_pointer_is_found_without_the_pointer result: 
+MUTANT LIVES | generated boxes take the shown look | bake-core/src/doc/host_lift.rs |  
+MUTANT killed | direct setter does not hold | bake-core/src/doc/host_lift.rs | a_direct_fade_of_a_plain_wrapper_moves_its_lifted_child_once result: 
+MUTANT LIVES | animations do not hold | bake-core/src/doc/host_lift.rs |  
+MUTANT LIVES | rest_changed never | bake-core/src/doc/host_lift.rs |  
+MUTANT LIVES | the ticks ask no commit | bake-core/src/doc/animation.rs |  
+MUTANT LIVES | only the pressed box itself waits | bake-core/src/doc/touch.rs |  
+MUTANT LIVES | inline transform is not read | bake-core/src/paint_order.rs |  
+MUTANT LIVES | an open layer lifts | bake-core/src/paint_order.rs |  
+MUTANT killed | holds_movers counts every static box | bake-core/src/paint_order.rs | a_transition_moves_no_view_while_it_runs result: 
+MUTANT LIVES | holds_movers does not go deeper | bake-core/src/paint_order.rs |  
+MUTANT LIVES | direct opacity commits for a static layer | bake-core/src/doc/properties.rs |  
+MUTANT killed | the rest is kept when unclear | bake-css/src/invalidation.rs | invalidation::tests::a_style_at_rest_is_kept_only_when_the_shown_rules_tell_it result: 
+MUTANT killed | variables of a state do not count | bake-css/src/invalidation.rs | invalidation::tests::an_inline_value_that_reads_a_variable_counts_once_a_state_changes_any invalidation::tests::pseudo_elements_and_variables_are_told_apart invalidation::tests::a_state_rule_names_the_subject_whose_layer_it_changes 
+MUTANT killed | rules that read variables do not count | bake-css/src/invalidation.rs | invalidation::tests::a_state_rule_names_the_subject_whose_layer_it_changes result: 
+MUTANT killed | keys without a class are lost | bake-css/src/invalidation.rs | invalidation::tests::a_state_rule_names_the_subject_whose_layer_it_changes result: 
+MUTANT killed | :has is not searched | bake-css/src/invalidation.rs | invalidation::tests::a_state_rule_names_the_subject_whose_layer_it_changes result: 

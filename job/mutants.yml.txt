@@ -1,0 +1,57 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['@BRANCH@']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: 0, CARGO_PROFILE_TEST_DEBUG: 0, CARGO_TERM_COLOR: never, HEAD_SHA: '@HEAD@', BASE_SHA: '@BASE@' }
+jobs:
+  probes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 110
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '@HEAD@', path: head, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '@BASE@', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          for d in head parent; do git -C $d rev-parse HEAD 'HEAD^{tree}'; done
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; nproc
+          rustup toolchain install stable --profile minimal > /dev/null 2>&1; rustup default stable; rustc -V
+          sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends valgrind > /dev/null; valgrind --version
+      - name: Builds of the probes
+        run: |
+          for d in head parent; do c=$d/native/rust/crates; cp probes/probe/rv_pages.rs probes/probe/rv_fixed.rs $c/bake-core/tests/; mkdir -p $c/bake-css/examples; cp probes/probe/rv_read.rs $c/bake-css/examples/; cp probes/probe/rv_cost.rs $c/bake-core/examples/; done
+          b() { CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test $2 --no-run > "$L/build-$1-$2.log" 2>&1 || { grep -E "^error" -A12 "$L/build-$1-$2.log" | head -60; return 1; }; }
+          b head rv_pages & a=$!; b parent rv_pages & o=$!; r=0; wait $a || r=1; wait $o || r=1; b head rv_fixed || r=1; b parent rv_fixed || r=1; exit $r
+      - name: Random pages against Chromium
+        if: ${{ !cancelled() }}
+        run: |
+          node probes/probe/gen.mjs @COUNT@ @SEED@ pages.json; sha256sum pages.json; export RV_IN=$PWD/pages.json
+          for d in head parent; do RV_OUT=$PWD/$d.jsonl CARGO_TARGET_DIR="$RUNNER_TEMP/t-$d" cargo test --manifest-path $d/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages -- --nocapture > "$L/pages-$d.log" 2>&1 & done; wait; tail -n 4 "$L"/pages-*.log
+          node probes/probe/compare.mjs pages.json probes/probe/expected.json.gz parent.jsonl head.jsonl | tee "$L/compare.txt" | cut -c1-600; gzip -k head.jsonl parent.jsonl; cp *.jsonl.gz "$L/"
+      - name: Smallest pages
+        if: ${{ !cancelled() }}
+        run: |
+          export RV_IN=$PWD/probes/probe/hand.json
+          for d in head parent; do RV_OUT=$PWD/hand-$d.jsonl CARGO_TARGET_DIR="$RUNNER_TEMP/t-$d" cargo test --manifest-path $d/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages > "$L/hand-$d.log" 2>&1; done
+          node probes/probe/hand.mjs | tee "$L/hand.txt"
+      - name: Wrong changes, and the cost of a fade
+        if: ${{ !cancelled() }}
+        run: |
+          rm -f head/native/rust/crates/bake-core/tests/rv_*.rs; cp -r head head2
+          r() { CARGO_PROFILE_RELEASE_STRIP=none CARGO_PROFILE_RELEASE_LTO=thin CARGO_TARGET_DIR="$RUNNER_TEMP/r-$1" cargo build --release --manifest-path $1/native/rust/Cargo.toml -p bake-core --example rv_cost > "$L/release-$1.log" 2>&1; }
+          (r parent; cp -r head head3; r head3) & 
+          CARGO_TARGET_DIR="$RUNNER_TEMP/t-head" node probes/probe/mutants.mjs $PWD/head/native/rust/crates 0/2 > "$L/mut0.txt" 2>&1 & CARGO_TARGET_DIR="$RUNNER_TEMP/t-head2" node probes/probe/mutants.mjs $PWD/head2/native/rust/crates 1/2 > "$L/mut1.txt" 2>&1 & wait
+          cat "$L"/mut?.txt; git -C head status --short | grep -v '^??' || echo "head is as before"
+          ir() { valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null "$@" 2>&1 >/dev/null | sed -n 's/.*I *refs: *//p' | tr -d ,; }
+          for n in 2 10 40; do for s in parent head3 head3 parent; do export RV_SECTIONS=$n; e="$RUNNER_TEMP/r-$s/release/examples/rv_cost"; for c in fade-plain fade-kept fade-layer; do echo "FADE $((n*25)) boxes $c $s $(( ($(ir $e $c 220) - $(ir $e $c 20)) / 200 ))"; done; done; done | tee "$L/fade.txt"
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
