@@ -32,6 +32,9 @@ impl DocCore {
         if !right && !low {
             return (0., 0.);
         }
+        if (*container).is_root {
+            return (self.page_start(), 0.);
+        }
         let (left, above) = self.layout.overflow_before((*container).layout_id);
         (if right { left } else { 0. }, if low { above } else { 0. })
     }
