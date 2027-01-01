@@ -1,0 +1,4 @@
+import { writeFileSync } from 'node:fs'; const A = ['web', 'ios', 'android', 'mac', 'windows'], I = '<input\n        placeholder="a"\n        type="range"\n      />'; const C = [];
+C.push({ name: 'react-multiline-input', targets: A, files: { 'src/App.tsx': `export function App() {\n  return (\n    <view>\n      ${I}\n    </view>\n  );\n}\n` } }, { name: 'octane-multiline-input', targets: A, files: { 'src/App.tsrx': `export function App() @{\n  <view>\n      ${I}\n  </view>\n}\n` } },
+ { name: 'octane-lazy-clean', targets: ['web', 'ios'], files: { 'src/App.tsrx': `import { lazy } from 'octane';\nconst B = lazy(() => import('./B.tsrx'));\nexport function App() @{\n  <view>\n    <B />\n  </view>\n}\n`, 'src/B.tsrx': `export function B() @{\n  <text>b</text>\n}\nexport default B;\n` } });
+writeFileSync(process.argv[2], JSON.stringify(C));
