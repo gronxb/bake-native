@@ -428,8 +428,8 @@ extension BakeText {
     let hadUnderline = inline.hasUnderline
     inline.runs = runs
     inline.textDirty = true
-    // The runs come after the pieces, and an underline can be outside of the box.
-    if hadUnderline || inline.hasUnderline { updateOverflowTextLayer() }
+    // The runs come after the pieces, and an underline or a shadow can be outside of the box.
+    if hadUnderline || inline.hasUnderline || hasShadowInTextColor { updateOverflowTextLayer() }
     setNeedsDisplay()
   }
 
@@ -633,7 +633,7 @@ extension BakeText {
         }
       }
       ctx.setFillColor(frag.color.cgColor)
-      drawTextShadows(baseline: yUp, fontSize: CGFloat(frag.fontSize), in: ctx, drawGlyphs)
+      drawTextShadows(baseline: yUp, fontSize: CGFloat(frag.fontSize), color: frag.color, in: ctx, drawGlyphs)
       drawGlyphs()
 
       if (frag.textDecoration & 3) != 0 {

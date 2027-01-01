@@ -340,9 +340,12 @@ pub(super) unsafe fn paint_effects(
     content: &PaintContent,
 ) -> bake_css::Rare<bake_css::EffectsStyle> {
     let mut fx = n.css_computed.as_ref().map(|s| s.fx.clone()).unwrap_or_default();
-    if n.css_computed.is_none() && matches!(content, PaintContent::Text { .. }) {
-        // A text run has no style of its own.
-        bake_css::rare_set!(fx, text_shadow, bake_core::text_extras::inherited_text_shadow(n).to_vec());
+    if matches!(content, PaintContent::Text { .. }) {
+        // A text run has no style of its own, and a layer without a color has the color of each text.
+        let shadows = || bake_core::text_extras::text_shadows(n);
+        if !shadows().eq(fx.text_shadow.iter().copied()) {
+            fx.write().text_shadow = shadows().collect::<Vec<_>>().into();
+        }
     }
     fx
 }
@@ -419,6 +422,37 @@ mod tests {
                 paint_effects(&*text, &content).text_shadow.len()
             });
             assert_eq!(shadows, [1, 0]);
+        }
+    }
+
+    /// Chromium 159: a shadow without a color has the color of each text, one with its own color keeps it.
+    #[test]
+    fn a_shadow_without_a_color_has_the_color_of_its_text() {
+        unsafe {
+            let mut doc = Doc::new_with_host(GpuiNativeHost::new(), GpuiNativeHost::ROOT_ID);
+            doc.styled_measure = Some(|_, _, text, size, _, _, _, _, _, _| {
+                Some((text.chars().count() as f32 * (size * 0.5), size * 1.25))
+            });
+            doc.set_stylesheet("test", ".outer { color: red; text-shadow: 1px 2px, 3px 4px lime } .blue { color: blue }");
+            let outer = doc.create_node(Tag::View);
+            doc.set_attr(outer, "class", Some("outer"));
+            doc.insert_node(doc.root, outer, std::ptr::null_mut());
+            let texts = ["", "blue"].map(|class| {
+                let text = doc.create_node(Tag::Text);
+                doc.set_attr(text, "class", Some(class));
+                doc.set_text(text, "Label");
+                doc.insert_node(outer, text, std::ptr::null_mut());
+                text
+            });
+            doc.commit(320., 480.);
+            let colors = texts.map(|text| {
+                let view = doc.host.retained(&*text).unwrap();
+                let paint = view.paint_list().unwrap().box_paint().unwrap();
+                let content = build_text_content(&*text, view, &paint, PaintScale::new(1., 1.), 0);
+                let fx = paint_effects(&*text, &content);
+                fx.text_shadow.iter().map(|s| bake_core::text_extras::rgba_to_argb_u32(s.color)).collect::<Vec<_>>()
+            });
+            assert_eq!(colors, [[0xffff_0000, 0xff00_ff00], [0xff00_00ff, 0xff00_ff00]]);
         }
     }
 

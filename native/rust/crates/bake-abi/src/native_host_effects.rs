@@ -86,11 +86,12 @@ unsafe fn text_style(n: &Node) -> TextStyle {
         return t;
     }
     t.offset = inherited_underline_offset(n);
-    for shadow in inherited_text_shadow(n) {
+    for (shadow, share) in text_shadow_layers(n) {
         if !t.shadows.is_empty() {
             t.shadows.push(';');
         }
-        let _ = write!(t.shadows, "{},{},{},{}", shadow.x, shadow.y, shadow.blur, rgba_to_argb_u32(shadow.color));
+        let _ = write!(t.shadows, "{},{},{},", shadow.x, shadow.y, shadow.blur);
+        write_shadow_color(&mut t.shadows, &shadow, share);
     }
     t
 }
@@ -200,4 +201,72 @@ pub unsafe extern "C" fn bake_native_doc_apply_effects(
     s.paint.boxes = boxes;
     s.paint.labels = labels;
     s.paint.inline_accessibility = inline_accessibility;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::native_host::*;
+    use bake_host::MockHostConfig;
+    use std::{cell::RefCell, ptr::null_mut};
+
+    thread_local!(static CALLS: RefCell<Vec<(usize, String)>> = const { RefCell::new(Vec::new()) });
+
+    unsafe extern "C" fn record(_: Ptr, view: Ptr, _: Str, _: usize, _: u8, spec: Str, len: usize, _: u8, _: f32) {
+        // SAFETY: the host passes the bytes of a live string.
+        let spec = unsafe { std::slice::from_raw_parts(spec.cast::<u8>(), len) };
+        CALLS.with_borrow_mut(|calls| calls.push((view as usize, String::from_utf8(spec.to_vec()).unwrap())));
+    }
+
+    /// A shadow without a color says that it follows the text color. The view has that color already, so a new one calls
+    /// no text, also not during a transition.
+    #[test]
+    fn a_new_text_color_sends_no_shadow() {
+        let mut mock = MockHostConfig::new();
+        let root = mock.root_view().0 as Ptr;
+        mock.with_c_vtable(|table| unsafe {
+            let doc = bake_native_doc_new(table, root);
+            let style = bake_native_doc_set_styled_text_hooks(doc, None, None, None);
+            (*doc).load_stylesheet(
+                ".bare { color: red; text-shadow: 1px 2px 3px } .named { color: red; text-shadow: 1px 2px 3px lime } \
+                 .own { text-shadow: 1px 2px color-mix(in srgb, currentColor 50%, transparent), 3px 4px lime } \
+                 .blue { color: blue } .black { color: #000 } .slow { color: blue; transition: color 200ms linear }",
+            );
+            let texts = ["bare", "named", "own", ""].map(|class| {
+                let outer = (*doc).create_node(Tag::View);
+                (*doc).set_class_list(outer, class);
+                (*doc).insert_node(bake_native_doc_root(doc), outer, null_mut());
+                let text = (*doc).create_node(Tag::Text);
+                (*doc).set_text(text, "Label");
+                (*doc).insert_node(outer, text, null_mut());
+                text
+            });
+            let calls = || {
+                bake_native_doc_apply_effects(doc, style, 1., None, None, Some(record));
+                CALLS.take()
+            };
+            let set = |class: &str| {
+                for text in texts {
+                    (*doc).set_class_list(text, class);
+                }
+                bake_native_doc_commit(doc, 320., 480.);
+                calls()
+            };
+            let first = set("blue");
+            let specs = ["1,2,3,c1", "1,2,3,4278255360", "1,2,0,c0.5;3,4,0,4278255360", ""];
+            let expected: Vec<_> =
+                texts.iter().zip(specs).map(|(&text, spec)| ((*text).view as usize, spec.to_owned())).collect();
+            assert_eq!(first, expected, "the first commit gives every text its typography");
+            for (row, class) in [("nothing changed", "blue"), ("another color", "black"), ("a transition starts", "slow")] {
+                assert_eq!(set(class), [], "{row}");
+            }
+            for now in [0., 50., 100., 150., 200.] {
+                bake_native_doc_tick_motion(doc, now);
+                assert_eq!(calls(), [], "{now} ms after the start");
+            }
+            assert!(texts.iter().all(|&text| (*text).computed.inherited.color == 0xff00_00ff), "the end color");
+            bake_native_doc_free(doc);
+            bake_native_style_free(style);
+        });
+    }
 }
