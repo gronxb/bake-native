@@ -34,7 +34,7 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
     const PLACED: &str = "position: absolute; top: 0; left: 0; width: 600px; height: 500px";
     const FIXED: &str = "position: fixed; top: 0; left: 0; width: 600px; height: 500px";
     const LINE: &str = "height: 100px; flex-shrink: 0";
-    let cases: [(&str, &[&str], f32, f32); 47] = [
+    let cases: [(&str, &[&str], f32, f32); 71] = [
         ("", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { overflow-y: clip }", &[WIDE], 320., 340.),
         ("html { overflow: auto } body { display: contents; overflow: hidden }", &[WIDE], 320., 340.),
@@ -92,6 +92,35 @@ fn a_page_reaches_as_far_as_each_child_by_what_it_is_placed_from() {
         ("body { margin: 20px 40px }", &["display: contents > width: 600px; height: 500px; flex-shrink: 0"], 360., 380.),
         ("body { margin: 20px 40px }", &["display: contents > position: absolute; top: 0; left: 0; width: 600px; height: 500px"], 320., 340.),
         ("body { position: relative; left: 40px }", &["display: contents > width: 400px; height: 50px; transform: scale(2)"], 360., 0.),
+        // One edge past the window, or a start before it.
+        ("html { overflow-y: auto } body { overflow-x: hidden }", &["height: 400px", "position: absolute; top: 0; right: -100px; width: 600px; height: 30px"], 100., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden }", &["width: 600px; height: 500px; flex-shrink: 0; margin-left: -50px"], 0., 340.),
+        ("html { overflow: auto } body { overflow-x: auto; overflow-y: clip }", &[WIDE], 0., 340.),
+        // A body that keeps one axis, and who is in it.
+        ("html { overflow: auto } body { overflow-y: hidden }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 320., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden; position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 0., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden } #root { position: relative }", &["height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 0., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden; position: absolute }", &["width: 50px; height: 400px", "position: absolute; top: 0; left: 0; width: 600px; height: 30px"], 0., 240.),
+        ("html { overflow: auto } body { overflow-y: hidden }", &["height: 400px", FIXED], 0., 240.),
+        ("html { overflow: auto } body { overflow-y: clip }", &["height: 400px", FIXED], 0., 240.),
+        // The page ends at the right end of a body that is wider than the window or starts beside it.
+        ("html { overflow: auto } body { overflow-x: clip; width: 400px }", &["height: 500px"], 120., 340.),
+        ("html { overflow: auto } body { overflow-x: clip; width: 400px }", &["height: 500px", FIXED], 120., 340.),
+        ("html { overflow: scroll; width: 100%; position: relative; margin: 5px 6px 2px } body { position: absolute; width: 100%; margin: 16px 9px 20px; overflow-x: hidden }", &["height: 400px"], 15., 261.),
+        // A filter that is no value holds nothing. Beside `hidden` a `clip` stays one, and the box as high as its content.
+        ("body { margin-top: 20px; height: 100px; --f: nope(1px); filter: var(--f) }", &["position: absolute; top: 0; left: 0; width: 100px; height: 450px"], 0., 290.),
+        ("body { margin-top: 20px; height: 100px; filter: blur(1px) }", &["position: absolute; top: 0; left: 0; width: 100px; height: 450px"], 0., 310.),
+        ("html { height: 75px; display: flex; flex-direction: column; align-items: flex-start; overflow: auto } body { overflow: hidden clip }", &["height: 261px; width: 50px"], 0., 101.),
+        // What runs out of a view counts, unless the view or the body keeps it.
+        ("", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
+        ("", &["width: 200px; height: 50px; border-left: 10px solid > width: 400px; height: 20px; flex-shrink: 0"], 130., 0.),
+        ("", &["width: 200px; height: 50px; overflow: hidden > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
+        ("", &["width: 200px; height: 50px; overflow-x: clip > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
+        ("", &["width: 200px; height: 50px; transform: scale(2) > width: 300px; height: 20px; flex-shrink: 0"], 220., 0.),
+        (CUT, &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
+        ("html { overflow: auto } body { overflow-y: hidden }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
+        ("html { overflow: auto } body { overflow: auto }", &["width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 0., 0.),
+        (CUT, &["position: absolute; top: 0; left: 0; width: 200px; height: 50px > width: 400px; height: 20px; flex-shrink: 0"], 120., 0.),
     ];
     let mut wrong = vec![];
     for (css, kids, right, down) in cases {

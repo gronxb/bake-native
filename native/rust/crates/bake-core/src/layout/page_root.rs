@@ -6,7 +6,6 @@ use super::*;
 use crate::sticky::POSITION_FIXED;
 use crate::style::Dim;
 use crate::tags::DISPLAY_NONE;
-use bake_css::CssOverflow;
 use taffy::style::CoreStyle;
 
 /// html, body, `#root`: outermost first.
@@ -53,7 +52,14 @@ impl PageBoxes {
 /// Whether a `filter` holds the placed boxes in this box. On `html` it does not (Filter Effects §5). One that would draw
 /// is no computed value, because no host draws it, but the page must not scroll to what it holds.
 fn has_filter(css: &CssComputed) -> bool {
-    !css.fx.filter.is_empty() || css.declared.get("filter").is_some_and(|value| value.contains('('))
+    let is_valid = |value: &String| value.contains('(') && bake_css::is_valid_property_value("filter", value);
+    !css.fx.filter.is_empty() || css.declared.get("filter").is_some_and(is_valid)
+}
+
+/// Whether the sheet says `clip` for this axis. The cascade makes `hidden` of it beside an axis that scrolls, and
+/// Chromium does not.
+fn says_clip(css: &CssComputed, property: &str) -> bool {
+    css.declared.get(property).is_some_and(|value| value.eq_ignore_ascii_case("clip"))
 }
 
 /// The box that holds the children of the page.
@@ -103,11 +109,11 @@ impl TaffyLayout {
             }
             if let Some(css) = css {
                 // Unlike `hidden`, `clip` makes no scroll container: in a flex `html` the box stays as high as its content.
-                for (overflow, kept, said) in [
-                    (&mut next.overflow.x, style.overflow_x, css.overflow_x),
-                    (&mut next.overflow.y, style.overflow_y, css.overflow_y),
+                for (overflow, kept, property) in [
+                    (&mut next.overflow.x, style.overflow_x, "overflow-x"),
+                    (&mut next.overflow.y, style.overflow_y, "overflow-y"),
                 ] {
-                    if kept == 1 && said == CssOverflow::Clip {
+                    if kept == 1 && says_clip(css, property) {
                         *overflow = taffy::Overflow::Clip;
                     }
                 }
@@ -208,6 +214,31 @@ impl TaffyLayout {
             (true, _) => self.body_cut(page, from == PlacedFrom::Fixed),
             _ => ALL,
         }
+    }
+
+    /// Whether what runs out of the children that are placed from `from` makes the page wider. In a `body` that scrolls
+    /// sideways by itself it does not: only the children themselves do, so that one can reach them.
+    pub(crate) fn page_spreads(&self, from: PlacedFrom) -> bool {
+        self.page.as_ref().is_none_or(|page| !page.scrolls.0 || !self.page_chain(page, from, page.holder + 1).0)
+    }
+
+    /// How far a child of the page goes with what runs out of it, from its left edge to the left (0 or less) and to the
+    /// right, in device pixels (CSS Overflow 3 §2.2).
+    pub(crate) fn spread(&self, id: LayoutNodeId) -> (f32, f32) {
+        let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return (0., 0.) };
+        let keeps = self.scrolls(id) || style.overflow().x != Overflow::Visible || style.contain().contains_scrollable_overflow();
+        if keeps {
+            return (0., l.size.width);
+        }
+        let (left, right) = (l.scrollable_overflow_rect.left(), l.scrollable_overflow_rect.right());
+        ((l.border.left + left).min(0.), (l.border.left + right).max(l.size.width))
+    }
+
+    /// Where a box that the window places starts with what runs out of it, in device pixels. None: it does not count.
+    pub(crate) fn start_in_window(&self, id: LayoutNodeId) -> Option<f32> {
+        let l = self.tree.layout(id).ok()?;
+        let counts = l.size.width > 0. && l.size.height > 0. && l.location.y + l.size.height > 0.;
+        counts.then(|| l.location.x + self.spread(id).0)
     }
 
     /// Where `body` cuts off what runs out of it, to the right and below. `stays`: also what it would scroll to by itself.

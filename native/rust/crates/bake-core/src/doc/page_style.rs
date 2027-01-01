@@ -36,6 +36,8 @@ struct PageEnds {
     reach: [(f32, f32); 3],
     /// Whether the window places it, and no box of the page holds it.
     alone: [bool; 3],
+    /// Whether what runs out of it counts too, to the right. Down, [`TaffyLayout::page_end`] has it.
+    spreads: [bool; 3],
     /// The end of what the page holds, and of what the window places.
     held: (f32, f32),
     alone_end: (f32, f32),
@@ -118,6 +120,7 @@ impl DocCore {
             ends.reach = [(f32::INFINITY, f32::INFINITY), (f32::INFINITY, f32::INFINITY), (0., 0.)];
         } else {
             ends.alone = kinds.map(|from| self.layout.page_holds_none(from));
+            ends.spreads = kinds.map(|from| self.layout.page_spreads(from));
         }
         self.extend_page(&(&(*self.root).children)[page_boxes(&*self.root)..], (0., 0.), [0, 1, 2], &mut ends);
         let (boxes, PageEnds { held, alone_end, right_edge, .. }) = (self.layout.page_boxes_end(), ends);
@@ -132,6 +135,36 @@ impl DocCore {
             height: self.layout.page_end(down.max(alone_end.1), self.viewport_h),
             scrolls_sideways: !self.page_style.as_ref().is_some_and(|page| page.holds_sideways),
         }
+    }
+
+    /// How far what the window places reaches past its left edge, in device pixels. The layout does not count that.
+    pub(super) unsafe fn placed_before_window(&self) -> f64 {
+        let (run, last) = self.placed_before.get();
+        if run == self.layout.runs {
+            return last;
+        }
+        let before = if self.layout.page_holds_none(PlacedFrom::Absolute) && !self.layout.page_on_window() {
+            self.first_start(&(*self.root).children)
+        } else {
+            0.
+        };
+        let before = f64::from((-before).max(0.));
+        self.placed_before.set((self.layout.runs, before));
+        before
+    }
+
+    /// The leftmost start of the `absolute` boxes in `children`, or 0.
+    unsafe fn first_start(&self, children: &[*mut Node]) -> f32 {
+        let shown = children.iter().filter(|&&c| !c.is_null() && !(*c).removed && !(*c).computed.is_hidden());
+        shown.fold(0., |first: f32, &c| {
+            first.min(if (*c).computed.display == DISPLAY_CONTENTS {
+                self.first_start(&(*c).children)
+            } else if (*c).computed.position == POSITION_ABSOLUTE && (*c).page_box().is_none() {
+                self.layout.start_in_window((*c).layout_id).unwrap_or(0.)
+            } else {
+                0.
+            })
+        })
     }
 
     unsafe fn reads_from_right(&self) -> bool {
@@ -180,7 +213,8 @@ impl DocCore {
                     continue;
                 }
             }
-            let (right, down) = (reach.0.min(transformed_right(&*c, f)), reach.1.min(f.y + f.h));
+            let w = if ends.spreads[kind] { self.layout.grid().css(self.layout.spread((*c).layout_id).1).max(f.w) } else { f.w };
+            let (right, down) = (reach.0.min(transformed_right(&*c, f, w)), reach.1.min(f.y + f.h));
             let end = if !ends.alone[kind] {
                 &mut ends.held
             } else if down > 0. && ends.right_edge.map_or(right > 0., |edge| f.x < edge) {

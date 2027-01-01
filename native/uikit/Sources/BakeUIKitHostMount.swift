@@ -151,7 +151,7 @@ extension BakeUIKitHost {
           height: max(sv.contentSize.height, CGFloat(y) + sv.bounds.height - inset.top - inset.bottom))
         if sv.contentSize != next {
           sv.contentSize = next
-          rawView.frame = CGRect(origin: .zero, size: next)
+          rawView.frame = CGRect(x: 0, y: 0, width: max(next.width, sv.bounds.width), height: max(next.height, sv.bounds.height))
         }
       } else {
         var maxW = sv.contentSize.width
