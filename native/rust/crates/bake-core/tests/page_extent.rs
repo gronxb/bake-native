@@ -1514,23 +1514,26 @@ fn a_box_goes_with_each_change_of_the_page_around_it() {
     }
 }
 
-/// A limit. A page that is scrolled keeps its place while an animation draws its content further up, and is still there when the
-/// content is back. Chromium cuts the offset to the range of each frame, so there it ends at 0.
+/// A limit. A page that is scrolled keeps its place when the middle or the end of an animation draws its content further up, and
+/// is still there when the content is back. Chromium cuts the offset to the range of each frame, so there it ends at 0. When the
+/// first frame already does this, both end at 0.
 #[test]
 fn a_page_keeps_its_place_while_an_animation_draws_its_end_higher() {
-    unsafe {
-        let css = "html, body { margin: 0 } @keyframes up { from, to { transform: translateY(-100px) } } .up:hover { animation: up 100ms linear }";
-        let mut doc = page(css, &["position: absolute; top: 0; left: 0; width: 20px; height: 250px"]);
-        let (root, kid) = (doc.root, (&(*doc.root).children)[0]);
-        doc.set_class_list(kid, "up");
-        doc.commit(WINDOW.0, WINDOW.1);
-        doc.scroll_to(root, 0., 40., false);
-        doc.input.set_hover(kid);
-        doc.commit(WINDOW.0, WINDOW.1);
-        for now in [0., 50., 100., 200.] {
-            doc.tick_motion_and_flush(now);
+    for (up, place) in [("50%", 40.), ("to", 40.), ("from", 0.), ("from, to", 0.)] {
+        unsafe {
+            let css = format!("html, body {{ margin: 0 }} @keyframes up {{ {up} {{ transform: translateY(-100px) }} }} .up:hover {{ animation: up 100ms linear }}");
+            let mut doc = page(&css, &["position: absolute; top: 0; left: 0; width: 20px; height: 250px"]);
+            let (root, kid) = (doc.root, (&(*doc.root).children)[0]);
+            doc.set_class_list(kid, "up");
+            doc.commit(WINDOW.0, WINDOW.1);
+            doc.scroll_to(root, 0., 40., false);
+            doc.input.set_hover(kid);
+            doc.commit(WINDOW.0, WINDOW.1);
+            for now in [0., 25., 50., 75., 99., 100., 200.] {
+                doc.tick_motion_and_flush(now);
+            }
+            assert_eq!((*root).scroll_y, place, "{up}");
         }
-        assert_eq!((*root).scroll_y, 40.);
     }
 }
 
