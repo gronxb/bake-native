@@ -36,6 +36,7 @@ impl DocCore {
                 .sync_css_animations(node, &css_ref.motion.animations, resolver);
             self.motion.apply_completed_fills(node, new_computed);
             self.motion.hold_running_samples(node, old_computed, new_computed);
+            new_computed.animates_transform = self.motion.animates_transform(node);
             if let Some(dt) = (*node).direct_transform {
                 new_computed.transform = dt;
             }
