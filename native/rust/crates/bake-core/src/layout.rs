@@ -6,6 +6,7 @@ mod fixed_box;
 mod flex_text;
 mod grid;
 mod measure;
+mod page_hold;
 mod page_root;
 mod style_map;
 
@@ -30,7 +31,8 @@ use crate::tags::{
 };
 
 pub(crate) use measure::LayoutEnv;
-pub(crate) use page_root::{PageStyles, PlacedFrom, holder as page_holder};
+pub(crate) use page_hold::PageHolds;
+pub(crate) use page_root::{PageStyles, PlacedFrom, Sides, holder as page_holder};
 pub use measure::{MeasureWidth, HEADER_HEIGHT, LARGE_HEADER_HEIGHT};
 
 pub type LayoutNodeId = taffy::NodeId;
