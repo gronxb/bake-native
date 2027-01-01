@@ -556,6 +556,14 @@ const STEPS = {
       'tools/check-legacy-names.test.ts',
     ]),
   ],
+  // What `pnpm typecheck` runs, without Nx: it would build `dist` again while other stages read it.
+  typecheck: () => [
+    step('types of tools, tests and benchmarks (tsconfig.json)', 'node', [
+      join(repo, 'node_modules/typescript/bin/tsc'),
+      '--noEmit',
+    ]),
+    step('types of each package with a typecheck script, and of the docs', 'pnpm', ['-r', '--if-present', 'typecheck']),
+  ],
   // The Swift public API of BakeNativeKit (native/uikit/Sources) is the reviewed list.
   'swift-api': () => [
     step('Swift public API = native/swift-public-api.txt (tools/check-swift-api.ts)', vitest, [
