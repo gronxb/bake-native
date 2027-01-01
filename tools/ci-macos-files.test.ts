@@ -91,6 +91,10 @@ test('signal-engine-and-rust runs for every file that its tests read', () => {
   const files = [
     ...filesOfStage('signal-engine'),
     ...filesOfStage('rust'),
+    // The apps that the desktop test builds.
+    ...[...read('tests/native-programs/desktop-issues.test.ts').matchAll(/root: '([^']+)'/g)].flatMap(([, root]) =>
+      expand(`${root}/src`),
+    ),
     ...filesOfNative(native.filter((file) => !apple(file) && !file.startsWith('native/android/'))),
   ];
   assert.ok(files.length > 200, String(files.length));
@@ -102,6 +106,10 @@ test('apple-host runs for every file that its tests read', () => {
     ...filesOfStage('rust-apple'),
     ...filesOfStage('apple-host'),
     ...filesOfNative(native.filter(apple)),
+    // The workflow runs the Swift tests of the registry modules.
+    'tools/registry-module-tests.ts',
+    ...tracked.filter((file) => /^registry\/modules\/.*(?:\/module\.json|\.swift|\.native\.ts)$/.test(file)),
+    ...tracked.filter((file) => /^packages\/codegen\/src\/(?!.*\.test\.ts$)/.test(file)),
     ...filesOfNative(
       tracked.filter((file) => /^native\/rust\/crates\/bake-(?:core|css|text|svg|abi)\/src\/.+\.rs$/.test(file)),
     ),

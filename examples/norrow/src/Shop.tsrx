@@ -80,7 +80,6 @@ export function Shop(props) @{
         <View class="cats">
           @for (const c of CATEGORIES; key c.id) {
             <Pressable class="cat" accessibilityRole="button" accessibilityLabel={'Browse ' + c.label} onPress={() => props.onBrowse(c.id)}>
-              // bake-allow aot-template-program -- four fixed tiles, each a different line drawing (Art's @switch): no one row shape holds them
               <View class="tile"><Art art={c.art} size={40} /></View>
               <Text class="cat-label">{c.label as string}</Text>
             </Pressable>

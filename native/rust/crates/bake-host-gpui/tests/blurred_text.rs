@@ -20,12 +20,14 @@ use gpui::{
 };
 
 const WINDOW: [f32; 2] = [400.0, 300.0];
+// The root has no set height, so 100% of it is `auto` for a page in the flow: this one is `absolute`, else it is 0 px high.
+// `flex-shrink: 0`: else the tall box gets as small as the scroll view, and nothing scrolls.
 const CSS: &str = "body { margin: 0 } \
-    .page { position: relative; width: 100%; height: 100%; background-color: white } \
+    .page { position: absolute; left: 0; top: 0; width: 100%; height: 100%; background-color: white } \
     .title { position: absolute; left: 16px; top: 16px; font-size: 20px; letter-spacing: -1px } \
     .header { position: absolute; left: 0; top: 0; width: 100%; height: 120px; backdrop-filter: blur(8px) } \
     .scroll { position: absolute; left: 0; top: 0; width: 100%; height: 100% } \
-    .tall { position: relative; width: 100%; height: 900px } \
+    .tall { position: relative; width: 100%; height: 900px; flex-shrink: 0 } \
     .low { top: 116px } \
     .narrow { width: 150px } \
     .dialog { position: absolute; left: 0; top: 0; width: 300px; height: 120px; margin: 0; padding: 0; border: none; \

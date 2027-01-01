@@ -118,7 +118,11 @@ function tree(commands) {
     }
   }
   const node = (testid) => {
-    const found = [...props].find(([, p]) => p['data-testid'] === testid);
+    // The control inside Octane's Picker has its label only.
+    const label = testid === 'select' ? 'Pick' : undefined;
+    const found =
+      [...props].find(([, p]) => p['data-testid'] === testid) ??
+      [...props].find(([, p]) => label && p['aria-label'] === label);
     assert.ok(found, `no element with data-testid="${testid}"`);
     return found[0];
   };
@@ -164,6 +168,8 @@ async function drive(app, names) {
     ['commit', 'submit', { type: 'change', value: 'sent', target: { value: 'sent' } }],
   ];
   for (const [testid, type, payload] of single) {
+    // What an Octane handler that gets only a value reads.
+    context.sentEvent = payload;
     context.__bakeDispatch(listener(testid, type), payload);
     // The payload is the event object: its currentTarget is null once dispatch is over.
     assert.equal(payload.currentTarget, null, `${app}: ${testid} ${type}: currentTarget after dispatch`);

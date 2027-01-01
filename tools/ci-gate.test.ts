@@ -6,13 +6,13 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { test } from 'vitest';
-import { decideGate, GATED_JOBS, type JobNeed } from './ci-gate.ts';
-import { type CiEvent, FAST_ONLY, planLinux } from './ci-linux-plan.ts';
+import { decideGate, GATED_JOBS, type JobNeed, PLANNED_JOBS } from './ci-gate.ts';
+import { type CiEvent, FAST_ONLY, needsJob, planLinux } from './ci-linux-plan.ts';
 
 const workflows = join(resolve(dirname(fileURLToPath(import.meta.url)), '..'), '.github/workflows');
 const EVENTS = ['pull_request', 'push', 'schedule', 'workflow_dispatch'];
 const MAIN = 'refs/heads/main';
-const HEAVY = ['catalog-bundles', 'android', 'web-and-docs', 'unit-tests'];
+const HEAVY = ['catalog-bundles', 'android', 'web-and-docs', 'unit-tests', 'android-modules', 'windows'];
 const FAST = ['plan', 'js-and-rules'];
 
 /** Every job ran and passed. */
@@ -73,7 +73,7 @@ test('a single pull request is red after green fast checks, and says why and wha
   assert.equal(
     summary,
     'CI gate: fast checks only, the train runs the rest. The fast checks passed. ' +
-      'Did not run: catalog-bundles, android, web-and-docs, unit-tests.',
+      'Did not run: catalog-bundles, android, web-and-docs, unit-tests, android-modules, windows.',
   );
   // A red fast check is not hidden behind that text.
   const red = decideGate({ ...fastOnly(), 'js-and-rules': { result: 'failure' } }, 'pull_request');
@@ -133,9 +133,15 @@ const bodies = new Map(
 );
 
 /** One run of parity.yml in which every job that starts passes. It evaluates the `if` of each job. */
-function runWorkflow(event: CiEvent, ref = MAIN, main?: { skip: boolean; reason: string }) {
+function runWorkflow(
+  event: CiEvent,
+  ref = MAIN,
+  main?: { skip: boolean; reason: string },
+  changed: readonly string[] | null = null,
+) {
   const { heavy, reason } = planLinux(event, main);
-  const all = allPassed({ heavy: String(heavy), reason });
+  const planned = PLANNED_JOBS.map((job) => [job, String(needsJob(job, event, heavy, changed))]);
+  const all = allPassed({ heavy: String(heavy), reason, ...Object.fromEntries(planned) });
   const started: string[] = [];
   const needs: Record<string, JobNeed> = {};
   for (const id of Object.keys(GATED_JOBS)) {
@@ -184,6 +190,40 @@ test('the heavy jobs run for a train, the release pull request, by hand and dail
   );
   // Marking a draft ready changes nothing, so it starts no run: a second result would replace a full one.
   assert.match(ci, /^ {2}pull_request:\n {2}\w/m);
+});
+
+test('the plan hands its answer for each planned job to the jobs and the gate', () => {
+  for (const job of PLANNED_JOBS)
+    assert.ok(bodies.get('plan')!.includes(`\n      ${job}: \${{ steps.plan.outputs.${job} }}\n`), job);
+});
+
+test('a train passes without a planned job only when the plan says that it reads none of the files', () => {
+  const train = { name: 'pull_request', repository: 'o/r', headRepository: 'o/r', headBranch: 'train/7' };
+  const without = runWorkflow(train, MAIN, undefined, ['docs/a.md']);
+  assert.ok(!PLANNED_JOBS.some((job) => without.started.includes(job)) && without.started.includes('android'));
+  assert.equal(without.passed, true);
+  const changed = runWorkflow(train, MAIN, undefined, ['native/rust/crates/bake-text-windows/src/lib.rs']);
+  assert.ok(changed.started.includes('windows') && !changed.started.includes('android-modules'));
+  assert.ok(
+    runWorkflow(train, MAIN, undefined, ['registry/modules/share/Share.kt']).started.includes('android-modules'),
+  );
+  for (const result of ['skipped', 'failure']) {
+    assert.equal(decideGate({ ...changed.needs, windows: { result } }, 'pull_request').passed, false, result);
+  }
+  // A plan that says nothing about a job, or not plainly, is no permission.
+  for (const windows of [undefined, '', 'False', 'skipped']) {
+    const { windows: _, ...outputs } = without.needs['plan']!.outputs!;
+    const plan = { result: 'success', outputs: windows === undefined ? outputs : { ...outputs, windows } };
+    const { passed, lines } = decideGate({ ...without.needs, plan }, 'pull_request');
+    assert.equal(passed, false, String(windows));
+    assert.ok(lines.includes('FAIL windows: skipped, but the plan did not say so'));
+  }
+  // No other job may use this way, also not when the plan has an output with its name. A failed plan says nothing.
+  const outputs = { ...without.needs['plan']!.outputs, android: 'false' };
+  const android = { ...without.needs, plan: { result: 'success', outputs }, android: { result: 'skipped' } };
+  assert.equal(decideGate(android, 'pull_request').passed, false);
+  const plan = { ...without.needs['plan']!, result: 'failure' };
+  assert.match(decideGate({ ...without.needs, plan }, 'pull_request').summary, /plan, android-modules, windows/);
 });
 
 test('the Android job checks the JNI allocations in every run', () => {
@@ -290,7 +330,12 @@ test('only the download step reads the token and requests the workflow SHA, incl
     const fetchSource = (ref: string, status: number, body: string) =>
       spawnSync(process.execPath, ['--input-type=module'], {
         cwd,
-        env: { GH_TOKEN: 'test-only', GITHUB_SHA: ref, GITHUB_REPOSITORY: 'o/r', GITHUB_API_URL: 'https://example.test' },
+        env: {
+          GH_TOKEN: 'test-only',
+          GITHUB_SHA: ref,
+          GITHUB_REPOSITORY: 'o/r',
+          GITHUB_API_URL: 'https://example.test',
+        },
         encoding: 'utf8',
         input: `globalThis.fetch = async (url, options) => {
           if (String(url) !== 'https://example.test/repos/o/r/contents/tools/ci-gate.ts?ref=${sha}') throw Error('wrong ref');
@@ -315,11 +360,12 @@ test('the standalone workflow command requires a working gate and reports its de
   const command = /run: node --input-type=module -e "(.+)"/.exec(bodies.get('ci-gate')!)![1]!;
   const cwd = mkdtempSync(join(tmpdir(), 'gate-run-'));
   try {
-    const run = (needs = allPassed()) => spawnSync(process.execPath, ['--input-type=module', '-e', command], {
-      cwd,
-      encoding: 'utf8',
-      env: { NEEDS: JSON.stringify(needs), EVENT: 'pull_request', GITHUB_STEP_SUMMARY: join(cwd, 'summary') },
-    });
+    const run = (needs = allPassed()) =>
+      spawnSync(process.execPath, ['--input-type=module', '-e', command], {
+        cwd,
+        encoding: 'utf8',
+        env: { NEEDS: JSON.stringify(needs), EVENT: 'pull_request', GITHUB_STEP_SUMMARY: join(cwd, 'summary') },
+      });
     const file = join(cwd, 'ci-gate.mts');
     assert.equal(run().status, 1);
     for (const invalid of ['', 'invalid syntax', 'export function runGate() {}']) {

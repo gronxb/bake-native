@@ -44,11 +44,12 @@ export function parseToml(path: string, text: string): Table {
   return root;
 }
 
-/** The systems that we know: x86_64 Linux and a Mac with Apple silicon. */
-export type CargoSystem = 'linux' | 'darwin';
+/** The systems that we know: x86_64 Linux, a Mac with Apple silicon and x86_64 Windows. */
+export type CargoSystem = 'linux' | 'darwin' | 'win32';
 const SYSTEMS: Record<CargoSystem, Record<string, string>> = {
   linux: { target_os: 'linux', target_vendor: 'unknown', target_env: 'gnu', target_arch: 'x86_64' },
   darwin: { target_os: 'macos', target_vendor: 'apple', target_env: '', target_arch: 'aarch64' },
+  win32: { target_os: 'windows', target_vendor: 'pc', target_env: 'msvc', target_arch: 'x86_64' },
 };
 /** Every value that we know, so that a typing error is not taken for another system. */
 const CFG_VALUES: Readonly<Record<string, readonly string[]>> = {
@@ -65,7 +66,9 @@ type Cfg = (name: string, value?: string) => boolean;
 
 function cfgOf(system: CargoSystem, declared: ReadonlySet<string>, on: ReadonlySet<string>): Cfg {
   const values = { ...SYSTEMS[system], target_pointer_width: '64', panic: 'unwind' } as Record<string, string>;
-  const flags: Record<string, boolean> = { test: true, debug_assertions: true, unix: true, windows: false };
+  const windows = system === 'win32';
+  // `docsrs`: docs.rs alone sets it.
+  const flags: Record<string, boolean> = { test: true, debug_assertions: true, unix: !windows, windows, docsrs: false };
   return (name, value) => {
     if (value === undefined && Object.hasOwn(flags, name)) return flags[name]!;
     if (value !== undefined && name === 'feature' && declared.has(value)) return on.has(value);
@@ -95,15 +98,49 @@ export function readCfg(text: string, cfg: Cfg): { on: boolean; rest: string } {
 }
 
 const STRING = String.raw`"(?:[^"\\]|\\[\s\S])*"`;
+const LITERAL = String.raw`\bb?r(#*)"[\s\S]*?"\1|${STRING}|'(?:[^'\\\n]|\\(?:u\{\w+\}|x\w\w|.))'`;
+/** A `main` that only prints: what a test with its own `main` has on a system where it cannot run. */
+const IDLE_MAIN =
+  String.raw`\bfn\s+main\s*\(\s*\)\s*\{(?:\s|;` + String.raw`|\be?print(?:ln)?!\s*\((?:[^()"]|${STRING})*\))*\}`;
 const RUST_TOKEN = new RegExp(
-  String.raw`\/\/.*|\/\*[\s\S]*?\*\/|\bb?r(#*)"[\s\S]*?"\1|${STRING}|'(?:[^'\\\n]|\\(?:u\{\w+\}|x\w\w|.))'` +
-    String.raw`|(#!?\[(?:[^[\]"]|${STRING}|\[(?:[^[\]"]|${STRING})*\])*\]|#!?\[|\bmod\s+\w+|\bfn\s+\$?\w+|\binclude!\s*\(\s*"[^"]*"|\bcfg_if!|[{};])`,
+  LITERAL +
+    String.raw`|(#!?\[(?:[^[\]"]|${STRING}|\[(?:[^[\]"]|${STRING})*\])*\]|#!?\[|\bmod\s+\w+|${IDLE_MAIN}|\bfn\s+\$?\w+|\binclude!\s*\(\s*"[^"]*"|\bcfg_(?:if|select)!|\bmacro_rules!\s*\w+|[{};])`,
   'g',
 );
 
-/** The attributes, modules, functions, includes and braces of a Rust file, without comments and strings. */
-export const rustTokens = (text: string): string[] =>
-  [...text.matchAll(RUST_TOKEN)].flatMap((m) => (m[2] ? [m[2]] : []));
+/** Comments of Rust can stand in each other. */
+function withoutComments(text: string): string {
+  const next = new RegExp(String.raw`\/\/.*|\/\*|${LITERAL}`, 'g');
+  let out = '';
+  let from = 0;
+  for (let m = next.exec(text); m; m = next.exec(text)) {
+    if (!m[0].startsWith('/')) continue;
+    out += `${text.slice(from, m.index)} `;
+    from = next.lastIndex;
+    for (let depth = m[0] === '/*' ? 1 : 0; depth && from < text.length; from++) {
+      const two = text.slice(from, from + 2);
+      if (two === '/*' || two === '*/') {
+        depth += two === '/*' ? 1 : -1;
+        from++;
+      }
+    }
+    next.lastIndex = from;
+  }
+  return out + text.slice(from);
+}
+
+/**
+ * The attributes, modules, functions, includes, macros and braces of a Rust file, without comments and strings.
+ * Of the macros only those that the file does not use: their tests do not exist. A use in another file is not seen,
+ * and a macro that uses itself counts as used.
+ */
+export const rustTokens = (text: string): string[] => {
+  const code = withoutComments(text);
+  return [...code.matchAll(RUST_TOKEN)].flatMap(([, , token]) => {
+    const macro = token && /^macro_rules!\s*(\w+)/.exec(token)?.[1];
+    return !token || (macro && new RegExp(String.raw`\b${macro}!`).test(code)) ? [] : [token];
+  });
+};
 
 /** The Rust files of the repository and their `rustTokens`. */
 export interface Sources {
@@ -112,12 +149,14 @@ export interface Sources {
 }
 
 /**
- * Follows the modules of a target from its root file. Returns whether `cfg` keeps the root file, and each test
- * with its path in the crate and whether `cargo test` runs it: compiled and not `#[ignore]`.
+ * Follows the modules of a target from its root file. Returns whether the target has a `main` of its own that
+ * is compiled and does more than print, and each test with its path in the crate and whether
+ * `cargo test` runs it: compiled and not `#[ignore]`.
  */
 export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
   const tests: { file: string; name: string; on: boolean }[] = [];
-  const walk = (file: string, folder: string, path: readonly string[], parentOn: boolean): boolean => {
+  let main = false;
+  const walk = (file: string, folder: string, path: readonly string[], parentOn: boolean): void => {
     const blocks = [{ on: parentOn, path, folder }];
     let attributes: string[] = [];
     const fail = (why: string): never => {
@@ -140,10 +179,11 @@ export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
       const here = blocks.at(-1) ?? fail('its braces do not match');
       const word = token.split(/\s+/)[1]!;
       if (token === '#[' || token === '#![') fail('cannot read an attribute');
-      if (token === 'cfg_if!') fail('cannot read cfg_if!, use #[cfg]');
+      if (/^cfg_\w+!$/.test(token)) fail(`cannot read ${token}, use #[cfg]`);
       if (token.startsWith('#![')) here.on &&= holds(token);
       else if (token.startsWith('#[')) attributes.push(token);
       else if (token.startsWith('fn')) {
+        if (/^fn\s+main$/.test(token) && !here.path.length && here.on && attributes.every(holds)) main = true;
         if (attributes.some((a) => /^#\[\s*(?:\w+::)*test\b/.test(a))) {
           const ignored = attributes.some((a) => /^#\[\s*ignore\b/.test(a));
           const on = here.on && !ignored && attributes.every(holds);
@@ -165,21 +205,25 @@ export function walkRust(root: string, cfg: Cfg, { has, tokens }: Sources) {
           walk(target, given ? posix.dirname(target) : next.folder, next.path, true);
         }
       } else if (token === '{' && !/^mod\b/.test(list[i - 1] ?? '')) {
-        blocks.push({ ...here, on: here.on && attributes.every(holds) });
+        const unused = list[i - 1]?.startsWith('macro_rules!');
+        blocks.push({ ...here, on: here.on && !unused && attributes.every(holds) });
       } else if (token === '}') blocks.pop();
       if (!token.startsWith('#')) attributes = [];
     }
     if (blocks.length !== 1) fail('its braces do not match');
-    return blocks[0]!.on;
   };
-  return { on: walk(root, posix.dirname(root), [], true), tests };
+  walk(root, posix.dirname(root), [], true);
+  return { main, tests };
 }
 
 /** A target whose tests `cargo test` runs: the library, a program or a file of `tests/`. */
 interface CargoTarget {
   readonly kind: 'lib' | 'bin' | 'test';
+  readonly name: string;
   readonly path: string;
   readonly test: boolean;
+  /** Without the harness of Rust the file has its own `main`. With it, nothing calls a `main`. */
+  readonly harness: boolean;
   readonly needs: readonly string[];
 }
 
@@ -188,7 +232,14 @@ export function cargoTargets(manifest: string, toml: Table, rust: readonly strin
   const dir = posix.dirname(manifest);
   const out = new Map<string, CargoTarget>();
   const add = (kind: CargoTarget['kind'], path: string, given: Table = {}) =>
-    out.set(path, { kind, path, test: given.test !== false, needs: given['required-features'] ?? [] });
+    out.set(path, {
+      kind,
+      name: given.name ?? posix.basename(path.replace(/\/main\.rs$/, ''), '.rs'),
+      path,
+      test: given.test !== false,
+      harness: given.harness !== false,
+      needs: given['required-features'] ?? [],
+    });
   const own = rust.filter((f) => f.startsWith(`${dir}/`)).map((f) => f.slice(dir.length + 1));
   for (const [kind, place] of [
     ['bin', /^src\/(?:main|bin\/[^/]+(?:\/main)?)\.rs$/],
@@ -205,13 +256,14 @@ export function cargoTargets(manifest: string, toml: Table, rust: readonly strin
 
 /** Reads a `cargo test` command. Refuses an option it does not know: it could change what is compiled. */
 function cargoRun(args: readonly string[]) {
-  const run = { manifest: '', packages: [] as string[], features: [] as string[] };
+  const run = { manifest: '', packages: [] as string[], features: [] as string[], targets: [] as string[] };
   const flags = new Set<string>();
   const end = args.includes('--') ? args.indexOf('--') : args.length;
   for (let i = 1; i < end; i++) {
     const a = args[i]!;
     if (a === '--manifest-path') run.manifest = args[++i]!;
     else if (a === '-p') run.packages.push(args[++i]!);
+    else if (a === '--test') run.targets.push(args[++i]!);
     else if (a === '--features') run.features.push(...args[++i]!.split(','));
     // It inherits `test`: with debug assertions.
     else if (a === '--profile' && args[i + 1] === 'unit-perf') i++;
@@ -241,14 +293,19 @@ export function rustFilesRun(
     if (!toml) throw new Error(`${path}: no such manifest`);
     return toml;
   };
-  const { members = [], exclude = [] }: Record<string, string[]> = manifestOf(run.manifest).workspace ?? {};
-  const chosen = [...manifests].flatMap(([path, toml]) => {
-    const dir = posix.relative(posix.dirname(run.manifest), posix.dirname(path));
-    const member = members.some((m) => m === dir || m === `${posix.dirname(dir)}/*`);
-    if (member && exclude.some((e) => `${dir}/`.startsWith(`${e}/`)))
-      throw new Error(`${path}: the workspace names it in members and in exclude`);
-    return member && (run.flags.has('--workspace') || run.packages.includes(toml.package.name)) ? [path] : [];
-  });
+  const { workspace } = manifestOf(run.manifest);
+  const { members = [], exclude = [] }: Record<string, string[]> = workspace ?? {};
+  // A package outside every workspace is tested by itself.
+  const alone = !workspace && !run.packages.length && !run.flags.has('--workspace');
+  const chosen = alone
+    ? [run.manifest]
+    : [...manifests].flatMap(([path, toml]) => {
+        const dir = posix.relative(posix.dirname(run.manifest), posix.dirname(path));
+        const member = members.some((m) => m === dir || m === `${posix.dirname(dir)}/*`);
+        if (member && exclude.some((e) => `${dir}/`.startsWith(`${e}/`)))
+          throw new Error(`${path}: the workspace names it in members and in exclude`);
+        return member && (run.flags.has('--workspace') || run.packages.includes(toml.package.name)) ? [path] : [];
+      });
   if (!chosen.length || (run.packages.length && chosen.length !== run.packages.length))
     throw new Error(`cargo ${args.join(' ')}: its packages are not in the workspace`);
 
@@ -294,22 +351,32 @@ export function rustFilesRun(
   for (const path of chosen) visit(path, run.features, !run.flags.has('--no-default-features'), true);
 
   const found = new Set<string>();
+  const missing = new Set(run.targets);
   for (const path of chosen) {
     const toml = manifestOf(path);
     const on = features.get(path)!;
-    const cfg = cfgOf(system, new Set(Object.keys(toml.features ?? {})), on);
+    // An optional dependency is a feature too.
+    const optional = Object.entries<any>(toml.dependencies ?? {}).flatMap(([name, use]) =>
+      use.optional ? [name] : [],
+    );
+    const cfg = cfgOf(system, new Set([...Object.keys(toml.features ?? {}), ...optional]), on);
     for (const target of cargoTargets(path, toml, rust)) {
       if (run.flags.has('--lib') && target.kind !== 'lib') continue;
-      if (!target.test || !target.needs.every((f) => on.has(f))) continue;
-      const { on: kept, tests } = walkRust(target.path, cfg, sources);
+      // Cargo runs a target with `test = false` only by its name.
+      if (run.targets.length ? target.kind !== 'test' || !run.targets.includes(target.name) : !target.test) continue;
+      if (!target.needs.every((f) => on.has(f))) continue;
+      missing.delete(target.name);
+      const { main, tests } = walkRust(target.path, cfg, sources);
       const named = (test: string) =>
         !run.names.length || run.names.some((n) => (run.exact ? n === test : test.includes(n)));
       for (const t of tests) if (t.on && named(t.name)) found.add(t.file);
-      // A program with its own `main`, or a root file that only names modules. A file with neither runs nothing.
-      const runs = tests.some((t) => t.on) || sources.tokens(target.path).includes('fn main');
-      if (target.kind === 'test' && kept && runs && !run.names.length && !tests.some((t) => t.file === target.path))
+      // A program with its own `main`, or a root file that only names modules. A file with neither runs nothing, and
+      // so does a `main` that only prints on this system.
+      const runs = (main && !target.harness) || tests.some((t) => t.on);
+      if (target.kind === 'test' && runs && !run.names.length && !tests.some((t) => t.file === target.path))
         found.add(target.path);
     }
   }
+  if (missing.size) throw new Error(`cargo ${args.join(' ')}: cannot run the test ${[...missing].join(', ')}`);
   return found;
 }
