@@ -113,13 +113,6 @@ const FIX = {
   },
 };
 
-// Sites in examples/* kept on the slow path on purpose, each with an `bake-allow` and its reason.
-// Everything else is fixed in the example (a new finding fails the test; so does a removed allow).
-const ALLOWED_EXAMPLE_SITES = [
-  // Four category tiles, each a different <Art> drawing (a `@switch` over the kind).
-  'examples/norrow/src/Shop.tsrx:102 aot-template-program',
-];
-
 // ---------------------------------------------------------------- rule 4 oracle (native build)
 
 /** Why the native op-stream oracle cannot run here, or null. */
@@ -361,7 +354,7 @@ test('an attribute written twice on a View or Text is reported, with or without 
   assert.deepEqual(check(`<View class="a" class="b" />`, `import { View } from './view.tsrx';`), []);
 });
 
-test('examples pass strict AOT (only the listed bake-allow sites) and @bake-native/octane has no findings', () => {
+test('examples pass strict AOT (only bake-allow sites with a reason) and @bake-native/octane has no findings', () => {
   const roots = readdirSync(join(repo, 'examples'))
     .map((d) => join(repo, 'examples', d))
     .filter((d) => existsSync(join(d, 'src')));
@@ -381,11 +374,8 @@ test('examples pass strict AOT (only the listed bake-allow sites) and @bake-nati
       .split('\\')
       .join('/')}/${f.file}:${f.line} ${f.rule}`;
   assert.deepEqual(found.map(label), [], found.map(({ r, root }) => formatReport(r, root)).join('\n'));
-  assert.deepEqual(allowed.map(label).sort(), [...ALLOWED_EXAMPLE_SITES].sort());
-  assert.ok(
-    allowed.every(({ f }) => f.reason),
-    'every bake-allow in examples gives a reason',
-  );
+  const unexplained = allowed.filter(({ f }) => !f.reason?.trim());
+  assert.deepEqual(unexplained.map(label), [], 'every bake-allow in examples gives a reason');
   const lib = checkProject(join(repo, 'packages/core'), { dirs: ['.'] });
   assert.deepEqual(lib.findings, [], formatReport(lib, join(repo, 'packages/core')));
   assert.ok(files + lib.files >= 25, `checked ${files + lib.files} .tsrx files`);

@@ -67,18 +67,18 @@ export const RULES = [
   { test: /^docs\//, areas: ['docs'], why: 'docs site' },
   { test: /^LICENSE/, areas: [], why: 'license text' },
   // The native module registry: bake add's tests read it, the docs build serves it (registry/r).
-  // No stage runs the Swift and Rust tests of the modules, and android-host runs the Kotlin tests of
-  // two of them (audio, screen-utils). tools/registry-module-tests.ts runs the others by hand, with the
-  // commands in tools/ci-test-exceptions.json.
+  // android-modules runs the Kotlin tests of the modules. No stage runs their Swift and Rust tests: some change the
+  // clipboard or the keychain of the person at the computer. CI runs them (apple-host and the Windows job), or
+  // tools/registry-module-tests.ts by hand.
   {
     test: /^registry\/modules\/.*\.swift$/,
     areas: ['js', 'docs', 'apple'],
-    why: 'registry module Swift (its tests run by hand)',
+    why: 'registry module Swift (CI runs its tests)',
   },
   {
     test: /^registry\/modules\/.*\.rs$/,
     areas: ['js', 'docs', 'rust-otherhost'],
-    why: 'registry module Rust (its tests run by hand)',
+    why: 'registry module Rust (CI runs its tests on Windows)',
   },
   {
     test: /^registry\/modules\/.*\.kt$/,
@@ -194,6 +194,11 @@ export const RULES = [
     why: 'Android app themes (android-host checks their system parent: AppThemeParentTest)',
   },
   {
+    test: /^examples\/android-brownfield\/app\/src\/(?:main\/kotlin|test|testDebug)\//,
+    areas: ['otherhost', 'android', 'android-lint'],
+    why: 'Android Brownfield app and its unit tests (run by android-modules)',
+  },
+  {
     test: /^examples\/android(-brownfield)?\/|^tools\/build-hermes\/windows\.ps1$/,
     areas: ['otherhost', 'android-lint'],
     why: 'Android / Windows host',
@@ -305,9 +310,16 @@ export const STAGES = [
   {
     id: 'android-host',
     areas: ['android', 'rust'],
-    // Both stages compile :bakenative in native/android, so into the same build folder.
+    // These stages compile :bakenative in native/android, so into the same build folder.
     locks: ['native/android:gradle'],
     title: 'Android host unit and Robolectric tests',
+  },
+  {
+    id: 'android-modules',
+    areas: ['android'],
+    needs: ['js-build'],
+    locks: ['native/android:gradle'],
+    title: 'Android unit tests of the registry modules, the demo and the Brownfield app',
   },
   {
     id: 'android-api',
@@ -332,7 +344,7 @@ export const STAGES = [
   {
     id: 'signal-js',
     areas: ['js', 'rust'],
-    needs: ['js-build'],
+    needs: ['js-build', 'native-tools'],
     cargo: true,
     title: 'Signal protocol, React and Octane on the mock host (no native program)',
   },
@@ -361,7 +373,13 @@ export const STAGES = [
     cargo: true,
     title: 'third-party notices: every shipped component has a license text on the allowlist',
   },
-  { id: 'web-virtual', areas: ['js', 'rust'], needs: ['js-build'], slow: true, title: 'List on the web' },
+  {
+    id: 'web-virtual',
+    areas: ['js', 'rust'],
+    needs: ['js-build', 'native-tools'],
+    slow: true,
+    title: 'List, CSS values and layout on the web',
+  },
   {
     id: 'e2e-helpers',
     areas: ['js', 'e2e'],

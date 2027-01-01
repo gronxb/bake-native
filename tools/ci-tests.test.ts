@@ -318,6 +318,9 @@ describe('files that run by hand', () => {
     assert.deepEqual(skippedFiles([counts('a.test.ts', 1, 7)], []), []);
     // One run of the job skipped it, another did not.
     assert.deepEqual(skippedFiles([counts('a.test.ts', 0, 8), counts('a.test.ts', 8, 0)], []), []);
+    // A test that failed ran, and a file without a test skipped none.
+    assert.deepEqual(skippedFiles([{ ...counts('a.test.ts', 0, 7), failed: 1 }], []), []);
+    assert.deepEqual(skippedFiles([counts('a.test.ts', 0, 0)], []), []);
   });
 
   test('a changed one is named with its command', () => {
@@ -357,6 +360,18 @@ if (vitest?.endsWith('vitest.mjs')) {
     });
     assert.match(stderr, /✗ tools\/ci-tests\.test\.ts: every test was skipped/);
     assert.equal(status, 1);
+  });
+
+  test('a changed file that a command leaves out is named', () => {
+    // Since the first commit every file has changed.
+    const first = spawnSync('git', ['rev-list', '--max-parents=0', 'HEAD'], { encoding: 'utf8' }).stdout.split(
+      '\n',
+    )[0]!;
+    const local = cli(['check', '--base', first], () => ({}));
+    assert.match(local.stdout, /^SKIPPED tools\/ci-tests\.test\.ts: no local stage runs it/m);
+    // It has its own `main` and no `#[test]`.
+    const linux = cli(['not-on-linux', '--base', first], () => ({ GITHUB_STEP_SUMMARY: '' }));
+    assert.match(linux.stdout, /^- native\/rust\/crates\/bake-host-gpui\/tests\/last_window\.rs: only in /m);
   });
 
   test('counts', () => {
@@ -401,18 +416,50 @@ describe('E2E specs', () => {
       'tests: [...more]',
       "tests: ['a/x.e2e.ts', more]",
       "tests: ['a/{x,y}.e2e.ts']",
+      "tests: ['a/x.e2e.ts', 'a/{x,y}.e2e.ts']",
       'testDir',
     ])
       assert.throws(() => config(bad), /e2e\.config\.ts: cannot read its list of tests/, bad);
   });
 });
 
-test('the command of the android job is the one in its workflow', () => {
-  const yml = readFileSync(new URL('../.github/workflows/parity.yml', import.meta.url), 'utf8');
-  const name = /test_name=(\S+)/.exec(yml)![1]!;
-  const script = yml.replace(/\\\r?\n\s*/g, '').replace('"$test_name"', name);
-  const commands = [...script.matchAll(/^\s*(cargo test .*?)(?: \||$)/gm)].map((m) => m[1]);
-  assert.deepEqual(CI_JOBS.find((job) => job.name === 'android')!.cargo, commands);
+/** The text of each job in the two workflows, with every command on one line. */
+const workflowJobs = new Map(
+  ['parity.yml', 'macos.yml'].flatMap((file) => {
+    const yml = readFileSync(new URL(`../.github/workflows/${file}`, import.meta.url), 'utf8').replaceAll('\r\n', '\n');
+    return yml
+      .slice(yml.indexOf('\njobs:\n'))
+      .split(/\n(?= {2}[\w-]+:\n)/)
+      .map((job) => [/^ {2}([\w-]+):/.exec(job)?.[1] ?? '', job.replace(/\\\n\s*/g, '')] as const);
+  }),
+);
+
+test('the cargo commands of each job are the ones in its workflow', () => {
+  for (const { name, cargo = [] } of CI_JOBS) {
+    const job = workflowJobs.get(name)!;
+    const test = /test_name=(\S+)/.exec(job)?.[1] ?? '';
+    const commands = [...job.replace('"$test_name"', test).matchAll(/^\s*(?:run: )?(cargo test .*?)(?: \||$)/gm)];
+    assert.deepEqual(
+      cargo,
+      commands.map((m) => m[1]),
+      name,
+    );
+  }
+});
+
+test('the jobs that own the Swift and Rust tests of the registry modules run them', () => {
+  const command = (job: string, target: string) =>
+    new RegExp(`^ +run: node tools/registry-module-tests\\.ts --target ${target}(.*)$`, 'm').exec(
+      workflowJobs.get(job)!,
+    )![1]!;
+  assert.equal(command('windows', 'windows'), '');
+  const without = [...command('apple-host', 'mac').matchAll(/ --without ([\w-]+)/g)].map((m) => m[1]!);
+  const { native } = CI_JOBS.find((job) => job.name === 'apple-host')!;
+  const owned = (module: string) => native.some((r) => r.test(`registry/modules/${module}/AnyTests.swift`));
+  assert.ok(without.length > 0);
+  for (const module of without) assert.ok(!owned(module), module);
+  const modules = readdirSync(new URL('../registry/modules', import.meta.url));
+  for (const module of modules) if (!without.includes(module)) assert.ok(owned(module), module);
 });
 
 describe('a changed test file without a stage on this computer', () => {

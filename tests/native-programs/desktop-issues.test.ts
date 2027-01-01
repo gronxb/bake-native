@@ -10,7 +10,7 @@
 //    transitions on `page-visibility` — and verifies clean startup and shutdown without crashes.
 //
 // Run:
-//   pnpm --filter @bake-native/e2e-tests exec vitest run desktop-issues.test.ts
+//   pnpm exec vitest run tests/native-programs/desktop-issues.test.ts
 
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
@@ -53,6 +53,9 @@ function gpuiProcessEnv(): NodeJS.ProcessEnv {
 }
 
 function findOrBuildGpuiBin(binName: 'bake_gpui_check' | 'bake_desktop'): string {
+  // The one that `pnpm check` has built.
+  const given = binName === 'bake_gpui_check' && process.env.BAKE_GPUI_CHECK;
+  if (given) return given;
   const candidates = [
     join(repo, 'native/rust/target/debug', `${binName}${exeExt}`),
     join(repo, 'native/rust/target/release', `${binName}${exeExt}`),
