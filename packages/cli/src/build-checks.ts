@@ -39,6 +39,8 @@ export interface BuildFinding {
   subject?: string;
   message: string;
   firstCommit?: boolean;
+  /** Refused when the renderer read the file: it has each place, and no comment allows one. `nameLine`: of the tag's name. */
+  renderer?: { nameLine: number };
   [key: string]: any;
 }
 
@@ -598,12 +600,20 @@ export function failClosed(errors: BuildFinding[], root: string): BuildFinding[]
   const keep: BuildFinding[] = [],
     seen = new Set<string>(),
     subjects = new Set<string>();
+  const place = (d: BuildFinding) => `${d.file}:${d.line}:${d.id}`;
+  const places = (d: BuildFinding, nameLine = d.line) => [
+    place(d),
+    ...(d.id?.startsWith('element-') ? [`${d.file}:${nameLine}:<${d.subject}>`] : []),
+  ];
+  const refused = new Set(errors.flatMap((d) => (d.renderer ? places(d, d.renderer.nameLine) : [])));
   for (const d of errors) {
     if (d.firstCommit) continue;
+    // A later check finds the same tag again, some under another id or without its column.
+    if (!d.renderer && places(d).some((p) => refused.has(p))) continue;
     subjects.add(`${d.id}:${d.subject}`.toLowerCase());
     // A comment allows a global where it is read too, when the finding stands at a use in another place.
-    if (d.id && [d, d.readAt].some((at) => at && allowed(text(at.file), at.line, d.id!))) continue;
-    const k = `${d.file}:${d.line}:${d.id}:${d.message}`;
+    if (!d.renderer && d.id && [d, d.readAt].some((at) => at && allowed(text(at.file), at.line, d.id!))) continue;
+    const k = `${place(d)}:${d.renderer ? d.column : ''}:${d.message}`;
     if (!seen.has(k)) {
       seen.add(k);
       keep.push(d);

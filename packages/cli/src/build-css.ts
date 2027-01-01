@@ -1,5 +1,5 @@
 import { vitePostcss } from '@bake-native/bundler-vite';
-import { appSourcePath } from './app-source.ts';
+import { appSourcePath, projectError, refuseInto } from './app-source.ts';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { basename, dirname, extname, join, relative, resolve } from 'node:path';
 import { coreSource as here } from './toolchain.js';
@@ -69,9 +69,10 @@ const STYLESHEET =
  * Collects the CSS a bundle carries: imported stylesheets and scoped <style> blocks.
  * `sources` holds each as written. `sheets` holds each stylesheet as the app's CSS plugins left it,
  * its `@import`s inlined, which is what the build checks. In the bundled stylesheet each one
- * follows a comment with its name (`markSource`).
+ * follows a comment with its name (`markSource`). `refused` takes the errors of a whole build.
  */
-export function cssSources(root: string, adapterStyles: string[], web = false) {
+export function cssSources(root: string, adapterStyles: string[], web = false, refused?: BuildFinding[]) {
+  const refuse = refuseInto(refused, root);
   const check = {
     name: 'bake-primitive-selectors',
     enforce: 'pre' as const,
@@ -80,7 +81,12 @@ export function cssSources(root: string, adapterStyles: string[], web = false) {
       filter: { id: /\.css(?:\?|$)/ },
       handler(code: string, id: string) {
         const file = id.split('?')[0];
-        if (file.endsWith('.css') && appSourcePath(root, file)) checkPrimitiveSelectors(code, file, vitePostcss);
+        if (!file.endsWith('.css') || !appSourcePath(root, file)) return;
+        try {
+          checkPrimitiveSelectors(code, file, vitePostcss, refuse);
+        } catch (error) {
+          throw projectError(error, root);
+        }
       },
     },
   };
