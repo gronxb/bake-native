@@ -1,0 +1,24 @@
+"""ir.py <logs> <profile> <style>: instructions a commit, in total and for each function, parent against change."""
+import re, sys
+logs, profile, style = sys.argv[1:]
+def read(tree, n, r):
+    out, total = {}, None
+    for line in open(f"{logs}/cg-{tree}-{profile}-{style}-{n}-{r}.fn"):
+        m = re.match(r"\s*([\d,]+)\s+(\S.*)$", line)
+        if not m: continue
+        v, name = int(m[1].replace(",", "")), m[2]
+        if "PROGRAM TOTALS" in name: total = v; continue
+        name = re.sub(r"\s*\[[^\]]*\]$", "", name)
+        name = re.sub(r"::h[0-9a-f]{16}", "", name); name = re.sub(r"^.*?/(par|head)/", "", name)
+        name = re.sub(r"^/rustc/[0-9a-f]+/", "std/", name)
+        out[name] = out.get(name, 0) + v
+    return total, out
+per = {}
+for tree in ("par", "head"):
+    for r in (1, 2):
+        (ta, a), (tb, b) = read(tree, 100, r), read(tree, 600, r)
+        per[tree, r] = (tb - ta) / 500, {k: (b.get(k, 0) - a.get(k, 0)) / 500 for k in a.keys() | b.keys()}
+p, h = per["par", 1], per["head", 1]
+print(f"IR {profile} {style}: parent {p[0]:.0f} (again {per['par', 2][0]:.0f}), change {h[0]:.0f} (again {per['head', 2][0]:.0f}), {100 * (h[0] / p[0] - 1):+.2f}%")
+rows = sorted(((h[1].get(k, 0) - p[1].get(k, 0), k) for k in p[1].keys() | h[1].keys()), key=lambda x: -abs(x[0]))
+for d, k in rows[:25]: print(f"  {d:+10.0f}  {p[1].get(k, 0):10.0f} -> {h[1].get(k, 0):10.0f}  {k[:170]}")
