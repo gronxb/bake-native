@@ -1,4 +1,4 @@
-name: Window tests of exact commits (Windows)
+name: Rust and dev tests of exact commits (Windows)
 
 on:
   push:
@@ -12,34 +12,51 @@ env:
   CARGO_TERM_COLOR: never
 
 jobs:
-  window:
+  test:
     name: ${{ matrix.part }} ${{ matrix.sha }}
     strategy:
       fail-fast: false
       max-parallel: 2
       matrix:
         include:
-          - part: window_focus, pictures and last_window
-            sha: e9f9df8d95bfadaa62687ae90ac88cf975463ce8
-            tree: c7268629e1bde000981c8209daf5e856f8d42a1b
-          - part: desktop-issues
-            sha: e9f9df8d95bfadaa62687ae90ac88cf975463ce8
-            tree: c7268629e1bde000981c8209daf5e856f8d42a1b
-          - part: window_focus, pictures and last_window
+          - part: signal-engine
             sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
             tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
-          - part: desktop-issues
+          - part: rust
             sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
             tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
+          - part: dev
+            sha: 92b7b56feecc217034a238492ca1aae5a527bbfd
+            tree: 5dec0b8095993efb23269ca5dee92dde5cdc60cc
+          - part: list
+            sha: e9f9df8d95bfadaa62687ae90ac88cf975463ce8
+            tree: c7268629e1bde000981c8209daf5e856f8d42a1b
+          - part: signal-engine
+            sha: feca7cae5e1fafd86a7f8a979c2c83595637638d
+            tree: 25f2cb8a980acebf0fd121d635e21759e55a43fb
+          - part: rust
+            sha: feca7cae5e1fafd86a7f8a979c2c83595637638d
+            tree: 25f2cb8a980acebf0fd121d635e21759e55a43fb
+          - part: signal-engine
+            sha: 7e4a498a94e7c4e768d7781a1664e6b4d460b846
+            tree: 7bc9f2adcdb9f101204fe269db58c581e4761231
+          - part: rust
+            sha: 7e4a498a94e7c4e768d7781a1664e6b4d460b846
+            tree: 7bc9f2adcdb9f101204fe269db58c581e4761231
+          - part: signal-engine
+            sha: b75359f542cb5a99afdec8dceee3e24279e0cd8c
+            tree: 19b215daa30a47e7fed1e6424efab7f8e97bc690
+          - part: rust
+            sha: b75359f542cb5a99afdec8dceee3e24279e0cd8c
+            tree: 19b215daa30a47e7fed1e6424efab7f8e97bc690
     runs-on: windows-2022
-    timeout-minutes: 75
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
     env:
       SHA: ${{ matrix.sha }}
       TREE: ${{ matrix.tree }}
-      # desktop-issues looks for its programs in native/rust/target.
       CARGO_TARGET_DIR: ${{ github.workspace }}\native\rust\target
     steps:
       - uses: actions/checkout@v4
@@ -65,24 +82,28 @@ jobs:
           echo "CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER=$linker" >> "$GITHUB_ENV"
       - name: Rust
         run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
-      - name: Hermes pin
-        id: pin
+      # The published archive of the pinned Hermes, the same file that the other Windows gates use.
+      - name: Hermes of the pinned revision
+        env:
+          ARCHIVE: 3c7b226d13e1fb98a6ae9d39ef5df40ae3538dfc0bc89891dc89726cfbdc1548
         run: |
-          inputs=$(node tools/ci-hermes-inputs.ts windows)
-          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
-          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
-      - name: Restore the Hermes VM
-        id: hermes
-        uses: actions/cache/restore@v4
-        with:
-          path: native/hermes/artifacts
-          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
-      - name: Build the Hermes VM
-        if: steps.hermes.outputs.cache-hit != 'true'
-        shell: pwsh
-        run: |
-          choco install ninja -y --no-progress
-          tools/build-hermes/windows.ps1 -SkipSmoke
+          pin=$(node -p "require('./packages/core/compat.json').hermes.commit")
+          echo "HERMES pinned $pin"
+          test "$pin" = f7b0b8632a926720a777564d1264c027a95bb49f
+          dir="$(cygpath -u "$RUNNER_TEMP")/hermes"; mkdir -p "$dir"; cd "$dir"
+          curl -fsSL --retry 3 -o hermes.tar.gz "https://github.com/$GITHUB_REPOSITORY/releases/download/hermes-win32-x64-$pin-231dc9f73efc957790e8a3d8/hermes.tar.gz"
+          echo "$ARCHIVE *hermes.tar.gz" | sha256sum -c -
+          tar -xzf hermes.tar.gz
+          sha256sum native/hermes/artifacts/windows/x64/*.{dll,lib} out/toolchain/hermesc.exe
+          root="$(cygpath -w "$dir")"
+          echo "BAKE_HERMES_ARTIFACTS=$root\\native\\hermes\\artifacts" >> "$GITHUB_ENV"
+          echo "BAKE_HERMESC=$root\\out\\toolchain\\hermesc.exe" >> "$GITHUB_ENV"
+          echo "$root\\native\\hermes\\artifacts\\windows\\x64" >> "$GITHUB_PATH"
+          echo "JAVA_HOME=$JAVA_HOME_17_X64" >> "$GITHUB_ENV"
+          # A long path: the runner's own TEMP is a short 8.3 name.
+          mkdir -p "$(cygpath -u "$RUNNER_TEMP")/t"
+          echo "TEMP=$RUNNER_TEMP\\t" >> "$GITHUB_ENV"
+          echo "TMP=$RUNNER_TEMP\\t" >> "$GITHUB_ENV"
       # GPUI takes the first DXGI adapter that gives a Direct3D 11 device. This asks in the same order.
       - name: GPU adapter
         shell: pwsh
@@ -124,91 +145,82 @@ jobs:
           [Gpu]::Print()
           Add-Type -AssemblyName System.Windows.Forms
           "screen: $([System.Windows.Forms.Screen]::PrimaryScreen.Bounds), session $((Get-Process -Id $PID).SessionId), interactive $([Environment]::UserInteractive)"
-      # Runs a command, says how long it took, and names the Direct3D libraries that the program under test had loaded.
-      - name: Runner script
+      - name: Machine
         shell: pwsh
         run: |
-          @'
-          param([string]$Process, [string]$Command)
-          $look = Start-Job -ArgumentList $Process {
-            param($name)
-            $seen = @{}
-            while ($true) {
-              foreach ($p in Get-Process -Name $name -ErrorAction SilentlyContinue) {
-                foreach ($m in $p.Modules) {
-                  if ($m.ModuleName -match '^(d3d|dxgi|dcomp)' -and -not $seen[$m.ModuleName]) {
-                    $seen[$m.ModuleName] = $true
-                    $m.ModuleName
-                  }
-                }
-              }
-              Start-Sleep -Milliseconds 400
-            }
-          }
-          $clock = [Diagnostics.Stopwatch]::StartNew()
-          Invoke-Expression $Command | Out-Host
-          $code = $LASTEXITCODE
-          "END exit code $code after $([math]::Round($clock.Elapsed.TotalSeconds, 1)) s: $Command"
-          Stop-Job $look
-          "LOADED by ${Process}: $((Receive-Job $look -ErrorAction SilentlyContinue) -join ', ')"
-          exit $code
-          '@ | Set-Content "$env:RUNNER_TEMP\run.ps1"
-
-      - name: Compile window_focus
-        id: focus
-        if: matrix.part != 'desktop-issues'
-        timeout-minutes: 45
+          "cores $env:NUMBER_OF_PROCESSORS, java $env:JAVA_HOME"
+          foreach ($f in 'Gabriola.ttf', 'bahnschrift.ttf', 'seguiemj.ttf', 'malgun.ttf', 'segoeui.ttf') { "FONT $f $(Test-Path "$env:WINDIR\Fonts\$f")" }
+          Get-PSDrive C, D | ForEach-Object { "DISK before $($_.Name): $([math]::Round($_.Free / 1GB, 1)) GB free" }
+          Get-Content native/rust/Cargo.toml | Select-String -Context 0, 4 '^\[profile'
+      - name: "signal-engine:1, compile"
+        id: engine
+        if: matrix.part == 'signal-engine'
+        timeout-minutes: 60
         shell: pwsh
-        run: cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test window_focus
-      - name: Compile the other tests
-        id: compile
-        if: matrix.part != 'desktop-issues'
-        timeout-minutes: 45
-        shell: pwsh
-        run: >-
-          cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui
-          --test last_window --test text_lines_paint --test picture_edges
-      - name: window_focus
-        if: ${{ !cancelled() && steps.focus.outcome == 'success' }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& "$env:RUNNER_TEMP\run.ps1" "window_focus-*" "cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test window_focus"'
-      - name: last_window
-        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& "$env:RUNNER_TEMP\run.ps1" "last_window-*" "cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test last_window"'
-      - name: text_lines_paint
-        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
-        timeout-minutes: 10
-        shell: pwsh
-        run: '& "$env:RUNNER_TEMP\run.ps1" "text_lines_paint-*" "cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test text_lines_paint"'
-      - name: picture_edges
-        if: ${{ !cancelled() && steps.compile.outcome == 'success' }}
-        timeout-minutes: 10
-        shell: pwsh
+        run: cargo test --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --no-run
+      - name: "signal-engine:1"
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        timeout-minutes: 40
         env:
           BAKE_CHECK_DESKTOP_TESTS: '1'
-        run: '& "$env:RUNNER_TEMP\run.ps1" "picture_edges-*" "cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --test picture_edges"'
-
-      - name: Programs, packages and CSS checker for desktop-issues
-        id: programs
-        if: matrix.part == 'desktop-issues'
-        timeout-minutes: 45
+        shell: pwsh
+        run: cargo test --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --no-fail-fast
+      - name: text_lines_paint by name
+        if: ${{ !cancelled() && steps.engine.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: cargo test --manifest-path native/rust/Cargo.toml -p bake-core -p bake-jsi -p bake-host-gpui -p bake-wasm --test text_lines_paint
+      - name: "rust:3, compile"
+        id: perf
+        if: matrix.part == 'rust' || matrix.part == 'list'
+        timeout-minutes: 60
+        shell: pwsh
+        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-run
+      - name: "rust:3"
+        if: ${{ !cancelled() && matrix.part == 'rust' && steps.perf.outcome == 'success' }}
+        timeout-minutes: 40
+        env:
+          BAKE_CHECK_DESKTOP_TESTS: '1'
+        shell: pwsh
+        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast
+      - name: "The corpus of Chromium, with its output"
+        if: ${{ !cancelled() && matrix.part == 'rust' && steps.perf.outcome == 'success' }}
+        timeout-minutes: 15
+        shell: pwsh
+        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast --test chromium_corpus --test synthesis -- --nocapture
+      - name: "Names of the tests"
+        if: ${{ matrix.part == 'list' }}
+        timeout-minutes: 15
+        shell: pwsh
+        # The programs with their own main (last_window, window_focus, atlas_pictures) know no --list and simply run.
+        run: cargo test --manifest-path native/rust/Cargo.toml --profile unit-perf --workspace --no-fail-fast -- --list
+      - name: Packages and CSS checker for the dev tests
+        id: js
+        if: matrix.part == 'dev'
+        timeout-minutes: 30
         shell: pwsh
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          cargo build --locked --manifest-path native/rust/Cargo.toml -p bake-host-gpui --bin bake_gpui_check --bin bake_desktop
           pnpm check --only js-build --no-cache
-          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target-dir native/rust/target/tools -p bake-css-lint --bin bake-css-lint
-          "BAKE_CSS_LINT=$PWD\native\rust\target\tools\release\bake-css-lint.exe" >> $env:GITHUB_ENV
-          Get-Item native/rust/target/debug/bake_gpui_check.exe, native/rust/target/debug/bake_desktop.exe | Format-Table Name, Length, LastWriteTime
-          Get-ChildItem native/hermes/artifacts/windows/x64
-      - name: desktop-issues
-        if: ${{ !cancelled() && steps.programs.outcome == 'success' }}
+          cargo build --locked --release --manifest-path native/rust/Cargo.toml --target host-tuple -p bake-css-lint --bin bake-css-lint
+      - name: The dev tests in one set
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        timeout-minutes: 40
+        run: |
+          git ls-files packages/cli | grep -iE 'dev.*\.test\.ts$' > "$RUNNER_TEMP/dev.txt"
+          wc -l < "$RUNNER_TEMP/dev.txt"
+          node node_modules/vitest/vitest.mjs run $(cat "$RUNNER_TEMP/dev.txt") --reporter=verbose
+      - name: watch.test.ts alone
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
         timeout-minutes: 15
-        shell: pwsh
-        run: '& "$env:RUNNER_TEMP\run.ps1" "bake_desktop" "pnpm exec vitest run tests/e2e/desktop-issues.test.ts --reporter verbose"'
-      - name: Files after the tests
+        run: node node_modules/vitest/vitest.mjs run packages/cli/src/dev/watch.test.ts --reporter=verbose
+      - name: web-errors.test.ts alone
+        if: ${{ !cancelled() && steps.js.outcome == 'success' }}
+        timeout-minutes: 15
+        run: node node_modules/vitest/vitest.mjs run packages/cli/src/dev/web-errors.test.ts --reporter=verbose
+      - name: After the tests
         if: ${{ !cancelled() }}
-        run: git rev-parse HEAD && git status --short
+        run: |
+          git rev-parse HEAD && git status --short
+          df -h /c /d
+          du -sh native/rust/target || true
