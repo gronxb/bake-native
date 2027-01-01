@@ -1,11 +1,11 @@
-import { appSourcePath } from './app-source.ts';
+import { appSourcePath, refuseInto } from './app-source.ts';
 import { rmSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { buildWebBundle, createFindingLedger, createImportLedger, normalizeBuildOutputs } from '@bake-native/bundler-vite';
 import { imageAssets } from './assets.ts';
 import { htmlSourceIssues, markSource, markupIssues, parseSync, refineLine, webIntl } from '@bake-native/compiler';
 import { LOCK_FILE, verifyModules } from '@bake-native/codegen';
-import { platformFiles, withPlatformFindings } from './platform-files.ts';
+import { type PlatformFinding, platformFiles, withPlatformFindings } from './platform-files.ts';
 import { sourcePosition, failClosed, throwErrors, type BuildFinding, webChecks } from './build-checks.ts';
 import {
   type BuildTools,
@@ -21,13 +21,15 @@ import {
 } from './build-bundle.ts';
 import { checkStyles } from './css-check.ts';
 import { NATIVE_RENDERER } from './toolchain.js';
-import { cssSources, baselineLayer, devBaselineLayer } from './build-css.ts';
+import { cssSources, baselineLayer, devBaselineLayer, webPlans } from './build-css.ts';
 import { noticeSources, writeBundleNotices } from './build-notices.ts';
 import { injectWebPrefetch } from './build-web-prefetch.ts';
 import { toBundlerPlugins } from './plugin.ts';
 import { realPathOrSelf } from './dev/web-helpers.ts';
 import { isWebModule, webModules } from './web-modules.ts';
 import { publicFolder, publicFolderFindings } from './web-public-folder.ts';
+
+const placeOf = ({ id, file, line, column }: BuildFinding) => `${id} ${file}:${line}:${column}`;
 
 /** Check shared sources before the renderers introduce their own browser markup. */
 function sharedHtml(root: string, errors: BuildFinding[], templates: Map<string, string>, intrinsic?: (opening: any) => string | undefined) {
@@ -74,7 +76,8 @@ export function webPlugins(
   }
   const jsx = react?.reactChecks(opts.root, 'web', appViews(opts.root));
   const sources = noticeSources(gen);
-  const styles = cssSources(opts.root, adapterStyles, true);
+  const refused: BuildFinding[] | undefined = dev ? undefined : [];
+  const styles = cssSources(opts.root, adapterStyles, true, refused);
   const templates = new Map<string, string>();
   const support = {
     name: 'bake-web-support',
@@ -85,26 +88,36 @@ export function webPlugins(
         const chunks = Object.values(bundle).filter((o) => o.type === 'chunk');
         const inline = [...(jsx?.styles ?? [])];
         // DOM output has lost the host plans. Recompile the app's live Octane modules for
-        // analysis only, using the same universal plans and support table as native.
+        // analysis only, using the same universal plans and support table as native. It refuses the members
+        // of a `View` ref, which the web transform leaves alone, and again each tag that the transform refused.
         for (const id of new Set<string>(chunks.flatMap((chunk) => chunk.moduleIds))) {
           const source = templates.get(id);
           if (!source || !compile) continue;
-          const lowered = rendererCompiler?.lowerViews?.(source, id, 'native')?.code ?? source;
-          const plan = compile(lowered, id, {
-            mode: 'client',
-            hmr: false,
-            renderer: { id: 'native', ...NATIVE_RENDERER },
+          const found: BuildFinding[] = [];
+          const refuse = refuseInto(found, opts.root);
+          const plans = webPlans((ignoreStyles) => {
+            const authoring = { refuse: ignoreStyles ? refuse : () => {}, ignoreStyles };
+            const lowered = rendererCompiler?.lowerViews?.(source, id, 'native', false, authoring)?.code ?? source;
+            const plan = compile(lowered, id, {
+              mode: 'client',
+              hmr: false,
+              renderer: { id: 'native', ...NATIVE_RENDERER },
+            });
+            const { program, errors } = parseSync(id + '.ts', plan.code);
+            if (errors.length) throw new Error(errors[0].message);
+            return { ...plan, program };
           });
+          const known = new Set(refused!.map(placeOf));
+          refused!.push(...found.filter((error) => !known.has(placeOf(error))));
+          if (source.includes('<style')) styles.collectScoped(plans.sheets.program, id, source);
+          const { plan } = plans;
           const where = sourcePosition(plan, opts.root, dirname(id));
-          const { program, errors } = parseSync(id + '.ts', plan.code);
-          if (errors.length) throw new Error(errors[0].message);
-          styles.collectScoped(program, id, source);
-          const found = markupIssues(program, 'web', { code: plan.code, postcss });
-          for (const issue of found.issues) {
+          const markup = markupIssues(plan.program, 'web', { code: plan.code, postcss });
+          for (const issue of markup.issues) {
             const pos = where(issue.start);
             checks.errors.push({ ...pos, ...issue, line: refineLine(source, pos.line, issue) });
           }
-          for (const st of found.styles) inline.push({ ...where(st.start), css: st.css });
+          for (const st of markup.styles) inline.push({ ...where(st.start), css: st.css });
         }
         // Vite's intermediate asset references have no extension. Lint the resolved
         // relative URLs, leaving the actual web output to Vite.
@@ -139,7 +152,7 @@ export function webPlugins(
     pureModules(adapter),
     ...(dev ? [styles.check] : [...styles.plugins, support]),
     ...(baseline ? [baseline.plugin] : baselineLayer(postcss, adapterStyles)),
-    builtInViews('web', jsx?.lowerViews ?? rendererCompiler?.lowerViews, opts, !!react),
+    builtInViews('web', jsx?.lowerViews ?? rendererCompiler?.lowerViews, opts, !!react, refused),
     react?.hostCalls?.(false),
     compiler,
     ...(opts.locales?.length ? [webIntl(opts.locales, parseAst, opts.root)] : []),
@@ -149,7 +162,7 @@ export function webPlugins(
     ...(dev ? [] : [sources.plugin]),
     ...(Array.isArray(opts.plugins) && opts.plugins.length ? toBundlerPlugins(opts.plugins) : []),
   ];
-  return { plugins, images, checks, moved, ui, removed, jsx, sources, platform, baseline, ledger, imports, tsconfig };
+  return { plugins, images, checks, refused, moved, ui, removed, jsx, sources, platform, baseline, ledger, imports, tsconfig };
 }
 
 /**
@@ -172,11 +185,15 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
   const outDir = join(opts.out, 'web');
   throwErrors(webAppFindings(opts), 'web');
   rmSync(outDir, { recursive: true, force: true });
-  const { plugins, images, moved, ui, removed, jsx, sources, platform, ...web } = webPlugins(opts, gen, tools, 'build');
+  const { plugins, images, moved, ui, removed, jsx, sources, platform, refused, ...web } = webPlugins(opts, gen, tools, 'build');
   const checks = web.checks!;
   const first = webModules(opts.root);
   const written = await withPlatformFindings(
-    platform,
+    {
+      get errors() {
+        return [...refused!, ...platform.errors] as PlatformFinding[];
+      },
+    },
     (found: BuildFinding[]) => throwErrors(failClosed(found, opts.root), 'web'),
     () =>
       ui.guard('web', () =>
@@ -202,7 +219,15 @@ export async function buildWeb(opts: Record<string, any>, gen: string, tools: Bu
     ...publicFolderFindings(opts, outputs),
     ...checks.moduleErrors,
     ...failClosed(
-      [...platform.errors, ...removed.errors, ...moved.errors, ...ui.errors, ...checks.errors, ...(jsx?.errors ?? [])],
+      [
+        ...refused!,
+        ...platform.errors,
+        ...removed.errors,
+        ...moved.errors,
+        ...ui.errors,
+        ...checks.errors,
+        ...(jsx?.errors ?? []),
+      ],
       opts.root,
     ),
   ];
