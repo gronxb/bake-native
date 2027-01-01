@@ -1318,6 +1318,34 @@ fn a_margin_stays_in_a_box_that_its_least_height_makes_higher() {
         let css = css(body, root);
         unsafe { compare(&[(&css, HIGH, 0., down), (&css, LOW, 0., 0.)]) };
     }
+    for (root, low, high) in [
+        ("min-height: 150px; padding-top: 20px", 10., 10.),
+        ("min-height: 150px; padding-top: 20px; box-sizing: border-box", 0., 35.),
+        ("min-height: 100px; padding-top: 20px", 0., 35.),
+    ] {
+        let css = css("height: 160px", root);
+        unsafe { compare(&[(&css, LOW, 0., low), (&css, HIGH, 0., high)]) };
+    }
+}
+
+/// The margins of an empty `#root` are one, unless a `min-height` holds them apart. A part of a height that comes from the
+/// content is none, also when `body` names one: `height: 100%` in an `html` without a height.
+#[test]
+fn the_margins_of_an_empty_root_are_one() {
+    const NOTHING: &str = "position: absolute; top: 0; left: 0; width: 1px; height: 1px";
+    for (page, root, down) in [
+        ("html { display: flex; overflow: auto } body { height: 100%; overflow: auto }", "min-height: 100%", 0.),
+        ("html { display: flex; overflow: auto } body { height: 100%; overflow: auto }", "min-height: 50%", 0.),
+        ("html { display: flex; overflow: auto } body { height: 100%; overflow: auto }", "min-height: 20px", 0.),
+        ("html { overflow: auto } body { height: 100%; overflow: auto }", "min-height: 100%", 0.),
+        ("html { overflow: auto } body { height: 100%; overflow: auto }", "min-height: 20px", 0.),
+        ("html { overflow: auto; height: 100% } body { overflow: auto; height: 100px }", "min-height: 100%", 60.),
+        ("html { overflow: auto; height: 100% } body { overflow: auto; height: 100px }", "min-height: 50%", 10.),
+        ("html { overflow: auto; height: 100% } body { overflow: auto; height: 100px }", "", 0.),
+    ] {
+        let css = format!("{page} #root {{ display: block; {root}; margin: 30px 0 }}");
+        unsafe { compare(&[(&css, NOTHING, 0., down)]) };
+    }
 }
 
 /// `top` moves what `html` paints, but the page also reaches to where `html` would end without it (CSS Overflow 3 §2.2).

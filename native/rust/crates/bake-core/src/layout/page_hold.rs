@@ -3,6 +3,7 @@
 //!
 //! In a browser `html` and such a `body` scroll one by one, and each moves only the boxes that it places. A host has one
 //! scroll view for both, which goes as far as both together. So what the one that scrolls does not place is held.
+use super::fixed_box::NOISE;
 use super::page_root::{PlacedFrom, Sides};
 use super::*;
 use taffy::MaybeResolve;
@@ -161,11 +162,13 @@ impl TaffyLayout {
     fn margins_out(&self, id: LayoutNodeId, margins: &mut Margins) -> bool {
         let (Ok(l), Ok(style)) = (self.tree.layout(id), self.tree.style(id)) else { return false };
         let is_open = l.padding.bottom + l.border.bottom == 0. && style.overflow == Default::default();
-        // A part of a height that comes from the content is none.
+        // A part of a height that comes from the content is none. Then the box is lower than the part of what came out of it.
         let around = self.tree.parent(id).filter(|&id| self.tree.style(id).is_ok_and(|style| style.size.height != Dimension::auto()));
         let around = around.and_then(|id| Some(self.tree.layout(id).ok()?.content_box_size().height));
         let least = style.min_size.height.maybe_resolve(around, taffy::resolve_length_percentage_calc);
-        let is_content_high = style.size.height == Dimension::auto() && least.is_none_or(|least: f32| least == 0. || least < l.size.height);
+        let edges = if style.box_sizing == BoxSizing::ContentBox { l.padding.top + l.border.top } else { 0. };
+        let is_content_high =
+            style.size.height == Dimension::auto() && least.is_none_or(|least: f32| least == 0. || (least + edges - l.size.height).abs() > NOISE);
         if style.display != Display::Block || !is_open || !is_content_high {
             return false;
         }

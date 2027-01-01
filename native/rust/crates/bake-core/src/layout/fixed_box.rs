@@ -250,7 +250,7 @@ impl TaffyLayout {
 }
 
 /// Device pixels: far below one unit of layout (1/64), and above what the sums of `f32` lose.
-const NOISE: f32 = 1.0 / 1024.0;
+pub(super) const NOISE: f32 = 1.0 / 1024.0;
 /// The same for the end of the page, which goes through CSS pixels.
 const END: f32 = 1.0 / 64.0;
 
