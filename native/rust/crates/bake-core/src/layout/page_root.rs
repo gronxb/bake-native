@@ -338,19 +338,26 @@ impl TaffyLayout {
             let over = &l.scrollable_overflow_rect;
             let cuts = i == 1 && (page.cuts != (false, false) || page.scrolls != (false, false));
             let spill = if cuts { (0., 0.) } else { (over.right() - over.left(), over.bottom() - over.top()) };
-            let own = if i == 1 { self.body_range(page).0 } else { 0. };
-            if on_window && own <= 0. || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
+            if on_window || l.size.width.max(spill.0) <= 0. || l.size.height.max(spill.1) <= 0. {
                 return sides;
             }
             let mut this = self.page_box_sides(page, i);
             if l.size.height <= 0. {
                 this.down += self.grid.css(over.bottom());
             }
-            if on_window {
-                this.down = 0.;
+            if !in_body {
+                return sides.join(this);
             }
-            if self.body_from_right(page) { this.left -= own } else { this.right += own }
-            sides.join(if in_body { this.cut(self.body_cut(page, true)) } else { this })
+            // A `body` that scrolls by itself goes to the end of `#root` with the margin, and then shows its padding.
+            let from = self.placed_from(page, i);
+            if page.scrolls.0 && from == PlacedFrom::Flow && let Ok(body) = self.tree.layout(page.ids[1]) {
+                if self.body_from_right(page) {
+                    this.left -= self.grid.css(l.margin.left + body.padding.left);
+                } else {
+                    this.right += self.grid.css(l.margin.right + body.padding.right);
+                }
+            }
+            sides.join(this.cut(self.body_cut(page, from == PlacedFrom::Fixed)))
         })
     }
 
