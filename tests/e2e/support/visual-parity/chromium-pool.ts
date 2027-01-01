@@ -38,6 +38,8 @@ export interface ChromiumCaptureOptions {
   readonly scale: number;
   /** Color scheme matching the native capture. */
   readonly colorScheme: 'light' | 'dark';
+  /** A phone: `hover: none` and `pointer: coarse`, as the hosts of iOS and Android answer. */
+  readonly touch: boolean;
   /** Reference CSS (Geist font-face + mobile font-smoothing) injected after load. */
   readonly injectCss: string;
   /** Output path for the reference screenshot PNG. */
@@ -364,6 +366,7 @@ export class ChromiumParityPool {
       reducedMotion: 'reduce',
       locale: 'en-US',
       timezoneId: 'UTC',
+      hasTouch: options.touch,
     });
 
     try {

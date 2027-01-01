@@ -114,6 +114,7 @@ impl<F: AndroidFlushSink, C: Clock> NativeHostConfig for AndroidHostBridge<F, C>
     type View = AndroidViewId;
     /// `StaticLayout` breaks the lines that no inline paint draws.
     const BREAKS_LINES: bool = true;
+    const HAS_FINE_POINTER: bool = false;
 
     fn view_to_raw(view: AndroidViewId) -> *mut c_void {
         std::ptr::without_provenance_mut(view.0)

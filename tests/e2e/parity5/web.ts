@@ -734,6 +734,8 @@ export async function chromiumSnap(o: SnapOptions) {
       reducedMotion: 'reduce',
       locale: 'en-US',
       timezoneId: 'UTC',
+      // `hover: none` and `pointer: coarse`, as the hosts of iOS and Android answer.
+      hasTouch: o.touch === true,
     });
     // The native target this page is compared with, for a variant whose app differs by target.
     if (o.target) await context.addInitScript((target) => (globalThis.__parity5Target = target), o.target);

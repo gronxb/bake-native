@@ -28,6 +28,7 @@ import { chromiumSide, frameworkFindings, frameworkStamp, inputFailures, sourceS
 import { withoutRowsOutside } from './list-window.ts';
 import { comparedInside } from './native-container.ts';
 import { inPage, pairRows, windowAround, withUnseenBoxes } from './page-view.ts';
+import { isMobile } from '../support/platform.ts';
 import { MUTATIONS, VARIANTS, out } from './variants.ts';
 
 /** Web-only stand-ins for platform UI, hidden in the reference on mobile (iOS/Android), where
@@ -178,6 +179,7 @@ export async function judge(c) {
     actions: c.actions,
     injectCSS,
     target: c.platform,
+    touch: isMobile(c.platform),
   };
   let web,
     nativePage,
