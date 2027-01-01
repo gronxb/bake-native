@@ -1,0 +1,151 @@
+name: Tests that run nowhere (Windows)
+
+on:
+  push:
+    branches: [keep/run-every-test-windows]
+
+permissions:
+  contents: read
+
+env:
+  SHA: bf8796a37c5c624ea682c1fbf776750dbe174ef8
+  TREE: 29fc943ce18311477577c22452527299bd3eece6
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+
+# The same job twice: `cold` starts without a cargo cache and saves one, `warm` starts with it.
+jobs:
+  cold:
+    runs-on: windows-2022
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA" && test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - name: Hermes pin
+        id: pin
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+      - name: Restore the Hermes VM
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+      - name: Build the Hermes VM
+        if: steps.hermes.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install ninja -y --no-progress
+          tools/build-hermes/windows.ps1 -SkipSmoke
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target
+          cache-directories: .bake-check/registry-modules/windows-build
+          shared-key: run-every-test-windows
+          add-job-id-key: false
+          cache-on-failure: true
+          save-if: true
+      - name: bake-text-windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-text-windows
+      - name: bake-host-gpui, compile
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        run: cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui
+      - name: bake-host-gpui
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-host-gpui
+      - name: Registry modules
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          BAKE_TEST_USER_SECRETS: '1'
+        run: node tools/registry-module-tests.ts --target windows
+  warm:
+    needs: cold
+    if: ${{ !cancelled() }}
+    runs-on: windows-2022
+    timeout-minutes: 75
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.SHA }}
+          persist-credentials: false
+      - name: Commit and tree
+        run: |
+          git rev-parse HEAD 'HEAD^{tree}'
+          test "$(git rev-parse HEAD)" = "$SHA" && test "$(git rev-parse 'HEAD^{tree}')" = "$TREE"
+      - uses: ./.github/actions/node-and-pnpm
+      - uses: ilammy/msvc-dev-cmd@v1
+        with:
+          arch: x64
+      - name: Rust
+        run: rustup toolchain install stable --profile minimal --component rust-src && rustup default stable && cargo --version
+      - name: Hermes pin
+        id: pin
+        run: |
+          inputs=$(node tools/ci-hermes-inputs.ts windows)
+          echo "commit=$(node -p "require('./packages/core/compat.json').hermes.commit")" >> "$GITHUB_OUTPUT"
+          echo "inputs=$inputs" >> "$GITHUB_OUTPUT"
+      - name: Restore the Hermes VM
+        id: hermes
+        uses: actions/cache/restore@v4
+        with:
+          path: native/hermes/artifacts
+          key: hermes-vm-win32-x64-macosx-${{ steps.pin.outputs.commit }}-${{ steps.pin.outputs.inputs }}
+      - name: Build the Hermes VM
+        if: steps.hermes.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          choco install ninja -y --no-progress
+          tools/build-hermes/windows.ps1 -SkipSmoke
+      - name: Cargo cache
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: native/rust -> target
+          cache-directories: .bake-check/registry-modules/windows-build
+          shared-key: run-every-test-windows
+          add-job-id-key: false
+          cache-on-failure: true
+          save-if: false
+      - name: bake-text-windows
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-text-windows
+      - name: bake-host-gpui, compile
+        if: ${{ !cancelled() }}
+        timeout-minutes: 40
+        run: cargo test --locked --no-run --manifest-path native/rust/Cargo.toml -p bake-host-gpui
+      - name: bake-host-gpui
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        run: cargo test --locked --no-fail-fast --manifest-path native/rust/Cargo.toml -p bake-host-gpui
+      - name: Registry modules
+        if: ${{ !cancelled() }}
+        timeout-minutes: 20
+        env:
+          BAKE_TEST_USER_SECRETS: '1'
+        run: node tools/registry-module-tests.ts --target windows
