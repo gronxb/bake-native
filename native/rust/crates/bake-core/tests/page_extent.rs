@@ -917,7 +917,16 @@ fn a_text_with_room_runs_no_layout_in_a_moved_box() {
                 doc.commit(WINDOW.0, WINDOW.1);
                 MEASURED.get() > 0
             });
-            assert_eq!(measured, [false, false, true], "{state}");
+            // While a box moves the page does not follow it, so its words wait for the end.
+            let moves = state.starts_with("animation");
+            assert_eq!(measured, [false, false, !moves], "{state}");
+            let asks = [90., 110., 130.].map(|now| {
+                MEASURED.set(0);
+                doc.tick_motion_and_flush(now);
+                doc.commit(WINDOW.0, WINDOW.1);
+                MEASURED.get() > 0
+            });
+            assert_eq!(asks, [false, moves, false], "{state}: only in its last frame");
         }
         // After an animation that ends where it stands, and after one that a layout ends.
         for with_layout in [false, true] {
