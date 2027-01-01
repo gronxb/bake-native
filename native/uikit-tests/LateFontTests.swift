@@ -234,4 +234,99 @@ final class LateFontTests: XCTestCase {
     }
   }
 }
+
+// Only for a run on a keep/ branch: what makes the picture of a text another one. Numbers, no pictures.
+extension LateFontTests {
+  private struct Shot { let name: String, label: [UInt8], screen: [UInt8], wide: Int, screenWide: Int, kind: String }
+
+  private func raw(_ image: UIImage) -> ([UInt8], Int, String) {
+    let cg = image.cgImage!
+    let w = cg.width, h = cg.height
+    var bytes = [UInt8](repeating: 0, count: w * h * 4)
+    bytes.withUnsafeMutableBytes { to in
+      let space = CGColorSpace(name: CGColorSpace.sRGB)!
+      let ctx = CGContext(data: to.baseAddress, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: space,
+                          bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+      ctx.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+    }
+    return (bytes, w, "\(w)x\(h) \(cg.bitsPerComponent) bits \(cg.colorSpace?.name as String? ?? "no name")")
+  }
+
+  private func shot(_ name: String, _ page: Page) -> Shot {
+    let format = UIGraphicsImageRendererFormat()
+    format.scale = 2
+    let label = page.labels[0]
+    let own = raw(UIGraphicsImageRenderer(size: label.bounds.size, format: format).image { _ in label.drawText(in: label.bounds) })
+    let all = raw(UIGraphicsImageRenderer(size: page.root.bounds.size, format: format).image { page.root.layer.render(in: $0.cgContext) })
+    let t = label.traitCollection
+    print("PICTURE state \(name): \(own.2), box \(label.bounds.size), view scale \(label.contentScaleFactor), layer \(label.layer.contentsScale) \(label.layer.contentsFormat.rawValue),",
+          "traits \(t.displayScale) style \(t.userInterfaceStyle.rawValue) level \(t.userInterfaceLevel.rawValue) gamut \(t.displayGamut.rawValue) contrast \(t.accessibilityContrast.rawValue) legible \(t.legibilityWeight.rawValue),",
+          "current \(UITraitCollection.current.userInterfaceStyle.rawValue) \(UITraitCollection.current.displayScale), styled \(label.hasStyledRuns), shaped \(page.shapes)")
+    return Shot(name: name, label: own.0, screen: all.0, wide: own.1, screenWide: all.1, kind: own.2)
+  }
+
+  /// How many pixels differ, by how much at most, and the first one.
+  private func difference(_ a: [UInt8], _ b: [UInt8], _ wide: Int) -> String {
+    guard a.count == b.count else { return "size" }
+    var count = 0, most = 0, first = -1
+    for i in stride(from: 0, to: a.count, by: 4) {
+      let d = (0..<4).map { abs(Int(a[i + $0]) - Int(b[i + $0])) }.max()!
+      if d > 0 { count += 1; most = max(most, d); if first < 0 { first = i / 4 } }
+    }
+    return count == 0 ? "0" : "\(count) (most \(most), first \(first % wide),\(first / wide))"
+  }
+
+  private func compare(_ title: String, _ shots: [Shot]) {
+    for (i, a) in shots.enumerated() {
+      for b in shots[(i + 1)...] {
+        print("PICTURE \(title): \(a.name) | \(b.name): text \(difference(a.label, b.label, a.wide)), screen \(difference(a.screen, b.screen, a.screenWide))")
+      }
+    }
+  }
+
+  func testWhatMakesAPictureAnother() throws {
+    let font = try XCTUnwrap(CGDataProvider(data: try FontFileFixtures.parity("Arabic") as CFData).flatMap { CGFont($0) })
+    Self.waitForCoreText()
+    for scene in [Scene.one, .words, .joined, .container] {
+      // No font comes or goes here: only time.
+      var shots: [Shot] = []
+      let still = try Page(scene, limit: 80)
+      shots.append(shot("first", still))
+      shots.append(shot("first again", still))
+      let twin = try Page(scene, limit: 80)
+      shots.append(shot("twin", twin))
+      Self.waitForCoreText()
+      shots.append(shot("first later", still))
+      shots.append(shot("twin later", twin))
+      let third = try Page(scene, limit: 80)
+      shots.append(shot("third", third))
+      compare("\(scene) no font", shots)
+      for page in [still, twin, third] { page.close() }
+
+      shots = []
+      let page = try Page(scene, limit: 80)
+      shots.append(shot("old", page))
+      XCTAssertTrue(CTFontManagerRegisterGraphicsFont(font, nil))
+      let new = try Page(scene, limit: 80)
+      shots.append(shot("new", new))
+      let second = try Page(scene, limit: 80)
+      shots.append(shot("second new", second))
+      page.apply(.nothing)
+      shots.append(shot("before the notice", page))
+      Self.waitForCoreText()
+      shots.append(shot("after the notice", page))
+      page.apply(.nothing)
+      shots.append(shot("after the notice, applied", page))
+      shots.append(shot("new later", new))
+      let last = try Page(scene, limit: 80)
+      shots.append(shot("new after the notice", last))
+      Self.waitForCoreText()
+      shots.append(shot("that one later", last))
+      compare("\(scene) late font", shots)
+      for page in [page, new, second, last] { page.close() }
+      CTFontManagerUnregisterGraphicsFont(font, nil)
+      Self.waitForCoreText()
+    }
+  }
+}
 #endif
