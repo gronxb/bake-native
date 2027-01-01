@@ -82,6 +82,8 @@ pub(crate) struct ParagraphState {
     measured_apart: bool,
     /// Placed `boxes`, by the same index.
     spans: Vec<placement::SpanBox>,
+    /// See [`Self::first_piece`]. Empty until an app asks.
+    first_pieces: std::cell::OnceCell<Box<placement::FirstPieces>>,
     /// What the host has of each run and of the ellipsis run.
     run_paints: Vec<RunPaint>,
     ellipsis_paint: Option<RunPaint>,
