@@ -1,0 +1,21 @@
+# Prints what the host gets for a text with ::after. It is on this branch only.
+name: Text with a pseudo-element
+on:
+  push:
+    branches: ['keep/pseudo-text*']
+permissions:
+  contents: read
+env:
+  CARGO_INCREMENTAL: 0
+  CARGO_TERM_COLOR: never
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - run: |
+          rustup toolchain install stable --profile minimal && rustup default stable
+          git log -1 --format='%H tree %T parent %P'; cp probe/rv_after.rs native/rust/crates/bake-core/tests/
+          cargo test --locked --manifest-path native/rust/Cargo.toml -p bake-core --features url-ffi --test rv_after -- --nocapture
