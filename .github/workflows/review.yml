@@ -1,0 +1,50 @@
+name: Review probes of one exact commit
+on:
+  push:
+    branches: ['keep/review-1741-18']
+permissions:
+  contents: read
+env: { CARGO_INCREMENTAL: 0, CARGO_PROFILE_DEV_DEBUG: line-tables-only, CARGO_PROFILE_TEST_DEBUG: line-tables-only, CARGO_TERM_COLOR: never, HEAD_SHA: '1b5663052e3cc79d5a7b38a0c6bbf8d5bb44d297', BASE_SHA: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f' }
+jobs:
+  memory:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: '1b5663052e3cc79d5a7b38a0c6bbf8d5bb44d297', path: head, persist-credentials: false, fetch-depth: 2 }
+      - uses: actions/checkout@v4
+        with: { ref: 'd4ed89b555b4e17c3381cb32d2d0a7e68c18289f', path: parent, persist-credentials: false }
+      - uses: actions/checkout@v4
+        with: { ref: '${{ github.sha }}', path: probes, persist-credentials: false }
+      - uses: actions/setup-node@v4
+        with: { node-version: 24 }
+      - name: The commits
+        run: |
+          test "$(git -C head rev-parse HEAD)" = "$HEAD_SHA"; test "$(git -C parent rev-parse HEAD)" = "$BASE_SHA"; test "$(git -C head rev-parse HEAD^)" = "$BASE_SHA"
+          mkdir -p "$RUNNER_TEMP/logs"; echo "L=$RUNNER_TEMP/logs" >> "$GITHUB_ENV"; echo "P=$PWD/probes/probe" >> "$GITHUB_ENV"
+          (rustup toolchain install stable --profile minimal && rustup default stable) > /dev/null 2>&1; rustc -V; sudo apt-get update -qq; sudo apt-get install -y --no-install-recommends llvm > /dev/null; S=$(ls /usr/bin/llvm-symbolizer* | head -1); test -x "$S"; echo "ASAN_SYMBOLIZER_PATH=$S" >> "$GITHUB_ENV"
+      - name: Build with the address sanitizer
+        run: |
+          for d in head parent; do cp $P/rv_*.rs $d/native/rust/crates/bake-core/tests/; rm $d/native/rust/crates/bake-core/tests/rv_calls.rs; done
+          b() { RUSTC_BOOTSTRAP=1 RUSTFLAGS=-Zsanitizer=address CARGO_TARGET_DIR="$RUNNER_TEMP/t-$1" cargo test --target x86_64-unknown-linux-gnu --manifest-path $1/native/rust/Cargo.toml -p bake-core --features bake-core/url-ffi --test rv_pages --test rv_old --test rv_table --no-run > "$L/build-$1.log" 2>&1 || { grep -E "^error" -A14 "$L/build-$1.log" | head -60; return 1; }; }
+          b head & a=$!; b parent & o=$!; r=0; wait $a || r=1; wait $o || r=1; exit $r
+      - name: Random changes, then the pages that stopped
+        shell: bash {0}
+        run: |
+          export ASAN_OPTIONS=detect_leaks=0
+          bin() { find $RUNNER_TEMP/t-$1/x86_64-unknown-linux-gnu/debug -type f -name "$2-*" -perm -u+x | head -1; }
+          node $P/gen.mjs 1800 20270141 x141.json; node $P/gen.mjs 1800 20290111 n1.json
+          for d in head parent; do for t in freed_for_commit freed_for_text freed_press_commit; do $(bin $d rv_table) --nocapture --exact $t > "$L/$t-$d.log" 2>&1; echo "$t $d exit $?"; done; done
+          RV_ROUNDS=3000 timeout 1500 $(bin head rv_table) --nocapture --test-threads 1 rv_table > "$L/table-head.log" 2>&1 &
+          RV_SKIP=1 RV_ROUNDS=3000 timeout 1500 $(bin head rv_table) --nocapture --test-threads 1 rv_table > "$L/table-skip-head.log" 2>&1 &
+          RV_ROUNDS=3000 timeout 1500 $(bin parent rv_table) --nocapture --test-threads 1 rv_table > "$L/table-parent.log" 2>&1 &
+          # the old probe, from the first page that removes something
+          node -e 'const f=require("fs");for(const g of["n1","x141"]){const q=JSON.parse(f.readFileSync(g+".json"));f.writeFileSync(g+"-r.json",JSON.stringify({...q,pages:q.pages.filter(p=>p.steps.some(s=>s.some(o=>o[0]=="remove")))}))}'
+          for s in head:n1 parent:n1 parent:x141; do d=${s%:*} g=${s#*:}; RV_TRACE=1 RV_IN=$PWD/$g-r.json RV_OUT=/dev/null timeout 1500 $(bin $d rv_old) --nocapture > "$L/old-$d-$g.log" 2>&1; echo "old $s exit $?, stopped $(grep '^AT' "$L/old-$d-$g.log" | tail -1)"; id=$(grep '^AT' "$L/old-$d-$g.log" | tail -1 | cut -d' ' -f2)
+            node -e 'const f=require("fs"),q=JSON.parse(f.readFileSync(process.argv[1]+".json"));f.writeFileSync("one.json",JSON.stringify({...q,pages:q.pages.filter(p=>p.id==process.argv[2])}))' $g $id; cp one.json "$L/one-$d-$g.json"; for t in rv_old rv_pages; do RV_TRACE=1 RV_IN=$PWD/one.json RV_OUT=/dev/null $(bin $d $t) --nocapture > "$L/one-$t-$d-$g.log" 2>&1; echo "page $id alone, $t $s exit $?"; done; done
+          wait
+          for s in head:n1 head:x141 parent:n1 parent:x141; do d=${s%:*} g=${s#*:}; (RV_IN=$PWD/$g.json RV_OUT=/dev/null timeout 3600 $(bin $d rv_pages) --nocapture > "$L/pages-$d-$g.log" 2>&1; echo "new probe $s exit $?") & done; wait
+          for f in $L/*.log; do case $f in */build-*) continue;; esac; echo "== $(basename $f)"; grep -vE "^$|^AT|^  0x|^=>0x" $f | grep -E "ERROR: Addr|SUMMARY|^READ|freed by|allocated by|^ *#[0-9]+ .*(bake-core|rv_)|^test |no fault|TABLE rounds|states after" | cut -c1-260 | head -45; done
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}
+        with: { name: logs, path: '${{ runner.temp }}/logs', retention-days: 7 }
