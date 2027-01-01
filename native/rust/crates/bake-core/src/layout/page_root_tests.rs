@@ -50,7 +50,7 @@ fn a_child_is_placed_from_the_box_that_its_position_names() {
 #[test]
 fn the_page_ends_where_its_content_or_its_own_height_ends() {
     let high = StyleComputed { height: Dim::Percent(100.), ..block() };
-    let end = |styles: &PageStyles, height| page(styles, height).0.page_end(height, WINDOW.1);
+    let end = |styles: &PageStyles, height| page(styles, height).0.page_end(height, height, WINDOW.1, false);
     assert_eq!(end(&[block(), block(), block()], 30.), 30.);
     assert_eq!(end(&[block(), block(), block()], 300.), 300.);
     // The height is that of the window: the content says how much of it is used.

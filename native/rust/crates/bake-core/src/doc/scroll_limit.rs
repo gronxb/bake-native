@@ -35,16 +35,22 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Call when the children of the scroll view have the boxes of the last layout. `layout_ran`: in this commit. `new_view`:
     /// its host view is one of this commit.
     pub(super) unsafe fn limit_scroll(&mut self, node: *mut Node, layout_ran: bool, new_view: bool) {
-        let mut new = self.scroll_end(node, self.node_scroll_metrics(node).1);
-        if (*node).is_root {
-            // The hosts scroll the page by this height.
-            let height = self.content_height();
+        #[cfg(test)]
+        {
+            self.limits_asked += 1;
+        }
+        let new = if (*node).is_root {
+            // The hosts scroll the page over this extent.
+            let PageExtent { width, height, .. } = self.page_extent();
             if height != self.page_height && !(*node).view.is_null() {
                 self.page_height = height;
                 self.host.set_page_height(H::view_from_raw((*node).view), height);
             }
-            new.1 = (height - self.viewport_h).max(0.);
-        }
+            let sideways = (width - self.viewport_w).max(0.);
+            (if self.starts_at_end(node).0 { -sideways } else { sideways }, (height - self.viewport_h).max(0.))
+        } else {
+            self.scroll_end(node, self.node_scroll_metrics(node).1)
+        };
         self.starts_at_an_end.note((*node).is_root, new);
         let from = ((*node).scroll_x, (*node).scroll_y);
         let read = self.scroll_from_start(node, from);
@@ -104,8 +110,8 @@ impl<H: NativeHostConfig> Doc<H> {
     /// Android report this as a `scroll` event, and a browser sends none.
     pub(super) unsafe fn clip_moves(&self, node: *const Node, did_scroll: bool) -> (bool, bool) {
         let scrolls = (*node).effective_view_kind() == VIEW_KIND_SCROLL;
-        if (*node).is_root || !scrolls {
-            return (false, !(*node).is_root && did_scroll);
+        if !scrolls {
+            return (false, did_scroll);
         }
         let (old, new) = ((*node).scroll_limit, self.scroll_end(node, self.node_scroll_metrics(node).1));
         let start = |limit: (f32, f32)| (start_of(limit.0), start_of(limit.1));
@@ -165,7 +171,74 @@ impl DocCore {
 
 #[cfg(test)]
 mod tests {
-    use super::limited;
+    use super::{Doc, Tag, limited};
+    use bake_host::MockHostConfig;
+    use std::ptr::null_mut;
+
+    /// A commit without a layout asks for the limit of a scroll view again only when `clip` changed it.
+    #[test]
+    fn a_commit_that_changes_no_limit_asks_for_none() {
+        unsafe {
+            let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+            doc.load_stylesheet(
+                ".box { overflow: auto hidden; width: 100px; height: 100px } .box:active { background-color: red } .box:hover { overflow: auto clip }",
+            );
+            let scroll = doc.create_node(Tag::View);
+            doc.set_class_list(scroll, "box");
+            doc.insert_node(doc.root, scroll, null_mut());
+            let content = doc.create_node(Tag::View);
+            doc.set_attr(content, "style", Some("width: 300px; height: 300px; flex-shrink: 0"));
+            doc.insert_node(scroll, content, null_mut());
+            doc.commit(390., 844.);
+            // A new class runs a layout, and a state does not.
+            for (is_red, clips, asks) in [(true, false, 0), (true, true, 1), (false, true, 0), (false, false, 1)] {
+                let (asked, runs) = (doc.limits_asked, doc.layout_runs);
+                doc.input.set_active(if is_red { scroll } else { null_mut() });
+                doc.input.set_hover(if clips { scroll } else { null_mut() });
+                doc.commit(390., 844.);
+                assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (asks, 0), "red {is_red}, clips {clips}");
+            }
+        }
+    }
+
+    /// The page asks for its end again only when a transform starts or ends at that end or past it.
+    #[test]
+    fn a_transform_inside_the_page_asks_for_no_end() {
+        unsafe {
+            // The window is 390 x 844. `size`: of the content beside the box of 50 x 50.
+            for (direction, size, to, asks) in [
+                ("ltr", "width: 20px; height: 20px", "20px, 200px", 0),
+                ("ltr", "width: 20px; height: 20px", "20px, 900px", 1),
+                ("ltr", "width: 20px; height: 20px", "400px, 0", 1),
+                ("ltr", "width: 20px; height: 2000px", "20px, 1500px", 0),
+                ("ltr", "width: 800px; height: 20px", "600px, 0", 0),
+                ("ltr", "width: 800px; height: 20px", "760px, 0", 1),
+                ("rtl", "width: 20px; height: 20px", "-20px, 200px", 0),
+                ("rtl", "width: 20px; height: 20px", "-400px, 0", 1),
+                ("rtl", "width: 800px; height: 20px", "-600px, 0", 0),
+            ] {
+                let mut doc = Doc::new_with_host(MockHostConfig::default(), MockHostConfig::ROOT_ID);
+                doc.load_stylesheet(&format!(
+                    "html {{ direction: {direction} }} body {{ margin: 0 }} .box {{ width: 50px; height: 50px; flex-shrink: 0; transform: translateX(0) }}
+                     .box:hover {{ transform: translate({to}) }}"
+                ));
+                let node = doc.create_node(Tag::View);
+                doc.set_class_list(node, "box");
+                let other = doc.create_node(Tag::View);
+                doc.set_attr(other, "style", Some(&format!("{size}; flex-shrink: 0")));
+                for child in [node, other] {
+                    doc.insert_node(doc.root, child, null_mut());
+                }
+                doc.commit(390., 844.);
+                let (asked, runs) = (doc.limits_asked, doc.layout_runs);
+                for hovered in [node, null_mut()] {
+                    doc.input.set_hover(hovered);
+                    doc.commit(390., 844.);
+                }
+                assert_eq!((doc.limits_asked - asked, doc.layout_runs - runs), (2 * asks, 0), "{direction}, {size}, {to}");
+            }
+        }
+    }
 
     #[test]
     fn only_an_offset_from_inside_moves_and_only_to_the_new_limit() {

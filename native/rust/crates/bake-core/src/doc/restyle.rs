@@ -329,6 +329,9 @@ impl DocCore {
                 }
                 self.glasses.note_style(node, &(*node).computed, &new_computed);
                 (*node).computed = new_computed;
+                if new_computed.has_transform && !old_computed.has_transform {
+                    note_in_ancestors(node);
+                }
                 if hidden_changed && !self.banners.is_empty() {
                     self.recompute_visible_banner();
                 }

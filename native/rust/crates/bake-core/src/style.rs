@@ -205,6 +205,9 @@ pub struct StyleComputed {
     // Transforms
     pub transform: Transform2D,
     pub has_transform: bool,
+    /// Whether an animation that is not over names `transform`. It holds the placed boxes too, also in its delay and with
+    /// `transform: none` (Web Animations 1 §5.4.1).
+    pub animates_transform: bool,
     /// `transform-origin` as `percent% + px` of the border box on each axis (resolved with the
     /// laid-out frame: [`StyleComputed::transform_origin_pct`]).
     pub transform_origin_x: f32,
@@ -494,6 +497,7 @@ impl StyleComputed {
             touch_action: 0,
             transform,
             has_transform: has_inline_transform || !transform.is_identity(),
+            animates_transform: false,
             transform_origin_x: num_px(StyleKey::TransformOriginX, font_size).unwrap_or(50.0),
             transform_origin_y: num_px(StyleKey::TransformOriginY, font_size).unwrap_or(50.0),
             transform_origin_px_x: 0.0,
@@ -581,6 +585,7 @@ impl StyleComputed {
     /// causes this element to establish a containing block for `position: fixed` descendants.
     pub fn establishes_fixed_cb(&self) -> bool {
         self.has_transform
+            || self.animates_transform
             || !self.transform.is_identity()
             || self.backdrop_blur > 0.0
     }
