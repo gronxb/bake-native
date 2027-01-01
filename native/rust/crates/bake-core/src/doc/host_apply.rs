@@ -1,5 +1,4 @@
 use super::*;
-use crate::layout::PlacedFrom;
 
 impl DocCore {
     /// The size and insets of the scrollport of a sticky box in `parent`, and the place in it of the
@@ -91,6 +90,41 @@ impl<H: NativeHostConfig> Doc<H> {
             (0., 0.),
             stats,
         );
+    }
+
+    /// Gives the page its end again when this commit changed a transform without a layout. One that starts at its right end
+    /// can start elsewhere now, and then all in it gets a new place.
+    pub(super) unsafe fn limit_moved_page(&mut self, stats: &mut CommitStats) {
+        if !std::mem::take(&mut self.transform_changed) {
+            return;
+        }
+        let root = self.root;
+        if self.page_start_moved() {
+            self.apply_page_again(stats);
+        }
+        self.limit_scroll(root, false, false);
+        self.settle_page_holds(stats);
+    }
+
+    /// Gives all in the page its place again, without a layout.
+    pub(super) unsafe fn apply_page_again(&mut self, stats: &mut CommitStats) {
+        let page = Frame { x: 0., y: 0., w: self.viewport_w, h: self.viewport_h };
+        self.apply_tree_inner(self.root, false, true, false, (0., 0.), (0., 0.), page, (0., 0.), stats);
+    }
+
+    /// Gives the host the transform of `node`. Whether it got one. Kept out of the walk over all boxes, which most leave at once.
+    #[inline(never)]
+    unsafe fn apply_new_transform(&mut self, node: *mut Node, layout_ran: bool) -> bool {
+        let old = (*node).applied.transform.unwrap_or_default();
+        let is_new = self.apply_view_transform(node, false);
+        if is_new {
+            note_in_ancestors(node);
+        }
+        // One that stays where an animation had it is not new, and the page has not asked for its end yet.
+        if !layout_ran && (is_new || self.is_drawn_elsewhere(node)) {
+            self.note_transform(node, old);
+        }
+        is_new
     }
 
     unsafe fn apply_tree_inner(
@@ -313,9 +347,13 @@ impl<H: NativeHostConfig> Doc<H> {
             self.sync_lifted_frame(node, my_snapped_origin, emit_frame, exact_frame, stats);
         }
 
+        // The page has asked for its start before this box had a size or the first frame of its animation.
+        let mut asked_early = false;
         if !self.motion.animations.is_empty() && (layout_ran || dirty & DIRTY_STYLE != 0) {
+            let asked_with = (*node).computed.transform;
             self.motion.apply_initial_paint(&mut *node);
             dirty |= (*node).dirty;
+            asked_early = layout_ran && asked_with != (*node).computed.transform;
         }
 
         // Post-layout resolution of percentage CSS/inline `transform` / `translate` (or completed
@@ -326,7 +364,9 @@ impl<H: NativeHostConfig> Doc<H> {
             && !self.motion.is_transform_animated(node)
         {
             if self.motion.has_completed_transform_fill(node) {
+                let asked_with = (*node).computed.transform;
                 if self.motion.resolve_completed_transform_fill(node, exact_frame.w, exact_frame.h) {
+                    asked_early |= layout_ran && asked_with != (*node).computed.transform;
                     transform_resolved_post_layout = true;
                 }
             } else if let Some(t) = resolve_inline_percent_transform(
@@ -335,6 +375,7 @@ impl<H: NativeHostConfig> Doc<H> {
                 exact_frame.h,
                 self.effective_root_font_size(),
             ) {
+                asked_early |= layout_ran && t != (*node).computed.transform;
                 (*node).computed.transform = t;
                 transform_resolved_post_layout = true;
             } else if let Some(css) = (*node).css_computed.as_deref() {
@@ -346,10 +387,14 @@ impl<H: NativeHostConfig> Doc<H> {
                         exact_frame.w,
                         exact_frame.h,
                     );
+                    asked_early |= layout_ran && t != (*node).computed.transform;
                     (*node).computed.transform = t;
                     transform_resolved_post_layout = true;
                 }
             }
+        }
+        if asked_early && self.reads_from_right() {
+            self.transform_changed = true;
         }
 
         // Compute scrollport-relative frame for sticky constraints & child traversal (RC-12)
@@ -409,9 +454,8 @@ impl<H: NativeHostConfig> Doc<H> {
             inline_changed |= insets_moved
                 && (*node).paragraph.as_ref().is_some_and(|p| !p.box_paint.is_empty())
                 && (old_insets[0], old_insets[3]) != (snapped_insets[0], snapped_insets[3]);
-            // Compute sticky/fixed constraint upfront. Clear obsolete constraints BEFORE `set_visual`
-            // so native hosts drop sticky Z floors before resetting `translationZ`/`zPosition` to 0.
-            let sticky = if window_modal
+            // An obsolete constraint goes first.
+            let mut sticky = if window_modal
                 || ((*node).computed.position == POSITION_FIXED && has_fixed_cb_ancestor(node))
             {
                 None
@@ -431,6 +475,9 @@ impl<H: NativeHostConfig> Doc<H> {
                     &(*node).computed, in_port(my_in_scroll), in_port(sticky_limit), size, insets,
                 )
             };
+            if self.page_holds.is_some() && !window_modal {
+                sticky = self.hold_on_page(node, sticky, my_in_scroll);
+            }
             if sticky.is_none() {
                 stats.host_calls += self.clear_sticky(node);
             }
@@ -482,7 +529,7 @@ impl<H: NativeHostConfig> Doc<H> {
             if ((dirty & (DIRTY_TRANSFORM | DIRTY_STYLE)) != 0 || transform_resolved_post_layout
                 || (resized && ((*node).computed.transform_origin_px_x != 0.
                     || (*node).computed.transform_origin_px_y != 0.)))
-                && self.apply_view_transform(node, false)
+                && self.apply_new_transform(node, layout_ran)
             {
                 stats.host_calls += 1;
             }
@@ -595,7 +642,7 @@ impl<H: NativeHostConfig> Doc<H> {
         // stuck across the full scrollable range (not clipped to the viewport box).
         let (child_scroll_origin, child_parent_in_scroll) =
             if (*node).is_root {
-                let mut page = self.layout.page_frame(PlacedFrom::Flow, (self.viewport_w, self.viewport_h));
+                let mut page = self.layout.page_sticky_frame((self.viewport_w, self.viewport_h));
                 page.x += self.layout.grid().exact(self.content_shift(node).0) as f32;
                 ((0.0, 0.0), page)
             } else if matches!(vk, VIEW_KIND_SCROLL | VIEW_KIND_LIST) {
@@ -610,7 +657,9 @@ impl<H: NativeHostConfig> Doc<H> {
                     },
                 )
             } else {
-                ((my_in_scroll.x, my_in_scroll.y), my_in_scroll)
+                // A sticky box stays in the box around one that has none.
+                let holder = if (*node).computed.display == DISPLAY_CONTENTS { parent_in_scroll } else { my_in_scroll };
+                ((my_in_scroll.x, my_in_scroll.y), holder)
             };
 
         let child_shift = if (*node).is_root || vk == VIEW_KIND_SCROLL { self.content_shift(node) } else { (0., 0.) };
@@ -619,13 +668,21 @@ impl<H: NativeHostConfig> Doc<H> {
             || recreated_view
             || ((dirty & (DIRTY_STYLE | DIRTY_VISUAL | DIRTY_TRANSFORM | DIRTY_HANDLERS)) != 0
                 && (*node).applied.has_lift_candidate);
+        let child_moved = moved || moves_content;
+        let can_skip = !layout_ran && !child_moved && !child_recheck_lifts;
+        let notes_page = layout_ran && (*node).is_root;
         let mut has_candidate = false;
         for idx in 0..child_len {
             let c = *(*node).children.as_ptr().add(idx);
+            // Most boxes have nothing new, and one look here is less than a call.
+            if can_skip && (*c).dirty == 0 && (*c).pending_text_width.is_none() {
+                has_candidate |= (*c).applied.has_lift_candidate || crate::paint_order::can_lift(&*c);
+                continue;
+            }
             self.apply_tree_inner(
                 c,
                 layout_ran,
-                moved || moves_content,
+                child_moved,
                 child_recheck_lifts,
                 my_snapped_origin,
                 child_scroll_origin,
@@ -634,12 +691,21 @@ impl<H: NativeHostConfig> Doc<H> {
                 stats,
             );
             has_candidate |= (*c).applied.has_lift_candidate || crate::paint_order::can_lift(&*c);
+            if notes_page {
+                self.note_page_child(c);
+            }
         }
         (*node).applied.has_lift_candidate = has_candidate;
         self.attach_host_children(node, stats);
         // The children have their new places, so the host knows its content too.
         if new_limit && (vk == VIEW_KIND_SCROLL || (*node).is_root) {
+            if notes_page {
+                self.page_flow_is_known();
+            }
             self.limit_scroll(node, layout_ran, new_view);
+            if notes_page {
+                self.forget_page_flow();
+            }
         } else if new_view && vk == VIEW_KIND_SCROLL {
             self.tell_scroll_range(node, None);
         }
